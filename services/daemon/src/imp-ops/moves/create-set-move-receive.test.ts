@@ -3410,7 +3410,7 @@ test('it reports the ticket and the sender of the staged imp in the status of it
 
   await ctx.createStopped('dev');
 
-  ignoreRejection(ctx.sendMove('dev'), 'the test reads the outcome of the move from the database');
+  ignoreRejection(ctx.sendMove('dev'), 'the move stays parked while the test reads its status');
 
   await parked;
 

@@ -950,7 +950,7 @@ test('#readBrokenInvariants accepts the open lease of a claim wake that impd die
 
   ignoreRejection(
     ctx.vms.wakeVm(request),
-    'the test replaces impd during this call, and reads what the next impd finds',
+    'the killer hangs this call at its cut, and the test reads what is left',
   );
 
   await killer.stopped;

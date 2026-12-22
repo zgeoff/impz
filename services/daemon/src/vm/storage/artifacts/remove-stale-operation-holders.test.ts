@@ -32,7 +32,7 @@ async function setupTest() {
         source: { kind: 'imp-disk', impId: 'imp-a' },
         tag: { scope: { imp: 'imp-a' }, name: 'before-upgrade' },
       }),
-      'the cut host never finishes this call, and the test reads what recovery leaves',
+      'the cut host never finishes this call, and the test reads the holders it left',
     );
 
     await waitFor(async () => {
@@ -123,7 +123,7 @@ test('it keeps the holder of an operation that is running', async () => {
       source: { kind: 'imp-disk', impId: 'imp-a' },
       tag: { scope: { imp: 'imp-a' }, name: 'before-upgrade' },
     }),
-    'the cut host never finishes this call, and the test reads what recovery leaves',
+    'the cut host never finishes this call, and the test reads the holders it left',
   );
 
   await waitFor(async () => {

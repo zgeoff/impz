@@ -1698,7 +1698,7 @@ test('it holds the set holder from the end of the hold step, before any blob lea
       holder: 'set:move/t1',
       annotations: {},
     }),
-    'the cut host never finishes this call, and the test reads what recovery leaves',
+    'the cut host never finishes this call, and the test reads what it left',
   );
 
   await ctx.waitForStep(ctx.source, ARTIFACT_PUBLISH_KIND, 'hold', 'succeeded');
