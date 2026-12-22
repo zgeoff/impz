@@ -3,15 +3,19 @@ import { getErrorMessage } from '@impz/shared';
 import { writeUnknownBoot } from '../../platform/db/list-cold-boots';
 import { updateImpActivity } from '../../platform/db/list-imps';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
+import { isHugePoolError } from '../../vm/imps-contract/ram-budget-error';
 import { snapshotTypeFile } from '../../vm/runtime/snapshot-type-file';
 import type { AdoptedVm } from '../../vm/runtime/vm-runtime';
+import { readVmIdentity } from '../../vm/sleep/vm-identity';
 import { buildWatchdogSlot } from '../../vm/storage/build-imp-paths';
 import type { ImpPaths } from '../../vm/storage/build-imp-paths';
 import { dropSleepMemory } from './drop-sleep-memory';
+import { getPoolChargeMib } from './get-pool-charge-mib';
 import type { ImpClock, ImpDisk, ImpHost, ImpMemory, ImpVms } from './imp-context';
 import { toLockedImp } from './imp-lock';
 import type { LockedImp } from './imp-lock';
 import type { ImpVmOps } from './imp-vm-ops';
+import { pickWakeHugePages } from './pick-wake-huge-pages';
 
 // The VM IDs that operations launched. Held ones belong to an operation that is still open, an undo
 // included. Booted ones belong to a boot in any state. Wakes and sleeps belong to one that is still
@@ -76,12 +80,16 @@ export function createVmReconciler(
   };
 
   const resumeAdmitted = async (imp: LockedImp, vm: AdoptedVm): Promise<void> => {
+    const paths = context.findPaths(imp.id);
+    const recorded = readVmIdentity(paths);
+
     try {
       await context.admission.admit({
         id: imp.id,
         name: imp.name,
         reserveMib: context.config.wakeReserveMib,
         memoryMib: imp.maxMemoryMib,
+        hugePagesMib: getPoolChargeMib(imp, recorded?.hugePages),
       });
     } catch (error) {
       getImpdLogger('imps')
@@ -94,6 +102,20 @@ export function createVmReconciler(
     }
 
     await vm.resume();
+  };
+
+  const leaveAsleep = async (imp: LockedImp, vm: AdoptedVm, reason: string): Promise<LockedImp> => {
+    getImpdLogger('imps')
+      .with({ imp: imp.name })
+      .warning('cannot adopt the VM a wake left: {reason}; it stays asleep', { reason });
+
+    if (!(await stopOrphan(imp.name, vm))) {
+      return holdSurvivor(imp, vm, 'could not stop a VM a wake left');
+    }
+
+    await context.sleepMemory.release(imp.id);
+
+    return imp;
   };
 
   const wakeOrphan = async (imp: LockedImp, vm: AdoptedVm): Promise<LockedImp> => {
@@ -128,21 +150,38 @@ export function createVmReconciler(
       // memory that a guest has run past.
       const tagged = await context.sleepMemory.read(imp.id);
 
+      const wakePages = pickWakeHugePages(meta?.hugePages, context.config.hugePages !== null);
+
+      const admit = () =>
+        context.admission.admit({
+          id: imp.id,
+          name: imp.name,
+          reserveMib: Math.max(meta?.ramMib ?? 0, context.config.wakeReserveMib),
+          memoryMib: imp.maxMemoryMib,
+          hugePagesMib: getPoolChargeMib(imp, wakePages),
+          handle,
+        });
+
+      // A guest that never ran stays asleep with its memory when the pool is short, so admission
+      // is asked before the memory is spent.
       if (tagged !== null) {
+        try {
+          await admit();
+        } catch (error) {
+          if (!isHugePoolError(error)) {
+            throw error;
+          }
+
+          return await leaveAsleep(imp, vm, getErrorMessage(error));
+        }
+
         await context.sleepMemory.hold(imp.id, tagged);
         await context.sleepMemory.spend(imp.id, tagged.artifact.id);
       }
 
       // A VM that a cut wake left paused runs again once admission has its RAM: its seal lands
       // before the guest runs.
-      const woken = await vm.wake(() =>
-        context.admission.admit({
-          id: imp.id,
-          name: imp.name,
-          reserveMib: Math.max(meta?.ramMib ?? 0, context.config.wakeReserveMib),
-          memoryMib: imp.maxMemoryMib,
-        }),
-      );
+      const woken = await vm.wake(admit);
 
       if (meta?.agentVersion !== undefined && woken.agentVersion !== meta.agentVersion) {
         throw new Error(`the agent answered as ${woken.agentVersion}, not ${meta.agentVersion}`);

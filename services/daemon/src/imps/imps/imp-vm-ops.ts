@@ -16,6 +16,7 @@ import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { createSemaphore } from '../../platform/process/semaphore';
 import { isAgentError } from '../../vm/agent-client/is-agent-error';
 import { buildUffdDeviceError } from '../../vm/imps-contract/build-uffd-device-error';
+import { isHugePoolError } from '../../vm/imps-contract/ram-budget-error';
 import type { Fallback } from '../../vm/imps-contract/types';
 import { VmSurvivedError } from '../../vm/imps-contract/vm-survived-error';
 import type { HugePages } from '../../vm/runtime';
@@ -26,6 +27,7 @@ import type { ImpPaths } from '../../vm/storage/build-imp-paths';
 import { checkMergeFlag } from './check-merge-flag';
 import { dropSleepMemory } from './drop-sleep-memory';
 import { findImpHandle } from './find-imp-handle';
+import { getPoolChargeMib } from './get-pool-charge-mib';
 import { holdColdTemplate } from './hold-cold-template';
 import type { ImpContext } from './imp-context';
 import { toLockedImp } from './imp-lock';
@@ -160,21 +162,50 @@ export function createImpVmOps(context: ImpContext): ImpVmOps {
     const paths = context.findPaths(imp.id);
     const address = context.findAddress(imp.slot);
     const admitStarted = performance.now();
-    const hugePages = pickHugePages(readPageSettings(context), imp);
 
-    if (hugePages === '2M' && !context.probeUffdDevice()) {
+    const hugePages = await runPagedAdmission(imp);
+
+    return { paths, address, hugePages, admitStarted };
+  };
+
+  // Admits a cold boot on the pages it may have. An elastic imp that the pool has no room for
+  // boots on the pages it would have with IMP_ELASTIC_POOL_PAGES off; a fixed imp is refused.
+  const runPagedAdmission = async (imp: LockedImp): Promise<HugePages> => {
+    const settings = readPageSettings(context);
+    const picked = pickHugePages(settings, imp);
+
+    if (picked === '2M' && !context.probeUffdDevice()) {
       throw buildUffdDeviceError();
     }
 
-    await context.admission.admit({
-      id: imp.id,
-      name: imp.name,
-      reserveMib: Math.ceil((imp.memoryMib * context.config.bootReservePercent) / 100),
-      memoryMib: imp.maxMemoryMib,
-      hugePagesMib: hugePages === '2M' ? imp.memoryMib : 0,
-    });
+    const admit = (hugePages: HugePages) =>
+      context.admission.admit({
+        id: imp.id,
+        name: imp.name,
+        reserveMib: Math.ceil((imp.memoryMib * context.config.bootReservePercent) / 100),
+        memoryMib: imp.maxMemoryMib,
+        hugePagesMib: getPoolChargeMib(imp, hugePages),
+      });
 
-    return { paths, address, hugePages, admitStarted };
+    try {
+      await admit(picked);
+
+      return picked;
+    } catch (error) {
+      if (picked !== '2M' || imp.maxMemoryMib <= imp.memoryMib || !isHugePoolError(error)) {
+        throw error;
+      }
+
+      const offPool = pickHugePages({ ...settings, isElasticPool: false }, imp);
+
+      getImpdLogger('imps')
+        .with({ imp: imp.name })
+        .info('booting off the huge page pool: {reason}', { reason: getErrorMessage(error) });
+
+      await admit(offPool);
+
+      return offPool;
+    }
   };
 
   const runAdmittedBoot = async (

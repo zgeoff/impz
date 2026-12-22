@@ -67,6 +67,7 @@ test('it fills every setting from its default when the env is empty', () => {
     ksm: null,
     hugePages: null,
     isElasticTransparentHugePages: true,
+    isElasticPoolPages: false,
     kernelPath: '/var/lib/imp/system/vmlinux',
     kernelSource: null,
     systemDriveSource: '/var/lib/imp/system/imp-system.squashfs',

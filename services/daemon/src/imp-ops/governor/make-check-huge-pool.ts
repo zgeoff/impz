@@ -38,6 +38,23 @@ export function makeCheckHugePool(
 
     const awake = listed.filter((imp) => imp.id !== request.id);
 
+    // A VM that resumes holds some of its pages already, which the free count leaves out.
+    const ownHandle = listed.find((imp) => imp.id === request.id)?.handle ?? request.handle;
+
+    const readOwnMib = async (): Promise<number> => {
+      if (ownHandle === undefined) {
+        return 0;
+      }
+
+      const heldMib = await deps.hugePages?.readHugetlbMib(ownHandle);
+
+      return heldMib ?? 0;
+    };
+
+    const ownHeldMib = await readOwnMib();
+
+    const requestedMib = Math.max(0, hugePagesMib - ownHeldMib);
+
     for (const imp of awake) {
       pendingHugePages.delete(imp.id);
     }
@@ -60,7 +77,7 @@ export function makeCheckHugePool(
         heldMib: held[index] ?? 0,
       })),
       pendingMib: [...pendingHugePages].filter(([id]) => id !== request.id).map(([, mib]) => mib),
-      requestedMib: hugePagesMib,
+      requestedMib,
       keptMib: kept?.mib ?? 0,
     });
 
@@ -73,7 +90,7 @@ export function makeCheckHugePool(
         impId: request.id,
         name: request.name,
         usedMib: poolAdmission.committedMib,
-        reserveMib: hugePagesMib,
+        reserveMib: requestedMib,
         neededMib: poolAdmission.neededMib,
       });
     }
@@ -81,7 +98,7 @@ export function makeCheckHugePool(
     throw buildHugePoolError({
       totalMib: poolAdmission.totalMib,
       committedMib: poolAdmission.committedMib,
-      requestedMib: hugePagesMib,
+      requestedMib,
       ...(kept !== null && { kept }),
     });
   };
