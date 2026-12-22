@@ -2193,7 +2193,10 @@ test('it resumes a pool imp that an older impd’s cut sleep left paused, with n
 
   const sleeping = ctx.fake.hold('sleep');
 
-  void ctx.client.imps.sleep({ name: 'dev' });
+  ignoreRejection(
+    ctx.client.imps.sleep({ name: 'dev' }),
+    'the test replaces impd during this call, and reads what the next impd finds',
+  );
 
   await sleeping.reached;
 
@@ -2228,7 +2231,10 @@ test.each([
 
     const sleeping = ctx.fake.hold('sleep');
 
-    void ctx.client.imps.sleep({ name: 'dev' });
+    ignoreRejection(
+      ctx.client.imps.sleep({ name: 'dev' }),
+      'the test replaces impd during this call, and reads what the next impd finds',
+    );
 
     await sleeping.reached;
 

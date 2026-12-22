@@ -106,12 +106,7 @@ export function createRamGovernor(deps: RamGovernorDeps): RamGovernor {
   // admitted guests on 2 MiB pages that are not awake yet, by imp
   const pendingHugePages = new Map<string, number>();
 
-  const governorEvents = createGovernorEvents({
-    budgetMib: deps.budgetMib,
-    now,
-    events: deps.events,
-    background: deps.background,
-  });
+  const governorEvents = createGovernorEvents(deps);
 
   const readBudgets = (): Budgets =>
     buildBudgets(deps.budgetMib, deps.host.hugePages?.readPool() ?? null);

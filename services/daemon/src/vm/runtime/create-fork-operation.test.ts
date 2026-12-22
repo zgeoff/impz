@@ -416,7 +416,10 @@ test.each([
 
     const forking = ctx.fake.hold('sleep');
 
-    void Promise.allSettled([ctx.forkDev()]);
+    ignoreRejection(
+      ctx.forkDev(),
+      'the test replaces impd during this call, and reads what the next impd finds',
+    );
 
     await forking.reached;
 
