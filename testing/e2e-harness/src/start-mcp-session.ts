@@ -4,6 +4,7 @@ import { readLines } from '@impz/shared';
 import * as z from 'zod';
 import { REPO_ROOT, instance } from './instance';
 import { readImpEnv } from './run-imp';
+import { stopOutputReader } from './stop-output-reader';
 import { waitFor } from './wait-for';
 
 const IMP_SCRIPT = join(REPO_ROOT, 'scripts', 'impz');
@@ -42,7 +43,9 @@ export async function startMcpSession(args: readonly string[]): Promise<McpSessi
 
   const responses = new Map<unknown, unknown>();
 
-  createTestBackground().run('read the answers of the MCP server', async () => {
+  const reader = createTestBackground();
+
+  reader.run('read the answers of the MCP server', async () => {
     for await (const line of readLines(subprocess.stdout)) {
       const message = MessageSchema.parse(JSON.parse(line));
 
@@ -88,7 +91,11 @@ export async function startMcpSession(args: readonly string[]): Promise<McpSessi
     close: async () => {
       await subprocess.stdin.end();
 
-      return subprocess.exited;
+      const code = await subprocess.exited;
+
+      await stopOutputReader(reader);
+
+      return code;
     },
   };
 }

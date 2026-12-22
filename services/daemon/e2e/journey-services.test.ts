@@ -89,13 +89,16 @@ test('it runs an added service through logs, a restart, a sleep, a reboot and a 
   const logs = await runImp('logs', name, 'web');
   const follow = await startImp(['logs', name, 'web', '-f', '-n', '0']);
 
+  const followed = readText(follow.stdout);
+
   ctx.stack.defer(async () => {
     follow.kill();
 
     await follow.exited;
+
+    await followed.stop();
   });
 
-  const followed = readText(follow.stdout);
   const marker = `/followed-${String(Date.now())}`;
 
   // A request before the follow starts may land in the tail it skips, so the
@@ -199,14 +202,17 @@ test('it waits out a sleep in a log follow without waking the imp, and prints ea
 
   const follow = await startImp(['logs', name, 'web', '-f', '-n', '0']);
 
+  const stdout = readText(follow.stdout);
+  const stderr = readText(follow.stderr);
+
   ctx.stack.defer(async () => {
     follow.kill();
 
     await follow.exited;
+
+    await Promise.all([stdout.stop(), stderr.stop()]);
   });
 
-  const stdout = readText(follow.stdout);
-  const stderr = readText(follow.stderr);
   const opened = `/opened-${String(Date.now())}`;
 
   await waitFor('the follow to print a request', async () => {
