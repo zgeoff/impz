@@ -66,6 +66,7 @@ import type { WakeDependencies, WakeRequest } from './types';
 import { UnusableMemoryError } from './unusable-memory-error';
 import type { VmOperations } from './vm-operations';
 import type { RunningVm, VmRuntime } from './vm-runtime';
+import { WakeParamsSchema } from './wake-params';
 
 interface SetupOptions {
   readonly runner?: (
@@ -1534,19 +1535,55 @@ test('#wakeVm releases the mounts of a jail prepare that fails partway, and rest
 });
 
 test('#wakeVm throws the survivor that the release of a failed jail prepare finds, named for its group', async () => {
-  const ctx = setupTest();
+  const base = createTestVmOperations();
+  const queued: string[] = [];
+
+  // the wake's operation row holds the group ID that impd gave this wake
+  const operations: VmOperations = {
+    ...base,
+    createRunner: (definitions) => {
+      const runner = base.createRunner(definitions);
+
+      return {
+        ...runner,
+        start: async (definition, input) => {
+          const outcome = await runner.start(definition, input);
+
+          if (outcome.kind === 'queued') {
+            queued.push(outcome.operationId);
+          }
+
+          return outcome;
+        },
+      };
+    },
+  };
+
+  const ctx = setupTest({ operations });
 
   ctx.createImpDir('vm');
+
+  await base.seedSleepingImp('vm');
 
   const stub = buildStubJails();
 
   stub.refusePrepare(new Error('mount --rbind: no space'));
   stub.refuseRelease(new VmSurvivedError(777, 'jail vm: uid 900000 still runs processes'));
 
-  const waking = ctx.createRuntime(stub.jails, {}).wakeVm(ctx.buildWake());
+  const error = await ctx
+    .createRuntime(stub.jails, {})
+    .wakeVm(ctx.buildWake())
+    .catch((error_: unknown) => error_);
 
-  await expect(waking).rejects.toBeInstanceOf(VmSurvivedError);
-  await expect(waking).rejects.toMatchObject({ pid: 777, vmId: expect.stringMatching(/^v_/u) });
+  const [operationId] = queued;
+
+  invariant(operationId);
+
+  const wake = await base.readOperation(operationId);
+
+  const params = WakeParamsSchema.parse(wake?.params);
+
+  expect(error).toMatchObject({ name: 'VmSurvivedError', pid: 777, vmId: params.vmId });
 });
 
 test('#wakeVm starts a jailed VM through the merge wrapper, which runs the jailer outside the chroot', async () => {

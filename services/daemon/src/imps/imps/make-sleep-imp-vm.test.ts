@@ -1,6 +1,7 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { readImpEnv } from '@impz/shared/test-utils/read-imp-env';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
+import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { readImpByName } from '../../platform/db/list-imps';
@@ -16,12 +17,12 @@ import { sendActivity } from '../../vm/agent-client/send-agent-request';
 import { buildSleepTag } from '../../vm/sleep/build-sleep-tag';
 import { readTaggedArtifact } from '../../vm/storage/artifacts/read-tagged-artifact';
 
-async function setupTest() {
+async function setupTest(options: Pick<TestImpdOptions, 'frozenClockMs'> = {}) {
   const stack = new AsyncDisposableStack();
 
   onTestFinished(() => stack.disposeAsync());
 
-  const harness = await startTestImpd(stack, { env: readImpEnv() });
+  const harness = await startTestImpd(stack, { env: readImpEnv(), ...options });
 
   await harness.createTestImage('ubuntu');
 
@@ -81,7 +82,7 @@ test('it keeps the memory of a sleep as a sleep artifact of the imp, with its id
 });
 
 test('it keeps the sessions impd saw last, as detached, when the agent does not answer at the sleep', async () => {
-  const ctx = await setupTest();
+  const ctx = await setupTest({ frozenClockMs: 1_760_000_000_000 });
   const created = await ctx.client.imps.create({ name: 'dev' });
 
   const vsockPath = buildTestVmPaths(ctx.dataDir, created.id).vsockSocket;
@@ -108,20 +109,17 @@ test('it keeps the sessions impd saw last, as detached, when the agent does not 
 
   invariant(seen);
 
-  const listStartMs = ctx.now();
-
   await ctx.client.sessions.list({ name: 'dev' });
 
-  const listEndMs = ctx.now();
-
   agent.close();
+  ctx.advance(1000);
 
   await ctx.client.imps.sleep({ name: 'dev' });
 
   const meta = await readSleepMeta(ctx.db, created.id);
 
   expect(meta?.sessions).toStrictEqual([
-    { ...seen, attached: false, observedUnixMs: expect.toBeWithin(listStartMs, listEndMs + 1) },
+    { ...seen, attached: false, observedUnixMs: 1_760_000_000_000 },
   ]);
 });
 
