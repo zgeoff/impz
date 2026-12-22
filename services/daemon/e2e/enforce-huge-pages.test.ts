@@ -305,7 +305,8 @@ test.skipIf(!checkHostHasHugePagePool())(
     // 130 MiB leaves a 256 MiB guest low, and fits it without the grow
     const takerSum = await runShellInImp(
       taker,
-      'dd if=/dev/urandom of=/dev/shm/sentinel bs=1M count=130 2>/dev/null && sha256sum /dev/shm/sentinel',
+      'mkdir -p /mnt/fill && mount -t tmpfs -o size=200m tmpfs /mnt/fill && ' +
+        'dd if=/dev/urandom of=/mnt/fill/sentinel bs=1M count=130 2>/dev/null && sha256sum /mnt/fill/sentinel',
     );
 
     await waitFor(`${taker} to be refused a grow`, async () => {
@@ -318,7 +319,7 @@ test.skipIf(!checkHostHasHugePagePool())(
 
     const keptSums = await Promise.all([
       runShellInImp(giver, 'sha256sum /mnt/fill/keep'),
-      runShellInImp(taker, 'sha256sum /dev/shm/sentinel'),
+      runShellInImp(taker, 'sha256sum /mnt/fill/sentinel'),
     ]);
 
     await runShellInImp(giver, 'rm -f /mnt/fill/[0-9]*');
@@ -335,7 +336,7 @@ test.skipIf(!checkHostHasHugePagePool())(
 
     const grownSums = await Promise.all([
       runShellInImp(giver, 'sha256sum /mnt/fill/keep'),
-      runShellInImp(taker, 'sha256sum /dev/shm/sentinel'),
+      runShellInImp(taker, 'sha256sum /mnt/fill/sentinel'),
     ]);
 
     expect(awake.map((imp) => imp.state)).toStrictEqual(['running', 'running']);
