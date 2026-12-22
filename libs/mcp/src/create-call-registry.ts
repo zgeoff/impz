@@ -1,5 +1,6 @@
 import { INVALID_PARAMS, isJSONRPCRequest } from '@modelcontextprotocol/server';
 import type { JSONRPCErrorResponse, RequestId, Transport } from '@modelcontextprotocol/server';
+import { ignoreRejection } from '@zgeoff/std';
 import { TOOLS } from './tools/tools';
 
 interface Call {
@@ -112,7 +113,10 @@ export function createCallRegistry(): CallRegistry {
         // same id would replace.
         if (isJSONRPCRequest(message) && message.method === 'tools/call') {
           if (isRunning(message.id)) {
-            void inner.send(buildDuplicateError(message.id));
+            ignoreRejection(
+              inner.send(buildDuplicateError(message.id)),
+              'a client that hung up waits for no answer',
+            );
 
             return;
           }
