@@ -107,15 +107,14 @@ export function startGuestExec(options: Readonly<GuestExecOptions>): GuestExec {
     state.exited = true;
   };
 
-  // a handler that throws once the connection has ended is no broken handler: a wait on `closed`
-  // rejects then
+  // a wait on `closed` rejects when the connection ends, which is no broken handler
   const runHandler = async (): Promise<void> => {
     try {
       const exit = await options.handler(run);
 
       writeExit(exit);
     } catch (error) {
-      if (!closed.signal.aborted) {
+      if (!(closed.signal.aborted && isAbortError(error))) {
         options.reportError(error);
 
         end();
@@ -217,7 +216,10 @@ function createListeners<Value>(reportError: (error: unknown) => void) {
     send: (value: Value): void => {
       sent.push(value);
 
-      for (const listener of listeners) {
+      // a copy, because a listener added now has already had this value from `add`
+      const present = [...listeners];
+
+      for (const listener of present) {
         call(listener, value);
       }
     },
@@ -242,4 +244,8 @@ function readSize(request: Readonly<Request>): TestExecSize {
   const rows = request.rows ?? 0;
 
   return cols === 0 || rows === 0 ? DEFAULT_SIZE : { cols, rows };
+}
+
+function isAbortError(error: unknown): boolean {
+  return error instanceof Error && error.name === 'AbortError';
 }

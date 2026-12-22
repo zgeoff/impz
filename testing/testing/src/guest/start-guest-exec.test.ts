@@ -367,6 +367,99 @@ test('it ends the exec with no exit when the handler throws, and stop rejects wi
   await expect(impd.stop()).rejects.toThrow('broken handler');
 });
 
+test.each([
+  {
+    name: 'after it drops the exec',
+    handler: (run: TestExec) => {
+      run.drop();
+      throw new Error('broken handler');
+    },
+  },
+  {
+    name: 'in its cleanup once closed aborts',
+    handler: async (run: TestExec) => {
+      await once(run.closed, 'abort');
+
+      throw new Error('broken handler');
+    },
+  },
+])('it rejects stop with what a handler throws $name', async (row) => {
+  const ctx = await setupTest();
+
+  ctx.handler.current = row.handler;
+
+  await ctx.impd.seedImage('ubuntu');
+  await ctx.impd.client.imps.create({ name: 'box', image: 'ubuntu' });
+
+  const exec = await ctx.impd.client.openExec('box', ['true']);
+
+  await waitFor(() => {
+    expect(ctx.runs).toHaveLength(1);
+  });
+
+  exec.close();
+
+  await waitFor(() => {
+    expect(ctx.runs[0]?.closed.aborted).toBeTrue();
+  });
+
+  await expect(ctx.impd.stop()).rejects.toThrow('broken handler');
+});
+
+test('it stops cleanly when the end of an exec rejects a wait on closed', async () => {
+  const ctx = await setupTest();
+
+  ctx.handler.current = async (run) => {
+    await once(new EventTarget(), 'never', { signal: run.closed });
+
+    return { code: 0 };
+  };
+
+  await ctx.impd.seedImage('ubuntu');
+  await ctx.impd.client.imps.create({ name: 'box', image: 'ubuntu' });
+
+  const exec = await ctx.impd.client.openExec('box', ['sleep']);
+
+  await exec.started;
+
+  await expect(ctx.impd.stop()).toResolve();
+});
+
+test('it gives a signal once to a listener that a listener adds', async () => {
+  const ctx = await setupTest();
+
+  const added: number[] = [];
+
+  ctx.handler.current = (run) =>
+    new Promise((resolve) => {
+      run.onSignal(() => {
+        run.onSignal((signal) => {
+          added.push(signal);
+        });
+
+        // a later turn, after every listener of this signal ran
+        queueMicrotask(() => {
+          resolve({ code: 0 });
+        });
+      });
+
+      run.stdout.write('ready');
+    });
+
+  await ctx.impd.seedImage('ubuntu');
+  await ctx.impd.client.imps.create({ name: 'box', image: 'ubuntu' });
+
+  const exec = await ctx.impd.client.openExec('box', ['serve']);
+
+  await exec.stdout.getReader().read();
+
+  exec.sendSignal('SIGTERM');
+
+  await exec.exit;
+
+  expect(added).toStrictEqual([15]);
+});
+
 test('it stops while a handler never settles', async () => {
   const ctx = await setupTest();
 
