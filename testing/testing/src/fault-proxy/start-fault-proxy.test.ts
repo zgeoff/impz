@@ -504,24 +504,38 @@ test('it keeps a stalled path pending until its signal aborts', async () => {
   await expect(request).rejects.toThrow('timed out');
 });
 
-test('it answers a WebSocket upgrade with a fault on its path', async () => {
+test('it answers one WebSocket upgrade with a fault on its path and lets the next open', async () => {
   const ctx = await setupTest();
 
-  ctx.impd.fail('/exec', { status: 503, body: 'no' });
+  ctx.impd.fail('/exec', { status: 503, body: 'no' }, { times: 1 });
 
-  const socket = new WebSocket(`${ctx.impd.url.replace('http', 'ws')}/exec`);
-
-  const closed = Promise.withResolvers<number>();
-
-  socket.addEventListener('close', (event) => {
-    closed.resolve(event.code);
+  const refused = new WebSocket(`${ctx.impd.url.replace('http', 'ws')}/exec`, {
+    headers: { authorization: `Bearer ${TEST_TOKEN}` },
   });
 
-  const code = await closed.promise;
+  const events: string[] = [];
+  const closed = Promise.withResolvers<void>();
 
-  // a handshake that fails closes with no close frame of its own
-  expect(code).not.toBe(1000);
-  expect(ctx.impd.requests.at(-1)).toMatchObject({ method: 'GET', path: '/exec' });
+  refused.addEventListener('open', () => {
+    events.push('open');
+    closed.resolve();
+  });
+
+  refused.addEventListener('close', () => {
+    events.push('close');
+    closed.resolve();
+  });
+
+  await closed.promise;
+
+  const next = await ctx.openSocket('/exec');
+
+  onTestFinished(() => {
+    next.socket.close();
+  });
+
+  expect(events).toStrictEqual(['close']);
+  expect(next.socket.readyState).toBe(WebSocket.OPEN);
 });
 
 test('it lists each request with its method, path, token and body', async () => {
