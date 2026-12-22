@@ -185,6 +185,22 @@ test('it lists the stubbed digest of an image whose reference pins an index', as
   expect(image).toMatchObject({ ref, digest: ctx.digest });
 });
 
+test.each([
+  { name: 'the same reference', ref: `registry.example/tools@sha256:${'b'.repeat(64)}` },
+  { name: 'a tag at that digest', ref: 'registry.example/tools:1' },
+])('it lists a later stub of $name over an earlier index', async (row) => {
+  const ctx = await setupTest();
+
+  const digest = `sha256:${'b'.repeat(64)}`;
+
+  ctx.impd.stubImage(`registry.example/tools@${digest}`, { digest: ctx.digest });
+  ctx.impd.stubImage(row.ref, { digest });
+
+  const image = await ctx.impd.client.images.add({ name: 'tools', ref: row.ref });
+
+  expect(image.digest).toBe(digest);
+});
+
 test('it fails an unstubbed add from a stream on a fresh impd as a missing image', async () => {
   const ctx = await setupTest();
 

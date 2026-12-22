@@ -107,6 +107,9 @@ export function createStubImageRegistry(): StubImageRegistry {
           schemaVersion: 2,
           manifests: [{ digest: image.digest, platform: { os: 'linux', architecture: 'amd64' } }],
         });
+      } else {
+        // an earlier stub may have made this digest an index
+        Reflect.deleteProperty(manifests, `${repository}@${image.digest}`);
       }
     },
   };
