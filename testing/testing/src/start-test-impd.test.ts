@@ -96,10 +96,12 @@ test('it leaves no builder imp, and an imp that ran before the add still runs', 
   expect(imps.map((imp) => [imp.name, imp.state])).toStrictEqual([['box', 'running']]);
 });
 
-test('it lists no builder image before a test stubs or adds one', async () => {
+test('it lists no builder image before an add needs one, stubbed or not', async () => {
   const ctx = await setupTest();
 
   await ctx.impd.seedImage('ubuntu');
+
+  ctx.impd.stubImage('registry.example/tools:1', { digest: ctx.digest });
 
   const images = await ctx.impd.client.images.list();
 
@@ -181,4 +183,69 @@ test('it lists the stubbed digest of an image whose reference pins an index', as
   const image = await ctx.impd.client.images.add({ name: 'tools', ref });
 
   expect(image).toMatchObject({ ref, digest: ctx.digest });
+});
+
+test('it fails an unstubbed add from a stream on a fresh impd as a missing image', async () => {
+  const ctx = await setupTest();
+
+  const stream = await ctx.impd.client.images.addStream({
+    name: 'none',
+    ref: 'registry.example/none:1',
+  });
+
+  await expect(Array.fromAsync(stream)).rejects.toThrow(
+    'manifest for registry.example/none:1 not found',
+  );
+});
+
+test('it fails an unstubbed add past the proxy on a fresh impd as a missing image', async () => {
+  const ctx = await setupTest();
+
+  const direct = createImpClient({ url: ctx.impd.impdUrl, token: TEST_TOKEN });
+  const adding = direct.images.add({ name: 'none', ref: 'registry.example/none:1' });
+
+  await expect(adding).rejects.toThrow('manifest for registry.example/none:1 not found');
+});
+
+test('it adds again past the proxy after a test deleted the builder image', async () => {
+  const ctx = await setupTest();
+
+  const direct = createImpClient({ url: ctx.impd.impdUrl, token: TEST_TOKEN });
+
+  ctx.impd.stubImage('registry.example/tools:1', { digest: ctx.digest });
+
+  await direct.images.add({ name: 'tools', ref: 'registry.example/tools:1' });
+  await direct.images.delete({ name: 'tools' });
+  await direct.images.delete({ name: 'imp-builder' });
+
+  const image = await direct.images.add({ name: 'tools', ref: 'registry.example/tools:1' });
+
+  expect(image.digest).toBe(ctx.digest);
+});
+
+test('it adds a template with no builder image', async () => {
+  const ctx = await setupTest();
+
+  await ctx.impd.seedImage('ubuntu');
+  await ctx.impd.client.imps.create({ name: 'box', image: 'ubuntu' });
+  await ctx.impd.client.images.add({ name: 'template', imp: 'box' });
+
+  const images = await ctx.impd.client.images.list();
+
+  expect(images.map((image) => image.name).toSorted()).toStrictEqual(['template', 'ubuntu']);
+});
+
+test('it refuses an add with no builder image', async () => {
+  const ctx = await setupTest();
+
+  const adding = ctx.impd.client.images.add({
+    name: 'imp-builder',
+    ref: 'registry.example/tools:1',
+  });
+
+  await expect(adding).rejects.toThrow("the image name imp-builder is impd's");
+
+  const images = await ctx.impd.client.images.list();
+
+  expect(images).toStrictEqual([]);
 });

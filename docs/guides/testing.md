@@ -75,7 +75,7 @@ await impd.client.imps.create({ name: 'worker', image: 'tools', diskMib: 4096 })
   fail.
 - An added image has a filesystem of at least 4 GiB, so give its imps a disk that size. An image
   from `seedImage` is small.
-- After the first `stubImage` or add, `images.list` also shows impd's builder image, `imp-builder`.
+- After the first add, `images.list` also shows impd's builder image, `imp-builder`.
 
 An add runs `tar`, `truncate`, `cp` and `mkfs.ext4` on your machine. `mkfs.ext4` must come from
 e2fsprogs 1.47.1 or later, built with libarchive. The `ubuntu-latest` GitHub runner has 1.47.0, so

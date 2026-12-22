@@ -33,7 +33,6 @@ export async function startTestImpd(options: TestImpdOptions = {}): Promise<Test
 
     const proxy = await startFaultProxy(stack, {
       impdUrl: harness.url,
-      prepareImageAdd: harness.seedBuilderImage,
       ...(options.version !== undefined && { version: options.version }),
       ...(options.features !== undefined && { features: options.features }),
       ...(options.isEgressEnforced !== undefined && {

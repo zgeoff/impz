@@ -33,6 +33,7 @@
     "./host/platform/db/open-database": "./src/platform/db/open-database.ts",
     "./host/platform/db/read-names": "./src/platform/db/read-names.ts",
     "./host/platform/db/run-migrations": "./src/platform/db/run-migrations.ts",
+    "./host/platform/process/command-runner": "./src/platform/process/command-runner.ts",
     "./host/platform/process/get-impd-logger": "./src/platform/process/get-impd-logger.ts",
     "./host/platform/process/read-host-load": "./src/platform/process/read-host-load.ts",
     "./host/platform/process/read-text": "./src/platform/process/read-text.ts",

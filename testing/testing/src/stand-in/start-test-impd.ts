@@ -14,13 +14,12 @@ import { TunnelRefusedError } from '@impz/daemon/host/host-net/net/resolve-tunne
 import { createImpd } from '@impz/daemon/host/impd/create-impd';
 import type { Impd } from '@impz/daemon/host/impd/create-impd';
 import type { ImpdBoundaries } from '@impz/daemon/host/impd/impd-deps';
-import { BUILDER_IMAGE } from '@impz/daemon/host/imps/images/builders/create-builders';
 import {
   NO_KERNEL_OOPS,
   createKernelOopsWatch,
 } from '@impz/daemon/host/imps/imps/kernel-oops-watch';
 import type { OAuthFetch } from '@impz/daemon/host/network/broker/secrets/read-answer';
-import { createImage, readImageByName } from '@impz/daemon/host/platform/db/create-image';
+import { createImage } from '@impz/daemon/host/platform/db/create-image';
 import type { ImageRecord } from '@impz/daemon/host/platform/db/create-image';
 import { readImpById } from '@impz/daemon/host/platform/db/list-imps';
 import type { ImpDatabase } from '@impz/daemon/host/platform/db/open-database';
@@ -54,7 +53,6 @@ import { createStreamRunner, runCommand, runStreamed } from '@impz/process-bun';
 import { createORPCClient } from '@orpc/client';
 import { RPCLink } from '@orpc/client/fetch';
 import type { RouterContractClient } from '@orpc/contract';
-import { ignoreRejection } from '@zgeoff/std';
 import { createFakeClock } from '@zgeoff/testing/clock';
 import { claimFreePorts } from '@zgeoff/testing/process';
 import { $ } from 'bun';
@@ -62,7 +60,6 @@ import invariant from 'tiny-invariant';
 import { TEST_TOKEN } from '../test-token';
 import { buildImpsWithResolvedImages } from './build-imps-with-resolved-images';
 import type { SeedImps } from './build-imps-with-resolved-images';
-import { createBuilderImage } from './images/create-builder-image';
 import { createStubImageRegistry } from './images/create-stub-image-registry';
 import { readNoTailscale } from './network/read-no-tailscale';
 import { buildStubTickerTimer } from './platform/build-stub-ticker-timer';
@@ -137,7 +134,8 @@ export interface TestImpdOptions {
   readonly openDatabase?: (now: () => number) => Promise<ImpDatabase>;
   readonly boundaries?: Partial<ImpdBoundaries>;
 
-  // answers the builders' Docker from a registry that `stubImage` fills, so an image add succeeds
+  // answers the builders' Docker from a registry that `stubImage` fills, and impd's fetch of its
+  // builder image, so an image add succeeds
   readonly hasStubRegistry?: boolean;
 }
 
@@ -371,6 +369,12 @@ export async function startTestImpd(
 
   const cgroups = options.cgroups ?? createCpuCgroups({ root: '/nonexistent' });
   const extra = options.boundaries ?? {};
+
+  const commands = {
+    runCommand: extra.runCommand ?? runCommand,
+    runStreamed: extra.runStreamed ?? runStreamed,
+  };
+
   const procRoot = options.procRoot;
   const findPid = (handle: VmHandle): number | null => fake.findPid(handle.vmId);
 
@@ -508,8 +512,7 @@ export async function startTestImpd(
       fetch: extra.fetch ?? fetch,
 
       // the real subprocess adapter, because the stand-ins run real commands unless a test passes its own
-      runCommand: extra.runCommand ?? runCommand,
-      runStreamed: extra.runStreamed ?? runStreamed,
+      ...(registry?.buildFetchRunners(commands) ?? commands),
       createStreamRunner: extra.createStreamRunner ?? createStreamRunner,
 
       // Bun's own spawn, because the stand-ins start real stub programs unless a test passes its own
@@ -770,37 +773,14 @@ export async function startTestImpd(
     return imp === undefined || imp.kind === 'builder' ? null : imp.name;
   };
 
-  const builderImage: { seeding: Promise<void> | null } = { seeding: null };
-
-  const writeMissingBuilderImage = async (): Promise<void> => {
-    const held = await readImageByName(db, BUILDER_IMAGE);
-
-    if (held === undefined) {
-      await createBuilderImage({ db, dataDir, ref: settings.config.build.image });
-    }
-
-    builderImage.seeding = null;
-  };
-
-  // the builder image that impd would fetch with oci-fetch at an add; a test may have deleted it
-  // since the last one
-  const seedBuilderImage = (): Promise<void> => {
-    builderImage.seeding ??= writeMissingBuilderImage();
-
-    return builderImage.seeding;
-  };
-
   return {
     readGuestImpName,
-    seedBuilderImage,
 
-    // says what the registry holds, and seeds the builder that pulls it
+    // says what the registry holds
     stubImage: (ref: string, image: Readonly<{ digest: string }>): void => {
       invariant(registry !== null, 'stubImage needs hasStubRegistry');
 
       registry.stubImage(ref, image);
-
-      ignoreRejection(seedBuilderImage(), 'the add that needs the builder reads the failure');
     },
     get config(): Config {
       return settings.config;

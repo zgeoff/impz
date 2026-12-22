@@ -3,9 +3,18 @@ import {
   formatFamiliarRepository,
   parseImageReference,
 } from '@impz/daemon/host/imps/docker-contract/parse-image-reference';
+import type {
+  CommandRunner,
+  StreamedRunner,
+} from '@impz/daemon/host/platform/process/command-runner';
 import type { AgentExecRequest, ExecStream } from '@impz/daemon/host/vm/agent-client/exec-stream';
 import { buildStubImageBuilder } from './build-stub-image-builder';
 import type { StubBuilderImage } from './build-stub-image-builder';
+
+export interface FetchRunners {
+  readonly runCommand: CommandRunner;
+  readonly runStreamed: StreamedRunner;
+}
 
 export interface StubImageRegistry {
   // says what the registry holds under the reference
@@ -13,9 +22,13 @@ export interface StubImageRegistry {
 
   // the builder imp's exec, as its Docker answers the commands of an add
   readonly openBuilderExec: (request: AgentExecRequest) => Promise<ExecStream>;
+
+  // the runners, with oci-fetch's reads of the builder image answered in place of the host's
+  readonly buildFetchRunners: (runners: Readonly<FetchRunners>) => FetchRunners;
 }
 
 const DIGEST_PATTERN = /^sha256:[a-f0-9]{64}$/v;
+const BUILDER_DIGEST = `sha256:${new Bun.CryptoHasher('sha256').update('the builder image of a test impd').digest('hex')}`;
 
 // the two zero blocks that end an archive, padded to tar's record size: an empty root filesystem
 const EMPTY_TAR_BYTES = 10_240;
@@ -48,6 +61,25 @@ export function createStubImageRegistry(): StubImageRegistry {
 
   return {
     openBuilderExec: builder.guest.open,
+    buildFetchRunners: (runners) => ({
+      runCommand: (argv, options) =>
+        argv[0] === 'oci-fetch' && argv[1] === 'config'
+          ? Promise.resolve({
+              exitCode: 0,
+              stdout: JSON.stringify({ digest: BUILDER_DIGEST, config: {} }),
+              stderr: '',
+            })
+          : runners.runCommand(argv, options),
+      runStreamed: async (argv, onStdout, signal) => {
+        if (argv[0] !== 'oci-fetch' || argv[1] !== 'export') {
+          return runners.runStreamed(argv, onStdout, signal);
+        }
+
+        await onStdout(new Uint8Array(EMPTY_TAR_BYTES));
+
+        return { exitCode: 0, stdout: '', stderr: '' };
+      },
+    }),
     stubImage: (ref, image) => {
       if (!ImageRefSchema.safeParse(ref).success) {
         throw new Error(`stubImage: ${JSON.stringify(ref)} is no image reference`);

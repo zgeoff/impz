@@ -1,7 +1,7 @@
-import { createBuilderImage } from '@impz/testing/stand-in/images/create-builder-image';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import type { AgentExecRequest, ExecStream } from '../../vm/agent-client/exec-stream';
+import { createBuilderImage } from './create-builder-image';
 
 interface StubBuilderGuest {
   readonly guest: { readonly open: (request: AgentExecRequest) => Promise<ExecStream> };

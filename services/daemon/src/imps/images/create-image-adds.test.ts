@@ -8,7 +8,6 @@ import { buildStubAnswerQueue } from '@impz/shared/test-utils/build-stub-answer-
 import { readImpEnv } from '@impz/shared/test-utils/read-imp-env';
 import type { StubAnswer } from '@impz/testing/stand-in/images/build-stub-guest';
 import { buildStubImageBuilder } from '@impz/testing/stand-in/images/build-stub-image-builder';
-import { createBuilderImage } from '@impz/testing/stand-in/images/create-builder-image';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { updateEnv, waitFor } from '@zgeoff/testing';
 import { loadConfig } from '../../config';
@@ -18,6 +17,7 @@ import { buildCredentialGoneError } from '../../platform/errors/build-credential
 import { runChecked } from '../../platform/process/run-checked';
 import { startRealTimer } from '../../platform/process/start-real-timer';
 import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
+import { createBuilderImage } from '../../test-utils/imps/create-builder-image';
 import { createFilesTar } from '../../test-utils/imps/create-files-tar';
 import { createStubDockerCli } from '../../test-utils/imps/create-stub-docker-cli';
 import { createStubImageMkfs } from '../../test-utils/imps/create-stub-image-mkfs';

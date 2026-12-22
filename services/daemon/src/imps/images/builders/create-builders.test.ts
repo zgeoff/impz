@@ -12,7 +12,6 @@ import {
   STUB_BUILDER_CONTAINER,
   buildStubImageBuilder,
 } from '@impz/testing/stand-in/images/build-stub-image-builder';
-import { createBuilderImage } from '@impz/testing/stand-in/images/create-builder-image';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { waitFor } from '@zgeoff/testing';
 import { createFakeClock } from '@zgeoff/testing/clock';
@@ -21,6 +20,7 @@ import { createImage } from '../../../platform/db/create-image';
 import { listImps, readImpByName } from '../../../platform/db/list-imps';
 import { startRealTimer } from '../../../platform/process/start-real-timer';
 import { buildMockNewImage } from '../../../test-utils/imps/build-mock-new-image';
+import { createBuilderImage } from '../../../test-utils/imps/create-builder-image';
 import { makeStubEngineAnswer } from '../../../test-utils/imps/make-stub-engine-answer';
 import { captureImpdLogs } from '../../../test-utils/platform/capture-impd-logs';
 import { makeStubCommandAnswer } from '../../../test-utils/vm/make-stub-command-answer';
