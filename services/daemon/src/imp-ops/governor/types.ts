@@ -18,7 +18,7 @@ export interface AwakeImp {
   readonly hugePagesMib: number;
 }
 
-export type WhenShort = 'giveUp' | 'sleepAll';
+type WhenShort = 'giveUp' | 'sleepAll';
 
 export interface MakeRoomOptions {
   readonly excludeId: string | null;
