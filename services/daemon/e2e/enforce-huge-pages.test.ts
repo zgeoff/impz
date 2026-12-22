@@ -367,11 +367,11 @@ test.skipIf(!checkHostHasHugePagePool())(
   },
 );
 
-// Each imp grows one step, and the two spend the pool of 1024 MiB. The marker is the one that a
-// snapshot that failed late leaves, on which a VM with a dirty page log takes a full snapshot: a full
-// one here would need pages for the 256 MiB that each imp never plugged.
+// Each imp grows one step, and the two spend the pool of 1024 MiB. Then the first gets the marker that
+// a snapshot that failed late leaves, on which a VM with a dirty page log takes a full snapshot, and
+// the second loses the memory it woke from, so its snapshot is a full one.
 test.skipIf(!checkHostHasHugePagePool())(
-  'it sleeps grown imps that have spent the pool, on their first sleep and after a snapshot that failed',
+  'it sleeps grown imps that have spent the pool, on their first sleep, after a snapshot that failed and with no memory to build on',
   async () => {
     const ctx = await setupTest();
 
@@ -421,16 +421,20 @@ test.skipIf(!checkHostHasHugePagePool())(
 
     const wokenCaps = await Promise.all(imps.map((imp) => readPoolCap(imp)));
 
-    for (const imp of imps) {
-      const marked = await runInContainer([
-        'sh',
-        '-c',
-        `artifact=$(ls -l /proc/$(cat /var/lib/imp/imps/${imp.id}/run/uffd.pid)/fd/3 | sed -n 's|.*/artifacts/\\([^/]*\\)/.*|\\1|p') && ` +
-          `[ -n "$artifact" ] && printf %s "$artifact" > /var/lib/imp/imps/${imp.id}/snapshot/mem.base-lost`,
-      ]);
+    const [failed, baseless] = imps;
 
-      expect(marked).toMatchObject({ exitCode: 0 });
-    }
+    const marked = await runInContainer([
+      'sh',
+      '-c',
+      `artifact=$(readlink /proc/$(cat /var/lib/imp/imps/${failed?.id ?? ''}/run/uffd.pid)/fd/3 | sed -n 's|.*/artifacts/\\([^/]*\\)/.*|\\1|p') && ` +
+        `[ -n "$artifact" ] && printf %s "$artifact" > /var/lib/imp/imps/${failed?.id ?? ''}/snapshot/mem.base-lost`,
+    ]);
+
+    const removed = await runInContainer([
+      'sh',
+      '-c',
+      `rm "$(readlink /proc/$(cat /var/lib/imp/imps/${baseless?.id ?? ''}/run/uffd.pid)/fd/3)"`,
+    ]);
 
     for (const name of names) {
       await runImp('sleep', name);
@@ -449,10 +453,18 @@ test.skipIf(!checkHostHasHugePagePool())(
     expect(spentCaps.map((cap) => cap.limitMib)).toStrictEqual([512, 512]);
     expect(wokenCaps.map((cap) => cap.limitMib)).toStrictEqual([512, 512]);
     expect(keptSums).toStrictEqual(filledSums);
+
+    expect({ marked: marked.exitCode, removed: removed.exitCode }).toStrictEqual({
+      marked: 0,
+      removed: 0,
+    });
+
     expect(sleeps).toHaveLength(4);
 
-    // a diff over the memory that the guest woke from starts with a copy of it
-    expect(sleeps.filter((line) => line.includes('copyBase'))).toHaveLength(2);
+    // of the two later sleeps, only the first imp's copied the memory it woke from
+    expect(sleeps.filter((line) => line.includes('copyBase'))).toStrictEqual([
+      expect.toInclude(`${ctx.prefix}full-a`),
+    ]);
   },
 );
 
