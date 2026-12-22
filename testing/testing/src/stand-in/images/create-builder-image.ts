@@ -1,3 +1,5 @@
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { dirname } from 'node:path';
 import { BUILDER_IMAGE } from '@impz/daemon/host/imps/images/builders/create-builders';
 import { createImage } from '@impz/daemon/host/platform/db/create-image';
 import type { ImageRecord } from '@impz/daemon/host/platform/db/create-image';
@@ -10,11 +12,14 @@ interface BuilderImageOptions {
   readonly ref: string;
 }
 
-export async function createBuilderImage(options: BuilderImageOptions): Promise<ImageRecord> {
+export function createBuilderImage(options: BuilderImageOptions): Promise<ImageRecord> {
   const rootfs = 'rootfs';
   const digest = `sha256:${new Bun.CryptoHasher('sha256').update(rootfs).digest('hex')}`;
+  const path = buildImagePaths(options.dataDir, digest).rootfs;
 
-  await Bun.write(buildImagePaths(options.dataDir, digest).rootfs, rootfs);
+  // written at once, so the row is in place before impd can read a request sent after this call
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, rootfs);
 
   return createImage(options.db, {
     name: BUILDER_IMAGE,

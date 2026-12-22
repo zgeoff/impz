@@ -43,11 +43,6 @@ test('it fails the pull of a reference that no test stubbed as a missing manifes
 test.each([
   { ref: '-x', digest: `sha256:${'a'.repeat(64)}`, message: 'is no image reference' },
   { ref: 'tools:1', digest: 'sha256:short', message: 'must be sha256: and 64 hex characters' },
-  {
-    ref: `tools@sha256:${'a'.repeat(64)}`,
-    digest: `sha256:${'b'.repeat(64)}`,
-    message: 'names another digest',
-  },
 ])('it refuses to stub $ref at $digest', (row) => {
   const registry = setupTest();
 

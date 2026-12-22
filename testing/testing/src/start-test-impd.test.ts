@@ -1,6 +1,7 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { createImpClient } from '@impz/client';
 import { startTestImpd } from './start-test-impd';
+import { TEST_TOKEN } from './test-token';
 
 // an impd whose guest records each command, with an imp named box from a seeded image
 async function setupTest() {
@@ -132,4 +133,45 @@ test('it refuses an add from a token that may not add images', async () => {
   const adding = reader.images.add({ name: 'tools', ref: 'registry.example/tools:1' });
 
   await expect(adding).rejects.toMatchObject({ code: 'FORBIDDEN' });
+});
+
+test('it adds a stubbed image through impd’s own API, past the proxy', async () => {
+  const ctx = await setupTest();
+
+  ctx.impd.stubImage('registry.example/tools:1', { digest: ctx.digest });
+
+  const direct = createImpClient({ url: ctx.impd.impdUrl, token: TEST_TOKEN });
+
+  const image = await direct.images.add({ name: 'tools', ref: 'registry.example/tools:1' });
+
+  expect(image.digest).toBe(ctx.digest);
+});
+
+test('it adds again after a test deleted every image, the builder’s too', async () => {
+  const ctx = await setupTest();
+
+  ctx.impd.stubImage('registry.example/tools:1', { digest: ctx.digest });
+
+  await ctx.impd.client.images.add({ name: 'tools', ref: 'registry.example/tools:1' });
+  await ctx.impd.client.images.delete({ name: 'tools' });
+  await ctx.impd.client.images.delete({ name: 'imp-builder' });
+
+  const image = await ctx.impd.client.images.add({
+    name: 'tools',
+    ref: 'registry.example/tools:1',
+  });
+
+  expect(image.digest).toBe(ctx.digest);
+});
+
+test('it lists the stubbed digest of an image whose reference pins an index', async () => {
+  const ctx = await setupTest();
+
+  const ref = `registry.example/tools@sha256:${'b'.repeat(64)}`;
+
+  ctx.impd.stubImage(ref, { digest: ctx.digest });
+
+  const image = await ctx.impd.client.images.add({ name: 'tools', ref });
+
+  expect(image).toMatchObject({ ref, digest: ctx.digest });
 });

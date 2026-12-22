@@ -14,12 +14,13 @@ import { TunnelRefusedError } from '@impz/daemon/host/host-net/net/resolve-tunne
 import { createImpd } from '@impz/daemon/host/impd/create-impd';
 import type { Impd } from '@impz/daemon/host/impd/create-impd';
 import type { ImpdBoundaries } from '@impz/daemon/host/impd/impd-deps';
+import { BUILDER_IMAGE } from '@impz/daemon/host/imps/images/builders/create-builders';
 import {
   NO_KERNEL_OOPS,
   createKernelOopsWatch,
 } from '@impz/daemon/host/imps/imps/kernel-oops-watch';
 import type { OAuthFetch } from '@impz/daemon/host/network/broker/secrets/read-answer';
-import { createImage } from '@impz/daemon/host/platform/db/create-image';
+import { createImage, readImageByName } from '@impz/daemon/host/platform/db/create-image';
 import type { ImageRecord } from '@impz/daemon/host/platform/db/create-image';
 import { readImpById } from '@impz/daemon/host/platform/db/list-imps';
 import type { ImpDatabase } from '@impz/daemon/host/platform/db/open-database';
@@ -769,13 +770,24 @@ export async function startTestImpd(
     return imp === undefined || imp.kind === 'builder' ? null : imp.name;
   };
 
-  const builderImage: { seeded: Promise<unknown> | null } = { seeded: null };
+  const builderImage: { seeding: Promise<void> | null } = { seeding: null };
 
-  // the builder image that impd would fetch with oci-fetch at the first add
-  const seedBuilderImage = async (): Promise<void> => {
-    builderImage.seeded ??= createBuilderImage({ db, dataDir, ref: settings.config.build.image });
+  const writeMissingBuilderImage = async (): Promise<void> => {
+    const held = await readImageByName(db, BUILDER_IMAGE);
 
-    await builderImage.seeded;
+    if (held === undefined) {
+      await createBuilderImage({ db, dataDir, ref: settings.config.build.image });
+    }
+
+    builderImage.seeding = null;
+  };
+
+  // the builder image that impd would fetch with oci-fetch at an add; a test may have deleted it
+  // since the last one
+  const seedBuilderImage = (): Promise<void> => {
+    builderImage.seeding ??= writeMissingBuilderImage();
+
+    return builderImage.seeding;
   };
 
   return {

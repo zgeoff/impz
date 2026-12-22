@@ -24,6 +24,7 @@ const EMPTY_TAR_BYTES = 10_240;
 // fails as Docker's own pull of a missing image does.
 export function createStubImageRegistry(): StubImageRegistry {
   const images: Record<string, StubBuilderImage> = {};
+  const manifests: Record<string, string> = {};
 
   const builder = buildStubImageBuilder({
     exported: [new Uint8Array(EMPTY_TAR_BYTES)],
@@ -31,6 +32,7 @@ export function createStubImageRegistry(): StubImageRegistry {
     // unread, because every image the builder holds is in `images`
     repoDigest: '',
     images,
+    manifests,
     onPull: (run) => {
       const ref = run.argv.at(-1) ?? '';
 
@@ -57,18 +59,23 @@ export function createStubImageRegistry(): StubImageRegistry {
 
       const parsed = parseImageReference(ref);
 
-      // a reference with a digest names its image by it, whatever a registry would say
-      if (parsed.digest !== null && parsed.digest !== image.digest) {
-        throw new Error(`stubImage: ${ref} names another digest than ${image.digest}`);
-      }
-
       // impd pulls a reference with no tag and no digest at `latest`
       const pulled = parsed.tag === null && parsed.digest === null ? `${ref}:latest` : ref;
+      const repository = formatFamiliarRepository(parsed);
 
       images[pulled] = {
         Id: `sha256:${new Bun.CryptoHasher('sha256').update(pulled).digest('hex')}`,
-        RepoDigests: [`${formatFamiliarRepository(parsed)}@${image.digest}`],
+        RepoDigests: [`${repository}@${parsed.digest ?? image.digest}`],
       };
+
+      // a digest in the reference that differs from the image's names an index, and impd takes its
+      // digest from the index's manifest for the platform
+      if (parsed.digest !== null && parsed.digest !== image.digest) {
+        manifests[`${repository}@${parsed.digest}`] = JSON.stringify({
+          schemaVersion: 2,
+          manifests: [{ digest: image.digest, platform: { os: 'linux', architecture: 'amd64' } }],
+        });
+      }
     },
   };
 }
