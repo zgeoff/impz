@@ -19,13 +19,16 @@ import {
   updateImpAddress,
 } from '../../platform/db/list-imps';
 import { listSlotLeases } from '../../platform/db/list-slot-leases';
+import type { ImpDatabase } from '../../platform/db/open-database';
 import { updateImpState } from '../../platform/db/update-imp-state';
+import { withImpTransaction } from '../../platform/db/with-imp-transaction';
 import { stopPid } from '../../platform/process/read-stat-fields';
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
 import { createTestImpdPool } from '../../test-utils/imps/create-test-impd-pool';
 import { getStubPid } from '../../test-utils/imps/get-stub-pid';
 import { readBrokenInvariants } from '../../test-utils/imps/read-broken-invariants';
 import { waitForOutcome } from '../../test-utils/imps/wait-for-outcome';
+import { buildOperationKiller } from '../../test-utils/platform/build-operation-killer';
 import { probeProcessRunning } from '../../test-utils/platform/probe-process-running';
 import { runWithStack } from '../../test-utils/platform/run-with-stack';
 import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
@@ -37,10 +40,18 @@ import {
   removeUffdFiles,
   startUffdHandler,
 } from '../../vm/backends/firecracker/start-uffd-handler';
+import { buildSleepTag } from '../../vm/sleep/build-sleep-tag';
 import { readVmIdentity } from '../../vm/sleep/vm-identity';
+import { readTaggedArtifact } from '../../vm/storage/artifacts/read-tagged-artifact';
+import { writeTag } from '../../vm/storage/artifacts/write-tag';
 import type { ImpVmPaths } from '../../vm/storage/vm-paths';
 
-async function setupTest(options: { readonly runNft?: (script: string) => Promise<void> } = {}) {
+async function setupTest(
+  options: {
+    readonly runNft?: (script: string) => Promise<void>;
+    readonly wrapDatabase?: (db: ImpDatabase) => ImpDatabase;
+  } = {},
+) {
   const stack = new AsyncDisposableStack();
 
   onTestFinished(() => stack.disposeAsync());
@@ -54,6 +65,7 @@ async function setupTest(options: { readonly runNft?: (script: string) => Promis
   const harness = await startTestImpd(stack, {
     env: readImpEnv(),
     ...(options.runNft !== undefined && { runNft: options.runNft }),
+    ...(options.wrapDatabase !== undefined && { wrapDatabase: options.wrapDatabase }),
     readHugePagePool: () => ({ ...hugePool }),
     boundaries: { imps: { probeTransparentHugePages: () => kernel.hasTransparentHugePages } },
   });
@@ -2556,4 +2568,85 @@ test('it boots an elastic imp outside the priority patterns off the pool when it
   await ctx.client.imps.create({ name: 'agent', memoryMib: 256, maxMemoryMib: 1024 });
 
   expect(ctx.fake.bootPlans.map((plan) => plan.hugePages)).toStrictEqual(['Transparent']);
+});
+
+test('it keeps an elastic pool imp asleep with its memory when the pool is short for a wake that a restart cut before its resume', async () => {
+  updateEnv('IMP_HUGE_PAGES', '2M');
+  updateEnv('IMP_ELASTIC_POOL_PAGES', 'on');
+
+  // the sleep tags the imp's memory, and the resume step's start takes the tag off
+  const killer = buildOperationKiller({
+    stopAt: 2,
+    moment: 'after-commit',
+    table: 'artifact_tags',
+  });
+
+  const ctx = await setupTest({ wrapDatabase: killer.wrap });
+
+  Object.assign(ctx.hugePool, { totalMib: 512, freeMib: 512 });
+
+  await ctx.createTestImage('ubuntu');
+
+  const created = await ctx.client.imps.create({ name: 'dev', memoryMib: 256, maxMemoryMib: 512 });
+
+  await ctx.client.imps.sleep({ name: 'dev' });
+
+  void Promise.allSettled([ctx.client.imps.wake({ name: 'dev' })]);
+
+  await killer.stopped;
+
+  ctx.hugePool.freeMib = 384;
+
+  await ctx.restartImpd();
+
+  const imp = await readImpByName(ctx.db, 'dev');
+  const sleptMeta = await readSleepMeta(ctx.db, created.id);
+
+  expect(imp?.state).toBe('sleeping');
+  expect(sleptMeta).not.toBeNull();
+
+  ctx.hugePool.freeMib = 512;
+
+  await ctx.client.imps.wake({ name: 'dev' });
+
+  expect(ctx.fake.bootPlans).toHaveLength(1);
+});
+
+test('it takes the memory off its tag again when a replayed wake resumes a guest whose tag a cut refusal put back', async () => {
+  updateEnv('IMP_HUGE_PAGES', '2M');
+  updateEnv('IMP_ELASTIC_POOL_PAGES', 'on');
+
+  const killer = buildOperationKiller({
+    stopAt: 2,
+    moment: 'after-commit',
+    table: 'artifact_tags',
+  });
+
+  const ctx = await setupTest({ wrapDatabase: killer.wrap });
+
+  Object.assign(ctx.hugePool, { totalMib: 512, freeMib: 512 });
+
+  await ctx.createTestImage('ubuntu');
+
+  const created = await ctx.client.imps.create({ name: 'dev', memoryMib: 256, maxMemoryMib: 512 });
+
+  await ctx.client.imps.sleep({ name: 'dev' });
+
+  const slept = await readTaggedArtifact(ctx.db, buildSleepTag(created.id));
+
+  invariant(slept);
+  void Promise.allSettled([ctx.client.imps.wake({ name: 'dev' })]);
+
+  await killer.stopped;
+
+  // what an impd leaves that dies after a refused replay put the tag back, before the step failed
+  await withImpTransaction(ctx.db, (trx) => writeTag(trx, slept.id, buildSleepTag(created.id)));
+
+  await ctx.restartImpd();
+
+  const imp = await readImpByName(ctx.db, 'dev');
+  const tagged = await readTaggedArtifact(ctx.db, buildSleepTag(created.id));
+
+  expect(imp?.state).toBe('running');
+  expect(tagged).toBeUndefined();
 });

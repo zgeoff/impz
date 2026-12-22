@@ -106,6 +106,12 @@ export interface WakeDependencies {
 
   // lets go of the imp's hold on the memory that a wake took, so retention takes what no tag names
   readonly releaseMemory: (impId: string) => Promise<void>;
+
+  // takes the memory off the imp's `sleep` tag, for a guest about to resume from it
+  readonly spendMemory: (impId: string, artifactId: string) => Promise<void>;
+
+  // puts the memory back on the imp's `sleep` tag, for a resume that never ran the guest
+  readonly restoreMemory: (impId: string, artifactId: string) => Promise<void>;
 }
 
 interface AdmitImpOptions {

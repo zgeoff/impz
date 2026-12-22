@@ -84,9 +84,10 @@ space, it can return that disk error. In a RAM refusal, the user can see the nam
 they can manage. See [authorization](../access/authorization.md).
 
 Background boot template builds and replays of the wake operation's resume step can use only free
-RAM. When replaying the undo of a sleep or resuming a fork source after restart, the same kind of
-admission refusal leaves the VM paused for reconciliation. Keep these checks even when the VM or its
-saved memory already exists, because reservations live in daemon memory.
+RAM. A replay that the pool refuses leaves the imp asleep with its memory. When replaying the undo
+of a sleep or resuming a fork source after restart, the same kind of admission refusal leaves the VM
+paused for reconciliation. Keep these checks even when the VM or its saved memory already exists,
+because reservations live in daemon memory.
 
 ## Which imps can sleep
 

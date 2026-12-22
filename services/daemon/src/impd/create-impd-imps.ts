@@ -312,6 +312,8 @@ export function createImpdImps(
       readOomKills: (impId) => requireWake().readOomKills(impId),
       probeMemoryKept: (impId) => requireWake().probeMemoryKept(impId),
       releaseMemory: (impId) => requireWake().releaseMemory(impId),
+      spendMemory: (impId, artifactId) => requireWake().spendMemory(impId, artifactId),
+      restoreMemory: (impId, artifactId) => requireWake().restoreMemory(impId, artifactId),
     },
     operations: {
       now,

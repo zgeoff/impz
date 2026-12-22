@@ -77,5 +77,7 @@ export function createWakeDependencies(context: ImpContext): WakeDependencies {
     readOomKills: (impId) => context.host.cgroups?.readOomKills(impId) ?? null,
     probeMemoryKept: async (impId) => (await context.sleepMemory.read(impId)) !== null,
     releaseMemory: (impId) => context.sleepMemory.release(impId),
+    spendMemory: (impId, artifactId) => context.sleepMemory.spend(impId, artifactId),
+    restoreMemory: (impId, artifactId) => context.sleepMemory.restore(impId, artifactId),
   };
 }

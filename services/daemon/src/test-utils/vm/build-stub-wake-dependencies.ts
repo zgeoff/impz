@@ -14,6 +14,8 @@ export function buildStubWakeDependencies(
     readOomKills: () => null,
     probeMemoryKept: () => Promise.resolve(false),
     releaseMemory: () => Promise.resolve(),
+    spendMemory: () => Promise.resolve(),
+    restoreMemory: () => Promise.resolve(),
     ...overrides,
   };
 }

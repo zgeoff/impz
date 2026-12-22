@@ -31,6 +31,9 @@ export interface SleepMemory {
   // hold stays, as the guest's base.
   readonly spend: (impId: string, artifactId: string) => Promise<void>;
 
+  // puts the `sleep` tag back on memory that no guest resumed from, so a later wake loads it
+  readonly restore: (impId: string, artifactId: string) => Promise<void>;
+
   // lets go of every hold the imp has on a sleep, so retention takes what no tag names
   readonly release: (impId: string) => Promise<void>;
 
