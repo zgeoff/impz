@@ -1,4 +1,5 @@
 import { expect, onTestFinished, test } from 'bun:test';
+import { ignoreRejection } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import { buildKeyedMutex } from './keyed-mutex';
 
@@ -40,7 +41,10 @@ test('#runExclusive runs a task for another key while a key is held', async () =
     gate.resolve();
   });
 
-  void mutex.runExclusive('a', () => gate.promise);
+  ignoreRejection(
+    mutex.runExclusive('a', () => gate.promise),
+    'the task only holds the key, and never rejects',
+  );
 
   const result = await mutex.runExclusive('b', () => Promise.resolve('b'));
 
@@ -83,7 +87,11 @@ test('#isLocked reports a key locked while its task runs', () => {
     gate.resolve();
   });
 
-  void mutex.runExclusive('a', () => gate.promise);
+  ignoreRejection(
+    mutex.runExclusive('a', () => gate.promise),
+    'the task only holds the key, and never rejects',
+  );
+
   expect(mutex.isLocked('a')).toBeTrue();
 });
 
@@ -95,7 +103,11 @@ test('#isLocked reports a key unlocked while another key is held', () => {
     gate.resolve();
   });
 
-  void mutex.runExclusive('a', () => gate.promise);
+  ignoreRejection(
+    mutex.runExclusive('a', () => gate.promise),
+    'the task only holds the key, and never rejects',
+  );
+
   expect(mutex.isLocked('b')).toBeFalse();
 });
 
@@ -115,7 +127,10 @@ test('#tryRunExclusive skips a held key without waiting for it', async () => {
     gate.resolve();
   });
 
-  void mutex.runExclusive('a', () => gate.promise);
+  ignoreRejection(
+    mutex.runExclusive('a', () => gate.promise),
+    'the task only holds the key, and never rejects',
+  );
 
   const skipped = await mutex.tryRunExclusive('a', () => Promise.resolve('never'));
 
@@ -132,13 +147,19 @@ test('#tryRunExclusive skips a key whose queued task runs after the holder let g
     waiter.resolve();
   });
 
-  void mutex.runExclusive('a', () => holder.promise);
+  ignoreRejection(
+    mutex.runExclusive('a', () => holder.promise),
+    'the task only holds the key, and never rejects',
+  );
 
-  void mutex.runExclusive('a', async () => {
-    log.push('waiter start');
+  ignoreRejection(
+    mutex.runExclusive('a', async () => {
+      log.push('waiter start');
 
-    await waiter.promise;
-  });
+      await waiter.promise;
+    }),
+    'the task only holds the key, and never rejects',
+  );
 
   holder.resolve();
 
@@ -159,7 +180,10 @@ test('#tryRunExclusive runs a task on a free key', async () => {
     gate.resolve();
   });
 
-  void mutex.runExclusive('a', () => gate.promise);
+  ignoreRejection(
+    mutex.runExclusive('a', () => gate.promise),
+    'the task only holds the key, and never rejects',
+  );
 
   const free = await mutex.tryRunExclusive('b', () => Promise.resolve('b'));
 

@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { readImpEnv } from '@impz/shared/test-utils/read-imp-env';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
+import { ignoreRejection } from '@zgeoff/std';
 import { updateEnv } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { pickGuestNic } from '../../host-net/leases/pick-guest-nic';
@@ -118,7 +119,10 @@ test('it resumes a VM that an older impd’s cut sleep left paused, and removes 
   const paths = buildTestVmPaths(ctx.dataDir, created.id);
   const sleeping = ctx.fake.hold('sleep');
 
-  void ctx.client.imps.sleep({ name: 'dev' });
+  ignoreRejection(
+    ctx.client.imps.sleep({ name: 'dev' }),
+    'the test replaces impd during this call, and reads what the next impd finds',
+  );
 
   await sleeping.reached;
 
@@ -176,7 +180,10 @@ test('it rolls back a sleep that impd died in the memory write, which resumes it
   const paths = buildTestVmPaths(ctx.dataDir, created.id);
   const sleeping = ctx.fake.hold('sleep');
 
-  void ctx.client.imps.sleep({ name: 'dev' });
+  ignoreRejection(
+    ctx.client.imps.sleep({ name: 'dev' }),
+    'the test replaces impd during this call, and reads what the next impd finds',
+  );
 
   await sleeping.reached;
 
@@ -222,7 +229,10 @@ test('it stops the VM of a rolled back sleep when it will not resume', async () 
 
   const sleeping = ctx.fake.hold('sleep');
 
-  void ctx.client.imps.sleep({ name: 'dev' });
+  ignoreRejection(
+    ctx.client.imps.sleep({ name: 'dev' }),
+    'the test replaces impd during this call, and reads what the next impd finds',
+  );
 
   await sleeping.reached;
 
@@ -245,7 +255,10 @@ test('it puts the imp in error with its VM ID when a rolled back sleep can neith
 
   const sleeping = ctx.fake.hold('sleep');
 
-  void ctx.client.imps.sleep({ name: 'dev' });
+  ignoreRejection(
+    ctx.client.imps.sleep({ name: 'dev' }),
+    'the test replaces impd during this call, and reads what the next impd finds',
+  );
 
   await sleeping.reached;
 
@@ -287,7 +300,10 @@ test('it never limits the memory of a guest below its plugged memory while it fi
 
   const sleeping = ctx.fake.hold('sleep');
 
-  void ctx.client.imps.sleep({ name: 'dev' });
+  ignoreRejection(
+    ctx.client.imps.sleep({ name: 'dev' }),
+    'the test replaces impd during this call, and reads what the next impd finds',
+  );
 
   await sleeping.reached;
 
@@ -315,7 +331,10 @@ test('it stops the imp with its out-of-memory error when the memory limit killed
 
   const sleeping = ctx.fake.hold('sleep');
 
-  void ctx.client.imps.sleep({ name: 'dev' });
+  ignoreRejection(
+    ctx.client.imps.sleep({ name: 'dev' }),
+    'the test replaces impd during this call, and reads what the next impd finds',
+  );
 
   await sleeping.reached;
 
@@ -748,7 +767,10 @@ test('it keeps the VM of an imp in error paused, so no guest writes its disk', a
 
   const sleeping = ctx.fake.hold('sleep');
 
-  void ctx.client.imps.sleep({ name: 'dev' });
+  ignoreRejection(
+    ctx.client.imps.sleep({ name: 'dev' }),
+    'the test replaces impd during this call, and reads what the next impd finds',
+  );
 
   await sleeping.reached;
 
@@ -1093,7 +1115,10 @@ test('it finishes a wake that a restart cut during its launch, and marks no memo
 
   const waking = ctx.fake.hold('wake');
 
-  void ctx.client.imps.wake({ name: 'dev' });
+  ignoreRejection(
+    ctx.client.imps.wake({ name: 'dev' }),
+    'the test replaces impd during this call, and reads what the next impd finds',
+  );
 
   await waking.reached;
 
@@ -1355,7 +1380,10 @@ test('it keeps the imp running, and logs why, when the VM that an older impd’s
 
   const sleeping = ctx.fake.hold('sleep');
 
-  void ctx.client.imps.sleep({ name: 'dev' });
+  ignoreRejection(
+    ctx.client.imps.sleep({ name: 'dev' }),
+    'the test replaces impd during this call, and reads what the next impd finds',
+  );
 
   await sleeping.reached;
 
@@ -1393,7 +1421,10 @@ test('it keeps the VM a cut sleep left paused, paused, when admission refuses it
 
   const sleeping = ctx.fake.hold('sleep');
 
-  void ctx.client.imps.sleep({ name: 'dev' });
+  ignoreRejection(
+    ctx.client.imps.sleep({ name: 'dev' }),
+    'the test replaces impd during this call, and reads what the next impd finds',
+  );
 
   await sleeping.reached;
 
@@ -1491,7 +1522,10 @@ test('it keeps a paused VM paused, and the imp in error with its group, when a s
   const paths = buildTestVmPaths(ctx.dataDir, created.id);
   const sleeping = ctx.fake.hold('sleep');
 
-  void ctx.client.imps.sleep({ name: 'dev' });
+  ignoreRejection(
+    ctx.client.imps.sleep({ name: 'dev' }),
+    'the test replaces impd during this call, and reads what the next impd finds',
+  );
 
   await sleeping.reached;
 
@@ -1522,7 +1556,10 @@ test('it keeps a paused VM paused, and the imp in error with its group, when a s
   const paths = buildTestVmPaths(ctx.dataDir, created.id);
   const sleeping = ctx.fake.hold('sleep');
 
-  void ctx.client.imps.sleep({ name: 'dev' });
+  ignoreRejection(
+    ctx.client.imps.sleep({ name: 'dev' }),
+    'the test replaces impd during this call, and reads what the next impd finds',
+  );
 
   await sleeping.reached;
 
@@ -1951,7 +1988,10 @@ test.each([
 
     const holding = ctx.fake.holdCall(row.call, row.moment);
 
-    void ctx.client.imps.sleep({ name: 'dev' });
+    ignoreRejection(
+      ctx.client.imps.sleep({ name: 'dev' }),
+      'the test replaces impd during this call, and reads what the next impd finds',
+    );
 
     await holding.reached;
 
@@ -1987,7 +2027,10 @@ test.each([
 
     const holding = ctx.fake.holdCall(row.call, row.moment);
 
-    void ctx.client.imps.wake({ name: 'dev' });
+    ignoreRejection(
+      ctx.client.imps.wake({ name: 'dev' }),
+      'the test replaces impd during this call, and reads what the next impd finds',
+    );
 
     await holding.reached;
 
@@ -2040,7 +2083,10 @@ test('it commits the sleep of an imp whose restart cut it after its staged files
   const paths = buildTestVmPaths(ctx.dataDir, created.id);
   const holding = ctx.fake.holdCall('commitMemory', 'after');
 
-  void ctx.client.imps.sleep({ name: 'dev' });
+  ignoreRejection(
+    ctx.client.imps.sleep({ name: 'dev' }),
+    'the test replaces impd during this call, and reads what the next impd finds',
+  );
 
   await holding.reached;
 

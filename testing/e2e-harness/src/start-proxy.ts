@@ -1,5 +1,6 @@
 import { connect } from 'node:net';
 import type { Socket } from 'node:net';
+import { createTestBackground } from '@impz/daemon/test-utils/platform/create-test-background';
 import { startImp } from './run-imp';
 import { waitFor } from './wait-for';
 
@@ -18,14 +19,16 @@ export interface RunningProxy {
   readonly stop: () => Promise<number>;
 }
 
+const background = createTestBackground();
+
 export async function startProxy(name: string, ...specs: readonly string[]): Promise<RunningProxy> {
   const subprocess = await startImp(['proxy', name, ...specs]);
 
   const stderr = { text: '' };
   const stdout = { text: '' };
 
-  void readOutput(subprocess.stderr, stderr);
-  void readOutput(subprocess.stdout, stdout);
+  background.run('read the output of impz', () => readOutput(subprocess.stderr, stderr));
+  background.run('read the output of impz', () => readOutput(subprocess.stdout, stdout));
 
   const ports = await waitFor('impz proxy to listen', () => {
     const found = [...stdout.text.matchAll(/forwarding localhost:(?<port>\d+) ->/gv)];
@@ -85,8 +88,8 @@ export async function startReverse(
   const stderr = { text: '' };
   const stdout = { text: '' };
 
-  void readOutput(subprocess.stderr, stderr);
-  void readOutput(subprocess.stdout, stdout);
+  background.run('read the output of impz', () => readOutput(subprocess.stderr, stderr));
+  background.run('read the output of impz', () => readOutput(subprocess.stdout, stdout));
 
   const guests = await waitFor('impz proxy --reverse to listen', () => {
     const found = parseReverseForwards(stdout.text);
@@ -112,7 +115,7 @@ export async function startReverse(
 export function readText(stream: ReadableStream<Uint8Array>): { readonly read: () => string } {
   const sink = { text: '' };
 
-  void readOutput(stream, sink);
+  background.run('read the output of impz', () => readOutput(stream, sink));
 
   return { read: () => sink.text };
 }

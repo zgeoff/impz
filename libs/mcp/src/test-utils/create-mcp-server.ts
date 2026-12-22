@@ -1,5 +1,6 @@
 import { deserializeMessage, isJSONRPCRequest } from '@modelcontextprotocol/server';
 import type { McpServer, RequestId, Transport } from '@modelcontextprotocol/server';
+import { ignoreRejection } from '@zgeoff/std';
 import { buildClockAfter } from '../after';
 import { createCallRegistry } from '../create-call-registry';
 import { createCallerAuth } from '../create-caller-auth';
@@ -82,11 +83,14 @@ export function createMcpServer(options: Readonly<ImpServerOptions>): TestMcpSer
       // the receive.
       const authInfo = createCallerAuth(context, {
         onCallEnd: () => {
-          void (async () => {
-            await waitForMicrotasks();
+          ignoreRejection(
+            (async () => {
+              await waitForMicrotasks();
 
-            answered.resolve();
-          })();
+              answered.resolve();
+            })(),
+            'the wait for microtasks never rejects',
+          );
         },
       });
 

@@ -9,6 +9,7 @@ import {
 import { buildTestVmPaths } from '@impz/daemon/test-utils/vm/build-test-vm-paths';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { INVALID_PARAMS, METHOD_NOT_FOUND } from '@modelcontextprotocol/server';
+import { ignoreRejection } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import { createFakeClock } from '@zgeoff/testing/clock';
 import invariant from 'tiny-invariant';
@@ -664,14 +665,17 @@ test('it runs a call that reuses the id of a call cancelled while its arguments 
 
   // The SDK sends a cancelled call no answer, and a refused call never
   // starts, so nothing resolves this receive.
-  void server.receive(
-    JSON.stringify({
-      jsonrpc: '2.0',
-      id: 7,
-      method: 'tools/call',
-      params: { name: 'imp_list', arguments: { outer: true } },
-    }),
-    context,
+  ignoreRejection(
+    server.receive(
+      JSON.stringify({
+        jsonrpc: '2.0',
+        id: 7,
+        method: 'tools/call',
+        params: { name: 'imp_list', arguments: { outer: true } },
+      }),
+      context,
+    ),
+    'nothing answers a cancelled call, so this never settles',
   );
 
   await server.receive(

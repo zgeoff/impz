@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { readOperationsOfKind } from '@impz/durable';
 import { readImpEnv } from '@impz/shared/test-utils/read-imp-env';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
+import { ignoreRejection } from '@zgeoff/std';
 import { updateEnv } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { readImpByName } from '../../platform/db/list-imps';
@@ -250,7 +251,10 @@ test('it leaves the creating row of a fork to its operation on the restart that 
 
   await ctx.createWokenDev();
 
-  void Promise.allSettled([ctx.forkDev()]);
+  ignoreRejection(
+    ctx.forkDev(),
+    'the test replaces impd during this call, and reads what the next impd finds',
+  );
 
   await killer.stopped;
 
@@ -303,7 +307,11 @@ test('it names the VM of a source in the error row of its imp when a restart cut
 
   ctx.fake.queue('guestResume', 'fail', 'fail', 'fail', 'fail', 'fail', 'fail');
   ctx.fake.queue('stop', 'fail', 'fail', 'fail', 'fail', 'fail', 'fail');
-  void Promise.allSettled([ctx.forkDev()]);
+
+  ignoreRejection(
+    ctx.forkDev(),
+    'the test replaces impd during this call, and reads what the next impd finds',
+  );
 
   await killer.stopped;
 
@@ -342,7 +350,10 @@ test('it keeps a source running when a restart cuts its fork after the resume an
 
   const source = await ctx.readSource();
 
-  void Promise.allSettled([ctx.forkDev()]);
+  ignoreRejection(
+    ctx.forkDev(),
+    'the test replaces impd during this call, and reads what the next impd finds',
+  );
 
   await killer.stopped;
 

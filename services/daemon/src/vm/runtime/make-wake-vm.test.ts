@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test';
 import { readOperationsOfKind } from '@impz/durable';
 import { readImpEnv } from '@impz/shared/test-utils/read-imp-env';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
+import { ignoreRejection } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import { listColdBoots } from '../../platform/db/list-cold-boots';
 import { readImpByName } from '../../platform/db/list-imps';
@@ -714,7 +715,10 @@ test('it finishes a claim wake that a restart cut, with the claim that its store
 
   const request = await ctx.readClaimWake();
 
-  void Promise.allSettled([ctx.vms.wakeVm(request)]);
+  ignoreRejection(
+    ctx.vms.wakeVm(request),
+    'the test replaces impd during this call, and reads what the next impd finds',
+  );
 
   await killer.stopped;
 
@@ -805,7 +809,10 @@ test.each(
 
     const request = await ctx.readClaimWake();
 
-    void Promise.allSettled([ctx.vms.wakeVm(request)]);
+    ignoreRejection(
+      ctx.vms.wakeVm(request),
+      'the test replaces impd during this call, and reads what the next impd finds',
+    );
 
     await killer.stopped;
 
@@ -871,7 +878,10 @@ test('#wakeVm of a claim ends the imp stopped with no memory, and the next boot 
 
   const request = await ctx.readClaimWake();
 
-  void Promise.allSettled([ctx.vms.wakeVm(request)]);
+  ignoreRejection(
+    ctx.vms.wakeVm(request),
+    'the test replaces impd during this call, and reads what the next impd finds',
+  );
 
   await killer.stopped;
 
@@ -938,7 +948,10 @@ test('#readBrokenInvariants accepts the open lease of a claim wake that impd die
 
   const request = await ctx.readClaimWake();
 
-  void Promise.allSettled([ctx.vms.wakeVm(request)]);
+  ignoreRejection(
+    ctx.vms.wakeVm(request),
+    'the test replaces impd during this call, and reads what the next impd finds',
+  );
 
   await killer.stopped;
 
@@ -987,7 +1000,10 @@ test('it leaves a claim wake that impd dies in before it wrote its operation not
 
   const request = await ctx.readClaimWake();
 
-  void Promise.allSettled([ctx.vms.wakeVm(request)]);
+  ignoreRejection(
+    ctx.vms.wakeVm(request),
+    'the test replaces impd during this call, and reads what the next impd finds',
+  );
 
   await killer.stopped;
 

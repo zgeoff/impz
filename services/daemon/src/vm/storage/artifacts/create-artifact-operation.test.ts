@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
 import { readOperationsOfKind } from '@impz/durable';
+import { ignoreRejection } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import type { ImpTransaction } from '../../../platform/db/with-imp-transaction';
@@ -66,13 +67,16 @@ test('it undoes a capture that a restart cut, dropping the staged files and the 
     },
   });
 
-  void cut.artifacts.createArtifact({
-    kind: 'sleep',
-    origin: { impId: 'imp-a' },
-    parentId: parent.id,
-    source: { kind: 'imp-disk', impId: 'imp-a' },
-    holder: 'imp:imp-a',
-  });
+  ignoreRejection(
+    cut.artifacts.createArtifact({
+      kind: 'sleep',
+      origin: { impId: 'imp-a' },
+      parentId: parent.id,
+      source: { kind: 'imp-disk', impId: 'imp-a' },
+      holder: 'imp:imp-a',
+    }),
+    'the cut host never finishes this call, and the test reads what recovery leaves',
+  );
 
   await waitFor(() => {
     expect(ctx.readStoredKeys()).toHaveLength(2);
@@ -112,12 +116,15 @@ test('it commits a create that a restart cut after its rename, with one row and 
     },
   });
 
-  void cut.artifacts.createArtifact({
-    kind: 'checkpoint',
-    origin: { impId: 'imp-a' },
-    source: { kind: 'imp-disk', impId: 'imp-a' },
-    tag: { scope: { imp: 'imp-a' }, name: 'before-upgrade' },
-  });
+  ignoreRejection(
+    cut.artifacts.createArtifact({
+      kind: 'checkpoint',
+      origin: { impId: 'imp-a' },
+      source: { kind: 'imp-disk', impId: 'imp-a' },
+      tag: { scope: { imp: 'imp-a' }, name: 'before-upgrade' },
+    }),
+    'the cut host never finishes this call, and the test reads what recovery leaves',
+  );
 
   await waitFor(() => {
     expect(ctx.readStoredKeys().some((key) => !key.startsWith('new-'))).toBe(true);
@@ -160,12 +167,15 @@ test('it ends a create that a restart cut after its commit, with one row and no 
     },
   });
 
-  void cut.artifacts.createArtifact({
-    kind: 'checkpoint',
-    origin: { impId: 'imp-a' },
-    source: { kind: 'imp-disk', impId: 'imp-a' },
-    tag: { scope: { imp: 'imp-a' }, name: 'before-upgrade' },
-  });
+  ignoreRejection(
+    cut.artifacts.createArtifact({
+      kind: 'checkpoint',
+      origin: { impId: 'imp-a' },
+      source: { kind: 'imp-disk', impId: 'imp-a' },
+      tag: { scope: { imp: 'imp-a' }, name: 'before-upgrade' },
+    }),
+    'the cut host never finishes this call, and the test reads what recovery leaves',
+  );
 
   await waitFor(async () => {
     const artifacts = await readArtifacts(ctx.db);
@@ -213,13 +223,16 @@ test('it leaves no hold on the parent when a restart cut the capture before its 
     },
   });
 
-  void cut.artifacts.createArtifact({
-    kind: 'sleep',
-    origin: { impId: 'imp-a' },
-    parentId: parent.id,
-    source: { kind: 'imp-disk', impId: 'imp-a' },
-    holder: 'imp:imp-a',
-  });
+  ignoreRejection(
+    cut.artifacts.createArtifact({
+      kind: 'sleep',
+      origin: { impId: 'imp-a' },
+      parentId: parent.id,
+      source: { kind: 'imp-disk', impId: 'imp-a' },
+      holder: 'imp:imp-a',
+    }),
+    'the cut host never finishes this call, and the test reads what recovery leaves',
+  );
 
   await waitFor(async () => {
     const operations = await ctx.readCreates();
@@ -257,12 +270,15 @@ test('it captures no disk for an imp-disk create that a restart left queued', as
     },
   });
 
-  void cut.artifacts.createArtifact({
-    kind: 'checkpoint',
-    origin: { impId: 'imp-a' },
-    source: { kind: 'imp-disk', impId: 'imp-a' },
-    tag: { scope: { imp: 'imp-a' }, name: 'before-upgrade' },
-  });
+  ignoreRejection(
+    cut.artifacts.createArtifact({
+      kind: 'checkpoint',
+      origin: { impId: 'imp-a' },
+      source: { kind: 'imp-disk', impId: 'imp-a' },
+      tag: { scope: { imp: 'imp-a' }, name: 'before-upgrade' },
+    }),
+    'the cut host never finishes this call, and the test reads what recovery leaves',
+  );
 
   await waitFor(async () => {
     const operations = await ctx.readCreates();
@@ -318,13 +334,16 @@ test.each([
 
     const cut = ctx.createStack({ withTransaction: ctx.makeCut(step, state) });
 
-    void cut.artifacts.createArtifact({
-      kind: 'checkpoint',
-      origin: { impId: 'imp-a' },
-      source: { kind: 'imp-disk', impId: 'imp-a' },
-      tag: { scope: { imp: 'imp-a' }, name: 'before-upgrade' },
-      holder: 'imp:imp-a',
-    });
+    ignoreRejection(
+      cut.artifacts.createArtifact({
+        kind: 'checkpoint',
+        origin: { impId: 'imp-a' },
+        source: { kind: 'imp-disk', impId: 'imp-a' },
+        tag: { scope: { imp: 'imp-a' }, name: 'before-upgrade' },
+        holder: 'imp:imp-a',
+      }),
+      'the cut host never finishes this call, and the test reads what recovery leaves',
+    );
 
     await ctx.waitForStep(step, state);
     await ctx.createStack().runner.recover();

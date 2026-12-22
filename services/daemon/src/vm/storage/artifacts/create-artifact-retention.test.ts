@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test';
+import { ignoreRejection } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import { createTestArtifacts } from '../../../test-utils/vm/create-test-artifacts';
 import { readArtifactHolders } from '../../../test-utils/vm/read-artifact-holders';
@@ -298,7 +299,10 @@ test.each([
     },
   });
 
-  void cut.retention.reconcile(ctx.reconcilerContext);
+  ignoreRejection(
+    cut.retention.reconcile(ctx.reconcilerContext),
+    'the cut host never finishes this call, and the test reads what recovery leaves',
+  );
 
   await waitFor(async () => {
     const rows = await readArtifacts(ctx.db);

@@ -1,6 +1,7 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { readOperationsOfKind } from '@impz/durable';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
+import { ignoreRejection } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { readImpByName } from '../../platform/db/list-imps';
@@ -141,7 +142,10 @@ test('it rebuilds the namespace of an imp before the wake that a restart cut rea
   ctx.fake.queue('wake', 'hang');
 
   // the stopped impd never answers this call
-  void ctx.imps.wakeImp({ kind: 'name', name: 'dev' });
+  ignoreRejection(
+    ctx.imps.wakeImp({ kind: 'name', name: 'dev' }),
+    'the test replaces impd during this call, and reads what the next impd finds',
+  );
 
   await waitFor(() => {
     expect(ctx.fake.countHungCalls()).toBe(1);

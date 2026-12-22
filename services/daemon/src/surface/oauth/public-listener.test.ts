@@ -2,6 +2,7 @@ import { expect, mock, onTestFinished, test } from 'bun:test';
 import { randomUUID } from 'node:crypto';
 import { readMcpAnswer } from '@impz/mcp/test-utils/read-mcp-answer';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
+import { ignoreRejection } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import { claimFreePorts } from '@zgeoff/testing/process';
 import invariant from 'tiny-invariant';
@@ -1592,11 +1593,14 @@ test('it reads at most 16 bodies at once for requests past every slot', async ()
       body,
     });
 
-    void (async () => {
-      const response = await handle(request, null);
+    ignoreRejection(
+      (async () => {
+        const response = await handle(request, null);
 
-      outcomes[index] = response.status;
-    })();
+        outcomes[index] = response.status;
+      })(),
+      'the test waits for the status that each request records',
+    );
   }
 
   await waitFor(() => {

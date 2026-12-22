@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test';
+import { ignoreRejection } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import { createSourceDrain } from './create-source-drain';
 
@@ -136,7 +137,8 @@ test('#drain cuts the sockets of the address and leaves the others', () => {
     },
   });
 
-  void ctx.drain.drain('10.66.0.2');
+  ignoreRejection(ctx.drain.drain('10.66.0.2'), 'the drain has no query to wait for');
+
   expect(cut).toStrictEqual(['10.66.0.2']);
 });
 

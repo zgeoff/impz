@@ -6,6 +6,7 @@ import type { ImpEvent } from '@impz/api';
 import { pruneEvents } from '@impz/durable';
 import { fireNextTimer } from '@impz/shared/test-utils/fire-next-timer';
 import { readNextDelayMs } from '@impz/shared/test-utils/read-next-delay-ms';
+import { ignoreRejection } from '@zgeoff/std';
 import { createFakeClock } from '@zgeoff/testing/clock';
 import invariant from 'tiny-invariant';
 import { readApiEvent } from '../../surface/read-api-event';
@@ -376,7 +377,7 @@ test.each([2, 3, 4])(
           controller.abort();
         };
 
-        void abortLater();
+        ignoreRejection(abortLater(), 'the abort shows in the result that the test reads');
 
         return allowed;
       },

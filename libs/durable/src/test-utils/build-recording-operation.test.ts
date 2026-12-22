@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test';
+import { ignoreRejection } from '@zgeoff/std';
 import { readEventsAfter } from '../events/read-events-after';
 import { buildRecordingOperation } from './build-recording-operation';
 import type { ResolveCall } from './build-recording-operation';
@@ -123,7 +124,8 @@ test('it records the effect of a hung step, which never returns', async () => {
     effects,
   );
 
-  void operation.steps[0]?.run(ctx.step);
+  ignoreRejection(operation.steps[0]?.run(ctx.step), 'a step that hangs never settles');
+
   expect(effects).toStrictEqual(['cut']);
 });
 
@@ -156,13 +158,16 @@ test('it records the effect of a hung undo, which never returns', () => {
     effects,
   );
 
-  void operation.steps[0]?.undo?.({
-    operationId: 'op-1',
-    targetId: null,
-    params: { label: 'oak' },
-    signal: new AbortController().signal,
-    undoRecord: null,
-  });
+  ignoreRejection(
+    operation.steps[0]?.undo?.({
+      operationId: 'op-1',
+      targetId: null,
+      params: { label: 'oak' },
+      signal: new AbortController().signal,
+      undoRecord: null,
+    }),
+    'a step that hangs never settles',
+  );
 
   expect(effects).toStrictEqual(['undo cut']);
 });

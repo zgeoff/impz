@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test';
 import { defineOperation, queueOperation } from '@impz/durable';
 import { buildTimeSortedIds } from '@impz/shared/test-utils/build-time-sorted-ids';
+import { ignoreRejection } from '@zgeoff/std';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import { buildKillerChain } from './build-killer-chain';
@@ -48,7 +49,10 @@ async function setupTest() {
 test('#buildKillerChain gives the first killer to each impd that starts while it is alive', async () => {
   const ctx = await setupTest();
 
-  void ctx.queueTidy(ctx.chain.wrap(ctx.db));
+  ignoreRejection(
+    ctx.queueTidy(ctx.chain.wrap(ctx.db)),
+    'the killer hangs this call at its cut, and the test reads what is left',
+  );
 
   await ctx.first.stopped;
 
@@ -61,11 +65,17 @@ test('#buildKillerChain gives the first killer to each impd that starts while it
 test('#buildKillerChain gives the second killer to the impd that starts after the first died', async () => {
   const ctx = await setupTest();
 
-  void ctx.queueTidy(ctx.chain.wrap(ctx.db));
+  ignoreRejection(
+    ctx.queueTidy(ctx.chain.wrap(ctx.db)),
+    'the killer hangs this call at its cut, and the test reads what is left',
+  );
 
   await ctx.first.stopped;
 
-  void ctx.queueTidy(ctx.chain.wrap(ctx.db));
+  ignoreRejection(
+    ctx.queueTidy(ctx.chain.wrap(ctx.db)),
+    'the killer hangs this call at its cut, and the test reads what is left',
+  );
 
   await ctx.second.stopped;
 
@@ -75,11 +85,17 @@ test('#buildKillerChain gives the second killer to the impd that starts after th
 test('#buildKillerChain hands the plain database to an impd after the last killer died', async () => {
   const ctx = await setupTest();
 
-  void ctx.queueTidy(ctx.chain.wrap(ctx.db));
+  ignoreRejection(
+    ctx.queueTidy(ctx.chain.wrap(ctx.db)),
+    'the killer hangs this call at its cut, and the test reads what is left',
+  );
 
   await ctx.first.stopped;
 
-  void ctx.queueTidy(ctx.chain.wrap(ctx.db));
+  ignoreRejection(
+    ctx.queueTidy(ctx.chain.wrap(ctx.db)),
+    'the killer hangs this call at its cut, and the test reads what is left',
+  );
 
   await ctx.second.stopped;
 

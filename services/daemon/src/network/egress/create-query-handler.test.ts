@@ -1,5 +1,6 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { connect } from 'node:net';
+import { ignoreRejection } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import { createFakeClock } from '@zgeoff/testing/clock';
 import { claimFreePorts } from '@zgeoff/testing/process';
@@ -1661,7 +1662,10 @@ test('#startResolverServer drainSource fails when a query of the address is stil
     {
       now: Date.now,
       startTimer: (fire) => {
-        void entered.promise.then(fire);
+        ignoreRejection(
+          entered.promise.then(fire),
+          'the test resolves this promise and never rejects it',
+        );
 
         return () => {};
       },

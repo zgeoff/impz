@@ -4,6 +4,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { runCommand } from '@impz/process-bun';
+import { ignoreRejection } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import { startRealTimer } from '../../../platform/process/start-real-timer';
 import { createFilesTar } from '../../../test-utils/imps/create-files-tar';
@@ -110,7 +111,7 @@ test('it stops tar when the output file cannot be opened', async () => {
         tar.hasExited = true;
       };
 
-      void readExit();
+      ignoreRejection(readExit(), 'the exit of tar never rejects');
 
       return started;
     },

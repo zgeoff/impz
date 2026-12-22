@@ -10,6 +10,7 @@ import {
   createUbuntuImage,
 } from '@impz/daemon/test-utils';
 import { buildStubCpuCgroups } from '@impz/daemon/test-utils/vm/build-stub-cpu-cgroups';
+import { ignoreRejection } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import { writeHostConfig } from '../config/read-host-config';
 import { runCLIInProcess } from '../test-utils/run-cli-in-process';
@@ -506,9 +507,10 @@ test('it shows the ticket and sender of the staged imp of a move over a set, on 
   const ctx = await setupTest();
   const hosts = await ctx.startMoveHosts({ isAcceptHeld: true });
 
-  void Promise.allSettled([
+  ignoreRejection(
     hosts.source.client.moves.send({ name: 'dev', to: hosts.targetIssuer }),
-  ]);
+    'the held accept keeps the move open, and the test reads only its status',
+  );
 
   const status = await waitFor(async () => {
     const read = await hosts.target.client.moves.status({ name: 'dev' });

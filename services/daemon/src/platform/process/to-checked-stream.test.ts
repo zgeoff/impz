@@ -1,5 +1,6 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { createStreamRunner } from '@impz/process-bun';
+import { ignoreRejection } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import type { StreamedCommand } from './command-runner';
 import { toCheckedStream } from './to-checked-stream';
@@ -112,7 +113,7 @@ test('it stops a command whose handle arrives after the reader cancelled the bod
 
   const reader = body.getReader();
 
-  void reader.read();
+  ignoreRejection(reader.read(), 'the cancel below ends this read');
 
   await starting.promise;
 

@@ -1,12 +1,21 @@
 import { expect, test } from 'bun:test';
+import { ignoreRejection } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import { buildStubWait } from './build-stub-wait';
 
 test('it records each wait with its length in the order they began', () => {
   const stub = buildStubWait();
 
-  void stub.wait(30_000, new AbortController().signal);
-  void stub.wait(2000, new AbortController().signal);
+  ignoreRejection(
+    stub.wait(30_000, new AbortController().signal),
+    'nothing releases the wait, so it never settles',
+  );
+
+  ignoreRejection(
+    stub.wait(2000, new AbortController().signal),
+    'nothing releases the wait, so it never settles',
+  );
+
   expect(stub.calls.map((call) => call.durationMs)).toStrictEqual([30_000, 2000]);
 });
 
@@ -45,7 +54,7 @@ test('it leaves a wait open until it is released or aborted', async () => {
     state.isEnded = true;
   };
 
-  void waitForEnd();
+  ignoreRejection(waitForEnd(), 'the test asserts that the wait does not end');
 
   // every settled promise's reactions run before the next macrotask
   await new Promise((resolve) => {

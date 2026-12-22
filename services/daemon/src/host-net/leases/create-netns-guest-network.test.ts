@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test';
+import { ignoreRejection } from '@zgeoff/std';
 import { listSlotLeases } from '../../platform/db/list-slot-leases';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { buildStubLeaseDrain } from '../../test-utils/host-net/build-stub-lease-drain';
@@ -506,7 +507,11 @@ test('#closeLease writes the row before it loads the closed ruleset, so a stop b
   });
 
   ctx.events.length = 0;
-  void Promise.allSettled([ctx.network.closeLease(lease)]);
+
+  ignoreRejection(
+    ctx.network.closeLease(lease),
+    'the test cuts this call at its gate, and reads what the next network finds',
+  );
 
   await gate.reached;
 
@@ -581,7 +586,10 @@ test('#openLease called again after a restart opens a lease that a stop between 
 
   const stopped = ctx.stopAfterNextRuleset();
 
-  void Promise.allSettled([ctx.network.openLease(lease)]);
+  ignoreRejection(
+    ctx.network.openLease(lease),
+    'the test cuts this call at its gate, and reads what the next network finds',
+  );
 
   await stopped;
 

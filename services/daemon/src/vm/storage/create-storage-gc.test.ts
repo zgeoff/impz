@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createStreamRunner, runCommand } from '@impz/process-bun';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
+import { ignoreRejection } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { createSecretFiles } from '../../network/broker/secrets/secret-files';
@@ -444,7 +445,10 @@ test('it refuses impz gc while operations keep storage busy', async () => {
     stuck.resolve();
   });
 
-  void storageGate.join(() => stuck.promise);
+  ignoreRejection(
+    storageGate.join(() => stuck.promise),
+    'the task only holds the gate until the test ends',
+  );
 
   const gc = createStorageGc({
     db: database.db,
@@ -469,7 +473,11 @@ test('it logs and skips the hourly pass while operations keep storage busy', asy
     stuck.resolve();
   });
 
-  void storageGate.join(() => stuck.promise);
+  ignoreRejection(
+    storageGate.join(() => stuck.promise),
+    'the task only holds the gate until the test ends',
+  );
+
   const dropUnnamed = mock();
   const logs = captureImpdLogs();
 
@@ -634,7 +642,10 @@ test('it refuses an XFS collection whose credential went while it waited on the 
     stuck.resolve();
   });
 
-  void ctx.impd.storageGate.join(() => stuck.promise);
+  ignoreRejection(
+    ctx.impd.storageGate.join(() => stuck.promise),
+    'the task only holds the gate until the test ends',
+  );
 
   const gc = createStorageGc({
     db: ctx.db,

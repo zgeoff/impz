@@ -15,6 +15,7 @@ import { join } from 'node:path';
 import { MoveOpenReplySchema } from '@impz/api';
 import { readOperationsOfKind } from '@impz/durable';
 import { runCommand } from '@impz/process-bun';
+import { ignoreRejection } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import { claimFreePorts } from '@zgeoff/testing/process';
 import invariant from 'tiny-invariant';
@@ -208,7 +209,10 @@ test.each(
     await ctx.sourceApp.client.imps.stop({ name: 'dev' });
     await ctx.sourceApp.client.checkpoints.create({ name: 'dev' });
 
-    void Promise.allSettled([ctx.startMove('dev')]);
+    ignoreRejection(
+      ctx.startMove('dev'),
+      'the test replaces impd during this call, and reads what the next impd finds',
+    );
 
     await killer.stopped;
 
@@ -411,7 +415,10 @@ test.each(
 
     await ctx.sourceApp.client.checkpoints.create({ name: 'dev', label: 'kept' });
 
-    void Promise.allSettled([ctx.startMove('dev')]);
+    ignoreRejection(
+      ctx.startMove('dev'),
+      'the test replaces impd during this call, and reads what the next impd finds',
+    );
 
     await killer.stopped;
 
@@ -1943,7 +1950,10 @@ test('it finishes the start when impd restarts after the ticket was recorded', a
   const ctx = await setupTest({ source: { wrapDatabase: killer.wrap } });
   const created = await ctx.createImp('dev');
 
-  void Promise.allSettled([ctx.startMove('dev')]);
+  ignoreRejection(
+    ctx.startMove('dev'),
+    'the test replaces impd during this call, and reads what the next impd finds',
+  );
 
   await killer.stopped;
 
@@ -2363,7 +2373,10 @@ test.each([
 
     await ctx.createImp('dev');
 
-    void Promise.allSettled([ctx.startMove('dev')]);
+    ignoreRejection(
+      ctx.startMove('dev'),
+      'the test replaces impd during this call, and reads what the next impd finds',
+    );
 
     await killer.stopped;
 
@@ -2471,7 +2484,10 @@ test.each([
 
     const starting = ctx.startMove('dev');
 
-    void Promise.allSettled([starting]);
+    ignoreRejection(
+      starting,
+      'the test replaces impd during this call, and reads what the next impd finds',
+    );
 
     await waitFor(() => {
       expect(parking.isParked).toBe(true);
@@ -2507,7 +2523,10 @@ test('it leaves the imp stopped with no set and no disk when impd restarts as th
   const ctx = await setupTest({ source: { wrapDatabase: killer.wrap } });
   const created = await ctx.createImp('dev');
 
-  void Promise.allSettled([ctx.startMove('dev')]);
+  ignoreRejection(
+    ctx.startMove('dev'),
+    'the test replaces impd during this call, and reads what the next impd finds',
+  );
 
   await killer.stopped;
 

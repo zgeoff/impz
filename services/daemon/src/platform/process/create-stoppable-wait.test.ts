@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test';
+import { ignoreRejection } from '@zgeoff/std';
 import { createStoppableWait } from './create-stoppable-wait';
 
 function setupTest() {
@@ -25,8 +26,12 @@ function setupTest() {
 test('it ends a wait after its time while impd runs', async () => {
   const ctx = setupTest();
   const waits = createStoppableWait();
+  const waiting = waits.wait(1, new AbortController().signal);
 
-  void ctx.track('wait', waits.wait(1, new AbortController().signal));
+  ignoreRejection(
+    ctx.track('wait', waiting),
+    'the test asserts on the outcome that the tracker records',
+  );
 
   await ctx.waitPast(50);
 
@@ -51,8 +56,13 @@ test('it rejects a wait whose operation aborts', async () => {
 test('it never settles a wait that impd stops, so its loop tries nothing again', async () => {
   const ctx = setupTest();
   const waits = createStoppableWait();
+  const waiting = waits.wait(1, new AbortController().signal);
 
-  void ctx.track('wait', waits.wait(1, new AbortController().signal));
+  ignoreRejection(
+    ctx.track('wait', waiting),
+    'the test asserts on the outcome that the tracker records',
+  );
+
   waits.stop();
 
   await ctx.waitPast(50);
@@ -65,7 +75,13 @@ test('it never settles a wait that starts after impd stops', async () => {
   const waits = createStoppableWait();
 
   waits.stop();
-  void ctx.track('wait', waits.wait(1, new AbortController().signal));
+
+  const waiting = waits.wait(1, new AbortController().signal);
+
+  ignoreRejection(
+    ctx.track('wait', waiting),
+    'the test asserts on the outcome that the tracker records',
+  );
 
   await ctx.waitPast(50);
 
@@ -75,8 +91,13 @@ test('it never settles a wait that starts after impd stops', async () => {
 test('it never settles a wait with no signal, such as the poll of a request, that impd stops', async () => {
   const ctx = setupTest();
   const waits = createStoppableWait();
+  const waiting = waits.wait(1);
 
-  void ctx.track('wait', waits.wait(1));
+  ignoreRejection(
+    ctx.track('wait', waiting),
+    'the test asserts on the outcome that the tracker records',
+  );
+
   waits.stop();
 
   await ctx.waitPast(50);

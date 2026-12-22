@@ -109,8 +109,7 @@ async function capture(act: () => Promise<string>): Promise<{ seen: Frame[]; act
 
   const acted = await act();
 
-  void child.stdin.write('stop\n');
-
+  await child.stdin.write('stop\n');
   await child.stdin.end();
 
   while (true) {

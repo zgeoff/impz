@@ -1,6 +1,7 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { ignoreRejection } from '@zgeoff/std';
 
 export interface StartCliOptions {
   readonly args: readonly string[];
@@ -26,7 +27,10 @@ export function startCli(options: StartCliOptions) {
     stderr: 'pipe',
   });
 
-  void removeOnExit(child.exited, home);
+  ignoreRejection(
+    removeOnExit(child.exited, home),
+    'a home left behind in the temp folder fails no test',
+  );
 
   return child;
 }

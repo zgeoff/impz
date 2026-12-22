@@ -1,5 +1,6 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { runCommand } from '@impz/process-bun';
+import { ignoreRejection } from '@zgeoff/std';
 import { updateEnv, waitFor } from '@zgeoff/testing';
 import { buildMockBackupConfig } from '../../test-utils/imp-ops/build-mock-backup-config';
 import { buildStubResticLockRunner } from '../../test-utils/imp-ops/build-stub-restic-lock-runner';
@@ -369,7 +370,10 @@ test('#listSnapshots lists snapshots while a prune holds the lock', async () => 
     run: runner.run,
   });
 
-  void restic.prune();
+  ignoreRejection(
+    restic.prune(),
+    'the test asserts on what the runner started, and stops it at the end',
+  );
 
   onTestFinished(() => {
     runner.stopAll();
@@ -403,7 +407,10 @@ test('#prune prunes while a snapshot list runs', async () => {
     run: runner.run,
   });
 
-  void restic.listSnapshots();
+  ignoreRejection(
+    restic.listSnapshots(),
+    'the test asserts on what the runner started, and stops it at the end',
+  );
 
   onTestFinished(() => {
     runner.stopAll();
@@ -526,7 +533,10 @@ test('#prune rejects as locked when its wait for the lock runs out', async () =>
     run: runner.run,
   });
 
-  void restic.backup('/data/backup/tree', []);
+  ignoreRejection(
+    restic.backup('/data/backup/tree', []),
+    'the test asserts on what the runner started, and stops it at the end',
+  );
 
   onTestFinished(() => {
     runner.stopAll();

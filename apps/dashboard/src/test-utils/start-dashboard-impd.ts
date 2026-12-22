@@ -3,6 +3,7 @@ import { network } from '@impz/shared/test-utils/network';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import type { TestImpd, TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import { TEST_TOKEN } from '@impz/testing/test-token';
+import { ignoreRejection } from '@zgeoff/std';
 import { http } from 'msw';
 import { IMPD_ORIGIN } from './impd-origin';
 import { teeFirstChunk } from './tee-first-chunk';
@@ -98,7 +99,10 @@ function dropOnAbort(response: Response, signal: AbortSignal): Response {
 
   const relay = new TransformStream<Uint8Array, Uint8Array>();
 
-  void runRelay(response.body, relay.writable, signal);
+  ignoreRejection(
+    runRelay(response.body, relay.writable, signal),
+    'the relay ends with its response, whose reader gets the error',
+  );
 
   return new Response(relay.readable, response);
 }

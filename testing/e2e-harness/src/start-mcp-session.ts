@@ -1,4 +1,5 @@
 import { join } from 'node:path';
+import { createTestBackground } from '@impz/daemon/test-utils/platform/create-test-background';
 import { readLines } from '@impz/shared';
 import * as z from 'zod';
 import { REPO_ROOT, instance } from './instance';
@@ -41,21 +42,21 @@ export async function startMcpSession(args: readonly string[]): Promise<McpSessi
 
   const responses = new Map<unknown, unknown>();
 
-  void (async () => {
+  createTestBackground().run('read the answers of the MCP server', async () => {
     for await (const line of readLines(subprocess.stdout)) {
       const message = MessageSchema.parse(JSON.parse(line));
 
       responses.set(message.id, message);
     }
-  })();
+  });
 
   let nextId = 1;
 
-  const sendRequest = (method: string, params: unknown): Promise<unknown> => {
+  const sendRequest = async (method: string, params: unknown): Promise<unknown> => {
     const id = nextId++;
 
-    void subprocess.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id, method, params })}\n`);
-    void subprocess.stdin.flush();
+    await subprocess.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id, method, params })}\n`);
+    await subprocess.stdin.flush();
 
     return waitFor(
       `the response to ${method}`,

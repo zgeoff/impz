@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
 import { readOperationsOfKind } from '@impz/durable';
+import { ignoreRejection } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import { createTestArtifacts } from '../../../test-utils/vm/create-test-artifacts';
 import { readArtifactHolders } from '../../../test-utils/vm/read-artifact-holders';
@@ -24,12 +25,15 @@ async function setupTest() {
       },
     });
 
-    void frozen.artifacts.createArtifact({
-      kind: 'checkpoint',
-      origin: { impId: 'imp-a' },
-      source: { kind: 'imp-disk', impId: 'imp-a' },
-      tag: { scope: { imp: 'imp-a' }, name: 'before-upgrade' },
-    });
+    ignoreRejection(
+      frozen.artifacts.createArtifact({
+        kind: 'checkpoint',
+        origin: { impId: 'imp-a' },
+        source: { kind: 'imp-disk', impId: 'imp-a' },
+        tag: { scope: { imp: 'imp-a' }, name: 'before-upgrade' },
+      }),
+      'the cut host never finishes this call, and the test reads what recovery leaves',
+    );
 
     await waitFor(async () => {
       const operations = await readCreates();
@@ -112,12 +116,15 @@ test('it keeps the holder of an operation that is running', async () => {
     storage: { ...ctx.storage, captureArtifactDisk: () => new Promise<number>(() => {}) },
   });
 
-  void cut.artifacts.createArtifact({
-    kind: 'checkpoint',
-    origin: { impId: 'imp-a' },
-    source: { kind: 'imp-disk', impId: 'imp-a' },
-    tag: { scope: { imp: 'imp-a' }, name: 'before-upgrade' },
-  });
+  ignoreRejection(
+    cut.artifacts.createArtifact({
+      kind: 'checkpoint',
+      origin: { impId: 'imp-a' },
+      source: { kind: 'imp-disk', impId: 'imp-a' },
+      tag: { scope: { imp: 'imp-a' }, name: 'before-upgrade' },
+    }),
+    'the cut host never finishes this call, and the test reads what recovery leaves',
+  );
 
   await waitFor(async () => {
     const operations = await ctx.readCreates();

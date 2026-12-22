@@ -1,5 +1,6 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { rmSync } from 'node:fs';
+import { ignoreRejection } from '@zgeoff/std';
 import { readImpByName } from '../../platform/db/list-imps';
 import { writeMoveTicket } from '../../platform/db/read-move-ticket';
 import type { DiskRoom } from '../../platform/process/disk-room';
@@ -51,9 +52,10 @@ async function setupTest() {
 
       accept.isHeld = true;
 
-      void Promise.allSettled([
+      ignoreRejection(
         hosts.sourceApp.client.moves.send({ name: 'dev', to: hosts.targetIssuer }),
-      ]);
+        'the held accept never answers this move',
+      );
 
       await accept.reached.promise;
 
@@ -69,11 +71,14 @@ async function setupTest() {
         ended.resolve();
       });
 
-      void host.diskBudget.withRoom(bytes, async () => {
-        held.resolve();
+      ignoreRejection(
+        host.diskBudget.withRoom(bytes, async () => {
+          held.resolve();
 
-        await ended.promise;
-      });
+          await ended.promise;
+        }),
+        'the test holds the room until it ends',
+      );
 
       return held.promise;
     },
@@ -193,11 +198,14 @@ test('#requireOneMoveOwner reads a host whose operation killer has already stopp
   const killed = killer.wrap(ctx.source.db);
 
   // the kill rolls the ticket back, and every later transaction through the killer hangs
-  void killed
-    .transaction()
-    .execute((trx) =>
-      writeMoveTicket(trx, buildMockMoveTicketRow({ id: 'cut', kind: 'set', name: 'dev' })),
-    );
+  ignoreRejection(
+    killed
+      .transaction()
+      .execute((trx) =>
+        writeMoveTicket(trx, buildMockMoveTicketRow({ id: 'cut', kind: 'set', name: 'dev' })),
+      ),
+    'the killer hangs this call at its cut, and the test reads what is left',
+  );
 
   await killer.stopped;
 

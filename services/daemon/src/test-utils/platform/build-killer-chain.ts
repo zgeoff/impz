@@ -1,3 +1,4 @@
+import { ignoreRejection } from '@zgeoff/std';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import type { buildOperationKiller } from './build-operation-killer';
 
@@ -15,7 +16,7 @@ export function buildKillerChain(killers: readonly OperationKiller[]) {
       state.index = Math.max(state.index, position + 1);
     };
 
-    void follow();
+    ignoreRejection(follow(), 'the death of a killer only ever resolves');
   });
 
   return {
