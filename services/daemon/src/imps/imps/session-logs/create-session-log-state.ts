@@ -45,6 +45,9 @@ export function createSessionLogState(deps: SessionLogStateDeps) {
   // the closes under way, which a destroy waits for before it removes the folder they write in
   const closes = new Map<string, Set<Promise<void>>>();
 
+  // the recoveries under way, which a later caller joins, so it never reads a half-loaded imp
+  const loads = new Map<string, Promise<void>>();
+
   const send = actor.send.bind(actor);
   const getContext = () => actor.getSnapshot().context;
   const findLive = (key: string) => getContext().live.get(key);
@@ -114,6 +117,35 @@ export function createSessionLogState(deps: SessionLogStateDeps) {
     await Promise.allSettled(closes.get(impId) ?? []);
   };
 
+  const runLoad = (impId: string, life: number, load: () => Promise<void>): Promise<void> => {
+    const key = `${impId}/${String(life)}`;
+    const underWay = loads.get(key);
+
+    if (underWay !== undefined) {
+      return underWay;
+    }
+
+    if (isRecovered(impId) || isForgotten(impId, life)) {
+      return Promise.resolve();
+    }
+
+    send({ type: 'imp.recover', impId });
+
+    const loadOnce = async () => {
+      try {
+        await load();
+      } finally {
+        loads.delete(key);
+      }
+    };
+
+    const loading = loadOnce();
+
+    loads.set(key, loading);
+
+    return loading;
+  };
+
   const writeEnd = (entry: LiveLog, end: GenerationEnd): Promise<void> =>
     runClose(entry.impId, async () => {
       send({ type: 'log.end', entry });
@@ -127,7 +159,6 @@ export function createSessionLogState(deps: SessionLogStateDeps) {
     findTap,
     isTapped,
     isDropped,
-    isRecovered,
     isCurrent,
     isDestroyed,
     readLife: getLife,
@@ -141,6 +172,7 @@ export function createSessionLogState(deps: SessionLogStateDeps) {
     setLive,
     runClose,
     waitForCloses,
+    runLoad,
     writeEnd,
     limitCheckBytes,
   };

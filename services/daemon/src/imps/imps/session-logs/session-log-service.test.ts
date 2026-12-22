@@ -4473,3 +4473,80 @@ test('#waitForCloses resolves only once a close that began before the imp was fo
 
   expect(stateOnceClosed).toBe('ended');
 });
+
+test('#endImp closes a log that a recovery under way has yet to load', async () => {
+  const ctx = await setupTest();
+
+  const imp: SessionLogImp = {
+    id: 'imp-1',
+    state: 'running',
+    dial: dialStubAgent('/nonexistent/vsock.sock'),
+    sessionLogsDir: ctx.sessionLogsDir,
+  };
+
+  const logs = createSessionLogs({
+    limits: { generationMaxBytes: 1024, impMaxBytes: 4096, impMaxLive: 8, maxAgeMs: 1000 },
+    requireRoom: () => Promise.resolve(),
+    now: () => 10_000,
+    startTimer: ctx.timers.schedule,
+    openTap: ctx.openTap,
+    onLookDone: ctx.onLookDone,
+  });
+
+  ctx.stack.defer(() => {
+    logs.forgetImp(imp.id);
+  });
+
+  const tap = buildStubTapStream(
+    buildMockSessionOutput({
+      executionGeneration: 'a'.repeat(32),
+      bootId: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
+      bufferStart: 0,
+      end: 0,
+      offset: 0,
+    }),
+  );
+
+  ctx.answers.push(() => Promise.resolve(tap.stream));
+
+  logs.observe(imp, [
+    buildMockAgentSession({
+      name: 'main',
+      executionGeneration: 'a'.repeat(32),
+      bootId: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
+      log: true,
+    }),
+  ]);
+
+  await waitFor(() => {
+    expect(ctx.looks.done).toBe(1);
+  });
+
+  // a second service over the same folder, as after a restart, loads the live log from disk
+  const restarted = createSessionLogs({
+    limits: { generationMaxBytes: 1024, impMaxBytes: 4096, impMaxLive: 8, maxAgeMs: 1000 },
+    requireRoom: () => Promise.resolve(),
+    now: () => 20_000,
+    startTimer: ctx.timers.schedule,
+    openTap: ctx.openTap,
+  });
+
+  ctx.stack.defer(() => {
+    restarted.forgetImp(imp.id);
+  });
+
+  // observing starts the recovery, which is still loading when the imp stops
+  restarted.observe(imp, [
+    buildMockAgentSession({
+      name: 'main',
+      executionGeneration: 'a'.repeat(32),
+      bootId: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
+    }),
+  ]);
+
+  await restarted.endImp(imp);
+
+  const metaDir = join(ctx.sessionLogsDir, 'a'.repeat(32));
+
+  expect(readGenerationMeta(metaDir)?.state).toBe('ended');
+});

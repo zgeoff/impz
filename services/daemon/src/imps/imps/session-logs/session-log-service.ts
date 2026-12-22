@@ -116,13 +116,7 @@ export function createSessionLogs(deps: SessionLogDeps): SessionLogService {
   const createLog = deps.createLog ?? createGenerationLog;
   const ctx = createSessionLogState(deps);
 
-  const loadImpLogs = async (imp: SessionLogImp, life: number): Promise<void> => {
-    if (ctx.isRecovered(imp.id) || ctx.isForgotten(imp.id, life)) {
-      return;
-    }
-
-    ctx.send({ type: 'imp.recover', impId: imp.id });
-
+  const loadStoredLogs = async (imp: SessionLogImp, life: number): Promise<void> => {
     for (const meta of readImpMetas(imp.sessionLogsDir, ctx.readLive(imp.id))) {
       const key = buildLogKey(imp.id, meta.executionGeneration);
 
@@ -153,6 +147,9 @@ export function createSessionLogs(deps: SessionLogDeps): SessionLogService {
       }
     }
   };
+
+  const loadImpLogs = (imp: SessionLogImp, life: number): Promise<void> =>
+    ctx.runLoad(imp.id, life, () => loadStoredLogs(imp, life));
 
   const applyImpLimit = makeApplyImpLimit(ctx, deps);
   const createLiveLog = makeCreateLiveLog(ctx, { limits: deps.limits, now: deps.now, createLog });
