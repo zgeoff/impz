@@ -171,7 +171,8 @@ test.skipIf(!checkHostHasHugePagePool())(
   },
 );
 
-// 256 MiB that grows to 512 charges 512 MiB of the pool, well under what CI reserves.
+// 256 MiB that grows to 768 charges 768 MiB of the pool, under what CI reserves. The guest must
+// plug two steps, so that an idle shrink can free a whole one.
 test.skipIf(!checkHostHasHugePagePool())(
   'it grows an elastic imp on the pool, keeps the grown memory through a sleep, and gives the pages back',
   async () => {
@@ -188,7 +189,7 @@ test.skipIf(!checkHostHasHugePagePool())(
       '--memory',
       '256',
       '--max-memory',
-      '512',
+      '768',
     );
 
     registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
@@ -198,12 +199,12 @@ test.skipIf(!checkHostHasHugePagePool())(
 
     const bootedMib = await readVmHugetlbMib(name);
 
-    // 300 MiB of random bytes is more than the base holds. A slow fill lets the guest grow ahead
+    // 420 MiB of random bytes is more than one step holds. A slow fill lets the guest grow ahead
     // of it, and the pattern shows a page of the grown memory served wrong.
     const filledSum = await runShellInImp(
       name,
-      'mkdir -p /mnt/fill && mount -t tmpfs -o size=400m tmpfs /mnt/fill && ' +
-        'i=0; while [ $i -lt 10 ]; do dd if=/dev/urandom of=/mnt/fill/$i bs=1M count=30 2>/dev/null || exit 1; i=$((i+1)); sleep 1; done; ' +
+      'mkdir -p /mnt/fill && mount -t tmpfs -o size=500m tmpfs /mnt/fill && ' +
+        'i=0; while [ $i -lt 14 ]; do dd if=/dev/urandom of=/mnt/fill/$i bs=1M count=30 2>/dev/null || exit 1; i=$((i+1)); sleep 1; done; ' +
         'cat /mnt/fill/* | sha256sum',
     );
 
@@ -223,12 +224,12 @@ test.skipIf(!checkHostHasHugePagePool())(
 
     const freeWoken = readFreeHugePages();
 
-    // 1 MiB of the last file stays, so the guest still holds a pattern after the shrink
+    // 1 MiB of one file stays, so the guest still holds a pattern after the shrink
     await holdImp(name);
 
     const keptSum = await runShellInImp(
       name,
-      'head -c 1048576 /mnt/fill/9 > /mnt/fill/keep && rm -f /mnt/fill/[0-9] && sha256sum /mnt/fill/keep',
+      'head -c 1048576 /mnt/fill/9 > /mnt/fill/keep && rm -f /mnt/fill/[0-9]* && sha256sum /mnt/fill/keep',
     );
 
     await waitFor(
@@ -236,7 +237,7 @@ test.skipIf(!checkHostHasHugePagePool())(
       async () => {
         const pluggedMib = await readPluggedMib(name);
 
-        expect(pluggedMib).toBeLessThan(grownPluggedMib);
+        expect(pluggedMib).toBeLessThanOrEqual(256);
       },
       { timeoutMs: 30_000, intervalMs: 1000 },
     );
@@ -255,12 +256,12 @@ test.skipIf(!checkHostHasHugePagePool())(
     });
 
     expect(bootedMib).toBeGreaterThan(0);
-    expect(grownPluggedMib).toBeGreaterThan(0);
+    expect(grownPluggedMib).toBeGreaterThanOrEqual(512);
     expect(freeGrown).toBeLessThan(freeBefore);
     expect(wokenSum).toBe(filledSum);
     expect(wokenMib).toBeGreaterThan(0);
     expect(handlerPid).not.toBeNull();
-    expect(freeShrunk).toBeGreaterThan(freeGrown);
+    expect(freeShrunk).toBeGreaterThan(freeWoken);
     expect(sleptAgainSum).toBe(keptSum);
   },
 );
