@@ -42,19 +42,29 @@ await impd.client.imps.create({ name: 'worker', image: 'ubuntu' });
 const result = await impd.client.run('worker', ['uname', '-a']);
 ```
 
-The stand-in runs no program. Your handler decides what a command does, and spawns a process itself
-when the test needs a real one. It reads the command from `run.argv`, `run.env`, `run.cwd` and
-`run.stdin`, and returns the exit code, with a signal number when a signal ended the command.
+The stand-in runs no program. Write what each command does in your handler, and spawn a process
+there when the test needs a real one. Read the command from `run.argv`, `run.env`, `run.cwd` and
+`run.stdin`, and return its exit.
 
 - To hold a command open, return a promise that stays pending.
-- To end a killed command, listen with `run.onSignal`. The stand-in kills nothing itself, so a
-  handler that ignores a signal keeps the command running.
-- Stop your own work when `run.closed` aborts: the connection ended, the imp slept, stopped or went,
-  or impd stopped.
-- To fail a command as a guest that dies does, call `run.drop()`.
-- If your handler throws, the command ends with no exit and `impd.stop()` rejects with the error. An
+- To let your client's signal end a command, return the signal's number from `run.onSignal`. A
+  handler that ignores the signal keeps the command running.
+
+  ```ts
+  exec: async (run) => {
+    const signal = await new Promise<number>((resolve) => run.onSignal(resolve));
+
+    return { code: 0, signal }; // the client gets { code: null, signal: 'SIGTERM' }
+  };
+  ```
+
+- Stop your own work when `run.closed` aborts. It aborts when the connection ends, when the imp
+  sleeps, stops or is removed, and when impd stops.
+- To cut a command off as a dying guest does, call `run.drop()`. Your client's call rejects.
+- If your handler throws, your client's call rejects, and so does `impd.stop()`, with the error. An
   `AbortError` thrown once `run.closed` aborts doesn't count, so a wait that takes `run.closed` as
-  its signal needs no `catch`.
+  its signal needs no `catch`. An error thrown after `impd.stop()` has settled reaches the test
+  runner as an uncaught error.
 - With no handler, a command fails and tells you to pass `guest.exec`.
 - A command that names a session fails.
 
@@ -71,16 +81,16 @@ await impd.client.images.add({ name: 'tools', ref: 'registry.example/tools:1' })
 await impd.client.imps.create({ name: 'worker', image: 'tools' });
 ```
 
-- impd checks the name, the token and the reference as on a real host. It pulls nothing and runs no
-  Docker.
+- impd checks the image's name, your client's token and the reference as on a real host. It pulls
+  nothing and runs no Docker.
 - An add of a reference that you didn't stub fails with impd's missing-image error. Image builds
   fail.
 - After the first add, `images.list` also shows impd's builder image, `imp-builder`.
+- The image's disk is a file of a few bytes, so an imp that you create from it can take any
+  `diskMib` that impd allows.
 
 impd copies disks with GNU `cp` on your machine, so creating or forking an imp needs it. An add also
-needs GNU `tar`, `truncate` and `mkfs.ext4`. `mkfs.ext4` must come from e2fsprogs 1.47.1 or later,
-built with libarchive. The `ubuntu-latest` GitHub runner has 1.47.0, so install a newer e2fsprogs
-before your tests add an image there.
+needs GNU `tar`.
 
 ## Inject faults
 
@@ -90,11 +100,13 @@ each fault with your client before clearing it.
 ```ts
 const refusal = impd.fail('imps/sleep', { code: 'CONFLICT', status: 409 }, { times: 1 });
 const timeout = impd.stall('imps/list');
+const unhealthy = impd.fail('/health', { status: 503, body: { ready: false } });
 ```
 
 ```ts
 refusal.clear();
 timeout.clear();
+unhealthy.clear();
 impd.clearFaults();
 ```
 
@@ -125,8 +137,8 @@ const calls = impd.calls;
   `impd.calls`.
 - Read the method, path, Authorization header and body text of each request and WebSocket upgrade in
   `impd.requests`.
-- A fault on a path answers an upload that your client still holds open, and records what had
-  arrived by then.
+- Add a fault on a path to answer an upload that your client still holds open. Read what had arrived
+  by then in `impd.requests`.
 
 ## Sign an identity token
 
