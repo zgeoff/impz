@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { buildStubAuthenticator } from '@zgeoff/mcp-auth/testing';
+import { buildStubAuthenticator, parsePasskeyPage } from '@zgeoff/mcp-auth/testing';
 import * as z from 'zod';
 import type { DevInstance } from './instance';
 import { tryImp } from './run-imp';
@@ -18,36 +18,6 @@ export function buildRouteOrigin(target: Readonly<Pick<DevInstance, 'portOffset'
 
 export function buildPkceChallenge(verifier: string): string {
   return createHash('sha256').update(verifier).digest('base64url');
-}
-
-const SignInOptionsSchema = z.object({ challenge: z.string(), rpId: z.string() });
-
-const CreationOptionsSchema = z.object({
-  challenge: z.string(),
-  rp: z.object({ id: z.string() }),
-  user: z.object({ id: z.string() }),
-});
-
-const PasskeyPageSchema = z.discriminatedUnion('mode', [
-  z.object({ mode: z.literal('get'), options: SignInOptionsSchema }),
-  z.object({ mode: z.literal('create'), options: CreationOptionsSchema }),
-]);
-
-export type PasskeyPage = z.infer<typeof PasskeyPageSchema>;
-
-// The login and enroll pages hand the browser the WebAuthn options in one JSON block.
-export function parsePasskeyPage(page: string): PasskeyPage | null {
-  const block =
-    /<script type="application\/json" id="mcp-auth-passkey">(?<json>[^<]*)<\/script>/v.exec(page)
-      ?.groups?.['json'];
-
-  if (block === undefined) {
-    return null;
-  }
-
-  const parsed: unknown = JSON.parse(block);
-
-  return PasskeyPageSchema.parse(parsed);
 }
 
 export function parseMcpBody(text: string): unknown {
@@ -166,10 +136,14 @@ export async function enrollPasskey(origin: string): Promise<StubAuthenticator> 
   const asked = await sendForm(`${origin}/enroll`, { token }, { origin });
   const askedPage = await asked.text();
 
+  if (asked.status !== 200) {
+    throw new Error(`the enroll page answered ${String(asked.status)}`);
+  }
+
   const page = parsePasskeyPage(askedPage);
 
-  if (page?.mode !== 'create') {
-    throw new Error(`the enroll page answered ${String(asked.status)} with no passkey to create`);
+  if (page.mode !== 'create') {
+    throw new Error('the enroll page asked for a sign-in');
   }
 
   const authenticator = buildStubAuthenticator();
@@ -217,10 +191,14 @@ export async function runBrowserSignIn(
   const login = await fetch(loginURL);
   const loginPage = await login.text();
 
+  if (login.status !== 200) {
+    throw new Error(`the login page answered ${String(login.status)}`);
+  }
+
   const page = parsePasskeyPage(loginPage);
 
-  if (page?.mode !== 'get') {
-    throw new Error(`the login page answered ${String(login.status)} with no passkey sign-in`);
+  if (page.mode !== 'get') {
+    throw new Error('the login page asked for an enrollment');
   }
 
   const assertion = await approval.authenticator.signAssertion(page.options, { origin });
