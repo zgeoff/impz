@@ -758,7 +758,7 @@ test('it sends keepalive comments on the stream of a call still running', async 
   expect(new TextDecoder().decode(bytes)).toBe(': keepalive\n\n');
 });
 
-test('it sends a keepalive comment after 5 seconds on a running call when no interval is set', async () => {
+test('it sends a keepalive comment every 5 seconds on a running call when no interval is set', async () => {
   const ctx = await setupTest();
 
   // The SDK runs the keepalive timer itself, so only fake timers move it.
@@ -826,20 +826,16 @@ test('it sends a keepalive comment after 5 seconds on a running call when no int
 
   const response = await call;
 
-  invariant(response.body);
-
-  const reader = response.body.getReader();
-
-  onTestFinished(() => reader.cancel());
-
-  jest.advanceTimersByTime(5000);
+  jest.advanceTimersByTime(10_000);
+  jest.useRealTimers();
   ctx.gate.release();
 
-  const first = await reader.read();
+  const text = await response.text();
 
-  invariant(first.value instanceof Uint8Array);
-
-  expect(new TextDecoder().decode(first.value)).toBe(': keepalive\n\n');
+  expect(text.split('\n\n').filter((frame) => frame.startsWith(':'))).toStrictEqual([
+    ': keepalive',
+    ': keepalive',
+  ]);
 });
 
 test('it refuses a POST from a client that takes no event stream with 406', async () => {

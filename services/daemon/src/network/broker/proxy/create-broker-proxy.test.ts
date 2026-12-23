@@ -515,6 +515,39 @@ test('it pushes a git pack over 1 MB through the broker with Basic auth', async 
     { method: 'POST', path: '/octo/kettle.git/git-receive-pack', authorization },
     { method: 'POST', path: '/octo/kettle.git/git-receive-pack', authorization },
   ]);
+
+  const audit = await waitFor(
+    async () => {
+      const rows = await listAuditEntries(ctx.db, null, 10, null);
+
+      expect(rows).toHaveLength(3);
+
+      return rows;
+    },
+    { timeoutMs: 2000 },
+  );
+
+  const sent = {
+    at: expect.toBeValidDate(),
+    imp: 'dev',
+    secret: 'gh',
+    host: 'github.com',
+    status: 200,
+    responseBytes: expect.toBeNumber(),
+    durationMs: expect.toBeNumber(),
+  };
+
+  // git probes with a small POST before it sends a large pack
+  expect(audit).toIncludeSameMembers([
+    { ...sent, method: 'GET', path: '/octo/kettle.git/info/refs', requestBytes: 0 },
+    { ...sent, method: 'POST', path: '/octo/kettle.git/git-receive-pack', requestBytes: 4 },
+    {
+      ...sent,
+      method: 'POST',
+      path: '/octo/kettle.git/git-receive-pack',
+      requestBytes: expect.toBeWithin(1024 * 1024, 3 * 1024 * 1024),
+    },
+  ]);
 });
 
 test('it tunnels an ungranted host, whose real certificate the guest does not trust', async () => {

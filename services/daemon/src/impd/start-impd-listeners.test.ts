@@ -341,30 +341,13 @@ test('it serves and wakes the named imp over https at its name under the domain,
   expect(woken.state).toBe('running');
 });
 
-test('it signs a client in with the owner’s passkey, and the grant lists the tools its scope allows and runs a command in the imps the consent names', async () => {
+test('it signs a client in with the owner’s passkey, sends it back to its callback, and trades the code for tokens', async () => {
   const publicPort = claimFreePorts(1).take();
   const origin = `http://127.0.0.1:${String(publicPort)}`;
 
   // the sign-in pages redirect to the public URL, so it names the port impd really opens
   const ctx = await setupTest({
     env: { IMP_MCP_PUBLIC_URL: origin, IMP_MCP_PUBLIC_PORT: String(publicPort) },
-  });
-
-  await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'dev-1' });
-  await ctx.client.imps.create({ name: 'web' });
-
-  const imp = await readImpByName(ctx.db, 'dev-1');
-
-  invariant(imp);
-
-  const agent = await startStubExecAgent(
-    buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket,
-    buildStubExecGuest(),
-  );
-
-  ctx.stack.defer(() => {
-    agent.close();
   });
 
   const redirect = 'https://client.example/callback';
@@ -418,36 +401,58 @@ test('it signs a client in with the owner’s passkey, and the grant lists the t
 
   const exchangedBody: unknown = await exchanged.json();
 
-  const tokens = z.object({ access_token: z.string() }).parse(exchangedBody);
+  const returned = {
+    login: signedIn.login.status,
+    callback: `${signedIn.back.origin}${signedIn.back.pathname}`,
+    iss: signedIn.back.searchParams.get('iss'),
+    state: signedIn.back.searchParams.get('state'),
+  };
 
-  const session = await openRouteMcp(origin, tokens.access_token);
-
-  const route = { origin, bearer: tokens.access_token, session };
-
-  const listed = await sendMcp({ ...route, method: 'tools/list' });
-
-  const allowed = await sendMcp({
-    ...route,
-    method: 'tools/call',
-    params: { name: 'imp_exec', arguments: { imp: 'dev-1', command: 'echo from-the-route' } },
+  expect(returned).toStrictEqual({
+    login: 200,
+    callback: 'https://client.example/callback',
+    iss: origin,
+    state: 'pear-tree',
   });
 
-  const refused = await sendMcp({
-    ...route,
-    method: 'tools/call',
-    params: { name: 'imp_exec', arguments: { imp: 'web', command: 'echo from-the-route' } },
+  expect({ status: exchanged.status, body: exchangedBody }).toStrictEqual({
+    status: 200,
+    body: {
+      access_token: expect.any(String),
+      refresh_token: expect.any(String),
+      token_type: 'Bearer',
+      expires_in: 900,
+      expires_at: expect.any(Number),
+      scope: 'read exec offline_access',
+    },
+  });
+});
+
+test('it lists the tools that the scope of a grant allows', async () => {
+  const publicPort = claimFreePorts(1).take();
+  const origin = `http://127.0.0.1:${String(publicPort)}`;
+
+  const ctx = await setupTest({
+    env: { IMP_MCP_PUBLIC_URL: origin, IMP_MCP_PUBLIC_PORT: String(publicPort) },
+  });
+
+  const server = ctx.impd.oauth.server;
+
+  invariant(server);
+
+  const grant = await seedOAuthGrant(server, { scope: 'exec', imps: ['dev-*'] });
+  const session = await openRouteMcp(origin, grant.accessToken);
+
+  const listed = await sendMcp({
+    origin,
+    bearer: grant.accessToken,
+    session,
+    method: 'tools/list',
   });
 
   const named = z.object({ name: z.string() });
   const listing = z.object({ result: z.object({ tools: z.array(named) }) });
   const tools = listing.parse(listed.body);
-
-  const returned = {
-    iss: signedIn.back.searchParams.get('iss'),
-    state: signedIn.back.searchParams.get('state'),
-  };
-
-  expect(returned).toStrictEqual({ iss: origin, state: 'pear-tree' });
 
   expect(tools.result.tools.map((tool) => tool.name)).toStrictEqual([
     'imp_list',
@@ -462,9 +467,81 @@ test('it signs a client in with the owner’s passkey, and the grant lists the t
     'imp_write',
     'imp_list_checkpoints',
   ]);
+});
 
-  expect(allowed.body).toMatchObject({
-    result: { content: [{ text: expect.stringContaining('from-the-route') }] },
+test('it runs a command in an imp that the consent of a grant names', async () => {
+  const publicPort = claimFreePorts(1).take();
+  const origin = `http://127.0.0.1:${String(publicPort)}`;
+
+  const ctx = await setupTest({
+    env: { IMP_MCP_PUBLIC_URL: origin, IMP_MCP_PUBLIC_PORT: String(publicPort) },
+  });
+
+  await ctx.createTestImage('ubuntu');
+  await ctx.client.imps.create({ name: 'dev-1' });
+
+  const imp = await readImpByName(ctx.db, 'dev-1');
+
+  invariant(imp);
+
+  const agent = await startStubExecAgent(
+    buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket,
+    buildStubExecGuest(),
+  );
+
+  ctx.stack.defer(() => {
+    agent.close();
+  });
+
+  const server = ctx.impd.oauth.server;
+
+  invariant(server);
+
+  const grant = await seedOAuthGrant(server, { scope: 'exec', imps: ['dev-*'] });
+  const session = await openRouteMcp(origin, grant.accessToken);
+
+  const allowed = await sendMcp({
+    origin,
+    bearer: grant.accessToken,
+    session,
+    method: 'tools/call',
+    params: { name: 'imp_exec', arguments: { imp: 'dev-1', command: 'echo from-the-route' } },
+  });
+
+  expect(allowed.body).toStrictEqual({
+    jsonrpc: '2.0',
+    id: 1,
+    result: {
+      content: [{ type: 'text', text: '<output>from-the-route\n</output>' }],
+      isError: false,
+    },
+  });
+});
+
+test('it refuses a command in an imp that the consent of a grant does not name', async () => {
+  const publicPort = claimFreePorts(1).take();
+  const origin = `http://127.0.0.1:${String(publicPort)}`;
+
+  const ctx = await setupTest({
+    env: { IMP_MCP_PUBLIC_URL: origin, IMP_MCP_PUBLIC_PORT: String(publicPort) },
+  });
+
+  await ctx.createTestImage('ubuntu');
+  await ctx.client.imps.create({ name: 'web' });
+
+  const server = ctx.impd.oauth.server;
+
+  invariant(server);
+
+  const grant = await seedOAuthGrant(server, { scope: 'exec', imps: ['dev-*'] });
+  const session = await openRouteMcp(origin, grant.accessToken);
+
+  const refused = await sendMcp({
+    origin,
+    bearer: grant.accessToken,
+    session,
+    method: 'tools/call',
+    params: { name: 'imp_exec', arguments: { imp: 'web', command: 'echo from-the-route' } },
   });
 
   expect(refused.body).toMatchObject({

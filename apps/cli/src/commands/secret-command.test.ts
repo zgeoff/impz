@@ -1,5 +1,4 @@
 import { expect, onTestFinished, test } from 'bun:test';
-import { join } from 'node:path';
 import { faker } from '@faker-js/faker';
 import { createImpClient } from '@impz/client';
 import {
@@ -7,6 +6,7 @@ import {
   buildMockGithubAppKey,
   buildMockNewImage,
   createImage,
+  createSecretFiles,
   createStubBrokerTokenEndpoint,
   startStubImpdRelease,
 } from '@impz/daemon/test-utils';
@@ -956,23 +956,34 @@ test('it sends a secret upstream in the rule to an impd that knows it', async ()
 });
 
 test.each([
-  ['a static kind', ['--kind', 'static', '--hosts', 'api.example.com']],
-  ['a preset', ['--preset', 'npm']],
-])('it stores the value from stdin without its newline for %s', async (_case, flags) => {
-  const ctx = await setupTest();
+  [
+    'a static kind',
+    ['--kind', 'static', '--hosts', 'api.example.com'],
+    'NAME     KIND    STATE  PERMISSIONS  HOSTS            IMPS\nlantern  static  -      -            api.example.com  -\n',
+  ],
+  [
+    'the github preset',
+    ['--preset', 'github'],
+    'NAME     KIND    STATE  PERMISSIONS  HOSTS                                         IMPS\nlantern  static  -      -            github.com,api.github.com,uploads.github.com  -\n',
+  ],
+])(
+  'it stores the value from stdin without its newline for %s, and never prints it',
+  async (_case, flags, stdout) => {
+    const ctx = await setupTest();
 
-  const result = await runCLIInProcess({
-    args: ['secret', 'add', 'lantern', ...flags],
-    env: { IMP_URL: ctx.url, IMP_TOKEN: ctx.rootToken },
-    stdin: 'meadow-lantern-value\n',
-  });
+    const result = await runCLIInProcess({
+      args: ['secret', 'add', 'lantern', ...flags],
+      env: { IMP_URL: ctx.url, IMP_TOKEN: ctx.rootToken },
+      stdin: 'meadow-lantern-value\n',
+    });
 
-  const files = await Array.fromAsync(new Bun.Glob('secrets/*').scan({ cwd: ctx.dataDir }));
-  const values = await Promise.all(files.map((path) => Bun.file(join(ctx.dataDir, path)).text()));
+    const files = createSecretFiles(ctx.dataDir);
+    const values = files.list().map((path) => files.read(path));
 
-  expect(result.code).toBe(0);
-  expect(values).toStrictEqual(['meadow-lantern-value']);
-});
+    expect(result).toStrictEqual({ stdout, stderr: '', code: 0 });
+    expect(values).toStrictEqual(['meadow-lantern-value']);
+  },
+);
 
 test('it stores a preset as a static secret with the preset’s hosts and variables', async () => {
   const ctx = await setupTest();

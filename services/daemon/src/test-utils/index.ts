@@ -61,6 +61,7 @@ export { sendServicesAdd } from '../vm/agent-client/send-services-list';
 export { ENFORCE_INTERVAL_MS, ENFORCE_TRIGGER } from '../imp-ops/governor/ram-governor';
 export { VmIdentitySchema, readVmIdentity, writeVmIdentity } from '../vm/sleep/vm-identity';
 export { buildTemplateKey } from '../vm/templates/build-template-key';
+export { createSecretFiles } from '../network/broker/secrets/secret-files';
 export { createGenerationLog } from '../imps/imps/session-logs/generation-log';
 export { DOCKERFILE_FRONTEND } from '../imps/docker-contract/dockerfile-frontend';
 export { BUILD_KEEPALIVE_MS } from '../imps/images/build/run-image-op';

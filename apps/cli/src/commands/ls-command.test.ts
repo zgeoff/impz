@@ -689,6 +689,35 @@ test('#ls names the saved host under --all over a host field that a newer impd a
   });
 });
 
+test('#url prints the https URL first when impd has a domain', async () => {
+  const ctx = await setupTest();
+
+  const box = await startImpdHost(ctx.stack, {
+    env: {
+      // the certificate order and the DNS calls go to a closed port
+      IMP_E2E: '1',
+      IMP_ACME_DIRECTORY: 'http://127.0.0.1:1/directory',
+      IMP_DOMAIN: 'imp.example.com',
+      IMP_DNS_PROVIDER: 'challtestsrv',
+      IMP_DNS_API_URL: 'http://127.0.0.1:1',
+    },
+  });
+
+  await box.createTestImage('ubuntu');
+  await box.client.imps.create({ name: 'box' });
+
+  const printed = await runCLIInProcess({
+    args: ['url', 'box'],
+    env: { ...ctx.home, IMP_URL: box.url, IMP_TOKEN: box.rootToken },
+  });
+
+  expect(printed).toStrictEqual({
+    stdout: 'https://box.imp.example.com\nhttp://box.imp.localhost:7080\n',
+    stderr: '',
+    code: 0,
+  });
+});
+
 test('#sleep sleeps an imp that holds a lease and ends the lease', async () => {
   const ctx = await setupTest();
   const box = await startImpdHost(ctx.stack, { env: {} });
