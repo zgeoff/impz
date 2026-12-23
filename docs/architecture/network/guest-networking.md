@@ -110,9 +110,8 @@ checks keep an old listener from routing a request to the next holder of a slot 
 An address can lead to one service of an imp instead of the imp's HTTP port. impd stores the
 service's port in the imp's row, not in the guest, so the proxy can route while the guest sleeps and
 a guest cannot claim an address. impd checks each address against every imp and service in the
-transaction that writes it, and matches a request to a whole address, because a name can contain the
-separator. The proxy holds the request while the service starts to listen. The public listener
-serves only an imp's own address.
+transaction that writes it. It matches a request to a whole address because a name can contain `--`.
+The public listener serves only an imp's own address.
 
 The public HTTPS listener checks the imp's exposure, any required credential and its request limits
 before asking the runtime to wake it. Public DNS points at the proxy, so the listener checks the
