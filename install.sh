@@ -85,7 +85,12 @@ fi
 
 # gh asks the GitHub API for the attestation, which needs a login
 if command -v gh > /dev/null 2>&1 && gh auth token --hostname github.com > /dev/null 2>&1; then
-  gh attestation verify "$tmp/$asset" -R "$repo" --signer-workflow zgeoff/tools/.github/workflows/release-assets.yml > /dev/null ||
+  # each release before 9.0.0 was signed by a workflow of its own repository
+  case "$tag" in
+    v[0-8].*) set -- --signer-repo "$repo" --source-ref refs/heads/main ;;
+    *) set -- --signer-workflow zgeoff/tools/.github/workflows/release-assets.yml ;;
+  esac
+  gh attestation verify "$tmp/$asset" -R "$repo" "$@" > /dev/null ||
     fail "could not verify provenance of $asset from $repo; nothing installed"
   echo "impz: provenance verified"
 elif command -v gh > /dev/null 2>&1; then

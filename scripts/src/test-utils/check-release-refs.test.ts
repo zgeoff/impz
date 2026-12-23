@@ -51,6 +51,27 @@ test("it lets a guide's prose name another tag, but not its code", () => {
   });
 });
 
+test('it reports a CLI install pinned to another release', () => {
+  const text = ['```sh', 'curl install.sh | IMP_INSTALL_VERSION=1.0.0 sh', '```'].join('\n');
+
+  expect(checkReleaseRefs('guide.md', text, '1.2.3')).toStrictEqual({
+    problems: ['guide.md:2: IMP_INSTALL_VERSION=1.0.0 is not this release (1.2.3)'],
+    defaults: 0,
+  });
+});
+
+test.each([
+  ['no pin', 'sh'],
+  ['an empty pin', 'IMP_INSTALL_VERSION= sh'],
+])('it reports a CLI install with %s', (_title, command) => {
+  const text = `curl https://raw.githubusercontent.com/zgeoff/impz/main/install.sh | ${command}\n`;
+
+  expect(checkReleaseRefs('guide.md', text, '1.2.3')).toStrictEqual({
+    problems: ['guide.md:1: installs the latest CLI, not this release'],
+    defaults: 0,
+  });
+});
+
 test('it lets the definition of the old template line name latest', () => {
   const text = "readonly LEGACY_IMAGE_LINE='IMP_HOST_IMAGE=ghcr.io/zgeoff/imp-host:latest'\n";
 
