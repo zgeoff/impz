@@ -60,7 +60,7 @@ export const listCommand = defineCommand({
 });
 
 /* @internal */
-export async function listAllImps(
+async function listAllImps(
   impz: Pick<ImpzExtension, 'io' | 'print'>,
   hasBuilders: boolean,
 ): Promise<void> {

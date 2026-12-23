@@ -96,7 +96,7 @@ test('it grows a disk past its image at the first boot, at once while running, o
   const shrink = await tryImp(['update', name, '--disk', '64g', '--human']);
 
   expect(shrink).toStrictEqual({
-    exitCode: 1,
+    exitCode: 2,
     stdout: '',
     stderr:
       'impz: BAD_REQUEST: a disk of 64.0 GiB is smaller than the disk now; a disk only grows (130 GiB)\n',

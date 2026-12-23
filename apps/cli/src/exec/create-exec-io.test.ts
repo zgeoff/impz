@@ -410,7 +410,7 @@ test('it explains INNER_DOWN and exits 255', async () => {
   expect(code).toBe(255);
 
   expect(ctx.errors).toStrictEqual([
-    'impz: INNER_DOWN: the inner container is down (the container in the imp starts again on its own; impz stop and impz start, or impz restore, bring it back)',
+    'impz: INNER_DOWN: the inner container is down (the container in the imp starts again on its own; impz stop and impz start, or impz checkpoints restore, bring it back)',
   ]);
 });
 

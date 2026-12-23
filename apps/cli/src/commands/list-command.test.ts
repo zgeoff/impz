@@ -753,10 +753,12 @@ test('#fork --memory makes a memory fork of the running imp', async () => {
 
   const meta = await readSleepMeta(box.db, fork.id);
 
+  const printed: unknown = JSON.parse(result.stdout);
+
   expect({
     code: result.code,
     stderr: result.stderr,
-    printed: JSON.parse(result.stdout),
+    printed,
     isMemoryFork: meta?.fork !== undefined,
   }).toStrictEqual({
     code: 0,

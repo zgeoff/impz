@@ -79,7 +79,7 @@ const UNAVAILABLE_CODES: ReadonlySet<string> = new Set([
 const UNAVAILABLE_STATUSES: ReadonlySet<number> = new Set([408, 429, 502, 503, 504]);
 
 function buildCallFailure(error: Readonly<ORPCError<string, unknown>>): Failure {
-  const code = String(error.code);
+  const code = error.code;
 
   if (code === 'BAD_REQUEST') {
     return { kind: 'usage', message: `${error.message}${formatValidationIssues(error.data)}` };

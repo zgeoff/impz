@@ -201,7 +201,7 @@ test('it restores past a stale lock in the repository, and fails the check loudl
   const status = await readBackupStatus();
   const restored = await runS3(ctx.secrets, 'PUT', `/${key}`, '--data-binary', `@${packDir}/pack`);
 
-  expect(check).toStrictEqual({ exitCode: 1, stdout: '', stderr: expect.toStartWith('impz: ') });
+  expect(check).toStrictEqual({ exitCode: 4, stdout: '', stderr: expect.toStartWith('impz: ') });
   expect(status.lastCheck?.error).toBeString();
   expect(restored.exitCode).toBe(0);
 });

@@ -88,7 +88,7 @@ apart from the others. `exec`, `console` and `sessions attach` use
 | ------ | ------------- | ----------------------------------------------------------------------------- |
 | `0`    |               | Read the answer from stdout.                                                  |
 | `1`    | `refused`     | Change the request or the state it needs. The same call gets the same answer. |
-| `2`    | `usage`       | Fix the command line.                                                         |
+| `2`    | `usage`       | Fix the command line, or the file it sends, such as a Dockerfile.             |
 | `3`    | `unavailable` | Check the connection to impd, then try again.                                 |
 | `4`    | `bug`         | Report it. Impz or impd failed in a way neither expected.                     |
 

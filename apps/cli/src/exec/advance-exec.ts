@@ -96,7 +96,7 @@ interface OutcomeResult {
 const IMP_FAILED_CODE = 255;
 
 const INNER_DOWN_HINT =
-  ' (the container in the imp starts again on its own; impz stop and impz start, or impz restore, bring it back)';
+  ' (the container in the imp starts again on its own; impz stop and impz start, or impz checkpoints restore, bring it back)';
 
 function buildOutcomeResult(
   outcome: ExecOutcome,

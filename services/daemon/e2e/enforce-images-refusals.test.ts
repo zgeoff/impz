@@ -50,13 +50,13 @@ test('it refuses a RUN step that asks for the host network or insecure mode', as
   const images = await listImageNames();
 
   expect(netResult).toStrictEqual({
-    exitCode: 1,
+    exitCode: 2,
     stdout: '',
     stderr: expect.toInclude('network.host is not allowed'),
   });
 
   expect(insecureResult).toStrictEqual({
-    exitCode: 1,
+    exitCode: 2,
     stdout: '',
     stderr: expect.toInclude('security.insecure is not allowed'),
   });
@@ -99,7 +99,7 @@ test('it fails the pull of a FROM image that only the host’s Docker has', asyn
   const result = await tryImp(['images', 'build', directory, '--name', name, '--human']);
 
   expect(result).toStrictEqual({
-    exitCode: 1,
+    exitCode: 2,
     stdout: '',
     stderr: expect.toInclude(`FROM ${local}: the pull failed`),
   });
@@ -121,7 +121,7 @@ test('it refuses a FROM image from the host’s own registry under the proxy’s
   const result = await tryImp(['images', 'build', directory, '--name', name, '--human']);
 
   expect(result).toStrictEqual({
-    exitCode: 1,
+    exitCode: 2,
     stdout: '',
     stderr: expect.toInclude("registry localhost:5000 is the host's own"),
   });
@@ -143,7 +143,7 @@ test('it fails a build in its builder whose FROM registry name resolves to a pri
   const result = await tryImp(['images', 'build', directory, '--name', name, '--human']);
 
   expect(result).toStrictEqual({
-    exitCode: 1,
+    exitCode: 2,
     stdout: '',
     stderr: expect.toIncludeMultiple([
       'FROM 10-0-0-1.nip.io:5000/e2e/x:1: the pull failed',
@@ -171,7 +171,7 @@ test('it fails an add in its builder whose registry name resolves to a private a
   const names = await listImageNames();
 
   expect(result).toStrictEqual({
-    exitCode: 1,
+    exitCode: 2,
     stdout: '',
     stderr: expect.toInclude('the pull of 10-0-0-1.nip.io:5000/e2e/x:1 in the builder failed'),
   });
