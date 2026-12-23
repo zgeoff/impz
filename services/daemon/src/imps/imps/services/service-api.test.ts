@@ -724,6 +724,75 @@ test('it sends a keepalive comment every 5 s through a silent follow', async () 
   expect(keepalives).toSatisfyAll((frame: string) => frame === ': ');
 });
 
+test('it leaves a sleeping imp asleep when a follow looks again after 5 s', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  ctx.fake.agent.version = '0.10.0';
+
+  const imp = await ctx.client.imps.create({ name: 'dev' });
+
+  await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
+    knowsServices: true,
+    stack: ctx.stack,
+  });
+
+  await ctx.client.services.add({ name: 'dev', service: { name: 'web', argv: ['httpd'] } });
+  await ctx.client.imps.sleep({ name: 'dev' });
+
+  const timers = createFakeClock();
+
+  const api = createServiceApi({
+    runtime: ctx.impd.imps,
+    events: ctx.impd.imps.events,
+    ports: ctx.ports,
+    readSleptServices: async (record) => {
+      const meta = await readSleepMeta(ctx.db, record.id);
+
+      return meta?.services;
+    },
+    clock: timers,
+  });
+
+  const stream = await api.openServiceLogs(
+    { kind: 'name', name: 'dev' },
+    { service: 'web', lines: 100, follow: true },
+  );
+
+  ctx.stack.defer(async () => {
+    await stream.return?.();
+  });
+
+  const first = await stream.next();
+
+  const waiting = stream.next();
+
+  await waitFor(() => {
+    expect(timers.countPending()).toBe(1);
+  });
+
+  const recheckMs = readNextDelayMs(timers);
+
+  fireNextTimer(timers);
+
+  // it waits again only once it has looked
+  await waitFor(() => {
+    expect(timers.countPending()).toBe(1);
+  });
+
+  const after = await ctx.client.imps.get({ name: 'dev' });
+
+  await ctx.client.imps.destroy({ name: 'dev' });
+
+  await waiting;
+
+  expect(first.value).toStrictEqual({ type: 'sleeping', state: 'sleeping' });
+  expect(recheckMs).toBe(5000);
+  expect(after.state).toBe('sleeping');
+  expect(ctx.fake.wakes).toStrictEqual([]);
+});
+
 test('it leaves a sleeping imp asleep through a follow', async () => {
   const ctx = await setupTest();
 

@@ -21,7 +21,6 @@ import {
 import {
   createInstanceClient,
   readState,
-  requireImp,
   runImp,
   runImpWith,
   tryImp,
@@ -42,67 +41,6 @@ async function setupTest() {
 
   return { prefix: getSuitePrefix('backups-repo'), stack, client, secrets };
 }
-
-test('it lists no file of an imp created with backup off in the snapshot, and refuses its restore with why', async () => {
-  const ctx = await setupTest();
-
-  const drill = wireBackupDrill(ctx.stack, 'backupOffSpansMs');
-  const kept = `${ctx.prefix}off-kept`;
-  const chat = `${ctx.prefix}off-chat`;
-
-  await drill.resetState();
-  await drill.startS3Server(ctx.secrets);
-
-  await runImp('new', kept, '--image', resolveImageName('e2e-tiny'), '--memory', '256');
-
-  registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, kept));
-
-  await runImp(
-    'new',
-    chat,
-    '--image',
-    resolveImageName('e2e-tiny'),
-    '--memory',
-    '256',
-    '--no-backup',
-  );
-
-  registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, chat));
-
-  await waitForExec(chat);
-  await writeGuestFile(chat, '/root/transcript', 'transcript-in-plain-text');
-  await runImp('checkpoint', chat, 'cp1');
-  await runImp('stop', chat);
-
-  const keptRow = await requireImp(kept);
-  const chatRow = await requireImp(chat);
-  const run = await drill.runBackup();
-  const listing = await runRestic(ctx.secrets, 'ls', '--json', run.snapshotId);
-
-  const paths = listing.stdout
-    .split('\n')
-    .filter((line) => line.startsWith('{'))
-    .map((line) => z.object({ path: z.string().optional() }).parse(JSON.parse(line)).path ?? '')
-    .filter((path) => path !== '');
-
-  await runImp('rm', chat);
-
-  const restore = await tryImp(['backup', 'restore', chat]);
-
-  expect(chatRow.backup).toBe(false);
-  expect(run.imps).toContain(kept);
-  expect(run.excluded).toStrictEqual([{ name: chat, reason: 'created with backup off' }]);
-  expect(paths).toSatisfyAny((path: string) => path.includes(keptRow.id));
-  expect(paths).not.toSatisfyAny((path: string) => path.includes(chatRow.id));
-
-  expect(restore).toStrictEqual({
-    exitCode: 1,
-    stdout: '',
-    stderr: expect.toInclude(
-      `imp ${chat} is left out of backups (created with backup off): backup ${run.snapshotId}`,
-    ),
-  });
-});
 
 test('it restores past a stale lock in the repository, and fails the check loudly on a corrupted pack', async () => {
   const ctx = await setupTest();

@@ -42,14 +42,14 @@ test('#collectHostImages lists none for suites that start no Docker image', () =
 });
 
 test('#buildJourneyArgv runs a journey file by a ./ path, which bun test does not read as a name filter', () => {
-  expect(buildJourneyArgv('/usr/bin/bun', 'proxy-forwards')).toStrictEqual([
+  expect(buildJourneyArgv('/usr/bin/bun', 'proxy-wake')).toStrictEqual([
     '/usr/bin/bun',
     'test',
     '--config=services/daemon/e2e/bunfig.toml',
     '--bail',
     '--timeout',
     '60000',
-    './services/daemon/e2e/cli-proxy-forwards.test.ts',
+    './services/daemon/e2e/journey-proxy-wake.test.ts',
   ]);
 });
 
@@ -245,7 +245,6 @@ test('#SUITE_SETS builds the fast set from the groups, in run order', () => {
     'ssh',
     'ssh-agent',
     'reverse',
-    'proxy',
     'proxy-wake',
     'identity',
     'dashboard',
