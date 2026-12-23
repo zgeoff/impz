@@ -57,7 +57,10 @@ import { createFakeClock } from '@zgeoff/testing/clock';
 import { claimFreePorts } from '@zgeoff/testing/process';
 import { $ } from 'bun';
 import invariant from 'tiny-invariant';
+import { createTestGuests } from '../guest/create-test-guests';
+import type { TestGuests } from '../guest/create-test-guests';
 import { TEST_TOKEN } from '../test-token';
+import type { TestGuest, TestGuestOptions } from '../types';
 import { buildImpsWithResolvedImages } from './build-imps-with-resolved-images';
 import type { SeedImps } from './build-imps-with-resolved-images';
 import { createStubImageRegistry } from './images/create-stub-image-registry';
@@ -137,8 +140,13 @@ export interface TestImpdOptions {
   // answers the builders' Docker from a registry that `stubImage` fills, and impd's fetch of its
   // builder image, so an image add succeeds
   readonly hasStubRegistry?: boolean;
+
+  // gives every imp a stand-in guest agent; with none, only the test's own stub agents answer impd
+  readonly guest?: TestGuestOptions;
 }
 
+// the first agent release with every feature the stand-in guest has
+const GUEST_AGENT_VERSION = '0.20.0';
 const FAKE_VM_RAM_MIB = 300;
 const FAKE_VM_RSS_MIB = 340;
 
@@ -715,6 +723,31 @@ export async function startTestImpd(
     await writeTemplateBrokerCa(env['IMP_DATA_DIR'] ?? dataDir);
   }
 
+  // the name of the imp a VM belongs to, when that imp takes a test guest
+  const readGuestImpName = async (impId: string): Promise<string | null> => {
+    const imp = await readImpById(db, impId);
+
+    return imp === undefined || imp.kind === 'builder' ? null : imp.name;
+  };
+
+  const startGuests = (guest: TestGuestOptions): TestGuests => {
+    const started = createTestGuests(stack, {
+      readImpName: readGuestImpName,
+      exec: guest.exec,
+      readAgentVersion: () => fake.agent.version,
+    });
+
+    fake.agent.version = GUEST_AGENT_VERSION;
+    fake.hooks.onUp = started.startOnVm;
+    fake.hooks.onDown = started.endOnVm;
+
+    // deferred before impd's own stop, so it runs after the last handler has ended with impd
+    stack.defer(started.throwErrors);
+
+    return started;
+  };
+
+  const guests = options.guest === undefined ? null : startGuests(options.guest);
   const current = { impd: await startImpd(host.identity, fake.startGeneration()) };
 
   const seededImpds = new WeakMap<Impd, SeededImpd>();
@@ -766,15 +799,19 @@ export async function startTestImpd(
     });
   };
 
-  // the name of the imp a VM belongs to, when that imp takes a test guest
-  const readGuestImpName = async (impId: string): Promise<string | null> => {
-    const imp = await readImpById(db, impId);
-
-    return imp === undefined || imp.kind === 'builder' ? null : imp.name;
-  };
+  // deferred after impd's own stop, so the running execs end before impd does
+  if (guests !== null) {
+    stack.defer(guests.stop);
+  }
 
   return {
-    readGuestImpName,
+    startGuest: async (impName: string): Promise<TestGuest> => {
+      invariant(guests !== null, 'startGuest needs the guest option');
+
+      const imp = await client.imps.get({ name: impName });
+
+      return guests.readGuest(imp.id);
+    },
 
     // says what the registry holds
     stubImage: (ref: string, image: Readonly<{ digest: string }>): void => {

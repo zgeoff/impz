@@ -2,6 +2,7 @@ import { expect, mock, onTestFinished, test } from 'bun:test';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { CONSOLE_SHELL } from '@impz/client';
 import {
   buildImagePaths,
   buildMockNewImage,
@@ -17,6 +18,9 @@ import { buildStubCpuCgroups } from '@impz/daemon/test-utils/vm/build-stub-cpu-c
 import { buildTestVmPaths } from '@impz/daemon/test-utils/vm/build-test-vm-paths';
 import { readSleepMeta } from '@impz/daemon/test-utils/vm/read-sleep-meta';
 import { fireNextTimer } from '@impz/shared/test-utils/fire-next-timer';
+import { runLocalCommand } from '@impz/testing/stand-in/run-local-command';
+import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
+import { TEST_TOKEN } from '@impz/testing/test-token';
 import { waitFor } from '@zgeoff/testing';
 import { createFakeClock } from '@zgeoff/testing/clock';
 import invariant from 'tiny-invariant';
@@ -832,4 +836,38 @@ test('#fork refuses --memory on an impd from before memory forks, and makes no f
     code: 1,
     fork: undefined,
   });
+});
+
+test('#console exits with the exit code of its shell', async () => {
+  const ctx = await setupTest();
+
+  const asked: (readonly string[])[] = [];
+
+  // the login shell that the console picks would read this machine's own profile
+  const box = await startTestImpd(ctx.stack, {
+    guest: {
+      exec: (run) => {
+        asked.push(run.argv);
+
+        return runLocalCommand({ ...run, argv: ['/bin/sh'] });
+      },
+    },
+  });
+
+  await box.createTestImage('ubuntu');
+  await box.client.imps.create({ name: 'dev' });
+
+  const result = await runCLIInProcess({
+    args: ['console', 'dev'],
+    env: { ...ctx.home, IMP_URL: box.url, IMP_TOKEN: TEST_TOKEN },
+    stdin: 'echo console-$((40 + 2))\nexit 5\n',
+  });
+
+  expect(result).toStrictEqual({
+    stdout: expect.toInclude('console-42'),
+    stderr: '',
+    code: 5,
+  });
+
+  expect(asked).toStrictEqual([['/bin/sh', '-c', CONSOLE_SHELL]]);
 });

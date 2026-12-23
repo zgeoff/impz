@@ -239,7 +239,7 @@ test('#SUITE_SETS builds the fast set from the groups, in run order', () => {
     'tailscale',
     'mcp',
     'mcp-oauth',
-    'offsets',
+    'sessions',
     'session-logs',
     'services',
     'ssh',

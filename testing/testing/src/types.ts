@@ -20,7 +20,7 @@ export interface TestImpdOptions {
 }
 
 export interface TestGuestOptions {
-  // runs each exec; with none, an exec fails
+  // runs each exec, and the program of each session; with none, an exec fails
   readonly exec?: TestExecHandler;
 }
 
@@ -35,6 +35,9 @@ export interface TestExec {
   readonly env: Readonly<Record<string, string>>;
   readonly cwd: string | null;
   readonly user: string | null;
+
+  // the name of the session it runs in, null for an exec that names none
+  readonly session: string | null;
   readonly tty: boolean;
 
   // the terminal's size at the start, null without a tty
@@ -55,7 +58,8 @@ export interface TestExec {
   // each signal the client sends; the handler decides what it does
   readonly onSignal: (listener: (signal: number) => void) => void;
 
-  // aborts when the client's connection ends, the imp sleeps or goes, or impd stops
+  // aborts when the client's connection ends, the imp sleeps or goes, or impd stops; in a session,
+  // it aborts when the session is killed or its imp boots again or goes, and never for a sleep
   readonly closed: AbortSignal;
 
   // ends the guest's connection with no exit, as a guest that dies mid-command does

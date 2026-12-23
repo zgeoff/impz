@@ -1,17 +1,21 @@
-import { rmSync } from 'node:fs';
 import type { Socket } from 'node:net';
 import {
+  ActivitySchema,
   ErrorResponseSchema,
   FRAME_TYPES,
+  PingSchema,
   RequestSchema,
   decodeMessageFrame,
   encodeMessageFrame,
 } from '@impz/agent-protocol';
-import type { AgentErrorCode, Request } from '@impz/agent-protocol';
+import type { AgentErrorCode, AgentFrame, Request } from '@impz/agent-protocol';
 import { startStubAgent } from '@impz/testing/stand-in/vm/start-stub-agent';
 import type { StubAgentHandler } from '@impz/testing/stand-in/vm/start-stub-agent';
+import invariant from 'tiny-invariant';
 import { match } from 'ts-pattern';
 import type { TestExecHandler, TestGuest } from '../types';
+import { createGuestSessions } from './create-guest-sessions';
+import type { GuestSessions } from './create-guest-sessions';
 import { createRelayGuest } from './create-relay-guest';
 import type { RelayGuest } from './create-relay-guest';
 import { startGuestExec } from './start-guest-exec';
@@ -20,35 +24,46 @@ import type { GuestExec } from './start-guest-exec';
 interface GuestVm {
   readonly impId: string;
   readonly vsockSocket: string;
+
+  // a wake loads the memory of the guest that slept; a boot and a restore start a new one
+  readonly purpose: 'boot' | 'wake' | 'restore';
+
+  // the boot ID that impd reads from the VM, known once impd has waited for the guest
+  readonly readBootId: () => string | undefined;
 }
 
 export interface TestGuestsOptions {
   // the name of the imp that takes a guest; null for a VM that takes none, such as a builder
   readonly readImpName: (impId: string) => Promise<string | null>;
   readonly exec?: TestExecHandler | undefined;
+  readonly readAgentVersion: () => string;
 }
 
 export interface TestGuests {
   // starts the imp's guest on the socket of its new VM
   readonly startOnVm: (vm: GuestVm) => Promise<void>;
 
-  // ends every connection to the imp's guest, as its VM's end does
-  readonly endOnVm: (impId: string) => void;
+  // ends every connection to the imp's guest, as its VM's end does; a guest paused by then sleeps,
+  // and any other loses its sessions
+  readonly endOnVm: (impId: string, isPaused: boolean) => void;
   readonly readGuest: (impId: string) => TestGuest;
   readonly stop: () => void;
 
-  // what the exec handler threw, each error once
-  readonly takeErrors: () => unknown[];
+  // fails with what the exec handler threw, each error once
+  readonly throwErrors: () => void;
 }
 
 interface Guest {
   readonly relay: RelayGuest;
+  readonly sessions: GuestSessions;
   readonly sockets: Set<Socket>;
   readonly execs: Map<Socket, GuestExec>;
+
+  // what reads each frame after a connection's request
+  readonly readers: Map<Socket, (frame: AgentFrame) => void>;
+  readonly vm: { readBootId: () => string | undefined; startedAtMs: number };
   server: { readonly close: () => void } | null;
 }
-
-const NO_SESSIONS = 'the test guest has no sessions; run the command without one';
 
 export function createTestGuests(
   stack: Readonly<AsyncDisposableStack>,
@@ -71,20 +86,33 @@ export function createTestGuests(
     }
   };
 
-  const readEntry = (impId: string): Guest => {
-    const guest = guests.get(impId) ?? {
-      relay: createRelayGuest(),
-      sockets: new Set<Socket>(),
-      execs: new Map<Socket, GuestExec>(),
-      server: null,
-    };
+  const allocatePid = (): number => {
+    state.nextPid += 1;
 
-    guests.set(impId, guest);
-
-    return guest;
+    return state.nextPid;
   };
 
-  const endGuest = (guest: Guest): void => {
+  const createGuest = (imp: string): Guest => {
+    const vm: Guest['vm'] = { readBootId: () => {}, startedAtMs: Date.now() };
+
+    return {
+      relay: createRelayGuest(),
+      sessions: createGuestSessions({
+        imp,
+        handler: options.exec,
+        readBootId: () => vm.readBootId() ?? '',
+        allocatePid,
+        reportError,
+      }),
+      sockets: new Set<Socket>(),
+      execs: new Map<Socket, GuestExec>(),
+      readers: new Map(),
+      vm,
+      server: null,
+    };
+  };
+
+  const closeGuest = (guest: Guest): void => {
     guest.server?.close();
     guest.server = null;
 
@@ -97,13 +125,13 @@ export function createTestGuests(
     }
   };
 
+  const endGuest = (guest: Guest): void => {
+    closeGuest(guest);
+
+    guest.sessions.clear();
+  };
+
   const startExec = (guest: Guest, imp: string, socket: Socket, request: Request): void => {
-    if (request.session !== undefined) {
-      sendRefusal(socket, 'BAD_REQUEST', NO_SESSIONS);
-
-      return;
-    }
-
     if (options.exec === undefined) {
       sendRefusal(
         socket,
@@ -114,30 +142,37 @@ export function createTestGuests(
       return;
     }
 
-    state.nextPid += 1;
-
     const exec = startGuestExec({
       socket,
       request,
       imp,
-      pid: state.nextPid,
+      pid: allocatePid(),
       handler: options.exec,
       reportError,
     });
 
     guest.execs.set(socket, exec);
+    guest.readers.set(socket, exec.readFrame);
+  };
+
+  const openSession = (guest: Guest, socket: Socket, request: Request): void => {
+    guest.readers.set(socket, (frame) => {
+      guest.sessions.readFrame(socket, frame);
+    });
+
+    guest.sessions.open(socket, request);
   };
 
   const createAgent =
     (guest: Guest, imp: string): StubAgentHandler =>
     (socket, first, frames) => {
-      const exec = guest.execs.get(socket);
-
       if (frames.length > 1) {
-        if (exec === undefined) {
+        const readFrame = guest.readers.get(socket);
+
+        if (readFrame === undefined) {
           guest.relay.readFrame(socket, first, frames);
         } else {
-          exec.readFrame(frames.at(-1) ?? first);
+          readFrame(frames.at(-1) ?? first);
         }
 
         return;
@@ -149,13 +184,43 @@ export function createTestGuests(
       socket.once('close', () => {
         guest.sockets.delete(socket);
         guest.execs.delete(socket);
+        guest.readers.delete(socket);
       });
 
       const request = decodeMessageFrame(RequestSchema, first);
 
       match(request.op)
         .with('exec', () => {
-          startExec(guest, imp, socket, request);
+          if (request.session === undefined) {
+            startExec(guest, imp, socket, request);
+          } else {
+            openSession(guest, socket, request);
+          }
+        })
+        .with('session.attach', 'session.kill', 'session.tap', () => {
+          openSession(guest, socket, request);
+        })
+        .with('ping', () => {
+          socket.end(
+            encodeMessageFrame(FRAME_TYPES.response, PingSchema, {
+              ok: true,
+              version: options.readAgentVersion(),
+              uptimeMs: Date.now() - guest.vm.startedAtMs,
+              inner: { up: true, restarts: 0 },
+              bootId: guest.vm.readBootId(),
+              bootSteps: [],
+            }),
+          );
+        })
+        .with('activity', () => {
+          socket.end(
+            encodeMessageFrame(FRAME_TYPES.response, ActivitySchema, {
+              tcpEstablished: 0,
+              execSessions: guest.execs.size + guest.sessions.countAttached(),
+              load1: 0,
+              sessions: guest.sessions.list(),
+            }),
+          );
         })
         .with('exec.outer', () => {
           sendRefusal(
@@ -163,9 +228,6 @@ export function createTestGuests(
             'BAD_REQUEST',
             'the test guest has no agent to run a command in; run it without the agent option',
           );
-        })
-        .with('session.attach', 'session.kill', 'session.tap', () => {
-          sendRefusal(socket, 'BAD_REQUEST', NO_SESSIONS);
         })
         .with('files.write', 'files.remove', () => {
           sendRefusal(socket, 'BAD_REQUEST', 'the test guest holds no files; use a real imp host');
@@ -191,28 +253,55 @@ export function createTestGuests(
         return;
       }
 
-      const guest = readEntry(vm.impId);
+      const guest = guests.get(vm.impId) ?? createGuest(imp);
 
-      endGuest(guest);
+      guests.set(vm.impId, guest);
 
-      // the socket file of a VM that ended may still be there
-      rmSync(vm.vsockSocket, { force: true });
+      if (vm.purpose === 'wake') {
+        closeGuest(guest);
+      } else {
+        endGuest(guest);
+
+        guest.vm.startedAtMs = Date.now();
+      }
+
+      guest.vm.readBootId = vm.readBootId;
 
       guest.server = await startStubAgent(vm.vsockSocket, createAgent(guest, imp), { stack });
     },
-    endOnVm: (impId) => {
+    endOnVm: (impId, isPaused) => {
       const guest = guests.get(impId);
 
-      if (guest !== undefined) {
+      if (guest === undefined) {
+        return;
+      }
+
+      if (isPaused) {
+        closeGuest(guest);
+      } else {
         endGuest(guest);
       }
     },
-    readGuest: (impId) => readEntry(impId).relay.guest,
+    readGuest: (impId) => {
+      const guest = guests.get(impId);
+
+      invariant(guest !== undefined, `imp ${impId} has had no VM, so it has no guest`);
+
+      return guest.relay.guest;
+    },
     stop,
-    takeErrors: () => {
+    throwErrors: () => {
       state.areErrorsTaken = true;
 
-      return errors.splice(0);
+      const thrown = errors.splice(0);
+
+      if (thrown.length > 1) {
+        throw new AggregateError(thrown, 'the exec handler threw more than once');
+      }
+
+      if (thrown.length === 1) {
+        throw thrown[0];
+      }
     },
   };
 }

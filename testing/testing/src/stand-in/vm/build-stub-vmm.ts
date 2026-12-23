@@ -142,14 +142,23 @@ export type VmCallMoment = 'before' | 'after';
 
 export type VmOutcome = 'ok' | 'fail' | 'die' | 'hang';
 
+interface StubVmStart {
+  readonly impId: string;
+  readonly vsockSocket: string;
+  readonly purpose: LaunchPlan['purpose'];
+
+  // unknown until impd has waited for the guest of a boot
+  readonly readBootId: () => string | undefined;
+}
+
 // What a test harness does as VMs come and go: it starts and ends the stand-in guest that listens
 // on a VM's vsock socket.
 export interface StubVmHooks {
   // awaited before the launch ends, so the guest listens before impd answers the call
-  onUp: ((paths: Readonly<Pick<ImpVmPaths, 'impId' | 'vsockSocket'>>) => Promise<void>) | null;
+  onUp: ((vm: StubVmStart) => Promise<void>) | null;
 
-  // runs when the imp's last live VM ends
-  onDown: ((impId: string) => void) | null;
+  // runs when the imp's last live VM ends; a VM that sleeps is paused by then
+  onDown: ((impId: string, isPaused: boolean) => void) | null;
 }
 
 export class StubVmError extends Error {
@@ -404,10 +413,10 @@ export function buildStubVmm() {
   };
 
   const endVm = (pid: number): void => {
-    const ended = alive.delete(pid) ? vms.get(pid)?.impId : undefined;
+    const ended = alive.delete(pid) ? vms.get(pid) : undefined;
 
-    if (ended !== undefined && ![...alive].some((other) => vms.get(other)?.impId === ended)) {
-      hooks.onDown?.(ended);
+    if (ended !== undefined && ![...alive].some((other) => vms.get(other)?.impId === ended.impId)) {
+      hooks.onDown?.(ended.impId, ended.state === 'Paused');
     }
   };
 
@@ -605,7 +614,16 @@ export function buildStubVmm() {
           const onUp = hooks.onUp;
 
           // with no hook, the launch resolves in the same turns as its steps
-          return onUp === null ? launched : runBeforeUp(launched, onUp, plan.paths);
+          if (onUp === null) {
+            return launched;
+          }
+
+          return runBeforeUp(launched, onUp, {
+            impId: plan.paths.impId,
+            vsockSocket: plan.paths.vsockSocket,
+            purpose: plan.purpose,
+            readBootId: () => bootIds.get(plan.paths.apiSocket),
+          });
         }),
       configureBoot: (group, _paths, config) =>
         runInGeneration(() => {
@@ -1442,11 +1460,11 @@ function requireStubGroup(paths: Readonly<ImpVmPaths>): GroupRecord {
 async function runBeforeUp<Launched>(
   launched: Promise<Launched>,
   onUp: NonNullable<StubVmHooks['onUp']>,
-  paths: Readonly<ImpVmPaths>,
+  vm: StubVmStart,
 ): Promise<Launched> {
   const value = await launched;
 
-  await onUp(paths);
+  await onUp(vm);
 
   return value;
 }
