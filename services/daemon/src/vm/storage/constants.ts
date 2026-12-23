@@ -7,7 +7,13 @@ export const SLEEP_STAGE_PREFIX = 'new-';
 
 // the files that a removal of an imp's sleep memory takes; the blocks its page handler served stay,
 // because the next sleep replaces them
-export const LEGACY_SLEEP_FILES = ['vmstate', 'mem', 'meta.json', 'meta.json.loading'] as const;
+export const LEGACY_SLEEP_FILES = [
+  'vmstate',
+  'mem',
+  'mem.used',
+  'meta.json',
+  'meta.json.loading',
+] as const;
 
 // The first segment of a boot template's key. The templates folder holds the files of a template
 // that an older impd built, and the work folder of each build.

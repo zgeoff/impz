@@ -57,6 +57,7 @@ export { readOperationsOfKind } from './operations/read-operations-of-kind';
 export { readOperation } from './operations/read-operation';
 export type { Operation, OperationError, OperationStep } from './operations/read-operation';
 export type { OperationIdSource } from './operations/types';
+export { writeInterruptedOperations } from './operations/write-interrupted-operations';
 export { waitForChange } from './operations/wait-for-change';
 export { createReconcilerRunner } from './reconciler/create-reconciler-runner';
 
