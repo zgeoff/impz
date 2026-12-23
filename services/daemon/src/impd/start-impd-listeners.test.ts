@@ -390,17 +390,6 @@ test('it signs a client in with the owner’s passkey, sends it back to its call
     imps: 'dev-*',
   });
 
-  const exchanged = await sendForm(`${origin}/oauth2/token`, {
-    grant_type: 'authorization_code',
-    client_id: added.clientId,
-    code: signedIn.back.searchParams.get('code') ?? '',
-    redirect_uri: redirect,
-    code_verifier: verifier,
-    resource: `${origin}/mcp`,
-  });
-
-  const exchangedBody: unknown = await exchanged.json();
-
   const returned = {
     login: signedIn.login.status,
     callback: `${signedIn.back.origin}${signedIn.back.pathname}`,
@@ -414,6 +403,17 @@ test('it signs a client in with the owner’s passkey, sends it back to its call
     iss: origin,
     state: 'pear-tree',
   });
+
+  const exchanged = await sendForm(`${origin}/oauth2/token`, {
+    grant_type: 'authorization_code',
+    client_id: added.clientId,
+    code: signedIn.back.searchParams.get('code') ?? '',
+    redirect_uri: redirect,
+    code_verifier: verifier,
+    resource: `${origin}/mcp`,
+  });
+
+  const exchangedBody: unknown = await exchanged.json();
 
   expect({ status: exchanged.status, body: exchangedBody }).toStrictEqual({
     status: 200,
