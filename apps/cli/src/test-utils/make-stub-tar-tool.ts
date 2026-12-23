@@ -1,23 +1,14 @@
 import { basename, dirname, join } from 'node:path';
-import { TAR_TOTAL_RECORD } from '@impz/api';
 import type { TestExecHandler } from '@impz/testing';
 
-// plays `imp-agent tar` with GNU tar, on a folder that stands for the imp's disk
-export function makeStubTarTool(root: string, totalBytes = 0): TestExecHandler {
+// plays `imp-agent tar` with this machine's tar, on a folder that stands for the imp's disk
+export function makeStubTarTool(root: string): TestExecHandler {
   return async (run) => {
-    const isCreate = run.argv.includes('create');
+    const isCreate = run.argv.at(2) === 'create';
     const path = join(root, run.argv.at(-1) ?? '');
 
     const argv = isCreate
-      ? [
-          'tar',
-          '--format=pax',
-          `--pax-option=${TAR_TOTAL_RECORD}:=${String(totalBytes)}`,
-          '-C',
-          dirname(path),
-          '-c',
-          basename(path),
-        ]
+      ? ['tar', '-C', dirname(path), '-c', basename(path)]
       : ['tar', '-C', path, '-xp'];
 
     const child = Bun.spawn(argv, { stdin: run.stdin, stdout: 'pipe', stderr: 'pipe' });

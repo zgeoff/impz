@@ -15,6 +15,7 @@ import { join } from 'node:path';
 import { EXEC_STDIN_WINDOW_BYTES } from '@impz/api';
 import { TEST_TOKEN, startTestImpd } from '@impz/testing';
 import type { TestExec, TestExecHandler } from '@impz/testing';
+import { $ } from 'bun';
 import { makeStubTarTool } from '../test-utils/make-stub-tar-tool';
 import { runCLIInProcess } from '../test-utils/run-cli-in-process';
 
@@ -48,7 +49,7 @@ async function setupTest() {
   await impd.seedImage('ubuntu');
   await impd.client.imps.create({ name: 'box', image: 'ubuntu' });
 
-  return { guest, local, runs, tool, env: { IMP_URL: impd.url, IMP_TOKEN: TEST_TOKEN } };
+  return { impd, guest, local, runs, tool, env: { IMP_URL: impd.url, IMP_TOKEN: TEST_TOKEN } };
 }
 
 test('it copies a directory into an imp as root, with its modes, its symlink and a file larger than the stdin window', async () => {
@@ -187,6 +188,59 @@ test('it exits 1 with the imp’s own reason, and no complaint of an empty archi
     stderr:
       'imp-agent tar: lstat /no/such: no such file or directory\nimpz: the copy out of box failed\n',
     code: 1,
+  });
+});
+
+test('it exits 1 and says so when the imp’s agent predates the copy', async () => {
+  const ctx = await setupTest();
+
+  const notes = join(ctx.local, 'notes');
+
+  await writeFile(notes, 'hello');
+
+  ctx.impd.refuseExec({ code: 'AGENT_OUTDATED', message: 'the agent of box has no imp cp yet' });
+
+  const result = await runCLIInProcess({ args: ['cp', notes, 'box:/tmp'], env: ctx.env });
+
+  expect(result).toStrictEqual({
+    stdout: '',
+    stderr: expect.toInclude('AGENT_OUTDATED: the agent of box has no imp cp yet'),
+    code: 1,
+  });
+});
+
+test('it names a pipe that it leaves out of a copy into an imp', async () => {
+  const ctx = await setupTest();
+
+  const app = join(ctx.local, 'app');
+
+  await mkdir(app);
+  await $`mkfifo ${join(app, 'pipe')}`;
+  await mkdir(join(ctx.guest, 'srv'));
+
+  const result = await runCLIInProcess({ args: ['cp', app, 'box:/srv'], env: ctx.env });
+
+  expect(result).toStrictEqual({
+    stdout: '',
+    stderr: `impz: ${join(app, 'pipe')}: not a file, directory or symlink; left out\n`,
+    code: 0,
+  });
+});
+
+test('it names a pipe that it skips in a copy out of an imp', async () => {
+  const ctx = await setupTest();
+
+  const app = join(ctx.guest, 'srv', 'app');
+
+  await mkdir(app, { recursive: true });
+  await $`mkfifo ${join(app, 'pipe')}`;
+
+  const result = await runCLIInProcess({ args: ['cp', 'box:/srv/app', ctx.local], env: ctx.env });
+
+  expect(result).toStrictEqual({
+    stdout: '',
+    stderr: 'impz: app/pipe: not a file, directory or link; skipped\n',
+    code: 0,
   });
 });
 

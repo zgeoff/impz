@@ -19,7 +19,7 @@ async function setupTest() {
   await mkdir(root);
   await mkdir(local);
 
-  const impd = await startTestImpd({ guest: { exec: makeStubTarTool(root, 5) } });
+  const impd = await startTestImpd({ guest: { exec: makeStubTarTool(root) } });
 
   onTestFinished(() => impd.stop());
 
@@ -60,19 +60,15 @@ test('it unpacks the archive on stdin into the folder that an extract names', as
   expect({ code, written }).toStrictEqual({ code: 0, written: 'hello' });
 });
 
-test('it packs the path that a create names, with the total it was given', async () => {
+test('it packs the path that a create names', async () => {
   const ctx = await setupTest();
 
   await writeFile(join(ctx.root, 'greeting'), 'hello');
 
-  const totals: number[] = [];
-
   const extractor = createLocalExtractor(
     ctx.local,
     {
-      setTotal: (bytes) => {
-        totals.push(bytes);
-      },
+      setTotal: () => {},
       add: () => {},
     },
     () => {},
@@ -96,5 +92,5 @@ test('it packs the path that a create names, with the total it was given', async
 
   const written = await readFile(join(ctx.local, 'greeting'), 'utf8');
 
-  expect({ code, totals, written }).toStrictEqual({ code: 0, totals: [5], written: 'hello' });
+  expect({ code, written }).toStrictEqual({ code: 0, written: 'hello' });
 });
