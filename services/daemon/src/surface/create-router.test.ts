@@ -93,7 +93,7 @@ test('#imps.setPolicy refuses a builder', async () => {
 
   await expect(setting).rejects.toMatchObject({
     code: 'PRECONDITION_FAILED',
-    message: 'imp-build-x is an image builder that impd made for one build; only rm reaches it',
+    message: 'imp-build-x is an image builder that impd made for one build; only remove reaches it',
   });
 });
 
@@ -113,7 +113,7 @@ test('#exec.ticket refuses a builder', async () => {
 
   await expect(ticketing).rejects.toMatchObject({
     code: 'PRECONDITION_FAILED',
-    message: 'imp-build-x is an image builder that impd made for one build; only rm reaches it',
+    message: 'imp-build-x is an image builder that impd made for one build; only remove reaches it',
   });
 });
 
@@ -133,7 +133,7 @@ test('#imps.fork refuses a builder as its source', async () => {
 
   await expect(forking).rejects.toMatchObject({
     code: 'PRECONDITION_FAILED',
-    message: 'imp-build-x is an image builder that impd made for one build; only rm reaches it',
+    message: 'imp-build-x is an image builder that impd made for one build; only remove reaches it',
   });
 });
 
@@ -153,7 +153,7 @@ test('#imps.stop refuses a builder', async () => {
 
   await expect(stopping).rejects.toMatchObject({
     code: 'PRECONDITION_FAILED',
-    message: 'imp-build-x is an image builder that impd made for one build; only rm reaches it',
+    message: 'imp-build-x is an image builder that impd made for one build; only remove reaches it',
   });
 });
 
@@ -173,7 +173,7 @@ test('#checkpoints.create refuses a builder', async () => {
 
   await expect(checkpointing).rejects.toMatchObject({
     code: 'PRECONDITION_FAILED',
-    message: 'imp-build-x is an image builder that impd made for one build; only rm reaches it',
+    message: 'imp-build-x is an image builder that impd made for one build; only remove reaches it',
   });
 });
 
@@ -193,7 +193,7 @@ test('#images.add refuses a template of a builder', async () => {
 
   await expect(adding).rejects.toMatchObject({
     code: 'PRECONDITION_FAILED',
-    message: 'imp-build-x is an image builder that impd made for one build; only rm reaches it',
+    message: 'imp-build-x is an image builder that impd made for one build; only remove reaches it',
   });
 });
 
@@ -213,7 +213,7 @@ test('#moves.send refuses a builder', async () => {
 
   await expect(sending).rejects.toMatchObject({
     code: 'PRECONDITION_FAILED',
-    message: 'imp-build-x is an image builder that impd made for one build; only rm reaches it',
+    message: 'imp-build-x is an image builder that impd made for one build; only remove reaches it',
   });
 });
 

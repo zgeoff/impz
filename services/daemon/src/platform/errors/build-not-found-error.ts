@@ -91,7 +91,7 @@ export function isMovingError(error: unknown): error is ImpdError<'MOVING'> {
 
 export function buildBuilderError(name: string) {
   return new ImpdError('PRECONDITION_FAILED', {
-    message: `${name} is an image builder that impd made for one build; only rm reaches it`,
+    message: `${name} is an image builder that impd made for one build; only remove reaches it`,
   });
 }
 
