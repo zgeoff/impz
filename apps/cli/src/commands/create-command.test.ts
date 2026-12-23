@@ -28,9 +28,9 @@ async function setupTest() {
   return { home: { HOME: directory, XDG_CONFIG_HOME: directory }, stack };
 }
 
-test('#new refuses a size that is not a whole positive number', async () => {
+test('#create refuses a size that is not a whole positive number', async () => {
   const result = await runCLIInProcess({
-    args: ['new', 'box', '--memory', '1.5g'],
+    args: ['create', 'box', '--memory', '1.5g', '--human'],
     env: { IMP_URL: 'http://127.0.0.1:1' },
   });
 
@@ -41,9 +41,9 @@ test('#new refuses a size that is not a whole positive number', async () => {
   });
 });
 
-test('#new refuses an IMP_URL that is not an http URL', async () => {
+test('#create refuses an IMP_URL that is not an http URL', async () => {
   const result = await runCLIInProcess({
-    args: ['new', 'box'],
+    args: ['create', 'box', '--human'],
     env: { IMP_URL: 'localhost:7070' },
   });
 
@@ -54,9 +54,9 @@ test('#new refuses an IMP_URL that is not an http URL', async () => {
   });
 });
 
-test('#new refuses --auth without --public before any call to impd', async () => {
+test('#create refuses --auth without --public before any call to impd', async () => {
   const result = await runCLIInProcess({
-    args: ['new', 'box', '--auth', 'basic'],
+    args: ['create', 'box', '--auth', 'basic', '--human'],
     env: { IMP_URL: 'http://127.0.0.1:1' },
   });
 
@@ -67,7 +67,7 @@ test('#new refuses --auth without --public before any call to impd', async () =>
   });
 });
 
-test('#new refuses --public for a token limited to some imps, and creates nothing', async () => {
+test('#create refuses --public for a token limited to some imps, and creates nothing', async () => {
   const ctx = await setupTest();
   const box = await startImpdHost(ctx.stack, { env: {} });
 
@@ -84,7 +84,7 @@ test('#new refuses --public for a token limited to some imps, and creates nothin
   });
 
   const result = await runCLIInProcess({
-    args: ['new', 'dev', '--public'],
+    args: ['create', 'dev', '--public', '--human'],
     env: { ...ctx.home, IMP_URL: box.url, IMP_TOKEN: limited.secret },
   });
 
@@ -100,7 +100,7 @@ test('#new refuses --public for a token limited to some imps, and creates nothin
   expect(imps).toStrictEqual([]);
 });
 
-test('#new refuses --public for a token with read on every imp and manage on a project, and creates nothing', async () => {
+test('#create refuses --public for a token with read on every imp and manage on a project, and creates nothing', async () => {
   const ctx = await setupTest();
   const box = await startImpdHost(ctx.stack, { env: {} });
 
@@ -119,7 +119,7 @@ test('#new refuses --public for a token with read on every imp and manage on a p
   });
 
   const result = await runCLIInProcess({
-    args: ['new', 'dev', '--public'],
+    args: ['create', 'dev', '--public', '--human'],
     env: { ...ctx.home, IMP_URL: box.url, IMP_TOKEN: scoped.secret },
   });
 
@@ -135,7 +135,7 @@ test('#new refuses --public for a token with read on every imp and manage on a p
   expect(imps).toStrictEqual([]);
 });
 
-test('#new creates and exposes the imp for --public with a token that has manage on every imp', async () => {
+test('#create creates and exposes the imp for --public with a token that has manage on every imp', async () => {
   const ctx = await setupTest();
 
   const cloudflare = createStubCloudflareApi({ tokens: ['unused'] });
@@ -168,7 +168,7 @@ test('#new creates and exposes the imp for --public with a token that has manage
   });
 
   const result = await runCLIInProcess({
-    args: ['new', 'dev', '--public', '--json'],
+    args: ['create', 'dev', '--public'],
     env: { ...ctx.home, IMP_URL: box.url, IMP_TOKEN: manager.secret },
   });
 
@@ -184,7 +184,7 @@ test('#new creates and exposes the imp for --public with a token that has manage
   expect(dev?.name).toBe('dev');
 });
 
-test('#new creates an imp left out of every backup for --no-backup', async () => {
+test('#create creates an imp left out of every backup for --no-backup', async () => {
   const ctx = await setupTest();
   const box = await startImpdHost(ctx.stack, { env: {} });
 
@@ -195,7 +195,7 @@ test('#new creates an imp left out of every backup for --no-backup', async () =>
   await createImage(box.db, image);
 
   const result = await runCLIInProcess({
-    args: ['new', 'chat', '--image', 'base', '--no-backup', '--json'],
+    args: ['create', 'chat', '--image', 'base', '--no-backup'],
     env: { ...ctx.home, IMP_URL: box.url, IMP_TOKEN: box.rootToken },
   });
 
@@ -206,7 +206,7 @@ test('#new creates an imp left out of every backup for --no-backup', async () =>
   expect(chat?.isBackedUp).toBe(false);
 });
 
-test('#new refuses --no-backup on an impd from before the setting, and creates nothing', async () => {
+test('#create refuses --no-backup on an impd from before the setting, and creates nothing', async () => {
   const ctx = await setupTest();
   const box = await startImpdHost(ctx.stack, { env: {} });
 
@@ -221,7 +221,7 @@ test('#new refuses --no-backup on an impd from before the setting, and creates n
   });
 
   const result = await runCLIInProcess({
-    args: ['new', 'chat', '--image', 'base', '--no-backup'],
+    args: ['create', 'chat', '--image', 'base', '--no-backup', '--human'],
     env: { ...ctx.home, IMP_URL: older.url, IMP_TOKEN: box.rootToken },
   });
 
@@ -237,7 +237,7 @@ test('#new refuses --no-backup on an impd from before the setting, and creates n
   expect(chat).toBeUndefined();
 });
 
-test('#new refuses --place with --host', async () => {
+test('#create refuses --place with --host', async () => {
   const ctx = await setupTest();
 
   writeHostConfig(ctx.home, {
@@ -246,7 +246,7 @@ test('#new refuses --place with --host', async () => {
   });
 
   const placed = await runCLIInProcess({
-    args: ['--host', 'box', 'new', 'dev', '--place'],
+    args: ['--host', 'box', 'create', 'dev', '--place', '--human'],
     env: ctx.home,
   });
 
@@ -257,7 +257,7 @@ test('#new refuses --place with --host', async () => {
   });
 });
 
-test('#new skips a host without the image and moves past a RAM refusal under --place', async () => {
+test('#create skips a host without the image and moves past a RAM refusal under --place', async () => {
   const ctx = await setupTest();
   const big = await startImpdHost(ctx.stack, { env: { IMP_KSM: '1' } });
   const small = await startImpdHost(ctx.stack, { env: {} });
@@ -300,7 +300,7 @@ test('#new skips a host without the image and moves past a RAM refusal under --p
   });
 
   const placed = await runCLIInProcess({
-    args: ['new', 'dev', '--image', 'base', '--place', '--json'],
+    args: ['create', 'dev', '--image', 'base', '--place'],
     env: ctx.home,
   });
 
@@ -333,7 +333,7 @@ test('#new skips a host without the image and moves past a RAM refusal under --p
   expect(bareDev).toBeUndefined();
 });
 
-test('#new places on the other host under --place when one has free RAM only in its kept priority RAM', async () => {
+test('#create places on the other host under --place when one has free RAM only in its kept priority RAM', async () => {
   const ctx = await setupTest();
 
   const kept = await startImpdHost(ctx.stack, {
@@ -367,7 +367,7 @@ test('#new places on the other host under --place when one has free RAM only in 
   });
 
   const placed = await runCLIInProcess({
-    args: ['new', 'dev', '--image', 'base', '--place', '--json'],
+    args: ['create', 'dev', '--image', 'base', '--place'],
     env: ctx.home,
   });
 
@@ -385,7 +385,7 @@ test('#new places on the other host under --place when one has free RAM only in 
   });
 });
 
-test('#new places on a reachable host under --place when another saved host does not answer', async () => {
+test('#create places on a reachable host under --place when another saved host does not answer', async () => {
   const ctx = await setupTest();
   const box = await startImpdHost(ctx.stack, { env: {} });
 
@@ -404,7 +404,7 @@ test('#new places on a reachable host under --place when another saved host does
   });
 
   const placed = await runCLIInProcess({
-    args: ['new', 'dev', '--image', 'base', '--place', '--json'],
+    args: ['create', 'dev', '--image', 'base', '--place'],
     env: ctx.home,
   });
 
@@ -425,7 +425,7 @@ test('#new places on a reachable host under --place when another saved host does
   });
 });
 
-test('#new refuses --place when no saved host can take the imp', async () => {
+test('#create refuses --place when no saved host can take the imp', async () => {
   const ctx = await setupTest();
   const bare = await startImpdHost(ctx.stack, { env: {} });
 
@@ -441,7 +441,7 @@ test('#new refuses --place when no saved host can take the imp', async () => {
   });
 
   const placed = await runCLIInProcess({
-    args: ['new', 'dev', '--image', 'base', '--place'],
+    args: ['create', 'dev', '--image', 'base', '--place', '--human'],
     env: ctx.home,
   });
 
@@ -456,7 +456,7 @@ test('#new refuses --place when no saved host can take the imp', async () => {
   expect(dev).toBeUndefined();
 });
 
-test('#new refuses --place for a name a saved host has already', async () => {
+test('#create refuses --place for a name a saved host has already', async () => {
   const ctx = await setupTest();
   const box = await startImpdHost(ctx.stack, { env: {} });
   const laptop = await startImpdHost(ctx.stack, { env: {} });
@@ -483,7 +483,10 @@ test('#new refuses --place for a name a saved host has already', async () => {
     },
   });
 
-  const placed = await runCLIInProcess({ args: ['new', 'dev', '--place'], env: ctx.home });
+  const placed = await runCLIInProcess({
+    args: ['create', 'dev', '--place', '--human'],
+    env: ctx.home,
+  });
 
   expect(placed).toStrictEqual({
     stdout: '',
@@ -496,7 +499,7 @@ test('#new refuses --place for a name a saved host has already', async () => {
   expect(boxDev).toBeUndefined();
 });
 
-test('#new passes over a host whose token is limited, then exposes, under --place --public', async () => {
+test('#create passes over a host whose token is limited, then exposes, under --place --public', async () => {
   const ctx = await setupTest();
   const big = await startImpdHost(ctx.stack, { env: {} });
 
@@ -545,7 +548,7 @@ test('#new passes over a host whose token is limited, then exposes, under --plac
   });
 
   const placed = await runCLIInProcess({
-    args: ['new', 'dev', '--place', '--public', '--json'],
+    args: ['create', 'dev', '--place', '--public'],
     env: ctx.home,
   });
 
@@ -582,7 +585,7 @@ test('#new passes over a host whose token is limited, then exposes, under --plac
   expect(bigDev).toBeUndefined();
 });
 
-test('#new names the host of a failure after a placed create, and still writes the imp', async () => {
+test('#create names the host of a failure after a placed create, and still writes the imp', async () => {
   const ctx = await setupTest();
 
   // box has no IMP_PUBLIC_IP, so its expose fails
@@ -600,7 +603,7 @@ test('#new names the host of a failure after a placed create, and still writes t
   });
 
   const placed = await runCLIInProcess({
-    args: ['new', 'dev', '--place', '--public', '--json'],
+    args: ['create', 'dev', '--place', '--public'],
     env: ctx.home,
   });
 
@@ -618,14 +621,80 @@ test('#new names the host of a failure after a placed create, and still writes t
   );
 
   expect(placed.stderr).toBe(
-    'impz: placing on box\nimpz: dev was created on box; PRECONDITION_FAILED: public imps need IMP_DOMAIN and IMP_PUBLIC_IP on the host\n',
+    'impz: placing on box\n{"error":{"kind":"refused","code":"CREATED_NOT_SET_UP","message":"dev was created on box; PRECONDITION_FAILED: public imps need IMP_DOMAIN and IMP_PUBLIC_IP on the host"}}\n',
   );
 
   expect(body).toStrictEqual(sent);
   expect(placed.code).toBe(1);
 });
 
-test('#new creates an imp in a project with its labels for --project and --label', async () => {
+test('#create prints the host, the imp and the error, and exits 1, when the expose fails without --place', async () => {
+  const ctx = await setupTest();
+
+  // box has no IMP_PUBLIC_IP, so its expose fails
+  const box = await startImpdHost(ctx.stack, { env: {} });
+
+  await box.createTestImage('base');
+
+  writeHostConfig(ctx.home, {
+    current: 'box',
+    hosts: { box: { url: box.url, token: box.rootToken } },
+  });
+
+  const result = await runCLIInProcess({
+    args: ['--host', 'box', 'create', 'dev', '--image', 'base', '--public'],
+    env: ctx.home,
+  });
+
+  const stdout: unknown = JSON.parse(result.stdout);
+
+  const created = await box.client.imps.get({ name: 'dev' });
+
+  // oxlint-disable-next-line unicorn/prefer-structured-clone -- the wire turns dates into strings, as JSON does
+  const sent: unknown = JSON.parse(
+    JSON.stringify({
+      host: 'box',
+      imp: created,
+      error: 'PRECONDITION_FAILED: public imps need IMP_DOMAIN and IMP_PUBLIC_IP on the host',
+    }),
+  );
+
+  expect({ ...result, stdout }).toStrictEqual({
+    stdout: sent,
+    stderr:
+      '{"error":{"kind":"refused","code":"CREATED_NOT_SET_UP","message":"dev was created on box; PRECONDITION_FAILED: public imps need IMP_DOMAIN and IMP_PUBLIC_IP on the host"}}\n',
+    code: 1,
+  });
+});
+
+test('#create names no host when the expose fails on an impd reached through IMP_URL', async () => {
+  const ctx = await setupTest();
+
+  // box has no IMP_PUBLIC_IP, so its expose fails
+  const box = await startImpdHost(ctx.stack, { env: {} });
+
+  await box.createTestImage('base');
+
+  const result = await runCLIInProcess({
+    args: ['create', 'dev', '--image', 'base', '--public'],
+    env: { ...ctx.home, IMP_URL: box.url, IMP_TOKEN: box.rootToken },
+  });
+
+  const stdout: unknown = JSON.parse(result.stdout);
+
+  expect({ ...result, stdout }).toStrictEqual({
+    stdout: {
+      host: null,
+      imp: expect.objectContaining({ name: 'dev', state: 'running' }),
+      error: 'PRECONDITION_FAILED: public imps need IMP_DOMAIN and IMP_PUBLIC_IP on the host',
+    },
+    stderr:
+      '{"error":{"kind":"refused","code":"CREATED_NOT_SET_UP","message":"dev was created; PRECONDITION_FAILED: public imps need IMP_DOMAIN and IMP_PUBLIC_IP on the host"}}\n',
+    code: 1,
+  });
+});
+
+test('#create creates an imp in a project with its labels for --project and --label', async () => {
   const ctx = await setupTest();
   const box = await startImpdHost(ctx.stack, { env: {} });
 
@@ -636,17 +705,7 @@ test('#new creates an imp in a project with its labels for --project and --label
   await createImage(box.db, image);
 
   const result = await runCLIInProcess({
-    args: [
-      'new',
-      'pr-142',
-      '--image',
-      'base',
-      '--project',
-      'shop',
-      '--label',
-      'tier=web',
-      '--json',
-    ],
+    args: ['create', 'pr-142', '--image', 'base', '--project', 'shop', '--label', 'tier=web'],
     env: { ...ctx.home, IMP_URL: box.url, IMP_TOKEN: box.rootToken },
   });
 
@@ -661,9 +720,9 @@ test('#new creates an imp in a project with its labels for --project and --label
   });
 });
 
-test('#new refuses a label with no value before any call to impd', async () => {
+test('#create refuses a label with no value before any call to impd', async () => {
   const result = await runCLIInProcess({
-    args: ['new', 'box', '--label', 'tier'],
+    args: ['create', 'box', '--label', 'tier', '--human'],
     env: { IMP_URL: 'http://127.0.0.1:1' },
   });
 
@@ -674,7 +733,7 @@ test('#new refuses a label with no value before any call to impd', async () => {
   });
 });
 
-test('#new refuses --project on an impd from before projects, and creates nothing', async () => {
+test('#create refuses --project on an impd from before projects, and creates nothing', async () => {
   const ctx = await setupTest();
   const box = await startImpdHost(ctx.stack, { env: {} });
 
@@ -689,7 +748,17 @@ test('#new refuses --project on an impd from before projects, and creates nothin
   });
 
   const result = await runCLIInProcess({
-    args: ['new', 'web', '--image', 'base', '--project', 'shop', '--label', 'tier=web'],
+    args: [
+      'create',
+      'web',
+      '--image',
+      'base',
+      '--project',
+      'shop',
+      '--label',
+      'tier=web',
+      '--human',
+    ],
     env: { ...ctx.home, IMP_URL: older.url, IMP_TOKEN: box.rootToken },
   });
 
@@ -705,7 +774,7 @@ test('#new refuses --project on an impd from before projects, and creates nothin
   expect(created).toBeUndefined();
 });
 
-test('#new places a project imp under --place on a host that holds the bare name', async () => {
+test('#create places a project imp under --place on a host that holds the bare name', async () => {
   const ctx = await setupTest();
   const box = await startImpdHost(ctx.stack, { env: {} });
 
@@ -722,12 +791,28 @@ test('#new places a project imp under --place on a host that holds the bare name
   });
 
   const placed = await runCLIInProcess({
-    args: ['new', 'web', '--image', 'base', '--project', 'shop', '--label', 'tier=web', '--place'],
+    args: [
+      'create',
+      'web',
+      '--image',
+      'base',
+      '--project',
+      'shop',
+      '--label',
+      'tier=web',
+      '--place',
+      '--human',
+    ],
     env: ctx.home,
   });
 
   const created = await box.client.imps.get({ name: 'shop/web' });
 
-  expect(placed.code).toBe(0);
+  expect({ ...placed, stdout: placed.stdout.split(/\s+/u).slice(14, 17) }).toStrictEqual({
+    stdout: ['shop/web', 'running', 'base'],
+    stderr: 'impz: placing on box\n',
+    code: 0,
+  });
+
   expect(created).toMatchObject({ project: 'shop', labels: { tier: 'web' } });
 });

@@ -54,7 +54,7 @@ test('it takes a secret on stdin, never shows it back, gives a granted guest the
 
   ctx.stack.defer(() => removeBrokerUpstreams());
 
-  await runImp('new', name, '--image', resolveImageName('base'), '--memory', '1g');
+  await runImp('create', name, '--image', resolveImageName('base'), '--memory', '1g', '--human');
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
 
@@ -63,23 +63,24 @@ test('it takes a secret on stdin, never shows it back, gives a granted guest the
 
   const added = await runImpWith(
     { stdin: `${token}\n` },
-    'secret',
+    'secrets',
     'add',
     secret,
     '--preset',
     'github',
+    '--human',
   );
 
   registerRemoval(ctx.stack, config.keep, () => removeSecretIfPresent(ctx.client, secret));
 
-  await runImp('grant', name, secret);
+  await runImp('grants', 'add', name, secret, '--human');
 
   const shown = [
     added,
-    await runImp('secret', 'ls', '--json'),
-    await runImp('grants', name, '--json'),
-    await runImp('ls', '--json'),
-    await runImp('info', '--json'),
+    await runImp('secrets', 'list'),
+    await runImp('grants', 'list', name),
+    await runImp('list'),
+    await runImp('info'),
   ].join('\n');
 
   expect(shown).toContain(secret);
@@ -111,7 +112,7 @@ test('it takes a secret on stdin, never shows it back, gives a granted guest the
   expect(JSON.parse(body)).toStrictEqual({ authorized: true });
   expect(upstream.seen.at(-1)?.authorization).toBe(`Bearer ${token}`);
 
-  await runImp('revoke', name, secret);
+  await runImp('grants', 'remove', name, secret, '--human');
 
   const seenBefore = upstream.seen.length;
 
@@ -159,7 +160,7 @@ test('it pushes a git pack over 1 MB through the broker with Basic auth', async 
 
   ctx.stack.defer(() => removeBrokerUpstreams());
 
-  await runImp('new', name, '--image', resolveImageName('base'), '--memory', '1g');
+  await runImp('create', name, '--image', resolveImageName('base'), '--memory', '1g', '--human');
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
 
@@ -170,7 +171,7 @@ test('it pushes a git pack over 1 MB through the broker with Basic auth', async 
 
   registerRemoval(ctx.stack, config.keep, () => removeSecretIfPresent(ctx.client, secret));
 
-  await runImp('grant', name, secret);
+  await runImp('grants', 'add', name, secret, '--human');
 
   const script = [
     'set -e',
@@ -224,7 +225,7 @@ test('it tunnels hosts without a grant, and lets nothing inside be reached', asy
 
   ctx.stack.defer(() => removeBrokerUpstreams());
 
-  await runImp('new', name, '--image', resolveImageName('base'), '--memory', '1g');
+  await runImp('create', name, '--image', resolveImageName('base'), '--memory', '1g', '--human');
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
 
@@ -235,8 +236,17 @@ test('it tunnels hosts without a grant, and lets nothing inside be reached', asy
 
   registerRemoval(ctx.stack, config.keep, () => removeSecretIfPresent(ctx.client, secret));
 
-  await runImp('grant', name, secret);
-  await runImp('new', neighbour, '--image', resolveImageName('base'), '--memory', '512m');
+  await runImp('grants', 'add', name, secret, '--human');
+
+  await runImp(
+    'create',
+    neighbour,
+    '--image',
+    resolveImageName('base'),
+    '--memory',
+    '512m',
+    '--human',
+  );
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, neighbour));
 
@@ -285,7 +295,7 @@ test('it leaves no secret in the memory of a slept guest, which still gets the b
 
   ctx.stack.defer(() => removeBrokerUpstreams());
 
-  await runImp('new', name, '--image', resolveImageName('base'), '--memory', '1g');
+  await runImp('create', name, '--image', resolveImageName('base'), '--memory', '1g', '--human');
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
 
@@ -296,11 +306,11 @@ test('it leaves no secret in the memory of a slept guest, which still gets the b
 
   registerRemoval(ctx.stack, config.keep, () => removeSecretIfPresent(ctx.client, secret));
 
-  await runImp('grant', name, secret);
+  await runImp('grants', 'add', name, secret, '--human');
 
   const before = await runShellInImp(name, 'curl -sS --fail https://api.github.com/user');
 
-  await runImp('sleep', name);
+  await runImp('sleep', name, '--human');
 
   const memoryPath = await readSleepMemoryPath(name);
   const found = await runInContainer(['grep', '-c', '-a', token, memoryPath]);
@@ -331,7 +341,7 @@ test('it refuses an exec that requires the broker when the CA bundle step failed
 
   ctx.stack.defer(() => removeBrokerUpstreams());
 
-  await runImp('new', name, '--image', resolveImageName('base'), '--memory', '1g');
+  await runImp('create', name, '--image', resolveImageName('base'), '--memory', '1g', '--human');
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
 
@@ -342,11 +352,11 @@ test('it refuses an exec that requires the broker when the CA bundle step failed
 
   registerRemoval(ctx.stack, config.keep, () => removeSecretIfPresent(ctx.client, secret));
 
-  await runImp('grant', name, secret);
+  await runImp('grants', 'add', name, secret, '--human');
 
   // /etc/imp as a file makes the bundle step's mkdir fail at the next boot.
   await runShellInImp(name, 'mv /etc/imp /etc/imp.e2e && touch /etc/imp');
-  await runImp('sleep', name);
+  await runImp('sleep', name, '--human');
 
   const refused = await tryImp([
     'exec',

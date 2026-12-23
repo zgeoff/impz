@@ -32,7 +32,7 @@ test('it runs the inner init as PID 1 of what an exec sees, from the system driv
 
   const name = `${ctx.prefix}pid1`;
 
-  await runImp('new', name, '--image', resolveImageName('e2e-tiny'));
+  await runImp('create', name, '--image', resolveImageName('e2e-tiny'), '--human');
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
 
@@ -51,7 +51,7 @@ test('it leaves the inner init socket held by no process inside', async () => {
 
   const name = `${ctx.prefix}sock`;
 
-  await runImp('new', name, '--image', resolveImageName('e2e-tiny'));
+  await runImp('create', name, '--image', resolveImageName('e2e-tiny'), '--human');
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
 
@@ -77,7 +77,7 @@ test('it lets a memory hog inside meet the OOM killer while the container stays 
 
   const name = `${ctx.prefix}oom`;
 
-  await runImp('new', name, '--image', resolveImageName('e2e-tiny'));
+  await runImp('create', name, '--image', resolveImageName('e2e-tiny'), '--human');
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
 
@@ -102,7 +102,7 @@ test("it keeps the system drive read-only inside, and the agent's /run out of it
 
   const name = `${ctx.prefix}ro`;
 
-  await runImp('new', name, '--image', resolveImageName('e2e-tiny'));
+  await runImp('create', name, '--image', resolveImageName('e2e-tiny'), '--human');
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
 
@@ -132,7 +132,7 @@ test('it gives an exec its cgroup even after the exec parent is removed inside',
 
   const name = `${ctx.prefix}cg`;
 
-  await runImp('new', name, '--image', resolveImageName('e2e-tiny'));
+  await runImp('create', name, '--image', resolveImageName('e2e-tiny'), '--human');
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
 
@@ -166,7 +166,7 @@ test('it ignores signals to PID 1 from inside', async () => {
 
   const name = `${ctx.prefix}sig`;
 
-  await runImp('new', name, '--image', resolveImageName('e2e-tiny'));
+  await runImp('create', name, '--image', resolveImageName('e2e-tiny'), '--human');
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
 
@@ -187,7 +187,7 @@ test('it keeps the container up through kill -9 -1 inside', async () => {
 
   const name = `${ctx.prefix}kill`;
 
-  await runImp('new', name, '--image', resolveImageName('e2e-tiny'));
+  await runImp('create', name, '--image', resolveImageName('e2e-tiny'), '--human');
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
 
@@ -209,7 +209,7 @@ test('it removes device nodes removed inside only inside, and execs still run', 
 
   const name = `${ctx.prefix}dev`;
 
-  await runImp('new', name, '--image', resolveImageName('e2e-tiny'));
+  await runImp('create', name, '--image', resolveImageName('e2e-tiny'), '--human');
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
 
@@ -228,7 +228,7 @@ test('it copies out with impz cp while the system drive is unmounted inside', as
 
   const name = `${ctx.prefix}cp`;
 
-  await runImp('new', name, '--image', resolveImageName('e2e-tiny'));
+  await runImp('create', name, '--image', resolveImageName('e2e-tiny'), '--human');
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
 

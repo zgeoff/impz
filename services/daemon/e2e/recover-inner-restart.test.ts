@@ -42,7 +42,7 @@ test('it starts the container again on a reboot inside, not the guest, and its s
 
   const name = `${ctx.prefix}reboot`;
 
-  await runImp('new', name, '--image', resolveImageName('e2e-tiny'));
+  await runImp('create', name, '--image', resolveImageName('e2e-tiny'), '--human');
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
 
@@ -70,7 +70,7 @@ test('it starts the container again on a reboot inside, not the guest, and its s
 
   // A second start would bind :8080 again, fail, and count a restart.
   const service = await waitFor(`www running in ${name} after the restart`, async () => {
-    const listed = await runImp('service', 'ls', name, '--json');
+    const listed = await runImp('services', 'list', name);
 
     const found = z
       .array(
@@ -102,7 +102,7 @@ test('it keeps forwards, reverse forwards and the service port working through a
 
   const name = `${ctx.prefix}fwd`;
 
-  await runImp('new', name, '--image', resolveImageName('e2e-tiny'));
+  await runImp('create', name, '--image', resolveImageName('e2e-tiny'), '--human');
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
 
@@ -198,7 +198,7 @@ test('it starts a container whose root was wiped again', async () => {
   const name = `${ctx.prefix}wiped`;
   const keep = '/keep/busybox';
 
-  await runImp('new', name, '--image', resolveImageName('e2e-tiny'));
+  await runImp('create', name, '--image', resolveImageName('e2e-tiny'), '--human');
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
 

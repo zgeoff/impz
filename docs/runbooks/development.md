@@ -204,8 +204,8 @@ real guests. To reproduce a CI failure, use the failed job's command and setup.
 1. Point `impz` at a disposable host. Benchmark guests compete for RAM with other imps and may make
    the governor sleep idle guests. Use `impz bench --help` to choose the workload. If you use a
    scoped token, grant `manage` on the benchmark's name prefix followed by `*`.
-2. Run `impz bench --json > bench.json` to save the report. The CLI times the request after
-   preparing each guest.
+2. Run `impz bench > bench.json` to save the report. The CLI times the request after preparing each
+   guest.
 
    | Scenario     | Before timing                                                                                 | What the client times           |
    | ------------ | --------------------------------------------------------------------------------------------- | ------------------------------- |

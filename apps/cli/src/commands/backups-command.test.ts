@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { UsageError } from '../cli/usage-error';
-import { parseUtcTime } from './backup-command';
+import { parseUtcTime } from './backups-command';
 
 test.each([
   ['2026-10-02T06:00', '2026-10-02T06:00:00.000Z'],

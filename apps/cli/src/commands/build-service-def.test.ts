@@ -139,7 +139,7 @@ test.each([
   expect(formatLogEvent('box', event)).toBe(line);
 });
 
-test('#serviceCommand sends the definition to the guest with --env given more than once', async () => {
+test('#servicesCommand sends the definition to the guest with --env given more than once', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
@@ -155,7 +155,7 @@ test('#serviceCommand sends the definition to the guest with --env given more th
 
   const result = await runCLIInProcess({
     args: [
-      'service',
+      'services',
       'add',
       'box',
       'web',
@@ -165,6 +165,7 @@ test('#serviceCommand sends the definition to the guest with --env given more th
       '--replace',
       '--cmd',
       'httpd -f',
+      '--human',
     ],
     env: { IMP_URL: ctx.url, IMP_TOKEN: ctx.rootToken },
   });
@@ -182,7 +183,7 @@ test('#serviceCommand sends the definition to the guest with --env given more th
   );
 });
 
-test('#serviceCommand gives the service its own URL for --port, which impz url prints last', async () => {
+test('#servicesCommand gives the service its own URL for --port, which impz url prints last', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
@@ -199,17 +200,27 @@ test('#serviceCommand gives the service its own URL for --port, which impz url p
   const env = { IMP_URL: ctx.url, IMP_TOKEN: ctx.rootToken };
 
   const added = await runCLIInProcess({
-    args: ['service', 'add', 'box', 'web', '--cmd', 'httpd -f -p 3000', '--port', '3000'],
+    args: [
+      'services',
+      'add',
+      'box',
+      'web',
+      '--cmd',
+      'httpd -f -p 3000',
+      '--port',
+      '3000',
+      '--human',
+    ],
     env,
   });
 
-  const printed = await runCLIInProcess({ args: ['url', 'box'], env });
+  const printed = await runCLIInProcess({ args: ['url', 'box', '--human'], env });
 
   expect(added).toStrictEqual({ stdout: '', stderr: '', code: 0 });
   expect(printed.stdout).toEndWith(`${imp.url.replace('//box.', '//web--box.')}\n`);
 });
 
-test('#serviceCommand adds the service and then sets the imp’s HTTP port for --http-port', async () => {
+test('#servicesCommand adds the service and then sets the imp’s HTTP port for --http-port', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
@@ -224,7 +235,17 @@ test('#serviceCommand adds the service and then sets the imp’s HTTP port for -
   });
 
   const result = await runCLIInProcess({
-    args: ['service', 'add', 'box', 'web', '--cmd', 'httpd -f -p 8081', '--http-port', '8081'],
+    args: [
+      'services',
+      'add',
+      'box',
+      'web',
+      '--cmd',
+      'httpd -f -p 8081',
+      '--http-port',
+      '8081',
+      '--human',
+    ],
     env: { IMP_URL: ctx.url, IMP_TOKEN: ctx.rootToken },
   });
 
@@ -258,7 +279,7 @@ test('#serviceCommand adds the service and then sets the imp’s HTTP port for -
   ]);
 });
 
-test('#serviceCommand sets no HTTP port when the guest refuses the add', async () => {
+test('#servicesCommand sets no HTTP port when the guest refuses the add', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
@@ -274,7 +295,17 @@ test('#serviceCommand sets no HTTP port when the guest refuses the add', async (
   await sendServicesAdd(dialStubAgent(vsockPath), { name: 'web', argv: ['httpd'] }, false);
 
   const result = await runCLIInProcess({
-    args: ['service', 'add', 'box', 'web', '--cmd', 'httpd -f -p 8081', '--http-port', '8081'],
+    args: [
+      'services',
+      'add',
+      'box',
+      'web',
+      '--cmd',
+      'httpd -f -p 8081',
+      '--http-port',
+      '8081',
+      '--human',
+    ],
     env: { IMP_URL: ctx.url, IMP_TOKEN: ctx.rootToken },
   });
 
@@ -297,7 +328,7 @@ test('#serviceCommand sets no HTTP port when the guest refuses the add', async (
   );
 });
 
-test('#serviceCommand says the service runs and how to set the port when an exec token may not set it', async () => {
+test('#servicesCommand says the service runs and how to set the port when an exec token may not set it', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
@@ -313,7 +344,7 @@ test('#serviceCommand says the service runs and how to set the port when an exec
   });
 
   const result = await runCLIInProcess({
-    args: ['service', 'add', 'box', 'web', '--cmd', 'httpd', '--http-port', '8081'],
+    args: ['services', 'add', 'box', 'web', '--cmd', 'httpd', '--http-port', '8081', '--human'],
     env: { IMP_URL: ctx.url, IMP_TOKEN: made.secret },
   });
 
@@ -322,7 +353,7 @@ test('#serviceCommand says the service runs and how to set the port when an exec
   expect(result).toStrictEqual({
     stdout: '',
     stderr:
-      'impz: service web was added and runs, but the HTTP port was not set: setting the HTTP port needs a token with manage. Run `impz set box --http-port 8081` to set it.\n',
+      'impz: service web was added and runs, but the HTTP port was not set: setting the HTTP port needs a token with manage. Run `impz update box --http-port 8081` to set it.\n',
     code: 1,
   });
 
@@ -337,9 +368,9 @@ test('#serviceCommand says the service runs and how to set the port when an exec
   expect(updated.httpPort).toBe(imp.httpPort);
 });
 
-test('#serviceCommand refuses a bad --http-port before it calls impd', async () => {
+test('#servicesCommand refuses a bad --http-port before it calls impd', async () => {
   const result = await runCLIInProcess({
-    args: ['service', 'add', 'box', 'web', '--cmd', 'httpd', '--http-port', '70000'],
+    args: ['services', 'add', 'box', 'web', '--cmd', 'httpd', '--http-port', '70000', '--human'],
     env: { IMP_URL: 'http://127.0.0.1:1' },
   });
 
@@ -350,9 +381,9 @@ test('#serviceCommand refuses a bad --http-port before it calls impd', async () 
   });
 });
 
-test('#serviceCommand refuses an unknown --restart before it calls impd', async () => {
+test('#servicesCommand refuses an unknown --restart before it calls impd', async () => {
   const result = await runCLIInProcess({
-    args: ['service', 'add', 'box', 'web', '--cmd', 'httpd', '--restart', 'sometimes'],
+    args: ['services', 'add', 'box', 'web', '--cmd', 'httpd', '--restart', 'sometimes', '--human'],
     env: { IMP_URL: 'http://127.0.0.1:1' },
   });
 
@@ -363,7 +394,7 @@ test('#serviceCommand refuses an unknown --restart before it calls impd', async 
   });
 });
 
-test('#serviceCommand says when a sleeping imp’s last sleep recorded no list', async () => {
+test('#servicesCommand reports a list that a sleeping imp’s last sleep never recorded, as JSON', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
@@ -373,20 +404,126 @@ test('#serviceCommand says when a sleeping imp’s last sleep recorded no list',
   await ctx.client.imps.sleep({ name: 'box' });
 
   const result = await runCLIInProcess({
-    args: ['service', 'ls', 'box', '--json'],
+    args: ['services', 'list', 'box'],
     env: { IMP_URL: ctx.url, IMP_TOKEN: ctx.rootToken },
   });
 
   expect(result).toStrictEqual({
-    stdout: '[]\n',
-    stderr: 'box is sleeping, and its last sleep recorded no services list\n',
+    stdout: '{"services":[],"recorded":false}\n',
+    stderr: '',
     code: 0,
   });
 });
 
+test('#servicesCommand says when a sleeping imp’s last sleep recorded no list', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  await createReadyImp(ctx.client, { name: 'box' });
+
+  await ctx.client.imps.sleep({ name: 'box' });
+
+  const result = await runCLIInProcess({
+    args: ['services', 'list', 'box', '--human'],
+    env: { IMP_URL: ctx.url, IMP_TOKEN: ctx.rootToken },
+  });
+
+  expect(result).toStrictEqual({
+    stdout: 'the imp is asleep, and its last sleep recorded no services list\n',
+    stderr: '',
+    code: 0,
+  });
+});
+
+test('#servicesCommand lists a running imp’s services as a table for --human', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  ctx.fake.agent.version = '0.10.0';
+
+  const imp = await createReadyImp(ctx.client, { name: 'box' });
+
+  const vsockPath = buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket;
+
+  await startStubServiceAgent(vsockPath, { knowsServices: true, stack: ctx.stack });
+  await sendServicesAdd(dialStubAgent(vsockPath), { name: 'web', argv: ['httpd', '-f'] }, false);
+
+  const result = await runCLIInProcess({
+    args: ['services', 'list', 'box', '--human'],
+    env: { IMP_URL: ctx.url, IMP_TOKEN: ctx.rootToken },
+  });
+
+  expect(result).toStrictEqual({
+    stdout:
+      'NAME  STATE    PID  RESTARTS  LAST EXIT  COMMAND\nweb   running  40   0         -          httpd -f\n',
+    stderr: '',
+    code: 0,
+  });
+});
+
+test.each([
+  ['add', ['services', 'add', 'box', 'db', '--cmd', 'postgres']],
+  ['restart', ['services', 'restart', 'box', 'web']],
+  ['remove', ['services', 'remove', 'box', 'web']],
+])('#servicesCommand prints an empty JSON object for %s', async (_verb, args) => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  ctx.fake.agent.version = '0.10.0';
+
+  const imp = await createReadyImp(ctx.client, { name: 'box' });
+
+  const vsockPath = buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket;
+
+  await startStubServiceAgent(vsockPath, { knowsServices: true, stack: ctx.stack });
+  await sendServicesAdd(dialStubAgent(vsockPath), { name: 'web', argv: ['httpd', '-f'] }, false);
+
+  const result = await runCLIInProcess({
+    args,
+    env: { IMP_URL: ctx.url, IMP_TOKEN: ctx.rootToken },
+  });
+
+  expect(result).toStrictEqual({ stdout: '{}\n', stderr: '', code: 0 });
+});
+
+test.each([
+  {
+    form: 'one line of JSON per piece',
+    flags: [],
+    stdout: '{"type":"log","service":"web","text":"ready\\n"}\n',
+  },
+  { form: 'text after its service’s name', flags: ['--human'], stdout: 'web | ready\n' },
+])('#logsCommand prints a log as $form for the flags $flags', async (row) => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  ctx.fake.agent.version = '0.10.0';
+
+  const imp = await createReadyImp(ctx.client, { name: 'box' });
+
+  const vsockPath = buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket;
+
+  const agent = await startStubServiceAgent(vsockPath, { knowsServices: true, stack: ctx.stack });
+
+  await sendServicesAdd(dialStubAgent(vsockPath), { name: 'web', argv: ['httpd', '-f'] }, false);
+
+  agent.writeLog('web', 'ready\n');
+
+  const result = await runCLIInProcess({
+    args: ['services', 'logs', 'box', ...row.flags],
+    env: { IMP_URL: ctx.url, IMP_TOKEN: ctx.rootToken },
+  });
+
+  expect(result).toStrictEqual({ stdout: row.stdout, stderr: '', code: 0 });
+});
+
 test('#logsCommand refuses a line count that is not a number before it calls impd', async () => {
   const result = await runCLIInProcess({
-    args: ['logs', 'box', '-n', 'ten'],
+    args: ['services', 'logs', 'box', '-n', 'ten', '--human'],
     env: { IMP_URL: 'http://127.0.0.1:1' },
   });
 

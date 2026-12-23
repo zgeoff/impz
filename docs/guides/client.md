@@ -8,8 +8,8 @@ need its output after the session ends or the imp cold boots. The examples use a
 ## Connect to the host
 
 - For the CLI, sign in to your impd with `impz login <impd_url>` and enter your token when prompted.
-  Run `impz ls` to check that you can see the imp. If you use several hosts, select one with
-  `impz host use <host>` or pass `--host <host>` for a single command. Run `impz --help` to find
+  Run `impz list` to check that you can see the imp. If you use several hosts, select one with
+  `impz hosts use <host>` or pass `--host <host>` for a single command. Run `impz --help` to find
   other commands.
 - For TypeScript, install `@impz/client` and create the client named `imp` as shown in the
   [package README](../../adapters/client/README.md). Call `await imp.checkServer()` to verify the
@@ -62,11 +62,10 @@ that accepts a memory fork can still refuse it if the host has memory forks disa
 ### JSON output
 
 When your script needs data from impz, use a `--json` mode from the
-[CLI output schema](../../apps/cli/json-output-schema.json), such as `impz info --json`. Within a
-major release, rely on the schema for field names and types. Expect all required fields. Ignore
-extra fields from newer servers. Modes outside the schema can change in any release. Expect a
-different output format from `impz ls --all --json`. If only some hosts respond successfully, expect
-exit status 3.
+[CLI output schema](../../apps/cli/json-output-schema.json), such as `impz info`. Within a major
+release, rely on the schema for field names and types. Expect all required fields. Ignore extra
+fields from newer servers. Modes outside the schema can change in any release. Expect a different
+output format from `impz list --all`. If only some hosts respond successfully, expect exit status 3.
 
 ## Stream a command
 
@@ -114,11 +113,11 @@ try {
    explicitly to keep the shell after a disconnect.
 2. Press Ctrl-] to detach and leave the shell running. The CLI exits with status 0. You can also
    leave the shell running by closing the terminal.
-3. Run `impz sessions kiln` to find the session without waking the imp. Run `impz attach kiln build`
-   to see recent output and continue live. When you attach from a new terminal, you take over from
-   any attached terminal. If the CLI loses its connection after attaching, it retries for up to 60
-   seconds. Press Ctrl-C while it retries to stop waiting with status 130. After a takeover, the
-   displaced CLI exits with status 254.
+3. Run `impz sessions list kiln` to find the session without waking the imp. Run
+   `impz sessions attach kiln build` to see recent output and continue live. When you attach from a
+   new terminal, you take over from any attached terminal. If the CLI loses its connection after
+   attaching, it retries for up to 60 seconds. Press Ctrl-C while it retries to stop waiting with
+   status 130. After a takeover, the displaced CLI exits with status 254.
 4. Exit the shell when you are done, or run `impz sessions kill kiln build` to end it from another
    terminal.
 
@@ -168,14 +167,14 @@ exit, look for the old generation in the host logs. See
 2. Run `impz sessions logs kiln build` and choose the generation for the run you want. With read
    access, you can list log metadata. You need exec access to read or delete logs. You can list,
    read and delete logs while the imp sleeps or after it stops.
-3. Run `impz sessions log kiln build <generation> --from 0` to read the retained bytes to stdout. If
-   you leave out the generation, impz picks the newest log for that session and prints its
-   generation to stderr. Check stderr for missing ranges before using the output as a complete
+3. Run `impz sessions read-log kiln build <generation> --from 0` to read the retained bytes to
+   stdout. If you leave out the generation, impz picks the newest log for that session and prints
+   its generation to stderr. Check stderr for missing ranges before using the output as a complete
    transcript.
-4. When you no longer need the retained output, run `impz sessions log-rm kiln build <generation>`
-   to delete that generation's log. From TypeScript, call `imp.sessions.deleteLog` with the imp
-   name, session name and generation. If you delete a live log, you stop recording output and the
-   shell stays running.
+4. When you no longer need the retained output, run
+   `impz sessions remove-log kiln build <generation>` to delete that generation's log. From
+   TypeScript, call `imp.sessions.deleteLog` with the imp name, session name and generation. If you
+   delete a live log, you stop recording output and the shell stays running.
 
 From TypeScript, get the generation with `imp.sessions.logs({ name: 'kiln', session: 'build' })`.
 Pass the chosen `executionGeneration` to each read. Supply `saveBytes` to store each page of

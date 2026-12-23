@@ -388,7 +388,11 @@ test('it moves a Docker host with IPv6 and the proxy to Podman: stop on the old 
   });
 
   createStubBin(ctx.directoryPath, 'docker', {
-    script: buildStubHostDocker({ awakeImps: ['web'], hostNetwork: ['imp-host'] }),
+    script: buildStubHostDocker({
+      runningCLI: 'impz-old-names',
+      awakeImps: ['web'],
+      hostNetwork: ['imp-host'],
+    }),
   });
 
   const unit = createStubBin(ctx.directoryPath, 'unit');
@@ -440,6 +444,7 @@ test('it moves a Docker host with IPv6 and the proxy to Podman: stop on the old 
       'podman run --rm ghcr.io/zgeoff/imp-host:next cat /usr/local/share/imp/deploy/imp-host.seccomp.json',
       'podman run --rm ghcr.io/zgeoff/imp-host:next cat /usr/local/share/imp/deploy/imp-host.service',
       'docker exec imp-host impz --version',
+      'docker exec imp-host impz ls --help',
       'docker exec imp-host impz ls --json',
       'docker exec imp-host impz sleep web',
       'docker exec imp-host impz db copy --json',
@@ -457,8 +462,9 @@ test('it moves a Docker host with IPv6 and the proxy to Podman: stop on the old 
       'unit ExecStart=/usr/bin/podman run --name imp-host imp-host',
       'curl -fsS http://127.0.0.1:7070/health',
       'podman exec imp-host impz --version',
-      'podman exec imp-host impz info --json',
-      'podman exec imp-host impz ls',
+      'podman exec imp-host impz ls --help',
+      'podman exec imp-host impz info',
+      'podman exec imp-host impz list --human',
       '',
     ].join('\n'),
   );
@@ -2040,12 +2046,14 @@ test('it sleeps each awake imp with imp in a host image from before the CLI was 
     calls.split('\n').filter((call) => /^(?:podman exec imp-host |systemctl restart )/v.test(call)),
   ).toStrictEqual([
     'podman exec imp-host impz --version',
+    'podman exec imp-host imp ls --help',
     'podman exec imp-host imp ls --json',
     'podman exec imp-host imp sleep web',
     'podman exec imp-host imp sleep db',
     'podman exec imp-host imp db copy --json',
     'systemctl restart imp-host',
     'podman exec imp-host impz --version',
+    'podman exec imp-host imp ls --help',
     'podman exec imp-host imp info --json',
     'podman exec imp-host imp ls',
   ]);
@@ -2086,10 +2094,10 @@ test('it copies the database once the imps sleep and before the restart, and tel
   expect(result.exitCode).toBe(0);
 
   expect(
-    calls.split('\n').filter((call) => /impz sleep|impz db|^systemctl restart/v.test(call)),
+    calls.split('\n').filter((call) => /impz sleep|impz system|^systemctl restart/v.test(call)),
   ).toStrictEqual([
     'podman exec imp-host impz sleep web',
-    'podman exec imp-host impz db copy --json',
+    'podman exec imp-host impz system copy-database',
     'systemctl restart imp-host',
   ]);
 

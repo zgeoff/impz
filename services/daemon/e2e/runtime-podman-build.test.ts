@@ -64,11 +64,11 @@ test('it builds an image from a Dockerfile in a builder, and an imp from that im
     `FROM ${E2E_IMAGES.alpine}\nRUN echo hello-from-a-build > /greeting\n`,
   );
 
-  await runImp('image', 'build', directory, '--name', name);
+  await runImp('images', 'build', directory, '--name', name, '--human');
 
   registerRemoval(ctx.stack, config.keep, () => removeImageIfPresent(ctx.client, name));
 
-  await runImp('new', name, '--image', name);
+  await runImp('create', name, '--image', name, '--human');
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
 

@@ -728,7 +728,7 @@ test('it exits 255 and says the connection was lost once the window to attach ag
   expect(peer.received.map((message) => message.type)).toStrictEqual(['start', 'attach']);
 
   expect(errors).toStrictEqual([
-    'impz: detached, the connection was lost: session main (impz attach box main)',
+    'impz: detached, the connection was lost: session main (impz sessions attach box main)',
   ]);
 });
 
@@ -937,7 +937,10 @@ test('it starts a named session and detaches on the detach key without a signal'
   expect(terminal.modes).toStrictEqual([true, false]);
   expect(ctx.output.at(-1)).toStartWith('1:');
   expect(ctx.output.at(-1)).toInclude('\u001B[>4;0m');
-  expect(ctx.errors).toStrictEqual(['impz: detached from session main (impz attach box main)']);
+
+  expect(ctx.errors).toStrictEqual([
+    'impz: detached from session main (impz sessions attach box main)',
+  ]);
 });
 
 test('it detaches on the detach key in its kitty form', async () => {
@@ -1417,7 +1420,10 @@ test.each([['\u001D'], ['\u001B[93;5u'], ['\u001B[27;5;93~']])(
     const code = await exiting;
 
     expect(code).toBe(0);
-    expect(ctx.errors).toStrictEqual(['impz: detached from session main (impz attach box main)']);
+
+    expect(ctx.errors).toStrictEqual([
+      'impz: detached from session main (impz sessions attach box main)',
+    ]);
   },
 );
 
@@ -1540,7 +1546,7 @@ test('it exits 254 without attaching again once another client attached', async 
   ).toStrictEqual(['exec', 'activity']);
 
   expect(ctx.errors).toStrictEqual([
-    'impz: another client attached to session main (impz attach box main)',
+    'impz: another client attached to session main (impz sessions attach box main)',
   ]);
 });
 
@@ -1591,7 +1597,7 @@ test('it exits 254 without attaching again when another client takes the session
   expect(agent.received).toHaveLength(1);
 
   expect(ctx.errors).toStrictEqual([
-    'impz: another client attached to session main (impz attach box main)',
+    'impz: another client attached to session main (impz sessions attach box main)',
   ]);
 });
 
@@ -2016,6 +2022,8 @@ test('#createExecIO gives up on attaching again once the clock of the command io
     delays: [1000, 2000],
     sent: ['start', 'attach', 'attach'],
     sigintListeners: sigintListenersBefore,
-    errors: ['impz: detached, the connection was lost: session main (impz attach box main)'],
+    errors: [
+      'impz: detached, the connection was lost: session main (impz sessions attach box main)',
+    ],
   });
 });

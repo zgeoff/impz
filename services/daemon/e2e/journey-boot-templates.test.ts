@@ -57,7 +57,7 @@ test('it makes the template of a shape on its second boot and restores it as imp
   registerRemoval(ctx.stack, config.keep, () => removeShapeTemplates(304));
 
   await removeShapeTemplates(304);
-  await runImp('new', first, '--image', image, '--memory', '304', '--cpus', '1');
+  await runImp('create', first, '--image', image, '--memory', '304', '--cpus', '1', '--human');
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, first));
 
@@ -65,21 +65,33 @@ test('it makes the template of a shape on its second boot and restores it as imp
 
   const afterFirst = await readShapeTemplateKeys(304);
 
-  await runImp('new', spare, '--image', image, '--memory', '304', '--cpus', '1');
+  await runImp('create', spare, '--image', image, '--memory', '304', '--cpus', '1', '--human');
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, spare));
 
   await waitForExec(spare);
-  await runImp('rm', spare);
+  await runImp('remove', spare, '--human');
 
   const key = await waitForShapeTemplate(304);
 
-  await runImp('new', second, '--image', image, '--memory', '304', '--cpus', '1', '--disk', '6g');
+  await runImp(
+    'create',
+    second,
+    '--image',
+    image,
+    '--memory',
+    '304',
+    '--cpus',
+    '1',
+    '--disk',
+    '6g',
+    '--human',
+  );
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, second));
 
   await waitForExec(second);
-  await runImp('new', third, '--image', image, '--memory', '304', '--cpus', '1');
+  await runImp('create', third, '--image', image, '--memory', '304', '--cpus', '1', '--human');
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, third));
 
@@ -87,7 +99,7 @@ test('it makes the template of a shape on its second boot and restores it as imp
 
   const log = await readImpdLogSince(started);
   const row = await requireImp(second);
-  const explained = await runImp('explain', second);
+  const explained = await runImp('explain', second, '--human');
 
   const consoleLog = await runInContainer([
     'cat',
@@ -134,24 +146,24 @@ test('it keys TCP with its own secret in each restored imp', async () => {
 
   registerRemoval(ctx.stack, config.keep, () => removeShapeTemplates(288));
 
-  await runImp('new', first, '--image', image, '--memory', '288', '--cpus', '1');
+  await runImp('create', first, '--image', image, '--memory', '288', '--cpus', '1', '--human');
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, first));
 
   await waitForExec(first);
-  await runImp('new', spare, '--image', image, '--memory', '288', '--cpus', '1');
+  await runImp('create', spare, '--image', image, '--memory', '288', '--cpus', '1', '--human');
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, spare));
 
   await waitForExec(spare);
-  await runImp('rm', spare);
+  await runImp('remove', spare, '--human');
   await waitForShapeTemplate(288);
-  await runImp('new', second, '--image', image, '--memory', '288', '--cpus', '1');
+  await runImp('create', second, '--image', image, '--memory', '288', '--cpus', '1', '--human');
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, second));
 
   await waitForExec(second);
-  await runImp('new', third, '--image', image, '--memory', '288', '--cpus', '1');
+  await runImp('create', third, '--image', image, '--memory', '288', '--cpus', '1', '--human');
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, third));
 
@@ -183,24 +195,24 @@ test('it records each restored boot as its own cold boot, again after a restart 
 
   registerRemoval(ctx.stack, config.keep, () => removeShapeTemplates(320));
 
-  await runImp('new', first, '--image', image, '--memory', '320', '--cpus', '1');
+  await runImp('create', first, '--image', image, '--memory', '320', '--cpus', '1', '--human');
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, first));
 
   await waitForExec(first);
-  await runImp('new', spare, '--image', image, '--memory', '320', '--cpus', '1');
+  await runImp('create', spare, '--image', image, '--memory', '320', '--cpus', '1', '--human');
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, spare));
 
   await waitForExec(spare);
-  await runImp('rm', spare);
+  await runImp('remove', spare, '--human');
   await waitForShapeTemplate(320);
-  await runImp('new', second, '--image', image, '--memory', '320', '--cpus', '1');
+  await runImp('create', second, '--image', image, '--memory', '320', '--cpus', '1', '--human');
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, second));
 
   await waitForExec(second);
-  await runImp('new', third, '--image', image, '--memory', '320', '--cpus', '1');
+  await runImp('create', third, '--image', image, '--memory', '320', '--cpus', '1', '--human');
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, third));
 
@@ -211,8 +223,8 @@ test('it records each restored boot as its own cold boot, again after a restart 
 
   const restarted = new Date();
 
-  await runImp('stop', second);
-  await runImp('start', second);
+  await runImp('stop', second, '--human');
+  await runImp('start', second, '--human');
   await waitForExec(second);
 
   const after = await readSessionOutput(second);
@@ -242,25 +254,25 @@ test('it sleeps and wakes a restored imp like any other', async () => {
 
   registerRemoval(ctx.stack, config.keep, () => removeShapeTemplates(336));
 
-  await runImp('new', first, '--image', image, '--memory', '336', '--cpus', '1');
+  await runImp('create', first, '--image', image, '--memory', '336', '--cpus', '1', '--human');
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, first));
 
   await waitForExec(first);
-  await runImp('new', spare, '--image', image, '--memory', '336', '--cpus', '1');
+  await runImp('create', spare, '--image', image, '--memory', '336', '--cpus', '1', '--human');
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, spare));
 
   await waitForExec(spare);
-  await runImp('rm', spare);
+  await runImp('remove', spare, '--human');
   await waitForShapeTemplate(336);
-  await runImp('new', second, '--image', image, '--memory', '336', '--cpus', '1');
+  await runImp('create', second, '--image', image, '--memory', '336', '--cpus', '1', '--human');
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, second));
 
   await waitForExec(second);
   await runShellInImp(second, 'echo kept > /root/marker');
-  await runImp('sleep', second);
+  await runImp('sleep', second, '--human');
 
   const asleep = await requireImp(second);
   const marker = await runInImp(second, 'cat', '/root/marker');
@@ -271,7 +283,7 @@ test('it sleeps and wakes a restored imp like any other', async () => {
   expect(marker).toBe('kept');
 });
 
-test('it times impz new from a template: the wall time and its spans', async () => {
+test('it times impz create from a template: the wall time and its spans', async () => {
   const ctx = await setupTest();
 
   const image = resolveImageName('e2e-ws');
@@ -285,17 +297,17 @@ test('it times impz new from a template: the wall time and its spans', async () 
 
   registerRemoval(ctx.stack, config.keep, () => removeShapeTemplates(352));
 
-  await runImp('new', first, '--image', image, '--memory', '352', '--cpus', '1');
+  await runImp('create', first, '--image', image, '--memory', '352', '--cpus', '1', '--human');
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, first));
 
   await waitForExec(first);
-  await runImp('new', spare, '--image', image, '--memory', '352', '--cpus', '1');
+  await runImp('create', spare, '--image', image, '--memory', '352', '--cpus', '1', '--human');
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, spare));
 
   await waitForExec(spare);
-  await runImp('rm', spare);
+  await runImp('remove', spare, '--human');
   await waitForShapeTemplate(352);
 
   for (let index = 0; index < 10; index += 1) {
@@ -305,7 +317,7 @@ test('it times impz new from a template: the wall time and its spans', async () 
 
     const wallStarted = performance.now();
 
-    await runImp('new', name, '--image', image, '--memory', '352', '--cpus', '1');
+    await runImp('create', name, '--image', image, '--memory', '352', '--cpus', '1', '--human');
 
     registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
 
@@ -336,7 +348,7 @@ test('it times impz new from a template: the wall time and its spans', async () 
       guestSpans[step] = [...(guestSpans[step] ?? []), durationMs];
     }
 
-    await runImp('rm', name);
+    await runImp('remove', name, '--human');
   }
 
   const medians = Object.fromEntries(
@@ -375,7 +387,7 @@ test('it times impz new from a template: the wall time and its spans', async () 
 });
 
 test.skipIf(!config.ownsZfsHost)(
-  'it times the guest steps of impz new from a template on a ZFS host that caches no data',
+  'it times the guest steps of impz create from a template on a ZFS host that caches no data',
   async () => {
     const ctx = await setupTest();
 
@@ -389,17 +401,17 @@ test.skipIf(!config.ownsZfsHost)(
 
     registerRemoval(ctx.stack, config.keep, () => removeShapeTemplates(368));
 
-    await runImp('new', first, '--image', image, '--memory', '368', '--cpus', '2');
+    await runImp('create', first, '--image', image, '--memory', '368', '--cpus', '2', '--human');
 
     registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, first));
 
     await waitForExec(first);
-    await runImp('new', spare, '--image', image, '--memory', '368', '--cpus', '2');
+    await runImp('create', spare, '--image', image, '--memory', '368', '--cpus', '2', '--human');
 
     registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, spare));
 
     await waitForExec(spare);
-    await runImp('rm', spare);
+    await runImp('remove', spare, '--human');
     await waitForShapeTemplate(368);
 
     // A production guest pays tens of microseconds for each page it first
@@ -431,7 +443,7 @@ test.skipIf(!config.ownsZfsHost)(
 
       const created = new Date();
 
-      await runImp('new', name, '--image', image, '--memory', '368', '--cpus', '2');
+      await runImp('create', name, '--image', image, '--memory', '368', '--cpus', '2', '--human');
 
       registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
 
@@ -447,7 +459,7 @@ test.skipIf(!config.ownsZfsHost)(
         guestSpans[step] = [...(guestSpans[step] ?? []), durationMs];
       }
 
-      await runImp('rm', name);
+      await runImp('remove', name, '--human');
     }
 
     writeMetric('bootTemplateColdAgentMs', {

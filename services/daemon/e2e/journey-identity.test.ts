@@ -41,7 +41,7 @@ test('it gives each of two imps its own identity token through a custom connecto
   ctx.stack.defer(() => upstream.stop());
 
   for (const name of names) {
-    await runImp('new', name, '--image', resolveImageName('base'), '--memory', '1g');
+    await runImp('create', name, '--image', resolveImageName('base'), '--memory', '1g', '--human');
 
     registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
 
@@ -51,7 +51,7 @@ test('it gives each of two imps its own identity token through a custom connecto
 
   await runImpWith(
     { stdin: `${token}\n` },
-    'secret',
+    'secrets',
     'add',
     secret,
     '--kind',
@@ -61,15 +61,16 @@ test('it gives each of two imps its own identity token through a custom connecto
     '--upstream',
     upstream.plainOrigin,
     '--identity',
+    '--human',
   );
 
   registerRemoval(ctx.stack, config.keep, () => removeSecretIfPresent(ctx.client, secret));
 
   for (const name of names) {
-    await runImp('grant', name, secret);
+    await runImp('grants', 'add', name, secret, '--human');
   }
 
-  const printed = await runImp('identity', 'jwks');
+  const printed = await runImp('identity', 'jwks', '--human');
 
   const document = IdentityTrustDocumentSchema.parse(JSON.parse(printed));
 

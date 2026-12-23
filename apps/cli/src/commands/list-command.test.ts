@@ -1,4 +1,4 @@
-import { expect, mock, onTestFinished, test } from 'bun:test';
+import { expect, onTestFinished, test } from 'bun:test';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -26,7 +26,7 @@ import { readJsonOutput } from '../test-utils/read-json-output';
 import { runCLIInProcess } from '../test-utils/run-cli-in-process';
 import { startImpdHost } from '../test-utils/start-impd-host';
 import { startStubSilentHost } from '../test-utils/start-stub-silent-host';
-import { listAllImps, listForkWarnings, pickConsoleSession } from './ls-command';
+import { listForkWarnings, pickConsoleSession } from './list-command';
 
 async function setupTest() {
   const stack = new AsyncDisposableStack();
@@ -82,7 +82,7 @@ test('#listForkWarnings warns of nothing for a fork from an impd that predates t
 
 test('#console refuses a detach key that is not ctrl-<key>', async () => {
   const result = await runCLIInProcess({
-    args: ['console', 'box', '--detach-key', 'esc'],
+    args: ['console', 'box', '--detach-key', 'esc', '--human'],
     env: { IMP_URL: 'http://127.0.0.1:1' },
   });
 
@@ -96,7 +96,7 @@ test('#console refuses a detach key that is not ctrl-<key>', async () => {
 
 test('#console refuses an empty session name', async () => {
   const result = await runCLIInProcess({
-    args: ['console', 'box', '--session', ''],
+    args: ['console', 'box', '--session', '', '--human'],
     env: { IMP_URL: 'http://127.0.0.1:1' },
   });
 
@@ -117,11 +117,11 @@ test.each([
 
 test.each([
   [
-    ['exec', 'box', '--require', 'network', '--', 'true'],
+    ['exec', 'box', '--human', '--require', 'network', '--', 'true'],
     'impz: --require takes broker; not network\n',
   ],
   [
-    ['exec', 'box', '--agent', '--require', 'broker', '--', 'true'],
+    ['exec', 'box', '--human', '--agent', '--require', 'broker', '--', 'true'],
     'impz: --require does not go with --agent\n',
   ],
 ])('#exec refuses %p before any call to impd', async (args, stderr) => {
@@ -139,7 +139,7 @@ test('#console refuses --log without a session before any call to impd', async (
   const ctx = await setupTest();
 
   const result = await runCLIInProcess({
-    args: ['console', 'dev', '--no-session', '--log'],
+    args: ['console', 'dev', '--no-session', '--log', '--human'],
     env: { ...ctx.home, IMP_URL: 'http://127.0.0.1:1', IMP_TOKEN: 'imps-token' },
   });
 
@@ -155,7 +155,7 @@ test('#console makes no call past the feature check for --log on an impd from be
   });
 
   const result = await runCLIInProcess({
-    args: ['console', 'dev', '--session', 'main', '--log'],
+    args: ['console', 'dev', '--session', 'main', '--log', '--human'],
     env: { ...ctx.home, IMP_URL: older.url, IMP_TOKEN: box.rootToken },
   });
 
@@ -169,7 +169,7 @@ test('#console makes no call past the feature check for --log on an impd from be
   expect(older.calls).toStrictEqual(['system/features']);
 });
 
-test('#ls lists every saved host and exits 3 when one of them fails', async () => {
+test('#list lists every saved host and exits 3 when one of them fails', async () => {
   const ctx = await setupTest();
   const box = await startImpdHost(ctx.stack, { env: {} });
   const laptop = await startImpdHost(ctx.stack, { env: {} });
@@ -206,7 +206,7 @@ test('#ls lists every saved host and exits 3 when one of them fails', async () =
     },
   });
 
-  const listed = await runCLIInProcess({ args: ['ls', '--all'], env: ctx.home });
+  const listed = await runCLIInProcess({ args: ['list', '--all', '--human'], env: ctx.home });
 
   const rows = listed.stdout.trimEnd().split('\n');
 
@@ -222,7 +222,7 @@ test('#ls lists every saved host and exits 3 when one of them fails', async () =
   expect(listed.code).toBe(3);
 });
 
-test('#listAllImps gives up on a host that never answers once its timer runs out', async () => {
+test('#list gives up under --all on a host that never answers once its timer runs out', async () => {
   const ctx = await setupTest();
   const box = await startImpdHost(ctx.stack, { env: {} });
 
@@ -246,16 +246,11 @@ test('#listAllImps gives up on a host that never answers once its timer runs out
   });
 
   const timeouts = createFakeClock();
-  const print = mock<(line: string) => void>();
-  const printError = mock<(line: string) => void>();
 
-  const listing = listAllImps({
+  const listing = runCLIInProcess({
+    args: ['list', '--all', '--human'],
     env: ctx.home,
-    isJson: false,
-    hasBuilders: false,
-    print,
-    printError,
-    startTimer: timeouts.schedule,
+    clock: timeouts,
   });
 
   await waitFor(() => {
@@ -267,28 +262,21 @@ test('#listAllImps gives up on a host that never answers once its timer runs out
 
   fireNextTimer(timeouts);
 
-  const code = await listing;
+  const listed = await listing;
 
-  const table = print.mock.calls[0]?.[0];
+  const rows = listed.stdout.trimEnd().split('\n');
 
-  invariant(table !== undefined);
-
-  expect(
-    table
-      .trimEnd()
-      .split('\n')
-      .map((row) => row.split(/\s+/u).slice(0, 3)),
-  ).toStrictEqual([
+  expect(rows.map((row) => row.split(/\s+/u).slice(0, 3))).toStrictEqual([
     ['HOST', 'NAME', 'STATE'],
     ['box', 'web', 'running'],
   ]);
 
   expect(silent.requests).toStrictEqual(['/rpc/imps/list']);
-  expect(printError).toHaveBeenCalledExactlyOnceWith('impz: silent: no answer in 5 s');
-  expect(code).toBe(3);
+  expect(listed.stderr).toBe('impz: silent: no answer in 5 s\n');
+  expect(listed.code).toBe(3);
 });
 
-test('#ls never prints a saved token under --all', async () => {
+test('#list never prints a saved token under --all', async () => {
   const ctx = await setupTest();
   const box = await startImpdHost(ctx.stack, { env: {} });
 
@@ -307,7 +295,7 @@ test('#ls never prints a saved token under --all', async () => {
     },
   });
 
-  const listed = await runCLIInProcess({ args: ['ls', '--all'], env: ctx.home });
+  const listed = await runCLIInProcess({ args: ['list', '--all', '--human'], env: ctx.home });
 
   const printed = `${listed.stdout}${listed.stderr}`;
 
@@ -315,7 +303,7 @@ test('#ls never prints a saved token under --all', async () => {
   expect(printed).not.toInclude('gone-token');
 });
 
-test('#ls writes the imps and the errors of every host as JSON for --all --json', async () => {
+test('#list prints the imps and the errors of every host as JSON for --all, and exits 3 when one host fails', async () => {
   const ctx = await setupTest();
   const box = await startImpdHost(ctx.stack, { env: {} });
   const laptop = await startImpdHost(ctx.stack, { env: {} });
@@ -344,7 +332,7 @@ test('#ls writes the imps and the errors of every host as JSON for --all --json'
     },
   });
 
-  const listed = await runCLIInProcess({ args: ['ls', '--all', '--json'], env: ctx.home });
+  const listed = await runCLIInProcess({ args: ['list', '--all'], env: ctx.home });
 
   const body: unknown = JSON.parse(listed.stdout);
 
@@ -364,10 +352,14 @@ test('#ls writes the imps and the errors of every host as JSON for --all --json'
     errors: [{ host: 'gone', message: expect.any(String) }],
   });
 
+  expect(JSON.parse(listed.stderr)).toStrictEqual({
+    error: { kind: 'unavailable', message: expect.stringMatching(/^gone: /u) },
+  });
+
   expect(listed.code).toBe(3);
 });
 
-test('#ls writes an empty JSON list and exits 1 when no host answers --all --json', async () => {
+test('#list prints an empty JSON list and exits 3 when no host answers --all', async () => {
   const ctx = await setupTest();
 
   writeHostConfig(ctx.home, {
@@ -378,7 +370,7 @@ test('#ls writes an empty JSON list and exits 1 when no host answers --all --jso
     },
   });
 
-  const listed = await runCLIInProcess({ args: ['ls', '--all', '--json'], env: ctx.home });
+  const listed = await runCLIInProcess({ args: ['list', '--all'], env: ctx.home });
 
   const body: unknown = JSON.parse(listed.stdout);
 
@@ -390,17 +382,17 @@ test('#ls writes an empty JSON list and exits 1 when no host answers --all --jso
     ],
   });
 
-  const failed: unknown = listed.stderr.trimEnd().split('\n');
+  expect(JSON.parse(listed.stderr)).toStrictEqual({
+    error: {
+      kind: 'unavailable',
+      message: expect.stringMatching(/^away: [^;]+; gone: [^;]+$/u),
+    },
+  });
 
-  expect(failed).toStrictEqual([
-    expect.stringMatching(/^impz: away: /u),
-    expect.stringMatching(/^impz: gone: /u),
-  ]);
-
-  expect(listed.code).toBe(1);
+  expect(listed.code).toBe(3);
 });
 
-test('#ls lists every host’s builders under --all --builders', async () => {
+test('#list lists every host’s builders under --all --builders', async () => {
   const ctx = await setupTest();
   const box = await startImpdHost(ctx.stack, { env: {} });
   const laptop = await startImpdHost(ctx.stack, { env: {} });
@@ -437,7 +429,7 @@ test('#ls lists every host’s builders under --all --builders', async () => {
   });
 
   const listed = await runCLIInProcess({
-    args: ['ls', '--all', '--builders', '--json'],
+    args: ['list', '--all', '--builders'],
     env: ctx.home,
   });
 
@@ -457,7 +449,7 @@ test('#ls lists every host’s builders under --all --builders', async () => {
   expect(body).toStrictEqual({ imps: sent, errors: [] });
 });
 
-test('#ls lists no builder under plain --all', async () => {
+test('#list lists no builder under plain --all', async () => {
   const ctx = await setupTest();
   const box = await startImpdHost(ctx.stack, { env: {} });
   const laptop = await startImpdHost(ctx.stack, { env: {} });
@@ -493,14 +485,14 @@ test('#ls lists no builder under plain --all', async () => {
     },
   });
 
-  const listed = await runCLIInProcess({ args: ['ls', '--all', '--json'], env: ctx.home });
+  const listed = await runCLIInProcess({ args: ['list', '--all'], env: ctx.home });
 
   const body: unknown = JSON.parse(listed.stdout);
 
   expect(body).toStrictEqual({ imps: [], errors: [] });
 });
 
-test('#ls refuses --all with --host', async () => {
+test('#list refuses --all with --host', async () => {
   const ctx = await setupTest();
 
   writeHostConfig(ctx.home, {
@@ -508,7 +500,10 @@ test('#ls refuses --all with --host', async () => {
     hosts: { box: { url: 'http://127.0.0.1:1', token: 'imps-token' } },
   });
 
-  const listed = await runCLIInProcess({ args: ['--host', 'box', 'ls', '--all'], env: ctx.home });
+  const listed = await runCLIInProcess({
+    args: ['--host', 'box', 'list', '--all', '--human'],
+    env: ctx.home,
+  });
 
   expect(listed).toStrictEqual({
     stdout: '',
@@ -517,7 +512,7 @@ test('#ls refuses --all with --host', async () => {
   });
 });
 
-test('#ls lists the current host alone without --all', async () => {
+test('#list lists the current host alone without --all', async () => {
   const ctx = await setupTest();
   const box = await startImpdHost(ctx.stack, { env: {} });
 
@@ -536,7 +531,7 @@ test('#ls lists the current host alone without --all', async () => {
     },
   });
 
-  const listed = await runCLIInProcess({ args: ['ls', '--json'], env: ctx.home });
+  const listed = await runCLIInProcess({ args: ['list'], env: ctx.home });
   const imps = await box.client.imps.list();
 
   // oxlint-disable-next-line unicorn/prefer-structured-clone -- the wire turns dates into strings, as JSON does
@@ -550,7 +545,7 @@ test('#ls lists the current host alone without --all', async () => {
   });
 });
 
-test('#ls prints --json output in the shape of the committed schema', async () => {
+test('#list prints its JSON in the shape of the committed schema', async () => {
   const ctx = await setupTest();
   const box = await startImpdHost(ctx.stack, { env: {} });
 
@@ -566,13 +561,13 @@ test('#ls prints --json output in the shape of the committed schema', async () =
     hosts: { box: { url: box.url, token: box.rootToken } },
   });
 
-  const listed = await runCLIInProcess({ args: ['ls', '--json'], env: ctx.home });
+  const listed = await runCLIInProcess({ args: ['list'], env: ctx.home });
 
   expect(listed.code).toBe(0);
-  expect(readJsonOutput('ls', listed.stdout).data).toStrictEqual(JSON.parse(listed.stdout));
+  expect(readJsonOutput('list', listed.stdout).data).toStrictEqual(JSON.parse(listed.stdout));
 });
 
-test('#ls marks an awake imp whose inner container is down', async () => {
+test('#list marks an awake imp whose inner container is down', async () => {
   const ctx = await setupTest();
   const box = await startImpdHost(ctx.stack, { env: {} });
 
@@ -596,7 +591,7 @@ test('#ls marks an awake imp whose inner container is down', async () => {
     hosts: { box: { url: box.url, token: box.rootToken } },
   });
 
-  const listed = await runCLIInProcess({ args: ['ls'], env: ctx.home });
+  const listed = await runCLIInProcess({ args: ['list', '--human'], env: ctx.home });
 
   const row = listed.stdout.split('\n').find((line) => line.startsWith('web '));
 
@@ -604,7 +599,7 @@ test('#ls marks an awake imp whose inner container is down', async () => {
   expect(row).toInclude('container down');
 });
 
-test('#ls passes through as sent a host field that a newer impd adds to its imps', async () => {
+test('#list passes through as sent a host field that a newer impd adds to its imps', async () => {
   const ctx = await setupTest();
   const box = await startImpdHost(ctx.stack, { env: {} });
 
@@ -624,7 +619,7 @@ test('#ls passes through as sent a host field that a newer impd adds to its imps
     hosts: { box: { url: newer.url, token: box.rootToken } },
   });
 
-  const listed = await runCLIInProcess({ args: ['ls', '--json'], env: ctx.home });
+  const listed = await runCLIInProcess({ args: ['list'], env: ctx.home });
   const imps = await box.client.imps.list();
 
   // oxlint-disable-next-line unicorn/prefer-structured-clone -- the wire turns dates into strings, as JSON does
@@ -641,7 +636,7 @@ test('#ls passes through as sent a host field that a newer impd adds to its imps
   });
 });
 
-test('#ls names the saved host under --all over a host field that a newer impd adds', async () => {
+test('#list names the saved host under --all over a host field that a newer impd adds', async () => {
   const ctx = await setupTest();
   const box = await startImpdHost(ctx.stack, { env: {} });
 
@@ -661,7 +656,7 @@ test('#ls names the saved host under --all over a host field that a newer impd a
     hosts: { box: { url: newer.url, token: box.rootToken } },
   });
 
-  const listed = await runCLIInProcess({ args: ['ls', '--all', '--json'], env: ctx.home });
+  const listed = await runCLIInProcess({ args: ['list', '--all'], env: ctx.home });
   const imps = await box.client.imps.list();
 
   // oxlint-disable-next-line unicorn/prefer-structured-clone -- the wire turns dates into strings, as JSON does
@@ -693,7 +688,7 @@ test('#sleep sleeps an imp that holds a lease and ends the lease', async () => {
     hosts: { box: { url: box.url, token: box.rootToken } },
   });
 
-  const slept = await runCLIInProcess({ args: ['sleep', 'dev', '--json'], env: ctx.home });
+  const slept = await runCLIInProcess({ args: ['sleep', 'dev'], env: ctx.home });
   const [imp] = await box.client.imps.list();
   const leases = await box.client.leases.list({ name: 'dev' });
 
@@ -727,7 +722,7 @@ test('#fork refuses --label on an impd from before projects, and makes no fork',
   });
 
   const result = await runCLIInProcess({
-    args: ['fork', 'dev', 'dev-b', '--label', 'tier=web'],
+    args: ['fork', 'dev', 'dev-b', '--label', 'tier=web', '--human'],
     env: { ...ctx.home, IMP_URL: older.url, IMP_TOKEN: box.rootToken },
   });
 
@@ -748,7 +743,7 @@ test('#fork --memory makes a memory fork of the running imp', async () => {
   const box = await ctx.startMemoryForkHost();
 
   const result = await runCLIInProcess({
-    args: ['fork', 'dev', 'dev-b', '--memory', '--json'],
+    args: ['fork', 'dev', 'dev-b', '--memory'],
     env: { ...ctx.home, IMP_URL: box.url, IMP_TOKEN: box.rootToken },
   });
 
@@ -761,10 +756,12 @@ test('#fork --memory makes a memory fork of the running imp', async () => {
   expect({
     code: result.code,
     stderr: result.stderr,
+    printed: JSON.parse(result.stdout),
     isMemoryFork: meta?.fork !== undefined,
   }).toStrictEqual({
     code: 0,
     stderr: '',
+    printed: expect.objectContaining({ id: fork.id, name: 'dev-b' }),
     isMemoryFork: true,
   });
 });
@@ -774,7 +771,7 @@ test('#fork makes a disk fork when --memory is left off', async () => {
   const box = await ctx.startMemoryForkHost();
 
   await runCLIInProcess({
-    args: ['fork', 'dev', 'dev-b'],
+    args: ['fork', 'dev', 'dev-b', '--human'],
     env: { ...ctx.home, IMP_URL: box.url, IMP_TOKEN: box.rootToken },
   });
 
@@ -793,7 +790,7 @@ test('#fork refuses --memory with --from, and sends no request', async () => {
   const stub = startStubImpdRelease(ctx.stack, () => Promise.resolve(new Response('{}')));
 
   const result = await runCLIInProcess({
-    args: ['fork', 'dev', 'dev-b', '--memory', '--from', 'one'],
+    args: ['fork', 'dev', 'dev-b', '--memory', '--from', 'one', '--human'],
     env: { ...ctx.home, IMP_URL: stub.url, IMP_TOKEN: 'token' },
   });
 
@@ -815,7 +812,7 @@ test('#fork refuses --memory on an impd from before memory forks, and makes no f
   });
 
   const result = await runCLIInProcess({
-    args: ['fork', 'dev', 'dev-b', '--memory'],
+    args: ['fork', 'dev', 'dev-b', '--memory', '--human'],
     env: { ...ctx.home, IMP_URL: older.url, IMP_TOKEN: box.rootToken },
   });
 
@@ -826,4 +823,257 @@ test('#fork refuses --memory on an impd from before memory forks, and makes no f
     code: 1,
     fork: undefined,
   });
+});
+
+test.each([['start'], ['wake']])(
+  'it boots a stopped imp for %s and prints it as impd returns it',
+  async (verb) => {
+    const ctx = await setupTest();
+    const box = await startImpdHost(ctx.stack, { env: {} });
+
+    await box.createTestImage('base');
+
+    await createReadyImp(box.client, { name: 'dev' });
+
+    await box.client.imps.stop({ name: 'dev' });
+
+    const result = await runCLIInProcess({
+      args: [verb, 'dev'],
+      env: { ...ctx.home, IMP_URL: box.url, IMP_TOKEN: box.rootToken },
+    });
+
+    const stdout: unknown = JSON.parse(result.stdout);
+
+    expect({ ...result, stdout }).toStrictEqual({
+      stdout: expect.objectContaining({ name: 'dev', state: 'running' }),
+      stderr: '',
+      code: 0,
+    });
+  },
+);
+
+test('#stop prints the stopped imp as impd returns it', async () => {
+  const ctx = await setupTest();
+  const box = await startImpdHost(ctx.stack, { env: {} });
+
+  await box.createTestImage('base');
+
+  await createReadyImp(box.client, { name: 'dev' });
+
+  const result = await runCLIInProcess({
+    args: ['stop', 'dev'],
+    env: { ...ctx.home, IMP_URL: box.url, IMP_TOKEN: box.rootToken },
+  });
+
+  const stdout: unknown = JSON.parse(result.stdout);
+
+  expect({ ...result, stdout }).toStrictEqual({
+    stdout: expect.objectContaining({ name: 'dev', state: 'stopped' }),
+    stderr: '',
+    code: 0,
+  });
+});
+
+test.each([
+  { verb: 'start', args: ['start', 'dev'], name: 'dev', state: 'running' },
+  { verb: 'stop', args: ['stop', 'dev'], name: 'dev', state: 'stopped' },
+  { verb: 'sleep', args: ['sleep', 'dev'], name: 'dev', state: 'sleeping' },
+  { verb: 'wake', args: ['wake', 'dev'], name: 'dev', state: 'running' },
+  { verb: 'fork', args: ['fork', 'dev', 'dev-b'], name: 'dev-b', state: 'running' },
+])('it prints the imp of $verb as a table for --human', async (row) => {
+  const ctx = await setupTest();
+  const box = await startImpdHost(ctx.stack, { env: {} });
+
+  await box.createTestImage('base');
+
+  await createReadyImp(box.client, { name: 'dev' });
+
+  const result = await runCLIInProcess({
+    args: [...row.args, '--human'],
+    env: { ...ctx.home, IMP_URL: box.url, IMP_TOKEN: box.rootToken },
+  });
+
+  const rows = result.stdout.trimEnd().split('\n');
+
+  expect({
+    rows: rows.map((line) => line.split(/\s+/u).slice(0, 3)),
+    stderr: result.stderr,
+    code: result.code,
+  }).toStrictEqual({
+    rows: [
+      ['NAME', 'STATE', 'IMAGE'],
+      [row.name, row.state, 'base'],
+    ],
+    stderr: '',
+    code: 0,
+  });
+});
+
+test.each([
+  { form: 'an empty JSON object', flags: [], stdout: '{}\n' },
+  { form: 'nothing', flags: ['--human'], stdout: '' },
+])('#remove destroys the imp and prints $form for the flags $flags', async (row) => {
+  const ctx = await setupTest();
+  const box = await startImpdHost(ctx.stack, { env: {} });
+
+  await box.createTestImage('base');
+
+  await createReadyImp(box.client, { name: 'dev' });
+
+  const result = await runCLIInProcess({
+    args: ['remove', 'dev', ...row.flags],
+    env: { ...ctx.home, IMP_URL: box.url, IMP_TOKEN: box.rootToken },
+  });
+
+  const imps = await box.client.imps.list();
+
+  expect({ ...result, imps }).toStrictEqual({ stdout: row.stdout, stderr: '', code: 0, imps: [] });
+});
+
+test('#remove prints impd’s refusal as one line of JSON and exits 1 for an imp that does not exist', async () => {
+  const ctx = await setupTest();
+  const box = await startImpdHost(ctx.stack, { env: {} });
+
+  const result = await runCLIInProcess({
+    args: ['remove', 'ghost'],
+    env: { ...ctx.home, IMP_URL: box.url, IMP_TOKEN: box.rootToken },
+  });
+
+  expect(result).toStrictEqual({
+    stdout: '',
+    stderr:
+      '{"error":{"kind":"refused","code":"NOT_FOUND","message":"imp ghost not found","data":{"kind":"imp","name":"ghost"}}}\n',
+    code: 1,
+  });
+});
+
+test('#hold prints the held imp as impd returns it', async () => {
+  const ctx = await setupTest();
+  const box = await startImpdHost(ctx.stack, { env: {} });
+
+  await box.createTestImage('base');
+
+  await createReadyImp(box.client, { name: 'dev' });
+
+  const result = await runCLIInProcess({
+    args: ['hold', 'dev', '2h'],
+    env: { ...ctx.home, IMP_URL: box.url, IMP_TOKEN: box.rootToken },
+  });
+
+  const imp = await box.client.imps.get({ name: 'dev' });
+
+  const stdout: unknown = JSON.parse(result.stdout);
+
+  invariant(imp.holdUntil);
+
+  expect({ ...result, stdout }).toStrictEqual({
+    stdout: expect.objectContaining({ name: 'dev', holdUntil: imp.holdUntil.toISOString() }),
+    stderr: '',
+    code: 0,
+  });
+});
+
+test('#hold says how long the imp is held for --human', async () => {
+  const ctx = await setupTest();
+  const box = await startImpdHost(ctx.stack, { env: {} });
+
+  await box.createTestImage('base');
+
+  await createReadyImp(box.client, { name: 'dev' });
+
+  const result = await runCLIInProcess({
+    args: ['hold', 'dev', '2h', '--human'],
+    env: { ...ctx.home, IMP_URL: box.url, IMP_TOKEN: box.rootToken },
+  });
+
+  const imp = await box.client.imps.get({ name: 'dev' });
+
+  invariant(imp.holdUntil);
+
+  expect(result).toStrictEqual({
+    stdout: `dev held until ${imp.holdUntil.toISOString()}\n`,
+    stderr: '',
+    code: 0,
+  });
+});
+
+test('#url prints every URL impd gives the imp as JSON', async () => {
+  const ctx = await setupTest();
+  const box = await startImpdHost(ctx.stack, { env: {} });
+
+  await box.createTestImage('base');
+
+  await createReadyImp(box.client, { name: 'dev' });
+
+  const result = await runCLIInProcess({
+    args: ['url', 'dev'],
+    env: { ...ctx.home, IMP_URL: box.url, IMP_TOKEN: box.rootToken },
+  });
+
+  const urls = await box.client.imps.url({ name: 'dev' });
+
+  const stdout: unknown = JSON.parse(result.stdout);
+
+  expect({ ...result, stdout }).toStrictEqual({ stdout: urls, stderr: '', code: 0 });
+});
+
+test('#url prints one URL a line for --human', async () => {
+  const ctx = await setupTest();
+  const box = await startImpdHost(ctx.stack, { env: {} });
+
+  await box.createTestImage('base');
+
+  const imp = await createReadyImp(box.client, { name: 'dev' });
+
+  const result = await runCLIInProcess({
+    args: ['url', 'dev', '--human'],
+    env: { ...ctx.home, IMP_URL: box.url, IMP_TOKEN: box.rootToken },
+  });
+
+  expect(result).toStrictEqual({ stdout: `${imp.url}\n`, stderr: '', code: 0 });
+});
+
+test.each([
+  { form: 'JSON', flags: [], stdout: '{"mode":"box","allow":["example.com"]}\n' },
+  { form: 'text', flags: ['--human'], stdout: 'box: example.com\n' },
+])('#setPolicy sets the policy and prints it as $form for the flags $flags', async (row) => {
+  const ctx = await setupTest();
+  const box = await startImpdHost(ctx.stack, { env: {} });
+
+  await box.createTestImage('base');
+
+  await createReadyImp(box.client, { name: 'dev' });
+
+  const result = await runCLIInProcess({
+    args: ['set-policy', 'dev', 'box', '--allow', 'example.com', ...row.flags],
+    env: { ...ctx.home, IMP_URL: box.url, IMP_TOKEN: box.rootToken },
+  });
+
+  const policy = await box.client.imps.policy({ name: 'dev' });
+
+  expect({ ...result, policy }).toStrictEqual({
+    stdout: row.stdout,
+    stderr: '',
+    code: 0,
+    policy: { mode: 'box', allow: ['example.com'] },
+  });
+});
+
+test.each([
+  { form: 'JSON', flags: [], stdout: '{"mode":"open","allow":[]}\n' },
+  { form: 'text', flags: ['--human'], stdout: 'open\n' },
+])('#policy prints the policy as $form for the flags $flags', async (row) => {
+  const ctx = await setupTest();
+  const box = await startImpdHost(ctx.stack, { env: {} });
+
+  await box.createTestImage('base');
+
+  await createReadyImp(box.client, { name: 'dev' });
+
+  const result = await runCLIInProcess({
+    args: ['policy', 'dev', ...row.flags],
+    env: { ...ctx.home, IMP_URL: box.url, IMP_TOKEN: box.rootToken },
+  });
+
+  expect(result).toStrictEqual({ stdout: row.stdout, stderr: '', code: 0 });
 });

@@ -44,7 +44,7 @@ export async function removeBrokerUpstreams(): Promise<void> {
 }
 
 export async function readBrokerAudit(name: string) {
-  const stdout = await runImp('audit', name, '--json');
+  const stdout = await runImp('audit', name);
 
   return BrokerAuditSchema.parse(JSON.parse(stdout));
 }

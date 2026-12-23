@@ -43,7 +43,7 @@ test('it relays text and binary both ways, with an early message and a subprotoc
   const medium = randomBytes(1000);
   const large = randomBytes(100 * 1024);
 
-  await runImp('new', name, '--image', resolveImageName('e2e-ws'), '--memory', '512');
+  await runImp('create', name, '--image', resolveImageName('e2e-ws'), '--memory', '512', '--human');
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
 
@@ -81,7 +81,7 @@ test('it carries close codes and reasons across the proxy both ways', async () =
 
   const name = `${ctx.prefix}close`;
 
-  await runImp('new', name, '--image', resolveImageName('e2e-ws'), '--memory', '512');
+  await runImp('create', name, '--image', resolveImageName('e2e-ws'), '--memory', '512', '--human');
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
 
@@ -132,7 +132,7 @@ test("it relays WebSockets on the imp's own port too", async () => {
 
   const name = `${ctx.prefix}port`;
 
-  await runImp('new', name, '--image', resolveImageName('e2e-ws'), '--memory', '512');
+  await runImp('create', name, '--image', resolveImageName('e2e-ws'), '--memory', '512', '--human');
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
 
@@ -163,7 +163,7 @@ test('it keeps an imp awake while a WebSocket is open, and wakes it on an upgrad
 
   const name = `${ctx.prefix}awake`;
 
-  await runImp('new', name, '--image', resolveImageName('e2e-ws'), '--memory', '512');
+  await runImp('create', name, '--image', resolveImageName('e2e-ws'), '--memory', '512', '--human');
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
 

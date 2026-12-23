@@ -12,7 +12,6 @@ import {
   formatBootStatus,
   formatCheckpoints,
   formatGc,
-  formatGrantScopes,
   formatGrants,
   formatHttps,
   formatIdentity,
@@ -207,7 +206,7 @@ test('#formatGc lists the orphans it kept, with their size, age and snapshots', 
   expect(printed.split('\n')).toStrictEqual([
     'nothing to remove',
     '',
-    'kept 2 orphans the database does not name; `impz gc --orphans` retires them:',
+    'kept 2 orphans the database does not name; `impz system gc --orphans` retires them:',
     'KIND   ID    LOCATION                  SIZE     CREATED                   SNAPSHOTS',
     'imp    a     tank/imp/disks/a          3.0 MiB  2026-10-03T00:00:00.000Z  cp-1,cp-2',
     'image  9f2c  /var/lib/imp/images/9f2c  0 B      -                         -',
@@ -234,7 +233,7 @@ test('#formatGc shows how many files each directory of kept secret values holds'
   expect(printed.split('\n')).toStrictEqual([
     'nothing to remove',
     '',
-    'kept 1 orphans the database does not name; `impz gc --orphans` retires them:',
+    'kept 1 orphans the database does not name; `impz system gc --orphans` retires them:',
     'KIND     ID                        LOCATION                                                 SIZE  CREATED                   SNAPSHOTS',
     'secrets  2026-10-04T05-30-00.000Z  /var/lib/imp/secrets/.orphaned/2026-10-04T05-30-00.000Z  8 B   2026-10-04T05:30:00.000Z  2 files',
   ]);
@@ -459,23 +458,6 @@ test('#formatGrants shows a dash for the repos of a grant that an impd from befo
   expect(text.split('\n')).toStrictEqual([
     'SECRET  METHODS  PATHS  REPOS',
     'gh      *        *      -',
-  ]);
-});
-
-test('#formatGrantScopes lists each grant’s repos, and a dash for a secret that takes none', () => {
-  const text = formatGrantScopes([
-    {
-      secret: 'app',
-      filter: null,
-      scope: { kind: 'github-app', owner: 'octo-org', repositories: ['widgets', 'gadgets'] },
-    },
-    { secret: 'npm', filter: null, scope: null },
-  ]);
-
-  expect(text.split('\n')).toStrictEqual([
-    'SECRET  REPOS',
-    'app     octo-org/widgets,octo-org/gadgets',
-    'npm     -',
   ]);
 });
 

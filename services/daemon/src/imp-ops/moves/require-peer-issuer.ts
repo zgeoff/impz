@@ -16,7 +16,7 @@ export async function requirePeerIssuer(
 
   if (record === null) {
     throw new ImpdError('PRECONDITION_FAILED', {
-      message: `${peer} is not a trusted host here: run impz host trust with its key on this host`,
+      message: `${peer} is not a trusted host here: run impz hosts trust with its key on this host`,
     });
   }
 

@@ -76,7 +76,7 @@ async function resolveIssuer(db: ImpDatabase, to: string): Promise<string> {
 
   if (host === null) {
     throw new ImpdError('PRECONDITION_FAILED', {
-      message: `${to} is not a trusted host here: run impz host trust with its key`,
+      message: `${to} is not a trusted host here: run impz hosts trust with its key`,
     });
   }
 

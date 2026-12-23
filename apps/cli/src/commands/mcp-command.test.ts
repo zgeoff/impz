@@ -422,5 +422,8 @@ test('it exits 2 without a guard and says how to choose one', async () => {
   ]);
 
   expect(code).toBe(2);
-  expect(stderr).toBe('impz: choose the imps this server may touch: --prefix, --allow or --all\n');
+
+  expect(stderr).toBe(
+    '{"error":{"kind":"usage","message":"choose the imps this server may touch: --prefix, --allow or --all"}}\n',
+  );
 });

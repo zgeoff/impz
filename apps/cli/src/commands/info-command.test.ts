@@ -53,7 +53,7 @@ test('it shows an awake imp’s inner container as down, with its restarts and l
     hosts: { box: { url: box.url, token: box.rootToken } },
   });
 
-  const shown = await runCLIInProcess({ args: ['info', 'web'], env: ctx.home });
+  const shown = await runCLIInProcess({ args: ['get', 'web', '--human'], env: ctx.home });
 
   expect(shown.code).toBe(0);
 
@@ -82,7 +82,7 @@ test('it shows an imp’s inner container as unknown before its agent answered',
     hosts: { box: { url: box.url, token: box.rootToken } },
   });
 
-  const shown = await runCLIInProcess({ args: ['info', 'web'], env: ctx.home });
+  const shown = await runCLIInProcess({ args: ['get', 'web', '--human'], env: ctx.home });
 
   expect(shown.stdout.split('\n')).toContain('container   unknown');
   expect(shown.stdout).not.toInclude('restarts');
@@ -97,7 +97,7 @@ test('it shows impd itself without a name', async () => {
     hosts: { box: { url: box.url, token: box.rootToken } },
   });
 
-  const shown = await runCLIInProcess({ args: ['info'], env: ctx.home });
+  const shown = await runCLIInProcess({ args: ['info', '--human'], env: ctx.home });
 
   expect(shown.stdout).toStartWith('version     ');
 });
@@ -113,7 +113,7 @@ test('it shows none bad on the artifacts line while every disk file is there', a
     hosts: { box: { url: box.url, token: box.rootToken } },
   });
 
-  const shown = await runCLIInProcess({ args: ['info'], env: ctx.home });
+  const shown = await runCLIInProcess({ args: ['info', '--human'], env: ctx.home });
 
   expect(shown.stdout.split('\n')).toContain('artifacts   none bad');
 });
@@ -131,12 +131,12 @@ test('it lists the artifacts whose disk file is gone on the artifacts line', asy
     hosts: { box: { url: box.url, token: box.rootToken } },
   });
 
-  const shown = await runCLIInProcess({ args: ['info'], env: ctx.home });
+  const shown = await runCLIInProcess({ args: ['info', '--human'], env: ctx.home });
 
   expect(shown.stdout.split('\n')).toContain('artifacts   1 bad: image pv-base (disk missing)');
 });
 
-test('it prints the bad artifacts as impd answers them in --json output', async () => {
+test('it prints the bad artifacts as impd answers them in its JSON output', async () => {
   const ctx = await setupTest();
   const box = await startImpdHost(ctx.stack, { env: {} });
   const image = await box.createTestImage('pv-base');
@@ -148,7 +148,7 @@ test('it prints the bad artifacts as impd answers them in --json output', async 
     hosts: { box: { url: box.url, token: box.rootToken } },
   });
 
-  const shown = await runCLIInProcess({ args: ['info', '--json'], env: ctx.home });
+  const shown = await runCLIInProcess({ args: ['info'], env: ctx.home });
 
   expect(SystemInfoSchema.parse(JSON.parse(shown.stdout)).artifacts).toStrictEqual({
     bad: [
@@ -163,7 +163,7 @@ test('it prints the bad artifacts as impd answers them in --json output', async 
   });
 });
 
-test('it prints impd’s --json output in the shape of the committed schema', async () => {
+test('it prints impd’s JSON output in the shape of the committed schema', async () => {
   const ctx = await setupTest();
   const box = await startImpdHost(ctx.stack, { env: {} });
 
@@ -172,13 +172,13 @@ test('it prints impd’s --json output in the shape of the committed schema', as
     hosts: { box: { url: box.url, token: box.rootToken } },
   });
 
-  const shown = await runCLIInProcess({ args: ['info', '--json'], env: ctx.home });
+  const shown = await runCLIInProcess({ args: ['info'], env: ctx.home });
 
   expect(shown.code).toBe(0);
   expect(readJsonOutput('info', shown.stdout).data).toStrictEqual(JSON.parse(shown.stdout));
 });
 
-test('it prints the RAM kept for priority imps in impd’s --json output', async () => {
+test('it prints the RAM kept for priority imps in impd’s JSON output', async () => {
   const ctx = await setupTest();
 
   const box = await startImpdHost(ctx.stack, {
@@ -191,7 +191,7 @@ test('it prints the RAM kept for priority imps in impd’s --json output', async
   });
 
   const info = await box.client.system.info();
-  const shown = await runCLIInProcess({ args: ['info', '--json'], env: ctx.home });
+  const shown = await runCLIInProcess({ args: ['info'], env: ctx.home });
 
   expect(JSON.parse(shown.stdout)).toStrictEqual({
     ...info,
@@ -211,7 +211,7 @@ test('it shows the RAM kept for priority imps on impd’s ram line', async () =>
     hosts: { box: { url: box.url, token: box.rootToken } },
   });
 
-  const shown = await runCLIInProcess({ args: ['info'], env: ctx.home });
+  const shown = await runCLIInProcess({ args: ['info', '--human'], env: ctx.home });
 
   expect(shown.stdout).toInclude(', 1024 kept for priority imps)');
 });
@@ -225,12 +225,12 @@ test('it leaves the RAM kept for priority imps off impd’s ram line when none i
     hosts: { box: { url: box.url, token: box.rootToken } },
   });
 
-  const shown = await runCLIInProcess({ args: ['info'], env: ctx.home });
+  const shown = await runCLIInProcess({ args: ['info', '--human'], env: ctx.home });
 
   expect(shown.stdout).not.toInclude('kept for priority imps');
 });
 
-test('it prints an imp’s --json output in the shape of the committed schema', async () => {
+test('it prints an imp’s JSON output in the shape of the committed schema', async () => {
   const ctx = await setupTest();
   const box = await startImpdHost(ctx.stack, { env: {} });
 
@@ -246,7 +246,7 @@ test('it prints an imp’s --json output in the shape of the committed schema', 
     hosts: { box: { url: box.url, token: box.rootToken } },
   });
 
-  const shown = await runCLIInProcess({ args: ['info', 'web', '--json'], env: ctx.home });
+  const shown = await runCLIInProcess({ args: ['get', 'web'], env: ctx.home });
 
   expect(shown.code).toBe(0);
   expect(readJsonOutput('info <name>', shown.stdout).data).toStrictEqual(JSON.parse(shown.stdout));

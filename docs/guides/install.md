@@ -175,7 +175,7 @@ these steps as root from the archive's top directory.
 
    ```sh
    impz login http://sandbox:7070
-   impz ls
+   impz list
    ```
 
    Expect a list of imps. On a fresh server, the list can be empty. If you log in but later connect

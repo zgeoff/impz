@@ -23,8 +23,8 @@ export async function removeUnkeptSetGrants(
 
   const reason =
     sender === null
-      ? 'the sender is not a trusted host here; trust it with impz host trust <name> --key <file> --grants, or grant again'
-      : `host ${sender.name} is trusted without --grants; run impz host trust ${sender.name} --key <file> --grants on this host, repeating its --url if it has one, or grant again`;
+      ? 'the sender is not a trusted host here; trust it with impz hosts trust <name> --key <file> --grants, or grant again'
+      : `host ${sender.name} is trusted without --grants; run impz hosts trust ${sender.name} --key <file> --grants on this host, repeating its --url if it has one, or grant again`;
 
   const secrets = await removeImpGrants(db, imp.id);
 

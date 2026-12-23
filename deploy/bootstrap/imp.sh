@@ -206,7 +206,7 @@ health() {
   phase health
   local name=bootstrap-check
   wait_for "impd to answer" 120 host_cli info
-  host_cli info
+  host_cli info --human
 
   # Nothing may be published past loopback except the ports of
   # IMP_PUBLIC_PORTS; the tailnet reaches impd through the container's own
@@ -226,12 +226,12 @@ health() {
 
   # On a new host impd adds ubuntu:24.04 as `ubuntu` after it starts.
   wait_for "the ubuntu image" 600 has_ubuntu_image
-  trap 'host_cli rm '"$name"' >/dev/null 2>&1 || true' EXIT
-  host_cli rm "$name" > /dev/null 2>&1 || true
+  trap 'host_cli remove '"$name"' >/dev/null 2>&1 || true' EXIT
+  host_cli remove "$name" > /dev/null 2>&1 || true
   # uname needs little memory; the default would take 2 GiB of a small host
-  host_cli new "$name" --image ubuntu --memory 512m
+  host_cli create "$name" --image ubuntu --memory 512m --human
   host_cli exec "$name" -- uname -a
-  host_cli rm "$name"
+  host_cli remove "$name" > /dev/null
   trap - EXIT
   log "health: impd answered; created, ran and destroyed an imp"
 }
@@ -241,7 +241,7 @@ health() {
 # on /var/lib/imp.
 check_storage_live() {
   local backend
-  backend=$(host_cli info --json | jq -r '.storage.backend // empty')
+  backend=$(host_cli info | jq -r '.storage.backend // empty')
   [ "$backend" = "$storage" ] || die "impd reports storage backend '${backend:-none}', not $storage"
   if [ "$storage" = zfs ]; then
     [ "$(zpool list -H -o health "$zfs_pool")" = ONLINE ] || die "pool $zfs_pool is not ONLINE"
@@ -279,7 +279,7 @@ tailscale_backend() {
 
 tailscale_running() { [ "$(tailscale_backend)" = Running ]; }
 
-has_ubuntu_image() { host_cli image ls 2> /dev/null | grep -q '^ubuntu '; }
+has_ubuntu_image() { host_cli images list 2> /dev/null | jq -e 'any(.[]; .name == "ubuntu")' > /dev/null; }
 
 # wait_for WHAT SECONDS CMD...: retry CMD once a second until it succeeds.
 wait_for() {

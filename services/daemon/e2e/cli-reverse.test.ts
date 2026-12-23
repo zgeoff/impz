@@ -46,7 +46,15 @@ test('it refuses a forward it cannot open at once, and says why', async () => {
 
   const name = `${ctx.prefix}refuse`;
 
-  await runImp('new', name, '--image', resolveImageName('e2e-git'), '--memory', '256');
+  await runImp(
+    'create',
+    name,
+    '--image',
+    resolveImageName('e2e-git'),
+    '--memory',
+    '256',
+    '--human',
+  );
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
 
@@ -89,7 +97,15 @@ test('it lets a process in the imp reach a unix socket and a port on this machin
 
   ctx.stack.defer(() => page.stop(true));
 
-  await runImp('new', name, '--image', resolveImageName('e2e-git'), '--memory', '256');
+  await runImp(
+    'create',
+    name,
+    '--image',
+    resolveImageName('e2e-git'),
+    '--memory',
+    '256',
+    '--human',
+  );
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
 
@@ -138,7 +154,15 @@ test('it listens again at the same path once the imp wakes, without waking it', 
   const name = `${ctx.prefix}again`;
   const socket = '/tmp/e2e-again.sock';
 
-  await runImp('new', name, '--image', resolveImageName('e2e-git'), '--memory', '256');
+  await runImp(
+    'create',
+    name,
+    '--image',
+    resolveImageName('e2e-git'),
+    '--memory',
+    '256',
+    '--human',
+  );
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
 
@@ -151,7 +175,7 @@ test('it listens again at the same path once the imp wakes, without waking it', 
     await reverse.stop();
   });
 
-  await runImp('sleep', name);
+  await runImp('sleep', name, '--human');
 
   const slept = await requireImp(name);
 
@@ -169,7 +193,7 @@ test('it listens again at the same path once the imp wakes, without waking it', 
 
   const saidBeforeWake = reverse.readStderr();
 
-  await runImp('wake', name);
+  await runImp('wake', name, '--human');
   await holdImp(name);
 
   await waitFor('the forward to listen again', () => {
@@ -205,7 +229,15 @@ test('it reopens a port forward at the same port once the imp wakes, and a proce
 
   ctx.stack.defer(() => page.stop(true));
 
-  await runImp('new', name, '--image', resolveImageName('e2e-git'), '--memory', '256');
+  await runImp(
+    'create',
+    name,
+    '--image',
+    resolveImageName('e2e-git'),
+    '--memory',
+    '256',
+    '--human',
+  );
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
 
@@ -220,8 +252,8 @@ test('it reopens a port forward at the same port once the imp wakes, and a proce
 
   const before = await runShellInImp(name, 'wget -qO- http://127.0.0.1:4123/');
 
-  await runImp('sleep', name);
-  await runImp('wake', name);
+  await runImp('sleep', name, '--human');
+  await runImp('wake', name, '--human');
   await holdImp(name);
 
   await waitFor('the forward to listen again', () => {
@@ -261,7 +293,15 @@ test('it keeps the imp awake while a relay is open, and lets it sleep once only 
     throw new Error(`the holder listens on ${String(address)}`);
   }
 
-  await runImp('new', name, '--image', resolveImageName('e2e-git'), '--memory', '256');
+  await runImp(
+    'create',
+    name,
+    '--image',
+    resolveImageName('e2e-git'),
+    '--memory',
+    '256',
+    '--human',
+  );
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
 
@@ -289,7 +329,7 @@ test('it keeps the imp awake while a relay is open, and lets it sleep once only 
     }
   });
 
-  await runImp('hold', name, '0');
+  await runImp('hold', name, '0', '--human');
 
   const released = Date.now();
 
@@ -315,7 +355,15 @@ test('it forwards a port and a unix socket in the imp to this machine with ssh -
 
   ctx.stack.defer(() => page.stop(true));
 
-  await runImp('new', name, '--image', resolveImageName('e2e-git'), '--memory', '256');
+  await runImp(
+    'create',
+    name,
+    '--image',
+    resolveImageName('e2e-git'),
+    '--memory',
+    '256',
+    '--human',
+  );
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
 
@@ -376,7 +424,15 @@ test('it refuses ssh -R to a privileged port', async () => {
 
   const name = `${ctx.prefix}low`;
 
-  await runImp('new', name, '--image', resolveImageName('e2e-git'), '--memory', '256');
+  await runImp(
+    'create',
+    name,
+    '--image',
+    resolveImageName('e2e-git'),
+    '--memory',
+    '256',
+    '--human',
+  );
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
 

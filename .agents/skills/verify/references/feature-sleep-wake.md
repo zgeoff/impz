@@ -5,9 +5,9 @@ its files and running processes as they were. On a real VM.
 
 ## Sub-features
 
-- sleep: `impz sleep` puts the imp to sleep by hand, and `impz ls` shows it `sleeping` with no RAM.
-  impd also sleeps an imp after its idle timeout.
-- wake: an exec, a request to the imp's URL or `impz wake` wakes it, and `impz ls` shows it
+- sleep: `impz sleep` puts the imp to sleep by hand, and `impz list` shows it `sleeping` with no
+  RAM. impd also sleeps an imp after its idle timeout.
+- wake: an exec, a request to the imp's URL or `impz wake` wakes it, and `impz list` shows it
   `running`.
 - what survives: a file written before the sleep, and a process started before it, with the same
   PID.

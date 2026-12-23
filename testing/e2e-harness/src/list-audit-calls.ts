@@ -15,7 +15,7 @@ export function parseAuditCalls(stdout: string): AuditCall[] {
 }
 
 export async function listAuditCalls(imp: string): Promise<AuditCall[]> {
-  const stdout = await runImp('audit', '--kind', 'api', imp, '--json');
+  const stdout = await runImp('audit', '--kind', 'api', imp);
 
   return parseAuditCalls(stdout);
 }

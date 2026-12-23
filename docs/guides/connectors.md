@@ -10,17 +10,17 @@ guest a placeholder when they need one. For how the broker sends requests to the
 1. Add a GitHub token. Paste it when the CLI prompts you.
 
    ```sh
-   impz secret add github-token --preset github
+   impz secrets add github-token --preset github
    ```
 
-   Check the hosts and the imps that have the secret with `impz secret ls`.
+   Check the hosts and the imps that have the secret with `impz secrets list`.
 
 2. If the imp has a grant for another credential on any of the same hosts, revoke that grant first.
    Separate path filters still count as a host conflict. Grant the secret to the existing imp.
 
    ```sh
-   impz grant dev github-token
-   impz grants dev --filters
+   impz grants add dev github-token
+   impz grants list dev
    ```
 
    Check that the grant appears in the list.
@@ -36,9 +36,9 @@ guest a placeholder when they need one. For how the broker sends requests to the
    operations. For a refused request, check `impz audit dev --kind refused`. For a missing row,
    check whether the client uses the proxy.
 
-4. When the imp no longer needs the token, run `impz revoke dev github-token` and check
-   `impz grants dev`. A request already under way can finish. Check and revoke access on any forks
-   separately.
+4. When the imp no longer needs the token, run `impz grants remove dev github-token` and check
+   `impz grants list dev`. A request already under way can finish. Check and revoke access on any
+   forks separately.
 
 ### Narrow a grant
 
@@ -46,8 +46,8 @@ guest a placeholder when they need one. For how the broker sends requests to the
    one repository's issues path.
 
    ```sh
-   impz grant dev github-token --methods GET --paths '/repos/fern-labs/seed-catalog/issues/**'
-   impz grants dev --filters
+   impz grants add dev github-token --methods GET --paths '/repos/fern-labs/seed-catalog/issues/**'
+   impz grants list dev
    ```
 
    Check the filter in the grant list. The final `/**` includes the issues path itself. Within an
@@ -61,7 +61,7 @@ guest a placeholder when they need one. For how the broker sends requests to the
 1. Use a credential with `manage` access to both the source and destination. If your credential has
    a secret delegation list, use another credential to fork. See
    [authorization](../architecture/access/authorization.md).
-2. After `impz fork`, read its warnings and run `impz grants <fork> --filters`. If you fork with a
+2. After `impz fork`, read its warnings and run `impz grants list <fork>`. If you fork with a
    `manage` grant on `all`, impd copies the source's current grants, including filters and
    repository scopes. If you fork with limited `manage` access, you get a fork without the source's
    grants. Impd can create the fork even if it fails to copy the grants.
@@ -74,10 +74,10 @@ If you have a Claude subscription, get a token with `claude setup-token` on your
 the command below and paste the token when prompted.
 
 ```sh
-impz secret add claude --kind static --hosts api.anthropic.com --env CLAUDE_CODE_OAUTH_TOKEN
+impz secrets add claude --kind static --hosts api.anthropic.com --env CLAUDE_CODE_OAUTH_TOKEN
 ```
 
-For an API key, run `impz secret add claude --preset anthropic`. Then grant your coding imp access
+For an API key, run `impz secrets add claude --preset anthropic`. Then grant your coding imp access
 to it.
 
 ## Connect to a service without a public hostname
@@ -87,12 +87,12 @@ to it.
    use a certificate that the host trusts.
 
    ```sh
-   impz secret add inventory --kind static --hosts inventory.imp.internal \
+   impz secrets add inventory --kind static --hosts inventory.imp.internal \
      --upstream https://inventory.ops.example:8443
-   impz grant dev inventory
+   impz grants add dev inventory
    ```
 
-   Check the guest hostname and upstream in `impz secret ls`. Impd sends the credential to that
+   Check the guest hostname and upstream in `impz secrets list`. Impd sends the credential to that
    upstream.
 
 2. Point the tool at the guest hostname and try a request.
@@ -113,19 +113,19 @@ to it.
 2. Add the refresh token at the prompt. Use the request format your provider expects.
 
    ```sh
-   impz secret add inventory-oauth --kind oauth --hosts inventory.example \
+   impz secrets add inventory-oauth --kind oauth --hosts inventory.example \
      --token-url https://login.inventory.example/oauth/token --client-id '<client-id>'
    ```
 
-   Check `impz secret ls` for `ready` before granting access. Impd can save the secret even if the
-   first exchange fails. If the failure is temporary, retry with
-   `impz secret refresh inventory-oauth`. If you see `needs_login`, sign in again and
+   Check `impz secrets list` for `ready` before granting access. Impd can save the secret even if
+   the first exchange fails. If the failure is temporary, retry with
+   `impz secrets refresh inventory-oauth`. If you see `needs_login`, sign in again and
    [rotate the secret](#rotate-or-rebind) with the new refresh token.
 
 3. Grant the secret and make a request from a fresh exec.
 
    ```sh
-   impz grant dev inventory-oauth
+   impz grants add dev inventory-oauth
    impz exec dev --require broker -- curl --fail https://inventory.example/v1/items
    impz audit dev
    ```
@@ -140,7 +140,7 @@ to it.
    [GitHub App roles](../decisions/0004-github-app-roles-are-secrets.md).
 
    ```sh
-   impz secret add repo-reader --kind github-app --client-id '<client-id>' \
+   impz secrets add repo-reader --kind github-app --client-id '<client-id>' \
      --permissions contents=read < app-private-key.pem
    ```
 
@@ -156,8 +156,8 @@ to it.
    one owner's repositories at a time.
 
    ```sh
-   impz grant dev repo-reader --repos fern-labs/seed-catalog
-   impz grants dev --filters
+   impz grants add dev repo-reader --repos fern-labs/seed-catalog
+   impz grants list dev
    ```
 
    Expect the repository scope in the grant list. Grant again with the full list you want when you
@@ -176,8 +176,8 @@ to it.
 
 ## Rotate or rebind
 
-1. Before replacing the value, run `impz secret ls` to identify the imps that use it. Record their
-   grants with `impz grants <imp> --filters`.
+1. Before replacing the value, run `impz secrets list` to identify the imps that use it. Record
+   their grants with `impz grants list <imp>`.
 2. For a new value with the same binding, repeat the original add command with `--replace` and
    supply the new value. The grants and secret delegations stay in place.
 3. To change the binding, such as an upstream origin or GitHub App permissions, repeat the add

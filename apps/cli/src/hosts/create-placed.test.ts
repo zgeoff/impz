@@ -4,6 +4,7 @@ import { buildStubImpdError } from '@impz/client/test-utils/build-stub-impd-erro
 import { createImage } from '@impz/daemon/test-utils';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { TEST_TOKEN } from '@impz/testing/test-token';
+import { RefusedError } from '../cli/refused-error';
 import { createImpClient } from '../config/create-imp-client';
 import { buildMockHostProbe } from '../test-utils/build-mock-host-probe';
 import { buildRanking, createPlaced, readHostProbe } from './create-placed';
@@ -1011,7 +1012,7 @@ test('#buildRanking rejects a name another host has already', () => {
       networks: [],
       needsWholeHost: false,
     }),
-  ).toThrowWithMessage(Error, 'dev exists on b already; pick another name');
+  ).toThrowWithMessage(RefusedError, 'dev exists on b already; pick another name');
 });
 
 test('#buildRanking drops the host that holds the requested host label under another reference, and keeps the next host', () => {
@@ -1207,7 +1208,7 @@ test('#createPlaced rejects when every host refuses for RAM', async () => {
   );
 
   await expect(placed).rejects.toThrowWithMessage(
-    Error,
+    RefusedError,
     'every host that could take the imp turned it away for RAM',
   );
 
@@ -1219,7 +1220,7 @@ test('#createPlaced rejects an empty ranking without a create', async () => {
   const placed = createPlaced([], create, () => {});
 
   await expect(placed).rejects.toThrowWithMessage(
-    Error,
+    RefusedError,
     'every host that could take the imp turned it away for RAM',
   );
 
@@ -1315,7 +1316,7 @@ test('#buildRanking refuses a name that a host holds in the project already', ()
       networks: [],
       needsWholeHost: false,
     }),
-  ).toThrowWithMessage(Error, 'shop/web exists on box already; pick another name');
+  ).toThrowWithMessage(RefusedError, 'shop/web exists on box already; pick another name');
 });
 
 test.each([

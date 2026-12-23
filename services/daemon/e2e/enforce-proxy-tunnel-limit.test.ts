@@ -36,7 +36,15 @@ test('it refuses only the connection past the tunnel cap with TUNNEL_LIMIT, and 
   const name = `${ctx.prefix}cap`;
   const maxTunnels = 256;
 
-  await runImp('new', name, '--image', resolveImageName('e2e-tiny'), '--memory', '256');
+  await runImp(
+    'create',
+    name,
+    '--image',
+    resolveImageName('e2e-tiny'),
+    '--memory',
+    '256',
+    '--human',
+  );
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
 

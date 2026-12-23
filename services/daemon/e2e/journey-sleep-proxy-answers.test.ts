@@ -25,7 +25,15 @@ test('it answers 404 for an unknown imp, and 502 when nothing in the imp listens
   // e2e-bare serves nothing on the imp's http port.
   const name = `${ctx.prefix}quiet`;
 
-  await runImp('new', name, '--image', resolveImageName('e2e-bare'), '--memory', '256');
+  await runImp(
+    'create',
+    name,
+    '--image',
+    resolveImageName('e2e-bare'),
+    '--memory',
+    '256',
+    '--human',
+  );
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
 

@@ -14,14 +14,14 @@ test('it saves the impd log and stops the dev instance after a bench that failed
     },
     '/work/candidate/scripts/dev/dev.sh up': { exitCode: 0, stdout: '', stderr: '' },
     '/work/candidate/scripts/dev/dev.sh token': { exitCode: 0, stdout: 'token-1\n', stderr: '' },
-    '/work/impz info --json': {
+    '/work/impz info': {
       exitCode: 0,
       stdout:
         '{"defaults":{"memoryMib":256,"image":"base"},"host":{"kernel":"6.1.0","cpuModel":"EPYC","isNested":true,"hugePages":"off","hugePool":null,"bootTemplates":1}}',
       stderr: '',
     },
     '/work/impz bench create': { exitCode: 0, stdout: '', stderr: '' },
-    '/work/impz bench wake --label candidate --json': {
+    '/work/impz bench wake --label candidate': {
       exitCode: 1,
       stdout: '{"results":[]}\n',
       stderr: 'bench: wake at 4: no sample\n',
@@ -66,10 +66,10 @@ test('it saves the impd log and stops the dev instance after a bench that failed
     'docker ps -a --filter name=^imp-dev$ --format {{.State}}',
     '/work/candidate/scripts/dev/dev.sh up',
     '/work/candidate/scripts/dev/dev.sh token',
-    '/work/impz info --json',
+    '/work/impz info',
     '/work/impz bench create',
-    '/work/impz info --json',
-    '/work/impz bench wake --label candidate --json',
+    '/work/impz info',
+    '/work/impz bench wake --label candidate',
     'docker logs imp-dev',
     '/work/candidate/scripts/dev/dev.sh down',
   ]);
@@ -83,13 +83,13 @@ test('it points every impz command at the dev instance, past a saved host that I
       stderr: '',
     },
     '/work/candidate/scripts/dev/dev.sh token': { exitCode: 0, stdout: 'token-1\n', stderr: '' },
-    '/work/impz info --json': {
+    '/work/impz info': {
       exitCode: 0,
       stdout:
         '{"defaults":{"memoryMib":256,"image":"base"},"host":{"kernel":"6.1.0","cpuModel":"EPYC","isNested":true,"hugePages":"off","hugePool":null,"bootTemplates":1}}',
       stderr: '',
     },
-    '/work/impz bench wake --label candidate --json': {
+    '/work/impz bench wake --label candidate': {
       exitCode: 0,
       stdout: '{"results":[]}\n',
       stderr: '',
@@ -253,7 +253,7 @@ test('it skips the timed bench after a failed warm-up, and still saves the log a
     },
     '/work/candidate/scripts/dev/dev.sh up': { exitCode: 0, stdout: '', stderr: '' },
     '/work/candidate/scripts/dev/dev.sh token': { exitCode: 0, stdout: 'token-1\n', stderr: '' },
-    '/work/impz info --json': {
+    '/work/impz info': {
       exitCode: 0,
       stdout:
         '{"defaults":{"memoryMib":256,"image":"base"},"host":{"kernel":"6.1.0","cpuModel":"EPYC","isNested":true,"hugePages":"off","hugePool":null,"bootTemplates":0}}',
@@ -302,7 +302,7 @@ test('it skips the timed bench after a failed warm-up, and still saves the log a
     'docker ps -a --filter name=^imp-dev$ --format {{.State}}',
     '/work/candidate/scripts/dev/dev.sh up',
     '/work/candidate/scripts/dev/dev.sh token',
-    '/work/impz info --json',
+    '/work/impz info',
     '/work/impz bench create',
     'docker logs imp-dev',
     '/work/candidate/scripts/dev/dev.sh down',
@@ -322,7 +322,7 @@ test('it gives up on an instance that stays unready past the deadline, and saves
     },
     '/work/candidate/scripts/dev/dev.sh up': { exitCode: 0, stdout: '', stderr: '' },
     '/work/candidate/scripts/dev/dev.sh token': { exitCode: 0, stdout: 'token-1\n', stderr: '' },
-    '/work/impz info --json': {
+    '/work/impz info': {
       exitCode: 1,
       stdout: '',
       stderr: 'impz: could not reach http://localhost:7070\n',
@@ -381,13 +381,13 @@ test("it starts an arm's dev instance on the host image named for the arm, over 
       stderr: '',
     },
     '/work/baseline/scripts/dev/dev.sh token': { exitCode: 0, stdout: 'token-1\n', stderr: '' },
-    '/work/impz info --json': {
+    '/work/impz info': {
       exitCode: 0,
       stdout:
         '{"defaults":{"memoryMib":256,"image":"base"},"host":{"kernel":"6.1.0","cpuModel":"EPYC","isNested":true,"hugePages":"2M","hugePool":null,"bootTemplates":1}}',
       stderr: '',
     },
-    '/work/impz bench wake --label baseline --json': {
+    '/work/impz bench wake --label baseline': {
       exitCode: 0,
       stdout: '{"results":[]}\n',
       stderr: '',
@@ -432,7 +432,7 @@ test('it keeps a failed warm-up as the arm error when dev.sh down fails after it
       stderr: '',
     },
     '/work/candidate/scripts/dev/dev.sh token': { exitCode: 0, stdout: 'token-1\n', stderr: '' },
-    '/work/impz info --json': {
+    '/work/impz info': {
       exitCode: 0,
       stdout:
         '{"defaults":{"memoryMib":256,"image":"base"},"host":{"kernel":"6.1.0","cpuModel":"EPYC","isNested":true,"hugePages":"off","hugePool":null,"bootTemplates":0}}',
@@ -491,7 +491,7 @@ test('it keeps a failed warm-up as the arm error when dev.sh down cannot start, 
       Promise.resolve({ exitCode: 0, stdout: '', stderr: '' }),
     '/work/candidate/scripts/dev/dev.sh token': () =>
       Promise.resolve({ exitCode: 0, stdout: 'token-1\n', stderr: '' }),
-    '/work/impz info --json': () =>
+    '/work/impz info': () =>
       Promise.resolve({
         exitCode: 0,
         stdout: '{"defaults":{"memoryMib":256,"image":"base"}}',
@@ -543,13 +543,13 @@ test('it keeps the report of a bench that passed but fails its arm when dev.sh d
       stderr: '',
     },
     '/work/candidate/scripts/dev/dev.sh token': { exitCode: 0, stdout: 'token-1\n', stderr: '' },
-    '/work/impz info --json': {
+    '/work/impz info': {
       exitCode: 0,
       stdout:
         '{"defaults":{"memoryMib":256,"image":"base"},"host":{"kernel":"6.1.0","cpuModel":"EPYC","isNested":true,"hugePages":"off","hugePool":null,"bootTemplates":1}}',
       stderr: '',
     },
-    '/work/impz bench wake --label candidate --json': {
+    '/work/impz bench wake --label candidate': {
       exitCode: 0,
       stdout: '{"results":[]}\n',
       stderr: '',
@@ -610,7 +610,7 @@ test('it starts the warm-up only once impd has its default image', async () => {
       stdout: '',
       stderr: '',
     }),
-    '/work/impz info --json': () => infos.next(),
+    '/work/impz info': () => infos.next(),
   };
 
   const runCommand = mock((argv: readonly string[]) =>
@@ -641,9 +641,9 @@ test('it starts the warm-up only once impd has its default image', async () => {
     .filter((line) => line.startsWith('/work/impz'));
 
   expect(impzCalls.slice(0, 4)).toStrictEqual([
-    '/work/impz info --json',
-    '/work/impz info --json',
-    '/work/impz info --json',
+    '/work/impz info',
+    '/work/impz info',
+    '/work/impz info',
     '/work/impz bench create',
   ]);
 });
@@ -656,13 +656,13 @@ test('it keeps the finished report, fails the arm, and stops the dev instance wh
       stderr: '',
     },
     '/work/candidate/scripts/dev/dev.sh token': { exitCode: 0, stdout: 'token-1\n', stderr: '' },
-    '/work/impz info --json': {
+    '/work/impz info': {
       exitCode: 0,
       stdout:
         '{"defaults":{"memoryMib":256,"image":"base"},"host":{"kernel":"6.1.0","cpuModel":"EPYC","isNested":true,"hugePages":"off","hugePool":null,"bootTemplates":1}}',
       stderr: '',
     },
-    '/work/impz bench wake --label candidate --json': {
+    '/work/impz bench wake --label candidate': {
       exitCode: 0,
       stdout: '{"results":[]}\n',
       stderr: '',
@@ -716,13 +716,13 @@ test('it reads the impd log through the container CLI the dev instance uses, and
       stderr: '',
     },
     '/work/candidate/scripts/dev/dev.sh token': { exitCode: 0, stdout: 'token-1\n', stderr: '' },
-    '/work/impz info --json': {
+    '/work/impz info': {
       exitCode: 0,
       stdout:
         '{"defaults":{"memoryMib":256,"image":"base"},"host":{"kernel":"6.1.0","cpuModel":"EPYC","isNested":true,"hugePages":"off","hugePool":null,"bootTemplates":1}}',
       stderr: '',
     },
-    '/work/impz bench wake --label candidate --json': {
+    '/work/impz bench wake --label candidate': {
       exitCode: 0,
       stdout: '{"results":[]}\n',
       stderr: '',
@@ -903,8 +903,8 @@ test('it starts the timed bench only once the warm-up left a boot template ready
       stdout: '',
       stderr: '',
     }),
-    '/work/impz info --json': () => infos.next(),
-    '/work/impz bench wake --label candidate --json': () => ({
+    '/work/impz info': () => infos.next(),
+    '/work/impz bench wake --label candidate': () => ({
       exitCode: 0,
       stdout: '{"results":[]}\n',
       stderr: '',

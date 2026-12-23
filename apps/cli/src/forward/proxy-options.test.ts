@@ -711,7 +711,8 @@ test('#runProxy prints the usage error for a proxy with no port and no reverse f
 
   expect(result).toStrictEqual({
     stdout: '',
-    stderr: 'impz: name a port to forward, or a --reverse forward\n',
+    stderr:
+      '{"error":{"kind":"usage","message":"name a port to forward, or a --reverse forward"}}\n',
     code: 2,
   });
 });

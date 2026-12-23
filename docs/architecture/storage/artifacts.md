@@ -109,7 +109,7 @@ meantime. A child keeps its parent until the child's record goes away. Hold the 
 moving staged files or sweeping unnamed storage. When sweeping, count removing records and queued or
 running operations as references. Clear recognized staging that has no queued or running operation.
 Preserve unnamed saved data by default because a lost or older database can account for a missing
-record. Users can opt in to removing that data with `impz gc --orphans`.
+record. Users can opt in to removing that data with `impz system gc --orphans`.
 
 On XFS, unlinking an artifact leaves blocks shared by other reflinks available to those files. On
 ZFS, impd can retire a dataset and remove the artifact record while ZFS still needs its snapshots.

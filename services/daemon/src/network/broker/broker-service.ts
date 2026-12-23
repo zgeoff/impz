@@ -566,7 +566,7 @@ function buildBindingChangedError(impName: string, secretName: string) {
 
 function buildScopeMissingError(secretName: string) {
   return new ImpdError('BAD_REQUEST', {
-    message: `secret ${secretName} is a github-app secret, so its grant needs a scope: send scope, or pass --repos to impz grant (--repos octo-org/widgets,octo-org/gadgets, or --repos octo-org:all)`,
+    message: `secret ${secretName} is a github-app secret, so its grant needs a scope: send scope, or pass --repos to impz grants add (--repos octo-org/widgets,octo-org/gadgets, or --repos octo-org:all)`,
   });
 }
 

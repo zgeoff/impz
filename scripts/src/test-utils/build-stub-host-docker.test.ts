@@ -46,7 +46,7 @@ test('it prints the database copy it is told to, and fails the copy for null', (
     script: buildStubHostDocker({ databaseCopy: null }),
   });
 
-  const command = ['bash', '-c', 'docker exec imp-host impz db copy --json; echo "copy $?"'];
+  const command = ['bash', '-c', 'docker exec imp-host impz system copy-database; echo "copy $?"'];
 
   const outputs = [whole, failed].map((ctx) =>
     Bun.spawnSync(command, {
@@ -68,7 +68,7 @@ test('it lists the awake imps as running, and sleeps each but the sleepless one'
     [
       'bash',
       '-c',
-      'docker exec imp-host impz ls --json; docker exec imp-host impz sleep web; echo "web $?"; ' +
+      'docker exec imp-host impz list; docker exec imp-host impz sleep web; echo "web $?"; ' +
         'docker exec imp-host impz sleep db; echo "db $?"',
     ],
     { env: { PATH: `${ctx.directoryPath}:${process.env['PATH'] ?? ''}` } },

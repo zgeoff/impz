@@ -70,7 +70,7 @@ export async function createMissingImages(
     const started = Date.now();
 
     if ('reference' in build) {
-      await runImpWith({ target }, 'image', 'add', build.reference, '--name', name);
+      await runImpWith({ target }, 'images', 'add', build.reference, '--name', name, '--human');
 
       console.log(`    image ${name} pulled in ${String(Date.now() - started)} ms`);
       continue;
@@ -78,7 +78,16 @@ export async function createMissingImages(
 
     const fileArgs = build.file === undefined ? [] : ['--file', build.file];
 
-    await runImpWith({ target }, 'image', 'build', build.directory, '--name', name, ...fileArgs);
+    await runImpWith(
+      { target },
+      'images',
+      'build',
+      build.directory,
+      '--name',
+      name,
+      ...fileArgs,
+      '--human',
+    );
 
     console.log(`    image ${name} built in ${String(Date.now() - started)} ms`);
   }

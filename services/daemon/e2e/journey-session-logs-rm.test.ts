@@ -30,7 +30,15 @@ test('it keeps no log of a session started without log, and log-rm deletes the l
 
   const name = `${ctx.prefix}rm`;
 
-  await runImp('new', name, '--image', resolveImageName('e2e-bare'), '--memory', '256');
+  await runImp(
+    'create',
+    name,
+    '--image',
+    resolveImageName('e2e-bare'),
+    '--memory',
+    '256',
+    '--human',
+  );
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
 
@@ -78,9 +86,16 @@ test('it keeps no log of a session started without log, and log-rm deletes the l
   plain.close();
 
   const logs = await listSessionLogs(name);
-  const removed = await runImp('sessions', 'log-rm', name);
+  const removed = await runImp('sessions', 'remove-log', name, '--human');
   const after = await listSessionLogs(name);
-  const missing = await tryImp(['sessions', 'log', name, 'out', loggedOutput.executionGeneration]);
+
+  const missing = await tryImp([
+    'sessions',
+    'read-log',
+    name,
+    'out',
+    loggedOutput.executionGeneration,
+  ]);
 
   expect(plainOutput.log).toBeUndefined();
   expect(logs.map((log) => log.session)).toStrictEqual(['out']);

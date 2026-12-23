@@ -69,7 +69,7 @@ export function advanceExec(machine: Readonly<ExecMachine>, event: ExecEvent): E
 export function formatSession(machine: Readonly<Pick<ExecMachine, 'imp' | 'session'>>): string {
   const session = machine.session ?? '';
 
-  return `session ${session} (impz attach ${machine.imp} ${session})`;
+  return `session ${session} (impz sessions attach ${machine.imp} ${session})`;
 }
 
 function canReattach(machine: Readonly<ExecMachine>, outcome: ExecOutcome, now: number): boolean {

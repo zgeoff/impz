@@ -11,7 +11,7 @@ test('it accepts output that the committed schema describes', () => {
     integrity: 'ok',
   };
 
-  const result = readJsonOutput('db copy', JSON.stringify(printed));
+  const result = readJsonOutput('system copy-database', JSON.stringify(printed));
 
   expect(result.data).toStrictEqual(printed);
 });
@@ -25,7 +25,7 @@ test('it rejects output without a field that the committed schema requires', () 
     integrity: 'ok',
   };
 
-  const result = readJsonOutput('db copy', JSON.stringify(printed));
+  const result = readJsonOutput('system copy-database', JSON.stringify(printed));
 
   expect(result.error?.issues).toPartiallyContain({ path: ['impVersion'] });
 });
@@ -41,14 +41,14 @@ test('it rejects output with a field that the committed schema does not name', (
     version: '2.1.0',
   };
 
-  const result = readJsonOutput('db copy', JSON.stringify(printed));
+  const result = readJsonOutput('system copy-database', JSON.stringify(printed));
 
   expect(result.error?.issues).toPartiallyContain({ code: 'unrecognized_keys', keys: ['version'] });
 });
 
 test('it throws for a command with no committed schema', () => {
-  expect(() => readJsonOutput('token ls', '[]')).toThrowWithMessage(
+  expect(() => readJsonOutput('tokens list', '[]')).toThrowWithMessage(
     Error,
-    'no committed schema for impz token ls --json',
+    'no committed schema for impz tokens list',
   );
 });

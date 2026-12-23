@@ -7,26 +7,26 @@ over Tailscale, you can give its tailnet identity access without issuing a token
 ## Scopes
 
 1. Use the root token or an identity with `manage` on `all`. Check your grants with
-   `impz token whoami`. List client tokens and their grants with `impz token ls`. In JSON output, a
-   token with `read:all` and `manage` on one project can report `scope: manage` and `imps: null`
-   without having host-wide `manage`. See
+   `impz tokens whoami`. List client tokens and their grants with `impz tokens list`. In JSON
+   output, a token with `read:all` and `manage` on one project can report `scope: manage` and
+   `imps: null` without having host-wide `manage`. See
    [scope and reach](../architecture/access/authorization.md#scope-and-reach).
 2. Run the command that fits your client. Give a reader access to the `orchard` project, let CI run
    commands on imps in that project with `tier=web`, or let a worker manage imps named `preview-*`
    outside any project.
 
    ```sh
-   impz token new orchard-reader --grant 'read:project=orchard'
-   impz token new orchard-ci --grant 'exec:project=orchard,label=tier=web'
-   impz token new preview-worker --grant 'manage:name=preview-*'
+   impz tokens create orchard-reader --grant 'read:project=orchard'
+   impz tokens create orchard-ci --grant 'exec:project=orchard,label=tier=web'
+   impz tokens create preview-worker --grant 'manage:name=preview-*'
    ```
 
    Save the secret when the command prints it. If you lose it, follow the
    [token replacement steps](#revoke-a-client-token).
 
 3. Sign in with the new secret using `impz login <impd_url> --name <client_profile>`. Run
-   `impz --host <client_profile> token whoami` to check the identity and
-   `impz --host <client_profile> ls` to check which imps the client can see. If an expected imp is
+   `impz --host <client_profile> tokens whoami` to check the identity and
+   `impz --host <client_profile> list` to check which imps the client can see. If an expected imp is
    missing, check its project, name and labels against the grant. If a client can see an imp but
    cannot act on it, check that the same grant covers the imp and the operation's scope.
 
@@ -39,7 +39,7 @@ To connect an agent, follow the [MCP guide](./mcp.md). To give the client SSH ac
    secret named `artifact-key`, issue a token that manages preview imps and can grant that secret.
 
    ```sh
-   impz token new preview-deployer --grant 'manage:name=preview-*' --grantable artifact-key
+   impz tokens create preview-deployer --grant 'manage:name=preview-*' --grantable artifact-key
    ```
 
    When you use `--grantable`, keep every grant scoped to selected imps. You cannot delegate secrets
@@ -47,22 +47,23 @@ To connect an agent, follow the [MCP guide](./mcp.md). To give the client SSH ac
    cannot fork or move an imp, even when the entries are stale.
 
 2. Sign in with the new token. On an existing matching imp, run
-   `impz grant preview-web artifact-key`. Run `impz grants preview-web` to check the grant.
-3. After you [rebind the secret](./connectors.md#rotate-or-rebind), run `impz token ls --json` as
-   the host owner. Find the secret under `staleGrantable`. Impd removes the secret's grants from
-   every imp when you rebind it.
+   `impz grants add preview-web artifact-key`. Run `impz grants list preview-web` to check the
+   grant.
+3. After you [rebind the secret](./connectors.md#rotate-or-rebind), run `impz tokens list` as the
+   host owner. Find the secret under `staleGrantable`. Impd removes the secret's grants from every
+   imp when you rebind it.
 4. As host owner, restore delegation with
-   `impz token set preview-deployer --grantable artifact-key`. Pass the whole list each time. Have
-   the client use the same token to grant the secret again where needed. If you omit a name, impd
-   removes that secret's grants on every imp the token can manage, even if another caller made those
-   grants.
+   `impz tokens update preview-deployer --grantable artifact-key`. Pass the whole list each time.
+   Have the client use the same token to grant the secret again where needed. If you omit a name,
+   impd removes that secret's grants on every imp the token can manage, even if another caller made
+   those grants.
 
 ## Adding images
 
 1. As the host owner, issue a scoped token with a registry prefix.
 
    ```sh
-   impz token new fern-publisher --grant 'manage:name=fern-*' \
+   impz tokens create fern-publisher --grant 'manage:name=fern-*' \
      --image-ref-prefix ghcr.io/fern-labs/fern-
    ```
 
@@ -72,25 +73,27 @@ To connect an agent, follow the [MCP guide](./mcp.md). To give the client SSH ac
    SHA-256 digest in hex.
 
    ```sh
-   impz image add 'ghcr.io/fern-labs/fern-web@sha256:<digest>' --name fern-web
+   impz images add 'ghcr.io/fern-labs/fern-web@sha256:<digest>' --name fern-web
    ```
 
-   Check for `fern-web` in `impz image ls`. If impd refuses the import, check the image name against
-   the grant and the reference against the prefix. You cannot authorize a pull with a tag alone. You
-   can pin or unpin a held image when its name and stored reference match. See
+   Check for `fern-web` in `impz images list`. If impd refuses the import, check the image name
+   against the grant and the reference against the prefix. You cannot authorize a pull with a tag
+   alone. You can pin or unpin a held image when its name and stored reference match. See
    [image storage](./images.md#evict-images-under-storage-pressure).
 
-3. As host owner, run `impz token set fern-publisher --image-ref-prefix ''` to withdraw permission
-   to import, pin and unpin images. The client can still list images and use its imp grants.
+3. As host owner, run `impz tokens update fern-publisher --image-ref-prefix ''` to withdraw
+   permission to import, pin and unpin images. The client can still list images and use its imp
+   grants.
 
 ## Revoke a client token
 
 1. If the client still needs access, issue a replacement. Have the client sign in with it and
-   confirm its identity with `impz token whoami` before you revoke the old token.
-2. As the host owner, run `impz token rm orchard-ci` to revoke the old token. Expect its dashboard
-   sessions and open exec, tunnel and token-bound SSH connections to end. If impd refuses because a
-   bound key is also in the host's `authorized_keys`, remove the key from the file first so the
-   client cannot regain access through that file. See [SSH keys](./ssh.md#keys-bound-to-tokens).
+   confirm its identity with `impz tokens whoami` before you revoke the old token.
+2. As the host owner, run `impz tokens remove orchard-ci` to revoke the old token. Expect its
+   dashboard sessions and open exec, tunnel and token-bound SSH connections to end. If impd refuses
+   because a bound key is also in the host's `authorized_keys`, remove the key from the file first
+   so the client cannot regain access through that file. See
+   [SSH keys](./ssh.md#keys-bound-to-tokens).
 
 ## Rotate the root token
 
@@ -102,7 +105,7 @@ To connect an agent, follow the [MCP guide](./mcp.md). To give the client SSH ac
 3. Start impd again. On a systemd install, run `sudo systemctl start imp-host`. Impd creates a new
    root token at the same path.
 4. Run `impz login <impd_url> --name <admin_profile>` with the replacement. Verify it with
-   `impz --host <admin_profile> token whoami`. Update other clients that used the old root token.
+   `impz --host <admin_profile> tokens whoami`. Update other clients that used the old root token.
 
 ## Tailnet identity
 
@@ -123,7 +126,7 @@ To connect an agent, follow the [MCP guide](./mcp.md). To give the client SSH ac
    from that device, run the following with your host's API URL.
 
    ```sh
-   env -u IMP_HOST -u IMP_TOKEN IMP_URL='http://imp:7070' impz token whoami
+   env -u IMP_HOST -u IMP_TOKEN IMP_URL='http://imp:7070' impz tokens whoami
    ```
 
    Expect a tailnet identity with the configured grant. If access fails, use the host's tailnet

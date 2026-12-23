@@ -49,7 +49,7 @@ test('it gives an imp a /128 in the ULA prefix, from a boot template claim too, 
 
   ctx.stack.defer(() => runDevScript('reboot'));
 
-  await runImp('new', open, '--image', image, '--memory', '256');
+  await runImp('create', open, '--image', image, '--memory', '256', '--human');
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, open));
 
@@ -64,17 +64,17 @@ test('it gives an imp a /128 in the ULA prefix, from a boot template claim too, 
   expect(routes).toContain('default via fd00:696d:70::1 dev eth0');
 
   // The shape's second boot builds its template, unless one exists.
-  await runImp('new', spare, '--image', image, '--memory', '256');
+  await runImp('create', spare, '--image', image, '--memory', '256', '--human');
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, spare));
 
   await waitForExec(spare);
-  await runImp('rm', spare);
+  await runImp('remove', spare, '--human');
   await waitForShapeTemplate(256);
 
   const claimed = new Date();
 
-  await runImp('new', restored, '--image', image, '--memory', '256');
+  await runImp('create', restored, '--image', image, '--memory', '256', '--human');
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, restored));
 
@@ -117,7 +117,7 @@ test('it gives an imp a /128 in the ULA prefix, from a boot template claim too, 
   expect(Number(tooBig.split(/\s+/v).at(-1))).toBeGreaterThan(0);
   expect(size.trim()).toBe('2097152');
 
-  await runImp('sleep', open);
+  await runImp('sleep', open, '--human');
   await waitForExec(open);
 
   const afterSleep = await readGuestIpv6(open);

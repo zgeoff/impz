@@ -285,6 +285,7 @@ export function buildHostBFixtureDeps(keep: boolean, env: HarnessEnv): HostBFixt
         host.apiUrl,
         '--name',
         HOST_B,
+        '--human',
       );
     },
     trustEachOther: async (hostB, sourceURL) => {

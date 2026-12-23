@@ -32,7 +32,15 @@ test('it forks a running imp with its memory: the fork keeps what ran, drops its
   const fork = `${ctx.prefix}fork`;
   const factsScript = 'echo "$(hostname) $(cat /etc/machine-id)"';
 
-  await runImp('new', source, '--image', resolveImageName('e2e-bare'), '--memory', '256');
+  await runImp(
+    'create',
+    source,
+    '--image',
+    resolveImageName('e2e-bare'),
+    '--memory',
+    '256',
+    '--human',
+  );
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, source));
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, fork));
@@ -41,7 +49,7 @@ test('it forks a running imp with its memory: the fork keeps what ran, drops its
   await holdImp(source);
 
   // a sleep and a wake first, so the source tracks the pages it dirties
-  await runImp('sleep', source);
+  await runImp('sleep', source, '--human');
   await waitForExec(source);
 
   // the agent writes a new machine ID only over a file that the image has
@@ -88,7 +96,7 @@ test('it forks a running imp with its memory: the fork keeps what ran, drops its
 
   expect(openExecExit).not.toBe(0);
 
-  await runImp('wake', fork);
+  await runImp('wake', fork, '--human');
   await waitForExec(fork);
 
   const forkFacts = await runShellInImp(fork, factsScript);
@@ -158,17 +166,17 @@ test('it forks a running imp with its memory: the fork keeps what ran, drops its
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, cliFork));
 
-  await runImp('fork', source, cliFork, '--memory');
+  await runImp('fork', source, cliFork, '--memory', '--human');
   await assertState(cliFork, 'sleeping');
-  await runImp('wake', cliFork);
+  await runImp('wake', cliFork, '--human');
   await waitForExec(cliFork);
 
-  const explained = await runImp('explain', cliFork);
+  const explained = await runImp('explain', cliFork, '--human');
 
   expect(explained).toContain('last boot   restored from a memory fork, with a new identity');
 
   // the source sleeps and wakes with the value that it had when the fork was made
-  await runImp('sleep', source);
+  await runImp('sleep', source, '--human');
 
   const wokenValue = await runShellInImp(source, 'cat /dev/shm/value');
 

@@ -92,7 +92,7 @@ export async function waitForTailnetIp(options: Readonly<ImpRunOptions> = {}): P
   const ip = await waitFor(
     'impd tailscale state Running',
     async () => {
-      const stdout = await runImpWith(options, 'info', '--json');
+      const stdout = await runImpWith(options, 'info');
 
       const info = InfoTailscaleSchema.parse(JSON.parse(stdout));
 

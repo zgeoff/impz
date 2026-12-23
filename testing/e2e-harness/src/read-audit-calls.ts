@@ -43,7 +43,7 @@ export function pickNewCalls(
 }
 
 export async function readAuditCalls(name: string): Promise<AuditCall[]> {
-  const json = await runImp('audit', name, '--kind', 'api', '--json');
+  const json = await runImp('audit', name, '--kind', 'api');
 
   return parseAuditCalls(json);
 }

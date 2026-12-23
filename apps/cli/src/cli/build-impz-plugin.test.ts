@@ -2,17 +2,21 @@ import { expect, test } from 'bun:test';
 import { runCLIInProcess } from '../test-utils/run-cli-in-process';
 
 test('it hands every command the saved host --host names, the last one when given twice', async () => {
-  const result = await runCLIInProcess({ args: ['--host', 'nowhere', 'ls', '--host=work'] });
+  const result = await runCLIInProcess({
+    args: ['--host', 'nowhere', 'list', '--host=work', '--human'],
+  });
 
   expect(result).toStrictEqual({
     stdout: '',
-    stderr: 'impz: no saved host work (see impz host ls, or impz login <url> --name work)\n',
+    stderr: 'impz: no saved host work (see impz hosts list, or impz login <url> --name work)\n',
     code: 2,
   });
 });
 
 test('it refuses a --host that is no host name before the command runs', async () => {
-  const result = await runCLIInProcess({ args: ['ls', '--host', 'https://imp.example'] });
+  const result = await runCLIInProcess({
+    args: ['list', '--host', 'https://imp.example', '--human'],
+  });
 
   expect(result).toStrictEqual({
     stdout: '',

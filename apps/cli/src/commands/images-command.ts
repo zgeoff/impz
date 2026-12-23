@@ -270,7 +270,7 @@ const templateRemoveCommand = defineCommand({
 
       if (image !== undefined && image.source !== 'imp') {
         throw new UsageError(
-          `${ctx.values.name} is a docker image, not a template: use impz image rm`,
+          `${ctx.values.name} is a docker image, not a template: use impz images remove`,
         );
       }
 

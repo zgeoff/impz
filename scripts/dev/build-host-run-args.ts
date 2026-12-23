@@ -135,7 +135,7 @@ export function buildHostRunArgs(options: HostRunOptions): string[] {
     '-v',
     `${checkout.root}:/src`,
 
-    // The paths that `impz image build <dir>` resolves on this machine exist in the container.
+    // The paths that `impz images build <dir>` resolves on this machine exist in the container.
     '-v',
     `${checkout.root}:${checkout.root}`,
     '-v',

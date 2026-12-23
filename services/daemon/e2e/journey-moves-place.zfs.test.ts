@@ -36,7 +36,7 @@ async function setupTest() {
   return { prefix: getSuitePrefix('moves'), stack, hosts, client, clientB };
 }
 
-test('it creates on the saved host with the most free RAM for impz new --place', async () => {
+test('it creates on the saved host with the most free RAM for impz create --place', async () => {
   const ctx = await setupTest();
 
   const seed = `${ctx.prefix}seed`;
@@ -52,7 +52,7 @@ test('it creates on the saved host with the most free RAM for impz new --place',
   // A cold move gives B the tiny image, so only the room tells the two hosts
   // apart; without it the tie would go to A, first by name.
   await runImp(
-    'new',
+    'create',
     seed,
     '--image',
     resolveImageName('e2e-tiny'),
@@ -60,19 +60,20 @@ test('it creates on the saved host with the most free RAM for impz new --place',
     '256',
     '--disk',
     '4g',
+    '--human',
   );
 
   registerMoveRemoval(ctx.stack, config.keep, { source: ctx.client, target: ctx.clientB }, seed);
 
   await waitForExec(seed);
-  await runImp('stop', seed);
-  await runImpWith({ env: ctx.hosts.cliEnv }, 'move', seed, HOST_B);
-  await runImpWith({ target: ctx.hosts.hostB }, 'rm', seed);
+  await runImp('stop', seed, '--human');
+  await runImpWith({ env: ctx.hosts.cliEnv }, 'move', seed, HOST_B, '--human');
+  await runImpWith({ target: ctx.hosts.hostB }, 'remove', seed, '--human');
 
   // A's sleeper counts its whole memory as taken, which leaves A less free RAM
   // than B.
   await runImp(
-    'new',
+    'create',
     filler,
     '--image',
     resolveImageName('e2e-tiny'),
@@ -80,17 +81,18 @@ test('it creates on the saved host with the most free RAM for impz new --place',
     '1024',
     '--disk',
     '4g',
+    '--human',
   );
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, filler));
 
   await waitForExec(filler);
-  await runImp('sleep', filler);
+  await runImp('sleep', filler, '--human');
   await waitFor(`${filler} to sleep`, () => assertState(filler, 'sleeping'));
 
   const result = await tryImp(
     [
-      'new',
+      'create',
       placed,
       '--place',
       '--image',
@@ -99,7 +101,6 @@ test('it creates on the saved host with the most free RAM for impz new --place',
       '256',
       '--disk',
       '4g',
-      '--json',
     ],
     { env: bothEnv },
   );

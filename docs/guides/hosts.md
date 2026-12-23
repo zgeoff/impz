@@ -9,7 +9,8 @@ memory.
 
 1. Run `impz login <api_url> --name <host>` for each host and enter its token when prompted. The CLI
    saves the host and makes it current after each successful login.
-2. Run `impz host ls` to check the saved names. To select a specific host, use `impz --host <host>`.
+2. Run `impz hosts list` to check the saved names. To select a specific host, use
+   `impz --host <host>`.
 
 ## The ACL
 
@@ -24,21 +25,21 @@ Keep any access from the CLI and allow connections in both directions on each ho
 
 ## Trusting a host
 
-1. Run `impz --host <host> host key` for each host. Verify the issuer and thumbprint against the
-   values from the host you intend to trust. Use the thumbprint to verify the key and the issuer to
-   verify the host's identity.
+1. Run `impz --host <host> hosts read-key` for each host. Verify the issuer and thumbprint against
+   the values from the host you intend to trust. Use the thumbprint to verify the key and the issuer
+   to verify the host's identity.
 2. Add each verified key to the other host. Use a host-wide manage token on each host. Use a literal
    tailnet IP address and port in each peer's API origin. The commands below use the saved host
    names `cedar` and `flint`.
 
    ```sh
-   impz --host cedar host key | impz --host flint host trust cedar --key - --url http://100.64.0.7:7070
-   impz --host flint host key | impz --host cedar host trust flint --key - --url http://100.64.0.8:7070
+   impz --host cedar hosts read-key | impz --host flint hosts trust cedar --key - --url http://100.64.0.7:7070
+   impz --host flint hosts read-key | impz --host cedar hosts trust flint --key - --url http://100.64.0.8:7070
    ```
 
-3. Run `impz --host <host> host trusted` on both hosts. Check that each host lists the other with
-   the verified thumbprint and expected URL. To replace a key or URL, run
-   `impz --host <host> host untrust <trusted_name>` on the host that holds the old entry. Add the
+3. Run `impz --host <host> hosts list-trusted` on both hosts. Check that each host lists the other
+   with the verified thumbprint and expected URL. To replace a key or URL, run
+   `impz --host <host> hosts untrust <trusted_name>` on the host that holds the old entry. Add the
    verified entry again.
 
 To keep credential grants when you move an imp, add `--grants` to the trust command on the
@@ -49,19 +50,19 @@ without `--grants`.
 
 ## One view
 
-1. Run `impz ls --all`. Use the host column to find the imp before running a command against it.
+1. Run `impz list --all`. Use the host column to find the imp before running a command against it.
 2. If any host fails to return its list, fix the connection or saved login and run the command
    again. The CLI exits with status `3` when it gets a partial list. In scripts, use
-   `impz ls --all --json` and check `errors` before relying on the list. You see only the imps that
-   each host's saved token can access.
+   `impz list --all` and check `errors` before relying on the list. You see only the imps that each
+   host's saved token can access.
 
 ## Placement
 
 1. Load the required image and create any required networks on the hosts you want to use. The CLI
    checks for both, along with storage and token permissions.
-2. Run `impz new <name> --place`. The CLI tries the eligible host with the most free RAM. It tries
-   another host only if the host it just tried refuses the request because it would exceed the RAM
-   budget.
+2. Run `impz create <name> --place`. The CLI tries the eligible host with the most free RAM. It
+   tries another host only if the host it just tried refuses the request because it would exceed the
+   RAM budget.
 3. If the request fails, check the reported host for the imp before retrying. A lost reply can leave
    the imp there.
 
@@ -110,17 +111,18 @@ either kind of move.
 1. Run `impz --host <destination> url <imp>` before reconnecting. If you use a
    [per-imp tailnet name](./tailscale.md#per-imp-names), you may have to wait for the name to work
    again after the move.
-2. If the imp needs a private network, run `impz --host <destination> net join <network> <imp>`.
-3. Run `impz --host <destination> checkpoints <imp>` before reusing a checkpoint ID because the
+2. If the imp needs a private network, run
+   `impz --host <destination> networks join <network> <imp>`.
+3. Run `impz --host <destination> checkpoints list <imp>` before reusing a checkpoint ID because the
    destination assigns each checkpoint a new ID. Pin any checkpoints you want to keep on the
    destination.
-4. Run `impz --host <destination> grants <imp>` to check access to secrets. Regrant what the imp
-   needs if the destination skipped a grant because of its trust settings, a missing secret or a
+4. Run `impz --host <destination> grants list <imp>` to check access to secrets. Regrant what the
+   imp needs if the destination skipped a grant because of its trust settings, a missing secret or a
    different binding on a scoped grant.
 
 ### Recover an interrupted move
 
-1. If the CLI disconnects or you press Ctrl-C, run `impz ls --all` before trying again. The hosts
+1. If the CLI disconnects or you press Ctrl-C, run `impz list --all` before trying again. The hosts
    can continue the move after the CLI exits. If you see the imp on the source, run
    `impz --host <source> explain <imp>` to check its move status. While impd prepares checkpoint
    history, you may see a source row without `sending` in the `NOTE` column.

@@ -34,7 +34,7 @@ test('it grows an elastic guest under a gradual allocation, shrinks it once the 
   const name = `${ctx.prefix}grow`;
 
   await runImp(
-    'new',
+    'create',
     name,
     '--image',
     resolveImageName('e2e-tiny'),
@@ -42,6 +42,7 @@ test('it grows an elastic guest under a gradual allocation, shrinks it once the 
     '256',
     '--max-memory',
     '1024',
+    '--human',
   );
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
@@ -67,7 +68,7 @@ test('it grows an elastic guest under a gradual allocation, shrinks it once the 
 
   const totalGrown = await readMemTotalMib(name);
   const pluggedGrown = await readPluggedMib(name);
-  const listed = await runImp('ls');
+  const listed = await runImp('list', '--human');
 
   expect(filled.trim()).toBe('filled');
   expect(totalGrown - totalBefore).toBeGreaterThanOrEqual(400);
@@ -172,11 +173,11 @@ test('it grows an elastic guest under a gradual allocation, shrinks it once the 
   expect(grows).toHaveLength(1);
   expect(pluggedBeforeSleep).toBeGreaterThanOrEqual(256);
 
-  await runImp('hold', name, '0');
+  await runImp('hold', name, '0', '--human');
 
   const sleepStarted = new Date();
 
-  await runImp('sleep', name);
+  await runImp('sleep', name, '--human');
 
   const sleepLog = await readImpdLogSince(sleepStarted);
 

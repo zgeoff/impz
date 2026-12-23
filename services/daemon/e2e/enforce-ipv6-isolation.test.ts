@@ -59,13 +59,13 @@ test('it isolates an imp over IPv6 from another imp, the host and the router, wh
 
   ctx.stack.defer(() => runDevScript('reboot'));
 
-  await runImp('new', open, '--image', image, '--memory', '256');
+  await runImp('create', open, '--image', image, '--memory', '256', '--human');
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, open));
 
   await waitForExec(open);
   await holdImp(open);
-  await runImp('new', peer, '--image', image, '--memory', '256');
+  await runImp('create', peer, '--image', image, '--memory', '256', '--human');
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, peer));
 

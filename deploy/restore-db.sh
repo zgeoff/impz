@@ -3,7 +3,7 @@
 #
 #   deploy/restore-db.sh <copy>
 #
-# <copy> is the path that `impz db copy` or deploy/upgrade.sh printed, a
+# <copy> is the path that `impz system copy-database` or deploy/upgrade.sh printed, a
 # database that an earlier run saved, or any file on the host that such a copy
 # was kept in. Everything that changed in
 # the database since the copy is lost: imps' records and access

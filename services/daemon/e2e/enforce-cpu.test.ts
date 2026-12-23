@@ -42,13 +42,21 @@ test('it still lands docker exec in a cgroup where it may run after the cgroup m
 });
 
 test.skipIf(cpuLimitsMissing)(
-  'it holds a busy guest under a limit of half a core, again after a sleep and a wake, and under a limit impz set changes at once',
+  'it holds a busy guest under a limit of half a core, again after a sleep and a wake, and under a limit impz update changes at once',
   async () => {
     const ctx = await setupTest();
 
     const name = `${ctx.prefix}box`;
 
-    await runImp('new', name, '--image', resolveImageName('e2e-tiny'), '--cpu-limit', '0.5');
+    await runImp(
+      'create',
+      name,
+      '--image',
+      resolveImageName('e2e-tiny'),
+      '--cpu-limit',
+      '0.5',
+      '--human',
+    );
 
     registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
 
@@ -67,9 +75,9 @@ test.skipIf(cpuLimitsMissing)(
     expect(busy.share).toBeLessThanOrEqual(0.55);
     expect(busy.throttledUsec).toBeGreaterThan(0);
 
-    await runImp('sleep', name);
+    await runImp('sleep', name, '--human');
     await assertState(name, 'sleeping');
-    await runImp('wake', name);
+    await runImp('wake', name, '--human');
     await waitForExec(name);
 
     const wokeDir = await readImpCgroupDir(name);
@@ -81,7 +89,7 @@ test.skipIf(cpuLimitsMissing)(
     expect(wokeBusy.share).toBeLessThanOrEqual(0.55);
     expect(woke.resources?.wakeCount).toBe(1);
 
-    await runImp('set', name, '--cpu-limit', '0.25', '--cpu-weight', '50');
+    await runImp('update', name, '--cpu-limit', '0.25', '--cpu-weight', '50', '--human');
 
     const setCpuMax = await readContainerFile(`${wokeDir}/cpu.max`);
     const setCpuWeight = await readContainerFile(`${wokeDir}/cpu.weight`);
@@ -91,7 +99,7 @@ test.skipIf(cpuLimitsMissing)(
     expect(setCpuWeight.trim()).toBe('50');
     expect(setBusy.share).toBeLessThanOrEqual(0.3);
 
-    await runImp('set', name, '--cpu-limit', 'none');
+    await runImp('update', name, '--cpu-limit', 'none', '--human');
 
     const unlimited = await readContainerFile(`${wokeDir}/cpu.max`);
 
@@ -107,7 +115,7 @@ test.skipIf(cpuLimitsMissing)(
     const name = `${ctx.prefix}top`;
 
     await runImp(
-      'new',
+      'create',
       name,
       '--image',
       resolveImageName('e2e-tiny'),
@@ -115,6 +123,7 @@ test.skipIf(cpuLimitsMissing)(
       '0.5',
       '--cpu-weight',
       '50',
+      '--human',
     );
 
     registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
@@ -130,7 +139,7 @@ test.skipIf(cpuLimitsMissing)(
       }
     });
 
-    const top = await runImp('top', '--once');
+    const top = await runImp('top', '--once', '--human');
 
     const line = top.split('\n').find((candidate) => candidate.startsWith(`${name} `)) ?? '';
     const columns = line.split(/\s{2,}/v);

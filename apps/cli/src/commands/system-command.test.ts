@@ -34,14 +34,14 @@ test('it makes no database copy on an impd from before databaseCopy (0.30.0)', a
   });
 
   const result = await runCLIInProcess({
-    args: ['db', 'copy', 'before-upgrade', '--json'],
+    args: ['system', 'copy-database', 'before-upgrade'],
     env: { IMP_URL: older.url, IMP_TOKEN: ctx.rootToken },
   });
 
   expect(result).toStrictEqual({
     stdout: '',
     stderr:
-      'impz: this impd is older than 0.30.0 and would not know the call; nothing was changed. Upgrade impd, or use an older imp CLI\n',
+      '{"error":{"kind":"refused","code":"MISSING_FEATURE","message":"this impd is older than 0.30.0 and would not know the call; nothing was changed. Upgrade impd, or use an older imp CLI"}}\n',
     code: 1,
   });
 
@@ -52,7 +52,7 @@ test('it prints the database copy’s fields in the order a restore script reads
   const ctx = await setupTest();
 
   const result = await runCLIInProcess({
-    args: ['db', 'copy', 'before-upgrade', '--json'],
+    args: ['system', 'copy-database', 'before-upgrade'],
     env: { IMP_URL: ctx.url, IMP_TOKEN: ctx.rootToken },
   });
 
@@ -79,14 +79,46 @@ test('it prints the database copy’s fields in the order a restore script reads
   ]);
 });
 
-test('it prints the database copy as --json output in the shape of the committed schema', async () => {
+test('it prints the database copy’s JSON in the shape of the committed schema', async () => {
   const ctx = await setupTest();
 
   const result = await runCLIInProcess({
-    args: ['db', 'copy', 'before-upgrade', '--json'],
+    args: ['system', 'copy-database', 'before-upgrade'],
     env: { IMP_URL: ctx.url, IMP_TOKEN: ctx.rootToken },
   });
 
   expect(result.code).toBe(0);
-  expect(readJsonOutput('db copy', result.stdout).data).toStrictEqual(JSON.parse(result.stdout));
+
+  expect(readJsonOutput('system copy-database', result.stdout).data).toStrictEqual(
+    JSON.parse(result.stdout),
+  );
+});
+
+test('it refuses --secret-files without --orphans before it deletes anything', async () => {
+  const result = await runCLIInProcess({
+    args: ['system', 'gc', '--secret-files', '--human'],
+    env: { IMP_URL: 'http://127.0.0.1:1' },
+  });
+
+  expect(result).toStrictEqual({
+    stdout: '',
+    stderr: 'impz: --secret-files goes with --orphans\n',
+    code: 2,
+  });
+});
+
+test('it prints where the database copy is, its schema and its integrity with --human', async () => {
+  const ctx = await setupTest();
+
+  const result = await runCLIInProcess({
+    args: ['system', 'copy-database', 'before-upgrade', '--human'],
+    env: { IMP_URL: ctx.url, IMP_TOKEN: ctx.rootToken },
+  });
+
+  expect(result.stdout.split('\n')).toStrictEqual([
+    join(ctx.dataDir, 'db-copies', 'before-upgrade.sqlite'),
+    expect.stringMatching(/^\d+ bytes, schema at migration \S+, from impd \S+$/v),
+    'integrity: ok',
+    '',
+  ]);
 });

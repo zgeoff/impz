@@ -26,7 +26,7 @@
 # 2. Sleeps every awake imp through the API, one at a time, and stops on the
 #    first that fails: the host keeps running the old image, untouched.
 #    Stopping the container would sleep them too, but within its 120 s.
-#    Then copies impd's database with `impz db copy` and prints where the copy
+#    Then copies impd's database with `impz system copy-database` and prints where the copy
 #    is and how to go back to it with deploy/restore-db.sh: an older impd
 #    refuses a database that a newer one has migrated. A failed copy stops the
 #    upgrade too, unless IMP_SKIP_DB_COPY=1.
@@ -221,11 +221,23 @@ migrate_env_file() {
 
 # The CLI in the running container: impz, or imp in an image from before the
 # CLI's rename, which is the old image while its imps go to sleep. Picked
-# before the sleeps and again once the host restarts on the new image.
+# before the sleeps and again once the host restarts on the new image. A CLI
+# from before 9.0.0 has other command names, and prints JSON only with --json.
 cli=impz
 pick_cli() {
   cli=impz
   "$runtime" exec "$container" impz --version > /dev/null 2>&1 || cli=imp
+  if impz ls --help > /dev/null 2>&1; then
+    list_json=(ls --json)
+    copy_json=(db copy --json)
+    info_json=(info --json)
+    list_text=(ls)
+  else
+    list_json=(list)
+    copy_json=(system copy-database)
+    info_json=(info)
+    list_text=(list --human)
+  fi
 }
 
 impz() {
@@ -234,7 +246,7 @@ impz() {
 
 list_awake() {
   local imps
-  imps=$(impz ls --json) || return 1
+  imps=$(impz "${list_json[@]}") || return 1
   jq -r '.[] | select(.state == "running") | .name' <<< "$imps"
 }
 
@@ -246,7 +258,7 @@ copy_database() {
     echo "upgrade: made no copy of the database (IMP_SKIP_DB_COPY=1)"
     return
   fi
-  if ! made=$(impz db copy --json) ||
+  if ! made=$(impz "${copy_json[@]}") ||
     ! copy=$(jq -er 'select(.integrity == "ok") | .path' <<< "$made"); then
     echo "upgrade: cannot copy the database; the host still runs $old. Fix the cause and run again, or upgrade with no copy: IMP_SKIP_DB_COPY=1" >&2
     exit 1
@@ -260,7 +272,7 @@ copy_database() {
 # that follows still names each imp
 print_boot_status() {
   local info
-  if ! info=$(impz info --json); then
+  if ! info=$(impz "${info_json[@]}"); then
     echo "upgrade: impz info failed; see the NOTE column below" >&2
     return
   fi
@@ -495,7 +507,7 @@ if [ "$runtime" = podman ] && [ "$old" = "$new" ]; then
 fi
 
 pick_cli
-# its own line: a failed `impz ls` stops the script before anything restarts
+# its own line: a failed list stops the script before anything restarts
 awake=$(list_awake)
 
 for name in $awake; do
@@ -538,4 +550,4 @@ else
   echo "upgrade: done. $(format_rollback)"
 fi
 print_boot_status
-impz ls
+impz "${list_text[@]}"

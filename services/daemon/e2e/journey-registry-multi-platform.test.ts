@@ -134,11 +134,12 @@ test.skipIf(registryMissing)(
     registerRemoval(ctx.stack, config.keep, () => removeImageIfPresent(ctx.client, multi));
 
     await runImp(
-      'image',
+      'images',
       'build',
       writeContext(ctx.directoryPath, 'build-multi', `FROM ${index}\nRUN cat /v\n`, ''),
       '--name',
       multi,
+      '--human',
     );
 
     await createImageImp(ctx.stack, ctx.client, multi);

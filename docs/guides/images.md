@@ -10,17 +10,17 @@ image name for each release so you can switch the alias back if the rollout fail
    need to pull the same image again. For example, add Ubuntu as `tools-v1`.
 
    ```sh
-   impz image add ubuntu:24.04 --name tools-v1
+   impz images add ubuntu:24.04 --name tools-v1
    ```
 
-   Expect `tools-v1` in `impz image ls`. If the pull fails, check that the builder can reach the
+   Expect `tools-v1` in `impz images list`. If the pull fails, check that the builder can reach the
    registry and pull the image without credentials. If the image exists only in your local Docker
    store, use its Dockerfile to [build the image](#build-an-image).
 
 2. Boot a test imp from the new image and run a command from its filesystem.
 
    ```sh
-   impz new tools-test --image tools-v1
+   impz create tools-test --image tools-v1
    impz exec tools-test -- cat /etc/os-release
    ```
 
@@ -47,24 +47,25 @@ image name for each release so you can switch the alias back if the rollout fail
 
 3. From the repo root, build the hello example. For your application, pass the directory containing
    your Dockerfile and files to copy. To build your own copy of the base, use
-   `impz image build images/base --name base-v1`.
+   `impz images build images/base --name base-v1`.
 
    ```sh
-   impz image build images/examples/hello --name web-v1
+   impz images build images/examples/hello --name web-v1
    ```
 
-   Expect `web-v1` in `impz image ls`. If the build fails, check which Dockerfile step failed and
+   Expect `web-v1` in `impz images list`. If the build fails, check which Dockerfile step failed and
    read the [build troubleshooting steps](#isolated-builds).
 
 4. Boot the built image and test its workload inside the imp.
 
    ```sh
-   impz new web-test --image web-v1
+   impz create web-test --image web-v1
    impz exec web-test -- curl -fsS http://127.0.0.1:8080/
    ```
 
-   Expect the hello page. If the request fails after the imp boots, check `impz logs web-test hello`
-   for errors from the service. Retry the request if the service is still starting.
+   Expect the hello page. If the request fails after the imp boots, check
+   `impz services logs web-test hello` for errors from the service. Retry the request if the service
+   is still starting.
 
 ### Services
 
@@ -97,7 +98,7 @@ filesystem is too large, keep build-only files out of the final stage.
 
 ### Long calls
 
-If you lose the connection during a pull, build, or template copy, check `impz image ls` before
+If you lose the connection during a pull, build, or template copy, check `impz images list` before
 retrying. A copy or an image already being published can finish after the client disconnects.
 
 ## Build and scan the example coding image
@@ -121,8 +122,8 @@ GitHub CLI.
 2. Build the same source as an imp image and boot a test imp.
 
    ```sh
-   impz image build images/examples/coder --name coder
-   impz new coder-test --image coder
+   impz images build images/examples/coder --name coder
+   impz create coder-test --image coder
    impz exec coder-test -- claude --version
    impz exec coder-test -- gh --version
    ```
@@ -137,7 +138,7 @@ GitHub CLI.
    the compiler.
 
    ```sh
-   impz new tools-source --image tools-v1
+   impz create tools-source --image tools-v1
    impz exec tools-source -- apt-get update
    impz exec tools-source -- apt-get install -y build-essential
    ```
@@ -151,17 +152,17 @@ GitHub CLI.
 3. Copy the disk under a new image name.
 
    ```sh
-   impz template create tools-source compiler-v1
+   impz templates create tools-source compiler-v1
    ```
 
-   Expect `compiler-v1` in `impz template ls`. A sleeping source wakes for the copy. If the name
+   Expect `compiler-v1` in `impz templates list`. A sleeping source wakes for the copy. If the name
    belongs to a registry image, a Dockerfile build, or an alias, choose another name. If you reuse
    an existing template name, new imps get the new copy.
 
 4. Boot a test imp and check the installed software.
 
    ```sh
-   impz new compiler-test --image compiler-v1
+   impz create compiler-test --image compiler-v1
    impz exec compiler-test -- cc --version
    ```
 
@@ -194,24 +195,24 @@ services so it loads the new keys.
    version before you move the alias so you can roll back.
 
    ```sh
-   impz image pin web-v1
+   impz images pin web-v1
    ```
 
-   Check the pin in `impz image ls`.
+   Check the pin in `impz images list`.
 
 3. Move the alias once the workload check passes. For example, switch `web` after building and
    testing `web-v2`.
 
    ```sh
-   impz image alias web web-v2
-   impz new web-rollout-test --image web
+   impz images alias web web-v2
+   impz create web-rollout-test --image web
    ```
 
    Expect the new imp to use `web-v2`. Existing imps keep their disks. Repeat the switch on each
-   host where you use the alias. If the rollout fails, run `impz image alias web web-v1` so new imps
-   that use the alias boot from the previous image.
+   host where you use the alias. If the rollout fails, run `impz images alias web web-v1` so new
+   imps that use the alias boot from the previous image.
 
-4. When you no longer need the previous version for rollback, run `impz image unpin web-v1`. The
+4. When you no longer need the previous version for rollback, run `impz images unpin web-v1`. The
    host can evict that version again when it frees disk space.
 
 ### Evict images under storage pressure

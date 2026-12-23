@@ -82,18 +82,18 @@ test('it lets an isolated build reach the internet but not the host, impd or a p
     ].join('\n'),
   );
 
-  await runImp('image', 'build', directory, '--name', name);
+  await runImp('images', 'build', directory, '--name', name, '--human');
 
   registerRemoval(ctx.stack, config.keep, () => removeImageIfPresent(ctx.client, name));
 
-  await runImp('new', name, '--image', name);
+  await runImp('create', name, '--image', name, '--human');
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
 
   await waitForExec(name);
 
   const probe = await runInImp(name, 'cat', '/probe.txt');
-  const listedJson = await runImp('ls', '--builders', '--json');
+  const listedJson = await runImp('list', '--builders');
 
   const listed: unknown = JSON.parse(listedJson);
   const kinds = z.array(z.object({ kind: z.string().optional() })).parse(listed);
@@ -167,11 +167,11 @@ test("it lets an isolated build's broker tunnel reach the internet, but not the 
     ].join('\n'),
   );
 
-  await runImp('image', 'build', directory, '--name', name);
+  await runImp('images', 'build', directory, '--name', name, '--human');
 
   registerRemoval(ctx.stack, config.keep, () => removeImageIfPresent(ctx.client, name));
 
-  await runImp('new', name, '--image', name);
+  await runImp('create', name, '--image', name, '--human');
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
 
@@ -209,11 +209,11 @@ test.skipIf(ipv6RouteMissing)(
       ].join('\n'),
     );
 
-    await runImp('image', 'build', directory, '--name', name);
+    await runImp('images', 'build', directory, '--name', name, '--human');
 
     registerRemoval(ctx.stack, config.keep, () => removeImageIfPresent(ctx.client, name));
 
-    await runImp('new', name, '--image', name);
+    await runImp('create', name, '--image', name, '--human');
 
     registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
 
@@ -245,7 +245,7 @@ test('it pulls an added image in a builder: the host engine gains no image, the 
 
   const before = await runChecked(busyboxArgv);
 
-  await runImp('image', 'add', E2E_IMAGES.busyboxOld, '--name', name);
+  await runImp('images', 'add', E2E_IMAGES.busyboxOld, '--name', name, '--human');
 
   registerRemoval(ctx.stack, config.keep, () => removeImageIfPresent(ctx.client, name));
 
@@ -262,7 +262,7 @@ test('it pulls an added image in a builder: the host engine gains no image, the 
 
   // impd writes the audit row after the answer.
   const add = await waitFor('the add in the audit log', async () => {
-    const auditJson = await runImp('audit', '--kind', 'api', '--json', '--limit', '20');
+    const auditJson = await runImp('audit', '--kind', 'api', '--limit', '20');
 
     const audit: unknown = JSON.parse(auditJson);
 
@@ -280,7 +280,7 @@ test('it pulls an added image in a builder: the host engine gains no image, the 
 
   expect(add.detail).toBe(E2E_IMAGES.busyboxOld.replace(':1.36.1@', '@'));
 
-  await runImp('new', name, '--image', name);
+  await runImp('create', name, '--image', name, '--human');
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
 
@@ -290,10 +290,10 @@ test('it pulls an added image in a builder: the host engine gains no image, the 
 
   expect(banner).toContain('BusyBox v1.36.1');
 
-  await runImp('rm', name);
-  await runImp('image', 'rm', name);
+  await runImp('remove', name, '--human');
+  await runImp('images', 'remove', name, '--human');
 
-  const listedJson = await runImp('ls', '--builders', '--json');
+  const listedJson = await runImp('list', '--builders');
 
   const listed: unknown = JSON.parse(listedJson);
   const kinds = z.array(z.object({ kind: z.string().optional() })).parse(listed);

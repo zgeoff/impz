@@ -51,7 +51,15 @@ test('it restarts a paused VM whose agent stops answering with the watchdog', as
   const vms = await listContainerVms();
   const rows = await listImps();
 
-  await runImp('new', name, '--image', resolveImageName('e2e-bare'), '--memory', '512');
+  await runImp(
+    'create',
+    name,
+    '--image',
+    resolveImageName('e2e-bare'),
+    '--memory',
+    '512',
+    '--human',
+  );
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
 

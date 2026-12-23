@@ -35,12 +35,12 @@ test('it lets the imps on a network reach and name each other past their policie
   const db = `${ctx.prefix}db`;
   const out = `${ctx.prefix}out`;
 
-  await runImp('net', 'create', lab);
+  await runImp('networks', 'create', lab, '--human');
 
   registerRemoval(ctx.stack, config.keep, () => removeNetworkIfPresent(ctx.client, lab));
 
   await runImp(
-    'new',
+    'create',
     web,
     '--image',
     resolveImageName('e2e-tiny'),
@@ -48,12 +48,13 @@ test('it lets the imps on a network reach and name each other past their policie
     '256',
     '--net',
     lab,
+    '--human',
   );
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, web));
 
   await runImp(
-    'new',
+    'create',
     db,
     '--image',
     resolveImageName('e2e-tiny'),
@@ -63,11 +64,20 @@ test('it lets the imps on a network reach and name each other past their policie
     'box',
     '--allow',
     'example.com',
+    '--human',
   );
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, db));
 
-  await runImp('new', out, '--image', resolveImageName('e2e-tiny'), '--memory', '256');
+  await runImp(
+    'create',
+    out,
+    '--image',
+    resolveImageName('e2e-tiny'),
+    '--memory',
+    '256',
+    '--human',
+  );
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, out));
 
@@ -78,7 +88,7 @@ test('it lets the imps on a network reach and name each other past their policie
   await holdImp(db);
   await holdImp(out);
 
-  const joined = await tryImp(['net', 'join', lab, db]);
+  const joined = await tryImp(['networks', 'join', lab, db, '--human']);
 
   expect(joined).toStrictEqual({
     exitCode: 0,
@@ -161,12 +171,12 @@ test('it ends a held connection with a reset on a leave, and shuts the pair out'
   const web = `${ctx.prefix}lweb`;
   const db = `${ctx.prefix}ldb`;
 
-  await runImp('net', 'create', lab);
+  await runImp('networks', 'create', lab, '--human');
 
   registerRemoval(ctx.stack, config.keep, () => removeNetworkIfPresent(ctx.client, lab));
 
   await runImp(
-    'new',
+    'create',
     web,
     '--image',
     resolveImageName('e2e-tiny'),
@@ -174,11 +184,22 @@ test('it ends a held connection with a reset on a leave, and shuts the pair out'
     '256',
     '--net',
     lab,
+    '--human',
   );
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, web));
 
-  await runImp('new', db, '--image', resolveImageName('e2e-tiny'), '--memory', '256', '--net', lab);
+  await runImp(
+    'create',
+    db,
+    '--image',
+    resolveImageName('e2e-tiny'),
+    '--memory',
+    '256',
+    '--net',
+    lab,
+    '--human',
+  );
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, db));
 
@@ -209,7 +230,7 @@ test('it ends a held connection with a reset on a leave, and shuts the pair out'
 
   const before = await readEstabResets(db);
 
-  await runImp('net', 'leave', lab, db);
+  await runImp('networks', 'leave', lab, db, '--human');
 
   // busybox nc says nothing on a reset; the kernel counts an established
   // connection that a RST ended, and a FIN never.
@@ -245,16 +266,16 @@ test('it keeps a pair that two networks join on the other one when one is delete
   const web = `${ctx.prefix}tweb`;
   const db = `${ctx.prefix}tdb`;
 
-  await runImp('net', 'create', lab);
+  await runImp('networks', 'create', lab, '--human');
 
   registerRemoval(ctx.stack, config.keep, () => removeNetworkIfPresent(ctx.client, lab));
 
-  await runImp('net', 'create', ops);
+  await runImp('networks', 'create', ops, '--human');
 
   registerRemoval(ctx.stack, config.keep, () => removeNetworkIfPresent(ctx.client, ops));
 
   await runImp(
-    'new',
+    'create',
     web,
     '--image',
     resolveImageName('e2e-tiny'),
@@ -262,11 +283,12 @@ test('it keeps a pair that two networks join on the other one when one is delete
     '256',
     '--net',
     lab,
+    '--human',
   );
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, web));
 
-  await runImp('new', db, '--image', resolveImageName('e2e-tiny'), '--memory', '256');
+  await runImp('create', db, '--image', resolveImageName('e2e-tiny'), '--memory', '256', '--human');
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, db));
 
@@ -279,15 +301,15 @@ test('it keeps a pair that two networks join on the other one when one is delete
 
   const webIp = webRow.ip;
 
-  await runImp('net', 'join', lab, db);
-  await runImp('net', 'join', ops, db);
-  await runImp('net', 'join', ops, web);
-  await runImp('net', 'rm', lab);
+  await runImp('networks', 'join', lab, db, '--human');
+  await runImp('networks', 'join', ops, db, '--human');
+  await runImp('networks', 'join', ops, web, '--human');
+  await runImp('networks', 'remove', lab, '--human');
 
   const stillReached = await tryImp(['exec', db, '--', 'ping', '-c', '1', '-W', '2', webIp]);
-  const listed = await runImp('net', 'ls', '--json');
+  const listed = await runImp('networks', 'list');
 
-  await runImp('net', 'rm', ops);
+  await runImp('networks', 'remove', ops, '--human');
 
   const parted = await tryImp(['exec', db, '--', 'ping', '-c', '1', '-W', '2', webIp]);
 

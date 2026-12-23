@@ -10,7 +10,7 @@ with OAuth.
    outside a project, create a token.
 
    ```sh
-   impz token new test-agent --scope manage --imps 'trial-*'
+   impz tokens create test-agent --scope manage --imps 'trial-*'
    ```
 
 2. In the client's stdio configuration, set the command to `impz` and the arguments to
@@ -30,7 +30,7 @@ with OAuth.
    run commands only on imps labelled `tier=qa` in the `kiln` project, run this command.
 
    ```sh
-   impz token new test-runner --grant read:all --grant exec:project=kiln,label=tier=qa
+   impz tokens create test-runner --grant read:all --grant exec:project=kiln,label=tier=qa
    ```
 
 2. Add a Streamable HTTP server in the client. Use the control API address with `/mcp` appended and
@@ -128,10 +128,10 @@ computer you fork. Use `mode` set to `memory` to copy running processes.
    without a client secret.
 
    ```sh
-   impz oauth client add test-connector --redirect-uri https://client.example.com/oauth/callback
+   impz auth client add test-connector --redirect-uri https://client.example.com/oauth/callback
    ```
 
-2. Run `impz oauth passkey enroll`. Open the printed URL and enter the one-use token to enroll your
+2. Run `impz auth passkey enroll`. Open the printed URL and enter the one-use token to enroll your
    passkey.
 3. Enter `https://mcp.example.com/mcp` and the registered client ID in the client. Start sign-in and
    use the passkey when the browser prompts you. If authorization rejects the callback, compare the
@@ -143,8 +143,8 @@ computer you fork. Use `mode` set to `memory` to copy running processes.
 
 If the client loses a refresh response or reuses a spent refresh token, sign in again. If you write
 the client, send one refresh request at a time. To end access, find the grant with
-`impz oauth grant ls` and remove it with `impz oauth grant rm <grant_id>`. The client's next request
-with that grant gets `401`.
+`impz auth grant list` and remove it with `impz auth grant remove <grant_id>`. The client's next
+request with that grant gets `401`.
 
 ### Service clients
 

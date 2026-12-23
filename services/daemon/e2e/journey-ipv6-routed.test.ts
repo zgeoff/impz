@@ -46,7 +46,15 @@ test('it moves a sleeping imp to the routed /64 on a cold boot, and it dials out
 
   ctx.stack.defer(() => runDevScript('reboot'));
 
-  await runImp('new', open, '--image', resolveImageName('e2e-tiny'), '--memory', '256');
+  await runImp(
+    'create',
+    open,
+    '--image',
+    resolveImageName('e2e-tiny'),
+    '--memory',
+    '256',
+    '--human',
+  );
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, open));
 

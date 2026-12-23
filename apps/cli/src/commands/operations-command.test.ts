@@ -33,7 +33,7 @@ test('#wait picks up a create that Ctrl-C stopped waiting for', async () => {
   const liveOutput = { stdout: '', stderr: '' };
 
   const creating = runCLIInProcess({
-    args: ['new', 'dev', '--image', 'base'],
+    args: ['create', 'dev', '--image', 'base', '--human'],
     env: ctx.env,
     signals: signals.signals,
     isStderrTerminal: true,
@@ -53,12 +53,16 @@ test('#wait picks up a create that Ctrl-C stopped waiting for', async () => {
 
   gate.resolve(undefined);
 
-  const waited = await runCLIInProcess({ args: ['op', 'wait', id], env: ctx.env });
+  const waited = await runCLIInProcess({
+    args: ['operations', 'wait', id, '--human'],
+    env: ctx.env,
+  });
+
   const imp = await ctx.client.imps.get({ name: 'dev' });
 
   expect(interrupted).toStrictEqual({
     stdout: '',
-    stderr: `impz: network\nimpz: disk\nimpz: the wait ended but the work goes on; run impz op wait ${id}\n`,
+    stderr: `impz: network\nimpz: disk\nimpz: the wait ended but the work goes on; run impz operations wait ${id}\n`,
     code: 130,
   });
 
@@ -70,7 +74,11 @@ test('#wait picks up a create that Ctrl-C stopped waiting for', async () => {
 test('#wait fails with the reason of an operation that failed', async () => {
   const ctx = await setupTest({ cloneDisk: () => Promise.reject(new Error('the pool is full')) });
   const operation = await ctx.client.imps.create({ name: 'dev', image: 'base' });
-  const result = await runCLIInProcess({ args: ['op', 'wait', operation.id], env: ctx.env });
+
+  const result = await runCLIInProcess({
+    args: ['operations', 'wait', operation.id, '--human'],
+    env: ctx.env,
+  });
 
   expect(result).toStrictEqual({
     stdout: '',
@@ -85,7 +93,10 @@ test('#get prints an operation and its steps', async () => {
 
   await waitForOperation(ctx.client, operation.id);
 
-  const result = await runCLIInProcess({ args: ['op', 'get', operation.id], env: ctx.env });
+  const result = await runCLIInProcess({
+    args: ['operations', 'get', operation.id, '--human'],
+    env: ctx.env,
+  });
 
   expect(result).toMatchObject({ stderr: '', code: 0 });
 
@@ -111,7 +122,7 @@ test('#list prints one row for each operation', async () => {
 
   await waitForOperation(ctx.client, operation.id);
 
-  const result = await runCLIInProcess({ args: ['op', 'list'], env: ctx.env });
+  const result = await runCLIInProcess({ args: ['operations', 'list', '--human'], env: ctx.env });
 
   const [, row] = result.stdout.split('\n');
 
@@ -131,7 +142,7 @@ test('#cancel stops a create and removes its imp', async () => {
   const operation = await ctx.client.imps.create({ name: 'dev', image: 'base' });
 
   const result = await runCLIInProcess({
-    args: ['op', 'cancel', operation.id, '--json'],
+    args: ['operations', 'cancel', operation.id],
     env: ctx.env,
   });
 

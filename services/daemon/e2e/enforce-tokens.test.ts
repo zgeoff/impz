@@ -28,18 +28,43 @@ test('it lets an exec token limited to dev-* run in its imp and not touch anothe
   const other = `${ctx.prefix}exec-other`;
   const devExec = `${ctx.prefix}dev-exec`;
 
-  await runImp('new', dev, '--image', resolveImageName('e2e-tiny'), '--memory', '256');
+  await runImp(
+    'create',
+    dev,
+    '--image',
+    resolveImageName('e2e-tiny'),
+    '--memory',
+    '256',
+    '--human',
+  );
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, dev));
 
-  await runImp('new', other, '--image', resolveImageName('e2e-tiny'), '--memory', '256');
+  await runImp(
+    'create',
+    other,
+    '--image',
+    resolveImageName('e2e-tiny'),
+    '--memory',
+    '256',
+    '--human',
+  );
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, other));
 
   await waitForExec(dev);
   await waitForExec(other);
 
-  const made = await runImp('token', 'new', devExec, '--scope', 'exec', '--imps', `${dev}*`);
+  const made = await runImp(
+    'tokens',
+    'create',
+    devExec,
+    '--scope',
+    'exec',
+    '--imps',
+    `${dev}*`,
+    '--human',
+  );
 
   registerRemoval(ctx.stack, config.keep, () => removeTokenIfPresent(ctx.client, devExec));
 
@@ -47,9 +72,9 @@ test('it lets an exec token limited to dev-* run in its imp and not touch anothe
 
   const own = await tryImp(['exec', dev, '--', 'echo', 'hi'], { token: secret });
   const otherExec = await tryImp(['exec', other, '--', 'true'], { token: secret });
-  const otherStop = await tryImp(['stop', other], { token: secret });
+  const otherStop = await tryImp(['stop', other, '--human'], { token: secret });
   const otherProxy = await tryImp(['proxy', other, '0:8080'], { token: secret });
-  const listed = await tryImp(['ls'], { token: secret });
+  const listed = await tryImp(['list', '--human'], { token: secret });
 
   expect(own).toStrictEqual({ exitCode: 0, stdout: 'hi\n', stderr: '' });
 
@@ -87,9 +112,9 @@ test('it lets an exec token limited to dev-* run in its imp and not touch anothe
     outcome: 'NOT_FOUND',
   });
 
-  await runImp('token', 'rm', devExec);
+  await runImp('tokens', 'remove', devExec, '--human');
 
-  const after = await tryImp(['ls'], { token: secret });
+  const after = await tryImp(['list', '--human'], { token: secret });
 
   expect(after).toStrictEqual({
     exitCode: 1,
@@ -107,11 +132,27 @@ test('it lets an ssh key bound to a dev-* exec token log in to its imp and no ot
   const sshDev = `${ctx.prefix}ssh-dev`;
   const keyHost = 'imp-e2e-dev-key';
 
-  await runImp('new', dev, '--image', resolveImageName('e2e-tiny'), '--memory', '256');
+  await runImp(
+    'create',
+    dev,
+    '--image',
+    resolveImageName('e2e-tiny'),
+    '--memory',
+    '256',
+    '--human',
+  );
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, dev));
 
-  await runImp('new', other, '--image', resolveImageName('e2e-tiny'), '--memory', '256');
+  await runImp(
+    'create',
+    other,
+    '--image',
+    resolveImageName('e2e-tiny'),
+    '--memory',
+    '256',
+    '--human',
+  );
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, other));
 
@@ -127,8 +168,8 @@ test('it lets an ssh key bound to a dev-* exec token log in to its imp and no ot
   invariant(keyPath !== undefined);
 
   await runImp(
-    'token',
-    'new',
+    'tokens',
+    'create',
     sshDev,
     '--scope',
     'exec',
@@ -136,6 +177,7 @@ test('it lets an ssh key bound to a dev-* exec token log in to its imp and no ot
     `${dev}*`,
     '--ssh-key',
     keyPath,
+    '--human',
   );
 
   registerRemoval(ctx.stack, config.keep, () => removeTokenIfPresent(ctx.client, sshDev));
@@ -158,13 +200,13 @@ test('it lets an ssh key bound to a dev-* exec token log in to its imp and no ot
     outcome: 'ok',
   });
 
-  const bound = await runImp('token', 'key', 'ls', sshDev);
+  const bound = await runImp('tokens', 'list-keys', sshDev, '--human');
 
   const [fingerprint] = bound.split(' ');
 
   invariant(fingerprint !== undefined);
 
-  await runImp('token', 'key', 'rm', sshDev, fingerprint);
+  await runImp('tokens', 'remove-key', sshDev, fingerprint, '--human');
 
   const unbound = await runSsh(keys, dev, ['echo', 'in'], { host: keyHost });
 
@@ -182,7 +224,15 @@ test('it opens no ssh session for a key bound to a read token', async () => {
   const sshReader = `${ctx.prefix}ssh-reader`;
   const keyHost = 'imp-e2e-read-key';
 
-  await runImp('new', dev, '--image', resolveImageName('e2e-tiny'), '--memory', '256');
+  await runImp(
+    'create',
+    dev,
+    '--image',
+    resolveImageName('e2e-tiny'),
+    '--memory',
+    '256',
+    '--human',
+  );
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, dev));
 
@@ -196,7 +246,7 @@ test('it opens no ssh session for a key bound to a read token', async () => {
 
   invariant(keyPath !== undefined);
 
-  await runImp('token', 'new', sshReader, '--scope', 'read', '--ssh-key', keyPath);
+  await runImp('tokens', 'create', sshReader, '--scope', 'read', '--ssh-key', keyPath, '--human');
 
   registerRemoval(ctx.stack, config.keep, () => removeTokenIfPresent(ctx.client, sshReader));
 

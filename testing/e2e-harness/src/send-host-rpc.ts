@@ -79,11 +79,25 @@ export async function writeBothHostsConfig(
 
   const tokenA = await readToken(hosts.hostA);
 
-  await runImpWith({ stdin: `${tokenA}\n`, env }, 'login', hosts.hostA.apiUrl, '--name', HOST_A);
+  await runImpWith(
+    { stdin: `${tokenA}\n`, env },
+    'login',
+    hosts.hostA.apiUrl,
+    '--name',
+    HOST_A,
+    '--human',
+  );
 
   const tokenB = await readToken(hosts.hostB);
 
-  await runImpWith({ stdin: `${tokenB}\n`, env }, 'login', hosts.hostB.apiUrl, '--name', HOST_B);
+  await runImpWith(
+    { stdin: `${tokenB}\n`, env },
+    'login',
+    hosts.hostB.apiUrl,
+    '--name',
+    HOST_B,
+    '--human',
+  );
 
   return env;
 }
@@ -92,8 +106,8 @@ export async function listAllHosts(
   env: Readonly<Record<string, string>>,
   name: string,
 ): Promise<HostListing> {
-  const table = await runImpWith({ env }, 'ls', '--all');
-  const json = await runImpWith({ env }, 'ls', '--all', '--json');
+  const table = await runImpWith({ env }, 'list', '--all', '--human');
+  const json = await runImpWith({ env }, 'list', '--all');
 
   return parseHostListing(table, json, name);
 }

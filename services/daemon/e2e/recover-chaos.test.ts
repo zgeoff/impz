@@ -65,7 +65,13 @@ async function setupTest() {
 
     const killing = runImpdKillOnNewVm(impdPid, known);
 
-    const booting = await startImp(['new', name, '--image', resolveImageName('e2e-bare')]);
+    const booting = await startImp([
+      'create',
+      name,
+      '--image',
+      resolveImageName('e2e-bare'),
+      '--human',
+    ]);
 
     onTestFinished(() => {
       booting.kill();
@@ -142,7 +148,15 @@ test.each(buildChaosParts(config.chaosRounds, config.chaosSeed))(
     );
 
     for (const name of names) {
-      await runImp('new', name, '--image', resolveImageName('e2e-bare'), '--memory', '512');
+      await runImp(
+        'create',
+        name,
+        '--image',
+        resolveImageName('e2e-bare'),
+        '--memory',
+        '512',
+        '--human',
+      );
 
       registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
 

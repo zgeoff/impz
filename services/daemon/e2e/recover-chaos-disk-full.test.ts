@@ -35,7 +35,15 @@ test('it keeps an imp awake with DISK_FULL when the disk cannot take its sleep',
 
   const name = `${ctx.prefix}full`;
 
-  await runImp('new', name, '--image', resolveImageName('e2e-bare'), '--memory', '512');
+  await runImp(
+    'create',
+    name,
+    '--image',
+    resolveImageName('e2e-bare'),
+    '--memory',
+    '512',
+    '--human',
+  );
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
 
@@ -53,9 +61,9 @@ test('it keeps an imp awake with DISK_FULL when the disk cannot take its sleep',
   const vms = await listContainerVms();
   const rows = await listImps();
 
-  await runImp('wake', name);
+  await runImp('wake', name, '--human');
 
-  const result = await tryImp(['sleep', name]);
+  const result = await tryImp(['sleep', name, '--human']);
   const after = await requireImp(name);
 
   expect(devices.length).toBeLessThanOrEqual(1);

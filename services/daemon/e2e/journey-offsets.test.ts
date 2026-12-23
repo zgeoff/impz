@@ -41,7 +41,15 @@ test('it resumes session output from the offset a client saw, and names the gap,
     `stty -opost -echo; head -c ${String(mib)} /dev/zero | tr '\\0' x; exec sleep 3600`,
   ];
 
-  await runImp('new', name, '--image', resolveImageName('e2e-bare'), '--memory', '256');
+  await runImp(
+    'create',
+    name,
+    '--image',
+    resolveImageName('e2e-bare'),
+    '--memory',
+    '256',
+    '--human',
+  );
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
 
@@ -106,7 +114,7 @@ test('it resumes session output from the offset a client saw, and names the gap,
 
   expect(new TextDecoder().decode(ring)).toBe('x'.repeat(ringBytes));
 
-  await runImp('sleep', name);
+  await runImp('sleep', name, '--human');
   await assertState(name, 'sleeping');
 
   const exactResume = await openSessionSocket({
@@ -137,7 +145,7 @@ test('it resumes session output from the offset a client saw, and names the gap,
   expect(exactOutput.coldBoots).toStrictEqual(gapOutput.coldBoots);
   expect(new TextDecoder().decode(tail)).toBe('x'.repeat(100));
 
-  await runImp('stop', name);
+  await runImp('stop', name, '--human');
 
   const refused = await openSessionSocket({ type: 'attach', name, session: 'out', wake: false });
 
@@ -155,7 +163,7 @@ test('it resumes session output from the offset a client saw, and names the gap,
   expect(refusal.data.state).toBe('stopped');
   expect(refusal.data.coldBoots[0]?.bootId).toBe(exactOutput.bootId);
 
-  await runImp('start', name);
+  await runImp('start', name, '--human');
 
   const afterStart = await openSessionSocket({
     type: 'attach',
@@ -214,8 +222,8 @@ test('it resumes session output from the offset a client saw, and names the gap,
     firstOffset: 0,
   });
 
-  await runImp('checkpoint', name, 'offsets');
-  await runImp('restore', name, 'offsets');
+  await runImp('checkpoints', 'create', name, 'offsets', '--human');
+  await runImp('checkpoints', 'restore', name, 'offsets', '--human');
 
   const afterRestore = await openSessionSocket({
     type: 'attach',

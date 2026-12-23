@@ -29,7 +29,7 @@ test('it shows a file impd wrote read-only to root, replaces it, keeps it throug
   const name = `${ctx.prefix}files`;
   const path = '/run/imp/files/notes/rota.json';
 
-  await runImp('new', name, '--image', resolveImageName('e2e-tiny'));
+  await runImp('create', name, '--image', resolveImageName('e2e-tiny'), '--human');
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
 
@@ -81,7 +81,7 @@ test('it shows a file impd wrote read-only to root, replaces it, keeps it throug
 
   expect(replaced).toBe('{"shift":"late","revision":2}');
 
-  await runImp('sleep', name);
+  await runImp('sleep', name, '--human');
 
   const slept = await readState(name);
   const woken = await runShellInImp(name, `cat ${path}`);
@@ -106,7 +106,7 @@ test('it refuses root a remount of the files in an exec that drops CAP_SYS_ADMIN
 
   const decoder = new TextDecoder();
 
-  await runImp('new', name, '--image', resolveImageName('e2e-tiny'));
+  await runImp('create', name, '--image', resolveImageName('e2e-tiny'), '--human');
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
 

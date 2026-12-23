@@ -56,7 +56,10 @@ test('it moves a config from before the rename to impz on a command that reads i
     { mode: 0o600 },
   );
 
-  const result = await runCLIInProcess({ args: ['hosts'], env: { HOME: ctx.home } });
+  const result = await runCLIInProcess({
+    args: ['hosts', 'list', '--human'],
+    env: { HOME: ctx.home },
+  });
 
   expect(result).toStrictEqual({
     stdout: [
@@ -77,7 +80,7 @@ test('it moves a config from before the rename to impz on a command that reads i
 
 test('it refuses flags the command does not declare as a usage error, with no call', async () => {
   const result = await runCLIInProcess({
-    args: ['fork', 'a', 'b', '--checkpoint', 'cp1', '-v'],
+    args: ['fork', 'a', 'b', '--checkpoint', 'cp1', '-v', '--human'],
     env: { IMP_URL: 'http://127.0.0.1:1' },
   });
 
@@ -90,7 +93,7 @@ test('it refuses flags the command does not declare as a usage error, with no ca
 
 test('it names a single undeclared flag as a flag', async () => {
   const result = await runCLIInProcess({
-    args: ['fork', 'a', 'b', '--zzz'],
+    args: ['fork', 'a', 'b', '--zzz', '--human'],
     env: { IMP_URL: 'http://127.0.0.1:1' },
   });
 
@@ -98,7 +101,10 @@ test('it names a single undeclared flag as a flag', async () => {
 });
 
 test('it refuses a command line with no imp name as a usage error', async () => {
-  const result = await runCLIInProcess({ args: ['rm'], env: { IMP_URL: 'http://127.0.0.1:1' } });
+  const result = await runCLIInProcess({
+    args: ['remove', '--human'],
+    env: { IMP_URL: 'http://127.0.0.1:1' },
+  });
 
   expect(result).toStrictEqual({
     stdout: '',
@@ -108,14 +114,23 @@ test('it refuses a command line with no imp name as a usage error', async () => 
 });
 
 test.each([
-  [['rm', 'a', 'b'], 'impz: unexpected argument b for rm (see --help)\n'],
-  [['secret', 'rm', 'a', 'b'], 'impz: unexpected argument b for secret rm (see --help)\n'],
-  [['sessions', 'a', 'b'], 'impz: unexpected argument b for sessions (see --help)\n'],
-  [['checkpoint', 'a', 'b', 'c'], 'impz: unexpected argument c for checkpoint (see --help)\n'],
+  [['remove', 'a', 'b'], 'impz: unexpected argument b for remove (see --help)\n'],
+  [
+    ['secrets', 'remove', 'a', 'b'],
+    'impz: unexpected argument b for secrets remove (see --help)\n',
+  ],
+  [['sessions', 'list', 'a', 'b'], 'impz: unexpected argument b for sessions list (see --help)\n'],
+  [
+    ['checkpoints', 'create', 'a', 'b', 'c'],
+    'impz: unexpected argument c for checkpoints create (see --help)\n',
+  ],
 ])(
   'it refuses %p, whose command takes no operand past its own, as a usage error with no call',
   async (args, stderr) => {
-    const result = await runCLIInProcess({ args, env: { IMP_URL: 'http://127.0.0.1:1' } });
+    const result = await runCLIInProcess({
+      args: [...args, '--human'],
+      env: { IMP_URL: 'http://127.0.0.1:1' },
+    });
 
     expect(result).toStrictEqual({ stdout: '', stderr, code: 2 });
   },
@@ -126,21 +141,34 @@ test('it refuses a command it does not have as a usage error', async () => {
 
   expect(result).toStrictEqual({
     stdout: '',
-    stderr: 'impz: unknown command launch (see impz --help)\n',
+    stderr: '{"error":{"kind":"usage","message":"unknown command launch (see impz --help)"}}\n',
     code: 2,
   });
 });
 
-test('it exits 1 with one line when the call fails', async () => {
+test('it exits 3 with one JSON line when no host answers', async () => {
   const result: unknown = await runCLIInProcess({
-    args: ['ls'],
+    args: ['list'],
+    env: { IMP_URL: 'http://127.0.0.1:1' },
+  });
+
+  expect(result).toStrictEqual({
+    stdout: '',
+    stderr: expect.stringMatching(/^\{"error":\{"kind":"unavailable","message":"[^\n]+"\}\}\n$/u),
+    code: 3,
+  });
+});
+
+test('it exits 3 with one sentence with --human when no host answers', async () => {
+  const result: unknown = await runCLIInProcess({
+    args: ['list', '--human'],
     env: { IMP_URL: 'http://127.0.0.1:1' },
   });
 
   expect(result).toStrictEqual({
     stdout: '',
     stderr: expect.stringMatching(/^impz: [^\n]+\n$/u),
-    code: 1,
+    code: 3,
   });
 });
 

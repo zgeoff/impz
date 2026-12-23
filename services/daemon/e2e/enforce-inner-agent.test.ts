@@ -30,7 +30,7 @@ test('it runs exec --agent as root outside the container and reports it as an Ag
 
   const name = `${ctx.prefix}agent`;
 
-  await runImp('new', name, '--image', resolveImageName('e2e-tiny'));
+  await runImp('create', name, '--image', resolveImageName('e2e-tiny'), '--human');
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
 
@@ -75,7 +75,7 @@ test('it lets a memory hog outside the container meet the OOM killer in its 32 M
 
   const name = `${ctx.prefix}outoom`;
 
-  await runImp('new', name, '--image', resolveImageName('e2e-tiny'));
+  await runImp('create', name, '--image', resolveImageName('e2e-tiny'), '--human');
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
 

@@ -58,7 +58,7 @@ test('it moves an imp between two tailnet nodes, past the peer check on their ta
   );
 
   await runImp(
-    'new',
+    'create',
     plain,
     '--image',
     resolveImageName('e2e-tiny'),
@@ -66,21 +66,22 @@ test('it moves an imp between two tailnet nodes, past the peer check on their ta
     '256',
     '--disk',
     '4g',
+    '--human',
   );
 
   registerMoveRemoval(ctx.stack, config.keep, { source: ctx.client, target: clientB }, plain);
 
   await waitForExec(plain);
   await writeGuestFile(plain, '/root/moved', 'tailnet-ok');
-  await runImp('stop', plain);
+  await runImp('stop', plain, '--human');
 
-  const out = await runImpWith({ env: hosts.cliEnv }, 'move', plain, HOST_B);
+  const out = await runImpWith({ env: hosts.cliEnv }, 'move', plain, HOST_B, '--human');
   const left = await readImp(plain);
 
   expect(out).toContain(`${plain}: moved to ${HOST_B}`);
   expect(left).toBeUndefined();
 
-  await runImpWith({ target: hosts.hostB }, 'start', plain);
+  await runImpWith({ target: hosts.hostB }, 'start', plain, '--human');
 
   const content = await waitFor(`${plain} to boot on B`, () =>
     runImpWith({ target: hosts.hostB }, 'exec', plain, '--', 'cat', '/root/moved'),

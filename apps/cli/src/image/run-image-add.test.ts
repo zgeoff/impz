@@ -70,10 +70,15 @@ test('#runImageAdd makes a template from an imp through the stream of a current 
   await createImage(ctx.db, base);
   await createReadyImp(ctx.client, { name: 'box', image: 'ubuntu' });
 
-  const image = await runImageAdd(ctx.client, { imp: 'box', name: 'tpl' }, 'impz template create', {
-    isTTY: false,
-    write: () => {},
-  });
+  const image = await runImageAdd(
+    ctx.client,
+    { imp: 'box', name: 'tpl' },
+    'impz templates create',
+    {
+      isTTY: false,
+      write: () => {},
+    },
+  );
 
   const received: unknown = image;
 
@@ -158,7 +163,7 @@ test('#runImageAdd adds through the call that answers at the end on an impd from
   const added = await runImageAdd(
     createImpClient({ url: 'http://impd.test', token: ctx.rootToken, fetch: older.fetch }),
     { imp: 'box', name: 'tpl' },
-    'impz template create',
+    'impz templates create',
     { isTTY: false, write: () => {} },
   );
 
@@ -234,7 +239,7 @@ test('#runImageAdd rejects when impd faults by ending the stream before it answe
   const adding = runImageAdd(
     createImpClient({ url: 'http://impd.test', token: ctx.rootToken, fetch: faulty.fetch }),
     { imp: 'box', name: 'tpl' },
-    'impz template create',
+    'impz templates create',
     { isTTY: false, write: () => {} },
   );
 

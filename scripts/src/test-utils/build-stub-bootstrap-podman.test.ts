@@ -181,7 +181,7 @@ test('it answers the imp-host container with what each of its fields sets', () =
     [
       'bash',
       '-c',
-      'podman exec imp-host impz info; podman exec imp-host impz info --json; podman port imp-host; ' +
+      'podman exec imp-host impz info; podman exec imp-host impz info; podman port imp-host; ' +
         'podman exec imp-host findmnt -n -r -o SOURCE,FSTYPE --mountpoint /var/lib/imp; ' +
         'podman exec imp-host ip -6 route show default; podman logs imp-host',
     ],

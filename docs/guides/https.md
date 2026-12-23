@@ -39,7 +39,7 @@ To give a service its own URL, name the port it listens on when you add it. You 
 can manage the imp.
 
 ```sh
-impz service add shop web --port 3000 --cmd "node server.js"
+impz services add shop web --port 3000 --cmd "node server.js"
 impz url shop
 ```
 

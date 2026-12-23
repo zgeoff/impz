@@ -63,7 +63,7 @@ test('it builds images/examples/hello from its pinned base in a builder, and the
 
   const since = new Date();
 
-  await runImp('image', 'build', helloDir, '--name', name);
+  await runImp('images', 'build', helloDir, '--name', name, '--human');
 
   registerRemoval(ctx.stack, config.keep, () => removeImageIfPresent(ctx.client, name));
   writeMetric('imageBuildHelloMs', Date.now() - started);
@@ -76,7 +76,7 @@ test('it builds images/examples/hello from its pinned base in a builder, and the
   expect(log).toContain(`INFO impd.image image build ${name}: pins=`);
   expect(images).toContain(name);
 
-  await runImp('new', name, '--image', name, '--memory', '1024');
+  await runImp('create', name, '--image', name, '--memory', '1024', '--human');
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
 
@@ -115,7 +115,7 @@ test('it brings an uploaded context’s files, ENV and WORKDIR into the imp less
   await writeFile(join(directory, 'kept.txt'), 'kept');
   await writeFile(join(directory, 'dropped.secret'), 'dropped');
 
-  const built = await tryImp(['image', 'build', directory, '--name', name]);
+  const built = await tryImp(['images', 'build', directory, '--name', name, '--human']);
 
   registerRemoval(ctx.stack, config.keep, () => removeImageIfPresent(ctx.client, name));
 
@@ -123,12 +123,12 @@ test('it brings an uploaded context’s files, ENV and WORKDIR into the imp less
 
   // Off a terminal, the CLI prints the stream's phases and the build's own output on stderr.
   expect(built.exitCode).toBe(0);
-  expect(built.stderr).toInclude('impz image build: building, 0m00s\n');
-  expect(built.stderr).toInclude('impz image build: unpacking, ');
+  expect(built.stderr).toInclude('impz images build: building, 0m00s\n');
+  expect(built.stderr).toInclude('impz images build: unpacking, ');
   expect(built.stderr).toMatch(/^#\d+ \[2\/4\] RUN echo built > \/etc\/e2e-marker$/mu);
   expect(images).toContain(name);
 
-  await runImp('new', name, '--image', name, '--memory', '512');
+  await runImp('create', name, '--image', name, '--memory', '512', '--human');
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
 
@@ -144,7 +144,7 @@ test('it brings an uploaded context’s files, ENV and WORKDIR into the imp less
   expect(seen).toBe('built\nyes\n/srv\nDockerfile\nkept.txt');
   expect(session.exitCode).toBe(4);
 
-  const refused = await tryImp(['image', 'rm', name]);
+  const refused = await tryImp(['images', 'remove', name, '--human']);
   const kept = await listImageNames();
 
   expect(refused).toStrictEqual({
@@ -155,9 +155,9 @@ test('it brings an uploaded context’s files, ENV and WORKDIR into the imp less
 
   expect(kept).toContain(name);
 
-  await runImp('image', 'build', directory, '--name', name, '--on-host');
-  await runImp('rm', name);
-  await runImp('image', 'rm', name);
+  await runImp('images', 'build', directory, '--name', name, '--on-host', '--human');
+  await runImp('remove', name, '--human');
+  await runImp('images', 'remove', name, '--human');
 
   const after = await listImageNames();
 
@@ -176,11 +176,11 @@ test('it keeps a file capability through the build: nobody binds port 80 with it
     `FROM ${E2E_IMAGES.alpine}\nRUN apk add --no-cache libcap && cp /bin/busybox /usr/local/bin/busybox-lowbind && setcap cap_net_bind_service+ep /usr/local/bin/busybox-lowbind\n`,
   );
 
-  await runImp('image', 'build', directory, '--name', name);
+  await runImp('images', 'build', directory, '--name', name, '--human');
 
   registerRemoval(ctx.stack, config.keep, () => removeImageIfPresent(ctx.client, name));
 
-  await runImp('new', name, '--image', name, '--memory', '512');
+  await runImp('create', name, '--image', name, '--memory', '512', '--human');
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
 
@@ -219,11 +219,22 @@ test('it leaves out what .dockerignore drops from a build from a host path, as a
   await writeFile(join(directory, '.dockerignore'), '*.secret\n');
   await writeFile(join(directory, 'kept.txt'), 'kept');
   await writeFile(join(directory, 'dropped.secret'), 'dropped');
-  await runImp('image', 'build', directory, '--name', name, '--on-host', '--file', './Dockerfile');
+
+  await runImp(
+    'images',
+    'build',
+    directory,
+    '--name',
+    name,
+    '--on-host',
+    '--file',
+    './Dockerfile',
+    '--human',
+  );
 
   registerRemoval(ctx.stack, config.keep, () => removeImageIfPresent(ctx.client, name));
 
-  await runImp('new', name, '--image', name, '--memory', '512');
+  await runImp('create', name, '--image', name, '--memory', '512', '--human');
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
 
@@ -246,7 +257,7 @@ test('it builds with the pinned frontend whatever a # syntax= line names', async
   );
 
   // A frontend from the line would fail to resolve example.invalid.
-  const built = await tryImp(['image', 'build', directory, '--name', name]);
+  const built = await tryImp(['images', 'build', directory, '--name', name, '--human']);
 
   registerRemoval(ctx.stack, config.keep, () => removeImageIfPresent(ctx.client, name));
 
@@ -300,11 +311,11 @@ test('it still extracts a local ADD of a tar, and builds COPY --from a stage and
 
   await writeFile(join(directory, 'inner.txt'), 'inside the tar\n');
   await runChecked(['tar', '-C', directory, '-cf', join(directory, 'files.tar'), 'inner.txt']);
-  await runImp('image', 'build', directory, '--name', name);
+  await runImp('images', 'build', directory, '--name', name, '--human');
 
   registerRemoval(ctx.stack, config.keep, () => removeImageIfPresent(ctx.client, name));
 
-  await runImp('new', name, '--image', name, '--memory', '512');
+  await runImp('create', name, '--image', name, '--memory', '512', '--human');
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
 
@@ -345,7 +356,7 @@ test('it builds a raw upload whose only Dockerfile is a lowercase dockerfile, as
 
   expect(built.name).toBe(name);
 
-  await runImp('new', name, '--image', name, '--memory', '512');
+  await runImp('create', name, '--image', name, '--memory', '512', '--human');
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
 
@@ -394,7 +405,7 @@ test('it applies no ignore file to a raw upload, Dockerfile.dockerignore include
 
   expect(built.name).toBe(name);
 
-  await runImp('new', name, '--image', name, '--memory', '512');
+  await runImp('create', name, '--image', name, '--memory', '512', '--human');
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
 

@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { findImpRow, parseImages, parseImp, parseSystemInfo } from './run-imp';
 
-test('#parseImp reads an imp as impz --json prints it, with its dates as ISO strings', () => {
+test('#parseImp reads an imp as impz prints it, with its dates as ISO strings', () => {
   const stdout = JSON.stringify({
     id: 'imp_01hzy3k8',
     name: 'web',
@@ -70,7 +70,7 @@ test('#parseImp refuses an address that is not IPv4, naming the ip field', () =>
   );
 });
 
-test('#parseSystemInfo reads the system info as impz info --json prints it', () => {
+test('#parseSystemInfo reads the system info as impz get prints it', () => {
   const stdout = JSON.stringify({
     version: '0.42.0',
     ramBudgetMib: 4096,
@@ -133,7 +133,7 @@ test('#parseSystemInfo refuses a negative RAM budget, naming the ramBudgetMib fi
   );
 });
 
-test('#parseImages reads the images as impz image ls --json prints them', () => {
+test('#parseImages reads the images as impz images list prints them', () => {
   const stdout = JSON.stringify([
     {
       id: 'img_1',

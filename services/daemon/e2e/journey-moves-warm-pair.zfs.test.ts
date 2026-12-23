@@ -34,7 +34,7 @@ test('it moves two sleeping imps from slots of their own on A onto B side by sid
   const second = `${ctx.prefix}pair2`;
 
   await runImp(
-    'new',
+    'create',
     first,
     '--image',
     resolveImageName('e2e-tiny'),
@@ -42,12 +42,13 @@ test('it moves two sleeping imps from slots of their own on A onto B side by sid
     '256',
     '--disk',
     '4g',
+    '--human',
   );
 
   registerMoveRemoval(ctx.stack, config.keep, { source: ctx.client, target: ctx.clientB }, first);
 
   await runImp(
-    'new',
+    'create',
     second,
     '--image',
     resolveImageName('e2e-tiny'),
@@ -55,6 +56,7 @@ test('it moves two sleeping imps from slots of their own on A onto B side by sid
     '256',
     '--disk',
     '4g',
+    '--human',
   );
 
   registerMoveRemoval(ctx.stack, config.keep, { source: ctx.client, target: ctx.clientB }, second);
@@ -65,15 +67,15 @@ test('it moves two sleeping imps from slots of their own on A onto B side by sid
   const firstOnA = await requireImp(first);
   const secondOnA = await requireImp(second);
 
-  await runImp('sleep', first);
-  await runImp('sleep', second);
+  await runImp('sleep', first, '--human');
+  await runImp('sleep', second, '--human');
   await waitFor(`${first} to sleep`, () => assertState(first, 'sleeping'));
   await waitFor(`${second} to sleep`, () => assertState(second, 'sleeping'));
 
   // Both at once: one warm move over a set took 30 s, and the journey has 60 s.
   const [firstOut, secondOut] = await Promise.all([
-    runImpWith({ env: ctx.hosts.cliEnv }, 'move', first, HOST_B),
-    runImpWith({ env: ctx.hosts.cliEnv }, 'move', second, HOST_B),
+    runImpWith({ env: ctx.hosts.cliEnv }, 'move', first, HOST_B, '--human'),
+    runImpWith({ env: ctx.hosts.cliEnv }, 'move', second, HOST_B, '--human'),
   ]);
 
   const firstMoved = await requireImp(first, ctx.hosts.hostB);

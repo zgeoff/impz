@@ -37,7 +37,7 @@ async function setupTest() {
   };
 }
 
-test('#imageCommand prints progress lines and the step output of a build whose stderr is no terminal', async () => {
+test('#imagesCommand prints progress lines and the step output of a build whose stderr is no terminal', async () => {
   const ctx = await setupTest();
 
   await mkdir(join(ctx.directoryPath, 'context'));
@@ -56,25 +56,25 @@ test('#imageCommand prints progress lines and the step output of a build whose s
   });
 
   const result = await runCLIInProcess({
-    args: ['image', 'build', join(ctx.directoryPath, 'context'), '--name', 'web'],
+    args: ['images', 'build', join(ctx.directoryPath, 'context'), '--name', 'web', '--human'],
     env: { IMP_URL: harness.url, IMP_TOKEN: ctx.rootToken },
   });
 
   expect(result.code).toBe(0);
 
   expect(result.stderr.split('\n')).toIncludeAllMembers([
-    expect.stringMatching(/^impz image build: uploading, 0m\d\ds$/v),
-    expect.stringMatching(/^impz image build: building, 0m\d\ds$/v),
+    expect.stringMatching(/^impz images build: uploading, 0m\d\ds$/v),
+    expect.stringMatching(/^impz images build: building, 0m\d\ds$/v),
     '#5 [2/3] RUN echo compiling widget && echo second line',
     '#5 0.112 compiling widget',
     '#5 0.113 second line',
-    expect.stringMatching(/^impz image build: unpacking, 0m\d\ds, \[2\/3\] RUN echo compiling/v),
+    expect.stringMatching(/^impz images build: unpacking, 0m\d\ds, \[2\/3\] RUN echo compiling/v),
   ]);
 
   expect(result.stdout).toStartWith('NAME');
 });
 
-test('#imageCommand prints no progress and no step output for --quiet', async () => {
+test('#imagesCommand prints no progress and no step output for --quiet', async () => {
   const ctx = await setupTest();
 
   await mkdir(join(ctx.directoryPath, 'context'));
@@ -92,7 +92,7 @@ test('#imageCommand prints no progress and no step output for --quiet', async ()
   });
 
   const result = await runCLIInProcess({
-    args: ['image', 'build', join(ctx.directoryPath, 'context'), '--name', 'web', '-q'],
+    args: ['images', 'build', join(ctx.directoryPath, 'context'), '--name', 'web', '-q', '--human'],
     env: { IMP_URL: harness.url, IMP_TOKEN: ctx.rootToken },
   });
 
@@ -101,7 +101,7 @@ test('#imageCommand prints no progress and no step output for --quiet', async ()
   expect(result.stdout).toStartWith('NAME');
 });
 
-test('#imageCommand prints the image as JSON alone on stdout with --json, and the progress on stderr', async () => {
+test('#imagesCommand prints the image as JSON alone on stdout by default, and the progress on stderr', async () => {
   const ctx = await setupTest();
 
   await mkdir(join(ctx.directoryPath, 'context'));
@@ -119,7 +119,7 @@ test('#imageCommand prints the image as JSON alone on stdout with --json, and th
   });
 
   const result = await runCLIInProcess({
-    args: ['image', 'build', join(ctx.directoryPath, 'context'), '--name', 'web', '--json'],
+    args: ['images', 'build', join(ctx.directoryPath, 'context'), '--name', 'web'],
     env: { IMP_URL: harness.url, IMP_TOKEN: ctx.rootToken },
   });
 
@@ -130,7 +130,7 @@ test('#imageCommand prints the image as JSON alone on stdout with --json, and th
   expect(result.stderr).toInclude('#5 0.112 compiling widget\n');
 });
 
-test('#imageCommand lists a running build with its start, step and builder from another shell', async () => {
+test('#imagesCommand lists a running build with its start, step and builder from another shell', async () => {
   const ctx = await setupTest();
 
   await mkdir(join(ctx.directoryPath, 'context'));
@@ -158,13 +158,13 @@ test('#imageCommand lists a running build with its start, step and builder from 
   const before = new Date();
 
   const building = runCLIInProcess({
-    args: ['image', 'build', join(ctx.directoryPath, 'context'), '--name', 'web', '-q'],
+    args: ['images', 'build', join(ctx.directoryPath, 'context'), '--name', 'web', '-q', '--human'],
     env: { IMP_URL: harness.url, IMP_TOKEN: ctx.rootToken },
   });
 
   const listedJson = await waitFor(async () => {
     const result = await runCLIInProcess({
-      args: ['image', 'builds', '--json'],
+      args: ['images', 'builds'],
       env: { IMP_URL: harness.url, IMP_TOKEN: ctx.rootToken },
     });
 
@@ -178,7 +178,7 @@ test('#imageCommand lists a running build with its start, step and builder from 
   const listed: unknown = JSON.parse(listedJson);
 
   const table = await runCLIInProcess({
-    args: ['image', 'builds'],
+    args: ['images', 'builds', '--human'],
     env: { IMP_URL: harness.url, IMP_TOKEN: ctx.rootToken },
   });
 
@@ -212,7 +212,7 @@ test('#imageCommand lists a running build with its start, step and builder from 
   expect(built.code).toBe(0);
 });
 
-test('#imageCommand measures the elapsed time of a running build on the clock it is given', async () => {
+test('#imagesCommand measures the elapsed time of a running build on the clock it is given', async () => {
   const ctx = await setupTest();
 
   await mkdir(join(ctx.directoryPath, 'context'));
@@ -237,13 +237,13 @@ test('#imageCommand measures the elapsed time of a running build on the clock it
   });
 
   const building = runCLIInProcess({
-    args: ['image', 'build', join(ctx.directoryPath, 'context'), '--name', 'web', '-q'],
+    args: ['images', 'build', join(ctx.directoryPath, 'context'), '--name', 'web', '-q', '--human'],
     env: { IMP_URL: harness.url, IMP_TOKEN: ctx.rootToken },
   });
 
   const startedAt = await waitFor(async () => {
     const result = await runCLIInProcess({
-      args: ['image', 'builds', '--json'],
+      args: ['images', 'builds'],
       env: { IMP_URL: harness.url, IMP_TOKEN: ctx.rootToken },
     });
 
@@ -259,7 +259,7 @@ test('#imageCommand measures the elapsed time of a running build on the clock it
   const twoHours = 2 * 60 * 60 * 1000;
 
   const table = await runCLIInProcess({
-    args: ['image', 'builds'],
+    args: ['images', 'builds', '--human'],
     env: { IMP_URL: harness.url, IMP_TOKEN: ctx.rootToken },
     clock: createFakeClock({ startMs: startedAt + twoHours + 600_000 }),
   });
@@ -271,9 +271,9 @@ test('#imageCommand measures the elapsed time of a running build on the clock it
   expect(table.stdout.split('\n')[1]).toMatch(/ 2h 10m +unpack /v);
 });
 
-test('#imageCommand refuses a relative path for --on-host, which names no directory on the impd host', async () => {
+test('#imagesCommand refuses a relative path for --on-host, which names no directory on the impd host', async () => {
   const result = await runCLIInProcess({
-    args: ['image', 'build', 'images/base', '--name', 'base', '--on-host'],
+    args: ['images', 'build', 'images/base', '--name', 'base', '--on-host', '--human'],
     env: { IMP_URL: 'http://127.0.0.1:1' },
   });
 
@@ -284,13 +284,13 @@ test('#imageCommand refuses a relative path for --on-host, which names no direct
   });
 });
 
-test('#imageCommand refuses a build context without a Dockerfile before any upload', async () => {
+test('#imagesCommand refuses a build context without a Dockerfile before any upload', async () => {
   const context = await mkdtemp(join(tmpdir(), 'imp-empty-context-'));
 
   onTestFinished(() => rm(context, { recursive: true, force: true }));
 
   const result = await runCLIInProcess({
-    args: ['image', 'build', context, '--name', 'base'],
+    args: ['images', 'build', context, '--name', 'base', '--human'],
     env: { IMP_URL: 'http://127.0.0.1:1' },
   });
 
@@ -303,7 +303,7 @@ test('#imageCommand refuses a build context without a Dockerfile before any uplo
   });
 });
 
-test('#imageCommand pins an image so that image ls shows it pinned', async () => {
+test('#imagesCommand pins an image so that images list shows it pinned', async () => {
   const ctx = await setupTest();
 
   const harness = await startTestImpd(ctx.stack, {
@@ -314,17 +314,17 @@ test('#imageCommand pins an image so that image ls shows it pinned', async () =>
   await createImage(harness.db, buildMockNewImage({ name: 'ubuntu' }));
 
   const result = await runCLIInProcess({
-    args: ['image', 'pin', 'ubuntu'],
+    args: ['images', 'pin', 'ubuntu'],
     env: { IMP_URL: harness.url, IMP_TOKEN: ctx.rootToken },
   });
 
   const image = await readImageByName(harness.db, 'ubuntu');
 
-  expect(result).toStrictEqual({ stdout: '', stderr: '', code: 0 });
+  expect(result).toStrictEqual({ stdout: '{}\n', stderr: '', code: 0 });
   expect(image?.isPinned).toBeTrue();
 });
 
-test('#imageCommand unpins a pinned image', async () => {
+test('#imagesCommand unpins a pinned image', async () => {
   const ctx = await setupTest();
 
   const harness = await startTestImpd(ctx.stack, {
@@ -336,17 +336,17 @@ test('#imageCommand unpins a pinned image', async () => {
   await updateImagePin(harness.db, 'ubuntu', { isPinned: true, subject: 'tester' });
 
   const result = await runCLIInProcess({
-    args: ['image', 'unpin', 'ubuntu'],
+    args: ['images', 'unpin', 'ubuntu'],
     env: { IMP_URL: harness.url, IMP_TOKEN: ctx.rootToken },
   });
 
   const image = await readImageByName(harness.db, 'ubuntu');
 
-  expect(result).toStrictEqual({ stdout: '', stderr: '', code: 0 });
+  expect(result).toStrictEqual({ stdout: '{}\n', stderr: '', code: 0 });
   expect(image?.isPinned).toBeFalse();
 });
 
-test('#imageCommand aliases an image so that image ls shows the alias', async () => {
+test('#imagesCommand aliases an image so that images list shows the alias', async () => {
   const ctx = await setupTest();
 
   const harness = await startTestImpd(ctx.stack, {
@@ -357,16 +357,17 @@ test('#imageCommand aliases an image so that image ls shows the alias', async ()
   await createImage(harness.db, buildMockNewImage({ name: 'agent-3f9c2a1' }));
 
   const aliased = await runCLIInProcess({
-    args: ['image', 'alias', 'agent', 'agent-3f9c2a1'],
+    args: ['images', 'alias', 'agent', 'agent-3f9c2a1', '--human'],
     env: { IMP_URL: harness.url, IMP_TOKEN: ctx.rootToken },
   });
 
   const listed = await runCLIInProcess({
-    args: ['image', 'ls', '--json'],
+    args: ['images', 'list'],
     env: { IMP_URL: harness.url, IMP_TOKEN: ctx.rootToken },
   });
 
   expect(aliased.code).toBe(0);
+  expect(aliased.stdout).toStartWith('NAME');
 
   expect(JSON.parse(listed.stdout)).toStrictEqual([
     {
@@ -384,7 +385,56 @@ test('#imageCommand aliases an image so that image ls shows the alias', async ()
   ]);
 });
 
-test('#imageCommand removes an alias', async () => {
+test('#imagesCommand prints the aliased image as one line of JSON', async () => {
+  const ctx = await setupTest();
+
+  const harness = await startTestImpd(ctx.stack, {
+    dataDir: ctx.dataDir,
+    rootToken: ctx.rootToken,
+  });
+
+  await createImage(harness.db, buildMockNewImage({ name: 'agent-3f9c2a1' }));
+
+  const result = await runCLIInProcess({
+    args: ['images', 'alias', 'agent', 'agent-3f9c2a1'],
+    env: { IMP_URL: harness.url, IMP_TOKEN: ctx.rootToken },
+  });
+
+  const printed: unknown = JSON.parse(result.stdout);
+
+  expect(printed).toStrictEqual({
+    id: expect.toBeString(),
+    name: 'agent-3f9c2a1',
+    ref: expect.toBeString(),
+    digest: expect.toBeString(),
+    source: 'oci',
+    createdAt: expect.toBeString(),
+    sizeBytes: expect.toBeNumber(),
+    arch: expect.toBeOneOf(['x86_64', 'arm64']),
+    pinned: false,
+    aliases: ['agent'],
+  });
+});
+
+test('#imagesCommand lists the images as a table with --human', async () => {
+  const ctx = await setupTest();
+
+  const harness = await startTestImpd(ctx.stack, {
+    dataDir: ctx.dataDir,
+    rootToken: ctx.rootToken,
+  });
+
+  await createImage(harness.db, buildMockNewImage({ name: 'ubuntu' }));
+
+  const result = await runCLIInProcess({
+    args: ['images', 'list', '--human'],
+    env: { IMP_URL: harness.url, IMP_TOKEN: ctx.rootToken },
+  });
+
+  expect(result.stdout).toStartWith('NAME');
+});
+
+test('#imagesCommand removes an alias', async () => {
   const ctx = await setupTest();
 
   const harness = await startTestImpd(ctx.stack, {
@@ -397,17 +447,17 @@ test('#imageCommand removes an alias', async () => {
   await harness.client.images.alias({ alias: 'agent', image: 'agent-3f9c2a1' });
 
   const result = await runCLIInProcess({
-    args: ['image', 'unalias', 'agent'],
+    args: ['images', 'unalias', 'agent'],
     env: { IMP_URL: harness.url, IMP_TOKEN: ctx.rootToken },
   });
 
   const images = await harness.client.images.list();
 
-  expect(result).toStrictEqual({ stdout: '', stderr: '', code: 0 });
+  expect(result).toStrictEqual({ stdout: '{}\n', stderr: '', code: 0 });
   expect(images.map((image) => image.aliases)).toStrictEqual([[]]);
 });
 
-test('#templateCommand refuses to remove a docker image as a template', async () => {
+test('#templatesCommand refuses to remove a docker image as a template', async () => {
   const ctx = await setupTest();
 
   const harness = await startTestImpd(ctx.stack, {
@@ -422,13 +472,13 @@ test('#templateCommand refuses to remove a docker image as a template', async ()
   await createImage(harness.db, image);
 
   const result = await runCLIInProcess({
-    args: ['template', 'rm', 'ubuntu'],
+    args: ['templates', 'remove', 'ubuntu', '--human'],
     env: { IMP_URL: harness.url, IMP_TOKEN: ctx.rootToken },
   });
 
   expect(result).toStrictEqual({
     stdout: '',
-    stderr: 'impz: ubuntu is a docker image, not a template: use impz image rm\n',
+    stderr: 'impz: ubuntu is a docker image, not a template: use impz images remove\n',
     code: 2,
   });
 });

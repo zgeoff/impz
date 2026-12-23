@@ -36,7 +36,7 @@ export async function runOnHostBuild(
 
   const events = await client.images.buildStream({ ...input, logs: !quiet });
 
-  return readImageOp(events, 'impz image build', output, quiet);
+  return readImageOp(events, 'impz images build', output, quiet);
 }
 
 // An impd from before the streams answers only when the work ends, so a

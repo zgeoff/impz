@@ -12,6 +12,7 @@ import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { startStubAgent } from '@impz/testing/stand-in/vm/start-stub-agent';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
+import { RefusedError } from '../cli/refused-error';
 import { createImpClient } from '../config/create-imp-client';
 import { parseReverse } from '../parse/parse-reverse';
 import { buildStubListenAgent } from '../test-utils/build-stub-listen-agent';
@@ -205,7 +206,7 @@ test('it fails the forward when the imp is destroyed while it waits for a wake',
 
   const failure = await forwarding.failed;
 
-  expect(failure).toStrictEqual(new Error('box was destroyed'));
+  expect(failure).toStrictEqual(new RefusedError('NOT_FOUND', 'box was destroyed'));
 });
 
 test('it fails the forward with impd’s refusal of the state watch once its token is gone', async () => {
@@ -434,7 +435,10 @@ test('it fails the forward for good when the agent refuses the listen after a lo
   const failure = await forwarding.failed;
 
   expect(failure).toStrictEqual(
-    new Error('reverse forward to localhost:9000: LISTEN_FAILED: port 9000 is in use in the imp'),
+    new RefusedError(
+      'FORWARD_FAILED',
+      'reverse forward to localhost:9000: LISTEN_FAILED: port 9000 is in use in the imp',
+    ),
   );
 });
 

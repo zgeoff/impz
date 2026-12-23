@@ -36,7 +36,15 @@ test('it keeps all of a logged session past the ring, a sleep and a wake, the ex
   const mib = 1_048_576;
   const tail = 1000;
 
-  await runImp('new', name, '--image', resolveImageName('e2e-bare'), '--memory', '256');
+  await runImp(
+    'create',
+    name,
+    '--image',
+    resolveImageName('e2e-bare'),
+    '--memory',
+    '256',
+    '--human',
+  );
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
 
@@ -83,13 +91,13 @@ test('it keeps all of a logged session past the ring, a sleep and a wake, the ex
 
   writeMetric('session_log_mib_ms', Math.round(performance.now() - opening));
 
-  const read = await runImp('sessions', 'log', name, 'out');
+  const read = await runImp('sessions', 'read-log', name, 'out');
 
   expect(started.log).toStrictEqual({ enabled: true });
   expect(full).toMatchObject({ session: 'out', state: 'live', logStart: 0, bytes: mib });
   expect(read).toBe('x'.repeat(mib));
 
-  await runImp('sleep', name);
+  await runImp('sleep', name, '--human');
   await assertState(name, 'sleeping');
   await runInImp(name, 'touch', '/tmp/go');
 
@@ -103,7 +111,7 @@ test('it keeps all of a logged session past the ring, a sleep and a wake, the ex
     return log;
   });
 
-  const tailRead = await runImp('sessions', 'log', name, 'out', '--from', String(mib));
+  const tailRead = await runImp('sessions', 'read-log', name, 'out', '--from', String(mib));
 
   expect(ended).toMatchObject({
     logStart: 0,
@@ -115,11 +123,11 @@ test('it keeps all of a logged session past the ring, a sleep and a wake, the ex
 
   expect(tailRead).toBe('y'.repeat(tail));
 
-  await runImp('stop', name);
+  await runImp('stop', name, '--human');
 
   const stoppedRead = await runImp(
     'sessions',
-    'log',
+    'read-log',
     name,
     'out',
     started.executionGeneration,
@@ -132,9 +140,9 @@ test('it keeps all of a logged session past the ring, a sleep and a wake, the ex
   expect(stoppedRead).toBe(`${'x'.repeat(mib)}${'y'.repeat(tail)}`);
   expect(stoppedState).toBe('stopped');
 
-  await runImp('start', name);
-  await runImp('checkpoint', name, 'before');
-  await runImp('restore', name, 'before');
+  await runImp('start', name, '--human');
+  await runImp('checkpoints', 'create', name, 'before', '--human');
+  await runImp('checkpoints', 'restore', name, 'before', '--human');
 
   const restored = await requireSessionLog(name, started.executionGeneration);
 

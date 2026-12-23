@@ -98,7 +98,7 @@ These hold for every feature, so keep them here and out of each map. The help ma
   `terminal list` shows it runs already, skip that line: with two sessions running, `terminal type`
   refuses until you pass `--session`.
 - The terminal keeps its screen as evidence, so run nothing in `shell` that prints a secret, such as
-  `impz token new`. The `try-token-grants` action makes and deletes a token for you.
+  `impz tokens create`. The `try-token-grants` action makes and deletes a token for you.
 - On a launch target, `mcp call` signs in as the run's service client, which reaches only imps named
   `wv-mcp-*`. `imps list`, `imps get` and the actions act as an operator with the root token.
 - Name each imp you make `wv-<name>`, or `wv-mcp-<name>` to reach it over MCP. Imps stay for the

@@ -46,7 +46,15 @@ test('it sleeps an idle imp by itself, wakes it intact on a request, and keeps i
 
   const name = `${ctx.prefix}mem`;
 
-  await runImp('new', name, '--image', resolveImageName('e2e-bare'), '--memory', '512');
+  await runImp(
+    'create',
+    name,
+    '--image',
+    resolveImageName('e2e-bare'),
+    '--memory',
+    '512',
+    '--human',
+  );
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
 
@@ -131,26 +139,26 @@ test('it sleeps an idle imp by itself, wakes it intact on a request, and keeps i
     timeoutMs: (config.idleTimeoutS + 15) * 1000,
   });
 
-  await runImp('hold', name, '1m');
+  await runImp('hold', name, '1m', '--human');
 
   const heldFrom = Date.now();
 
   await waitAwakePastIdle(name, heldFrom);
-  await runImp('hold', name, '0');
+  await runImp('hold', name, '0', '--human');
 
   await waitFor(`${name} to sleep`, () => assertState(name, 'sleeping'), {
     timeoutMs: (config.idleTimeoutS + 15) * 1000,
   });
 
   await checkMemoryProof(proof);
-  await runImp('sleep', name);
+  await runImp('sleep', name, '--human');
 
   const slept = await readState(name);
 
   // The time asleep is the contract: a guest clock that froze while asleep
   // would be this far behind after the wake.
   await waitUntilElapsed(5000);
-  await runImp('wake', name);
+  await runImp('wake', name, '--human');
 
   const woken = await readState(name);
 
@@ -162,7 +170,7 @@ test('it sleeps an idle imp by itself, wakes it intact on a request, and keeps i
   expect(woken).toBe('running');
   expect(Math.abs(Number(guestS) - Date.now() / 1000)).toBeLessThan(3);
 
-  await runImp('sleep', name);
+  await runImp('sleep', name, '--human');
 
   const byPort = await readOkBody(sendImpPortRequest(row.slot));
   const wokenByPort = await readState(name);
@@ -176,7 +184,15 @@ test('it keeps what a woken imp wrote through its next sleeps, which write only 
 
   const name = `${ctx.prefix}diff`;
 
-  await runImp('new', name, '--image', resolveImageName('e2e-bare'), '--memory', '512');
+  await runImp(
+    'create',
+    name,
+    '--image',
+    resolveImageName('e2e-bare'),
+    '--memory',
+    '512',
+    '--human',
+  );
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
 
@@ -184,8 +200,8 @@ test('it keeps what a woken imp wrote through its next sleeps, which write only 
 
   const proof = await startMemoryProof(name);
 
-  await runImp('sleep', name);
-  await runImp('wake', name);
+  await runImp('sleep', name, '--human');
+  await runImp('wake', name, '--human');
 
   const written = await runShellInImp(
     name,
@@ -195,13 +211,13 @@ test('it keeps what a woken imp wrote through its next sleeps, which write only 
 
   const secondFrom = new Date();
 
-  await runImp('sleep', name);
+  await runImp('sleep', name, '--human');
 
   const secondLog = await readImpdLogSince(secondFrom);
 
   const second = findAsleepLine(secondLog, name);
 
-  await runImp('wake', name);
+  await runImp('wake', name, '--human');
 
   const afterSecond = await runShellInImp(name, 'sha256sum /run/dirty/blob');
 
@@ -210,13 +226,13 @@ test('it keeps what a woken imp wrote through its next sleeps, which write only 
 
   const thirdFrom = new Date();
 
-  await runImp('sleep', name);
+  await runImp('sleep', name, '--human');
 
   const thirdLog = await readImpdLogSince(thirdFrom);
 
   const third = findAsleepLine(thirdLog, name);
 
-  await runImp('wake', name);
+  await runImp('wake', name, '--human');
 
   const afterThird = await runShellInImp(name, 'sha256sum /run/dirty/blob && cat /run/dirty/note');
 
@@ -237,7 +253,15 @@ test('it gives memory the guest frees back to the host', async () => {
 
   const name = `${ctx.prefix}free`;
 
-  await runImp('new', name, '--image', resolveImageName('e2e-bare'), '--memory', '512');
+  await runImp(
+    'create',
+    name,
+    '--image',
+    resolveImageName('e2e-bare'),
+    '--memory',
+    '512',
+    '--human',
+  );
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
 
@@ -296,14 +320,22 @@ test('it loses what only memory held on a cold boot', async () => {
 
   const name = `${ctx.prefix}cold`;
 
-  await runImp('new', name, '--image', resolveImageName('e2e-bare'), '--memory', '256');
+  await runImp(
+    'create',
+    name,
+    '--image',
+    resolveImageName('e2e-bare'),
+    '--memory',
+    '256',
+    '--human',
+  );
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
 
   await waitForExec(name);
   await startMemoryProof(name);
-  await runImp('stop', name);
-  await runImp('start', name);
+  await runImp('stop', name, '--human');
+  await runImp('start', name, '--human');
 
   const token = await runShellInImp(name, 'cat /run/proof/index.html 2>/dev/null || echo none');
 

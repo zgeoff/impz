@@ -59,7 +59,15 @@ test('it lists the laptop key over ssh -A, from a socket only the image user own
 
   const name = `${ctx.prefix}list`;
 
-  await runImp('new', name, '--image', resolveImageName('e2e-git'), '--memory', '256');
+  await runImp(
+    'create',
+    name,
+    '--image',
+    resolveImageName('e2e-git'),
+    '--memory',
+    '256',
+    '--human',
+  );
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
 
@@ -96,7 +104,15 @@ test('it signs a git push from the imp with the laptop agent', async () => {
   const knownHost = `[${gateway}]:${String(git.port)} ${git.hostKey}`;
   const remote = `ssh://git@${gateway}:${String(git.port)}/repo.git`;
 
-  await runImp('new', name, '--image', resolveImageName('e2e-git'), '--memory', '256');
+  await runImp(
+    'create',
+    name,
+    '--image',
+    resolveImageName('e2e-git'),
+    '--memory',
+    '256',
+    '--human',
+  );
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
 
@@ -133,7 +149,15 @@ test('it lets only the image user and root reach the forwarded socket', async ()
 
   const name = `${ctx.prefix}perm`;
 
-  await runImp('new', name, '--image', resolveImageName('e2e-git'), '--memory', '256');
+  await runImp(
+    'create',
+    name,
+    '--image',
+    resolveImageName('e2e-git'),
+    '--memory',
+    '256',
+    '--human',
+  );
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
 
@@ -165,7 +189,15 @@ test("it carries a unix socket forward to the image user's sockets, not root's",
 
   const name = `${ctx.prefix}unix`;
 
-  await runImp('new', name, '--image', resolveImageName('e2e-git'), '--memory', '256');
+  await runImp(
+    'create',
+    name,
+    '--image',
+    resolveImageName('e2e-git'),
+    '--memory',
+    '256',
+    '--human',
+  );
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
 
@@ -230,7 +262,15 @@ test('it fails ssh-add in the imp at once when the agent on this machine is gone
   const name = `${ctx.prefix}gone`;
   const control = join(ctx.sockets, 'control');
 
-  await runImp('new', name, '--image', resolveImageName('e2e-git'), '--memory', '256');
+  await runImp(
+    'create',
+    name,
+    '--image',
+    resolveImageName('e2e-git'),
+    '--memory',
+    '256',
+    '--human',
+  );
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
 
@@ -281,7 +321,15 @@ test('it removes the socket when the connection ends', async () => {
 
   const name = `${ctx.prefix}end`;
 
-  await runImp('new', name, '--image', resolveImageName('e2e-git'), '--memory', '256');
+  await runImp(
+    'create',
+    name,
+    '--image',
+    resolveImageName('e2e-git'),
+    '--memory',
+    '256',
+    '--human',
+  );
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
 
@@ -306,7 +354,15 @@ test('it ends the socket on a forced sleep, and listens again for the next sessi
   const env = { SSH_AUTH_SOCK: ctx.laptop.socket };
   const muxArgs = [...ctx.ssh.configArgs, '-A', '-S', control, `${name}@${SSH_HOST}`];
 
-  await runImp('new', name, '--image', resolveImageName('e2e-git'), '--memory', '256');
+  await runImp(
+    'create',
+    name,
+    '--image',
+    resolveImageName('e2e-git'),
+    '--memory',
+    '256',
+    '--human',
+  );
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
 
@@ -327,7 +383,7 @@ test('it ends the socket on a forced sleep, and listens again for the next sessi
 
   const first = before.stdout.trim();
 
-  await runImp('sleep', name);
+  await runImp('sleep', name, '--human');
 
   const after = await runCommand(['ssh', ...muxArgs, 'echo "$SSH_AUTH_SOCK"; ssh-add -l'], {
     env,
@@ -351,7 +407,15 @@ test('it ends the socket on a restart of the container inside, and listens again
   const env = { SSH_AUTH_SOCK: ctx.laptop.socket };
   const muxArgs = [...ctx.ssh.configArgs, '-A', '-S', control, `${name}@${SSH_HOST}`];
 
-  await runImp('new', name, '--image', resolveImageName('e2e-git'), '--memory', '256');
+  await runImp(
+    'create',
+    name,
+    '--image',
+    resolveImageName('e2e-git'),
+    '--memory',
+    '256',
+    '--human',
+  );
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
 
@@ -402,7 +466,15 @@ test('it never lets the key reach the imp: not its disk, not its slept memory', 
 
   const name = `${ctx.prefix}key`;
 
-  await runImp('new', name, '--image', resolveImageName('e2e-git'), '--memory', '256');
+  await runImp(
+    'create',
+    name,
+    '--image',
+    resolveImageName('e2e-git'),
+    '--memory',
+    '256',
+    '--human',
+  );
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
 
@@ -429,7 +501,7 @@ test('it never lets the key reach the imp: not its disk, not its slept memory', 
 
   const patterns = readKeyPatterns(ctx.laptop.keyPath);
 
-  await runImp('sleep', name);
+  await runImp('sleep', name, '--human');
 
   const info = await readInfo();
   const memoryPath = await readSleepMemoryPath(name);

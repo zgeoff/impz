@@ -2,16 +2,12 @@ import { expect, onTestFinished, test } from 'bun:test';
 import { faker } from '@faker-js/faker';
 import { createImpClient } from '@impz/client';
 import {
-  buildImagePaths,
   buildMockGithubAppKey,
-  buildMockNewImage,
-  createImage,
   createStubBrokerTokenEndpoint,
   createStubGithubAppEndpoint,
   startStubImpdRelease,
 } from '@impz/daemon/test-utils';
 import { network } from '@impz/shared/test-utils/network';
-import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { HttpResponse, http } from 'msw';
 import { runCLIInProcess } from '../test-utils/run-cli-in-process';
@@ -41,13 +37,13 @@ async function setupTest() {
 
 test('it refuses a secret value given as a flag, which only stdin may carry', async () => {
   const result = await runCLIInProcess({
-    args: ['secret', 'add', 'gh', '--kind', 'github', '--value', 'ghp_x'],
+    args: ['secrets', 'add', 'gh', '--kind', 'github', '--value', 'ghp_x', '--human'],
     env: { IMP_URL: 'http://127.0.0.1:1' },
   });
 
   expect(result).toStrictEqual({
     stdout: '',
-    stderr: 'impz: unknown flag --value for secret add (see --help)\n',
+    stderr: 'impz: unknown flag --value for secrets add (see --help)\n',
     code: 2,
   });
 });
@@ -213,31 +209,18 @@ test.each([
   ],
 ])('it refuses %s before it asks for a value', async (_case, flags, message) => {
   const result = await runCLIInProcess({
-    args: ['secret', 'add', 'api', ...flags],
+    args: ['secrets', 'add', 'api', ...flags, '--human'],
     env: { IMP_URL: 'http://127.0.0.1:1' },
   });
 
   expect(result).toStrictEqual({ stdout: '', stderr: `${message}\n`, code: 2 });
 });
 
-test('it refuses an audit limit outside 1 to 1000', async () => {
-  const result = await runCLIInProcess({
-    args: ['audit', '--limit', '0'],
-    env: { IMP_URL: 'http://127.0.0.1:1' },
-  });
-
-  expect(result).toStrictEqual({
-    stdout: '',
-    stderr: 'impz: --limit must be at least 1, not 0\n',
-    code: 2,
-  });
-});
-
 test.each([
-  [['secret', 'add', 'gh', '--kind', 'github', '--rebind'], 'impz: --rebind needs --replace\n'],
+  [['secrets', 'add', 'gh', '--kind', 'github', '--rebind'], 'impz: --rebind needs --replace\n'],
   [
     [
-      'secret',
+      'secrets',
       'add',
       'op-connect',
       '--kind',
@@ -251,7 +234,7 @@ test.each([
   ],
   [
     [
-      'secret',
+      'secrets',
       'add',
       'gh',
       '--kind',
@@ -265,7 +248,7 @@ test.each([
   ],
   [
     [
-      'secret',
+      'secrets',
       'add',
       'op-connect',
       '--kind',
@@ -279,7 +262,7 @@ test.each([
   ],
 ])('it refuses %p before any call to impd', async (args, stderr) => {
   const result = await runCLIInProcess({
-    args,
+    args: [...args, '--human'],
     env: { IMP_URL: 'http://127.0.0.1:1', IMP_TOKEN: 'root-token' },
     stdin: 'fake-secret-value\n',
   });
@@ -289,18 +272,18 @@ test.each([
 
 test.each([
   [
-    ['secret', 'add', 'gh', '--kind', 'github', '--replace'],
+    ['secrets', 'add', 'gh', '--kind', 'github', '--replace'],
     'secretRebind',
     'is older than 0.27.0 and would let --replace change the hosts and keep every grant',
   ],
   [
-    ['secret', 'add', 'gh', '--kind', 'github', '--replace', '--rebind'],
+    ['secrets', 'add', 'gh', '--kind', 'github', '--replace', '--rebind'],
     'secretRebind',
     'is older than 0.27.0 and would let --replace change the hosts and keep every grant',
   ],
   [
     [
-      'secret',
+      'secrets',
       'add',
       'codex',
       '--kind',
@@ -318,13 +301,13 @@ test.each([
     'has no oauth secrets and would refuse the oauth kind',
   ],
   [
-    ['secret', 'add', 'app', '--kind', 'github-app', '--client-id', 'Iv1.fakeclient'],
+    ['secrets', 'add', 'app', '--kind', 'github-app', '--client-id', 'Iv1.fakeclient'],
     'githubAppSecrets',
     'has no github-app secrets and would refuse the github-app kind',
   ],
   [
     [
-      'secret',
+      'secrets',
       'add',
       'app',
       '--kind',
@@ -338,18 +321,13 @@ test.each([
     'is older than 9.0.0 and would drop --permissions unread and let each token have every permission',
   ],
   [
-    ['grant', 'dev', 'app', '--repos', 'octo-org/widgets'],
-    'grantScopes',
-    'is older than 9.0.0 and would grant the whole installation',
-  ],
-  [
-    ['secret', 'refresh', 'codex'],
+    ['secrets', 'refresh', 'codex'],
     'oauthSecrets',
     'has no oauth secrets and would not know the command',
   ],
   [
     [
-      'secret',
+      'secrets',
       'add',
       'op-connect',
       '--kind',
@@ -363,23 +341,23 @@ test.each([
     'has no secret upstreams and would send the credential to the host itself',
   ],
   [
-    ['secret', 'add', 'tasks', '--kind', 'static', '--hosts', 'tasks.imp.internal', '--identity'],
+    ['secrets', 'add', 'tasks', '--kind', 'static', '--hosts', 'tasks.imp.internal', '--identity'],
     'secretIdentity',
     'has no identity issuer, or is older than identity tokens and would send the service no token that names the imp',
   ],
   [
-    ['secret', 'add', 'gh', '--preset', 'github'],
+    ['secrets', 'add', 'gh', '--preset', 'github'],
     'secretPresets',
     'has no static secrets or presets and would refuse a preset or a static secret, and drop --env unread',
   ],
   [
-    ['secret', 'add', 'api', '--kind', 'static', '--hosts', 'api.example.com'],
+    ['secrets', 'add', 'api', '--kind', 'static', '--hosts', 'api.example.com'],
     'secretPresets',
     'has no static secrets or presets and would refuse a preset or a static secret, and drop --env unread',
   ],
   [
     [
-      'secret',
+      'secrets',
       'add',
       'codex',
       '--kind',
@@ -404,7 +382,7 @@ test.each([
     const older = startStubImpdRelease(ctx.stack, ctx.sendRequest, { withoutFeatures: [feature] });
 
     const result = await runCLIInProcess({
-      args,
+      args: [...args, '--human'],
       env: { IMP_URL: older.url, IMP_TOKEN: ctx.rootToken },
       stdin: 'fake-secret-value\n',
     });
@@ -424,7 +402,7 @@ test('it stores no secret that asks for identity on an impd with no issuer', asy
 
   const result = await runCLIInProcess({
     args: [
-      'secret',
+      'secrets',
       'add',
       'tasks',
       '--kind',
@@ -432,6 +410,7 @@ test('it stores no secret that asks for identity on an impd with no issuer', asy
       '--hosts',
       'tasks.imp.internal',
       '--identity',
+      '--human',
     ],
     env: { IMP_URL: ctx.url, IMP_TOKEN: ctx.rootToken },
     stdin: 'fake-secret-value\n',
@@ -454,7 +433,7 @@ test.each([
   ['an old preset kind', ['--kind', 'github', '--identity']],
 ])('it refuses --identity on %s', async (_title, flags) => {
   const result = await runCLIInProcess({
-    args: ['secret', 'add', 'gh', ...flags],
+    args: ['secrets', 'add', 'gh', ...flags, '--human'],
     env: { IMP_URL: 'http://127.0.0.1:1' },
   });
 
@@ -468,7 +447,7 @@ test.each([
 test('it refuses a --header that is imp-identity', async () => {
   const result = await runCLIInProcess({
     args: [
-      'secret',
+      'secrets',
       'add',
       'tasks',
       '--kind',
@@ -477,6 +456,7 @@ test('it refuses a --header that is imp-identity', async () => {
       'tasks.imp.internal',
       '--header',
       'imp-identity',
+      '--human',
     ],
     env: { IMP_URL: 'http://127.0.0.1:1' },
   });
@@ -494,7 +474,7 @@ test('it replaces no secret on an impd from before SystemInfo.features', async (
   const older = startStubImpdRelease(ctx.stack, ctx.sendRequest, { isWithoutFeatureList: true });
 
   const result = await runCLIInProcess({
-    args: ['secret', 'add', 'gh', '--kind', 'github', '--replace'],
+    args: ['secrets', 'add', 'gh', '--kind', 'github', '--replace', '--human'],
     env: { IMP_URL: older.url, IMP_TOKEN: ctx.rootToken },
     stdin: 'fake-secret-value\n',
   });
@@ -511,7 +491,7 @@ test('it replaces no secret when the feature check’s connection drops', async 
   const impd = startStubInfoFaultImpd(ctx.stack, ctx.sendRequest);
 
   const result = await runCLIInProcess({
-    args: ['secret', 'add', 'gh', '--kind', 'github', '--replace'],
+    args: ['secrets', 'add', 'gh', '--kind', 'github', '--replace', '--human'],
     env: { IMP_URL: impd.url, IMP_TOKEN: ctx.rootToken },
     stdin: 'fake-secret-value\n',
   });
@@ -522,7 +502,7 @@ test('it replaces no secret when the feature check’s connection drops', async 
     stderr: expect.stringMatching(
       /^impz: (?:ECONNRESET: )?The socket connection was closed unexpectedly\. For more information, pass `verbose: true` in the second argument to fetch\(\)\n$/v,
     ),
-    code: 1,
+    code: 3,
   });
 
   expect(impd.calls).toStrictEqual(['system/features']);
@@ -534,7 +514,7 @@ test('it replaces a secret on an impd with the feature', async () => {
   await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'fake-old-value' });
 
   const result = await runCLIInProcess({
-    args: ['secret', 'add', 'gh', '--kind', 'github', '--replace'],
+    args: ['secrets', 'add', 'gh', '--kind', 'github', '--replace', '--human'],
     env: { IMP_URL: ctx.url, IMP_TOKEN: ctx.rootToken },
     stdin: 'fake-secret-value\n',
   });
@@ -556,7 +536,7 @@ test('it adds a plain secret without a feature check, even on an impd from befor
   const older = startStubImpdRelease(ctx.stack, ctx.sendRequest, { isWithoutFeatureList: true });
 
   const result = await runCLIInProcess({
-    args: ['secret', 'add', 'gh', '--kind', 'github'],
+    args: ['secrets', 'add', 'gh', '--kind', 'github', '--human'],
     env: { IMP_URL: older.url, IMP_TOKEN: ctx.rootToken },
     stdin: 'fake-secret-value\n',
   });
@@ -577,7 +557,7 @@ test('it says until when an added oauth secret’s access token is valid', async
 
   const result = await runCLIInProcess({
     args: [
-      'secret',
+      'secrets',
       'add',
       'codex',
       '--kind',
@@ -590,6 +570,7 @@ test('it says until when an added oauth secret’s access token is valid', async
       'fake-client',
       '--token-format',
       'json',
+      '--human',
     ],
     env: { IMP_URL: ctx.url, IMP_TOKEN: ctx.rootToken },
     stdin: 'fake-refresh\n',
@@ -623,7 +604,16 @@ test('it adds a github-app secret from a PEM on stdin and says GitHub accepted i
   app.issue('ghs_fake', () => Date.UTC(2030, 0, 1));
 
   const result = await runCLIInProcess({
-    args: ['secret', 'add', 'app', '--kind', 'github-app', '--client-id', 'Iv1.fakeclient'],
+    args: [
+      'secrets',
+      'add',
+      'app',
+      '--kind',
+      'github-app',
+      '--client-id',
+      'Iv1.fakeclient',
+      '--human',
+    ],
     env: { IMP_URL: harness.url, IMP_TOKEN: rootToken },
     stdin: key.privateKeyPem,
   });
@@ -656,7 +646,7 @@ test('it replaces a github-app secret’s key, and rebinds it to another App onl
 
   const rotated = await runCLIInProcess({
     args: [
-      'secret',
+      'secrets',
       'add',
       'app',
       '--kind',
@@ -664,6 +654,7 @@ test('it replaces a github-app secret’s key, and rebinds it to another App onl
       '--client-id',
       'Iv1.fakeclient',
       '--replace',
+      '--human',
     ],
     env: { IMP_URL: ctx.url, IMP_TOKEN: ctx.rootToken },
     stdin: buildMockGithubAppKey().privateKeyPem,
@@ -673,7 +664,7 @@ test('it replaces a github-app secret’s key, and rebinds it to another App onl
 
   const refused = await runCLIInProcess({
     args: [
-      'secret',
+      'secrets',
       'add',
       'app',
       '--kind',
@@ -681,6 +672,7 @@ test('it replaces a github-app secret’s key, and rebinds it to another App onl
       '--client-id',
       'Iv1.otherclient',
       '--replace',
+      '--human',
     ],
     env: { IMP_URL: ctx.url, IMP_TOKEN: ctx.rootToken },
     stdin: key.privateKeyPem,
@@ -691,7 +683,7 @@ test('it replaces a github-app secret’s key, and rebinds it to another App onl
 
   const rebound = await runCLIInProcess({
     args: [
-      'secret',
+      'secrets',
       'add',
       'app',
       '--kind',
@@ -700,6 +692,7 @@ test('it replaces a github-app secret’s key, and rebinds it to another App onl
       'Iv1.otherclient',
       '--replace',
       '--rebind',
+      '--human',
     ],
     env: { IMP_URL: ctx.url, IMP_TOKEN: ctx.rootToken },
     stdin: key.privateKeyPem,
@@ -715,7 +708,16 @@ test('it stores nothing when stdin gives no github-app private key', async () =>
   const ctx = await setupTest();
 
   const result = await runCLIInProcess({
-    args: ['secret', 'add', 'app', '--kind', 'github-app', '--client-id', 'Iv1.fakeclient'],
+    args: [
+      'secrets',
+      'add',
+      'app',
+      '--kind',
+      'github-app',
+      '--client-id',
+      'Iv1.fakeclient',
+      '--human',
+    ],
     env: { IMP_URL: ctx.url, IMP_TOKEN: ctx.rootToken },
     stdin: '\n',
   });
@@ -740,7 +742,7 @@ test('it says why an added oauth secret failed its sign-in', async () => {
 
   const result = await runCLIInProcess({
     args: [
-      'secret',
+      'secrets',
       'add',
       'codex',
       '--kind',
@@ -753,6 +755,7 @@ test('it says why an added oauth secret failed its sign-in', async () => {
       'fake-client',
       '--token-format',
       'json',
+      '--human',
     ],
     env: { IMP_URL: ctx.url, IMP_TOKEN: ctx.rootToken },
     stdin: 'fake-refresh\n',
@@ -793,7 +796,7 @@ test('it prints a refreshed oauth secret that is ready', async () => {
   });
 
   const result = await runCLIInProcess({
-    args: ['secret', 'refresh', 'codex'],
+    args: ['secrets', 'refresh', 'codex', '--human'],
     env: { IMP_URL: ctx.url, IMP_TOKEN: ctx.rootToken },
   });
 
@@ -830,7 +833,7 @@ test('it exits 1 for a refreshed oauth secret that is not ready', async () => {
   });
 
   const result = await runCLIInProcess({
-    args: ['secret', 'refresh', 'codex', '--json'],
+    args: ['secrets', 'refresh', 'codex'],
     env: { IMP_URL: ctx.url, IMP_TOKEN: ctx.rootToken },
   });
 
@@ -856,11 +859,14 @@ test('it exits 1 for a refreshed oauth secret that is not ready', async () => {
     },
   });
 
-  expect(result.stderr).toBe('impz: codex is pending: HTTP 503\n');
+  expect(result.stderr).toBe(
+    '{"error":{"kind":"refused","code":"SECRET_NOT_READY","message":"codex is pending: HTTP 503"}}\n',
+  );
+
   expect(result.code).toBe(1);
 });
 
-test('it shows a state column on secret ls, with a dash for other kinds', async () => {
+test('it shows a state column on secrets list, with a dash for other kinds', async () => {
   const ctx = await setupTest();
 
   network.use(
@@ -884,7 +890,7 @@ test('it shows a state column on secret ls, with a dash for other kinds', async 
   });
 
   const result = await runCLIInProcess({
-    args: ['secret', 'ls'],
+    args: ['secrets', 'list', '--human'],
     env: { IMP_URL: ctx.url, IMP_TOKEN: ctx.rootToken },
   });
 
@@ -905,7 +911,7 @@ test('it sends a secret upstream in the rule to an impd that knows it', async ()
 
   const result = await runCLIInProcess({
     args: [
-      'secret',
+      'secrets',
       'add',
       'op-connect',
       '--kind',
@@ -914,6 +920,7 @@ test('it sends a secret upstream in the rule to an impd that knows it', async ()
       'op-connect.imp.internal',
       '--upstream',
       'http://172.17.0.1:18081',
+      '--human',
     ],
     env: { IMP_URL: ctx.url, IMP_TOKEN: ctx.rootToken },
     stdin: 'fake-token\n',
@@ -947,7 +954,7 @@ test('it stores a preset as a static secret with the preset’s hosts and variab
   const ctx = await setupTest();
 
   const result = await runCLIInProcess({
-    args: ['secret', 'add', 'npm', '--preset', 'npm'],
+    args: ['secrets', 'add', 'npm', '--preset', 'npm', '--human'],
     env: { IMP_URL: ctx.url, IMP_TOKEN: ctx.rootToken },
     stdin: 'fake-token\n',
   });
@@ -973,7 +980,7 @@ test('it stores a secret given an older kind name in the new shape', async () =>
   const ctx = await setupTest();
 
   const result = await runCLIInProcess({
-    args: ['secret', 'add', 'claude', '--kind', 'anthropic'],
+    args: ['secrets', 'add', 'claude', '--kind', 'anthropic', '--human'],
     env: { IMP_URL: ctx.url, IMP_TOKEN: ctx.rootToken },
     stdin: 'fake-token\n',
   });
@@ -1000,7 +1007,7 @@ test('it stores the variables --env names with a static secret', async () => {
 
   const result = await runCLIInProcess({
     args: [
-      'secret',
+      'secrets',
       'add',
       'api',
       '--kind',
@@ -1009,6 +1016,7 @@ test('it stores the variables --env names with a static secret', async () => {
       'api.example.com',
       '--env',
       'EXAMPLE_TOKEN, OTHER_TOKEN',
+      '--human',
     ],
     env: { IMP_URL: ctx.url, IMP_TOKEN: ctx.rootToken },
     stdin: 'fake-token\n',
@@ -1024,7 +1032,7 @@ test('it stores nothing when stdin gives an empty value', async () => {
   const ctx = await setupTest();
 
   const result = await runCLIInProcess({
-    args: ['secret', 'add', 'gh', '--kind', 'github'],
+    args: ['secrets', 'add', 'gh', '--kind', 'github', '--human'],
     env: { IMP_URL: ctx.url, IMP_TOKEN: ctx.rootToken },
     stdin: '\n',
   });
@@ -1040,201 +1048,6 @@ test('it stores nothing when stdin gives an empty value', async () => {
   expect(secrets).toBeEmpty();
 });
 
-test('it lists the refused broker requests as JSON, none on a new impd', async () => {
-  const ctx = await setupTest();
-
-  const result = await runCLIInProcess({
-    args: ['audit', '--kind', 'refused', '--json'],
-    env: { IMP_URL: ctx.url, IMP_TOKEN: ctx.rootToken },
-  });
-
-  expect(result).toStrictEqual({ stdout: '[]\n', stderr: '', code: 0 });
-});
-
-test('it lists no refused broker requests from an impd without them', async () => {
-  const ctx = await setupTest();
-
-  const older = startStubImpdRelease(ctx.stack, ctx.sendRequest, {
-    withoutFeatures: ['brokerRefusals'],
-  });
-
-  const result = await runCLIInProcess({
-    args: ['audit', '--kind', 'refused'],
-    env: { IMP_URL: older.url, IMP_TOKEN: ctx.rootToken },
-  });
-
-  expect(result).toStrictEqual({
-    stdout: '',
-    stderr:
-      'impz: this impd has no audit of refused broker requests and would not know the call; nothing was changed. Upgrade impd, or use an older imp CLI\n',
-    code: 1,
-  });
-
-  expect(older.calls).toStrictEqual(['system/features']);
-});
-
-test('it grants a secret for the methods and paths given', async () => {
-  const ctx = await setupTest();
-
-  const image = buildMockNewImage({ name: 'base', sizeBytes: 6 });
-
-  await Bun.write(buildImagePaths(ctx.dataDir, image.digest).rootfs, 'rootfs');
-
-  await createImage(ctx.db, image);
-  await createReadyImp(ctx.client, { name: 'dev' });
-
-  await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'ghp_value' });
-
-  const result = await runCLIInProcess({
-    args: ['grant', 'dev', 'gh', '--methods', 'GET,HEAD', '--paths', '/repos/*/*/issues,/user'],
-    env: { IMP_URL: ctx.url, IMP_TOKEN: ctx.rootToken },
-  });
-
-  const grants = await ctx.client.grants.details({ name: 'dev' });
-
-  expect(result).toStrictEqual({ stdout: '', stderr: '', code: 0 });
-
-  expect(grants).toStrictEqual([
-    {
-      secret: 'gh',
-      filter: { methods: ['GET', 'HEAD'], paths: ['/repos/*/*/issues', '/user'] },
-      scope: null,
-    },
-  ]);
-});
-
-test('it grants a secret for the whole host without --methods or --paths', async () => {
-  const ctx = await setupTest();
-
-  const image = buildMockNewImage({ name: 'base', sizeBytes: 6 });
-
-  await Bun.write(buildImagePaths(ctx.dataDir, image.digest).rootfs, 'rootfs');
-
-  await createImage(ctx.db, image);
-  await createReadyImp(ctx.client, { name: 'dev' });
-
-  await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'ghp_value' });
-
-  const result = await runCLIInProcess({
-    args: ['grant', 'dev', 'gh'],
-    env: { IMP_URL: ctx.url, IMP_TOKEN: ctx.rootToken },
-  });
-
-  const grants = await ctx.client.grants.details({ name: 'dev' });
-
-  expect(result).toStrictEqual({ stdout: '', stderr: '', code: 0 });
-  expect(grants).toStrictEqual([{ secret: 'gh', filter: null, scope: null }]);
-});
-
-test('it refuses a path pattern that is not one, before it calls impd', async () => {
-  const result = await runCLIInProcess({
-    args: ['grant', 'dev', 'gh', '--paths', '/v1/**/x'],
-    env: { IMP_URL: 'http://127.0.0.1:1' },
-  });
-
-  expect(result).toStrictEqual({
-    stdout: '',
-    stderr:
-      'impz: --paths: must be a path such as /v1/messages, with * for one segment and a last /** for the rest\n',
-    code: 2,
-  });
-});
-
-test('it makes no filtered grant on an impd from before grant filters', async () => {
-  const ctx = await setupTest();
-
-  const older = startStubImpdRelease(ctx.stack, ctx.sendRequest, {
-    withoutFeatures: ['grantFilters'],
-  });
-
-  const result = await runCLIInProcess({
-    args: ['grant', 'dev', 'gh', '--methods', 'GET'],
-    env: { IMP_URL: older.url, IMP_TOKEN: ctx.rootToken },
-  });
-
-  expect(result).toStrictEqual({
-    stdout: '',
-    stderr:
-      'impz: this impd has no grant filters and would grant the whole host; nothing was changed. Upgrade impd, or use an older imp CLI\n',
-    code: 1,
-  });
-
-  expect(older.calls).toStrictEqual(['system/features']);
-});
-
-test('it lists no grant with its repos on an impd from before grant scopes', async () => {
-  const ctx = await setupTest();
-
-  const older = startStubImpdRelease(ctx.stack, ctx.sendRequest, {
-    withoutFeatures: ['grantScopes'],
-  });
-
-  const result = await runCLIInProcess({
-    args: ['grants', 'dev', '--filters'],
-    env: { IMP_URL: older.url, IMP_TOKEN: ctx.rootToken },
-  });
-
-  expect(result).toStrictEqual({
-    stdout: '',
-    stderr:
-      'impz: this impd is older than 9.0.0 and would not show which repos each grant covers; nothing was changed. Upgrade impd, or use an older imp CLI\n',
-    code: 1,
-  });
-
-  expect(older.calls).toStrictEqual(['system/features']);
-});
-
-test('it lists each grant with the methods and paths it covers', async () => {
-  const ctx = await setupTest();
-
-  const image = buildMockNewImage({ name: 'base', sizeBytes: 6 });
-
-  await Bun.write(buildImagePaths(ctx.dataDir, image.digest).rootfs, 'rootfs');
-
-  await createImage(ctx.db, image);
-  await createReadyImp(ctx.client, { name: 'dev' });
-
-  await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'ghp_value' });
-  await ctx.client.secrets.add({ name: 'npm', kind: 'npm', value: 'npm_value' });
-
-  await ctx.client.grants.add({
-    name: 'dev',
-    secret: 'gh',
-    filter: { methods: ['GET'], paths: ['/repos/**'] },
-  });
-
-  await ctx.client.grants.add({ name: 'dev', secret: 'npm' });
-
-  const result = await runCLIInProcess({
-    args: ['grants', 'dev', '--filters'],
-    env: { IMP_URL: ctx.url, IMP_TOKEN: ctx.rootToken },
-  });
-
-  expect(result).toStrictEqual({
-    stdout: [
-      'SECRET  METHODS  PATHS      REPOS',
-      'gh      GET      /repos/**  -',
-      'npm     *        *          -',
-      '',
-    ].join('\n'),
-    stderr: '',
-    code: 0,
-  });
-});
-
-test('it refuses an audit kind other than broker, refused or api', async () => {
-  const result = await runCLIInProcess({
-    args: ['audit', '--kind', 'tokens'],
-    env: { IMP_URL: 'http://127.0.0.1:1' },
-  });
-
-  expect(result).toStrictEqual({
-    stdout: '',
-    stderr: 'impz: --kind must be one of broker, refused, api\n',
-    code: 2,
-  });
-});
-
 test('it adds a github-app secret with its permissions and lists them', async () => {
   const ctx = await setupTest();
 
@@ -1245,7 +1058,7 @@ test('it adds a github-app secret with its permissions and lists them', async ()
 
   const added = await runCLIInProcess({
     args: [
-      'secret',
+      'secrets',
       'add',
       'build',
       '--kind',
@@ -1254,13 +1067,14 @@ test('it adds a github-app secret with its permissions and lists them', async ()
       'Iv1.fakeclient',
       '--permissions',
       'contents=write,pull_requests=write',
+      '--human',
     ],
     env: { IMP_URL: ctx.url, IMP_TOKEN: ctx.rootToken },
     stdin: buildMockGithubAppKey().privateKeyPem,
   });
 
   const listed = await runCLIInProcess({
-    args: ['secret', 'ls', '--json'],
+    args: ['secrets', 'list'],
     env: { IMP_URL: ctx.url, IMP_TOKEN: ctx.rootToken },
   });
 
@@ -1288,7 +1102,7 @@ test('it refuses a github-app secret whose test fails, with GitHub’s status an
 
   const result = await runCLIInProcess({
     args: [
-      'secret',
+      'secrets',
       'add',
       'build',
       '--kind',
@@ -1297,6 +1111,7 @@ test('it refuses a github-app secret whose test fails, with GitHub’s status an
       'Iv1.fakeclient',
       '--permissions',
       'actions=write',
+      '--human',
     ],
     env: { IMP_URL: ctx.url, IMP_TOKEN: ctx.rootToken },
     stdin: buildMockGithubAppKey().privateKeyPem,
@@ -1318,7 +1133,7 @@ test.each([
 
   const result = await runCLIInProcess({
     args: [
-      'secret',
+      'secrets',
       'add',
       'build',
       '--kind',
@@ -1327,6 +1142,7 @@ test.each([
       'Iv1.fakeclient',
       '--permissions',
       flag,
+      '--human',
     ],
     env: { IMP_URL: ctx.url, IMP_TOKEN: ctx.rootToken },
     stdin: buildMockGithubAppKey().privateKeyPem,
@@ -1353,7 +1169,7 @@ test('it exits 1 for a refreshed github-app secret whose test fails, and shows t
   app.refuseApp(404);
 
   const result = await runCLIInProcess({
-    args: ['secret', 'refresh', 'app'],
+    args: ['secrets', 'refresh', 'app', '--human'],
     env: { IMP_URL: ctx.url, IMP_TOKEN: ctx.rootToken },
   });
 
@@ -1362,273 +1178,46 @@ test('it exits 1 for a refreshed github-app secret whose test fails, and shows t
   expect(result.stderr).toInclude('app is failed: HTTP 404 from GitHub');
 });
 
-test('it grants a github-app secret for the repos given, and shows them in the grants', async () => {
+test('it prints the secret it adds as one line of JSON', async () => {
   const ctx = await setupTest();
-
-  const env = { IMP_URL: ctx.url, IMP_TOKEN: ctx.rootToken };
-  const image = buildMockNewImage({ name: 'base', sizeBytes: 6 });
-
-  await Bun.write(buildImagePaths(ctx.dataDir, image.digest).rootfs, 'rootfs');
-
-  await createImage(ctx.db, image);
-  await createReadyImp(ctx.client, { name: 'dev' });
-
-  await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'ghp_value' });
-
-  const app = createStubGithubAppEndpoint();
-
-  network.use(...app.handlers);
-  app.issue('ghs_fake', () => Date.now() + 3_600_000);
-
-  await ctx.client.secrets.add({
-    name: 'app',
-    kind: 'github-app',
-    value: buildMockGithubAppKey().privateKeyPem,
-    githubApp: { clientId: 'Iv1.fakeclient' },
-  });
-
-  const granted = await runCLIInProcess({
-    args: ['grant', 'dev', 'app', '--repos', 'octo-org/widgets,octo-org/gadgets'],
-    env,
-  });
-
-  const shown = await runCLIInProcess({ args: ['grants', 'dev', '--filters'], env });
-
-  expect(granted).toStrictEqual({ stdout: '', stderr: '', code: 0 });
-
-  expect(shown).toStrictEqual({
-    stdout: [
-      'SECRET  METHODS  PATHS  REPOS',
-      'app     *        *      octo-org/widgets,octo-org/gadgets',
-      '',
-    ].join('\n'),
-    stderr: '',
-    code: 0,
-  });
-});
-
-test('it grants a github-app secret for every repo of an owner with --repos owner:all', async () => {
-  const ctx = await setupTest();
-
-  const env = { IMP_URL: ctx.url, IMP_TOKEN: ctx.rootToken };
-  const image = buildMockNewImage({ name: 'base', sizeBytes: 6 });
-
-  await Bun.write(buildImagePaths(ctx.dataDir, image.digest).rootfs, 'rootfs');
-
-  await createImage(ctx.db, image);
-  await createReadyImp(ctx.client, { name: 'dev' });
-
-  await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'ghp_value' });
-
-  const app = createStubGithubAppEndpoint();
-
-  network.use(...app.handlers);
-  app.issue('ghs_fake', () => Date.now() + 3_600_000);
-
-  await ctx.client.secrets.add({
-    name: 'app',
-    kind: 'github-app',
-    value: buildMockGithubAppKey().privateKeyPem,
-    githubApp: { clientId: 'Iv1.fakeclient' },
-  });
 
   const result = await runCLIInProcess({
-    args: ['grant', 'dev', 'app', '--repos', 'octo-org:all'],
-    env,
+    args: ['secrets', 'add', 'gh', '--kind', 'github'],
+    env: { IMP_URL: ctx.url, IMP_TOKEN: ctx.rootToken },
+    stdin: 'fake-secret-value\n',
   });
 
-  expect(result).toStrictEqual({ stdout: '', stderr: '', code: 0 });
+  const printed: unknown = JSON.parse(result.stdout);
 
-  const grants = await ctx.client.grants.details({ name: 'dev' });
-
-  expect(grants).toStrictEqual([
-    {
-      secret: 'app',
-      filter: null,
-      scope: { kind: 'github-app', owner: 'octo-org', repositories: 'all' },
+  expect({ printed, stderr: result.stderr, code: result.code }).toStrictEqual({
+    printed: {
+      name: 'gh',
+      kind: 'static',
+      rules: [
+        { host: 'github.com', header: 'authorization', scheme: 'basic', user: 'x-access-token' },
+        { host: 'api.github.com', header: 'authorization', scheme: 'bearer' },
+        { host: 'uploads.github.com', header: 'authorization', scheme: 'bearer' },
+      ],
+      env: ['GH_TOKEN', 'GITHUB_TOKEN'],
+      imps: [],
+      createdAt: expect.any(String),
+      generation: expect.any(String),
+      droppedGrants: 0,
     },
-  ]);
-});
-
-test('it lists each grant with its repos', async () => {
-  const ctx = await setupTest();
-
-  const image = buildMockNewImage({ name: 'base', sizeBytes: 6 });
-
-  await Bun.write(buildImagePaths(ctx.dataDir, image.digest).rootfs, 'rootfs');
-
-  await createImage(ctx.db, image);
-  await createReadyImp(ctx.client, { name: 'dev' });
-
-  await ctx.client.secrets.add({ name: 'npm', kind: 'npm', value: 'npm_value' });
-
-  const app = createStubGithubAppEndpoint();
-
-  network.use(...app.handlers);
-  app.issue('ghs_fake', () => Date.now() + 3_600_000);
-
-  await ctx.client.secrets.add({
-    name: 'app',
-    kind: 'github-app',
-    value: buildMockGithubAppKey().privateKeyPem,
-    githubApp: { clientId: 'Iv1.fakeclient' },
-  });
-
-  await ctx.client.grants.add({
-    name: 'dev',
-    secret: 'app',
-    scope: { kind: 'github-app', owner: 'octo-org', repositories: ['widgets', 'gadgets'] },
-  });
-
-  await ctx.client.grants.add({ name: 'dev', secret: 'npm' });
-
-  const result = await runCLIInProcess({
-    args: ['grants', 'dev'],
-    env: { IMP_URL: ctx.url, IMP_TOKEN: ctx.rootToken },
-  });
-
-  expect(result).toStrictEqual({
-    stdout: ['SECRET  REPOS', 'app     octo-org/widgets,octo-org/gadgets', 'npm     -', ''].join(
-      '\n',
-    ),
     stderr: '',
     code: 0,
   });
 });
 
-test('it lists each grant by name alone on an impd from before grant scopes', async () => {
+test('it prints an empty object when it removes a secret', async () => {
   const ctx = await setupTest();
 
-  const image = buildMockNewImage({ name: 'base', sizeBytes: 6 });
-
-  await Bun.write(buildImagePaths(ctx.dataDir, image.digest).rootfs, 'rootfs');
-
-  await createImage(ctx.db, image);
-  await createReadyImp(ctx.client, { name: 'dev' });
-
-  await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'ghp_value' });
-  await ctx.client.grants.add({ name: 'dev', secret: 'gh' });
-
-  const older = startStubImpdRelease(ctx.stack, ctx.sendRequest, {
-    withoutFeatures: ['grantScopes'],
-  });
+  await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'fake-secret-value' });
 
   const result = await runCLIInProcess({
-    args: ['grants', 'dev'],
-    env: { IMP_URL: older.url, IMP_TOKEN: ctx.rootToken },
-  });
-
-  expect(result).toStrictEqual({ stdout: 'gh\n', stderr: '', code: 0 });
-  expect(older.calls).toStrictEqual(['system/features', 'grants/list']);
-});
-
-test('it prints each grant with its filter and scope with --json', async () => {
-  const ctx = await setupTest();
-
-  const image = buildMockNewImage({ name: 'base', sizeBytes: 6 });
-
-  await Bun.write(buildImagePaths(ctx.dataDir, image.digest).rootfs, 'rootfs');
-
-  await createImage(ctx.db, image);
-  await createReadyImp(ctx.client, { name: 'dev' });
-
-  await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'ghp_value' });
-  await ctx.client.grants.add({ name: 'dev', secret: 'gh' });
-
-  const result = await runCLIInProcess({
-    args: ['grants', 'dev', '--json'],
+    args: ['secrets', 'remove', 'gh'],
     env: { IMP_URL: ctx.url, IMP_TOKEN: ctx.rootToken },
   });
 
-  const stdout: unknown = JSON.parse(result.stdout);
-
-  expect({ ...result, stdout }).toStrictEqual({
-    stdout: [{ secret: 'gh', filter: null, scope: null }],
-    stderr: '',
-    code: 0,
-  });
-});
-
-test('it refuses a github-app grant without --repos and says to pass it', async () => {
-  const ctx = await setupTest();
-
-  const env = { IMP_URL: ctx.url, IMP_TOKEN: ctx.rootToken };
-  const image = buildMockNewImage({ name: 'base', sizeBytes: 6 });
-
-  await Bun.write(buildImagePaths(ctx.dataDir, image.digest).rootfs, 'rootfs');
-
-  await createImage(ctx.db, image);
-  await createReadyImp(ctx.client, { name: 'dev' });
-
-  await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'ghp_value' });
-
-  const app = createStubGithubAppEndpoint();
-
-  network.use(...app.handlers);
-  app.issue('ghs_fake', () => Date.now() + 3_600_000);
-
-  await ctx.client.secrets.add({
-    name: 'app',
-    kind: 'github-app',
-    value: buildMockGithubAppKey().privateKeyPem,
-    githubApp: { clientId: 'Iv1.fakeclient' },
-  });
-
-  const result = await runCLIInProcess({ args: ['grant', 'dev', 'app'], env });
-
-  expect(result.code).toBe(1);
-  expect(result.stderr).toContain('--repos');
-});
-
-test.each([
-  ['a bare name', 'widgets', 'takes owner/name pairs'],
-  ['two owners', 'octo-org/widgets,gizmo-co/gadgets', 'names repos of one owner'],
-  [
-    'an owner that is not a login',
-    'octo.org/widgets',
-    'must be a GitHub user or organization login',
-  ],
-])('it refuses --repos with %s before it calls impd', async (_name, repos, message) => {
-  const result = await runCLIInProcess({
-    args: ['grant', 'dev', 'app', '--repos', repos],
-    env: { IMP_URL: 'http://127.0.0.1:1' },
-  });
-
-  expect(result.code).toBe(2);
-  expect(result.stderr).toContain(message);
-});
-
-test('it refuses --repos on a secret of another kind', async () => {
-  const ctx = await setupTest();
-
-  const env = { IMP_URL: ctx.url, IMP_TOKEN: ctx.rootToken };
-  const image = buildMockNewImage({ name: 'base', sizeBytes: 6 });
-
-  await Bun.write(buildImagePaths(ctx.dataDir, image.digest).rootfs, 'rootfs');
-
-  await createImage(ctx.db, image);
-  await createReadyImp(ctx.client, { name: 'dev' });
-
-  await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'ghp_value' });
-
-  const app = createStubGithubAppEndpoint();
-
-  network.use(...app.handlers);
-  app.issue('ghs_fake', () => Date.now() + 3_600_000);
-
-  await ctx.client.secrets.add({
-    name: 'app',
-    kind: 'github-app',
-    value: buildMockGithubAppKey().privateKeyPem,
-    githubApp: { clientId: 'Iv1.fakeclient' },
-  });
-
-  const result = await runCLIInProcess({
-    args: ['grant', 'dev', 'gh', '--repos', 'octo-org/widgets'],
-    env,
-  });
-
-  expect(result.code).toBe(1);
-  expect(result.stderr).toContain('github-app');
-  expect(result.stderr).toContain('github');
+  expect(result).toStrictEqual({ stdout: '{}\n', stderr: '', code: 0 });
 });

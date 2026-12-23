@@ -12,7 +12,7 @@ export async function setupDefaultImage(
 
     if (!(await probeDefaultImageName(config, images))) {
       getImpdLogger('image').warning(
-        'no image named {defaultImage} (IMP_DEFAULT_IMAGE); impz new uses ubuntu until `impz image add <ref> --name {defaultImage}` adds it',
+        'no image named {defaultImage} (IMP_DEFAULT_IMAGE); impz create uses ubuntu until `impz images add <ref> --name {defaultImage}` adds it',
         { defaultImage: config.defaultImage },
       );
     }

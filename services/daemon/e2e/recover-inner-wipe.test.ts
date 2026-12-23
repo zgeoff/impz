@@ -34,14 +34,14 @@ test('it keeps the agent answering after rm -rf / inside, and a checkpoint resto
 
   const name = `${ctx.prefix}rmrf`;
 
-  await runImp('new', name, '--image', resolveImageName('e2e-tiny'));
+  await runImp('create', name, '--image', resolveImageName('e2e-tiny'), '--human');
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
 
   await waitForExec(name);
   await holdImp(name);
   await writeGuestFile(name, '/root/marker', 'kept');
-  await runImp('checkpoint', name);
+  await runImp('checkpoints', 'create', name, '--human');
 
   const [checkpoint] = await listCheckpoints(name);
 
@@ -80,7 +80,7 @@ test('it keeps the agent answering after rm -rf / inside, and a checkpoint resto
   expect(left.split('\n')).not.toContain('etc');
   expect(events).toContain('populated');
 
-  await runImp('restore', name, checkpoint.id);
+  await runImp('checkpoints', 'restore', name, checkpoint.id, '--human');
   await waitForExec(name);
 
   const marker = await readGuestFile(name, '/root/marker');
@@ -93,19 +93,19 @@ test('it still stops and removes an imp whose disk was wiped', async () => {
 
   const name = `${ctx.prefix}gone`;
 
-  await runImp('new', name, '--image', resolveImageName('e2e-tiny'));
+  await runImp('create', name, '--image', resolveImageName('e2e-tiny'), '--human');
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
 
   await waitForExec(name);
   await tryImp(['exec', name, '--', 'sh', '-c', 'rm -rf /* 2>/dev/null']);
-  await runImp('stop', name);
+  await runImp('stop', name, '--human');
 
   const state = await readState(name);
 
   expect(state).toBe('stopped');
 
-  const removed = await tryImp(['rm', name]);
+  const removed = await tryImp(['remove', name, '--human']);
 
   expect(removed.exitCode, removed.stderr).toBe(0);
 });

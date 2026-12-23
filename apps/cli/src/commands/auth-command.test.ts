@@ -22,7 +22,7 @@ async function setupTest() {
 
   const run = (...args: string[]) =>
     runCLIInProcess({
-      args: ['oauth', ...args],
+      args: ['auth', ...args],
       env: { IMP_URL: harness.url, IMP_TOKEN: rootToken },
     });
 
@@ -35,7 +35,7 @@ async function setupTest() {
 
 test('it prints an enrollment token and the page to enter it on', async () => {
   const ctx = await setupTest();
-  const result = await ctx.run('passkey', 'enroll');
+  const result = await ctx.run('passkey', 'enroll', '--human');
 
   expect(result).toStrictEqual({
     stdout: expect.stringMatching(
@@ -48,7 +48,7 @@ test('it prints an enrollment token and the page to enter it on', async () => {
 
 test('it lists no passkey before one is enrolled', async () => {
   const ctx = await setupTest();
-  const result = await ctx.run('passkey', 'ls');
+  const result = await ctx.run('passkey', 'list', '--human');
 
   expect(result).toStrictEqual({ stdout: 'ID  CREATED  LAST USED\n', stderr: '', code: 0 });
 });
@@ -58,9 +58,9 @@ test('it resets the passkeys', async () => {
 
   await ctx.run('passkey', 'reset');
 
-  const listed = await ctx.run('passkey', 'ls');
+  const listed = await ctx.run('passkey', 'list');
 
-  expect(listed.stdout).toBe('ID  CREATED  LAST USED\n');
+  expect(listed.stdout).toBe('[]\n');
 });
 
 test.each([
@@ -71,12 +71,12 @@ test.each([
   ],
   [
     'a redirect URI with a fragment',
-    ['client', 'set', 'conn', '--redirect-uri', 'https://client.example/cb#x'],
+    ['client', 'update', 'conn', '--redirect-uri', 'https://client.example/cb#x'],
     'impz: --redirect-uri takes https URLs, or http on a loopback host, with no fragment; not https://client.example/cb#x',
   ],
 ])('it refuses %s before it calls impd', async (_case, args, message) => {
   const result = await runCLIInProcess({
-    args: ['oauth', ...args],
+    args: ['auth', ...args, '--human'],
     env: { IMP_URL: 'http://127.0.0.1:1' },
   });
 
@@ -89,12 +89,12 @@ test('it refuses a client name that two clients hold, and lists their client IDs
   await ctx.addUncleanClient({ clientID: 'impc_tabbed', name: '  Spaced\tOrchard  ' });
   await ctx.addUncleanClient({ clientID: 'impc_spaced', name: 'Spaced Orchard' });
 
-  const result = await ctx.run('client', 'rm', 'Spaced Orchard');
+  const result = await ctx.run('client', 'remove', 'Spaced Orchard');
 
   expect(result).toStrictEqual({
     stdout: '',
     stderr:
-      'impz: CONFLICT: 2 clients are named Spaced Orchard: impc_tabbed, impc_spaced; name one by its client ID\n',
+      '{"error":{"kind":"refused","code":"CONFLICT","message":"2 clients are named Spaced Orchard: impc_tabbed, impc_spaced; name one by its client ID","data":{"kind":"oauth-client","name":"Spaced Orchard"}}}\n',
     code: 1,
   });
 });
@@ -104,9 +104,9 @@ test('it removes a client by its client ID, and keeps the client whose name clea
 
   await ctx.addUncleanClient({ clientID: 'impc_tabbed', name: '  Spaced\tOrchard  ' });
   await ctx.addUncleanClient({ clientID: 'impc_spaced', name: 'Spaced Orchard' });
-  await ctx.run('client', 'rm', 'impc_tabbed');
+  await ctx.run('client', 'remove', 'impc_tabbed');
 
-  const listed = await ctx.run('client', 'ls', '--json');
+  const listed = await ctx.run('client', 'list');
 
   expect(JSON.parse(listed.stdout)).toStrictEqual([
     expect.objectContaining({ clientId: 'impc_spaced', name: 'Spaced Orchard' }),
@@ -121,17 +121,37 @@ test('it replaces the redirect URIs of a client named by its client ID', async (
 
   const result = await ctx.run(
     'client',
-    'set',
+    'update',
     'impc_spaced',
     '--redirect-uri',
     'https://client.example/next',
-    '--json',
   );
 
-  expect(JSON.parse(result.stdout)).toStrictEqual([
+  expect(JSON.parse(result.stdout)).toStrictEqual(
     expect.objectContaining({
       clientId: 'impc_spaced',
       redirectUris: ['https://client.example/next'],
     }),
+  );
+});
+
+test('it prints an enrollment as one line of JSON', async () => {
+  const ctx = await setupTest();
+  const result = await ctx.run('passkey', 'enroll');
+
+  expect(result.stdout.split('\n')).toStrictEqual([
+    expect.stringMatching(/^\{.*"token":.*\}$/v),
+    '',
   ]);
+});
+
+test('it lists the clients as a table with --human', async () => {
+  const ctx = await setupTest();
+
+  await ctx.addUncleanClient({ clientID: 'impc_spaced', name: 'Spaced Orchard' });
+
+  const result = await ctx.run('client', 'list', '--human');
+
+  expect(result.stdout).toInclude('impc_spaced');
+  expect(result.stdout).toStartWith('NAME');
 });

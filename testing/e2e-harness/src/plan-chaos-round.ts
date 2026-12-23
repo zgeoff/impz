@@ -282,8 +282,8 @@ export async function waitForImpd(): Promise<void> {
 
 export async function runChaosStep(step: Readonly<ChaosStep>): Promise<void> {
   if (step.op === 'stop-start') {
-    await tryImp(['stop', step.name]);
-    await tryImp(['start', step.name]);
+    await tryImp(['stop', step.name, '--human']);
+    await tryImp(['start', step.name, '--human']);
 
     return;
   }
@@ -292,7 +292,7 @@ export async function runChaosStep(step: Readonly<ChaosStep>): Promise<void> {
     const [newest] = await listCheckpoints(step.name).catch(() => []);
 
     if (newest !== undefined) {
-      await tryImp(['checkpoint', 'rm', step.name, newest.id]);
+      await tryImp(['checkpoints', 'remove', step.name, newest.id, '--human']);
     }
 
     return;

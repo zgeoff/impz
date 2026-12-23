@@ -437,7 +437,7 @@ export function formatGc(gc: Readonly<StorageGc>): string {
 
   if (kept.length > 0) {
     lines.push(
-      `\nkept ${String(kept.length)} orphans the database does not name; \`impz gc --orphans\` retires them:`,
+      `\nkept ${String(kept.length)} orphans the database does not name; \`impz system gc --orphans\` retires them:`,
       formatTable(
         ['KIND', 'ID', 'LOCATION', 'SIZE', 'CREATED', 'SNAPSHOTS'],
         kept.map((orphan) => [
@@ -521,7 +521,7 @@ function formatGrantList(
 }
 
 // a dash for a secret that takes no scope, and for a grant whose impd sent none; otherwise the
-// scope as `impz grant --repos` takes it
+// scope as `impz grants add --repos` takes it
 function formatScope(scope: ShownGrant['scope']): string {
   if (scope === null || scope === undefined) {
     return '-';

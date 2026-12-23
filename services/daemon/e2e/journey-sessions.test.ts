@@ -28,7 +28,15 @@ test('it keeps a detached console session through an idle sleep, and redraws it 
 
   const name = `${ctx.prefix}idle`;
 
-  await runImp('new', name, '--image', resolveImageName('e2e-bare'), '--memory', '256');
+  await runImp(
+    'create',
+    name,
+    '--image',
+    resolveImageName('e2e-bare'),
+    '--memory',
+    '256',
+    '--human',
+  );
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
 
@@ -50,7 +58,11 @@ test('it keeps a detached console session through an idle sleep, and redraws it 
   const started = await requireSession(name, 'main');
 
   expect(consoleCode).toBe(0);
-  expect(entry.readOutput()).toContain(`detached from session main (impz attach ${name} main)`);
+
+  expect(entry.readOutput()).toContain(
+    `detached from session main (impz sessions attach ${name} main)`,
+  );
+
   expect(started).toMatchObject({ state: 'running', attached: false, cols: 80, rows: 24 });
 
   await waitFor(`${name} to sleep`, () => assertState(name, 'sleeping'), {
@@ -105,7 +117,15 @@ test('it hands a session over to a second attach, and ends the first', async () 
 
   const name = `${ctx.prefix}take`;
 
-  await runImp('new', name, '--image', resolveImageName('e2e-bare'), '--memory', '256');
+  await runImp(
+    'create',
+    name,
+    '--image',
+    resolveImageName('e2e-bare'),
+    '--memory',
+    '256',
+    '--human',
+  );
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
 
@@ -170,7 +190,15 @@ test('it keeps an attached terminal through an imp sleep by attaching again', as
 
   const name = `${ctx.prefix}sleep`;
 
-  await runImp('new', name, '--image', resolveImageName('e2e-bare'), '--memory', '256');
+  await runImp(
+    'create',
+    name,
+    '--image',
+    resolveImageName('e2e-bare'),
+    '--memory',
+    '256',
+    '--human',
+  );
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
 
@@ -188,7 +216,7 @@ test('it keeps an attached terminal through an imp sleep by attaching again', as
 
   const before = await requireSession(name, 'main');
 
-  await runImp('sleep', name);
+  await runImp('sleep', name, '--human');
 
   await terminal.waitForText('attaching again');
 
@@ -213,7 +241,15 @@ test('it keeps the imp awake while a detached session is busy, and lets it sleep
 
   const name = `${ctx.prefix}busy`;
 
-  await runImp('new', name, '--image', resolveImageName('e2e-bare'), '--memory', '256');
+  await runImp(
+    'create',
+    name,
+    '--image',
+    resolveImageName('e2e-bare'),
+    '--memory',
+    '256',
+    '--human',
+  );
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
 
@@ -248,7 +284,7 @@ test('it keeps the imp awake while a detached session is busy, and lets it sleep
   const detached = Date.now();
 
   await waitAwakePastIdle(name, detached);
-  await runImp('sessions', 'kill', name, 'busy');
+  await runImp('sessions', 'kill', name, 'busy', '--human');
 
   const sessions = await listSessions(name);
 

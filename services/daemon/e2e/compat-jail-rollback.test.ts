@@ -30,7 +30,15 @@ test('it wakes a jailed snapshot as root in an impd without the jailer, and that
 
   const name = `${ctx.prefix}roll`;
 
-  await runImp('new', name, '--image', resolveImageName('e2e-bare'), '--memory', '512');
+  await runImp(
+    'create',
+    name,
+    '--image',
+    resolveImageName('e2e-bare'),
+    '--memory',
+    '512',
+    '--human',
+  );
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
 
@@ -41,7 +49,7 @@ test('it wakes a jailed snapshot as root in an impd without the jailer, and that
 
   // In-test, not suite settings: the jail suite's other files need the jailer on.
   await runDevScript('reboot', instance, { IMP_JAILER: 'false' });
-  await runImp('wake', name);
+  await runImp('wake', name, '--human');
   await waitForExec(name);
   await checkMemoryProof(proof);
 
@@ -51,7 +59,7 @@ test('it wakes a jailed snapshot as root in an impd without the jailer, and that
   expect(readStatusField(rolledBack.status, 'Uid').split(/\s+/v)[0]).toBe('0');
 
   await runDevScript('reboot');
-  await runImp('wake', name);
+  await runImp('wake', name, '--human');
   await waitForExec(name);
   await checkMemoryProof(proof);
 

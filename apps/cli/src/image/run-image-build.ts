@@ -74,11 +74,11 @@ export async function runImageBuild(
   const output = { ...options.output, isTTY: options.output.isTTY && !quiet };
 
   const writeWarning = (text: string): void => {
-    options.output.write(`impz image build: ${text}\n`);
+    options.output.write(`impz images build: ${text}\n`);
   };
 
-  const progress = createCopyProgress(output, options.now, 'impz image build');
-  const status = createBuildStatus(output, 'impz image build', quiet);
+  const progress = createCopyProgress(output, options.now, 'impz images build');
+  const status = createBuildStatus(output, 'impz images build', quiet);
 
   const size = await countTarBytes(entries);
 

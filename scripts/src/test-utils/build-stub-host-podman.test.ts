@@ -213,7 +213,7 @@ test('it prints the database copy it is told to, and fails the copy for null', (
     }),
   });
 
-  const command = ['bash', '-c', 'podman exec imp-host impz db copy --json; echo "copy $?"'];
+  const command = ['bash', '-c', 'podman exec imp-host impz system copy-database; echo "copy $?"'];
 
   const outputs = [whole, failed].map((ctx) =>
     Bun.spawnSync(command, {
@@ -241,7 +241,7 @@ test('it lists the awake imps as running, and sleeps each but the sleepless one'
     [
       'bash',
       '-c',
-      'podman exec imp-host impz ls --json; podman exec imp-host impz sleep web; echo "web $?"; ' +
+      'podman exec imp-host impz list; podman exec imp-host impz sleep web; echo "web $?"; ' +
         'podman exec imp-host impz sleep db; echo "db $?"',
     ],
     { env: { PATH: `${ctx.directoryPath}:${process.env['PATH'] ?? ''}` } },
@@ -263,7 +263,7 @@ test('it lists no imps when none are awake', () => {
     }),
   });
 
-  const result = Bun.spawnSync(['podman', 'exec', 'imp-host', 'impz', 'ls', '--json'], {
+  const result = Bun.spawnSync(['podman', 'exec', 'imp-host', 'impz', 'list'], {
     env: { PATH: `${ctx.directoryPath}:${process.env['PATH'] ?? ''}` },
   });
 
@@ -294,7 +294,7 @@ test('it fails impz --version, as an image from before the CLI was impz does, an
   expect(result.stdout.toString()).toBe('version 126\n[]\n');
 });
 
-test('it answers pull and plain impz ls with success and no output', () => {
+test('it answers pull and impz list --human with success and no output', () => {
   const ctx = setupTest();
 
   createStubBin(ctx.directoryPath, 'podman', {
@@ -309,13 +309,13 @@ test('it answers pull and plain impz ls with success and no output', () => {
     [
       'bash',
       '-c',
-      'podman pull -q imp-host:next; echo "pull $?"; podman exec imp-host impz ls; echo "ls $?"',
+      'podman pull -q imp-host:next; echo "pull $?"; podman exec imp-host impz list --human; echo "list $?"',
     ],
     { env: { PATH: `${ctx.directoryPath}:${process.env['PATH'] ?? ''}` } },
   );
 
   expect({ stdout: result.stdout.toString(), stderr: result.stderr.toString() }).toStrictEqual({
-    stdout: 'pull 0\nls 0\n',
+    stdout: 'pull 0\nlist 0\n',
     stderr: '',
   });
 });
@@ -349,7 +349,7 @@ test('it answers impz info with an empty object unless told otherwise', () => {
     }),
   });
 
-  const result = Bun.spawnSync(['podman', 'exec', 'imp-host', 'impz', 'info', '--json'], {
+  const result = Bun.spawnSync(['podman', 'exec', 'imp-host', 'impz', 'info'], {
     env: { PATH: `${ctx.directoryPath}:${process.env['PATH'] ?? ''}` },
   });
 
@@ -368,7 +368,7 @@ test('it answers impz info with what it was given', () => {
     }),
   });
 
-  const result = Bun.spawnSync(['podman', 'exec', 'imp-host', 'impz', 'info', '--json'], {
+  const result = Bun.spawnSync(['podman', 'exec', 'imp-host', 'impz', 'info'], {
     env: { PATH: `${ctx.directoryPath}:${process.env['PATH'] ?? ''}` },
   });
 
@@ -387,7 +387,7 @@ test('it fails impz info when told to', () => {
     }),
   });
 
-  const result = Bun.spawnSync(['podman', 'exec', 'imp-host', 'impz', 'info', '--json'], {
+  const result = Bun.spawnSync(['podman', 'exec', 'imp-host', 'impz', 'info'], {
     env: { PATH: `${ctx.directoryPath}:${process.env['PATH'] ?? ''}` },
   });
 

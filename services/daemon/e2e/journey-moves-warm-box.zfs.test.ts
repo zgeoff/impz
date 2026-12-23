@@ -57,23 +57,32 @@ test('it moves a sleeping box imp with its allow list, and the target’s broker
 
   ctx.stack.defer(() => rm(buildUpstreamsPath(ctx.hosts.hostB), { force: true }));
 
-  await runImpWith({ stdin: `${tokenA}\n` }, 'secret', 'add', secret, '--kind', 'github');
+  await runImpWith(
+    { stdin: `${tokenA}\n` },
+    'secrets',
+    'add',
+    secret,
+    '--kind',
+    'github',
+    '--human',
+  );
 
   registerRemoval(ctx.stack, config.keep, () => removeSecretIfPresent(ctx.client, secret));
 
   await runImpWith(
     { target: ctx.hosts.hostB, stdin: `${tokenB}\n` },
-    'secret',
+    'secrets',
     'add',
     secret,
     '--kind',
     'github',
+    '--human',
   );
 
   registerRemoval(ctx.stack, config.keep, () => removeSecretIfPresent(ctx.clientB, secret));
 
   await runImp(
-    'new',
+    'create',
     box,
     '--image',
     resolveImageName('base'),
@@ -85,12 +94,13 @@ test('it moves a sleeping box imp with its allow list, and the target’s broker
     'box',
     '--allow',
     'example.com,api.github.com,github.com',
+    '--human',
   );
 
   registerMoveRemoval(ctx.stack, config.keep, { source: ctx.client, target: ctx.clientB }, box);
 
   await waitForExec(box);
-  await runImp('grant', box, secret);
+  await runImp('grants', 'add', box, secret, '--human');
   await holdImp(box);
 
   await runImp(
@@ -107,11 +117,11 @@ test('it moves a sleeping box imp with its allow list, and the target’s broker
 
   const [pid = ''] = pids.split('\n');
 
-  await runImp('hold', box, '0');
-  await runImp('sleep', box);
+  await runImp('hold', box, '0', '--human');
+  await runImp('sleep', box, '--human');
   await waitFor(`${box} to sleep`, () => assertState(box, 'sleeping'));
 
-  const out = await runImpWith({ env: ctx.hosts.cliEnv }, 'move', box, HOST_B);
+  const out = await runImpWith({ env: ctx.hosts.cliEnv }, 'move', box, HOST_B, '--human');
   const left = await readImp(box);
   const moved = await requireImp(box, ctx.hosts.hostB);
 
@@ -123,7 +133,7 @@ test('it moves a sleeping box imp with its allow list, and the target’s broker
   // A move carries no grant, so B grants its own secret of the same name.
   const onB = { target: ctx.hosts.hostB };
 
-  await runImpWith(onB, 'grant', box, secret);
+  await runImpWith(onB, 'grants', 'add', box, secret, '--human');
 
   // The broker call first: the target installs its CA at the first wake.
 

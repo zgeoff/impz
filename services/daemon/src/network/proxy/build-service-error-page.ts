@@ -8,7 +8,7 @@ export function buildServiceErrorPage(
 ): Response {
   const page = buildErrorPage(
     503,
-    `Service ${service.name} of imp ${imp} is not listening on port ${String(service.port)}. It may still be starting. If this goes on, read its log with impz logs ${imp} ${service.name}.`,
+    `Service ${service.name} of imp ${imp} is not listening on port ${String(service.port)}. It may still be starting. If this goes on, read its log with impz services logs ${imp} ${service.name}.`,
     'The service is not ready',
   );
 

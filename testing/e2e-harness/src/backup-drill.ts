@@ -219,7 +219,7 @@ export function startRestic(secrets: Readonly<BackupSecrets>, ...args: readonly 
 }
 
 async function runBackup() {
-  const stdout = await runImp('backup', 'run', '--json');
+  const stdout = await runImp('backups', 'run');
 
   return BackupRunSchema.parse(JSON.parse(stdout));
 }
@@ -396,7 +396,7 @@ export function createBackupDrill(
 }
 
 export async function readBackupStatus() {
-  const stdout = await runImp('backup', 'ls', '--json');
+  const stdout = await runImp('backups', 'list');
 
   return BackupStatusSchema.parse(JSON.parse(stdout));
 }

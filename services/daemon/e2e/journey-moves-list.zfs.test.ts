@@ -24,7 +24,7 @@ async function setupTest() {
   return { prefix: getSuitePrefix('moves'), stack, hosts, client, clientB };
 }
 
-test('it shows both hosts in impz ls --all, with the imp on the host that holds it', async () => {
+test('it shows both hosts in impz list --all, with the imp on the host that holds it', async () => {
   const ctx = await setupTest();
 
   const seen = `${ctx.prefix}seen`;
@@ -37,7 +37,7 @@ test('it shows both hosts in impz ls --all, with the imp on the host that holds 
   const bothEnv = await writeBothHostsConfig(ctx.hosts, configDir);
 
   await runImp(
-    'new',
+    'create',
     seen,
     '--image',
     resolveImageName('e2e-tiny'),
@@ -45,16 +45,17 @@ test('it shows both hosts in impz ls --all, with the imp on the host that holds 
     '256',
     '--disk',
     '4g',
+    '--human',
   );
 
   registerMoveRemoval(ctx.stack, config.keep, { source: ctx.client, target: ctx.clientB }, seen);
 
   await waitForExec(seen);
-  await runImp('stop', seen);
+  await runImp('stop', seen, '--human');
 
   const before = await listAllHosts(bothEnv, seen);
 
-  await runImpWith({ env: ctx.hosts.cliEnv }, 'move', seen, HOST_B);
+  await runImpWith({ env: ctx.hosts.cliEnv }, 'move', seen, HOST_B, '--human');
 
   const after = await listAllHosts(bothEnv, seen);
 

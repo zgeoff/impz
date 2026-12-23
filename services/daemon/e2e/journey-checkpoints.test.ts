@@ -45,7 +45,15 @@ test('it restores the disk of a running imp from its checkpoint, within the limi
 
   const source = `${ctx.prefix}run`;
 
-  await runImp('new', source, '--image', resolveImageName('e2e-tiny'), '--memory', '512');
+  await runImp(
+    'create',
+    source,
+    '--image',
+    resolveImageName('e2e-tiny'),
+    '--memory',
+    '512',
+    '--human',
+  );
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, source));
 
@@ -55,7 +63,7 @@ test('it restores the disk of a running imp from its checkpoint, within the limi
 
   const checkpointStarted = Date.now();
 
-  await runImp('checkpoint', source, 'cp1');
+  await runImp('checkpoints', 'create', source, 'cp1', '--human');
 
   writeMetric('checkpointMs', Date.now() - checkpointStarted);
 
@@ -79,7 +87,7 @@ test('it restores the disk of a running imp from its checkpoint, within the limi
 
   const restoreStarted = Date.now();
 
-  await runImp('restore', source, 'cp1');
+  await runImp('checkpoints', 'restore', source, 'cp1', '--human');
   await waitForExec(source);
 
   writeMetric('restoreMs', Date.now() - restoreStarted);
@@ -98,23 +106,31 @@ test('it leaves a stopped imp stopped on a restore, with the checkpoint’s disk
 
   const source = `${ctx.prefix}stop`;
 
-  await runImp('new', source, '--image', resolveImageName('e2e-tiny'), '--memory', '512');
+  await runImp(
+    'create',
+    source,
+    '--image',
+    resolveImageName('e2e-tiny'),
+    '--memory',
+    '512',
+    '--human',
+  );
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, source));
 
   await waitForExec(source);
   await holdImp(source);
   await writeGuestFile(source, '/root/f', 'v1');
-  await runImp('checkpoint', source, 'cp1');
+  await runImp('checkpoints', 'create', source, 'cp1', '--human');
   await writeGuestFile(source, '/root/f', 'v3');
-  await runImp('stop', source);
-  await runImp('restore', source, 'cp1');
+  await runImp('stop', source, '--human');
+  await runImp('checkpoints', 'restore', source, 'cp1', '--human');
 
   const state = await readState(source);
 
   expect(state).toBe('stopped');
 
-  await runImp('start', source);
+  await runImp('start', source, '--human');
   await holdImp(source);
 
   const restored = await readGuestFile(source, '/root/f');
@@ -129,19 +145,27 @@ test('it makes a fork from a checkpoint and a fork from the live disk independen
   const fromCheckpoint = `${ctx.prefix}fork-cp`;
   const fromLive = `${ctx.prefix}fork-live`;
 
-  await runImp('new', source, '--image', resolveImageName('e2e-tiny'), '--memory', '512');
+  await runImp(
+    'create',
+    source,
+    '--image',
+    resolveImageName('e2e-tiny'),
+    '--memory',
+    '512',
+    '--human',
+  );
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, source));
 
   await waitForExec(source);
   await holdImp(source);
   await writeGuestFile(source, '/root/f', 'v1');
-  await runImp('checkpoint', source, 'cp1');
+  await runImp('checkpoints', 'create', source, 'cp1', '--human');
   await writeGuestFile(source, '/root/f', 'v2');
 
   const checkpointForkStarted = Date.now();
 
-  await runImp('fork', source, fromCheckpoint, '--from', 'cp1');
+  await runImp('fork', source, fromCheckpoint, '--from', 'cp1', '--human');
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, fromCheckpoint));
 
@@ -163,7 +187,7 @@ test('it makes a fork from a checkpoint and a fork from the live disk independen
 
   const liveForkStarted = Date.now();
 
-  await runImp('fork', source, fromLive);
+  await runImp('fork', source, fromLive, '--human');
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, fromLive));
 
@@ -204,7 +228,15 @@ test('it gives each fork its own machine-id and SSH host keys, and the source ke
   const fromLive = `${ctx.prefix}id-live`;
   const sourceId = 'fedcba9876543210fedcba9876543210';
 
-  await runImp('new', source, '--image', resolveImageName('e2e-git'), '--memory', '512');
+  await runImp(
+    'create',
+    source,
+    '--image',
+    resolveImageName('e2e-git'),
+    '--memory',
+    '512',
+    '--human',
+  );
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, source));
 
@@ -218,12 +250,12 @@ test('it gives each fork its own machine-id and SSH host keys, and the source ke
 
   const sourceIdentity = await readGuestIdentity(source);
 
-  await runImp('checkpoint', source, 'id1');
-  await runImp('fork', source, fromCheckpoint, '--from', 'id1');
+  await runImp('checkpoints', 'create', source, 'id1', '--human');
+  await runImp('fork', source, fromCheckpoint, '--from', 'id1', '--human');
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, fromCheckpoint));
 
-  await runImp('fork', source, fromLive);
+  await runImp('fork', source, fromLive, '--human');
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, fromLive));
 
@@ -233,8 +265,8 @@ test('it gives each fork its own machine-id and SSH host keys, and the source ke
   const checkpointIdentity = await readGuestIdentity(fromCheckpoint);
   const liveIdentity = await readGuestIdentity(fromLive);
 
-  await runImp('stop', source);
-  await runImp('start', source);
+  await runImp('stop', source, '--human');
+  await runImp('start', source, '--human');
   await waitForExec(source);
 
   const restartedSource = await readGuestIdentity(source);
@@ -260,15 +292,23 @@ test('it deletes the checkpoints with the imp on rm, and a fork from one outlive
   const source = `${ctx.prefix}rm`;
   const fork = `${ctx.prefix}rm-fork`;
 
-  await runImp('new', source, '--image', resolveImageName('e2e-tiny'), '--memory', '512');
+  await runImp(
+    'create',
+    source,
+    '--image',
+    resolveImageName('e2e-tiny'),
+    '--memory',
+    '512',
+    '--human',
+  );
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, source));
 
   await waitForExec(source);
   await holdImp(source);
   await writeGuestFile(source, '/root/f', 'v1');
-  await runImp('checkpoint', source, 'cp1');
-  await runImp('fork', source, fork, '--from', 'cp1');
+  await runImp('checkpoints', 'create', source, 'cp1', '--human');
+  await runImp('fork', source, fork, '--from', 'cp1', '--human');
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, fork));
 
@@ -277,7 +317,7 @@ test('it deletes the checkpoints with the imp on rm, and a fork from one outlive
 
   const row = await requireImp(source);
 
-  await runImp('rm', source);
+  await runImp('remove', source, '--human');
 
   const hasDir = await hasImpDir(row.id);
   const forked = await readGuestFile(fork, '/root/f');

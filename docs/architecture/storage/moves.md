@@ -132,5 +132,5 @@ Migration 078 ends a move that an impd from before set moves had under way on it
 source takes the mark off its imp, which stays as the move found it. When the commit had already
 gone out, the destination may hold the imp too, so the source marks its imp `moved` instead, and the
 imp refuses a start. impd logs a warning for it. Clear the mark with `impz move --abort`, then, when
-the destination holds the imp, remove this copy with `impz rm`. The destination deletes the stream's
-ticket, so its next start removes the staged imp that no ticket holds.
+the destination holds the imp, remove this copy with `impz remove`. The destination deletes the
+stream's ticket, so its next start removes the staged imp that no ticket holds.

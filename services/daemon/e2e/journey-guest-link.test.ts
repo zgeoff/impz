@@ -30,7 +30,7 @@ test('it gives a new imp the fixed inside link, keeps it across a sleep and a wa
 
   const name = `${ctx.prefix}a`;
 
-  await runImp('new', name, '--image', resolveImageName('e2e-tiny'));
+  await runImp('create', name, '--image', resolveImageName('e2e-tiny'), '--human');
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
 
@@ -44,7 +44,7 @@ test('it gives a new imp the fixed inside link, keeps it across a sleep and a wa
   const first = await readLink();
   const row = await requireImp(name);
 
-  await runImp('sleep', name);
+  await runImp('sleep', name, '--human');
   await waitFor(`${name} to sleep`, () => assertState(name, 'sleeping'));
 
   const woken = await readLink();

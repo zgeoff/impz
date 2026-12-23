@@ -58,7 +58,16 @@ test('it copies a directory into a root-owned path as root with its modes, and b
   await writeFile(join(app, 'notes with spaces.txt'), 'hello', { mode: 0o600 });
   await symlink('bin/run', join(app, 'link'));
   await writeFile(join(app, 'big.bin'), big);
-  await runImp('new', name, '--image', resolveImageName('e2e-git'), '--memory', '256');
+
+  await runImp(
+    'create',
+    name,
+    '--image',
+    resolveImageName('e2e-git'),
+    '--memory',
+    '256',
+    '--human',
+  );
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
 
@@ -114,7 +123,16 @@ test('it gives a copy into the home to the image user', async () => {
   const notes = join(ctx.local, 'notes with spaces.txt');
 
   await writeFile(notes, 'hello', { mode: 0o600 });
-  await runImp('new', name, '--image', resolveImageName('e2e-git'), '--memory', '256');
+
+  await runImp(
+    'create',
+    name,
+    '--image',
+    resolveImageName('e2e-git'),
+    '--memory',
+    '256',
+    '--human',
+  );
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
 
@@ -134,7 +152,16 @@ test('it gives a copy the --owner it names, and lands a relative path in the hom
 
   await mkdir(bin, { mode: 0o750 });
   await writeFile(join(bin, 'run'), '#!/bin/sh\necho ran\n', { mode: 0o755 });
-  await runImp('new', name, '--image', resolveImageName('e2e-git'), '--memory', '256');
+
+  await runImp(
+    'create',
+    name,
+    '--image',
+    resolveImageName('e2e-git'),
+    '--memory',
+    '256',
+    '--human',
+  );
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
 
@@ -157,7 +184,16 @@ test('it refuses to write through a symlink in the imp', async () => {
 
   await mkdir(trap);
   await writeFile(join(trap, 'planted'), 'x');
-  await runImp('new', name, '--image', resolveImageName('e2e-git'), '--memory', '256');
+
+  await runImp(
+    'create',
+    name,
+    '--image',
+    resolveImageName('e2e-git'),
+    '--memory',
+    '256',
+    '--human',
+  );
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
 
@@ -185,7 +221,15 @@ test('it fails with the path when the path is not in the imp', async () => {
 
   const name = `${ctx.prefix}miss`;
 
-  await runImp('new', name, '--image', resolveImageName('e2e-git'), '--memory', '256');
+  await runImp(
+    'create',
+    name,
+    '--image',
+    resolveImageName('e2e-git'),
+    '--memory',
+    '256',
+    '--human',
+  );
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
 
@@ -203,7 +247,16 @@ test('it refuses with AGENT_OUTDATED an imp whose agent predates impz cp', async
   const file = join(ctx.local, 'file.txt');
 
   await writeFile(file, 'x');
-  await runImp('new', name, '--image', resolveImageName('e2e-git'), '--memory', '256');
+
+  await runImp(
+    'create',
+    name,
+    '--image',
+    resolveImageName('e2e-git'),
+    '--memory',
+    '256',
+    '--human',
+  );
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
 

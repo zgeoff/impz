@@ -147,7 +147,7 @@ export async function openRouteMcp(origin: string, bearer: string): Promise<stri
 
 export type StubAuthenticator = ReturnType<typeof buildStubAuthenticator>;
 
-// impz oauth passkey enroll prints the token on its first line.
+// impz auth passkey enroll prints the token on its first line.
 export function parseEnrollmentToken(stdout: string): string {
   return /^token: (?<token>\S+)$/mv.exec(stdout)?.groups?.['token'] ?? '';
 }
@@ -155,12 +155,12 @@ export function parseEnrollmentToken(stdout: string): string {
 // Enrolls a stub passkey from an enrollment token the CLI prints, as the owner's browser does on
 // the enroll page.
 export async function enrollPasskey(origin: string): Promise<StubAuthenticator> {
-  const enrolled = await tryImp(['oauth', 'passkey', 'enroll']);
+  const enrolled = await tryImp(['auth', 'passkey', 'enroll', '--human']);
 
   const token = parseEnrollmentToken(enrolled.stdout);
 
   if (enrolled.exitCode !== 0 || token === '') {
-    throw new Error(`impz oauth passkey enroll: ${enrolled.stderr}`);
+    throw new Error(`impz auth passkey enroll: ${enrolled.stderr}`);
   }
 
   const asked = await sendForm(`${origin}/enroll`, { token }, { origin });

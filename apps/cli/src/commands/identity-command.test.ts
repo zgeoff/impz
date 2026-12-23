@@ -34,7 +34,7 @@ test('it stores a secret with identity, and lists it with the mark', async () =>
 
   const added = await runCLIInProcess({
     args: [
-      'secret',
+      'secrets',
       'add',
       'tasks',
       '--kind',
@@ -44,13 +44,14 @@ test('it stores a secret with identity, and lists it with the mark', async () =>
       '--upstream',
       'http://192.0.2.10:18090',
       '--identity',
+      '--human',
     ],
     env: { IMP_URL: ctx.url, IMP_TOKEN: ctx.rootToken },
     stdin: 'fake-token\n',
   });
 
   const listed = await runCLIInProcess({
-    args: ['secret', 'ls'],
+    args: ['secrets', 'list', '--human'],
     env: { IMP_URL: ctx.url, IMP_TOKEN: ctx.rootToken },
   });
 
@@ -63,7 +64,7 @@ test('it stores identity on each rule of a secret with several hosts', async () 
 
   await runCLIInProcess({
     args: [
-      'secret',
+      'secrets',
       'add',
       'tasks',
       '--kind',
@@ -71,6 +72,7 @@ test('it stores identity on each rule of a secret with several hosts', async () 
       '--hosts',
       'a.imp.internal,b.imp.internal',
       '--identity',
+      '--human',
     ],
     env: { IMP_URL: ctx.url, IMP_TOKEN: ctx.rootToken },
     stdin: 'fake-token\n',
@@ -93,7 +95,7 @@ test('it refuses to turn identity on for a stored secret without a rebind', asyn
 
   const result = await runCLIInProcess({
     args: [
-      'secret',
+      'secrets',
       'add',
       'tasks',
       '--kind',
@@ -102,6 +104,7 @@ test('it refuses to turn identity on for a stored secret without a rebind', asyn
       'tasks.imp.internal',
       '--identity',
       '--replace',
+      '--human',
     ],
     env: { IMP_URL: ctx.url, IMP_TOKEN: ctx.rootToken },
     stdin: 'fake-token\n',
@@ -123,7 +126,7 @@ test('it turns identity on for a stored secret with --rebind', async () => {
 
   const result = await runCLIInProcess({
     args: [
-      'secret',
+      'secrets',
       'add',
       'tasks',
       '--kind',
@@ -133,6 +136,7 @@ test('it turns identity on for a stored secret with --rebind', async () => {
       '--identity',
       '--replace',
       '--rebind',
+      '--human',
     ],
     env: { IMP_URL: ctx.url, IMP_TOKEN: ctx.rootToken },
     stdin: 'fake-token\n',
@@ -169,11 +173,22 @@ test('it prints the key set as a JSON document with the issuer', async () => {
   });
 });
 
+test('it prints the key set indented over several lines with --human', async () => {
+  const ctx = await setupTest();
+
+  const result = await runCLIInProcess({
+    args: ['identity', 'jwks', '--human'],
+    env: { IMP_URL: ctx.url, IMP_TOKEN: ctx.rootToken },
+  });
+
+  expect(result.stdout).toStartWith('{\n  "issuer": "imp-host-a",\n  "keys": [\n');
+});
+
 test('it stages a key for a time and prints both keys with the retire entry', async () => {
   const ctx = await setupTest();
 
   const result = await runCLIInProcess({
-    args: ['identity', 'key', 'stage', '--at', '2026-12-01T04:00Z'],
+    args: ['identity', 'stage-key', '--at', '2026-12-01T04:00Z'],
     env: { IMP_URL: ctx.url, IMP_TOKEN: ctx.rootToken },
   });
 
@@ -193,7 +208,7 @@ test('it refuses a switch time that is not a time', async () => {
   const ctx = await setupTest();
 
   const result = await runCLIInProcess({
-    args: ['identity', 'key', 'stage', '--at', 'tomorrow'],
+    args: ['identity', 'stage-key', '--at', 'tomorrow', '--human'],
     env: { IMP_URL: ctx.url, IMP_TOKEN: ctx.rootToken },
   });
 
@@ -208,7 +223,7 @@ test('it shows the issuer in impz info', async () => {
   const ctx = await setupTest();
 
   const result = await runCLIInProcess({
-    args: ['info'],
+    args: ['info', '--human'],
     env: { IMP_URL: ctx.url, IMP_TOKEN: ctx.rootToken },
   });
 

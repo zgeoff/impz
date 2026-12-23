@@ -41,7 +41,7 @@ test('it moves a running imp over a set with one call, and boots it on the targe
   const name = `${ctx.prefix}run`;
 
   await runImp(
-    'new',
+    'create',
     name,
     '--image',
     resolveImageName('e2e-busybox'),
@@ -49,6 +49,7 @@ test('it moves a running imp over a set with one call, and boots it on the targe
     '256',
     '--disk',
     '4g',
+    '--human',
   );
 
   registerMoveRemoval(ctx.stack, config.keep, { source: ctx.client, target: ctx.clientB }, name);
@@ -56,7 +57,7 @@ test('it moves a running imp over a set with one call, and boots it on the targe
   await waitForExec(name);
   await writeGuestFile(name, '/root/moved', 'set-ok');
 
-  const out = await runImpWith({ env: ctx.hosts.cliEnv }, 'move', name, HOST_B);
+  const out = await runImpWith({ env: ctx.hosts.cliEnv }, 'move', name, HOST_B, '--human');
   const left = await readImp(name);
 
   expect(out).toContain(`${name}: moved to ${HOST_B}`);
@@ -66,7 +67,7 @@ test('it moves a running imp over a set with one call, and boots it on the targe
 
   expect(row.state).toBe('stopped');
 
-  await runImpWith({ target: ctx.hosts.hostB }, 'start', name);
+  await runImpWith({ target: ctx.hosts.hostB }, 'start', name, '--human');
 
   const content = await waitFor(`${name} to boot on B`, () =>
     runImpWith({ target: ctx.hosts.hostB }, 'exec', name, '--', 'cat', '/root/moved'),
@@ -82,7 +83,7 @@ test('it carries the owner, project and labels of a running imp over a set, and 
   const ref = `mvs/${name}`;
 
   await runImp(
-    'new',
+    'create',
     name,
     '--image',
     resolveImageName('e2e-busybox'),
@@ -94,6 +95,7 @@ test('it carries the owner, project and labels of a running imp over a set, and 
     'mvs',
     '--label',
     'tier=test',
+    '--human',
   );
 
   registerMoveRemoval(ctx.stack, config.keep, { source: ctx.client, target: ctx.clientB }, ref);
@@ -102,7 +104,7 @@ test('it carries the owner, project and labels of a running imp over a set, and 
 
   const before = await ctx.client.imps.get({ name: ref });
 
-  await runImpWith({ env: ctx.hosts.cliEnv }, 'move', ref, HOST_B);
+  await runImpWith({ env: ctx.hosts.cliEnv }, 'move', ref, HOST_B, '--human');
 
   const after = await ctx.clientB.imps.get({ name: ref });
   const left = await readImp(ref);
@@ -127,7 +129,7 @@ test('it moves a stopped imp between two zfs hosts as a zfs-stream, with the fil
   const name = `${ctx.prefix}stopped`;
 
   await runImp(
-    'new',
+    'create',
     name,
     '--image',
     resolveImageName('e2e-busybox'),
@@ -135,17 +137,18 @@ test('it moves a stopped imp between two zfs hosts as a zfs-stream, with the fil
     '256',
     '--disk',
     '4g',
+    '--human',
   );
 
   registerMoveRemoval(ctx.stack, config.keep, { source: ctx.client, target: ctx.clientB }, name);
 
   await waitForExec(name);
   await writeGuestFile(name, '/root/kept', 'stopped-ok');
-  await runImp('stop', name);
+  await runImp('stop', name, '--human');
 
   const sentAt = new Date();
 
-  const out = await runImpWith({ env: ctx.hosts.cliEnv }, 'move', name, HOST_B);
+  const out = await runImpWith({ env: ctx.hosts.cliEnv }, 'move', name, HOST_B, '--human');
   const left = await readImp(name);
   const logB = await readImpdLogSince(sentAt, ctx.hosts.hostB);
 
@@ -155,7 +158,7 @@ test('it moves a stopped imp between two zfs hosts as a zfs-stream, with the fil
     isStream: new RegExp(`imp=${name} fetching set move/\\S+ as zfs-stream`, 'v').test(logB),
   }).toStrictEqual({ out: true, left: undefined, isStream: true });
 
-  await runImpWith({ target: ctx.hosts.hostB }, 'start', name);
+  await runImpWith({ target: ctx.hosts.hostB }, 'start', name, '--human');
 
   const content = await waitFor(`${name} to boot on B`, () =>
     runImpWith({ target: ctx.hosts.hostB }, 'exec', name, '--', 'cat', '/root/kept'),
@@ -170,7 +173,7 @@ test('it moves an imp over a set with its two checkpoints, and restores each of 
   const name = `${ctx.prefix}history`;
 
   await runImp(
-    'new',
+    'create',
     name,
     '--image',
     resolveImageName('e2e-busybox'),
@@ -178,30 +181,31 @@ test('it moves an imp over a set with its two checkpoints, and restores each of 
     '256',
     '--disk',
     '4g',
+    '--human',
   );
 
   registerMoveRemoval(ctx.stack, config.keep, { source: ctx.client, target: ctx.clientB }, name);
 
   await waitForExec(name);
   await writeGuestFile(name, '/root/state', 'first');
-  await runImp('checkpoint', name, 'cp1');
+  await runImp('checkpoints', 'create', name, 'cp1', '--human');
   await writeGuestFile(name, '/root/state', 'second');
-  await runImp('checkpoint', name, 'cp2');
+  await runImp('checkpoints', 'create', name, 'cp2', '--human');
   await writeGuestFile(name, '/root/state', 'third');
-  await runImp('stop', name);
-  await runImpWith({ env: ctx.hosts.cliEnv }, 'move', name, HOST_B);
+  await runImp('stop', name, '--human');
+  await runImpWith({ env: ctx.hosts.cliEnv }, 'move', name, HOST_B, '--human');
 
   const onB = { target: ctx.hosts.hostB };
 
   const listed = await ctx.clientB.checkpoints.list({ name });
 
-  await runImpWith(onB, 'restore', name, 'cp1');
+  await runImpWith(onB, 'checkpoints', 'restore', name, 'cp1', '--human');
 
   const first = await waitFor(`${name} to boot cp1 on B`, () =>
     runImpWith(onB, 'exec', name, '--', 'cat', '/root/state'),
   );
 
-  await runImpWith(onB, 'restore', name, 'cp2');
+  await runImpWith(onB, 'checkpoints', 'restore', name, 'cp2', '--human');
 
   const second = await waitFor(`${name} to boot cp2 on B`, () =>
     runImpWith(onB, 'exec', name, '--', 'cat', '/root/state'),
@@ -222,7 +226,7 @@ test('it moves a sleeping imp over a set with its memory, and a process that was
   const name = `${ctx.prefix}warm`;
 
   await runImp(
-    'new',
+    'create',
     name,
     '--image',
     resolveImageName('e2e-busybox'),
@@ -230,6 +234,7 @@ test('it moves a sleeping imp over a set with its memory, and a process that was
     '256',
     '--disk',
     '4g',
+    '--human',
   );
 
   registerMoveRemoval(ctx.stack, config.keep, { source: ctx.client, target: ctx.clientB }, name);
@@ -246,10 +251,10 @@ test('it moves a sleeping imp over a set with its memory, and a process that was
     '(i=0; while true; do i=$((i+1)); echo $i > /dev/shm/count; sleep 1; done >/dev/null 2>&1 &) ; sync',
   );
 
-  await runImp('sleep', name);
+  await runImp('sleep', name, '--human');
   await waitFor(`${name} to sleep`, () => assertState(name, 'sleeping'));
 
-  const out = await runImpWith({ env: ctx.hosts.cliEnv }, 'move', name, HOST_B);
+  const out = await runImpWith({ env: ctx.hosts.cliEnv }, 'move', name, HOST_B, '--human');
   const left = await readImp(name);
   const moved = await requireImp(name, ctx.hosts.hostB);
 
@@ -265,7 +270,7 @@ test('it moves a sleeping imp over a set with its memory, and a process that was
     return next;
   });
 
-  const explained = await runImpWith(onB, 'explain', name);
+  const explained = await runImpWith(onB, 'explain', name, '--human');
 
   expect(out).toContain(`${name}: moved to ${HOST_B}`);
   expect(left).toBeUndefined();
@@ -280,7 +285,7 @@ test('it finishes a move over a set when impd on the sender is killed once the s
   const name = `${ctx.prefix}killa`;
 
   await runImp(
-    'new',
+    'create',
     name,
     '--image',
     resolveImageName('e2e-busybox'),
@@ -288,6 +293,7 @@ test('it finishes a move over a set when impd on the sender is killed once the s
     '256',
     '--disk',
     '4g',
+    '--human',
   );
 
   registerMoveRemoval(ctx.stack, config.keep, { source: ctx.client, target: ctx.clientB }, name);
@@ -297,7 +303,7 @@ test('it finishes a move over a set when impd on the sender is killed once the s
 
   // random data the receiver takes seconds to fetch, so the kill lands before the accept
   await runShellInImp(name, 'dd if=/dev/urandom of=/root/fill bs=1M count=768 2>/dev/null && sync');
-  await runImp('stop', name);
+  await runImp('stop', name, '--human');
 
   // the call ends with the kill, and the receiver carries the move to its commit
   const moving = Promise.allSettled([ctx.client.moves.send({ name, to: HOST_B })]);
@@ -330,7 +336,7 @@ test('it finishes a move over a set when impd on the sender is killed once the s
     return row;
   });
 
-  await runImpWith({ target: ctx.hosts.hostB }, 'start', name);
+  await runImpWith({ target: ctx.hosts.hostB }, 'start', name, '--human');
 
   const content = await waitFor(`${name} to boot on B`, () =>
     runImpWith({ target: ctx.hosts.hostB }, 'exec', name, '--', 'cat', '/root/kept'),
@@ -347,7 +353,7 @@ test('it finishes a move over a set when impd on the receiver is killed while it
   const name = `${ctx.prefix}killb`;
 
   await runImp(
-    'new',
+    'create',
     name,
     '--image',
     resolveImageName('e2e-busybox'),
@@ -355,6 +361,7 @@ test('it finishes a move over a set when impd on the receiver is killed while it
     '256',
     '--disk',
     '4g',
+    '--human',
   );
 
   registerMoveRemoval(ctx.stack, config.keep, { source: ctx.client, target: ctx.clientB }, name);
@@ -364,7 +371,7 @@ test('it finishes a move over a set when impd on the receiver is killed while it
 
   // random data the receiver takes seconds to fetch, so the kill lands inside the fetch
   await runShellInImp(name, 'dd if=/dev/urandom of=/root/fill bs=1M count=768 2>/dev/null && sync');
-  await runImp('stop', name);
+  await runImp('stop', name, '--human');
 
   const sentAt = new Date();
 
@@ -395,7 +402,7 @@ test('it finishes a move over a set when impd on the receiver is killed while it
   const left = await readImp(name);
   const row = await requireImp(name, ctx.hosts.hostB);
 
-  await runImpWith({ target: ctx.hosts.hostB }, 'start', name);
+  await runImpWith({ target: ctx.hosts.hostB }, 'start', name, '--human');
 
   const content = await waitFor(`${name} to boot on B`, () =>
     runImpWith({ target: ctx.hosts.hostB }, 'exec', name, '--', 'cat', '/root/kept'),
@@ -432,10 +439,11 @@ test('it lists an imp as sending on A while its set moves, and leaves it on A to
     ctx.hosts.hostA.apiUrl,
     '--name',
     HOST_A,
+    '--human',
   );
 
   await runImp(
-    'new',
+    'create',
     name,
     '--image',
     resolveImageName('e2e-busybox'),
@@ -443,6 +451,7 @@ test('it lists an imp as sending on A while its set moves, and leaves it on A to
     '256',
     '--disk',
     '4g',
+    '--human',
   );
 
   registerMoveRemoval(ctx.stack, config.keep, { source: ctx.client, target: ctx.clientB }, name);
@@ -455,7 +464,7 @@ test('it lists an imp as sending on A while its set moves, and leaves it on A to
     'dd if=/dev/urandom of=/root/fill bs=1M count=1536 2>/dev/null && sync',
   );
 
-  await runImp('stop', name);
+  await runImp('stop', name, '--human');
 
   const sentAt = new Date();
 
@@ -485,7 +494,15 @@ test('it lists an imp as sending on A while its set moves, and leaves it on A to
   });
 
   const during = await listAllHosts(envA, name);
-  const out = await runImpWith({ env: ctx.hosts.cliEnv }, 'move', name, HOST_B, '--abort');
+
+  const out = await runImpWith(
+    { env: ctx.hosts.cliEnv },
+    'move',
+    name,
+    HOST_B,
+    '--abort',
+    '--human',
+  );
 
   await runChecked([containerCLI, 'unpause', ctx.hosts.hostB.container]);
   await moving;
@@ -496,7 +513,7 @@ test('it lists an imp as sending on A while its set moves, and leaves it on A to
     expect(onTarget).toBeUndefined();
   });
 
-  await runImp('start', name);
+  await runImp('start', name, '--human');
   await waitFor(`${name} to boot on A`, () => assertState(name, 'running'));
 
   expect(during.imps.filter((imp) => imp.host === HOST_A)).toStrictEqual([

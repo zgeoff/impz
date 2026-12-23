@@ -17,8 +17,8 @@ test('it names every unknown flag and the command it was for', () => {
     'refused',
   );
 
-  expect(formatValidationError(refusal, 'token new')).toBe(
-    'unknown flags --a, -b for token new (see --help)',
+  expect(formatValidationError(refusal, 'tokens create')).toBe(
+    'unknown flags --a, -b for tokens create (see --help)',
   );
 });
 
@@ -82,16 +82,16 @@ test.each([
   [
     'a --host with no name',
     { code: 'err:arg:missing-value', values: { displayName: "'--host'", name: 'host' } },
-    '--host needs a saved host name (see impz host ls)',
+    '--host needs a saved host name (see impz hosts list)',
   ],
 ] as const)('it says what was wrong with %s', (_case, options, expected) => {
   const refusal = new AggregateError([new ArgsValidationError('refused', options)], 'refused');
 
-  expect(formatValidationError(refusal, 'ls')).toBe(expected);
+  expect(formatValidationError(refusal, 'list')).toBe(expected);
 });
 
 test('it gives no line for a refusal with no argument error in it', () => {
   const refusal = new AggregateError([new Error('other')], 'refused');
 
-  expect(formatValidationError(refusal, 'ls')).toBeNull();
+  expect(formatValidationError(refusal, 'list')).toBeNull();
 });

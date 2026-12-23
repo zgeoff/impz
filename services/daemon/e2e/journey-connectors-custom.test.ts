@@ -48,7 +48,7 @@ test('it signs an oauth secret in, rotates its tokens on a forced refresh, refus
 
   ctx.stack.defer(() => removeBrokerUpstreams());
 
-  await runImp('new', name, '--image', resolveImageName('base'), '--memory', '1g');
+  await runImp('create', name, '--image', resolveImageName('base'), '--memory', '1g', '--human');
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
 
@@ -57,7 +57,7 @@ test('it signs an oauth secret in, rotates its tokens on a forced refresh, refus
 
   const added = await tryImp(
     [
-      'secret',
+      'secrets',
       'add',
       secret,
       '--kind',
@@ -70,13 +70,14 @@ test('it signs an oauth secret in, rotates its tokens on a forced refresh, refus
       upstream.oauth.clientId,
       '--token-format',
       'json',
+      '--human',
     ],
     { stdin: `${upstream.oauth.firstRefreshToken}\n` },
   );
 
   registerRemoval(ctx.stack, config.keep, () => removeSecretIfPresent(ctx.client, secret));
 
-  await runImp('grant', name, secret);
+  await runImp('grants', 'add', name, secret, '--human');
 
   const MeSchema = z.object({ generation: z.number(), authorized: z.boolean() });
 
@@ -85,7 +86,7 @@ test('it signs an oauth secret in, rotates its tokens on a forced refresh, refus
     'curl -sS --fail https://api.oauth-e2e.test/oauth-e2e/me',
   );
 
-  const listed = await runImp('secret', 'ls');
+  const listed = await runImp('secrets', 'list', '--human');
 
   expect(added).toStrictEqual({
     exitCode: 0,
@@ -99,7 +100,7 @@ test('it signs an oauth secret in, rotates its tokens on a forced refresh, refus
   expect(listed).not.toContain('e2e-refresh');
   expect(listed).not.toContain('e2e-access');
 
-  await runImp('secret', 'refresh', secret);
+  await runImp('secrets', 'refresh', secret, '--human');
 
   const rotated = await runShellInImp(
     name,
@@ -132,7 +133,7 @@ test('it signs an oauth secret in, rotates its tokens on a forced refresh, refus
     `grep -rIl -F -e e2e-access- -e e2e-refresh- / --exclude-dir=proc --exclude-dir=sys --exclude-dir=dev 2>/dev/null | head -5; true`,
   );
 
-  await runImp('sleep', name);
+  await runImp('sleep', name, '--human');
 
   const memoryPath = await readSleepMemoryPath(name);
 
@@ -169,7 +170,7 @@ test('it reaches a service with no public name over plain http through a secret 
 
   ctx.stack.defer(() => upstream.stop());
 
-  await runImp('new', name, '--image', resolveImageName('base'), '--memory', '1g');
+  await runImp('create', name, '--image', resolveImageName('base'), '--memory', '1g', '--human');
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
 
@@ -178,7 +179,7 @@ test('it reaches a service with no public name over plain http through a secret 
 
   const added = await tryImp(
     [
-      'secret',
+      'secrets',
       'add',
       secret,
       '--kind',
@@ -187,13 +188,14 @@ test('it reaches a service with no public name over plain http through a secret 
       'svc.imp.internal',
       '--upstream',
       upstream.plainOrigin,
+      '--human',
     ],
     { stdin: `${token}\n` },
   );
 
   registerRemoval(ctx.stack, config.keep, () => removeSecretIfPresent(ctx.client, secret));
 
-  await runImp('grant', name, secret);
+  await runImp('grants', 'add', name, secret, '--human');
 
   const seenBefore = upstream.seen.length;
 
@@ -203,7 +205,7 @@ test('it reaches a service with no public name over plain http through a secret 
   );
 
   const audit = await readBrokerAudit(name);
-  const listed = await runImp('secret', 'ls');
+  const listed = await runImp('secrets', 'list', '--human');
 
   expect(added).toStrictEqual({
     exitCode: 0,
