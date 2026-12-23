@@ -465,8 +465,8 @@ test.skipIf(!checkHostHasHugePagePool())(
   },
 );
 
-// A plug that outran the cap would show as a refused page, which the kernel counts in the cgroup. A
-// refused page doesn't always kill the VM, so the test reads the count.
+// The kernel counts each page that the cap refuses. A refused page doesn't always kill the VM, so the
+// test reads the count.
 test.skipIf(!checkHostHasHugePagePool())(
   'it caps a guest at its charge as it grows to its maximum, and refuses it no page while it fills that memory',
   async () => {
@@ -495,7 +495,7 @@ test.skipIf(!checkHostHasHugePagePool())(
     await runShellInImp(
       name,
       'mkdir -p /mnt/fill && mount -t tmpfs -o size=600m tmpfs /mnt/fill && ' +
-        'i=0; while [ $i -lt 19 ]; do dd if=/dev/urandom of=/mnt/fill/$i bs=1M count=30 2>/dev/null || exit 1; i=$((i+1)); sleep 1; done',
+        'i=0 && while [ $i -lt 19 ]; do [ $i -eq 0 ] || sleep 1; dd if=/dev/urandom of=/mnt/fill/$i bs=1M count=30 2>/dev/null || exit 1; i=$((i+1)); done',
     );
 
     const imp = await requireImp(name);
