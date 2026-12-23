@@ -127,7 +127,13 @@ function setupTest(
       startTicks: 0,
     }),
     describeFailure: () => ({ reason: 'stubbed', logTail: '' }),
-    wake: buildStubWakeDependencies(),
+    wake: buildStubWakeDependencies({
+      writeMemoryUsed: (memFile) => {
+        calls.push(`mark ${memFile}`);
+
+        return Promise.resolve();
+      },
+    }),
     now: () => 0,
     setupCgroup: () => null,
     applyCgroupLimit: (placement) => {
@@ -428,6 +434,22 @@ test.each([
   await expect(resuming).rejects.toBeInstanceOf(LeaseLostError);
 
   expect(ctx.calls).toStrictEqual([]);
+});
+
+test('it marks the memory as used before it resumes the guest', async () => {
+  const ctx = setupTest('loaded');
+
+  await ctx.run('resume', null);
+
+  expect(ctx.calls).toStrictEqual(['mark /artifacts/sl-1/mem', 'resume', 'limit imp-1']);
+});
+
+test('it leaves the memory of a boot template unmarked', async () => {
+  const ctx = setupTest('loaded');
+
+  await ctx.run('resume', null, buildMockTemplateWakeParams(), ctx.operation.templateDefinition);
+
+  expect(ctx.calls).toStrictEqual(['resume', 'limit imp-1']);
 });
 
 test('it starts the resume of a wake whose lease it still holds', async () => {

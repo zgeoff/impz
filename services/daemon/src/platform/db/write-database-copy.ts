@@ -11,7 +11,7 @@ import {
   statSync,
 } from 'node:fs';
 import { join } from 'node:path';
-import { removeLogID } from '@impz/durable';
+import { removeLogID, writeInterruptedOperations } from '@impz/durable';
 import { buildSQLiteDialect } from '@zgeoff/kysely-bun-sqlite';
 import { Kysely, sql } from 'kysely';
 import * as z from 'zod';
@@ -67,15 +67,20 @@ export function removePartialDatabaseCopies(dataDir: string): void {
   }
 }
 
-// writeConsistentCopy for a copy that is kept or sent away: no ticket secret reaches it. It is built
-// beside its path with secure_delete on, and takes its place only once the secrets are cleared and
-// the file is vacuumed.
-export async function writeScrubbedCopy(db: ImpQueries, path: string): Promise<void> {
+// For a copy that is kept or sent away: no ticket secret reaches it, and its open operations have
+// failed, because an impd that opened it would finish them over what happened since. It takes its
+// place only once it is scrubbed and vacuumed.
+export async function writeScrubbedCopy(
+  db: ImpQueries,
+  path: string,
+  now: () => number,
+): Promise<void> {
   const partial = `${path}${PARTIAL_SUFFIX}`;
 
   removePartialCopy(path);
 
   await writeConsistentCopy(db, partial);
+  await writeCopyInterruptions(partial, now());
 
   const copy = new Database(partial);
 
@@ -128,7 +133,7 @@ export async function writeDatabaseCopy(
     }
 
     try {
-      await writeScrubbedCopy(db, path);
+      await writeScrubbedCopy(db, path, options.now);
 
       return {
         path,
@@ -199,5 +204,18 @@ function readCopyFacts(path: string): Pick<DatabaseCopyFile, 'lastMigration' | '
     };
   } finally {
     copy.close();
+  }
+}
+
+async function writeCopyInterruptions(path: string, now: number): Promise<void> {
+  const copy = new Kysely<DB>({ dialect: buildSQLiteDialect(new Database(path)) });
+
+  try {
+    await writeInterruptedOperations(copy, {
+      message: 'the database was copied while this ran',
+      now,
+    });
+  } finally {
+    await copy.destroy();
   }
 }

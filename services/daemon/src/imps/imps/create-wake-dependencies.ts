@@ -1,6 +1,7 @@
 import { readImpById } from '../../platform/db/list-imps';
 import { updateImpState } from '../../platform/db/update-imp-state';
 import type { WakeDependencies } from '../../vm/runtime/types';
+import { usedMemoryFile } from '../../vm/sleep/used-memory-file';
 import { readVmIdentity } from '../../vm/sleep/vm-identity';
 import { findImpHandle } from './find-imp-handle';
 import { findElasticPoolMib, getPoolChargeMib } from './get-pool-charge-mib';
@@ -122,6 +123,11 @@ export function createWakeDependencies(context: ImpContext): WakeDependencies {
     probeMemoryKept: async (impId) => (await context.sleepMemory.read(impId)) !== null,
     releaseMemory: (impId) => context.sleepMemory.release(impId),
     spendMemory: (impId, artifactId) => context.sleepMemory.spend(impId, artifactId),
+    writeMemoryUsed: (memFile) => {
+      usedMemoryFile.write(memFile);
+
+      return Promise.resolve();
+    },
     restoreMemory: (impId, artifactId) => context.sleepMemory.restore(impId, artifactId),
   };
 }

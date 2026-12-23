@@ -1,5 +1,6 @@
 import { existsSync } from 'node:fs';
 import type { ImpDatabase } from '../../platform/db/open-database';
+import { readArtifact } from '../storage/artifacts/read-artifact';
 import { readHeldArtifacts } from '../storage/artifacts/read-held-artifacts';
 import type { Artifact, ArtifactService } from '../storage/artifacts/types';
 import type { StorageBackend } from '../storage/storage-backend';
@@ -7,6 +8,7 @@ import { buildSleepTag } from './build-sleep-tag';
 import { SnapshotMetaSchema } from './snapshot-meta';
 import type { SnapshotMeta } from './snapshot-meta';
 import type { SleepMemory, SleepMemoryRecord } from './types';
+import { usedMemoryFile } from './used-memory-file';
 
 interface SleepMemoryDeps {
   readonly db: ImpDatabase;
@@ -93,6 +95,15 @@ export function createSleepMemory(deps: Readonly<SleepMemoryDeps>): SleepMemory 
     },
 
     restore: async (impId, artifactId) => {
+      const artifact = await readArtifact(deps.db, artifactId);
+
+      // before the tag, so a crash between the two never leaves the tag on memory that reads as used
+      if (artifact !== undefined) {
+        const memFile = await deps.storage.openPart(artifact.storageKey, 'mem');
+
+        usedMemoryFile.remove(memFile);
+      }
+
       const tagged = await deps.artifacts.holdArtifact(artifactId, {
         tag: buildSleepTag(impId),
       });
@@ -108,6 +119,12 @@ export function createSleepMemory(deps: Readonly<SleepMemoryDeps>): SleepMemory 
 
     drop: async (impId) => {
       const tagged = await deps.artifacts.readTagged(buildSleepTag(impId));
+      const record = await read(impId);
+
+      // retention removes the files later, and until then a restored database can have the tag back
+      if (record !== null && !usedMemoryFile.probe(record.memFile)) {
+        usedMemoryFile.write(record.memFile);
+      }
 
       if (tagged !== undefined) {
         await deps.artifacts.releaseArtifact(tagged.id, { tag: buildSleepTag(impId) });

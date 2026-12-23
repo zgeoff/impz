@@ -312,7 +312,7 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
 
     const copyPath = join(paths.directoryPath, DATABASE_COPY_FILE);
 
-    const copy = await readDatabaseCopy(deps.db, copyPath);
+    const copy = await readDatabaseCopy(deps.db, copyPath, deps.now);
 
     const copies = new Map<string, DiskCopy>();
 

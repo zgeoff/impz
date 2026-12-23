@@ -5,6 +5,7 @@ import { updateImpActivity } from '../../platform/db/list-imps';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { snapshotTypeFile } from '../../vm/runtime/snapshot-type-file';
 import type { AdoptedVm } from '../../vm/runtime/vm-runtime';
+import { usedMemoryFile } from '../../vm/sleep/used-memory-file';
 import { readVmIdentity } from '../../vm/sleep/vm-identity';
 import { buildWatchdogSlot } from '../../vm/storage/build-imp-paths';
 import type { ImpPaths } from '../../vm/storage/build-imp-paths';
@@ -134,15 +135,6 @@ export function createVmReconciler(
   const wakeOrphan = async (imp: LockedImp, vm: AdoptedVm): Promise<LockedImp> => {
     const handle = vm.handle;
 
-    // The guest never ran, so its disk is as the snapshot left it.
-    if (vm.phase === 'launched') {
-      if (!(await stopOrphan(imp.name, vm))) {
-        return holdSurvivor(imp, vm, 'could not stop a VM a wake left');
-      }
-
-      return imp;
-    }
-
     const memory = await context.sleepMemory.readLoaded(imp.id);
 
     const meta = memory?.meta;
@@ -191,9 +183,11 @@ export function createVmReconciler(
         }
       };
 
-      // A paused guest never ran from the memory it holds. Asked before that memory is spent, a
-      // refusal leaves the imp asleep with it.
-      const isAdmittedFirst = memory !== null && vm.phase === 'paused';
+      const isUsed = memory !== null && usedMemoryFile.probe(memory.memFile);
+
+      // A paused guest never ran from the memory it holds, unless that memory is marked as used. Asked
+      // before that memory is spent, a refusal leaves the imp asleep with it.
+      const isAdmittedFirst = memory !== null && vm.phase === 'paused' && !isUsed;
 
       if (isAdmittedFirst) {
         try {
@@ -203,9 +197,17 @@ export function createVmReconciler(
         }
       }
 
-      if (tagged !== null) {
-        await context.sleepMemory.hold(imp.id, tagged);
-        await context.sleepMemory.spend(imp.id, tagged.artifact.id);
+      // A restored database can name memory older than the one this guest loaded, so memory that is
+      // used already is no base for the guest's next sleep, which then writes all of its memory.
+      if (isUsed) {
+        await context.sleepMemory.drop(imp.id);
+      } else if (memory !== null) {
+        if (tagged !== null) {
+          await context.sleepMemory.hold(imp.id, tagged);
+          await context.sleepMemory.spend(imp.id, tagged.artifact.id);
+        }
+
+        usedMemoryFile.write(memory.memFile);
       }
 
       // A VM that a cut wake left paused runs again once admission has its RAM: its seal lands
@@ -355,7 +357,7 @@ export function createVmReconciler(
         });
       }
 
-      if (imp.state === 'sleeping' && orphan !== undefined) {
+      if (imp.state === 'sleeping' && orphan !== undefined && orphan.phase !== 'launched') {
         return wakeOrphan(imp, orphan);
       }
 
@@ -444,13 +446,18 @@ async function probeSpentMemory(
   context: Pick<ImpDisk, 'sleepMemory'>,
   impId: string,
 ): Promise<boolean> {
+  const tagged = await context.sleepMemory.read(impId);
+
+  // a database restored from a copy older than the imp's last wake has the tag back
+  if (tagged !== null && usedMemoryFile.probe(tagged.memFile)) {
+    return true;
+  }
+
   const held = await context.sleepMemory.readBase(impId);
 
   if (held === null) {
     return false;
   }
-
-  const tagged = await context.sleepMemory.read(impId);
 
   return tagged?.artifact.id !== held.artifact.id;
 }

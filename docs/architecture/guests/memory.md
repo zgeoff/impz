@@ -74,17 +74,22 @@ ordinary budget.
 - **Restart.** impd reads each running guest's plugged and requested sizes, and the pool pages it
   holds. A guest that can't be read counts its maximum until it can.
 
-### The hard cap
+### The cap on pool pages
 
-Firecracker maps a whole hot-plug slot while any block in it is plugged, so root in a guest can
-touch blocks that were never plugged. impd caps each elastic pool VM's cgroup at its charge with the
-cgroup's hugetlb limit, raising the cap before a plug and lowering it after an unplug settles. The
-page handler of a woken VM runs in the same cgroup, so the pages it serves count too.
+impd caps each elastic pool VM's cgroup at its charge with the cgroup's hugetlb limit, raising the
+cap before a plug and lowering it after an unplug settles. The page handler of a woken VM runs in
+the same cgroup, so the pages it serves count too. A guest that keeps to its plugged memory never
+needs a page past the cap, so impd charges blocks rather than whole slots.
 
-A guest that touches a page past its cap gets none, and its VM dies. The imp loses its processes,
-and no other imp is affected. On a woken VM, the page handler that fails to copy the page kills
-Firecracker. A guest that keeps to its plugged memory never reaches the cap, so impd charges blocks
-rather than whole slots.
+The cap doesn't stop root in a guest that works against impd. Firecracker maps a whole hot-plug slot
+while any block in it is plugged, so root can touch blocks that were never plugged. When the cap
+refuses the page, KVM can retry the fault in a kernel worker. The worker runs outside the VM's
+cgroup, so the guest gets the page if the pool has one free. Without that retry, the VM dies. On a
+woken VM, the page handler that fails to copy the page kills Firecracker.
+
+impd accepts that risk. Such a guest can take pages up to its base and whole hot-plug region, past
+its charge. If the pool then runs dry, another imp's VM can die. That imp loses its running
+processes and keeps its disk.
 
 Without the hugetlb cgroup controller impd can't cap a VM. It then charges each elastic pool imp its
 base and whole hot-plug region from admission until its VM exits, and logs that once at start. impd

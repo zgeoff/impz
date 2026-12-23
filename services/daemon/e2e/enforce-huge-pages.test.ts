@@ -8,12 +8,7 @@ import {
 } from '@impz/e2e-harness/build-huge-page-settings';
 import { config } from '@impz/e2e-harness/config';
 import { resolveImageName } from '@impz/e2e-harness/create-missing-images';
-import {
-  checkFirecrackerRunning,
-  readImpdLogSince,
-  readImpdPid,
-  runInContainer,
-} from '@impz/e2e-harness/instance';
+import { readImpdLogSince, runInContainer } from '@impz/e2e-harness/instance';
 import { readPluggedMib } from '@impz/e2e-harness/read-mem-total-mib';
 import {
   removeShapeTemplates,
@@ -508,22 +503,20 @@ test.skipIf(!checkHostHasHugePagePool())(
   },
 );
 
-// With impd stopped, a plug that it never charged for is asked of Firecracker directly, so the limit
-// that impd set is all that stands between the guest and the rest of the pool.
+// The kernel counts each page that the cap refuses. A refused page doesn't always kill the VM, so the
+// test reads the count.
 test.skipIf(!checkHostHasHugePagePool())(
-  "it kills only the VM whose guest passes the cap that impd set, and takes none of the pool's other pages",
+  'it caps a guest at its charge as it grows to its maximum, and refuses it no page while it fills that memory',
   async () => {
     const ctx = await setupTest();
 
-    const capped = `${ctx.prefix}capped`;
-    const bystander = `${ctx.prefix}bystander`;
-    const image = resolveImageName('e2e-tiny');
+    const name = `${ctx.prefix}filled`;
 
     await runImp(
       'create',
-      capped,
+      name,
       '--image',
-      image,
+      resolveImageName('e2e-tiny'),
       '--memory',
       '256',
       '--max-memory',
@@ -531,92 +524,36 @@ test.skipIf(!checkHostHasHugePagePool())(
       '--human',
     );
 
-    registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, capped));
+    registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
 
-    await runImp(
-      'create',
-      bystander,
-      '--image',
-      image,
-      '--memory',
-      '256',
-      '--max-memory',
-      '768',
-      '--human',
-    );
+    await waitForExec(name);
+    await holdImp(name);
 
-    registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, bystander));
-
-    await Promise.all([waitForExec(capped), waitForExec(bystander)]);
-    await Promise.all([holdImp(capped), holdImp(bystander)]);
-
-    const bystanderSum = await runShellInImp(
-      bystander,
-      'dd if=/dev/urandom of=/dev/shm/sentinel bs=1M count=8 2>/dev/null && sha256sum /dev/shm/sentinel',
-    );
-
-    const imp = await requireImp(capped);
-    const cap = await readPoolCap(imp);
-
-    // the fill outlives its exec, and starts once impd is stopped and the memory is plugged
+    // 570 MiB fits only in the full 768 MiB, beside what the guest itself uses
+    // rate: at most 30 MiB a second, which lets the guest grow ahead of the fill
     await runShellInImp(
-      capped,
-      'mkdir -p /mnt/past && mount -t tmpfs -o size=600m tmpfs /mnt/past && ' +
-        "(setsid sh -c 'sleep 8; dd if=/dev/urandom of=/mnt/past/fill bs=1M count=450' >/dev/null 2>&1 &)",
+      name,
+      'mkdir -p /mnt/fill && mount -t tmpfs -o size=600m tmpfs /mnt/fill && ' +
+        'i=0 && while [ $i -lt 19 ]; do [ $i -eq 0 ] || sleep 1; dd if=/dev/urandom of=/mnt/fill/$i bs=1M count=30 2>/dev/null || exit 1; i=$((i+1)); done',
     );
 
-    const impdPid = await readImpdPid();
-
-    expect(impdPid).not.toBeNull();
-
-    ctx.stack.defer(async () => {
-      await runInContainer(['kill', '-CONT', impdPid ?? '']);
-    });
-
-    const stopped = await runInContainer(['kill', '-STOP', impdPid ?? '']);
-
-    const plugged = await runInContainer([
-      'curl',
-      '-sf',
-      '--unix-socket',
-      `/var/lib/imp/imps/${imp.id}/run/api.sock`,
-      '-X',
-      'PATCH',
-      'http://localhost/hotplug/memory',
-      '-H',
-      'Content-Type: application/json',
-      '-d',
-      '{"requested_size_mib":512}',
-    ]);
-
-    await waitFor(
-      `${capped} to die at its cap`,
-      async () => {
-        const isRunning = await checkFirecrackerRunning(imp.id);
-
-        expect(isRunning).toBeFalse();
-      },
-      { timeoutMs: 25_000, intervalMs: 250 },
-    );
+    const imp = await requireImp(name);
+    const pluggedMib = await readPluggedMib(name);
+    const cap = await readPoolCap(imp);
 
     const events = await runInContainer([
       'cat',
       `/sys/fs/cgroup/imps/${imp.id}/hugetlb.2MB.events`,
     ]);
 
-    await runInContainer(['kill', '-CONT', impdPid ?? '']);
-
-    const bystanderAfter = await runShellInImp(bystander, 'sha256sum /dev/shm/sentinel');
-
-    expect(cap).toMatchObject({ cgroup: `/imps/${imp.id}`, limitMib: 256 });
-
-    expect({ stopped: stopped.exitCode, plugged: plugged.exitCode }).toStrictEqual({
-      stopped: 0,
-      plugged: 0,
+    expect({ pluggedMib, cap, events: events.stdout.trim() }).toStrictEqual({
+      pluggedMib: 512,
+      cap: {
+        cgroup: `/imps/${imp.id}`,
+        limitMib: 768,
+        chargedMib: expect.toBeWithin(570, 769),
+      },
+      events: 'max 0',
     });
-
-    // the kernel refused the VM a page over the limit
-    expect(events.stdout).toMatch(/^max [1-9]/mu);
-    expect(bystanderAfter).toBe(bystanderSum);
   },
 );
