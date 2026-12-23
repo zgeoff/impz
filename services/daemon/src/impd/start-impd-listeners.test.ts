@@ -6,7 +6,6 @@ import { join } from 'node:path';
 import {
   buildPkceChallenge,
   openRouteMcp,
-  parsePasskeyPage,
   runBrowserSignIn,
   sendForm,
   sendMcp,
@@ -23,7 +22,7 @@ import type {
   OAuthDiscoveryState,
   OAuthTokens,
 } from '@modelcontextprotocol/client';
-import { buildStubAuthenticator } from '@zgeoff/mcp-auth/testing';
+import { buildStubAuthenticator, parsePasskeyPage } from '@zgeoff/mcp-auth/testing';
 import { waitFor } from '@zgeoff/testing';
 import { claimFreePorts } from '@zgeoff/testing/process';
 import { HttpResponse, http } from 'msw';
@@ -359,7 +358,7 @@ test('it signs a client in with the owner’s passkey, sends it back to its call
 
   const page = parsePasskeyPage(askedPage);
 
-  invariant(page?.mode === 'create');
+  invariant(page.mode === 'create');
 
   const authenticator = buildStubAuthenticator();
 
