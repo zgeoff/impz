@@ -198,8 +198,7 @@ const impd = await startTestImpd({
 
 - To refuse a connection, throw. Your client gets the code `DIAL_FAILED` and your error's message.
 - To reset a connection, destroy the stream.
-- If you don't pass `guest.dial`, each connection is refused. The stand-in never connects to a port
-  on your own machine.
+- If you don't pass `guest.dial`, each connection is refused.
 
 ## Connect to a reverse forward
 
