@@ -10,6 +10,7 @@ import { buildMockOAuthConfig } from '@impz/api/test-utils/build-mock-oauth-conf
 import { network } from '@impz/shared/test-utils/network';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { waitFor } from '@zgeoff/testing';
+import { createFakeGitHub } from '@zgeoff/testing/github';
 import { claimFreePorts } from '@zgeoff/testing/process';
 import { HttpResponse, http } from 'msw';
 import invariant from 'tiny-invariant';
@@ -30,7 +31,6 @@ import { buildStubHostRoutes } from '../../test-utils/host-net/build-stub-host-r
 import { createStubGuestNetwork } from '../../test-utils/host-net/create-stub-guest-network';
 import { buildMockGithubAppKey } from '../../test-utils/network/build-mock-github-app-key';
 import { createStubBrokerTokenEndpoint } from '../../test-utils/network/create-stub-broker-token-endpoint';
-import { createStubGithubAppEndpoint } from '../../test-utils/network/create-stub-github-app-endpoint';
 import { startStubBrokerGuestSocket } from '../../test-utils/network/start-stub-broker-guest-socket';
 import { startStubBrokerReplyTarget } from '../../test-utils/network/start-stub-broker-reply-target';
 import { buildMockNewAuditEntry } from '../../test-utils/platform/build-mock-new-audit-entry';
@@ -64,12 +64,12 @@ async function setupTest() {
     },
   });
 
-  const createScopedApp = async () => {
-    const app = createStubGithubAppEndpoint();
+  const github = createFakeGitHub();
 
-    network.use(...app.handlers);
-    app.install('octo-org', '4242');
-    app.issue('ghs_fake', () => Date.now() + 3_600_000);
+  network.use(...github.handlers);
+
+  const createScopedApp = async () => {
+    const app = github.apps.seed({ clientID: 'Iv1.fakeclient' });
 
     await harness.createTestImage('base');
     await harness.client.imps.create({ name: 'dev' });
@@ -77,8 +77,8 @@ async function setupTest() {
     await harness.client.secrets.add({
       name: 'app',
       kind: 'github-app',
-      value: buildMockGithubAppKey().privateKeyPem,
-      githubApp: { clientId: 'Iv1.fakeclient' },
+      value: app.privateKey,
+      githubApp: { clientId: app.clientID },
     });
 
     await harness.client.secrets.add({
@@ -86,9 +86,11 @@ async function setupTest() {
       kind: 'github',
       value: 'ghp_SECRETVALUE0123456789',
     });
+
+    return app;
   };
 
-  return Object.assign(harness, { stack, installs, unreachable, createScopedApp });
+  return Object.assign(harness, { stack, installs, unreachable, github, createScopedApp });
 }
 
 test('it stores a secret value in an owner-only file the row names', async () => {
@@ -842,21 +844,20 @@ test('it gives a granted imp the broker variables once the CA is in its boot', a
 test('it lists a github-app secret with the outcome of its last mint after a restart', async () => {
   const ctx = await setupTest();
 
-  const app = createStubGithubAppEndpoint();
-
-  network.use(...app.handlers);
+  const app = ctx.github.apps.seed({ clientID: 'Iv1.fakeclient' });
 
   await ctx.client.secrets.add({
     name: 'app',
     kind: 'github-app',
-    value: buildMockGithubAppKey().privateKeyPem,
+    value: app.privateKey,
     githubApp: {
       clientId: 'Iv1.fakeclient',
       permissions: { contents: 'read' },
     },
   });
 
-  app.refuseApp(404, 'Integration not found');
+  // the App's key was replaced on GitHub, so the stored one no longer signs for it
+  ctx.github.apps.update(app.id, { privateKey: buildMockGithubAppKey().privateKeyPem });
 
   await ctx.client.secrets.refresh({ name: 'app' });
 
@@ -889,7 +890,7 @@ test('it lists a github-app secret with the outcome of its last mint after a res
         permissions: { contents: 'read' },
         status: 'failed',
         lastMintAt: expect.any(Date),
-        error: 'HTTP 404 from GitHub',
+        error: 'HTTP 401 from GitHub',
       },
     },
   ]);
@@ -1093,15 +1094,12 @@ test('it gives an imp granted a static secret the variables the secret names', a
 test('it answers a github-app secret with the github preset’s hosts, its App, permissions and the outcome of its test, and mints no token', async () => {
   const ctx = await setupTest();
 
-  const app = createStubGithubAppEndpoint();
-  const key = buildMockGithubAppKey();
-
-  network.use(...app.handlers);
+  const app = ctx.github.apps.seed({ clientID: 'Iv1.fakeclient' });
 
   const added: unknown = await ctx.client.secrets.add({
     name: 'app',
     kind: 'github-app',
-    value: key.privateKeyPem,
+    value: app.privateKey,
     githubApp: {
       clientId: 'Iv1.fakeclient',
       permissions: { contents: 'read', pull_requests: 'write' },
@@ -1130,18 +1128,21 @@ test('it answers a github-app secret with the github preset’s hosts, its App, 
     droppedGrants: 0,
   });
 
-  expect([app.appRequests.length, app.requests]).toStrictEqual([1, []]);
+  expect(ctx.github.requests.map((request) => `${request.method} ${request.path}`)).toStrictEqual([
+    'GET /app',
+  ]);
 });
 
 test('it never shows a github-app secret’s key, JWT or token through the API', async () => {
   const ctx = await setupTest();
 
-  const app = createStubGithubAppEndpoint();
-  const key = buildMockGithubAppKey();
+  const app = ctx.github.apps.seed({ clientID: 'Iv1.fakeclient' });
 
-  network.use(...app.handlers);
-  app.issue('ghs_SECRETTOKEN', () => Date.now() + 3_600_000);
-  app.issue('ghs_SECRETTOKEN', () => Date.now() + 3_600_000);
+  ctx.github.installations.seed({
+    appID: app.id,
+    account: 'octo-org',
+    tokens: ['ghs_SECRETTOKEN'],
+  });
 
   await ctx.createTestImage('base');
   await ctx.client.imps.create({ name: 'dev' });
@@ -1149,7 +1150,7 @@ test('it never shows a github-app secret’s key, JWT or token through the API',
   const added = await ctx.client.secrets.add({
     name: 'app',
     kind: 'github-app',
-    value: key.privateKeyPem,
+    value: app.privateKey,
     githubApp: { clientId: 'Iv1.fakeclient' },
   });
 
@@ -1175,29 +1176,23 @@ test('it never shows a github-app secret’s key, JWT or token through the API',
     await ctx.client.events.list({}),
   ]);
 
-  const jwts = app.appRequests.map((request) =>
-    (request.authorization ?? '').replace('Bearer ', ''),
-  );
+  const jwts = ctx.github.requests
+    .filter((request) => request.path === '/app')
+    .map((request) => (request.headers['authorization'] ?? '').replace('Bearer ', ''));
 
   expect(jwts).toHaveLength(2);
-
-  for (const jwt of jwts) {
-    expect(everything).not.toInclude(jwt);
-  }
-
+  expect(jwts).toSatisfyAll((jwt: string) => jwt !== '' && !everything.includes(jwt));
   expect(everything).not.toInclude('ghs_SECRETTOKEN');
-  expect(everything).not.toInclude(key.privateKeyPem.split('\n')[1] ?? 'missing');
+  expect(everything).not.toInclude(app.privateKey.split('\n')[1] ?? 'missing');
   expect(everything).not.toInclude('PRIVATE KEY');
 });
 
 test('it refuses a github-app secret whose test fails with GitHub’s status and message, and stores nothing', async () => {
   const ctx = await setupTest();
 
-  const app = createStubGithubAppEndpoint();
   const key = buildMockGithubAppKey();
 
-  network.use(...app.handlers);
-  app.refuseApp(401, 'A JSON web token could not be decoded');
+  ctx.github.apps.seed({ clientID: 'Iv1.fakeclient' });
 
   const refusal: unknown = await ctx.client.secrets
     .add({
@@ -1228,16 +1223,19 @@ test('it refuses a github-app secret whose test fails with GitHub’s status and
 test('it answers a test that gets no status from GitHub with a null status', async () => {
   const ctx = await setupTest();
 
-  const app = createStubGithubAppEndpoint();
+  const app = ctx.github.apps.seed({ clientID: 'Iv1.fakeclient' });
 
-  network.use(...app.handlers);
-  app.refuseApp(503, 'try later');
+  ctx.github.intercept((request, answer) =>
+    request.url.endsWith('/app')
+      ? Response.json({ message: 'try later' }, { status: 503 })
+      : answer(),
+  );
 
   const refusal: unknown = await ctx.client.secrets
     .add({
       name: 'app',
       kind: 'github-app',
-      value: buildMockGithubAppKey().privateKeyPem,
+      value: app.privateKey,
       githubApp: { clientId: 'Iv1.fakeclient' },
     })
     .catch((error: unknown) => error);
@@ -1251,19 +1249,15 @@ test('it answers a test that gets no status from GitHub with a null status', asy
 test('it leaves a github-app secret as it was when a replace fails its test', async () => {
   const ctx = await setupTest();
 
-  const app = createStubGithubAppEndpoint();
+  const app = ctx.github.apps.seed({ clientID: 'Iv1.fakeclient' });
   const githubApp = { clientId: 'Iv1.fakeclient' };
-
-  network.use(...app.handlers);
 
   const added = await ctx.client.secrets.add({
     name: 'app',
     kind: 'github-app',
-    value: buildMockGithubAppKey().privateKeyPem,
+    value: app.privateKey,
     githubApp,
   });
-
-  app.refuseApp(503);
 
   const files = await readdir(join(ctx.dataDir, 'secrets'));
 
@@ -1291,13 +1285,7 @@ test('it leaves a github-app secret as it was when a replace fails its test', as
 test('it refuses a replace that changes a github-app secret’s permissions without a rebind, and revokes its grants with one', async () => {
   const ctx = await setupTest();
 
-  const app = createStubGithubAppEndpoint();
-
-  network.use(...app.handlers);
-
-  for (const token of ['ghs_a', 'ghs_b', 'ghs_c', 'ghs_d', 'ghs_e']) {
-    app.issue(token, () => Date.now() + 3_600_000);
-  }
+  const app = ctx.github.apps.seed({ clientID: 'Iv1.fakeclient' });
 
   await ctx.createTestImage('base');
   await ctx.client.imps.create({ name: 'dev' });
@@ -1306,7 +1294,7 @@ test('it refuses a replace that changes a github-app secret’s permissions with
     ctx.client.secrets.add({
       name: 'app',
       kind: 'github-app',
-      value: buildMockGithubAppKey().privateKeyPem,
+      value: app.privateKey,
       githubApp: { clientId: 'Iv1.fakeclient', permissions },
       ...flags,
     });
@@ -1347,24 +1335,26 @@ test('it refuses a replace that changes a github-app secret’s permissions with
 test('it records the outcome of a refresh of a github-app secret, with GitHub’s status and never its message', async () => {
   const ctx = await setupTest();
 
-  const app = createStubGithubAppEndpoint();
-
-  network.use(...app.handlers);
+  const app = ctx.github.apps.seed({ clientID: 'Iv1.fakeclient' });
 
   await ctx.client.secrets.add({
     name: 'app',
     kind: 'github-app',
-    value: buildMockGithubAppKey().privateKeyPem,
+    value: app.privateKey,
     githubApp: { clientId: 'Iv1.fakeclient' },
   });
 
-  app.refuseApp(404, 'repo secret-project is not accessible');
+  // the App's key was replaced on GitHub, and then put back
+  ctx.github.apps.update(app.id, { privateKey: buildMockGithubAppKey().privateKeyPem });
 
   const failed = await ctx.client.secrets.refresh({ name: 'app' });
+
+  ctx.github.apps.update(app.id, { privateKey: app.privateKey });
+
   const ready = await ctx.client.secrets.refresh({ name: 'app' });
 
-  expect(failed.githubApp).toMatchObject({ status: 'failed', error: 'HTTP 404 from GitHub' });
-  expect(JSON.stringify(failed)).not.toInclude('secret-project');
+  expect(failed.githubApp).toMatchObject({ status: 'failed', error: 'HTTP 401 from GitHub' });
+  expect(JSON.stringify(failed)).not.toInclude('could not be decoded');
   expect(ready.githubApp).toMatchObject({ status: 'ready', error: null });
 });
 
@@ -2755,21 +2745,22 @@ test.each([
   'it serves no token of a grant’s old scope after %s that overlaps a grant back to it',
   async (_change, leave) => {
     const ctx = await setupTest();
+    const app = await ctx.createScopedApp();
 
-    await ctx.createScopedApp();
+    ctx.github.repos.seed({ fullName: 'octo-org/widgets' });
+    ctx.github.repos.seed({ fullName: 'octo-org/gadgets' });
 
-    const app = createStubGithubAppEndpoint();
+    ctx.github.installations.seed({
+      appID: app.id,
+      account: 'octo-org',
+      tokens: ['ghs_first', 'ghs_second'],
+    });
 
     network.use(
-      ...app.handlers,
       http.get('https://api.github.com/user', (info) =>
         HttpResponse.text(info.request.headers.get('authorization') ?? 'no credential'),
       ),
     );
-
-    app.install('octo-org', '4242');
-    app.issue('ghs_first', () => Date.now() + 3_600_000);
-    app.issue('ghs_second', () => Date.now() + 3_600_000);
 
     const dev = await readImpByName(ctx.db, 'dev');
 

@@ -1,6 +1,7 @@
 import { expect, onTestFinished, test } from 'bun:test';
-import { buildMockGithubAppKey, createStubGithubAppEndpoint } from '@impz/daemon/test-utils';
+import { buildMockGithubAppKey } from '@impz/daemon/test-utils';
 import { network } from '@impz/shared/test-utils/network';
+import { createFakeGitHub } from '@zgeoff/testing/github';
 import { HttpResponse, http } from 'msw';
 import { BINDING_FIXTURES } from '../test-utils/binding-fixtures';
 import { buildSecretInputs } from '../test-utils/build-secret-inputs';
@@ -14,9 +15,13 @@ async function setupTest() {
 
   onTestFinished(started.impd.stop);
 
+  const github = createFakeGitHub();
+
+  network.use(...github.handlers);
+
   await started.provider.configure({ url: started.impd.url });
 
-  return started;
+  return { ...started, github };
 }
 
 test('it creates the secret that the program declares, and keeps its value as a Pulumi secret', async () => {
@@ -696,11 +701,7 @@ test('it reports no change for an oauth secret that is ready', async () => {
 test('it creates a github-app secret, sets the ready status and keeps the key as a Pulumi secret', async () => {
   const ctx = await setupTest();
 
-  const app = createStubGithubAppEndpoint();
-  const key = buildMockGithubAppKey();
-
-  network.use(...app.handlers);
-  app.issue('ghs_fake1', () => Date.now() + 3_600_000);
+  const app = ctx.github.apps.seed({ clientID: 'Iv1.fakeclient' });
 
   const binding = {
     kind: 'github-app',
@@ -709,25 +710,25 @@ test('it creates a github-app secret, sets the ready status and keeps the key as
 
   const created = await ctx.provider.create(
     buildUrn('Secret', 'relay-key'),
-    buildSecretInputs(key.privateKeyPem, binding),
+    buildSecretInputs(app.privateKey, binding),
   );
 
   const secrets = await ctx.impd.client.secrets.list();
 
   expect(findOut(created.outs, 'status')).toBe('ready');
   expect(findOut(created.outs, 'binding')).toStrictEqual(binding);
-  expect(findOut(created.outs, 'value')).toStrictEqual(buildSecretValue(key.privateKeyPem));
+  expect(findOut(created.outs, 'value')).toStrictEqual(buildSecretValue(app.privateKey));
   expect(secrets[0]).toMatchObject({ name: 'relay-key', kind: 'github-app' });
-  expect([app.appRequests.length, app.requests]).toStrictEqual([1, []]);
+
+  expect(ctx.github.requests.map((request) => `${request.method} ${request.path}`)).toStrictEqual([
+    'GET /app',
+  ]);
 });
 
 test('it reads a github-app secret whose state holds an old installation without it', async () => {
   const ctx = await setupTest();
 
-  const app = createStubGithubAppEndpoint();
-  const key = buildMockGithubAppKey();
-
-  network.use(...app.handlers);
+  const app = ctx.github.apps.seed({ clientID: 'Iv1.fakeclient' });
 
   const binding = {
     kind: 'github-app',
@@ -736,12 +737,12 @@ test('it reads a github-app secret whose state holds an old installation without
 
   const created = await ctx.provider.create(
     buildUrn('Secret', 'relay-key'),
-    buildSecretInputs(key.privateKeyPem, binding),
+    buildSecretInputs(app.privateKey, binding),
   );
 
   const olds = {
     name: 'relay-key',
-    value: buildSecretValue(key.privateKeyPem),
+    value: buildSecretValue(app.privateKey),
     ref: findOut(created.outs, 'ref'),
     binding: {
       kind: 'github-app',
@@ -753,11 +754,11 @@ test('it reads a github-app secret whose state holds an old installation without
 
   expect(read).toStrictEqual({
     id: 'relay-key',
-    inputs: { name: 'relay-key', binding, value: buildSecretValue(key.privateKeyPem) },
+    inputs: { name: 'relay-key', binding, value: buildSecretValue(app.privateKey) },
     props: {
       name: 'relay-key',
       binding,
-      value: buildSecretValue(key.privateKeyPem),
+      value: buildSecretValue(app.privateKey),
       ref: findOut(created.outs, 'ref'),
       status: 'ready',
     },
@@ -767,10 +768,7 @@ test('it reads a github-app secret whose state holds an old installation without
 test('it diffs a github-app secret whose old inputs hold an installation as unchanged', async () => {
   const ctx = await setupTest();
 
-  const app = createStubGithubAppEndpoint();
-  const key = buildMockGithubAppKey();
-
-  network.use(...app.handlers);
+  const app = ctx.github.apps.seed({ clientID: 'Iv1.fakeclient' });
 
   const binding = {
     kind: 'github-app',
@@ -779,12 +777,12 @@ test('it diffs a github-app secret whose old inputs hold an installation as unch
 
   const created = await ctx.provider.create(
     buildUrn('Secret', 'relay-key'),
-    buildSecretInputs(key.privateKeyPem, binding),
+    buildSecretInputs(app.privateKey, binding),
   );
 
   const olds = {
     name: 'relay-key',
-    value: buildSecretValue(key.privateKeyPem),
+    value: buildSecretValue(app.privateKey),
     ref: findOut(created.outs, 'ref'),
     binding,
   };
@@ -793,7 +791,7 @@ test('it diffs a github-app secret whose old inputs hold an installation as unch
     'relay-key',
     buildUrn('Secret', 'relay-key'),
     olds,
-    buildSecretInputs(key.privateKeyPem, {
+    buildSecretInputs(app.privateKey, {
       kind: 'github-app',
       githubApp: { clientId: 'Iv1.fakeclient', installationId: '81' },
     }),
@@ -805,10 +803,7 @@ test('it diffs a github-app secret whose old inputs hold an installation as unch
 test('it diffs a github-app secret whose state holds an old installation as unchanged', async () => {
   const ctx = await setupTest();
 
-  const app = createStubGithubAppEndpoint();
-  const key = buildMockGithubAppKey();
-
-  network.use(...app.handlers);
+  const app = ctx.github.apps.seed({ clientID: 'Iv1.fakeclient' });
 
   const binding = {
     kind: 'github-app',
@@ -817,12 +812,12 @@ test('it diffs a github-app secret whose state holds an old installation as unch
 
   const created = await ctx.provider.create(
     buildUrn('Secret', 'relay-key'),
-    buildSecretInputs(key.privateKeyPem, binding),
+    buildSecretInputs(app.privateKey, binding),
   );
 
   const olds = {
     name: 'relay-key',
-    value: buildSecretValue(key.privateKeyPem),
+    value: buildSecretValue(app.privateKey),
     ref: findOut(created.outs, 'ref'),
     binding: {
       kind: 'github-app',
@@ -834,7 +829,7 @@ test('it diffs a github-app secret whose state holds an old installation as unch
     'relay-key',
     buildUrn('Secret', 'relay-key'),
     olds,
-    buildSecretInputs(key.privateKeyPem, binding),
+    buildSecretInputs(app.privateKey, binding),
   );
 
   expect(diffed).toStrictEqual({ changes: false, replaces: [], deleteBeforeReplace: true });
@@ -843,14 +838,8 @@ test('it diffs a github-app secret whose state holds an old installation as unch
 test('it rotates a github-app key in place and rebinds on a change of the App', async () => {
   const ctx = await setupTest();
 
-  const app = createStubGithubAppEndpoint();
-  const key = buildMockGithubAppKey();
-
-  network.use(...app.handlers);
-
-  for (const token of ['ghs_fake1', 'ghs_fake2', 'ghs_fake3']) {
-    app.issue(token, () => Date.now() + 3_600_000);
-  }
+  const app = ctx.github.apps.seed({ clientID: 'Iv1.fakeclient' });
+  const other = ctx.github.apps.seed({ clientID: 'Iv1.otherclient' });
 
   const binding = {
     kind: 'github-app',
@@ -859,14 +848,18 @@ test('it rotates a github-app key in place and rebinds on a change of the App', 
 
   const created = await ctx.provider.create(
     buildUrn('Secret', 'relay-key'),
-    buildSecretInputs(key.privateKeyPem, binding),
+    buildSecretInputs(app.privateKey, binding),
   );
+
+  const rotatedKey = buildMockGithubAppKey().privateKeyPem;
+
+  ctx.github.apps.update(app.id, { privateKey: rotatedKey });
 
   const rotated = await ctx.provider.update(
     'relay-key',
     buildUrn('Secret', 'relay-key'),
     created.outs,
-    buildSecretInputs(buildMockGithubAppKey().privateKeyPem, binding),
+    buildSecretInputs(rotatedKey, binding),
   );
 
   expect(findOut(rotated.outs, 'ref')).toStrictEqual(findOut(created.outs, 'ref'));
@@ -875,25 +868,25 @@ test('it rotates a github-app key in place and rebinds on a change of the App', 
     'relay-key',
     buildUrn('Secret', 'relay-key'),
     rotated.outs,
-    buildSecretInputs(key.privateKeyPem, {
+    buildSecretInputs(other.privateKey, {
       kind: 'github-app',
       githubApp: { clientId: 'Iv1.otherclient' },
     }),
   );
 
   expect(findOut(rebound.outs, 'ref')).not.toStrictEqual(findOut(created.outs, 'ref'));
-  expect(app.appRequests).toHaveLength(3);
+
+  expect(ctx.github.requests.map((request) => `${request.method} ${request.path}`)).toStrictEqual([
+    'GET /app',
+    'GET /app',
+    'GET /app',
+  ]);
 });
 
 test('it sets a github-app secret’s permissions, reads them back, and rebinds the secret on a change of them', async () => {
   const ctx = await setupTest();
 
-  const app = createStubGithubAppEndpoint();
-  const key = buildMockGithubAppKey();
-
-  network.use(...app.handlers);
-  app.issue('ghs_fake1', () => Date.now() + 3_600_000);
-  app.issue('ghs_fake2', () => Date.now() + 3_600_000);
+  const app = ctx.github.apps.seed({ clientID: 'Iv1.fakeclient' });
 
   const binding = {
     kind: 'github-app',
@@ -905,12 +898,12 @@ test('it sets a github-app secret’s permissions, reads them back, and rebinds 
 
   const created = await ctx.provider.create(
     buildUrn('Secret', 'relay-key'),
-    buildSecretInputs(key.privateKeyPem, binding),
+    buildSecretInputs(app.privateKey, binding),
   );
 
   const read = await ctx.provider.read('relay-key', buildUrn('Secret', 'relay-key'), created.outs);
 
-  const widened = buildSecretInputs(key.privateKeyPem, {
+  const widened = buildSecretInputs(app.privateKey, {
     ...binding,
     githubApp: { ...binding.githubApp, permissions: { contents: 'write' } },
   });
@@ -940,13 +933,9 @@ test('it sets a github-app secret’s permissions, reads them back, and rebinds 
 test('it shows no change for a github-app secret with permissions that was read back', async () => {
   const ctx = await setupTest();
 
-  const app = createStubGithubAppEndpoint();
-  const key = buildMockGithubAppKey();
+  const app = ctx.github.apps.seed({ clientID: 'Iv1.fakeclient' });
 
-  network.use(...app.handlers);
-  app.issue('ghs_fake1', () => Date.now() + 3_600_000);
-
-  const inputs = buildSecretInputs(key.privateKeyPem, {
+  const inputs = buildSecretInputs(app.privateKey, {
     kind: 'github-app',
     githubApp: {
       clientId: 'Iv1.fakeclient',
@@ -970,11 +959,7 @@ test('it shows no change for a github-app secret with permissions that was read 
 test('it reads a github-app secret back with its binding, so a plan shows no change', async () => {
   const ctx = await setupTest();
 
-  const app = createStubGithubAppEndpoint();
-  const key = buildMockGithubAppKey();
-
-  network.use(...app.handlers);
-  app.issue('ghs_fake1', () => Date.now() + 3_600_000);
+  const app = ctx.github.apps.seed({ clientID: 'Iv1.fakeclient' });
 
   const binding = {
     kind: 'github-app',
@@ -983,7 +968,7 @@ test('it reads a github-app secret back with its binding, so a plan shows no cha
 
   const created = await ctx.provider.create(
     buildUrn('Secret', 'relay-key'),
-    buildSecretInputs(key.privateKeyPem, binding),
+    buildSecretInputs(app.privateKey, binding),
   );
 
   const read = await ctx.provider.read('relay-key', buildUrn('Secret', 'relay-key'), created.outs);

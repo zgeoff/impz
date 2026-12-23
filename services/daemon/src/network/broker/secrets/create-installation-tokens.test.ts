@@ -1,5 +1,5 @@
-import { expect, onTestFinished, test } from 'bun:test';
-import { verify } from 'node:crypto';
+import { expect, mock, onTestFinished, test } from 'bun:test';
+import { createPublicKey, verify } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -7,7 +7,8 @@ import { SECRET_PRESETS } from '@impz/api';
 import type { GithubAppConfig, GrantScope } from '@impz/api';
 import { network } from '@impz/shared/test-utils/network';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
-import { HttpResponse, http } from 'msw';
+import { createFakeGitHub } from '@zgeoff/testing/github';
+import type { AppRecord } from '@zgeoff/testing/github';
 import invariant from 'tiny-invariant';
 import {
   readSecret,
@@ -18,7 +19,10 @@ import { createForkGrants } from '../../../platform/db/create-fork-grants';
 import { writeGrant } from '../../../platform/db/write-grant';
 import { buildKeyedMutex } from '../../../platform/process/keyed-mutex';
 import { buildMockGithubAppKey } from '../../../test-utils/network/build-mock-github-app-key';
-import { createStubGithubAppEndpoint } from '../../../test-utils/network/create-stub-github-app-endpoint';
+import { collectMints } from '../../../test-utils/network/collect-mints';
+import { interceptMints } from '../../../test-utils/network/intercept-mints';
+import { updateMintAnswers } from '../../../test-utils/network/update-mint-answers';
+import { updateMintedRepoID } from '../../../test-utils/network/update-minted-repo-id';
 import { seedSecret } from '../../../test-utils/platform/seed-secret';
 import { createInstallationTokens } from './create-installation-tokens';
 import { parseGithubAppFile } from './github-app-file';
@@ -41,14 +45,12 @@ async function setupTest() {
 
   const files = createSecretFiles(join(dataDir, 'tokens'));
   const clock = { nowMs: Date.UTC(2026, 0, 1) };
-  const endpoint = createStubGithubAppEndpoint();
-  const key = buildMockGithubAppKey();
+  const github = createFakeGitHub({ clock: { now: () => clock.nowMs } });
   const locks = buildKeyedMutex();
   const all: GrantScope = { kind: 'github-app', owner: 'octo-org', repositories: 'all' };
   const hourMs = 3_600_000;
 
-  network.use(...endpoint.handlers);
-  endpoint.install('octo-org', '4242');
+  network.use(...github.handlers);
 
   // runs when a mint has answered and its outcome is about to be recorded
   const hooks: { beforeRecord: (() => Promise<void>) | null } = { beforeRecord: null };
@@ -74,18 +76,19 @@ async function setupTest() {
 
   const addApp = async (
     name: string,
+    app: Readonly<AppRecord>,
     permissions?: GithubAppConfig['permissions'],
   ): Promise<InstallationSecret> => {
     const valueFile = buildValueFile(name);
 
-    files.write(valueFile, SECRET_KINDS['github-app'].formatValueFile(key.privateKeyPem));
+    files.write(valueFile, SECRET_KINDS['github-app'].formatValueFile(app.privateKey));
 
     await seedSecret(harness, {
       name,
       kind: 'github-app',
       rules: SECRET_PRESETS.github.rules,
       env: SECRET_PRESETS.github.env,
-      githubApp: { clientId: 'Iv1.fakeclient', permissions },
+      githubApp: { clientId: app.clientID, permissions },
       valueFile,
     });
 
@@ -109,11 +112,12 @@ async function setupTest() {
 
   const replace = async (
     name: string,
+    app: Readonly<AppRecord>,
     secret: Readonly<InstallationSecret>,
   ): Promise<InstallationSecret> => {
     const newFile = buildValueFile(name);
 
-    files.write(newFile, SECRET_KINDS['github-app'].formatValueFile(key.privateKeyPem));
+    files.write(newFile, SECRET_KINDS['github-app'].formatValueFile(app.privateKey));
 
     await upsertSecret(
       harness.db,
@@ -155,8 +159,7 @@ async function setupTest() {
     db: harness.db,
     files,
     clock,
-    endpoint,
-    key,
+    github,
     tokens,
 
     // a token cache with nothing in memory, as after a restart of impd
@@ -180,20 +183,26 @@ async function setupTest() {
 
       return files.read(secret.valueFile);
     },
-    issue: (token: string, lifeMs = hourMs, reply = {}) => {
-      endpoint.issue(token, () => clock.nowMs + lifeMs, reply);
-    },
   };
 }
 
 test('it mints with the App’s signed JWT and the secret’s permissions, and no repositories for all', async () => {
   const ctx = await setupTest();
   const impId = await ctx.addImp('dev');
-  const secret = await ctx.addApp('app', { contents: 'read', pull_requests: 'write' });
+
+  const app = ctx.github.apps.seed({ clientID: 'Iv1.fakeclient' });
+
+  ctx.github.installations.seed({
+    appID: app.id,
+    account: 'octo-org',
+    id: 4242,
+    permissions: { contents: 'read', pull_requests: 'write' },
+    tokens: ['ghs_one'],
+  });
+
+  const secret = await ctx.addApp('app', app, { contents: 'read', pull_requests: 'write' });
 
   await ctx.grant(impId, 'app');
-
-  ctx.issue('ghs_one');
 
   const minted = await ctx.tokens.read(impId, secret, ctx.all);
 
@@ -203,17 +212,22 @@ test('it mints with the App’s signed JWT and the secret’s permissions, and n
     expiresAt: ctx.clock.nowMs + ctx.hourMs,
   });
 
-  expect(ctx.endpoint.requests).toStrictEqual([
+  const mints = collectMints(ctx.github.requests);
+
+  expect(mints).toStrictEqual([
     {
-      installationId: '4242',
-      authorization: expect.stringMatching(/^Bearer [\w-]+\.[\w-]+\.[\w-]+$/u),
-      accept: 'application/vnd.github+json',
-      apiVersion: '2022-11-28',
-      body: { permissions: { contents: 'read', pull_requests: 'write' } },
+      method: 'POST',
+      path: '/app/installations/4242/access_tokens',
+      headers: expect.objectContaining({
+        authorization: expect.stringMatching(/^Bearer [\w-]+\.[\w-]+\.[\w-]+$/u),
+        accept: 'application/vnd.github+json',
+        'x-github-api-version': '2022-11-28',
+      }),
+      body: JSON.stringify({ permissions: { contents: 'read', pull_requests: 'write' } }),
     },
   ]);
 
-  const [header = '', claims = '', signature = ''] = (ctx.endpoint.requests[0]?.authorization ?? '')
+  const [header = '', claims = '', signature = ''] = (mints[0]?.headers['authorization'] ?? '')
     .replace('Bearer ', '')
     .split('.');
 
@@ -227,7 +241,7 @@ test('it mints with the App’s signed JWT and the secret’s permissions, and n
     verify(
       'RSA-SHA256',
       Buffer.from(`${header}.${claims}`),
-      ctx.key.publicKey,
+      createPublicKey(app.privateKey),
       Buffer.from(signature, 'base64url'),
     ),
   ).toBeTrue();
@@ -236,29 +250,42 @@ test('it mints with the App’s signed JWT and the secret’s permissions, and n
 test('it sends no body for a secret with no permissions on all repos', async () => {
   const ctx = await setupTest();
   const impId = await ctx.addImp('dev');
-  const secret = await ctx.addApp('app');
+
+  const app = ctx.github.apps.seed({ clientID: 'Iv1.fakeclient' });
+
+  ctx.github.installations.seed({ appID: app.id, account: 'octo-org', tokens: ['ghs_one'] });
+
+  const secret = await ctx.addApp('app', app);
 
   await ctx.grant(impId, 'app');
-
-  ctx.issue('ghs_one');
-
   await ctx.tokens.read(impId, secret, ctx.all);
 
-  expect(ctx.endpoint.requests.map((request) => request.body)).toStrictEqual([null]);
+  expect(collectMints(ctx.github.requests).map((request) => request.body)).toStrictEqual(['']);
 });
 
 test('it sends the scope’s repositories sorted, and mints a token again only for another list', async () => {
   const ctx = await setupTest();
   const impId = await ctx.addImp('dev');
-  const secret = await ctx.addApp('app', { contents: 'read' });
+
+  const app = ctx.github.apps.seed({ clientID: 'Iv1.fakeclient' });
+
+  ctx.github.installations.seed({
+    appID: app.id,
+    account: 'octo-org',
+    permissions: { contents: 'read' },
+    tokens: ['ghs_ab', 'ghs_c'],
+  });
+
+  ctx.github.repos.seed({ fullName: 'octo-org/b' });
+  ctx.github.repos.seed({ fullName: 'octo-org/a' });
+  ctx.github.repos.seed({ fullName: 'octo-org/c' });
+
+  const secret = await ctx.addApp('app', app, { contents: 'read' });
 
   const ba: GrantScope = { kind: 'github-app', owner: 'octo-org', repositories: ['b', 'a'] };
   const gadgets: GrantScope = { kind: 'github-app', owner: 'octo-org', repositories: ['c'] };
 
   await ctx.grant(impId, 'app', ba);
-
-  ctx.issue('ghs_ab');
-  ctx.issue('ghs_c');
 
   const ab = await ctx.tokens.read(impId, secret, ba);
 
@@ -278,23 +305,31 @@ test('it sends the scope’s repositories sorted, and mints a token again only f
     { value: 'ghs_c' },
   ]);
 
-  expect(ctx.endpoint.requests.map((request) => request.body)).toStrictEqual([
-    { permissions: { contents: 'read' }, repositories: ['a', 'b'] },
-    { permissions: { contents: 'read' }, repositories: ['c'] },
+  expect(collectMints(ctx.github.requests).map((request) => request.body)).toStrictEqual([
+    JSON.stringify({ permissions: { contents: 'read' }, repositories: ['a', 'b'] }),
+    JSON.stringify({ permissions: { contents: 'read' }, repositories: ['c'] }),
   ]);
 });
 
 test('it keeps a list of repositories apart from the whole installation, whatever the list holds', async () => {
   const ctx = await setupTest();
   const impId = await ctx.addImp('dev');
-  const secret = await ctx.addApp('app');
+
+  const app = ctx.github.apps.seed({ clientID: 'Iv1.fakeclient' });
+
+  ctx.github.installations.seed({
+    appID: app.id,
+    account: 'octo-org',
+    tokens: ['ghs_all', 'ghs_listed'],
+  });
+
+  ctx.github.repos.seed({ fullName: 'octo-org/all' });
+
+  const secret = await ctx.addApp('app', app);
 
   const listed: GrantScope = { kind: 'github-app', owner: 'octo-org', repositories: ['all'] };
 
   await ctx.grant(impId, 'app');
-
-  ctx.issue('ghs_all');
-  ctx.issue('ghs_listed');
 
   const whole = await ctx.tokens.read(impId, secret, ctx.all);
 
@@ -309,15 +344,19 @@ test('it keeps a list of repositories apart from the whole installation, whateve
 test('it keeps no token for a scope that the grant no longer has', async () => {
   const ctx = await setupTest();
   const impId = await ctx.addImp('dev');
-  const secret = await ctx.addApp('app');
+
+  const app = ctx.github.apps.seed({ clientID: 'Iv1.fakeclient' });
+
+  ctx.github.installations.seed({ appID: app.id, account: 'octo-org', tokens: ['ghs_stale'] });
+  ctx.github.repos.seed({ fullName: 'octo-org/widgets' });
+
+  const secret = await ctx.addApp('app', app);
 
   await ctx.grant(impId, 'app', {
     kind: 'github-app',
     owner: 'octo-org',
     repositories: ['widgets'],
   });
-
-  ctx.issue('ghs_stale');
 
   const stale = await ctx.tokens.read(impId, secret, ctx.all);
 
@@ -327,13 +366,22 @@ test('it keeps no token for a scope that the grant no longer has', async () => {
 test('it fails a mint whose repo has another ID than the one the grant first reached, and keeps the pin after a restart', async () => {
   const ctx = await setupTest();
   const impId = await ctx.addImp('dev');
-  const secret = await ctx.addApp('app');
+
+  const app = ctx.github.apps.seed({ clientID: 'Iv1.fakeclient' });
+
+  ctx.github.installations.seed({
+    appID: app.id,
+    account: 'octo-org',
+    tokens: ['ghs_first', 'ghs_other'],
+  });
+
+  ctx.github.repos.seed({ fullName: 'octo-org/widgets', id: 1000 });
+
+  const secret = await ctx.addApp('app', app);
 
   const scope: GrantScope = { kind: 'github-app', owner: 'octo-org', repositories: ['widgets'] };
 
   await ctx.grant(impId, 'app', scope);
-
-  ctx.issue('ghs_first');
 
   const first = await ctx.tokens.read(impId, secret, scope);
 
@@ -343,11 +391,9 @@ test('it fails a mint whose repo has another ID than the one the grant first rea
   });
 
   // the repo was renamed, and its old name went to another repo
-  ctx.endpoint.giveName('octo-org/widgets', 2000);
+  updateMintedRepoID(ctx.github, 'octo-org/widgets', 2000);
 
   ctx.clock.nowMs += ctx.hourMs;
-
-  ctx.issue('ghs_other');
 
   const restarted = ctx.restart();
 
@@ -361,15 +407,22 @@ test('it fails a mint whose repo has another ID than the one the grant first rea
 test('it accepts a repo with the ID that the grant first reached, in any case', async () => {
   const ctx = await setupTest();
   const impId = await ctx.addImp('dev');
-  const secret = await ctx.addApp('app');
+
+  const app = ctx.github.apps.seed({ clientID: 'Iv1.fakeclient' });
+
+  ctx.github.installations.seed({
+    appID: app.id,
+    account: 'octo-org',
+    tokens: ['ghs_first', 'ghs_second'],
+  });
+
+  ctx.github.repos.seed({ fullName: 'octo-org/widgets' });
+
+  const secret = await ctx.addApp('app', app);
 
   const scope: GrantScope = { kind: 'github-app', owner: 'octo-org', repositories: ['Widgets'] };
 
   await ctx.grant(impId, 'app', scope);
-
-  ctx.issue('ghs_first');
-  ctx.issue('ghs_second');
-
   await ctx.tokens.read(impId, secret, scope);
 
   ctx.clock.nowMs += ctx.hourMs;
@@ -382,14 +435,23 @@ test('it accepts a repo with the ID that the grant first reached, in any case', 
 test('it pins again after the grant’s scope changes', async () => {
   const ctx = await setupTest();
   const impId = await ctx.addImp('dev');
-  const secret = await ctx.addApp('app');
+
+  const app = ctx.github.apps.seed({ clientID: 'Iv1.fakeclient' });
+
+  ctx.github.installations.seed({
+    appID: app.id,
+    account: 'octo-org',
+    tokens: ['ghs_first', 'ghs_second'],
+  });
+
+  ctx.github.repos.seed({ fullName: 'octo-org/widgets' });
+  ctx.github.repos.seed({ fullName: 'octo-org/gadgets' });
+
+  const secret = await ctx.addApp('app', app);
 
   const scope: GrantScope = { kind: 'github-app', owner: 'octo-org', repositories: ['widgets'] };
 
   await ctx.grant(impId, 'app', scope);
-
-  ctx.issue('ghs_first');
-
   await ctx.tokens.read(impId, secret, scope);
 
   await ctx.grant(impId, 'app', {
@@ -400,11 +462,9 @@ test('it pins again after the grant’s scope changes', async () => {
 
   await ctx.grant(impId, 'app', scope);
 
-  ctx.endpoint.giveName('octo-org/widgets', 2000);
+  updateMintedRepoID(ctx.github, 'octo-org/widgets', 2000);
 
   ctx.clock.nowMs += ctx.hourMs;
-
-  ctx.issue('ghs_second');
 
   const second = await ctx.tokens.read(impId, secret, scope);
 
@@ -414,7 +474,19 @@ test('it pins again after the grant’s scope changes', async () => {
 test('it keeps the pins of a grant that is granted again with the same repos in another order', async () => {
   const ctx = await setupTest();
   const impId = await ctx.addImp('dev');
-  const secret = await ctx.addApp('app');
+
+  const app = ctx.github.apps.seed({ clientID: 'Iv1.fakeclient' });
+
+  ctx.github.installations.seed({
+    appID: app.id,
+    account: 'octo-org',
+    tokens: ['ghs_first', 'ghs_other'],
+  });
+
+  ctx.github.repos.seed({ fullName: 'octo-org/widgets' });
+  ctx.github.repos.seed({ fullName: 'octo-org/gadgets' });
+
+  const secret = await ctx.addApp('app', app);
 
   const scope: GrantScope = {
     kind: 'github-app',
@@ -423,9 +495,6 @@ test('it keeps the pins of a grant that is granted again with the same repos in 
   };
 
   await ctx.grant(impId, 'app', scope);
-
-  ctx.issue('ghs_first');
-
   await ctx.tokens.read(impId, secret, scope);
 
   const reordered: GrantScope = {
@@ -436,11 +505,9 @@ test('it keeps the pins of a grant that is granted again with the same repos in 
 
   await ctx.grant(impId, 'app', reordered);
 
-  ctx.endpoint.giveName('octo-org/widgets', 2000);
+  updateMintedRepoID(ctx.github, 'octo-org/widgets', 2000);
 
   ctx.clock.nowMs += ctx.hourMs;
-
-  ctx.issue('ghs_other');
 
   const moved = await ctx.tokens.read(impId, secret, reordered);
 
@@ -451,20 +518,27 @@ test('it keeps the pins of a grant that a fork copies', async () => {
   const ctx = await setupTest();
   const impId = await ctx.addImp('dev');
   const forkId = await ctx.addImp('copy');
-  const secret = await ctx.addApp('app');
+
+  const app = ctx.github.apps.seed({ clientID: 'Iv1.fakeclient' });
+
+  ctx.github.installations.seed({
+    appID: app.id,
+    account: 'octo-org',
+    tokens: ['ghs_first', 'ghs_other'],
+  });
+
+  ctx.github.repos.seed({ fullName: 'octo-org/widgets' });
+
+  const secret = await ctx.addApp('app', app);
 
   const scope: GrantScope = { kind: 'github-app', owner: 'octo-org', repositories: ['widgets'] };
 
   await ctx.grant(impId, 'app', scope);
-
-  ctx.issue('ghs_first');
-
   await ctx.tokens.read(impId, secret, scope);
 
   await createForkGrants(ctx.db, impId, forkId, null);
 
-  ctx.endpoint.giveName('octo-org/widgets', 2000);
-  ctx.issue('ghs_other');
+  updateMintedRepoID(ctx.github, 'octo-org/widgets', 2000);
 
   const moved = await ctx.tokens.read(forkId, secret, scope);
 
@@ -474,7 +548,19 @@ test('it keeps the pins of a grant that a fork copies', async () => {
 test('it pins a repo named like a property of an object', async () => {
   const ctx = await setupTest();
   const impId = await ctx.addImp('dev');
-  const secret = await ctx.addApp('app');
+
+  const app = ctx.github.apps.seed({ clientID: 'Iv1.fakeclient' });
+
+  ctx.github.installations.seed({
+    appID: app.id,
+    account: 'octo-org',
+    tokens: ['ghs_first', 'ghs_second', 'ghs_third'],
+  });
+
+  ctx.github.repos.seed({ fullName: 'octo-org/constructor' });
+  ctx.github.repos.seed({ fullName: 'octo-org/__proto__' });
+
+  const secret = await ctx.addApp('app', app);
 
   const scope: GrantScope = {
     kind: 'github-app',
@@ -484,20 +570,15 @@ test('it pins a repo named like a property of an object', async () => {
 
   await ctx.grant(impId, 'app', scope);
 
-  ctx.issue('ghs_first');
-  ctx.issue('ghs_second');
-
   const first = await ctx.tokens.read(impId, secret, scope);
 
   ctx.clock.nowMs += ctx.hourMs;
 
   const second = await ctx.tokens.read(impId, secret, scope);
 
-  ctx.endpoint.giveName('octo-org/__proto__', 2000);
+  updateMintedRepoID(ctx.github, 'octo-org/__proto__', 2000);
 
   ctx.clock.nowMs += ctx.hourMs;
-
-  ctx.issue('ghs_third');
 
   const moved = await ctx.tokens.read(impId, secret, scope);
 
@@ -507,15 +588,22 @@ test('it pins a repo named like a property of an object', async () => {
 test('it forgets the token of a scope that its grant has left, so the grant that returns to it is pinned again', async () => {
   const ctx = await setupTest();
   const impId = await ctx.addImp('dev');
-  const secret = await ctx.addApp('app');
+
+  const app = ctx.github.apps.seed({ clientID: 'Iv1.fakeclient' });
+
+  ctx.github.installations.seed({
+    appID: app.id,
+    account: 'octo-org',
+    tokens: ['ghs_first', 'ghs_second'],
+  });
+
+  ctx.github.repos.seed({ fullName: 'octo-org/widgets' });
+
+  const secret = await ctx.addApp('app', app);
 
   const scope: GrantScope = { kind: 'github-app', owner: 'octo-org', repositories: ['widgets'] };
 
   await ctx.grant(impId, 'app', scope);
-
-  ctx.issue('ghs_first');
-  ctx.issue('ghs_second');
-
   await ctx.tokens.read(impId, secret, scope);
 
   ctx.tokens.prune(() => false);
@@ -528,14 +616,17 @@ test('it forgets the token of a scope that its grant has left, so the grant that
 test('it hands the scope of each token to the prune', async () => {
   const ctx = await setupTest();
   const impId = await ctx.addImp('dev');
-  const secret = await ctx.addApp('app');
+
+  const app = ctx.github.apps.seed({ clientID: 'Iv1.fakeclient' });
+
+  ctx.github.installations.seed({ appID: app.id, account: 'octo-org', tokens: ['ghs_first'] });
+  ctx.github.repos.seed({ fullName: 'octo-org/widgets' });
+
+  const secret = await ctx.addApp('app', app);
 
   const widgets: GrantScope = { kind: 'github-app', owner: 'octo-org', repositories: ['widgets'] };
 
   await ctx.grant(impId, 'app', widgets);
-
-  ctx.issue('ghs_first');
-
   await ctx.tokens.read(impId, secret, widgets);
 
   const seen: GrantScope[] = [];
@@ -553,23 +644,28 @@ test('it forgets the imp’s entries of every scope of a secret but the kept one
   const ctx = await setupTest();
   const impId = await ctx.addImp('dev');
   const otherId = await ctx.addImp('other');
-  const secret = await ctx.addApp('app');
+
+  const app = ctx.github.apps.seed({ clientID: 'Iv1.fakeclient' });
+
+  ctx.github.installations.seed({
+    appID: app.id,
+    account: 'octo-org',
+    tokens: ['ghs_widgets', 'ghs_other', 'ghs_gadgets'],
+  });
+
+  ctx.github.repos.seed({ fullName: 'octo-org/widgets' });
+  ctx.github.repos.seed({ fullName: 'octo-org/gadgets' });
+
+  const secret = await ctx.addApp('app', app);
 
   const widgets: GrantScope = { kind: 'github-app', owner: 'octo-org', repositories: ['widgets'] };
   const gadgets: GrantScope = { kind: 'github-app', owner: 'octo-org', repositories: ['gadgets'] };
 
   await ctx.grant(impId, 'app', widgets);
   await ctx.grant(otherId, 'app', widgets);
-
-  ctx.issue('ghs_widgets', 60_000);
-  ctx.issue('ghs_other');
-
   await ctx.tokens.read(impId, secret, widgets);
   await ctx.tokens.read(otherId, secret, widgets);
   await ctx.grant(impId, 'app', gadgets);
-
-  ctx.issue('ghs_gadgets');
-
   await ctx.tokens.read(impId, secret, gadgets);
 
   ctx.clock.nowMs += ctx.hourMs;
@@ -593,12 +689,14 @@ test('it forgets the imp’s entries of every scope of a secret but the kept one
 test('it forgets every entry of the imp and secret when nothing is kept', async () => {
   const ctx = await setupTest();
   const impId = await ctx.addImp('dev');
-  const secret = await ctx.addApp('app');
+
+  const app = ctx.github.apps.seed({ clientID: 'Iv1.fakeclient' });
+
+  ctx.github.installations.seed({ appID: app.id, account: 'octo-org', tokens: ['ghs_first'] });
+
+  const secret = await ctx.addApp('app', app);
 
   await ctx.grant(impId, 'app', ctx.all);
-
-  ctx.issue('ghs_first');
-
   await ctx.tokens.read(impId, secret, ctx.all);
 
   ctx.tokens.dropSuperseded(impId, 'app', null);
@@ -617,12 +715,14 @@ test('it forgets every entry of the imp and secret when nothing is kept', async 
 test('it pins no ID for a grant of every repo', async () => {
   const ctx = await setupTest();
   const impId = await ctx.addImp('dev');
-  const secret = await ctx.addApp('app');
+
+  const app = ctx.github.apps.seed({ clientID: 'Iv1.fakeclient' });
+
+  ctx.github.installations.seed({ appID: app.id, account: 'octo-org', tokens: ['ghs_all'] });
+
+  const secret = await ctx.addApp('app', app);
 
   await ctx.grant(impId, 'app');
-
-  ctx.issue('ghs_all');
-
   await ctx.tokens.read(impId, secret, ctx.all);
 
   const row = await ctx.db
@@ -637,16 +737,21 @@ test('it pins no ID for a grant of every repo', async () => {
 test('it mints again for a secret replaced with the same binding, which keeps its generation', async () => {
   const ctx = await setupTest();
   const impId = await ctx.addImp('dev');
-  const secret = await ctx.addApp('app');
+
+  const app = ctx.github.apps.seed({ clientID: 'Iv1.fakeclient' });
+
+  ctx.github.installations.seed({
+    appID: app.id,
+    account: 'octo-org',
+    tokens: ['ghs_old', 'ghs_new'],
+  });
+
+  const secret = await ctx.addApp('app', app);
 
   await ctx.grant(impId, 'app');
-
-  ctx.issue('ghs_old');
-  ctx.issue('ghs_new');
-
   await ctx.tokens.read(impId, secret, ctx.all);
 
-  const replaced = await ctx.replace('app', secret);
+  const replaced = await ctx.replace('app', app, secret);
 
   expect(replaced.generation).toBe(secret.generation);
 
@@ -659,13 +764,19 @@ test('it never serves a token across imps, and keeps one for each', async () => 
   const ctx = await setupTest();
   const first = await ctx.addImp('one');
   const second = await ctx.addImp('two');
-  const secret = await ctx.addApp('app');
+
+  const app = ctx.github.apps.seed({ clientID: 'Iv1.fakeclient' });
+
+  ctx.github.installations.seed({
+    appID: app.id,
+    account: 'octo-org',
+    tokens: ['ghs_first', 'ghs_second'],
+  });
+
+  const secret = await ctx.addApp('app', app);
 
   await ctx.grant(first, 'app');
   await ctx.grant(second, 'app');
-
-  ctx.issue('ghs_first');
-  ctx.issue('ghs_second');
 
   const results = [
     await ctx.tokens.read(first, secret, ctx.all),
@@ -683,13 +794,18 @@ test('it never serves a token across imps, and keeps one for each', async () => 
 test('it serves a cached token while it has more than 10 minutes left, and mints a new one after', async () => {
   const ctx = await setupTest();
   const impId = await ctx.addImp('dev');
-  const secret = await ctx.addApp('app');
+
+  const app = ctx.github.apps.seed({ clientID: 'Iv1.fakeclient' });
+
+  ctx.github.installations.seed({
+    appID: app.id,
+    account: 'octo-org',
+    tokens: ['ghs_old', 'ghs_new'],
+  });
+
+  const secret = await ctx.addApp('app', app);
 
   await ctx.grant(impId, 'app');
-
-  ctx.issue('ghs_old');
-  ctx.issue('ghs_new');
-
   await ctx.tokens.read(impId, secret, ctx.all);
 
   ctx.clock.nowMs += ctx.hourMs - 10 * 60_000 - 1;
@@ -706,15 +822,17 @@ test('it serves a cached token while it has more than 10 minutes left, and mints
 test('it keeps serving the old token when the new mint fails, until it expires', async () => {
   const ctx = await setupTest();
   const impId = await ctx.addImp('dev');
-  const secret = await ctx.addApp('app');
+
+  const app = ctx.github.apps.seed({ clientID: 'Iv1.fakeclient' });
+
+  ctx.github.installations.seed({ appID: app.id, account: 'octo-org', tokens: ['ghs_old'] });
+
+  const secret = await ctx.addApp('app', app);
 
   await ctx.grant(impId, 'app');
-
-  ctx.issue('ghs_old');
-  ctx.endpoint.refuse(503);
-  ctx.endpoint.refuse(503);
-
   await ctx.tokens.read(impId, secret, ctx.all);
+
+  interceptMints(ctx.github, () => Response.json({ message: 'try later' }, { status: 503 }));
 
   ctx.clock.nowMs += ctx.hourMs - 5 * 60_000;
 
@@ -730,17 +848,20 @@ test('it keeps serving the old token when the new mint fails, until it expires',
 
   expect([stillOld, retried]).toMatchObject([{ value: 'ghs_old' }, { value: 'ghs_old' }]);
   expect(expired.kind).toBe('failed');
-  expect(ctx.endpoint.requests).toHaveLength(4);
+  expect(collectMints(ctx.github.requests)).toHaveLength(4);
 });
 
 test('it shares one mint between requests that arrive together', async () => {
   const ctx = await setupTest();
   const impId = await ctx.addImp('dev');
-  const secret = await ctx.addApp('app');
+
+  const app = ctx.github.apps.seed({ clientID: 'Iv1.fakeclient' });
+
+  ctx.github.installations.seed({ appID: app.id, account: 'octo-org', tokens: ['ghs_one'] });
+
+  const secret = await ctx.addApp('app', app);
 
   await ctx.grant(impId, 'app');
-
-  ctx.issue('ghs_one');
 
   const results = await Promise.all([
     ctx.tokens.read(impId, secret, ctx.all),
@@ -752,17 +873,25 @@ test('it shares one mint between requests that arrive together', async () => {
     results.map((result) => (result.kind === 'token' ? result.value : result.kind)),
   ).toStrictEqual(['ghs_one', 'ghs_one', 'ghs_one']);
 
-  expect(ctx.endpoint.requests).toHaveLength(1);
+  expect(collectMints(ctx.github.requests)).toHaveLength(1);
 });
 
 test('it calls GitHub for a failing key once in 30 seconds, and answers each request with GitHub’s status and message', async () => {
   const ctx = await setupTest();
   const impId = await ctx.addImp('dev');
-  const secret = await ctx.addApp('app', { actions: 'write' });
+
+  const app = ctx.github.apps.seed({ clientID: 'Iv1.fakeclient' });
+
+  const installation = ctx.github.installations.seed({
+    appID: app.id,
+    account: 'octo-org',
+    permissions: { actions: 'read' },
+    tokens: ['ghs_later'],
+  });
+
+  const secret = await ctx.addApp('app', app, { actions: 'write' });
 
   await ctx.grant(impId, 'app');
-
-  ctx.endpoint.refuse(422, 'permissions: actions is not granted');
 
   const first = await ctx.tokens.read(impId, secret, ctx.all);
 
@@ -770,7 +899,7 @@ test('it calls GitHub for a failing key once in 30 seconds, and answers each req
 
   const second = await ctx.tokens.read(impId, secret, ctx.all);
 
-  ctx.issue('ghs_later');
+  ctx.github.installations.update(installation.id, { permissions: { actions: 'write' } });
 
   ctx.clock.nowMs += 1000;
 
@@ -779,13 +908,13 @@ test('it calls GitHub for a failing key once in 30 seconds, and answers each req
   const failure = {
     kind: 'failed' as const,
     status: 422,
-    message: 'permissions: actions is not granted',
+    message: 'The permissions requested are not granted to this installation.',
     error: 'HTTP 422 from GitHub',
   };
 
   expect([first, second]).toStrictEqual([failure, failure]);
   expect(third).toMatchObject({ kind: 'token', value: 'ghs_later' });
-  expect(ctx.endpoint.requests).toHaveLength(2);
+  expect(collectMints(ctx.github.requests)).toHaveLength(2);
 });
 
 test.each([
@@ -794,11 +923,16 @@ test.each([
 ])('it reports GitHub’s %s as status %s and the error %s', async (answered, status, error) => {
   const ctx = await setupTest();
   const impId = await ctx.addImp('dev');
-  const secret = await ctx.addApp('app');
+
+  const app = ctx.github.apps.seed({ clientID: 'Iv1.fakeclient' });
+
+  ctx.github.installations.seed({ appID: app.id, account: 'octo-org' });
+
+  const secret = await ctx.addApp('app', app);
 
   await ctx.grant(impId, 'app');
 
-  ctx.endpoint.refuse(answered, 'Not Found');
+  interceptMints(ctx.github, () => Response.json({ message: 'Not Found' }, { status: answered }));
 
   const failed = await ctx.tokens.read(impId, secret, ctx.all);
 
@@ -812,11 +946,16 @@ test.each([
 test('it reports no status when GitHub gives no answer', async () => {
   const ctx = await setupTest();
   const impId = await ctx.addImp('dev');
-  const secret = await ctx.addApp('app');
+
+  const app = ctx.github.apps.seed({ clientID: 'Iv1.fakeclient' });
+
+  ctx.github.installations.seed({ appID: app.id, account: 'octo-org' });
+
+  const secret = await ctx.addApp('app', app);
 
   await ctx.grant(impId, 'app');
 
-  ctx.endpoint.staySilent();
+  interceptMints(ctx.github, () => Response.error());
 
   const failed = await ctx.tokens.read(impId, secret, ctx.all);
 
@@ -828,42 +967,69 @@ test('it reports no status when GitHub gives no answer', async () => {
 });
 
 test.each([
-  ['permissions that differ from the secret’s', { contents: 'write', metadata: 'read' }, undefined],
-  ['a permission the secret did not ask for', { contents: 'read', issues: 'read' }, undefined],
-  ['repositories that differ from the scope’s', undefined, ['other']],
-])(
-  'it treats a token with %s as a failed mint and uses none of it',
-  async (_name, permissions, repositories) => {
-    const ctx = await setupTest();
-    const impId = await ctx.addImp('dev');
-    const secret = await ctx.addApp('app', { contents: 'read' });
+  [
+    'permissions that differ from the secret’s',
+    { permissions: { contents: 'write', metadata: 'read' } },
+  ],
+  [
+    'a permission the secret did not ask for',
+    { permissions: { contents: 'read', issues: 'read' } },
+  ],
+  [
+    'repositories that differ from the scope’s',
+    { repositories: [{ id: 1000, full_name: 'octo-org/other' }] },
+  ],
+])('it treats a token with %s as a failed mint and uses none of it', async (_name, change) => {
+  const ctx = await setupTest();
+  const impId = await ctx.addImp('dev');
 
-    await ctx.grant(impId, 'app');
+  const app = ctx.github.apps.seed({ clientID: 'Iv1.fakeclient' });
 
-    ctx.issue('ghs_wrong', ctx.hourMs, {
-      ...(permissions !== undefined && { permissions }),
-      ...(repositories !== undefined && { repositories }),
-    });
+  ctx.github.installations.seed({
+    appID: app.id,
+    account: 'octo-org',
+    permissions: { contents: 'read' },
+    tokens: ['ghs_wrong'],
+  });
 
-    const result = await ctx.tokens.read(impId, secret, {
-      kind: 'github-app',
-      owner: 'octo-org',
-      repositories: ['widgets'],
-    });
+  ctx.github.repos.seed({ fullName: 'octo-org/widgets' });
 
-    expect(result).toMatchObject({ kind: 'failed', status: null });
-    expect(JSON.stringify(result)).not.toInclude('ghs_wrong');
-  },
-);
+  const secret = await ctx.addApp('app', app, { contents: 'read' });
+
+  const scope: GrantScope = {
+    kind: 'github-app',
+    owner: 'octo-org',
+    repositories: ['widgets'],
+  };
+
+  await ctx.grant(impId, 'app', scope);
+
+  updateMintAnswers(ctx.github, () => change);
+
+  const result = await ctx.tokens.read(impId, secret, scope);
+
+  expect(result).toMatchObject({ kind: 'failed', status: null });
+  expect(JSON.stringify(result)).not.toInclude('ghs_wrong');
+});
 
 test('it accepts GitHub’s own read access to metadata beside the secret’s permissions', async () => {
   const ctx = await setupTest();
   const impId = await ctx.addImp('dev');
-  const secret = await ctx.addApp('app', { contents: 'read' });
+
+  const app = ctx.github.apps.seed({ clientID: 'Iv1.fakeclient' });
+
+  ctx.github.installations.seed({
+    appID: app.id,
+    account: 'octo-org',
+    permissions: { contents: 'read' },
+    tokens: ['ghs_one'],
+  });
+
+  const secret = await ctx.addApp('app', app, { contents: 'read' });
 
   await ctx.grant(impId, 'app');
 
-  ctx.issue('ghs_one', ctx.hourMs, { permissions: { contents: 'read', metadata: 'read' } });
+  updateMintAnswers(ctx.github, () => ({ permissions: { contents: 'read', metadata: 'read' } }));
 
   const minted = await ctx.tokens.read(impId, secret, ctx.all);
 
@@ -873,19 +1039,26 @@ test('it accepts GitHub’s own read access to metadata beside the secret’s pe
 test('it records each mint’s outcome in the secret’s value file, with GitHub’s status and never its message', async () => {
   const ctx = await setupTest();
   const impId = await ctx.addImp('dev');
-  const secret = await ctx.addApp('app');
+
+  const app = ctx.github.apps.seed({ clientID: 'Iv1.fakeclient' });
+
+  const installation = ctx.github.installations.seed({
+    appID: app.id,
+    account: 'octo-org',
+    permissions: { actions: 'read' },
+    tokens: ['ghs_one'],
+  });
+
+  const secret = await ctx.addApp('app', app, { actions: 'write' });
 
   await ctx.grant(impId, 'app');
-
-  ctx.endpoint.refuse(404, 'repo secret-project is not accessible');
-
   await ctx.tokens.read(impId, secret, ctx.all);
 
   const failed = await ctx.readFile('app');
 
-  ctx.clock.nowMs += 60_000;
+  ctx.github.installations.update(installation.id, { permissions: { actions: 'write' } });
 
-  ctx.issue('ghs_one');
+  ctx.clock.nowMs += 60_000;
 
   await ctx.tokens.read(impId, secret, ctx.all);
 
@@ -894,7 +1067,7 @@ test('it records each mint’s outcome in the secret’s value file, with GitHub
   expect(failed).toMatchObject({
     status: 'failed',
     lastMintAt: Date.UTC(2026, 0, 1),
-    error: 'HTTP 404 from GitHub',
+    error: 'HTTP 422 from GitHub',
   });
 
   expect(ready).toMatchObject({
@@ -907,12 +1080,18 @@ test('it records each mint’s outcome in the secret’s value file, with GitHub
 test('it never writes an installation token to the value file', async () => {
   const ctx = await setupTest();
   const impId = await ctx.addImp('dev');
-  const secret = await ctx.addApp('app');
+
+  const app = ctx.github.apps.seed({ clientID: 'Iv1.fakeclient' });
+
+  ctx.github.installations.seed({
+    appID: app.id,
+    account: 'octo-org',
+    tokens: ['ghs_SECRETTOKEN'],
+  });
+
+  const secret = await ctx.addApp('app', app);
 
   await ctx.grant(impId, 'app');
-
-  ctx.issue('ghs_SECRETTOKEN');
-
   await ctx.tokens.read(impId, secret, ctx.all);
 
   const text = await ctx.readRawFile('app');
@@ -923,13 +1102,18 @@ test('it never writes an installation token to the value file', async () => {
 test('it forgets a token only when the value is the cached one', async () => {
   const ctx = await setupTest();
   const impId = await ctx.addImp('dev');
-  const secret = await ctx.addApp('app');
+
+  const app = ctx.github.apps.seed({ clientID: 'Iv1.fakeclient' });
+
+  ctx.github.installations.seed({
+    appID: app.id,
+    account: 'octo-org',
+    tokens: ['ghs_one', 'ghs_two'],
+  });
+
+  const secret = await ctx.addApp('app', app);
 
   await ctx.grant(impId, 'app');
-
-  ctx.issue('ghs_one');
-  ctx.issue('ghs_two');
-
   await ctx.tokens.read(impId, secret, ctx.all);
 
   ctx.tokens.drop(impId, secret, ctx.all, 'ghs_other');
@@ -946,15 +1130,18 @@ test('it forgets a token only when the value is the cached one', async () => {
 test('it mints a new token after an upstream 401 for a request that can be sent again, once in 5 minutes', async () => {
   const ctx = await setupTest();
   const impId = await ctx.addImp('dev');
-  const secret = await ctx.addApp('app');
+
+  const app = ctx.github.apps.seed({ clientID: 'Iv1.fakeclient' });
+
+  ctx.github.installations.seed({
+    appID: app.id,
+    account: 'octo-org',
+    tokens: ['ghs_one', 'ghs_two', 'ghs_three', 'ghs_four'],
+  });
+
+  const secret = await ctx.addApp('app', app);
 
   await ctx.grant(impId, 'app');
-
-  ctx.issue('ghs_one');
-  ctx.issue('ghs_two');
-  ctx.issue('ghs_three');
-  ctx.issue('ghs_four');
-
   await ctx.tokens.read(impId, secret, ctx.all);
 
   const first = await ctx.tokens.reject(impId, secret, ctx.all, {
@@ -967,7 +1154,7 @@ test('it mints a new token after an upstream 401 for a request that can be sent 
     canRetry: true,
   });
 
-  expect(ctx.endpoint.requests).toHaveLength(2);
+  expect(collectMints(ctx.github.requests)).toHaveLength(2);
 
   const afterRejection = await ctx.tokens.read(impId, secret, ctx.all);
 
@@ -980,7 +1167,7 @@ test('it mints a new token after an upstream 401 for a request that can be sent 
 
   expect([first, second, later]).toStrictEqual([true, false, true]);
   expect(afterRejection).toMatchObject({ value: 'ghs_three' });
-  expect(ctx.endpoint.requests).toHaveLength(4);
+  expect(collectMints(ctx.github.requests)).toHaveLength(4);
 });
 
 test.each([true, false])(
@@ -988,14 +1175,18 @@ test.each([true, false])(
   async (canRetry) => {
     const ctx = await setupTest();
     const impId = await ctx.addImp('dev');
-    const secret = await ctx.addApp('app');
+
+    const app = ctx.github.apps.seed({ clientID: 'Iv1.fakeclient' });
+
+    ctx.github.installations.seed({
+      appID: app.id,
+      account: 'octo-org',
+      tokens: ['ghs_one', 'ghs_two', 'ghs_three'],
+    });
+
+    const secret = await ctx.addApp('app', app);
 
     await ctx.grant(impId, 'app');
-
-    ctx.issue('ghs_one');
-    ctx.issue('ghs_two');
-    ctx.issue('ghs_three');
-
     await ctx.tokens.read(impId, secret, ctx.all);
     await ctx.tokens.reject(impId, secret, ctx.all, { token: 'ghs_one', canRetry: true });
 
@@ -1010,14 +1201,22 @@ test.each([true, false])(
 test('it answers that a request is sent again when the mint that follows a 401 fails, and gives the next read the failure', async () => {
   const ctx = await setupTest();
   const impId = await ctx.addImp('dev');
-  const secret = await ctx.addApp('app');
+
+  const app = ctx.github.apps.seed({ clientID: 'Iv1.fakeclient' });
+
+  const installation = ctx.github.installations.seed({
+    appID: app.id,
+    account: 'octo-org',
+    permissions: { actions: 'write' },
+    tokens: ['ghs_one'],
+  });
+
+  const secret = await ctx.addApp('app', app, { actions: 'write' });
 
   await ctx.grant(impId, 'app');
-
-  ctx.issue('ghs_one');
-  ctx.endpoint.refuse(422, 'actions is not granted');
-
   await ctx.tokens.read(impId, secret, ctx.all);
+
+  ctx.github.installations.update(installation.id, { permissions: { actions: 'read' } });
 
   const resend = await ctx.tokens.reject(impId, secret, ctx.all, {
     token: 'ghs_one',
@@ -1033,13 +1232,18 @@ test('it answers that a request is sent again when the mint that follows a 401 f
 test('it drops a token after an upstream 401 for a request with a body, without minting another', async () => {
   const ctx = await setupTest();
   const impId = await ctx.addImp('dev');
-  const secret = await ctx.addApp('app');
+
+  const app = ctx.github.apps.seed({ clientID: 'Iv1.fakeclient' });
+
+  ctx.github.installations.seed({
+    appID: app.id,
+    account: 'octo-org',
+    tokens: ['ghs_one', 'ghs_two'],
+  });
+
+  const secret = await ctx.addApp('app', app);
 
   await ctx.grant(impId, 'app');
-
-  ctx.issue('ghs_one');
-  ctx.issue('ghs_two');
-
   await ctx.tokens.read(impId, secret, ctx.all);
 
   const resend = await ctx.tokens.reject(impId, secret, ctx.all, {
@@ -1048,7 +1252,7 @@ test('it drops a token after an upstream 401 for a request with a body, without 
   });
 
   expect(resend).toBeFalse();
-  expect(ctx.endpoint.requests).toHaveLength(1);
+  expect(collectMints(ctx.github.requests)).toHaveLength(1);
 
   const next = await ctx.tokens.read(impId, secret, ctx.all);
 
@@ -1058,24 +1262,28 @@ test('it drops a token after an upstream 401 for a request with a body, without 
 test('it keeps no token from a mint that finished after the imp lost its grant', async () => {
   const ctx = await setupTest();
   const impId = await ctx.addImp('dev');
-  const secret = await ctx.addApp('app');
+
+  const app = ctx.github.apps.seed({ clientID: 'Iv1.fakeclient' });
+
+  ctx.github.installations.seed({
+    appID: app.id,
+    account: 'octo-org',
+    tokens: ['ghs_late', 'ghs_after'],
+  });
+
+  const secret = await ctx.addApp('app', app);
 
   await ctx.grant(impId, 'app');
 
-  network.use(
-    http.post(
-      'https://api.github.com/app/installations/:installationId/access_tokens',
-      async () => {
-        await removeCheckedGrant(ctx.db, impId, 'app', { authority: null });
+  const onGranted = mock(() => Promise.resolve()).mockImplementationOnce(async () => {
+    await removeCheckedGrant(ctx.db, impId, 'app', { authority: null });
+  });
 
-        return HttpResponse.json(
-          { token: 'ghs_late', expires_at: new Date(ctx.clock.nowMs + ctx.hourMs).toISOString() },
-          { status: 201 },
-        );
-      },
-      { once: true },
-    ),
-  );
+  interceptMints(ctx.github, async (granted) => {
+    await onGranted();
+
+    return granted;
+  });
 
   const result = await ctx.tokens.read(impId, secret, ctx.all);
 
@@ -1087,8 +1295,6 @@ test('it keeps no token from a mint that finished after the imp lost its grant',
 
   await ctx.grant(impId, 'app');
 
-  ctx.issue('ghs_after');
-
   const after = await ctx.tokens.read(impId, secret, ctx.all);
 
   expect(after).toMatchObject({ value: 'ghs_after' });
@@ -1097,40 +1303,20 @@ test('it keeps no token from a mint that finished after the imp lost its grant',
 test('it keeps no token from a mint that finished after the secret was replaced', async () => {
   const ctx = await setupTest();
   const impId = await ctx.addImp('dev');
-  const secret = await ctx.addApp('app');
+
+  const app = ctx.github.apps.seed({ clientID: 'Iv1.fakeclient' });
+
+  ctx.github.installations.seed({ appID: app.id, account: 'octo-org' });
+
+  const secret = await ctx.addApp('app', app);
 
   await ctx.grant(impId, 'app');
 
-  network.use(
-    http.post(
-      'https://api.github.com/app/installations/:installationId/access_tokens',
-      async () => {
-        const newFile = buildValueFile('app');
+  interceptMints(ctx.github, async (granted) => {
+    await ctx.replace('app', app, secret);
 
-        ctx.files.write(newFile, SECRET_KINDS['github-app'].formatValueFile(ctx.key.privateKeyPem));
-
-        await upsertSecret(
-          ctx.db,
-          {
-            name: 'app',
-            kind: 'github-app',
-            rules: SECRET_PRESETS.github.rules,
-            env: SECRET_PRESETS.github.env,
-            githubApp: secret.githubApp,
-            valueFile: newFile,
-          },
-          false,
-          () => Promise.resolve(),
-        );
-
-        return HttpResponse.json(
-          { token: 'ghs_late', expires_at: new Date(ctx.clock.nowMs + ctx.hourMs).toISOString() },
-          { status: 201 },
-        );
-      },
-      { once: true },
-    ),
-  );
+    return granted;
+  });
 
   const result = await ctx.tokens.read(impId, secret, ctx.all);
 
@@ -1140,17 +1326,23 @@ test('it keeps no token from a mint that finished after the secret was replaced'
 test('it keeps no token from a mint when the secret was replaced after GitHub answered', async () => {
   const ctx = await setupTest();
   const impId = await ctx.addImp('dev');
-  const secret = await ctx.addApp('app');
+
+  const app = ctx.github.apps.seed({ clientID: 'Iv1.fakeclient' });
+
+  ctx.github.installations.seed({
+    appID: app.id,
+    account: 'octo-org',
+    tokens: ['ghs_old', 'ghs_new'],
+  });
+
+  const secret = await ctx.addApp('app', app);
 
   await ctx.grant(impId, 'app');
-
-  ctx.issue('ghs_old');
-  ctx.issue('ghs_new');
 
   ctx.hooks.beforeRecord = async () => {
     ctx.hooks.beforeRecord = null;
 
-    await ctx.replace('app', secret);
+    await ctx.replace('app', app, secret);
   };
 
   const result = await ctx.tokens.read(impId, secret, ctx.all);
@@ -1162,15 +1354,19 @@ test('it forgets the tokens of a secret and of grants that no longer exist', asy
   const ctx = await setupTest();
   const first = await ctx.addImp('one');
   const second = await ctx.addImp('two');
-  const secret = await ctx.addApp('app');
+
+  const app = ctx.github.apps.seed({ clientID: 'Iv1.fakeclient' });
+
+  ctx.github.installations.seed({
+    appID: app.id,
+    account: 'octo-org',
+    tokens: ['ghs_a', 'ghs_b', 'ghs_c', 'ghs_d'],
+  });
+
+  const secret = await ctx.addApp('app', app);
 
   await ctx.grant(first, 'app');
   await ctx.grant(second, 'app');
-
-  for (const token of ['ghs_a', 'ghs_b', 'ghs_c', 'ghs_d']) {
-    ctx.issue(token);
-  }
-
   await ctx.tokens.read(first, secret, ctx.all);
   await ctx.tokens.read(second, secret, ctx.all);
 
@@ -1192,21 +1388,29 @@ test('it forgets the tokens of a secret and of grants that no longer exist', asy
 test('it tests a secret by asking GitHub for the App, and mints no token', async () => {
   const ctx = await setupTest();
 
+  const app = ctx.github.apps.seed({ clientID: 'Iv1.fakeclient' });
+
   const tested = await ctx.tokens.test(
     { clientId: 'Iv1.fakeclient', permissions: { issues: 'write' } },
-    ctx.key.privateKeyPem,
+    app.privateKey,
   );
 
   expect(tested).toStrictEqual({ kind: 'ready' });
-  expect(ctx.endpoint.requests).toStrictEqual([]);
+
+  expect(ctx.github.requests.map((request) => `${request.method} ${request.path}`)).toStrictEqual([
+    'GET /app',
+  ]);
 });
 
 test('it fails a test with GitHub’s status when GitHub refuses the App’s key', async () => {
   const ctx = await setupTest();
 
-  ctx.endpoint.refuseApp(401);
+  ctx.github.apps.seed({ clientID: 'Iv1.fakeclient' });
 
-  const tested = await ctx.tokens.test({ clientId: 'Iv1.fakeclient' }, ctx.key.privateKeyPem);
+  const tested = await ctx.tokens.test(
+    { clientId: 'Iv1.fakeclient' },
+    buildMockGithubAppKey().privateKeyPem,
+  );
 
   expect(tested).toMatchObject({ kind: 'failed', status: 401, error: 'HTTP 401 from GitHub' });
 });
@@ -1216,17 +1420,20 @@ test('it fails a test mint with a key that cannot sign, without calling GitHub',
   const minted = await ctx.tokens.test({ clientId: 'Iv1.fakeclient' }, 'not a key');
 
   expect(minted).toMatchObject({ kind: 'failed', status: null });
-  expect(ctx.endpoint.requests).toStrictEqual([]);
+  expect(ctx.github.requests).toStrictEqual([]);
 });
 
 test('it fails a mint for an empty repository list without calling GitHub, which reads it as everything', async () => {
   const ctx = await setupTest();
   const impId = await ctx.addImp('dev');
-  const secret = await ctx.addApp('app');
+
+  const app = ctx.github.apps.seed({ clientID: 'Iv1.fakeclient' });
+
+  ctx.github.installations.seed({ appID: app.id, account: 'octo-org', tokens: ['ghs_everything'] });
+
+  const secret = await ctx.addApp('app', app);
 
   await ctx.grant(impId, 'app');
-
-  ctx.issue('ghs_everything');
 
   const result = await ctx.tokens.read(impId, secret, {
     kind: 'github-app',
@@ -1235,17 +1442,20 @@ test('it fails a mint for an empty repository list without calling GitHub, which
   });
 
   expect(result).toMatchObject({ kind: 'failed', status: null });
-  expect(ctx.endpoint.requests).toStrictEqual([]);
+  expect(ctx.github.requests).toStrictEqual([]);
 });
 
 test('it fails a mint for an empty permission set without calling GitHub, which reads it as every permission', async () => {
   const ctx = await setupTest();
   const impId = await ctx.addImp('dev');
-  const secret = await ctx.addApp('app');
+
+  const app = ctx.github.apps.seed({ clientID: 'Iv1.fakeclient' });
+
+  ctx.github.installations.seed({ appID: app.id, account: 'octo-org', tokens: ['ghs_everything'] });
+
+  const secret = await ctx.addApp('app', app);
 
   await ctx.grant(impId, 'app');
-
-  ctx.issue('ghs_everything');
 
   const result = await ctx.tokens.read(
     impId,
@@ -1254,19 +1464,20 @@ test('it fails a mint for an empty permission set without calling GitHub, which 
   );
 
   expect(result).toMatchObject({ kind: 'failed', status: null });
-  expect(ctx.endpoint.requests).toStrictEqual([]);
+  expect(ctx.github.requests).toStrictEqual([]);
 });
 
 test('it fails a mint for an owner the App is not installed on, naming the owner, and asks for no token', async () => {
   const ctx = await setupTest();
   const impId = await ctx.addImp('dev');
-  const secret = await ctx.addApp('app');
+
+  const app = ctx.github.apps.seed({ clientID: 'Iv1.fakeclient' });
+
+  const secret = await ctx.addApp('app', app);
 
   const scope: GrantScope = { kind: 'github-app', owner: 'other-org', repositories: ['widgets'] };
 
   await ctx.grant(impId, 'app', scope);
-
-  ctx.issue('ghs_unwanted');
 
   const result = await ctx.tokens.read(impId, secret, scope);
 
@@ -1278,39 +1489,60 @@ test('it fails a mint for an owner the App is not installed on, naming the owner
     error: 'the GitHub App is not installed on the grant’s owner',
   });
 
-  expect(ctx.endpoint.requests).toStrictEqual([]);
+  expect(collectMints(ctx.github.requests)).toStrictEqual([]);
 });
 
 test('it never mints in another account’s installation for a repo of the same name', async () => {
   const ctx = await setupTest();
   const impId = await ctx.addImp('dev');
-  const secret = await ctx.addApp('app');
+
+  const app = ctx.github.apps.seed({ clientID: 'Iv1.fakeclient' });
+
+  ctx.github.installations.seed({
+    appID: app.id,
+    account: 'octo-org',
+    tokens: ['ghs_wrong_account'],
+  });
+
+  ctx.github.repos.seed({ fullName: 'octo-org/widgets' });
+
+  const secret = await ctx.addApp('app', app);
 
   const scope: GrantScope = { kind: 'github-app', owner: 'other-org', repositories: ['widgets'] };
 
   await ctx.grant(impId, 'app', scope);
 
-  ctx.issue('ghs_wrong_account');
-
   const result = await ctx.tokens.read(impId, secret, scope);
 
   expect(result.kind).toBe('failed');
-  expect(ctx.endpoint.lookups).toStrictEqual(['users/other-org', 'orgs/other-org']);
-  expect(ctx.endpoint.requests).toStrictEqual([]);
+
+  expect(ctx.github.requests.map((request) => `${request.method} ${request.path}`)).toStrictEqual([
+    'GET /users/other-org/installation',
+    'GET /orgs/other-org/installation',
+  ]);
 });
 
 test('it mints for an organization the App is installed on, after the user lookup misses', async () => {
   const ctx = await setupTest();
   const impId = await ctx.addImp('dev');
-  const secret = await ctx.addApp('app');
+
+  const app = ctx.github.apps.seed({ clientID: 'Iv1.fakeclient' });
+
+  ctx.github.users.seed({ login: 'gizmo-co', type: 'Organization' });
+  ctx.github.repos.seed({ fullName: 'gizmo-co/widgets' });
+
+  ctx.github.installations.seed({
+    id: 5151,
+    appID: app.id,
+    account: 'gizmo-co',
+    tokens: ['ghs_org'],
+  });
+
+  const secret = await ctx.addApp('app', app);
 
   const scope: GrantScope = { kind: 'github-app', owner: 'gizmo-co', repositories: ['widgets'] };
 
-  ctx.endpoint.install('gizmo-co', '5151', 'Organization');
-
   await ctx.grant(impId, 'app', scope);
-
-  ctx.issue('ghs_org');
 
   const result = await ctx.tokens.read(impId, secret, scope);
 
@@ -1320,23 +1552,40 @@ test('it mints for an organization the App is installed on, after the user looku
     repositories: [{ fullName: 'gizmo-co/widgets', id: expect.any(Number) }],
   });
 
-  expect(ctx.endpoint.requests.map((request) => request.installationId)).toStrictEqual(['5151']);
+  expect(collectMints(ctx.github.requests).map((request) => request.path)).toStrictEqual([
+    '/app/installations/5151/access_tokens',
+  ]);
 });
 
 test('it keeps the tokens of two owners apart, so a grant moved to another owner mints again', async () => {
   const ctx = await setupTest();
   const impId = await ctx.addImp('dev');
-  const secret = await ctx.addApp('app');
+
+  const app = ctx.github.apps.seed({ clientID: 'Iv1.fakeclient' });
+
+  ctx.github.installations.seed({
+    id: 4242,
+    appID: app.id,
+    account: 'octo-org',
+    tokens: ['ghs_octo'],
+  });
+
+  ctx.github.installations.seed({
+    id: 5151,
+    appID: app.id,
+    account: 'gizmo-co',
+    tokens: ['ghs_gizmo'],
+  });
+
+  ctx.github.repos.seed({ fullName: 'octo-org/widgets' });
+  ctx.github.repos.seed({ fullName: 'gizmo-co/widgets' });
+
+  const secret = await ctx.addApp('app', app);
 
   const octo: GrantScope = { kind: 'github-app', owner: 'octo-org', repositories: ['widgets'] };
   const gizmo: GrantScope = { kind: 'github-app', owner: 'gizmo-co', repositories: ['widgets'] };
 
-  ctx.endpoint.install('gizmo-co', '5151');
-
   await ctx.grant(impId, 'app', octo);
-
-  ctx.issue('ghs_octo');
-  ctx.issue('ghs_gizmo');
 
   const first = await ctx.tokens.read(impId, secret, octo);
 
@@ -1349,30 +1598,46 @@ test('it keeps the tokens of two owners apart, so a grant moved to another owner
     { kind: 'token', value: 'ghs_gizmo', repositories: [{ fullName: 'gizmo-co/widgets' }] },
   ]);
 
-  expect(ctx.endpoint.requests.map((request) => request.installationId)).toStrictEqual([
-    '4242',
-    '5151',
+  expect(collectMints(ctx.github.requests).map((request) => request.path)).toStrictEqual([
+    '/app/installations/4242/access_tokens',
+    '/app/installations/5151/access_tokens',
   ]);
 });
 
 test('it looks an owner’s installation up once, and again after a mint finds it gone', async () => {
   const ctx = await setupTest();
   const impId = await ctx.addImp('dev');
-  const secret = await ctx.addApp('app');
+
+  const app = ctx.github.apps.seed({ clientID: 'Iv1.fakeclient' });
+
+  ctx.github.installations.seed({
+    appID: app.id,
+    account: 'octo-org',
+    id: 4242,
+    tokens: ['ghs_first', 'ghs_second'],
+  });
+
+  const secret = await ctx.addApp('app', app);
 
   await ctx.grant(impId, 'app');
-
-  ctx.issue('ghs_first');
-  ctx.issue('ghs_second');
-
   await ctx.tokens.read(impId, secret, ctx.all);
 
   ctx.clock.nowMs += ctx.hourMs;
 
   await ctx.tokens.read(impId, secret, ctx.all);
 
-  ctx.endpoint.uninstall('4242');
-  ctx.endpoint.install('octo-org', '4343');
+  // the App was removed from the account and installed again, which gives it another ID. The fake
+  // removes no installation, so the old one goes to another App.
+  const other = ctx.github.apps.seed({ clientID: 'Iv1.otherclient' });
+
+  ctx.github.installations.update(4242, { appID: other.id });
+
+  ctx.github.installations.seed({
+    id: 4343,
+    appID: app.id,
+    account: 'octo-org',
+    tokens: ['ghs_third'],
+  });
 
   ctx.clock.nowMs += ctx.hourMs;
 
@@ -1380,10 +1645,16 @@ test('it looks an owner’s installation up once, and again after a mint finds i
 
   ctx.clock.nowMs += ctx.hourMs;
 
-  ctx.issue('ghs_third');
-
   const found = await ctx.tokens.read(impId, secret, ctx.all);
 
   expect([gone.kind, found]).toMatchObject(['failed', { kind: 'token', value: 'ghs_third' }]);
-  expect(ctx.endpoint.lookups).toStrictEqual(['users/octo-org', 'users/octo-org']);
+
+  expect(ctx.github.requests.map((request) => `${request.method} ${request.path}`)).toStrictEqual([
+    'GET /users/octo-org/installation',
+    'POST /app/installations/4242/access_tokens',
+    'POST /app/installations/4242/access_tokens',
+    'POST /app/installations/4242/access_tokens',
+    'GET /users/octo-org/installation',
+    'POST /app/installations/4343/access_tokens',
+  ]);
 });
