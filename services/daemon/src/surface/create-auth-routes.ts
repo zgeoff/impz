@@ -109,7 +109,7 @@ export function createAuthRoutes(os: RpcImplementer, deps: RouterDeps) {
           throw buildNotFoundError('oauth-passkey', context.input.id);
         }
 
-        // again after the lookup, right before the library's write
+        // after the lookup and right before the library's write, which impd cannot reach into
         await context.context.requireLive();
         await admin.passkeys.remove(passkey.id);
 

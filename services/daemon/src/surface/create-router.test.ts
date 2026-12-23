@@ -1687,6 +1687,7 @@ test("#auth.passkey.remove refuses a passkey that impd doesn't hold", async () =
 
   await expect(ctx.client.auth.passkey.remove({ id: 'passkey-1' })).rejects.toMatchObject({
     code: 'NOT_FOUND',
+    message: 'oauth-passkey passkey-1 not found',
     data: { kind: 'oauth-passkey', name: 'passkey-1' },
   });
 });
