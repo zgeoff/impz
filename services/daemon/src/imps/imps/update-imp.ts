@@ -64,7 +64,7 @@ export function updateImp(
 
     if (becomes.project !== imp.project) {
       requireProjectImpName(imp.name, becomes.project);
-      requireFreeName(context.config.https, imp.name, becomes.project);
+      requireFreeName(context.config.https, imp.name, becomes.project, imp.servicePorts);
     }
 
     const updated = await updateImpSettings(context.db, imp.id, {

@@ -76,6 +76,9 @@ export async function createStagedImp(
       ...(header.imp.labels !== undefined && {
         labels: header.imp.labels,
       }),
+      ...(header.imp.servicePorts !== undefined && {
+        servicePorts: header.imp.servicePorts,
+      }),
       isIdentityResetPending: header.imp.isIdentityResetPending,
       isDiskGrowPending: header.imp.isDiskGrowPending,
       isBackedUp: header.imp.isBackedUp,

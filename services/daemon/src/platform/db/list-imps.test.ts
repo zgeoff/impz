@@ -100,6 +100,7 @@ test('#createImp returns a creating imp with the defaults for what it leaves out
     owner: null,
     project: null,
     labels: {},
+    servicePorts: {},
   });
 });
 

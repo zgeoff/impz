@@ -8,6 +8,7 @@ import { updateImpExposure } from '../platform/db/list-imps';
 import { removeTokenRecord, writeTokenRecord } from '../platform/db/list-token-records';
 import { readImpByRef } from '../platform/db/read-imp-by-ref';
 import { updateImpSettings } from '../platform/db/update-imp-settings';
+import { updateServicePort } from '../platform/db/update-service-port';
 import type { Principal } from '../platform/principal/types';
 import { buildMockPrincipal } from '../test-utils/identity/build-mock-principal';
 import { buildMockTokenRecord } from '../test-utils/identity/build-mock-token-record';
@@ -1079,6 +1080,29 @@ test('#imps.fork gives the fork the source’s project and labels when it names 
   const fork = await ctx.client.imps.fork({ source: 'shop/pr-142', name: 'pr-143' });
 
   expect([fork.project, fork.labels]).toStrictEqual(['shop', { tier: 'web' }]);
+});
+
+test('#imps.fork gives the fork an address for each service of its source that has one', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  const source = await ctx.client.imps.create({ name: 'shop', image: 'base' });
+
+  await updateServicePort(ctx.db, source.id, { service: 'web', port: 3000 });
+
+  await ctx.client.imps.fork({ source: 'shop', name: 'shop-two' });
+
+  const urls = await ctx.client.imps.url({ name: 'shop-two' });
+
+  expect(urls.services).toStrictEqual([
+    {
+      name: 'web',
+      port: 3000,
+      local: urls.local.replace('shop-two', 'web--shop-two'),
+      https: null,
+    },
+  ]);
 });
 
 test('#imps.fork gives the fork the project and labels it names', async () => {

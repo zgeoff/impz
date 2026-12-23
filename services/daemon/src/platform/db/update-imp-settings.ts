@@ -3,6 +3,7 @@ import { appendImpChange } from './append-imp-change';
 import type { CpuSettings, ImpRecord } from './list-imps';
 import type { ImpDatabase } from './open-database';
 import { requireFreeHostLabel } from './require-free-host-label';
+import { parseServicePorts } from './service-ports-schema';
 import { toImpClash } from './to-imp-clash';
 import { toImpRecord } from './to-imp-record';
 import { withImpTransaction } from './with-imp-transaction';
@@ -29,12 +30,17 @@ export function updateImpSettings(
   return withImpTransaction(db, async (trx, at) => {
     const current = await trx
       .selectFrom('imps')
-      .select(['name', 'project'])
+      .select(['name', 'project', 'service_ports'])
       .where('id', '=', id)
       .executeTakeFirstOrThrow();
 
     if (settings.project !== undefined) {
-      await requireFreeHostLabel(trx, { impId: id, project: settings.project, name: current.name });
+      await requireFreeHostLabel(trx, {
+        id,
+        project: settings.project,
+        name: current.name,
+        servicePorts: parseServicePorts(current.service_ports),
+      });
     }
 
     const row = await trx

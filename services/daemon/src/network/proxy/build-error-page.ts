@@ -8,9 +8,11 @@ const STATUS_TITLES: Readonly<Record<number, string>> = {
   503: 'The imp could not wake',
 };
 
-export function buildErrorPage(status: number, detail: string): Response {
-  const title = STATUS_TITLES[status] ?? 'Proxy error';
-
+export function buildErrorPage(
+  status: number,
+  detail: string,
+  title: string = STATUS_TITLES[status] ?? 'Proxy error',
+): Response {
   const page = renderHTML`<!doctype html>
 <title>${title}</title>
 <body style="font-family:system-ui,sans-serif;max-width:40rem;margin:4rem auto;padding:0 1rem">

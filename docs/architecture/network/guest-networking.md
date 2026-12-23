@@ -107,6 +107,12 @@ imp before waking it. After wake, dial the address the runtime returns. Have the
 its original owner's ID and the Tailnet service socket check the imp ID and socket path. These
 checks keep an old listener from routing a request to the next holder of a slot or name.
 
+An address can lead to one service of an imp instead of the imp's HTTP port. impd stores the
+service's port in the imp's row, not in the guest, so the proxy can route while the guest sleeps and
+a guest cannot claim an address. impd checks each address against every imp and service in the
+transaction that writes it. It matches a request to a whole address because a name can contain `--`.
+The public listener serves only an imp's own address.
+
 The public HTTPS listener checks the imp's exposure, any required credential and its request limits
 before asking the runtime to wake it. Public DNS points at the proxy, so the listener checks the
 exposure even for a name that still resolves after the user takes the imp private. Keep the admitted

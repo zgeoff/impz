@@ -139,6 +139,20 @@ function ImpDetails(props: ImpDetailsProps) {
           </>
         )}
       </dd>
+      {urls.data?.services !== undefined && urls.data.services.length > 0 && (
+        <>
+          <dt>Service URLs</dt>
+          <dd>
+            {urls.data.services.map((service) => (
+              <div key={service.name}>
+                <a href={service.https ?? service.local} target="_blank" rel="noreferrer">
+                  {service.https ?? service.local}
+                </a>
+              </div>
+            ))}
+          </dd>
+        </>
+      )}
       <dt>Address</dt>
       <dd>
         <code>{imp.ip}</code>, HTTP port {imp.httpPort}

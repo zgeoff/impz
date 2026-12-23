@@ -15,6 +15,7 @@ import {
   updateImpMove,
 } from '../../platform/db/list-imps';
 import { updateImpSettings } from '../../platform/db/update-imp-settings';
+import { updateServicePort } from '../../platform/db/update-service-port';
 import { seedLoopbackImp } from '../../test-utils/imps/seed-loopback-imp';
 import { startStubCutStream } from '../../test-utils/network/start-stub-cut-stream';
 import { startStubHeaderEcho } from '../../test-utils/network/start-stub-header-echo';
@@ -1802,4 +1803,189 @@ test('it serves no other imp on a slot listener whose imp left the host label th
   const response = await fetch(`http://127.0.0.1:${String(port)}/`);
 
   expect({ status: response.status, seen }).toStrictEqual({ status: 404, seen: [] });
+});
+
+test('it wakes a sleeping imp for a request to a service’s address and sends it to the service’s port', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const proxy = startWakeProxy({
+    config: ctx.config,
+    db: ctx.db,
+    imps: {
+      tracker: ctx.impd.imps.tracker,
+      recordRequest: ctx.impd.imps.recordRequest,
+
+      // a wake sets the row's address back to the slot's, and the upstream listens on loopback
+      requireRunning: async (name, onOpen) => {
+        const running = await ctx.impd.imps.requireRunning(name, onOpen);
+
+        return { ...running, imp: { ...running.imp, ip: '127.0.0.1' } };
+      },
+    },
+    peers: createForwardedPeers(Date.now),
+    ports: { proxy: 0, slot: () => 0 },
+  });
+
+  ctx.stack.defer(() => proxy.stop());
+
+  const upstream = Bun.serve({
+    port: 0,
+    hostname: '127.0.0.1',
+    fetch: () => new Response('from the service'),
+  });
+
+  ctx.stack.defer(() => upstream.stop(true));
+
+  invariant(upstream.port !== undefined);
+
+  const imp = await seedLoopbackImp(
+    { db: ctx.db, imps: ctx.impd.imps },
+    { name: 'dev', project: 'shop', httpPort: 1 },
+  );
+
+  await updateServicePort(ctx.db, imp.id, { service: 'web', port: upstream.port });
+
+  await ctx.impd.imps.sleepImp({ kind: 'resolved', imp });
+
+  const response = await fetch(`http://127.0.0.1:${String(proxy.port)}/`, {
+    headers: { host: 'web--dev--shop.imp.localhost' },
+  });
+
+  const body = await response.text();
+
+  expect({ body, woke: response.headers.has('x-imp-wake-ms') }).toStrictEqual({
+    body: 'from the service',
+    woke: true,
+  });
+});
+
+test('it holds a request to a service’s address until the service listens', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const proxy = startWakeProxy({
+    config: ctx.config,
+    db: ctx.db,
+    imps: ctx.impd.imps,
+    peers: createForwardedPeers(Date.now),
+    ports: { proxy: 0, slot: () => 0 },
+  });
+
+  ctx.stack.defer(() => proxy.stop());
+
+  const port = claimFreePorts(1).take();
+
+  const imp = await seedLoopbackImp({ db: ctx.db, imps: ctx.impd.imps }, { name: 'dev' });
+
+  await updateServicePort(ctx.db, imp.id, { service: 'web', port });
+
+  const answering = fetch(`http://127.0.0.1:${String(proxy.port)}/`, {
+    headers: { host: 'web--dev.imp.localhost' },
+  });
+
+  await waitFor(() => {
+    expect(ctx.impd.imps.tracker.count(imp.id)).toBe(1);
+  });
+
+  const upstream = Bun.serve({ port, hostname: '127.0.0.1', fetch: () => new Response('ready') });
+
+  ctx.stack.defer(() => upstream.stop(true));
+
+  const response = await answering;
+
+  const answer = { status: response.status, body: await response.text() };
+
+  expect(answer).toStrictEqual({ status: 200, body: 'ready' });
+});
+
+test('it answers a 503 with Retry-After when a service does not listen in time', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const proxy = startWakeProxy({
+    config: ctx.config,
+    db: ctx.db,
+    imps: ctx.impd.imps,
+    peers: createForwardedPeers(Date.now),
+    ports: { proxy: 0, slot: () => 0 },
+    serviceStartTimeoutMs: 20,
+  });
+
+  ctx.stack.defer(() => proxy.stop());
+
+  const port = claimFreePorts(1).take();
+
+  const imp = await seedLoopbackImp({ db: ctx.db, imps: ctx.impd.imps }, { name: 'dev' });
+
+  await updateServicePort(ctx.db, imp.id, { service: 'web', port });
+
+  const response = await fetch(`http://127.0.0.1:${String(proxy.port)}/`, {
+    headers: { host: 'web--dev.imp.localhost' },
+  });
+
+  const body = await response.text();
+
+  expect({
+    status: response.status,
+    retryAfter: response.headers.get('retry-after'),
+  }).toStrictEqual({ status: 503, retryAfter: '5' });
+
+  expect(body).toInclude(`Service web of imp dev is not listening on port ${String(port)}`);
+});
+
+test('it sends nothing to a service’s old port when the service changed while the request waited', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const proxy = startWakeProxy({
+    config: ctx.config,
+    db: ctx.db,
+    imps: ctx.impd.imps,
+    peers: createForwardedPeers(Date.now),
+    ports: { proxy: 0, slot: () => 0 },
+  });
+
+  ctx.stack.defer(() => proxy.stop());
+
+  const ports = claimFreePorts(2);
+  const oldPort = ports.take();
+
+  const imp = await seedLoopbackImp({ db: ctx.db, imps: ctx.impd.imps }, { name: 'dev' });
+
+  await updateServicePort(ctx.db, imp.id, { service: 'web', port: oldPort });
+
+  const answering = fetch(`http://127.0.0.1:${String(proxy.port)}/`, {
+    method: 'POST',
+    body: 'for the old service',
+    headers: { host: 'web--dev.imp.localhost' },
+  });
+
+  await waitFor(() => {
+    expect(ctx.impd.imps.tracker.count(imp.id)).toBe(1);
+  });
+
+  await updateServicePort(ctx.db, imp.id, { service: 'web', port: ports.take() });
+
+  const seen: string[] = [];
+
+  const other = Bun.serve({
+    port: oldPort,
+    hostname: '127.0.0.1',
+    fetch: (request) => {
+      seen.push(request.method);
+
+      return new Response('another program');
+    },
+  });
+
+  ctx.stack.defer(() => other.stop(true));
+
+  const response = await answering;
+
+  expect({ status: response.status, seen }).toStrictEqual({ status: 503, seen: [] });
 });

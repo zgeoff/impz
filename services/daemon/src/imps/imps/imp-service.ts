@@ -31,6 +31,7 @@ import { KERNEL_OOPS_REASON } from './kernel-oops-watch';
 import { makeMemoryFork } from './make-memory-fork';
 import type { MemoryFork } from './make-memory-fork';
 import { readRunningImpUsage } from './read-running-imp-usage';
+import { createServicePortStore } from './services/create-service-port-store';
 import { createServiceApi } from './services/service-api';
 import type { ServiceApi } from './services/service-api';
 import { countSessions } from './sessions/count-sessions';
@@ -147,6 +148,11 @@ export function createImpService(deps: ImpServiceDeps, createWatchdog: CreateImp
     ...createServiceApi({
       runtime,
       events,
+      ports: createServicePortStore({
+        db: context.db,
+        https: context.config.https,
+        lockImp: lock.withImp,
+      }),
       requireLive: (caller) => requireLiveCaller(context.db, caller, context.now()),
       clock: context.clock,
       readSleptServices: async (imp) => {

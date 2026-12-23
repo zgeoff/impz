@@ -29,7 +29,19 @@ test('it refuses an imp named like the label of the API host', async () => {
   expect(() => {
     requireFreeName(ctx.https, 'dash');
   }).toThrow(
-    "imp name dash is taken: dash.imp.example.com serves impd's API and dashboard (IMP_API_HOST), so an imp served at dash would share its host",
+    "imp name dash is taken: dash.imp.example.com serves impd's API and dashboard (IMP_API_HOST), so an imp served at dash would share its host; choose another name",
+  );
+});
+
+test('it refuses a service whose address is the label of the API host', async () => {
+  const ctx = await setupTest();
+
+  expect(() => {
+    requireFreeName({ ...ctx.https, apiHost: 'web--shop.imp.example.com' }, 'shop', null, {
+      web: 3000,
+    });
+  }).toThrow(
+    "service web of imp shop cannot have an address: web--shop.imp.example.com serves impd's API and dashboard (IMP_API_HOST); choose another service or imp name",
   );
 });
 
@@ -107,7 +119,7 @@ test('it refuses an imp in a project whose host label is the label of the API ho
 
   expect(() => {
     requireFreeName({ ...ctx.https, apiHost: 'dash--shop.imp.example.com' }, 'dash', 'shop');
-  }).toThrow('so an imp served at dash--shop would share its host');
+  }).toThrow('so an imp served at dash--shop would share its host; choose another name');
 });
 
 test('it allows an imp in a project whose name alone is the label of the API host', async () => {

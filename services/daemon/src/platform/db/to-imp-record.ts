@@ -3,6 +3,7 @@ import type { PrincipalId, PublicAuth } from '@impz/api';
 import type { Selectable } from 'kysely';
 import type { DB } from './db';
 import type { ImpRecord } from './list-imps';
+import { parseServicePorts } from './service-ports-schema';
 
 type ImpRow = Selectable<DB['imps']>;
 
@@ -47,6 +48,7 @@ export function toImpRecord(row: Readonly<ImpRow>): ImpRecord {
     owner: toOwner(row),
     project: row.project,
     labels: LabelsSchema.parse(JSON.parse(row.labels)),
+    servicePorts: parseServicePorts(row.service_ports),
   };
 }
 

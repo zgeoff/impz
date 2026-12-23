@@ -48,6 +48,7 @@ export function buildMockImpRecord(overrides: ImpRecordOverrides = {}): ImpRecor
     owner: null,
     project: null,
     labels: {},
+    servicePorts: {},
     ...rest,
     cpu: { limit: null, weight: 100, ...cpu },
   };

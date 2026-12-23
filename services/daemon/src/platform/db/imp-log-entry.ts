@@ -13,6 +13,7 @@ import {
 import * as z from 'zod';
 import type { CheckpointRecord } from './checkpoint-record';
 import type { ImpRecord } from './list-imps';
+import { ServicePortsSchema } from './service-ports-schema';
 
 // epoch milliseconds: z.iso.datetime refuses the six-digit year of a lease with no end
 const StoredDateSchema = z.codec(z.number(), z.date(), {
@@ -61,6 +62,7 @@ const StoredImpSchema = z.object({
   owner: PrincipalIdSchema.nullable().default(null),
   project: z.string().nullable().default(null),
   labels: LabelsSchema.default({}),
+  servicePorts: ServicePortsSchema.default({}),
 }) satisfies z.ZodType<ImpRecord>;
 
 const StoredCheckpointSchema = z.object({

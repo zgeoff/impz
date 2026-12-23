@@ -159,7 +159,7 @@ COMMANDS
          hold    Keep an imp awake for a while (0 releases)
           set    Change an imp's CPU limit or weight (at once when running), its vCPUs (stopped only), its HTTP port, its project or its labels
           top    Watch every imp's CPU, memory and traffic
-          url    Print an imp's URLs: https first when HTTPS is on, then its tailnet name, local and tailnet
+          url    Print an imp's URLs: https first when HTTPS is on, then its tailnet name, local and tailnet, then one per service that has a port
         proxy    Forward local ports to ports in an imp, waking it on connect (impz proxy <name> 5432 3001:3000), or with --reverse, a socket or port in the imp to this machine
            cp    Copy a file or directory into or out of an imp (impz cp ./dir box:/srv/dir, impz cp box:/var/log/x .)
        policy    Show or set an imp's egress policy: open, public, box with --allow, or none
@@ -244,6 +244,7 @@ OPTIONS
             --user=<user>    user to run as (default the image's)
       --restart=<restart>    always (default), on-failure or never
                 --replace    replace a service by that name
+            --port=<port>    the port it listens on, which gives it a URL of its own, <service>--<name> (needs manage; impz url prints it)
   --http-port=<http_port>    then point the imp's URL at this port (impz set; needs manage)
 
 

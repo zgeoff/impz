@@ -212,10 +212,16 @@ export const IMP_TOOLS: readonly Tool[] = [
         `${imp.vcpus} CPUs · ${imp.memoryMib} MiB memory · ${imp.diskMib} MiB disk · HTTP port ${imp.httpPort}`,
       );
 
-      for (const [kind, url] of Object.entries(urls)) {
+      const { services = [], ...impUrls } = urls;
+
+      for (const [kind, url] of Object.entries(impUrls)) {
         if (url !== null) {
           rows.push(`${kind} ${url}`);
         }
+      }
+
+      for (const service of services) {
+        rows.push(`service ${service.name} ${service.https ?? service.local}`);
       }
 
       if (input.include?.includes('resources') === true) {

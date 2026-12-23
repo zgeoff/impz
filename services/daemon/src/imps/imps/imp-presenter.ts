@@ -1,4 +1,4 @@
-import { formatHostLabel } from '@impz/api';
+import { formatHostLabel, formatServiceLabel } from '@impz/api';
 import type { Imp } from '@impz/api';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import { listLeases } from '../../platform/db/list-leases';
@@ -19,6 +19,16 @@ export interface ImpUrls {
 
   readonly service: string | null;
   readonly tailnet: string | null;
+
+  // the address of each service that has a port, by service name
+  readonly services: readonly ServiceUrls[];
+}
+
+interface ServiceUrls {
+  readonly name: string;
+  readonly port: number;
+  readonly local: string;
+  readonly https: string | null;
 }
 
 const presentedLeases = new WeakMap<Imp, readonly LeaseRecord[]>();
@@ -37,8 +47,22 @@ export function createImpPresenter(
   context: ImpContext,
   readSilentSince: (id: string) => Date | null,
 ): ImpPresenter {
-  const buildLocalUrl = (imp: ImpRecord): string =>
-    `http://${formatHostLabel(imp)}.imp.localhost:${String(context.config.proxyPort)}`;
+  const buildLocalUrl = (label: string): string =>
+    `http://${label}.imp.localhost:${String(context.config.proxyPort)}`;
+
+  const listServiceUrls = (imp: ImpRecord): ServiceUrls[] =>
+    Object.entries(imp.servicePorts)
+      .toSorted(([left], [right]) => left.localeCompare(right))
+      .map(([name, port]) => {
+        const label = formatServiceLabel(imp, name);
+
+        return {
+          name,
+          port,
+          local: buildLocalUrl(label),
+          https: buildHttpsUrl(label, context.config.https),
+        };
+      });
 
   const readApiImp = async (
     imp: ImpRecord,
@@ -58,7 +82,7 @@ export function createImpPresenter(
       slot: imp.slot,
       port: context.findAddress(imp.slot).tailnetPort,
       httpPort: imp.httpPort,
-      url: buildLocalUrl(imp),
+      url: buildLocalUrl(formatHostLabel(imp)),
       createdAt: imp.createdAt,
       lastActiveAt: imp.lastActiveAt,
     };
@@ -208,13 +232,14 @@ export function createImpPresenter(
       );
     },
     readUrls: async (imp) => {
-      const local = buildLocalUrl(imp);
-      const https = buildHttpsUrl(imp, context.config.https);
+      const local = buildLocalUrl(formatHostLabel(imp));
+      const https = buildHttpsUrl(formatHostLabel(imp), context.config.https);
+      const services = listServiceUrls(imp);
       const service = context.readServiceUrl(imp);
       const publicUrl = buildPublicUrl(imp, context.config.https);
 
       if (!context.config.tailscaleEnabled) {
-        return { local, https, public: publicUrl, service, tailnet: null };
+        return { local, https, public: publicUrl, service, tailnet: null, services };
       }
 
       const live =
@@ -229,19 +254,20 @@ export function createImpPresenter(
         public: publicUrl,
         service,
         tailnet: `http://${host}:${String(port)}`,
+        services,
       };
     },
   };
 }
 
-function buildHttpsUrl(imp: ImpRecord, https: ImpHttpsConfig | null): string | null {
+function buildHttpsUrl(label: string, https: ImpHttpsConfig | null): string | null {
   if (https === null) {
     return null;
   }
 
   const port = https.httpsPort === 443 ? '' : `:${String(https.httpsPort)}`;
 
-  return `https://${formatHostLabel(imp)}.${https.domain}${port}`;
+  return `https://${label}.${https.domain}${port}`;
 }
 
 // Docker publishes the public listener as 443, so the URL has no port.

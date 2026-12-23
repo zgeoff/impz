@@ -85,6 +85,7 @@ export async function readMoveHeader(
       owner: imp.owner,
       project: imp.project,
       labels: imp.labels,
+      servicePorts: imp.servicePorts,
       coldBoots: await listColdBoots(deps.db, imp.id),
       ...(parts.leases !== undefined && { leases: parts.leases }),
     },

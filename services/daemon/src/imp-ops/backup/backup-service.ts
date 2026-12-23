@@ -280,6 +280,7 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
               : { iss: imp.ownerIss, sub: imp.ownerSub },
           project: imp.project,
           labels: imp.labels,
+          servicePorts: imp.servicePorts,
           networks: copy.members
             .filter((member) => member.impId === imp.id)
             .map((member) => member.network),

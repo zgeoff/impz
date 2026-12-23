@@ -227,6 +227,7 @@ export interface Imps {
   public_auth: string | null;
   public_hash: string | null;
   public_user: string | null;
+  service_ports: Generated<string>;
   slept_at: number | null;
   slot: number;
   state: ImpState;

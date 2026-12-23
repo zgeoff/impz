@@ -43,6 +43,7 @@ test('it builds a default imp record', () => {
     owner: null,
     project: null,
     labels: {},
+    servicePorts: {},
   });
 });
 

@@ -252,6 +252,7 @@ export {
 } from './schemas/service-schema';
 
 export type { Service, ServiceDef, ServiceList, ServiceLog } from './schemas/service-schema';
+export { ServiceNameSchema } from './schemas/service-schema';
 export { SESSION_NAME_PATTERN, SessionNameSchema } from './schemas/session-schema';
 
 export {
@@ -326,6 +327,7 @@ export { ImpIDSchema } from './schemas/imp-id-schema';
 export { ImpRefInputSchema } from './schemas/imp-ref-input-schema';
 export { ImpRefSchema } from './schemas/imp-ref-schema';
 export { formatHostLabel } from './schemas/format-host-label';
+export { HOST_LABEL_MAX, formatServiceLabel } from './schemas/format-service-label';
 export { formatImpRef } from './schemas/format-imp-ref';
 export { isImpRef } from './schemas/is-imp-ref';
 export { isProjectImpName } from './schemas/is-project-imp-name';
@@ -335,6 +337,7 @@ export { parseImpRef } from './schemas/parse-imp-ref';
 export type { ImpRef } from './schemas/parse-imp-ref';
 export { PrincipalIdSchema } from './schemas/principal-id-schema';
 export type { PrincipalId } from './schemas/principal-id-schema';
+export { PortSchema } from './schemas/port-schema';
 export { ProjectNameSchema } from './schemas/project-name-schema';
 export { SelectorSchema } from './schemas/selector-schema';
 export type { Selector } from './schemas/selector-schema';
