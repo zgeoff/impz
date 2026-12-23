@@ -21,7 +21,13 @@ test('it signs in to the route at the origin, and sends the credentials only to 
             issuer: 'https://imp.example.com',
           },
         },
-        readTools: ['imp_list', 'imp_list_images', 'imp_list_checkpoints', 'imp_inspect'],
+        readTools: [
+          'imp_list',
+          'imp_list_images',
+          'imp_list_checkpoints',
+          'imp_inspect',
+          'operation_wait',
+        ],
       },
     },
   });
