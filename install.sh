@@ -87,7 +87,7 @@ fi
 if command -v gh > /dev/null 2>&1 && gh auth token --hostname github.com > /dev/null 2>&1; then
   # each release before 9.0.0 was signed by a workflow of its own repository
   case "$tag" in
-    v[0-8].*) set -- --signer-repo "$repo" ;;
+    v[0-8].*) set -- --signer-repo "$repo" --source-ref refs/heads/main ;;
     *) set -- --signer-workflow zgeoff/tools/.github/workflows/release-assets.yml ;;
   esac
   gh attestation verify "$tmp/$asset" -R "$repo" "$@" > /dev/null ||

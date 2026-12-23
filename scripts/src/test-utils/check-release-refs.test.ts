@@ -60,6 +60,15 @@ test('it reports a CLI install pinned to another release', () => {
   });
 });
 
+test('it reports a CLI install with no pinned release', () => {
+  const text = 'curl https://raw.githubusercontent.com/zgeoff/impz/main/install.sh | sh\n';
+
+  expect(checkReleaseRefs('guide.md', text, '1.2.3')).toStrictEqual({
+    problems: ['guide.md:1: installs the latest CLI, not this release'],
+    defaults: 0,
+  });
+});
+
 test('it lets the definition of the old template line name latest', () => {
   const text = "readonly LEGACY_IMAGE_LINE='IMP_HOST_IMAGE=ghcr.io/zgeoff/imp-host:latest'\n";
 

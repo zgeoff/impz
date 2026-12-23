@@ -83,7 +83,7 @@ test('it installs the latest release after checking its checksum and provenance'
   expect(gh.readCalls()).toStrictEqual([
     'auth token --hostname github.com',
     expect.stringMatching(
-      /^attestation verify \S+\/impz-linux-x64 -R zgeoff\/impz --signer-repo zgeoff\/impz$/u,
+      /^attestation verify \S+\/impz-linux-x64 -R zgeoff\/impz --signer-repo zgeoff\/impz --source-ref refs\/heads\/main$/u,
     ),
   ]);
 
@@ -143,7 +143,7 @@ test('it installs the latest release when a mirror redirects to its /tag/ page',
   expect(gh.readCalls()).toStrictEqual([
     'auth token --hostname github.com',
     expect.stringMatching(
-      /^attestation verify \S+\/impz-linux-x64 -R zgeoff\/impz --signer-repo zgeoff\/impz$/u,
+      /^attestation verify \S+\/impz-linux-x64 -R zgeoff\/impz --signer-repo zgeoff\/impz --source-ref refs\/heads\/main$/u,
     ),
   ]);
 
@@ -508,7 +508,7 @@ test('it installs a release from before the rename as imp, with provenance from 
   expect(gh.readCalls()).toStrictEqual([
     'auth token --hostname github.com',
     expect.stringMatching(
-      /^attestation verify \S+\/imp-linux-x64 -R zgeoff\/imp --signer-repo zgeoff\/imp$/u,
+      /^attestation verify \S+\/imp-linux-x64 -R zgeoff\/imp --signer-repo zgeoff\/imp --source-ref refs\/heads\/main$/u,
     ),
   ]);
 

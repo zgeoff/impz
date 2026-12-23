@@ -4,6 +4,10 @@ const RELEASE_REF =
 // A deploy file fetched from main runs main's code, so its URL carries no release.
 const MAIN_URL = 'raw.githubusercontent.com/zgeoff/impz/main/deploy/';
 
+// install.sh from main installs the latest full release unless the command pins one.
+const INSTALL_URL = 'raw.githubusercontent.com/zgeoff/impz/main/install.sh';
+const INSTALL_PIN = 'IMP_INSTALL_VERSION=';
+
 // release-please's version pattern, less its pre-release and build parts.
 const VERSION = /\d+\.\d+\.\d+/v;
 const INLINE = 'x-release-please-version';
@@ -59,6 +63,10 @@ export function checkReleaseRefs(file: string, text: string, version: string): R
 
     if (line.includes(MAIN_URL)) {
       problems.push(`${where}: fetches from main, not this release`);
+    }
+
+    if (line.includes(INSTALL_URL) && !line.includes(INSTALL_PIN)) {
+      problems.push(`${where}: installs the latest CLI, not this release`);
     }
 
     const first = marked ? VERSION.exec(line) : null;
