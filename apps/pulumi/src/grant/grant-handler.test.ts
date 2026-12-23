@@ -483,18 +483,6 @@ test('it updates a grant whose scope changes', async () => {
   });
 });
 
-test('it refuses a scope on an impd from before grant scopes, and sends nothing', async () => {
-  const ctx = await setupTest({ features: { grantScopes: false } });
-
-  await expect(
-    ctx.provider.create(buildUrn('Grant', 'worker-app'), {
-      imp: 'worker',
-      secret: 'relay-key',
-      scope: { kind: 'github-app', owner: 'octo-org', repositories: 'all' },
-    }),
-  ).rejects.toThrow('older than 9.0.0');
-});
-
 test('it refuses a scope with a field the program misspelled', async () => {
   const ctx = await setupTest();
 

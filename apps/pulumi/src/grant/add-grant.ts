@@ -1,6 +1,5 @@
 import type { ImpClient } from '@impz/client';
 import { callImpd } from '../impd/call-impd';
-import { requireGrantScopes } from '../impd/require-grant-scopes';
 import { toSecretRef } from '../values';
 import type { Props } from '../values';
 import { GrantInputsSchema } from './grant-inputs-schema';
@@ -19,10 +18,6 @@ export async function addGrant(
 
   const inputs = GrantInputsSchema.parse(props);
   const secret = toSecretRef(inputs.secret);
-
-  if (inputs.scope !== undefined) {
-    await requireGrantScopes(client, 'grant the whole installation');
-  }
 
   await callImpd('grants.add', () =>
     client.grants.add({
