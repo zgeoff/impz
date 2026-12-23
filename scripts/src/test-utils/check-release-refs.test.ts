@@ -60,8 +60,11 @@ test('it reports a CLI install pinned to another release', () => {
   });
 });
 
-test('it reports a CLI install with no pinned release', () => {
-  const text = 'curl https://raw.githubusercontent.com/zgeoff/impz/main/install.sh | sh\n';
+test.each([
+  ['no pin', 'sh'],
+  ['an empty pin', 'IMP_INSTALL_VERSION= sh'],
+])('it reports a CLI install with %s', (_title, command) => {
+  const text = `curl https://raw.githubusercontent.com/zgeoff/impz/main/install.sh | ${command}\n`;
 
   expect(checkReleaseRefs('guide.md', text, '1.2.3')).toStrictEqual({
     problems: ['guide.md:1: installs the latest CLI, not this release'],

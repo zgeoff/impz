@@ -6,7 +6,7 @@ const MAIN_URL = 'raw.githubusercontent.com/zgeoff/impz/main/deploy/';
 
 // install.sh from main installs the latest full release unless the command pins one.
 const INSTALL_URL = 'raw.githubusercontent.com/zgeoff/impz/main/install.sh';
-const INSTALL_PIN = 'IMP_INSTALL_VERSION=';
+const INSTALL_PIN = /IMP_INSTALL_VERSION=v?\d/v;
 
 // release-please's version pattern, less its pre-release and build parts.
 const VERSION = /\d+\.\d+\.\d+/v;
@@ -65,7 +65,7 @@ export function checkReleaseRefs(file: string, text: string, version: string): R
       problems.push(`${where}: fetches from main, not this release`);
     }
 
-    if (line.includes(INSTALL_URL) && !line.includes(INSTALL_PIN)) {
+    if (line.includes(INSTALL_URL) && !INSTALL_PIN.test(line)) {
       problems.push(`${where}: installs the latest CLI, not this release`);
     }
 

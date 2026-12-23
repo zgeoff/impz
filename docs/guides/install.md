@@ -149,8 +149,9 @@ these steps as root from the archive's top directory.
 
 ## Connect from the CLI
 
-1. Install the CLI on your arm64 or x86-64 Linux or macOS workstation. Set `IMP_INSTALL_VERSION` to
-   the release your host runs. This command matches the [bootstrap steps](#bootstrap-a-server).
+1. Install the CLI on your arm64 or x86-64 Linux or macOS workstation. In the command below, set
+   `IMP_INSTALL_VERSION` to the release your host runs. It starts as the release in the
+   [bootstrap steps](#bootstrap-a-server).
 
    <!-- x-release-please-start-version -->
 
@@ -167,8 +168,8 @@ these steps as root from the archive's top directory.
    brew install zgeoff/tap/impz
    ```
 
-   Keep the CLI and the host on the same major version. A major release can change the API, and a
-   CLI of another major version can hide why a call failed.
+   Always keep the CLI and the host on the same major version. A major release can change the API,
+   and a CLI of another major version can hide why a call failed.
 
    The script checks the release checksum before installing. If you have `gh` installed and are
    logged in, the script also checks provenance. Run `impz --version`, and check that it prints your
