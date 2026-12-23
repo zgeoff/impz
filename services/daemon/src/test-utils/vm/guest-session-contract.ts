@@ -131,7 +131,7 @@ export const GUEST_SESSION_CONTRACT: readonly GuestContractCase[] = [
 
       const resumed = await attach.started;
 
-      await readExactly(attach, '6789');
+      await readExactly(guest, attach, '6789');
 
       expect(resumed).toMatchObject({
         created: false,
@@ -161,7 +161,7 @@ export const GUEST_SESSION_CONTRACT: readonly GuestContractCase[] = [
 
       const start = 300_003 - RING_BYTES;
 
-      await readExactly(attach, `${'x'.repeat(RING_BYTES - 3)}END`);
+      await readExactly(guest, attach, `${'x'.repeat(RING_BYTES - 3)}END`);
 
       expect(resumed).toMatchObject({
         bufferStart: start,
@@ -371,7 +371,7 @@ export const GUEST_SESSION_CONTRACT: readonly GuestContractCase[] = [
 
       await attach.write('after\n');
 
-      await readExactly(attach, 'before after\n');
+      await readExactly(guest, attach, 'before after\n');
 
       expect(woken).toMatchObject({
         pid: started.pid,
@@ -488,15 +488,24 @@ async function readOffsets(exec: ExecHandle) {
   return started.output;
 }
 
-function readWhole(exec: ExecHandle): Promise<string> {
-  return new Response(exec.stdout).text();
+// what the session sends from here to its end; a Response refuses a stream that was read before
+async function readWhole(exec: ExecHandle): Promise<string> {
+  const chunks = await Array.fromAsync(exec.stdout);
+
+  return Buffer.concat(chunks).toString();
 }
 
-// Reads as many bytes as asked for, which have to be all the session sends up to there.
-async function readExactly(exec: ExecHandle, wanted: string): Promise<void> {
+// Reads as many bytes as asked for, then ends the session and reads to the end, so a byte too many
+// shows whenever it comes.
+async function readExactly(guest: ContractGuest, exec: ExecHandle, wanted: string): Promise<void> {
   const text = await readUntil(exec, (read) => read.length >= wanted.length);
+
+  await guest.client.sessions.kill({ name: guest.name, session: 'work' });
+
+  const rest = await readWhole(exec);
 
   // a long output would print in full, so the test compares its length first
   expect(text).toHaveLength(wanted.length);
   expect(text === wanted).toBeTrue();
+  expect(rest).toBe('');
 }

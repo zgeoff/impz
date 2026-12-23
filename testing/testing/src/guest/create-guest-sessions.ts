@@ -123,9 +123,13 @@ export function createGuestSessions(options: Readonly<GuestSessionsOptions>): Gu
     session.viewer = null;
 
     // an exit nobody saw stays with the session for the next attach, unless it was killed
-    if (viewer !== null && writeFrame(viewer, frame)) {
-      retire(session, exit);
-    } else if (!isListed(session)) {
+    if (viewer !== null) {
+      writeFrame(viewer, frame, () => {
+        retire(session, exit);
+      });
+    }
+
+    if (!isListed(session)) {
       records.write(session, exit);
     }
   };
@@ -271,9 +275,11 @@ export function createGuestSessions(options: Readonly<GuestSessionsOptions>): Gu
     });
 
     if (session.exit !== null) {
-      if (writeFrame(socket, encodeMessageFrame(FRAME_TYPES.exit, ExitSchema, session.exit))) {
-        retire(session, session.exit);
-      }
+      const exit = session.exit;
+
+      writeFrame(socket, encodeMessageFrame(FRAME_TYPES.exit, ExitSchema, exit), () => {
+        retire(session, exit);
+      });
 
       return;
     }
