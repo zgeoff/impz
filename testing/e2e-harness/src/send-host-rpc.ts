@@ -4,8 +4,6 @@ import * as z from 'zod';
 import { buildTapOwnerScript } from './build-tap-owner-script';
 import type { DevInstance } from './instance';
 import { readToken, runInContainer } from './instance';
-import { HOST_B } from './move-hosts';
-import type { MoveHosts } from './move-hosts';
 import { runImpWith } from './run-imp';
 import type { StubUpstream } from './start-stub-upstream';
 
@@ -69,23 +67,6 @@ export async function listLeasesOn(target: DevInstance, name: string): Promise<M
   const answer = await sendHostRpc(target, 'leases/list', { name });
 
   return z.array(LeaseSchema).parse(answer.body);
-}
-
-export async function writeBothHostsConfig(
-  hosts: Readonly<MoveHosts>,
-  directory: string,
-): Promise<Record<string, string>> {
-  const env = { XDG_CONFIG_HOME: directory };
-
-  const tokenA = await readToken(hosts.hostA);
-
-  await runImpWith({ stdin: `${tokenA}\n`, env }, 'login', hosts.hostA.apiUrl, '--name', HOST_A);
-
-  const tokenB = await readToken(hosts.hostB);
-
-  await runImpWith({ stdin: `${tokenB}\n`, env }, 'login', hosts.hostB.apiUrl, '--name', HOST_B);
-
-  return env;
 }
 
 export async function listAllHosts(

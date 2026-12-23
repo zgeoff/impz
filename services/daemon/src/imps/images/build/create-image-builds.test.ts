@@ -806,6 +806,47 @@ test('it builds an image from a context directory on the host', async () => {
   expect(image.name).toBe('web');
 });
 
+test('it leaves out what .dockerignore drops from a build from a host path, as an upload does', async () => {
+  const ctx = await setupTest();
+
+  const builder = buildStubImageBuilder({
+    exported: [createFilesTar(ctx.directoryPath, { hello: 'from the builder\n' })],
+    repoDigest: `sha256:${'a'.repeat(64)}`,
+  });
+
+  const images = createImageService({
+    ...ctx.artifactDeps,
+    runCommand,
+    startTar: createTarStarter(Bun.spawn),
+    startTimer: startRealTimer,
+    countTreeBytes,
+    runStreamed,
+    config: loadConfig({ IMP_DATA_DIR: ctx.dataDir }),
+    db: ctx.db,
+    storage: ctx.storage,
+    storageGate: createStorageGate(),
+    diskBudget: ctx.recordedBudget,
+    readBuilders: () => builder.builders,
+  });
+
+  const contextDir = join(ctx.directoryPath, 'context');
+
+  await mkdir(join(contextDir, 'logs'), { recursive: true });
+  await writeFile(join(contextDir, 'Dockerfile'), 'FROM base.test/a:1\nRUN true\n');
+  await writeFile(join(contextDir, '.dockerignore'), 'secret.env\nlogs\n');
+  await writeFile(join(contextDir, 'app.js'), '');
+  await writeFile(join(contextDir, 'secret.env'), 'TOKEN=teapot\n');
+  await writeFile(join(contextDir, 'logs', 'kettle.log'), 'boiled\n');
+
+  await images.runImageBuild(contextDir, 'web', './Dockerfile');
+
+  const listed = builder.builtContexts.map((context) =>
+    Bun.spawnSync(['tar', '-t', '-f', '-'], { stdin: context }).stdout.toString(),
+  );
+
+  expect(listed).toStrictEqual(['.dockerignore\nDockerfile\napp.js\n']);
+});
+
 test('it answers CONFLICT, and keeps no row, when an alias takes the name during a build', async () => {
   const ctx = await setupTest();
 

@@ -1,16 +1,28 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { buildMockImp } from '@impz/api/test-utils/build-mock-imp';
-import {
-  buildImagePaths,
-  buildMockNewImage,
-  createImage,
-  createStubCloudflareApi,
-  startStubImpdRelease,
-} from '@impz/daemon/test-utils';
+import { createStubCloudflareApi, startStubImpdRelease } from '@impz/daemon/test-utils';
+import { buildStubCpuCgroups } from '@impz/daemon/test-utils/vm/build-stub-cpu-cgroups';
 import { network } from '@impz/shared/test-utils/network';
 import { runCLIInProcess } from '../test-utils/run-cli-in-process';
 import { startImpdHost } from '../test-utils/start-impd-host';
 import { formatTop } from './top-command';
+
+function setupTest() {
+  const stack = new AsyncDisposableStack();
+
+  onTestFinished(() => stack.disposeAsync());
+
+  return {
+    stack,
+    startBox: async (env: Readonly<Record<string, string>> = {}) => {
+      const cpu = buildStubCpuCgroups();
+
+      const box = await startImpdHost(stack, { env, cgroups: cpu.cgroups });
+
+      return { ...box, cpuStats: cpu.cpuStats };
+    },
+  };
+}
 
 test('#formatTop lists the busiest imp first, with disk use, traffic, wakes and awake time', () => {
   const { diskUsage, ...idle } = buildMockImp({
@@ -89,6 +101,38 @@ test('#formatTop lists the busiest imp first, with disk use, traffic, wakes and 
   ]);
 });
 
+test('#topCommand prints an imp with the throttling and weight that impd’s own ticker sampled', async () => {
+  const ctx = setupTest();
+
+  const box = await ctx.startBox();
+
+  box.setClock(Date.parse('2026-10-02T12:00:00Z'));
+
+  await box.createTestImage('base');
+
+  const created = await box.client.imps.create({ name: 'pr-142', cpuWeight: 50 });
+
+  await box.tickers.fire('resources');
+
+  box.advance(5000);
+  box.cpuStats.set(created.id, { usageUsec: 2_500_000, throttledUsec: 2_000_000 });
+
+  await box.tickers.fire('resources');
+
+  const result = await runCLIInProcess({
+    args: ['top', '--once'],
+    env: { IMP_URL: box.url, IMP_TOKEN: box.rootToken },
+  });
+
+  expect(result).toStrictEqual({
+    stdout:
+      'NAME    STATE    CPU  WEIGHT  THROTTLED  RAM      DISK         NET IN  NET OUT  WAKES  AWAKE\n' +
+      'pr-142  running  50%  50      2s         300 MiB  - / 1.0 MiB  0 B     0 B      0      5s\n',
+    stderr: '',
+    code: 0,
+  });
+});
+
 test('#setCommand refuses a set with no change before any call', async () => {
   const result = await runCLIInProcess({
     args: ['set', 'box'],
@@ -103,25 +147,12 @@ test('#setCommand refuses a set with no change before any call', async () => {
   });
 });
 
-async function setupTest() {
-  const stack = new AsyncDisposableStack();
-
-  onTestFinished(() => stack.disposeAsync());
-
-  const box = await startImpdHost(stack, { env: {} });
-
-  const image = buildMockNewImage({ name: 'base', sizeBytes: 6 });
-
-  await Bun.write(buildImagePaths(box.dataDir, image.digest).rootfs, 'rootfs');
-
-  await createImage(box.db, image);
-
-  return box;
-}
-
 test('#setCommand points the imp’s URL at the port of --http-port', async () => {
-  const box = await setupTest();
+  const ctx = setupTest();
 
+  const box = await ctx.startBox();
+
+  await box.createTestImage('base');
   await box.client.imps.create({ name: 'pr-142' });
 
   const result = await runCLIInProcess({
@@ -136,8 +167,11 @@ test('#setCommand points the imp’s URL at the port of --http-port', async () =
 });
 
 test('#setCommand takes an imp out of its project for --no-project', async () => {
-  const box = await setupTest();
+  const ctx = setupTest();
 
+  const box = await ctx.startBox();
+
+  await box.createTestImage('base');
   await box.client.imps.create({ name: 'pr-142', project: 'shop' });
 
   const result = await runCLIInProcess({
@@ -153,8 +187,11 @@ test('#setCommand takes an imp out of its project for --no-project', async () =>
 });
 
 test('#setCommand moves an imp to a project and replaces its labels', async () => {
-  const box = await setupTest();
+  const ctx = setupTest();
 
+  const box = await ctx.startBox();
+
+  await box.createTestImage('base');
   await box.client.imps.create({ name: 'pr-142', labels: { tier: 'web' } });
 
   const result = await runCLIInProcess({
@@ -169,10 +206,7 @@ test('#setCommand moves an imp to a project and replaces its labels', async () =
 });
 
 test('#setCommand warns, and exits 0, when the public record of a moved imp is not written yet', async () => {
-  const stack = new AsyncDisposableStack();
-
-  onTestFinished(() => stack.disposeAsync());
-
+  const ctx = setupTest();
   const cloudflare = createStubCloudflareApi({ tokens: ['another-token'] });
 
   await cloudflare.zones.create({ name: 'imp.example.com' });
@@ -180,22 +214,15 @@ test('#setCommand warns, and exits 0, when the public record of a moved imp is n
   network.use(...cloudflare.handlers);
 
   // the DNS provider refuses impd's token; a closed ACME port keeps the certificate order on the host
-  const box = await startImpdHost(stack, {
-    env: {
-      IMP_ACME_DIRECTORY: 'http://127.0.0.1:1/directory',
-      IMP_DOMAIN: 'imp.example.com',
-      IMP_DNS_PROVIDER: 'cloudflare',
-      IMP_DNS_API_TOKEN: 'refused-token',
-      IMP_PUBLIC_IP: '203.0.113.7',
-    },
+  const box = await ctx.startBox({
+    IMP_ACME_DIRECTORY: 'http://127.0.0.1:1/directory',
+    IMP_DOMAIN: 'imp.example.com',
+    IMP_DNS_PROVIDER: 'cloudflare',
+    IMP_DNS_API_TOKEN: 'refused-token',
+    IMP_PUBLIC_IP: '203.0.113.7',
   });
 
-  const image = buildMockNewImage({ name: 'base', sizeBytes: 6 });
-
-  await Bun.write(buildImagePaths(box.dataDir, image.digest).rootfs, 'rootfs');
-
-  await createImage(box.db, image);
-
+  await box.createTestImage('base');
   await box.client.imps.create({ name: 'pr-142', project: 'shop' });
   await box.client.imps.expose({ name: 'shop/pr-142', auth: 'none' });
 
@@ -221,21 +248,14 @@ test('#setCommand refuses --project with --no-project before any call', async ()
 });
 
 test('#setCommand refuses --project on an impd from before projects, and changes nothing', async () => {
-  const stack = new AsyncDisposableStack();
+  const ctx = setupTest();
 
-  onTestFinished(() => stack.disposeAsync());
+  const box = await ctx.startBox();
 
-  const box = await startImpdHost(stack, { env: {} });
-
-  const image = buildMockNewImage({ name: 'base', sizeBytes: 6 });
-
-  await Bun.write(buildImagePaths(box.dataDir, image.digest).rootfs, 'rootfs');
-
-  await createImage(box.db, image);
-
+  await box.createTestImage('base');
   await box.client.imps.create({ name: 'pr-142' });
 
-  const older = startStubImpdRelease(stack, box.sendRequest, { withoutFeatures: ['projects'] });
+  const older = startStubImpdRelease(ctx.stack, box.sendRequest, { withoutFeatures: ['projects'] });
 
   const result = await runCLIInProcess({
     args: ['set', 'pr-142', '--project', 'shop'],

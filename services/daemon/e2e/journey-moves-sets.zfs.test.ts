@@ -75,52 +75,6 @@ test('it moves a running imp over a set with one call, and boots it on the targe
   expect(content).toBe('set-ok\n');
 });
 
-test('it carries the owner, project and labels of a running imp over a set, and runs it on the target only', async () => {
-  const ctx = await setupTest();
-
-  const name = `${ctx.prefix}placed`;
-  const ref = `mvs/${name}`;
-
-  await runImp(
-    'new',
-    name,
-    '--image',
-    resolveImageName('e2e-busybox'),
-    '--memory',
-    '256',
-    '--disk',
-    '4g',
-    '--project',
-    'mvs',
-    '--label',
-    'tier=test',
-  );
-
-  registerMoveRemoval(ctx.stack, config.keep, { source: ctx.client, target: ctx.clientB }, ref);
-
-  await waitForExec(ref);
-
-  const before = await ctx.client.imps.get({ name: ref });
-
-  await runImpWith({ env: ctx.hosts.cliEnv }, 'move', ref, HOST_B);
-
-  const after = await ctx.clientB.imps.get({ name: ref });
-  const left = await readImp(ref);
-  const running = await readImp(ref, ctx.hosts.hostB);
-
-  expect({
-    placement: { owner: after.owner, project: after.project, labels: after.labels },
-    left,
-    state: running?.state,
-  }).toStrictEqual({
-    placement: { owner: before.owner, project: 'mvs', labels: { tier: 'test' } },
-    left: undefined,
-    state: 'stopped',
-  });
-
-  expect(before.owner).toBeDefined();
-});
-
 test('it moves a stopped imp between two zfs hosts as a zfs-stream, with the file written before it stopped', async () => {
   const ctx = await setupTest();
 

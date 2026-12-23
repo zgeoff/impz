@@ -13,7 +13,7 @@ export async function startStubBrokerTunnel(
   const established = Promise.withResolvers<void>();
   const connected = Promise.withResolvers<void>();
   const closed = Promise.withResolvers<void>();
-  const state = { open: true };
+  const state = { open: true, reply: '' };
 
   const socket = createConnection(
     { host: '127.0.0.1', port: options.proxyPort, localAddress: options.address },
@@ -27,12 +27,10 @@ export async function startStubBrokerTunnel(
   });
 
   socket.on('data', (chunk: Buffer) => {
-    const text = chunk.toString();
+    state.reply += chunk.toString();
 
-    if (text.startsWith('HTTP/1.1 200')) {
+    if (state.reply.startsWith('HTTP/1.1 200')) {
       established.resolve();
-    } else {
-      established.reject(new Error(text));
     }
   });
 
@@ -42,6 +40,11 @@ export async function startStubBrokerTunnel(
 
   socket.once('close', () => {
     state.open = false;
+
+    // a refusal can come in several chunks, so the whole of it is known only at the end
+    if (state.reply !== '') {
+      established.reject(new Error(state.reply));
+    }
 
     closed.resolve();
   });

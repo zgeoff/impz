@@ -917,6 +917,38 @@ test('it gives no tunnel to a connection opened under an open policy once a tigh
   await expect(early.established).rejects.toThrow('HTTP/1.1 403 Forbidden');
 });
 
+test('it refuses a late CONNECT to a host that a narrower box allow-list dropped after the connection opened', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  const target = await startStubBrokerHoldTarget(ctx.stack);
+
+  await ctx.client.imps.create({ name: 'dev' });
+
+  await ctx.impd.egress.setPolicy(
+    { kind: 'name', name: 'dev' },
+    { mode: 'box', allow: ['keep.test', 'drop.test'] },
+  );
+
+  const late = await startStubBrokerTunnel(ctx.stack, {
+    proxyPort: ctx.proxyPort,
+    address: '127.0.0.2',
+    target: `drop.test:${String(target.port)}`,
+  });
+
+  await ctx.impd.egress.setPolicy(
+    { kind: 'name', name: 'dev' },
+    { mode: 'box', allow: ['keep.test'] },
+  );
+
+  late.sendHead();
+
+  await expect(late.established).rejects.toThrow(
+    "egress to drop.test is not allowed by the imp's egress policy",
+  );
+});
+
 test('it closes the connection of a guest on another imp’s gateway without a reply', async () => {
   const ctx = await setupTest();
 

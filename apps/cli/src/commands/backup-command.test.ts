@@ -54,3 +54,41 @@ impz: some imps were not restored; fix the causes above, then run it again
 `,
   });
 });
+
+test('it names the tokens and secrets that a restore brought back from the database copy', async () => {
+  const stack = new AsyncDisposableStack();
+
+  onTestFinished(() => stack.disposeAsync());
+
+  const requests: { path: string; body: unknown }[] = [];
+
+  // an impd that answers the restore, with no repository behind it
+  const impd = startStubImpdRelease(stack, async (request) => {
+    requests.push({ path: new URL(request.url).pathname, body: await request.json() });
+
+    return Response.json({
+      json: {
+        imps: [],
+        skippedGrants: [],
+        database: { tokens: ['ci-deploy', 'laptop'], secrets: ['forge'], skipped: [] },
+      },
+    });
+  });
+
+  const result = await runCLIInProcess({
+    args: ['backup', 'restore', '--all'],
+    env: { IMP_URL: impd.url, IMP_TOKEN: 'root-token' },
+  });
+
+  expect(requests).toStrictEqual([{ path: '/rpc/backups/restore', body: { json: { all: true } } }]);
+
+  expect(result).toStrictEqual({
+    stdout:
+      'NAME  STATE  IMAGE  VCPUS  MEMORY  RAM  DISK  USED  SHARED  CPU  SESSIONS  IP  URL  NOTE\n',
+    stderr:
+      'impz: before a whole-host restore, stop the old impd or remove its IMP_BACKUP_* settings\n' +
+      'impz: tokens restored: ci-deploy, laptop\n' +
+      'impz: secrets restored without values: forge; add each with impz secret add <name> --replace\n',
+    code: 0,
+  });
+});
