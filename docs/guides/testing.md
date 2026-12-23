@@ -1,12 +1,13 @@
 # Test a client with a stand-in impd
 
-Start with the [Bun test example](../../testing/testing/README.md#usage). Add a fault to check how
-your client handles a failure. Start a stand-in guest to test a TCP reverse forward. To import
-`@impz/client` in your tests, add the matching version as a direct dev dependency.
+Start with the [Bun test example](../../testing/testing/README.md#usage). Answer commands with a
+handler, stub the images your code adds, and add a fault to check how your client handles a failure.
+To import `@impz/client` in your tests, add the matching version as a direct dev dependency.
 
 ## Control the test daemon
 
-Use `impd.url` to test faults through the proxy. Use `impd.impdUrl` to reach impd directly.
+Send your client's calls to `impd.url`, or use `impd.client`, to test faults through the proxy. Use
+`impd.impdUrl` to reach impd directly.
 
 ```ts
 import { createImpClient } from '@impz/client';
@@ -18,19 +19,96 @@ await impd.fireTicker('idle');
 
 Replace `idle` with the label of the pending job you want to run.
 
+## Run commands
+
+Pass `guest.exec` to answer the commands your client runs. Every imp gets a stand-in guest when you
+create it.
+
+```ts
+const impd = await startTestImpd({
+  guest: {
+    exec: (run) => {
+      run.stdout.write(`ran ${run.argv.join(' ')}`);
+
+      return { code: 0 };
+    },
+  },
+});
+
+onTestFinished(impd.stop);
+
+await impd.seedImage('ubuntu');
+await impd.client.imps.create({ name: 'worker', image: 'ubuntu' });
+
+const result = await impd.client.run('worker', ['uname', '-a']);
+```
+
+The stand-in runs no program. Write what each command does in your handler, and spawn a process
+there when the test needs a real one. Read the command from `run.argv`, `run.env`, `run.cwd` and
+`run.stdin`, and return its exit.
+
+- To hold a command open, return a promise that stays pending.
+- To let your client's signal end a command, return the signal's number from `run.onSignal`. If your
+  handler ignores the signal, the command keeps running.
+
+  ```ts
+  exec: async (run) => {
+    const signal = await new Promise<number>((resolve) => run.onSignal(resolve));
+
+    return { code: 0, signal }; // the client gets { code: null, signal: 'SIGTERM' }
+  };
+  ```
+
+- Stop your own work when `run.closed` aborts. It aborts when the connection ends, when the imp
+  sleeps, stops or is removed, and when impd stops.
+- To cut a command off as a dying guest does, call `run.drop()`. Your client's call rejects.
+- To fail a command, return its exit code, such as `{ code: 1 }`.
+- If your handler throws, your client's call rejects, and so does `impd.stop()`, with the error. You
+  need no `catch` around a wait that takes `run.closed` as its signal, because an `AbortError`
+  thrown once `run.closed` aborts doesn't count. An error thrown after `impd.stop()` has settled
+  reaches the test runner as an uncaught error.
+- If you don't pass `guest.exec`, each command fails with an error that asks for it.
+- If your client names a session in a command, the command fails.
+
+## Add images
+
+Say what a registry holds with `stubImage`, then add the reference through impd's own API.
+
+```ts
+const digest = `sha256:${'a'.repeat(64)}`;
+
+impd.stubImage('registry.example/tools:1', { digest });
+
+await impd.client.images.add({ name: 'tools', ref: 'registry.example/tools:1' });
+await impd.client.imps.create({ name: 'worker', image: 'tools' });
+```
+
+- impd checks the image's name, your client's token and the reference as on a real host. It pulls
+  nothing and runs no Docker.
+- If you add a reference that you didn't stub, the add fails with impd's missing-image error. Image
+  builds fail.
+- After the first add, `images.list` also shows impd's builder image, `imp-builder`.
+- The image's disk is a file of a few bytes, so an imp that you create from it can take any
+  `diskMib` that impd allows.
+
+impd copies disks with GNU `cp` on your machine, so install it before you create or fork an imp.
+Install GNU `tar` too before you add an image.
+
 ## Inject faults
 
-Use slash-separated procedure names such as `imps/sleep`. Trigger each fault with your client before
-clearing it.
+Name a procedure, such as `imps/sleep`, or a path that starts with `/`, such as `/health`. Trigger
+each fault with your client before clearing it.
 
 ```ts
 const refusal = impd.fail('imps/sleep', { code: 'CONFLICT', status: 409 }, { times: 1 });
 const timeout = impd.stall('imps/list');
+const unhealthy = impd.fail('/health', { status: 503, body: { ready: false } });
 ```
 
 ```ts
 refusal.clear();
 timeout.clear();
+unhealthy.clear();
 impd.clearFaults();
 ```
 
@@ -59,6 +137,10 @@ const calls = impd.calls;
 - Expect the next exec WebSocket to receive the refusal and close.
 - Read the procedure, decoded input and Authorization header of each recorded RPC call in
   `impd.calls`.
+- Read the method, path, Authorization header and body text of each request and WebSocket upgrade in
+  `impd.requests`.
+- Add a fault on a path before your client starts an upload to answer it while the upload is still
+  open. Read what had arrived by then in `impd.requests`.
 
 ## Sign an identity token
 
@@ -94,7 +176,8 @@ import { openReverseForward } from '@impz/client';
 import { TEST_TOKEN } from '@impz/testing';
 ```
 
-Add the forward after you create the imp, inside the same test.
+Add the forward after you create the imp, inside the same test. `startGuest` returns the guest that
+the imp got when you created it.
 
 ```ts
 const guest = await impd.startGuest('worker');
@@ -134,9 +217,10 @@ and EOFs in both directions. Destroy the stream to simulate a reset. Request por
 port. If you open a second forward on a port in use, the request fails. Expect the forward to end as
 `lost` when the imp sleeps or you remove it. Open a new forward after waking the imp.
 
-Use a real impd host to test commands, file copies, guest egress, Unix socket or SSH agent
-forwarding, privileged port checks, and limits or timeouts for connections waiting to pair. The
-stand-in guest relays TCP reverse forwards, and the stand-in broker refuses upstream tunnel targets.
+Use a real impd host to test sessions, file copies, Unix-socket or SSH agent forwarding, the wake
+proxy with an app behind it, guest egress, privileged port checks, clock control, image builds, and
+limits or timeouts for connections waiting to pair. The stand-in guest runs your handler and relays
+TCP reverse forwards, and the stand-in broker refuses upstream tunnel targets.
 
 ## Configuration
 
@@ -144,5 +228,5 @@ Pass impd settings to `startTestImpd` in `env`. Use `onLog` to capture log lines
 certificate orders, install the optional peer `acme-client`. For OpenTelemetry export, install the
 optional OpenTelemetry peers from the package manifest. To test client compatibility, set `version`
 to override the version in the proxy's `system.info` and `system.features` replies. Set `features`
-to merge flags into `system.features`. See [host settings](./install.md#change-host-settings) for
-daemon settings.
+to merge flags into `system.features`, and `isEgressEnforced` to set what `system.info` reports for
+egress enforcement. See [host settings](./install.md#change-host-settings) for daemon settings.

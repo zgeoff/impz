@@ -21,6 +21,7 @@ import {
 import type { OAuthFetch } from '@impz/daemon/host/network/broker/secrets/read-answer';
 import { createImage } from '@impz/daemon/host/platform/db/create-image';
 import type { ImageRecord } from '@impz/daemon/host/platform/db/create-image';
+import { readImpById } from '@impz/daemon/host/platform/db/list-imps';
 import type { ImpDatabase } from '@impz/daemon/host/platform/db/open-database';
 import { getImpdLogger } from '@impz/daemon/host/platform/process/get-impd-logger';
 import { readHostLoad } from '@impz/daemon/host/platform/process/read-host-load';
@@ -59,6 +60,7 @@ import invariant from 'tiny-invariant';
 import { TEST_TOKEN } from '../test-token';
 import { buildImpsWithResolvedImages } from './build-imps-with-resolved-images';
 import type { SeedImps } from './build-imps-with-resolved-images';
+import { createStubImageRegistry } from './images/create-stub-image-registry';
 import { readNoTailscale } from './network/read-no-tailscale';
 import { buildStubTickerTimer } from './platform/build-stub-ticker-timer';
 import { formatRunPrefix } from './platform/format-run-prefix';
@@ -131,6 +133,10 @@ export interface TestImpdOptions {
   // opening migrates
   readonly openDatabase?: (now: () => number) => Promise<ImpDatabase>;
   readonly boundaries?: Partial<ImpdBoundaries>;
+
+  // answers the builders' Docker from a registry that `stubImage` fills, and impd's fetch of its
+  // builder image, so an image add succeeds
+  readonly hasStubRegistry?: boolean;
 }
 
 const FAKE_VM_RAM_MIB = 300;
@@ -249,6 +255,7 @@ export async function startTestImpd(
     ipv6: options.ipv6 ?? null,
   };
 
+  const registry = options.hasStubRegistry === true ? createStubImageRegistry() : null;
   const fake = buildStubVmm();
   const tickers = buildStubTickerTimer();
   const taps: string[] = [];
@@ -362,6 +369,12 @@ export async function startTestImpd(
 
   const cgroups = options.cgroups ?? createCpuCgroups({ root: '/nonexistent' });
   const extra = options.boundaries ?? {};
+
+  const commands = {
+    runCommand: extra.runCommand ?? runCommand,
+    runStreamed: extra.runStreamed ?? runStreamed,
+  };
+
   const procRoot = options.procRoot;
   const findPid = (handle: VmHandle): number | null => fake.findPid(handle.vmId);
 
@@ -471,6 +484,12 @@ export async function startTestImpd(
 
     return {
       ...extra,
+      ...(registry !== null && {
+        agent: {
+          openBuilderExec: (_name, request) => registry.openBuilderExec(request),
+          ...extra.agent,
+        },
+      }),
       db: options.wrapDatabase?.(db) ?? db,
       openDatabase: extra.openDatabase ?? openDatabaseFile,
       rootToken: options.rootToken ?? TEST_TOKEN,
@@ -493,8 +512,7 @@ export async function startTestImpd(
       fetch: extra.fetch ?? fetch,
 
       // the real subprocess adapter, because the stand-ins run real commands unless a test passes its own
-      runCommand: extra.runCommand ?? runCommand,
-      runStreamed: extra.runStreamed ?? runStreamed,
+      ...(registry?.buildFetchRunners(commands) ?? commands),
       createStreamRunner: extra.createStreamRunner ?? createStreamRunner,
 
       // Bun's own spawn, because the stand-ins start real stub programs unless a test passes its own
@@ -748,7 +766,22 @@ export async function startTestImpd(
     });
   };
 
+  // the name of the imp a VM belongs to, when that imp takes a test guest
+  const readGuestImpName = async (impId: string): Promise<string | null> => {
+    const imp = await readImpById(db, impId);
+
+    return imp === undefined || imp.kind === 'builder' ? null : imp.name;
+  };
+
   return {
+    readGuestImpName,
+
+    // says what the registry holds
+    stubImage: (ref: string, image: Readonly<{ digest: string }>): void => {
+      invariant(registry !== null, 'stubImage needs hasStubRegistry');
+
+      registry.stubImage(ref, image);
+    },
     get config(): Config {
       return settings.config;
     },

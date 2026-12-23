@@ -9,7 +9,7 @@ export { buildMockTokenSshKeyRecord } from './identity/build-mock-token-ssh-key-
 export { seedUncleanOAuthClient } from './identity/seed-unclean-oauth-client';
 export { buildMockNewImage } from './imps/build-mock-new-image';
 export { buildMockNewImp } from './imps/build-mock-new-imp';
-export { buildStubImageBuilder } from './imps/build-stub-image-builder';
+export { buildStubImageBuilder } from '@impz/testing/stand-in/images/build-stub-image-builder';
 export { createBuilderImage } from './imps/create-builder-image';
 export { createFilesTar } from './imps/create-files-tar';
 export { startBuilderImpd } from './imps/start-builder-impd';

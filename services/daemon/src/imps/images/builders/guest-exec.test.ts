@@ -5,10 +5,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fireNextTimer } from '@impz/shared/test-utils/fire-next-timer';
 import { readNextDelayMs } from '@impz/shared/test-utils/read-next-delay-ms';
+import type { StubAnswer } from '@impz/testing/stand-in/images/build-stub-guest';
+import { buildStubGuest } from '@impz/testing/stand-in/images/build-stub-guest';
 import { waitFor } from '@zgeoff/testing';
 import { createFakeClock } from '@zgeoff/testing/clock';
-import type { StubAnswer } from '../../../test-utils/vm/build-stub-guest';
-import { buildStubGuest } from '../../../test-utils/vm/build-stub-guest';
 import { GuestOutputError, createGuestExec } from './guest-exec';
 
 async function setupTest() {

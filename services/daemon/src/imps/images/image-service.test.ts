@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { runCommand, runStreamed } from '@impz/process-bun';
 import { fireNextTimer } from '@impz/shared/test-utils/fire-next-timer';
+import { buildStubImageBuilder } from '@impz/testing/stand-in/images/build-stub-image-builder';
 import { openMigratedCopy } from '@impz/testing/stand-in/platform/open-migrated-copy';
 import { hookSQLiteStatements } from '@zgeoff/mcp-auth/testing';
 import { updateEnv, waitFor } from '@zgeoff/testing';
@@ -20,7 +21,6 @@ import { buildMockPrincipal } from '../../test-utils/identity/build-mock-princip
 import { buildMockTokenRecord } from '../../test-utils/identity/build-mock-token-record';
 import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
-import { buildStubImageBuilder } from '../../test-utils/imps/build-stub-image-builder';
 import { createFilesTar } from '../../test-utils/imps/create-files-tar';
 import { createStubOciFetch } from '../../test-utils/imps/create-stub-oci-fetch';
 import { buildQueryGate } from '../../test-utils/platform/build-query-gate';

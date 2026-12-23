@@ -480,3 +480,144 @@ test('it keeps a connection alive between calls and destroys it on dropConnectio
 
   expect(socket.destroyed).toBe(true);
 });
+
+test('it answers a fault on a path with its status and exact body', async () => {
+  const ctx = await setupTest();
+
+  ctx.impd.fail('/health', { status: 503, body: 'x'.repeat(70_000) }, { times: 1 });
+
+  const refused = await fetch(`${ctx.impd.url}/health`);
+  const answered = await fetch(`${ctx.impd.url}/health`);
+  const body = await refused.text();
+
+  expect([refused.status, answered.status]).toStrictEqual([503, 200]);
+  expect(body).toBe('x'.repeat(70_000));
+});
+
+test('it keeps a stalled path pending until its signal aborts', async () => {
+  const ctx = await setupTest();
+
+  ctx.impd.stall('/health');
+
+  const request = fetch(`${ctx.impd.url}/health`, { signal: AbortSignal.timeout(100) });
+
+  await expect(request).rejects.toThrow('timed out');
+});
+
+test('it answers one WebSocket upgrade with a fault on its path and lets the next open', async () => {
+  const ctx = await setupTest();
+
+  ctx.impd.fail('/exec', { status: 503, body: 'no' }, { times: 1 });
+
+  const refused = new WebSocket(`${ctx.impd.url.replace('http', 'ws')}/exec`, {
+    headers: { authorization: `Bearer ${TEST_TOKEN}` },
+  });
+
+  const events: string[] = [];
+  const closed = Promise.withResolvers<void>();
+
+  refused.addEventListener('open', () => {
+    events.push('open');
+    closed.resolve();
+  });
+
+  refused.addEventListener('close', () => {
+    events.push('close');
+    closed.resolve();
+  });
+
+  await closed.promise;
+
+  const next = await ctx.openSocket('/exec');
+
+  onTestFinished(() => {
+    next.socket.close();
+  });
+
+  expect(events).toStrictEqual(['close']);
+  expect(next.socket.readyState).toBe(WebSocket.OPEN);
+});
+
+test('it lists each request with its method, path, token and body', async () => {
+  const ctx = await setupTest();
+
+  const before = ctx.impd.requests.length;
+
+  await fetch(`${ctx.impd.url}/health?probe=1`);
+
+  await fetch(`${ctx.impd.url}/nowhere`, {
+    method: 'POST',
+    headers: { authorization: 'Bearer other' },
+    body: 'some text',
+  });
+
+  await ctx.impd.client.imps.get({ name: 'box' });
+
+  const socket = await ctx.openSocket('/exec');
+
+  onTestFinished(() => {
+    socket.socket.close();
+  });
+
+  await waitFor(() => {
+    expect(ctx.impd.requests.slice(before)).toStrictEqual([
+      { method: 'GET', path: '/health', authorization: null, body: '' },
+      { method: 'POST', path: '/nowhere', authorization: 'Bearer other', body: 'some text' },
+      {
+        method: 'POST',
+        path: '/rpc/imps/get',
+        authorization: `Bearer ${TEST_TOKEN}`,
+        body: '{"json":{"name":"box"}}',
+      },
+      { method: 'GET', path: '/exec', authorization: `Bearer ${TEST_TOKEN}`, body: '' },
+    ]);
+  });
+});
+
+test('it records a body that ends part way into a character, as decoded whole', async () => {
+  const ctx = await setupTest();
+
+  await fetch(`${ctx.impd.url}/nowhere`, { method: 'POST', body: new Uint8Array([65, 194]) });
+
+  await waitFor(() => {
+    expect(ctx.impd.requests.at(-1)?.body).toBe(`A${String.fromCodePoint(0xff_fd)}`);
+  });
+});
+
+test('it answers a fault on a path before the upload ends, and records what arrives', async () => {
+  const ctx = await setupTest();
+
+  ctx.impd.fail('/upload', { status: 413, body: 'too big' });
+
+  const socket = connect({ host: '127.0.0.1', port: Number(new URL(ctx.impd.url).port) });
+
+  onTestFinished(() => {
+    socket.destroy();
+  });
+
+  const received: string[] = [];
+
+  socket.on('data', (chunk) => {
+    received.push(String(chunk));
+  });
+
+  socket.write('POST /upload HTTP/1.1\r\nHost: impd\r\nContent-Length: 100\r\n\r\nfirst part');
+
+  await waitFor(() => {
+    expect(received.join('')).toContain('too big');
+  });
+
+  await waitFor(() => {
+    expect(ctx.impd.requests.at(-1)?.body).toBe('first part');
+  });
+});
+
+test.each([{ isEgressEnforced: true }, { isEgressEnforced: false }])(
+  'it reports egress enforcement as $isEgressEnforced when the test sets it',
+  async (row) => {
+    const ctx = await setupTest(row);
+    const info = await ctx.impd.client.system.info();
+
+    expect(info.egress).toStrictEqual({ isEnforced: row.isEgressEnforced });
+  },
+);

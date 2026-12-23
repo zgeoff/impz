@@ -142,6 +142,16 @@ export type VmCallMoment = 'before' | 'after';
 
 export type VmOutcome = 'ok' | 'fail' | 'die' | 'hang';
 
+// What a test harness does as VMs come and go: it starts and ends the stand-in guest that listens
+// on a VM's vsock socket.
+export interface StubVmHooks {
+  // awaited before the launch ends, so the guest listens before impd answers the call
+  onUp: ((paths: Readonly<Pick<ImpVmPaths, 'impId' | 'vsockSocket'>>) => Promise<void>) | null;
+
+  // runs when the imp's last live VM ends
+  onDown: ((impId: string) => void) | null;
+}
+
 export class StubVmError extends Error {
   constructor(message: string) {
     super(message);
@@ -175,7 +185,13 @@ export function buildStubVmm() {
 
   const agent = { version: STUB_AGENT_VERSION };
 
-  const vms = new Map<number, { apiSocket: string; state: InstanceState; owner: VmOwner }>();
+  const vms = new Map<
+    number,
+    { impId: string; apiSocket: string; state: InstanceState; owner: VmOwner }
+  >();
+
+  const hooks: StubVmHooks = { onUp: null, onDown: null };
+
   const pidFiles = new Map<string, number>();
   const vsockPaths = new Map<string, string>();
   const vmIds = new Map<number, string>();
@@ -384,7 +400,15 @@ export function buildStubVmm() {
   ): void => {
     vsockPaths.set(paths.impId, paths.vsockSocket);
     alive.add(pid);
-    vms.set(pid, { apiSocket: paths.apiSocket, state, owner });
+    vms.set(pid, { impId: paths.impId, apiSocket: paths.apiSocket, state, owner });
+  };
+
+  const endVm = (pid: number): void => {
+    const ended = alive.delete(pid) ? vms.get(pid)?.impId : undefined;
+
+    if (ended !== undefined && ![...alive].some((other) => vms.get(other)?.impId === ended)) {
+      hooks.onDown?.(ended);
+    }
   };
 
   const listServing = (paths: Readonly<ImpVmPaths>) =>
@@ -572,11 +596,16 @@ export function buildStubVmm() {
           launchPlans.set(plan.vmId, plan);
           attachments.set(plan.vmId, { netns: plan.netns ?? null, tap: null });
 
-          return match(plan.purpose)
+          const launched = match(plan.purpose)
             .with('boot', () => launchBootVm(plan))
             .with('wake', () => launchWokenVm(plan))
             .with('restore', () => launchRestoredVm(plan))
             .exhaustive();
+
+          const onUp = hooks.onUp;
+
+          // with no hook, the launch resolves in the same turns as its steps
+          return onUp === null ? launched : runBeforeUp(launched, onUp, plan.paths);
         }),
       configureBoot: (group, _paths, config) =>
         runInGeneration(() => {
@@ -899,7 +928,7 @@ export function buildStubVmm() {
 
           if (outcome === 'die') {
             if (pid !== undefined) {
-              alive.delete(pid);
+              endVm(pid);
             }
 
             throw new StubVmError('snapshot files lost after the kill');
@@ -947,7 +976,7 @@ export function buildStubVmm() {
         runCall('stopVm', async () => {
           // the stop that a sleep ends with is no stop of the VM's own
           if (written.delete(pid)) {
-            alive.delete(pid);
+            endVm(pid);
 
             return;
           }
@@ -962,7 +991,8 @@ export function buildStubVmm() {
             throw new StubVmError(`firecracker ${String(pid)} survived SIGKILL`);
           }
 
-          alive.delete(pid);
+          endVm(pid);
+
           stops.push({ pid, graceful });
         }),
       probeVmAlive: (pid) => withGeneration(() => alive.has(pid)),
@@ -1377,6 +1407,8 @@ export function buildStubVmm() {
     findStartedPid: (vmId: string): number | null =>
       [...vmIds].find(([, id]) => id === vmId)?.[0] ?? null,
 
+    hooks,
+
     // where the agent of the latest VM of an imp listens
     findVsockPath: (impId: string): string | null => vsockPaths.get(impId) ?? null,
 
@@ -1405,6 +1437,18 @@ function requireStubGroup(paths: Readonly<ImpVmPaths>): GroupRecord {
   invariant(record !== null, `imp ${paths.impId} has no group record`);
 
   return record;
+}
+
+async function runBeforeUp<Launched>(
+  launched: Promise<Launched>,
+  onUp: NonNullable<StubVmHooks['onUp']>,
+  paths: Readonly<ImpVmPaths>,
+): Promise<Launched> {
+  const value = await launched;
+
+  await onUp(paths);
+
+  return value;
 }
 
 // the stage that production writes as a VM moves through its wake

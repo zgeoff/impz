@@ -1,22 +1,24 @@
 import type { DefinedFault, FailOptions, FaultHandle, RawFault } from '../types';
 
-type FaultAction =
+export type FaultAction =
   | { readonly kind: 'answer'; readonly answer: DefinedFault | RawFault }
   | { readonly kind: 'stall' };
 
 interface FaultRule {
-  readonly procedure: string;
+  // a procedure, or a path that starts with `/`
+  readonly target: string;
   readonly action: FaultAction;
   readonly when: ((input: unknown) => boolean) | undefined;
   remaining: number | null;
 }
 
 export interface FaultRules {
-  readonly add: (procedure: string, action: FaultAction, options?: FailOptions) => FaultHandle;
+  readonly add: (target: string, action: FaultAction, options?: FailOptions) => FaultHandle;
   readonly clear: () => void;
 
-  // the action of the first rule that matches the call, which uses up one of its calls
-  readonly take: (procedure: string, input: unknown) => FaultAction | null;
+  // the action of the first rule that matches one of the request's targets, which uses up one of
+  // its calls
+  readonly take: (targets: readonly string[], input: unknown) => FaultAction | null;
 }
 
 export function createFaultRules(): FaultRules {
@@ -27,9 +29,9 @@ export function createFaultRules(): FaultRules {
   };
 
   return {
-    add: (procedure, action, options = {}) => {
+    add: (target, action, options = {}) => {
       const rule: FaultRule = {
-        procedure,
+        target,
         action,
         when: options.when,
         remaining: options.times ?? null,
@@ -46,10 +48,10 @@ export function createFaultRules(): FaultRules {
     clear: () => {
       rules = [];
     },
-    take: (procedure, input) => {
+    take: (targets, input) => {
       const rule = rules.find(
         (candidate) =>
-          candidate.procedure === procedure &&
+          targets.includes(candidate.target) &&
           (candidate.when === undefined || candidate.when(input)),
       );
 

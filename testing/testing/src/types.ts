@@ -11,7 +11,69 @@ export interface TestImpdOptions {
 
   // merged into the features that system.features reports
   readonly features?: Readonly<Record<string, boolean>>;
+
+  // the guest that every imp gets when it is created
+  readonly guest?: TestGuestOptions;
+
+  // what system.info reports for egress enforcement; impd's own answer when left out
+  readonly isEgressEnforced?: boolean;
 }
+
+export interface TestGuestOptions {
+  // runs each exec; with none, an exec fails
+  readonly exec?: TestExecHandler;
+}
+
+export interface TestExecSize {
+  readonly cols: number;
+  readonly rows: number;
+}
+
+export interface TestExec {
+  readonly imp: string;
+  readonly argv: readonly string[];
+  readonly env: Readonly<Record<string, string>>;
+  readonly cwd: string | null;
+  readonly user: string | null;
+  readonly tty: boolean;
+
+  // the terminal's size at the start, null without a tty
+  readonly size: TestExecSize | null;
+  readonly onResize: (listener: (size: TestExecSize) => void) => void;
+  readonly dropSysAdmin: boolean;
+
+  // the grace a real agent applies: at most 60 s, and null with none or with a tty
+  readonly killGraceMs: number | null;
+
+  // what the client sends, ending at its EOF; a terminal's ends only with the connection
+  readonly stdin: ReadableStream<Uint8Array>;
+  readonly stdout: TestExecOutput;
+
+  // the same output as stdout with a tty
+  readonly stderr: TestExecOutput;
+
+  // each signal the client sends; the handler decides what it does
+  readonly onSignal: (listener: (signal: number) => void) => void;
+
+  // aborts when the client's connection ends, the imp sleeps or goes, or impd stops
+  readonly closed: AbortSignal;
+
+  // ends the guest's connection with no exit, as a guest that dies mid-command does
+  readonly drop: () => void;
+}
+
+export interface TestExecOutput {
+  readonly write: (chunk: string | Uint8Array) => void;
+}
+
+// signal is the number that killed the process, and 0 or left out when none did; a signal sends the
+// exit code 128 + signal, whatever code says
+export interface TestExit {
+  readonly code: number;
+  readonly signal?: number;
+}
+
+export type TestExecHandler = (run: TestExec) => TestExit | Promise<TestExit>;
 
 // an oRPC defined error, as impd answers a refused call
 export interface DefinedFault {
@@ -54,6 +116,20 @@ export interface RecordedCall {
   readonly authorization: string | null;
 }
 
+// an HTTP request or a WebSocket upgrade that reached the proxy
+export interface RecordedRequest {
+  readonly method: string;
+
+  // the URL's path, with no query
+  readonly path: string;
+
+  // the Authorization header as the client sent it
+  readonly authorization: string | null;
+
+  // the body as text, filled as the proxy passes it on to impd
+  readonly body: string;
+}
+
 export interface TestImpd {
   // the fault proxy's API on a loopback port, for a client the test builds itself
   readonly url: string;
@@ -62,19 +138,23 @@ export interface TestImpd {
   readonly impdUrl: string;
   readonly client: ImpClient;
   readonly seedImage: (name: string) => Promise<void>;
+
+  // says what a registry holds, so a later images.add of the reference succeeds
+  readonly stubImage: (ref: string, image: StubImage) => void;
   readonly startGuest: (impName: string) => Promise<TestGuest>;
   readonly fireTicker: (label: string) => Promise<void>;
   readonly stop: () => Promise<void>;
 
-  // answers the next calls to a procedure, such as `imps/sleep`, with a fault in place of impd
+  // answers the next calls to a procedure, such as `imps/sleep`, or the next requests to a path,
+  // such as `/health`, with a fault in place of impd
   readonly fail: (
-    procedure: string,
+    target: string,
     answer: DefinedFault | RawFault,
     options?: FailOptions,
   ) => FaultHandle;
 
   // leaves matching calls with no answer until the client aborts or the test stops impd
-  readonly stall: (procedure: string) => FaultHandle;
+  readonly stall: (target: string) => FaultHandle;
   readonly clearFaults: () => void;
 
   // destroys every open socket at once, with no close frame
@@ -92,6 +172,14 @@ export interface TestImpd {
 
   // each oRPC call the proxy forwarded or faulted, in order; the array grows as calls arrive
   readonly calls: readonly RecordedCall[];
+
+  // each request the proxy received, in order; the array grows as requests arrive
+  readonly requests: readonly RecordedRequest[];
+}
+
+export interface StubImage {
+  // the registry's digest of the image: `sha256:` and 64 hex characters
+  readonly digest: string;
 }
 
 export interface TestGuest {

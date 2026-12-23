@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import type { ImpContract } from '@impz/api';
 import { network } from '@impz/shared/test-utils/network';
 import { readImpEnv } from '@impz/shared/test-utils/read-imp-env';
+import { buildStubImageBuilder } from '@impz/testing/stand-in/images/build-stub-image-builder';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { createORPCClient } from '@orpc/client';
 import { RPCLink } from '@orpc/client/fetch';
@@ -28,7 +29,6 @@ import { buildMockTrustedIssuerRecord } from '../test-utils/identity/build-mock-
 import { createStubPeerHost } from '../test-utils/imp-ops/create-stub-peer-host';
 import type { StubPeerHost } from '../test-utils/imp-ops/create-stub-peer-host';
 import { buildMockNewImage } from '../test-utils/imps/build-mock-new-image';
-import { buildStubImageBuilder } from '../test-utils/imps/build-stub-image-builder';
 import { createBuilderImage } from '../test-utils/imps/create-builder-image';
 import { createFilesTar } from '../test-utils/imps/create-files-tar';
 import { createStubCloudflareApi } from '../test-utils/network/create-stub-cloudflare-api';

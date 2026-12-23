@@ -1,13 +1,13 @@
-import { DOCKERFILE_FRONTEND } from '../../imps/docker-contract/dockerfile-frontend';
-import type { Builders } from '../../imps/images/builders/create-builders';
-import { createGuestExec } from '../../imps/images/builders/guest-exec';
-import { PIN_INSPECT_FORMAT } from '../../imps/images/pull/pick-repo-digest';
-import { buildStubGuest } from '../vm/build-stub-guest';
-import type { StubAnswer, StubRun } from '../vm/build-stub-guest';
+import { DOCKERFILE_FRONTEND } from '@impz/daemon/host/imps/docker-contract/dockerfile-frontend';
+import type { Builders } from '@impz/daemon/host/imps/images/builders/create-builders';
+import { createGuestExec } from '@impz/daemon/host/imps/images/builders/guest-exec';
+import { PIN_INSPECT_FORMAT } from '@impz/daemon/host/imps/images/pull/pick-repo-digest';
+import { buildStubGuest } from './build-stub-guest';
+import type { StubAnswer, StubRun } from './build-stub-guest';
 
 type StubBuilderStep = 'pin' | 'tag' | 'config' | 'create' | 'export';
 
-interface StubBuilderImage {
+export interface StubBuilderImage {
   readonly Id: string;
   readonly RepoDigests: readonly string[];
   readonly Architecture?: string;
@@ -32,6 +32,9 @@ export interface StubImageBuilderOptions {
   readonly onExport?: () => Promise<void>;
   readonly isExportStalled?: boolean;
   readonly config?: string;
+
+  // what `docker manifest inspect` prints for one pulled `repository@digest`, read at each call
+  readonly manifests?: Readonly<Record<string, string>>;
 
   // what `docker manifest inspect` prints; a plain manifest, the pulled image's own, when left out
   readonly manifest?: { readonly stdout: string } | { readonly stderr: string };
@@ -132,6 +135,12 @@ export function buildStubImageBuilder(options: Readonly<StubImageBuilderOptions>
     }
 
     if (argv.startsWith('manifest inspect ')) {
+      const own = options.manifests?.[ref];
+
+      if (own !== undefined) {
+        return { stdout: own };
+      }
+
       const manifest = options.manifest ?? { stdout: '{"schemaVersion":2}\n' };
 
       return 'stderr' in manifest ? { code: 1, stderr: `${manifest.stderr}\n` } : manifest;

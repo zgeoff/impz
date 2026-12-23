@@ -2,7 +2,7 @@ import { expect, onTestFinished, test } from 'bun:test';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { buildStubImageBuilder } from '../imps/build-stub-image-builder';
+import { buildStubImageBuilder } from '@impz/testing/stand-in/images/build-stub-image-builder';
 import { createFilesTar } from '../imps/create-files-tar';
 import { startBuilderImpd } from '../imps/start-builder-impd';
 import { runUploadedBuild } from './run-uploaded-build';

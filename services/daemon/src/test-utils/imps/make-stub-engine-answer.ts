@@ -1,4 +1,4 @@
-import type { StubAnswer, StubRun } from '../vm/build-stub-guest';
+import type { StubAnswer, StubRun } from '@impz/testing/stand-in/images/build-stub-guest';
 
 interface StubEngineOptions {
   readonly refusals: number;

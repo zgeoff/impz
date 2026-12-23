@@ -152,7 +152,8 @@ export function openExecSession(options: Readonly<ExecSessionOptions>): ExecSess
   }, OPEN_TIMEOUT_MS);
 
   const sendControl = (data: string | Uint8Array<ArrayBuffer>): void => {
-    if (state.finished || ws.readyState !== WebSocket.OPEN) {
+    // the start message goes out once the socket opens, so what comes earlier waits for it
+    if (state.finished || ws.readyState > WebSocket.OPEN) {
       return;
     }
 

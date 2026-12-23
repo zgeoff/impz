@@ -1,13 +1,12 @@
-import { createImpClient, watchEvents } from '@impz/client';
-import type { ImpEvent } from '@impz/client';
+import { createImpClient } from '@impz/client';
 import { startTestImpd as startHarness } from '@impz/testing/stand-in/start-test-impd';
 import { startFaultProxy } from './fault-proxy/start-fault-proxy';
-import { startRelayGuest } from './start-relay-guest';
+import { createTestGuests } from './guest/create-test-guests';
 import { TEST_TOKEN } from './test-token';
 import type { TestImpd, TestImpdOptions } from './types';
 
-// the first agent release with every feature a reverse forward and a sleep need
-const GUEST_AGENT_VERSION = '0.18.0';
+// the first agent release with every feature an exec, a reverse forward and a sleep need
+const GUEST_AGENT_VERSION = '0.20.0';
 
 export async function startTestImpd(options: TestImpdOptions = {}): Promise<TestImpd> {
   const stack = new AsyncDisposableStack();
@@ -16,14 +15,29 @@ export async function startTestImpd(options: TestImpdOptions = {}): Promise<Test
     const harness = await startHarness(stack, {
       ...(options.env !== undefined && { env: options.env }),
       ...(options.onLog !== undefined && { onLog: options.onLog }),
+      hasStubRegistry: true,
     });
 
     harness.fake.agent.version = GUEST_AGENT_VERSION;
+
+    const guests = createTestGuests(stack, {
+      readImpName: harness.readGuestImpName,
+      exec: options.guest?.exec,
+    });
+
+    harness.fake.hooks.onUp = guests.startOnVm;
+    harness.fake.hooks.onDown = guests.endOnVm;
+
+    // deferred after impd's own stop, so the running execs end before impd does
+    stack.defer(guests.stop);
 
     const proxy = await startFaultProxy(stack, {
       impdUrl: harness.url,
       ...(options.version !== undefined && { version: options.version }),
       ...(options.features !== undefined && { features: options.features }),
+      ...(options.isEgressEnforced !== undefined && {
+        isEgressEnforced: options.isEgressEnforced,
+      }),
     });
 
     const client = createImpClient({ url: proxy.url, token: TEST_TOKEN });
@@ -44,45 +58,22 @@ export async function startTestImpd(options: TestImpdOptions = {}): Promise<Test
       refuseExec: proxy.refuseExec,
       closeTunnels: proxy.closeTunnels,
       calls: proxy.calls,
+      requests: proxy.requests,
       seedImage: async (name) => {
         await harness.createTestImage(name);
       },
+      stubImage: harness.stubImage,
       startGuest: async (impName) => {
         const imp = await guestClient.imps.get({ name: impName });
 
-        const relay = await startRelayGuest(stack, (agent, guestStack) =>
-          harness.fake.startGuestAgent(imp.id, agent, guestStack),
-        );
-
-        const watching = new AbortController();
-
-        const opened = Promise.withResolvers<void>();
-
-        const watched = watchEvents(guestClient, {
-          name: impName,
-          signal: watching.signal,
-          onOpen: () => {
-            opened.resolve();
-          },
-          onEvent: (event) => {
-            if (isGuestDown(event)) {
-              relay.endConnections();
-            }
-          },
-        });
-
-        stack.defer(async () => {
-          watching.abort();
-
-          await watched.catch(() => {});
-        });
-
-        await Promise.race([opened.promise, watched]);
-
-        return relay.guest;
+        return guests.readGuest(imp.id);
       },
       fireTicker: harness.tickers.fire,
-      stop: () => stack.disposeAsync(),
+      stop: async () => {
+        await stack.disposeAsync();
+
+        throwHandlerErrors(guests.takeErrors());
+      },
     };
   } catch (error) {
     await stack.disposeAsync();
@@ -91,7 +82,13 @@ export async function startTestImpd(options: TestImpdOptions = {}): Promise<Test
   }
 }
 
-// the fake VMs keep the guest's socket through a sleep, where a real VM's agent connections end
-function isGuestDown(event: Readonly<ImpEvent>): boolean {
-  return event.ev === 'ImpRemoved' || (event.ev === 'ImpChanged' && event.imp.state !== 'running');
+// a broken exec handler fails its test here, where no command's result could hide it
+function throwHandlerErrors(errors: readonly unknown[]): void {
+  if (errors.length > 1) {
+    throw new AggregateError(errors, 'the exec handler threw more than once');
+  }
+
+  if (errors.length === 1) {
+    throw errors[0];
+  }
 }

@@ -3,8 +3,8 @@ import { once } from 'node:events';
 import { openReverseForward } from '@impz/client';
 import type { ReverseRelay } from '@impz/client';
 import { waitFor } from '@zgeoff/testing';
-import { startTestImpd } from './start-test-impd';
-import { TEST_TOKEN } from './test-token';
+import { startTestImpd } from '../start-test-impd';
+import { TEST_TOKEN } from '../test-token';
 
 // Each case copies one behaviour of the Go agent's reverse forwards, in
 // agent/internal/feature/listen/listen.go and agent/internal/feature/dial/dial.go (Relay).
