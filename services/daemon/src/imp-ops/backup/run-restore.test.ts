@@ -396,6 +396,26 @@ test('#restoreBackup restores the other imps when the backup holds no copy of on
   expect(result.failed?.map((left) => left.imp)).toStrictEqual(['three']);
 });
 
+test('#runBackup forgets old backups again after a merged restore of the newest one ends a restore that cannot finish', async () => {
+  const ctx = await setupTest();
+  const seeded = await ctx.createBackup();
+
+  const backups = ctx.openBackups(ctx.fresh);
+
+  // the disk of `one` is damaged in the repository, so no rerun brings it back
+  rmSync(join(ctx.repoDir, seeded.snapshotId, 'imps', seeded.one.id), { recursive: true });
+
+  await backups.restoreBackup({ all: true });
+  await backups.runBackup();
+  await backups.restoreBackup({ all: true, merge: true, at: new Date(ctx.fresh.now()) });
+
+  backups.stub.calls.length = 0;
+
+  await backups.runBackup();
+
+  expect(backups.stub.calls).toStrictEqual(['unlock', 'backup', 'forget']);
+});
+
 test('#restoreBackup goes on with the same backup when the time it names has passed a newer one since', async () => {
   const ctx = await setupTest();
   const seeded = await ctx.createBackup();

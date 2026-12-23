@@ -47,7 +47,9 @@ separately so you can put them back during recovery. See the
 5. If impd restarts during the restore, or some imps were not restored, fix the causes in the output
    and run the same command again. impd restores only the imps that are missing, and doesn't change
    the ones already back. If a different imp has the name of a missing one, restore the missing imp
-   by its ID with `--at` and `--as <new-name>`.
+   by its ID with `--at` and `--as <new-name>`. impd deletes no old backup until the restore is
+   finished. To give up on an imp that can't come back, run `impz backup run`, then
+   `impz backup restore --all --merge --at <utc-time>` with the current time.
 6. If the backup included a database copy, check the destination's tokens against your current
    access list. A named token you deleted after the backup can work again. Revoke each such token
    with `impz token rm <name>`, even if the restore failed after importing tokens.

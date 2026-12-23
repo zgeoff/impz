@@ -407,7 +407,8 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
         await restic.forget(deps.backup.keep);
       } else if (deps.backup.forget) {
         getImpdLogger('backup').warning(
-          'kept every backup: a restore of every imp is unfinished; run it again to finish it',
+          'kept every backup: a restore of every imp is unfinished; run it again to finish it, or give up on the imps it could not restore with impz backup restore --all --merge --at {now}',
+          { now: readDate().toISOString() },
         );
       }
 
