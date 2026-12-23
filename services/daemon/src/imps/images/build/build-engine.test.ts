@@ -221,7 +221,7 @@ test('#loadFrontend pulls no frontend the engine has', async () => {
   await engine.loadFrontend(new AbortController().signal);
 
   expect(docker.readCalls()).toStrictEqual([
-    `image inspect --format {{.Id}} ${DOCKERFILE_FRONTEND}`,
+    'image inspect --format {{.Id}} mirror.gcr.io/docker/dockerfile:1.29@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183',
   ]);
 });
 
@@ -242,8 +242,8 @@ test('#loadFrontend pulls the frontend the engine lacks', async () => {
   await engine.loadFrontend(new AbortController().signal);
 
   expect(docker.readCalls()).toStrictEqual([
-    `image inspect --format {{.Id}} ${DOCKERFILE_FRONTEND}`,
-    `pull --quiet ${DOCKERFILE_FRONTEND}`,
+    'image inspect --format {{.Id}} mirror.gcr.io/docker/dockerfile:1.29@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183',
+    'pull --quiet mirror.gcr.io/docker/dockerfile:1.29@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183',
   ]);
 
   expect(logs).toStrictEqual([

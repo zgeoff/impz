@@ -1345,7 +1345,7 @@ test('it seeds the default image at first start through a builder', async () => 
       'pull',
       '--quiet',
       '--platform',
-      expect.any(String),
+      'linux/amd64',
       'mirror.gcr.io/library/ubuntu:24.04',
     ],
   ]);
@@ -1428,7 +1428,7 @@ test('it seeds the default image at the next start once the builder image has la
       'pull',
       '--quiet',
       '--platform',
-      expect.any(String),
+      'linux/amd64',
       'mirror.gcr.io/library/ubuntu:24.04',
     ],
   ]);

@@ -3,6 +3,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { listLocalEntries } from '@impz/local-tar';
 import { runCommand } from '@impz/process-bun';
 import { fireNextTimer } from '@impz/shared/test-utils/fire-next-timer';
 import { readNextDelayMs } from '@impz/shared/test-utils/read-next-delay-ms';
@@ -21,6 +22,7 @@ import { createTarStarter } from '../rootfs/create-tar-starter';
 import { DockerBuildError } from './docker-build-error';
 import { ImageLimitError } from './image-limit-error';
 import { loadGuestImage, runGuestBuild, writeGuestTar } from './run-guest-build';
+import { writeContextTar } from './write-context-tar';
 
 async function setupTest() {
   const stack = new AsyncDisposableStack();
@@ -824,8 +826,14 @@ test('#runGuestBuild builds with the pinned frontend, the builder tag and the Do
   const ctx = await setupTest();
 
   const guest = buildStubGuest(() => ({}));
+  const context = join(ctx.directoryPath, 'context');
 
-  writeFileSync(join(ctx.directoryPath, 'context.tar'), 'the context');
+  mkdirSync(join(context, 'sub'), { recursive: true });
+  writeFileSync(join(context, 'sub', 'Dockerfile'), 'FROM scratch\n');
+
+  const entries = await listLocalEntries(context);
+
+  await writeContextTar(entries, join(ctx.directoryPath, 'context.tar'));
 
   await runGuestBuild(createGuestExec(guest.open), {
     tarPath: join(ctx.directoryPath, 'context.tar'),
