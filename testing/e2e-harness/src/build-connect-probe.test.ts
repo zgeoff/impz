@@ -78,11 +78,11 @@ test("it leaves the calling script's fd 3 as it was", () => {
   ctx.stubProxy('api.example.com:443', 'HTTP/1.1 403 Forbidden');
 
   const probe = buildConnectProbe({ proxyHost: '$gw', target: '$goal' });
-  const script = `exec 3> "$TMPDIR/log"; ${probe} > /dev/null; echo kept >&3; cat "$TMPDIR/log"`;
+  const script = `exec 3> "$TMPDIR/log"; ${probe} > "$TMPDIR/reply"; echo kept >&3; cat "$TMPDIR/reply" "$TMPDIR/log"`;
 
   expect(ctx.runBash(script, { gw: '10.0.0.1', goal: 'api.example.com:443' })).toStrictEqual({
     exitCode: 0,
-    stdout: 'kept\n',
+    stdout: '403\nkept\n',
     stderr: '',
   });
 });
