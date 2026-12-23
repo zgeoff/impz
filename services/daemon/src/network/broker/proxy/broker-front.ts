@@ -512,8 +512,8 @@ function startRelay(client: Socket, upstream: Socket, rest: Uint8Array): void {
   upstream.once('connect', () => {
     state.connected = true;
 
-    // the guest can leave before its close event says so, and since Bun 1.5 pipeline throws on a
-    // socket that has ended or closed, which here would end impd
+    // the guest can leave before its close event says so. pipeline throws when a socket it writes
+    // to can take no more writes, and Bun lets a throw in a connect handler end the process
     if (!client.writable) {
       client.destroy();
       upstream.destroy();
