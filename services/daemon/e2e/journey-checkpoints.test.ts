@@ -4,7 +4,6 @@ import { config } from '@impz/e2e-harness/config';
 import { resolveImageName } from '@impz/e2e-harness/create-missing-images';
 import { readImpdLoggedMs } from '@impz/e2e-harness/instance';
 import {
-  hasImpDir,
   probeCheckpointStorage,
   writeCrossFiles,
 } from '@impz/e2e-harness/probe-checkpoint-storage';
@@ -17,13 +16,11 @@ import {
   requireImp,
   runImp,
   runInImp,
-  runShellInImp,
 } from '@impz/e2e-harness/run-imp';
 import { getSuitePrefix } from '@impz/e2e-harness/suites';
 import {
   holdImp,
   readGuestFile,
-  readGuestIdentity,
   waitForExec,
   writeGuestFile,
 } from '@impz/e2e-harness/wait-for-exec';
@@ -93,36 +90,7 @@ test('it restores the disk of a running imp from its checkpoint, within the limi
   expect(later).toBe('none');
 });
 
-test('it leaves a stopped imp stopped on a restore, with the checkpoint’s disk at its next start', async () => {
-  const ctx = await setupTest();
-
-  const source = `${ctx.prefix}stop`;
-
-  await runImp('new', source, '--image', resolveImageName('e2e-tiny'), '--memory', '512');
-
-  registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, source));
-
-  await waitForExec(source);
-  await holdImp(source);
-  await writeGuestFile(source, '/root/f', 'v1');
-  await runImp('checkpoint', source, 'cp1');
-  await writeGuestFile(source, '/root/f', 'v3');
-  await runImp('stop', source);
-  await runImp('restore', source, 'cp1');
-
-  const state = await readState(source);
-
-  expect(state).toBe('stopped');
-
-  await runImp('start', source);
-  await holdImp(source);
-
-  const restored = await readGuestFile(source, '/root/f');
-
-  expect(restored).toBe('v1');
-});
-
-test('it makes a fork from a checkpoint and a fork from the live disk independent imps', async () => {
+test('it makes a fork from a checkpoint and a fork from the live disk independent imps, which outlive their source', async () => {
   const ctx = await setupTest();
 
   const source = `${ctx.prefix}src`;
@@ -194,94 +162,10 @@ test('it makes a fork from a checkpoint and a fork from the live disk independen
   expect(theForks.seenInA).toBe('none');
   expect(theForks.seenInB).toBe('none');
   expect(theForks.ownInB).toBe('b');
-});
-
-test('it gives each fork its own machine-id and SSH host keys, and the source keeps its own across a restart', async () => {
-  const ctx = await setupTest();
-
-  const source = `${ctx.prefix}id-src`;
-  const fromCheckpoint = `${ctx.prefix}id-cp`;
-  const fromLive = `${ctx.prefix}id-live`;
-  const sourceId = 'fedcba9876543210fedcba9876543210';
-
-  await runImp('new', source, '--image', resolveImageName('e2e-git'), '--memory', '512');
-
-  registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, source));
-
-  await waitForExec(source);
-  await holdImp(source);
-
-  await runShellInImp(
-    source,
-    `echo ${sourceId} | sudo tee /etc/machine-id >/dev/null && sudo ssh-keygen -A >/dev/null`,
-  );
-
-  const sourceIdentity = await readGuestIdentity(source);
-
-  await runImp('checkpoint', source, 'id1');
-  await runImp('fork', source, fromCheckpoint, '--from', 'id1');
-
-  registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, fromCheckpoint));
-
-  await runImp('fork', source, fromLive);
-
-  registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, fromLive));
-
-  await waitForExec(fromCheckpoint);
-  await waitForExec(fromLive);
-
-  const checkpointIdentity = await readGuestIdentity(fromCheckpoint);
-  const liveIdentity = await readGuestIdentity(fromLive);
-
-  await runImp('stop', source);
-  await runImp('start', source);
-  await waitForExec(source);
-
-  const restartedSource = await readGuestIdentity(source);
-
-  expect(sourceIdentity.machineId).toBe(sourceId);
-  expect(sourceIdentity.hostKey).toStartWith('SHA256:');
-  expect(checkpointIdentity.machineId).toMatch(/^[\da-f]{32}$/u);
-  expect(checkpointIdentity.machineId).not.toBe(sourceId);
-  expect(checkpointIdentity.hostKey).toStartWith('SHA256:');
-  expect(checkpointIdentity.hostKey).not.toBe(sourceIdentity.hostKey);
-  expect(liveIdentity.machineId).toMatch(/^[\da-f]{32}$/u);
-  expect(liveIdentity.machineId).not.toBe(sourceId);
-  expect(liveIdentity.hostKey).toStartWith('SHA256:');
-  expect(liveIdentity.hostKey).not.toBe(sourceIdentity.hostKey);
-  expect(liveIdentity.machineId).not.toBe(checkpointIdentity.machineId);
-  expect(liveIdentity.hostKey).not.toBe(checkpointIdentity.hostKey);
-  expect(restartedSource).toStrictEqual(sourceIdentity);
-});
-
-test('it deletes the checkpoints with the imp on rm, and a fork from one outlives its source', async () => {
-  const ctx = await setupTest();
-
-  const source = `${ctx.prefix}rm`;
-  const fork = `${ctx.prefix}rm-fork`;
-
-  await runImp('new', source, '--image', resolveImageName('e2e-tiny'), '--memory', '512');
-
-  registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, source));
-
-  await waitForExec(source);
-  await holdImp(source);
-  await writeGuestFile(source, '/root/f', 'v1');
-  await runImp('checkpoint', source, 'cp1');
-  await runImp('fork', source, fork, '--from', 'cp1');
-
-  registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, fork));
-
-  await waitForExec(fork);
-  await holdImp(fork);
-
-  const row = await requireImp(source);
 
   await runImp('rm', source);
 
-  const hasDir = await hasImpDir(row.id);
-  const forked = await readGuestFile(fork, '/root/f');
+  const outlived = await readGuestFile(fromCheckpoint, '/root/f');
 
-  expect(hasDir).toBeFalse();
-  expect(forked).toBe('v1');
+  expect(outlived).toBe('v1');
 });

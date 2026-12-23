@@ -520,29 +520,30 @@ test('it gives up a move over a set when the sender drops its blob reads past it
   });
 });
 
-test('it moves a running imp with its project and labels, and runs it on the target only', async () => {
+test('it carries the owner, project and labels of a running imp over a set, and runs it on the target only', async () => {
   const ctx = await setupTest();
 
   await createUbuntuImage(ctx.source);
   await createUbuntuImage(ctx.target);
 
-  const image = await ctx.source.images.resolveImage('ubuntu');
-
-  const created = await ctx.source.imps.createImp({
+  const created = await ctx.sourceApp.client.imps.create({
     name: 'dev',
-    image,
-    diskMib: 1,
+    image: 'ubuntu',
     project: 'forge',
     labels: { team: 'blue' },
   });
 
+  const owned = await readImpById(ctx.source.db, created.id);
   const sent = await ctx.sourceApp.client.moves.send({ name: 'forge/dev', to: ctx.targetIssuer });
   const moved = await ctx.targetApp.client.imps.get({ name: 'forge/dev' });
+  const landed = await readImpById(ctx.target.db, created.id);
   const left = await readImpById(ctx.source.db, created.id);
 
   expect(sent).toStrictEqual({ ticketId: expect.any(String), phase: 'committed' });
   expect(moved).toMatchObject({ id: created.id, project: 'forge', labels: { team: 'blue' } });
   expect(moved.move).toBeUndefined();
+  expect(owned?.owner).toStrictEqual({ iss: expect.any(String), sub: expect.any(String) });
+  expect(landed?.owner).toStrictEqual(owned?.owner);
   expect(left).toBeUndefined();
 });
 

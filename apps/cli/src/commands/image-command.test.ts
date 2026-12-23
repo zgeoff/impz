@@ -407,6 +407,64 @@ test('#imageCommand removes an alias', async () => {
   expect(images.map((image) => image.aliases)).toStrictEqual([[]]);
 });
 
+test('#templateCommand refuses to remove a template that an imp boots from', async () => {
+  const ctx = await setupTest();
+
+  const harness = await startTestImpd(ctx.stack, {
+    dataDir: ctx.dataDir,
+    rootToken: ctx.rootToken,
+  });
+
+  const image = buildMockNewImage({ name: 'toolbox', source: 'imp', sourceImp: 'dev' });
+
+  await Bun.write(buildImagePaths(ctx.dataDir, image.digest).rootfs, 'rootfs');
+
+  await createImage(harness.db, image);
+
+  await harness.client.imps.create({ name: 'scratch', image: 'toolbox' });
+
+  const result = await runCLIInProcess({
+    args: ['template', 'rm', 'toolbox'],
+    env: { IMP_URL: harness.url, IMP_TOKEN: ctx.rootToken },
+  });
+
+  const kept = await readImageByName(harness.db, 'toolbox');
+
+  expect(result).toStrictEqual({
+    stdout: '',
+    stderr: 'impz: CONFLICT: image toolbox is used by 1 imp(s)\n',
+    code: 1,
+  });
+
+  expect(kept?.name).toBe('toolbox');
+});
+
+test('#templateCommand lists the templates and leaves out the docker images', async () => {
+  const ctx = await setupTest();
+
+  const harness = await startTestImpd(ctx.stack, {
+    dataDir: ctx.dataDir,
+    rootToken: ctx.rootToken,
+  });
+
+  await createImage(harness.db, buildMockNewImage({ name: 'ubuntu' }));
+
+  await createImage(
+    harness.db,
+    buildMockNewImage({ name: 'toolbox', source: 'imp', sourceImp: 'dev' }),
+  );
+
+  const result = await runCLIInProcess({
+    args: ['template', 'ls', '--json'],
+    env: { IMP_URL: harness.url, IMP_TOKEN: ctx.rootToken },
+  });
+
+  const listed = z.array(z.object({ name: z.string() })).parse(JSON.parse(result.stdout));
+
+  expect(result.code).toBe(0);
+  expect(listed).toStrictEqual([{ name: 'toolbox' }]);
+});
+
 test('#templateCommand refuses to remove a docker image as a template', async () => {
   const ctx = await setupTest();
 

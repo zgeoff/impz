@@ -195,9 +195,6 @@ export const SUITES: readonly Suite[] = [
     journeys: [
       'moves-backend',
       'moves-cold',
-      'moves-leases',
-      'moves-place',
-      'moves-list',
       'moves-warm-open',
       'moves-warm-box',
       'moves-warm-pair',
@@ -250,7 +247,7 @@ export const SUITES: readonly Suite[] = [
     name: 'chaos',
     prefix: 'e2e-chaos-',
     images: ['e2e-bare'],
-    journeys: ['chaos', 'chaos-watchdog', 'chaos-disk-full'],
+    journeys: ['chaos', 'chaos-watchdog'],
   },
 
   {

@@ -966,6 +966,19 @@ test('it keeps the leases and emits no release when a forced sleep fails', async
   expect(ctx.rpcFailures).toMatchObject([{ message: 'snapshot failed' }]);
 });
 
+test('it ends every lease on an imp that is stopped by force', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+  await ctx.client.imps.create({ name: 'dev' });
+  await ctx.client.leases.acquire({ name: 'dev', label: 'job', ttlSeconds: 600 });
+  await ctx.client.imps.stop({ name: 'dev', force: true });
+
+  const leases = await ctx.client.leases.list({});
+
+  expect(leases).toStrictEqual([]);
+});
+
 test('it answers a sleep of a leased imp the shutdown pass slept', async () => {
   const ctx = await setupTest();
 

@@ -1,4 +1,5 @@
 import { expect, onTestFinished, test } from 'bun:test';
+import { faker } from '@faker-js/faker';
 import { buildMockImp } from '@impz/api/test-utils/build-mock-imp';
 import {
   buildImagePaths,
@@ -7,7 +8,9 @@ import {
   createStubCloudflareApi,
   startStubImpdRelease,
 } from '@impz/daemon/test-utils';
+import { buildStubCpuCgroups } from '@impz/daemon/test-utils/vm/build-stub-cpu-cgroups';
 import { network } from '@impz/shared/test-utils/network';
+import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { runCLIInProcess } from '../test-utils/run-cli-in-process';
 import { startImpdHost } from '../test-utils/start-impd-host';
 import { formatTop } from './top-command';
@@ -86,6 +89,55 @@ test('#formatTop lists the busiest imp first, with disk use, traffic, wakes and 
       '2h 0m',
     ],
     ['idle', 'running', '2%', '100', '0s', '300 MiB', '- / 8.0 GiB', '2.0 KiB', '10 B', '3', '1m'],
+  ]);
+});
+
+test('it prints the imp in impz top with its sampled throttling and weight', async () => {
+  const stack = new AsyncDisposableStack();
+
+  onTestFinished(() => stack.disposeAsync());
+
+  const stub = buildStubCpuCgroups();
+  const rootToken = faker.string.alphanumeric(32);
+
+  const box = await startTestImpd(stack, {
+    rootToken,
+    cgroups: stub.cgroups,
+    frozenClockMs: Date.parse('2026-10-02T12:00:00Z'),
+  });
+
+  await box.createTestImage('ubuntu');
+
+  const created = await box.client.imps.create({ name: 'pr-142', cpuWeight: 50 });
+
+  await box.client.imps.get({ name: 'pr-142' });
+
+  box.advance(5000);
+  stub.cpuStats.set(created.id, { usageUsec: 2_500_000, throttledUsec: 2_000_000 });
+
+  await box.imps.sampleResources();
+
+  const result = await runCLIInProcess({
+    args: ['top', '--once'],
+    env: { IMP_URL: box.url, IMP_TOKEN: rootToken },
+  });
+
+  const rows = result.stdout.split('\n').map((row) => row.split(/\s{2,}/u));
+
+  expect(result.code).toBe(0);
+
+  expect(rows[1]).toStrictEqual([
+    'pr-142',
+    'running',
+    '50%',
+    '50',
+    '2s',
+    '300 MiB',
+    '- / 1.0 MiB',
+    '0 B',
+    '0 B',
+    '0',
+    '5s',
   ]);
 });
 
