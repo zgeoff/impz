@@ -68,7 +68,8 @@ On restore, require an image entry unless you find a record in the backup that t
 image. impd can reuse a local image with the recorded digest. Replay checkpoints in manifest order
 onto one disk before writing the final captured disk so unchanged blocks can stay shared. When the
 manifest includes block usage for a disk or checkpoint, impd reserves twice that amount. impd tries
-to remove a failed imp and its newly created empty networks.
+to remove a failed imp and its newly created empty networks. After a bulk restore fails, imps
+restored earlier or earlier metadata writes can remain.
 
 impd scrubs move ticket secrets from the SQLite copy before including the copy in the backup. On a
 bulk restore, impd can import named token records and secret definitions from the copy while keeping
@@ -87,8 +88,7 @@ keeps the restored imp.
 
 ## Finishing a bulk restore
 
-When an imp or its image fails in a bulk restore, impd reports it and restores the others. When the
-database copy fails, impd ends the restore before it creates any imp.
+When an imp or its image fails in a bulk restore, impd reports it and restores the others.
 
 impd records the imp that a restore is creating until its disk is whole, and restores the imp's
 grants while the imp is still `creating`. A restart during a restore can leave that imp on an old

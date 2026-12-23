@@ -97,11 +97,14 @@ export async function createRestoredImp(
   const idHolder = await readImpById(deps.db, imp.id);
 
   const id = idHolder === undefined ? imp.id : Bun.randomUUIDv7();
+  let restored: Imp;
 
   try {
-    deps.state.writeState({ restoringImpID: id });
+    deps.state.writeState({
+      restoringImpIDs: [...deps.state.readState().restoringImpIDs, id],
+    });
 
-    const restored = await deps.imps.createImp({
+    restored = await deps.imps.createImp({
       id,
       ...(imp.clonedDigest !== undefined && { imageDigest: imp.clonedDigest }),
       name: target.name,
@@ -138,17 +141,22 @@ export async function createRestoredImp(
       start: false,
       prepareDisk: writeRestoredDisk,
     });
-
-    deps.state.writeState({ restoringImpID: null });
-
-    return { imp: restored, skippedGrants };
   } catch (error) {
     await removeFailedImp(deps, target.name, created.id);
+
+    // an imp that could not go keeps its mark, so impd's next start tries again
+    if ((await readImpById(deps.db, id)) === undefined) {
+      removeRestoringMark(deps, id, target.name);
+    }
 
     await deps.networks.removeEmptyNetworks(networks.created);
 
     throw error;
   }
+
+  removeRestoringMark(deps, id, target.name);
+
+  return { imp: restored, skippedGrants };
 }
 
 async function removeFailedImp(
@@ -167,4 +175,19 @@ async function removeFailedImp(
       .with({ imp: name })
       .warning('a failed restore left the imp: {error}', { error: getErrorMessage(error) });
   });
+}
+
+// A mark that stays costs nothing while the imp is whole, so a failed write loses no imp.
+function removeRestoringMark(deps: RestoreDeps, impID: string, name: string): void {
+  try {
+    const left = deps.state.readState().restoringImpIDs.filter((id) => id !== impID);
+
+    deps.state.writeState({ restoringImpIDs: left });
+  } catch (error) {
+    getImpdLogger('backup')
+      .with({ imp: name })
+      .warning('its restore is still marked as unfinished: {error}', {
+        error: getErrorMessage(error),
+      });
+  }
 }

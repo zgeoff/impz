@@ -161,13 +161,12 @@ export async function runRestore(deps: RestoreDeps, input: RestoreInput): Promis
     for (const digest of digests) {
       const image = manifest.images.find((candidate) => candidate.digest === digest);
 
-      if (image === undefined) {
-        throw new Error(`the backup holds no image ${digest}`);
-      }
+      const making =
+        image === undefined
+          ? Promise.reject(new Error(`the backup holds no image ${digest}`))
+          : createRestoredImage(deps, { point, base, image, workDir });
 
-      const made = await toSettledResult(
-        createRestoredImage(deps, { point, base, image, workDir }),
-      );
+      const made = await toSettledResult(making);
 
       if (made.status === 'fulfilled') {
         imageNames.set(digest, made.value);
@@ -178,13 +177,14 @@ export async function runRestore(deps: RestoreDeps, input: RestoreInput): Promis
         throw made.reason;
       }
 
-      const reason = `image ${image.name}: ${getErrorMessage(made.reason)}`;
+      const name = image?.name ?? digest;
+      const reason = `image ${name}: ${getErrorMessage(made.reason)}`;
 
       imageFailures.set(digest, reason);
 
       // the imps on the image report its failure, and an unused template has none
       if (!work.missing.some((imp) => imp.imageDigest === digest)) {
-        failed.push({ imp: image.name, reason });
+        failed.push({ imp: name, reason });
       }
     }
 

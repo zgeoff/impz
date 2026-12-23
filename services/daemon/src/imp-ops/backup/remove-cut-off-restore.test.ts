@@ -24,7 +24,28 @@ test('it removes the imp a restore was creating when it never ran', async () => 
 
   await updateImpState(ctx.host.db, imp.id, { reason: 'failed', state: 'error', error: 'no room' });
 
-  ctx.state.writeState({ restoringImpID: imp.id });
+  ctx.state.writeState({ restoringImpIDs: [imp.id] });
+
+  await removeCutOffRestore(ctx.host);
+
+  const left = await readImpById(ctx.host.db, imp.id);
+
+  expect(left).toBeUndefined();
+});
+
+test('it tries again to remove an imp that it could not remove before', async () => {
+  const ctx = await setupTest();
+  const imp = await ctx.host.imps.createImp({ name: 'dev', start: false });
+
+  await updateImpState(ctx.host.db, imp.id, { reason: 'failed', state: 'error', error: 'no room' });
+
+  ctx.state.writeState({ restoringImpIDs: [imp.id] });
+
+  await removeCutOffRestore({
+    dataDir: ctx.host.dataDir,
+    db: ctx.host.db,
+    imps: { destroyImpId: () => Promise.reject(new Error('the disk is busy')) },
+  });
 
   await removeCutOffRestore(ctx.host);
 
@@ -41,7 +62,7 @@ test('it keeps an imp that has run, even when its restore never finished', async
 
   await updateImpState(ctx.host.db, imp.id, { reason: 'failed', state: 'error', error: 'it died' });
 
-  ctx.state.writeState({ restoringImpID: imp.id });
+  ctx.state.writeState({ restoringImpIDs: [imp.id] });
 
   await removeCutOffRestore(ctx.host);
 

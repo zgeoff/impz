@@ -17,6 +17,7 @@ import { buildMockNewCheckpoint } from '../../test-utils/imp-ops/build-mock-new-
 import { buildStubRestic } from '../../test-utils/imp-ops/build-stub-restic';
 import { seedLegacyCheckpoint } from '../../test-utils/imp-ops/seed-legacy-checkpoint';
 import { buildBackupPaths, buildImpPaths } from '../../vm/storage/build-imp-paths';
+import { BackupManifestSchema } from './backup-manifest';
 import { createBackupService } from './backup-service';
 
 async function setupTest() {
@@ -363,6 +364,36 @@ test('#restoreBackup restores the imps whose image it has when another image fai
   expect(result.failed).toStrictEqual([
     { imp: 'three', reason: 'image tools: Fatal: a pack is damaged' },
   ]);
+});
+
+test('#restoreBackup restores the other imps when the backup holds no copy of one imp’s image', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createBackup();
+
+  const tools = await ctx.source.createTestImage('tools');
+
+  writeFileSync(join(ctx.source.dataDir, 'images', 'tools', 'config.json'), '{}');
+
+  await ctx.source.imps.createImp({ name: 'three', image: tools });
+
+  const run = await ctx.openBackups(ctx.source).runBackup();
+
+  const manifestPath = join(ctx.repoDir, run.snapshotId, 'manifest.json');
+  const manifest = BackupManifestSchema.parse(JSON.parse(readFileSync(manifestPath, 'utf8')));
+
+  writeFileSync(
+    manifestPath,
+    JSON.stringify({
+      ...manifest,
+      images: manifest.images.filter((image) => image.digest !== tools.digest),
+    }),
+  );
+
+  const result = await ctx.openBackups(ctx.fresh).restoreBackup({ all: true });
+
+  expect(result.imps.map((imp) => imp.name)).toStrictEqual(['one', 'two']);
+  expect(result.failed?.map((left) => left.imp)).toStrictEqual(['three']);
 });
 
 test('#restoreBackup goes on with the same backup when the time it names has passed a newer one since', async () => {

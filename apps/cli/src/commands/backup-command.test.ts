@@ -46,7 +46,7 @@ test('it says what a restore of every imp brought back, left alone and could not
 
   expect(result).toStrictEqual({
     code: 1,
-    stdout: expect.toStartWith('NAME'),
+    stdout: expect.stringMatching(/^NAME[^\n]*\n$/v),
     stderr: `impz: before a whole-host restore, stop the old impd or remove its IMP_BACKUP_* settings
 impz: worker: not restored: the bucket timed out
 impz: backup of 2026-10-02T06:00:00.000Z: 0 restored, 2 here already and left as they are (web, api), 1 not restored
