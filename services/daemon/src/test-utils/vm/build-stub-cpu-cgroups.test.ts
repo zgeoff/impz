@@ -91,11 +91,11 @@ test('it records the limit put back through the cgroup setup hands back', () => 
   expect(stub.calls).toStrictEqual(['setup imp-a 1/100', 'limit imp-a']);
 });
 
-test('it records the room made for a snapshot through the cgroup setup hands back', () => {
+test('it records a lift of the memory limit through the cgroup setup hands back', () => {
   const stub = buildStubCpuCgroups();
 
-  stub.cgroups.setup('imp-a', { limit: 1, weight: 100 }, 512)?.makeSnapshotRoom();
-  expect(stub.calls).toStrictEqual(['setup imp-a 1/100', 'room imp-a']);
+  stub.cgroups.setup('imp-a', { limit: 1, weight: 100 }, 512)?.liftMemoryLimit();
+  expect(stub.calls).toStrictEqual(['setup imp-a 1/100', 'lift memory imp-a']);
 });
 
 test('it keeps new settings and the guest size on a cgroup a VM runs in', () => {

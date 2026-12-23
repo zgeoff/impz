@@ -356,24 +356,7 @@ test('#setup lets a VM use its memory and 256 MiB more, never swap, and die whol
   expect(readFileSync(join(ctx.root, 'imps', 'a', 'memory.oom.group'), 'utf8')).toBe('1');
 });
 
-test('#makeSnapshotRoom adds the size of the guest to memory.max', () => {
-  const ctx = setupTest();
-
-  writeFileSync(join(ctx.root, 'imps', 'cgroup.subtree_control'), 'cpu memory\n');
-
-  const cgroups = createCpuCgroups({ root: ctx.root, procRoot: ctx.procRoot });
-  const cgroup = cgroups.setup('a', { limit: null, weight: 100 }, 1024);
-
-  invariant(cgroup);
-
-  cgroup.makeSnapshotRoom();
-
-  expect(readFileSync(join(ctx.root, 'imps', 'a', 'memory.max'), 'utf8')).toBe(
-    String(2304 * 1024 * 1024),
-  );
-});
-
-test('#setup keeps the snapshot room of a VM that still runs', () => {
+test('#liftMemoryLimit takes memory.max off a running VM', () => {
   const ctx = setupTest();
 
   writeFileSync(join(ctx.root, 'imps', 'cgroup.subtree_control'), 'cpu memory\n');
@@ -384,15 +367,12 @@ test('#setup keeps the snapshot room of a VM that still runs', () => {
   invariant(cgroup);
   writeFileSync(cgroup.procsPath, '123\n');
 
-  cgroup.makeSnapshotRoom();
-  cgroups.setup('a', { limit: null, weight: 100 }, 1024);
+  cgroup.liftMemoryLimit();
 
-  expect(readFileSync(join(ctx.root, 'imps', 'a', 'memory.max'), 'utf8')).toBe(
-    String(2304 * 1024 * 1024),
-  );
+  expect(readFileSync(join(ctx.root, 'imps', 'a', 'memory.max'), 'utf8')).toBe('max');
 });
 
-test('#setup takes the snapshot room back for the next VM', () => {
+test('#setup keeps the memory limit lifted for a VM that still runs, after a restart of impd too', () => {
   const ctx = setupTest();
 
   writeFileSync(join(ctx.root, 'imps', 'cgroup.subtree_control'), 'cpu memory\n');
@@ -401,8 +381,48 @@ test('#setup takes the snapshot room back for the next VM', () => {
   const cgroup = cgroups.setup('a', { limit: null, weight: 100 }, 1024);
 
   invariant(cgroup);
+  writeFileSync(cgroup.procsPath, '123\n');
 
-  cgroup.makeSnapshotRoom();
+  cgroup.liftMemoryLimit();
+
+  createCpuCgroups({ root: ctx.root, procRoot: ctx.procRoot }).setup(
+    'a',
+    { limit: null, weight: 100 },
+    1024,
+  );
+
+  expect(readFileSync(join(ctx.root, 'imps', 'a', 'memory.max'), 'utf8')).toBe('max');
+});
+
+test('#setGuestMib keeps the memory limit lifted for a VM that still runs', () => {
+  const ctx = setupTest();
+
+  writeFileSync(join(ctx.root, 'imps', 'cgroup.subtree_control'), 'cpu memory\n');
+
+  const cgroups = createCpuCgroups({ root: ctx.root, procRoot: ctx.procRoot });
+  const cgroup = cgroups.setup('a', { limit: null, weight: 100 }, 1024);
+
+  invariant(cgroup);
+  writeFileSync(cgroup.procsPath, '123\n');
+
+  cgroup.liftMemoryLimit();
+  cgroups.setGuestMib('a', 2048);
+
+  expect(readFileSync(join(ctx.root, 'imps', 'a', 'memory.max'), 'utf8')).toBe('max');
+});
+
+test('#setup puts memory.max back for the next VM', () => {
+  const ctx = setupTest();
+
+  writeFileSync(join(ctx.root, 'imps', 'cgroup.subtree_control'), 'cpu memory\n');
+
+  const cgroups = createCpuCgroups({ root: ctx.root, procRoot: ctx.procRoot });
+  const cgroup = cgroups.setup('a', { limit: null, weight: 100 }, 1024);
+
+  invariant(cgroup);
+  writeFileSync(cgroup.procsPath, '123\n');
+
+  cgroup.liftMemoryLimit();
 
   writeFileSync(cgroup.procsPath, '');
 
@@ -413,22 +433,19 @@ test('#setup takes the snapshot room back for the next VM', () => {
   );
 });
 
-test('#setGuestMib keeps the snapshot room, at the new size of the guest', () => {
+test('#liftMemoryLimit writes nothing without the memory controller', () => {
   const ctx = setupTest();
 
-  writeFileSync(join(ctx.root, 'imps', 'cgroup.subtree_control'), 'cpu memory\n');
+  writeFileSync(join(ctx.root, 'imps', 'cgroup.subtree_control'), 'cpu\n');
 
   const cgroups = createCpuCgroups({ root: ctx.root, procRoot: ctx.procRoot });
   const cgroup = cgroups.setup('a', { limit: null, weight: 100 }, 1024);
 
   invariant(cgroup);
 
-  cgroup.makeSnapshotRoom();
-  cgroups.setGuestMib('a', 2048);
+  cgroup.liftMemoryLimit();
 
-  expect(readFileSync(join(ctx.root, 'imps', 'a', 'memory.max'), 'utf8')).toBe(
-    String(4352 * 1024 * 1024),
-  );
+  expect(existsSync(join(ctx.root, 'imps', 'a', 'memory.max'))).toBeFalse();
 });
 
 test('#setup writes only the CPU settings without the memory controller', () => {

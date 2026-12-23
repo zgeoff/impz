@@ -251,7 +251,7 @@ export function createSleepOperation(deps: Readonly<SleepOperationDeps>): SleepO
             const cgroup = await takeCgroup(ctx.operationId, params);
 
             cgroup?.liftLimit();
-            cgroup?.makeSnapshotRoom();
+            cgroup?.liftMemoryLimit();
 
             const target = await openTarget(ctx.operationId, params);
 

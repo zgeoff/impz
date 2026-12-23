@@ -89,8 +89,8 @@ where cgroup setup is unavailable.
 
 Delegate the CPU controller so impd can set up the cgroup. If you also delegate the memory
 controller, impd sets a host memory limit above the guest’s RAM to leave room for Firecracker and
-I/O. Before a sleep or a memory fork, impd raises that limit by the guest’s size, to make room for
-the page cache of the memory file, and keeps it raised until the next VM of the imp starts. It
+I/O. Before a sleep or a memory fork, impd lifts that limit, because the kernel would kill the VM if
+a slow disk held up the write of its memory file. The limit returns with the imp’s next VM. impd
 disables swap for the group and enables group OOM kills. On a jailed launch, the page handler for
 huge-page restores runs outside the chroot, under the jail identity and in the imp’s cgroup. The
 handler reads the memory file through a descriptor impd opens read-only. Keep the cgroup in place

@@ -117,7 +117,7 @@ test('it runs every step of a fork and leaves no holder and an unpaused source',
   });
 });
 
-test('it makes room for the memory file under the limit of the source of a fork', async () => {
+test('it lifts the memory limit of the source before a fork writes its memory', async () => {
   await using stack = new AsyncDisposableStack();
 
   const ctx = await setupTest(stack);
@@ -130,9 +130,11 @@ test('it makes room for the memory file under the limit of the source of a fork'
 
   await ctx.forkDev();
 
-  expect(ctx.cgroups.calls.slice(callsBefore)).toIncludeAllMembers([
+  const calls = ctx.cgroups.calls.slice(callsBefore);
+
+  expect(calls.filter((call) => /^(?:lift|limit) /u.test(call))).toStrictEqual([
     `lift ${source.id}`,
-    `room ${source.id}`,
+    `lift memory ${source.id}`,
     `limit ${source.id}`,
   ]);
 });

@@ -33,9 +33,9 @@ export interface ImpCgroup {
   readonly applyLimit: () => void;
 
   // The kernel kills the VM when its snapshot reaches memory.max while a busy disk holds up the
-  // writeback, since a page not yet written can't be reclaimed. So the limit makes room for the whole
-  // memory file, and keeps it until the next VM starts: a lower limit could kill in the same way.
-  readonly makeSnapshotRoom: () => void;
+  // writeback, since a page not yet written can't be reclaimed. So a snapshot runs without the limit.
+  // It stays off until the next VM starts, because putting it back could kill in the same way.
+  readonly liftMemoryLimit: () => void;
 }
 
 export interface CpuStat {
@@ -98,13 +98,13 @@ export function parseCpuStat(text: string): CpuStat | null {
 }
 
 /* @internal */
-export function buildMemoryMax(memoryMib: number, snapshotMib = 0): string {
+export function buildMemoryMax(memoryMib: number): string {
   const overhead = Math.max(
     MEMORY_MIN_OVERHEAD_MIB,
     Math.ceil(memoryMib / MEMORY_OVERHEAD_DIVISOR),
   );
 
-  return String((memoryMib + overhead + snapshotMib) * BYTES_PER_MIB);
+  return String((memoryMib + overhead) * BYTES_PER_MIB);
 }
 
 /* @internal */
@@ -137,9 +137,6 @@ export function createCpuCgroups(options: CpuCgroupOptions): CpuCgroups {
   };
 
   const guestMibs = new Map<string, number>();
-
-  // the imps whose running VM has room for its memory file above its limit
-  const withSnapshotRoom = new Set<string>();
   const oomBaselines = new Map<string, number>();
 
   const readOomKills = (impId: string): number | null => {
@@ -170,9 +167,11 @@ export function createCpuCgroups(options: CpuCgroupOptions): CpuCgroups {
     }
 
     const directory = getDir(impId);
-    const snapshotMib = withSnapshotRoom.has(impId) ? guestMib : 0;
 
-    writeFileSync(join(directory, 'memory.max'), buildMemoryMax(guestMib, snapshotMib));
+    if (!probeMemoryLifted(directory)) {
+      writeFileSync(join(directory, 'memory.max'), buildMemoryMax(guestMib));
+    }
+
     writeFileSync(join(directory, 'memory.high'), 'max');
     writeFileSync(join(directory, 'memory.swap.max'), '0');
     writeFileSync(join(directory, 'memory.oom.group'), '1');
@@ -194,10 +193,6 @@ export function createCpuCgroups(options: CpuCgroupOptions): CpuCgroups {
     try {
       if (!guestMibs.has(impId)) {
         guestMibs.set(impId, memoryMib);
-      }
-
-      if (!probeProcesses(getDir(impId))) {
-        withSnapshotRoom.delete(impId);
       }
 
       mkdirSync(getDir(impId), { recursive: true });
@@ -236,11 +231,13 @@ export function createCpuCgroups(options: CpuCgroupOptions): CpuCgroups {
           writeSettings(impId, cpu, cpu.limit);
         });
       },
-      makeSnapshotRoom: () => {
-        withSnapshotRoom.add(impId);
+      liftMemoryLimit: () => {
+        if (!isMemoryEnforced) {
+          return;
+        }
 
-        tryWrite(impId, 'make room for a snapshot', () => {
-          writeMemory(impId);
+        tryWrite(impId, 'lift the memory limit', () => {
+          writeFileSync(join(getDir(impId), 'memory.max'), 'max');
         });
       },
     };
@@ -326,7 +323,6 @@ export function createCpuCgroups(options: CpuCgroupOptions): CpuCgroups {
       oomBaselines.delete(impId);
       poolMibs.delete(impId);
       uncapped.delete(impId);
-      withSnapshotRoom.delete(impId);
 
       if (!isEnforced) {
         return;
@@ -391,6 +387,18 @@ export function createCpuCgroups(options: CpuCgroupOptions): CpuCgroups {
       }
     },
   };
+}
+
+// The kernel keeps the lift, so a restart of impd in the middle of a snapshot loses nothing.
+function probeMemoryLifted(directory: string): boolean {
+  try {
+    return (
+      probeProcesses(directory) &&
+      readFileSync(join(directory, 'memory.max'), 'utf8').trim() === 'max'
+    );
+  } catch {
+    return false;
+  }
 }
 
 function probeProcesses(directory: string): boolean {
