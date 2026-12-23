@@ -16,7 +16,13 @@ import { resolveImageName } from '@impz/e2e-harness/create-missing-images';
 import { REPO_ROOT } from '@impz/e2e-harness/instance';
 import { registerRemoval } from '@impz/e2e-harness/register-removal';
 import { removeImpIfPresent } from '@impz/e2e-harness/reset-baseline';
-import { createInstanceClient, runImp, runInImp, runShellInImp } from '@impz/e2e-harness/run-imp';
+import {
+  createInstanceClient,
+  runImp,
+  runInImp,
+  runShellInImp,
+  tryImp,
+} from '@impz/e2e-harness/run-imp';
 import { getSuitePrefix } from '@impz/e2e-harness/suites';
 import { waitForExec } from '@impz/e2e-harness/wait-for-exec';
 
@@ -36,7 +42,7 @@ async function setupTest() {
   return { prefix: getSuitePrefix('cp'), stack, client, local };
 }
 
-test('it copies a directory into a root-owned path as root with its modes, back out whole, and into the home as its user or as the --owner it names', async () => {
+test('it copies a directory into a root-owned path as root with its modes, back out whole, and into the home as its user or as the --owner it names, and refuses a path that is not there', async () => {
   const ctx = await setupTest();
 
   const name = `${ctx.prefix}rt`;
@@ -108,4 +114,8 @@ test('it copies a directory into a root-owned path as root with its modes, back 
   );
 
   expect(owners).toBe('notes with spaces.txt dev dev\nwork root root\nwork/run root root');
+
+  const missing = await tryImp(['cp', `${name}:/no/such`, back]);
+
+  expect(missing).toStrictEqual({ exitCode: 1, stdout: '', stderr: expect.toInclude('/no/such') });
 });
