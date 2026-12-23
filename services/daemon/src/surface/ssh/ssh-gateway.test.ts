@@ -1360,10 +1360,12 @@ test('it passes LANG and LC_* to the program’s env, and nothing else of the cl
 
   await opened.result;
 
-  const env = ctx.ssh.execs[0]?.request.env;
-
-  expect(env).toIncludeAllMembers(['LANG=C.UTF-8', 'LC_ALL=C']);
-  expect(env).not.toContainEqual(expect.stringMatching(/^DEPLOY_KEY=/v));
+  expect(ctx.ssh.execs[0]?.request.env).toStrictEqual([
+    'LANG=C.UTF-8',
+    'LC_ALL=C',
+    expect.stringMatching(/^SSH_CONNECTION=/v),
+    expect.stringMatching(/^SSH_CLIENT=/v),
+  ]);
 });
 
 test('it runs sftp as the agent on the system drive', async () => {
