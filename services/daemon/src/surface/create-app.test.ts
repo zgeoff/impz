@@ -844,6 +844,7 @@ test('it reports only the local URL when impd has no domain', async () => {
     public: null,
     service: null,
     tailnet: null,
+    services: [],
   });
 });
 
@@ -890,6 +891,7 @@ test('it reports the URLs of an imp in a project on its host label', async () =>
       public: null,
       service: null,
       tailnet: null,
+      services: [],
     },
     'http://pr-142--shop.imp.localhost:7080',
   ]);
