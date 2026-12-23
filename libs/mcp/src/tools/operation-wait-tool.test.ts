@@ -31,6 +31,7 @@ async function setupTest(options: Pick<TestImpdOptions, 'cloneDisk'> = {}) {
       name: string,
       args: Readonly<Record<string, unknown>>,
       guard = buildImpGuard({ all: true }),
+      client = createImpClient({ url: impd.url, token: 'test-token' }),
     ): Promise<unknown> => {
       const sent: unknown[] = [];
 
@@ -45,7 +46,7 @@ async function setupTest(options: Pick<TestImpdOptions, 'cloneDisk'> = {}) {
           reply: (message: string) => {
             sent.push(JSON.parse(message));
           },
-          client: createImpClient({ url: impd.url, token: 'test-token' }),
+          client,
           guard,
           scope: 'manage',
         },
@@ -118,6 +119,33 @@ test.each([
 
   expect(answer).toMatchObject({
     result: { content: [{ text: expect.stringContaining('GUARD: ') }], isError: true },
+  });
+});
+
+test('it hides why a create failed when it cannot look up the imp that the failure left', async () => {
+  const ctx = await setupTest();
+
+  ctx.fake.queue('boot', 'fail');
+
+  const operation = await ctx.client.imps.create({ name: 'prod' });
+
+  const client = createImpClient({ url: ctx.url, token: 'test-token' });
+
+  const answer = await ctx.callTool(
+    'operation_wait',
+    { operation: operation.id },
+    buildImpGuard({ prefix: 'agent-' }),
+    {
+      ...client,
+      imps: { ...client.imps, get: () => Promise.reject(new Error('the lookup was cut off')) },
+    },
+  );
+
+  expect(answer).toMatchObject({
+    result: {
+      content: [{ text: expect.stringContaining('the lookup was cut off') }],
+      isError: true,
+    },
   });
 });
 

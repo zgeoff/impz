@@ -3,7 +3,9 @@ import { requireGuestArch } from '../../platform/arch/require-guest-arch';
 import type { ImageRecord } from '../../platform/db/create-image';
 import type { AbsentImage } from '../../platform/db/image-record';
 import type { ImpRecord } from '../../platform/db/list-imps';
+import type { ImpQueries } from '../../platform/db/open-database';
 import type { ServicePorts } from '../../platform/db/service-ports-schema';
+import type { LiveCredential } from '../../platform/db/types';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import type { Principal } from '../../platform/principal/types';
 import { resolveMaxMemoryMib } from '../../vm/runtime';
@@ -74,6 +76,9 @@ export interface CreateImpInput {
 
   // the ports of the services that a copied disk brings, each with an address of its own
   readonly servicePorts?: ServicePorts | undefined;
+
+  // decides again, in that transaction, whether the caller may use what the imp is made from
+  readonly checkSources?: (queries: ImpQueries, live: LiveCredential) => Promise<void>;
 
   // runs last in the transaction that writes the imp's row, so what it writes commits with the row
   readonly onInserted?: (trx: ImpTransaction, imp: ImpRecord) => Promise<void>;

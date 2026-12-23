@@ -1,8 +1,10 @@
 import type { ImpAttributes } from '@impz/api';
 import { readOperation, readOperationsOfKind, waitForChange } from '@impz/durable';
 import type { Operation } from '@impz/durable';
+import invariant from 'tiny-invariant';
 import { CREATE_KIND } from '../imps/imps/create-operation';
 import { readImpById } from '../platform/db/list-imps';
+import type { ImpQueries } from '../platform/db/open-database';
 import { toImpAttributes } from '../platform/db/to-imp-attributes';
 import { buildCredentialGoneError } from '../platform/errors/build-credential-gone-error';
 import { buildNotFoundError } from '../platform/errors/build-not-found-error';
@@ -20,40 +22,7 @@ const WAIT_MAX_MS = 60_000;
 
 type OperationRouteDeps = Pick<RouterDeps, 'clock' | 'db' | 'imps' | 'now' | 'operations'>;
 
-interface SeenOperation {
-  readonly operation: Operation;
-
-  // null once the operation's imp is gone
-  readonly imp: ImpAttributes | null;
-}
-
 export function createOperationRoutes(os: RpcImplementer, deps: OperationRouteDeps) {
-  // An operation that the caller may not see fails as one that does not exist. So does impd's own
-  // work, such as a boot, which no caller asked for.
-  const readSeen = async (
-    principal: Readonly<Principal>,
-    id: string,
-    nowMs: number,
-  ): Promise<SeenOperation> => {
-    const operation = await readOperation(deps.db, id);
-
-    if (operation?.kind !== CREATE_KIND) {
-      throw buildNotFoundError('operation', id);
-    }
-
-    const record =
-      operation.targetId === null ? undefined : await readImpById(deps.db, operation.targetId);
-
-    const imp = record === undefined ? null : toImpAttributes(record);
-    const startedBy = parseOperationPrincipal(operation.principal);
-
-    if (!isOperationVisible(principal, { imp, startedBy }, nowMs)) {
-      throw buildNotFoundError('operation', id);
-    }
-
-    return { operation, imp };
-  };
-
   // Returns the operation once the check passes, or as it is when the time is up
   const waitUntil = async (
     id: string,
@@ -80,6 +49,7 @@ export function createOperationRoutes(os: RpcImplementer, deps: OperationRouteDe
   return {
     get: os.operations.get.handler(async (context) => {
       const seen = await readSeen(
+        deps.db,
         context.context.principal,
         context.input.id,
         context.context.nowMs,
@@ -114,7 +84,7 @@ export function createOperationRoutes(os: RpcImplementer, deps: OperationRouteDe
       const id = context.input.id;
       const revision = context.input.revision;
 
-      await readSeen(context.context.principal, id, context.context.nowMs);
+      await readSeen(deps.db, context.context.principal, id, context.context.nowMs);
 
       await waitUntil(
         id,
@@ -125,13 +95,13 @@ export function createOperationRoutes(os: RpcImplementer, deps: OperationRouteDe
         mergeSignals(context.signal, context.context.ends),
       );
 
-      // the caller's access may have ended while the call waited
+      const live = await context.context.requireLive();
+      const seen = await readSeen(deps.db, live.principal, id, live.nowMs);
+
+      // the caller's access may have ended while the call waited or read
       if (context.context.ends?.aborted === true) {
         throw buildCredentialGoneError();
       }
-
-      const live = await context.context.requireLive();
-      const seen = await readSeen(live.principal, id, live.nowMs);
 
       return toApiOperation(seen.operation);
     }),
@@ -139,27 +109,67 @@ export function createOperationRoutes(os: RpcImplementer, deps: OperationRouteDe
     cancel: os.operations.cancel.handler(async (context) => {
       const id = context.input.id;
 
-      const found = await readSeen(context.context.principal, id, context.context.nowMs);
+      const found = await readSeen(deps.db, context.context.principal, id, context.context.nowMs);
 
       context.context.auditDetail.imp = found.imp;
 
-      const live = await context.context.requireLive();
-      const seen = await readSeen(live.principal, id, live.nowMs);
+      await deps.operations.cancel(id, async (trx) => {
+        const live = await context.context.requireLive(trx);
+        const seen = await readSeen(trx, live.principal, id, live.nowMs);
 
-      // an operation whose imp is gone has ended, or is ending
-      if (seen.imp === null) {
-        return toApiOperation(seen.operation);
-      }
+        // an operation whose imp is gone has ended, or is ending
+        if (seen.imp === null) {
+          return false;
+        }
 
-      requireAllowed(live, 'manage', { on: 'imps', imps: [seen.imp], becomes: null });
+        requireAllowed(live, 'manage', { on: 'imps', imps: [seen.imp], becomes: null });
 
-      await deps.operations.cancel(id);
+        return true;
+      });
 
-      const cancelled = await readSeen(live.principal, id, live.nowMs);
+      // The caller may see the operation, as the check found. A cancel that has removed the imp by
+      // now hides it from a caller who did not start it.
+      const operation = await readOperation(deps.db, id);
 
-      return toApiOperation(cancelled.operation);
+      invariant(operation !== null, `operation ${id} went as it was cancelled`);
+
+      return toApiOperation(operation);
     }),
   };
+}
+
+interface SeenOperation {
+  readonly operation: Operation;
+
+  // null once the operation's imp is gone
+  readonly imp: ImpAttributes | null;
+}
+
+// An operation that the caller may not see fails as one that does not exist. So does impd's own
+// work, such as a boot, which no caller asked for.
+async function readSeen(
+  queries: ImpQueries,
+  principal: Readonly<Principal>,
+  id: string,
+  nowMs: number,
+): Promise<SeenOperation> {
+  const operation = await readOperation(queries, id);
+
+  if (operation?.kind !== CREATE_KIND) {
+    throw buildNotFoundError('operation', id);
+  }
+
+  const record =
+    operation.targetId === null ? undefined : await readImpById(queries, operation.targetId);
+
+  const imp = record === undefined ? null : toImpAttributes(record);
+  const startedBy = parseOperationPrincipal(operation.principal);
+
+  if (!isOperationVisible(principal, { imp, startedBy }, nowMs)) {
+    throw buildNotFoundError('operation', id);
+  }
+
+  return { operation, imp };
 }
 
 function isOpen(operation: Operation): boolean {

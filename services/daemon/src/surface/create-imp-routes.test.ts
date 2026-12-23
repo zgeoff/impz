@@ -29,6 +29,7 @@ interface CreateInput {
   readonly name: string;
   readonly image: string;
   readonly project?: string;
+  readonly networks?: string[] | undefined;
 }
 
 interface ForkInput {
@@ -1475,6 +1476,64 @@ test('#imps.create decides again on the grants its token’s row holds when it w
     [],
   ]);
 });
+
+test.each([
+  { source: 'a template', image: 'tpl', networks: undefined },
+  { source: 'a network', image: 'base-1', networks: ['lab'] },
+])(
+  '#imps.create decides $source again on the grants its token’s row holds when it writes, and makes no imp',
+  async (row) => {
+    const ctx = await setupTest();
+
+    await ctx.createTestImage('base-1');
+    await ctx.client.networks.create({ name: 'lab' });
+
+    await createReadyImp(ctx.client, { name: 'secret', image: 'base-1' });
+
+    await ctx.client.images.add({ imp: 'secret', name: 'tpl' });
+
+    const token = buildMockTokenRecord({ grants: [{ scope: 'manage', on: 'all' }] });
+
+    await writeTokenRecord(ctx.db, token, []);
+
+    const caller = buildMockPrincipal({
+      credentialId: token.id,
+      revokedBy: [token.id],
+      grants: [{ scope: 'manage', on: 'all' }],
+    });
+
+    ctx.holdNextCreate();
+
+    const creating = ctx.callCreate(caller, {
+      name: 'dev-a',
+      image: row.image,
+      ...(row.networks !== undefined && { networks: [...row.networks] }),
+    });
+
+    const outcome = Promise.allSettled([creating]);
+
+    await ctx.reachedCreate;
+
+    // the grants still cover the new imp, and no longer what it is made from
+    await removeTokenRecord(ctx.db, token.id);
+
+    await writeTokenRecord(
+      ctx.db,
+      { ...token, grants: [{ scope: 'manage', on: { names: ['dev-*'] } }] },
+      [],
+    );
+
+    ctx.releaseCreate();
+
+    const [settled] = await outcome;
+    const imps = await ctx.db.selectFrom('imps').select('name').execute();
+
+    expect([settled, imps]).toMatchObject([
+      { status: 'rejected', reason: { code: 'FORBIDDEN' } },
+      [{ name: 'secret' }],
+    ]);
+  },
+);
 
 test('#imps.fork decides again on the grants its token’s row holds when it writes, and makes no fork', async () => {
   const ctx = await setupTest();

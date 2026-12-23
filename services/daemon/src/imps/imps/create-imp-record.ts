@@ -7,8 +7,10 @@ import type { AbsentImage } from '../../platform/db/image-record';
 import { ImpClashError } from '../../platform/db/imp-clash-error';
 import { createImpInFreeSlot } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
+import type { ImpQueries } from '../../platform/db/open-database';
 import { requireLiveCredential } from '../../platform/db/require-live-credential';
 import type { ServicePorts } from '../../platform/db/service-ports-schema';
+import type { LiveCredential } from '../../platform/db/types';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import { ImpdError } from '../../platform/errors/impd-error';
 import { requireAllowed } from '../../platform/principal/require-allowed';
@@ -61,6 +63,10 @@ interface NewImpInput {
 
   // the imp a fork copies, which that decision also checks the caller may still fork
   readonly forkedFrom?: Readonly<ImpAttributes> | undefined;
+
+  readonly checkSources?:
+    | ((queries: ImpQueries, live: LiveCredential) => Promise<void>)
+    | undefined;
 
   readonly onInserted?: ((trx: ImpTransaction, imp: ImpRecord) => Promise<void>) | undefined;
 }
@@ -144,6 +150,10 @@ export async function createImpRecord(
               labels: input.labels ?? {},
             },
           });
+
+          if (live !== undefined) {
+            await input.checkSources?.(trx, live);
+          }
         },
 
         // The hold and the image's use commit with the row, after the caller's check, so the

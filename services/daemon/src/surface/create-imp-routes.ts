@@ -52,7 +52,7 @@ export function createImpRoutes(os: RpcImplementer, deps: ImpRouteDeps, views: C
           // bypass the check
           const image = await deps.images.resolveCallerImage(input.image);
 
-          await requireTemplateSource(deps, {
+          await requireTemplateSource(deps.db, {
             principal,
             nowMs: context.context.nowMs,
             image,
@@ -67,6 +67,13 @@ export function createImpRoutes(os: RpcImplementer, deps: ImpRouteDeps, views: C
             isBackedUp: backup,
             owner: toImpOwner(principal),
             caller: principal,
+            checkSources: async (queries, live) => {
+              if (networks !== undefined) {
+                requireNetworkScope(live.principal);
+              }
+
+              await requireTemplateSource(queries, { ...live, image });
+            },
           };
         },
       });
@@ -78,12 +85,13 @@ export function createImpRoutes(os: RpcImplementer, deps: ImpRouteDeps, views: C
         `operation ${started.operationId} went as soon as it was queued`,
       );
 
+      // a retry may come after the caller lost its access, so its imp is read after this check
+      const live = started.isRetry ? await context.context.requireLive() : null;
+
       const made =
         operation.targetId === null ? undefined : await readImpById(deps.db, operation.targetId);
 
-      if (started.isRetry) {
-        const live = await context.context.requireLive();
-
+      if (live !== null) {
         const sight = {
           imp: made === undefined ? null : toImpAttributes(made),
           startedBy: parseOperationPrincipal(operation.principal),

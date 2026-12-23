@@ -1,11 +1,13 @@
+import { parseImpRef } from '@impz/api';
 import type { ImageRecord } from '../platform/db/image-record';
 import type { ImpRecord } from '../platform/db/list-imps';
+import type { ImpQueries } from '../platform/db/open-database';
+import { readImpByRef } from '../platform/db/read-imp-by-ref';
 import { toImpAttributes } from '../platform/db/to-imp-attributes';
 import { buildForbiddenError } from '../platform/errors/build-not-found-error';
 import { decide } from '../platform/principal/decide';
 import { formatPrincipal } from '../platform/principal/format-principal';
 import type { Principal } from '../platform/principal/types';
-import type { RouterDeps } from './create-router';
 
 interface TemplateCopy {
   readonly principal: Readonly<Principal>;
@@ -17,7 +19,7 @@ interface TemplateCopy {
 // When another imp has taken the name since, or none has, no grant can speak for the original,
 // so the principal needs `manage` on the host.
 export async function requireTemplateSource(
-  deps: Pick<RouterDeps, 'imps'>,
+  queries: ImpQueries,
   copy: Readonly<TemplateCopy>,
 ): Promise<void> {
   const sourceName = copy.image.sourceImp;
@@ -26,7 +28,8 @@ export async function requireTemplateSource(
     return;
   }
 
-  const record = await deps.imps.readImpRecord(sourceName);
+  const ref = parseImpRef(sourceName);
+  const record = ref === null ? undefined : await readImpByRef(queries, ref);
 
   const decision = decide({
     principal: copy.principal,

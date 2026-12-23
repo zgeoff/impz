@@ -3,7 +3,13 @@ import { waitForOperation } from '@impz/client';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
+import { call } from '@orpc/server';
 import { waitFor } from '@zgeoff/testing';
+import { removeTokenRecord, writeTokenRecord } from '../platform/db/list-token-records';
+import { buildMockPrincipal } from '../test-utils/identity/build-mock-principal';
+import { buildMockTokenRecord } from '../test-utils/identity/build-mock-token-record';
+import { createImplementer } from './create-implementer';
+import { createOperationRoutes } from './create-operation-routes';
 
 async function setupTest(options: TestImpdOptions = {}) {
   const stack = new AsyncDisposableStack();
@@ -124,6 +130,62 @@ test('#operations.cancel needs manage on the imp, and leaves the create running 
   const refused = ctx.buildClient(made.secret).operations.cancel({ id: created.id });
 
   await expect(refused).rejects.toMatchObject({ code: 'FORBIDDEN' });
+
+  gate.resolve(undefined);
+
+  const ended = await waitForOperation(ctx.client, created.id);
+
+  expect([ended.state, ended.cancelRequested]).toStrictEqual(['succeeded', false]);
+});
+
+test('#operations.cancel decides again on the grants its token’s row holds when it writes, and leaves the create running', async () => {
+  const gate = Promise.withResolvers<undefined>();
+
+  const ctx = await setupTest({
+    cloneDisk: async (source, target) => {
+      await gate.promise;
+
+      await Bun.write(target, Bun.file(source));
+    },
+  });
+
+  const token = buildMockTokenRecord({ grants: [{ scope: 'manage', on: 'all' }] });
+
+  await writeTokenRecord(ctx.db, token, []);
+
+  const caller = buildMockPrincipal({
+    credentialId: token.id,
+    revokedBy: [token.id],
+    grants: [{ scope: 'manage', on: 'all' }],
+  });
+
+  const os = createImplementer({ ...ctx.impd, db: ctx.db, now: () => ctx.clock.now() });
+
+  // the grants narrow to read once the route has asked for the cancel
+  const routes = createOperationRoutes(os, {
+    ...ctx.impd,
+    db: ctx.db,
+    clock: ctx.clock,
+    now: () => ctx.clock.now(),
+    operations: {
+      cancel: async (id, check) => {
+        await removeTokenRecord(ctx.db, token.id);
+        await writeTokenRecord(ctx.db, { ...token, grants: [{ scope: 'read', on: 'all' }] }, []);
+
+        await ctx.impd.governed.operations.cancel(id, check);
+      },
+    },
+  });
+
+  const created = await ctx.client.imps.create({ name: 'dev' });
+
+  const cancelling = call(
+    routes.cancel,
+    { id: created.id },
+    { context: { principal: caller, ends: null }, path: ['operations', 'cancel'] },
+  );
+
+  await expect(cancelling).rejects.toMatchObject({ code: 'FORBIDDEN' });
 
   gate.resolve(undefined);
 

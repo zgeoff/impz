@@ -49,7 +49,10 @@ export interface OperationRunner<TTrx extends DurableTransaction> {
     input: OperationInput<TParams>,
   ) => Promise<QueueOutcome>;
   readonly run: (id: string) => Promise<void>;
-  readonly cancel: (id: string) => Promise<void>;
+
+  // Asks an open operation to stop. The check runs first in the transaction of the write, and false
+  // leaves the operation as it is.
+  readonly cancel: (id: string, check?: (trx: TTrx) => Promise<boolean>) => Promise<void>;
   readonly recover: () => Promise<void>;
   readonly runDeferred: () => Promise<void>;
 
@@ -554,12 +557,13 @@ export function createOperationRunner<TTrx extends DurableTransaction>(
       return outcome;
     },
     run,
-    cancel: async (id) => {
-      await commit(async (trx) => {
-        await writeCancelRequest(trx, id);
-      });
+    cancel: async (id, check) => {
+      const isAsked = await withTransaction((trx) => writeCancelRequest(trx, id, check));
 
-      runs.abort(id);
+      if (isAsked) {
+        deps.changes.notify();
+        runs.abort(id);
+      }
     },
     recover: () => recoverOperations({ ...deps, withTransaction, definitions }, run),
     runDeferred: () => runDeferredOperations({ ...deps, withTransaction, definitions }, run),

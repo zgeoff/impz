@@ -796,6 +796,44 @@ test('it ends a queued operation cancelled without running a step', async () => 
   expect(operation?.state).toBe('cancelled');
 });
 
+test('it leaves an operation as it is when the check of a cancel answers false', async () => {
+  const ctx = await setupTest();
+
+  const effects: string[] = [];
+
+  const shelf = buildRecordingOperation(
+    'shelf.build',
+    [buildRecordingStep({ name: 'cut' })],
+    effects,
+  );
+
+  const runner = ctx.createRunner([shelf]);
+
+  const queued = await ctx.db.transaction().execute((trx) =>
+    queueOperation(
+      trx,
+      shelf,
+      {
+        params: { label: 'oak' },
+        principal: 'owner',
+        targetId: null,
+        parentId: null,
+        retryKey: null,
+        now: 1_800_000_000_000,
+      },
+      buildTimeSortedIds(),
+    ),
+  );
+
+  await runner.cancel(queued.operationId, () => Promise.resolve(false));
+  await runner.run(queued.operationId);
+
+  const operation = await ctx.readOperation(queued.operationId);
+
+  expect(effects).toStrictEqual(['cut']);
+  expect([operation?.state, operation?.cancelRequested]).toStrictEqual(['succeeded', false]);
+});
+
 test('it undoes what a queued operation claimed when it is cancelled before its first step', async () => {
   const ctx = await setupTest();
 
