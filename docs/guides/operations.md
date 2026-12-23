@@ -48,6 +48,9 @@ to replace the container.
    loses the processes and temporary files that lived in memory. To load a new guest kernel or agent
    into an outdated imp, use `impz stop <name>` followed by `impz start <name>`. See
    [sleep and wake](../architecture/guests/lifecycle.md#sleep-and-wake).
+5. After an upgrade to a new major version, [upgrade the CLI](./install.md#connect-from-the-cli) and
+   your other clients to the host's release. A client of another major version can break, or hide
+   why a call failed.
 
 ### From Docker to Podman
 

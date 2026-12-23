@@ -1,5 +1,5 @@
 const RELEASE_REF =
-  /ghcr\.io\/zgeoff\/imp-host:(?<tag>[\w.\-]+)|zgeoff\/impz\/v(?<source>[\w.\-]+)\//gv;
+  /ghcr\.io\/zgeoff\/imp-host:(?<tag>[\w.\-]+)|zgeoff\/impz\/v(?<source>[\w.\-]+)\/|IMP_INSTALL_VERSION=v?(?<cli>\d[\w.\-]*)/gv;
 
 // A deploy file fetched from main runs main's code, so its URL carries no release.
 const MAIN_URL = 'raw.githubusercontent.com/zgeoff/impz/main/deploy/';
@@ -46,7 +46,7 @@ export function checkReleaseRefs(file: string, text: string, version: string): R
     const refs = [...line.matchAll(RELEASE_REF)];
 
     for (const match of refs) {
-      const tag = match.groups?.['tag'] ?? match.groups?.['source'] ?? '';
+      const tag = match.groups?.['tag'] ?? match.groups?.['source'] ?? match.groups?.['cli'] ?? '';
 
       if (tag === version && marked) {
         defaults += 1;
