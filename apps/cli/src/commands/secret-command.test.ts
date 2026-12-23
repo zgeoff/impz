@@ -6,6 +6,7 @@ import {
   buildMockGithubAppKey,
   buildMockNewImage,
   createImage,
+  createSecretFiles,
   createStubBrokerTokenEndpoint,
   startStubImpdRelease,
 } from '@impz/daemon/test-utils';
@@ -927,7 +928,12 @@ test('it sends a secret upstream in the rule to an impd that knows it', async ()
 
   const secrets: unknown = await ctx.client.secrets.list();
 
-  expect(result.code).toBe(0);
+  expect(result).toStrictEqual({
+    stdout:
+      'NAME        KIND    STATE  PERMISSIONS  HOSTS                                               IMPS\nop-connect  static  -      -            op-connect.imp.internal -> http://172.17.0.1:18081  -\n',
+    stderr: '',
+    code: 0,
+  });
 
   expect(secrets).toStrictEqual([
     {
@@ -948,6 +954,36 @@ test('it sends a secret upstream in the rule to an impd that knows it', async ()
     },
   ]);
 });
+
+test.each([
+  [
+    'a static kind',
+    ['--kind', 'static', '--hosts', 'api.example.com'],
+    'NAME     KIND    STATE  PERMISSIONS  HOSTS            IMPS\nlantern  static  -      -            api.example.com  -\n',
+  ],
+  [
+    'the github preset',
+    ['--preset', 'github'],
+    'NAME     KIND    STATE  PERMISSIONS  HOSTS                                         IMPS\nlantern  static  -      -            github.com,api.github.com,uploads.github.com  -\n',
+  ],
+])(
+  'it stores the value from stdin without its newline for %s, and never prints it',
+  async (_case, flags, stdout) => {
+    const ctx = await setupTest();
+
+    const result = await runCLIInProcess({
+      args: ['secret', 'add', 'lantern', ...flags],
+      env: { IMP_URL: ctx.url, IMP_TOKEN: ctx.rootToken },
+      stdin: 'meadow-lantern-value\n',
+    });
+
+    const files = createSecretFiles(ctx.dataDir);
+    const values = files.list().map((path) => files.read(path));
+
+    expect(result).toStrictEqual({ stdout, stderr: '', code: 0 });
+    expect(values).toStrictEqual(['meadow-lantern-value']);
+  },
+);
 
 test('it stores a preset as a static secret with the preset’s hosts and variables', async () => {
   const ctx = await setupTest();

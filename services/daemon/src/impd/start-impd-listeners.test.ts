@@ -1,5 +1,16 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { randomBytes, randomUUID } from 'node:crypto';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import {
+  buildPkceChallenge,
+  openRouteMcp,
+  runBrowserSignIn,
+  sendForm,
+  sendMcp,
+} from '@impz/e2e-harness/run-sign-in';
+import { network } from '@impz/shared/test-utils/network';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import {
   Client,
@@ -11,12 +22,23 @@ import type {
   OAuthDiscoveryState,
   OAuthTokens,
 } from '@modelcontextprotocol/client';
+import { buildStubAuthenticator, parsePasskeyPage } from '@zgeoff/mcp-auth/testing';
+import { waitFor } from '@zgeoff/testing';
 import { claimFreePorts } from '@zgeoff/testing/process';
+import { HttpResponse, http } from 'msw';
 import invariant from 'tiny-invariant';
+import * as z from 'zod';
+import { readImpByName } from '../platform/db/list-imps';
 import { seedOAuthGrant } from '../test-utils/identity/seed-oauth-grant';
+import { createMockCertificate } from '../test-utils/network/create-mock-certificate';
 import { captureImpdLogs } from '../test-utils/platform/capture-impd-logs';
+import { buildStubExecGuest } from '../test-utils/vm/build-stub-exec-guest';
+import { buildTestVmPaths } from '../test-utils/vm/build-test-vm-paths';
+import { startStubExecAgent } from '../test-utils/vm/start-stub-exec-agent';
 
-async function setupTest() {
+async function setupTest(
+  options: { env?: Readonly<Record<string, string>>; dataDir?: string } = {},
+) {
   const stack = new AsyncDisposableStack();
 
   onTestFinished(() => stack.disposeAsync());
@@ -26,9 +48,11 @@ async function setupTest() {
 
   const harness = await startTestImpd(stack, {
     rootToken,
+    ...(options.dataDir !== undefined && { dataDir: options.dataDir }),
     env: {
       IMP_MCP_PUBLIC_URL: 'http://127.0.0.1:7171',
       IMP_MCP_PUBLIC_PORT: String(publicPort),
+      ...options.env,
     },
   });
 
@@ -248,4 +272,278 @@ test('it sends an MCP SDK client with no token to sign in, and a grant’s token
 
   expect(unsigned.saved.authorizationURL?.href).toStartWith(`${origin}/oauth2/authorize?`);
   expect(called).toMatchObject({ isError: false });
+});
+
+test('it serves and wakes the named imp over https at its name under the domain, from a stored certificate', async () => {
+  const dataDir = await mkdtemp(join(tmpdir(), 'imp-listeners-https-'));
+
+  onTestFinished(() => rm(dataDir, { recursive: true, force: true }));
+
+  const certificate = await createMockCertificate({
+    names: ['imp.example.com', '*.imp.example.com'],
+  });
+
+  await Bun.write(
+    join(dataDir, 'tls', 'certificate.pem'),
+    `${certificate.keyPem.trimEnd()}\n${certificate.chainPem}`,
+  );
+
+  const ports = claimFreePorts(2);
+  const httpsPort = ports.take();
+
+  const ctx = await setupTest({
+    dataDir,
+    env: {
+      // the certificate order and the DNS calls go to a closed port
+      IMP_E2E: '1',
+      IMP_ACME_DIRECTORY: 'http://127.0.0.1:1/directory',
+      IMP_DOMAIN: 'imp.example.com',
+      IMP_DNS_PROVIDER: 'challtestsrv',
+      IMP_DNS_API_URL: 'http://127.0.0.1:1',
+      IMP_HTTPS_PORT: String(httpsPort),
+      IMP_HTTP_PORT: String(ports.take()),
+    },
+  });
+
+  await ctx.createTestImage('ubuntu');
+
+  const web = await ctx.client.imps.create({ name: 'web' });
+  const docs = await ctx.client.imps.create({ name: 'docs' });
+
+  // the server in each imp
+  network.use(
+    http.get(`http://${web.ip}:${String(web.httpPort)}/`, () =>
+      HttpResponse.text('hello from web'),
+    ),
+    http.get(`http://${docs.ip}:${String(docs.httpPort)}/`, () =>
+      HttpResponse.text('hello from docs'),
+    ),
+  );
+
+  await ctx.client.imps.sleep({ name: 'docs' });
+
+  const body = await waitFor(
+    async () => {
+      const response = await fetch(`https://127.0.0.1:${String(httpsPort)}/`, {
+        headers: { host: 'docs.imp.example.com' },
+        tls: { rejectUnauthorized: false },
+      });
+
+      return response.text();
+    },
+    { timeoutMs: 2000 },
+  );
+
+  const woken = await ctx.client.imps.get({ name: 'docs' });
+
+  expect(body).toBe('hello from docs');
+  expect(woken.state).toBe('running');
+});
+
+test('it signs a client in with the owner’s passkey, sends it back to its callback, and trades the code for tokens', async () => {
+  const publicPort = claimFreePorts(1).take();
+  const origin = `http://127.0.0.1:${String(publicPort)}`;
+
+  // the sign-in pages redirect to the public URL, so it names the port impd really opens
+  const ctx = await setupTest({
+    env: { IMP_MCP_PUBLIC_URL: origin, IMP_MCP_PUBLIC_PORT: String(publicPort) },
+  });
+
+  const redirect = 'https://client.example/callback';
+
+  const added = await ctx.client.oauth.clients.add({ name: 'orchard', redirectUris: [redirect] });
+  const enrollment = await ctx.client.oauth.passkeys.enroll();
+  const asked = await sendForm(`${origin}/enroll`, { token: enrollment.token }, { origin });
+  const askedPage = await asked.text();
+
+  const page = parsePasskeyPage(askedPage);
+
+  invariant(page.mode === 'create');
+
+  const authenticator = buildStubAuthenticator();
+
+  const registration = await authenticator.create(page.options, { origin });
+
+  await sendForm(
+    `${origin}/enroll`,
+    { token: enrollment.token, credential: JSON.stringify(registration) },
+    { origin },
+  );
+
+  const verifier = randomBytes(32).toString('base64url');
+
+  const query = new URLSearchParams({
+    response_type: 'code',
+    client_id: added.clientId,
+    redirect_uri: redirect,
+    code_challenge: buildPkceChallenge(verifier),
+    code_challenge_method: 'S256',
+    state: 'pear-tree',
+    scope: 'read exec',
+    resource: `${origin}/mcp`,
+  });
+
+  const signedIn = await runBrowserSignIn(`${origin}/oauth2/authorize?${query.toString()}`, {
+    authenticator,
+    scopes: ['read', 'exec'],
+    imps: 'dev-*',
+  });
+
+  const returned = {
+    login: signedIn.login.status,
+    callback: `${signedIn.back.origin}${signedIn.back.pathname}`,
+    iss: signedIn.back.searchParams.get('iss'),
+    state: signedIn.back.searchParams.get('state'),
+  };
+
+  expect(returned).toStrictEqual({
+    login: 200,
+    callback: 'https://client.example/callback',
+    iss: origin,
+    state: 'pear-tree',
+  });
+
+  const exchanged = await sendForm(`${origin}/oauth2/token`, {
+    grant_type: 'authorization_code',
+    client_id: added.clientId,
+    code: signedIn.back.searchParams.get('code') ?? '',
+    redirect_uri: redirect,
+    code_verifier: verifier,
+    resource: `${origin}/mcp`,
+  });
+
+  const exchangedBody: unknown = await exchanged.json();
+
+  expect({ status: exchanged.status, body: exchangedBody }).toStrictEqual({
+    status: 200,
+    body: {
+      access_token: expect.any(String),
+      refresh_token: expect.any(String),
+      token_type: 'Bearer',
+      expires_in: 900,
+      expires_at: expect.any(Number),
+      scope: 'read exec offline_access',
+    },
+  });
+});
+
+test('it lists the tools that the scope of a grant allows', async () => {
+  const publicPort = claimFreePorts(1).take();
+  const origin = `http://127.0.0.1:${String(publicPort)}`;
+
+  const ctx = await setupTest({
+    env: { IMP_MCP_PUBLIC_URL: origin, IMP_MCP_PUBLIC_PORT: String(publicPort) },
+  });
+
+  const server = ctx.impd.oauth.server;
+
+  invariant(server);
+
+  const grant = await seedOAuthGrant(server, { scope: 'exec', imps: ['dev-*'] });
+  const session = await openRouteMcp(origin, grant.accessToken);
+
+  const listed = await sendMcp({
+    origin,
+    bearer: grant.accessToken,
+    session,
+    method: 'tools/list',
+  });
+
+  const named = z.object({ name: z.string() });
+  const listing = z.object({ result: z.object({ tools: z.array(named) }) });
+  const tools = listing.parse(listed.body);
+
+  expect(tools.result.tools.map((tool) => tool.name)).toStrictEqual([
+    'imp_list',
+    'imp_sleep',
+    'imp_inspect',
+    'imp_list_images',
+    'imp_exec',
+    'imp_output',
+    'imp_stop',
+    'imp_read',
+    'imp_edit',
+    'imp_write',
+    'imp_list_checkpoints',
+  ]);
+});
+
+test('it runs a command in an imp that the consent of a grant names', async () => {
+  const publicPort = claimFreePorts(1).take();
+  const origin = `http://127.0.0.1:${String(publicPort)}`;
+
+  const ctx = await setupTest({
+    env: { IMP_MCP_PUBLIC_URL: origin, IMP_MCP_PUBLIC_PORT: String(publicPort) },
+  });
+
+  await ctx.createTestImage('ubuntu');
+  await ctx.client.imps.create({ name: 'dev-1' });
+
+  const imp = await readImpByName(ctx.db, 'dev-1');
+
+  invariant(imp);
+
+  const agent = await startStubExecAgent(
+    buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket,
+    buildStubExecGuest(),
+  );
+
+  ctx.stack.defer(() => {
+    agent.close();
+  });
+
+  const server = ctx.impd.oauth.server;
+
+  invariant(server);
+
+  const grant = await seedOAuthGrant(server, { scope: 'exec', imps: ['dev-*'] });
+  const session = await openRouteMcp(origin, grant.accessToken);
+
+  const allowed = await sendMcp({
+    origin,
+    bearer: grant.accessToken,
+    session,
+    method: 'tools/call',
+    params: { name: 'imp_exec', arguments: { imp: 'dev-1', command: 'echo from-the-route' } },
+  });
+
+  expect(allowed.body).toStrictEqual({
+    jsonrpc: '2.0',
+    id: 1,
+    result: {
+      content: [{ type: 'text', text: '<output>from-the-route\n</output>' }],
+      isError: false,
+    },
+  });
+});
+
+test('it refuses a command in an imp that the consent of a grant does not name', async () => {
+  const publicPort = claimFreePorts(1).take();
+  const origin = `http://127.0.0.1:${String(publicPort)}`;
+
+  const ctx = await setupTest({
+    env: { IMP_MCP_PUBLIC_URL: origin, IMP_MCP_PUBLIC_PORT: String(publicPort) },
+  });
+
+  await ctx.createTestImage('ubuntu');
+  await ctx.client.imps.create({ name: 'web' });
+
+  const server = ctx.impd.oauth.server;
+
+  invariant(server);
+
+  const grant = await seedOAuthGrant(server, { scope: 'exec', imps: ['dev-*'] });
+  const session = await openRouteMcp(origin, grant.accessToken);
+
+  const refused = await sendMcp({
+    origin,
+    bearer: grant.accessToken,
+    session,
+    method: 'tools/call',
+    params: { name: 'imp_exec', arguments: { imp: 'web', command: 'echo from-the-route' } },
+  });
+
+  expect(refused.body).toMatchObject({
+    result: { isError: true, content: [{ text: expect.stringMatching(/^NOT_FOUND:/v) }] },
+  });
 });
