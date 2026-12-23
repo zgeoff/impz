@@ -1123,7 +1123,7 @@ test('#startResolverServer closes a TCP client idle past idleS, and serves one t
 
   expect(clock.delays).toStrictEqual([10_000, 10_000]);
   expect(idle.destroyed).toBeTrue();
-  expect(dnsPacket.decode(answered.subarray(2))).toMatchObject({ id: 7, rcode: 'NOERROR' });
+  expect(answered.subarray(2)).toStrictEqual(Buffer.from(buildMockDnsReply(query)));
 });
 
 test('#startResolverServer stops the idle timer of a TCP client that leaves', async () => {
@@ -1153,11 +1153,9 @@ test('#startResolverServer stops the idle timer of a TCP client that leaves', as
 
   client.destroy();
 
-  const stopped = waitFor(() => {
+  await waitFor(() => {
     expect(clock.countPending()).toBe(0);
   });
-
-  await expect(stopped).toResolve();
 });
 
 test('#startResolverServer stays up when a guest goes before its reply, and logs the ICMP error', async () => {
