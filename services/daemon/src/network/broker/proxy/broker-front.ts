@@ -44,7 +44,7 @@ export interface BrokerFrontDeps {
 
   readonly maxConnectionsPerLease?: number;
 
-  readonly startHeadDeadline?: (durationMs: number) => AbortSignal;
+  readonly startDeadline?: (durationMs: number) => AbortSignal;
 }
 
 export interface BrokerFront {
@@ -112,7 +112,7 @@ export function startBrokerFront(port: number, deps: BrokerFrontDeps): Promise<B
         }
 
         const startDeadline =
-          deps.startHeadDeadline ?? ((durationMs: number) => AbortSignal.timeout(durationMs));
+          deps.startDeadline ?? ((durationMs: number) => AbortSignal.timeout(durationMs));
 
         await fence.flush(boundPort, startDeadline(DRAIN_TIMEOUT_MS));
       },
@@ -227,6 +227,7 @@ interface FrontRefusal {
 }
 
 const HEAD_TIMEOUT_MS = 10_000;
+const REFUSED_TIMEOUT_MS = 5000;
 const KEEPALIVE_MS = 60_000;
 const MAX_AUDIT_HOST = 253;
 
@@ -259,6 +260,9 @@ async function runConnection(
     return;
   }
 
+  const startDeadline =
+    deps.startDeadline ?? ((durationMs: number) => AbortSignal.timeout(durationMs));
+
   const sendRefusal = (refusal: Readonly<FrontRefusal>): void => {
     // the lease may have retired since the last check, and its drain has run by now
     if (deps.findLease({ leaseId: lease.leaseId }) === null) {
@@ -267,7 +271,7 @@ async function runConnection(
       return;
     }
 
-    sendReply(socket, refusal.status, refusal.message);
+    sendReply(socket, refusal.status, refusal.message, startDeadline(REFUSED_TIMEOUT_MS));
 
     deps.recordAudit(
       {
@@ -306,10 +310,7 @@ async function runConnection(
   socket.setKeepAlive(true, KEEPALIVE_MS);
   tunnels.add(lease, socket);
 
-  const startHeadDeadline =
-    deps.startHeadDeadline ?? ((durationMs: number) => AbortSignal.timeout(durationMs));
-
-  const deadline = startHeadDeadline(HEAD_TIMEOUT_MS);
+  const deadline = startDeadline(HEAD_TIMEOUT_MS);
 
   const read = await readHead(socket, deadline);
 
@@ -361,7 +362,7 @@ async function runConnection(
       return;
     }
 
-    startRelay(socket, createConnection({ path }), read.rest);
+    startRelay(socket, createConnection({ path }), read.rest, startDeadline);
 
     return;
   }
@@ -413,7 +414,7 @@ async function runConnection(
         host: head.host,
       });
     } else {
-      sendReply(socket, 502, getErrorMessage(error));
+      sendReply(socket, 502, getErrorMessage(error), startDeadline(REFUSED_TIMEOUT_MS));
     }
 
     return;
@@ -431,7 +432,7 @@ async function runConnection(
 
   const dialTunnel = deps.dialTunnel ?? ((host, port) => createConnection({ host, port }));
 
-  startRelay(socket, dialTunnel(address, head.port), read.rest);
+  startRelay(socket, dialTunnel(address, head.port), read.rest, startDeadline);
 }
 
 const REASONS: Readonly<Record<number, string>> = {
@@ -442,7 +443,7 @@ const REASONS: Readonly<Record<number, string>> = {
   503: 'Service Unavailable',
 };
 
-function sendReply(socket: Socket, status: number, message: string): void {
+function sendReply(socket: Socket, status: number, message: string, deadline: AbortSignal): void {
   const body = `${message}\n`;
 
   socket.end(
@@ -450,6 +451,26 @@ function sendReply(socket: Socket, status: number, message: string): void {
       `content-type: text/plain\r\ncontent-length: ${String(Buffer.byteLength(body))}\r\n` +
       `connection: close\r\n\r\n${body}`,
   );
+
+  // after its last write, a socket closes on its own only once its input is read to the end, and a
+  // refused guest's input has no other reader
+  socket.resume();
+
+  const onDeadline = (): void => {
+    socket.destroy();
+  };
+
+  if (deadline.aborted) {
+    onDeadline();
+
+    return;
+  }
+
+  deadline.addEventListener('abort', onDeadline, { once: true });
+
+  socket.once('close', () => {
+    deadline.removeEventListener('abort', onDeadline);
+  });
 }
 
 interface HeadRead {
@@ -506,14 +527,19 @@ function readHead(socket: Socket, deadline: AbortSignal): Promise<HeadRead | nul
   return done.promise;
 }
 
-function startRelay(client: Socket, upstream: Socket, rest: Uint8Array): void {
+function startRelay(
+  client: Socket,
+  upstream: Socket,
+  rest: Uint8Array,
+  startDeadline: (durationMs: number) => AbortSignal,
+): void {
   const state = { connected: false };
 
   upstream.once('connect', () => {
     state.connected = true;
 
-    // the guest can leave before its close event says so. pipeline throws when a socket it writes
-    // to can take no more writes, and Bun lets a throw in a connect handler end the process
+    // the guest can leave before its close event says so. Bun throws when a stream is piped into a
+    // closed socket, and lets a throw in a connect handler end the process
     if (!client.writable) {
       client.destroy();
       upstream.destroy();
@@ -545,7 +571,7 @@ function startRelay(client: Socket, upstream: Socket, rest: Uint8Array): void {
 
   upstream.once('error', () => {
     if (!state.connected) {
-      sendReply(client, 502, 'could not connect');
+      sendReply(client, 502, 'could not connect', startDeadline(REFUSED_TIMEOUT_MS));
     }
 
     upstream.destroy();

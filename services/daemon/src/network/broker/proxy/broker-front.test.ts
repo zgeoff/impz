@@ -87,7 +87,7 @@ test('it cuts off a client whose time to finish its head runs out mid-head', asy
     openTerminator: () => Promise.reject(new Error('no terminator in this test')),
     resolveTunnelTarget: () => Promise.reject(new Error('no tunnel in this test')),
 
-    startHeadDeadline: () => {
+    startDeadline: () => {
       reading.resolve();
 
       return deadline.signal;
@@ -126,7 +126,7 @@ test('it cuts off a client whose time is up before its head is read', async () =
     isGranted: () => Promise.resolve(false),
     openTerminator: () => Promise.reject(new Error('no terminator in this test')),
     resolveTunnelTarget: () => Promise.reject(new Error('no tunnel in this test')),
-    startHeadDeadline: () => AbortSignal.abort(),
+    startDeadline: () => AbortSignal.abort(),
   });
 
   ctx.stack.defer(() => front.stop());
@@ -144,7 +144,7 @@ test('it cuts off a client whose time is up before its head is read', async () =
 test('it gives a client 10 seconds to send its head', async () => {
   const ctx = setupTest();
 
-  const startHeadDeadline = mock<(durationMs: number) => AbortSignal>(
+  const startDeadline = mock<(durationMs: number) => AbortSignal>(
     () => new AbortController().signal,
   );
 
@@ -162,7 +162,7 @@ test('it gives a client 10 seconds to send its head', async () => {
     isGranted: () => Promise.resolve(false),
     openTerminator: () => Promise.reject(new Error('no terminator in this test')),
     resolveTunnelTarget: () => Promise.reject(new Error('no tunnel in this test')),
-    startHeadDeadline,
+    startDeadline,
   });
 
   ctx.stack.defer(() => front.stop());
@@ -176,7 +176,7 @@ test('it gives a client 10 seconds to send its head', async () => {
 
   await guest.reply;
 
-  expect(startHeadDeadline).toHaveBeenCalledExactlyOnceWith(10_000);
+  expect(startDeadline).toHaveBeenNthCalledWith(1, 10_000);
 });
 
 test('it cuts off a head past the size limit', async () => {
@@ -1100,6 +1100,179 @@ test('it frees the place under the cap of a guest that leaves while its imp is r
   await expect(next.reply).resolves.toStartWith('HTTP/1.1 502 Bad Gateway\r\n');
 });
 
+test('it frees the place of a refused guest that sent bytes after its head', async () => {
+  const ctx = setupTest();
+  const resolving = Promise.withResolvers<void>();
+  const written = Promise.withResolvers<void>();
+  const onClose = mock<() => void>();
+
+  const front = await startBrokerFront(claimFreePorts(1).take(), {
+    now: Date.now,
+    ...createStubGuestNetwork({ subnet: '127.0.0.0/16' }).deps,
+    recordAudit: () => {},
+    readPeer: () =>
+      Promise.resolve({
+        id: 'imp-0',
+        name: 'dev',
+        project: null,
+        egress: { mode: 'open', allow: [] },
+      }),
+    isGranted: () => Promise.resolve(false),
+    openTerminator: () => Promise.reject(new Error('no terminator in this test')),
+    resolveTunnelTarget: async () => {
+      resolving.resolve();
+
+      await written.promise;
+
+      throw new Error('no such host');
+    },
+    maxConnectionsPerLease: 1,
+  });
+
+  ctx.stack.defer(() => front.stop());
+
+  front.server.once('connection', (socket: Socket) => {
+    socket.once('close', onClose);
+  });
+
+  const first = await startStubBrokerGuestSocket(ctx.stack, {
+    port: front.port,
+    address: '127.0.0.2',
+  });
+
+  first.write('CONNECT host.test:22 HTTP/1.1\r\n\r\n');
+
+  await resolving.promise;
+
+  first.write('early');
+  written.resolve();
+
+  await expect(first.reply).resolves.toEndWith('connection: close\r\n\r\nno such host\n');
+
+  await waitFor(() => {
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  const next = await startStubBrokerGuestSocket(ctx.stack, {
+    port: front.port,
+    address: '127.0.0.2',
+  });
+
+  next.write('CONNECT host.test:22 HTTP/1.1\r\n\r\n');
+
+  await expect(next.reply).resolves.toStartWith('HTTP/1.1 502 Bad Gateway\r\n');
+});
+
+test('it closes the socket of a guest it turned away at the connection cap', async () => {
+  const ctx = setupTest();
+  const onClose = mock<() => void>();
+
+  const front = await startBrokerFront(claimFreePorts(1).take(), {
+    now: Date.now,
+    ...createStubGuestNetwork({ subnet: '127.0.0.0/16' }).deps,
+    recordAudit: () => {},
+    readPeer: () =>
+      Promise.resolve({
+        id: 'imp-0',
+        name: 'dev',
+        project: null,
+        egress: { mode: 'open', allow: [] },
+      }),
+    isGranted: () => Promise.resolve(false),
+    openTerminator: () => Promise.reject(new Error('no terminator in this test')),
+    resolveTunnelTarget: () => Promise.reject(new Error('no tunnel in this test')),
+    maxConnectionsPerLease: 0,
+  });
+
+  ctx.stack.defer(() => front.stop());
+
+  front.server.once('connection', (socket: Socket) => {
+    socket.once('close', onClose);
+  });
+
+  const guest = await startStubBrokerGuestSocket(ctx.stack, {
+    port: front.port,
+    address: '127.0.0.2',
+  });
+
+  guest.write('CONNECT host.test:22 HTTP/1.1\r\n\r\n');
+
+  await expect(guest.reply).resolves.toEndWith(
+    '\r\n\r\ntoo many broker connections from this imp\n',
+  );
+
+  await waitFor(() => {
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+});
+
+test('it cuts off a refused guest that keeps its socket open past 5 seconds', async () => {
+  const ctx = setupTest();
+
+  const deadline = new AbortController();
+
+  const startDeadline = mock<(durationMs: number) => AbortSignal>(() => deadline.signal);
+  const onClose = mock<() => void>();
+
+  const front = await startBrokerFront(claimFreePorts(1).take(), {
+    now: Date.now,
+    ...createStubGuestNetwork({ subnet: '127.0.0.0/16' }).deps,
+    recordAudit: () => {},
+    readPeer: () =>
+      Promise.resolve({
+        id: 'imp-0',
+        name: 'dev',
+        project: null,
+        egress: { mode: 'open', allow: [] },
+      }),
+    isGranted: () => Promise.resolve(false),
+    openTerminator: () => Promise.reject(new Error('no terminator in this test')),
+    resolveTunnelTarget: () => Promise.reject(new Error('no tunnel in this test')),
+    startDeadline,
+    maxConnectionsPerLease: 0,
+  });
+
+  ctx.stack.defer(() => front.stop());
+
+  front.server.once('connection', (socket: Socket) => {
+    socket.once('close', onClose);
+  });
+
+  // allowHalfOpen keeps this side open after the front ends its own
+  const guest = createConnection({
+    host: '127.0.0.1',
+    port: front.port,
+    localAddress: '127.0.0.2',
+    allowHalfOpen: true,
+  });
+
+  ctx.stack.defer(() => {
+    guest.destroy();
+  });
+
+  const chunks: Buffer[] = [];
+
+  guest.on('error', () => {});
+
+  guest.on('data', (chunk: Buffer) => {
+    chunks.push(chunk);
+  });
+
+  await once(guest, 'end');
+
+  expect(Buffer.concat(chunks).toString()).toEndWith(
+    '\r\n\r\ntoo many broker connections from this imp\n',
+  );
+
+  deadline.abort();
+
+  await waitFor(() => {
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  expect(startDeadline).toHaveBeenCalledExactlyOnceWith(5000);
+});
+
 test('it closes the connection to the tunnel target when the guest is cut off as the target connects', async () => {
   const ctx = setupTest();
 
@@ -1403,7 +1576,7 @@ test('it closes a connection whose lease retires before its malformed head arriv
     isGranted: () => Promise.resolve(false),
     openTerminator: () => Promise.reject(new Error('no terminator in this test')),
     resolveTunnelTarget: () => Promise.reject(new Error('no tunnel in this test')),
-    startHeadDeadline: () => {
+    startDeadline: () => {
       reading.resolve();
 
       return new AbortController().signal;
@@ -1592,7 +1765,7 @@ test('#drainSource fails when its deadline passes before the listener accepts th
     isGranted: () => Promise.resolve(false),
     openTerminator: () => Promise.reject(new Error('no terminator in this test')),
     resolveTunnelTarget: () => Promise.resolve('127.0.0.1'),
-    startHeadDeadline: () => AbortSignal.abort(),
+    startDeadline: () => AbortSignal.abort(),
   });
 
   ctx.stack.defer(() => front.stop());
