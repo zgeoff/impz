@@ -112,6 +112,8 @@ test('it makes a fork from a checkpoint and a fork from the live disk independen
     `echo ${sourceId} | sudo tee /etc/machine-id >/dev/null && sudo ssh-keygen -A >/dev/null`,
   );
 
+  const sourceIdentity = await readGuestIdentity(source);
+
   await writeGuestFile(source, '/home/dev/f', 'v1');
   await runImp('checkpoint', source, 'cp1');
   await writeGuestFile(source, '/home/dev/f', 'v2');
@@ -176,7 +178,6 @@ test('it makes a fork from a checkpoint and a fork from the live disk independen
     fromLive: await runInImp(fromLive, 'hostname'),
   };
 
-  const sourceIdentity = await readGuestIdentity(source);
   const checkpointIdentity = await readGuestIdentity(fromCheckpoint);
   const liveIdentity = await readGuestIdentity(fromLive);
 
@@ -193,6 +194,14 @@ test('it makes a fork from a checkpoint and a fork from the live disk independen
   expect(liveIdentity.hostKey).not.toBe(sourceIdentity.hostKey);
   expect(liveIdentity.machineId).not.toBe(checkpointIdentity.machineId);
   expect(liveIdentity.hostKey).not.toBe(checkpointIdentity.hostKey);
+
+  await runImp('stop', source);
+  await runImp('start', source);
+  await waitForExec(source);
+
+  const restartedSource = await readGuestIdentity(source);
+
+  expect(restartedSource).toStrictEqual(sourceIdentity);
 
   await runImp('rm', source);
 

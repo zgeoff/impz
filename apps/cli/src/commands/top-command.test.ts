@@ -19,8 +19,6 @@ function setupTest() {
 
       const box = await startImpdHost(stack, { env, cgroups: cpu.cgroups });
 
-      await box.createTestImage('base');
-
       return { ...box, cpuStats: cpu.cpuStats };
     },
   };
@@ -110,6 +108,8 @@ test('#topCommand prints an imp with the throttling and weight that impd’s own
 
   box.setClock(Date.parse('2026-10-02T12:00:00Z'));
 
+  await box.createTestImage('base');
+
   const created = await box.client.imps.create({ name: 'pr-142', cpuWeight: 50 });
 
   await box.tickers.fire('resources');
@@ -171,6 +171,7 @@ test('#setCommand takes an imp out of its project for --no-project', async () =>
 
   const box = await ctx.startBox();
 
+  await box.createTestImage('base');
   await box.client.imps.create({ name: 'pr-142', project: 'shop' });
 
   const result = await runCLIInProcess({
@@ -190,6 +191,7 @@ test('#setCommand moves an imp to a project and replaces its labels', async () =
 
   const box = await ctx.startBox();
 
+  await box.createTestImage('base');
   await box.client.imps.create({ name: 'pr-142', labels: { tier: 'web' } });
 
   const result = await runCLIInProcess({
@@ -220,6 +222,7 @@ test('#setCommand warns, and exits 0, when the public record of a moved imp is n
     IMP_PUBLIC_IP: '203.0.113.7',
   });
 
+  await box.createTestImage('base');
   await box.client.imps.create({ name: 'pr-142', project: 'shop' });
   await box.client.imps.expose({ name: 'shop/pr-142', auth: 'none' });
 
@@ -249,6 +252,7 @@ test('#setCommand refuses --project on an impd from before projects, and changes
 
   const box = await ctx.startBox();
 
+  await box.createTestImage('base');
   await box.client.imps.create({ name: 'pr-142' });
 
   const older = startStubImpdRelease(ctx.stack, box.sendRequest, { withoutFeatures: ['projects'] });

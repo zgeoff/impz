@@ -87,20 +87,32 @@ test('it sends a CONNECT head for its target', async () => {
   ]);
 });
 
-test('it rejects established with the reply when the front refuses', async () => {
+test('it rejects established with the whole reply when the front refuses', async () => {
   const ctx = setupTest();
 
-  ctx.state.reply = 'HTTP/1.1 403 Forbidden\r\n\r\nno\n';
+  const front = Bun.listen({
+    hostname: '127.0.0.1',
+    port: 0,
+    socket: {
+      data: (socket) => {
+        socket.end('HTTP/1.1 403 Forbidden\r\n\r\nno\n');
+      },
+    },
+  });
+
+  ctx.stack.defer(() => {
+    front.stop(true);
+  });
 
   const tunnel = await startStubBrokerTunnel(ctx.stack, {
-    proxyPort: ctx.front.port,
+    proxyPort: front.port,
     address: '127.0.0.2',
     target: 'a.test:443',
   });
 
   tunnel.sendHead();
 
-  await expect(tunnel.established).rejects.toThrow('HTTP/1.1 403 Forbidden');
+  await expect(tunnel.established).rejects.toThrow('HTTP/1.1 403 Forbidden\r\n\r\nno\n');
 });
 
 test('it reports closed once the front ends the connection', async () => {
