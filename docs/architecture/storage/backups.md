@@ -86,6 +86,24 @@ Leave a GitHub App grant without a scope out of the backup or move, so a destina
 same name and another kind never takes it. If impd cannot make a grant, it reports the failure and
 keeps the restored imp.
 
+## Finishing a bulk restore
+
+When an imp or its image fails in a bulk restore, impd reports it and restores the others.
+
+impd records the imp that a restore is creating until its disk is whole, and restores the imp's
+grants while the imp is still `creating`. A restart during a restore can leave that imp on an old
+checkpoint, which still boots. impd's next start removes the recorded imp before anyone can start
+it, unless the imp has run.
+
+Running the same bulk restore again finishes it. impd matches imps by ID, and never replaces or
+changes an imp that the host already holds, because the imp may have run since. impd records which
+backup an unfinished bulk restore reads, and the rerun reads that backup even when its time now
+picks a newer one. The host may have backed itself up since, and that backup holds only the imps
+that came back. For the same reason, impd's retention forgets no backup until the restore is
+finished.
+
+The rerun needs no `merge`. A bulk restore of any other backup needs it when the host has imps.
+
 ## Repository access
 
 Configure a repository to use the backup routes. Require authority to manage the host for run,

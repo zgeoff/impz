@@ -1062,11 +1062,12 @@ test('#restoreBackup rejects a restore of all imps on a host with imps as PRECON
 
   await expect(backups.restoreBackup({ all: true })).rejects.toMatchObject({
     code: 'PRECONDITION_FAILED',
-    message: "impd has 1 imps already; restore --all --merge adds the backup's imps to them",
+    message:
+      "impd has 1 imps already; restore --all --merge leaves them as they are and adds the backup's other imps",
   });
 });
 
-test('#restoreBackup rejects a merged restore of all imps over a name in use as CONFLICT', async () => {
+test('#restoreBackup leaves the host’s own imps as they are in a merged restore of all imps, and restores the missing one', async () => {
   const ctx = await setupTest();
 
   const backups = createBackupService({ ...ctx.deps, backup: buildMockBackupConfig() });
@@ -1075,13 +1076,19 @@ test('#restoreBackup rejects a merged restore of all imps over a name in use as 
 
   writeFileSync(join(ctx.dataDir, 'images', 'base', 'config.json'), '{}');
 
-  await ctx.imps.createImp({ name: 'dev' });
-  await backups.runBackup();
+  const dev = await ctx.imps.createImp({ name: 'dev' });
 
-  await expect(backups.restoreBackup({ all: true, merge: true })).rejects.toMatchObject({
-    code: 'CONFLICT',
-    data: { kind: 'imp', name: 'dev' },
-  });
+  await ctx.imps.createImp({ name: 'web' });
+  await backups.runBackup();
+  await ctx.imps.destroyImp({ kind: 'name', name: 'web' });
+
+  writeFileSync(buildImpPaths(ctx.dataDir, dev.id).disk, 'work done since');
+
+  const result = await backups.restoreBackup({ all: true, merge: true });
+
+  expect(result.skipped).toStrictEqual(['dev']);
+  expect(result.imps.map((imp) => imp.name)).toStrictEqual(['web']);
+  expect(readFileSync(buildImpPaths(ctx.dataDir, dev.id).disk, 'utf8')).toBe('work done since');
 });
 
 test('#restoreBackup rejects a restore that names neither an imp nor all of them as BAD_REQUEST', async () => {

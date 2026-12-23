@@ -160,6 +160,9 @@ test('#BackupRestoreSchema accepts restored imps with a skipped grant', () => {
       },
     ],
     skippedGrants: [{ imp: 'dev', secret: 'github', reason: 'no-secret' }],
+    skipped: ['web'],
+    failed: [{ imp: 'api', reason: 'an imp named api exists' }],
+    backup: { id: 'a1b2c3', time: new Date('2026-01-01T03:04:05.000Z') },
   } as const;
 
   expect(BackupRestoreSchema.safeParse(payload).data).toStrictEqual(payload);

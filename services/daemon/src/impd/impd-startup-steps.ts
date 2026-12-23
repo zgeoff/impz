@@ -10,6 +10,7 @@ export const IMPD_STARTUP_STEPS = [
   'builders',
   'boot-templates',
   'system-drives',
+  'restores',
   'access',
   'moves',
   'api',
