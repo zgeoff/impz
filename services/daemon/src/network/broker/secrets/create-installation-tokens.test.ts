@@ -22,7 +22,6 @@ import { buildMockGithubAppKey } from '../../../test-utils/network/build-mock-gi
 import { collectMints } from '../../../test-utils/network/collect-mints';
 import { interceptMints } from '../../../test-utils/network/intercept-mints';
 import { updateMintAnswers } from '../../../test-utils/network/update-mint-answers';
-import { updateMintedRepoID } from '../../../test-utils/network/update-minted-repo-id';
 import { seedSecret } from '../../../test-utils/platform/seed-secret';
 import { createInstallationTokens } from './create-installation-tokens';
 import { parseGithubAppFile } from './github-app-file';
@@ -391,7 +390,7 @@ test('it fails a mint whose repo has another ID than the one the grant first rea
   });
 
   // the repo was renamed, and its old name went to another repo
-  updateMintedRepoID(ctx.github, 'octo-org/widgets', 2000);
+  ctx.github.repos.update('octo-org/widgets', { id: 2000 });
 
   ctx.clock.nowMs += ctx.hourMs;
 
@@ -462,7 +461,7 @@ test('it pins again after the grant’s scope changes', async () => {
 
   await ctx.grant(impId, 'app', scope);
 
-  updateMintedRepoID(ctx.github, 'octo-org/widgets', 2000);
+  ctx.github.repos.update('octo-org/widgets', { id: 2000 });
 
   ctx.clock.nowMs += ctx.hourMs;
 
@@ -505,7 +504,7 @@ test('it keeps the pins of a grant that is granted again with the same repos in 
 
   await ctx.grant(impId, 'app', reordered);
 
-  updateMintedRepoID(ctx.github, 'octo-org/widgets', 2000);
+  ctx.github.repos.update('octo-org/widgets', { id: 2000 });
 
   ctx.clock.nowMs += ctx.hourMs;
 
@@ -538,7 +537,7 @@ test('it keeps the pins of a grant that a fork copies', async () => {
 
   await createForkGrants(ctx.db, impId, forkId, null);
 
-  updateMintedRepoID(ctx.github, 'octo-org/widgets', 2000);
+  ctx.github.repos.update('octo-org/widgets', { id: 2000 });
 
   const moved = await ctx.tokens.read(forkId, secret, scope);
 
@@ -576,7 +575,7 @@ test('it pins a repo named like a property of an object', async () => {
 
   const second = await ctx.tokens.read(impId, secret, scope);
 
-  updateMintedRepoID(ctx.github, 'octo-org/__proto__', 2000);
+  ctx.github.repos.update('octo-org/__proto__', { id: 2000 });
 
   ctx.clock.nowMs += ctx.hourMs;
 
