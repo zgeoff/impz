@@ -12,19 +12,25 @@ import {
   createImage,
   startStubImpdRelease,
 } from '@impz/daemon/test-utils';
+import type { TestExecHandler } from '@impz/testing';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
-import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import { waitFor } from '@zgeoff/testing';
 import { runCLIInProcess } from '../test-utils/run-cli-in-process';
 
-async function setupTest(options: Pick<TestImpdOptions, 'guest'> = {}) {
+async function setupTest() {
   const stack = new AsyncDisposableStack();
+
+  // a test sets what the program in each session does
+  const guest: { exec: TestExecHandler } = { exec: () => ({ code: 0 }) };
 
   onTestFinished(() => stack.disposeAsync());
 
   const rootToken = faker.string.alphanumeric(32);
 
-  const harness = await startTestImpd(stack, { rootToken, ...options });
+  const harness = await startTestImpd(stack, {
+    rootToken,
+    guest: { exec: (run) => guest.exec(run) },
+  });
 
   const sendRequest = (request: Request) => harness.impd.api.app.handle(request);
 
@@ -36,6 +42,7 @@ async function setupTest(options: Pick<TestImpdOptions, 'guest'> = {}) {
 
   return {
     stack,
+    guest,
     dataDir: harness.dataDir,
     db: harness.db,
     sendRequest,
@@ -418,19 +425,17 @@ test('it refuses to read a log from an impd from before sessionLog, before any r
 test('it writes the whole log of a session that ran through a sleep of its imp', async () => {
   const picked = Promise.withResolvers<void>();
 
-  const ctx = await setupTest({
-    guest: {
-      exec: async (run) => {
-        run.stdout.write('plums ');
+  const ctx = await setupTest();
 
-        await picked.promise;
+  ctx.guest.exec = async (run) => {
+    run.stdout.write('plums ');
 
-        run.stdout.write('quinces');
+    await picked.promise;
 
-        return { code: 0 };
-      },
-    },
-  });
+    run.stdout.write('quinces');
+
+    return { code: 0 };
+  };
 
   await ctx.createTestImage('ubuntu');
   await ctx.client.imps.create({ name: 'box' });
@@ -479,17 +484,15 @@ test('it writes the whole log of a session that ran through a sleep of its imp',
 test('it reads the log of a stopped imp from an offset without starting the imp', async () => {
   const picked = Promise.withResolvers<void>();
 
-  const ctx = await setupTest({
-    guest: {
-      exec: async (run) => {
-        run.stdout.write('plums quinces');
+  const ctx = await setupTest();
 
-        await picked.promise;
+  ctx.guest.exec = async (run) => {
+    run.stdout.write('plums quinces');
 
-        return { code: 0 };
-      },
-    },
-  });
+    await picked.promise;
+
+    return { code: 0 };
+  };
 
   await ctx.createTestImage('ubuntu');
   await ctx.client.imps.create({ name: 'box' });
@@ -536,17 +539,15 @@ test('it reads the log of a stopped imp from an offset without starting the imp'
 test('it reads a log from before a restore of its imp', async () => {
   const picked = Promise.withResolvers<void>();
 
-  const ctx = await setupTest({
-    guest: {
-      exec: async (run) => {
-        run.stdout.write('plums quinces');
+  const ctx = await setupTest();
 
-        await picked.promise;
+  ctx.guest.exec = async (run) => {
+    run.stdout.write('plums quinces');
 
-        return { code: 0 };
-      },
-    },
-  });
+    await picked.promise;
+
+    return { code: 0 };
+  };
 
   await ctx.createTestImage('ubuntu');
   await ctx.client.imps.create({ name: 'box' });
@@ -575,33 +576,33 @@ test('it reads a log from before a restore of its imp', async () => {
   await ctx.client.checkpoints.restore({ name: 'box', checkpoint: 'before' });
 
   const result = await runCLIInProcess({ args: ['sessions', 'log', 'box', 'out'], env: ctx.env });
+  const logs = await ctx.client.sessions.logs({ name: 'box' });
 
   expect(result).toStrictEqual({
     stdout: 'plums quinces',
     stderr: expect.stringMatching(/^impz: generation [0-9a-f]{32}\n$/u),
     code: 0,
   });
+
+  expect(logs).toMatchObject([{ session: 'out', complete: true, logEnd: 13, exitCode: 0 }]);
 });
 
 test('it lists no log of a session started without one', async () => {
-  const ctx = await setupTest({
-    guest: {
-      exec: async (run) => {
-        run.stdout.write('plums');
+  const ctx = await setupTest();
 
-        await once(run.closed, 'abort');
+  ctx.guest.exec = async (run) => {
+    run.stdout.write('plums');
 
-        return { code: 0 };
-      },
-    },
-  });
+    await once(run.closed, 'abort');
+
+    return { code: 0 };
+  };
 
   await ctx.createTestImage('ubuntu');
   await ctx.client.imps.create({ name: 'box' });
 
   const plain = await ctx.execClient.openExec('box', ['harvest'], { tty: true, session: 'plain' });
-
-  await plain.started;
+  const started = await plain.started;
 
   // a log of the plain session would be there by the time a later session's log has its output
   await ctx.execClient.openExec('box', ['harvest'], {
@@ -623,23 +624,22 @@ test('it lists no log of a session started without one', async () => {
 
   const listed: unknown = JSON.parse(result.stdout);
 
+  expect(started.output).not.toHaveProperty('log');
   expect(listed).toStrictEqual([expect.objectContaining({ session: 'out' })]);
 });
 
 test('it deletes every log of an imp when log-rm names no session', async () => {
   const picked = Promise.withResolvers<void>();
 
-  const ctx = await setupTest({
-    guest: {
-      exec: async (run) => {
-        run.stdout.write('plums');
+  const ctx = await setupTest();
 
-        await picked.promise;
+  ctx.guest.exec = async (run) => {
+    run.stdout.write('plums');
 
-        return { code: 0 };
-      },
-    },
-  });
+    await picked.promise;
+
+    return { code: 0 };
+  };
 
   await ctx.createTestImage('ubuntu');
   await ctx.client.imps.create({ name: 'box' });
@@ -670,17 +670,15 @@ test('it deletes every log of an imp when log-rm names no session', async () => 
 test('it exits 1 for a log that log-rm deleted', async () => {
   const picked = Promise.withResolvers<void>();
 
-  const ctx = await setupTest({
-    guest: {
-      exec: async (run) => {
-        run.stdout.write('plums');
+  const ctx = await setupTest();
 
-        await picked.promise;
+  ctx.guest.exec = async (run) => {
+    run.stdout.write('plums');
 
-        return { code: 0 };
-      },
-    },
-  });
+    await picked.promise;
+
+    return { code: 0 };
+  };
 
   await ctx.createTestImage('ubuntu');
   await ctx.client.imps.create({ name: 'box' });

@@ -26,8 +26,8 @@ import {
   createImage,
 } from '@impz/daemon/test-utils';
 import { buildTestVmPaths } from '@impz/daemon/test-utils/vm/build-test-vm-paths';
+import type { TestExecHandler } from '@impz/testing';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
-import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import { startStubAgent } from '@impz/testing/stand-in/vm/start-stub-agent';
 import { ignoreRejection, systemClock } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
@@ -43,14 +43,20 @@ import { startStubPrefixProxy } from '../test-utils/start-stub-prefix-proxy';
 import { createExecIO, runExec } from './create-exec-io';
 import type { ExecIo } from './create-exec-io';
 
-async function setupTest(options: Pick<TestImpdOptions, 'frozenClockMs' | 'guest'> = {}) {
+async function setupTest() {
   const stack = new AsyncDisposableStack();
+
+  // a test sets what the program in each session does
+  const guest: { exec: TestExecHandler } = { exec: () => ({ code: 0 }) };
 
   onTestFinished(() => stack.disposeAsync());
 
   const rootToken = faker.string.alphanumeric(32);
 
-  const harness = await startTestImpd(stack, { rootToken, ...options });
+  const harness = await startTestImpd(stack, {
+    rootToken,
+    guest: { exec: (run) => guest.exec(run) },
+  });
 
   const port = harness.config.apiPort;
   const url = harness.url;
@@ -75,6 +81,7 @@ async function setupTest(options: Pick<TestImpdOptions, 'frozenClockMs' | 'guest
 
   return {
     stack,
+    guest,
     rootToken,
     dataDir: harness.dataDir,
     db: harness.db,
@@ -2025,15 +2032,13 @@ test('#createExecIO gives up on attaching again once the clock of the command io
 });
 
 test('it leaves the session running, detached and 80 by 24, when the detach key ends the terminal', async () => {
-  const ctx = await setupTest({
-    guest: {
-      exec: async (run) => {
-        await once(run.closed, 'abort');
+  const ctx = await setupTest();
 
-        return { code: 0 };
-      },
-    },
-  });
+  ctx.guest.exec = async (run) => {
+    await once(run.closed, 'abort');
+
+    return { code: 0 };
+  };
 
   await ctx.createTestImage('ubuntu');
   await ctx.client.imps.create({ name: 'box' });
@@ -2084,16 +2089,13 @@ test('it leaves the session running, detached and 80 by 24, when the detach key 
 });
 
 test('it lets the imp sleep when idle once the terminal has detached from a running session', async () => {
-  const ctx = await setupTest({
-    frozenClockMs: Date.UTC(2026, 9, 4),
-    guest: {
-      exec: async (run) => {
-        await once(run.closed, 'abort');
+  const ctx = await setupTest();
 
-        return { code: 0 };
-      },
-    },
-  });
+  ctx.guest.exec = async (run) => {
+    await once(run.closed, 'abort');
+
+    return { code: 0 };
+  };
 
   await ctx.createTestImage('ubuntu');
   await ctx.client.imps.create({ name: 'box' });
@@ -2130,17 +2132,15 @@ test('it lets the imp sleep when idle once the terminal has detached from a runn
 });
 
 test('it wakes a sleeping imp to attach, and shows the output the session had', async () => {
-  const ctx = await setupTest({
-    guest: {
-      exec: async (run) => {
-        run.stdout.write('ripe plums: 42');
+  const ctx = await setupTest();
 
-        await once(run.closed, 'abort');
+  ctx.guest.exec = async (run) => {
+    run.stdout.write('ripe plums: 42');
 
-        return { code: 0 };
-      },
-    },
-  });
+    await once(run.closed, 'abort');
+
+    return { code: 0 };
+  };
 
   await ctx.createTestImage('ubuntu');
   await ctx.client.imps.create({ name: 'box' });
@@ -2179,21 +2179,19 @@ test('it wakes a sleeping imp to attach, and shows the output the session had', 
 });
 
 test('it attaches again after the imp sleeps, and sends later keys to the same process', async () => {
-  const ctx = await setupTest({
-    guest: {
-      exec: async (run) => {
-        await run.stdin.pipeTo(
-          new WritableStream({
-            write: (bytes) => {
-              run.stdout.write(`heard ${new TextDecoder().decode(bytes)}`);
-            },
-          }),
-        );
+  const ctx = await setupTest();
 
-        return { code: 0 };
-      },
-    },
-  });
+  ctx.guest.exec = async (run) => {
+    await run.stdin.pipeTo(
+      new WritableStream({
+        write: (bytes) => {
+          run.stdout.write(`heard ${new TextDecoder().decode(bytes)}`);
+        },
+      }),
+    );
+
+    return { code: 0 };
+  };
 
   await ctx.createTestImage('ubuntu');
   await ctx.client.imps.create({ name: 'box' });

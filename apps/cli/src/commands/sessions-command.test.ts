@@ -4,14 +4,17 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createImpClient } from '@impz/client';
+import type { TestExecHandler } from '@impz/testing';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
-import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import { TEST_TOKEN } from '@impz/testing/test-token';
 import { waitFor } from '@zgeoff/testing';
 import { runCLIInProcess } from '../test-utils/run-cli-in-process';
 
-async function setupTest(options: Pick<TestImpdOptions, 'frozenClockMs' | 'guest'>) {
+async function setupTest() {
   const stack = new AsyncDisposableStack();
+
+  // a test sets what the program in each session does
+  const guest: { exec: TestExecHandler } = { exec: () => ({ code: 0 }) };
 
   onTestFinished(() => stack.disposeAsync());
 
@@ -19,10 +22,11 @@ async function setupTest(options: Pick<TestImpdOptions, 'frozenClockMs' | 'guest
 
   stack.defer(() => rm(home, { recursive: true, force: true }));
 
-  const harness = await startTestImpd(stack, options);
+  const harness = await startTestImpd(stack, { guest: { exec: (run) => guest.exec(run) } });
 
   return {
     stack,
+    guest,
     home,
     impd: harness.impd,
     fake: harness.fake,
@@ -48,15 +52,13 @@ test('it prints the usage of sessions kill with too few arguments instead of lis
 });
 
 test('it lists the detached session of a sleeping imp without waking it', async () => {
-  const ctx = await setupTest({
-    guest: {
-      exec: async (run) => {
-        await once(run.closed, 'abort');
+  const ctx = await setupTest();
 
-        return { code: 0 };
-      },
-    },
-  });
+  ctx.guest.exec = async (run) => {
+    await once(run.closed, 'abort');
+
+    return { code: 0 };
+  };
 
   await ctx.createTestImage('ubuntu');
   await ctx.client.imps.create({ name: 'box' });
@@ -96,19 +98,17 @@ test('it lists the detached session of a sleeping imp without waking it', async 
 });
 
 test('it gives a session the size of the terminal that attaches', async () => {
-  const ctx = await setupTest({
-    guest: {
-      exec: async (run) => {
-        run.onResize((size) => {
-          run.stdout.write(`${String(size.cols)} by ${String(size.rows)}`);
-        });
+  const ctx = await setupTest();
 
-        await once(run.closed, 'abort');
+  ctx.guest.exec = async (run) => {
+    run.onResize((size) => {
+      run.stdout.write(`${String(size.cols)} by ${String(size.rows)}`);
+    });
 
-        return { code: 0 };
-      },
-    },
-  });
+    await once(run.closed, 'abort');
+
+    return { code: 0 };
+  };
 
   await ctx.createTestImage('ubuntu');
   await ctx.client.imps.create({ name: 'box' });
@@ -153,15 +153,13 @@ test('it gives a session the size of the terminal that attaches', async () => {
 });
 
 test('it kills the named session and leaves the others running', async () => {
-  const ctx = await setupTest({
-    guest: {
-      exec: async (run) => {
-        await once(run.closed, 'abort');
+  const ctx = await setupTest();
 
-        return { code: 0 };
-      },
-    },
-  });
+  ctx.guest.exec = async (run) => {
+    await once(run.closed, 'abort');
+
+    return { code: 0 };
+  };
 
   await ctx.createTestImage('ubuntu');
   await ctx.client.imps.create({ name: 'box' });
@@ -186,16 +184,13 @@ test('it kills the named session and leaves the others running', async () => {
 });
 
 test('it lets the imp sleep when idle after it kills a session', async () => {
-  const ctx = await setupTest({
-    frozenClockMs: Date.UTC(2026, 9, 4),
-    guest: {
-      exec: async (run) => {
-        await once(run.closed, 'abort');
+  const ctx = await setupTest();
 
-        return { code: 0 };
-      },
-    },
-  });
+  ctx.guest.exec = async (run) => {
+    await once(run.closed, 'abort');
+
+    return { code: 0 };
+  };
 
   await ctx.createTestImage('ubuntu');
   await ctx.client.imps.create({ name: 'box' });

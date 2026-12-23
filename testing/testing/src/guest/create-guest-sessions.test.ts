@@ -1,8 +1,19 @@
-import { expect, onTestFinished, test } from 'bun:test';
+import { expect, jest, onTestFinished, spyOn, test } from 'bun:test';
 import { once } from 'node:events';
+import { Socket } from 'node:net';
+import { create } from '@bufbuild/protobuf';
+import {
+  FRAME_TYPES,
+  RequestSchema,
+  StartedSchema,
+  buildFrameDecoder,
+  decodeMessageFrame,
+} from '@impz/agent-protocol';
 import { waitFor } from '@zgeoff/testing';
+import invariant from 'tiny-invariant';
 import { startTestImpd } from '../start-test-impd';
 import type { TestExec, TestExecHandler } from '../types';
+import { createGuestSessions } from './create-guest-sessions';
 
 // How the stand-in's sessions differ from an exec for the handler that plays the program. What a
 // client sees of them is in the daemon's guest-session-contract.ts, which a real VM runs too.
@@ -159,5 +170,187 @@ test('it drops the attached client with no exit when the handler drops, and keep
     const listed = await ctx.impd.client.sessions.list({ name: 'box' });
 
     expect(listed).toMatchObject([{ name: 'main', state: 'running', attached: false }]);
+  });
+});
+
+test('it keeps a new session of a name when the killed one before it exits late', async () => {
+  const ctx = await setupTest();
+
+  const leave = Promise.withResolvers<void>();
+
+  ctx.handler.current = async (run) => {
+    run.onSignal(() => {});
+
+    await leave.promise;
+
+    return { code: 9 };
+  };
+
+  const old = await ctx.impd.client.openExec('box', ['old'], { tty: true, session: 'main' });
+
+  await old.started;
+
+  await ctx.impd.client.sessions.kill({ name: 'box', session: 'main' });
+
+  ctx.handler.current = async (run) => {
+    await once(run.closed, 'abort');
+
+    return { code: 0 };
+  };
+
+  const fresh = await ctx.impd.client.openExec('box', ['fresh'], { tty: true, session: 'main' });
+
+  await fresh.started;
+
+  leave.resolve();
+
+  await old.exit;
+
+  const listed = await ctx.impd.client.sessions.list({ name: 'box' });
+
+  expect(listed).toMatchObject([{ name: 'main', argv: ['fresh'], state: 'running' }]);
+});
+
+test('it names the newest run of a name as the previous one when an older run exits later', async () => {
+  const ctx = await setupTest();
+
+  const leave = Promise.withResolvers<void>();
+
+  ctx.handler.current = async (run) => {
+    run.onSignal(() => {});
+
+    await leave.promise;
+
+    return { code: 9 };
+  };
+
+  const old = await ctx.impd.client.openExec('box', ['old'], { tty: true, session: 'main' });
+
+  await old.started;
+
+  await ctx.impd.client.sessions.kill({ name: 'box', session: 'main' });
+
+  ctx.handler.current = () => ({ code: 5 });
+
+  const fresh = await ctx.impd.client.openExec('box', ['fresh'], { tty: true, session: 'main' });
+
+  await fresh.exit;
+
+  leave.resolve();
+
+  await old.exit;
+
+  const attach = await ctx.impd.client.openAttach('box', 'main');
+
+  await expect(attach.started).rejects.toMatchObject({
+    code: 'NO_SESSION',
+    data: { previous: { exitCode: 5 } },
+  });
+});
+
+test('it aborts the closed signal of a killed session that still handles its hangup on a stop of its imp', async () => {
+  const ctx = await setupTest();
+
+  ctx.handler.current = async (run) => {
+    run.onSignal(() => {});
+
+    await once(run.closed, 'abort');
+
+    return { code: 0 };
+  };
+
+  const exec = await ctx.impd.client.openExec('box', ['sh'], { tty: true, session: 'main' });
+
+  await exec.started;
+
+  await ctx.impd.client.sessions.kill({ name: 'box', session: 'main' });
+  await ctx.impd.client.imps.stop({ name: 'box' });
+
+  expect(ctx.runs[0]?.closed.aborted).toBeTrue();
+});
+
+test('it drops what no tap read of a logged session after 5 s, so a late tap learns of the gap', async () => {
+  jest.useFakeTimers();
+
+  onTestFinished(() => {
+    jest.useRealTimers();
+  });
+
+  const sessions = createGuestSessions({
+    imp: 'box',
+    handler: (run) => {
+      run.stdout.write(new Uint8Array(300_000));
+
+      return { code: 0 };
+    },
+    readBootId: () => 'boot-1',
+    allocatePid: () => 101,
+    reportError: () => {},
+  });
+
+  const viewer = new Socket();
+  const tap = new Socket();
+
+  const sent: Uint8Array[] = [];
+
+  spyOn(viewer, 'write').mockReturnValue(true);
+
+  spyOn(tap, 'write').mockImplementation((bytes) => {
+    sent.push(new Uint8Array(Buffer.from(bytes)));
+
+    return true;
+  });
+
+  sessions.open(
+    viewer,
+    create(RequestSchema, { op: 'exec', session: 'main', argv: ['sh'], tty: true, log: true }),
+  );
+
+  viewer.destroy();
+
+  await once(viewer, 'close');
+
+  jest.advanceTimersByTime(5000);
+  sessions.open(tap, create(RequestSchema, { op: 'session.tap', session: 'main' }));
+
+  const [first] = buildFrameDecoder().push(Buffer.concat(sent));
+
+  invariant(first?.type === FRAME_TYPES.started);
+
+  const started = decodeMessageFrame(StartedSchema, first);
+
+  expect(started.output).toMatchObject({ bufferStart: 37_856, end: 300_000 });
+});
+
+test('it keeps the exit for the next attach when the client leaves as the program ends', async () => {
+  const leave = Promise.withResolvers<void>();
+
+  const sessions = createGuestSessions({
+    imp: 'box',
+    handler: async () => {
+      await leave.promise;
+
+      return { code: 6 };
+    },
+    readBootId: () => 'boot-1',
+    allocatePid: () => 101,
+    reportError: () => {},
+  });
+
+  const viewer = new Socket();
+
+  spyOn(viewer, 'write').mockReturnValue(true);
+
+  sessions.open(
+    viewer,
+    create(RequestSchema, { op: 'exec', session: 'main', argv: ['sh'], tty: true }),
+  );
+
+  // the socket takes no more, and the guest hears of its close only later
+  viewer.end();
+  leave.resolve();
+
+  await waitFor(() => {
+    expect(sessions.list()).toMatchObject([{ name: 'main', state: 'exited', exit: { code: 6 } }]);
   });
 });

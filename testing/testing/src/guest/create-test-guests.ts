@@ -1,4 +1,3 @@
-import { rmSync } from 'node:fs';
 import type { Socket } from 'node:net';
 import {
   ActivitySchema,
@@ -267,9 +266,6 @@ export function createTestGuests(
       }
 
       guest.vm.readBootId = vm.readBootId;
-
-      // the socket file of a VM that ended may still be there
-      rmSync(vm.vsockSocket, { force: true });
 
       guest.server = await startStubAgent(vm.vsockSocket, createAgent(guest, imp), { stack });
     },

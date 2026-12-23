@@ -1,4 +1,5 @@
 import { expect } from 'bun:test';
+import { randomUUID } from 'node:crypto';
 import type { ExecHandle, ImpClient } from '@impz/client';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
@@ -18,6 +19,9 @@ const RING_BYTES = 256 * 1024;
 
 // a program that lets its terminal echo nothing and change no line end, so its output is exact
 const RAW = 'stty -echo -opost';
+
+// a program that prints its terminal's size each time the size changes
+const SIZE_PROGRAM = `${RAW}; trap 'stty size' WINCH; echo ready; while :; do sleep 0.05; done`;
 
 // How the guest agent runs named sessions, as a client of impd sees it. The same cases run on a real
 // VM and on the stand-in guest, so the stand-in can't behave as no agent does.
@@ -75,14 +79,24 @@ export const GUEST_SESSION_CONTRACT: readonly GuestContractCase[] = [
   {
     title: 'keeps the exit of a session that nobody watched for the next attach',
     check: async (guest) => {
-      const exec = await openSession(guest, `${RAW}; read go; printf late; exit 6`);
+      const flag = `/tmp/go-${randomUUID()}`;
+
+      const exec = await openSession(
+        guest,
+        `${RAW}; while [ ! -e ${flag} ]; do sleep 0.05; done; rm ${flag}; printf late; exit 6`,
+      );
 
       await exec.started;
 
-      // the program ends once nobody watches it, so the line goes in just before the client leaves
-      await exec.write('go\n');
-
       exec.close();
+
+      await waitFor(async () => {
+        const listed = await guest.client.sessions.list({ name: guest.name });
+
+        expect(listed[0]).toMatchObject({ state: 'running', attached: false });
+      });
+
+      await guest.client.run(guest.name, ['touch', flag]);
 
       await waitFor(
         async () => {
@@ -117,7 +131,7 @@ export const GUEST_SESSION_CONTRACT: readonly GuestContractCase[] = [
 
       const resumed = await attach.started;
 
-      await waitForOutput(attach, '6789');
+      await readExactly(attach, '6789');
 
       expect(resumed).toMatchObject({
         created: false,
@@ -147,7 +161,7 @@ export const GUEST_SESSION_CONTRACT: readonly GuestContractCase[] = [
 
       const start = 300_003 - RING_BYTES;
 
-      await waitForOutput(attach, `${'x'.repeat(RING_BYTES - 3)}END`);
+      await readExactly(attach, `${'x'.repeat(RING_BYTES - 3)}END`);
 
       expect(resumed).toMatchObject({
         bufferStart: start,
@@ -231,25 +245,41 @@ export const GUEST_SESSION_CONTRACT: readonly GuestContractCase[] = [
   {
     title: 'redraws a program for a client that attaches, at that client’s size',
     check: async (guest) => {
-      const exec = await openSession(
-        guest,
-        `${RAW}; trap 'stty size' WINCH; echo ready; while :; do sleep 0.05; done`,
-      );
+      const exec = await openSession(guest, SIZE_PROGRAM);
 
       await waitForOutput(exec, 'ready\n');
 
-      const wide = await guest.client.openAttach(guest.name, 'work', { cols: 100, rows: 30 });
+      const attach = await guest.client.openAttach(guest.name, 'work', { cols: 100, rows: 30 });
 
-      await waitForOutput(wide, '30 100\n');
+      await waitForOutput(attach, '30 100\n');
 
-      const same = await guest.client.openAttach(guest.name, 'work', { cols: 100, rows: 30 });
+      const listed = await guest.client.sessions.list({ name: guest.name });
 
-      // the replay holds the first redraw, and the attach adds another
-      await waitForOutput(same, /30 100\n[^]*30 100\n/u);
+      expect(listed[0]).toMatchObject({ cols: 100, rows: 30 });
+    },
+  },
+  {
+    title: 'redraws a program for a client that attaches at the size it has',
+    check: async (guest) => {
+      const exec = await openSession(guest, SIZE_PROGRAM);
 
-      same.resize(90, 20);
+      await waitForOutput(exec, 'ready\n');
 
-      await waitForOutput(same, '20 90\n');
+      const attach = await guest.client.openAttach(guest.name, 'work', { cols: 80, rows: 24 });
+
+      await waitForOutput(attach, '24 80\n');
+    },
+  },
+  {
+    title: 'gives a program the new size when its client’s terminal changes',
+    check: async (guest) => {
+      const exec = await openSession(guest, SIZE_PROGRAM);
+
+      await waitForOutput(exec, 'ready\n');
+
+      exec.resize(90, 20);
+
+      await waitForOutput(exec, '20 90\n');
 
       const listed = await guest.client.sessions.list({ name: guest.name });
 
@@ -341,11 +371,11 @@ export const GUEST_SESSION_CONTRACT: readonly GuestContractCase[] = [
 
       await attach.write('after\n');
 
-      await waitForOutput(attach, 'before after\n');
+      await readExactly(attach, 'before after\n');
 
       expect(woken).toMatchObject({
         pid: started.pid,
-        output: { bootId: before.bootId, resume: { kind: 'exact' } },
+        output: { bootId: before.bootId, coldBoots: before.coldBoots, resume: { kind: 'exact' } },
       });
     },
   },
@@ -368,6 +398,14 @@ export const GUEST_SESSION_CONTRACT: readonly GuestContractCase[] = [
       });
 
       await expect(attach.started).rejects.not.toHaveProperty('data.previous');
+
+      const restarted = await openSession(guest, 'exec sleep 60');
+      const fresh = await readOffsets(restarted);
+
+      expect(fresh.coldBoots).toMatchObject([
+        { bootId: fresh.bootId, cause: 'start' },
+        { bootId: before.bootId, cause: 'start' },
+      ]);
     },
   },
   {
@@ -413,19 +451,20 @@ function openSession(guest: ContractGuest, script: string): Promise<ExecHandle> 
   return guest.client.openExec(guest.name, ['sh', '-c', script], { tty: true, session: 'work' });
 }
 
-// Reads until the output so far ends as asked, or holds the pattern. A read that never gets there
-// ends with the test's own time limit.
-async function waitForOutput(exec: ExecHandle, wanted: string | RegExp): Promise<void> {
+// Reads until the output so far ends as asked. A read that never gets there ends with the test's own
+// time limit.
+async function waitForOutput(exec: ExecHandle, wanted: string): Promise<void> {
+  await readUntil(exec, (text) => text.endsWith(wanted));
+}
+
+async function readUntil(exec: ExecHandle, isThere: (text: string) => boolean): Promise<string> {
   const decoder = new TextDecoder();
 
   const reader = exec.stdout.getReader();
   let text = '';
 
-  const isThere = (): boolean =>
-    typeof wanted === 'string' ? text.endsWith(wanted) : wanted.test(text);
-
   try {
-    while (!isThere()) {
+    while (!isThere(text)) {
       const chunk = await reader.read();
 
       if (chunk.done) {
@@ -437,6 +476,8 @@ async function waitForOutput(exec: ExecHandle, wanted: string | RegExp): Promise
   } finally {
     reader.releaseLock();
   }
+
+  return text;
 }
 
 async function readOffsets(exec: ExecHandle) {
@@ -449,4 +490,13 @@ async function readOffsets(exec: ExecHandle) {
 
 function readWhole(exec: ExecHandle): Promise<string> {
   return new Response(exec.stdout).text();
+}
+
+// Reads as many bytes as asked for, which have to be all the session sends up to there.
+async function readExactly(exec: ExecHandle, wanted: string): Promise<void> {
+  const text = await readUntil(exec, (read) => read.length >= wanted.length);
+
+  // a long output would print in full, so the test compares its length first
+  expect(text).toHaveLength(wanted.length);
+  expect(text === wanted).toBeTrue();
 }

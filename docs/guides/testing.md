@@ -70,8 +70,11 @@ there when the test needs a real one. Read the command from `run.argv`, `run.env
 - If you don't pass `guest.exec`, each command fails with an error that asks for it.
 - To play a program in a terminal session, answer the command as usual, and read the session's name
   from `run.session`. Your client can detach, attach again, resume from an offset and read a log,
-  and a sleep and a wake keep the session. There `run.closed` aborts only when the session is
-  killed, or when its imp stops, restores or is deleted.
+  and a sleep and a wake keep the session. In a session, `run.closed` aborts only when the session
+  is killed, or when its imp stops, restores or is deleted. If you stop an imp that sleeps,
+  `run.closed` aborts at the imp's next start, or on `impd.stop()`.
+- Don't expect a sleep to freeze your handler. Your client sees at the wake what the handler wrote,
+  and any exit it returned, while the imp slept.
 
 ## Add images
 

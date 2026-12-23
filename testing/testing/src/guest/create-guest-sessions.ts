@@ -13,24 +13,19 @@ import {
   encodeFrame,
   encodeMessageFrame,
 } from '@impz/agent-protocol';
-import type {
-  AgentFrame,
-  ErrorSchema,
-  PreviousSchema,
-  Request,
-  SessionInfoSchema,
-} from '@impz/agent-protocol';
+import type { AgentFrame, ErrorSchema, Request, SessionInfoSchema } from '@impz/agent-protocol';
 import invariant from 'tiny-invariant';
 import type { TestExecHandler, TestExecSize } from '../types';
+import { buildSessionInfo } from './build-session-info';
 import { createOutputRing } from './create-output-ring';
-import type { OutputRing } from './create-output-ring';
+import { createSessionRecords } from './create-session-records';
 import { placeResume } from './place-resume';
 import type { OutputPlace } from './place-resume';
 import { readTerminalSize } from './read-terminal-size';
 import { startGuestProcess } from './start-guest-process';
-import type { GuestExit, GuestProcess } from './start-guest-process';
-
-type PreviousInit = MessageInitShape<typeof PreviousSchema>;
+import type { GuestExit } from './start-guest-process';
+import type { Session } from './types';
+import { writeFrame } from './write-frame';
 
 export interface GuestSessionsOptions {
   readonly imp: string;
@@ -55,30 +50,6 @@ export interface GuestSessions {
   readonly clear: () => void;
 }
 
-interface Session {
-  readonly name: string;
-  readonly argv: readonly string[];
-  readonly pid: number;
-  readonly generation: string;
-  readonly bootId: string;
-  readonly isLogged: boolean;
-  readonly dropSysAdmin: boolean;
-  readonly startedUnixMs: number;
-  readonly ring: OutputRing;
-  readonly process: GuestProcess;
-  readonly taps: Set<Socket>;
-
-  // the offset that a tap has read up to
-  tapped: number;
-  size: TestExecSize;
-  viewer: Socket | null;
-  exit: GuestExit | null;
-  killTimer: ReturnType<typeof setTimeout> | null;
-
-  // the exit of a logged program whose output no tap has read yet
-  heldExit: { readonly exit: GuestExit; readonly timer: ReturnType<typeof setTimeout> } | null;
-}
-
 // the limits of agent/internal/feature/session: ring.go's ringSize, manager.go's MaxSessions,
 // NamePattern and killGrace
 const RING_BYTES = 256 * 1024;
@@ -86,22 +57,28 @@ const MAX_SESSIONS = 16;
 const NAME_PATTERN = /^[a-z0-9][a-z0-9-]{0,31}$/u;
 const KILL_GRACE_MS = 2000;
 
-// session.go's tapWait and readSize
+// session.go's tapWait
 const TAP_WAIT_MS = 5000;
-const READ_BYTES = 32 * 1024;
 const SIGHUP = 1;
 const SIGKILL = 9;
 
-// The agent's named sessions, after agent/internal/feature/session. A real agent makes the program of
-// a logged session wait while more of its output than the ring holds is untapped. The handler here
-// can't be made to wait, so the ring keeps those bytes past its size, and the program's exit waits.
+// The agent's named sessions, after agent/internal/feature/session. A real agent holds back a logged
+// program whose output no tap reads. No handler can be held back, so for that long the ring keeps
+// its bytes past the limit, and its exit waits.
 export function createGuestSessions(options: Readonly<GuestSessionsOptions>): GuestSessions {
   const sessions = new Map<string, Session>();
-  const previous = new Map<string, PreviousInit>();
+
+  const records = createSessionRecords(MAX_SESSIONS);
+
   const attached = new Set<Socket>();
 
+  // every session whose program runs, a killed one that is no longer listed among them
+  const running = new Set<Session>();
+
+  const state = { nextSeq: 0 };
+
   const sendNoSession = (socket: Socket, name: string): void => {
-    const last = previous.get(name);
+    const last = records.read(name);
 
     sendError(socket, {
       code: 'NO_SESSION',
@@ -110,24 +87,16 @@ export function createGuestSessions(options: Readonly<GuestSessionsOptions>): Gu
     });
   };
 
-  // a session's record stays under its name, for the last few names that ended
-  const recordEnd = (session: Session, exit: GuestExit): void => {
-    previous.delete(session.name);
-
-    previous.set(session.name, {
-      executionGeneration: session.generation,
-      end: session.ring.end(),
-      exit,
-    });
-
-    const [oldest] = previous.keys();
-
-    if (previous.size > MAX_SESSIONS && oldest !== undefined) {
-      previous.delete(oldest);
-    }
-  };
-
   const isListed = (session: Session): boolean => sessions.get(session.name) === session;
+
+  // a client has the exit, so the session goes, and a newer one of its name stays
+  const retire = (session: Session, exit: GuestExit): void => {
+    if (isListed(session)) {
+      sessions.delete(session.name);
+    }
+
+    records.write(session, exit);
+  };
 
   const finish = (session: Session, exit: GuestExit): void => {
     if (session.exit !== null) {
@@ -135,6 +104,8 @@ export function createGuestSessions(options: Readonly<GuestSessionsOptions>): Gu
     }
 
     session.exit = exit;
+
+    running.delete(session);
 
     clearTimers(session);
 
@@ -152,31 +123,30 @@ export function createGuestSessions(options: Readonly<GuestSessionsOptions>): Gu
     session.viewer = null;
 
     // an exit nobody saw stays with the session for the next attach, unless it was killed
-    if (viewer !== null) {
-      writeFrame(viewer, frame);
-
-      sessions.delete(session.name);
-
-      recordEnd(session, exit);
+    if (viewer !== null && writeFrame(viewer, frame)) {
+      retire(session, exit);
     } else if (!isListed(session)) {
-      recordEnd(session, exit);
+      records.write(session, exit);
+    }
+  };
+
+  const endTapWait = (session: Session): void => {
+    session.tapTimer = null;
+    session.isTapless = true;
+
+    trimRing(session);
+
+    if (session.heldExit !== null) {
+      finish(session, session.heldExit);
     }
   };
 
   const finishOnceTapped = (session: Session, exit: GuestExit): void => {
-    const untapped = session.isLogged ? session.ring.end() - session.tapped : 0;
-
-    if (untapped + READ_BYTES <= RING_BYTES) {
+    if (isHeldForTap(session)) {
+      session.heldExit = exit;
+    } else {
       finish(session, exit);
-
-      return;
     }
-
-    const timer = setTimeout(() => {
-      finish(session, exit);
-    }, TAP_WAIT_MS);
-
-    session.heldExit = { exit, timer };
   };
 
   const writeOutput = (session: Session, bytes: Uint8Array): void => {
@@ -196,13 +166,19 @@ export function createGuestSessions(options: Readonly<GuestSessionsOptions>): Gu
       session.tapped = session.ring.end();
     }
 
-    const keptOffset = session.isLogged ? session.tapped : session.ring.end();
+    trimRing(session);
 
-    session.ring.trim(keptOffset);
+    if (isHeldForTap(session)) {
+      session.tapTimer ??= setTimeout(() => {
+        endTapWait(session);
+      }, TAP_WAIT_MS);
+    }
   };
 
   const startSession = (name: string, request: Request, handler: TestExecHandler): Session => {
     const held: { session: Session | null } = { session: null };
+
+    state.nextSeq += 1;
 
     const requireHeld = (): Session => {
       invariant(held.session !== null, 'the handler runs once its session exists');
@@ -212,6 +188,7 @@ export function createGuestSessions(options: Readonly<GuestSessionsOptions>): Gu
 
     const session: Session = {
       name,
+      seq: state.nextSeq,
       argv: [...request.argv],
       pid: options.allocatePid(),
       generation: randomBytes(16).toString('hex'),
@@ -245,34 +222,17 @@ export function createGuestSessions(options: Readonly<GuestSessionsOptions>): Gu
       viewer: null,
       exit: null,
       killTimer: null,
+      tapTimer: null,
+      isTapless: false,
       heldExit: null,
     };
 
     held.session = session;
 
     sessions.set(name, session);
+    running.add(session);
 
     return session;
-  };
-
-  // SIGWINCH reaches a program only for a new size, so an attach of the same size first gives it
-  // one row less, as session.go's redraw does
-  const redraw = (session: Session, request: Request): void => {
-    const cols = request.cols ?? 0;
-    const rows = request.rows ?? 0;
-
-    if (cols === 0 || rows === 0 || session.exit !== null) {
-      return;
-    }
-
-    if (cols === session.size.cols && rows === session.size.rows && rows > 1) {
-      session.process.resize({ cols, rows: rows - 1 });
-      session.process.resize({ cols, rows });
-
-      return;
-    }
-
-    resizeSession(session, { cols, rows });
   };
 
   const openViewer = (
@@ -289,7 +249,7 @@ export function createGuestSessions(options: Readonly<GuestSessionsOptions>): Gu
       return;
     }
 
-    const last = previous.get(session.name);
+    const last = records.read(session.name);
 
     session.viewer?.end(
       encodeMessageFrame(FRAME_TYPES.detached, DetachedSchema, { reason: 'taken_over' }),
@@ -311,11 +271,9 @@ export function createGuestSessions(options: Readonly<GuestSessionsOptions>): Gu
     });
 
     if (session.exit !== null) {
-      writeFrame(socket, encodeMessageFrame(FRAME_TYPES.exit, ExitSchema, session.exit));
-
-      sessions.delete(session.name);
-
-      recordEnd(session, session.exit);
+      if (writeFrame(socket, encodeMessageFrame(FRAME_TYPES.exit, ExitSchema, session.exit))) {
+        retire(session, session.exit);
+      }
 
       return;
     }
@@ -378,7 +336,7 @@ export function createGuestSessions(options: Readonly<GuestSessionsOptions>): Gu
     }
 
     if (found !== undefined && found.exit !== null) {
-      recordEnd(found, found.exit);
+      records.write(found, found.exit);
     }
 
     openViewer(socket, startSession(name, request, options.handler), request, true);
@@ -405,8 +363,10 @@ export function createGuestSessions(options: Readonly<GuestSessionsOptions>): Gu
     sendStart(socket, session, { created: false, output: place });
 
     session.tapped = session.ring.end();
+    session.isTapless = false;
 
-    session.ring.trim(session.tapped);
+    clearTapTimer(session);
+    trimRing(session);
 
     if (session.exit !== null) {
       writeFrame(socket, encodeMessageFrame(FRAME_TYPES.exit, ExitSchema, session.exit));
@@ -421,7 +381,7 @@ export function createGuestSessions(options: Readonly<GuestSessionsOptions>): Gu
     });
 
     if (session.heldExit !== null) {
-      finish(session, session.heldExit.exit);
+      finish(session, session.heldExit);
     }
   };
 
@@ -429,9 +389,9 @@ export function createGuestSessions(options: Readonly<GuestSessionsOptions>): Gu
     sessions.delete(session.name);
 
     if (session.exit !== null) {
-      recordEnd(session, session.exit);
+      records.write(session, session.exit);
     } else if (session.heldExit !== null) {
-      finish(session, session.heldExit.exit);
+      finish(session, session.heldExit);
     } else if (session.process.signal(SIGHUP)) {
       session.killTimer = setTimeout(() => {
         finish(session, buildSignalExit(SIGKILL));
@@ -495,15 +455,16 @@ export function createGuestSessions(options: Readonly<GuestSessionsOptions>): Gu
     list: () =>
       [...sessions.values()]
         .toSorted((left, right) => (left.name < right.name ? -1 : 1))
-        .map((session) => buildInfo(session)),
+        .map((session) => buildSessionInfo(session)),
     countAttached: () => attached.size,
     clear: () => {
-      const running = [...sessions.values()];
+      const ended = [...running];
 
       sessions.clear();
-      previous.clear();
+      records.clear();
+      running.clear();
 
-      for (const session of running) {
+      for (const session of ended) {
         clearTimers(session);
 
         session.process.end();
@@ -523,25 +484,32 @@ function clearTimers(session: Session): void {
     clearTimeout(session.killTimer);
   }
 
-  if (session.heldExit !== null) {
-    clearTimeout(session.heldExit.timer);
-  }
+  clearTapTimer(session);
 }
 
-function writeFrame(socket: Socket, frame: Uint8Array): void {
-  if (socket.writable) {
-    socket.write(frame);
+function clearTapTimer(session: Session): void {
+  if (session.tapTimer !== null) {
+    clearTimeout(session.tapTimer);
   }
+
+  session.tapTimer = null;
 }
 
-function resizeSession(session: Session, size: TestExecSize): void {
-  if (size.cols === session.size.cols && size.rows === session.size.rows) {
-    return;
-  }
+function trimRing(session: Session): void {
+  const keptOffset = isHeldForTap(session) ? session.tapped : session.ring.end();
 
-  session.size = size;
+  session.ring.trim(keptOffset);
+}
 
-  session.process.resize(size);
+// session.go's readSize
+const READ_BYTES = 32 * 1024;
+
+function isHeldForTap(session: Session): boolean {
+  return (
+    session.isLogged &&
+    !session.isTapless &&
+    session.ring.end() - session.tapped + READ_BYTES > RING_BYTES
+  );
 }
 
 function sendStart(
@@ -566,6 +534,36 @@ function sendStart(
   }
 }
 
+// SIGWINCH reaches a program only for a new size, so an attach of the same size first gives it one
+// row less, as session.go's redraw does
+function redraw(session: Session, request: Request): void {
+  const cols = request.cols ?? 0;
+  const rows = request.rows ?? 0;
+
+  if (cols === 0 || rows === 0 || session.exit !== null) {
+    return;
+  }
+
+  if (cols === session.size.cols && rows === session.size.rows && rows > 1) {
+    session.process.resize({ cols, rows: rows - 1 });
+    session.process.resize({ cols, rows });
+
+    return;
+  }
+
+  resizeSession(session, { cols, rows });
+}
+
+function resizeSession(session: Session, size: TestExecSize): void {
+  if (size.cols === session.size.cols && size.rows === session.size.rows) {
+    return;
+  }
+
+  session.size = size;
+
+  session.process.resize(size);
+}
+
 function pickSize(request: Request): Partial<TestExecSize> {
   const cols = request.cols ?? 0;
   const rows = request.rows ?? 0;
@@ -575,22 +573,4 @@ function pickSize(request: Request): Partial<TestExecSize> {
 
 function buildSignalExit(signal: number): GuestExit {
   return { code: 128 + signal, signal };
-}
-
-function buildInfo(session: Session): MessageInitShape<typeof SessionInfoSchema> {
-  return {
-    name: session.name,
-    pid: session.pid,
-    argv: [...session.argv],
-    state: session.exit === null ? 'running' : 'exited',
-    attached: session.viewer !== null,
-    cols: session.size.cols,
-    rows: session.size.rows,
-    startedUnixMs: session.startedUnixMs,
-    ...(session.exit !== null && { exit: session.exit }),
-    executionGeneration: session.generation,
-    bootId: session.bootId,
-    end: session.ring.end(),
-    ...(session.isLogged && { log: true }),
-  };
 }
