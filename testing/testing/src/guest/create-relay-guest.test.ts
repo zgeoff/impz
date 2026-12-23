@@ -285,9 +285,9 @@ test('it keeps a socket path with the forward that took it over when the first f
 
   stream.write('ping');
 
-  const [answer] = await once(stream, 'data');
+  const received: unknown[] = await once(stream, 'data');
 
-  expect(String(answer)).toBe('pong');
+  expect(String(received[0])).toBe('pong');
 });
 
 test('it refuses a forward at a socket path with no name', async () => {
