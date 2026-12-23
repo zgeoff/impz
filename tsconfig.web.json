@@ -6,5 +6,6 @@
   },
   // the dashboard's tests reach the daemon's shell scripts, which it imports as text
   "include": ["apps/dashboard", "services/daemon/src/shell-script.d.ts"],
-  "exclude": ["**/dist"]
+  // git ignores build output
+  "exclude": ["apps/dashboard/dist"]
 }

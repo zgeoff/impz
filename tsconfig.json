@@ -7,8 +7,8 @@
     "types": ["bun", "@zgeoff/bun-test-extended"]
   },
   // a wildcard skips a dot-named folder or file
-  "include": ["**/*", ".claude/hooks/*.ts", ".oxfmtrc.test.ts"],
-  // tsconfig.web.json checks the dashboard, which is browser code; the Pulumi SDK is generated and
-  // fails the strict options
-  "exclude": ["**/dist", "tmp", "apps/dashboard", "apps/pulumi/sdk"]
+  "include": ["**/*", ".claude/hooks/**/*.ts", ".oxfmtrc.test.ts"],
+  // git ignores the build output; tsconfig.web.json checks the dashboard, which is browser code; the
+  // Pulumi SDK is generated and fails the strict options
+  "exclude": ["build", "dist", "adapters/client/dist", "apps/dashboard", "apps/pulumi/sdk"]
 }
