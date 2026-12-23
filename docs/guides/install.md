@@ -140,7 +140,7 @@ these steps as root from the archive's top directory.
 2. For a standalone binary or a guest artifact, download `SHA256SUMS` and the asset from the same
    release. From the download directory on Linux, run `sha256sum -c --ignore-missing SHA256SUMS` and
    look for `OK` beside the asset. Verify provenance against the release workflow. This example
-   checks the x86-64 Linux CLI.
+   checks the x86-64 Linux CLI. For a release before 9.0.0, leave out `--signer-workflow`.
 
    ```sh
    gh attestation verify impz-linux-x64 -R zgeoff/impz \
@@ -149,21 +149,32 @@ these steps as root from the archive's top directory.
 
 ## Connect from the CLI
 
-1. Install the CLI on your arm64 or x86-64 Linux or macOS workstation. Run either command.
+1. Install the CLI on your arm64 or x86-64 Linux or macOS workstation. In the command below, set
+   `IMP_INSTALL_VERSION` to the release your host runs. It starts as the release in the
+   [bootstrap steps](#bootstrap-a-server).
+
+   <!-- x-release-please-start-version -->
 
    ```sh
-   curl -fsSL https://raw.githubusercontent.com/zgeoff/impz/main/install.sh | sh
+   curl -fsSL https://raw.githubusercontent.com/zgeoff/impz/main/install.sh | IMP_INSTALL_VERSION=9.0.0-rc.7 sh
    ```
+
+   <!-- x-release-please-end -->
+
+   If your host runs the latest full release, you can use Homebrew. The tap has no release
+   candidates.
 
    ```sh
    brew install zgeoff/tap/impz
    ```
 
+   Always keep the CLI and the host on the same major version. A major release can change the API,
+   and a CLI of another major version can hide why a call failed.
+
    The script checks the release checksum before installing. If you have `gh` installed and are
-   logged in, the script also checks provenance. If the release lacks `SHA256SUMS`, set
-   `IMP_INSTALL_VERSION` to a published version with checksums. Run `impz --version` to check the
-   install. If your shell cannot find the binary installed by the script, add `$HOME/.local/bin` to
-   `PATH`.
+   logged in, the script also checks provenance. Run `impz --version`, and check that it prints your
+   host's release. If your shell cannot find the binary installed by the script, add
+   `$HOME/.local/bin` to `PATH`.
 
 2. Choose the API address. On a server joined to your tailnet, use its tailnet name and port `7070`,
    or the [configured HTTPS API address](./https.md). For a local-only server, connect on the server

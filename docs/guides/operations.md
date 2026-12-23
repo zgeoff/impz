@@ -47,7 +47,9 @@ to replace the container.
    path that the script prints. Delete the copy from the host's `db-copies` directory once you no
    longer need to roll back. If the host is running the target image under Podman, the script
    updates the deployment files without a restart.
-4. Check the boot status in `impz info` and the notes in `impz ls` before waking imps. A cold boot
+4. After an upgrade to a new major version, install the
+   [CLI of the host's release](./install.md#connect-from-the-cli).
+5. Check the boot status in `impz info` and the notes in `impz ls` before waking imps. A cold boot
    loses the processes and temporary files that lived in memory. To load a new guest kernel or agent
    into an outdated imp, use `impz stop <name>` followed by `impz start <name>`. See
    [sleep and wake](../architecture/guests/lifecycle.md#sleep-and-wake).
