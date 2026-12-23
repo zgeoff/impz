@@ -1,6 +1,7 @@
 export { buildStubImpdReleaseFetch } from './surface/build-stub-impd-release-fetch';
 export type { StubImpdReleaseOptions } from './surface/build-stub-impd-release-fetch';
 export { startStubImpdRelease } from './surface/start-stub-impd-release';
+export { generateEd25519Key } from '../surface/ssh/load-or-create-host-key';
 export { createStubDockerCli } from './imps/create-stub-docker-cli';
 export type { StubDockerCliOptions, StubDockerImage } from './imps/create-stub-docker-cli';
 export { createMoveHosts, createUbuntuImage } from './imp-ops/create-move-hosts';

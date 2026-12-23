@@ -13,11 +13,12 @@ import { startStubAgent } from '@impz/testing/stand-in/vm/start-stub-agent';
 import type { StubAgentHandler } from '@impz/testing/stand-in/vm/start-stub-agent';
 import invariant from 'tiny-invariant';
 import { match } from 'ts-pattern';
-import type { TestExecHandler, TestGuest } from '../types';
+import type { TestDialHandler, TestExecHandler, TestGuest } from '../types';
 import { createGuestSessions } from './create-guest-sessions';
 import type { GuestSessions } from './create-guest-sessions';
 import { createRelayGuest } from './create-relay-guest';
 import type { RelayGuest } from './create-relay-guest';
+import { startGuestDial } from './start-guest-dial';
 import { startGuestExec } from './start-guest-exec';
 import type { GuestExec } from './start-guest-exec';
 
@@ -36,6 +37,7 @@ export interface TestGuestsOptions {
   // the name of the imp that takes a guest; null for a VM that takes none, such as a builder
   readonly readImpName: (impId: string) => Promise<string | null>;
   readonly exec?: TestExecHandler | undefined;
+  readonly dial?: TestDialHandler | undefined;
   readonly readAgentVersion: () => string;
 }
 
@@ -199,6 +201,11 @@ export function createTestGuests(
         })
         .with('session.attach', 'session.kill', 'session.tap', () => {
           openSession(guest, socket, request);
+        })
+        .with('dial', () => {
+          const dial = startGuestDial({ socket, request, imp, handler: options.dial });
+
+          guest.readers.set(socket, dial.readFrame);
         })
         .with('ping', () => {
           socket.end(

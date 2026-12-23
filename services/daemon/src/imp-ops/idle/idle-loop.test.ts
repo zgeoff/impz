@@ -1,6 +1,12 @@
 import { expect, onTestFinished, test } from 'bun:test';
+import { PassThrough } from 'node:stream';
+import { openForwardTunnel, openReverseForward } from '@impz/client';
+import type { ReverseRelay } from '@impz/client';
 import { buildStubAnswerQueue } from '@impz/shared/test-utils/build-stub-answer-queue';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
+import { TEST_TOKEN } from '@impz/testing/test-token';
+import { waitFor } from '@zgeoff/testing';
+import invariant from 'tiny-invariant';
 import { createForwardedPeers } from '../../network/proxy/forwarded-peers';
 import { startWakeProxy } from '../../network/proxy/wake-proxy';
 import { createImage } from '../../platform/db/create-image';
@@ -19,7 +25,12 @@ async function setupTest() {
 
   onTestFinished(() => stack.disposeAsync());
 
-  const harness = await startTestImpd(stack, { frozenClockMs: Date.UTC(2026, 0, 1) });
+  const harness = await startTestImpd(stack, {
+    frozenClockMs: Date.UTC(2026, 0, 1),
+
+    // each server in an imp sends back what it reads
+    guest: { dial: () => new PassThrough() },
+  });
 
   // assigned, not spread: a spread reads the harness's parts once
   return Object.assign(harness, { stack });
@@ -283,4 +294,102 @@ test('it moves the last request time while a proxied WebSocket stays open with n
     state: 'running',
     lastRequestAt: new Date(ctx.now()),
   });
+});
+
+test('it keeps an imp awake while a tunnel to it is open, and sleeps it after', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+  await ctx.impd.imps.createImp({ name: 'dev' });
+
+  const opened = Promise.withResolvers<void>();
+
+  const tunnel = openForwardTunnel({
+    baseUrl: ctx.url,
+    token: TEST_TOKEN,
+    name: 'dev',
+    port: 8080,
+    connect: (url, headers) => new WebSocket(url, { headers: { ...headers } }),
+    onOpened: opened.resolve,
+    onData: () => {},
+    onEof: () => {},
+    onEnd: () => {},
+  });
+
+  await opened.promise;
+
+  ctx.advance(30 * 60_000);
+
+  await ctx.impd.idle.runCheck();
+
+  const held = await readImpByName(ctx.db, 'dev');
+
+  tunnel.close();
+
+  const left = await waitFor(async () => {
+    ctx.advance(30 * 60_000);
+
+    await ctx.impd.idle.runCheck();
+
+    const imp = await readImpByName(ctx.db, 'dev');
+
+    invariant(imp?.state === 'sleeping');
+
+    return imp;
+  });
+
+  expect(held?.state).toBe('running');
+  expect(left.state).toBe('sleeping');
+});
+
+test('it keeps an imp awake while a relay of a reverse forward is open, and not for its listener', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+  await ctx.impd.imps.createImp({ name: 'dev' });
+
+  const guest = await ctx.startGuest('dev');
+
+  const relays: ReverseRelay[] = [];
+
+  const forward = openReverseForward({
+    baseUrl: ctx.url,
+    token: TEST_TOKEN,
+    name: 'dev',
+    guest: { network: 'tcp', port: 4000 },
+    connect: (url, headers) => new WebSocket(url, { headers: { ...headers } }),
+    onConnection: (accept) => {
+      relays.push(accept({ onData: () => {}, onEof: () => {}, onClose: () => {} }));
+    },
+  });
+
+  onTestFinished(forward.stop);
+
+  await forward.listening;
+
+  const stream = await guest.connect(4000);
+
+  ctx.advance(30 * 60_000);
+
+  await ctx.impd.idle.runCheck();
+
+  const held = await readImpByName(ctx.db, 'dev');
+
+  stream.destroy();
+
+  const left = await waitFor(async () => {
+    ctx.advance(30 * 60_000);
+
+    await ctx.impd.idle.runCheck();
+
+    const imp = await readImpByName(ctx.db, 'dev');
+
+    invariant(imp?.state === 'sleeping');
+
+    return imp;
+  });
+
+  expect(relays).toHaveLength(1);
+  expect(held?.state).toBe('running');
+  expect(left.state).toBe('sleeping');
 });

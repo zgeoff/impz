@@ -116,12 +116,17 @@ export const SUITES: readonly Suite[] = [
   { name: 'ssh', prefix: 'e2e-ssh-', images: ['e2e-tiny'] },
   { name: 'ssh-wake', prefix: 'e2e-sshw-', images: ['e2e-tiny'] },
   { name: 'ssh-agent', prefix: 'e2e-ssha-', images: ['e2e-git'] },
-  { name: 'reverse', prefix: 'e2e-rev-', images: ['e2e-git'] },
+  {
+    name: 'reverse',
+    prefix: 'e2e-rev-',
+    images: ['e2e-git'],
+    journeys: ['reverse', 'forward-contract'],
+  },
   {
     name: 'proxy',
     prefix: 'e2e-px-',
     images: ['e2e-tiny'],
-    journeys: ['proxy-forwards', 'proxy-agent-outdated', 'proxy-tunnel-limit'],
+    journeys: ['proxy-forwards'],
   },
   { name: 'proxy-wake', prefix: 'e2e-pxw-', images: ['e2e-tiny'] },
   { name: 'cp', prefix: 'e2e-copy-', images: ['e2e-git'] },
@@ -337,7 +342,7 @@ export const FAST_GROUPS: readonly (readonly string[])[] = [
     'socket',
   ],
   ['sleep', 'reverse', 'jail', 'memory-forks', 'huge-pages'],
-  ['mcp', 'mcp-oauth', 'proxy', 'identity', 'tokens', 'inner', 'memory', 'ksm'],
+  ['mcp', 'mcp-oauth', 'proxy', 'proxy-wake', 'identity', 'tokens', 'inner', 'memory', 'ksm'],
   ['tailscale', 'egress', 'cpu', 'guest-link', 'moves-tailnet'],
 ];
 

@@ -22,7 +22,20 @@ export interface TestImpdOptions {
 export interface TestGuestOptions {
   // runs each exec, and the program of each session; with none, an exec fails
   readonly exec?: TestExecHandler;
+
+  // plays the servers in the imp; with none, a connection to any port or socket is refused
+  readonly dial?: TestDialHandler;
 }
+
+// a connection to a server in the imp, by its port on the imp's loopback or by its Unix socket
+export interface TestDial {
+  readonly imp: string;
+  readonly port: number | null;
+  readonly path: string | null;
+}
+
+// Gives the server's side of the connection. An error it throws refuses the connection.
+export type TestDialHandler = (dial: TestDial) => Duplex | Promise<Duplex>;
 
 export interface TestExecSize {
   readonly cols: number;
@@ -187,6 +200,6 @@ export interface StubImage {
 }
 
 export interface TestGuest {
-  // a process in the imp that dials a reverse forward's guest port
-  readonly connect: (port: number) => Promise<Duplex>;
+  // a process in the imp that connects to a reverse forward, by its guest port or its socket's path
+  readonly connect: (target: number | string) => Promise<Duplex>;
 }
