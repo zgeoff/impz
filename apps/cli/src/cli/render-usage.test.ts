@@ -341,7 +341,7 @@ test('it pins the help of every command in the tree', async () => {
     'impz events',
     'impz op',
     'impz op list',
-    'impz op show',
+    'impz op get',
     'impz op wait',
     'impz op cancel',
     'impz identity',

@@ -24,8 +24,8 @@ const listCommand = defineCommand({
     }),
 });
 
-const showCommand = defineCommand({
-  name: 'show',
+const getCommand = defineCommand({
+  name: 'get',
   description: 'Show one operation, its steps and why it failed',
   args: { operation: operationArg, json: jsonArg },
   run: (ctx) =>
@@ -70,7 +70,7 @@ export const opCommand = defineGroup({
   description: 'Follow the work that impd does after a command returns',
   subCommands: {
     list: listCommand,
-    show: showCommand,
+    get: getCommand,
     wait: waitCommand,
     cancel: cancelCommand,
   },

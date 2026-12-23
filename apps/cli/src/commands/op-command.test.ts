@@ -85,7 +85,7 @@ test('#show prints an operation and its steps', async () => {
 
   await waitForOperation(ctx.client, operation.id);
 
-  const result = await runCLIInProcess({ args: ['op', 'show', operation.id], env: ctx.env });
+  const result = await runCLIInProcess({ args: ['op', 'get', operation.id], env: ctx.env });
 
   expect(result).toMatchObject({ stderr: '', code: 0 });
 
