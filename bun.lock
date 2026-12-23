@@ -37,7 +37,7 @@
     },
     "adapters/client": {
       "name": "@impz/client",
-      "version": "9.0.0-rc.5",
+      "version": "9.0.0-rc.6",
       "dependencies": {
         "@orpc/client": "catalog:",
         "@orpc/contract": "catalog:",
@@ -83,7 +83,7 @@
     },
     "apps/cli": {
       "name": "@impz/cli",
-      "version": "9.0.0-rc.5",
+      "version": "9.0.0-rc.6",
       "bin": {
         "impz": "src/main.ts",
       },
@@ -147,7 +147,7 @@
     },
     "apps/pulumi": {
       "name": "@impz/pulumi",
-      "version": "9.0.0-rc.5",
+      "version": "9.0.0-rc.6",
       "dependencies": {
         "@impz/api": "workspace:*",
         "@impz/client": "workspace:*",
@@ -179,7 +179,7 @@
     },
     "libs/api": {
       "name": "@impz/api",
-      "version": "9.0.0-rc.5",
+      "version": "9.0.0-rc.6",
       "dependencies": {
         "@orpc/client": "catalog:",
         "@orpc/contract": "catalog:",
@@ -273,7 +273,7 @@
     },
     "services/daemon": {
       "name": "@impz/daemon",
-      "version": "9.0.0-rc.5",
+      "version": "9.0.0-rc.6",
       "dependencies": {
         "@bufbuild/protobuf": "catalog:",
         "@impz/agent-protocol": "workspace:*",
@@ -354,7 +354,7 @@
     },
     "testing/testing": {
       "name": "@impz/testing",
-      "version": "9.0.0-rc.5",
+      "version": "9.0.0-rc.6",
       "dependencies": {
         "@impz/client": "workspace:*",
       },
@@ -2126,9 +2126,6 @@
     "@zgeoff/kysely-bun-sqlite/@zgeoff/std": ["@zgeoff/std@0.8.2", "", {}, "sha512-3GwQndxinmtbsNq8VWFFYSgtcYgBtg5PjPUNw9XyZXFqpyulndaxYaGrHr36VCN92l0NtbxDDzcnCTpflDYKFQ=="],
 
     "@zgeoff/mcp-auth/@zgeoff/kysely-bun-sqlite": ["@zgeoff/kysely-bun-sqlite@0.5.7", "", { "dependencies": { "@zgeoff/std": "0.8.5" }, "peerDependencies": { "kysely": ">=0.29.5 <0.30.0" } }, "sha512-sdr97rvhOxE/+1hwibltn25KiAQ6AaM0V/F6QsiGfsPdKzUva+2WPSW2Fb10IqHQe72ReqEU16510uuvtBp6jA=="],
-
-    "@zgeoff/mcp-auth/@zgeoff/std": ["@zgeoff/std@0.8.5", "", {}, "sha512-neBJvzBWDlvOgajtOhZAkYQDJlYT3UmNdvHQ7sOkR95uuXFgCsxcgKg3xkJPuyM9Asksmm9rSfCSbS2U2meEYA=="],
-
 
     "@zgeoff/mcp-auth/type-fest": ["type-fest@6.0.3", "", { "dependencies": { "tagged-tag": "^1.0.0" } }, "sha512-MOJXegkac3h+sWdVb6VY/ACclsa71z3BprNpedGV8ljIzYCo+LRWgyIkWhidKNoiNJOb6kUds1pNCyzQ2p6hJQ=="],
 
