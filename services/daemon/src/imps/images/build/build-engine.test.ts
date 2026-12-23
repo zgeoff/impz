@@ -247,7 +247,7 @@ test('#loadFrontend pulls the frontend the engine lacks', async () => {
   ]);
 
   expect(logs).toStrictEqual([
-    'INFO impd.image pulled the Dockerfile frontend docker/dockerfile:1.29@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183',
+    'INFO impd.image pulled the Dockerfile frontend mirror.gcr.io/docker/dockerfile:1.29@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183',
   ]);
 });
 

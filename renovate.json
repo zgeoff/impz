@@ -25,6 +25,12 @@
       "overridePackageName": "ubuntu"
     },
     {
+      "description": "Look up host/Dockerfile's Dockerfile frontend on Docker Hub, though its syntax line pulls from mirror.gcr.io, for the release date minimumReleaseAge needs. The line keeps the mirror name, because Renovate writes it from depName.",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["mirror.gcr.io/docker/dockerfile"],
+      "overridePackageName": "docker/dockerfile"
+    },
+    {
       "description": "Hold the kernel-builder stage of host/Dockerfile on Ubuntu 22.04. Its gcc 11 is the compiler kernel/config-base records, its apt sources name jammy, and a new compiler changes the guest kernel's bytes.",
       "matchFileNames": ["host/Dockerfile"],
       "matchDepNames": ["ubuntu"],

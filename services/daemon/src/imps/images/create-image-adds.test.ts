@@ -1330,7 +1330,7 @@ test('it seeds the default image at first start through a builder', async () => 
 
   const image = config.build.image;
 
-  expect(seeded?.ref).toBe('ubuntu:24.04');
+  expect(seeded?.ref).toBe('mirror.gcr.io/library/ubuntu:24.04');
 
   expect(ctx.ociFetch.readCalls()).toStrictEqual([
     `config ${image}`,
@@ -1382,7 +1382,7 @@ test('it seeds the default image at the next start once the builder image has la
 
   const seeded = await readImageByName(ctx.db, 'ubuntu');
 
-  expect(seeded?.ref).toBe('ubuntu:24.04');
+  expect(seeded?.ref).toBe('mirror.gcr.io/library/ubuntu:24.04');
   expect(ctx.ociFetch.readCalls()).toStrictEqual([]);
 });
 
