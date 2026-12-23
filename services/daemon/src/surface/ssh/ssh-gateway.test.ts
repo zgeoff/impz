@@ -1333,7 +1333,7 @@ test('it leaves the size of a pty with no size to the agent', async () => {
 
 // ssh2's client fails the exec on a refused env request, so a refused name is
 // tested end to end, where OpenSSH ignores the refusal as it should.
-test('it passes LANG and LC_* to the program’s env', async () => {
+test('it passes LANG and LC_* to the program’s env, and nothing else of the client’s', async () => {
   const ctx = await setupTest();
 
   const imp = buildMockImpRecord();
@@ -1355,12 +1355,15 @@ test('it passes LANG and LC_* to the program’s env', async () => {
   });
 
   const opened = await openSshChannel((done) => {
-    client.exec('env', { env: { LANG: 'C.UTF-8', LC_ALL: 'C' } }, done);
+    client.exec('env', { env: { LANG: 'C.UTF-8', LC_ALL: 'C', DEPLOY_KEY: 'laptop-only' } }, done);
   });
 
   await opened.result;
 
-  expect(ctx.ssh.execs[0]?.request.env).toIncludeAllMembers(['LANG=C.UTF-8', 'LC_ALL=C']);
+  const env = ctx.ssh.execs[0]?.request.env;
+
+  expect(env).toIncludeAllMembers(['LANG=C.UTF-8', 'LC_ALL=C']);
+  expect(env).not.toContainEqual(expect.stringMatching(/^DEPLOY_KEY=/v));
 });
 
 test('it runs sftp as the agent on the system drive', async () => {
@@ -3155,6 +3158,35 @@ test('it refuses ssh -R on a bind address other than the loopback', async () => 
   await expect(forward).rejects.toThrowWithMessage(Error, 'Unable to bind to 10.0.0.5:8000');
 
   expect(ctx.ssh.listeners).toStrictEqual([]);
+});
+
+test('it refuses ssh -R at once when the guest cannot listen on the port', async () => {
+  const ctx = await setupTest();
+
+  const imp = buildMockImpRecord();
+  const key = generateEd25519Key();
+
+  ctx.ssh.putImp(imp);
+
+  writeFileSync(ctx.keysPath, `${key.public}\n`, { mode: 0o600 });
+
+  ctx.ssh.stub.listenError = new AgentError(
+    'LISTEN_FAILED',
+    'port 80 needs root in the imp; pick a port above 1023',
+  );
+
+  const client = await openSshClient({
+    host: '127.0.0.1',
+    port: ctx.gateway.port,
+    username: imp.name,
+    privateKey: key.private,
+  });
+
+  const forward = sendSshRequest<[number]>((done) => {
+    client.forwardIn('', 80, done);
+  });
+
+  await expect(forward).rejects.toThrowWithMessage(Error, 'Unable to bind to :80');
 });
 
 test.each([

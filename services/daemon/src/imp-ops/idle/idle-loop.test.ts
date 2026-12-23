@@ -393,3 +393,56 @@ test('it keeps an imp awake while a relay of a reverse forward is open, and not 
   expect(held?.state).toBe('running');
   expect(left.state).toBe('sleeping');
 });
+
+test('it sleeps an idle imp once its proxied WebSocket has closed', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const upstream = startStubHeaderEcho(ctx.stack);
+
+  const proxy = startWakeProxy({
+    config: ctx.config,
+    db: ctx.db,
+    imps: ctx.impd.imps,
+    peers: createForwardedPeers(Date.now),
+    ports: { proxy: 0, slot: () => 0 },
+  });
+
+  ctx.stack.defer(() => proxy.stop());
+
+  const imp = await seedLoopbackImp(
+    { db: ctx.db, imps: ctx.impd.imps },
+    { name: 'web', httpPort: upstream.port },
+  );
+
+  await proxy.syncListeners();
+
+  const socket = new WebSocket(`ws://127.0.0.1:${String(proxy.readImpPort(imp.id))}/`);
+
+  await new Promise((resolve) => {
+    socket.addEventListener('open', resolve);
+  });
+
+  const idle = createIdleLoop({
+    config: { ...ctx.config, idleTimeoutS: 60 },
+    db: ctx.db,
+    imps: ctx.impd.imps,
+    now: ctx.now,
+    host: buildStubHostResources(),
+  });
+
+  socket.close();
+
+  await waitFor(() => {
+    expect(ctx.impd.imps.tracker.count(imp.id, 'proxy')).toBe(0);
+  });
+
+  ctx.advance(30 * 60_000);
+
+  await idle.runCheck();
+
+  const checked = await readImpByName(ctx.db, 'web');
+
+  expect(checked?.state).toBe('sleeping');
+});

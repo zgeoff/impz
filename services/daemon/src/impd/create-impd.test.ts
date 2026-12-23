@@ -2251,6 +2251,52 @@ test('it times the audit entry of an SSH login on the clock it was given', async
   expect(login.durationMs).toBe(0);
 });
 
+test('it keeps an imp awake under a quiet SSH connection, and sleeps it once the client leaves', async () => {
+  const ports = claimFreePorts(1, { cleanup: 'manual' });
+
+  onTestFinished(ports.release);
+
+  const ctx = await setupTest({
+    env: { IMP_SSH_PORT: String(ports.take()), IMP_IDLE_TIMEOUT_S: '60' },
+    frozenClockMs: Date.UTC(2026, 0, 1),
+  });
+
+  await ctx.createTestImage('ubuntu');
+
+  const imp = await ctx.imps.createImp({ name: 'dev' });
+
+  const key = generateEd25519Key();
+
+  await writeFile(join(ctx.dataDir, 'ssh', 'authorized_keys'), `${key.public}\n`, { mode: 0o600 });
+
+  const client = await openSshClient({
+    host: '127.0.0.1',
+    port: ctx.config.sshPort ?? 0,
+    username: 'dev',
+    privateKey: key.private,
+  });
+
+  ctx.advance(120_000);
+
+  await ctx.impd.idle.runCheck();
+
+  const whileOpen = await readImpByName(ctx.db, 'dev');
+
+  client.end();
+
+  await waitFor(() => {
+    expect(ctx.imps.tracker.count(imp.id, 'ssh')).toBe(0);
+  });
+
+  ctx.advance(120_000);
+
+  await ctx.impd.idle.runCheck();
+
+  const afterClose = await readImpByName(ctx.db, 'dev');
+
+  expect([whileOpen?.state, afterClose?.state]).toStrictEqual(['running', 'sleeping']);
+});
+
 test('it treats a service token as expired once the clock passes its expiry', async () => {
   const ports = claimFreePorts(1, { cleanup: 'manual' });
 
