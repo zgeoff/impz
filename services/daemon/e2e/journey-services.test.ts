@@ -108,10 +108,6 @@ test('it runs an added service through logs, a restart, a sleep, a reboot and a 
     }
   });
 
-  follow.kill();
-
-  await follow.exited;
-
   const all = await runImp('logs', name);
 
   expect(logs).toContain(': GET /');
@@ -138,6 +134,23 @@ test('it runs an added service through logs, a restart, a sleep, a reboot and a 
   expect(asleepState).toBe('sleeping');
   expect(woken).toBe('hello from a service');
   expect(awake[0]?.pid).toBe(restartedPid);
+
+  // the sleep cut the follow's connection, and the wake gives it a new one
+  const afterWake = `/after-wake-${String(Date.now())}`;
+
+  await sendProxyRequest(name, afterWake);
+
+  await waitFor('the follow to print the request after the wake', () => {
+    if (!followed.read().includes(`: GET ${afterWake}`)) {
+      throw new Error(`printed so far: ${JSON.stringify(followed.read())}`);
+    }
+  });
+
+  follow.kill();
+
+  await follow.exited;
+
+  expect(followed.read().split(`: GET ${afterWake}`)).toHaveLength(2);
 
   await runImp('stop', name);
   await runImp('start', name);

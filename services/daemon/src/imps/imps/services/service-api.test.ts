@@ -724,7 +724,7 @@ test('it sends a keepalive comment every 5 s through a silent follow', async () 
   expect(keepalives).toSatisfyAll((frame: string) => frame === ': ');
 });
 
-test('it leaves a sleeping imp asleep when a follow looks again after 5 s', async () => {
+test('it leaves the imp asleep when a follow that a sleep cut looks again after 5 s', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('base');
@@ -733,13 +733,14 @@ test('it leaves a sleeping imp asleep when a follow looks again after 5 s', asyn
 
   const imp = await ctx.client.imps.create({ name: 'dev' });
 
-  await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
+  const agent = await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
     knowsServices: true,
     stack: ctx.stack,
   });
 
   await ctx.client.services.add({ name: 'dev', service: { name: 'web', argv: ['httpd'] } });
-  await ctx.client.imps.sleep({ name: 'dev' });
+
+  agent.writeLog('web', 'one\n');
 
   const timers = createFakeClock();
 
@@ -764,7 +765,21 @@ test('it leaves a sleeping imp asleep when a follow looks again after 5 s', asyn
     await stream.return?.();
   });
 
-  const first = await stream.next();
+  const one = await stream.next();
+
+  await ctx.client.imps.sleep({ name: 'dev' });
+
+  const cut = stream.next();
+
+  agent.stopFollows();
+
+  await waitFor(() => {
+    expect(timers.countPending()).toBe(1);
+  });
+
+  fireNextTimer(timers);
+
+  const sleeping = await cut;
 
   const waiting = stream.next();
 
@@ -787,7 +802,8 @@ test('it leaves a sleeping imp asleep when a follow looks again after 5 s', asyn
 
   await waiting;
 
-  expect(first.value).toStrictEqual({ type: 'sleeping', state: 'sleeping' });
+  expect(one.value).toStrictEqual({ type: 'log', service: 'web', text: 'one\n' });
+  expect(sleeping.value).toStrictEqual({ type: 'sleeping', state: 'sleeping' });
   expect(recheckMs).toBe(5000);
   expect(after.state).toBe('sleeping');
   expect(ctx.fake.wakes).toStrictEqual([]);

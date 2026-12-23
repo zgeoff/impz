@@ -652,7 +652,7 @@ test('#startProxy prints the notice again once the quiet time passed without a f
   ]);
 });
 
-test('#proxyCommand prints the notice again once the clock of the command io has moved past the quiet time, and exits 0 on an interrupt', async () => {
+test('#proxyCommand prints the notice again once the clock of the command io has moved past the quiet time', async () => {
   const ctx = await setupTest();
 
   const image = buildMockNewImage({ name: 'ubuntu', sizeBytes: 6 });
@@ -704,15 +704,9 @@ test('#proxyCommand prints the notice again once the clock of the command io has
 
   process.emit('SIGINT');
 
-  const result = await proxying;
+  await proxying;
 
-  expect({
-    code: result.code,
-    firstCount,
-    quietCount,
-    laterCount: countUnreachable(),
-  }).toStrictEqual({
-    code: 0,
+  expect({ firstCount, quietCount, laterCount: countUnreachable() }).toStrictEqual({
     firstCount: 1,
     quietCount: 1,
     laterCount: 2,

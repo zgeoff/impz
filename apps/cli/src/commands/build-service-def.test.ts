@@ -392,7 +392,7 @@ test('#serviceCommand restarts a service, which lists with a new process', async
 
   const imp = await ctx.client.imps.create({ name: 'box' });
 
-  const agent = await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
+  await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
     knowsServices: true,
     stack: ctx.stack,
   });
@@ -406,12 +406,15 @@ test('#serviceCommand restarts a service, which lists with a new process', async
   const after = await ctx.client.services.list({ name: 'box' });
 
   expect(result).toStrictEqual({ stdout: '', stderr: '', code: 0 });
-  expect(agent.requests.map((request) => request.op)).toContain('services.restart');
-  expect(after.services.map((service) => service.name)).toStrictEqual(['web']);
-  expect(after.services[0]?.pid).not.toBe(before.services[0]?.pid);
+
+  expect(before.services.map((service) => [service.name, service.pid])).toStrictEqual([
+    ['web', 40],
+  ]);
+
+  expect(after.services.map((service) => [service.name, service.pid])).toStrictEqual([['web', 41]]);
 });
 
-test('#serviceCommand removes a service, and says that a second remove finds none', async () => {
+test('#serviceCommand removes a service', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
@@ -430,11 +433,30 @@ test('#serviceCommand removes a service, and says that a second remove finds non
   await ctx.client.services.add({ name: 'box', service: { name: 'web', argv: ['httpd'] } });
 
   const removed = await runCLIInProcess({ args: ['service', 'rm', 'box', 'web'], env });
-  const again = await runCLIInProcess({ args: ['service', 'rm', 'box', 'web'], env });
 
   expect(removed).toStrictEqual({ stdout: '', stderr: '', code: 0 });
   expect(agent.services).toStrictEqual([]);
-  expect(again).toStrictEqual({ stdout: '', stderr: expect.toInclude('not found'), code: 1 });
+});
+
+test('#serviceCommand exits 1 and says so when it removes a service that the imp lacks', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  ctx.fake.agent.version = '0.10.0';
+
+  const imp = await ctx.client.imps.create({ name: 'box' });
+
+  await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
+    knowsServices: true,
+    stack: ctx.stack,
+  });
+
+  const env = { IMP_URL: ctx.url, IMP_TOKEN: ctx.rootToken };
+
+  const result = await runCLIInProcess({ args: ['service', 'rm', 'box', 'web'], env });
+
+  expect(result).toStrictEqual({ stdout: '', stderr: expect.toInclude('not found'), code: 1 });
 });
 
 test('#logsCommand prints the log of the service it is given as it is', async () => {
@@ -486,11 +508,11 @@ test('#logsCommand puts the name of its service before each line when it is give
 
   const result = await runCLIInProcess({ args: ['logs', 'box'], env });
 
-  expect(result.stdout.split('\n').toSorted()).toStrictEqual([
-    '',
-    'api | listening',
-    'web | GET /',
-  ]);
+  expect({ ...result, stdout: result.stdout.split('\n').toSorted() }).toStrictEqual({
+    stdout: ['', 'api | listening', 'web | GET /'],
+    stderr: '',
+    code: 0,
+  });
 });
 
 test('#logsCommand follows a log across a sleep without a wake, and prints each new line once', async () => {
