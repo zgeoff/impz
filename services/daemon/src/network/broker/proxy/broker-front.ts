@@ -506,6 +506,15 @@ function startRelay(client: Socket, upstream: Socket, rest: Uint8Array): void {
   upstream.once('connect', () => {
     state.connected = true;
 
+    // the guest can leave before its close event says so, and since Bun 1.5 pipeline throws on a
+    // socket that has ended or closed, which here would end impd
+    if (!client.writable) {
+      client.destroy();
+      upstream.destroy();
+
+      return;
+    }
+
     client.write('HTTP/1.1 200 Connection Established\r\n\r\n');
 
     if (rest.length > 0) {

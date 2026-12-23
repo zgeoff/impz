@@ -1,8 +1,11 @@
 import { expect, mock, onTestFinished, test } from 'bun:test';
-import { createConnection } from 'node:net';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { createConnection, createServer } from 'node:net';
+import type { Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { EgressMode } from '@impz/api';
+import { waitFor } from '@zgeoff/testing';
 import { createFakeClock } from '@zgeoff/testing/clock';
 import { claimFreePorts } from '@zgeoff/testing/process';
 import { buildRangeMatcher } from '../../../host-net/net/build-range-matcher';
@@ -953,6 +956,177 @@ test('it closes a granted connection whose lease retires while its terminator op
   guest.write('CONNECT api.github.com:443 HTTP/1.1\r\n\r\n');
 
   await expect(guest.reply).resolves.toBe('');
+});
+
+test('it closes the connection to the terminator when the guest leaves while the terminator opens', async () => {
+  const ctx = setupTest();
+
+  const directory = await mkdtemp(join(tmpdir(), 'broker-front-'));
+
+  ctx.stack.defer(() => rm(directory, { recursive: true, force: true }));
+
+  const path = join(directory, 'terminator.sock');
+  const accepted = Promise.withResolvers<Socket>();
+  const relayClosed = Promise.withResolvers<string>();
+  const listening = Promise.withResolvers<void>();
+
+  const terminator = createServer((socket) => {
+    socket.resume();
+
+    socket.once('close', () => {
+      relayClosed.resolve('closed');
+    });
+  });
+
+  ctx.stack.defer(() => {
+    terminator.close();
+  });
+
+  terminator.listen(path, listening.resolve);
+
+  await listening.promise;
+
+  const front = await startBrokerFront(claimFreePorts(1).take(), {
+    now: Date.now,
+    ...createStubGuestNetwork({ subnet: '127.0.0.0/16' }).deps,
+    recordAudit: () => {},
+    readPeer: () =>
+      Promise.resolve({
+        id: 'imp-0',
+        name: 'dev',
+        project: null,
+        egress: { mode: 'open', allow: [] },
+      }),
+    isGranted: () => Promise.resolve(true),
+    openTerminator: async () => {
+      guest.close();
+
+      const socket = await accepted.promise;
+
+      await waitFor(() => {
+        expect(socket.closed).toBe(true);
+      });
+
+      return path;
+    },
+    resolveTunnelTarget: () => Promise.reject(new Error('no tunnel in this test')),
+  });
+
+  ctx.stack.defer(() => front.stop());
+  front.server.once('connection', accepted.resolve);
+
+  const guest = await startStubBrokerGuestSocket(ctx.stack, {
+    port: front.port,
+    address: '127.0.0.2',
+  });
+
+  guest.write('CONNECT api.github.com:443 HTTP/1.1\r\n\r\n');
+
+  await expect(relayClosed.promise).resolves.toBe('closed');
+});
+
+test('it closes the connection to the tunnel target when the guest is cut off as the target connects', async () => {
+  const ctx = setupTest();
+
+  const target = await startStubBrokerReplyTarget(ctx.stack, 'tunnel');
+
+  const relayClosed = Promise.withResolvers<string>();
+
+  const front = await startBrokerFront(claimFreePorts(1).take(), {
+    now: Date.now,
+    ...createStubGuestNetwork({ subnet: '127.0.0.0/16' }).deps,
+    recordAudit: () => {},
+    readPeer: () =>
+      Promise.resolve({
+        id: 'imp-0',
+        name: 'dev',
+        project: null,
+        egress: { mode: 'open', allow: [] },
+      }),
+    isGranted: () => Promise.resolve(false),
+    openTerminator: () => Promise.reject(new Error('no terminator in this test')),
+    resolveTunnelTarget: () => Promise.resolve('127.0.0.1'),
+    dialTunnel: (address) => {
+      const upstream = createConnection({ host: address, port: target.port });
+
+      upstream.once('connect', () => {
+        front.closeTunnels('imp-0', () => false);
+      });
+
+      upstream.once('close', () => {
+        relayClosed.resolve('closed');
+      });
+
+      return upstream;
+    },
+  });
+
+  ctx.stack.defer(() => front.stop());
+
+  const guest = await startStubBrokerGuestSocket(ctx.stack, {
+    port: front.port,
+    address: '127.0.0.2',
+  });
+
+  guest.write('CONNECT host.test:22 HTTP/1.1\r\n\r\n');
+
+  await expect(relayClosed.promise).resolves.toBe('closed');
+});
+
+test('it closes the connection to the tunnel target when the guest ends as the target connects', async () => {
+  const ctx = setupTest();
+
+  const target = await startStubBrokerReplyTarget(ctx.stack, 'tunnel');
+
+  const accepted = Promise.withResolvers<Socket>();
+  const relayClosed = Promise.withResolvers<string>();
+
+  const front = await startBrokerFront(claimFreePorts(1).take(), {
+    now: Date.now,
+    ...createStubGuestNetwork({ subnet: '127.0.0.0/16' }).deps,
+    recordAudit: () => {},
+    readPeer: () =>
+      Promise.resolve({
+        id: 'imp-0',
+        name: 'dev',
+        project: null,
+        egress: { mode: 'open', allow: [] },
+      }),
+    isGranted: () => Promise.resolve(false),
+    openTerminator: () => Promise.reject(new Error('no terminator in this test')),
+    resolveTunnelTarget: async () => {
+      guestSide.socket = await accepted.promise;
+
+      return '127.0.0.1';
+    },
+    dialTunnel: (address) => {
+      const upstream = createConnection({ host: address, port: target.port });
+
+      upstream.once('connect', () => {
+        guestSide.socket?.end();
+      });
+
+      upstream.once('close', () => {
+        relayClosed.resolve('closed');
+      });
+
+      return upstream;
+    },
+  });
+
+  const guestSide: { socket?: Socket } = {};
+
+  ctx.stack.defer(() => front.stop());
+  front.server.once('connection', accepted.resolve);
+
+  const guest = await startStubBrokerGuestSocket(ctx.stack, {
+    port: front.port,
+    address: '127.0.0.2',
+  });
+
+  guest.write('CONNECT host.test:22 HTTP/1.1\r\n\r\n');
+
+  await expect(relayClosed.promise).resolves.toBe('closed');
 });
 
 test('it opens the terminator of a granted host under the lease of its connection', async () => {

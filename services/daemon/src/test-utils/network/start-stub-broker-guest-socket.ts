@@ -43,5 +43,8 @@ export async function startStubBrokerGuestSocket(
     write: (text: string): void => {
       socket.write(text);
     },
+    close: (): void => {
+      socket.destroy();
+    },
   };
 }
