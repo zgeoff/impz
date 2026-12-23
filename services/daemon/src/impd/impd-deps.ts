@@ -129,9 +129,6 @@ export interface ImpdDeps {
   readonly buildUploadTimer?: StartTimer;
   readonly reconcilerTimer?: StartTimer;
   readonly proxyPorts?: { readonly proxy: number; readonly slot: (slot: number) => number };
-
-  // Elysia's own default is 30 s
-  readonly apiIdleTimeoutS?: number;
   readonly apiHostname?: string;
 }
 

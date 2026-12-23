@@ -1,4 +1,4 @@
-import { expect, onTestFinished, test } from 'bun:test';
+import { expect, onTestFinished, spyOn, test } from 'bun:test';
 import { createImpClient } from '@impz/client';
 import { readMcpAnswer } from '@impz/mcp/test-utils/read-mcp-answer';
 import { readImpEnv } from '@impz/shared/test-utils/read-imp-env';
@@ -20,7 +20,6 @@ import { startStubExecAgent } from '../../test-utils/vm/start-stub-exec-agent';
 
 interface SetupOptions {
   readonly tailscale: Pick<ReturnType<typeof buildStubTailscale>, 'run'>;
-  readonly idleTimeoutS?: number;
 }
 
 async function setupTest(options: SetupOptions) {
@@ -32,7 +31,6 @@ async function setupTest(options: SetupOptions) {
     env: readImpEnv(),
     boundaries: {
       whois: (address) => runWhois(address, options.tailscale.run),
-      ...(options.idleTimeoutS !== undefined && { apiIdleTimeoutS: options.idleTimeoutS }),
     },
   });
 
@@ -1093,8 +1091,8 @@ test('it answers a long JSON tool call through the wake proxy', async () => {
   });
 });
 
-test('it keeps a call answered as server-sent events open through the wake proxy past the idle timeout that ends an unprotected stream', async () => {
-  const ctx = await setupTest({ tailscale: buildStubTailscale(), idleTimeoutS: 1 });
+test('it lifts the server’s idle timeout from a call through the wake proxy before the tool answers', async () => {
+  const ctx = await setupTest({ tailscale: buildStubTailscale() });
 
   await ctx.createTestImage('ubuntu');
 
@@ -1141,6 +1139,11 @@ test('it keeps a call answered as server-sent events open through the wake proxy
 
   ctx.stack.defer(() => front.stop(true));
 
+  const server = ctx.impd.app.server;
+
+  invariant(server);
+
+  const timeout = spyOn(server, 'timeout');
   const via = `http://127.0.0.1:${String(front.port)}`;
 
   const opened = await fetch(`${via}/mcp`, {
@@ -1186,20 +1189,17 @@ test('it keeps a call answered as server-sent events open through the wake proxy
     invariant(guest.requests[0]);
   });
 
-  const control = await fetch(`${ctx.url}/rpc/events/stream`, {
-    method: 'POST',
-    headers: { authorization: `Bearer ${TEST_TOKEN}`, 'content-type': 'application/json' },
-    body: '{}',
-  });
-
-  const [expired] = await Promise.allSettled([control.text()]);
+  const lifted = timeout.mock.calls.map(([request, seconds]) => ({
+    session: request.headers.get('mcp-session-id'),
+    seconds,
+  }));
 
   done.resolve();
 
   const response = await call;
   const text = await response.text();
 
-  expect(expired).toMatchObject({ status: 'rejected', reason: { code: 'ECONNRESET' } });
+  expect(lifted).toContainEqual({ session, seconds: 0 });
   expect(response.headers.get('content-type')).toBe('text/event-stream');
 
   expect(
