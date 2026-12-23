@@ -562,7 +562,7 @@ test('it keeps the template through more failed clones than turn a key off', asy
   expect(ctx.fake.restores.map((restore) => restore.hostname)).toStrictEqual(['fifth']);
 });
 
-test('it ends the restored VM when the grow after the clone fails, and keeps the template', async () => {
+test('it ends the restored VM and removes the imp when the grow after the clone fails, and keeps the template', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
@@ -603,29 +603,8 @@ test('it ends the restored VM when the grow after the clone fails, and keeps the
 
   const key = buildTemplateKey(ctx.readIdentity(), { vcpus: 1, memoryMib: 256 });
 
-  invariant(second);
-  invariant(third);
-  invariant(fourth);
-
-  expect(second.error).toBe(
-    `ENOENT: no such file or directory, stat '${join(ctx.dataDir, 'imps', second.id, 'disk.ext4')}'`,
-  );
-
-  expect(third.error).toBe(
-    `ENOENT: no such file or directory, stat '${join(ctx.dataDir, 'imps', third.id, 'disk.ext4')}'`,
-  );
-
-  expect(fourth.error).toBe(
-    `ENOENT: no such file or directory, stat '${join(ctx.dataDir, 'imps', fourth.id, 'disk.ext4')}'`,
-  );
-
-  expect(ctx.fake.restorePlans.map((plan) => plan.impId)).toStrictEqual([
-    second.id,
-    third.id,
-    fourth.id,
-    expect.any(String),
-  ]);
-
+  expect([second, third, fourth]).toStrictEqual([undefined, undefined, undefined]);
+  expect(ctx.fake.restorePlans).toHaveLength(4);
   expect(ctx.fake.alive.size).toBe(aliveBefore + 1);
   expect(ctx.fake.boots.map((boot) => boot.hostname)).toStrictEqual(['first']);
 
@@ -635,13 +614,13 @@ test('it ends the restored VM when the grow after the clone fails, and keeps the
   expect(ctx.fake.restores.map((restore) => restore.hostname)).toStrictEqual(['fifth']);
 });
 
-test('it keeps the handle of a booting VM that will not stop when the disk grow failed too', async () => {
+test('it keeps the handle of a booting VM that will not stop when the disk grow failed too, after its removal could not stop it either', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
 
   ctx.disk.setCloneEmpty(true);
-  ctx.fake.queue('stop', 'fail');
+  ctx.fake.queue('stop', 'fail', 'fail');
 
   const creating = createReadyImp(ctx.client, { name: 'stuck', vcpus: 1, memoryMib: 256 });
 

@@ -2,16 +2,19 @@ import { formatHostLabel } from '@impz/api';
 import { readOperation } from '@impz/durable';
 import invariant from 'tiny-invariant';
 import { requireLeaseHolder } from '../identity/auth/require-lease-holder';
-import { toCreateParams } from '../imps/imps/create-operation';
+import { toCreateParams } from '../imps/imps/to-create-params';
 import { readImpById } from '../platform/db/list-imps';
 import type { ImpTarget } from '../platform/db/read-imp-by-target';
 import { toImpAttributes } from '../platform/db/to-imp-attributes';
+import { buildRetryConflictError } from '../platform/errors/build-retry-conflict-error';
 import { findForkAuthority } from '../platform/principal/find-fork-authority';
+import { parseOperationPrincipal } from '../platform/principal/parse-operation-principal';
 import { toImpOwner } from '../platform/principal/to-imp-owner';
 import type { Principal } from '../platform/principal/types';
 import type { CallerImps } from './build-caller-imps';
 import type { RpcImplementer } from './create-implementer';
 import type { RouterDeps } from './create-router';
+import { isOperationVisible } from './is-operation-visible';
 import type { ResolvedImps } from './require-call-access';
 import { requireNetworkScope } from './require-network-scope';
 import {
@@ -40,7 +43,7 @@ export function createImpRoutes(os: RpcImplementer, deps: ImpRouteDeps, views: C
         requireNetworkScope(principal);
       }
 
-      const operationId = await deps.creates.startCreate({
+      const started = await deps.creates.startCreate({
         params: toCreateParams(params),
         principal: principal.id,
         retryKey: retryKey ?? null,
@@ -68,12 +71,29 @@ export function createImpRoutes(os: RpcImplementer, deps: ImpRouteDeps, views: C
         },
       });
 
-      const operation = await readOperation(deps.db, operationId);
+      const operation = await readOperation(deps.db, started.operationId);
 
-      invariant(operation !== null, `operation ${operationId} went as soon as it was queued`);
+      invariant(
+        operation !== null,
+        `operation ${started.operationId} went as soon as it was queued`,
+      );
 
       const made =
         operation.targetId === null ? undefined : await readImpById(deps.db, operation.targetId);
+
+      if (started.isRetry) {
+        const live = await context.context.requireLive();
+
+        const sight = {
+          imp: made === undefined ? null : toImpAttributes(made),
+          startedBy: parseOperationPrincipal(operation.principal),
+        };
+
+        // the imp may have moved to where the caller cannot see it
+        if (!isOperationVisible(live.principal, sight, live.nowMs)) {
+          throw buildRetryConflictError(retryKey ?? '');
+        }
+      }
 
       context.context.auditDetail.imp = made ?? null;
 

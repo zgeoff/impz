@@ -91,7 +91,7 @@ their own lease details unless they have host-wide `manage`.
 
 To read an operation, a caller needs `read` on its imp, and to cancel it, `manage`. Once the imp is
 gone, show the operation only to a caller with host-wide `manage` and to the principal that started
-it. Return `NOT_FOUND` to anyone else.
+it, if that principal has a stable ID. Return `NOT_FOUND` to anyone else.
 
 ## Authority at the write
 

@@ -44,7 +44,10 @@ const waitCommand = defineCommand({
     runAction(ctx.extensions.impz, async (client) => {
       const io = ctx.extensions.impz.io;
 
-      const operation = await waitWithProgress(client, io, ctx.values.operation);
+      const operation = await waitWithProgress(client, io, {
+        id: ctx.values.operation,
+        host: ctx.extensions.impz.host,
+      });
 
       io.print(formatOutput(operation, ctx.values.json, formatOperation));
     }),

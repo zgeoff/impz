@@ -8,14 +8,21 @@ import { waitWithProgress } from './wait-with-progress';
 
 type CreateInput = Parameters<ImpClient['imps']['create']>[0];
 
+interface CreateRequest {
+  readonly input: CreateInput;
+
+  // the saved host that makes the imp, null for the default one
+  readonly host: string | null;
+}
+
 // Creates an imp and returns it once it runs.
 export async function createImp(
   client: Pick<ImpClient, 'imps' | 'operations'>,
   io: CommandIO,
-  input: CreateInput,
+  request: CreateRequest,
 ): Promise<Imp> {
-  const operation = await startCreate(client, { ...input, retryKey: randomUUID() });
-  const ended = await waitWithProgress(client, io, operation.id);
+  const operation = await startCreate(client, { ...request.input, retryKey: randomUUID() });
+  const ended = await waitWithProgress(client, io, { id: operation.id, host: request.host });
 
   invariant(ended.impId !== null, 'a create names its imp');
 

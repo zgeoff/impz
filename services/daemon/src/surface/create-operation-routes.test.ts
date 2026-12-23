@@ -188,3 +188,42 @@ test('#operations.wait returns the open operation after 60 s', async () => {
 
   expect([answer.state, answer.currentStep]).toStrictEqual(['running', 'disk']);
 });
+
+test('#imps.create refuses a retry once the caller can no longer read the imp', async () => {
+  const ctx = await setupTest();
+
+  const made = await ctx.client.tokens.create({
+    name: 'ci',
+    grants: [{ scope: 'manage', on: { projects: ['shop'] } }],
+  });
+
+  const caller = ctx.buildClient(made.secret);
+  const input = { name: 'web', project: 'shop', image: 'ubuntu', retryKey: 'orchard-1' };
+
+  const first = await caller.imps.create(input);
+
+  await waitForOperation(caller, first.id);
+
+  await ctx.client.imps.update({ name: 'shop/web', project: 'vault' });
+
+  const retried = caller.imps.create(input);
+
+  await expect(retried).rejects.toMatchObject({
+    code: 'CONFLICT',
+    data: { kind: 'operation', name: 'orchard-1' },
+  });
+
+  await expect(retried).rejects.not.toHaveProperty('message', expect.stringContaining(first.id));
+});
+
+test('#operations.cancel removes the imp of a create that has run no step yet', async () => {
+  const ctx = await setupTest();
+  const created = await ctx.client.imps.create({ name: 'dev' });
+  const cancelled = await ctx.client.operations.cancel({ id: created.id });
+  const [ended] = await Promise.allSettled([waitForOperation(ctx.client, created.id)]);
+  const imps = await ctx.client.imps.list();
+
+  expect(cancelled.cancelRequested).toBeTrue();
+  expect(ended).toMatchObject({ reason: { code: 'cancelled' } });
+  expect(imps).toStrictEqual([]);
+});

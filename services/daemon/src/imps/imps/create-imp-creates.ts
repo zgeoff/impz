@@ -5,7 +5,7 @@ import { getErrorMessage } from '@impz/shared';
 import { ignoreRejection } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
-import { ImpdError } from '../../platform/errors/impd-error';
+import { buildRetryConflictError } from '../../platform/errors/build-retry-conflict-error';
 import { formatOperationPrincipal } from '../../platform/principal/format-operation-principal';
 import { formatRetryKey } from '../../platform/principal/format-retry-key';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
@@ -30,10 +30,16 @@ interface CreateRequest {
   readonly readInput: () => Promise<CreateImpInput>;
 }
 
+interface StartedCreate {
+  readonly operationId: string;
+
+  // whether the retry key named an earlier create, which this call returns
+  readonly isRetry: boolean;
+}
+
 export interface ImpCreates {
-  // Returns the ID of the create's operation once the imp's row and the operation are stored, and
-  // goes on with the work. A retry returns the operation that its key already names.
-  readonly startCreate: (request: Readonly<CreateRequest>) => Promise<string>;
+  // Returns once the imp's row and the operation are stored, and goes on with the work
+  readonly startCreate: (request: Readonly<CreateRequest>) => Promise<StartedCreate>;
 
   // Goes on with each create that a restart cut. It returns once each holds its imp's lock.
   readonly resumeCreates: () => Promise<void>;
@@ -70,7 +76,7 @@ export function createImpCreates(parts: Readonly<ImpCreateParts>): ImpCreates {
     run: Pick<HeldCreate, 'startedAtMs' | 'isResumed'>,
   ): Promise<void> => {
     context.sessionLogs.admitImp(imp.id);
-    held.set(imp.id, { ...run, imp, hasDisk: false, timing: {} });
+    held.set(imp.id, { ...run, imp, hasDisk: false, isDiskBroken: false, timing: {} });
 
     try {
       await operations.findRunner().run(operationId);
@@ -82,7 +88,7 @@ export function createImpCreates(parts: Readonly<ImpCreateParts>): ImpCreates {
   const queueCreate = async (
     request: Readonly<CreateRequest>,
     retryKey: string | null,
-  ): Promise<string> => {
+  ): Promise<StartedCreate> => {
     const startedAtMs = performance.now();
 
     const input = await request.readInput();
@@ -101,6 +107,7 @@ export function createImpCreates(parts: Readonly<ImpCreateParts>): ImpCreates {
             targetId: imp.id,
             parentId: null,
             retryKey,
+            undoRecord: {},
             now: context.now(),
           },
           operations.ids,
@@ -137,7 +144,7 @@ export function createImpCreates(parts: Readonly<ImpCreateParts>): ImpCreates {
 
     ignoreRejection(runInBackground(), 'runInBackground handles the failure');
 
-    return started.promise;
+    return { operationId: await started.promise, isRetry: false };
   };
 
   const resumeCreate = async (operationId: string, impId: string): Promise<void> => {
@@ -169,11 +176,13 @@ export function createImpCreates(parts: Readonly<ImpCreateParts>): ImpCreates {
 
   return {
     startCreate: (request) => {
-      if (request.retryKey === null) {
+      const callerKey = request.retryKey;
+
+      if (callerKey === null) {
         return queueCreate(request, null);
       }
 
-      const retryKey = formatRetryKey(request.principal, request.retryKey);
+      const retryKey = formatRetryKey(request.principal, callerKey);
 
       return retries.runExclusive(retryKey, async () => {
         const outcome = await readRetryOutcome(context.db, {
@@ -185,14 +194,11 @@ export function createImpCreates(parts: Readonly<ImpCreateParts>): ImpCreates {
         });
 
         if (outcome?.kind === 'existing') {
-          return outcome.operationId;
+          return { operationId: outcome.operationId, isRetry: true };
         }
 
         if (outcome?.kind === 'conflict') {
-          throw new ImpdError('CONFLICT', {
-            message: `the retry key names operation ${outcome.operationId}, which was asked for with other input`,
-            data: { kind: 'operation', name: outcome.operationId },
-          });
+          throw buildRetryConflictError(callerKey);
         }
 
         return queueCreate(request, retryKey);

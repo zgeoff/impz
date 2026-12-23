@@ -44,12 +44,13 @@ the new state.
 
 impd answers a create as soon as the imp's row and the `imp.create` operation commit together. The
 operation then sets up the network, copies the image's disk and boots the guest, and holds the imp's
-lock throughout. If impd restarts during a create, it copies the disk again before the boot because
-the copy, or the guest that was booting, can have left a partial disk.
+lock throughout. If impd restarts before the guest has booted, it copies the disk again, because the
+copy can be partial and the interrupted boot can have written to it.
 
 When a create fails, impd removes the imp and everything it claimed. A failed boot leaves the imp in
-`error` instead, so a person can read why. impd still removes the imp if the boot was refused for
-RAM or the create was cancelled. The operation keeps the reason in every case.
+`error` instead, so a person can read why. impd still removes the imp if its disk could not grow to
+size, the boot was refused for RAM or the create was cancelled. The operation keeps the reason in
+every case.
 
 ## Sleep and wake
 

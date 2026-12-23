@@ -104,7 +104,7 @@ test('it refuses a retry key with other input and makes no second imp', async ()
 
   await expect(conflicting).rejects.toMatchObject({
     code: 'CONFLICT',
-    data: { kind: 'operation', name: first.id },
+    data: { kind: 'operation', name: 'orchard-1' },
   });
 
   await waitForOperation(ctx.client, first.id);

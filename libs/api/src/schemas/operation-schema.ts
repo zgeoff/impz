@@ -1,7 +1,7 @@
 import * as z from 'zod';
 import { PrincipalIdSchema } from './principal-id-schema';
 
-export const OperationStateSchema = z.enum([
+const OperationStateSchema = z.enum([
   'queued',
   'running',
   'succeeded',

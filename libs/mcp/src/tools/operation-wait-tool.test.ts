@@ -24,9 +24,14 @@ async function setupTest(options: Pick<TestImpdOptions, 'cloneDisk'> = {}) {
 
   return {
     client: impd.client,
+    fake: impd.fake,
     url: impd.url,
     timers,
-    callTool: async (name: string, args: Readonly<Record<string, unknown>>): Promise<unknown> => {
+    callTool: async (
+      name: string,
+      args: Readonly<Record<string, unknown>>,
+      guard = buildImpGuard({ all: true }),
+    ): Promise<unknown> => {
       const sent: unknown[] = [];
 
       await mcp.receive(
@@ -41,7 +46,7 @@ async function setupTest(options: Pick<TestImpdOptions, 'cloneDisk'> = {}) {
             sent.push(JSON.parse(message));
           },
           client: createImpClient({ url: impd.url, token: 'test-token' }),
-          guard: buildImpGuard({ all: true }),
+          guard,
           scope: 'manage',
         },
       );
@@ -92,6 +97,27 @@ test('it finishes the wait for a create that took over 50 seconds', async () => 
 
   expect(finished).toMatchObject({
     result: { content: [{ text: `Created dev (running).\n${imp.url}` }], isError: false },
+  });
+});
+
+test.each([
+  { outcome: 'ready', boot: 'ok' },
+  { outcome: 'failed', boot: 'fail' },
+] as const)('it refuses a $outcome imp that is outside the guard', async (row) => {
+  const ctx = await setupTest();
+
+  ctx.fake.queue('boot', row.boot);
+
+  const operation = await ctx.client.imps.create({ name: 'prod' });
+
+  const answer = await ctx.callTool(
+    'operation_wait',
+    { operation: operation.id },
+    buildImpGuard({ prefix: 'agent-' }),
+  );
+
+  expect(answer).toMatchObject({
+    result: { content: [{ text: expect.stringContaining('GUARD: ') }], isError: true },
   });
 });
 

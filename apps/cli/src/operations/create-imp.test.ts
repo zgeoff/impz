@@ -23,7 +23,11 @@ test('it makes one imp when the answer to its create is lost', async () => {
     fetch: makeLostAnswerFetch(box.sendRequest, '/rpc/imps/create', reset),
   });
 
-  const created = await createImp(client, readProcessIO(systemClock), { image: 'base' });
+  const created = await createImp(client, readProcessIO(systemClock), {
+    input: { image: 'base' },
+    host: null,
+  });
+
   const imps = await box.client.imps.list();
 
   expect(imps.map((imp) => [imp.id, imp.state])).toStrictEqual([[created.id, 'running']]);

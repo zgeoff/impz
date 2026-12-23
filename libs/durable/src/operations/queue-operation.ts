@@ -12,6 +12,10 @@ export interface OperationInput<TParams extends JsonValue> {
   readonly targetId: string | null;
   readonly parentId: string | null;
   readonly retryKey: string | null;
+
+  // What the caller's own transaction claims for the operation. The first step's undo gets it, even
+  // when the operation ends before that step starts.
+  readonly undoRecord?: JsonValue;
 }
 
 export interface QueueOutcome {
@@ -106,7 +110,10 @@ async function insertOperation<TParams extends JsonValue, TTrx>(
         ended_at: null,
         error_code: null,
         error_message: null,
-        undo_record: null,
+        undo_record:
+          position === 0 && input.undoRecord !== undefined
+            ? JSON.stringify(input.undoRecord)
+            : null,
         undone_at: null,
       })),
     )

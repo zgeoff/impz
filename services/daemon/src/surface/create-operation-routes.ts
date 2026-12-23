@@ -4,6 +4,7 @@ import type { Operation } from '@impz/durable';
 import { CREATE_KIND } from '../imps/imps/create-operation';
 import { readImpById } from '../platform/db/list-imps';
 import { toImpAttributes } from '../platform/db/to-imp-attributes';
+import { buildCredentialGoneError } from '../platform/errors/build-credential-gone-error';
 import { buildNotFoundError } from '../platform/errors/build-not-found-error';
 import { parseOperationPrincipal } from '../platform/principal/parse-operation-principal';
 import { requireAllowed } from '../platform/principal/require-allowed';
@@ -120,11 +121,15 @@ export function createOperationRoutes(os: RpcImplementer, deps: OperationRouteDe
         (operation) =>
           operation === null ||
           !isOpen(operation) ||
-          (revision !== undefined && operation.revision !== revision),
+          (revision !== undefined && operation.revision > revision),
         mergeSignals(context.signal, context.context.ends),
       );
 
       // the caller's access may have ended while the call waited
+      if (context.context.ends?.aborted === true) {
+        throw buildCredentialGoneError();
+      }
+
       const live = await context.context.requireLive();
       const seen = await readSeen(live.principal, id, live.nowMs);
 
@@ -137,14 +142,6 @@ export function createOperationRoutes(os: RpcImplementer, deps: OperationRouteDe
       const found = await readSeen(context.context.principal, id, context.context.nowMs);
 
       context.context.auditDetail.imp = found.imp;
-
-      // An operation that is cancelled before it starts runs no undo, which would leave its imp
-      // half made. Each one starts as soon as it is queued.
-      await waitUntil(
-        id,
-        (operation) => operation?.state !== 'queued',
-        mergeSignals(context.signal, context.context.ends),
-      );
 
       const live = await context.context.requireLive();
       const seen = await readSeen(live.principal, id, live.nowMs);

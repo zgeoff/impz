@@ -1,6 +1,5 @@
 import { defineOperation } from '@impz/durable';
 import type { JsonValue, OperationDefinition, StepContext, UndoContext } from '@impz/durable';
-import { toExactOptional } from '@zgeoff/std';
 import * as z from 'zod';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 
@@ -8,14 +7,9 @@ import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 export const CREATE_KIND = 'imp.create';
 
 // The create as its caller asked for it. A retry must match it, and the steps read the imp's row.
-const CreateParamsSchema = z.record(z.string(), z.json());
+export const CreateParamsSchema = z.record(z.string(), z.json());
 
 export type CreateParams = Record<string, JsonValue>;
-
-// a create's input as its operation keeps it, with no field that the caller left out
-export function toCreateParams(input: Readonly<Record<string, unknown>>): CreateParams {
-  return CreateParamsSchema.parse(toExactOptional(input));
-}
 
 export interface CreateSteps {
   readonly setupNetwork: (ctx: Readonly<StepContext<CreateParams>>) => Promise<undefined>;
@@ -27,7 +21,8 @@ export interface CreateSteps {
 export type CreateOperation = OperationDefinition<CreateParams, ImpTransaction>;
 
 // Each step can run again after a restart, because it reads from the imp's row how far the last run
-// came. The first step's undo removes the whole imp, so the steps after it need none.
+// came. The first step's undo removes the whole imp, so the steps after it need none. The create is
+// queued with that undo's record, because the imp's row commits before any step starts.
 export function defineCreateOperation(readSteps: () => CreateSteps): CreateOperation {
   return defineOperation<CreateParams, ImpTransaction>({
     kind: CREATE_KIND,
@@ -36,12 +31,7 @@ export function defineCreateOperation(readSteps: () => CreateSteps): CreateOpera
     steps: {
       network: {
         onRestart: 'rerun',
-        run: async (ctx) => {
-          // before the first claim, so a step that fails halfway is undone too
-          await ctx.writeUndo({});
-
-          return readSteps().setupNetwork(ctx);
-        },
+        run: (ctx) => readSteps().setupNetwork(ctx),
         undo: (ctx) => readSteps().removeUnfinished(ctx),
       },
       disk: {

@@ -25,6 +25,9 @@ export interface HeldCreate {
 
   // whether this process copied the disk
   hasDisk: boolean;
+
+  // whether the disk could not be grown to its size, so the imp has none that a person could use
+  isDiskBroken: boolean;
   readonly timing: { recordMs?: number; cloneMs?: number };
 }
 
@@ -101,7 +104,9 @@ export function createCreateSteps(deps: Readonly<CreateStepDeps>): CreateSteps {
     try {
       await deps.ops.startNewImpVm(imp, sizing, { isRefusalKept: false });
     } finally {
-      await Promise.allSettled([sizing]);
+      const [sized] = await Promise.allSettled([sizing]);
+
+      create.isDiskBroken = sized.status === 'rejected';
     }
 
     const ended = performance.now();
@@ -169,6 +174,7 @@ export function createCreateSteps(deps: Readonly<CreateStepDeps>): CreateSteps {
 
       if (
         imp.state === 'error' &&
+        !create.isDiskBroken &&
         operation?.ending !== 'cancelled' &&
         operation?.error?.code !== 'RAM_BUDGET_EXCEEDED'
       ) {

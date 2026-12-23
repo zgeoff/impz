@@ -24,6 +24,28 @@ test.each([
   expect(move).toStrictEqual({ kind: row.kind });
 });
 
+test('it starts a cancelled operation that was queued with something to undo', () => {
+  const cut = buildMockOperationStep({ name: 'cut', state: 'queued', hasUndoRecord: true });
+
+  const move = pickNextMove(
+    buildMockOperation({ state: 'queued', cancelRequested: true, steps: [cut] }),
+    new Set(['cut']),
+  );
+
+  expect(move).toStrictEqual({ kind: 'start' });
+});
+
+test('it picks the undo of a queued step that was queued with an undo record', () => {
+  const cut = buildMockOperationStep({ name: 'cut', state: 'queued', hasUndoRecord: true });
+
+  const move = pickNextMove(
+    buildMockOperation({ ending: 'cancelled', steps: [cut] }),
+    new Set(['cut']),
+  );
+
+  expect(move).toStrictEqual({ kind: 'undo-step', step: cut });
+});
+
 test('it picks the first step that has not succeeded', () => {
   const cut = buildMockOperationStep({ position: 1, name: 'cut' });
 
@@ -81,11 +103,7 @@ test.each([
   { label: 'a step with no undo', step: { state: 'succeeded' }, undoable: [] },
   { label: 'a step already undone', step: { state: 'succeeded', undoneAt: 1 }, undoable: ['cut'] },
   { label: 'a failed step with no undo record', step: { state: 'failed' }, undoable: ['cut'] },
-  {
-    label: 'a queued step',
-    step: { state: 'queued', hasUndoRecord: true, undoRecord: { step: 'cut' } },
-    undoable: ['cut'],
-  },
+  { label: 'a queued step', step: { state: 'queued' }, undoable: ['cut'] },
 ] as const)('it skips $label while an operation ends', (row) => {
   const operation = buildMockOperation({
     ending: 'cancelled',
