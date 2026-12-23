@@ -117,6 +117,28 @@ test('it runs every step of a fork and leaves no holder and an unpaused source',
   });
 });
 
+test('it lifts the memory limit of the source before a fork writes its memory', async () => {
+  await using stack = new AsyncDisposableStack();
+
+  const ctx = await setupTest(stack);
+
+  await ctx.createWokenDev();
+
+  const source = await ctx.readSource();
+
+  const callsBefore = ctx.cgroups.calls.length;
+
+  await ctx.forkDev();
+
+  const calls = ctx.cgroups.calls.slice(callsBefore);
+
+  expect(calls.filter((call) => /^(?:lift|limit) /u.test(call))).toStrictEqual([
+    `lift ${source.id}`,
+    `lift memory ${source.id}`,
+    `limit ${source.id}`,
+  ]);
+});
+
 test('it stamps a fork and the memory it commits with the clock impd was given', async () => {
   await using stack = new AsyncDisposableStack();
 

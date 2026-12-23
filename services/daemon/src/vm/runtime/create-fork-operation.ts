@@ -262,6 +262,7 @@ export function createForkOperation(deps: Readonly<ForkOperationDeps>): ForkOper
             const cgroup = await takeCgroup(ctx.operationId, params);
 
             cgroup?.liftLimit();
+            cgroup?.liftMemoryLimit();
 
             const target = await openTarget(ctx.operationId, params);
 

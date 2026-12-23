@@ -14,8 +14,8 @@ import { readProcessCgroup } from './read-process-uid';
 
 const PERIOD_US = 100_000;
 
-// Room above the guest for Firecracker and the page cache of its disk and
-// snapshot I/O, which the kernel reclaims at memory.max before an OOM kill.
+// Room above the guest for Firecracker and the page cache of its disk I/O, which the kernel reclaims
+// at memory.max before an OOM kill.
 const MEMORY_MIN_OVERHEAD_MIB = 256;
 const MEMORY_OVERHEAD_DIVISOR = 8;
 const BYTES_PER_MIB = 1024 * 1024;
@@ -31,6 +31,11 @@ export interface ImpCgroup {
   // tolerates, so the limit lifts while a snapshot is made or loaded
   readonly liftLimit: () => void;
   readonly applyLimit: () => void;
+
+  // The kernel kills the VM when its snapshot reaches memory.max while a busy disk holds up the
+  // writeback, since a page not yet written can't be reclaimed. So a snapshot runs without the limit.
+  // It stays off until the next VM starts, because putting it back could kill in the same way.
+  readonly liftMemoryLimit: () => void;
 }
 
 export interface CpuStat {
@@ -163,7 +168,10 @@ export function createCpuCgroups(options: CpuCgroupOptions): CpuCgroups {
 
     const directory = getDir(impId);
 
-    writeFileSync(join(directory, 'memory.max'), buildMemoryMax(guestMib));
+    if (!probeMemoryLifted(directory)) {
+      writeFileSync(join(directory, 'memory.max'), buildMemoryMax(guestMib));
+    }
+
     writeFileSync(join(directory, 'memory.high'), 'max');
     writeFileSync(join(directory, 'memory.swap.max'), '0');
     writeFileSync(join(directory, 'memory.oom.group'), '1');
@@ -221,6 +229,15 @@ export function createCpuCgroups(options: CpuCgroupOptions): CpuCgroups {
       applyLimit: () => {
         tryWrite(impId, 'apply the limit', () => {
           writeSettings(impId, cpu, cpu.limit);
+        });
+      },
+      liftMemoryLimit: () => {
+        if (!isMemoryEnforced) {
+          return;
+        }
+
+        tryWrite(impId, 'lift the memory limit', () => {
+          writeFileSync(join(getDir(impId), 'memory.max'), 'max');
         });
       },
     };
@@ -370,6 +387,18 @@ export function createCpuCgroups(options: CpuCgroupOptions): CpuCgroups {
       }
     },
   };
+}
+
+// The kernel keeps the lift, so a restart of impd in the middle of a snapshot loses nothing.
+function probeMemoryLifted(directory: string): boolean {
+  try {
+    return (
+      probeProcesses(directory) &&
+      readFileSync(join(directory, 'memory.max'), 'utf8').trim() === 'max'
+    );
+  } catch {
+    return false;
+  }
 }
 
 function probeProcesses(directory: string): boolean {
