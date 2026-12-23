@@ -1054,7 +1054,7 @@ test('#startResolverServer closes at once the 17th TCP client of a slot without 
   expect(outcomes.filter((outcome) => outcome === 'closed')).toHaveLength(1);
 });
 
-test('#startResolverServer closes a TCP client idle past idleS, and serves one that came later', async () => {
+test('#startResolverServer closes each TCP client idleS after it connects, even one that sent a query', async () => {
   const clock = createFakeClock();
 
   const egress = createStubEgressService({
@@ -1098,6 +1098,12 @@ test('#startResolverServer closes a TCP client idle past idleS, and serves one t
     later.destroy();
   });
 
+  const laterClosed = Promise.withResolvers<void>();
+
+  later.once('close', () => {
+    laterClosed.resolve();
+  });
+
   await waitFor(() => {
     expect(clock.countPending()).toBe(2);
   });
@@ -1120,6 +1126,10 @@ test('#startResolverServer closes a TCP client idle past idleS, and serves one t
   later.write(framed);
 
   const answered = await reply.promise;
+
+  clock.advance(1);
+
+  await expect(laterClosed.promise).toResolve();
 
   expect(clock.delays).toStrictEqual([10_000, 10_000]);
   expect(idle.destroyed).toBeTrue();
