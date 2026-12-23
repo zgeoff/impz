@@ -199,7 +199,7 @@ test('it packs only compiled JavaScript and declaration files', async () => {
   expect(entries).toContain('package/sdk/index.d.ts');
 });
 
-test('it packs an SDK that a strict consumer type-checks and a Bun program imports', async () => {
+test('it packs an SDK that a strict consumer type-checks', async () => {
   const ctx = setupTest();
 
   const result = await ctx.runScript();
@@ -239,15 +239,27 @@ test('it packs an SDK that a strict consumer type-checks and a Bun program impor
       .nothrow()
       .quiet();
 
-  const importResult =
+  expect({
+    exitCode: typeCheck.exitCode,
+    stdout: typeCheck.stdout.toString(),
+  }).toStrictEqual({ exitCode: 0, stdout: '' });
+});
+
+test('it packs an SDK that a Bun program imports', async () => {
+  const ctx = setupTest();
+
+  const result = await ctx.runScript();
+  const project = await ctx.installTarball(result.stdout.toString().trim());
+
+  const imported =
     await $`bun -e ${'import("@impz/pulumi").then(m => console.log(typeof m.Secret))'}`
       .cwd(project)
       .nothrow()
       .quiet();
 
   expect({
-    typeCheck: typeCheck.stdout.toString(),
-    typeCheckExit: typeCheck.exitCode,
-    secretType: importResult.stdout.toString().trim(),
-  }).toStrictEqual({ typeCheck: '', typeCheckExit: 0, secretType: 'function' });
+    exitCode: imported.exitCode,
+    stdout: imported.stdout.toString(),
+    stderr: imported.stderr.toString(),
+  }).toStrictEqual({ exitCode: 0, stdout: 'function\n', stderr: '' });
 });
