@@ -198,7 +198,8 @@ const impd = await startTestImpd({
 
 - To refuse a connection, throw. Your client gets the code `DIAL_FAILED` and your error's message.
 - To reset a connection, destroy the stream.
-- Match `dial.port` for a forward to `localhost` or to `::1`: the handler can't tell the two apart.
+- Match `dial.port` for a forward to `localhost` or to `::1`, because the handler can't tell the two
+  apart.
 - If you don't pass `guest.dial`, each connection is refused.
 
 ## Connect to a reverse forward
