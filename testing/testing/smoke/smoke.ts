@@ -2,9 +2,8 @@ import { expect, onTestFinished, test } from 'bun:test';
 import type { Duplex } from 'node:stream';
 import { openReverseForward, readErrorStatus } from '@impz/client';
 import { loadIdentityIssuers, verifyImpIdentity } from '@impz/client/identity';
-import { TEST_TOKEN, startTestImpd } from '@impz/testing';
+import { TEST_TOKEN, createReadyImp, startTestImpd } from '@impz/testing';
 import { createTestIdentityIssuer } from '@impz/testing/identity';
-import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 
 // The installed package as a user's test runs it: impd starts, a reverse forward relays a process
 // in the imp to its local end, and the forward ends and reopens across a sleep and a wake.
