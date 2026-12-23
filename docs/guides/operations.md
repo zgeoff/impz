@@ -89,21 +89,19 @@ nothing else on the host needs it.
 
 Restore the SQLite copy to roll back metadata and access records. Keep separate copies of guest
 disks and secret values because the SQLite copy contains neither. Work as root on the host. In these
-steps, `<data>` is the host's data directory, normally `/var/lib/imp`.
+steps, `<copy>` is the path that `impz db copy` reported, or a file on the host that you saved the
+copy to.
 
 1. Check the copy's integrity and choose an impd version that can open its schema. Sleep the awake
-   imps whose memory you need and run `systemctl stop imp-host`. Wait for the service to stop before
-   touching the database. A daemon-only restart leaves VMs running.
-2. Copy `<data>/secrets` to a private recovery directory. Move `<data>/db/imp.sqlite` there too. If
-   `imp.sqlite-wal` or `imp.sqlite-shm` exists, move it alongside the original database. Keep these
-   files together so you can roll back.
-3. Install the copy as `<data>/db/imp.sqlite` with the original ownership and mode. Start with no
-   old `imp.sqlite-wal` or `imp.sqlite-shm` beside the restored file.
-4. Run `systemctl start imp-host` and check `journalctl -u imp-host`. If impd refuses the schema,
-   switch to the version that wrote the copy or a newer compatible version. To put the original
-   files back, stop the service, move the replacement database and its sidecars aside, and restore
-   the saved set together.
-5. Before resuming workloads, check tokens, their SSH keys, `impz host trusted`, and connector
+   imps whose memory you need.
+2. In the directory where you extracted the deployment files for [the upgrade](#upgrade), run
+   `bash deploy/restore-db.sh <copy>`. The script stops `imp-host`, saves the current database in a
+   new `db/before-restore-<time>` directory under impd's `/var/lib/imp`, puts the copy in the
+   database's place and starts `imp-host`. If it fails, fix the cause it prints and run it again.
+3. Check `journalctl -u imp-host`. If impd refuses the schema, switch to the version that wrote the
+   copy or a newer compatible version. To put the replaced database back, run the script again with
+   the `imp.sqlite` in the directory it printed.
+4. Before resuming workloads, check tokens, their SSH keys, `impz host trusted`, and connector
    grants. Revoke access that the copy brought back and recreate access you still need. Check
    [secret value files](./connectors.md#value-files) for values set aside at startup. Re-add
    required secrets and use `impz secret add <name> --replace` for a restored secret whose value is

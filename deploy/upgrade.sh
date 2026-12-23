@@ -27,9 +27,9 @@
 #    first that fails: the host keeps running the old image, untouched.
 #    Stopping the container would sleep them too, but within its 120 s.
 #    Then copies impd's database with `impz db copy` and prints where the copy
-#    is and how to go back to it: an older impd refuses a database that a newer
-#    one has migrated. A failed copy stops the upgrade too, unless
-#    IMP_SKIP_DB_COPY=1.
+#    is and how to go back to it with deploy/restore-db.sh: an older impd
+#    refuses a database that a newer one has migrated. A failed copy stops the
+#    upgrade too, unless IMP_SKIP_DB_COPY=1.
 # 3. On a Docker host: stops imp-host with the old unit, removes its container,
 #    stops and disables imp-docker-proxy, whose unit becomes .bak-<time>, and
 #    with IPv6 removes Docker's imp-host network, so the new unit's Podman
@@ -238,10 +238,10 @@ list_awake() {
   jq -r '.[] | select(.state == "running") | .name' <<< "$imps"
 }
 
-# Copies the old impd's database, whose data dir has one path in the
-# container and on the host, and prints how to put the copy back
+# Copies the old impd's database, and prints how to put the copy back: a
+# script, since a ZFS host sees neither the copy nor the database
 copy_database() {
-  local made copy db
+  local made copy restore
   if [ "${IMP_SKIP_DB_COPY:-}" = 1 ]; then
     echo "upgrade: made no copy of the database (IMP_SKIP_DB_COPY=1)"
     return
@@ -251,9 +251,9 @@ copy_database() {
     echo "upgrade: cannot copy the database; the host still runs $old. Fix the cause and run again, or upgrade with no copy: IMP_SKIP_DB_COPY=1" >&2
     exit 1
   fi
-  db=${copy%/db-copies/*}/db
+  restore=$(cd "$here" && pwd)/restore-db.sh
   echo "upgrade: copied the database to $copy"
-  echo "upgrade: if the older impd refuses the upgraded database after a rollback, put the copy back, which loses every change to imps and access since: systemctl stop $container && mkdir $db/upgraded && mv $db/imp.sqlite* $db/upgraded/ && cp -p $copy $db/imp.sqlite && systemctl start $container"
+  echo "upgrade: if the older impd refuses the upgraded database after a rollback, put the copy back, which loses every change to imps and access since: $(printf 'bash %q %q' "$restore" "$copy")"
 }
 
 # the counts `impz info` reports; an older impd has none, and the NOTE column

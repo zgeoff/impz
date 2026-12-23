@@ -2098,7 +2098,7 @@ test('it copies the database once the imps sleep and before the restart, and tel
   );
 
   expect(result.stdout.toString()).toInclude(
-    'systemctl stop imp-host && mkdir /var/lib/imp/db/upgraded && mv /var/lib/imp/db/imp.sqlite* /var/lib/imp/db/upgraded/ && cp -p /var/lib/imp/db-copies/imp-1.sqlite /var/lib/imp/db/imp.sqlite && systemctl start imp-host\n',
+    `: bash ${new URL('restore-db.sh', import.meta.url).pathname} /var/lib/imp/db-copies/imp-1.sqlite\n`,
   );
 });
 
