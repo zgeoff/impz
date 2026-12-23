@@ -1,3 +1,5 @@
+import { UsageError } from '../cli/usage-error';
+
 const UNIT_SECONDS: ReadonlyMap<string, number> = new Map([
   ['s', 1],
   ['m', 60],
@@ -11,7 +13,7 @@ export function parseDuration(text: string): number {
   const unit = match?.groups?.['unit'] ?? '';
 
   if (amount === undefined) {
-    throw new Error(`not a duration: ${text} (try 90s, 15m, 2h)`);
+    throw new UsageError(`not a duration: ${text} (try 90s, 15m, 2h)`);
   }
 
   return Number(amount) * (UNIT_SECONDS.get(unit) ?? 1);

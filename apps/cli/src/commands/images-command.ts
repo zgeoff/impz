@@ -1,7 +1,6 @@
 import { isAbsolute } from 'node:path';
 import type { Image } from '@impz/api';
 import { requireFeatures } from '@impz/client';
-import { jsonArg } from '../args/name-arg';
 import { toProgressOutput } from '../cli/command-io';
 import { defineCommand, defineGroup } from '../cli/define-command';
 import { runAction } from '../cli/run-action';
@@ -10,7 +9,7 @@ import type { ImpClient } from '../config/create-imp-client';
 import type { ProgressOutput } from '../cp/copy-progress';
 import { runImageAdd, runOnHostBuild } from '../image/run-image-add';
 import { runImageBuild } from '../image/run-image-build';
-import { formatImageBuilds, formatImages, formatOutput } from '../output/format-output';
+import { formatImageBuilds, formatImages } from '../output/format-table';
 
 const addCommand = defineCommand({
   name: 'add',
@@ -18,7 +17,6 @@ const addCommand = defineCommand({
   args: {
     ref: { type: 'positional', description: 'docker image ref', required: true },
     name: { type: 'string', description: 'imp image name (defaults from the ref)' },
-    json: jsonArg,
   },
   run: (ctx) =>
     runAction(ctx.extensions.impz, async (client) => {
@@ -28,13 +26,11 @@ const addCommand = defineCommand({
           ref: ctx.values.ref,
           ...(ctx.values.name !== undefined && { name: ctx.values.name }),
         },
-        'impz image add',
+        'impz images add',
         toProgressOutput(ctx.extensions.impz.io),
       );
 
-      ctx.extensions.impz.io.print(
-        formatOutput(image, ctx.values.json, (one) => formatImages([one])),
-      );
+      ctx.extensions.impz.print(image, (one) => formatImages([one]));
     }),
 });
 
@@ -54,7 +50,6 @@ const buildCommand = defineCommand({
       short: 'q',
       description: 'print no progress and no build output, only the result or the error',
     },
-    json: jsonArg,
   },
   run: (ctx) =>
     runAction(ctx.extensions.impz, async (client) => {
@@ -68,49 +63,47 @@ const buildCommand = defineCommand({
         now: ctx.extensions.impz.io.clock.now,
       });
 
-      ctx.extensions.impz.io.print(
-        formatOutput(image, ctx.values.json, (one) => formatImages([one])),
-      );
+      ctx.extensions.impz.print(image, (one) => formatImages([one]));
     }),
 });
 
 const buildsCommand = defineCommand({
   name: 'builds',
   description: 'List the image builds running now',
-  args: { json: jsonArg },
+  args: {},
   run: (ctx) =>
     runAction(ctx.extensions.impz, async (client) => {
       await requireFeatures(client, { imageBuilds: 'answer images.builds with not found' });
 
       const builds = await client.images.builds();
 
-      ctx.extensions.impz.io.print(
-        formatOutput(builds, ctx.values.json, (all) =>
-          formatImageBuilds(all, ctx.extensions.impz.io.clock.now()),
-        ),
+      ctx.extensions.impz.print(builds, (all) =>
+        formatImageBuilds(all, ctx.extensions.impz.io.clock.now()),
       );
     }),
 });
 
-const lsCommand = defineCommand({
-  name: 'ls',
+const listCommand = defineCommand({
+  name: 'list',
   description: 'List images',
-  args: { json: jsonArg },
+  args: {},
   run: (ctx) =>
     runAction(ctx.extensions.impz, async (client) => {
       const images = await client.images.list();
 
-      ctx.extensions.impz.io.print(formatOutput(images, ctx.values.json, formatImages));
+      ctx.extensions.impz.print(images, formatImages);
     }),
 });
 
-const rmCommand = defineCommand({
-  name: 'rm',
+const removeCommand = defineCommand({
+  name: 'remove',
   description: 'Remove an image no imp uses',
   args: { name: { type: 'positional', description: 'image name', required: true } },
   run: (ctx) =>
     runAction(ctx.extensions.impz, async (client) => {
       await client.images.delete({ name: ctx.values.name });
+
+      ctx.extensions.impz.print({}, null);
     }),
 });
 
@@ -123,6 +116,8 @@ const pinCommand = defineCommand({
       await requireFeatures(client, { imagePins: 'not know the call' });
 
       await client.images.pin({ name: ctx.values.name });
+
+      ctx.extensions.impz.print({}, null);
     }),
 });
 
@@ -135,6 +130,8 @@ const unpinCommand = defineCommand({
       await requireFeatures(client, { imagePins: 'not know the call' });
 
       await client.images.unpin({ name: ctx.values.name });
+
+      ctx.extensions.impz.print({}, null);
     }),
 });
 
@@ -144,7 +141,6 @@ const aliasCommand = defineCommand({
   args: {
     alias: { type: 'positional', description: 'alias name', required: true },
     image: { type: 'positional', description: 'image name', required: true },
-    json: jsonArg,
   },
   run: (ctx) =>
     runAction(ctx.extensions.impz, async (client) => {
@@ -155,9 +151,7 @@ const aliasCommand = defineCommand({
         image: ctx.values.image,
       });
 
-      ctx.extensions.impz.io.print(
-        formatOutput(image, ctx.values.json, (one) => formatImages([one])),
-      );
+      ctx.extensions.impz.print(image, (one) => formatImages([one]));
     }),
 });
 
@@ -170,20 +164,22 @@ const unaliasCommand = defineCommand({
       await requireFeatures(client, { imageAliases: 'not know the call' });
 
       await client.images.unalias({ alias: ctx.values.alias });
+
+      ctx.extensions.impz.print({}, null);
     }),
 });
 
-export const imageCommand = defineGroup({
-  name: 'image',
+export const imagesCommand = defineGroup({
+  name: 'images',
   description: 'Manage images',
   subCommands: {
     add: addCommand,
     alias: aliasCommand,
     build: buildCommand,
     builds: buildsCommand,
-    ls: lsCommand,
+    list: listCommand,
     pin: pinCommand,
-    rm: rmCommand,
+    remove: removeCommand,
     unalias: unaliasCommand,
     unpin: unpinCommand,
   },
@@ -234,39 +230,36 @@ const templateCreateCommand = defineCommand({
       description: 'template name; an existing template moves to the new disk',
       required: true,
     },
-    json: jsonArg,
   },
   run: (ctx) =>
     runAction(ctx.extensions.impz, async (client) => {
       const image = await runImageAdd(
         client,
         { imp: ctx.values.imp, name: ctx.values.name },
-        'impz template create',
+        'impz templates create',
         toProgressOutput(ctx.extensions.impz.io),
       );
 
-      ctx.extensions.impz.io.print(
-        formatOutput(image, ctx.values.json, (one) => formatImages([one])),
-      );
+      ctx.extensions.impz.print(image, (one) => formatImages([one]));
     }),
 });
 
-const templateLsCommand = defineCommand({
-  name: 'ls',
+const templateListCommand = defineCommand({
+  name: 'list',
   description: 'List templates',
-  args: { json: jsonArg },
+  args: {},
   run: (ctx) =>
     runAction(ctx.extensions.impz, async (client) => {
       const images = await client.images.list();
 
       const templates = images.filter((image) => image.source === 'imp');
 
-      ctx.extensions.impz.io.print(formatOutput(templates, ctx.values.json, formatImages));
+      ctx.extensions.impz.print(templates, formatImages);
     }),
 });
 
-const templateRmCommand = defineCommand({
-  name: 'rm',
+const templateRemoveCommand = defineCommand({
+  name: 'remove',
   description: 'Remove a template no imp uses',
   args: { name: { type: 'positional', description: 'template name', required: true } },
   run: (ctx) =>
@@ -282,11 +275,17 @@ const templateRmCommand = defineCommand({
       }
 
       await client.images.delete({ name: ctx.values.name });
+
+      ctx.extensions.impz.print({}, null);
     }),
 });
 
-export const templateCommand = defineGroup({
-  name: 'template',
+export const templatesCommand = defineGroup({
+  name: 'templates',
   description: "Manage templates: images made from an imp's disk",
-  subCommands: { create: templateCreateCommand, ls: templateLsCommand, rm: templateRmCommand },
+  subCommands: {
+    list: templateListCommand,
+    create: templateCreateCommand,
+    remove: templateRemoveCommand,
+  },
 });

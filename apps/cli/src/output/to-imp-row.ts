@@ -4,7 +4,7 @@ import { formatMib } from '@impz/shared';
 import { formatCpuUse } from './format-cpu-use';
 import { formatDiskUsage } from './format-disk-usage';
 import { formatNote } from './format-note';
-import type { Row } from './format-output';
+import type { Row } from './format-table';
 
 export function toImpRow(imp: Imp): Row {
   return [

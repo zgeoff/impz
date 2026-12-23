@@ -1,5 +1,5 @@
 import type { Imp } from '@impz/api';
-import { formatTable } from './format-output';
+import { formatTable } from './format-table';
 import { IMP_HEADER } from './imp-header';
 import { toImpRow } from './to-imp-row';
 

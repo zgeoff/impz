@@ -1,8 +1,11 @@
 import { ORPCError, UnknownProcedureError, readErrorStatus, watchEvents } from '@impz/client';
-import type { EventSource as ClientEventSource, ServerCheck } from '@impz/client';
+import type { EventSource as ClientEventSource, ImpEvent, ServerCheck } from '@impz/client';
 import pRetry, { AbortError } from 'p-retry';
 import { defineCommand } from '../cli/define-command';
+import { RefusedError } from '../cli/refused-error';
 import { runAction } from '../cli/run-action';
+import { UnavailableError } from '../cli/unavailable-error';
+import { formatEvent } from '../output/format-event';
 
 const MAX_FAILURES = 5;
 const HEALTHY_MS = 10_000;
@@ -20,7 +23,7 @@ interface EventSource extends ClientEventSource {
 export async function printEvents(
   source: EventSource,
   name: string | null,
-  print: (line: string) => void,
+  print: (event: ImpEvent) => void,
 ): Promise<void> {
   const streak = { failures: 0 };
 
@@ -37,7 +40,9 @@ export async function printEvents(
 
     if (streak.failures >= MAX_FAILURES) {
       throw new AbortError(
-        `the event stream ended ${String(streak.failures)} times in a row: ${ended}`,
+        new UnavailableError(
+          `the event stream ended ${String(streak.failures)} times in a row: ${ended}`,
+        ),
       );
     }
 
@@ -71,7 +76,8 @@ class StreamEndedError extends Error {
 
 export const eventsCommand = defineCommand({
   name: 'events',
-  description: 'Follow impd: every imp, then each change, as one JSON object a line',
+  description:
+    'Follow impd: every imp, then each change, as one JSON object a line, or with --human one line of text',
   args: {
     name: {
       type: 'positional',
@@ -92,8 +98,8 @@ export const eventsCommand = defineCommand({
           },
         },
         ctx.values.name ?? null,
-        (line) => {
-          ctx.extensions.impz.io.print(line);
+        (event) => {
+          ctx.extensions.impz.print(event, formatEvent);
         },
       ),
     ),
@@ -102,13 +108,13 @@ export const eventsCommand = defineCommand({
 async function readStream(
   source: EventSource,
   name: string | null,
-  print: (line: string) => void,
+  print: (event: ImpEvent) => void,
 ): Promise<string> {
   try {
     await watchEvents(source, {
       ...(name !== null && { name }),
       onEvent: (event) => {
-        print(JSON.stringify(event));
+        print(event);
       },
     });
 
@@ -118,7 +124,8 @@ async function readStream(
     if (isMissingStream(error)) {
       const check = await source.checkServer();
 
-      throw new Error(
+      throw new RefusedError(
+        'MISSING_FEATURE',
         `impd ${check.serverVersion} has no event stream; upgrade it to ${check.clientVersion}`,
         { cause: error },
       );

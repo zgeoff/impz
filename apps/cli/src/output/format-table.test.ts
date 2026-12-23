@@ -25,7 +25,7 @@ import {
   formatSshKey,
   formatTable,
   formatTokens,
-} from './format-output';
+} from './format-table';
 
 test('#formatTable pads each column to its widest cell', () => {
   const table = formatTable(

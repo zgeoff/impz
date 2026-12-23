@@ -1,9 +1,8 @@
-import { jsonArg } from '../args/name-arg';
 import { defineCommand, defineGroup } from '../cli/define-command';
 import { runAction } from '../cli/run-action';
 import { UsageError } from '../cli/usage-error';
 import { formatImps } from '../output/format-imps';
-import { formatBackupRun, formatBackupStatus, formatOutput } from '../output/format-output';
+import { formatBackupRun, formatBackupStatus } from '../output/format-table';
 
 // a time without a zone reads as UTC, never as this machine's zone, so it
 // names the same moment on every machine
@@ -23,27 +22,27 @@ export function parseUtcTime(text: string): Date {
   return time;
 }
 
-const lsCommand = defineCommand({
-  name: 'ls',
+const listCommand = defineCommand({
+  name: 'list',
   description: 'List the backups a restore can go back to, oldest first',
-  args: { json: jsonArg },
+  args: {},
   run: (ctx) =>
     runAction(ctx.extensions.impz, async (client) => {
       const status = await client.backups.list();
 
-      ctx.extensions.impz.io.print(formatOutput(status, ctx.values.json, formatBackupStatus));
+      ctx.extensions.impz.print(status, formatBackupStatus);
     }),
 });
 
 const runCommand = defineCommand({
   name: 'run',
   description: 'Back up every imp now, as the schedule does',
-  args: { json: jsonArg },
+  args: {},
   run: (ctx) =>
     runAction(ctx.extensions.impz, async (client) => {
       const run = await client.backups.run();
 
-      ctx.extensions.impz.io.print(formatOutput(run, ctx.values.json, formatBackupRun));
+      ctx.extensions.impz.print(run, formatBackupRun);
     }),
 });
 
@@ -60,14 +59,13 @@ const restoreCommand = defineCommand({
     at: { type: 'string', description: 'the newest backup at or before this time, in UTC' },
     as: { type: 'string', description: 'the restored imp’s name, when not its own' },
     merge: { type: 'boolean', description: 'with --all: add to a host that has imps already' },
-    json: jsonArg,
   },
   run: (ctx) =>
     runAction(ctx.extensions.impz, async (client) => {
       const args = ctx.values;
 
       if ((args.all === true) === (args.name !== undefined)) {
-        throw new UsageError('usage: impz backup restore <name> [--as <name>] | --all [--merge]');
+        throw new UsageError('usage: impz backups restore <name> [--as <name>] | --all [--merge]');
       }
 
       // two hosts with one repository and one host name drop each other's
@@ -108,7 +106,7 @@ const restoreCommand = defineCommand({
 
         if (database.secrets.length > 0) {
           ctx.extensions.impz.io.printError(
-            `impz: secrets restored without values: ${database.secrets.join(', ')}; add each with impz secret add <name> --replace`,
+            `impz: secrets restored without values: ${database.secrets.join(', ')}; add each with impz secrets add <name> --replace`,
           );
         }
 
@@ -117,9 +115,7 @@ const restoreCommand = defineCommand({
         }
       }
 
-      ctx.extensions.impz.io.print(
-        formatOutput(result, args.json, (restored) => formatImps(restored.imps)),
-      );
+      ctx.extensions.impz.print(result, (restored) => formatImps(restored.imps));
     }),
 });
 
@@ -135,12 +131,12 @@ const checkCommand = defineCommand({
         ...(ctx.values.subset !== undefined && { subset: ctx.values.subset }),
       });
 
-      ctx.extensions.impz.io.print('the repository checks out');
+      ctx.extensions.impz.print({}, () => 'the repository checks out');
     }),
 });
 
-export const backupCommand = defineGroup({
-  name: 'backup',
+export const backupsCommand = defineGroup({
+  name: 'backups',
   description: 'Off-host backups of every imp (restic)',
-  subCommands: { ls: lsCommand, run: runCommand, restore: restoreCommand, check: checkCommand },
+  subCommands: { list: listCommand, run: runCommand, restore: restoreCommand, check: checkCommand },
 });

@@ -2,13 +2,14 @@ import { GrantFilterSchema, GrantScopeInputSchema } from '@impz/api';
 import type { GrantFilter, GrantScope } from '@impz/api';
 import { requireFeatures } from '@impz/client';
 import { nameArg } from '../args/name-arg';
-import { defineCommand } from '../cli/define-command';
+import { defineCommand, defineGroup } from '../cli/define-command';
 import { runAction } from '../cli/run-action';
 import { UsageError } from '../cli/usage-error';
-import { secretArg } from './secret-command';
+import { formatGrants } from '../output/format-table';
+import { secretArg } from './secrets-command';
 
-export const grantCommand = defineCommand({
-  name: 'grant',
+const addCommand = defineCommand({
+  name: 'add',
   description: "Let an imp use a secret: the broker adds it to the imp's requests to its hosts",
   args: {
     name: nameArg,
@@ -50,7 +51,46 @@ export const grantCommand = defineCommand({
         ...(filter !== undefined && { filter }),
         ...(scope !== undefined && { scope }),
       });
+
+      ctx.extensions.impz.print({}, null);
     }),
+});
+
+const listCommand = defineCommand({
+  name: 'list',
+  description:
+    'List the secrets granted to an imp, and the methods, paths and repos each grant covers',
+  args: { name: nameArg },
+  run: (ctx) =>
+    runAction(ctx.extensions.impz, async (client) => {
+      // an impd from before scopes sends no scope for the repos column
+      await requireFeatures(client, {
+        grantFilters: 'not know the call',
+        grantScopes: 'not show which repos each grant covers',
+      });
+
+      const grants = await client.grants.details({ name: ctx.values.name });
+
+      ctx.extensions.impz.print(grants, formatGrants);
+    }),
+});
+
+const removeCommand = defineCommand({
+  name: 'remove',
+  description: 'Take a secret away from an imp',
+  args: { name: nameArg, secret: secretArg },
+  run: (ctx) =>
+    runAction(ctx.extensions.impz, async (client) => {
+      await client.grants.delete({ name: ctx.values.name, secret: ctx.values.secret });
+
+      ctx.extensions.impz.print({}, null);
+    }),
+});
+
+export const grantsCommand = defineGroup({
+  name: 'grants',
+  description: 'Which secrets an imp may use',
+  subCommands: { list: listCommand, add: addCommand, remove: removeCommand },
 });
 
 interface GrantFilterArgs {

@@ -10,6 +10,7 @@ import {
 } from '@impz/api';
 import type { EgressMode, Identity, Image, SystemInfo } from '@impz/api';
 import { ORPCError, OperationError, findMissingFeatures } from '@impz/client';
+import { RefusedError } from '../cli/refused-error';
 import type { ImpClient } from '../config/create-imp-client';
 import { getImageAliases } from '../image/get-image-aliases';
 import type { HostAnswer } from './run-on-hosts';
@@ -93,7 +94,10 @@ export function buildRanking(
       request.name === null ? null : formatImpRef({ project: request.project, name: request.name });
 
     if (ref !== null && answer.value.imps.includes(ref)) {
-      throw new Error(`${ref} exists on ${answer.host} already; pick another name`);
+      throw new RefusedError(
+        'NAME_TAKEN',
+        `${ref} exists on ${answer.host} already; pick another name`,
+      );
     }
 
     const reason =
@@ -132,7 +136,10 @@ export async function createPlaced<T>(
     }
   }
 
-  throw new Error('every host that could take the imp turned it away for RAM');
+  throw new RefusedError(
+    'RAM_BUDGET_EXCEEDED',
+    'every host that could take the imp turned it away for RAM',
+  );
 }
 
 function isRamRefusal(error: unknown): error is OperationError | ORPCError<string, unknown> {

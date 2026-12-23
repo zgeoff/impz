@@ -2,39 +2,41 @@ import { EGRESS_MODE_TRAITS } from '@impz/api';
 import type { ForkResult } from '@impz/api';
 import { CONSOLE_SHELL, EXEC_REQUIREMENTS, requireFeatures } from '@impz/client';
 import type { ExecRequirement } from '@impz/client';
-import { detachKeyArg, jsonArg, nameArg, operandsArg, requireSessionName } from '../args/name-arg';
+import invariant from 'tiny-invariant';
+import { detachKeyArg, nameArg, operandsArg, requireSessionName } from '../args/name-arg';
 import { labelArg, projectArg, readPlacementArgs } from '../args/read-placement-args';
 import { requirePlacementFeature } from '../args/require-placement-feature';
+import type { ImpzExtension } from '../cli/build-impz-plugin';
 import { defineCommand } from '../cli/define-command';
-import { listOperands } from '../cli/dispatch-verb';
+import { listOperands } from '../cli/list-operands';
 import { runAction } from '../cli/run-action';
+import { UnavailableError } from '../cli/unavailable-error';
 import { CommandExitError, UsageError } from '../cli/usage-error';
-import type { CliEnv } from '../config/read-host-config';
+import type { ImpClient } from '../config/create-imp-client';
 import { createExecIO, runExec } from '../exec/create-exec-io';
 import { DEFAULT_SESSION, parseDetachKey } from '../exec/parse-detach-key';
 import { listSavedTargets, runOnHosts } from '../hosts/run-on-hosts';
-import type { StartTimer } from '../hosts/run-on-hosts';
 import { formatHostImps } from '../output/format-host-imps';
 import { formatImp } from '../output/format-imp';
+import { formatImpInfo } from '../output/format-imp-info';
 import { formatImps } from '../output/format-imps';
-import { formatJson, formatOutput } from '../output/format-output';
 import { printTrustWarnings } from '../output/print-trust-warnings';
 import { parseDuration } from '../parse/parse-duration';
 import { formatPolicy, parsePolicy } from '../parse/parse-policy';
 import { readTermEnv } from '../sessions/read-term-env';
 
-const PARTIAL_CODE = 3;
-
-export const lsCommand = defineCommand({
-  name: 'ls',
+export const listCommand = defineCommand({
+  name: 'list',
   description: 'List imps',
   args: {
-    all: { type: 'boolean', description: 'list the imps on every saved host (see impz host ls)' },
+    all: {
+      type: 'boolean',
+      description: 'list the imps on every saved host (see impz hosts list)',
+    },
     builders: {
       type: 'boolean',
       description: 'list the image builders impd runs for builds too',
     },
-    json: jsonArg,
   },
   run: async (ctx) => {
     if (ctx.values.all !== true) {
@@ -43,50 +45,32 @@ export const lsCommand = defineCommand({
 
         const imps = await client.imps.list(input);
 
-        ctx.extensions.impz.io.print(formatOutput(imps, ctx.values.json, formatImps));
+        ctx.extensions.impz.print(imps, formatImps);
       });
 
       return;
     }
 
-    const io = ctx.extensions.impz.io;
-
     if (ctx.extensions.impz.host !== null) {
       throw new UsageError('--all lists every saved host; drop --host');
     }
 
-    const code = await listAllImps({
-      env: io.env,
-      isJson: ctx.values.json === true,
-      hasBuilders: ctx.values.builders === true,
-      print: io.print,
-      printError: io.printError,
-      startTimer: io.clock.schedule,
-    });
-
-    if (code !== 0) {
-      throw new CommandExitError(code);
-    }
+    await listAllImps(ctx.extensions.impz, ctx.values.builders === true);
   },
 });
 
-interface AllImpsRun {
-  readonly env: CliEnv;
-  readonly isJson: boolean;
-  readonly hasBuilders: boolean;
-  readonly print: (line: string) => void;
-  readonly printError: (line: string) => void;
-  readonly startTimer: StartTimer;
-}
-
 /* @internal */
-export async function listAllImps(run: Readonly<AllImpsRun>): Promise<number> {
-  const input = run.hasBuilders ? { builders: true } : undefined;
+export async function listAllImps(
+  impz: Pick<ImpzExtension, 'io' | 'print'>,
+  hasBuilders: boolean,
+): Promise<void> {
+  const input = hasBuilders ? { builders: true } : undefined;
+  const io = impz.io;
 
   const answers = await runOnHosts(
-    listSavedTargets(run.env, run.printError),
+    listSavedTargets(io.env, io.printError),
     (client, signal) => client.imps.list(input, { signal }),
-    run.startTimer,
+    io.clock.schedule,
   );
 
   const imps = answers.flatMap((answer) =>
@@ -97,78 +81,86 @@ export async function listAllImps(run: Readonly<AllImpsRun>): Promise<number> {
     'error' in answer ? [{ host: answer.host, message: answer.error }] : [],
   );
 
-  const output = run.isJson ? formatJson({ imps, errors }) : formatHostImps(imps);
+  impz.print({ imps, errors }, (listed) => formatHostImps(listed.imps));
 
-  run.print(output);
+  if (errors.length > 0) {
+    const reasons = errors.map((error) => `${error.host}: ${error.message}`);
 
-  for (const error of errors) {
-    run.printError(`impz: ${error.host}: ${error.message}`);
+    throw new UnavailableError(reasons.join('; '));
   }
-
-  if (errors.length === 0) {
-    return 0;
-  }
-
-  return errors.length === answers.length ? 1 : PARTIAL_CODE;
 }
+
+export const getCommand = defineCommand({
+  name: 'get',
+  description: 'Show one imp with its container',
+  args: { name: nameArg },
+  run: (ctx) =>
+    runAction(ctx.extensions.impz, async (client) => {
+      const imp = await client.imps.get({ name: ctx.values.name });
+
+      ctx.extensions.impz.print(imp, formatImpInfo);
+    }),
+});
 
 export const startCommand = defineCommand({
   name: 'start',
   description: 'Boot a stopped imp',
-  args: { name: nameArg, json: jsonArg },
+  args: { name: nameArg },
   run: (ctx) =>
     runAction(ctx.extensions.impz, async (client) => {
       const imp = await client.imps.start({ name: ctx.values.name });
 
-      ctx.extensions.impz.io.print(formatOutput(imp, ctx.values.json, formatImp));
+      ctx.extensions.impz.print(imp, formatImp);
     }),
 });
 
 export const stopCommand = defineCommand({
   name: 'stop',
   description: 'Shut an imp down (its disk stays, its memory and leases do not)',
-  args: { name: nameArg, json: jsonArg },
+  args: { name: nameArg },
   run: (ctx) =>
     runAction(ctx.extensions.impz, async (client) => {
       // a person typed it, so the imp's leases end rather than refuse it
       const imp = await client.imps.stop({ name: ctx.values.name, force: true });
 
-      ctx.extensions.impz.io.print(formatOutput(imp, ctx.values.json, formatImp));
+      ctx.extensions.impz.print(imp, formatImp);
     }),
 });
 
-export const rmCommand = defineCommand({
-  name: 'rm',
+export const removeCommand = defineCommand({
+  name: 'remove',
   description: 'Destroy an imp and its disk and checkpoints',
   args: { name: nameArg },
   run: (ctx) =>
     runAction(ctx.extensions.impz, async (client) => {
       await client.imps.destroy({ name: ctx.values.name });
+
+      ctx.extensions.impz.print({}, null);
     }),
 });
 
 export const sleepCommand = defineCommand({
   name: 'sleep',
   description: 'Snapshot an imp to disk and free its RAM, ending its leases',
-  args: { name: nameArg, json: jsonArg },
+  args: { name: nameArg },
   run: (ctx) =>
     runAction(ctx.extensions.impz, async (client) => {
       // a person typed it, so the imp's leases end rather than refuse it
       const imp = await client.imps.sleep({ name: ctx.values.name, force: true });
 
-      ctx.extensions.impz.io.print(formatOutput(imp, ctx.values.json, formatImp));
+      ctx.extensions.impz.print(imp, formatImp);
     }),
 });
 
 export const wakeCommand = defineCommand({
   name: 'wake',
   description: 'Resume a sleeping or stopped imp',
-  args: { name: nameArg, json: jsonArg },
+  args: { name: nameArg },
   run: (ctx) =>
     runAction(ctx.extensions.impz, async (client) => {
       const imp = await client.imps.wake({ name: ctx.values.name });
 
-      ctx.extensions.impz.io.print(formatOutput(imp, ctx.values.json, formatImp));
+      ctx.extensions.impz.print(imp, formatImp);
     }),
 });
 
@@ -186,8 +178,9 @@ export const holdCommand = defineCommand({
         seconds: parseDuration(ctx.values.duration),
       });
 
-      ctx.extensions.impz.io.print(
-        `${imp.name} held until ${imp.holdUntil?.toISOString() ?? 'released'}`,
+      ctx.extensions.impz.print(
+        imp,
+        () => `${imp.name} held until ${imp.holdUntil?.toISOString() ?? 'released'}`,
       );
     }),
 });
@@ -201,60 +194,63 @@ export const urlCommand = defineCommand({
     runAction(ctx.extensions.impz, async (client) => {
       const urls = await client.imps.url({ name: ctx.values.name });
 
-      if (urls.https !== null) {
-        ctx.extensions.impz.io.print(urls.https);
-      }
-
-      if (urls.public !== null && urls.public !== urls.https) {
-        ctx.extensions.impz.io.print(urls.public);
-      }
-
-      if (urls.service !== null) {
-        ctx.extensions.impz.io.print(urls.service);
-      }
-
-      ctx.extensions.impz.io.print(urls.local);
-
-      if (urls.tailnet !== null) {
-        ctx.extensions.impz.io.print(urls.tailnet);
-      }
-
-      for (const service of urls.services ?? []) {
-        ctx.extensions.impz.io.print(service.https ?? service.local);
-      }
+      ctx.extensions.impz.print(urls, formatUrls);
     }),
 });
 
+type ImpUrls = Awaited<ReturnType<ImpClient['imps']['url']>>;
+
+function formatUrls(urls: ImpUrls): string {
+  const shown = [
+    urls.https,
+    urls.public === urls.https ? null : urls.public,
+    urls.service,
+    urls.local,
+    urls.tailnet,
+    ...(urls.services ?? []).map((service) => service.https ?? service.local),
+  ];
+
+  return shown.filter((url) => url !== null).join('\n');
+}
+
 export const policyCommand = defineCommand({
   name: 'policy',
-  description: "Show or set an imp's egress policy: open, public, box with --allow, or none",
+  description: 'Show what an imp may reach: its egress policy',
+  args: { name: nameArg },
+  run: (ctx) =>
+    runAction(ctx.extensions.impz, async (client) => {
+      const policy = await client.imps.policy({ name: ctx.values.name });
+
+      ctx.extensions.impz.print(policy, formatPolicy);
+    }),
+});
+
+export const setPolicyCommand = defineCommand({
+  name: 'set-policy',
+  description: "Set an imp's egress policy: open, public, box with --allow, or none",
   args: {
     name: nameArg,
-    mode: { type: 'positional', description: 'open, public, box or none', required: false },
+    mode: { type: 'positional', description: 'open, public, box or none', required: true },
     allow: {
       type: 'string',
       description: 'what a box may reach: hosts, *.domains, IP addresses or CIDRs, comma-separated',
     },
-    json: jsonArg,
   },
   run: (ctx) =>
     runAction(ctx.extensions.impz, async (client) => {
       const policy = parsePolicy(ctx.values.mode, ctx.values.allow);
 
-      if (policy !== undefined && EGRESS_MODE_TRAITS[policy.mode].isPublic) {
+      invariant(policy !== undefined, 'a mode gives a policy');
+
+      if (EGRESS_MODE_TRAITS[policy.mode].isPublic) {
         await requireFeatures(client, { publicEgress: 'refuse the public egress policy' });
       }
 
-      const current =
-        policy === undefined
-          ? await client.imps.policy({ name: ctx.values.name })
-          : await client.imps.setPolicy({ name: ctx.values.name, policy });
+      const current = await client.imps.setPolicy({ name: ctx.values.name, policy });
 
-      ctx.extensions.impz.io.print(formatOutput(current, ctx.values.json, formatPolicy));
+      ctx.extensions.impz.print(current, formatPolicy);
 
-      if (policy !== undefined) {
-        await printTrustWarnings(client, ctx.extensions.impz.io, ctx.values.name);
-      }
+      await printTrustWarnings(client, ctx.extensions.impz.io, ctx.values.name);
     }),
 });
 
@@ -293,7 +289,6 @@ export const forkCommand = defineCommand({
       ...labelArg,
       description: "KEY=VALUE; give it once per label (default: the source's labels)",
     },
-    json: jsonArg,
   },
   run: (ctx) =>
     runAction(ctx.extensions.impz, async (client) => {
@@ -324,7 +319,7 @@ export const forkCommand = defineCommand({
         ctx.extensions.impz.io.printError(`impz: ${warning}`);
       }
 
-      ctx.extensions.impz.io.print(formatOutput(imp, ctx.values.json, formatImp));
+      ctx.extensions.impz.print(imp, formatImp);
     }),
 });
 

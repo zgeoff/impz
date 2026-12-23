@@ -2,12 +2,12 @@ import { EGRESS_MODE_TRAITS, formatImpRef, isManageOnAll } from '@impz/api';
 import type { ExposeResult, Imp } from '@impz/api';
 import { requireFeatures } from '@impz/client';
 import { authArgs } from '../args/auth-args';
-import { jsonArg } from '../args/name-arg';
 import { cpuLimitArg, cpuWeightArg, readCpuArgs } from '../args/read-cpu-args';
 import { labelArg, projectArg, readPlacementArgs } from '../args/read-placement-args';
 import { requirePlacementFeature } from '../args/require-placement-feature';
-import type { CommandIO } from '../cli/command-io';
+import type { ImpzExtension } from '../cli/build-impz-plugin';
 import { defineCommand } from '../cli/define-command';
+import { RefusedError } from '../cli/refused-error';
 import { formatError, runAction, toCallError } from '../cli/run-action';
 import { UsageError } from '../cli/usage-error';
 import type { CliConfig } from '../config/cli-config';
@@ -20,14 +20,13 @@ import type { SavedTarget } from '../hosts/run-on-hosts';
 import { createImp } from '../operations/create-imp';
 import { formatExposeResult } from '../output/format-expose-result';
 import { formatImp } from '../output/format-imp';
-import { formatJson } from '../output/format-output';
 import { printTrustWarnings } from '../output/print-trust-warnings';
 import { parsePolicy } from '../parse/parse-policy';
 import { parsePublicAuth } from '../parse/parse-public-auth';
 import { parseCount, parseSize } from '../parse/parse-size';
 
-export const newCommand = defineCommand({
-  name: 'new',
+export const createCommand = defineCommand({
+  name: 'create',
   description: 'Create an imp and boot it',
   args: {
     name: {
@@ -58,7 +57,7 @@ export const newCommand = defineCommand({
     'cpu-weight': cpuWeightArg,
     public: { type: 'boolean', description: 'serve it to the internet too, as impz expose does' },
     ...authArgs,
-    net: { type: 'string', description: 'networks to join, comma-separated (see impz net)' },
+    net: { type: 'string', description: 'networks to join, comma-separated (see impz networks)' },
     backup: {
       type: 'boolean',
       negatable: true,
@@ -68,16 +67,16 @@ export const newCommand = defineCommand({
     },
     place: {
       type: 'boolean',
-      description: 'create it on the saved host with the most free RAM (see impz host ls)',
+      description: 'create it on the saved host with the most free RAM (see impz hosts list)',
     },
-    json: jsonArg,
   },
   run: async (ctx) => {
-    const io = ctx.extensions.impz.io;
-    const request = readNewRequest(ctx.values, ctx.extensions.impz.host);
+    const request = readCreateRequest(ctx.values, ctx.extensions.impz.host);
 
     if (ctx.values.place !== true) {
-      await runAction(ctx.extensions.impz, (client) => runNew(client, io, request, null));
+      await runAction(ctx.extensions.impz, (client) =>
+        runCreate(client, ctx.extensions.impz, request, null),
+      );
 
       return;
     }
@@ -86,7 +85,7 @@ export const newCommand = defineCommand({
       throw new UsageError('--place picks among the saved hosts; drop --host');
     }
 
-    await runPlacedNew(io, request);
+    await runPlacedCreate(ctx.extensions.impz, request);
   },
 });
 
@@ -100,16 +99,15 @@ type CreateInput = Readonly<
 
 type ExposeAuth = ReturnType<typeof parsePublicAuth>;
 
-interface NewRequest {
+interface CreateRequest {
   readonly input: CreateInput;
 
   // the saved host that --host names
   readonly host: string | null;
   readonly auth: ExposeAuth | null;
-  readonly json: boolean;
 }
 
-interface NewArgs extends Readonly<Record<string, unknown>> {
+interface CreateArgs extends Readonly<Record<string, unknown>> {
   readonly name?: string | undefined;
   readonly project?: string | undefined;
   readonly label?: readonly string[] | undefined;
@@ -128,10 +126,9 @@ interface NewArgs extends Readonly<Record<string, unknown>> {
   readonly user?: string | undefined;
   readonly net?: string | undefined;
   readonly backup?: boolean | undefined;
-  readonly json?: boolean | undefined;
 }
 
-function readNewRequest(args: NewArgs, host: string | null): NewRequest {
+function readCreateRequest(args: CreateArgs, host: string | null): CreateRequest {
   const policy = parsePolicy(args.policy, args.allow);
   const networks = args.net?.split(',').map((network) => network.trim());
   const isPublic = args.public === true;
@@ -161,16 +158,16 @@ function readNewRequest(args: NewArgs, host: string | null): NewRequest {
     input,
     host,
     auth: isPublic ? parsePublicAuth(args.auth, args.user) : null,
-    json: args.json === true,
   };
 }
 
-async function runNew(
+async function runCreate(
   client: ImpClient,
-  io: CommandIO,
-  request: NewRequest,
+  impz: Pick<ImpzExtension, 'io' | 'print'>,
+  request: CreateRequest,
   placed: SavedTarget | null,
-) {
+): Promise<void> {
+  const io = impz.io;
   const input = request.input;
   const auth = request.auth;
   const host = placed?.host ?? null;
@@ -181,8 +178,10 @@ async function runNew(
     const identity = await client.tokens.whoami();
 
     if (!isManageOnAll(identity)) {
-      // a refusal, as impd's own would be: exit 1, not a usage error
-      throw new Error('--public needs a token with manage scope on the host; this one is limited');
+      throw new RefusedError(
+        'FORBIDDEN',
+        '--public needs a token with manage scope on the host; this one is limited',
+      );
     }
   }
 
@@ -201,6 +200,7 @@ async function runNew(
   const imp = await createImp(client, io, {
     input: { ...fields, ...(networks !== undefined && { networks: [...networks] }) },
     host: placed?.host ?? request.host,
+    expose: auth,
   });
 
   let exposed: ExposeResult | null = null;
@@ -212,53 +212,53 @@ async function runNew(
 
     exposed = auth === null ? null : await client.imps.expose({ name: imp.id, ...auth });
   } catch (error) {
-    if (placed === null) {
-      throw error;
-    }
-
-    throw printPlacedFailure(io, { imp, placed, error, json: request.json });
+    throw printCreatedFailure(impz, { imp, host: placed?.host ?? request.host, placed, error });
   }
 
-  if (request.json) {
-    // the plain create keeps its shape: the imp alone
-    const output =
-      host === null && exposed === null
-        ? imp
-        : { ...(host !== null && { host }), imp, ...(exposed !== null && { public: exposed }) };
+  // the plain create prints the imp alone
+  const output =
+    host === null && exposed === null
+      ? imp
+      : { ...(host !== null && { host }), imp, ...(exposed !== null && { public: exposed }) };
 
-    io.print(formatJson(output));
-
-    return;
-  }
-
-  const text =
-    exposed === null ? formatImp(imp) : `${formatImp(imp)}\n${formatExposeResult(exposed)}`;
-
-  io.print(text);
+  impz.print(output, () =>
+    exposed === null ? formatImp(imp) : `${formatImp(imp)}\n${formatExposeResult(exposed)}`,
+  );
 }
 
-interface PrintPlacedFailureOptions {
+interface CreatedFailure {
   readonly imp: Imp;
-  readonly placed: SavedTarget;
+
+  // the saved host that has the imp, null for the default one
+  readonly host: string | null;
+  readonly placed: SavedTarget | null;
   readonly error: unknown;
-  readonly json: boolean;
 }
 
-// only a stderr line names the host of a placed create, so the error names it
-// too; a plain Error, because placement must not try the next host for it
-function printPlacedFailure(io: CommandIO, options: PrintPlacedFailureOptions): Error {
-  const imp = options.imp;
-  const placed = options.placed;
-  const message = formatError(options.error, placed.config);
+// The imp exists, so the output names it. The error has a class of its own, because placement must
+// not try the next host for it.
+function printCreatedFailure(
+  impz: Pick<ImpzExtension, 'print'>,
+  failure: CreatedFailure,
+): RefusedError {
+  const message = formatError(failure.error, failure.placed?.config ?? null);
 
-  if (options.json) {
-    io.print(formatJson({ host: placed.host, imp, error: message }));
-  }
+  impz.print({ host: failure.host, imp: failure.imp, error: message }, null);
 
-  return new Error(`${formatImpRef(imp)} was created on ${placed.host}; ${message}`);
+  const where = failure.host === null ? '' : ` on ${failure.host}`;
+
+  return new RefusedError(
+    'CREATED_NOT_SET_UP',
+    `${formatImpRef(failure.imp)} was created${where}; ${message}`,
+    { cause: failure.error },
+  );
 }
 
-async function runPlacedNew(io: CommandIO, request: NewRequest): Promise<void> {
+async function runPlacedCreate(
+  impz: Pick<ImpzExtension, 'io' | 'print'>,
+  request: CreateRequest,
+): Promise<void> {
+  const io = impz.io;
   const targets = listSavedTargets(io.env, io.printError);
   const place = toPlaceRequest(request);
 
@@ -275,7 +275,7 @@ async function runPlacedNew(io: CommandIO, request: NewRequest): Promise<void> {
   }
 
   if (ranking.ranked.length === 0) {
-    throw new Error('no saved host can take the imp');
+    throw new RefusedError('NO_HOST_FITS', 'no saved host can take the imp');
   }
 
   let config: CliConfig | null = null;
@@ -294,7 +294,7 @@ async function runPlacedNew(io: CommandIO, request: NewRequest): Promise<void> {
 
         io.printError(`impz: placing on ${host}`);
 
-        await runNew(createImpClient(target.config), io, request, target);
+        await runCreate(createImpClient(target.config), impz, request, target);
       },
       (host, message) => {
         io.printError(`impz: ${host}: ${message}; trying the next host`);
@@ -305,7 +305,7 @@ async function runPlacedNew(io: CommandIO, request: NewRequest): Promise<void> {
   }
 }
 
-function toPlaceRequest(request: NewRequest): PlaceRequest {
+function toPlaceRequest(request: CreateRequest): PlaceRequest {
   const input = request.input;
 
   return {

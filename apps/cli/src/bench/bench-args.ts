@@ -1,5 +1,4 @@
 import type { Args } from 'gunshi';
-import { jsonArg } from '../args/name-arg';
 import { BENCH_SCENARIOS } from './bench-scenarios';
 
 export const BENCH_ARGS = {
@@ -40,5 +39,4 @@ export const BENCH_ARGS = {
     type: 'string',
     description: 'fail when the median at any concurrency passes this many ms',
   },
-  json: jsonArg,
 } as const satisfies Args;

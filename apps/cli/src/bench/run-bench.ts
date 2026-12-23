@@ -2,6 +2,8 @@ import type { Imp, ImpEvent, ImpEventDetail } from '@impz/api';
 import { ORPCError, OperationError, requireFeatures } from '@impz/client';
 import type { watchEvents } from '@impz/client';
 import { ignoreRejection } from '@zgeoff/std';
+import { RefusedError } from '../cli/refused-error';
+import { UnavailableError } from '../cli/unavailable-error';
 import type { ImpClient } from '../config/create-imp-client';
 import type { BenchResult } from './bench-report-schema';
 import type { BenchScenario, BenchSettings } from './bench-scenarios';
@@ -37,7 +39,8 @@ export async function runBench(deps: BenchDeps, plan: Readonly<BenchPlan>): Prom
   const taken = await deps.client.imps.list();
 
   if (taken.some((imp) => imp.name.startsWith(plan.namePrefix))) {
-    throw new Error(
+    throw new RefusedError(
+      'NAME_TAKEN',
       `bench: imps named ${plan.namePrefix}* already exist, so this run would not own them`,
     );
   }
@@ -90,11 +93,14 @@ export async function runBench(deps: BenchDeps, plan: Readonly<BenchPlan>): Prom
   }
 
   if (deps.signal?.aborted === true) {
-    throw new Error('bench: stopped by a signal, and removed the imps it made');
+    throw new RefusedError(
+      'INTERRUPTED',
+      'bench: stopped by a signal, and removed the imps it made',
+    );
   }
 
   if (log.failure !== null) {
-    throw new Error(`bench: impd's event stream failed, so its figures are incomplete`, {
+    throw new UnavailableError(`bench: impd's event stream failed, so its figures are incomplete`, {
       cause: log.failure.error,
     });
   }

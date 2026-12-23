@@ -1,5 +1,5 @@
 import type { Operation } from '@impz/api';
-import { formatTable } from './format-output';
+import { formatTable } from './format-table';
 
 export function formatOperation(operation: Operation): string {
   const rows = [

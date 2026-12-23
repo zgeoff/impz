@@ -1,5 +1,4 @@
 import { RedirectUriSchema } from '@impz/api';
-import { jsonArg } from '../args/name-arg';
 import { defineCommand, defineGroup } from '../cli/define-command';
 import { runAction } from '../cli/run-action';
 import { UsageError } from '../cli/usage-error';
@@ -8,41 +7,41 @@ import {
   formatOAuthEnrollment,
   formatOAuthGrants,
   formatOAuthPasskeys,
-  formatOutput,
-} from '../output/format-output';
+} from '../output/format-table';
 
 const clientArg = { type: 'positional', description: 'client name', required: true } as const;
 
 const clientReferenceArg = {
   type: 'positional',
-  description: 'client ID, or a name that only one client holds (impz oauth client ls)',
+  description: 'client ID, or a name that only one client holds (impz auth client list)',
   required: true,
 } as const;
 
 const redirectArg = {
   type: 'string',
-  description: "the client's redirect URIs, matched exactly (comma-separated)",
+  multiple: true,
+  description: 'a redirect URI of the client, matched exactly; give it once per URI',
   required: true,
 } as const;
 
 const clientAddCommand = defineCommand({
   name: 'add',
   description: "Add a client; its client ID prints on stdout, for the connector's settings",
-  args: { name: clientArg, 'redirect-uri': redirectArg, json: jsonArg },
+  args: { name: clientArg, 'redirect-uri': redirectArg },
   run: (ctx) =>
     runAction(ctx.extensions.impz, async (client) => {
       const redirectUris = parseRedirectUris(ctx.values['redirect-uri']);
 
       const added = await client.oauth.clients.add({ name: ctx.values.name, redirectUris });
 
-      ctx.extensions.impz.io.print(formatOutput(added, ctx.values.json, (made) => made.clientId));
+      ctx.extensions.impz.print(added, (made) => made.clientId);
     }),
 });
 
-const clientSetCommand = defineCommand({
-  name: 'set',
+const clientUpdateCommand = defineCommand({
+  name: 'update',
   description: "Replace a client's redirect URIs; its client ID and grants stay",
-  args: { client: clientReferenceArg, 'redirect-uri': redirectArg, json: jsonArg },
+  args: { client: clientReferenceArg, 'redirect-uri': redirectArg },
   run: (ctx) =>
     runAction(ctx.extensions.impz, async (client) => {
       const redirectUris = parseRedirectUris(ctx.values['redirect-uri']);
@@ -52,29 +51,31 @@ const clientSetCommand = defineCommand({
         redirectUris,
       });
 
-      ctx.extensions.impz.io.print(formatOutput([updated], ctx.values.json, formatOAuthClients));
+      ctx.extensions.impz.print(updated, (shown) => formatOAuthClients([shown]));
     }),
 });
 
-const clientLsCommand = defineCommand({
-  name: 'ls',
+const clientListCommand = defineCommand({
+  name: 'list',
   description: 'List clients, their client IDs and redirect URIs',
-  args: { json: jsonArg },
+  args: {},
   run: (ctx) =>
     runAction(ctx.extensions.impz, async (client) => {
       const clients = await client.oauth.clients.list();
 
-      ctx.extensions.impz.io.print(formatOutput(clients, ctx.values.json, formatOAuthClients));
+      ctx.extensions.impz.print(clients, formatOAuthClients);
     }),
 });
 
-const clientRmCommand = defineCommand({
-  name: 'rm',
+const clientRemoveCommand = defineCommand({
+  name: 'remove',
   description: 'Remove a client; its grants end, and their sessions and commands with them',
   args: { client: clientReferenceArg },
   run: (ctx) =>
     runAction(ctx.extensions.impz, async (client) => {
       await client.oauth.clients.delete({ client: ctx.values.client });
+
+      ctx.extensions.impz.print({}, null);
     }),
 });
 
@@ -83,78 +84,80 @@ const clientCommand = defineGroup({
   description: 'Add, list, change or remove the clients that may sign in',
   subCommands: {
     add: clientAddCommand,
-    set: clientSetCommand,
-    ls: clientLsCommand,
-    rm: clientRmCommand,
+    update: clientUpdateCommand,
+    list: clientListCommand,
+    remove: clientRemoveCommand,
   },
 });
 
-const grantLsCommand = defineCommand({
-  name: 'ls',
+const grantListCommand = defineCommand({
+  name: 'list',
   description: 'List grants: their client, what approved them, and their scope',
-  args: { json: jsonArg },
+  args: {},
   run: (ctx) =>
     runAction(ctx.extensions.impz, async (client) => {
       const grants = await client.oauth.grants.list();
 
-      ctx.extensions.impz.io.print(formatOutput(grants, ctx.values.json, formatOAuthGrants));
+      ctx.extensions.impz.print(grants, formatOAuthGrants);
     }),
 });
 
-const grantRmCommand = defineCommand({
-  name: 'rm',
+const grantRemoveCommand = defineCommand({
+  name: 'remove',
   description: 'End a grant; its tokens, sessions and running commands end at once',
   args: {
-    id: { type: 'positional', description: 'grant ID (impz oauth grant ls)', required: true },
+    id: { type: 'positional', description: 'grant ID (impz auth grant list)', required: true },
   },
   run: (ctx) =>
     runAction(ctx.extensions.impz, async (client) => {
       await client.oauth.grants.delete({ id: ctx.values.id });
+
+      ctx.extensions.impz.print({}, null);
     }),
 });
 
 const grantCommand = defineGroup({
   name: 'grant',
   description: 'List or end the grants sign-ins made',
-  subCommands: { ls: grantLsCommand, rm: grantRmCommand },
+  subCommands: { list: grantListCommand, remove: grantRemoveCommand },
 });
 
 const passkeyEnrollCommand = defineCommand({
   name: 'enroll',
   description:
     'Make a one-time enrollment token; open the page it names and enter the token to enroll a passkey',
-  args: { json: jsonArg },
+  args: {},
   run: (ctx) =>
     runAction(ctx.extensions.impz, async (client) => {
       const enrollment = await client.oauth.passkeys.enroll();
 
-      ctx.extensions.impz.io.print(
-        formatOutput(enrollment, ctx.values.json, formatOAuthEnrollment),
-      );
+      ctx.extensions.impz.print(enrollment, formatOAuthEnrollment);
     }),
 });
 
-const passkeyLsCommand = defineCommand({
-  name: 'ls',
+const passkeyListCommand = defineCommand({
+  name: 'list',
   description: "List the owner's passkeys, which approve each sign-in",
-  args: { json: jsonArg },
+  args: {},
   run: (ctx) =>
     runAction(ctx.extensions.impz, async (client) => {
       const passkeys = await client.oauth.passkeys.list();
 
-      ctx.extensions.impz.io.print(formatOutput(passkeys, ctx.values.json, formatOAuthPasskeys));
+      ctx.extensions.impz.print(passkeys, formatOAuthPasskeys);
     }),
 });
 
-const passkeyRmCommand = defineCommand({
-  name: 'rm',
+const passkeyRemoveCommand = defineCommand({
+  name: 'remove',
   description: 'Remove a passkey; it signs in no more',
   args: {
-    id: { type: 'positional', description: 'passkey ID (impz oauth passkey ls)', required: true },
+    id: { type: 'positional', description: 'passkey ID (impz auth passkey list)', required: true },
   },
   run: (ctx) =>
     runAction(ctx.extensions.impz, async (client) => {
       await client.oauth.passkeys.delete({ id: ctx.values.id });
+
+      ctx.extensions.impz.print({}, null);
     }),
 });
 
@@ -165,6 +168,8 @@ const passkeyResetCommand = defineCommand({
   run: (ctx) =>
     runAction(ctx.extensions.impz, async (client) => {
       await client.oauth.passkeys.reset();
+
+      ctx.extensions.impz.print({}, null);
     }),
 });
 
@@ -173,29 +178,25 @@ const passkeyCommand = defineGroup({
   description: "Enroll, list or remove the owner's passkeys, which approve each sign-in",
   subCommands: {
     enroll: passkeyEnrollCommand,
-    ls: passkeyLsCommand,
-    rm: passkeyRmCommand,
+    list: passkeyListCommand,
+    remove: passkeyRemoveCommand,
     reset: passkeyResetCommand,
   },
 });
 
-export const oauthCommand = defineGroup({
-  name: 'oauth',
+export const authCommand = defineGroup({
+  name: 'auth',
   description: 'Manage sign-ins to the public MCP route: clients, grants and passkeys',
   subCommands: { client: clientCommand, grant: grantCommand, passkey: passkeyCommand },
 });
 
-function parseRedirectUris(text: string): string[] {
-  const uris = text
-    .split(',')
-    .map((uri) => uri.trim())
-    .filter((uri) => uri !== '');
-
+function parseRedirectUris(texts: readonly string[]): string[] {
+  const uris = texts.map((uri) => uri.trim());
   const bad = uris.find((uri) => !RedirectUriSchema.safeParse(uri).success);
 
-  if (uris.length === 0 || bad !== undefined) {
+  if (bad !== undefined) {
     throw new UsageError(
-      `--redirect-uri takes https URLs, or http on a loopback host, with no fragment; not ${bad ?? text}`,
+      `--redirect-uri takes https URLs, or http on a loopback host, with no fragment; not ${bad}`,
     );
   }
 

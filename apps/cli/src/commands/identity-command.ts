@@ -1,7 +1,6 @@
 import { defineCommand, defineGroup } from '../cli/define-command';
 import { runAction } from '../cli/run-action';
 import { UsageError } from '../cli/usage-error';
-import { formatJson } from '../output/format-output';
 
 const jwksCommand = defineCommand({
   name: 'jwks',
@@ -12,12 +11,12 @@ const jwksCommand = defineCommand({
     runAction(ctx.extensions.impz, async (client) => {
       const document = await client.identity.jwks();
 
-      ctx.extensions.impz.io.print(formatJson(document));
+      ctx.extensions.impz.print(document, formatDocument);
     }),
 });
 
-const stageCommand = defineCommand({
-  name: 'stage',
+const stageKeyCommand = defineCommand({
+  name: 'stage-key',
   description:
     'Stage the next identity key: impd signs with it from --at, then deletes the old private key; it has no cancel',
   args: {
@@ -37,18 +36,16 @@ const stageCommand = defineCommand({
 
       const document = await client.identity.stageKey({ at });
 
-      ctx.extensions.impz.io.print(formatJson(document));
+      ctx.extensions.impz.print(document, formatDocument);
     }),
-});
-
-const keyCommand = defineGroup({
-  name: 'key',
-  description: "Change impd's identity key",
-  subCommands: { stage: stageCommand },
 });
 
 export const identityCommand = defineGroup({
   name: 'identity',
   description: 'The keys that sign the Imp-Identity token of the credential broker',
-  subCommands: { jwks: jwksCommand, key: keyCommand },
+  subCommands: { jwks: jwksCommand, 'stage-key': stageKeyCommand },
 });
+
+function formatDocument(document: unknown): string {
+  return JSON.stringify(document, null, 2);
+}

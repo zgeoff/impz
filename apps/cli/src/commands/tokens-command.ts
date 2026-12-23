@@ -10,17 +10,18 @@ import {
 import type { AccessGrant, Scope } from '@impz/api';
 import { requireFeatures } from '@impz/client';
 import { choice } from 'gunshi/combinators';
-import { jsonArg } from '../args/name-arg';
 import { defineCommand, defineGroup } from '../cli/define-command';
+import { RefusedError } from '../cli/refused-error';
 import { runAction } from '../cli/run-action';
 import { UsageError } from '../cli/usage-error';
-import { formatIdentity, formatOutput, formatSshKey, formatTokens } from '../output/format-output';
+import { formatIdentity, formatSshKey, formatTokens } from '../output/format-table';
 
 const tokenArg = { type: 'positional', description: 'token name', required: true } as const;
 
-const newCommand = defineCommand({
-  name: 'new',
-  description: 'Make a token; its secret prints once, on stdout, and impd keeps only a hash',
+const createCommand = defineCommand({
+  name: 'create',
+  description:
+    'Make a token; its secret prints this once, and impd keeps only a hash. --human prints the secret alone',
   args: {
     name: tokenArg,
     scope: choice(ScopeSchema.options, {
@@ -51,7 +52,6 @@ const newCommand = defineCommand({
       type: 'string',
       description: 'a public key file whose keys log in over ssh as this token',
     },
-    json: jsonArg,
   },
   run: (ctx) =>
     runAction(ctx.extensions.impz, async (client) => {
@@ -101,22 +101,18 @@ const newCommand = defineCommand({
         ...(imageRefPrefix !== undefined && { imageRefPrefix }),
       });
 
-      if (ctx.values.json === true) {
-        ctx.extensions.impz.io.print(formatOutput(made, true, () => ''));
-
-        return;
+      if (ctx.extensions.impz.isHuman) {
+        ctx.extensions.impz.io.printError(
+          `impz: token ${made.token.name} made; impd shows its secret only this once`,
+        );
       }
 
-      ctx.extensions.impz.io.printError(
-        `impz: token ${made.token.name} made; impd shows its secret only this once`,
-      );
-
-      ctx.extensions.impz.io.print(made.secret);
+      ctx.extensions.impz.print(made, (shown) => shown.secret);
     }),
 });
 
-const setCommand = defineCommand({
-  name: 'set',
+const updateCommand = defineCommand({
+  name: 'update',
   description:
     "Change a token's grantable secrets or its image ref prefix; its secret stays, and a secret taken off loses its grants on the token's imps",
   args: {
@@ -131,7 +127,6 @@ const setCommand = defineCommand({
       description:
         "the start of the pinned refs it may add images from, such as 'ghcr.io/org/app-' ('' for none; needs a manage token with imps)",
     },
-    json: jsonArg,
   },
   run: (ctx) =>
     runAction(ctx.extensions.impz, async (client) => {
@@ -159,38 +154,38 @@ const setCommand = defineCommand({
         ...(imageRefPrefix !== undefined && { imageRefPrefix }),
       });
 
-      ctx.extensions.impz.io.print(
-        formatOutput(token, ctx.values.json, (shown) => formatTokens([shown])),
-      );
+      ctx.extensions.impz.print(token, (shown) => formatTokens([shown]));
     }),
 });
 
-const lsCommand = defineCommand({
-  name: 'ls',
+const listCommand = defineCommand({
+  name: 'list',
   description:
     'List tokens: their scopes, imps, grantable secrets and image ref prefixes, never their secrets',
-  args: { json: jsonArg },
+  args: {},
   run: (ctx) =>
     runAction(ctx.extensions.impz, async (client) => {
       const tokens = await client.tokens.list();
 
-      ctx.extensions.impz.io.print(formatOutput(tokens, ctx.values.json, formatTokens));
+      ctx.extensions.impz.print(tokens, formatTokens);
     }),
 });
 
-const rmCommand = defineCommand({
-  name: 'rm',
+const removeCommand = defineCommand({
+  name: 'remove',
   description:
     'Delete a token; its dashboard sessions, streams, sockets and ssh logins end at once',
   args: { name: tokenArg },
   run: (ctx) =>
     runAction(ctx.extensions.impz, async (client) => {
       await client.tokens.delete({ name: ctx.values.name });
+
+      ctx.extensions.impz.print({}, null);
     }),
 });
 
-const keyAddCommand = defineCommand({
-  name: 'add',
+const addKeyCommand = defineCommand({
+  name: 'add-key',
   description: 'Bind the keys in a public key file to a token: an ssh login with one runs as it',
   args: {
     name: tokenArg,
@@ -199,7 +194,6 @@ const keyAddCommand = defineCommand({
       description: 'public key file, such as ~/.ssh/id_ed25519.pub',
       required: true,
     },
-    json: jsonArg,
   },
   run: (ctx) =>
     runAction(ctx.extensions.impz, async (client) => {
@@ -212,16 +206,12 @@ const keyAddCommand = defineCommand({
         added.push(bound);
       }
 
-      ctx.extensions.impz.io.print(
-        formatOutput(added, ctx.values.json, (keys) =>
-          keys.map((key) => formatSshKey(key)).join('\n'),
-        ),
-      );
+      ctx.extensions.impz.print(added, (keys) => keys.map((key) => formatSshKey(key)).join('\n'));
     }),
 });
 
-const keyRmCommand = defineCommand({
-  name: 'rm',
+const removeKeyCommand = defineCommand({
+  name: 'remove-key',
   description: 'Unbind a key from a token; the ssh logins made with it end at once',
   args: {
     name: tokenArg,
@@ -233,13 +223,15 @@ const keyRmCommand = defineCommand({
         name: ctx.values.name,
         fingerprint: ctx.values.fingerprint,
       });
+
+      ctx.extensions.impz.print({}, null);
     }),
 });
 
-const keyLsCommand = defineCommand({
-  name: 'ls',
+const listKeysCommand = defineCommand({
+  name: 'list-keys',
   description: 'List the SSH keys bound to a token, by fingerprint',
-  args: { name: tokenArg, json: jsonArg },
+  args: { name: tokenArg },
   run: (ctx) =>
     runAction(ctx.extensions.impz, async (client) => {
       const tokens = await client.tokens.list();
@@ -247,45 +239,39 @@ const keyLsCommand = defineCommand({
       const token = tokens.find((each) => each.name === ctx.values.name);
 
       if (token === undefined) {
-        throw new UsageError(`no token named ${ctx.values.name}`);
+        throw new RefusedError('NOT_FOUND', `no token named ${ctx.values.name}`);
       }
 
-      ctx.extensions.impz.io.print(
-        formatOutput(token.sshKeys, ctx.values.json, (keys) =>
-          keys.map((key) => formatSshKey(key)).join('\n'),
-        ),
+      ctx.extensions.impz.print(token.sshKeys, (keys) =>
+        keys.map((key) => formatSshKey(key)).join('\n'),
       );
     }),
-});
-
-const keyCommand = defineGroup({
-  name: 'key',
-  description: 'Bind SSH keys to a token, list or unbind them',
-  subCommands: { add: keyAddCommand, ls: keyLsCommand, rm: keyRmCommand },
 });
 
 const whoamiCommand = defineCommand({
   name: 'whoami',
   description: 'Show who impd takes this CLI for, and what it may do',
-  args: { json: jsonArg },
+  args: {},
   run: (ctx) =>
     runAction(ctx.extensions.impz, async (client) => {
       const identity = await client.tokens.whoami();
 
-      ctx.extensions.impz.io.print(formatOutput(identity, ctx.values.json, formatIdentity));
+      ctx.extensions.impz.print(identity, formatIdentity);
     }),
 });
 
-export const tokenCommand = defineGroup({
-  name: 'token',
-  description: 'Manage API tokens and their scopes (needs manage)',
+export const tokensCommand = defineGroup({
+  name: 'tokens',
+  description: 'API tokens, their scopes and their SSH keys (needs manage)',
   subCommands: {
-    new: newCommand,
-    set: setCommand,
-    ls: lsCommand,
-    rm: rmCommand,
-    key: keyCommand,
+    list: listCommand,
+    create: createCommand,
+    update: updateCommand,
     whoami: whoamiCommand,
+    remove: removeCommand,
+    'add-key': addKeyCommand,
+    'list-keys': listKeysCommand,
+    'remove-key': removeKeyCommand,
   },
 });
 

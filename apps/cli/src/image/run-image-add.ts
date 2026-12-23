@@ -1,5 +1,6 @@
 import type { Image, ImageOpEvent } from '@impz/api';
 import { readFeatures } from '@impz/client';
+import { UnavailableError } from '../cli/unavailable-error';
 import type { ImpClient } from '../config/create-imp-client';
 import type { ProgressOutput } from '../cp/copy-progress';
 import { createBuildStatus } from './build-status';
@@ -70,5 +71,5 @@ async function readImageOp(
     status.finish();
   }
 
-  throw new Error('impd ended the stream before it answered the image');
+  throw new UnavailableError('impd ended the stream before it answered the image');
 }

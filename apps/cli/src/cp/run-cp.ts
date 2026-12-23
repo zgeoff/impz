@@ -6,6 +6,7 @@ import {
   listLocalEntries,
   writeLocalEntries,
 } from '@impz/local-tar';
+import { RefusedError } from '../cli/refused-error';
 import { toCallError } from '../cli/run-action';
 import { UsageError } from '../cli/usage-error';
 import { loadCliConfig } from '../config/cli-config';
@@ -80,7 +81,7 @@ async function runUpload(
     progress.finish();
 
     if (code !== 0) {
-      throw new Error(`the copy into ${plan.name} failed`);
+      throw new RefusedError('COPY_FAILED', `the copy into ${plan.name} failed`);
     }
   } finally {
     exec.close();
@@ -124,11 +125,11 @@ async function runDownload(config: CliConfig, plan: CpPlan, progress: CopyProgre
     progress.finish();
 
     if (code !== 0) {
-      throw new Error(`the copy out of ${plan.name} failed`);
+      throw new RefusedError('COPY_FAILED', `the copy out of ${plan.name} failed`);
     }
 
     if (refused > 0) {
-      throw new Error(`${String(refused)} entries were not copied`);
+      throw new RefusedError('COPY_FAILED', `${String(refused)} entries were not copied`);
     }
   } finally {
     exec.close();

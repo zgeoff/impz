@@ -405,13 +405,6 @@ export function formatGrants(grants: readonly Readonly<ShownGrant>[]): string {
   );
 }
 
-export function formatGrantScopes(grants: readonly Readonly<ShownGrant>[]): string {
-  return formatTable(
-    ['SECRET', 'REPOS'],
-    grants.map((grant) => [grant.secret, formatScope(grant.scope)]),
-  );
-}
-
 export function formatApiCalls(calls: readonly ApiCall[]): string {
   return formatTable(
     ['TIME', 'IMP', 'PROCEDURE', 'ACTOR', 'OUTCOME', 'MS', 'DETAIL'],
@@ -460,18 +453,6 @@ export function formatGc(gc: Readonly<StorageGc>): string {
   }
 
   return lines.join('\n');
-}
-
-export function formatJson(value: unknown): string {
-  return JSON.stringify(value, null, 2);
-}
-
-export function formatOutput<T>(
-  value: T,
-  json: boolean | undefined,
-  formatText: (value: T) => string,
-): string {
-  return json === true ? formatJson(value) : formatText(value);
 }
 
 function formatLogState(log: SessionLog): string {

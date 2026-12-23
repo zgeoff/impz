@@ -1,110 +1,96 @@
 import { lazy } from 'gunshi';
-import { backupCommand } from '../commands/backup-command';
+import { auditCommand } from '../commands/audit-command';
+import { authCommand } from '../commands/auth-command';
+import { backupsCommand } from '../commands/backups-command';
 import { benchCommand } from '../commands/bench-command';
-import { logsCommand, serviceCommand } from '../commands/build-service-def';
-import {
-  checkpointCommand,
-  checkpointsCommand,
-  restoreCommand,
-} from '../commands/checkpoints-command';
+import { servicesCommand } from '../commands/build-service-def';
+import { checkpointsCommand } from '../commands/checkpoints-command';
 import { cpCommand } from '../commands/cp-command';
-import { dbCommand } from '../commands/db-command';
-import { diskCommand } from '../commands/disk-command';
+import { createCommand } from '../commands/create-command';
 import { eventsCommand } from '../commands/events-command';
 import { explainCommand } from '../commands/explain-command';
 import { exposeCommand, unexposeCommand } from '../commands/expose-command';
-import { gcCommand } from '../commands/gc-command';
-import { grantCommand } from '../commands/grant-command';
-import { hostCommand, hostsCommand, loginCommand } from '../commands/hosts-command';
+import { grantsCommand } from '../commands/grants-command';
+import { hostsCommand, loginCommand } from '../commands/hosts-command';
 import { identityCommand } from '../commands/identity-command';
-import { imageCommand, templateCommand } from '../commands/image-command';
+import { imagesCommand, templatesCommand } from '../commands/images-command';
 import { infoCommand } from '../commands/info-command';
 import {
   consoleCommand,
   execCommand,
   forkCommand,
+  getCommand,
   holdCommand,
-  lsCommand,
+  listCommand,
   policyCommand,
-  rmCommand,
+  removeCommand,
+  setPolicyCommand,
   sleepCommand,
   startCommand,
   stopCommand,
   urlCommand,
   wakeCommand,
-} from '../commands/ls-command';
+} from '../commands/list-command';
 import { mcpCommand } from '../commands/mcp-command';
 import { moveCommand } from '../commands/move-command';
-import { netCommand } from '../commands/net-command';
-import { newCommand } from '../commands/new-command';
-import { oauthCommand } from '../commands/oauth-command';
-import { opCommand } from '../commands/op-command';
+import { networksCommand } from '../commands/networks-command';
+import { operationsCommand } from '../commands/operations-command';
 import { proxyCommand } from '../commands/proxy-command';
-import {
-  auditCommand,
-  grantsCommand,
-  revokeCommand,
-  secretCommand,
-} from '../commands/secret-command';
-import { attachCommand, sessionsCommand } from '../commands/sessions-command';
-import { tokenCommand } from '../commands/token-command';
-import { setCommand, topCommand } from '../commands/top-command';
+import { secretsCommand } from '../commands/secrets-command';
+import { sessionsCommand } from '../commands/sessions-command';
+import { systemCommand } from '../commands/system-command';
+import { tokensCommand } from '../commands/tokens-command';
+import { topCommand } from '../commands/top-command';
+import { updateCommand } from '../commands/update-command';
 import { defineGroup } from './define-command';
 
 // `completion` walks this tree, so it loads lazily: a static import would be
 // a cycle
 export const subCommands = {
-  new: newCommand,
-  ls: lsCommand,
-  rm: rmCommand,
+  create: createCommand,
+  list: listCommand,
+  get: getCommand,
   start: startCommand,
   stop: stopCommand,
-  exec: execCommand,
-  console: consoleCommand,
-  attach: attachCommand,
-  sessions: sessionsCommand,
-  service: serviceCommand,
-  logs: logsCommand,
   sleep: sleepCommand,
   wake: wakeCommand,
   hold: holdCommand,
-  set: setCommand,
-  top: topCommand,
-  url: urlCommand,
-  proxy: proxyCommand,
-  cp: cpCommand,
-  policy: policyCommand,
-  expose: exposeCommand,
-  unexpose: unexposeCommand,
-  net: netCommand,
-  checkpoint: checkpointCommand,
-  checkpoints: checkpointsCommand,
-  restore: restoreCommand,
+  update: updateCommand,
   fork: forkCommand,
   move: moveCommand,
-  disk: diskCommand,
-  gc: gcCommand,
-  db: dbCommand,
-  backup: backupCommand,
-  image: imageCommand,
-  template: templateCommand,
-  secret: secretCommand,
-  grant: grantCommand,
-  revoke: revokeCommand,
-  grants: grantsCommand,
-  audit: auditCommand,
-  token: tokenCommand,
-  events: eventsCommand,
-  op: opCommand,
-  identity: identityCommand,
+  remove: removeCommand,
+  exec: execCommand,
+  console: consoleCommand,
+  cp: cpCommand,
+  proxy: proxyCommand,
+  url: urlCommand,
+  expose: exposeCommand,
+  unexpose: unexposeCommand,
+  policy: policyCommand,
+  'set-policy': setPolicyCommand,
   explain: explainCommand,
+  top: topCommand,
+  sessions: sessionsCommand,
+  services: servicesCommand,
+  checkpoints: checkpointsCommand,
+  grants: grantsCommand,
+  images: imagesCommand,
+  templates: templatesCommand,
+  networks: networksCommand,
+  secrets: secretsCommand,
+  tokens: tokensCommand,
+  auth: authCommand,
+  identity: identityCommand,
+  audit: auditCommand,
+  login: loginCommand,
+  hosts: hostsCommand,
+  system: systemCommand,
+  backups: backupsCommand,
+  operations: operationsCommand,
   info: infoCommand,
+  events: eventsCommand,
   bench: benchCommand,
   mcp: mcpCommand,
-  oauth: oauthCommand,
-  login: loginCommand,
-  host: hostCommand,
-  hosts: hostsCommand,
   completion: lazy(
     async () => {
       const completion = await import('../commands/completion-command');

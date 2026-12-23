@@ -1,21 +1,13 @@
 import { SecretAddKindSchema, SecretBindingSchema, SecretPresetSchema } from '@impz/api';
 import type { Secret, SecretAddKind, SecretBinding, SecretPreset } from '@impz/api';
-import { readFeatures, requireFeatures } from '@impz/client';
-import { choice, integer } from 'gunshi/combinators';
+import { requireFeatures } from '@impz/client';
+import { choice } from 'gunshi/combinators';
 import type * as z from 'zod';
-import { jsonArg, nameArg } from '../args/name-arg';
 import type { CommandIO } from '../cli/command-io';
 import { defineCommand, defineGroup } from '../cli/define-command';
+import { RefusedError } from '../cli/refused-error';
 import { runAction } from '../cli/run-action';
 import { UsageError } from '../cli/usage-error';
-import {
-  formatApiCalls,
-  formatAudit,
-  formatGrantScopes,
-  formatGrants,
-  formatOutput,
-  formatRefusedRequests,
-} from '../output/format-output';
 import { formatSecrets } from '../output/format-secrets';
 import { buildTokenTerminal, readToken } from '../prompts/read-token';
 
@@ -101,7 +93,6 @@ const addCommand = defineCommand({
       description:
         'with --replace: let the kind, hosts, --identity or --permissions change, and revoke it from every imp',
     },
-    json: jsonArg,
   },
   run: (ctx) =>
     runAction(ctx.extensions.impz, async (client) => {
@@ -173,9 +164,7 @@ const addCommand = defineCommand({
         ctx.extensions.impz.io.printError(outcome);
       }
 
-      ctx.extensions.impz.io.print(
-        formatOutput(secret, ctx.values.json, (one) => formatSecrets([one])),
-      );
+      ctx.extensions.impz.print(secret, (one) => formatSecrets([one]));
     }),
 });
 
@@ -183,51 +172,56 @@ const refreshCommand = defineCommand({
   name: 'refresh',
   description:
     'Refresh an oauth secret, or test-mint a github-app secret, now; exits 1 unless it is ready after it',
-  args: { name: secretArg, json: jsonArg },
+  args: { name: secretArg },
   run: (ctx) =>
     runAction(ctx.extensions.impz, async (client) => {
       await requireFeatures(client, { oauthSecrets: 'not know the command' });
 
       const secret = await client.secrets.refresh({ name: ctx.values.name });
 
-      ctx.extensions.impz.io.print(
-        formatOutput(secret, ctx.values.json, (one) => formatSecrets([one])),
-      );
+      ctx.extensions.impz.print(secret, (one) => formatSecrets([one]));
 
       const failure = formatRefreshFailure(secret);
 
       if (failure !== null) {
-        throw new Error(failure);
+        throw new RefusedError('SECRET_NOT_READY', failure);
       }
     }),
 });
 
-const lsCommand = defineCommand({
-  name: 'ls',
+const listCommand = defineCommand({
+  name: 'list',
   description: 'List secrets: their hosts and the imps they are granted to',
-  args: { json: jsonArg },
+  args: {},
   run: (ctx) =>
     runAction(ctx.extensions.impz, async (client) => {
       const secrets = await client.secrets.list();
 
-      ctx.extensions.impz.io.print(formatOutput(secrets, ctx.values.json, formatSecrets));
+      ctx.extensions.impz.print(secrets, formatSecrets);
     }),
 });
 
-const rmCommand = defineCommand({
-  name: 'rm',
+const removeCommand = defineCommand({
+  name: 'remove',
   description: 'Delete a secret and revoke it from every imp',
   args: { name: secretArg },
   run: (ctx) =>
     runAction(ctx.extensions.impz, async (client) => {
       await client.secrets.delete({ name: ctx.values.name });
+
+      ctx.extensions.impz.print({}, null);
     }),
 });
 
-export const secretCommand = defineGroup({
-  name: 'secret',
-  description: 'Manage the secrets the credential broker adds',
-  subCommands: { add: addCommand, refresh: refreshCommand, ls: lsCommand, rm: rmCommand },
+export const secretsCommand = defineGroup({
+  name: 'secrets',
+  description: 'The secrets that the credential broker adds to requests',
+  subCommands: {
+    list: listCommand,
+    add: addCommand,
+    refresh: refreshCommand,
+    remove: removeCommand,
+  },
 });
 
 interface BindingArgs {
@@ -433,108 +427,3 @@ function formatRefreshFailure(secret: Readonly<Secret>): string | null {
 
   return `${secret.name} is ${oauth.status}${formatReason(oauth.error)}`;
 }
-
-export const revokeCommand = defineCommand({
-  name: 'revoke',
-  description: 'Take a secret away from an imp',
-  args: { name: nameArg, secret: secretArg },
-  run: (ctx) =>
-    runAction(ctx.extensions.impz, async (client) => {
-      await client.grants.delete({ name: ctx.values.name, secret: ctx.values.secret });
-    }),
-});
-
-export const grantsCommand = defineCommand({
-  name: 'grants',
-  description: 'List the secrets granted to an imp',
-  args: {
-    name: nameArg,
-    json: jsonArg,
-    filters: {
-      type: 'boolean',
-      description: 'show the methods, paths and repos each grant covers',
-    },
-  },
-  run: (ctx) =>
-    runAction(ctx.extensions.impz, async (client) => {
-      if (ctx.values.filters === true) {
-        // an impd from before scopes sends no scope for the repos column
-        await requireFeatures(client, {
-          grantFilters: 'not know the call',
-          grantScopes: 'not show which repos each grant covers',
-        });
-
-        const grants = await client.grants.details({ name: ctx.values.name });
-
-        ctx.extensions.impz.io.print(formatOutput(grants, ctx.values.json, formatGrants));
-
-        return;
-      }
-
-      // an impd from before scopes shows names alone
-      const features = await readFeatures(client);
-
-      if (features.grantScopes === true) {
-        const grants = await client.grants.details({ name: ctx.values.name });
-
-        ctx.extensions.impz.io.print(formatOutput(grants, ctx.values.json, formatGrantScopes));
-
-        return;
-      }
-
-      const names = await client.grants.list({ name: ctx.values.name });
-
-      ctx.extensions.impz.io.print(formatOutput(names, ctx.values.json, (list) => list.join('\n')));
-    }),
-});
-
-export const auditCommand = defineCommand({
-  name: 'audit',
-  description:
-    'Show requests the broker sent with a credential or refused, or calls to impd, newest first',
-  args: {
-    name: {
-      type: 'positional',
-      description: 'imp: its ID, name or project/name (default: every imp)',
-      required: false,
-    },
-    kind: choice(['broker', 'refused', 'api'] as const, {
-      description:
-        'broker: requests with a credential (default); refused: requests the broker refused; api: calls that changed impd',
-    }),
-    limit: integer({ min: 1, max: 1000, description: 'how many rows (default 100, at most 1000)' }),
-    json: jsonArg,
-  },
-  run: (ctx) =>
-    runAction(ctx.extensions.impz, async (client) => {
-      const limit = ctx.values.limit;
-      const kind = ctx.values.kind ?? 'broker';
-
-      const input = {
-        ...(ctx.values.name !== undefined && { name: ctx.values.name }),
-        ...(limit !== undefined && { limit }),
-      };
-
-      if (kind === 'api') {
-        const calls = await client.audit.calls(input);
-
-        ctx.extensions.impz.io.print(formatOutput(calls, ctx.values.json, formatApiCalls));
-
-        return;
-      }
-
-      if (kind === 'refused') {
-        await requireFeatures(client, { brokerRefusals: 'not know the call' });
-
-        const refused = await client.audit.refused(input);
-
-        ctx.extensions.impz.io.print(formatOutput(refused, ctx.values.json, formatRefusedRequests));
-
-        return;
-      }
-
-      const entries = await client.audit.list(input);
-
-      ctx.extensions.impz.io.print(formatOutput(entries, ctx.values.json, formatAudit));
-    }),
-});

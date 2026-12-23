@@ -9,7 +9,7 @@ export function readJsonOutput(command: string, stdout: string): z.ZodSafeParseR
   const output = committed.outputs[command];
 
   if (output === undefined) {
-    throw new Error(`no committed schema for impz ${command} --json`);
+    throw new Error(`no committed schema for impz ${command}`);
   }
 
   const schema = z.fromJSONSchema(output.schema);

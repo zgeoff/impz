@@ -303,6 +303,7 @@ export type {
 export type { SystemFeaturesInfo, SystemInfo } from './schemas/system-info-schema';
 
 export {
+  HostKeyInfoSchema,
   HostKeySchema,
   HostUrlSchema,
   TrustedHostNameSchema,

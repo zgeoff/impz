@@ -1,6 +1,7 @@
 import { hasPriorityValidationError, plugin } from 'gunshi/plugin';
 import type { ArgSchema, CommandContext } from 'gunshi/plugin';
 import { checkHostName } from '../config/read-host-config';
+import { formatJson } from '../output/format-json';
 import type { CommandIO } from './command-io';
 import { renderUsage } from './render-usage';
 import { requireDeclaredOperands } from './require-declared-operands';
@@ -9,6 +10,11 @@ import { CommandLineError } from './usage-error';
 export interface ImpzExtension {
   readonly host: string | null;
   readonly io: CommandIO;
+  readonly isHuman: boolean;
+
+  // Prints the command's answer: one line of JSON, or with --human the text, and no line at all for
+  // an answer that has none.
+  readonly print: <T>(answer: T, formatText: ((answer: T) => string) | null) => void;
 }
 
 export function buildImpzPlugin(io: CommandIO) {
@@ -25,7 +31,12 @@ export function buildImpzPlugin(io: CommandIO) {
 
       ctx.addGlobalOption('host', {
         type: 'string',
-        description: 'saved host to call (see impz host ls)',
+        description: 'saved host to call (see impz hosts list)',
+      });
+
+      ctx.addGlobalOption('human', {
+        type: 'boolean',
+        description: 'print readable text in place of JSON',
       });
 
       ctx.decorateCommand((run) => (command) => {
@@ -55,8 +66,20 @@ export function buildImpzPlugin(io: CommandIO) {
     },
     extension: (ctx): ImpzExtension => {
       const host: unknown = ctx.values['host'];
+      const isHuman = ctx.values['human'] === true;
 
-      return { host: typeof host === 'string' ? checkHostName(host) : null, io };
+      return {
+        host: typeof host === 'string' ? checkHostName(host) : null,
+        io,
+        isHuman,
+        print: (answer, formatText) => {
+          if (!isHuman) {
+            io.print(formatJson(answer));
+          } else if (formatText !== null) {
+            io.print(formatText(answer));
+          }
+        },
+      };
     },
   });
 }

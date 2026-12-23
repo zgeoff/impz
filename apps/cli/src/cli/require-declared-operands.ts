@@ -1,5 +1,5 @@
 import type { ArgSchema, CommandContext } from 'gunshi';
-import { listOperands } from './dispatch-verb';
+import { listOperands } from './list-operands';
 import { UsageError } from './usage-error';
 
 export function requireDeclaredOperands(ctx: Readonly<CommandContext<never>>): void {

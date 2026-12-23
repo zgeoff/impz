@@ -12,7 +12,7 @@ export interface CompletionNode {
   readonly children: readonly CompletionNode[];
 }
 
-const ROOT_FLAGS = ['--host', '--version', '--help'];
+const ROOT_FLAGS = ['--host', '--human', '--version', '--help'];
 
 type CommandEntry = SubCommandable | LazyCommand;
 

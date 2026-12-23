@@ -4,6 +4,7 @@ import { ORPCError } from '@impz/client';
 import invariant from 'tiny-invariant';
 import type { CommandIO } from '../cli/command-io';
 import type { ImpClient } from '../config/create-imp-client';
+import type { PublicAuthRequest } from '../parse/parse-public-auth';
 import { waitWithProgress } from './wait-with-progress';
 
 type CreateInput = Parameters<ImpClient['imps']['create']>[0];
@@ -13,6 +14,9 @@ interface CreateRequest {
 
   // the saved host that makes the imp, null for the default one
   readonly host: string | null;
+
+  // how the caller exposes the imp once it runs, null when it doesn't
+  readonly expose: PublicAuthRequest | null;
 }
 
 // Creates an imp and returns it once it runs.
@@ -22,7 +26,15 @@ export async function createImp(
   request: CreateRequest,
 ): Promise<Imp> {
   const operation = await startCreate(client, { ...request.input, retryKey: randomUUID() });
-  const ended = await waitWithProgress(client, io, { id: operation.id, host: request.host });
+
+  const imp = operation.impId ?? request.input?.name;
+  const expose = request.expose;
+
+  const ended = await waitWithProgress(client, io, {
+    id: operation.id,
+    host: request.host,
+    next: expose === null || imp === undefined ? undefined : formatExpose(imp, expose),
+  });
 
   invariant(ended.impId !== null, 'a create names its imp');
 
@@ -44,4 +56,10 @@ async function startCreate(
 
     return client.imps.create(input);
   }
+}
+
+function formatExpose(imp: string, expose: PublicAuthRequest): string {
+  const user = expose.user === undefined ? '' : ` --user ${expose.user}`;
+
+  return `expose ${imp} --auth ${expose.auth}${user}`;
 }

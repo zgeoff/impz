@@ -1,22 +1,23 @@
 import { readFileSync } from 'node:fs';
 import {
-  HostKeySchema,
+  HostKeyInfoSchema,
   TrustedHostNameSchema,
   TrustedHostSchema,
   readHostKeyThumbprint,
 } from '@impz/api';
 import type { HostKey } from '@impz/api';
 import { ORPCError, readErrorStatus, requireFeatures } from '@impz/client';
-import { jsonArg } from '../args/name-arg';
 import type { CommandIO } from '../cli/command-io';
 import { defineCommand, defineGroup } from '../cli/define-command';
+import { RefusedError } from '../cli/refused-error';
 import { runAction } from '../cli/run-action';
+import { UnavailableError } from '../cli/unavailable-error';
 import { UsageError } from '../cli/usage-error';
 import { isHttpUrl } from '../config/cli-config';
 import { createImpClient } from '../config/create-imp-client';
 import { checkHostName, readHostConfig, writeHostConfig } from '../config/read-host-config';
 import type { HostConfig } from '../config/read-host-config';
-import { formatJson, formatOutput, formatTable, formatTrustedHosts } from '../output/format-output';
+import { formatTable, formatTrustedHosts } from '../output/format-table';
 import { buildTokenTerminal, readToken } from '../prompts/read-token';
 
 const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]']);
@@ -55,21 +56,21 @@ export const loginCommand = defineCommand({
       readToken: () => readToken('token: ', buildTokenTerminal(io)),
     });
 
-    io.print(`logged in to ${ctx.values.url} as ${name}, now the current host`);
+    ctx.extensions.impz.print(
+      { current: name, url: ctx.values.url },
+      (saved) => `logged in to ${saved.url} as ${saved.current}, now the current host`,
+    );
   },
 });
 
-const lsCommand = defineCommand({
-  name: 'ls',
-  description: 'List saved hosts; * marks the current one',
-  args: { json: jsonArg },
+const listCommand = defineCommand({
+  name: 'list',
+  description: 'List saved hosts, and which one is current',
+  args: {},
   run: (ctx) => {
-    ctx.extensions.impz.io.print(
-      formatHosts(
-        readHostConfig(ctx.extensions.impz.io.env, ctx.extensions.impz.io.printError),
-        ctx.values.json === true,
-      ),
-    );
+    const io = ctx.extensions.impz.io;
+
+    ctx.extensions.impz.print(listHosts(readHostConfig(io.env, io.printError)), formatHosts);
   },
 });
 
@@ -83,11 +84,13 @@ const useCommand = defineCommand({
     const name = requireHost(config, ctx.values.name);
 
     writeHostConfig(io.env, { ...config, current: name }, io.printError);
+
+    ctx.extensions.impz.print({ current: name }, null);
   },
 });
 
-const rmCommand = defineCommand({
-  name: 'rm',
+const removeCommand = defineCommand({
+  name: 'remove',
   description: 'Forget a saved host and its token',
   args: { name: { type: 'positional', description: 'host name', required: true } },
   run: (ctx) => {
@@ -95,32 +98,29 @@ const rmCommand = defineCommand({
     const config = readHostConfig(io.env, io.printError);
     const name = requireHost(config, ctx.values.name);
     const hosts = Object.fromEntries(Object.entries(config.hosts).filter(([key]) => key !== name));
+    const current = config.current === name ? null : config.current;
 
-    writeHostConfig(
-      io.env,
-      { current: config.current === name ? null : config.current, hosts },
-      io.printError,
-    );
+    writeHostConfig(io.env, { current, hosts }, io.printError);
+
+    ctx.extensions.impz.print({ removed: name, current }, null);
   },
 });
 
-const keyCommand = defineCommand({
-  name: 'key',
-  description: "Print this host's public key document, for another host to trust (impz host trust)",
-  args: { json: jsonArg },
+const readKeyCommand = defineCommand({
+  name: 'read-key',
+  description:
+    "Print this host's public key document, for another host to trust (impz hosts trust)",
+  args: {},
   run: (ctx) =>
     runAction(ctx.extensions.impz, async (client) => {
       await requireFeatures(client, { hostTrust: 'print no key' });
 
       const answer = await client.hosts.readKey();
 
-      ctx.extensions.impz.io.printError(
-        `impz: issuer ${answer.issuer}, thumbprint ${answer.thumbprint}`,
+      ctx.extensions.impz.print(
+        answer,
+        (shown) => `issuer      ${shown.issuer}\nthumbprint  ${shown.thumbprint}`,
       );
-
-      const shown = ctx.values.json === true ? answer : answer.key;
-
-      ctx.extensions.impz.io.print(formatJson(shown));
     }),
 });
 
@@ -136,7 +136,7 @@ const trustCommand = defineCommand({
     },
     key: {
       type: 'string',
-      description: "the host's key document from impz host key: a file, or - for stdin",
+      description: "the host's key document from impz hosts read-key: a file, or - for stdin",
       required: true,
     },
     url: {
@@ -149,7 +149,6 @@ const trustCommand = defineCommand({
       description:
         'keep the grants of an imp that this host moves here over a set, by secret name (default: keep none)',
     },
-    json: jsonArg,
   },
   run: (ctx) =>
     runAction(ctx.extensions.impz, async (client) => {
@@ -173,7 +172,7 @@ const trustCommand = defineCommand({
           `impz: trusting ${name}`,
           `  issuer      ${key.kid}`,
           `  thumbprint  ${thumbprint}`,
-          '  compare both with impz host key on that host',
+          '  compare both with impz hosts read-key on that host',
         ].join('\n'),
       );
 
@@ -185,9 +184,8 @@ const trustCommand = defineCommand({
       });
 
       const trusted = TrustedHostSchema.parse(answer);
-      const shown = ctx.values.json === true ? formatJson(trusted) : formatTrustedHosts([trusted]);
 
-      io.print(shown);
+      ctx.extensions.impz.print(trusted, (host) => formatTrustedHosts([host]));
     }),
 });
 
@@ -196,7 +194,6 @@ const untrustCommand = defineCommand({
   description: 'Stop trusting a host',
   args: {
     name: { type: 'positional', description: 'the name of the host', required: true },
-    json: jsonArg,
   },
   run: (ctx) =>
     runAction(ctx.extensions.impz, async (client) => {
@@ -206,16 +203,14 @@ const untrustCommand = defineCommand({
 
       const answer = await client.hosts.untrust({ name });
 
-      if (ctx.values.json === true) {
-        ctx.extensions.impz.io.print(formatJson(answer));
-      }
+      ctx.extensions.impz.print(answer, null);
     }),
 });
 
-const trustedCommand = defineCommand({
-  name: 'trusted',
+const listTrustedCommand = defineCommand({
+  name: 'list-trusted',
   description: 'List the hosts this host trusts, with the thumbprint of each key',
-  args: { json: jsonArg },
+  args: {},
   run: (ctx) =>
     runAction(ctx.extensions.impz, async (client) => {
       await requireFeatures(client, { hostTrust: 'list no trusted host' });
@@ -225,35 +220,21 @@ const trustedCommand = defineCommand({
 
       const hosts = listed.map((host) => TrustedHostSchema.parse(host));
 
-      ctx.extensions.impz.io.print(formatOutput(hosts, ctx.values.json, formatTrustedHosts));
+      ctx.extensions.impz.print(hosts, formatTrustedHosts);
     }),
 });
 
-export const hostCommand = defineGroup({
-  name: 'host',
-  description: 'Manage saved impd hosts (see also impz login)',
+export const hostsCommand = defineGroup({
+  name: 'hosts',
+  description: 'The impd hosts you saved, and the hosts that a host trusts (see also impz login)',
   subCommands: {
-    ls: lsCommand,
+    list: listCommand,
     use: useCommand,
-    rm: rmCommand,
-    key: keyCommand,
+    remove: removeCommand,
+    'read-key': readKeyCommand,
     trust: trustCommand,
     untrust: untrustCommand,
-    trusted: trustedCommand,
-  },
-});
-
-export const hostsCommand = defineCommand({
-  name: 'hosts',
-  description: 'List saved hosts (impz host ls)',
-  args: { json: jsonArg },
-  run: (ctx) => {
-    ctx.extensions.impz.io.print(
-      formatHosts(
-        readHostConfig(ctx.extensions.impz.io.env, ctx.extensions.impz.io.printError),
-        ctx.values.json === true,
-      ),
-    );
+    'list-trusted': listTrustedCommand,
   },
 });
 
@@ -297,20 +278,25 @@ async function runLogin(io: CommandIO, options: LoginOptions): Promise<string> {
   return name;
 }
 
+interface SavedHost {
+  readonly name: string;
+  readonly url: string;
+  readonly current: boolean;
+  readonly hasToken: boolean;
+}
+
 // the hosts output ends up in terminals, logs and screenshots, so it shows
 // only whether a token is saved
-function formatHosts(config: HostConfig, json: boolean): string {
-  const hosts = Object.entries(config.hosts).map(([name, host]) => ({
+function listHosts(config: HostConfig): readonly SavedHost[] {
+  return Object.entries(config.hosts).map(([name, host]) => ({
     name,
     url: host.url,
     current: name === config.current,
     hasToken: host.token !== null,
   }));
+}
 
-  if (json) {
-    return formatJson(hosts);
-  }
-
+function formatHosts(hosts: readonly SavedHost[]): string {
   return formatTable(
     ['', 'NAME', 'URL', 'TOKEN'],
     hosts.map((host) => [
@@ -327,12 +313,14 @@ async function verifyToken(url: string, token: string): Promise<void> {
     await createImpClient({ url, token }).system.info();
   } catch (error) {
     if (error instanceof ORPCError && readErrorStatus(error) === 401) {
-      throw new Error(`${url} refused the token; nothing saved`, { cause: error });
+      throw new RefusedError('UNAUTHORIZED', `${url} refused the token; nothing saved`, {
+        cause: error,
+      });
     }
 
     const reason = error instanceof Error ? error.message : String(error);
 
-    throw new Error(`cannot check the token with ${url}: ${reason}; nothing saved`, {
+    throw new UnavailableError(`cannot check the token with ${url}: ${reason}; nothing saved`, {
       cause: error,
     });
   }
@@ -340,7 +328,7 @@ async function verifyToken(url: string, token: string): Promise<void> {
 
 function requireHost(config: HostConfig, name: string): string {
   if (config.hosts[name] === undefined) {
-    throw new UsageError(`no saved host ${name} (see impz host ls)`);
+    throw new UsageError(`no saved host ${name} (see impz hosts list)`);
   }
 
   return name;
@@ -377,7 +365,7 @@ function parseKeyDocument(text: string, source: string): HostKey {
     throw new UsageError(`${source} is not a JSON key document`);
   }
 
-  const parsed = HostKeySchema.safeParse(document);
+  const parsed = HostKeyInfoSchema.safeParse(document);
 
   if (!parsed.success) {
     const issues = parsed.error.issues.map((issue) =>
@@ -387,5 +375,5 @@ function parseKeyDocument(text: string, source: string): HostKey {
     throw new UsageError(`${source} is not a host key document (${issues.join('; ')})`);
   }
 
-  return parsed.data;
+  return parsed.data.key;
 }
