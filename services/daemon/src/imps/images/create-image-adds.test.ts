@@ -1295,9 +1295,16 @@ test('it seeds the default image at first start through a builder', async () => 
     ],
   });
 
+  const pulls: (readonly string[])[] = [];
+
   const builder = buildStubImageBuilder({
     exported: [createFilesTar(ctx.dataDir, { hello: 'pulled\n' })],
     repoDigest: `sha256:${'b'.repeat(64)}`,
+    onPull: (run) => {
+      pulls.push(run.argv);
+
+      return {};
+    },
   });
 
   const images = createImageService({
@@ -1332,6 +1339,17 @@ test('it seeds the default image at first start through a builder', async () => 
 
   expect(seeded?.ref).toBe('mirror.gcr.io/library/ubuntu:24.04');
 
+  expect(pulls).toStrictEqual([
+    [
+      'docker',
+      'pull',
+      '--quiet',
+      '--platform',
+      expect.any(String),
+      'mirror.gcr.io/library/ubuntu:24.04',
+    ],
+  ]);
+
   expect(ctx.ociFetch.readCalls()).toStrictEqual([
     `config ${image}`,
     `export ${image.split('@')[0]}@sha256:${'f'.repeat(64)}`,
@@ -1349,9 +1367,16 @@ test('it seeds the default image at the next start once the builder image has la
 
   await createBuilderImage({ db: ctx.db, dataDir: ctx.dataDir, ref: config.build.image });
 
+  const pulls: (readonly string[])[] = [];
+
   const builder = buildStubImageBuilder({
     exported: [createFilesTar(ctx.dataDir, { hello: 'pulled\n' })],
     repoDigest: `sha256:${'b'.repeat(64)}`,
+    onPull: (run) => {
+      pulls.push(run.argv);
+
+      return {};
+    },
   });
 
   const images = createImageService({
@@ -1383,6 +1408,18 @@ test('it seeds the default image at the next start once the builder image has la
   const seeded = await readImageByName(ctx.db, 'ubuntu');
 
   expect(seeded?.ref).toBe('mirror.gcr.io/library/ubuntu:24.04');
+
+  expect(pulls).toStrictEqual([
+    [
+      'docker',
+      'pull',
+      '--quiet',
+      '--platform',
+      expect.any(String),
+      'mirror.gcr.io/library/ubuntu:24.04',
+    ],
+  ]);
+
   expect(ctx.ociFetch.readCalls()).toStrictEqual([]);
 });
 
