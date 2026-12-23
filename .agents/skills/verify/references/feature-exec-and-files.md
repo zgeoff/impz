@@ -9,8 +9,8 @@ services. An MCP client reads and writes the imp's files. On a real VM.
   guest's hostname is the imp's name. An exec wakes a sleeping imp.
 - copy: `impz cp <file> <imp>:<dir>` copies a file in, and the reverse copies one out.
 - services: `impz services add <imp> <service> -- <argv>` starts a process that impd keeps running.
-  `impz services list` shows its state and PID, and `impz services logs <imp> <service>` prints its
-  output. The `tiny` image runs the service `www` already.
+  `impz services list <imp>` shows its state and PID, and `impz services logs <imp> <service>`
+  prints its output. The `tiny` image runs the service `www` already.
 - console and sessions: `impz console <imp>` opens a shell in a session that outlives the terminal,
   and `ctrl+]` detaches from it. `impz sessions list <imp>` lists the sessions.
 - The MCP client can reach only imps named `wv-mcp-*`. Use one to try `imp_write`, `imp_read` and

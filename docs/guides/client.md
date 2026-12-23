@@ -10,7 +10,8 @@ need its output after the session ends or the imp cold boots. The examples use a
 - For the CLI, sign in to your impd with `impz login <impd_url>` and enter your token when prompted.
   Run `impz list` to check that you can see the imp. If you use several hosts, select one with
   `impz hosts use <host>` or pass `--host <host>` for a single command. Run `impz --help` to find
-  other commands. Most commands print JSON. Add `--human` to read a table or a sentence instead.
+  other commands. Most commands print [JSON](#json-output). Add `--human` to read a table or a
+  sentence instead.
 - For TypeScript, install `@impz/client` and create the client named `imp` as shown in the
   [package README](../../adapters/client/README.md). Call `await imp.checkServer()` to verify the
   connection and check API compatibility. If `compatible` is false, use a matching client release.
@@ -60,9 +61,9 @@ that accepts a memory fork can still refuse it if the host has memory forks disa
 | `255`  | Impz could not run or stay connected to the command.                    |
 
 These statuses also hold for `console` and `sessions attach`. All three share stderr with the
-program they run, so impz writes its own messages there as text that starts with `impz:`. Two errors
-come as the [JSON error](#json-output) with its own status: a wrong command line, and an impd that
-can't log the session you asked for with `--log`.
+program they run, so impz writes its own messages there as text that starts with `impz:`. A wrong
+command line, or an impd that can't log the session you asked for with `--log`, fails before the
+program starts, with the statuses and the JSON error of [any other command](#json-output).
 
 ### JSON output
 
@@ -86,13 +87,13 @@ start with `impz:`. With `--human`, the last line is text that starts with `impz
 Use the exit status, or `kind`, to decide what to do next. Check `code` when you handle one refusal
 apart from the others. Only a refusal has a `code`, and some add details in `error.data`.
 
-| Status | `kind`        | What to do                                                        |
-| ------ | ------------- | ----------------------------------------------------------------- |
-| `0`    |               | Read the answer from stdout.                                      |
-| `1`    | `refused`     | Read the reason and fix it. Sending the same call again fails.    |
-| `2`    | `usage`       | Fix the command line, or the file you sent, such as a Dockerfile. |
-| `3`    | `unavailable` | Check that you can reach impd, then try again.                    |
-| `4`    | `bug`         | Report it. Impz or impd failed in a way neither expected.         |
+| Status | `kind`        | What to do                                                         |
+| ------ | ------------- | ------------------------------------------------------------------ |
+| `0`    |               | Read the answer from stdout.                                       |
+| `1`    | `refused`     | Read the reason and fix it before you send the call again.         |
+| `2`    | `usage`       | Fix the command line, or the file you sent, such as a Dockerfile.  |
+| `3`    | `unavailable` | Check that you can reach impd. Before a retry, read the next part. |
+| `4`    | `bug`         | Report it. Impz or impd failed in a way neither expected.          |
 
 After status `3` on a command that changes something, check whether impd made the change before you
 send it again: the connection can drop after impd has started the work. If impz names an
@@ -103,9 +104,10 @@ These commands can print an answer on stdout and still fail. Read both streams.
 - `impz list --all` exits with status `3` when a host doesn't answer. It prints the imps of the
   hosts that did, and names the others under `errors`.
 - `impz create --public` exits with status `1` when it made the imp but could not expose it. It
-  prints the imp, so fix the cause and run `impz expose`.
+  prints the imp. Fix the cause and run `impz expose`.
 - `impz secrets refresh` exits with status `1` when the secret still isn't ready, and prints it.
-- `impz bench` exits with status `1` when a result misses the limit you set, and prints the report.
+- `impz bench` exits with status `1` when a scenario took no sample or a result misses the limit you
+  set, and prints the report.
 
 ## Stream a command
 

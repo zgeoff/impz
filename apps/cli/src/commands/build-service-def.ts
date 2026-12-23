@@ -138,17 +138,16 @@ const listCommand = defineCommand({
       const impz = ctx.extensions.impz;
       const name = ctx.values.name;
 
-      const listed = await client.services.list({ name });
+      // only a table needs the imp: it can't show that its states are as old as the sleep
+      const [listed, imp] = await Promise.all([
+        client.services.list({ name }),
+        impz.isHuman ? client.imps.get({ name }) : null,
+      ]);
 
-      // a table can't show that its states are as old as the sleep
-      if (impz.isHuman && listed.recorded) {
-        const imp = await client.imps.get({ name });
-
-        if (imp.state === 'sleeping') {
-          impz.io.printError(
-            `impz: ${name} is sleeping: its services as they were when it went to sleep`,
-          );
-        }
+      if (listed.recorded && imp?.state === 'sleeping') {
+        impz.io.printError(
+          `impz: ${name} is sleeping: its services as they were when it went to sleep`,
+        );
       }
 
       impz.print(listed, formatServiceList);

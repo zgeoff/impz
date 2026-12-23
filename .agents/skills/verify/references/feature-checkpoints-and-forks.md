@@ -7,7 +7,7 @@ releases it. On a real VM: the file tools that show a restore need a guest.
 ## Sub-features
 
 - Save a checkpoint with `impz checkpoints create <imp> <label>` or `imp_checkpoint` over MCP. List
-  checkpoints with `impz checkpoints list`.
+  checkpoints with `impz checkpoints list <imp>`.
 - Restore the disk to the checkpoint with `impz checkpoints restore <imp> <label>` or `imp_restore`.
   Processes started since then are gone.
 - To make an independent imp from the checkpoint's disk, run

@@ -184,6 +184,18 @@ test('it prints its version alone', async () => {
   });
 });
 
+test('it prints a refused command line as JSON when the last --human is false', async () => {
+  const result = await runCLIInProcess({
+    args: ['list', '--all', '--host', 'work', '--human', '--human=false'],
+  });
+
+  expect(result).toStrictEqual({
+    stdout: '',
+    stderr: '{"error":{"kind":"usage","message":"--all lists every saved host; drop --host"}}\n',
+    code: 2,
+  });
+});
+
 test('it prints a refused command line as text for --human=true', async () => {
   const result = await runCLIInProcess({
     args: ['list', '--all', '--host', 'work', '--human=true'],

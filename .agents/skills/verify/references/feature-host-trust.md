@@ -37,8 +37,8 @@ bun verify terminal press enter
   the trust call with `isGrantsKept` and off after the same call without it, what impd answered to
   each refusal, and that no `wv-peer` is left at the end. Then check that `impz hosts list-trusted`
   no longer lists it.
-- To see the grants column in the CLI, save a peer's key with `impz hosts read-key`, trust it by
-  hand with `impz hosts trust <name> --key <file> --grants`, and list it with
+- To see the grants column in the CLI, save the JSON that `impz hosts read-key` prints on the peer,
+  trust it by hand with `impz hosts trust <name> --key <file> --grants`, and list it with
   `impz hosts list-trusted --human`. Trust it again without `--grants`, check that the column turns
   off, and untrust it. When the peer has a URL, repeat its `--url` on each trust call, or impd
   answers CONFLICT. The action removes its own peer before the CLI lists any.

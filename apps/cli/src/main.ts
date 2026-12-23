@@ -85,7 +85,10 @@ function isHumanLine(args: readonly string[]): boolean {
   const terminator = args.indexOf('--');
   const own = terminator === -1 ? args : args.slice(0, terminator);
 
-  return own.some((word) => word === '--human' || word === '--human=true');
+  // the last one counts, as it does on a command line gunshi accepts
+  const flag = own.findLast((word) => word === '--human' || word.startsWith('--human='));
+
+  return flag !== undefined && flag !== '--human=false';
 }
 
 if (import.meta.main) {

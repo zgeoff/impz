@@ -75,7 +75,7 @@ export const createCommand = defineCommand({
 
     if (ctx.values.place !== true) {
       await runAction(ctx.extensions.impz, (client, config) =>
-        runCreate(client, ctx.extensions.impz, { ...request, host: config.host }, null),
+        runCreate(client, ctx.extensions.impz, request, { config, placed: null }),
       );
 
       return;
@@ -102,7 +102,7 @@ type ExposeAuth = ReturnType<typeof parsePublicAuth>;
 interface CreateRequest {
   readonly input: CreateInput;
 
-  // the saved host the command calls, null for an impd that no saved host names
+  // the saved host that --host names, which a command to run next must name too
   readonly host: string | null;
   readonly auth: ExposeAuth | null;
 }
@@ -161,13 +161,21 @@ function readCreateRequest(args: CreateArgs, host: string | null): CreateRequest
   };
 }
 
+interface CreateTarget {
+  readonly config: CliConfig;
+
+  // the host that --place picked
+  readonly placed: SavedTarget | null;
+}
+
 async function runCreate(
   client: ImpClient,
   impz: Pick<ImpzExtension, 'io' | 'print'>,
   request: CreateRequest,
-  placed: SavedTarget | null,
+  target: CreateTarget,
 ): Promise<void> {
   const io = impz.io;
+  const placed = target.placed;
   const input = request.input;
   const auth = request.auth;
   const host = placed?.host ?? null;
@@ -212,7 +220,7 @@ async function runCreate(
 
     exposed = auth === null ? null : await client.imps.expose({ name: imp.id, ...auth });
   } catch (error) {
-    throw printCreatedFailure(impz, { imp, host: placed?.host ?? request.host, placed, error });
+    throw printCreatedFailure(impz, { imp, config: target.config, error });
   }
 
   // the plain create prints the imp alone
@@ -229,9 +237,8 @@ async function runCreate(
 interface CreatedFailure {
   readonly imp: Imp;
 
-  // the saved host that has the imp, null for an impd that no saved host names
-  readonly host: string | null;
-  readonly placed: SavedTarget | null;
+  // its host is null for an impd that no saved host names
+  readonly config: CliConfig;
   readonly error: unknown;
 }
 
@@ -241,11 +248,12 @@ function printCreatedFailure(
   impz: Pick<ImpzExtension, 'print'>,
   failure: CreatedFailure,
 ): RefusedError {
-  const message = formatError(failure.error, failure.placed?.config ?? null);
+  const message = formatError(failure.error, failure.config);
+  const host = failure.config.host;
 
-  impz.print({ host: failure.host, imp: failure.imp, error: message }, null);
+  impz.print({ host, imp: failure.imp, error: message }, null);
 
-  const where = failure.host === null ? '' : ` on ${failure.host}`;
+  const where = host === null ? '' : ` on ${host}`;
 
   return new RefusedError(
     'CREATED_NOT_SET_UP',
@@ -294,7 +302,10 @@ async function runPlacedCreate(
 
         io.printError(`impz: placing on ${host}`);
 
-        await runCreate(createImpClient(target.config), impz, request, target);
+        await runCreate(createImpClient(target.config), impz, request, {
+          config: target.config,
+          placed: target,
+        });
       },
       (host, message) => {
         io.printError(`impz: ${host}: ${message}; trying the next host`);
