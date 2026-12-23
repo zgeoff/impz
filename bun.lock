@@ -2129,7 +2129,6 @@
 
     "@zgeoff/mcp-auth/@zgeoff/std": ["@zgeoff/std@0.8.5", "", {}, "sha512-neBJvzBWDlvOgajtOhZAkYQDJlYT3UmNdvHQ7sOkR95uuXFgCsxcgKg3xkJPuyM9Asksmm9rSfCSbS2U2meEYA=="],
 
-    "@zgeoff/mcp-auth/@zgeoff/std": ["@zgeoff/std@0.8.4", "", {}, "sha512-YKw9QOtfCqtGXdZ8wkuIJ+yJOOrlYNuyWOWfv7xCiMLfwCHsAzaq7mi8s1yNiKdvsAUhXF/fll0CPPNEg9EdBw=="],
 
     "@zgeoff/mcp-auth/type-fest": ["type-fest@6.0.3", "", { "dependencies": { "tagged-tag": "^1.0.0" } }, "sha512-MOJXegkac3h+sWdVb6VY/ACclsa71z3BprNpedGV8ljIzYCo+LRWgyIkWhidKNoiNJOb6kUds1pNCyzQ2p6hJQ=="],
 
