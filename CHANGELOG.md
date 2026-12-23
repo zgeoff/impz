@@ -1,5 +1,18 @@
 # Changelog
 
+## [9.0.0-rc.7](https://github.com/zgeoff/impz/compare/v9.0.0-rc.6...v9.0.0-rc.7) (2026-12-23)
+
+
+### Features
+
+* **testing:** run terminal sessions on the stand-in guest ([#1540](https://github.com/zgeoff/impz/issues/1540)) ([37a1052](https://github.com/zgeoff/impz/commit/37a1052bfc698319a1810b61ddc1684ad8993164))
+
+
+### Bug Fixes
+
+* **daemon:** let a cut-off full restore finish when run again ([#1544](https://github.com/zgeoff/impz/issues/1544)) ([a95b801](https://github.com/zgeoff/impz/commit/a95b8019d0b1332aee5fe9681240c61c7c3c666b))
+* **daemon:** lift the memory limit while a snapshot is written ([#1547](https://github.com/zgeoff/impz/issues/1547)) ([b53dde7](https://github.com/zgeoff/impz/commit/b53dde7cf91f003d92f2f6349402243891deb725))
+
 ## [9.0.0-rc.6](https://github.com/zgeoff/impz/compare/v9.0.0-rc.5...v9.0.0-rc.6) (2026-12-23)
 
 ### Features
