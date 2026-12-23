@@ -1,16 +1,21 @@
 import { expect, onTestFinished, test } from 'bun:test';
+import { randomBytes } from 'node:crypto';
+import { NoSessionError } from '@impz/client';
+import { GUEST_SESSION_CONTRACT } from '@impz/daemon/test-utils/vm/guest-session-contract';
 import { config } from '@impz/e2e-harness/config';
 import { resolveImageName } from '@impz/e2e-harness/create-missing-images';
-import { listSessions, requireSession } from '@impz/e2e-harness/list-sessions';
+import { stopFirecrackerHard } from '@impz/e2e-harness/instance';
+import { listSessions } from '@impz/e2e-harness/list-sessions';
 import { registerRemoval } from '@impz/e2e-harness/register-removal';
 import { removeImpIfPresent } from '@impz/e2e-harness/reset-baseline';
-import { assertState, createInstanceClient, requireImp, runImp } from '@impz/e2e-harness/run-imp';
-import { countMatches } from '@impz/e2e-harness/start-proxy';
+import { assertState, createInstanceClient, runImp } from '@impz/e2e-harness/run-imp';
 import { getSuitePrefix } from '@impz/e2e-harness/suites';
 import { openTerminal } from '@impz/e2e-harness/terminal';
 import { waitAwakePastIdle } from '@impz/e2e-harness/wait-awake-past-idle';
 import { waitFor } from '@impz/e2e-harness/wait-for';
 import { waitForExec } from '@impz/e2e-harness/wait-for-exec';
+import { toSettledResult } from '@zgeoff/std';
+import invariant from 'tiny-invariant';
 
 // One stack for every release, so each terminal closes before its imp goes.
 async function setupTest() {
@@ -23,189 +28,60 @@ async function setupTest() {
   return { prefix: getSuitePrefix('sessions'), stack, client };
 }
 
-test('it keeps a detached console session through an idle sleep, and redraws it at the new size on attach', async () => {
+// the real agent on a real VM; guest-session-contract.test.ts runs the same cases on the stand-in
+test.each(GUEST_SESSION_CONTRACT)('it $title', async (row) => {
   const ctx = await setupTest();
 
-  const name = `${ctx.prefix}idle`;
+  const name = `${ctx.prefix}${randomBytes(4).toString('hex')}`;
 
-  await runImp('new', name, '--image', resolveImageName('e2e-bare'), '--memory', '256');
+  await ctx.client.imps.create({ name, image: resolveImageName('e2e-bare'), memoryMib: 256 });
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
 
   await waitForExec(name);
 
-  const entry = await openTerminal(['console', name]);
-
-  ctx.stack.defer(() => entry.close());
-
-  await entry.waitForText('# ');
-
-  entry.type('echo marker-$((6*7))\n');
-
-  await entry.waitForText('marker-42');
-
-  entry.type('\u001D');
-
-  const consoleCode = await entry.exited;
-  const started = await requireSession(name, 'main');
-
-  expect(consoleCode).toBe(0);
-  expect(entry.readOutput()).toContain(`detached from session main (impz attach ${name} main)`);
-  expect(started).toMatchObject({ state: 'running', attached: false, cols: 80, rows: 24 });
-
-  await waitFor(`${name} to sleep`, () => assertState(name, 'sleeping'), {
-    timeoutMs: (config.idleTimeoutS + 15) * 1000,
-  });
-
-  const asleep = await requireSession(name, 'main');
-  const imp = await requireImp(name);
-
-  expect(asleep.pid).toBe(started.pid);
-  expect(imp.state).toBe('sleeping');
-  expect(imp.sessions).toBe(1);
-
-  const attached = await openTerminal(['attach', name], { cols: 100, rows: 30 });
-
-  ctx.stack.defer(() => attached.close());
-
-  await attached.waitForText('marker-42');
-
-  const replayed = attached.readOutput().length;
-
-  // The shell runs the program as the foreground job, which SIGWINCH reaches.
-  attached.type(
-    String.raw`sh -c 'trap "echo size=\$(stty size)" WINCH; echo drawn; while :; do sleep 0.2; done'`,
-  );
-
-  attached.type('\n');
-
-  await attached.waitForText('drawn', replayed);
-
-  attached.type('\u001D');
-
-  const attachedCode = await attached.exited;
-  const wide = await openTerminal(['attach', name], { cols: 120, rows: 40 });
-
-  ctx.stack.defer(() => wide.close());
-
-  await wide.waitForText('size=40 120');
-
-  const redrawn = await requireSession(name, 'main');
-
-  wide.type('\u001D');
-
-  await wide.exited;
-
-  expect(attachedCode).toBe(0);
-  expect(redrawn).toMatchObject({ pid: started.pid, attached: true, cols: 120, rows: 40 });
+  await row.check({ client: ctx.client, name });
 });
 
-test('it hands a session over to a second attach, and ends the first', async () => {
+test('it tells a client that a killed VMM cost it its session, and names the recovery', async () => {
   const ctx = await setupTest();
 
-  const name = `${ctx.prefix}take`;
+  const name = `${ctx.prefix}killed`;
 
-  await runImp('new', name, '--image', resolveImageName('e2e-bare'), '--memory', '256');
-
-  registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
-
-  await waitForExec(name);
-
-  const entry = await openTerminal(['console', name]);
-
-  ctx.stack.defer(() => entry.close());
-
-  await entry.waitForText('# ');
-
-  entry.type(
-    String.raw`sh -c 'trap "echo size=\$(stty size)" WINCH; echo drawn; while :; do sleep 0.2; done'`,
-  );
-
-  entry.type('\n');
-
-  await entry.waitForText('drawn');
-
-  entry.type('\u001D');
-
-  await entry.exited;
-
-  const first = await openTerminal(['attach', name]);
-
-  ctx.stack.defer(() => first.close());
-
-  await first.waitForText('size=24 80');
-
-  const second = await openTerminal(['attach', name]);
-
-  ctx.stack.defer(() => second.close());
-
-  const firstCode = await first.exited;
-
-  // The replay holds the sizes the first terminal saw; the redraw adds one.
-  const seen = countMatches(first.readOutput(), 'size=24 80');
-
-  await waitFor('the second terminal to redraw', () => {
-    if (countMatches(second.readOutput(), 'size=24 80') <= seen) {
-      throw new Error('no redraw yet');
-    }
+  const imp = await ctx.client.imps.create({
+    name,
+    image: resolveImageName('e2e-bare'),
+    memoryMib: 256,
   });
 
-  const typed = second.readOutput().length;
-
-  second.type('\u0003');
-  second.type('echo second-$((2+3))\n');
-
-  await second.waitForText('second-5', typed);
-
-  second.type('\u001D');
-
-  await second.exited;
-
-  expect(firstCode).toBe(254);
-  expect(first.readOutput()).toContain('another client attached to session main');
-});
-
-test('it keeps an attached terminal through an imp sleep by attaching again', async () => {
-  const ctx = await setupTest();
-
-  const name = `${ctx.prefix}sleep`;
-
-  await runImp('new', name, '--image', resolveImageName('e2e-bare'), '--memory', '256');
-
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
 
   await waitForExec(name);
 
-  const terminal = await openTerminal(['console', name]);
+  const exec = await ctx.client.openExec(name, ['sleep', '3600'], { tty: true, session: 'work' });
+  const started = await exec.started;
 
-  ctx.stack.defer(() => terminal.close());
+  invariant(started.output.continuity === 'offsets');
 
-  await terminal.waitForText('# ');
+  await stopFirecrackerHard(imp.id);
 
-  terminal.type('echo live-$((3+4))\n');
+  const refusal = await waitFor('an attach after the kill', async () => {
+    const attach = await ctx.client.openAttach(name, 'work');
+    const attached = await toSettledResult(attach.started);
 
-  await terminal.waitForText('live-7');
+    invariant(attached.status === 'rejected');
 
-  const before = await requireSession(name, 'main');
+    const reason = attached.reason;
 
-  await runImp('sleep', name);
+    invariant(reason instanceof NoSessionError);
 
-  await terminal.waitForText('attaching again');
+    return reason.data;
+  });
 
-  const after = terminal.readOutput().length;
-
-  terminal.type('echo back-$((40+2))\n');
-
-  await terminal.waitForText('attached again', after);
-  await terminal.waitForText('back-42', after);
-
-  terminal.type('\u001D');
-
-  const exitCode = await terminal.exited;
-  const session = await requireSession(name, 'main');
-
-  expect(exitCode).toBe(0);
-  expect(session.pid).toBe(before.pid);
+  expect(refusal?.coldBoots.slice(0, 2)).toMatchObject([
+    { cause: 'recovery' },
+    { bootId: started.output.bootId },
+  ]);
 });
 
 test('it keeps the imp awake while a detached session is busy, and lets it sleep once that session is killed', async () => {

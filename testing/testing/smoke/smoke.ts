@@ -1,4 +1,5 @@
 import { expect, onTestFinished, test } from 'bun:test';
+import { once } from 'node:events';
 import type { Duplex } from 'node:stream';
 import { openReverseForward, readErrorStatus } from '@impz/client';
 import { loadIdentityIssuers, verifyImpIdentity } from '@impz/client/identity';
@@ -97,6 +98,43 @@ test('it runs a command in an imp through the guest’s handler', async () => {
   const result = await impd.client.run('box', ['uname', '-a']);
 
   expect(new TextDecoder().decode(result.stdout)).toBe('ran uname -a');
+});
+
+// A session outlives its client and a sleep, and a second client attaches to it.
+test('it keeps a terminal session through a detach, a sleep and an attach', async () => {
+  const impd = await startTestImpd({
+    guest: {
+      exec: async (run) => {
+        run.stdout.write('ready');
+
+        await once(run.closed, 'abort');
+
+        return { code: 0 };
+      },
+    },
+  });
+
+  onTestFinished(impd.stop);
+
+  await impd.seedImage('ubuntu');
+  await impd.client.imps.create({ name: 'box', image: 'ubuntu' });
+
+  const first = await impd.client.openExec('box', ['sh'], { tty: true, session: 'main' });
+  const started = await first.started;
+
+  first.close();
+
+  await impd.client.imps.sleep({ name: 'box' });
+
+  const second = await impd.client.openAttach('box', 'main');
+  const attached = await second.started;
+
+  const reader = second.stdout.getReader();
+
+  const shown = await reader.read();
+
+  expect(attached.pid).toBe(started.pid);
+  expect(new TextDecoder().decode(shown.value)).toBe('ready');
 });
 
 // A stubbed reference is added through impd's own add, and an imp boots from the image.

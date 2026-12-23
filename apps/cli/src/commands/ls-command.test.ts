@@ -17,6 +17,9 @@ import { buildStubCpuCgroups } from '@impz/daemon/test-utils/vm/build-stub-cpu-c
 import { buildTestVmPaths } from '@impz/daemon/test-utils/vm/build-test-vm-paths';
 import { readSleepMeta } from '@impz/daemon/test-utils/vm/read-sleep-meta';
 import { fireNextTimer } from '@impz/shared/test-utils/fire-next-timer';
+import { runLocalCommand } from '@impz/testing/stand-in/run-local-command';
+import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
+import { TEST_TOKEN } from '@impz/testing/test-token';
 import { waitFor } from '@zgeoff/testing';
 import { createFakeClock } from '@zgeoff/testing/clock';
 import invariant from 'tiny-invariant';
@@ -831,5 +834,29 @@ test('#fork refuses --memory on an impd from before memory forks, and makes no f
       'impz: this impd does not advertise memory forks and would not be asked to make a memory fork; nothing was changed. Upgrade impd, or use an older imp CLI\n',
     code: 1,
     fork: undefined,
+  });
+});
+
+test('#console exits with the exit code of its shell', async () => {
+  const ctx = await setupTest();
+
+  // the login shell that the console picks would read this machine's own profile
+  const box = await startTestImpd(ctx.stack, {
+    guest: { exec: (run) => runLocalCommand({ ...run, argv: ['/bin/sh'] }) },
+  });
+
+  await box.createTestImage('ubuntu');
+  await box.client.imps.create({ name: 'dev' });
+
+  const result = await runCLIInProcess({
+    args: ['console', 'dev'],
+    env: { ...ctx.home, IMP_URL: box.url, IMP_TOKEN: TEST_TOKEN },
+    stdin: 'exit 5\n',
+  });
+
+  expect(result).toStrictEqual({
+    stdout: expect.toInclude('exit 5'),
+    stderr: '',
+    code: 5,
   });
 });

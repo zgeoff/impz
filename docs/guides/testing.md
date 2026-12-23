@@ -68,7 +68,10 @@ there when the test needs a real one. Read the command from `run.argv`, `run.env
   thrown once `run.closed` aborts doesn't count. An error thrown after `impd.stop()` has settled
   reaches the test runner as an uncaught error.
 - If you don't pass `guest.exec`, each command fails with an error that asks for it.
-- If your client names a session in a command, the command fails.
+- To play a program in a terminal session, answer the command as usual, and read the session's name
+  from `run.session`. Your client can detach, attach again, resume from an offset and read a log,
+  and a sleep and a wake keep the session. There `run.closed` aborts only when the session is
+  killed, or when its imp stops, restores or is deleted.
 
 ## Add images
 
@@ -217,10 +220,12 @@ and EOFs in both directions. Destroy the stream to simulate a reset. Request por
 port. If you open a second forward on a port in use, the request fails. Expect the forward to end as
 `lost` when the imp sleeps or you remove it. Open a new forward after waking the imp.
 
-Use a real impd host to test sessions, file copies, Unix-socket or SSH agent forwarding, the wake
-proxy with an app behind it, guest egress, privileged port checks, clock control, image builds, and
-limits or timeouts for connections waiting to pair. The stand-in guest runs your handler and relays
-TCP reverse forwards, and the stand-in broker refuses upstream tunnel targets.
+Use a real impd host to test file copies, Unix-socket or SSH agent forwarding, the wake proxy with
+an app behind it, guest egress, privileged port checks, clock control, image builds, and limits or
+timeouts for connections waiting to pair. Test there what a full-screen program looks like to a
+client that attaches, because the stand-in guest replays the last output of a session as it was
+written. The stand-in guest runs your handler and relays TCP reverse forwards, and the stand-in
+broker refuses upstream tunnel targets.
 
 ## Configuration
 
