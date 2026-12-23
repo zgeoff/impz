@@ -239,6 +239,92 @@ test('it passes stdin to the program and closes it at the client’s EOF', async
   });
 });
 
+test('it ends a program whose client leaves with a backlog of unread stdout', async () => {
+  const ctx = await setupTest();
+
+  const imp = buildMockImpRecord();
+  const key = generateEd25519Key();
+
+  ctx.ssh.putImp(imp);
+
+  writeFileSync(ctx.keysPath, `${key.public}\n`, { mode: 0o600 });
+
+  const client = await openSshClient({
+    host: '127.0.0.1',
+    port: ctx.gateway.port,
+    username: imp.name,
+    privateKey: key.private,
+  });
+
+  const opened = await openSshChannel((done) => {
+    client.exec('yes', done);
+  });
+
+  await waitFor(() => {
+    expect(ctx.ssh.execs).toHaveLength(1);
+  });
+
+  opened.channel.pause();
+  opened.channel.stderr.pause();
+
+  // more than ssh2's 2 MiB window, so the gateway still holds the rest when the client leaves
+  ctx.ssh.execs[0]?.emit({ type: 'stdout', data: new Uint8Array(5 * 1024 * 1024) });
+
+  await waitFor(() => {
+    expect(opened.channel.readableLength).toBeGreaterThan(1024 * 1024);
+  });
+
+  ctx.ssh.execs[0]?.emit({ type: 'stdout', data: new TextEncoder().encode('y\n') });
+  client.end();
+
+  await waitFor(() => {
+    expect(ctx.ssh.activity).toHaveLength(3);
+  });
+});
+
+test('it ends a program whose client leaves with a backlog of unread stderr', async () => {
+  const ctx = await setupTest();
+
+  const imp = buildMockImpRecord();
+  const key = generateEd25519Key();
+
+  ctx.ssh.putImp(imp);
+
+  writeFileSync(ctx.keysPath, `${key.public}\n`, { mode: 0o600 });
+
+  const client = await openSshClient({
+    host: '127.0.0.1',
+    port: ctx.gateway.port,
+    username: imp.name,
+    privateKey: key.private,
+  });
+
+  const opened = await openSshChannel((done) => {
+    client.exec('yes', done);
+  });
+
+  await waitFor(() => {
+    expect(ctx.ssh.execs).toHaveLength(1);
+  });
+
+  opened.channel.pause();
+  opened.channel.stderr.pause();
+
+  // more than ssh2's 2 MiB window, so the gateway still holds the rest when the client leaves
+  ctx.ssh.execs[0]?.emit({ type: 'stderr', data: new Uint8Array(5 * 1024 * 1024) });
+
+  await waitFor(() => {
+    expect(opened.channel.stderr.readableLength).toBeGreaterThan(1024 * 1024);
+  });
+
+  ctx.ssh.execs[0]?.emit({ type: 'stderr', data: new TextEncoder().encode('y\n') });
+  client.end();
+
+  await waitFor(() => {
+    expect(ctx.ssh.activity).toHaveLength(3);
+  });
+});
+
 test('it refuses a login to an imp that does not exist', async () => {
   const ctx = await setupTest();
 

@@ -1,4 +1,5 @@
 import { expect, mock, onTestFinished, test } from 'bun:test';
+import { once } from 'node:events';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { createConnection, createServer } from 'node:net';
 import type { Socket } from 'node:net';
@@ -958,7 +959,7 @@ test('it closes a granted connection whose lease retires while its terminator op
   await expect(guest.reply).resolves.toBe('');
 });
 
-test('it closes the connection to the terminator when the guest leaves while the terminator opens', async () => {
+test('it dials no terminator for a guest that leaves while the terminator opens', async () => {
   const ctx = setupTest();
 
   const directory = await mkdtemp(join(tmpdir(), 'broker-front-'));
@@ -967,15 +968,13 @@ test('it closes the connection to the terminator when the guest leaves while the
 
   const path = join(directory, 'terminator.sock');
   const accepted = Promise.withResolvers<Socket>();
-  const relayClosed = Promise.withResolvers<string>();
   const listening = Promise.withResolvers<void>();
+  const dials: string[] = [];
 
   const terminator = createServer((socket) => {
-    socket.resume();
-
-    socket.once('close', () => {
-      relayClosed.resolve('closed');
-    });
+    dials.push('dial');
+    socket.on('error', () => {});
+    socket.end('terminated');
   });
 
   ctx.stack.defer(() => {
@@ -985,6 +984,20 @@ test('it closes the connection to the terminator when the guest leaves while the
   terminator.listen(path, listening.resolve);
 
   await listening.promise;
+
+  const openTerminator = mock<BrokerFrontDeps['openTerminator']>(() => Promise.resolve(path));
+
+  openTerminator.mockImplementationOnce(async () => {
+    const socket = await accepted.promise;
+
+    const closed = once(socket, 'close');
+
+    socket.destroy();
+
+    await closed;
+
+    return path;
+  });
 
   const front = await startBrokerFront(claimFreePorts(1).take(), {
     now: Date.now,
@@ -998,31 +1011,93 @@ test('it closes the connection to the terminator when the guest leaves while the
         egress: { mode: 'open', allow: [] },
       }),
     isGranted: () => Promise.resolve(true),
-    openTerminator: async () => {
-      guest.close();
-
-      const socket = await accepted.promise;
-
-      await waitFor(() => {
-        expect(socket.closed).toBe(true);
-      });
-
-      return path;
-    },
+    openTerminator,
     resolveTunnelTarget: () => Promise.reject(new Error('no tunnel in this test')),
   });
 
   ctx.stack.defer(() => front.stop());
   front.server.once('connection', accepted.resolve);
 
-  const guest = await startStubBrokerGuestSocket(ctx.stack, {
+  const first = await startStubBrokerGuestSocket(ctx.stack, {
     port: front.port,
     address: '127.0.0.2',
   });
 
-  guest.write('CONNECT api.github.com:443 HTTP/1.1\r\n\r\n');
+  first.write('CONNECT api.github.com:443 HTTP/1.1\r\n\r\n');
 
-  await expect(relayClosed.promise).resolves.toBe('closed');
+  await first.reply;
+
+  await waitFor(() => {
+    expect(openTerminator).toHaveBeenCalledTimes(1);
+  });
+
+  const next = await startStubBrokerGuestSocket(ctx.stack, {
+    port: front.port,
+    address: '127.0.0.2',
+  });
+
+  next.write('CONNECT api.github.com:443 HTTP/1.1\r\n\r\n');
+
+  await expect(next.reply).resolves.toBe('HTTP/1.1 200 Connection Established\r\n\r\nterminated');
+
+  expect(dials).toStrictEqual(['dial']);
+});
+
+test('it frees the place under the cap of a guest that leaves while its imp is read', async () => {
+  const ctx = setupTest();
+  const accepted = Promise.withResolvers<Socket>();
+
+  const peer: BrokerPeer = {
+    id: 'imp-0',
+    name: 'dev',
+    project: null,
+    egress: { mode: 'open', allow: [] },
+  };
+
+  const readPeer = mock<BrokerFrontDeps['readPeer']>(() => Promise.resolve(peer));
+
+  readPeer.mockImplementationOnce(async () => {
+    const socket = await accepted.promise;
+
+    const closed = once(socket, 'close');
+
+    socket.destroy();
+
+    await closed;
+
+    return peer;
+  });
+
+  const front = await startBrokerFront(claimFreePorts(1).take(), {
+    now: Date.now,
+    ...createStubGuestNetwork({ subnet: '127.0.0.0/16' }).deps,
+    recordAudit: () => {},
+    readPeer,
+    isGranted: () => Promise.resolve(false),
+    openTerminator: () => Promise.reject(new Error('no terminator in this test')),
+    resolveTunnelTarget: () => Promise.reject(new Error('no such host')),
+    maxConnectionsPerLease: 1,
+  });
+
+  ctx.stack.defer(() => front.stop());
+  front.server.once('connection', accepted.resolve);
+
+  const first = await startStubBrokerGuestSocket(ctx.stack, {
+    port: front.port,
+    address: '127.0.0.2',
+  });
+
+  await first.reply;
+  await readPeer.mock.results[0]?.value;
+
+  const next = await startStubBrokerGuestSocket(ctx.stack, {
+    port: front.port,
+    address: '127.0.0.2',
+  });
+
+  next.write('CONNECT host.test:443 HTTP/1.1\r\n\r\n');
+
+  await expect(next.reply).resolves.toStartWith('HTTP/1.1 502 Bad Gateway\r\n');
 });
 
 test('it closes the connection to the tunnel target when the guest is cut off as the target connects', async () => {

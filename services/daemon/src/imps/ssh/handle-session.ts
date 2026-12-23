@@ -6,7 +6,7 @@ import type { AgentExecRequest, ExecStream } from '../../vm/agent-client/exec-st
 import { formatGuestFailure } from '../../vm/guest-channels/format-guest-failure';
 import { SYSTEM_AGENT_PATH } from '../exec/build-tool-request';
 import { findSignalNumber, getSignalName } from '../exec/get-signal-name';
-import { startChannelInput, writeToChannel } from './run-channel-relay';
+import { createCloseSignal, startChannelInput, writeToChannel } from './run-channel-relay';
 import type { SshConnectionContext } from './ssh-connection-context';
 
 const SFTP_ARGV = [SYSTEM_AGENT_PATH, 'sftp'];
@@ -121,10 +121,9 @@ export function handleSession(session: Session, context: SshConnectionContext): 
 
   const runProgram = async (channel: ServerChannel, program: Program): Promise<void> => {
     const tty = program.allowsTty && state.pty !== null;
-    const closed = { value: false };
+    const closed = createCloseSignal(channel);
 
     channel.once('close', () => {
-      closed.value = true;
       state.stream?.close();
     });
 
@@ -152,7 +151,7 @@ export function handleSession(session: Session, context: SshConnectionContext): 
       return;
     }
 
-    if (closed.value) {
+    if (closed.aborted) {
       stream.close();
 
       return;
@@ -173,7 +172,7 @@ export function handleSession(session: Session, context: SshConnectionContext): 
     });
 
     try {
-      await sendOutput(channel, stream, newline);
+      await sendOutput(channel, stream, newline, closed);
     } finally {
       stream.close();
 
@@ -275,12 +274,13 @@ async function sendOutput(
   channel: ServerChannel,
   stream: ExecStream,
   newline: string,
+  closed: AbortSignal,
 ): Promise<void> {
   for await (const event of stream.events()) {
     if (event.type === 'stdout') {
-      await writeToChannel(channel, event.data);
+      await writeToChannel(channel, event.data, closed);
     } else if (event.type === 'stderr') {
-      await writeToChannel(channel.stderr, event.data);
+      await writeToChannel(channel.stderr, event.data, closed);
     } else if (event.type === 'exit') {
       sendExit(channel, event.code, event.signal);
 
@@ -288,6 +288,11 @@ async function sendOutput(
 
       return;
     }
+  }
+
+  // the client is gone, and a write to its ended stderr could emit an error that nothing handles
+  if (closed.aborted) {
+    return;
   }
 
   channel.stderr.write(`imp: lost the connection to the imp${newline}`);

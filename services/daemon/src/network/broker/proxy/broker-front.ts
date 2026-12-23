@@ -247,8 +247,13 @@ async function runConnection(
 
   const peer = await deps.readPeer(lease.impId);
 
-  // the lease may have gone to retiring while the row was read
-  if (peer === undefined || deps.findLease({ leaseId: lease.leaseId }) === null) {
+  // While the row was read, the lease may have gone to retiring, or the guest may have left. The close
+  // of a guest that left has passed, so its place under the cap would never be released.
+  if (
+    peer === undefined ||
+    deps.findLease({ leaseId: lease.leaseId }) === null ||
+    socket.destroyed
+  ) {
     socket.destroy();
 
     return;
@@ -348,8 +353,9 @@ async function runConnection(
       host: head.host,
     });
 
-    // the terminator opened after the lease's drain would outlive it
-    if (deps.findLease({ leaseId: lease.leaseId }) === null) {
+    // the terminator opened after the lease's drain would outlive it, and a guest that has left closes
+    // no dial that starts now
+    if (deps.findLease({ leaseId: lease.leaseId }) === null || socket.destroyed) {
       socket.destroy();
 
       return;
