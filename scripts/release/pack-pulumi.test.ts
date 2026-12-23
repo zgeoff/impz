@@ -20,6 +20,16 @@ function setupTest() {
         .env({ ...process.env, IMP_NPM_DIR: directory })
         .nothrow()
         .quiet(),
+
+    // throws with the script's stderr when the script fails
+    packTarball: async () => {
+      const path = await $`bash ${join(import.meta.dir, 'pack-pulumi.sh')}`
+        .env({ ...process.env, IMP_NPM_DIR: directory })
+        .quiet()
+        .text();
+
+      return path.trim();
+    },
     readEntry: (tarball: string, entry: string) => $`tar -xzOf ${tarball} ${entry}`.text(),
 
     // a project with the tarball unpacked as an installed copy, and @pulumi/pulumi linked from the
@@ -202,8 +212,8 @@ test('it packs only compiled JavaScript and declaration files', async () => {
 test('it packs an SDK that a strict consumer type-checks', async () => {
   const ctx = setupTest();
 
-  const result = await ctx.runScript();
-  const project = await ctx.installTarball(result.stdout.toString().trim());
+  const tarball = await ctx.packTarball();
+  const project = await ctx.installTarball(tarball);
 
   writeFileSync(
     join(project, 'tsconfig.json'),
@@ -248,8 +258,8 @@ test('it packs an SDK that a strict consumer type-checks', async () => {
 test('it packs an SDK that a Bun program imports', async () => {
   const ctx = setupTest();
 
-  const result = await ctx.runScript();
-  const project = await ctx.installTarball(result.stdout.toString().trim());
+  const tarball = await ctx.packTarball();
+  const project = await ctx.installTarball(tarball);
 
   const imported =
     await $`bun -e ${'import("@impz/pulumi").then(m => console.log(typeof m.Secret))'}`
