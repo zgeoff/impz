@@ -195,6 +195,7 @@ export const SUITES: readonly Suite[] = [
     journeys: [
       'moves-backend',
       'moves-cold',
+      'moves-leases',
       'moves-warm-open',
       'moves-warm-box',
       'moves-warm-pair',

@@ -199,6 +199,8 @@ test('#ls lists every saved host and exits 3 when one of them fails', async () =
 
   await laptop.client.imps.create({ name: 'dev' });
   await laptop.client.imps.sleep({ name: 'dev' });
+  await laptop.client.imps.create({ name: 'old' });
+  await laptop.client.imps.stop({ name: 'old' });
 
   writeHostConfig(ctx.home, {
     current: 'box',
@@ -218,6 +220,7 @@ test('#ls lists every saved host and exits 3 when one of them fails', async () =
     ['box', 'db', 'running'],
     ['box', 'web', 'running'],
     ['laptop', 'dev', 'sleeping'],
+    ['laptop', 'old', 'stopped'],
   ]);
 
   expect(rows[1]).toEndWith('  sending');
@@ -747,6 +750,34 @@ test('#sleep sleeps an imp that holds a lease and ends the lease', async () => {
 
   expect(imp?.state).toBe('sleeping');
   expect(leases).toStrictEqual([]);
+});
+
+test('#sleep exits 1 with DISK_FULL on stderr when the disk has no room for the memory', async () => {
+  const ctx = await setupTest();
+  const box = await startImpdHost(ctx.stack, { env: {} });
+
+  await box.createTestImage('base');
+  await box.client.imps.create({ name: 'dev', memoryMib: 1024 });
+
+  box.diskUsage.usedBytes = 94.5 * 1024 ** 3;
+  box.diskUsage.availableBytes = 5.5 * 1024 ** 3;
+
+  const slept = await runCLIInProcess({
+    args: ['sleep', 'dev'],
+    env: { ...ctx.home, IMP_URL: box.url, IMP_TOKEN: box.rootToken },
+  });
+
+  const imp = await box.client.imps.get({ name: 'dev' });
+
+  const received: unknown = slept;
+
+  expect(received).toStrictEqual({
+    stdout: '',
+    stderr: expect.toStartWith('impz: DISK_FULL: '),
+    code: 1,
+  });
+
+  expect(imp.state).toBe('running');
 });
 
 test('#fork refuses --label on an impd from before projects, and makes no fork', async () => {

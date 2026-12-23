@@ -533,17 +533,38 @@ test('it carries the owner, project and labels of a running imp over a set, and 
     labels: { team: 'blue' },
   });
 
-  const owned = await readImpById(ctx.source.db, created.id);
+  const before = await ctx.sourceApp.client.imps.get({ name: 'forge/dev' });
   const sent = await ctx.sourceApp.client.moves.send({ name: 'forge/dev', to: ctx.targetIssuer });
   const moved = await ctx.targetApp.client.imps.get({ name: 'forge/dev' });
-  const landed = await readImpById(ctx.target.db, created.id);
   const left = await readImpById(ctx.source.db, created.id);
 
   expect(sent).toStrictEqual({ ticketId: expect.any(String), phase: 'committed' });
-  expect(moved).toMatchObject({ id: created.id, project: 'forge', labels: { team: 'blue' } });
-  expect(moved.move).toBeUndefined();
-  expect(owned?.owner).toStrictEqual({ iss: expect.any(String), sub: expect.any(String) });
-  expect(landed?.owner).toStrictEqual(owned?.owner);
+
+  expect(moved).toStrictEqual({
+    id: created.id,
+    name: 'dev',
+    project: 'forge',
+    labels: { team: 'blue' },
+    owner: before.owner,
+    image: 'ubuntu',
+    kind: 'user',
+    state: 'stopped',
+    vcpus: before.vcpus,
+    memoryMib: before.memoryMib,
+    diskMib: 1,
+    cpu: { limit: null, weight: 100 },
+    ip: '10.66.0.2',
+    slot: 0,
+    port: 40_000,
+    httpPort: 8080,
+    url: 'http://dev--forge.imp.localhost:7080',
+    leases: { leases: [], otherCount: 0 },
+    resources: { awakeMs: 0, wakeCount: 0 },
+    sessions: 0,
+    createdAt: expect.any(Date),
+    lastActiveAt: expect.any(Date),
+  });
+
   expect(left).toBeUndefined();
 });
 

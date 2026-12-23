@@ -11,6 +11,7 @@ import {
   createImage,
   readImageByName,
   startBuilderImpd,
+  startStubImpdRelease,
   updateImagePin,
 } from '@impz/daemon/test-utils';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
@@ -284,6 +285,95 @@ test('#imageCommand refuses a relative path for --on-host, which names no direct
   });
 });
 
+test('#imageCommand has impd build a path on its own host for --on-host, and uploads no context', async () => {
+  const ctx = await setupTest();
+
+  await mkdir(join(ctx.directoryPath, 'context'));
+
+  await writeFile(
+    join(ctx.directoryPath, 'context', 'Dockerfile'),
+    'FROM base.test/a:1\nCOPY . /\n',
+  );
+
+  await writeFile(join(ctx.directoryPath, 'context', 'menu.txt'), 'soup\n');
+
+  const builder = buildStubImageBuilder({
+    exported: [createFilesTar(ctx.directoryPath, { hello: 'hi' })],
+    repoDigest: `sha256:${'e'.repeat(64)}`,
+  });
+
+  const harness = await startBuilderImpd(ctx.stack, builder, {
+    dataDir: ctx.dataDir,
+    rootToken: ctx.rootToken,
+  });
+
+  const requests: string[] = [];
+
+  const recorded = startStubImpdRelease(ctx.stack, (request) => {
+    requests.push(new URL(request.url).pathname);
+
+    return harness.impd.api.app.handle(request);
+  });
+
+  const result = await runCLIInProcess({
+    args: [
+      'image',
+      'build',
+      join(ctx.directoryPath, 'context'),
+      '--name',
+      'web',
+      '--on-host',
+      '--quiet',
+    ],
+    env: { IMP_URL: recorded.url, IMP_TOKEN: ctx.rootToken },
+  });
+
+  const received: unknown = result;
+
+  const built = builder.builtContexts.map((context) =>
+    Bun.spawnSync(['tar', '-t', '-f', '-'], { stdin: context }).stdout.toString(),
+  );
+
+  expect(received).toStrictEqual({
+    stdout: expect.stringMatching(/^NAME [^\n]+\nweb +- +imp\/web:latest [^\n]+\n$/v),
+    stderr: '',
+    code: 0,
+  });
+
+  expect(requests).toStrictEqual(['/rpc/system/features', '/rpc/images/buildStream']);
+  expect(built).toStrictEqual(['Dockerfile\nmenu.txt\n']);
+});
+
+test('#imageCommand exits 1 with the refusal on stderr for a build FROM the host’s own registry', async () => {
+  const ctx = await setupTest();
+
+  await mkdir(join(ctx.directoryPath, 'context'));
+
+  await writeFile(
+    join(ctx.directoryPath, 'context', 'Dockerfile'),
+    'FROM localhost:5000/pantry:1\n',
+  );
+
+  const builder = buildStubImageBuilder({ exported: [], repoDigest: `sha256:${'e'.repeat(64)}` });
+
+  const harness = await startBuilderImpd(ctx.stack, builder, {
+    dataDir: ctx.dataDir,
+    rootToken: ctx.rootToken,
+  });
+
+  const result = await runCLIInProcess({
+    args: ['image', 'build', join(ctx.directoryPath, 'context'), '--name', 'web', '--quiet'],
+    env: { IMP_URL: harness.url, IMP_TOKEN: ctx.rootToken },
+  });
+
+  expect(result).toStrictEqual({
+    stdout: '',
+    stderr:
+      "impz: BAD_REQUEST: FROM localhost:5000/pantry:1: registry localhost:5000 is the host's own\n",
+    code: 1,
+  });
+});
+
 test('#imageCommand refuses a build context without a Dockerfile before any upload', async () => {
   const context = await mkdtemp(join(tmpdir(), 'imp-empty-context-'));
 
@@ -407,7 +497,7 @@ test('#imageCommand removes an alias', async () => {
   expect(images.map((image) => image.aliases)).toStrictEqual([[]]);
 });
 
-test('#templateCommand refuses to remove a template that an imp boots from', async () => {
+test('#templateCommand refuses to remove a template that two imps boot from, and counts them', async () => {
   const ctx = await setupTest();
 
   const harness = await startTestImpd(ctx.stack, {
@@ -415,13 +505,11 @@ test('#templateCommand refuses to remove a template that an imp boots from', asy
     rootToken: ctx.rootToken,
   });
 
-  const image = buildMockNewImage({ name: 'toolbox', source: 'imp', sourceImp: 'dev' });
-
-  await Bun.write(buildImagePaths(ctx.dataDir, image.digest).rootfs, 'rootfs');
-
-  await createImage(harness.db, image);
-
+  await harness.createTestImage('ubuntu');
+  await harness.client.imps.create({ name: 'dev', image: 'ubuntu' });
+  await harness.client.images.add({ imp: 'dev', name: 'toolbox' });
   await harness.client.imps.create({ name: 'scratch', image: 'toolbox' });
+  await harness.client.imps.create({ name: 'spare', image: 'toolbox' });
 
   const result = await runCLIInProcess({
     args: ['template', 'rm', 'toolbox'],
@@ -432,14 +520,14 @@ test('#templateCommand refuses to remove a template that an imp boots from', asy
 
   expect(result).toStrictEqual({
     stdout: '',
-    stderr: 'impz: CONFLICT: image toolbox is used by 1 imp(s)\n',
+    stderr: 'impz: CONFLICT: image toolbox is used by 2 imp(s)\n',
     code: 1,
   });
 
   expect(kept?.name).toBe('toolbox');
 });
 
-test('#templateCommand lists the templates and leaves out the docker images', async () => {
+test('#templateCommand removes a template once the imps that booted from it are gone', async () => {
   const ctx = await setupTest();
 
   const harness = await startTestImpd(ctx.stack, {
@@ -447,22 +535,90 @@ test('#templateCommand lists the templates and leaves out the docker images', as
     rootToken: ctx.rootToken,
   });
 
-  await createImage(harness.db, buildMockNewImage({ name: 'ubuntu' }));
+  await harness.createTestImage('ubuntu');
+  await harness.client.imps.create({ name: 'dev', image: 'ubuntu' });
+  await harness.client.images.add({ imp: 'dev', name: 'toolbox' });
+  await harness.client.imps.create({ name: 'scratch', image: 'toolbox' });
+  await harness.client.imps.create({ name: 'spare', image: 'toolbox' });
+  await harness.client.imps.destroy({ name: 'scratch' });
+  await harness.client.imps.destroy({ name: 'spare' });
 
-  await createImage(
-    harness.db,
-    buildMockNewImage({ name: 'toolbox', source: 'imp', sourceImp: 'dev' }),
-  );
+  const result = await runCLIInProcess({
+    args: ['template', 'rm', 'toolbox'],
+    env: { IMP_URL: harness.url, IMP_TOKEN: ctx.rootToken },
+  });
+
+  const images = await harness.client.images.list();
+
+  expect(result).toStrictEqual({ stdout: '', stderr: '', code: 0 });
+  expect(images.map((image) => image.name)).toStrictEqual(['ubuntu']);
+});
+
+test('#templateCommand lists the templates with the imp each was made from, and leaves out the docker images', async () => {
+  const ctx = await setupTest();
+
+  const harness = await startTestImpd(ctx.stack, {
+    dataDir: ctx.dataDir,
+    rootToken: ctx.rootToken,
+  });
+
+  await harness.createTestImage('ubuntu');
+  await harness.client.imps.create({ name: 'dev', image: 'ubuntu' });
+  await harness.client.images.add({ imp: 'dev', name: 'toolbox' });
+
+  const result = await runCLIInProcess({
+    args: ['template', 'ls'],
+    env: { IMP_URL: harness.url, IMP_TOKEN: ctx.rootToken },
+  });
+
+  const received: unknown = result;
+
+  expect(received).toStrictEqual({
+    stdout: expect.stringMatching(
+      /^NAME +ALIASES +REF +DIGEST +SIZE +PINNED\ntoolbox +- +imp:dev +\S+ +0 MiB +-\n$/v,
+    ),
+    stderr: '',
+    code: 0,
+  });
+});
+
+test('#templateCommand writes the whole entry of each template as JSON', async () => {
+  const ctx = await setupTest();
+
+  const harness = await startTestImpd(ctx.stack, {
+    dataDir: ctx.dataDir,
+    rootToken: ctx.rootToken,
+  });
+
+  await harness.createTestImage('ubuntu');
+  await harness.client.imps.create({ name: 'dev', image: 'ubuntu' });
+  await harness.client.images.add({ imp: 'dev', name: 'toolbox' });
 
   const result = await runCLIInProcess({
     args: ['template', 'ls', '--json'],
     env: { IMP_URL: harness.url, IMP_TOKEN: ctx.rootToken },
   });
 
-  const listed = z.array(z.object({ name: z.string() })).parse(JSON.parse(result.stdout));
+  const listed: unknown = JSON.parse(result.stdout);
 
-  expect(result.code).toBe(0);
-  expect(listed).toStrictEqual([{ name: 'toolbox' }]);
+  expect({ ...result, stdout: listed }).toStrictEqual({
+    stdout: [
+      {
+        id: expect.toBeString(),
+        name: 'toolbox',
+        ref: 'imp:dev',
+        digest: expect.toBeString(),
+        source: 'imp',
+        createdAt: expect.toBeString(),
+        sizeBytes: expect.toBeNumber(),
+        arch: expect.toBeOneOf(['x86_64', 'arm64']),
+        pinned: false,
+        aliases: [],
+      },
+    ],
+    stderr: '',
+    code: 0,
+  });
 });
 
 test('#templateCommand refuses to remove a docker image as a template', async () => {

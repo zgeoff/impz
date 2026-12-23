@@ -60,23 +60,27 @@ test('it names the tokens and secrets that a restore brought back from the datab
 
   onTestFinished(() => stack.disposeAsync());
 
+  const requests: { path: string; body: unknown }[] = [];
+
   // an impd that answers the restore, with no repository behind it
-  const impd = startStubImpdRelease(stack, () =>
-    Promise.resolve(
-      Response.json({
-        json: {
-          imps: [],
-          skippedGrants: [],
-          database: { tokens: ['ci-deploy', 'laptop'], secrets: ['forge'], skipped: [] },
-        },
-      }),
-    ),
-  );
+  const impd = startStubImpdRelease(stack, async (request) => {
+    requests.push({ path: new URL(request.url).pathname, body: await request.json() });
+
+    return Response.json({
+      json: {
+        imps: [],
+        skippedGrants: [],
+        database: { tokens: ['ci-deploy', 'laptop'], secrets: ['forge'], skipped: [] },
+      },
+    });
+  });
 
   const result = await runCLIInProcess({
     args: ['backup', 'restore', '--all'],
     env: { IMP_URL: impd.url, IMP_TOKEN: 'root-token' },
   });
+
+  expect(requests).toStrictEqual([{ path: '/rpc/backups/restore', body: { json: { all: true } } }]);
 
   expect(result).toStrictEqual({
     stdout:
