@@ -1,6 +1,6 @@
 import type { OAuthClient, OAuthGrant } from '@impz/api';
 import { MCPAuthError } from '@zgeoff/mcp-auth';
-import type { ClientView, GrantID, GrantView, MCPAuthAdmin, PasskeyID } from '@zgeoff/mcp-auth';
+import type { ClientView, GrantID, GrantView, MCPAuthAdmin } from '@zgeoff/mcp-auth';
 import { toTagged } from '@zgeoff/std';
 import { match } from 'ts-pattern';
 import type { TokenStore } from '../identity/auth/token-store';
@@ -99,7 +99,19 @@ export function createAuthRoutes(os: RpcImplementer, deps: RouterDeps) {
       }),
       remove: os.auth.passkey.remove.handler(async (context) => {
         await context.context.requireLive();
-        await admin.passkeys.remove(toTagged<PasskeyID>(context.input.id));
+
+        const passkeys = await admin.passkeys.list();
+
+        const passkey = passkeys.find((held) => held.id === context.input.id);
+
+        // the library removes an unknown passkey without a word
+        if (passkey === undefined) {
+          throw buildNotFoundError('oauth-passkey', context.input.id);
+        }
+
+        // again after the lookup, right before the library's write
+        await context.context.requireLive();
+        await admin.passkeys.remove(passkey.id);
 
         return {};
       }),

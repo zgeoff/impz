@@ -1681,3 +1681,12 @@ test('it puts the access check on every procedure of the router', async () => {
   expect(procedures).not.toBeEmpty();
   expect(procedures.filter((procedure) => procedure.checks !== 1)).toStrictEqual([]);
 });
+
+test("#auth.passkey.remove refuses a passkey that impd doesn't hold", async () => {
+  const ctx = await setupTest();
+
+  await expect(ctx.client.auth.passkey.remove({ id: 'passkey-1' })).rejects.toMatchObject({
+    code: 'NOT_FOUND',
+    data: { kind: 'oauth-passkey', name: 'passkey-1' },
+  });
+});
