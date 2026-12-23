@@ -22,8 +22,8 @@ to replace the container.
 
 ## Upgrade
 
-1. Take a [database copy](#database-copy-and-restore). Check that the CLI and other clients support
-   the target release before switching the host. Run the host commands as root.
+1. Check that the CLI and other clients support the target release before switching the host. Run
+   the host commands as root.
 2. On the host, pull the target image and extract its deployment files into an empty directory. Keep
    the extracted files beside the upgrade script. If you pin the host image, set `IMP_HOST_IMAGE` in
    `/etc/imp/imp-host.env` to the intended image before running the script. Keep unit overrides in a
@@ -41,9 +41,12 @@ to replace the container.
 
 3. Wait for the script to report readiness and list the imps. If listing or sleeping an imp fails,
    the host stays on the old image. Check which imps slept before the error. Resolve the error and
-   retry. If the upgraded host fails to start or become ready, read `journalctl -u imp-host` and
-   `podman logs imp-host`. Save the rollback commands printed by the script. If the host is running
-   the target image under Podman, the script updates the deployment files without a restart.
+   retry. The script also stops when it cannot copy the database. To upgrade without a copy, set
+   `IMP_SKIP_DB_COPY=1` when you run it. If the upgraded host fails to start or become ready, read
+   `journalctl -u imp-host` and `podman logs imp-host`. Save the rollback commands and the path of
+   the database copy printed by the script. Delete the copy from the host's `db-copies` directory
+   once you no longer need to roll back. If the host is running the target image under Podman, the
+   script updates the deployment files without a restart.
 4. Check the boot status in `impz info` and the notes in `impz ls` before waking imps. A cold boot
    loses the processes and temporary files that lived in memory. To load a new guest kernel or agent
    into an outdated imp, use `impz stop <name>` followed by `impz start <name>`. See
@@ -67,9 +70,10 @@ nothing else on the host needs it.
    and lack the saved units, use that release’s `deploy/bootstrap.sh` on a host with Docker. Stop
    the Podman service first. If the Podman host used IPv6, remove its `imp-host` network before
    bootstrapping.
-3. Check readiness and run `impz ls`. If impd refuses a newer database schema, start a compatible
-   impd again or [restore](#restore-sqlite) a compatible copy. Restoring a copy also rolls back
-   access records.
+3. Check readiness and run `impz ls`. If impd refuses the database that the newer release migrated,
+   run the command that `deploy/upgrade.sh` printed to put its copy back, or start a compatible impd
+   again. Putting the copy back also rolls back access records and the changes to imps since the
+   upgrade, so follow the checks in [Restore SQLite](#restore-sqlite).
 
 ## Database copy and restore
 

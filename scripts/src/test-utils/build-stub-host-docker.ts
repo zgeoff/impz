@@ -3,6 +3,9 @@ import { formatShellWord } from '@impz/shared/test-utils/format-shell-word';
 interface StubHostDocker {
   readonly awakeImps?: readonly string[];
   readonly sleeplessImp?: string;
+
+  // what `db copy --json` prints; null fails it, and left unset, the copy is whole
+  readonly databaseCopy?: string | null;
   readonly runningCLI?: 'imp' | 'impz';
 
   // The containers on Docker's imp-host network, as a host with IPv6 has it; left unset, Docker
@@ -16,6 +19,12 @@ interface StubHostDocker {
 export function buildStubHostDocker(stub: StubHostDocker): string {
   const imps = JSON.stringify((stub.awakeImps ?? []).map((name) => ({ name, state: 'running' })));
   const cli = stub.runningCLI ?? 'impz';
+
+  const databaseCopy =
+    stub.databaseCopy === null
+      ? 'exit 1'
+      : `echo ${formatShellWord(stub.databaseCopy ?? '{"path":"/var/lib/imp/db-copies/imp-1.sqlite","integrity":"ok"}')}`;
+
   const version = cli === 'impz' ? 'echo 0.0.0' : 'exit 126';
 
   const network =
@@ -37,6 +46,7 @@ case "$*" in
   "exec imp-host ${cli} ls --json") echo ${formatShellWord(imps)} ;;
   "exec imp-host ${cli} sleep "${formatShellWord(stub.sleeplessImp ?? '')}) exit 1 ;;
   "exec imp-host ${cli} sleep "*) ;;
+  "exec imp-host ${cli} db copy --json") ${databaseCopy} ;;
   "rm -f imp-host") echo imp-host ;;
   "network inspect -f "*" imp-host") ${network.inspect} ;;
   "network rm imp-host") ${network.remove} ;;
