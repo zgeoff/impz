@@ -104,12 +104,12 @@ test('#listJourneys runs the file named for a suite that lists no journeys', () 
 test('#listJourneys runs the journeys a suite lists, in their order', () => {
   expect(
     listJourneys({
-      name: 'proxy',
-      prefix: 'e2e-px-',
+      name: 'orchard',
+      prefix: 'e2e-orchard-',
       images: [],
-      journeys: ['proxy-b', 'proxy-a'],
+      journeys: ['orchard-b', 'orchard-a'],
     }),
-  ).toStrictEqual(['proxy-b', 'proxy-a']);
+  ).toStrictEqual(['orchard-b', 'orchard-a']);
 });
 
 test('#getSuitePrefix reads the prefix of a suite', () => {

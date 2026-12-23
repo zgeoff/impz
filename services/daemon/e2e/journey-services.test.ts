@@ -150,6 +150,8 @@ test('it runs an added service through logs, a restart, a sleep, a reboot and a 
 
   await follow.exited;
 
+  await followed.stop();
+
   expect(followed.read().split(`: GET ${afterWake}`)).toHaveLength(2);
 
   await runImp('stop', name);
