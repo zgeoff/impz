@@ -12,14 +12,8 @@ function setupTest() {
     rmSync(directory, { recursive: true, force: true });
   });
 
-  return { directory };
-}
-
-test('it prints the status of the answer to a CONNECT for the target, with nc still reading its stdin', () => {
-  const ctx = setupTest();
-
   // busybox nc stops at the end of its stdin, so this one answers only while its stdin is open
-  createStubBin(ctx.directory, 'nc', {
+  createStubBin(directory, 'nc', {
     script: [
       '#!/bin/bash',
       'IFS= read -r request; IFS= read -r host; IFS= read -r end',
@@ -34,16 +28,34 @@ test('it prints the status of the answer to a CONNECT for the target, with nc st
 
   const probe = buildConnectProbe({ proxyHost: '$gw', target: '$goal' });
 
-  const result = Bun.spawnSync(['bash', '-c', probe], {
-    env: {
-      PATH: `${ctx.directory}:${process.env['PATH'] ?? ''}`,
-      TMPDIR: ctx.directory,
-      gw: '10.0.0.1',
-      goal: 'api.example.com:443',
-    },
-  });
+  return {
+    probe,
+    runShell: (shell: string, script: string) => {
+      const result = Bun.spawnSync([shell, '-c', script], {
+        env: {
+          PATH: `${directory}:${process.env['PATH'] ?? ''}`,
+          TMPDIR: directory,
+          gw: '10.0.0.1',
+          goal: 'api.example.com:443',
+        },
+      });
 
-  expect({ exitCode: result.exitCode, stdout: result.stdout.toString() }).toStrictEqual({
+      return { exitCode: result.exitCode, stdout: result.stdout.toString() };
+    },
+  };
+}
+
+test('it prints the status of the answer to a CONNECT for the target, with nc still reading its stdin', () => {
+  const ctx = setupTest();
+
+  expect(ctx.runShell('bash', ctx.probe)).toStrictEqual({ exitCode: 0, stdout: '403\n' });
+});
+
+test('it prints the status when a POSIX sh script embeds it straight after a command substitution', () => {
+  const ctx = setupTest();
+
+  // dash, like busybox ash, reads a `$((` as arithmetic, where bash backs off to a subshell
+  expect(ctx.runShell('dash', `reply=$(${ctx.probe}); echo "$reply"`)).toStrictEqual({
     exitCode: 0,
     stdout: '403\n',
   });

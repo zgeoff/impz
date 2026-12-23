@@ -5,7 +5,8 @@ interface ConnectProbe {
 }
 
 // Shell text that prints the status the broker's CONNECT proxy answers with. busybox nc stops at the
-// end of its stdin, so a FIFO holds its stdin open until the time limit ends it.
+// end of its stdin, so a FIFO holds its stdin open until the time limit ends it. A brace group keeps
+// `$(` from becoming `$((`, which ash and dash read as arithmetic.
 export function buildConnectProbe(probe: ConnectProbe): string {
   const steps = [
     'fifo=$(mktemp -u) && mkfifo "$fifo" && exec 3<> "$fifo" && rm "$fifo"',
@@ -13,5 +14,5 @@ export function buildConnectProbe(probe: ConnectProbe): string {
     `timeout 3 nc -w 5 "${probe.proxyHost}" 7081 <&3 2> /dev/null | head -n 1 | cut -d ' ' -f 2`,
   ];
 
-  return `(${steps.join(' && ')})`;
+  return `{ ${steps.join(' && ')}; }`;
 }
