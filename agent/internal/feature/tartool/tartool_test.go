@@ -137,9 +137,12 @@ func TestCreateRefusesTheRoot(t *testing.T) {
 func TestCreateFailsForAMissingPath(t *testing.T) {
 	var archive, warn bytes.Buffer
 
-	err := Create(filepath.Join(t.TempDir(), "missing"), &archive, &warn)
+	path := filepath.Join(t.TempDir(), "missing")
 
-	assert.ErrorIs(t, err, fs.ErrNotExist)
+	err := Create(path, &archive, &warn)
+
+	assert.Check(t, cmp.ErrorIs(err, fs.ErrNotExist))
+	assert.Check(t, cmp.ErrorContains(err, path))
 }
 
 func TestCreateLeavesOutAFIFOWithAWarning(t *testing.T) {
@@ -285,6 +288,20 @@ func TestExtractRefusesAFileThroughASymlinkInTheImp(t *testing.T) {
 
 	assert.Check(t, cmp.ErrorContains(err, "1 entries were not copied"))
 	assert.Check(t, cmp.Contains(warn.String(), "under a symlink"))
+	_, err = os.Lstat(filepath.Join(outside, "planted"))
+	assert.Check(t, cmp.ErrorIs(err, fs.ErrNotExist), "the file went through the symlink")
+}
+
+func TestExtractRefusesACopyWhoseTopIsASymlinkInTheImp(t *testing.T) {
+	dir, outside := t.TempDir(), t.TempDir()
+	assert.NilError(t, os.Symlink(outside, filepath.Join(dir, "src")))
+	archive := buildArchive(t, dirEntry("src/"), fileEntry("src/planted", "x"))
+	var warn bytes.Buffer
+
+	err := Extract(dir, archive, ownOwner(), &warn)
+
+	assert.Check(t, cmp.ErrorContains(err, "2 entries were not copied"))
+	assert.Check(t, cmp.Contains(warn.String(), "src/planted: src/: under a symlink"))
 	_, err = os.Lstat(filepath.Join(outside, "planted"))
 	assert.Check(t, cmp.ErrorIs(err, fs.ErrNotExist), "the file went through the symlink")
 }

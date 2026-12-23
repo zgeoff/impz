@@ -86,6 +86,7 @@ test('it expands a set and drops a suite the set already holds', () => {
     'ssh-agent',
     'reverse',
     'proxy-wake',
+    'cp',
     'connectors',
     'identity',
     'dashboard',
@@ -132,7 +133,7 @@ test.each([
       'socket',
     ],
   ],
-  ['2', ['sleep', 'reverse', 'jail', 'memory-forks', 'huge-pages']],
+  ['2', ['sleep', 'reverse', 'cp', 'jail', 'memory-forks', 'huge-pages']],
   [
     '3',
     [
