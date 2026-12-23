@@ -1,4 +1,4 @@
-import { expect, onTestFinished, test } from 'bun:test';
+import { expect, jest, onTestFinished, test } from 'bun:test';
 import { createImpClient } from '@impz/client';
 import { buildQueryGate, waitForOutcome } from '@impz/daemon/test-utils';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
@@ -756,6 +756,90 @@ test('it sends keepalive comments on the stream of a call still running', async 
   }
 
   expect(new TextDecoder().decode(bytes)).toBe(': keepalive\n\n');
+});
+
+test('it sends a keepalive comment after 5 seconds on a running call when no interval is set', async () => {
+  const ctx = await setupTest();
+
+  // The SDK runs the keepalive timer itself, so only fake timers move it.
+  const transport = createHttpTransport({
+    version: '1.2.3',
+    clock: ctx.clock,
+    authenticate: ctx.readPrincipal,
+    isCrossOrigin: (request) => request.headers.has('x-cross-origin'),
+  });
+
+  ctx.stack.defer(() => transport.close());
+  ctx.gate.arm();
+  ctx.principals.set('Bearer alice', buildMockMcpPrincipal({ key: 'alice', client: ctx.client }));
+
+  const opened = await transport.respond(
+    new Request('http://impd.test/mcp', {
+      method: 'POST',
+      headers: {
+        authorization: 'Bearer alice',
+        'content-type': 'application/json',
+        accept: 'application/json, text/event-stream',
+      },
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: 0,
+        method: 'initialize',
+        params: {
+          protocolVersion: '2025-06-18',
+          capabilities: {},
+          clientInfo: { name: 'test', version: '1.0.0' },
+        },
+      }),
+    }),
+  );
+
+  const session = opened.headers.get('mcp-session-id');
+
+  invariant(session !== null);
+
+  jest.useFakeTimers();
+
+  onTestFinished(() => {
+    jest.useRealTimers();
+  });
+
+  const call = transport.respond(
+    new Request('http://impd.test/mcp', {
+      method: 'POST',
+      headers: {
+        authorization: 'Bearer alice',
+        'content-type': 'application/json',
+        'mcp-session-id': session,
+        accept: 'application/json, text/event-stream',
+      },
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'tools/call',
+        params: { name: 'imp_list', arguments: {} },
+      }),
+    }),
+  );
+
+  await ctx.gate.reached;
+
+  const response = await call;
+
+  invariant(response.body);
+
+  const reader = response.body.getReader();
+
+  onTestFinished(() => reader.cancel());
+
+  jest.advanceTimersByTime(5000);
+  ctx.gate.release();
+
+  const first = await reader.read();
+
+  invariant(first.value instanceof Uint8Array);
+
+  expect(new TextDecoder().decode(first.value)).toBe(': keepalive\n\n');
 });
 
 test('it refuses a POST from a client that takes no event stream with 406', async () => {

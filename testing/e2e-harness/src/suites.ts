@@ -330,12 +330,13 @@ export const FAST_GROUPS: readonly (readonly string[])[] = [
     'ssh',
     'ssh-agent',
     'dashboard',
+    'https',
     'templates',
     'boot-templates',
     'socket',
   ],
   ['sleep', 'reverse', 'jail', 'memory-forks', 'huge-pages'],
-  ['mcp', 'mcp-oauth', 'proxy-wake', 'identity', 'tokens', 'inner', 'memory', 'ksm'],
+  ['mcp', 'mcp-oauth', 'proxy-wake', 'connectors', 'identity', 'tokens', 'inner', 'memory', 'ksm'],
   ['tailscale', 'egress', 'cpu', 'guest-link', 'moves-tailnet'],
 ];
 

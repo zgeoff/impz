@@ -12,14 +12,17 @@ import { UsageError } from '../cli/usage-error';
 import { runCLIInProcess } from '../test-utils/run-cli-in-process';
 import { buildServiceDef, createLogPrinter, formatLogEvent } from './build-service-def';
 
-async function setupTest() {
+async function setupTest(options: { env?: Readonly<Record<string, string>> } = {}) {
   const stack = new AsyncDisposableStack();
 
   onTestFinished(() => stack.disposeAsync());
 
   const rootToken = faker.string.alphanumeric(32);
 
-  const harness = await startTestImpd(stack, { rootToken });
+  const harness = await startTestImpd(stack, {
+    rootToken,
+    ...(options.env !== undefined && { env: options.env }),
+  });
 
   const dataDir = harness.dataDir;
   const sendClientRequest = (request: Request) => harness.impd.api.app.handle(request);
@@ -208,6 +211,29 @@ test('#serviceCommand gives the service its own URL for --port, which impz url p
 
   expect(added).toStrictEqual({ stdout: '', stderr: '', code: 0 });
   expect(printed.stdout).toEndWith(`${imp.url.replace('//box.', '//web--box.')}\n`);
+});
+
+test('it prints the https URL first for impz url when impd has a domain', async () => {
+  const ctx = await setupTest({
+    env: {
+      // the certificate order and the DNS calls go to a closed port
+      IMP_E2E: '1',
+      IMP_ACME_DIRECTORY: 'http://127.0.0.1:1/directory',
+      IMP_DOMAIN: 'imp.example.com',
+      IMP_DNS_PROVIDER: 'challtestsrv',
+      IMP_DNS_API_URL: 'http://127.0.0.1:1',
+    },
+  });
+
+  await ctx.createTestImage('ubuntu');
+  await ctx.client.imps.create({ name: 'box' });
+
+  const printed = await runCLIInProcess({
+    args: ['url', 'box'],
+    env: { IMP_URL: ctx.url, IMP_TOKEN: ctx.rootToken },
+  });
+
+  expect(printed.stdout).toStartWith('https://box.imp.example.com\n');
 });
 
 test('#serviceCommand adds the service and then sets the imp’s HTTP port for --http-port', async () => {

@@ -1,8 +1,11 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { faker } from '@faker-js/faker';
 import { seedUncleanOAuthClient } from '@impz/daemon/test-utils';
+import { seedOAuthGrant } from '@impz/daemon/test-utils/identity/seed-oauth-grant';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { claimFreePorts } from '@zgeoff/testing/process';
+import invariant from 'tiny-invariant';
+import * as z from 'zod';
 import { runCLIInProcess } from '../test-utils/run-cli-in-process';
 
 async function setupTest() {
@@ -26,8 +29,13 @@ async function setupTest() {
       env: { IMP_URL: harness.url, IMP_TOKEN: rootToken },
     });
 
+  const server = harness.impd.oauth.server;
+
+  invariant(server);
+
   return {
     run,
+    addGrant: (input: Parameters<typeof seedOAuthGrant>[1]) => seedOAuthGrant(server, input),
     addUncleanClient: (input: Parameters<typeof seedUncleanOAuthClient>[1]) =>
       seedUncleanOAuthClient(harness.db, input),
   };
@@ -134,4 +142,41 @@ test('it replaces the redirect URIs of a client named by its client ID', async (
       redirectUris: ['https://client.example/next'],
     }),
   ]);
+});
+
+test('it lists a grant with its client, what approved it and its scope', async () => {
+  const ctx = await setupTest();
+
+  await ctx.addGrant({ scope: 'exec', imps: ['dev-*'] });
+
+  const listed = await ctx.run('grant', 'ls', '--json');
+
+  expect(JSON.parse(listed.stdout)).toStrictEqual([
+    {
+      id: expect.any(String),
+      client: expect.stringMatching(/^client-/v),
+      approvedBy: 'passkey',
+      scope: 'exec',
+      createdAt: expect.any(String),
+      lastUsedAt: null,
+    },
+  ]);
+});
+
+test('it ends a grant by its ID, and lists it no more', async () => {
+  const ctx = await setupTest();
+
+  await ctx.addGrant({ scope: 'read', imps: ['*'] });
+
+  const before = await ctx.run('grant', 'ls', '--json');
+
+  const [grant] = z.array(z.object({ id: z.string() })).parse(JSON.parse(before.stdout));
+
+  invariant(grant);
+
+  const removed = await ctx.run('grant', 'rm', grant.id);
+  const after = await ctx.run('grant', 'ls', '--json');
+
+  expect(removed).toStrictEqual({ stdout: '', stderr: '', code: 0 });
+  expect(JSON.parse(after.stdout)).toStrictEqual([]);
 });

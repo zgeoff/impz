@@ -1,4 +1,5 @@
 import { expect, onTestFinished, test } from 'bun:test';
+import { join } from 'node:path';
 import { faker } from '@faker-js/faker';
 import { createImpClient } from '@impz/client';
 import {
@@ -927,7 +928,12 @@ test('it sends a secret upstream in the rule to an impd that knows it', async ()
 
   const secrets: unknown = await ctx.client.secrets.list();
 
-  expect(result.code).toBe(0);
+  expect(result).toStrictEqual({
+    stdout:
+      'NAME        KIND    STATE  PERMISSIONS  HOSTS                                               IMPS\nop-connect  static  -      -            op-connect.imp.internal -> http://172.17.0.1:18081  -\n',
+    stderr: '',
+    code: 0,
+  });
 
   expect(secrets).toStrictEqual([
     {
@@ -947,6 +953,25 @@ test('it sends a secret upstream in the rule to an impd that knows it', async ()
       generation: expect.any(String),
     },
   ]);
+});
+
+test.each([
+  ['a static kind', ['--kind', 'static', '--hosts', 'api.example.com']],
+  ['a preset', ['--preset', 'npm']],
+])('it stores the value from stdin without its newline for %s', async (_case, flags) => {
+  const ctx = await setupTest();
+
+  const result = await runCLIInProcess({
+    args: ['secret', 'add', 'lantern', ...flags],
+    env: { IMP_URL: ctx.url, IMP_TOKEN: ctx.rootToken },
+    stdin: 'meadow-lantern-value\n',
+  });
+
+  const files = await Array.fromAsync(new Bun.Glob('secrets/*').scan({ cwd: ctx.dataDir }));
+  const values = await Promise.all(files.map((path) => Bun.file(join(ctx.dataDir, path)).text()));
+
+  expect(result.code).toBe(0);
+  expect(values).toStrictEqual(['meadow-lantern-value']);
 });
 
 test('it stores a preset as a static secret with the preset’s hosts and variables', async () => {

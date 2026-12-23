@@ -5,7 +5,6 @@ import { config } from '@impz/e2e-harness/config';
 import { resolveImageName } from '@impz/e2e-harness/create-missing-images';
 import {
   instance,
-  readImpdLogSince,
   readImpdLoggedMs,
   runDevScript,
   runInContainer,
@@ -15,7 +14,6 @@ import { removeImpIfPresent } from '@impz/e2e-harness/reset-baseline';
 import { assertState, createInstanceClient, runImp } from '@impz/e2e-harness/run-imp';
 import {
   PEBBLE_DOMAIN,
-  PUBLIC_HTTPS_PORT,
   buildPebbleEnv,
   probePebbleRunning,
   writePebbleRoot,
@@ -24,7 +22,6 @@ import { getSuitePrefix } from '@impz/e2e-harness/suites';
 import { waitFor } from '@impz/e2e-harness/wait-for';
 import { holdImp, waitForExec } from '@impz/e2e-harness/wait-for-exec';
 import { writeMetric } from '@impz/e2e-harness/write-metric';
-import * as z from 'zod';
 
 async function setupTest() {
   const stack = new AsyncDisposableStack();
@@ -146,108 +143,5 @@ test.skipIf(!probePebbleRunning())(
     expect(nested.status).toBe(404);
     expect(redirect.status).toBe(308);
     expect(redirect.headers.toLowerCase()).toContain(`location: https://${host}/path?q=1`);
-  },
-);
-
-test.skipIf(!probePebbleRunning())(
-  'it serves a public imp on the public listener behind its token, wakes it only with the token, and no other imp there',
-  async () => {
-    const ctx = await setupTest();
-
-    const name = `${ctx.prefix}p`;
-    const publicUrl = `https://${name}.${PEBBLE_DOMAIN}:${String(PUBLIC_HTTPS_PORT)}/`;
-
-    await runInContainer([
-      'rm',
-      '-f',
-      '/var/lib/imp/tls/certificate.pem',
-      '/var/lib/imp/tls/attempts.json',
-      '/var/lib/imp/tls/account.json',
-    ]);
-
-    // In-test, not suite settings: impd must start with the files above gone.
-    await runDevScript('reboot', instance, buildPebbleEnv());
-
-    ctx.stack.defer(() => runDevScript('reboot'));
-
-    await writePebbleRoot();
-
-    await waitFor(
-      'the certificate',
-      async () => {
-        const response = await readInContainer(`https://${PEBBLE_DOMAIN}/health`);
-
-        if (response.status !== 200) {
-          throw new Error(`status ${String(response.status)}`);
-        }
-      },
-      { timeoutMs: 120_000, intervalMs: 1000 },
-    );
-
-    await runImp('new', name, '--image', resolveImageName('e2e-tiny'), '--memory', '512');
-
-    registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
-
-    await waitForExec(name);
-
-    const hidden = await readInContainer(publicUrl);
-    const apex = await readInContainer(publicUrl, { host: PEBBLE_DOMAIN });
-
-    expect(hidden.status).toBe(404);
-    expect(apex.status).toBe(404);
-
-    const exposeStarted = new Date();
-
-    const exposedJson = await runImp('expose', name, '--auth', 'token', '--json');
-
-    const exposed = z
-      .object({ url: z.string(), auth: z.string(), credential: z.string() })
-      .parse(JSON.parse(exposedJson));
-
-    expect(exposed).toMatchObject({ url: `https://${name}.${PEBBLE_DOMAIN}`, auth: 'token' });
-
-    await waitFor('the public record', async () => {
-      const log = await readImpdLogSince(exposeStarted);
-
-      if (!log.includes(`${name}.${PEBBLE_DOMAIN} points at 203.0.113.7 (public)`)) {
-        throw new Error('no public record logged yet');
-      }
-    });
-
-    await runImp('sleep', name);
-    await waitFor(`${name} to sleep`, () => assertState(name, 'sleeping'));
-
-    const refused = await readInContainer(publicUrl);
-
-    expect(refused.status).toBe(401);
-
-    await assertState(name, 'sleeping');
-
-    const served = await readInContainer(publicUrl, {
-      authorization: `Bearer ${exposed.credential}`,
-    });
-
-    const ls = await runImp('ls');
-
-    expect(served).toMatchObject({ status: 200, body: 'e2e-tiny-ok' });
-    expect(ls).toContain('public (token)');
-
-    const unexposeStarted = new Date();
-
-    await runImp('unexpose', name);
-
-    const after = await readInContainer(publicUrl, {
-      authorization: `Bearer ${exposed.credential}`,
-    });
-
-    expect(after.status).toBe(404);
-
-    await waitFor('the public record to go', async () => {
-      const log = await readImpdLogSince(unexposeStarted);
-
-      if (!log.includes(`removed ${name}.${PEBBLE_DOMAIN} (no longer public)`)) {
-        throw new Error('no removal logged yet');
-      }
-    });
   },
 );

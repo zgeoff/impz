@@ -1,4 +1,5 @@
 import { expect, onTestFinished, test } from 'bun:test';
+import { randomBytes } from 'node:crypto';
 import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { createConnection } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -6,6 +7,8 @@ import { join } from 'node:path';
 import { buildMockBrokerRule } from '@impz/api/test-utils/build-mock-broker-rule';
 import { buildMockOAuthConfig } from '@impz/api/test-utils/build-mock-oauth-config';
 import { verifyImpIdentity } from '@impz/client/identity';
+import { runGitChecked, runGitCommand } from '@impz/e2e-harness/create-git-free-env';
+import { startStubUpstream } from '@impz/e2e-harness/start-stub-upstream';
 import { buildStubAnswerQueue } from '@impz/shared/test-utils/build-stub-answer-queue';
 import { network } from '@impz/shared/test-utils/network';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
@@ -422,6 +425,96 @@ test('it streams a large upload through and counts its bytes', async () => {
 
   expect(ctx.seen.map((entry) => entry.bodyBytes)).toStrictEqual([3 * 1024 * 1024 + 17]);
   expect(audit.map((row) => row.requestBytes)).toStrictEqual([3 * 1024 * 1024 + 17]);
+});
+
+test('it pushes a git pack over 1 MB through the broker with Basic auth', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  const upstream = await startStubUpstream('127.0.0.1', 'ghp_real');
+
+  ctx.stack.defer(() => upstream.stop());
+
+  const repo = await upstream.createRepo('octo/kettle.git');
+
+  await writeFile(
+    ctx.upstreamsFile,
+    JSON.stringify({ ca: upstream.caPem, upstreams: { 'github.com': upstream.origin } }),
+  );
+
+  await ctx.client.imps.create({ name: 'dev' });
+  await ctx.impd.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_real' });
+  await ctx.impd.broker.addGrant({ kind: 'name', name: 'dev' }, 'gh');
+
+  const bridge = await startStubBrokerGuestBridge(ctx.stack, {
+    proxyPort: ctx.proxyPort,
+    address: '127.0.0.2',
+  });
+
+  const work = join(ctx.dataDir, 'work');
+
+  await runGitChecked(['git', 'init', '-q', '-b', 'main', work]);
+
+  // random bytes do not compress, so the pack stays over git's 1 MiB post buffer
+  await writeFile(join(work, 'kettle.bin'), randomBytes(2 * 1024 * 1024));
+  await runGitChecked(['git', '-C', work, 'add', 'kettle.bin']);
+
+  await runGitChecked([
+    'git',
+    '-C',
+    work,
+    '-c',
+    'user.name=Teapot',
+    '-c',
+    'user.email=teapot@example.com',
+    '-c',
+    'commit.gpgsign=false',
+    'commit',
+    '-q',
+    '-m',
+    'add a kettle',
+  ]);
+
+  const pushed = await runGitCommand(
+    [
+      'git',
+      '-C',
+      work,
+      '-c',
+      `http.proxy=${bridge.proxyURL}`,
+      '-c',
+      `http.sslCAInfo=${ctx.caFile}`,
+      '-c',
+      'credential.helper=',
+      'push',
+      '-q',
+      'https://github.com/octo/kettle.git',
+      'main',
+    ],
+    {
+      env: {
+        GIT_CONFIG_GLOBAL: '/dev/null',
+        GIT_CONFIG_NOSYSTEM: '1',
+        GIT_TERMINAL_PROMPT: '0',
+      },
+    },
+  );
+
+  expect(pushed).toStrictEqual({ exitCode: 0, stdout: '', stderr: '' });
+
+  const local = await runGitChecked(['git', '-C', work, 'rev-parse', 'main']);
+  const landed = await runGitChecked(['git', '-C', repo, 'rev-parse', 'main']);
+
+  expect(landed).toBe(local);
+
+  const authorization = 'Basic eC1hY2Nlc3MtdG9rZW46Z2hwX3JlYWw=';
+
+  expect(upstream.seen).toStrictEqual([
+    { method: 'GET', path: '/octo/kettle.git/info/refs', authorization },
+    { method: 'POST', path: '/octo/kettle.git/git-receive-pack', authorization },
+    { method: 'POST', path: '/octo/kettle.git/git-receive-pack', authorization },
+  ]);
 });
 
 test('it tunnels an ungranted host, whose real certificate the guest does not trust', async () => {
