@@ -18,6 +18,7 @@ import { network } from '@impz/shared/test-utils/network';
 import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import { ignoreRejection, toSettledResult } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
+import { createFakeGitHub } from '@zgeoff/testing/github';
 import invariant from 'tiny-invariant';
 import * as z from 'zod';
 import { listCheckpoints } from '../../platform/db/checkpoint-record';
@@ -45,8 +46,6 @@ import {
 import type { FetchHook } from '../../test-utils/imp-ops/create-move-hosts';
 import { requireOneMoveOwner } from '../../test-utils/imp-ops/require-one-move-owner';
 import { buildMockLeaseRecord } from '../../test-utils/imps/build-mock-lease-record';
-import { buildMockGithubAppKey } from '../../test-utils/network/build-mock-github-app-key';
-import { createStubGithubAppEndpoint } from '../../test-utils/network/create-stub-github-app-endpoint';
 import { buildKillerChain } from '../../test-utils/platform/build-killer-chain';
 import { buildOperationKiller } from '../../test-utils/platform/build-operation-killer';
 import { buildTransactionFailure } from '../../test-utils/platform/build-transaction-failure';
@@ -98,6 +97,10 @@ async function setupTest(
     onCall: null,
     onOpen: null,
   };
+
+  const github = createFakeGitHub();
+
+  network.use(...github.handlers);
 
   const killers = options.killers ?? [];
   const chain = buildKillerChain(killers);
@@ -156,6 +159,7 @@ async function setupTest(
 
   return {
     ...hosts,
+    github,
     calls,
     setOnCall: (hook: CallHook) => {
       behaviour.onCall = hook;
@@ -1159,21 +1163,14 @@ test('it moves no lease, and logs it without a count of grants', async () => {
 
 test('it keeps no grant, and logs each one with the fix, when the target trusts the sender without --grants', async () => {
   const logs = captureImpdLogs();
-  const app = createStubGithubAppEndpoint();
-
-  network.use(...app.handlers);
-
-  for (const token of ['ghs_one', 'ghs_two', 'ghs_three', 'ghs_four']) {
-    app.issue(token, () => Date.now() + 3_600_000);
-  }
 
   const ctx = await setupTest();
+
+  const app = ctx.github.apps.seed({ clientID: 'Iv1.fakeclient' });
 
   await ctx.stockImages();
 
   const created = await ctx.createStopped('dev');
-
-  const key = buildMockGithubAppKey().privateKeyPem;
 
   for (const side of [ctx.source, ctx.target]) {
     await side.broker.addSecret({ name: 'npm', kind: 'npm', value: 'npm_real' });
@@ -1182,7 +1179,7 @@ test('it keeps no grant, and logs each one with the fix, when the target trusts 
     await side.broker.addSecret({
       name: 'app',
       kind: 'github-app',
-      value: key,
+      value: app.privateKey,
       githubApp: { clientId: 'Iv1.fakeclient' },
     });
   }
@@ -1221,19 +1218,11 @@ test('it keeps no grant, and logs each one with the fix, when the target trusts 
 test('it keeps a plain grant, a filtered grant and a scoped github-app grant with its repo pins on the target', async () => {
   const ctx = await setupTest({ isGrantsKept: true });
 
-  const app = createStubGithubAppEndpoint();
-
-  network.use(...app.handlers);
-
-  for (const token of ['ghs_one', 'ghs_two', 'ghs_three', 'ghs_four']) {
-    app.issue(token, () => Date.now() + 3_600_000);
-  }
+  const app = ctx.github.apps.seed({ clientID: 'Iv1.fakeclient' });
 
   await ctx.stockImages();
 
   const created = await ctx.createStopped('dev');
-
-  const key = buildMockGithubAppKey().privateKeyPem;
 
   for (const side of [ctx.source, ctx.target]) {
     await side.broker.addSecret({ name: 'claude', kind: 'anthropic', value: 'sk-ant-real' });
@@ -1242,7 +1231,7 @@ test('it keeps a plain grant, a filtered grant and a scoped github-app grant wit
     await side.broker.addSecret({
       name: 'app',
       kind: 'github-app',
-      value: key,
+      value: app.privateKey,
       githubApp: { clientId: 'Iv1.fakeclient' },
     });
   }
@@ -1291,9 +1280,7 @@ test('it keeps a plain grant, a filtered grant and a scoped github-app grant wit
 test('it moves no github-app grant that has no scope, so the target’s secret of the same name and another kind never takes it', async () => {
   const ctx = await setupTest({ isGrantsKept: true });
 
-  const app = createStubGithubAppEndpoint();
-
-  network.use(...app.handlers);
+  const app = ctx.github.apps.seed({ clientID: 'Iv1.fakeclient' });
 
   await ctx.stockImages();
 
@@ -1302,7 +1289,7 @@ test('it moves no github-app grant that has no scope, so the target’s secret o
   await ctx.source.broker.addSecret({
     name: 'app',
     kind: 'github-app',
-    value: buildMockGithubAppKey().privateKeyPem,
+    value: app.privateKey,
     githubApp: { clientId: 'Iv1.fakeclient' },
   });
 
@@ -1327,30 +1314,23 @@ test('it leaves a scoped grant behind, and logs it, when the target’s secret i
 
   const ctx = await setupTest({ isGrantsKept: true });
 
-  const app = createStubGithubAppEndpoint();
-
-  network.use(...app.handlers);
-
-  for (const token of ['ghs_one', 'ghs_two', 'ghs_three', 'ghs_four']) {
-    app.issue(token, () => Date.now() + 3_600_000);
-  }
+  const app = ctx.github.apps.seed({ clientID: 'Iv1.fakeclient' });
+  const other = ctx.github.apps.seed({ clientID: 'Iv1.otherclient' });
 
   await ctx.stockImages();
   await ctx.createStopped('dev');
 
-  const key = buildMockGithubAppKey().privateKeyPem;
-
   await ctx.source.broker.addSecret({
     name: 'app',
     kind: 'github-app',
-    value: key,
+    value: app.privateKey,
     githubApp: { clientId: 'Iv1.fakeclient' },
   });
 
   await ctx.target.broker.addSecret({
     name: 'app',
     kind: 'github-app',
-    value: key,
+    value: other.privateKey,
     githubApp: { clientId: 'Iv1.otherclient' },
   });
 
@@ -1374,13 +1354,7 @@ test('it leaves a plain grant behind, and logs it, when the target’s secret of
 
   const ctx = await setupTest({ isGrantsKept: true });
 
-  const app = createStubGithubAppEndpoint();
-
-  network.use(...app.handlers);
-
-  for (const token of ['ghs_one', 'ghs_two', 'ghs_three', 'ghs_four']) {
-    app.issue(token, () => Date.now() + 3_600_000);
-  }
+  const app = ctx.github.apps.seed({ clientID: 'Iv1.fakeclient' });
 
   await ctx.stockImages();
   await ctx.createStopped('dev');
@@ -1390,7 +1364,7 @@ test('it leaves a plain grant behind, and logs it, when the target’s secret of
   await ctx.target.broker.addSecret({
     name: 'deploy',
     kind: 'github-app',
-    value: buildMockGithubAppKey().privateKeyPem,
+    value: app.privateKey,
     githubApp: { clientId: 'Iv1.fakeclient' },
   });
 
@@ -1483,19 +1457,11 @@ test('it keeps no grant, and logs each one once, when the target stops trusting 
 
   const ctx = await setupTest({ isGrantsKept: true });
 
-  const app = createStubGithubAppEndpoint();
-
-  network.use(...app.handlers);
-
-  for (const token of ['ghs_one', 'ghs_two', 'ghs_three', 'ghs_four']) {
-    app.issue(token, () => Date.now() + 3_600_000);
-  }
+  const app = ctx.github.apps.seed({ clientID: 'Iv1.fakeclient' });
 
   await ctx.stockImages();
 
   const created = await ctx.createStopped('dev');
-
-  const appKey = buildMockGithubAppKey().privateKeyPem;
 
   for (const side of [ctx.source, ctx.target]) {
     await side.broker.addSecret({ name: 'npm', kind: 'npm', value: 'npm_real' });
@@ -1503,7 +1469,7 @@ test('it keeps no grant, and logs each one once, when the target stops trusting 
     await side.broker.addSecret({
       name: 'app',
       kind: 'github-app',
-      value: appKey,
+      value: app.privateKey,
       githubApp: { clientId: 'Iv1.fakeclient' },
     });
   }

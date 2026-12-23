@@ -125,7 +125,7 @@ job, because it builds the host image that job boots.
   `fetch` from sending a loopback request through the shell's `HTTPS_PROXY`. To send a child's
   requests through a proxy, clear `NO_PROXY` in that child's environment, or pass curl
   `--noproxy ''`.
-- When state leaks from one test into the next, add its reset to the `afterEach` in the
+- When state leaks from one test into the next, add its reset to an `afterEach` in the
   [root preload](../../../libs/shared/src/test-utils/preload.ts).
 - Repeat a failing order with the `--seed=<n>` that the run prints. The root `bunfig.toml` runs
   files and tests in random order.
