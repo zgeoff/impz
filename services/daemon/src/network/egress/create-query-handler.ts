@@ -214,12 +214,12 @@ function toCappedTtl(record: Answer, maxTtlS: number): Answer {
 }
 
 interface ResolverServerLimits {
-  readonly idleS: number;
+  readonly maxOpenS: number;
   readonly maxPerSlot: number;
 }
 
 /* @internal */
-export const DEFAULT_TCP_LIMITS: ResolverServerLimits = { idleS: 10, maxPerSlot: 16 };
+export const DEFAULT_TCP_LIMITS: ResolverServerLimits = { maxOpenS: 10, maxPerSlot: 16 };
 
 export interface ResolverServerOptions {
   readonly now: () => number;
@@ -363,7 +363,7 @@ export async function startResolverServer(
     buffered: Buffer;
     release: (() => void) | null;
     untrack: () => void;
-    stopIdleTimer: (() => void) | null;
+    stopOpenTimer: (() => void) | null;
   }>({
     hostname: '0.0.0.0',
     port: udp.port,
@@ -373,7 +373,7 @@ export async function startResolverServer(
         const release = lease === null ? null : open.tryClaim(lease.leaseId);
         const untrack = drain.trackSocket(socket);
 
-        socket.data = { buffered: Buffer.alloc(0), release, untrack, stopIdleTimer: null };
+        socket.data = { buffered: Buffer.alloc(0), release, untrack, stopOpenTimer: null };
 
         // a connection from the host itself may be a drain's marker, which sends its text first
         const isHost = lease === null && isLoopback(socket.remoteAddress);
@@ -384,12 +384,12 @@ export async function startResolverServer(
           return;
         }
 
-        socket.data.stopIdleTimer = startTimer(() => {
+        socket.data.stopOpenTimer = startTimer(() => {
           socket.end();
-        }, limits.idleS * 1000);
+        }, limits.maxOpenS * 1000);
       },
       close: (socket) => {
-        socket.data.stopIdleTimer?.();
+        socket.data.stopOpenTimer?.();
         socket.data.release?.();
         socket.data.untrack();
       },
