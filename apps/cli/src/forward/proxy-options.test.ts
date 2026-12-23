@@ -790,9 +790,9 @@ test('#startProxy refuses only the connection past 256 open tunnels, and opens o
 
       socket.write('x');
 
-      const [echo] = await once(socket, 'data');
+      const received: unknown[] = await once(socket, 'data');
 
-      return { socket, echo: String(echo) };
+      return { socket, echo: String(received[0]) };
     }),
   );
 
