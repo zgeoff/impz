@@ -42,14 +42,14 @@ test('#collectHostImages lists none for suites that start no Docker image', () =
 });
 
 test('#buildJourneyArgv runs a journey file by a ./ path, which bun test does not read as a name filter', () => {
-  expect(buildJourneyArgv('/usr/bin/bun', 'proxy-forwards')).toStrictEqual([
+  expect(buildJourneyArgv('/usr/bin/bun', 'proxy-wake')).toStrictEqual([
     '/usr/bin/bun',
     'test',
     '--config=services/daemon/e2e/bunfig.toml',
     '--bail',
     '--timeout',
     '60000',
-    './services/daemon/e2e/cli-proxy-forwards.test.ts',
+    './services/daemon/e2e/journey-proxy-wake.test.ts',
   ]);
 });
 
@@ -104,12 +104,12 @@ test('#listJourneys runs the file named for a suite that lists no journeys', () 
 test('#listJourneys runs the journeys a suite lists, in their order', () => {
   expect(
     listJourneys({
-      name: 'proxy',
-      prefix: 'e2e-px-',
+      name: 'orchard',
+      prefix: 'e2e-orchard-',
       images: [],
-      journeys: ['proxy-b', 'proxy-a'],
+      journeys: ['orchard-b', 'orchard-a'],
     }),
-  ).toStrictEqual(['proxy-b', 'proxy-a']);
+  ).toStrictEqual(['orchard-b', 'orchard-a']);
 });
 
 test('#getSuitePrefix reads the prefix of a suite', () => {
@@ -245,7 +245,6 @@ test('#SUITE_SETS builds the fast set from the groups, in run order', () => {
     'ssh',
     'ssh-agent',
     'reverse',
-    'proxy',
     'proxy-wake',
     'identity',
     'dashboard',

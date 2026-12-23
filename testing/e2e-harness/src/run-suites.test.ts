@@ -84,9 +84,9 @@ test('#runSuites resets the suite’s prefix after each of its journeys', async 
 
   const outcome = await runSuites({
     ...ctx.recorders,
-    names: ['proxy'],
+    names: ['orchard'],
     prefixOf: (name) => `e2e-${name}-`,
-    journeysOf: () => ['proxy-refusals', 'proxy-forwards'],
+    journeysOf: () => ['orchard-gate', 'orchard-path'],
     keep: false,
     settingsOf: () => null,
     isInterrupted: () => false,
@@ -100,13 +100,13 @@ test('#runSuites resets the suite’s prefix after each of its journeys', async 
   });
 
   expect(ctx.steps).toStrictEqual([
-    'run proxy-refusals',
-    'reset e2e-proxy-',
-    'run proxy-forwards',
-    'reset e2e-proxy-',
+    'run orchard-gate',
+    'reset e2e-orchard-',
+    'run orchard-path',
+    'reset e2e-orchard-',
   ]);
 
-  expect(outcome.results).toStrictEqual([{ name: 'proxy', passed: true, durationMs: 0 }]);
+  expect(outcome.results).toStrictEqual([{ name: 'orchard', passed: true, durationMs: 0 }]);
 });
 
 test('#runSuites reboots and resets after a journey that fails, runs the next on the baseline, and fails the suite', async () => {
@@ -114,9 +114,9 @@ test('#runSuites reboots and resets after a journey that fails, runs the next on
 
   const outcome = await runSuites({
     ...ctx.recorders,
-    names: ['proxy'],
+    names: ['orchard'],
     prefixOf: (name) => `e2e-${name}-`,
-    journeysOf: () => ['proxy-refusals', 'proxy-forwards'],
+    journeysOf: () => ['orchard-gate', 'orchard-path'],
     keep: false,
     settingsOf: () => null,
     isInterrupted: () => false,
@@ -125,21 +125,21 @@ test('#runSuites reboots and resets after a journey that fails, runs the next on
     runJourney: (journey) => {
       ctx.steps.push(`run ${journey}`);
 
-      const exitCode = journey === 'proxy-refusals' ? 1 : 0;
+      const exitCode = journey === 'orchard-gate' ? 1 : 0;
 
       return Promise.resolve(exitCode);
     },
   });
 
   expect(ctx.steps).toStrictEqual([
-    'run proxy-refusals',
+    'run orchard-gate',
     'reboot',
-    'reset e2e-proxy-',
-    'run proxy-forwards',
-    'reset e2e-proxy-',
+    'reset e2e-orchard-',
+    'run orchard-path',
+    'reset e2e-orchard-',
   ]);
 
-  expect(outcome.results).toStrictEqual([{ name: 'proxy', passed: false, durationMs: 0 }]);
+  expect(outcome.results).toStrictEqual([{ name: 'orchard', passed: false, durationMs: 0 }]);
 });
 
 test('#runSuites reboots the instance before the reset after a suite that fails', async () => {
@@ -194,9 +194,9 @@ test('#runSuites resets after the journey an interrupt stopped, runs no more of 
 
   const outcome = await runSuites({
     ...ctx.recorders,
-    names: ['proxy'],
+    names: ['orchard'],
     prefixOf: (name) => `e2e-${name}-`,
-    journeysOf: () => ['proxy-refusals', 'proxy-forwards'],
+    journeysOf: () => ['orchard-gate', 'orchard-path'],
     keep: false,
     settingsOf: () => null,
     isInterrupted: () => isInterrupted,
@@ -211,10 +211,10 @@ test('#runSuites resets after the journey an interrupt stopped, runs no more of 
     },
   });
 
-  expect(ctx.steps).toStrictEqual(['run proxy-refusals', 'reset e2e-proxy-']);
+  expect(ctx.steps).toStrictEqual(['run orchard-gate', 'reset e2e-orchard-']);
 
   expect(outcome).toStrictEqual({
-    results: [{ name: 'proxy', passed: false, durationMs: 0 }],
+    results: [{ name: 'orchard', passed: false, durationMs: 0 }],
     stoppedBecause: 'interrupted',
   });
 });
@@ -566,9 +566,9 @@ test('#runSuites makes the instance anew before the next journey of a suite when
 
   await runSuites({
     ...ctx.recorders,
-    names: ['proxy'],
+    names: ['orchard'],
     prefixOf: (name) => `e2e-${name}-`,
-    journeysOf: () => ['proxy-refusals', 'proxy-forwards'],
+    journeysOf: () => ['orchard-gate', 'orchard-path'],
     keep: false,
     settingsOf: () => null,
     isInterrupted: () => false,
@@ -589,12 +589,12 @@ test('#runSuites makes the instance anew before the next journey of a suite when
   });
 
   expect(ctx.steps).toStrictEqual([
-    'run proxy-refusals',
-    'reset e2e-proxy-',
-    'log the proxy-refusals journey left the baseline dirty: CONFLICT',
+    'run orchard-gate',
+    'reset e2e-orchard-',
+    'log the orchard-gate journey left the baseline dirty: CONFLICT',
     'recreate',
-    'run proxy-forwards',
-    'reset e2e-proxy-',
+    'run orchard-path',
+    'reset e2e-orchard-',
   ]);
 });
 
@@ -603,9 +603,9 @@ test('#runSuites stops before the next journey of a suite when the instance cann
 
   const outcome = await runSuites({
     ...ctx.recorders,
-    names: ['proxy', 'jail'],
+    names: ['orchard', 'jail'],
     prefixOf: (name) => `e2e-${name}-`,
-    journeysOf: (name) => (name === 'proxy' ? ['proxy-refusals', 'proxy-forwards'] : [name]),
+    journeysOf: (name) => (name === 'orchard' ? ['orchard-gate', 'orchard-path'] : [name]),
     keep: false,
     settingsOf: () => null,
     isInterrupted: () => false,
@@ -621,13 +621,13 @@ test('#runSuites stops before the next journey of a suite when the instance cann
   });
 
   expect(ctx.steps).toStrictEqual([
-    'run proxy-refusals',
-    'log the proxy-refusals journey left the baseline dirty: impd is down',
+    'run orchard-gate',
+    'log the orchard-gate journey left the baseline dirty: impd is down',
   ]);
 
   expect(outcome).toStrictEqual({
-    results: [{ name: 'proxy', passed: false, durationMs: 0 }],
-    stoppedBecause: 'the instance could not be made anew after proxy-refusals: dev.sh up exited 1',
+    results: [{ name: 'orchard', passed: false, durationMs: 0 }],
+    stoppedBecause: 'the instance could not be made anew after orchard-gate: dev.sh up exited 1',
   });
 });
 
@@ -636,9 +636,9 @@ test('#runSuites runs every journey of a suite and resets after none with --keep
 
   const outcome = await runSuites({
     ...ctx.recorders,
-    names: ['proxy'],
+    names: ['orchard'],
     prefixOf: (name) => `e2e-${name}-`,
-    journeysOf: () => ['proxy-refusals', 'proxy-forwards'],
+    journeysOf: () => ['orchard-gate', 'orchard-path'],
     keep: true,
     settingsOf: () => null,
     isInterrupted: () => false,
@@ -647,14 +647,14 @@ test('#runSuites runs every journey of a suite and resets after none with --keep
     runJourney: (journey) => {
       ctx.steps.push(`run ${journey}`);
 
-      const exitCode = journey === 'proxy-refusals' ? 1 : 0;
+      const exitCode = journey === 'orchard-gate' ? 1 : 0;
 
       return Promise.resolve(exitCode);
     },
   });
 
-  expect(ctx.steps).toStrictEqual(['run proxy-refusals', 'run proxy-forwards']);
-  expect(outcome.results).toStrictEqual([{ name: 'proxy', passed: false, durationMs: 0 }]);
+  expect(ctx.steps).toStrictEqual(['run orchard-gate', 'run orchard-path']);
+  expect(outcome.results).toStrictEqual([{ name: 'orchard', passed: false, durationMs: 0 }]);
 });
 
 test('#runSuites makes the instance anew when the reboot after a failure throws', async () => {
@@ -794,9 +794,9 @@ test('#runSuites checks each journey under its suite’s name', async () => {
 
   await runSuites({
     ...ctx.recorders,
-    names: ['proxy'],
+    names: ['orchard'],
     prefixOf: (name) => `e2e-${name}-`,
-    journeysOf: () => ['proxy-refusals', 'proxy-forwards'],
+    journeysOf: () => ['orchard-gate', 'orchard-path'],
     keep: false,
     settingsOf: () => null,
     isInterrupted: () => false,
@@ -810,10 +810,10 @@ test('#runSuites checks each journey under its suite’s name', async () => {
   });
 
   expect(ctx.steps).toStrictEqual([
-    'check proxy proxy-refusals',
-    'reset e2e-proxy-',
-    'check proxy proxy-forwards',
-    'reset e2e-proxy-',
+    'check orchard orchard-gate',
+    'reset e2e-orchard-',
+    'check orchard orchard-path',
+    'reset e2e-orchard-',
   ]);
 });
 
@@ -823,9 +823,9 @@ test('#runSuites times each suite from its start to the end of its last reset', 
 
   const outcome = await runSuites({
     ...ctx.recorders,
-    names: ['proxy'],
+    names: ['orchard'],
     prefixOf: (name) => `e2e-${name}-`,
-    journeysOf: () => ['proxy-refusals', 'proxy-forwards'],
+    journeysOf: () => ['orchard-gate', 'orchard-path'],
     keep: false,
     settingsOf: () => null,
     isInterrupted: () => false,
@@ -843,7 +843,7 @@ test('#runSuites times each suite from its start to the end of its last reset', 
     },
   });
 
-  expect(outcome.results).toStrictEqual([{ name: 'proxy', passed: true, durationMs: 520 }]);
+  expect(outcome.results).toStrictEqual([{ name: 'orchard', passed: true, durationMs: 520 }]);
 });
 
 test('#runSuites reports each suite as it starts and ends', async () => {

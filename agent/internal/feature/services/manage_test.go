@@ -201,7 +201,8 @@ func TestRestartStartsAFileWrittenAfterBoot(t *testing.T) {
 	err := s.Restart("late")
 
 	assert.NilError(t, err)
-	waitRunning(t, s, "late", 0)
+	late := waitRunning(t, s, "late", 0)
+	assert.DeepEqual(t, late.Def.Argv, []string{"sleep", "30"})
 }
 
 func TestRestartReportsNoServiceForAnUnknownName(t *testing.T) {
