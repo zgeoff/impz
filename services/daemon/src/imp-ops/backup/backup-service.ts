@@ -1,16 +1,7 @@
-import {
-  chmodSync,
-  copyFileSync,
-  mkdirSync,
-  readFileSync,
-  rmSync,
-  statSync,
-  writeFileSync,
-} from 'node:fs';
+import { chmodSync, copyFileSync, mkdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import type { BackupRestore, BackupRun, BackupStatus, ImpState } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
-import * as z from 'zod';
 import type { TokenStore } from '../../identity/auth/token-store';
 import type { ImageService } from '../../imps/images/image-service';
 import { FREEZE_TIMEOUT_MS } from '../../imps/imps/create-consistent-disk';
@@ -28,7 +19,6 @@ import { buildBackoffMs } from '../../platform/process/build-backoff-ms';
 import type { CommandRunner } from '../../platform/process/command-runner';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { buildKeyedMutex } from '../../platform/process/keyed-mutex';
-import { writeFileDurably } from '../../platform/process/write-file-durably';
 import { sendFreeze, sendThaw } from '../../vm/agent-client/send-agent-request';
 import type { ArtifactService } from '../../vm/storage/artifacts/types';
 import { BACKUP_TREE, buildBackupPaths } from '../../vm/storage/build-imp-paths';
@@ -39,8 +29,10 @@ import type { ImpGrants } from '../imp-grants';
 import { collectGrantLists } from '../imp-import/collect-grant-lists';
 import type { BackupConfig } from './backup-config';
 import type { BackupManifest } from './backup-manifest';
+import { createBackupState } from './create-backup-state';
 import { readDatabaseCopy } from './read-database-copy';
 import type { DatabaseCopy } from './read-database-copy';
+import { removeCutOffRestore } from './remove-cut-off-restore';
 import { createRestic, isResticLocked } from './restic';
 import type { Restic } from './restic';
 import { runRestore } from './run-restore';
@@ -61,15 +53,6 @@ const PRUNE_LOCK_TRIES = 6;
 const RETRY_FIRST_MS = 5 * 60 * 1000;
 const BUSY_REASON = 'busy with another job';
 
-const BackupStateSchema = z.object({
-  lastRunAt: z.coerce.date().nullable().default(null),
-  lastPruneAt: z.coerce.date().nullable().default(null),
-  lastCheckAt: z.coerce.date().nullable().default(null),
-  lastCheckError: z.string().nullable().default(null),
-});
-
-type BackupState = z.infer<typeof BackupStateSchema>;
-
 interface DiskCopy {
   readonly state: ImpState;
   readonly synced: boolean;
@@ -82,6 +65,10 @@ export interface BackupService {
   readonly readStatus: () => Promise<BackupStatus>;
   readonly restoreBackup: (input: RestoreInput, guard?: LiveGuard) => Promise<BackupRestore>;
   readonly checkBackups: (subset?: string, guard?: LiveGuard) => Promise<void>;
+
+  // Removes what a restore left when impd stopped: its downloaded files, and the imp it was
+  // creating. Run it at impd's start, before anyone can start that imp on its partial disk.
+  readonly removeCutOffRestore: () => Promise<void>;
   readonly runScheduled: () => Promise<void>;
 }
 
@@ -92,7 +79,7 @@ export interface BackupServiceDeps {
   readonly openDatabase: OpenImpDatabase;
   readonly imps: Pick<
     Imps,
-    'createImp' | 'destroyImp' | 'tryLockImpId' | 'requireFreeName' | 'dialImp'
+    'createImp' | 'destroyImp' | 'destroyImpId' | 'tryLockImpId' | 'requireFreeName' | 'dialImp'
   >;
   readonly grants: Pick<ImpGrants, 'addGrant'>;
   readonly tokens: Pick<TokenStore, 'createRestored'>;
@@ -138,9 +125,11 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
     deps.restic ??
     createRestic({ config: deps.backup, cacheDir: paths.cache, runCommand: deps.runCommand });
 
+  const stateFile = createBackupState(paths);
+  const readState = stateFile.readState;
+  const writeState = stateFile.writeState;
   const storageGate = deps.storageGate;
   const diskBudget = deps.diskBudget;
-  const restoreDeps = { ...deps, restic, paths, now: readDate };
   const mutex = buildKeyedMutex();
   const runExclusive = <T>(task: () => Promise<T>) => mutex.runExclusive('backup', task);
   const retry = { failures: 0, lastFailureAt: 0, pruneLocks: 0 };
@@ -158,17 +147,20 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
     return at - (readState().lastRunAt?.getTime() ?? 0) >= intervalMs;
   };
 
-  const readState = (): BackupState => {
-    try {
-      return BackupStateSchema.parse(JSON.parse(readFileSync(paths.state, 'utf8')));
-    } catch {
-      return BackupStateSchema.parse({});
-    }
-  };
-
-  const writeState = (change: Partial<BackupState>): void => {
-    mkdirSync(paths.directoryPath, { recursive: true });
-    writeFileDurably(paths.state, JSON.stringify({ ...readState(), ...change }));
+  const restoreDeps = {
+    ...deps,
+    restic,
+    paths,
+    now: readDate,
+    progress: {
+      readOpenPoint: () => readState().openRestoreID,
+      writeOpenPoint: (openRestoreID: string | null) => {
+        writeState({ openRestoreID });
+      },
+      writeRestoringImp: (restoringImpID: string) => {
+        writeState({ restoringImpID });
+      },
+    },
   };
 
   const createCopy = async (imp: LockedImp, runId: string): Promise<DiskCopy> => {
@@ -556,6 +548,8 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
 
         return runCheck(subset ?? CHECK_SUBSET);
       }),
+
+    removeCutOffRestore: () => removeCutOffRestore(restoreDeps, readState().restoringImpID),
 
     runScheduled: () =>
       runExclusive(async () => {

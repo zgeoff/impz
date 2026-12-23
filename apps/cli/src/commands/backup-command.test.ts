@@ -1,5 +1,7 @@
-import { expect, test } from 'bun:test';
+import { expect, onTestFinished, test } from 'bun:test';
+import { startStubImpdRelease } from '@impz/daemon/test-utils';
 import { UsageError } from '../cli/usage-error';
+import { runCLIInProcess } from '../test-utils/run-cli-in-process';
 import { parseUtcTime } from './backup-command';
 
 test.each([
@@ -15,4 +17,40 @@ test('it rejects text that is no time as a usage error', () => {
     UsageError,
     '--at takes a time such as 2026-10-02T06:00Z, not yesterday',
   );
+});
+
+test('it says what a restore of every imp brought back, left alone and could not restore, and exits 1', async () => {
+  const stack = new AsyncDisposableStack();
+
+  onTestFinished(() => stack.disposeAsync());
+
+  const impd = startStubImpdRelease(stack, () =>
+    Promise.resolve(
+      Response.json({
+        json: {
+          imps: [],
+          skippedGrants: [],
+          skipped: ['web', 'api'],
+          failed: [{ imp: 'worker', reason: 'the bucket timed out' }],
+          backup: { id: 'a1b2c3', time: '2026-10-02T06:00:00.000Z' },
+        },
+        meta: [['date', 'backup', 'time']],
+      }),
+    ),
+  );
+
+  const result = await runCLIInProcess({
+    args: ['backup', 'restore', '--all'],
+    env: { IMP_URL: impd.url, IMP_TOKEN: 'imp-token' },
+  });
+
+  expect(result).toStrictEqual({
+    code: 1,
+    stdout: expect.toBeString(),
+    stderr: `impz: before a whole-host restore, stop the old impd or remove its IMP_BACKUP_* settings
+impz: worker: not restored: the bucket timed out
+impz: backup of 2026-10-02T06:00:00.000Z: 0 restored, 2 here already and left as they are (web, api), 1 not restored
+impz: some imps were not restored; fix the causes above, then run it again
+`,
+  });
 });

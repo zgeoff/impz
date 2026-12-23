@@ -50,6 +50,12 @@ export const BackupRestoreSchema = z
 
     notRestorable: z.array(NotRestorableSchema).readonly().optional(),
 
+    // a restore of every imp: the ones here already, which it left as they are; the ones it could
+    // not bring back; and the backup it read
+    skipped: z.array(z.string()).readonly().optional(),
+    failed: z.array(NotRestorableSchema).readonly().optional(),
+    backup: z.object({ id: z.string(), time: z.date() }).readonly().optional(),
+
     database: RestoredDatabaseSchema.optional(),
   })
   .readonly();

@@ -92,6 +92,14 @@ its signal is aborted. The next start's recovery then applies the running step's
 Log a step's failure only when its signal isn't aborted. A cancel or a stop aborts the signal, and
 neither is a failure of the step.
 
+## Work outside the runner
+
+impd runs its timers, the changes that wait for an imp's next wake, image builds and backup runs
+outside the runner, because a restart costs them little. A timer starts again with impd. A waiting
+change stays in the imp's row until a wake applies it. A backup run falls due again, and someone who
+wants an image starts its build again. A restore from a backup also runs outside the runner, and you
+finish it by [running it again](../storage/backups.md#finishing-a-bulk-restore).
+
 ## Reconciliation
 
 Restore what recovery needs before replaying operations. impd restores the networking recovery needs

@@ -14,6 +14,7 @@ import { readOpenSleeps } from '../../vm/runtime/read-open-sleeps';
 import { readOpenWakes } from '../../vm/runtime/read-open-wakes';
 import { removeLegacyVmPids } from '../../vm/runtime/remove-legacy-vm-pids';
 import { checkAdoptedMergeFlag } from './check-merge-flag';
+import { CREATE_CUT_OFF_ERROR } from './create-cut-off-error';
 import { createVmReconciler } from './create-vm-reconciler';
 import { dialImpAgent } from './dial-imp-agent';
 import { findImpHandle } from './find-imp-handle';
@@ -210,7 +211,7 @@ export function makeReconcileImps(parts: ReconcileParts): () => Promise<void> {
               return;
             }
 
-            const error = 'impd stopped while the imp was being created';
+            const error = CREATE_CUT_OFF_ERROR;
 
             try {
               const isAlive = handle === null ? false : await context.vms.probeVm(handle);

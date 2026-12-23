@@ -197,7 +197,7 @@ test('it restores a point that survived the scheduled forget and prune, and find
   expect(gone).toStrictEqual({ exitCode: 1, stdout: '', stderr: expect.toInclude('not found') });
 });
 
-test('it refuses to restore every imp of a point while one exists, and restores them all, stopped, once none does', async () => {
+test('it refuses to restore every imp of a point while one exists, restores only the missing one with --merge, and restores them all, stopped, once none does', async () => {
   const ctx = await setupTest();
 
   const drill = wireBackupDrill(ctx.stack, 'backupAllSpansMs');
@@ -236,7 +236,13 @@ test('it refuses to restore every imp of a point while one exists, and restores 
   await drill.runBackup();
 
   const all = await tryImp(['backup', 'restore', '--all']);
+
+  await writeGuestFile(running, '/root/f', 'changed since');
+  await runImp('rm', idle);
+
   const merged = await tryImp(['backup', 'restore', '--all', '--merge']);
+  const mergedState = await readState(idle);
+  const keptFile = await readGuestFile(running, '/root/f');
 
   expect(all).toStrictEqual({
     exitCode: 1,
@@ -245,12 +251,13 @@ test('it refuses to restore every imp of a point while one exists, and restores 
   });
 
   expect(merged).toStrictEqual({
-    exitCode: 1,
-    stdout: '',
-    stderr: expect.toSatisfy((stderr: string) =>
-      new RegExp(`an imp named ${ctx.prefix}all-(?:run|idle) exists`, 'v').test(stderr),
-    ),
+    exitCode: 0,
+    stdout: expect.toInclude(idle),
+    stderr: expect.toInclude(`1 here already and left as they are (${running})`),
   });
+
+  expect(mergedState).toBe('stopped');
+  expect(keptFile).toBe('changed since');
 
   const status = await readBackupStatus();
 

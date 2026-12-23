@@ -416,6 +416,8 @@ async function startImpdParts(
           runCommand: deps.runCommand,
         });
 
+  await runStep('cut-off-restore', () => backups?.removeCutOffRestore());
+
   const peers = createForwardedPeers(now);
 
   const tailnetNames =

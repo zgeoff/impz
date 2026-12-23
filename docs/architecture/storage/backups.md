@@ -68,8 +68,7 @@ On restore, require an image entry unless you find a record in the backup that t
 image. impd can reuse a local image with the recorded digest. Replay checkpoints in manifest order
 onto one disk before writing the final captured disk so unchanged blocks can stay shared. When the
 manifest includes block usage for a disk or checkpoint, impd reserves twice that amount. impd tries
-to remove a failed imp and its newly created empty networks. After a bulk restore fails, imps
-restored earlier or earlier metadata writes can remain.
+to remove a failed imp and its newly created empty networks.
 
 impd scrubs move ticket secrets from the SQLite copy before including the copy in the backup. On a
 bulk restore, impd can import named token records and secret definitions from the copy while keeping
@@ -85,6 +84,20 @@ kinds, and one with no owner, such as a scope in a backup taken before scopes na
 Leave a GitHub App grant without a scope out of the backup or move, so a destination secret of the
 same name and another kind never takes it. If impd cannot make a grant, it reports the failure and
 keeps the restored imp.
+
+## Finishing a bulk restore
+
+When an imp fails in a bulk restore, impd reports it and restores the others. When a restart cuts a
+restore off, impd's next start removes the imp that the restore was creating. That imp's disk can
+hold an old checkpoint and still boot, so impd removes the imp before anyone can start it. Restore
+an imp's grants before it leaves the `creating` state, so an imp that stays after a restart is
+whole.
+
+Run a bulk restore again to finish it. impd matches imps by ID, and never replaces or changes an imp
+that the host already holds, because the imp may have run since. impd records which backup an
+unfinished bulk restore reads. A rerun with no time reads that backup, because the host may have
+backed itself up since, and that newer backup holds only the imps that came back. The rerun needs no
+`merge`. A bulk restore of any other backup needs it when the host has imps.
 
 ## Repository access
 
