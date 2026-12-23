@@ -26,25 +26,43 @@ export function startChannelInput(channel: Readable, sink: ChannelSink): void {
   channel.once('end', sink.end);
 }
 
-export async function writeToChannel(channel: Writable, data: Uint8Array): Promise<void> {
-  if (channel.write(data) || channel.destroyed) {
+// ssh2 emits a channel's close once and never emits one for its stderr, so a write can't wait for the
+// event itself
+export function createCloseSignal(channel: ServerChannel): AbortSignal {
+  const closed = new AbortController();
+
+  channel.once('close', () => {
+    closed.abort();
+  });
+
+  return closed.signal;
+}
+
+export async function writeToChannel(
+  output: Writable,
+  data: Uint8Array,
+  closed: AbortSignal,
+): Promise<void> {
+  if (closed.aborted || output.write(data) || output.destroyed) {
     return;
   }
 
   await new Promise<void>((resolve) => {
     const stopWaiting = (): void => {
-      channel.off('drain', stopWaiting);
-      channel.off('close', stopWaiting);
+      output.off('drain', stopWaiting);
+      closed.removeEventListener('abort', stopWaiting);
 
       resolve();
     };
 
-    channel.on('drain', stopWaiting);
-    channel.on('close', stopWaiting);
+    output.on('drain', stopWaiting);
+    closed.addEventListener('abort', stopWaiting);
   });
 }
 
 export async function runChannelRelay(channel: ServerChannel, stream: DialStream): Promise<void> {
+  const closed = createCloseSignal(channel);
+
   startChannelInput(channel, stream);
 
   channel.once('close', stream.close);
@@ -52,7 +70,7 @@ export async function runChannelRelay(channel: ServerChannel, stream: DialStream
   try {
     for await (const event of stream.events()) {
       if (event.type === 'data') {
-        await writeToChannel(channel, event.data);
+        await writeToChannel(channel, event.data, closed);
       } else {
         channel.eof();
       }
