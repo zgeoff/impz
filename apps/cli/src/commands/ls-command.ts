@@ -195,7 +195,7 @@ export const holdCommand = defineCommand({
 export const urlCommand = defineCommand({
   name: 'url',
   description:
-    "Print an imp's URLs: https first when HTTPS is on, then its tailnet name, local and tailnet",
+    "Print an imp's URLs: https first when HTTPS is on, then its tailnet name, local and tailnet, then one per service that has a port",
   args: { name: nameArg },
   run: (ctx) =>
     runAction(ctx.extensions.impz, async (client) => {
@@ -217,6 +217,10 @@ export const urlCommand = defineCommand({
 
       if (urls.tailnet !== null) {
         ctx.extensions.impz.io.print(urls.tailnet);
+      }
+
+      for (const service of urls.services ?? []) {
+        ctx.extensions.impz.io.print(service.https ?? service.local);
       }
     }),
 });

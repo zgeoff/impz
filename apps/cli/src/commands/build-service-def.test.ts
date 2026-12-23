@@ -181,6 +181,33 @@ test('#serviceCommand sends the definition to the guest with --env given more th
   );
 });
 
+test('#serviceCommand gives the service its own URL for --port, which impz url prints last', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  ctx.fake.agent.version = '0.10.0';
+
+  const imp = await ctx.client.imps.create({ name: 'box' });
+
+  await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
+    knowsServices: true,
+    stack: ctx.stack,
+  });
+
+  const env = { IMP_URL: ctx.url, IMP_TOKEN: ctx.rootToken };
+
+  const added = await runCLIInProcess({
+    args: ['service', 'add', 'box', 'web', '--cmd', 'httpd -f -p 3000', '--port', '3000'],
+    env,
+  });
+
+  const printed = await runCLIInProcess({ args: ['url', 'box'], env });
+
+  expect(added).toStrictEqual({ stdout: '', stderr: '', code: 0 });
+  expect(printed.stdout).toEndWith(`${imp.url.replace('//box.', '//web--box.')}\n`);
+});
+
 test('#serviceCommand adds the service and then sets the imp’s HTTP port for --http-port', async () => {
   const ctx = await setupTest();
 

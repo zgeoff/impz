@@ -8,6 +8,7 @@ import { ImpClashError } from '../../platform/db/imp-clash-error';
 import { createImpInFreeSlot } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import { requireLiveCredential } from '../../platform/db/require-live-credential';
+import type { ServicePorts } from '../../platform/db/service-ports-schema';
 import { ImpdError } from '../../platform/errors/impd-error';
 import { requireAllowed } from '../../platform/principal/require-allowed';
 import type { Principal } from '../../platform/principal/types';
@@ -49,6 +50,7 @@ interface NewImpInput {
   readonly owner?: PrincipalId | null | undefined;
   readonly project?: string | null | undefined;
   readonly labels?: Readonly<Record<string, string>> | undefined;
+  readonly servicePorts?: ServicePorts | undefined;
 
   readonly slot?: number | undefined;
 
@@ -68,7 +70,10 @@ export async function createImpRecord(
 ): Promise<ImpRecord> {
   const cpu = resolveCpuSettings(input, null, context.host.hostCpus);
 
-  const name = await resolveImpName(context, input.name, input.project ?? null);
+  const name = await resolveImpName(context, input.name, {
+    project: input.project ?? null,
+    servicePorts: input.servicePorts,
+  });
 
   // an absent image has no artifact to hold, and no use to record
   const imageIds = 'kind' in image ? [] : [image.id];
@@ -100,6 +105,7 @@ export async function createImpRecord(
         ...(input.owner !== undefined && { owner: input.owner }),
         ...(input.project !== undefined && { project: input.project }),
         ...(input.labels !== undefined && { labels: input.labels }),
+        ...(input.servicePorts !== undefined && { servicePorts: input.servicePorts }),
         cpu,
         ...(input.isIdentityResetPending === true && { isIdentityResetPending: true }),
         ...(input.memoryFork !== undefined && { isMemoryForkPending: true }),

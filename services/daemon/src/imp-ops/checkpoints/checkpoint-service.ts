@@ -467,6 +467,7 @@ export function createCheckpointService(deps: CheckpointServiceDeps): Checkpoint
           isBackedUp: imp.isBackedUp,
           project: imp.project,
           labels: imp.labels,
+          servicePorts: imp.servicePorts,
           imageDigest: imp.imageDigest,
           imageArtifactId: imp.imageArtifactId,
           checkpointArtifactId: checkpoint?.id ?? null,
@@ -562,6 +563,7 @@ export function createCheckpointService(deps: CheckpointServiceDeps): Checkpoint
           ...(input.owner !== undefined && { owner: input.owner }),
           project: input.project === undefined ? source.project : input.project,
           labels: input.labels ?? source.labels,
+          servicePorts: source.servicePorts,
           ...(isMemoryFork
             ? { diskMib: source.imp.diskMib, memoryFork: forkMemory }
             : { prepareDisk: createForkDisk }),

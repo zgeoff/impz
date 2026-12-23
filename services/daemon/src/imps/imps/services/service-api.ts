@@ -28,6 +28,7 @@ import type { AgentDial } from '../../../vm/imps-contract/agent-dial';
 import { getSignalName } from '../../exec/get-signal-name';
 import type { ImpRuntime } from '../imp-runtime';
 import { createLogDecoders } from './create-log-decoders';
+import type { ServicePortStore } from './create-service-port-store';
 import { mergeLogStreams } from './merge-log-streams';
 import type { NamedStream } from './merge-log-streams';
 import { stopOnReturn } from './stop-on-return';
@@ -36,6 +37,12 @@ import { waitForImpChange } from './wait-for-imp-change';
 interface ServiceRights {
   readonly canManage: boolean;
   readonly replace?: boolean;
+}
+
+interface AddRequest extends ServiceRights {
+  // the port that an address of the service's own leads to; left out, the service keeps the one it
+  // has
+  readonly port?: number | undefined;
 }
 
 interface ServiceLogsRequest {
@@ -49,7 +56,7 @@ export interface ServiceApi {
   readonly addService: (
     target: ImpTarget,
     def: Readonly<ServiceDef>,
-    rights: ServiceRights,
+    request: AddRequest,
   ) => Promise<void>;
   readonly removeService: (
     target: ImpTarget,
@@ -72,6 +79,7 @@ export interface ServiceApi {
 interface ServiceApiParts {
   readonly runtime: Pick<ImpRuntime, 'sendToAgent' | 'openAgentStream' | 'readAgent'>;
   readonly events: Pick<ImpEventLog, 'subscribe'>;
+  readonly ports: ServicePortStore;
 
   readonly readSleptServices: (imp: ImpRecord) => Promise<ServicesList | undefined>;
 
@@ -167,6 +175,39 @@ export function createServiceApi(parts: ServiceApiParts): ServiceApi {
     });
   };
 
+  const sendAdd = async (
+    target: ImpTarget,
+    def: Readonly<ServiceDef>,
+    request: AddRequest,
+  ): Promise<void> => {
+    await runtime
+      .sendToAgent(
+        target,
+        async (dial) => {
+          if (!request.canManage) {
+            const listed = await sendServicesList(dial);
+
+            requireExecRights(listed, def, request.replace === true);
+          }
+
+          await sendServicesAdd(
+            dial,
+            {
+              name: def.name,
+              argv: [...def.argv],
+              ...(def.env !== undefined && { env: [...def.env] }),
+              ...(def.cwd !== undefined && { cwd: def.cwd }),
+              ...(def.user !== undefined && { user: def.user }),
+              ...(def.restart !== undefined && { restart: def.restart }),
+            },
+            request.replace === true,
+          );
+        },
+        'services',
+      )
+      .catch(handleAgentError(def.name));
+  };
+
   return {
     listServices: async (target) => {
       const found = await readRunningAgent(followContext, target);
@@ -185,33 +226,20 @@ export function createServiceApi(parts: ServiceApiParts): ServiceApi {
       return { services: listed.services.map((service) => toApiService(service)), recorded: true };
     },
 
-    addService: async (target, def, rights) => {
-      await runtime
-        .sendToAgent(
-          target,
-          async (dial) => {
-            if (!rights.canManage) {
-              const listed = await sendServicesList(dial);
+    addService: async (target, def, request) => {
+      // claimed first, so a refused address leaves no service running
+      const undoPort =
+        request.port === undefined
+          ? null
+          : await parts.ports.setPort(target, def.name, request.port);
 
-              requireExecRights(listed, def, rights.replace === true);
-            }
+      try {
+        await sendAdd(target, def, request);
+      } catch (error) {
+        await undoPort?.();
 
-            await sendServicesAdd(
-              dial,
-              {
-                name: def.name,
-                argv: [...def.argv],
-                ...(def.env !== undefined && { env: [...def.env] }),
-                ...(def.cwd !== undefined && { cwd: def.cwd }),
-                ...(def.user !== undefined && { user: def.user }),
-                ...(def.restart !== undefined && { restart: def.restart }),
-              },
-              rights.replace === true,
-            );
-          },
-          'services',
-        )
-        .catch(handleAgentError(def.name));
+        throw error;
+      }
     },
 
     removeService: async (target, service, rights) => {
@@ -229,7 +257,17 @@ export function createServiceApi(parts: ServiceApiParts): ServiceApi {
           },
           'services',
         )
-        .catch(handleAgentError(service));
+        .catch(handleAgentError(service))
+        .catch(async (error: unknown) => {
+          // a service whose file someone deleted in the guest still gives its address back
+          const isGone = isImpdError(error, 'NOT_FOUND');
+
+          if (!isGone || !(await parts.ports.removePort(target, service))) {
+            throw error;
+          }
+        });
+
+      await parts.ports.removePort(target, service);
     },
 
     restartService: async (target, service, rights) => {
@@ -480,6 +518,26 @@ async function* readFollowedLogs(
   }
 }
 
+function requireExecRights(
+  listed: ServicesList,
+  def: Readonly<ServiceDef>,
+  replace: boolean,
+): void {
+  if (def.user !== undefined && def.user !== listed.imageUser) {
+    throw buildForbiddenError(
+      `service ${def.name} runs as ${def.user}, not the image's user: that needs the manage scope`,
+    );
+  }
+
+  const old = listed.services.find((entry) => entry.name === def.name);
+
+  if (replace && old !== undefined && old.root !== false) {
+    throw buildForbiddenError(
+      `service ${def.name} runs as root: replacing it needs the manage scope`,
+    );
+  }
+}
+
 const LIST_WAIT_MS = 10_000;
 
 async function readRunningAgent(
@@ -539,26 +597,6 @@ function toApiService(service: ServiceStatus): Service {
 
     root: service.root ?? true,
   };
-}
-
-function requireExecRights(
-  listed: ServicesList,
-  def: Readonly<ServiceDef>,
-  replace: boolean,
-): void {
-  if (def.user !== undefined && def.user !== listed.imageUser) {
-    throw buildForbiddenError(
-      `service ${def.name} runs as ${def.user}, not the image's user: that needs the manage scope`,
-    );
-  }
-
-  const old = listed.services.find((entry) => entry.name === def.name);
-
-  if (replace && old !== undefined && old.root !== false) {
-    throw buildForbiddenError(
-      `service ${def.name} runs as root: replacing it needs the manage scope`,
-    );
-  }
 }
 
 function requireNotRoot(listed: ServicesList, service: string, action: string): void {

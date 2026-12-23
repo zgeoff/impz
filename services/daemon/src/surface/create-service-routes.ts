@@ -25,6 +25,7 @@ export function createServiceRoutes(os: RpcImplementer, deps: ServiceRouteDeps) 
       await deps.imps.addService(imp.target, input.service, {
         ...imp.rights,
         replace: input.replace ?? false,
+        port: input.port,
       });
 
       return {};

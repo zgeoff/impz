@@ -33,6 +33,27 @@ reach an imp from the internet, [publish that imp](#public-imps) after you set u
    visit `https://imp.example.com`. To connect the CLI to the API, run
    `impz login https://imp.example.com`.
 
+### A URL for each service
+
+To give a service its own URL, name the port it listens on when you add it. You need a token that
+can manage the imp.
+
+```sh
+impz service add shop web --port 3000 --cmd "node server.js"
+impz url shop
+```
+
+Expect `https://web--shop.imp.example.com` on the last line, or `https://web--shop--demo` before the
+domain for an imp in the project `demo`. The imp's own URL keeps going to the imp's HTTP port. If
+you have no domain, use the `http://web--shop.imp.localhost` URL that impz prints on the host.
+
+impz refuses the port when another imp or service already has that address, or when the part before
+the domain is longer than 63 characters. Choose the shorter or different name that the message asks
+for. To give an existing service a URL, add it again with `--replace` and its full command. To
+remove the URL, remove the service.
+
+If you make the imp [public](#public-imps), its service URLs stay on your tailnet.
+
 ### The token in a file
 
 Save the token alone in `/etc/imp/dns-api-token`, owned by root with mode `0400`. The systemd unit

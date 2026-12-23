@@ -51,6 +51,7 @@ test('it copies the user imps and leaves out image builders', async () => {
     owner: { iss: 'host:h1', sub: 'token:tok-1' },
     project: 'shop',
     labels: { tier: 'web' },
+    servicePorts: { api: 3000 },
   });
 
   const dev = await createImp(ctx.db, newDev);
@@ -89,6 +90,7 @@ test('it copies the user imps and leaves out image builders', async () => {
       ownerSub: 'token:tok-1',
       project: 'shop',
       labels: { tier: 'web' },
+      servicePorts: { api: 3000 },
     },
   ]);
 });

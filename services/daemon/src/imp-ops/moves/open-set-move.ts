@@ -1,11 +1,11 @@
 import { existsSync } from 'node:fs';
-import { formatHostLabel, formatImpRef } from '@impz/api';
 import type { MoveOpen, MoveOpenReply, MoveOpenWarm, WarmHost } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
 import type { Imps } from '../../imps/imps/imp-service';
+import { formatAddressRefusal } from '../../platform/db/find-address-refusal';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { probeSlotFree } from '../../platform/db/probe-slot-free';
-import { readImpsByLabel } from '../../platform/db/read-imps-by-label';
+import { readAddressRefusal } from '../../platform/db/read-address-refusal';
 import { countLiveSetTickets, writeMoveTicket } from '../../platform/db/read-move-ticket';
 import { writePeerNonceIn } from '../../platform/db/write-peer-nonce';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
@@ -207,16 +207,13 @@ async function requireFreeName(deps: OpenSetMoveDeps, input: MoveOpen): Promise<
     throw refuse('name', getErrorMessage(error), error);
   }
 
-  const [taken] = await readImpsByLabel(
-    deps.db,
-    formatHostLabel({ project: input.project, name: input.name }),
-  );
+  // the imp's services come later, with the set's header, which is checked with them
+  const claim = { project: input.project, name: input.name, servicePorts: {} };
 
-  if (taken !== undefined) {
-    throw refuse(
-      'name',
-      `${formatImpRef(taken)} holds the host label of ${formatImpRef({ project: input.project, name: input.name })}`,
-    );
+  const refusal = await readAddressRefusal(deps.db, claim);
+
+  if (refusal !== null) {
+    throw refuse('name', formatAddressRefusal(claim, refusal));
   }
 }
 

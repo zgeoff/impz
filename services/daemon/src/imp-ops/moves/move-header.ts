@@ -14,6 +14,7 @@ import {
 } from '@impz/api';
 import * as z from 'zod';
 import { GuestLinkSchema } from '../../platform/db/guest-link-schema';
+import { ServicePortsSchema } from '../../platform/db/service-ports-schema';
 import { SnapshotMetaSchema } from '../../vm/sleep/snapshot-meta';
 import { VmIdentitySchema } from '../../vm/sleep/vm-identity';
 import { ScopedGrantSchema } from '../imp-import/scoped-grant-schema';
@@ -93,6 +94,9 @@ const ImpSchema = z
     owner: PrincipalIdSchema.nullable().optional(),
     project: ProjectNameSchema.nullable().optional(),
     labels: LabelsSchema.optional(),
+
+    // Optional, so a source that predates service addresses lands the imp with none.
+    servicePorts: ServicePortsSchema.optional(),
 
     coldBoots: z.array(MovedBootSchema).max(4).readonly().default([]),
     leases: z.array(MovedLeaseSchema).max(MAX_MOVED_LEASES).readonly().optional(),

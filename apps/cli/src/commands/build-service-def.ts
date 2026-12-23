@@ -65,6 +65,12 @@ const addCommand = defineCommand({
       description: 'always (default), on-failure or never',
     }),
     replace: { type: 'boolean', description: 'replace a service by that name' },
+    port: integer({
+      min: 1,
+      max: 65_535,
+      description:
+        'the port it listens on, which gives it a URL of its own, <service>--<name> (needs manage; impz url prints it)',
+    }),
     'http-port': integer({
       min: 1,
       max: 65_535,
@@ -75,6 +81,7 @@ const addCommand = defineCommand({
     runAction(ctx.extensions.impz, async (client) => {
       const name = ctx.values.name;
       const httpPort = ctx.values['http-port'];
+      const port = ctx.values.port;
 
       const def = buildServiceDef(ctx.values.service, {
         cmd: ctx.values.cmd,
@@ -88,6 +95,7 @@ const addCommand = defineCommand({
       await client.services.add({
         name,
         service: def,
+        ...(port !== undefined && { port }),
         ...(ctx.values.replace === true && { replace: true }),
       });
 

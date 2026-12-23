@@ -9,6 +9,7 @@ import {
   isProjectImpName,
 } from '@impz/api';
 import * as z from 'zod';
+import { ServicePortsSchema } from '../../platform/db/service-ports-schema';
 import { LEGACY_DISK_BYTES } from '../../platform/process/legacy-disk-bytes';
 import { ScopedGrantSchema } from '../imp-import/scoped-grant-schema';
 
@@ -73,6 +74,7 @@ const ManifestImpSchema = z
     owner: PrincipalIdSchema.nullable().default(null),
     project: ProjectNameSchema.nullable().default(null),
     labels: LabelsSchema.default({}),
+    servicePorts: ServicePortsSchema.default({}),
     networks: z.array(z.string()).readonly().default([]),
 
     checkpoints: z.array(ManifestCheckpointSchema).readonly(),

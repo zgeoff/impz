@@ -13,6 +13,7 @@ import * as z from 'zod';
 import { readHostGuestArch } from '../../platform/arch/read-host-guest-arch';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { parseRepoPins } from '../../platform/db/parse-repo-pins';
+import { parseServicePorts } from '../../platform/db/service-ports-schema';
 import { writeScrubbedCopy } from '../../platform/db/write-database-copy';
 
 const CopyImpSchema = z.object({
@@ -37,6 +38,7 @@ const CopyImpSchema = z.object({
   ownerSub: z.string().nullable(),
   project: z.string().nullable(),
   labels: z.string().transform((json) => LabelsSchema.parse(JSON.parse(json))),
+  servicePorts: z.string().transform((json) => parseServicePorts(json)),
 });
 
 const CopyGrantSchema = z.object({
@@ -126,7 +128,8 @@ export async function readDatabaseCopy(db: ImpDatabase, path: string): Promise<D
            max_memory_mib AS maxMemoryMib, http_port AS httpPort, egress_policy AS egressPolicy,
            egress_allow AS egressAllow, disk_bytes AS diskBytes,
            identity_reset_pending AS identityResetPending, backup,
-           owner_iss AS ownerIss, owner_sub AS ownerSub, project, labels
+           owner_iss AS ownerIss, owner_sub AS ownerSub, project, labels,
+           service_ports AS servicePorts
            FROM imps WHERE kind = 'user' ORDER BY name`,
       )
       .all();

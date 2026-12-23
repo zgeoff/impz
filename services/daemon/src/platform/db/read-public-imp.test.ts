@@ -3,6 +3,7 @@ import { createTestDatabase } from '../../test-utils/platform/create-test-databa
 import { seedProjectImp } from '../../test-utils/platform/seed-project-imp';
 import { updateImpExposure } from './list-imps';
 import { listPublicImpNames, readPublicImp } from './read-public-imp';
+import { updateServicePort } from './update-service-port';
 
 test('#listPublicImpNames lists the host label of a public imp in a project', async () => {
   const ctx = await createTestDatabase();
@@ -54,4 +55,28 @@ test('#readPublicImp reads no imp at the bare name of a public imp in a project'
   const read = await readPublicImp(ctx.db, 'pr-142');
 
   expect(read).toBeUndefined();
+});
+
+test('#readPublicImp reads no imp at the address of a public imp’s service', async () => {
+  const ctx = await createTestDatabase();
+  const shop = await seedProjectImp(ctx, { name: 'pr-142', project: 'shop' });
+
+  await updateImpExposure(ctx.db, shop.id, { auth: 'none', user: null, hash: null });
+  await updateServicePort(ctx.db, shop.id, { service: 'web', port: 3000 });
+
+  const read = await readPublicImp(ctx.db, 'web--pr-142--shop');
+
+  expect(read).toBeUndefined();
+});
+
+test('#listPublicImpNames lists no address of a public imp’s service', async () => {
+  const ctx = await createTestDatabase();
+  const shop = await seedProjectImp(ctx, { name: 'pr-142', project: 'shop' });
+
+  await updateImpExposure(ctx.db, shop.id, { auth: 'none', user: null, hash: null });
+  await updateServicePort(ctx.db, shop.id, { service: 'web', port: 3000 });
+
+  const names = await listPublicImpNames(ctx.db);
+
+  expect(names).toStrictEqual(['pr-142--shop']);
 });

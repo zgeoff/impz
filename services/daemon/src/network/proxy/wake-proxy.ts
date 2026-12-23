@@ -6,9 +6,8 @@ import type { Server, WebSocketHandler } from 'bun';
 import { deriveSlotAddress } from '../../host-net/net/derive-slot-address';
 import type { ImpRuntime } from '../../imps/imps/imp-runtime';
 import type { ImpRecord } from '../../platform/db/list-imps';
-import { listImps, readImpById } from '../../platform/db/list-imps';
+import { listImps } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
-import { readImpByLabel } from '../../platform/db/read-imp-by-label';
 import { buildNotFoundError } from '../../platform/errors/build-not-found-error';
 import { openUpstreamSocket } from '../../platform/http/open-upstream-socket';
 import { sendOrClose } from '../../platform/http/send-or-close';
@@ -19,16 +18,17 @@ import { startRealTimer } from '../../platform/process/start-real-timer';
 import type { StartTimer } from '../../platform/process/start-timer';
 import { tapStream } from '../../platform/process/tap-stream';
 import type { NetworkConfig } from '../network-config';
-import { buildTailnetSocketPath } from '../tailnet-names/build-tailnet-socket-path';
-import { formatTailnetService } from '../tailnet-names/collect-tailnet-services';
 import { buildErrorPage } from './build-error-page';
 import { HOP_HEADERS, buildUpstreamHeaders } from './build-upstream-headers';
 import { buildWakeErrorPage } from './build-wake-error-page';
 import { PEER_HEADER, isCallerPath } from './forwarded-peers';
 import type { ForwardedPeers } from './forwarded-peers';
 import { parseHostName } from './parse-host-name';
+import { readRoutedImp } from './read-routed-imp';
+import type { RoutedImp } from './read-routed-imp';
 import { serveTailnetSockets } from './serve-tailnet-sockets';
 import type { TailnetSocketSettings } from './serve-tailnet-sockets';
+import { waitForService } from './wait-for-service';
 
 const UPSTREAM_SOCKET_TIMEOUT_MS = 10_000;
 
@@ -51,6 +51,7 @@ interface WakeProxyDeps {
   readonly ports?: { readonly proxy: number; readonly slot: (slot: number) => number };
 
   readonly upstreamSocketTimeoutMs?: number;
+  readonly serviceStartTimeoutMs?: number;
 
   readonly startTimer?: StartTimer;
 
@@ -233,10 +234,13 @@ export function startWakeProxy(deps: WakeProxyDeps): WakeProxy {
     const releaseRoute = publicRequest?.release ?? (() => {});
     const opened: { release: () => void } = { release: releaseRoute };
     let running: { readonly imp: ImpRecord; readonly wokeMs: number | null };
+    let service: RoutedImp['service'] = null;
 
     try {
-      const routed = route.authorized === undefined ? await readRoutedImp(route) : undefined;
-      const found = route.authorized ?? routed;
+      const routed = route.authorized === undefined ? await readRoutedImp(deps, route) : undefined;
+      const found = route.authorized ?? routed?.imp;
+
+      service = routed?.service ?? null;
 
       if (found === undefined || (route.ownerId !== undefined && found.id !== route.ownerId)) {
         throw buildNotFoundError('imp', name);
@@ -277,39 +281,34 @@ export function startWakeProxy(deps: WakeProxyDeps): WakeProxy {
       await deps.imps.recordRequest(imp.id);
     } catch {}
 
-    return sendUpstream(request, server, `${imp.ip}:${String(imp.httpPort)}`, {
+    const port = service?.port ?? imp.httpPort;
+
+    const refusal = await waitForService({
+      imp,
+      service,
+      timeoutMs: deps.serviceStartTimeoutMs,
+      startTimer,
+      signal: request.signal,
+    });
+
+    if (refusal !== null) {
+      opened.release();
+
+      return refusal;
+    }
+
+    return sendUpstream(request, server, `${imp.ip}:${String(port)}`, {
       release: opened.release,
       wokeMs,
       formatFailure: (reason) =>
         publicRequest === null
-          ? `${name} is awake, but nothing answered on port ${String(imp.httpPort)} (${reason}).`
+          ? `${name} is awake, but nothing answered on port ${String(port)} (${reason}).`
           : 'This site did not answer.',
       toApi: false,
       public: publicRequest,
       forwardsHost: route.socket !== undefined,
       imp: name,
     });
-  };
-
-  const readRoutedImp = async (
-    route: Extract<ProxyRoute, { kind: 'imp' }>,
-  ): Promise<ImpRecord | undefined> => {
-    if (route.socket === undefined) {
-      return readImpByLabel(deps.db, route.label);
-    }
-
-    const imp = await readImpById(deps.db, route.socket.impId);
-
-    const settings = deps.tailnetSockets ?? null;
-
-    if (imp === undefined || settings === null || imp.moveState !== null) {
-      return undefined;
-    }
-
-    const service = formatTailnetService(settings.prefix, formatHostLabel(imp));
-    const current = buildTailnetSocketPath(settings.dataDir, imp.id, service);
-
-    return current === route.socket.path ? imp : undefined;
   };
 
   const sendUpstream = async (

@@ -23,6 +23,7 @@ import { readQueuedText } from '../../../test-utils/platform/read-queued-text';
 import { buildTestVmPaths } from '../../../test-utils/vm/build-test-vm-paths';
 import { readSleepMeta } from '../../../test-utils/vm/read-sleep-meta';
 import { startStubServiceAgent } from '../../../test-utils/vm/start-stub-service-agent';
+import { createServicePortStore } from './create-service-port-store';
 import { createServiceApi } from './service-api';
 
 async function setupTest(options: Pick<TestImpdOptions, 'frozenClockMs'> = {}) {
@@ -895,6 +896,7 @@ test('it looks again after the short retry, not the long recheck, while a lifecy
   const api = createServiceApi({
     runtime: ctx.impd.imps,
     events: ctx.impd.imps.events,
+    ports: createServicePortStore({ db: ctx.db, https: null, now: Date.now }),
     readSleptServices: async (record) => {
       const meta = await readSleepMeta(ctx.db, record.id);
 
@@ -971,6 +973,7 @@ test('it says the imp sleeps when it goes to sleep after a step held it running'
   const api = createServiceApi({
     runtime: ctx.impd.imps,
     events: ctx.impd.imps.events,
+    ports: createServicePortStore({ db: ctx.db, https: null, now: Date.now }),
     readSleptServices: async (record) => {
       const meta = await readSleepMeta(ctx.db, record.id);
 
@@ -1044,6 +1047,7 @@ test('it says the imp stopped when it stops after a step held it running', async
   const api = createServiceApi({
     runtime: ctx.impd.imps,
     events: ctx.impd.imps.events,
+    ports: createServicePortStore({ db: ctx.db, https: null, now: Date.now }),
     readSleptServices: async (record) => {
       const meta = await readSleepMeta(ctx.db, record.id);
 
@@ -1120,6 +1124,7 @@ test('it goes on with a follow when the wake’s event comes before the wake let
   const api = createServiceApi({
     runtime: ctx.impd.imps,
     events,
+    ports: createServicePortStore({ db: ctx.db, https: null, now: Date.now }),
     readSleptServices: async (record) => {
       const meta = await readSleepMeta(ctx.db, record.id);
 
@@ -1203,6 +1208,7 @@ test('it ends a follow with the error once its log fails to open five times in a
   const api = createServiceApi({
     runtime: ctx.impd.imps,
     events: ctx.impd.imps.events,
+    ports: createServicePortStore({ db: ctx.db, https: null, now: Date.now }),
     readSleptServices: async (record) => {
       const meta = await readSleepMeta(ctx.db, record.id);
 
@@ -1263,6 +1269,7 @@ test('it lets a list wait out a step that holds a running imp', async () => {
   const api = createServiceApi({
     runtime: ctx.impd.imps,
     events: ctx.impd.imps.events,
+    ports: createServicePortStore({ db: ctx.db, https: null, now: Date.now }),
     readSleptServices: async (record) => {
       const meta = await readSleepMeta(ctx.db, record.id);
 
@@ -1301,6 +1308,7 @@ test('it refuses a list as INVALID_STATE once a step holds a running imp past 10
   const api = createServiceApi({
     runtime: ctx.impd.imps,
     events: ctx.impd.imps.events,
+    ports: createServicePortStore({ db: ctx.db, https: null, now: Date.now }),
     readSleptServices: async (record) => {
       const meta = await readSleepMeta(ctx.db, record.id);
 
@@ -1428,4 +1436,242 @@ test('it ends a follow with restarting when impd restarts', async () => {
     { type: 'log', service: 'web', text: 'one\n' },
     { type: 'restarting' },
   ]);
+});
+
+test('it gives a service with a port a URL of its own, and leaves the imp’s as it was', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  ctx.fake.agent.version = '0.10.0';
+
+  const imp = await ctx.client.imps.create({ name: 'dev', project: 'shop' });
+
+  await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
+    knowsServices: true,
+    stack: ctx.stack,
+  });
+
+  const before = await ctx.client.imps.url({ name: imp.id });
+
+  await ctx.client.services.add({
+    name: imp.id,
+    service: { name: 'web', argv: ['httpd'] },
+    port: 3000,
+  });
+
+  const urls = await ctx.client.imps.url({ name: imp.id });
+
+  expect(urls).toStrictEqual({
+    ...before,
+    services: [
+      {
+        name: 'web',
+        port: 3000,
+        local: before.local.replace('dev--shop', 'web--dev--shop'),
+        https: null,
+      },
+    ],
+  });
+});
+
+test('it refuses a port whose address an imp holds, and starts no service', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  ctx.fake.agent.version = '0.10.0';
+
+  const imp = await ctx.client.imps.create({ name: 'dev' });
+
+  await ctx.client.imps.create({ name: 'web--dev' });
+
+  const agent = await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
+    knowsServices: true,
+    stack: ctx.stack,
+  });
+
+  const added = ctx.client.services.add({
+    name: 'dev',
+    service: { name: 'web', argv: ['httpd'] },
+    port: 3000,
+  });
+
+  await expect(added).rejects.toMatchObject({
+    code: 'CONFLICT',
+    message:
+      'service web of imp dev would share the address web--dev with imp web--dev; choose another service or imp name',
+  });
+
+  expect(agent.services).toStrictEqual([]);
+});
+
+test('it refuses a new imp whose address a service holds', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  ctx.fake.agent.version = '0.10.0';
+
+  const imp = await ctx.client.imps.create({ name: 'dev' });
+
+  await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
+    knowsServices: true,
+    stack: ctx.stack,
+  });
+
+  await ctx.client.services.add({
+    name: 'dev',
+    service: { name: 'web', argv: ['httpd'] },
+    port: 3000,
+  });
+
+  await expect(ctx.client.imps.create({ name: 'web--dev' })).rejects.toMatchObject({
+    code: 'CONFLICT',
+    message:
+      'imp web--dev would share the address web--dev with service web of imp dev; choose another imp name',
+  });
+});
+
+test('it refuses a move to a project whose name makes a service’s address too long', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  ctx.fake.agent.version = '0.10.0';
+
+  const imp = await ctx.client.imps.create({ name: 'dev' });
+
+  await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
+    knowsServices: true,
+    stack: ctx.stack,
+  });
+
+  await ctx.client.services.add({
+    name: 'dev',
+    service: { name: 'w'.repeat(40), argv: ['httpd'] },
+    port: 3000,
+  });
+
+  await expect(
+    ctx.client.imps.update({ name: 'dev', project: 'p'.repeat(30) }),
+  ).rejects.toMatchObject({
+    code: 'BAD_REQUEST',
+    message: expect.toInclude('give the service a name of 26 characters or fewer'),
+  });
+});
+
+test('it refuses a port to an exec token as FORBIDDEN', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  ctx.fake.agent.version = '0.10.0';
+
+  const imp = await ctx.client.imps.create({ name: 'dev' });
+
+  const agent = await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
+    knowsServices: true,
+    stack: ctx.stack,
+  });
+
+  const token = await ctx.client.tokens.create({ name: 'runner', scope: 'exec' });
+
+  const exec = ctx.buildClient(token.secret);
+
+  await expect(
+    exec.services.add({ name: 'dev', service: { name: 'web', argv: ['httpd'] }, port: 3000 }),
+  ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+
+  expect(agent.services).toStrictEqual([]);
+});
+
+test('it keeps the old port when the agent refuses a replace that names another', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  ctx.fake.agent.version = '0.10.0';
+
+  const imp = await ctx.client.imps.create({ name: 'dev' });
+
+  await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
+    knowsServices: true,
+    stack: ctx.stack,
+  });
+
+  await ctx.client.services.add({
+    name: 'dev',
+    service: { name: 'web', argv: ['httpd'] },
+    port: 3000,
+  });
+
+  await expect(
+    ctx.client.services.add({
+      name: 'dev',
+      service: { name: 'web', argv: ['bad'] },
+      port: 4000,
+      replace: true,
+    }),
+  ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+
+  const urls = await ctx.client.imps.url({ name: 'dev' });
+
+  expect(urls.services?.map((service) => service.port)).toStrictEqual([3000]);
+});
+
+test('it takes the address away with the service', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  ctx.fake.agent.version = '0.10.0';
+
+  const imp = await ctx.client.imps.create({ name: 'dev' });
+
+  await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
+    knowsServices: true,
+    stack: ctx.stack,
+  });
+
+  await ctx.client.services.add({
+    name: 'dev',
+    service: { name: 'web', argv: ['httpd'] },
+    port: 3000,
+  });
+
+  await ctx.client.services.remove({ name: 'dev', service: 'web' });
+
+  const urls = await ctx.client.imps.url({ name: 'dev' });
+
+  expect(urls.services).toStrictEqual([]);
+});
+
+test('it takes the address away of a service that the guest no longer has', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  ctx.fake.agent.version = '0.10.0';
+
+  const imp = await ctx.client.imps.create({ name: 'dev' });
+
+  const agent = await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
+    knowsServices: true,
+    stack: ctx.stack,
+  });
+
+  await ctx.client.services.add({
+    name: 'dev',
+    service: { name: 'web', argv: ['httpd'] },
+    port: 3000,
+  });
+
+  agent.services.splice(0);
+
+  await ctx.client.services.remove({ name: 'dev', service: 'web' });
+
+  const urls = await ctx.client.imps.url({ name: 'dev' });
+
+  expect(urls.services).toStrictEqual([]);
 });

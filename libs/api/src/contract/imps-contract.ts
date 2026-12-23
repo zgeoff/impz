@@ -21,6 +21,13 @@ import { contractBase as base } from './contract-base';
 
 const ForceInputSchema = z.strictObject({ name: ImpRefSchema, force: z.boolean().optional() });
 
+const ServiceUrlsSchema = z.object({
+  name: z.string(),
+  port: PortSchema,
+  local: z.url(),
+  https: z.url().nullable(),
+});
+
 export const impsContract = {
   create: base.meta(ACCESS.manageImp).input(ImpCreateInputSchema).output(ImpSchema),
 
@@ -70,6 +77,10 @@ export const impsContract = {
 
         service: z.url().nullable(),
         tailnet: z.url().nullable(),
+
+        // the address of each service that has a port, by service name; absent from an impd that
+        // predates them
+        services: z.array(ServiceUrlsSchema).readonly().optional(),
       }),
     ),
 

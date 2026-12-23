@@ -25,7 +25,10 @@ function setupTest() {
 
 test('it keeps a requested name as it is', async () => {
   const ctx = await setupTest();
-  const name = await resolveImpName({ db: ctx.db, config: { https: null } }, 'dev', null);
+
+  const name = await resolveImpName({ db: ctx.db, config: { https: null } }, 'dev', {
+    project: null,
+  });
 
   expect(name).toBe('dev');
 });
@@ -38,7 +41,7 @@ test('it skips a generated name that is the label of the API host', async () => 
   const name = await resolveImpName(
     { db: ctx.db, config: { https: ctx.https } },
     undefined,
-    null,
+    { project: null },
     () => draws.shift() ?? 0.5,
   );
 
@@ -51,7 +54,7 @@ test('it generates the name that the draw gives when no API host is set', async 
   const name = await resolveImpName(
     { db: ctx.db, config: { https: null } },
     undefined,
-    null,
+    { project: null },
     () => 0,
   );
 
@@ -77,7 +80,7 @@ test('it skips a generated name that another imp in the project holds', async ()
   const name = await resolveImpName(
     { db: ctx.db, config: { https: null } },
     undefined,
-    'shop',
+    { project: 'shop' },
     () => draws.shift() ?? 0.5,
   );
 
@@ -101,7 +104,7 @@ test('it keeps a generated name that only an imp in another project holds', asyn
   const name = await resolveImpName(
     { db: ctx.db, config: { https: null } },
     undefined,
-    'shop',
+    { project: 'shop' },
     () => 0,
   );
 

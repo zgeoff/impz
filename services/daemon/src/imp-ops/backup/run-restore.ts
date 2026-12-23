@@ -9,6 +9,7 @@ import type { ImageService } from '../../imps/images/image-service';
 import type { Imps } from '../../imps/imps/imp-service';
 import type { NetworkService } from '../../network/networks/network-service';
 import { readHostGuestArch } from '../../platform/arch/read-host-guest-arch';
+import type { AddressedImp } from '../../platform/db/find-address-refusal';
 import { listImps, readImpById } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpDatabase, OpenImpDatabase } from '../../platform/db/open-database';
@@ -131,16 +132,16 @@ export async function runRestore(deps: RestoreDeps, input: RestoreInput): Promis
 
   // each entry counts the entries before it, so two that share a host label fail here, before
   // anything is written, and not at the second insert
-  const claimed: Pick<ImpRecord, 'project' | 'name'>[] = [...present];
+  const claimed: AddressedImp[] = [...present];
 
   for (const imp of chosen) {
     const name = input.as ?? imp.name;
 
-    deps.imps.requireFreeName(name, imp.project);
+    deps.imps.requireFreeName(name, imp.project, imp.servicePorts);
 
     requireRestorableName(claimed, imp, name);
 
-    claimed.push({ project: imp.project, name });
+    claimed.push({ project: imp.project, name, servicePorts: imp.servicePorts });
   }
 
   const workDir = join(deps.paths.restoreDir, Bun.randomUUIDv7());
@@ -570,6 +571,7 @@ async function createRestoredImp(
       owner: imp.owner,
       project: imp.project,
       labels: imp.labels,
+      servicePorts: imp.servicePorts,
       start: false,
       prepareDisk: writeRestoredDisk,
     });

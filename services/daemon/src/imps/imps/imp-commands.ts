@@ -18,6 +18,7 @@ import type { ImpRecord } from '../../platform/db/list-imps';
 import { readImpByRef } from '../../platform/db/read-imp-by-ref';
 import type { ImpTarget } from '../../platform/db/read-imp-by-target';
 import { requireTransition } from '../../platform/db/require-transition';
+import type { ServicePorts } from '../../platform/db/service-ports-schema';
 import {
   buildIdChangedError,
   buildInvalidStateError,
@@ -101,6 +102,9 @@ interface CreateImpInput {
   readonly forkedFrom?: Readonly<ImpAttributes>;
   readonly project?: string | null | undefined;
   readonly labels?: Readonly<Record<string, string>> | undefined;
+
+  // the ports of the services that a copied disk brings, each with an address of its own
+  readonly servicePorts?: ServicePorts | undefined;
 }
 
 interface DestroyOptions {
@@ -112,7 +116,11 @@ export interface ImpCommands {
   readonly createImp: (input: CreateImpInput) => Promise<Imp>;
 
   // refuses a name that clashes with the API host, before anything is written
-  readonly requireFreeName: (name: string, project?: string | null) => void;
+  readonly requireFreeName: (
+    name: string,
+    project?: string | null,
+    servicePorts?: ServicePorts,
+  ) => void;
   readonly listImps: () => Promise<Imp[]>;
   readonly readImp: (name: ImpTarget) => Promise<Imp>;
   readonly listImpRecords: () => Promise<ImpRecord[]>;
@@ -216,8 +224,8 @@ export function createImpCommands(parts: ImpCommandParts): ImpCommands {
   };
 
   return {
-    requireFreeName: (name, project) => {
-      requireFreeName(context.config.https, name, project);
+    requireFreeName: (name, project, servicePorts) => {
+      requireFreeName(context.config.https, name, project, servicePorts);
     },
     createImp: async (input) => {
       const received = performance.now();
@@ -228,7 +236,7 @@ export function createImpCommands(parts: ImpCommandParts): ImpCommands {
         requireProjectImpName(input.name, input.project ?? null);
       }
 
-      requireFreeName(context.config.https, input.name, input.project ?? null);
+      requireFreeName(context.config.https, input.name, input.project ?? null, input.servicePorts);
       requireGuestArch(`image ${image.name}`, image.arch, context.config.guestArch);
 
       if (input.policy !== undefined) {

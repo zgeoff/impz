@@ -46,6 +46,7 @@ import {
   OAuthPasskeySchema,
   RedirectUrisSchema,
 } from '../schemas/oauth-client-schema';
+import { PortSchema } from '../schemas/port-schema';
 import { SecretAddSchema } from '../schemas/secret-add-schema';
 import {
   AuditEntrySchema,
@@ -300,6 +301,10 @@ export const callerContract = {
         z.strictObject({
           name: ImpRefSchema,
           service: ServiceDefSchema,
+
+          // Gives the service an address of its own that leads to this port of the imp, which
+          // needs manage on the imp. A replace that leaves it out keeps the port the service has.
+          port: PortSchema.optional(),
           replace: z.boolean().optional(),
         }),
       )

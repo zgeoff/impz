@@ -16,6 +16,7 @@ import type { ImpDatabase, ImpQueries } from './open-database';
 import { readSlotReservation } from './read-move-ticket';
 import { requireFreeHostLabel } from './require-free-host-label';
 import { requireTransition } from './require-transition';
+import type { ServicePorts } from './service-ports-schema';
 import { SlotTakenError } from './slot-taken-error';
 import { toImpClash } from './to-imp-clash';
 import { toImpRecord } from './to-imp-record';
@@ -89,6 +90,9 @@ export interface ImpRecord {
   readonly owner: PrincipalId | null;
   readonly project: string | null;
   readonly labels: Readonly<Record<string, string>>;
+
+  // the services with an address of their own, each with the port it leads to
+  readonly servicePorts: ServicePorts;
 }
 
 export interface NewImp {
@@ -128,6 +132,7 @@ export interface NewImp {
   readonly owner?: PrincipalId | null;
   readonly project?: string | null;
   readonly labels?: Readonly<Record<string, string>>;
+  readonly servicePorts?: ServicePorts;
 }
 
 // far above any account in the host image; an imp keeps its uid for life
@@ -178,7 +183,7 @@ async function writeImpRow(
 ): Promise<ImpRecord> {
   const project = imp.project ?? null;
 
-  await requireFreeHostLabel(db, { project, name: imp.name });
+  await requireFreeHostLabel(db, { project, name: imp.name, servicePorts: imp.servicePorts ?? {} });
 
   const jailUid = await allocateJailUid(db);
 
@@ -216,6 +221,7 @@ async function writeImpRow(
       owner_sub: imp.owner?.sub ?? null,
       project: imp.project ?? null,
       ...(imp.labels !== undefined && { labels: JSON.stringify(imp.labels) }),
+      ...(imp.servicePorts !== undefined && { service_ports: JSON.stringify(imp.servicePorts) }),
       created_at: at,
       last_active_at: at,
       jail_uid: jailUid,
