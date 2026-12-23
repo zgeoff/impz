@@ -1295,9 +1295,16 @@ test('it seeds the default image at first start through a builder', async () => 
     ],
   });
 
+  const pulls: (readonly string[])[] = [];
+
   const builder = buildStubImageBuilder({
     exported: [createFilesTar(ctx.dataDir, { hello: 'pulled\n' })],
     repoDigest: `sha256:${'b'.repeat(64)}`,
+    onPull: (run) => {
+      pulls.push(run.argv);
+
+      return {};
+    },
   });
 
   const images = createImageService({
@@ -1330,7 +1337,18 @@ test('it seeds the default image at first start through a builder', async () => 
 
   const image = config.build.image;
 
-  expect(seeded?.ref).toBe('ubuntu:24.04');
+  expect(seeded?.ref).toBe('mirror.gcr.io/library/ubuntu:24.04');
+
+  expect(pulls).toStrictEqual([
+    [
+      'docker',
+      'pull',
+      '--quiet',
+      '--platform',
+      'linux/amd64',
+      'mirror.gcr.io/library/ubuntu:24.04',
+    ],
+  ]);
 
   expect(ctx.ociFetch.readCalls()).toStrictEqual([
     `config ${image}`,
@@ -1347,11 +1365,27 @@ test('it seeds the default image at the next start once the builder image has la
     IMP_BUILD_DISK_GIB: '4',
   });
 
-  await createBuilderImage({ db: ctx.db, dataDir: ctx.dataDir, ref: config.build.image });
+  createStubOciFetch({
+    directory: ctx.dataDir,
+    images: [
+      {
+        ref: config.build.image,
+        digest: `sha256:${'f'.repeat(64)}`,
+        exportTar: createFilesTar(ctx.dataDir, { dockerd: 'builder\n' }),
+      },
+    ],
+  });
+
+  const pulls: (readonly string[])[] = [];
 
   const builder = buildStubImageBuilder({
     exported: [createFilesTar(ctx.dataDir, { hello: 'pulled\n' })],
     repoDigest: `sha256:${'b'.repeat(64)}`,
+    onPull: (run) => {
+      pulls.push(run.argv);
+
+      return {};
+    },
   });
 
   const images = createImageService({
@@ -1378,12 +1412,28 @@ test('it seeds the default image at the next start once the builder image has la
     ensureImage: (signal) => images.ensureBuilderImage(signal),
   });
 
+  await images.ensureBuilderImage();
+
+  const fetchedBeforeSeed = ctx.ociFetch.readCalls();
+
   await images.addDefaultImage();
 
   const seeded = await readImageByName(ctx.db, 'ubuntu');
 
-  expect(seeded?.ref).toBe('ubuntu:24.04');
-  expect(ctx.ociFetch.readCalls()).toStrictEqual([]);
+  expect(seeded?.ref).toBe('mirror.gcr.io/library/ubuntu:24.04');
+
+  expect(pulls).toStrictEqual([
+    [
+      'docker',
+      'pull',
+      '--quiet',
+      '--platform',
+      'linux/amd64',
+      'mirror.gcr.io/library/ubuntu:24.04',
+    ],
+  ]);
+
+  expect(ctx.ociFetch.readCalls()).toStrictEqual(fetchedBeforeSeed);
 });
 
 test('it fails a builder image fetch that hangs at its limit, naming IMP_BUILD_IMAGE', async () => {
