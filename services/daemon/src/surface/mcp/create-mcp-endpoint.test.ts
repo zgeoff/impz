@@ -1189,10 +1189,7 @@ test('it lifts the server’s idle timeout from a call through the wake proxy be
     invariant(guest.requests[0]);
   });
 
-  const lifted = timeout.mock.calls.map(([request, seconds]) => ({
-    session: request.headers.get('mcp-session-id'),
-    seconds,
-  }));
+  const callsBeforeAnswer = timeout.mock.calls.length;
 
   done.resolve();
 
@@ -1204,11 +1201,18 @@ test('it lifts the server’s idle timeout from a call through the wake proxy be
     .filter((line) => line.startsWith('data: '))
     .map((line): unknown => JSON.parse(line.slice('data: '.length)));
 
+  const lifted = timeout.mock.calls.map(([request, seconds]) => ({
+    session: request.headers.get('mcp-session-id'),
+    seconds,
+  }));
+
   expect({
+    callsBeforeAnswer,
     lifted,
     contentType: response.headers.get('content-type'),
     events,
   }).toStrictEqual({
+    callsBeforeAnswer: 2,
     lifted: [
       { session: null, seconds: 0 },
       { session, seconds: 0 },
