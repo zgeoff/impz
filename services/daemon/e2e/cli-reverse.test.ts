@@ -212,6 +212,36 @@ test('it forwards a port and a unix socket in the imp to this machine with ssh -
   await waitForGuestPathGone(name, socket);
 });
 
+test('it refuses ssh -R to a privileged port', async () => {
+  const ctx = await setupTest();
+
+  const name = `${ctx.prefix}low`;
+
+  await runImp('new', name, '--image', resolveImageName('e2e-git'), '--memory', '256');
+
+  registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
+
+  await waitForExec(name);
+
+  const forward = startSsh(ctx.ssh, [
+    '-N',
+    '-o',
+    'ExitOnForwardFailure=yes',
+    '-R',
+    '80:127.0.0.1:9',
+    `${name}@${SSH_HOST}`,
+  ]);
+
+  ctx.stack.defer(() => forward.stop());
+
+  const code = await forward.childProcess.exited;
+
+  const stderr = await new Response(forward.childProcess.stderr).text();
+
+  expect(code).toBe(255);
+  expect(stderr).toContain('remote port forwarding failed for listen port 80');
+});
+
 // the real agent on a real VM; guest-forward-contract.test.ts runs the same cases on the stand-in
 test.each(GUEST_FORWARD_CONTRACT)('it $title', async (row) => {
   const ctx = await setupTest();

@@ -330,7 +330,6 @@ export const FAST_GROUPS: readonly (readonly string[])[] = [
     'session-logs',
     'services',
     'ssh',
-    'ssh-wake',
     'ssh-agent',
     'dashboard',
     'templates',

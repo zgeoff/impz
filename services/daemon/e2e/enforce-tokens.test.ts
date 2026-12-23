@@ -72,3 +72,37 @@ test('it lets an ssh key bound to a limited exec token log in to its imp and no 
     stderr: expect.toInclude('Permission denied'),
   });
 });
+
+test('it opens no ssh session for a key bound to a read token', async () => {
+  const ctx = await setupTest();
+
+  const dev = `${ctx.prefix}read-key-dev`;
+  const sshReader = `${ctx.prefix}ssh-reader`;
+  const keyHost = 'imp-e2e-read-key';
+
+  await runImp('new', dev, '--image', resolveImageName('e2e-tiny'), '--memory', '256');
+
+  registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, dev));
+
+  await waitForExec(dev);
+
+  const keys = await setupKeyClient([keyHost]);
+
+  ctx.stack.defer(() => keys.cleanup());
+
+  const keyPath = keys.publicKeyPaths.get(keyHost);
+
+  invariant(keyPath !== undefined);
+
+  await runImp('token', 'new', sshReader, '--scope', 'read', '--ssh-key', keyPath);
+
+  registerRemoval(ctx.stack, config.keep, () => removeTokenIfPresent(ctx.client, sshReader));
+
+  const refused = await runSsh(keys, dev, ['echo', 'in'], { host: keyHost });
+
+  expect(refused).toStrictEqual({
+    exitCode: 255,
+    stdout: '',
+    stderr: expect.toInclude('Permission denied'),
+  });
+});

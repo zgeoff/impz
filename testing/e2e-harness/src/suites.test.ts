@@ -243,7 +243,6 @@ test('#SUITE_SETS builds the fast set from the groups, in run order', () => {
     'session-logs',
     'services',
     'ssh',
-    'ssh-wake',
     'ssh-agent',
     'reverse',
     'proxy',
