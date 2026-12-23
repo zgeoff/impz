@@ -71,10 +71,12 @@ there when the test needs a real one. Read the command from `run.argv`, `run.env
 - To play a program in a terminal session, answer the command as usual, and read the session's name
   from `run.session`. Your client can detach, attach again, resume from an offset and read a log,
   and a sleep and a wake keep the session. In a session, `run.closed` aborts only when the session
-  is killed, or when its imp stops, restores or is deleted. If you stop or delete an imp that
-  sleeps, `run.closed` aborts at the imp's next start, or on `impd.stop()`.
+  is killed, or when its imp stops, restores or is deleted. If you stop an imp that sleeps,
+  `run.closed` aborts at the imp's next start, or on `impd.stop()`. If you delete it, `run.closed`
+  aborts on `impd.stop()`.
 - Don't expect a sleep to freeze your handler. Your client sees at the wake what the handler wrote,
-  and any exit it returned, while the imp slept, and the offsets of its attach count that output.
+  and any exit it returned, while the imp slept. The offsets of your client's attach count that
+  output.
 
 ## Add images
 
