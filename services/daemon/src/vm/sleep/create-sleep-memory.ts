@@ -122,7 +122,7 @@ export function createSleepMemory(deps: Readonly<SleepMemoryDeps>): SleepMemory 
       const record = await read(impId);
 
       // retention removes the files later, and until then a restored database can have the tag back
-      if (record !== null) {
+      if (record !== null && !usedMemoryFile.probe(record.memFile)) {
         usedMemoryFile.write(record.memFile);
       }
 
