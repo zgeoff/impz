@@ -19,34 +19,10 @@
       "allowedVersions": "<0.42"
     },
     {
-      "description": "Look up images/base's Ubuntu on Docker Hub, though its FROM pulls from mirror.gcr.io. Only Docker Hub gives Renovate a release date, and without one minimumReleaseAge holds every update. The FROM keeps the mirror name, because Renovate writes the line from depName.",
+      "description": "Look up every image pulled from mirror.gcr.io on Docker Hub, by its name with the mirror and library/ prefixes cut. Only Docker Hub gives Renovate a release date, and without one minimumReleaseAge holds every update. The FROM or syntax line keeps the mirror name, because Renovate writes the line from depName.",
       "matchDatasources": ["docker"],
-      "matchPackageNames": ["mirror.gcr.io/library/ubuntu"],
-      "overridePackageName": "ubuntu"
-    },
-    {
-      "description": "Look up host/Dockerfile's Dockerfile frontend on Docker Hub, though its syntax line pulls from mirror.gcr.io, for the release date minimumReleaseAge needs. The line keeps the mirror name, because Renovate writes it from depName.",
-      "matchDatasources": ["docker"],
-      "matchPackageNames": ["mirror.gcr.io/docker/dockerfile"],
-      "overridePackageName": "docker/dockerfile"
-    },
-    {
-      "description": "Look up the e2e fixtures' Alpine on Docker Hub, for the same release date. scripts/ci/check-renovate-mirrors.ts fails a mirror.gcr.io image with no such rule.",
-      "matchDatasources": ["docker"],
-      "matchPackageNames": ["mirror.gcr.io/library/alpine"],
-      "overridePackageName": "alpine"
-    },
-    {
-      "description": "Look up the e2e fixtures' Go on Docker Hub, for the same release date.",
-      "matchDatasources": ["docker"],
-      "matchPackageNames": ["mirror.gcr.io/library/golang"],
-      "overridePackageName": "golang"
-    },
-    {
-      "description": "Look up the e2e fixtures' BusyBox on Docker Hub, for the same release date.",
-      "matchDatasources": ["docker"],
-      "matchPackageNames": ["mirror.gcr.io/library/busybox"],
-      "overridePackageName": "busybox"
+      "matchPackageNames": ["mirror.gcr.io/**"],
+      "overridePackageName": "{{{replace '^mirror\\.gcr\\.io/(library/)?' '' packageName}}}"
     },
     {
       "description": "Hold the kernel-builder stage of host/Dockerfile on Ubuntu 22.04. Its gcc 11 is the compiler kernel/config-base records, its apt sources name jammy, and a new compiler changes the guest kernel's bytes.",

@@ -70,8 +70,6 @@ pre-push:
       run: bun run lint:docs
     - name: lint:images
       run: bun run lint:images
-    - name: lint:renovate-mirrors
-      run: bun run lint:renovate-mirrors
     # the shell that production code holds as text; needs shellcheck on PATH
     - name: lint:embedded-shell
       run: bun run --silent ci:check-embedded-shell
