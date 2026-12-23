@@ -69,12 +69,12 @@ Write the undo record before an effect can leave work for undo, including an eff
 place after its call times out. On failure or cancellation, the runner works backwards through the
 steps with undo handlers. The runner skips steps it has already undone. It picks steps that
 succeeded or that have undo records. When the transaction that queues an operation already claims
-something, queue it with the first step's undo record, so a cancel undoes the claim even if no step
-has started. If the runner cannot commit a step's success and records the step as failed, it marks
-the effect as done so the step still qualifies for undo. Make undo safe to repeat because impd can
-crash before it records that undo is complete. When undo throws, impd logs the error and leaves the
-operation open for another run. The runner stores a cancellation request and signals the active run,
-so an undo handler can receive a signal that has already been aborted.
+something, queue the operation with the first step's undo record, so a cancel undoes the claim even
+if no step has started. If the runner cannot commit a step's success and records the step as failed,
+it marks the effect as done so the step still qualifies for undo. Make undo safe to repeat because
+impd can crash before it records that undo is complete. When undo throws, impd logs the error and
+leaves the operation open for another run. The runner stores a cancellation request and signals the
+active run, so an undo handler can receive a signal that has already been aborted.
 
 ## Stopping the runner
 

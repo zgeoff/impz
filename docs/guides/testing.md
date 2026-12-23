@@ -25,6 +25,8 @@ Pass `guest.exec` to answer the commands your client runs. Every imp gets a stan
 create it.
 
 ```ts
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
+
 const impd = await startTestImpd({
   guest: {
     exec: (run) => {
