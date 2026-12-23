@@ -15,7 +15,7 @@ services. An MCP client reads and writes the imp's files. On a real VM.
   and `ctrl+]` detaches from it. `impz sessions list <imp>` lists the sessions.
 - The MCP client can reach only imps named `wv-mcp-*`. Use one to try `imp_write`, `imp_read` and
   `imp_exec`.
-- remove: `impz remove` destroys the imp, and prints nothing.
+- remove: `impz remove` destroys the imp, and prints `{}`.
 
 ## How a user reaches it
 
@@ -26,7 +26,7 @@ services. An MCP client reads and writes the imp's files. On a real VM.
 
 ```wringer
 bun verify terminal start shell
-bun verify terminal type --text 'impz create wv-exec --image tiny'
+bun verify terminal type --text 'impz create wv-exec --image tiny --human'
 bun verify terminal press enter
 bun verify terminal wait --regex 'wv-exec +running' --timeout-ms 60000
 bun verify terminal type --text 'impz exec wv-exec -- uname -a'

@@ -26,7 +26,7 @@ bun verify images list
 bun verify system guest-arch
 bun verify action create-imp --name wv-tpl-src
 bun verify terminal start shell
-bun verify terminal type --text 'impz templates create wv-tpl-src wv-tpl'
+bun verify terminal type --text 'impz templates create wv-tpl-src wv-tpl --human'
 bun verify terminal press enter
 bun verify terminal wait --text 'imp:wv-tpl-src'
 ```

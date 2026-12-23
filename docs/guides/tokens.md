@@ -7,9 +7,9 @@ over Tailscale, you can give its tailnet identity access without issuing a token
 ## Scopes
 
 1. Use the root token or an identity with `manage` on `all`. Check your grants with
-   `impz tokens whoami`. List client tokens and their grants with `impz tokens list`. In JSON
-   output, a token with `read:all` and `manage` on one project can report `scope: manage` and
-   `imps: null` without having host-wide `manage`. See
+   `impz tokens whoami`. List client tokens and their grants with `impz tokens list`. A token with
+   `read:all` and `manage` on one project can report `scope: manage` and `imps: null` without having
+   host-wide `manage`. See
    [scope and reach](../architecture/access/authorization.md#scope-and-reach).
 2. Run the command that fits your client. Give a reader access to the `orchard` project, let CI run
    commands on imps in that project with `tier=web`, or let a worker manage imps named `preview-*`
@@ -21,7 +21,8 @@ over Tailscale, you can give its tailnet identity access without issuing a token
    impz tokens create preview-worker --grant 'manage:name=preview-*'
    ```
 
-   Save the secret when the command prints it. If you lose it, follow the
+   Save the `secret` from the output. impd shows it only this once. To print the secret alone, such
+   as to pipe it into a secret store, add `--human`. If you lose it, follow the
    [token replacement steps](#revoke-a-client-token).
 
 3. Sign in with the new secret using `impz login <impd_url> --name <client_profile>`. Run

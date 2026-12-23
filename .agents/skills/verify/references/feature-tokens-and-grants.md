@@ -27,7 +27,7 @@ bun verify action create-imp --name wv-api
 bun verify action create-imp --name wv-grant-out
 bun verify action try-token-grants --covered wv-api --outside wv-grant-out
 bun verify terminal start shell
-bun verify terminal type --text 'impz tokens list'
+bun verify terminal type --text 'impz tokens list --human'
 bun verify terminal press enter
 ```
 

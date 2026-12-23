@@ -25,7 +25,7 @@ internet on the operator's domain. On a real VM.
 bun verify action create-imp --name wv-net
 bun verify action exec-imp --name wv-net --command 'wget -q -T 5 -O /dev/null http://1.1.1.1 && echo reached'
 bun verify terminal start shell
-bun verify terminal type --text 'clear; impz set-policy wv-net none'
+bun verify terminal type --text 'clear; impz set-policy wv-net none --human'
 bun verify terminal press enter
 bun verify terminal wait --regex '^none'
 bun verify action exec-imp --name wv-net --command 'wget -q -T 5 -O /dev/null http://1.1.1.1 && echo reached'

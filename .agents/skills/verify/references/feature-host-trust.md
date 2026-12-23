@@ -26,10 +26,10 @@ to reach it, so the two hosts can move imps between them. Trust moves nothing by
 
 ```wringer
 bun verify terminal start shell
-bun verify terminal type --text 'impz hosts read-key'
+bun verify terminal type --text 'impz hosts read-key --human'
 bun verify terminal press enter
 bun verify action try-host-trust
-bun verify terminal type --text 'impz hosts list-trusted'
+bun verify terminal type --text 'impz hosts list-trusted --human'
 bun verify terminal press enter
 ```
 
@@ -39,9 +39,9 @@ bun verify terminal press enter
   no longer lists it.
 - To see the grants column in the CLI, save a peer's key with `impz hosts read-key`, trust it by
   hand with `impz hosts trust <name> --key <file> --grants`, and list it with
-  `impz hosts list-trusted`. Trust it again without `--grants`, check that the column turns off, and
-  untrust it. When the peer has a URL, repeat its `--url` on each trust call, or impd answers
-  CONFLICT. The action removes its own peer before the CLI lists any.
+  `impz hosts list-trusted --human`. Trust it again without `--grants`, check that the column turns
+  off, and untrust it. When the peer has a URL, repeat its `--url` on each trust call, or impd
+  answers CONFLICT. The action removes its own peer before the CLI lists any.
 
 ## Gotchas
 

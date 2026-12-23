@@ -42,9 +42,10 @@ bun verify mcp call imp_read --args '{"imp":"wv-mcp-cp","path":"/root/note"}'
   `impz fork <source> <name> --from <label>`.
 - In `shell`, type `impz fork --memory wv-mcp-cp wv-mcp-live`, then `impz exec wv-mcp-live -- true`
   and `impz explain wv-mcp-live`.
-- Pin `first` with `impz checkpoints pin wv-mcp-cp first`, and see `impz explain wv-mcp-cp` say a
-  destroy keeps it. Then destroy `wv-mcp-cp`, and see the checkpoint in `checkpoints kept`. Release
-  it with `bun verify action unpin-kept-checkpoint --checkpoint <id>`, with the ID that lists.
+- Pin `first` with `impz checkpoints pin wv-mcp-cp first`, and see `impz explain wv-mcp-cp --human`
+  say a destroy keeps it. Then destroy `wv-mcp-cp`, and see the checkpoint in `checkpoints kept`.
+  Release it with `bun verify action unpin-kept-checkpoint --checkpoint <id>`, with the ID that
+  lists.
 - End with `imp_destroy` on each fork, so no `wv-mcp-*` imp and no pin is left.
 
 ## Gotchas

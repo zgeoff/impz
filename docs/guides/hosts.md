@@ -50,11 +50,12 @@ without `--grants`.
 
 ## One view
 
-1. Run `impz list --all`. Use the host column to find the imp before running a command against it.
+1. Run `impz list --all --human`. Use the host column to find the imp before running a command
+   against it.
 2. If any host fails to return its list, fix the connection or saved login and run the command
-   again. The CLI exits with status `3` when it gets a partial list. In scripts, use
-   `impz list --all` and check `errors` before relying on the list. You see only the imps that each
-   host's saved token can access.
+   again. The CLI exits with status `3` when it gets a partial list. In scripts, leave out `--human`
+   and check `errors` in the JSON before relying on the list. You see only the imps that each host's
+   saved token can access.
 
 ## Placement
 
@@ -122,8 +123,8 @@ either kind of move.
 
 ### Recover an interrupted move
 
-1. If the CLI disconnects or you press Ctrl-C, run `impz list --all` before trying again. The hosts
-   can continue the move after the CLI exits. If you see the imp on the source, run
+1. If the CLI disconnects or you press Ctrl-C, run `impz list --all --human` before trying again.
+   The hosts can continue the move after the CLI exits. If you see the imp on the source, run
    `impz --host <source> explain <imp>` to check its move status. While impd prepares checkpoint
    history, you may see a source row without `sending` in the `NOTE` column.
 2. If you see `sending` in the source row's `NOTE` column, wait for the move to finish or run

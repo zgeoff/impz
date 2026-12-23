@@ -5,7 +5,7 @@ and destroys it. An imp can sit in a project with labels, and every change shows
 
 ## Sub-features
 
-- create: `impz create <name> --image <image>` makes the imp and prints its row, `running`.
+- create: `impz create <name> --image <image>` makes the imp and prints it, `running`.
 - list: `impz list` shows each imp with its state, RAM, disk, IP and URL. `impz info` shows the
   host's totals.
 - sleep and wake: `impz sleep` and `impz wake` move the imp between `sleeping` and `running`. The
@@ -31,7 +31,7 @@ Drive the CLI in `shell`, and read the events with `imp-events`:
 
 ```wringer
 bun verify terminal start shell
-bun verify terminal type --text 'impz create wv-life --image tiny --project wv-shop --label tier=web'
+bun verify terminal type --text 'impz create wv-life --image tiny --project wv-shop --label tier=web --human'
 bun verify terminal press enter
 bun verify terminal wait --regex 'wv-shop/wv-life +running'
 bun verify imps get --name wv-shop/wv-life

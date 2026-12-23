@@ -1,8 +1,8 @@
-# Operate an impz hosts list
+# Operate an impz host
 
 Before stopping the host, sleep the imps whose memory you need to keep. After the host comes back,
-run `impz info` to check the host and `impz list` to see which imps will boot cold. Follow
-[Install impz](./install.md) to set up the host with systemd and Podman.
+run `impz info --human` to check the host and `impz list --human` to see which imps will boot cold.
+Follow [Install impz](./install.md) to set up the host with systemd and Podman.
 
 ## Restart the host
 
@@ -47,10 +47,10 @@ to replace the container.
    path that the script prints. Delete the copy from the host's `db-copies` directory once you no
    longer need to roll back. If the host is running the target image under Podman, the script
    updates the deployment files without a restart.
-4. Check the boot status in `impz info` and the notes in `impz list` before waking imps. A cold boot
-   loses the processes and temporary files that lived in memory. To load a new guest kernel or agent
-   into an outdated imp, use `impz stop <name>` followed by `impz start <name>`. See
-   [sleep and wake](../architecture/guests/lifecycle.md#sleep-and-wake).
+4. Check the boot status in `impz info --human` and the notes in `impz list --human` before waking
+   imps. A cold boot loses the processes and temporary files that lived in memory. To load a new
+   guest kernel or agent into an outdated imp, use `impz stop <name>` followed by
+   `impz start <name>`. See [sleep and wake](../architecture/guests/lifecycle.md#sleep-and-wake).
 
 ### From Docker to Podman
 
@@ -134,15 +134,15 @@ on that repository. Review any reported damage before using the repository for r
    to `impz create`. The limit caps CPU time at one and a half cores. The weight sets the imp's
    relative share when imps compete. impd applies the change immediately to a running imp and on
    wake to a sleeping imp.
-2. Run `impz info`. If you see `limits OFF`, the host can record CPU settings without applying them.
-   Check `podman logs imp-host` for `setup-cgroups` errors. Fix the private cgroup v2 namespace or
-   writable CPU controller delegation, then restart the container and check again. Without working
-   cgroups, jailed imps cannot launch. See
+2. Run `impz info --human`. If you see `limits OFF`, the host can record CPU settings without
+   applying them. Check `podman logs imp-host` for `setup-cgroups` errors. Fix the private cgroup v2
+   namespace or writable CPU controller delegation, then restart the container and check again.
+   Without working cgroups, jailed imps cannot launch. See
    [host cgroups](../architecture/isolation.md#host-cgroups).
-3. Run `impz top` during sustained load. Read CPU use over the latest sample as a percentage of one
-   core. For example, `150%` means one and a half cores. If `THROTTLED` rises between samples, the
-   CPU quota limited the VM during that interval. A high total with no increase reflects earlier
-   throttling.
+3. Run `impz top --human` during sustained load. Read CPU use over the latest sample as a percentage
+   of one core. For example, `150%` means one and a half cores. If `THROTTLED` rises between
+   samples, the CPU quota limited the VM during that interval. A high total with no increase
+   reflects earlier throttling.
 4. When comparing readings, check `resources.sample.since` in `impz top`. Throttled time in
    milliseconds and guest network traffic in bytes accumulate from the latest boot, wake or
    adoption. Compare differences within that interval. The wake count and cumulative awake time
@@ -153,10 +153,10 @@ Firecracker log before restarting it. See [host cgroups](../architecture/isolati
 
 ## The RAM budget
 
-1. Run `impz info` for host usage and `impz top` for per-imp usage. For `RAM_BUDGET_EXCEEDED`, sleep
-   an imp you can take out of service or raise `IMP_RAM_BUDGET_MIB` in the
-   [host settings](./install.md#change-host-settings). If you can discard an imp's memory, stop the
-   imp to free RAM.
+1. Run `impz info --human` for host usage and `impz top --human` for per-imp usage. For
+   `RAM_BUDGET_EXCEEDED`, sleep an imp you can take out of service or raise `IMP_RAM_BUDGET_MIB` in
+   the [host settings](./install.md#change-host-settings). If you can discard an imp's memory, stop
+   the imp to free RAM.
 2. For `DISK_FULL`, free space on the data volume before retrying. A boot or wake can fail if impd
    cannot write a snapshot for an imp it needs to sleep. Use the
    [storage cleanup preview](#storage-cleanup) to check what you can reclaim.
@@ -196,8 +196,8 @@ Firecracker log before restarting it. See [host cgroups](../architecture/isolati
    missing, check that impd can reach the collector.
 2. Read `imp.cpu.usage` in cores across the host and `imp.cpu.utilization` in percent of one core
    per sampled imp. Read increases in `imp.cpu.throttled` in seconds and `imp.network.io` in bytes
-   by guest direction. Use `impz top` to check an individual imp's resource use because impd exports
-   these metrics without imp names.
+   by guest direction. Use `impz top --human` to check an individual imp's resource use because impd
+   exports these metrics without imp names.
 3. Use `imp.awake.time` for aggregate sampled running time. Use `awakeMs` in the API for an
    individual imp's recorded awake time. When checking free space, compare host storage readings
    with `imp.disk.used`, which reports reclaimable bytes from the last usage pass.

@@ -37,6 +37,8 @@ impz checkpoints create box clean
 impz checkpoints restore box clean
 ```
 
+Commands print JSON, so a script or an agent can read them. Add `--human` for tables and sentences.
+
 Read the [install guide](./docs/guides/install.md) for the host, Tailscale and the token.
 
 ## Features

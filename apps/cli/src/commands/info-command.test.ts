@@ -249,5 +249,5 @@ test('it prints an imp’s JSON output in the shape of the committed schema', as
   const shown = await runCLIInProcess({ args: ['get', 'web'], env: ctx.home });
 
   expect(shown.code).toBe(0);
-  expect(readJsonOutput('info <name>', shown.stdout).data).toStrictEqual(JSON.parse(shown.stdout));
+  expect(readJsonOutput('get', shown.stdout).data).toStrictEqual(JSON.parse(shown.stdout));
 });

@@ -15,7 +15,7 @@ sleeps. impd also backs imps up off the host with restic, and restores them.
   one host. Drive the other side: `impz explain` of an imp that no move ever held prints no `move`
   line.
 - trust between hosts: a move needs it. Drive it in [host-trust](feature-host-trust.md).
-- backup: `impz backups run`, `ls`, `restore` and `check`. Can't be driven: neither launch target
+- backup: `impz backups run`, `list`, `restore` and `check`. Can't be driven: neither launch target
   sets `IMP_BACKUP_REPOSITORY`, so backups are off.
 
 ## How a user reaches it
@@ -27,7 +27,7 @@ sleeps. impd also backs imps up off the host with restic, and restores them.
 
 ```wringer
 bun verify terminal start shell
-bun verify terminal type --text 'impz backups list'
+bun verify terminal type --text 'impz backups list --human'
 bun verify terminal press enter
 bun verify terminal screen
 ```
@@ -38,8 +38,8 @@ bun verify terminal screen
   `PRECONDITION_FAILED` with a `data.message` that names `wv-untrusted-host` as not trusted,
   `wv-move` still `running` in `imps list`, and `cp1` still listed by
   `impz checkpoints list wv-move`. End with `destroy-imp`.
-- Make `wv-explain` with `create-imp`, type `impz explain wv-explain` in `shell`, and see its name,
-  state and last boot with no `move` line. End with `destroy-imp`.
+- Make `wv-explain` with `create-imp`, type `impz explain wv-explain --human` in `shell`, and see
+  its name, state and last boot with no `move` line. End with `destroy-imp`.
 - Name the move between hosts, the `move` line of `impz explain` and the backup in `--not-reached`.
 
 ## Gotchas
