@@ -40,6 +40,8 @@ staged=
 stopped=
 # set while the database is not whole, when impd must not start on it
 broken=
+# set once the copy is in place: where the database it replaced is
+placed=
 
 die() {
   echo "restore-db: $1" >&2
@@ -65,13 +67,21 @@ unmount_dataset() {
 finish() {
   local status=$?
   trap - EXIT
+  # the terminal may be gone: a message that cannot be printed, or another
+  # signal, must not keep imp-host stopped
+  trap '' HUP INT TERM PIPE
+  set +e
   [ "$status" != 0 ] || exit 0
   [ -z "$staged" ] || rm -f "$staged" "$staged-wal"
   unmount_dataset
   if [ -n "$broken" ]; then
     echo "restore-db: failed; $container is stopped with no whole database, and the one before is saved in $broken. Fix the cause and run this again" >&2
   elif [ -n "$stopped" ]; then
-    echo "restore-db: failed; the database is as it was, starting $container again" >&2
+    if [ -n "$placed" ]; then
+      echo "restore-db: failed after it put $copy in place, starting $container on it; the database it replaced is in $placed" >&2
+    else
+      echo "restore-db: failed; the database is as it was, starting $container again" >&2
+    fi
     systemctl start "$container" || echo "restore-db: $container did not start; see journalctl -u $container" >&2
   else
     echo "restore-db: failed; nothing changed" >&2
@@ -86,8 +96,12 @@ fi
 copy=$1
 
 trap finish EXIT
-trap 'exit 130' INT
-trap 'exit 143' TERM
+trap_signals() {
+  trap 'exit 129' HUP
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+}
+trap_signals
 
 root=$data_dir
 storage=$(env_value IMP_STORAGE_BACKEND)
@@ -97,11 +111,12 @@ case ${storage:-xfs} in
     dataset=$(env_value IMP_ZFS_ROOT)
     [ -n "$dataset" ] || die "$env_file says IMP_STORAGE_BACKEND=zfs with no IMP_ZFS_ROOT"
     root=$(mktemp -d)
+    mounted=$root
     if ! mount -t zfs "$dataset" "$root"; then
+      mounted=
       rmdir "$root"
       die "cannot mount $dataset"
     fi
-    mounted=$root
     ;;
   *) die "$env_file says IMP_STORAGE_BACKEND=$storage; want xfs or zfs" ;;
 esac
@@ -133,13 +148,17 @@ done
 sync -f "$saved"
 shown=$data_dir/db/${saved##*/}
 
-# the old journal goes first: SQLite would read it into the copy
+# The old journal goes first: SQLite would read it into the copy. No signal
+# stops the swap halfway.
+trap '' HUP INT TERM
 broken=$shown
 rm -f "$db/imp.sqlite-wal" "$db/imp.sqlite-shm"
 mv -f "$staged" "$db/imp.sqlite"
 [ ! -f "$staged-wal" ] || mv -f "$staged-wal" "$db/imp.sqlite-wal"
 broken=
 staged=
+placed=$shown
+trap_signals
 sync -f "$db"
 
 unmount_dataset

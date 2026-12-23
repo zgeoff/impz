@@ -500,6 +500,115 @@ test('it fails, saying the copy is in place, when imp-host does not start on it'
   expect(readFileSync(join(ctx.dataPath, 'db/imp.sqlite'), 'utf8')).toBe('copy');
 });
 
+test('it starts imp-host again and leaves nothing mounted when the terminal goes away during the stop', () => {
+  const ctx = setupTest();
+
+  writeFileSync(ctx.envFile, 'IMP_STORAGE_BACKEND=zfs\nIMP_ZFS_ROOT=tank/imp\n');
+  createStubZfsMount(ctx.stubsPath, { dataset: 'tank/imp', directoryPath: ctx.datasetPath });
+
+  ctx.writeFiles(ctx.datasetPath, {
+    'db/imp.sqlite': 'upgraded',
+    'db-copies/before.sqlite': 'copy',
+  });
+
+  // the stand-in runs below its call recorder, whose parent is the script
+  createStubBin(ctx.stubsPath, 'systemctl', {
+    script:
+      '#!/bin/bash\n[ "$1" = stop ] || exit 0\nread -r _ _ _ script _ < "/proc/$PPID/stat"\nkill -HUP "$script"',
+  });
+
+  const result = Bun.spawnSync(
+    [
+      'bash',
+      new URL('restore-db.sh', import.meta.url).pathname,
+      join(ctx.dataPath, 'db-copies/before.sqlite'),
+    ],
+    { env: ctx.env },
+  );
+
+  expect(result.exitCode).toBe(129);
+
+  expect(ctx.readCalls().match(/^systemctl .*$/gmv)).toStrictEqual([
+    'systemctl stop imp-host',
+    'systemctl start imp-host',
+  ]);
+
+  expect(readdirSync(ctx.mountsPath)).toStrictEqual([]);
+
+  expect(ctx.readFiles(ctx.datasetPath)).toStrictEqual([
+    { path: 'db-copies/before.sqlite', text: 'copy' },
+    { path: 'db/imp.sqlite', text: 'upgraded' },
+  ]);
+});
+
+test('it starts imp-host again after a failed stop when it cannot print', () => {
+  const ctx = setupTest();
+
+  writeFileSync(ctx.envFile, 'IMP_STORAGE_BACKEND=zfs\nIMP_ZFS_ROOT=tank/imp\n');
+  createStubZfsMount(ctx.stubsPath, { dataset: 'tank/imp', directoryPath: ctx.datasetPath });
+
+  ctx.writeFiles(ctx.datasetPath, {
+    'db/imp.sqlite': 'upgraded',
+    'db-copies/before.sqlite': 'copy',
+  });
+
+  createStubBin(ctx.stubsPath, 'systemctl', { script: '#!/bin/bash\n[ "$1" != stop ]' });
+
+  const result = Bun.spawnSync(
+    [
+      'bash',
+      '-c',
+      'exec bash "$0" "$1" 2> /dev/full',
+      new URL('restore-db.sh', import.meta.url).pathname,
+      join(ctx.dataPath, 'db-copies/before.sqlite'),
+    ],
+    { env: ctx.env },
+  );
+
+  expect(result.exitCode).toBe(1);
+
+  expect(ctx.readCalls().match(/^systemctl .*$/gmv)).toStrictEqual([
+    'systemctl stop imp-host',
+    'systemctl start imp-host',
+  ]);
+
+  expect(readdirSync(ctx.mountsPath)).toStrictEqual([]);
+});
+
+test('it says the copy is in place, and where the replaced database is, when it fails after the swap', () => {
+  const ctx = setupTest();
+
+  writeFileSync(ctx.envFile, 'IMP_STORAGE_BACKEND=zfs\nIMP_ZFS_ROOT=tank/imp\n');
+  createStubZfsMount(ctx.stubsPath, { dataset: 'tank/imp', directoryPath: ctx.datasetPath });
+
+  ctx.writeFiles(ctx.datasetPath, {
+    'db/imp.sqlite': 'upgraded',
+    'db-copies/before.sqlite': 'copy',
+  });
+
+  createStubBin(ctx.stubsPath, 'sync', {
+    script: '#!/bin/bash\ncase "$2" in */db) exit 1 ;; esac',
+  });
+
+  const result = Bun.spawnSync(
+    [
+      'bash',
+      new URL('restore-db.sh', import.meta.url).pathname,
+      join(ctx.dataPath, 'db-copies/before.sqlite'),
+    ],
+    { env: ctx.env },
+  );
+
+  expect(result.exitCode).toBe(1);
+
+  expect(result.stderr.toString().replace(/before-restore-\S+/v, 'before-restore')).toBe(
+    `restore-db: failed after it put ${ctx.dataPath}/db-copies/before.sqlite in place, starting imp-host on it; the database it replaced is in ${ctx.dataPath}/db/before-restore\n`,
+  );
+
+  expect(ctx.readCalls()).toEndWith('systemctl start imp-host\n');
+  expect(readFileSync(join(ctx.datasetPath, 'db/imp.sqlite'), 'utf8')).toBe('copy');
+});
+
 test('it refuses to run without a copy, with its usage', () => {
   const ctx = setupTest();
 
