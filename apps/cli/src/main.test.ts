@@ -183,3 +183,15 @@ test('it prints its version alone', async () => {
     code: 0,
   });
 });
+
+test('it prints a refused command line as text for --human=true', async () => {
+  const result = await runCLIInProcess({
+    args: ['list', '--all', '--host', 'work', '--human=true'],
+  });
+
+  expect(result).toStrictEqual({
+    stdout: '',
+    stderr: 'impz: --all lists every saved host; drop --host\n',
+    code: 2,
+  });
+});

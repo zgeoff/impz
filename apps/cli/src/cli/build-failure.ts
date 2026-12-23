@@ -20,14 +20,8 @@ export interface Failure {
   readonly data?: unknown;
 }
 
-const UNAVAILABLE_EXEC_CODES: ReadonlySet<string> = new Set([
-  'UNREACHABLE',
-  'RESTARTING',
-  'CONNECTION_CLOSED',
-  'DETACHED',
-]);
-
-// Sorts an error as @zgeoff/orpc-cli does, whose README gives the rows. The first that matches wins.
+// Sorts an error as @zgeoff/orpc-cli does, whose README gives the rows, but for an impd that is
+// stopping. The first that matches wins.
 export function buildFailure(error: unknown): Failure {
   const message = formatError(error);
 
@@ -40,7 +34,7 @@ export function buildFailure(error: unknown): Failure {
   }
 
   if (error instanceof OperationError) {
-    return { kind: 'refused', code: error.code, message: error.message };
+    return buildCodedFailure(error.code, error.message);
   }
 
   if (error instanceof MissingFeatureError || error instanceof UnknownProcedureError) {
@@ -52,9 +46,7 @@ export function buildFailure(error: unknown): Failure {
   }
 
   if (error instanceof ExecError) {
-    return UNAVAILABLE_EXEC_CODES.has(error.code)
-      ? { kind: 'unavailable', message }
-      : { kind: 'refused', code: error.code, message };
+    return buildCodedFailure(error.code, message);
   }
 
   if (error instanceof UnavailableError || isConnectionError(error)) {
@@ -68,13 +60,29 @@ export function buildFailure(error: unknown): Failure {
     : { kind: 'refused', code: fileCode, message };
 }
 
+// the codes of an answer that never came, or of an impd that can't serve a call now
 const UNAVAILABLE_CODES: ReadonlySet<string> = new Set([
   'TIMEOUT',
   'TOO_MANY_REQUESTS',
   'BAD_GATEWAY',
   'SERVICE_UNAVAILABLE',
   'GATEWAY_TIMEOUT',
+  'UNREACHABLE',
+  'RESTARTING',
+  'CONNECTION_CLOSED',
+  'DETACHED',
 ]);
+
+// impd failed inside, or sent what this impz can't read
+const BUG_CODES: ReadonlySet<string> = new Set(['INTERNAL_SERVER_ERROR', 'BAD_MESSAGE']);
+
+function buildCodedFailure(code: string, message: string): Failure {
+  if (UNAVAILABLE_CODES.has(code)) {
+    return { kind: 'unavailable', message };
+  }
+
+  return BUG_CODES.has(code) ? { kind: 'bug', message } : { kind: 'refused', code, message };
+}
 
 const UNAVAILABLE_STATUSES: ReadonlySet<number> = new Set([408, 429, 502, 503, 504]);
 
@@ -85,22 +93,23 @@ function buildCallFailure(error: Readonly<ORPCError<string, unknown>>): Failure 
     return { kind: 'usage', message: `${error.message}${formatValidationIssues(error.data)}` };
   }
 
-  const data = error.data;
+  // ahead of the declared errors: impd declares SERVICE_UNAVAILABLE for the calls it gets as it stops
+  if (UNAVAILABLE_CODES.has(code)) {
+    return { kind: 'unavailable', message: error.message };
+  }
 
-  const refusal: Failure = {
-    kind: 'refused',
-    code,
-    message: error.message,
-    ...(data !== undefined && { data }),
-  };
+  const refusal: Failure = { kind: 'refused', code, message: error.message };
 
+  // the contract says what a declared error's data holds; anything else stays off stderr
   if (error.defined) {
-    return refusal;
+    const data = error.data;
+
+    return { ...refusal, ...(data !== undefined && { data }) };
   }
 
   const status = readErrorStatus(error) ?? 0;
 
-  if (UNAVAILABLE_CODES.has(code) || UNAVAILABLE_STATUSES.has(status)) {
+  if (UNAVAILABLE_STATUSES.has(status)) {
     return { kind: 'unavailable', message: error.message };
   }
 

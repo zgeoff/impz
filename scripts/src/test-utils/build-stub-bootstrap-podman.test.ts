@@ -209,6 +209,30 @@ test('it answers the imp-host container with nothing for each field left out', (
   expect(result.stdout.toString()).toBe('0\n');
 });
 
+test.each([
+  ['impz-old-names', 'impz', '0\nold\nold\n1\n'],
+  ['imp', 'imp', '0\nold\nold\n1\n'],
+] as const)('it answers as a CLI with the old command names for %s', (runningCLI, cli, stdout) => {
+  const ctx = setupTest();
+
+  createStubBin(ctx.directoryPath, 'podman', {
+    script: buildStubBootstrapPodman({ impInfo: 'old', runningCLI }),
+  });
+
+  const run = `podman exec imp-host ${cli}`;
+
+  const result = Bun.spawnSync(
+    [
+      'bash',
+      '-c',
+      `${run} ls --help; echo $?; ${run} info; ${run} info --json; ${run} info --human; echo $?`,
+    ],
+    { env: { PATH: `${ctx.directoryPath}:${process.env['PATH'] ?? ''}` } },
+  );
+
+  expect(result.stdout.toString()).toBe(stdout);
+});
+
 test('it fails a call bootstrap.sh does not make as unexpected', () => {
   const ctx = setupTest();
 

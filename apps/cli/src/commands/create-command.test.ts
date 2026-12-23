@@ -628,7 +628,7 @@ test('#create names the host of a failure after a placed create, and still write
   expect(placed.code).toBe(1);
 });
 
-test('#create prints the host, the imp and the error, and exits 1, when the expose fails without --place', async () => {
+test('#create prints the current saved host, the imp and the error, and exits 1, when the expose fails', async () => {
   const ctx = await setupTest();
 
   // box has no IMP_PUBLIC_IP, so its expose fails
@@ -642,7 +642,7 @@ test('#create prints the host, the imp and the error, and exits 1, when the expo
   });
 
   const result = await runCLIInProcess({
-    args: ['--host', 'box', 'create', 'dev', '--image', 'base', '--public'],
+    args: ['create', 'dev', '--image', 'base', '--public'],
     env: ctx.home,
   });
 

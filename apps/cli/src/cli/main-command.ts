@@ -10,6 +10,7 @@ import { createCommand } from '../commands/create-command';
 import { eventsCommand } from '../commands/events-command';
 import { explainCommand } from '../commands/explain-command';
 import { exposeCommand, unexposeCommand } from '../commands/expose-command';
+import { getCommand } from '../commands/get-command';
 import { grantsCommand } from '../commands/grants-command';
 import { hostsCommand, loginCommand } from '../commands/hosts-command';
 import { identityCommand } from '../commands/identity-command';
@@ -19,12 +20,10 @@ import {
   consoleCommand,
   execCommand,
   forkCommand,
-  getCommand,
   holdCommand,
   listCommand,
   policyCommand,
   removeCommand,
-  setPolicyCommand,
   sleepCommand,
   startCommand,
   stopCommand,
@@ -38,6 +37,7 @@ import { operationsCommand } from '../commands/operations-command';
 import { proxyCommand } from '../commands/proxy-command';
 import { secretsCommand } from '../commands/secrets-command';
 import { sessionsCommand } from '../commands/sessions-command';
+import { setPolicyCommand } from '../commands/set-policy-command';
 import { systemCommand } from '../commands/system-command';
 import { tokensCommand } from '../commands/tokens-command';
 import { topCommand } from '../commands/top-command';

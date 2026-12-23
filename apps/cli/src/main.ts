@@ -85,7 +85,7 @@ function isHumanLine(args: readonly string[]): boolean {
   const terminator = args.indexOf('--');
   const own = terminator === -1 ? args : args.slice(0, terminator);
 
-  return own.includes('--human');
+  return own.some((word) => word === '--human' || word === '--human=true');
 }
 
 if (import.meta.main) {

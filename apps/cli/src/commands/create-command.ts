@@ -74,8 +74,8 @@ export const createCommand = defineCommand({
     const request = readCreateRequest(ctx.values, ctx.extensions.impz.host);
 
     if (ctx.values.place !== true) {
-      await runAction(ctx.extensions.impz, (client) =>
-        runCreate(client, ctx.extensions.impz, request, null),
+      await runAction(ctx.extensions.impz, (client, config) =>
+        runCreate(client, ctx.extensions.impz, { ...request, host: config.host }, null),
       );
 
       return;
@@ -102,7 +102,7 @@ type ExposeAuth = ReturnType<typeof parsePublicAuth>;
 interface CreateRequest {
   readonly input: CreateInput;
 
-  // the saved host that --host names
+  // the saved host the command calls, null for an impd that no saved host names
   readonly host: string | null;
   readonly auth: ExposeAuth | null;
 }
@@ -229,7 +229,7 @@ async function runCreate(
 interface CreatedFailure {
   readonly imp: Imp;
 
-  // the saved host that has the imp, null for the default one
+  // the saved host that has the imp, null for an impd that no saved host names
   readonly host: string | null;
   readonly placed: SavedTarget | null;
   readonly error: unknown;

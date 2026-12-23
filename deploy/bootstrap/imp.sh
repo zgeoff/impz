@@ -150,13 +150,21 @@ blank_env_key() { sed 's/^TAILSCALE_AUTHKEY=.*/TAILSCALE_AUTHKEY=/'; }
 
 # The CLI in the imp-host container: impz, or imp in an image from before the
 # CLI's rename that --image or an IMP_HOST_IMAGE pin chose. Asked on each call,
-# since the container may restart onto another image in between.
+# since the container may restart onto another image in between. Takes the
+# command names of 9.0.0, and gives an older CLI, which has `ls`, its own.
 host_cli() {
-  if podman exec imp-host impz --version > /dev/null 2>&1; then
-    podman exec imp-host impz "$@"
-  else
-    podman exec imp-host imp "$@"
+  local cli=impz
+  podman exec imp-host impz --version > /dev/null 2>&1 || cli=imp
+  if podman exec imp-host "$cli" ls --help > /dev/null 2>&1; then
+    case "$1 ${2:-}" in
+      "info --human") set -- info ;;
+      "info ") set -- info --json ;;
+      "images list") set -- image ls --json ;;
+      "create "*) set -- new "${@:2}" ;;
+      "remove "*) set -- rm "${@:2}" ;;
+    esac
   fi
+  podman exec imp-host "$cli" "$@"
 }
 
 # public_container_ports [ENV_FILE]: the container port of each -p or
@@ -229,7 +237,7 @@ health() {
   trap 'host_cli remove '"$name"' >/dev/null 2>&1 || true' EXIT
   host_cli remove "$name" > /dev/null 2>&1 || true
   # uname needs little memory; the default would take 2 GiB of a small host
-  host_cli create "$name" --image ubuntu --memory 512m --human
+  host_cli create "$name" --image ubuntu --memory 512m > /dev/null
   host_cli exec "$name" -- uname -a
   host_cli remove "$name" > /dev/null
   trap - EXIT

@@ -10,7 +10,7 @@ need its output after the session ends or the imp cold boots. The examples use a
 - For the CLI, sign in to your impd with `impz login <impd_url>` and enter your token when prompted.
   Run `impz list` to check that you can see the imp. If you use several hosts, select one with
   `impz hosts use <host>` or pass `--host <host>` for a single command. Run `impz --help` to find
-  other commands. Commands print JSON. Add `--human` to read a table or a sentence instead.
+  other commands. Most commands print JSON. Add `--human` to read a table or a sentence instead.
 - For TypeScript, install `@impz/client` and create the client named `imp` as shown in the
   [package README](../../adapters/client/README.md). Call `await imp.checkServer()` to verify the
   connection and check API compatibility. If `compatible` is false, use a matching client release.
@@ -59,14 +59,17 @@ that accepts a memory fork can still refuse it if the host has memory forks disa
 | `254`  | Another terminal took over the session.                                 |
 | `255`  | Impz could not run or stay connected to the command.                    |
 
-These statuses hold for `exec`, `console` and `sessions attach`. Their stderr also carries the
-program's own errors, so impz writes its messages there as text that starts with `impz:`.
+These statuses also hold for `console` and `sessions attach`. All three share stderr with the
+program they run, so impz writes its own messages there as text that starts with `impz:`. Two errors
+come as the [JSON error](#json-output) with its own status: a wrong command line, and an impd that
+can't log the session you asked for with `--log`.
 
 ### JSON output
 
-Other commands print their answer as one line of JSON on stdout, and `{}` when there is nothing to
-report. `cp`, `proxy`, `mcp`, `completion` and `sessions read-log` print no JSON answer.
-`impz events` and `impz services logs` print one JSON object per line as each one arrives.
+A command prints its answer as one line of JSON on stdout, and `{}` when it has nothing to report.
+`events` and `services logs` print one JSON object per line as each one arrives. These commands
+print no JSON answer: `exec`, `console`, `sessions attach`, `sessions read-log`, `cp`, `proxy`,
+`mcp` and `completion`.
 
 Rely on field names and types only for the commands in the
 [CLI output schema](../../apps/cli/json-output-schema.json), such as `impz info`. They stay the same
@@ -74,27 +77,35 @@ within a major release. Expect all required fields, and ignore extra fields from
 Other output can change in any release.
 
 When a command fails, read the last line of stderr as JSON. Any lines before it are notices, which
-start with `impz:`. With `--human`, the last line is text too.
+start with `impz:`. With `--human`, the last line is text that starts with `impz:` as well.
 
 ```json
-{ "error": { "kind": "refused", "code": "NOT_FOUND", "message": "no imp named kiln" } }
+{ "error": { "kind": "refused", "code": "NOT_FOUND", "message": "imp kiln not found" } }
 ```
 
 Use the exit status, or `kind`, to decide what to do next. Check `code` when you handle one refusal
-apart from the others. `exec`, `console` and `sessions attach` use
-[their own statuses](#run-a-command-from-the-cli).
+apart from the others. Only a refusal has a `code`, and some add details in `error.data`.
 
-| Status | `kind`        | What to do                                                                    |
-| ------ | ------------- | ----------------------------------------------------------------------------- |
-| `0`    |               | Read the answer from stdout.                                                  |
-| `1`    | `refused`     | Change the request or the state it needs. The same call gets the same answer. |
-| `2`    | `usage`       | Fix the command line, or the file it sends, such as a Dockerfile.             |
-| `3`    | `unavailable` | Check the connection to impd, then try again.                                 |
-| `4`    | `bug`         | Report it. Impz or impd failed in a way neither expected.                     |
+| Status | `kind`        | What to do                                                        |
+| ------ | ------------- | ----------------------------------------------------------------- |
+| `0`    |               | Read the answer from stdout.                                      |
+| `1`    | `refused`     | Read the reason and fix it. Sending the same call again fails.    |
+| `2`    | `usage`       | Fix the command line, or the file you sent, such as a Dockerfile. |
+| `3`    | `unavailable` | Check that you can reach impd, then try again.                    |
+| `4`    | `bug`         | Report it. Impz or impd failed in a way neither expected.         |
 
-Two commands print an answer and fail as well. `impz list --all` exits with status 3 when a host
-doesn't answer, and names the host under `errors`. `impz create --public` exits with status 1 when
-it made the imp but could not expose it, and prints the imp.
+After status `3` on a command that changes something, check whether impd made the change before you
+send it again: the connection can drop after impd has started the work. If impz names an
+`operations wait` command on stderr, run that instead of a second `create`.
+
+These commands can print an answer on stdout and still fail. Read both streams.
+
+- `impz list --all` exits with status `3` when a host doesn't answer. It prints the imps of the
+  hosts that did, and names the others under `errors`.
+- `impz create --public` exits with status `1` when it made the imp but could not expose it. It
+  prints the imp, so fix the cause and run `impz expose`.
+- `impz secrets refresh` exits with status `1` when the secret still isn't ready, and prints it.
+- `impz bench` exits with status `1` when a result misses the limit you set, and prints the report.
 
 ## Stream a command
 

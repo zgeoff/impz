@@ -135,9 +135,23 @@ const listCommand = defineCommand({
   args: { name: nameArg },
   run: (ctx) =>
     runAction(ctx.extensions.impz, async (client) => {
-      const listed = await client.services.list({ name: ctx.values.name });
+      const impz = ctx.extensions.impz;
+      const name = ctx.values.name;
 
-      ctx.extensions.impz.print(listed, formatServiceList);
+      const listed = await client.services.list({ name });
+
+      // a table can't show that its states are as old as the sleep
+      if (impz.isHuman && listed.recorded) {
+        const imp = await client.imps.get({ name });
+
+        if (imp.state === 'sleeping') {
+          impz.io.printError(
+            `impz: ${name} is sleeping: its services as they were when it went to sleep`,
+          );
+        }
+      }
+
+      impz.print(listed, formatServiceList);
     }),
 });
 

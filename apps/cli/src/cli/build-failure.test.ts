@@ -57,8 +57,37 @@ test.each<[string, unknown, Failure]>([
   ],
   [
     'a declared refusal with data',
-    new ORPCError('LEASED', { message: 'dev is leased', data: { holder: 'ci' } }),
+    Object.assign(new ORPCError('LEASED', { message: 'dev is leased', data: { holder: 'ci' } }), {
+      defined: true,
+    }),
     { kind: 'refused', code: 'LEASED', message: 'dev is leased', data: { holder: 'ci' } },
+  ],
+  [
+    'an undeclared refusal, without its data',
+    new ORPCError('FORBIDDEN', { message: 'denied', data: { trace: 'x' } }),
+    { kind: 'refused', code: 'FORBIDDEN', message: 'denied' },
+  ],
+  [
+    'a declared refusal of an impd that is stopping',
+    Object.assign(new ORPCError('SERVICE_UNAVAILABLE', { message: 'impd is stopping' }), {
+      defined: true,
+    }),
+    { kind: 'unavailable', message: 'impd is stopping' },
+  ],
+  [
+    'an operation that impd failed inside',
+    new OperationError(
+      buildMockOperation({
+        state: 'failed',
+        error: { code: 'INTERNAL_SERVER_ERROR', message: 'the boot broke' },
+      }),
+    ),
+    { kind: 'bug', message: 'the boot broke' },
+  ],
+  [
+    'a message of impd that the CLI cannot read',
+    new ExecError('BAD_MESSAGE', 'impd sent a message the client does not know'),
+    { kind: 'bug', message: 'impd sent a message the client does not know' },
   ],
   [
     'an undeclared error with a code for no answer',

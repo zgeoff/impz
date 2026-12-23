@@ -16,6 +16,7 @@ import { openBunWebSocket } from '../exec/open-bun-web-socket';
 import { buildTarArgs } from './build-tar-args';
 import { createCopyProgress } from './copy-progress';
 import type { CopyProgress, ProgressOutput } from './copy-progress';
+import { createGuestStderr } from './create-guest-stderr';
 import { parseCpArgs } from './parse-cp-args';
 import type { CpPlan } from './parse-cp-args';
 
@@ -60,6 +61,8 @@ async function runUpload(
 
   progress.setTotal(countFileBytes(entries));
 
+  const stderr = createGuestStderr(writeStderr);
+
   const exec = await openToolExec({
     baseUrl: config.url,
     token: config.token,
@@ -68,7 +71,7 @@ async function runUpload(
     tool: 'tar',
     args: buildTarArgs({ op: 'extract', path: plan.guestPath, owner }),
     onStdout: () => Promise.resolve(),
-    onStderr: writeGuestStderr,
+    onStderr: stderr.write,
   });
 
   try {
@@ -85,10 +88,11 @@ async function runUpload(
     }
   } finally {
     exec.close();
+    stderr.end();
   }
 }
 
-function writeGuestStderr(data: Uint8Array): void {
+function writeStderr(data: Uint8Array): void {
   process.stderr.write(data);
 }
 
@@ -98,6 +102,7 @@ function writeWarning(text: string): void {
 
 async function runDownload(config: CliConfig, plan: CpPlan, progress: CopyProgress): Promise<void> {
   const extractor = createLocalExtractor(plan.localPath, progress, writeWarning, TAR_TOTAL_RECORD);
+  const stderr = createGuestStderr(writeStderr);
 
   const exec = await openToolExec({
     baseUrl: config.url,
@@ -107,7 +112,7 @@ async function runDownload(config: CliConfig, plan: CpPlan, progress: CopyProgre
     tool: 'tar',
     args: buildTarArgs({ op: 'create', path: plan.guestPath }),
     onStdout: extractor.write,
-    onStderr: writeGuestStderr,
+    onStderr: stderr.write,
   });
 
   try {
@@ -133,5 +138,6 @@ async function runDownload(config: CliConfig, plan: CpPlan, progress: CopyProgre
     }
   } finally {
     exec.close();
+    stderr.end();
   }
 }

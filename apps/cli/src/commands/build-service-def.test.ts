@@ -436,6 +436,35 @@ test('#servicesCommand says when a sleeping imp’s last sleep recorded no list'
   });
 });
 
+test('#servicesCommand says that a sleeping imp’s table is from when it went to sleep', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  ctx.fake.agent.version = '0.10.0';
+
+  const imp = await createReadyImp(ctx.client, { name: 'box' });
+
+  const vsockPath = buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket;
+
+  await startStubServiceAgent(vsockPath, { knowsServices: true, stack: ctx.stack });
+  await sendServicesAdd(dialStubAgent(vsockPath), { name: 'web', argv: ['httpd', '-f'] }, false);
+
+  await ctx.client.imps.sleep({ name: 'box' });
+
+  const result = await runCLIInProcess({
+    args: ['services', 'list', 'box', '--human'],
+    env: { IMP_URL: ctx.url, IMP_TOKEN: ctx.rootToken },
+  });
+
+  expect(result).toStrictEqual({
+    stdout:
+      'NAME  STATE    PID  RESTARTS  LAST EXIT  COMMAND\nweb   running  40   0         -          httpd -f\n',
+    stderr: 'impz: box is sleeping: its services as they were when it went to sleep\n',
+    code: 0,
+  });
+});
+
 test('#servicesCommand lists a running imp’s services as a table for --human', async () => {
   const ctx = await setupTest();
 

@@ -1,8 +1,6 @@
-import { EGRESS_MODE_TRAITS } from '@impz/api';
 import type { ForkResult } from '@impz/api';
 import { CONSOLE_SHELL, EXEC_REQUIREMENTS, requireFeatures } from '@impz/client';
 import type { ExecRequirement } from '@impz/client';
-import invariant from 'tiny-invariant';
 import { detachKeyArg, nameArg, operandsArg, requireSessionName } from '../args/name-arg';
 import { labelArg, projectArg, readPlacementArgs } from '../args/read-placement-args';
 import { requirePlacementFeature } from '../args/require-placement-feature';
@@ -18,11 +16,9 @@ import { DEFAULT_SESSION, parseDetachKey } from '../exec/parse-detach-key';
 import { listSavedTargets, runOnHosts } from '../hosts/run-on-hosts';
 import { formatHostImps } from '../output/format-host-imps';
 import { formatImp } from '../output/format-imp';
-import { formatImpInfo } from '../output/format-imp-info';
 import { formatImps } from '../output/format-imps';
-import { printTrustWarnings } from '../output/print-trust-warnings';
 import { parseDuration } from '../parse/parse-duration';
-import { formatPolicy, parsePolicy } from '../parse/parse-policy';
+import { formatPolicy } from '../parse/parse-policy';
 import { readTermEnv } from '../sessions/read-term-env';
 
 export const listCommand = defineCommand({
@@ -89,18 +85,6 @@ async function listAllImps(
     throw new UnavailableError(reasons.join('; '));
   }
 }
-
-export const getCommand = defineCommand({
-  name: 'get',
-  description: 'Show one imp with its container',
-  args: { name: nameArg },
-  run: (ctx) =>
-    runAction(ctx.extensions.impz, async (client) => {
-      const imp = await client.imps.get({ name: ctx.values.name });
-
-      ctx.extensions.impz.print(imp, formatImpInfo);
-    }),
-});
 
 export const startCommand = defineCommand({
   name: 'start',
@@ -222,35 +206,6 @@ export const policyCommand = defineCommand({
       const policy = await client.imps.policy({ name: ctx.values.name });
 
       ctx.extensions.impz.print(policy, formatPolicy);
-    }),
-});
-
-export const setPolicyCommand = defineCommand({
-  name: 'set-policy',
-  description: "Set an imp's egress policy: open, public, box with --allow, or none",
-  args: {
-    name: nameArg,
-    mode: { type: 'positional', description: 'open, public, box or none', required: true },
-    allow: {
-      type: 'string',
-      description: 'what a box may reach: hosts, *.domains, IP addresses or CIDRs, comma-separated',
-    },
-  },
-  run: (ctx) =>
-    runAction(ctx.extensions.impz, async (client) => {
-      const policy = parsePolicy(ctx.values.mode, ctx.values.allow);
-
-      invariant(policy !== undefined, 'a mode gives a policy');
-
-      if (EGRESS_MODE_TRAITS[policy.mode].isPublic) {
-        await requireFeatures(client, { publicEgress: 'refuse the public egress policy' });
-      }
-
-      const current = await client.imps.setPolicy({ name: ctx.values.name, policy });
-
-      ctx.extensions.impz.print(current, formatPolicy);
-
-      await printTrustWarnings(client, ctx.extensions.impz.io, ctx.values.name);
     }),
 });
 
