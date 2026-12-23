@@ -48,7 +48,7 @@ import { createSwapActivity } from '../vm/memory/swap-activity';
 import { createVmRuntime } from '../vm/runtime/create-vm-runtime';
 import { readLegacyVmPids } from '../vm/runtime/read-legacy-vm-pids';
 import type { WakeDependencies } from '../vm/runtime/types';
-import type { MemoryHotplug, VmRuntime } from '../vm/runtime/vm-runtime';
+import type { VmRuntime } from '../vm/runtime/vm-runtime';
 import { readHostIdentity, readVmIdentity, writeVmIdentity } from '../vm/sleep/vm-identity';
 import type { HostIdentity } from '../vm/sleep/vm-identity';
 import { createArtifactOperation } from '../vm/storage/artifacts/create-artifact-operation';
@@ -66,6 +66,7 @@ import type { ImpdStorage } from './create-impd-storage';
 import { createPeerRepositoryLink } from './create-peer-repository-link';
 import type { PeerRepositoryLink } from './create-peer-repository-link';
 import type { ImpdDeps } from './impd-deps';
+import { NO_HOTPLUG } from './no-hotplug';
 import { createImpdOperations } from './register-reconcilers';
 import { resolveImpBoundaries } from './resolve-imp-boundaries';
 
@@ -83,11 +84,6 @@ export interface GovernedParts {
   // wakes the seal reconciler, which starts after the imps are built
   readonly triggerSeal: () => void;
 }
-
-const NO_HOTPLUG: MemoryHotplug = {
-  readGuestMemory: () => Promise.reject(new Error('this VM runtime has no memory hotplug')),
-  requestPluggedMib: () => Promise.reject(new Error('this VM runtime has no memory hotplug')),
-};
 
 export interface GovernedImps {
   readonly imps: Imps;
