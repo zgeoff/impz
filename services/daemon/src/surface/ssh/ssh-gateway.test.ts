@@ -1331,8 +1331,6 @@ test('it leaves the size of a pty with no size to the agent', async () => {
   expect(run.request.rows).toBeUndefined();
 });
 
-// ssh2's client fails the exec on a refused env request, so a refused name is
-// tested end to end, where OpenSSH ignores the refusal as it should.
 test('it passes LANG and LC_* to the program’s env, and nothing else of the client’s', async () => {
   const ctx = await setupTest();
 
