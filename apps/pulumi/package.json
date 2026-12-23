@@ -1,6 +1,6 @@
 {
   "name": "@impz/pulumi",
-  "version": "9.0.0-rc.7",
+  "version": "9.0.0-rc.8",
   "description": "A Pulumi provider for impd's tokens, secrets, grants, networks, images and templates",
   "license": "MIT",
   "repository": {

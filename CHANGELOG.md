@@ -1,5 +1,20 @@
 # Changelog
 
+## [9.0.0-rc.8](https://github.com/zgeoff/impz/compare/v9.0.0-rc.7...v9.0.0-rc.8) (2026-12-23)
+
+
+### Features
+
+* **testing:** dial servers and forward sockets in tests ([#1542](https://github.com/zgeoff/impz/issues/1542)) ([c4f2798](https://github.com/zgeoff/impz/commit/c4f279831b1ad3f59d73ce33186c1c4287f60aef))
+
+
+### Bug Fixes
+
+* **daemon:** boot cold after a restore from an older database ([#1553](https://github.com/zgeoff/impz/issues/1553)) ([a72fefd](https://github.com/zgeoff/impz/commit/a72fefd96789b2414e1a03411879c77146d17c13))
+* **daemon:** pull the seed image and frontend from mirror.gcr.io ([bf1ee70](https://github.com/zgeoff/impz/commit/bf1ee70aa17519fa24333bcb6b2dc32d70b32753))
+* **e2e-harness:** stop the connect probe reading as arithmetic ([7101c34](https://github.com/zgeoff/impz/commit/7101c34dcfc19855474bbf6ae22edd11a3013ee1))
+* **install:** match the cli to the host release ([#1551](https://github.com/zgeoff/impz/issues/1551)) ([848d055](https://github.com/zgeoff/impz/commit/848d0553e64865c1a6447e73bfc47ad059ba13a1))
+
 ## [9.0.0-rc.7](https://github.com/zgeoff/impz/compare/v9.0.0-rc.6...v9.0.0-rc.7) (2026-12-23)
 
 ### Features
