@@ -12,6 +12,7 @@ scripts:
   - lint:full
   - lint:docs
   - lint:images
+  - lint:renovate-mirrors
   - lint:formula
   - lint:shell-extensionless
   - verify:lint

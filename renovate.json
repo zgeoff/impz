@@ -31,6 +31,24 @@
       "overridePackageName": "docker/dockerfile"
     },
     {
+      "description": "Look up the e2e fixtures' Alpine on Docker Hub, for the same release date. scripts/ci/check-renovate-mirrors.ts fails a mirror.gcr.io image with no such rule.",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["mirror.gcr.io/library/alpine"],
+      "overridePackageName": "alpine"
+    },
+    {
+      "description": "Look up the e2e fixtures' Go on Docker Hub, for the same release date.",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["mirror.gcr.io/library/golang"],
+      "overridePackageName": "golang"
+    },
+    {
+      "description": "Look up the e2e fixtures' BusyBox on Docker Hub, for the same release date.",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["mirror.gcr.io/library/busybox"],
+      "overridePackageName": "busybox"
+    },
+    {
       "description": "Hold the kernel-builder stage of host/Dockerfile on Ubuntu 22.04. Its gcc 11 is the compiler kernel/config-base records, its apt sources name jammy, and a new compiler changes the guest kernel's bytes.",
       "matchFileNames": ["host/Dockerfile"],
       "matchDepNames": ["ubuntu"],
