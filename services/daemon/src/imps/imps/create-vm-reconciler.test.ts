@@ -1935,7 +1935,7 @@ test('it boots an imp cold when a restored database puts it back to sleep on mem
 
   await ctx.createTestImage('ubuntu');
 
-  const created = await ctx.client.imps.create({ name: 'dev' });
+  const created = await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.client.imps.sleep({ name: 'dev' });
   await ctx.client.imps.wake({ name: 'dev' });
@@ -1966,7 +1966,7 @@ test('it adopts the running VM of an imp that a restored database puts back to s
 
   await ctx.createTestImage('ubuntu');
 
-  const created = await ctx.client.imps.create({ name: 'dev' });
+  const created = await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.client.imps.sleep({ name: 'dev' });
   await ctx.client.imps.wake({ name: 'dev' });
@@ -1991,7 +1991,7 @@ test('it marks the memory of a paused VM that it adopts after a cut wake took th
 
   await ctx.createTestImage('ubuntu');
 
-  const created = await ctx.client.imps.create({ name: 'dev' });
+  const created = await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.client.imps.sleep({ name: 'dev' });
 
@@ -2013,7 +2013,7 @@ test('it boots an imp cold when a restored database puts it back to sleep on mem
 
   await ctx.createTestImage('ubuntu');
 
-  const created = await ctx.client.imps.create({ name: 'dev' });
+  const created = await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.client.imps.sleep({ name: 'dev' });
 
@@ -2039,7 +2039,7 @@ test('it boots an imp cold when a restored database names used memory and a VM t
 
   await ctx.createTestImage('ubuntu');
 
-  const created = await ctx.client.imps.create({ name: 'dev' });
+  const created = await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.client.imps.sleep({ name: 'dev' });
 
@@ -2066,7 +2066,7 @@ test('it boots an imp cold when admission refuses its paused VM and a guest has 
 
   await ctx.createTestImage('ubuntu');
 
-  const created = await ctx.client.imps.create({ name: 'dev', memoryMib: 512 });
+  const created = await createReadyImp(ctx.client, { name: 'dev', memoryMib: 512 });
 
   const paths = buildTestVmPaths(ctx.dataDir, created.id);
 
@@ -2094,7 +2094,7 @@ test('it keeps an imp asleep on memory that a refused wake put back', async () =
 
   await ctx.createTestImage('ubuntu');
 
-  const created = await ctx.client.imps.create({ name: 'dev' });
+  const created = await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.client.imps.sleep({ name: 'dev' });
 
