@@ -6,27 +6,9 @@
     "lib": ["ES2024", "ESNext.TypedArrays"],
     "types": ["bun", "@zgeoff/bun-test-extended"]
   },
-  "include": [
-    "apps/*/src/**/*.ts",
-    "services/*/src/**/*.ts",
-    "libs/*/src/**/*.ts",
-    "adapters/*/src/**/*.ts",
-    "testing/*/src/**/*.ts",
-    "adapters/client/smoke/*.ts",
-    "testing/testing/smoke/*.ts",
-    "testing/testing/declarations/*.d.ts",
-    "services/daemon/e2e/**/*.ts",
-    "apps/pulumi/e2e/**/*.ts",
-    "scripts/**/*.ts",
-    "deploy/**/*.ts",
-    "images/**/*.ts",
-    "host/**/*.ts",
-    "kernel/**/*.ts",
-    "*.test.ts",
-    "rig.config.ts",
-    // a wildcard skips a dot-named file
-    ".oxfmtrc.test.ts"
-  ],
-  // a browser app with its own tsconfig (DOM, JSX)
-  "exclude": ["node_modules", "tmp", "apps/dashboard"]
+  // a wildcard skips a dot-named folder or file
+  "include": ["**/*", ".claude/hooks/*.ts", ".oxfmtrc.test.ts"],
+  // tsconfig.web.json checks the dashboard, which is browser code; the Pulumi SDK is generated and
+  // fails the strict options
+  "exclude": ["**/dist", "tmp", "apps/dashboard", "apps/pulumi/sdk"]
 }
