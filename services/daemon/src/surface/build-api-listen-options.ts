@@ -11,7 +11,6 @@ const API_IDLE_TIMEOUT_S = 30;
 
 export function buildApiListenOptions(
   config: Readonly<Pick<SurfaceConfig, 'apiPort' | 'buildContextMaxBytes'>>,
-  idleTimeout: number = API_IDLE_TIMEOUT_S,
   hostname?: string,
 ) {
   return {
@@ -20,7 +19,7 @@ export function buildApiListenOptions(
       config.buildContextMaxBytes + BODY_SLACK_BYTES,
       MAX_PEER_BODY_BYTES,
     ),
-    idleTimeout,
+    idleTimeout: API_IDLE_TIMEOUT_S,
     ...(hostname !== undefined && { hostname }),
   };
 }

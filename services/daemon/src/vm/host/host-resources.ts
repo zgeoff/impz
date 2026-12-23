@@ -24,8 +24,8 @@ export interface HugePageReaders {
   readonly readMappedMib: (handle: VmHandle) => Promise<number | null>;
 }
 
-// The hard limit on the pool pages one VM can take; null lifts it. False where the host refused the
-// limit, as it does one under what the VM holds.
+// The limit on the pool pages charged to one VM's cgroup; null lifts it. Root in a guest can get past
+// it. False where the host refused the limit, as it does one under what the VM holds.
 export interface PoolCap {
   readonly setMib: (impId: string, mib: number | null) => boolean;
 

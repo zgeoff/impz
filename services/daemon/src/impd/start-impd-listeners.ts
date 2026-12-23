@@ -57,10 +57,7 @@ export async function startImpdListeners(
     // the stop removes it, so a stopped impd leaves nothing reachable
     const exitListeners = new Set(process.listeners('beforeExit'));
 
-    const listening = parts.api.app.listen(
-      buildApiListenOptions(config, deps.apiIdleTimeoutS, deps.apiHostname),
-    );
-
+    const listening = parts.api.app.listen(buildApiListenOptions(config, deps.apiHostname));
     const added = process.listeners('beforeExit').filter((item) => !exitListeners.has(item));
 
     getImpdLogger('api').info('api on :{port}, data in {dataDir}', {
