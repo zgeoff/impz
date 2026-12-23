@@ -1054,41 +1054,27 @@ test('#startResolverServer closes at once the 17th TCP client of a slot without 
   expect(outcomes.filter((outcome) => outcome === 'closed')).toHaveLength(1);
 });
 
-// Bun checks socket deadlines on a sweep of about four seconds, so a 1 s
-// idleS closes the client after four to eight
-test('#startResolverServer closes a TCP client idle past idleS', async () => {
-  const ports = claimFreePorts(2);
+test('#startResolverServer closes each TCP client idleS after it connects, even one that sent a query', async () => {
+  const clock = createFakeClock();
 
   const egress = createStubEgressService({
     subnet: '127.0.0.0/16',
     verdicts: { 0: { 'github.com': 'answer' } },
   });
 
-  const short = await startResolverServer(
-    ports.take(),
+  const server = await startResolverServer(
+    claimFreePorts(1).take(),
     createStubGuestNetwork({ subnet: '127.0.0.0/16' }).attribution,
     createQueryHandler(egress.deps),
-    { now: Date.now, limits: { idleS: 1, maxPerSlot: 2 } },
+    { now: clock.now, limits: { idleS: 10, maxPerSlot: 2 }, startTimer: clock.schedule },
   );
 
   onTestFinished(() => {
-    short.stop();
-  });
-
-  const long = await startResolverServer(
-    ports.take(),
-    createStubGuestNetwork({ subnet: '127.0.0.0/16' }).attribution,
-    createQueryHandler(egress.deps),
-    { now: Date.now, limits: { idleS: 60, maxPerSlot: 2 } },
-  );
-
-  onTestFinished(() => {
-    long.stop();
+    server.stop();
   });
 
   const closed = Promise.withResolvers<void>();
-  const connected = Promise.withResolvers<void>();
-  const idle = connect({ host: '127.0.0.1', port: short.port, localAddress: '127.0.0.2' });
+  const idle = connect({ host: '127.0.0.1', port: server.port, localAddress: '127.0.0.2' });
 
   onTestFinished(() => {
     idle.destroy();
@@ -1100,16 +1086,30 @@ test('#startResolverServer closes a TCP client idle past idleS', async () => {
     closed.resolve();
   });
 
-  const control = connect(
-    { host: '127.0.0.1', port: long.port, localAddress: '127.0.0.2' },
-    connected.resolve,
-  );
-
-  onTestFinished(() => {
-    control.destroy();
+  await waitFor(() => {
+    expect(clock.countPending()).toBe(1);
   });
 
-  await connected.promise;
+  clock.advance(1);
+
+  const later = connect({ host: '127.0.0.1', port: server.port, localAddress: '127.0.0.2' });
+
+  onTestFinished(() => {
+    later.destroy();
+  });
+
+  const laterClosed = Promise.withResolvers<void>();
+
+  later.once('close', () => {
+    laterClosed.resolve();
+  });
+
+  await waitFor(() => {
+    expect(clock.countPending()).toBe(2);
+  });
+
+  clock.advance(9999);
+
   await closed.promise;
 
   const query = buildMockDnsQuery({ name: 'github.com', type: 'A', id: 7 });
@@ -1119,16 +1119,53 @@ test('#startResolverServer closes a TCP client idle past idleS', async () => {
   framed.writeUInt16BE(query.byteLength, 0);
   framed.set(query, 2);
 
-  control.once('data', (chunk: Buffer) => {
+  later.once('data', (chunk: Buffer) => {
     reply.resolve(chunk);
   });
 
-  control.write(framed);
+  later.write(framed);
 
   const answered = await reply.promise;
 
+  clock.advance(1);
+
+  await expect(laterClosed.promise).toResolve();
+
+  expect(clock.delays).toStrictEqual([10_000, 10_000]);
   expect(idle.destroyed).toBeTrue();
-  expect(dnsPacket.decode(answered.subarray(2))).toMatchObject({ id: 7, rcode: 'NOERROR' });
+  expect(answered.subarray(2)).toStrictEqual(Buffer.from(buildMockDnsReply(query)));
+});
+
+test('#startResolverServer stops the idle timer of a TCP client that leaves', async () => {
+  const clock = createFakeClock();
+  const egress = createStubEgressService({ subnet: '127.0.0.0/16', verdicts: {} });
+
+  const server = await startResolverServer(
+    claimFreePorts(1).take(),
+    createStubGuestNetwork({ subnet: '127.0.0.0/16' }).attribution,
+    createQueryHandler(egress.deps),
+    { now: clock.now, startTimer: clock.schedule },
+  );
+
+  onTestFinished(() => {
+    server.stop();
+  });
+
+  const client = connect({ host: '127.0.0.1', port: server.port, localAddress: '127.0.0.2' });
+
+  onTestFinished(() => {
+    client.destroy();
+  });
+
+  await waitFor(() => {
+    expect(clock.countPending()).toBe(1);
+  });
+
+  client.destroy();
+
+  await waitFor(() => {
+    expect(clock.countPending()).toBe(0);
+  });
 });
 
 test('#startResolverServer stays up when a guest goes before its reply, and logs the ICMP error', async () => {
