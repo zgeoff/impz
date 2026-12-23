@@ -83,7 +83,7 @@ test('it installs the latest release after checking its checksum and provenance'
   expect(gh.readCalls()).toStrictEqual([
     'auth token --hostname github.com',
     expect.stringMatching(
-      /^attestation verify \S+\/impz-linux-x64 -R zgeoff\/impz --signer-workflow zgeoff\/tools\/\.github\/workflows\/release-assets\.yml$/u,
+      /^attestation verify \S+\/impz-linux-x64 -R zgeoff\/impz --signer-repo zgeoff\/impz --source-ref refs\/heads\/main$/u,
     ),
   ]);
 
@@ -143,7 +143,7 @@ test('it installs the latest release when a mirror redirects to its /tag/ page',
   expect(gh.readCalls()).toStrictEqual([
     'auth token --hostname github.com',
     expect.stringMatching(
-      /^attestation verify \S+\/impz-linux-x64 -R zgeoff\/impz --signer-workflow zgeoff\/tools\/\.github\/workflows\/release-assets\.yml$/u,
+      /^attestation verify \S+\/impz-linux-x64 -R zgeoff\/impz --signer-repo zgeoff\/impz --source-ref refs\/heads\/main$/u,
     ),
   ]);
 
@@ -190,6 +190,43 @@ test('it installs the release IMP_INSTALL_VERSION names without asking for the l
   expect(releases.requests).toStrictEqual([
     '/download/v1.0.0/SHA256SUMS',
     '/download/v1.0.0/impz-linux-x64',
+  ]);
+});
+
+test('it checks a release from 9.0.0 on against the shared release workflow', async () => {
+  const ctx = setupTest();
+  const binary = '#!/bin/sh\necho 9.0.0-rc.1\n';
+
+  const releases = startStubGithubReleases({
+    latest: 'v1.2.3',
+    assets: {
+      'v9.0.0-rc.1/impz-linux-x64': binary,
+      'v9.0.0-rc.1/SHA256SUMS': `${new Bun.CryptoHasher('sha256').update(binary).digest('hex')}  impz-linux-x64\n`,
+    },
+  });
+
+  createStubUname({ bin: ctx.bin, system: 'Linux', machine: 'x86_64' });
+
+  const gh = createStubGhAttestation({ bin: ctx.bin, loggedIn: true, verifies: true });
+
+  const result = await $`sh ${join(import.meta.dir, 'install.sh')}`
+    .env({
+      PATH: `${ctx.bin}:${process.env['PATH'] ?? ''}`,
+      HOME: ctx.directoryPath,
+      IMP_RELEASES_URL: releases.url,
+      IMP_INSTALL_DIR: join(ctx.directoryPath, 'install'),
+      IMP_INSTALL_VERSION: '9.0.0-rc.1',
+    })
+    .nothrow()
+    .quiet();
+
+  expect(result.exitCode).toBe(0);
+
+  expect(gh.readCalls()).toStrictEqual([
+    'auth token --hostname github.com',
+    expect.stringMatching(
+      /^attestation verify \S+\/impz-linux-x64 -R zgeoff\/impz --signer-workflow zgeoff\/tools\/\.github\/workflows\/release-assets\.yml$/u,
+    ),
   ]);
 });
 
@@ -471,7 +508,7 @@ test('it installs a release from before the rename as imp, with provenance from 
   expect(gh.readCalls()).toStrictEqual([
     'auth token --hostname github.com',
     expect.stringMatching(
-      /^attestation verify \S+\/imp-linux-x64 -R zgeoff\/imp --signer-workflow zgeoff\/tools\/\.github\/workflows\/release-assets\.yml$/u,
+      /^attestation verify \S+\/imp-linux-x64 -R zgeoff\/imp --signer-repo zgeoff\/imp --source-ref refs\/heads\/main$/u,
     ),
   ]);
 

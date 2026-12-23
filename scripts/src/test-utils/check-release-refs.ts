@@ -1,8 +1,12 @@
 const RELEASE_REF =
-  /ghcr\.io\/zgeoff\/imp-host:(?<tag>[\w.\-]+)|zgeoff\/impz\/v(?<source>[\w.\-]+)\//gv;
+  /ghcr\.io\/zgeoff\/imp-host:(?<tag>[\w.\-]+)|zgeoff\/impz\/v(?<source>[\w.\-]+)\/|IMP_INSTALL_VERSION=v?(?<cli>\d[\w.\-]*)/gv;
 
 // A deploy file fetched from main runs main's code, so its URL carries no release.
 const MAIN_URL = 'raw.githubusercontent.com/zgeoff/impz/main/deploy/';
+
+// install.sh from main installs the latest full release unless the command pins one.
+const INSTALL_URL = 'raw.githubusercontent.com/zgeoff/impz/main/install.sh';
+const INSTALL_PIN = /IMP_INSTALL_VERSION=v?\d/v;
 
 // release-please's version pattern, less its pre-release and build parts.
 const VERSION = /\d+\.\d+\.\d+/v;
@@ -46,7 +50,7 @@ export function checkReleaseRefs(file: string, text: string, version: string): R
     const refs = [...line.matchAll(RELEASE_REF)];
 
     for (const match of refs) {
-      const tag = match.groups?.['tag'] ?? match.groups?.['source'] ?? '';
+      const tag = match.groups?.['tag'] ?? match.groups?.['source'] ?? match.groups?.['cli'] ?? '';
 
       if (tag === version && marked) {
         defaults += 1;
@@ -59,6 +63,10 @@ export function checkReleaseRefs(file: string, text: string, version: string): R
 
     if (line.includes(MAIN_URL)) {
       problems.push(`${where}: fetches from main, not this release`);
+    }
+
+    if (line.includes(INSTALL_URL) && !INSTALL_PIN.test(line)) {
+      problems.push(`${where}: installs the latest CLI, not this release`);
     }
 
     const first = marked ? VERSION.exec(line) : null;
