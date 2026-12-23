@@ -3,7 +3,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createImpClient } from '@impz/client';
-import { generateEd25519Key, listApiCalls, startStubImpdRelease } from '@impz/daemon/test-utils';
+import { generateEd25519Key, startStubImpdRelease } from '@impz/daemon/test-utils';
 import { openSshChannel } from '@impz/daemon/test-utils/surface/open-ssh-channel';
 import { openSshClient } from '@impz/daemon/test-utils/surface/open-ssh-client';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
@@ -594,13 +594,19 @@ test('it lets a limited exec token run in its imp and touch no other, and nothin
   expect(after).toStrictEqual({ code: 1, stdout: '', stderr: expect.toInclude('unauthorized') });
 
   await waitFor(async () => {
-    const calls = await listApiCalls(ctx.db, null, 50, null);
-
-    expect(calls.find((call) => call.procedure === 'imps.stop')).toMatchObject({
-      actor: 'token',
-      actorName: 'runner',
-      outcome: 'NOT_FOUND',
+    const audited = await runCLIInProcess({
+      args: ['audit', '--kind', 'api', 'other', '--json'],
+      env: root,
     });
+
+    expect(JSON.parse(audited.stdout)).toContainEqual(
+      expect.objectContaining({
+        procedure: 'imps.stop',
+        actor: 'token',
+        actorName: 'runner',
+        outcome: 'NOT_FOUND',
+      }),
+    );
   });
 });
 
@@ -652,11 +658,13 @@ test('it lists the ssh key of a token, names the token in the audit of its login
   );
 
   await waitFor(async () => {
-    const calls = await listApiCalls(ctx.db, null, 50, null);
-
-    expect(calls.find((call) => call.actorName === 'laptop')).toMatchObject({
-      actor: 'ssh',
-      outcome: 'ok',
+    const audited = await runCLIInProcess({
+      args: ['audit', '--kind', 'api', 'dev-a', '--json'],
+      env,
     });
+
+    expect(JSON.parse(audited.stdout)).toContainEqual(
+      expect.objectContaining({ actor: 'ssh', actorName: 'laptop', outcome: 'ok' }),
+    );
   });
 });

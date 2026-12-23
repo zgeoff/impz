@@ -1,8 +1,10 @@
 import { expect, mock, onTestFinished, test } from 'bun:test';
+import { once } from 'node:events';
 import { PassThrough } from 'node:stream';
 import { TUNNEL_CLOSE_LOST } from '@impz/api';
 import { openForwardTunnel } from '@impz/client';
 import type { ForwardTunnelEnd } from '@impz/client';
+import { waitFor } from '@zgeoff/testing';
 import { startTestImpd } from '../start-test-impd';
 import { TEST_TOKEN } from '../test-token';
 import type { TestDialHandler } from '../types';
@@ -40,7 +42,7 @@ async function setupTest() {
     return ended.promise;
   };
 
-  return { guest, sendByte };
+  return { impd, guest, sendByte };
 }
 
 test('it tells the handler which imp and port the client dials', async () => {
@@ -88,6 +90,53 @@ test('it loses the connection when the server goes before its output ends', asyn
   const end = await ctx.sendByte(5432);
 
   expect(end).toStrictEqual({ kind: 'closed', code: TUNNEL_CLOSE_LOST });
+});
+
+test('it loses the connection when the handler gives a server that has gone', async () => {
+  const ctx = await setupTest();
+
+  ctx.guest.dial = async () => {
+    const server = new PassThrough();
+
+    server.destroy();
+
+    await once(server, 'close');
+
+    return server;
+  };
+
+  const end = await ctx.sendByte(5432);
+
+  expect(end).toStrictEqual({ kind: 'closed', code: TUNNEL_CLOSE_LOST });
+});
+
+test('it destroys a server that the handler gives after the imp has gone to sleep', async () => {
+  const ctx = await setupTest();
+
+  const dialed = Promise.withResolvers<null>();
+  const answered = Promise.withResolvers<PassThrough>();
+
+  ctx.guest.dial = () => {
+    dialed.resolve(null);
+
+    return answered.promise;
+  };
+
+  const ending = ctx.sendByte(5432);
+
+  await dialed.promise;
+
+  await ctx.impd.client.imps.sleep({ name: 'box' });
+
+  await ending;
+
+  const server = new PassThrough();
+
+  answered.resolve(server);
+
+  await waitFor(() => {
+    expect(server.destroyed).toBeTrue();
+  });
 });
 
 test('it refuses a dial and says to pass guest.dial when the test gave no handler', async () => {

@@ -116,7 +116,12 @@ export const SUITES: readonly Suite[] = [
   { name: 'ssh', prefix: 'e2e-ssh-', images: ['e2e-tiny'] },
   { name: 'ssh-wake', prefix: 'e2e-sshw-', images: ['e2e-tiny'] },
   { name: 'ssh-agent', prefix: 'e2e-ssha-', images: ['e2e-git'] },
-  { name: 'reverse', prefix: 'e2e-rev-', images: ['e2e-git'] },
+  {
+    name: 'reverse',
+    prefix: 'e2e-rev-',
+    images: ['e2e-git'],
+    journeys: ['reverse', 'forward-contract'],
+  },
   {
     name: 'proxy',
     prefix: 'e2e-px-',

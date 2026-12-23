@@ -43,7 +43,17 @@ export function startGuestDial(options: Readonly<GuestDialOptions>): {
   const startRelay = (server: Duplex): void => {
     state.server = server;
 
-    socket.write(encodeMessageFrame(FRAME_TYPES.response, OKSchema, { ok: true }));
+    const accepted = encodeMessageFrame(FRAME_TYPES.response, OKSchema, { ok: true });
+
+    if (server.destroyed) {
+      socket.write(accepted, () => {
+        socket.destroy();
+      });
+
+      return;
+    }
+
+    socket.write(accepted);
 
     server.on('data', (chunk: Uint8Array) => {
       socket.write(encodeFrame(FRAME_TYPES.stdout, chunk));
@@ -95,7 +105,12 @@ export function startGuestDial(options: Readonly<GuestDialOptions>): {
     try {
       const server = await openServer();
 
-      startRelay(server);
+      // the connection can end while the handler works, and its close event is then in the past
+      if (socket.destroyed) {
+        server.destroy();
+      } else {
+        startRelay(server);
+      }
     } catch (error) {
       refuse(error);
     }

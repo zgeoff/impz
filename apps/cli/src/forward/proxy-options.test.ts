@@ -866,23 +866,29 @@ test('#startProxy says that a sleep lost the connection, and wakes the imp for t
   expect(imp.state).toBe('running');
 });
 
-test('#runProxy exits 1 with the guest’s reason when it refuses a reverse forward', async () => {
-  const ctx = await setupTest();
+test.each([
+  ['80:9', 'port 80 needs root in the imp; pick a port above 1023'],
+  ['/run/imp/x.sock:9', "leads to the agent's own sockets"],
+])(
+  '#runProxy exits 1 with the guest’s reason when it refuses --reverse %s',
+  async (reverse, reason) => {
+    const ctx = await setupTest();
 
-  await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'box' });
+    await ctx.createTestImage('ubuntu');
+    await ctx.client.imps.create({ name: 'box' });
 
-  const result = await runCLIInProcess({
-    args: ['proxy', 'box', '--reverse', '80:9'],
-    env: { IMP_URL: ctx.url, IMP_TOKEN: ctx.rootToken },
-  });
+    const result = await runCLIInProcess({
+      args: ['proxy', 'box', '--reverse', reverse],
+      env: { IMP_URL: ctx.url, IMP_TOKEN: ctx.rootToken },
+    });
 
-  expect(result).toStrictEqual({
-    stdout: '',
-    stderr: expect.toInclude('port 80 needs root in the imp; pick a port above 1023'),
-    code: 1,
-  });
-});
+    expect(result).toStrictEqual({
+      stdout: '',
+      stderr: expect.toInclude(reason),
+      code: 1,
+    });
+  },
+);
 
 test('#runProxy prints the usage error for a proxy with no port and no reverse forward', async () => {
   const result = await runCLIInProcess({

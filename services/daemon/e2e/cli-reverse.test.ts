@@ -1,21 +1,10 @@
 import { expect, onTestFinished, test } from 'bun:test';
-import { randomBytes } from 'node:crypto';
 import { dirname } from 'node:path';
-import {
-  COUNT_PORT,
-  GUEST_FORWARD_CONTRACT,
-} from '@impz/daemon/test-utils/vm/guest-forward-contract';
 import { config } from '@impz/e2e-harness/config';
 import { resolveImageName } from '@impz/e2e-harness/create-missing-images';
-import { instance } from '@impz/e2e-harness/instance';
 import { registerRemoval } from '@impz/e2e-harness/register-removal';
 import { removeImpIfPresent } from '@impz/e2e-harness/reset-baseline';
-import {
-  createInstanceClient,
-  readImpToken,
-  runImp,
-  runShellInImp,
-} from '@impz/e2e-harness/run-imp';
+import { createInstanceClient, runImp, runShellInImp } from '@impz/e2e-harness/run-imp';
 import { SSH_HOST, setupSshClient, startLocalSshAgent, startSsh } from '@impz/e2e-harness/run-ssh';
 import { readText, startReverse } from '@impz/e2e-harness/start-proxy';
 import { getSuitePrefix } from '@impz/e2e-harness/suites';
@@ -240,35 +229,4 @@ test('it refuses ssh -R to a privileged port', async () => {
 
   expect(code).toBe(255);
   expect(stderr).toContain('remote port forwarding failed for listen port 80');
-});
-
-// the real agent on a real VM; guest-forward-contract.test.ts runs the same cases on the stand-in
-test.each(GUEST_FORWARD_CONTRACT)('it $title', async (row) => {
-  const ctx = await setupTest();
-
-  const name = `${ctx.prefix}${randomBytes(4).toString('hex')}`;
-
-  await ctx.client.imps.create({ name, image: resolveImageName('e2e-git'), memoryMib: 256 });
-
-  registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
-
-  await waitForExec(name);
-
-  await runShellInImp(
-    name,
-    [
-      String.raw`printf '#!/bin/sh\necho "got $(wc -c) bytes"\n' > /tmp/count`,
-      'chmod +x /tmp/count',
-      `setsid nc -lk -p ${String(COUNT_PORT)} -s 127.0.0.1 -e /tmp/count >/dev/null 2>&1 &`,
-    ].join('\n'),
-  );
-
-  const sendFromImp = (port: number, body: string) =>
-    runShellInImp(name, `printf %s '${body}' | nc 127.0.0.1 ${String(port)}`);
-
-  await waitFor('the server in the imp', () => sendFromImp(COUNT_PORT, 'up'));
-
-  const token = await readImpToken();
-
-  await row.check({ url: instance.apiUrl, token, name, sendFromImp });
 });

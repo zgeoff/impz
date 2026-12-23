@@ -60,5 +60,8 @@ test('it gives a program over ssh the broker variables of the imp’s grant', as
 
   const result = await opened.result;
 
-  expect(result.stdout).toMatch(/^http:\/\/[\d.]+:\d+ imp-broker-placeholder$/v);
+  expect(result).toMatchObject({
+    code: 0,
+    stdout: expect.stringMatching(/^http:\/\/[\d.]+:\d+ imp-broker-placeholder$/v),
+  });
 });

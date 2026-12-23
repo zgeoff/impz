@@ -64,7 +64,11 @@ export function createRelayGuest(): RelayGuest {
 
     socket.once('close', () => {
       listeners.delete(id);
-      targets.delete(listener.target);
+
+      // a later forward can have taken the socket path over
+      if (targets.get(listener.target) === listener) {
+        targets.delete(listener.target);
+      }
 
       for (const waiting of listener.pending.values()) {
         waiting.reject(new Error(`the forward on ${String(listener.target)} ended`));
@@ -180,7 +184,12 @@ function placeListener(
       return { path: `${FORWARD_ROOT}/${id}/sock` };
     }
 
-    const folder = posix.dirname(posix.normalize(address));
+    const path = posix.normalize(address);
+    const folder = posix.dirname(path);
+
+    if (path === '/') {
+      return { refusal: { code: 'BAD_REQUEST', message: 'a unix socket path needs a name' } };
+    }
 
     if (folder === OWN_FOLDER || folder.startsWith(`${OWN_FOLDER}/`)) {
       return {
@@ -188,7 +197,7 @@ function placeListener(
       };
     }
 
-    return { path: posix.normalize(address) };
+    return { path };
   }
 
   const asked = Number(address.split(':').at(-1));

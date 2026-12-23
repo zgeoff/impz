@@ -124,7 +124,7 @@ test('it rejects a listen the agent refuses, with the agent’s code', async () 
   const agent = buildStubListenAgent({ listening: { port: 9000 } });
 
   agent.refuseListens({
-    code: 'LISTEN_FAILED',
+    code: 'BAD_REQUEST',
     message: 'the directory /nope does not exist in the imp',
   });
 
@@ -141,7 +141,7 @@ test('it rejects a listen the agent refuses, with the agent’s code', async () 
 
   await expect(starting).rejects.toThrowWithMessage(
     Error,
-    'reverse forward to localhost:9000: LISTEN_FAILED: the directory /nope does not exist in the imp',
+    'reverse forward to localhost:9000: BAD_REQUEST: the directory /nope does not exist in the imp',
   );
 });
 
