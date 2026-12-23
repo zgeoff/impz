@@ -335,7 +335,7 @@ export const FAST_GROUPS: readonly (readonly string[])[] = [
     'boot-templates',
     'socket',
   ],
-  ['sleep', 'reverse', 'jail', 'memory-forks', 'huge-pages'],
+  ['sleep', 'reverse', 'cp', 'jail', 'memory-forks', 'huge-pages'],
   ['mcp', 'mcp-oauth', 'proxy-wake', 'connectors', 'identity', 'tokens', 'inner', 'memory', 'ksm'],
   ['tailscale', 'egress', 'cpu', 'guest-link', 'moves-tailnet'],
 ];

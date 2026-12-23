@@ -23,6 +23,7 @@ export interface CpOptions {
   readonly env: CliEnv;
   readonly warn: (line: string) => void;
   readonly output: ProgressOutput;
+  readonly writeErr: (chunk: Uint8Array) => void;
   readonly now: () => number;
   readonly source: string;
   readonly target: string;
@@ -41,8 +42,8 @@ export async function runCp(options: CpOptions): Promise<void> {
 
   try {
     await (plan.direction === 'upload'
-      ? runUpload(config, plan, options.owner, progress)
-      : runDownload(config, plan, progress));
+      ? runUpload(config, plan, options, progress)
+      : runDownload(config, plan, options, progress));
   } catch (error) {
     throw toCallError(error, config);
   }
@@ -51,7 +52,7 @@ export async function runCp(options: CpOptions): Promise<void> {
 async function runUpload(
   config: CliConfig,
   plan: CpPlan,
-  owner: string | undefined,
+  options: CpOptions,
   progress: CopyProgress,
 ): Promise<void> {
   // a missing local path fails before the imp wakes
@@ -65,13 +66,15 @@ async function runUpload(
     connect: openBunWebSocket,
     name: plan.name,
     tool: 'tar',
-    args: buildTarArgs({ op: 'extract', path: plan.guestPath, owner }),
+    args: buildTarArgs({ op: 'extract', path: plan.guestPath, owner: options.owner }),
     onStdout: () => Promise.resolve(),
-    onStderr: writeGuestStderr,
+    onStderr: options.writeErr,
   });
 
   try {
-    await writeLocalEntries(entries, exec.writeStdin, progress, writeWarning);
+    await writeLocalEntries(entries, exec.writeStdin, progress, (text) => {
+      options.warn(`impz: ${text}`);
+    });
 
     exec.endStdin();
 
@@ -87,16 +90,20 @@ async function runUpload(
   }
 }
 
-function writeGuestStderr(data: Uint8Array): void {
-  process.stderr.write(data);
-}
-
-function writeWarning(text: string): void {
-  console.error(`impz: ${text}`);
-}
-
-async function runDownload(config: CliConfig, plan: CpPlan, progress: CopyProgress): Promise<void> {
-  const extractor = createLocalExtractor(plan.localPath, progress, writeWarning, TAR_TOTAL_RECORD);
+async function runDownload(
+  config: CliConfig,
+  plan: CpPlan,
+  options: CpOptions,
+  progress: CopyProgress,
+): Promise<void> {
+  const extractor = createLocalExtractor(
+    plan.localPath,
+    progress,
+    (text) => {
+      options.warn(`impz: ${text}`);
+    },
+    TAR_TOTAL_RECORD,
+  );
 
   const exec = await openToolExec({
     baseUrl: config.url,
@@ -106,7 +113,7 @@ async function runDownload(config: CliConfig, plan: CpPlan, progress: CopyProgre
     tool: 'tar',
     args: buildTarArgs({ op: 'create', path: plan.guestPath }),
     onStdout: extractor.write,
-    onStderr: writeGuestStderr,
+    onStderr: options.writeErr,
   });
 
   try {
