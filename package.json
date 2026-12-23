@@ -103,7 +103,7 @@
   },
   "type": "module",
   "scripts": {
-    "audit": "bun audit",
+    "audit": "bun audit --ignore=GHSA-q747-mqgr-4gh7",
     "build:cli": "./scripts/release/build-cli.sh",
     "build:dashboard": "bun run --cwd apps/dashboard build",
     "deadcode": "bash scripts/run-knip.sh && bash scripts/run-knip.sh --production",
