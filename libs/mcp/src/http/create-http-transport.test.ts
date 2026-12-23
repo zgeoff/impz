@@ -465,6 +465,7 @@ test('it lists only the read tools to a read caller', async () => {
     'imp_list',
     'imp_inspect',
     'imp_list_images',
+    'operation_wait',
     'imp_list_checkpoints',
   ]);
 });
@@ -2134,6 +2135,7 @@ test('it lists only the read tools to a read caller over the 2026-07-28 protocol
     'imp_list',
     'imp_inspect',
     'imp_list_images',
+    'operation_wait',
     'imp_list_checkpoints',
   ]);
 
