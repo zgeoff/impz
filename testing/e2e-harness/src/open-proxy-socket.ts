@@ -3,37 +3,18 @@ import { buildProxyHost } from './read-through-proxy';
 
 type Message = string | ArrayBuffer;
 
-interface CloseInfo {
-  readonly code: number;
-  readonly reason: string;
-}
-
 export interface QueuedSocket {
   readonly socket: WebSocket;
   readonly readMessage: () => Promise<Message>;
-  readonly closed: Promise<CloseInfo>;
-}
-
-export function openProxySocket(
-  name: string,
-  protocols: readonly string[] = [],
-): Promise<QueuedSocket> {
-  return openQueuedSocket(`ws://localhost:${String(instance.proxyPort)}/`, {
-    host: buildProxyHost(name),
-    protocols,
-  });
+  readonly closed: Promise<void>;
 }
 
 const TIMEOUT_MS = 30_000;
 
-function openQueuedSocket(
-  url: string,
-  options: Readonly<{ host?: string; protocols?: readonly string[] }>,
-): Promise<QueuedSocket> {
-  const socket = new WebSocket(url, {
-    protocols: [...(options.protocols ?? [])],
-    ...(options.host !== undefined && { headers: { host: options.host } }),
-  });
+export function openProxySocket(name: string): Promise<QueuedSocket> {
+  const url = `ws://localhost:${String(instance.proxyPort)}/`;
+
+  const socket = new WebSocket(url, { headers: { host: buildProxyHost(name) } });
 
   const queue: Message[] = [];
   const waiters: (() => void)[] = [];
@@ -49,9 +30,9 @@ function openQueuedSocket(
     }
   });
 
-  const closed = new Promise<CloseInfo>((resolve) => {
-    socket.addEventListener('close', (event) => {
-      resolve({ code: event.code, reason: event.reason });
+  const closed = new Promise<void>((resolve) => {
+    socket.addEventListener('close', () => {
+      resolve();
     });
   });
 
@@ -102,22 +83,8 @@ function openQueuedSocket(
   });
 }
 
-export function openImpPortSocket(slot: number): Promise<QueuedSocket> {
-  return openQueuedSocket(`ws://localhost:${String(instance.impPortBase + slot)}/`, {});
-}
-
-export function sendAndRead(queued: QueuedSocket, message: string | Uint8Array): Promise<Message> {
+export function sendAndRead(queued: QueuedSocket, message: string): Promise<Message> {
   queued.socket.send(message);
 
   return queued.readMessage();
-}
-
-export async function sendAndReadBinary(queued: QueuedSocket, data: Uint8Array): Promise<Buffer> {
-  const reply = await sendAndRead(queued, data);
-
-  if (typeof reply === 'string') {
-    throw new TypeError(`expected a binary reply, got '${reply}'`);
-  }
-
-  return Buffer.from(reply);
 }

@@ -1,4 +1,5 @@
 import { expect, jest, mock, onTestFinished, test } from 'bun:test';
+import { randomBytes } from 'node:crypto';
 import { join } from 'node:path';
 import { fireNextTimer } from '@impz/shared/test-utils/fire-next-timer';
 import { readNextDelayMs } from '@impz/shared/test-utils/read-next-delay-ms';
@@ -23,12 +24,12 @@ import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { PEER_HEADER, createForwardedPeers } from './forwarded-peers';
 import { startWakeProxy } from './wake-proxy';
 
-async function setupTest() {
+async function setupTest(env: Readonly<Record<string, string>> = {}) {
   const stack = new AsyncDisposableStack();
 
   onTestFinished(() => stack.disposeAsync());
 
-  const harness = await startTestImpd(stack);
+  const harness = await startTestImpd(stack, { env });
 
   // assigned, not spread: a spread reads the harness's parts once
   return Object.assign(harness, { stack });
@@ -281,6 +282,207 @@ test('it relays WebSocket messages both ways', async () => {
   const echoed = await reply;
 
   expect(echoed).toBe('hello');
+});
+
+test('it relays an early greeting, then text and binary of each frame length, under the subprotocol the imp picks', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const offers: (string | null)[] = [];
+
+  const upstream = Bun.serve({
+    port: 0,
+    hostname: '127.0.0.1',
+    fetch: (request, server) => {
+      offers.push(request.headers.get('sec-websocket-protocol'));
+
+      return server.upgrade(request, { headers: { 'sec-websocket-protocol': 'chat.v2' } })
+        ? undefined
+        : new Response('no upgrade', { status: 400 });
+    },
+    websocket: {
+      open: (ws) => {
+        ws.send('greeting');
+      },
+      message: (ws, message) => {
+        ws.send(message);
+      },
+    },
+  });
+
+  ctx.stack.defer(() => upstream.stop(true));
+
+  const proxy = startWakeProxy({
+    config: ctx.config,
+    db: ctx.db,
+    imps: ctx.impd.imps,
+    peers: createForwardedPeers(Date.now),
+    ports: { proxy: 0, slot: () => 0 },
+  });
+
+  ctx.stack.defer(() => proxy.stop());
+
+  await seedLoopbackImp(
+    { db: ctx.db, imps: ctx.impd.imps },
+    { name: 'web', httpPort: upstream.port },
+  );
+
+  const socket = new WebSocket(`ws://127.0.0.1:${String(proxy.port)}/`, {
+    headers: { host: 'web.imp.localhost' },
+    protocols: ['chat.v1', 'chat.v2'],
+  });
+
+  onTestFinished(() => {
+    socket.close();
+  });
+
+  socket.binaryType = 'arraybuffer';
+
+  const received: unknown[] = [];
+
+  socket.addEventListener('message', (event) => {
+    received.push(event.data);
+  });
+
+  await new Promise((resolve) => {
+    socket.addEventListener('open', resolve);
+  });
+
+  // a WebSocket frame writes its length in 7, 16 or 64 bits, and each of these takes another
+  const medium = randomBytes(1000);
+  const large = randomBytes(100 * 1024);
+
+  socket.send('hello');
+  socket.send(new Uint8Array([0, 1, 254, 255]));
+  socket.send(medium);
+  socket.send(large);
+
+  await waitFor(() => {
+    expect(received).toBeArrayOfSize(5);
+  });
+
+  expect(offers.map((offer) => offer?.split(/,\s*/v))).toStrictEqual([['chat.v1', 'chat.v2']]);
+  expect(socket.protocol).toBe('chat.v2');
+
+  expect(received).toStrictEqual([
+    'greeting',
+    'hello',
+    new Uint8Array([0, 1, 254, 255]).buffer,
+    new Uint8Array(medium).buffer,
+    new Uint8Array(large).buffer,
+  ]);
+});
+
+test('it closes the client’s WebSocket with the code and the reason that the imp gave', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const upstream = Bun.serve({
+    port: 0,
+    hostname: '127.0.0.1',
+    fetch: (request, server) =>
+      server.upgrade(request) ? undefined : new Response('no upgrade', { status: 400 }),
+    websocket: {
+      message: (ws) => {
+        ws.close(4001, 'server-bye');
+      },
+    },
+  });
+
+  ctx.stack.defer(() => upstream.stop(true));
+
+  const proxy = startWakeProxy({
+    config: ctx.config,
+    db: ctx.db,
+    imps: ctx.impd.imps,
+    peers: createForwardedPeers(Date.now),
+    ports: { proxy: 0, slot: () => 0 },
+  });
+
+  ctx.stack.defer(() => proxy.stop());
+
+  await seedLoopbackImp(
+    { db: ctx.db, imps: ctx.impd.imps },
+    { name: 'web', httpPort: upstream.port },
+  );
+
+  const socket = new WebSocket(`ws://127.0.0.1:${String(proxy.port)}/`, {
+    headers: { host: 'web.imp.localhost' },
+  });
+
+  onTestFinished(() => {
+    socket.close();
+  });
+
+  const closed = new Promise<{ code: number; reason: string }>((resolve) => {
+    socket.addEventListener('close', (event) => {
+      resolve({ code: event.code, reason: event.reason });
+    });
+  });
+
+  await new Promise((resolve) => {
+    socket.addEventListener('open', resolve);
+  });
+
+  socket.send('close');
+
+  await expect(closed).resolves.toStrictEqual({ code: 4001, reason: 'server-bye' });
+});
+
+test('it closes the imp’s WebSocket with the code and the reason that the client gave', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const seen = Promise.withResolvers<{ code: number; reason: string }>();
+
+  const upstream = Bun.serve({
+    port: 0,
+    hostname: '127.0.0.1',
+    fetch: (request, server) =>
+      server.upgrade(request) ? undefined : new Response('no upgrade', { status: 400 }),
+    websocket: {
+      message: () => {},
+      close: (_ws, code, reason) => {
+        seen.resolve({ code, reason });
+      },
+    },
+  });
+
+  ctx.stack.defer(() => upstream.stop(true));
+
+  const proxy = startWakeProxy({
+    config: ctx.config,
+    db: ctx.db,
+    imps: ctx.impd.imps,
+    peers: createForwardedPeers(Date.now),
+    ports: { proxy: 0, slot: () => 0 },
+  });
+
+  ctx.stack.defer(() => proxy.stop());
+
+  await seedLoopbackImp(
+    { db: ctx.db, imps: ctx.impd.imps },
+    { name: 'web', httpPort: upstream.port },
+  );
+
+  const socket = new WebSocket(`ws://127.0.0.1:${String(proxy.port)}/`, {
+    headers: { host: 'web.imp.localhost' },
+  });
+
+  onTestFinished(() => {
+    socket.close();
+  });
+
+  await new Promise((resolve) => {
+    socket.addEventListener('open', resolve);
+  });
+
+  socket.close(4002, 'client-bye');
+
+  await expect(seen.promise).resolves.toStrictEqual({ code: 4002, reason: 'client-bye' });
 });
 
 test.each([['/ui/'], ['/ui/assets/app.js'], ['/health'], ['/rpcx']])(
@@ -739,6 +941,54 @@ test('it routes the Host-named imp on the proxy port', async () => {
   expect(body).toBe('imp');
 });
 
+test('it sends the next request to the port that an update of the imp set', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const before = Bun.serve({
+    port: 0,
+    hostname: '127.0.0.1',
+    fetch: () => new Response('from the first port'),
+  });
+
+  ctx.stack.defer(() => before.stop(true));
+
+  const after = Bun.serve({
+    port: 0,
+    hostname: '127.0.0.1',
+    fetch: () => new Response('from the second port'),
+  });
+
+  ctx.stack.defer(() => after.stop(true));
+
+  const proxy = startWakeProxy({
+    config: ctx.config,
+    db: ctx.db,
+    imps: ctx.impd.imps,
+    peers: createForwardedPeers(Date.now),
+    ports: { proxy: 0, slot: () => 0 },
+  });
+
+  ctx.stack.defer(() => proxy.stop());
+
+  await seedLoopbackImp(
+    { db: ctx.db, imps: ctx.impd.imps },
+    { name: 'web', httpPort: before.port },
+  );
+
+  const url = `http://127.0.0.1:${String(proxy.port)}/`;
+
+  const first = await fetch(url, { headers: { host: 'web.imp.localhost' } });
+
+  await first.text();
+  await ctx.client.imps.update({ name: 'web', httpPort: after.port });
+
+  const second = await fetch(url, { headers: { host: 'web.imp.localhost' } });
+
+  await expect(second.text()).resolves.toBe('from the second port');
+});
+
 test('it returns the time of the last proxied request as the imp’s lastRequestAt', async () => {
   const ctx = await setupTest();
 
@@ -1066,6 +1316,69 @@ test('it wakes a sleeping imp and says how long the wake took', async () => {
   expect(logs).toContain(
     `INFO impd.proxy imp=web woke in ${String(response.headers.get('x-imp-wake-ms'))}ms for GET /a`,
   );
+});
+
+test('it wakes a sleeping imp for a WebSocket upgrade and relays its messages', async () => {
+  const ports = claimFreePorts(1);
+  const httpPort = ports.take();
+
+  // a loopback subnet gives the imp an address that a server here can listen on, wake after wake
+  const ctx = await setupTest({ IMP_SUBNET: '127.0.0.0/16' });
+
+  await ctx.createTestImage('ubuntu');
+
+  const proxy = startWakeProxy({
+    config: ctx.config,
+    db: ctx.db,
+    imps: ctx.impd.imps,
+    peers: createForwardedPeers(Date.now),
+    ports: { proxy: 0, slot: () => 0 },
+  });
+
+  ctx.stack.defer(() => proxy.stop());
+
+  const imp = await ctx.impd.imps.createImp({ name: 'web', httpPort });
+
+  const upstream = Bun.serve({
+    port: httpPort,
+    hostname: imp.ip,
+    fetch: (request, server) =>
+      server.upgrade(request) ? undefined : new Response('no upgrade', { status: 400 }),
+    websocket: {
+      message: (ws, message) => {
+        ws.send(message);
+      },
+    },
+  });
+
+  ctx.stack.defer(() => upstream.stop(true));
+
+  await ctx.impd.imps.sleepImp({ kind: 'name', name: 'web' });
+
+  const socket = new WebSocket(`ws://127.0.0.1:${String(proxy.port)}/`, {
+    headers: { host: 'web.imp.localhost' },
+  });
+
+  onTestFinished(() => {
+    socket.close();
+  });
+
+  const reply = new Promise<string>((resolve) => {
+    socket.addEventListener('message', (event) => {
+      resolve(String(event.data));
+    });
+  });
+
+  await new Promise((resolve) => {
+    socket.addEventListener('open', resolve);
+  });
+
+  socket.send('woken');
+
+  const echoed = await reply;
+  const woken = await readImpByName(ctx.db, 'web');
+
+  expect({ echoed, state: woken?.state }).toStrictEqual({ echoed: 'woken', state: 'running' });
 });
 
 test('it stops the request to the imp when the client goes away', async () => {

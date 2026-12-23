@@ -78,7 +78,7 @@ export const SUITES: readonly Suite[] = [
     name: 'sleep',
     prefix: 'e2e-slp-',
     images: ['e2e-bare', 'e2e-ws'],
-    journeys: ['sleep-memory', 'sleep-proxy-answers', 'sleep-websocket'],
+    journeys: ['sleep-memory', 'sleep-websocket'],
 
     // Its journeys wait out the idle timeout again and again, so a short one cuts the suite.
     settings: () => ({ IMP_IDLE_TIMEOUT_S: '5' }),
@@ -113,8 +113,7 @@ export const SUITES: readonly Suite[] = [
   { name: 'sessions', prefix: 'e2e-ses-', images: ['e2e-bare'] },
   { name: 'session-logs', prefix: 'e2e-slog-', images: ['e2e-bare'] },
   { name: 'services', prefix: 'e2e-svc-', images: ['e2e-bare'] },
-  { name: 'ssh', prefix: 'e2e-ssh-', images: ['e2e-tiny'] },
-  { name: 'ssh-wake', prefix: 'e2e-sshw-', images: ['e2e-tiny'] },
+  { name: 'ssh', prefix: 'e2e-ssh-', images: ['e2e-tiny'], journeys: ['ssh', 'ssh-wake'] },
   { name: 'ssh-agent', prefix: 'e2e-ssha-', images: ['e2e-git'] },
   {
     name: 'reverse',

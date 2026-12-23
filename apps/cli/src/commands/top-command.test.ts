@@ -119,6 +119,22 @@ async function setupTest() {
   return box;
 }
 
+test('#setCommand points the imp’s URL at the port of --http-port', async () => {
+  const box = await setupTest();
+
+  await box.client.imps.create({ name: 'pr-142' });
+
+  const result = await runCLIInProcess({
+    args: ['set', 'pr-142', '--http-port', '3000'],
+    env: { IMP_URL: box.url, IMP_TOKEN: box.rootToken },
+  });
+
+  const read = await box.client.imps.get({ name: 'pr-142' });
+
+  expect(result.code).toBe(0);
+  expect(read.httpPort).toBe(3000);
+});
+
 test('#setCommand takes an imp out of its project for --no-project', async () => {
   const box = await setupTest();
 

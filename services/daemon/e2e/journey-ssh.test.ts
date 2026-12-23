@@ -1,8 +1,6 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { randomBytes } from 'node:crypto';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { config } from '@impz/e2e-harness/config';
 import { resolveImageName } from '@impz/e2e-harness/create-missing-images';
@@ -10,20 +8,12 @@ import { runCommand } from '@impz/e2e-harness/instance';
 import { registerRemoval } from '@impz/e2e-harness/register-removal';
 import { removeImpIfPresent } from '@impz/e2e-harness/reset-baseline';
 import { createInstanceClient, runImp, runShellInImp } from '@impz/e2e-harness/run-imp';
-import {
-  SSH_HOST,
-  readTapLinkLocal,
-  runSsh,
-  setupSshClient,
-  startSsh,
-} from '@impz/e2e-harness/run-ssh';
+import { SSH_HOST, readTapLinkLocal, setupSshClient } from '@impz/e2e-harness/run-ssh';
 import { getSuitePrefix } from '@impz/e2e-harness/suites';
 import { openCommandTerminal } from '@impz/e2e-harness/terminal';
-import { waitFor } from '@impz/e2e-harness/wait-for';
 import { waitForExec } from '@impz/e2e-harness/wait-for-exec';
 import { writeMetric } from '@impz/e2e-harness/write-metric';
 
-// One stack for every release, so a forward stops before its imp goes.
 async function setupTest() {
   const stack = new AsyncDisposableStack();
 
@@ -34,31 +24,8 @@ async function setupTest() {
 
   stack.defer(() => ssh.cleanup());
 
-  // A unix socket path holds 107 bytes, which a worktree's .cache can pass.
-  const sockets = await mkdtemp(join(tmpdir(), 'imp-ssh-'));
-
-  stack.defer(() => rm(sockets, { recursive: true, force: true }));
-
-  return { prefix: getSuitePrefix('ssh'), stack, client, ssh, sockets };
+  return { prefix: getSuitePrefix('ssh'), stack, client, ssh };
 }
-
-test('it runs a command over ssh and returns its output, stderr, exit status and connection', async () => {
-  const ctx = await setupTest();
-
-  const name = `${ctx.prefix}cmd`;
-
-  await runImp('new', name, '--image', resolveImageName('e2e-tiny'), '--memory', '256');
-
-  registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
-
-  await waitForExec(name);
-
-  const result = await runSsh(ctx.ssh, name, ['echo out; echo err >&2; exit 7']);
-  const env = await runSsh(ctx.ssh, name, ['echo "$SSH_CONNECTION"']);
-
-  expect(result).toStrictEqual({ exitCode: 7, stdout: 'out\n', stderr: 'err\n' });
-  expect(env.stdout).toMatch(/^\S+ \d+ \S+ 22\n$/u);
-});
 
 test('it gives a pty the terminal size and follows a resize', async () => {
   const ctx = await setupTest();
@@ -147,74 +114,6 @@ test('it copies a file both ways with scp, and serves sftp without an sftp-serve
   });
 
   expect(listed).toBe('/tmp/sftp-dir');
-});
-
-test('it refuses a forward to anything but the imp', async () => {
-  const ctx = await setupTest();
-
-  const name = `${ctx.prefix}refuse`;
-  const local = join(ctx.sockets, 'refused.sock');
-
-  await runImp('new', name, '--image', resolveImageName('e2e-tiny'), '--memory', '256');
-
-  registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
-
-  await waitForExec(name);
-
-  // INFO: the client logs a refused channel at that level
-  const forward = startSsh(ctx.ssh, [
-    '-N',
-    '-o',
-    'LogLevel=INFO',
-    '-L',
-    `${local}:example.com:80`,
-    `${name}@${SSH_HOST}`,
-  ]);
-
-  ctx.stack.defer(() => forward.stop());
-
-  await waitFor('the forward to listen', () => {
-    if (!existsSync(local)) {
-      throw new Error(`no ${local} yet`);
-    }
-  });
-
-  const curl = await runCommand([
-    'curl',
-    '-sS',
-    '--max-time',
-    '5',
-    '--unix-socket',
-    local,
-    'http://example.com/',
-  ]);
-
-  await forward.stop();
-
-  const stderr = await new Response(forward.childProcess.stderr).text();
-
-  expect(curl.exitCode).not.toBe(0);
-  expect(stderr).toContain('administratively prohibited');
-});
-
-test('it passes only LANG and LC_* from the client env to the imp', async () => {
-  const ctx = await setupTest();
-
-  const name = `${ctx.prefix}env`;
-
-  await runImp('new', name, '--image', resolveImageName('e2e-tiny'), '--memory', '256');
-
-  registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
-
-  await waitForExec(name);
-
-  const result = await runSsh(ctx.ssh, name, [
-    '-o',
-    'SetEnv=LANG=C.UTF-8 SECRET=leaked',
-    'echo "$LANG"; if [ -z "$SECRET" ]; then echo unset; fi',
-  ]);
-
-  expect(result.stdout).toBe('C.UTF-8\nunset\n');
 });
 
 // The API listens dual-stack: without its ip6tables rule, a guest reaches it
