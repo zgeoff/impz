@@ -15,6 +15,8 @@ export type {
   TestExecOutput,
   TestExecSize,
   TestExit,
+  TestDial,
+  TestDialHandler,
   TestGuest,
   TestGuestOptions,
   TestImpd,

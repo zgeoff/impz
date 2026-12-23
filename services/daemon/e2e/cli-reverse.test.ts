@@ -1,26 +1,26 @@
 import { expect, onTestFinished, test } from 'bun:test';
-import { createServer } from 'node:net';
+import { randomBytes } from 'node:crypto';
 import { dirname } from 'node:path';
+import {
+  COUNT_PORT,
+  GUEST_FORWARD_CONTRACT,
+} from '@impz/daemon/test-utils/vm/guest-forward-contract';
 import { config } from '@impz/e2e-harness/config';
 import { resolveImageName } from '@impz/e2e-harness/create-missing-images';
+import { instance } from '@impz/e2e-harness/instance';
 import { registerRemoval } from '@impz/e2e-harness/register-removal';
 import { removeImpIfPresent } from '@impz/e2e-harness/reset-baseline';
 import {
-  assertState,
   createInstanceClient,
-  requireImp,
+  readImpToken,
   runImp,
   runShellInImp,
-  tryImp,
 } from '@impz/e2e-harness/run-imp';
 import { SSH_HOST, setupSshClient, startLocalSshAgent, startSsh } from '@impz/e2e-harness/run-ssh';
 import { readText, startReverse } from '@impz/e2e-harness/start-proxy';
 import { getSuitePrefix } from '@impz/e2e-harness/suites';
-import { waitAwakePastIdle } from '@impz/e2e-harness/wait-awake-past-idle';
 import { waitFor } from '@impz/e2e-harness/wait-for';
 import { holdImp, waitForExec, waitForGuestPathGone } from '@impz/e2e-harness/wait-for-exec';
-import { waitUntilElapsed } from '@impz/e2e-harness/wait-until-elapsed';
-import invariant from 'tiny-invariant';
 
 // One stack for every release, so a forward stops before the agent and the
 // imp go.
@@ -40,40 +40,6 @@ async function setupTest() {
 
   return { prefix: getSuitePrefix('reverse'), stack, client, ssh, laptop };
 }
-
-test('it refuses a forward it cannot open at once, and says why', async () => {
-  const ctx = await setupTest();
-
-  const name = `${ctx.prefix}refuse`;
-
-  await runImp('new', name, '--image', resolveImageName('e2e-git'), '--memory', '256');
-
-  registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
-
-  await waitForExec(name);
-
-  const missing = await tryImp(['proxy', name, '--reverse', '/nope/app.sock:9']);
-  const low = await tryImp(['proxy', name, '--reverse', '80:9']);
-  const ours = await tryImp(['proxy', name, '--reverse', '/run/imp/x.sock:9']);
-
-  expect(missing).toStrictEqual({
-    exitCode: 1,
-    stdout: '',
-    stderr: expect.toInclude('the directory /nope does not exist in the imp'),
-  });
-
-  expect(low).toStrictEqual({
-    exitCode: 1,
-    stdout: '',
-    stderr: expect.toInclude('port 80 needs root in the imp; pick a port above 1023'),
-  });
-
-  expect(ours).toStrictEqual({
-    exitCode: 1,
-    stdout: '',
-    stderr: expect.toInclude("leads to the agent's own sockets"),
-  });
-});
 
 test('it lets a process in the imp reach a unix socket and a port on this machine', async () => {
   const ctx = await setupTest();
@@ -132,66 +98,6 @@ test('it lets a process in the imp reach a unix socket and a port on this machin
   await waitForGuestPathGone(name, dirname(own));
 });
 
-test('it listens again at the same path once the imp wakes, without waking it', async () => {
-  const ctx = await setupTest();
-
-  const name = `${ctx.prefix}again`;
-  const socket = '/tmp/e2e-again.sock';
-
-  await runImp('new', name, '--image', resolveImageName('e2e-git'), '--memory', '256');
-
-  registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
-
-  await waitForExec(name);
-  await holdImp(name);
-
-  const reverse = await startReverse(name, `${socket}:${ctx.laptop.socket}`);
-
-  ctx.stack.defer(async () => {
-    await reverse.stop();
-  });
-
-  await runImp('sleep', name);
-
-  const slept = await requireImp(name);
-
-  await waitFor('the CLI to see the forward end', () => {
-    if (!reverse.readStderr().includes('listening again once')) {
-      throw new Error(`impz proxy said ${reverse.readStderr()}`);
-    }
-  });
-
-  // The dwell's length is the contract: it outlasts the CLI's retry interval,
-  // so a reopen would have woken the imp by now.
-  await waitUntilElapsed(3000);
-
-  const waiting = await requireImp(name);
-
-  const saidBeforeWake = reverse.readStderr();
-
-  await runImp('wake', name);
-  await holdImp(name);
-
-  await waitFor('the forward to listen again', () => {
-    if (
-      !reverse.readStderr().includes(`forwarding ${name}:${socket} -> ${ctx.laptop.socket} again`)
-    ) {
-      throw new Error(`impz proxy said ${reverse.readStderr()}`);
-    }
-  });
-
-  const listed = await runShellInImp(name, `SSH_AUTH_SOCK='${socket}' ssh-add -l 2>&1`);
-
-  invariant(slept.resources);
-  invariant(waiting.resources);
-
-  expect(slept.state).toBe('sleeping');
-  expect(waiting.state).toBe('sleeping');
-  expect(waiting.resources.wakeCount).toBe(slept.resources.wakeCount);
-  expect(saidBeforeWake).not.toContain(' again\n');
-  expect(listed).toContain('imp-e2e-laptop (ED25519)');
-});
-
 test('it reopens a port forward at the same port once the imp wakes, and a process in the imp reaches this machine again', async () => {
   const ctx = await setupTest();
 
@@ -234,71 +140,6 @@ test('it reopens a port forward at the same port once the imp wakes, and a proce
 
   expect(before).toBe('e2e-reverse-ok');
   expect(after).toBe('e2e-reverse-ok');
-});
-
-test('it keeps the imp awake while a relay is open, and lets it sleep once only the listener is left', async () => {
-  const ctx = await setupTest();
-
-  const name = `${ctx.prefix}relay`;
-
-  const holder = createServer((socket) => {
-    socket.write('held\n');
-  });
-
-  const listening = Promise.withResolvers<void>();
-
-  holder.listen(0, '127.0.0.1', listening.resolve);
-
-  ctx.stack.defer(() => {
-    holder.close();
-  });
-
-  await listening.promise;
-
-  const address = holder.address();
-
-  if (address === null || typeof address === 'string') {
-    throw new Error(`the holder listens on ${String(address)}`);
-  }
-
-  await runImp('new', name, '--image', resolveImageName('e2e-git'), '--memory', '256');
-
-  registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
-
-  await waitForExec(name);
-  await holdImp(name);
-
-  const reverse = await startReverse(name, `0:${String(address.port)}`);
-
-  ctx.stack.defer(async () => {
-    await reverse.stop();
-  });
-
-  const [port = ''] = reverse.guests;
-
-  await runShellInImp(
-    name,
-    `setsid sh -c 'sleep 3600 | nc 127.0.0.1 ${port} > /tmp/held.out' >/dev/null 2>&1 &`,
-  );
-
-  await waitFor('the held relay', async () => {
-    const out = await runShellInImp(name, 'cat /tmp/held.out');
-
-    if (out !== 'held') {
-      throw new Error(`the relay said ${out}`);
-    }
-  });
-
-  await runImp('hold', name, '0');
-
-  const released = Date.now();
-
-  await waitAwakePastIdle(name, released);
-  await runShellInImp(name, 'pkill nc || true');
-
-  await waitFor('the imp to sleep', () => assertState(name, 'sleeping'), {
-    timeoutMs: (config.idleTimeoutS + 60) * 1000,
-  });
 });
 
 test('it forwards a port and a unix socket in the imp to this machine with ssh -R', async () => {
@@ -371,32 +212,33 @@ test('it forwards a port and a unix socket in the imp to this machine with ssh -
   await waitForGuestPathGone(name, socket);
 });
 
-test('it refuses ssh -R to a privileged port', async () => {
+// the real agent on a real VM; guest-forward-contract.test.ts runs the same cases on the stand-in
+test.each(GUEST_FORWARD_CONTRACT)('it $title', async (row) => {
   const ctx = await setupTest();
 
-  const name = `${ctx.prefix}low`;
+  const name = `${ctx.prefix}${randomBytes(4).toString('hex')}`;
 
-  await runImp('new', name, '--image', resolveImageName('e2e-git'), '--memory', '256');
+  await ctx.client.imps.create({ name, image: resolveImageName('e2e-git'), memoryMib: 256 });
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
 
   await waitForExec(name);
 
-  const forward = startSsh(ctx.ssh, [
-    '-N',
-    '-o',
-    'ExitOnForwardFailure=yes',
-    '-R',
-    '80:127.0.0.1:9',
-    `${name}@${SSH_HOST}`,
-  ]);
+  await runShellInImp(
+    name,
+    [
+      String.raw`printf '#!/bin/sh\necho "got $(wc -c) bytes"\n' > /tmp/count`,
+      'chmod +x /tmp/count',
+      `setsid nc -lk -p ${String(COUNT_PORT)} -s 127.0.0.1 -e /tmp/count >/dev/null 2>&1 &`,
+    ].join('\n'),
+  );
 
-  ctx.stack.defer(() => forward.stop());
+  const sendFromImp = (port: number, body: string) =>
+    runShellInImp(name, `printf %s '${body}' | nc 127.0.0.1 ${String(port)}`);
 
-  const code = await forward.childProcess.exited;
+  await waitFor('the server in the imp', () => sendFromImp(COUNT_PORT, 'up'));
 
-  const stderr = await new Response(forward.childProcess.stderr).text();
+  const token = await readImpToken();
 
-  expect(code).toBe(255);
-  expect(stderr).toContain('remote port forwarding failed for listen port 80');
+  await row.check({ url: instance.apiUrl, token, name, sendFromImp });
 });

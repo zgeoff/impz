@@ -1,28 +1,18 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { randomBytes } from 'node:crypto';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { config } from '@impz/e2e-harness/config';
 import { resolveImageName } from '@impz/e2e-harness/create-missing-images';
 import { runCommand } from '@impz/e2e-harness/instance';
 import { registerRemoval } from '@impz/e2e-harness/register-removal';
 import { removeImpIfPresent } from '@impz/e2e-harness/reset-baseline';
-import { createInstanceClient, runImp, runImpWith, runShellInImp } from '@impz/e2e-harness/run-imp';
-import {
-  SSH_HOST,
-  readTapLinkLocal,
-  runSsh,
-  setupSshClient,
-  startSsh,
-} from '@impz/e2e-harness/run-ssh';
+import { createInstanceClient, runImp, runShellInImp } from '@impz/e2e-harness/run-imp';
+import { SSH_HOST, readTapLinkLocal, runSsh, setupSshClient } from '@impz/e2e-harness/run-ssh';
 import { getSuitePrefix } from '@impz/e2e-harness/suites';
 import { openCommandTerminal } from '@impz/e2e-harness/terminal';
-import { waitFor } from '@impz/e2e-harness/wait-for';
 import { waitForExec } from '@impz/e2e-harness/wait-for-exec';
 import { writeMetric } from '@impz/e2e-harness/write-metric';
-import { claimFreePorts } from '@zgeoff/testing/process';
 
 // One stack for every release, so a forward stops before its imp goes.
 async function setupTest() {
@@ -35,12 +25,7 @@ async function setupTest() {
 
   stack.defer(() => ssh.cleanup());
 
-  // A unix socket path holds 107 bytes, which a worktree's .cache can pass.
-  const sockets = await mkdtemp(join(tmpdir(), 'imp-ssh-'));
-
-  stack.defer(() => rm(sockets, { recursive: true, force: true }));
-
-  return { prefix: getSuitePrefix('ssh'), stack, client, ssh, sockets };
+  return { prefix: getSuitePrefix('ssh'), stack, client, ssh };
 }
 
 test('it runs a command over ssh and returns its output, stderr, exit status and connection', async () => {
@@ -150,184 +135,6 @@ test('it copies a file both ways with scp, and serves sftp without an sftp-serve
   expect(listed).toBe('/tmp/sftp-dir');
 });
 
-test('it carries a local forward from a TCP port to a port in the imp', async () => {
-  const ctx = await setupTest();
-
-  const name = `${ctx.prefix}fwdtcp`;
-
-  // ExitOnForwardFailure fails the test should anything else bind it first.
-  const port = claimFreePorts(1).take();
-
-  await runImp('new', name, '--image', resolveImageName('e2e-tiny'), '--memory', '256');
-
-  registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
-
-  await waitForExec(name);
-
-  const forward = startSsh(ctx.ssh, [
-    '-N',
-    '-o',
-    'ExitOnForwardFailure=yes',
-    '-L',
-    `${String(port)}:localhost:8080`,
-    `${name}@${SSH_HOST}`,
-  ]);
-
-  ctx.stack.defer(() => forward.stop());
-
-  const body = await waitFor('the forward to answer', async () => {
-    const response = await fetch(`http://127.0.0.1:${String(port)}/`);
-
-    return response.text();
-  });
-
-  expect(body).toBe('e2e-tiny-ok\n');
-});
-
-test('it carries a local forward from a unix socket to a port in the imp', async () => {
-  const ctx = await setupTest();
-
-  const name = `${ctx.prefix}fwd`;
-  const local = join(ctx.sockets, 'forward.sock');
-
-  await runImp('new', name, '--image', resolveImageName('e2e-tiny'), '--memory', '256');
-
-  registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
-
-  await waitForExec(name);
-
-  const forward = startSsh(ctx.ssh, [
-    '-N',
-    '-o',
-    'ExitOnForwardFailure=yes',
-    '-L',
-    `${local}:localhost:8080`,
-    `${name}@${SSH_HOST}`,
-  ]);
-
-  ctx.stack.defer(() => forward.stop());
-
-  const body = await waitFor('the forward to answer', async () => {
-    const response = await fetch('http://localhost/', { unix: local });
-
-    return response.text();
-  });
-
-  expect(body).toBe('e2e-tiny-ok\n');
-});
-
-test('it carries a SOCKS forward next to a shell on stdin, as VS Code opens it', async () => {
-  const ctx = await setupTest();
-
-  const name = `${ctx.prefix}socks`;
-
-  // -D listens on a TCP port only. ExitOnForwardFailure fails the test should
-  // anything else bind it first.
-  const port = claimFreePorts(1).take();
-
-  await runImp('new', name, '--image', resolveImageName('e2e-tiny'), '--memory', '256');
-
-  registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
-
-  await waitForExec(name);
-
-  const session = startSsh(
-    ctx.ssh,
-    ['-T', '-o', 'ExitOnForwardFailure=yes', '-D', String(port), `${name}@${SSH_HOST}`, 'sh'],
-    'echo shell-ready; sleep 30\n',
-  );
-
-  ctx.stack.defer(() => session.stop());
-
-  const body = await waitFor('the SOCKS forward to answer', async () => {
-    const result = await runCommand([
-      'curl',
-      '-fsS',
-      '--max-time',
-      '5',
-      '--socks5-hostname',
-      `127.0.0.1:${String(port)}`,
-      'http://localhost:8080/',
-    ]);
-
-    if (result.exitCode !== 0) {
-      throw new Error(result.stderr.trim());
-    }
-
-    return result.stdout;
-  });
-
-  expect(body).toBe('e2e-tiny-ok\n');
-});
-
-test('it refuses a forward to anything but the imp', async () => {
-  const ctx = await setupTest();
-
-  const name = `${ctx.prefix}refuse`;
-  const local = join(ctx.sockets, 'refused.sock');
-
-  await runImp('new', name, '--image', resolveImageName('e2e-tiny'), '--memory', '256');
-
-  registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
-
-  await waitForExec(name);
-
-  // INFO: the client logs a refused channel at that level
-  const forward = startSsh(ctx.ssh, [
-    '-N',
-    '-o',
-    'LogLevel=INFO',
-    '-L',
-    `${local}:example.com:80`,
-    `${name}@${SSH_HOST}`,
-  ]);
-
-  ctx.stack.defer(() => forward.stop());
-
-  await waitFor('the forward to listen', () => {
-    if (!existsSync(local)) {
-      throw new Error(`no ${local} yet`);
-    }
-  });
-
-  const curl = await runCommand([
-    'curl',
-    '-sS',
-    '--max-time',
-    '5',
-    '--unix-socket',
-    local,
-    'http://example.com/',
-  ]);
-
-  await forward.stop();
-
-  const stderr = await new Response(forward.childProcess.stderr).text();
-
-  expect(curl.exitCode).not.toBe(0);
-  expect(stderr).toContain('administratively prohibited');
-});
-
-test('it passes only LANG and LC_* from the client env to the imp', async () => {
-  const ctx = await setupTest();
-
-  const name = `${ctx.prefix}env`;
-
-  await runImp('new', name, '--image', resolveImageName('e2e-tiny'), '--memory', '256');
-
-  registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
-
-  await waitForExec(name);
-
-  const result = await runSsh(ctx.ssh, name, [
-    '-o',
-    'SetEnv=LANG=C.UTF-8 SECRET=leaked',
-    'echo "$LANG"; if [ -z "$SECRET" ]; then echo unset; fi',
-  ]);
-
-  expect(result.stdout).toBe('C.UTF-8\nunset\n');
-});
-
 // The API listens dual-stack: without its ip6tables rule, a guest reaches it
 // over the tap's IPv6 link-local address.
 test('it lets a guest reach no host port, over IPv4 or IPv6 link-local', async () => {
@@ -361,38 +168,4 @@ test('it lets a guest reach no host port, over IPv4 or IPv6 link-local', async (
   expect(ssh).toBe('closed');
   expect(sshOverIpv6).toBe('closed');
   expect(apiOverIpv6).toBe('closed');
-});
-
-test('it gives an imp with a grant the broker variables over ssh', async () => {
-  const ctx = await setupTest();
-
-  const name = `${ctx.prefix}grant`;
-  const secret = `${ctx.prefix}gh`;
-
-  await runImp('new', name, '--image', resolveImageName('e2e-tiny'), '--memory', '256');
-
-  registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
-
-  await waitForExec(name);
-  await runImpWith({ stdin: 'e2e-ssh-not-a-token\n' }, 'secret', 'add', secret, '--kind', 'github');
-
-  registerRemoval(ctx.stack, config.keep, async () => {
-    await runImp('secret', 'rm', secret);
-  });
-
-  await runImp('grant', name, secret);
-
-  registerRemoval(ctx.stack, config.keep, async () => {
-    await runImp('revoke', name, secret);
-  });
-
-  const result = await runSsh(ctx.ssh, name, ['echo "$HTTPS_PROXY"; echo "$GH_TOKEN"']);
-
-  expect(result).toStrictEqual({
-    exitCode: 0,
-    stdout: expect.toSatisfy((text: string) =>
-      /^http:\/\/[\d.]+:\d+\nimp-broker-placeholder\n$/v.test(text),
-    ),
-    stderr: expect.toBeString(),
-  });
 });

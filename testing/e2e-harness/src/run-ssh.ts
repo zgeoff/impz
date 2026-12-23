@@ -7,7 +7,6 @@ import { readImpNetns } from './start-v6-topology';
 import { waitFor } from './wait-for';
 
 export const SSH_HOST = 'imp-e2e';
-export const SSH_HOST_OTHER_KEY = 'imp-e2e-other-key';
 const KEY_COMMENT = 'imp-e2e-ssh-suite';
 const AUTHORIZED_KEYS = '/var/lib/imp/ssh/authorized_keys';
 
@@ -64,12 +63,9 @@ export async function setupSshClient(): Promise<SshClient> {
 
   const directory = mkdtempSync(join(scratch, 'ssh-'));
   const key = join(directory, 'id');
-  const otherKey = join(directory, 'other');
   const config = join(directory, 'config');
 
   const publicKey = await createKey(key, KEY_COMMENT);
-
-  await createKey(otherKey, 'not-authorized');
 
   const added = await runInContainer([
     'sh',
@@ -84,12 +80,7 @@ export async function setupSshClient(): Promise<SshClient> {
 
   writeFileSync(
     config,
-    [
-      IGNORE_UNKNOWN,
-      ...buildHostBlock(directory, SSH_HOST, key),
-      ...buildHostBlock(directory, SSH_HOST_OTHER_KEY, otherKey),
-      '',
-    ].join('\n'),
+    [IGNORE_UNKNOWN, ...buildHostBlock(directory, SSH_HOST, key), ''].join('\n'),
   );
 
   return {

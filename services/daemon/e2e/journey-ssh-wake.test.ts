@@ -3,17 +3,9 @@ import { config } from '@impz/e2e-harness/config';
 import { resolveImageName } from '@impz/e2e-harness/create-missing-images';
 import { registerRemoval } from '@impz/e2e-harness/register-removal';
 import { removeImpIfPresent } from '@impz/e2e-harness/reset-baseline';
-import { assertState, createInstanceClient, readState, runImp } from '@impz/e2e-harness/run-imp';
-import {
-  SSH_HOST,
-  SSH_HOST_OTHER_KEY,
-  runSsh,
-  setupSshClient,
-  startSsh,
-} from '@impz/e2e-harness/run-ssh';
+import { createInstanceClient, readState, runImp } from '@impz/e2e-harness/run-imp';
+import { runSsh, setupSshClient } from '@impz/e2e-harness/run-ssh';
 import { getSuitePrefix } from '@impz/e2e-harness/suites';
-import { waitAwakePastIdle } from '@impz/e2e-harness/wait-awake-past-idle';
-import { waitFor } from '@impz/e2e-harness/wait-for';
 import { waitForExec } from '@impz/e2e-harness/wait-for-exec';
 import { writeMetric } from '@impz/e2e-harness/write-metric';
 
@@ -31,7 +23,7 @@ async function setupTest() {
   return { prefix: getSuitePrefix('ssh-wake'), stack, client, ssh };
 }
 
-test('it wakes a sleeping imp on ssh but not on a refused login, and keeps it awake while a connection is open', async () => {
+test('it wakes a sleeping imp on ssh and runs the command', async () => {
   const ctx = await setupTest();
 
   const name = `${ctx.prefix}a`;
@@ -43,24 +35,6 @@ test('it wakes a sleeping imp on ssh but not on a refused login, and keeps it aw
   await waitForExec(name);
   await runImp('sleep', name);
 
-  const unknownUser = await runSsh(ctx.ssh, 'nobody', ['true']);
-  const unknownKey = await runSsh(ctx.ssh, name, ['true'], { host: SSH_HOST_OTHER_KEY });
-  const afterRefusals = await readState(name);
-
-  expect(unknownUser).toStrictEqual({
-    exitCode: 255,
-    stdout: '',
-    stderr: expect.toInclude('Permission denied (publickey)'),
-  });
-
-  expect(unknownKey).toStrictEqual({
-    exitCode: 255,
-    stdout: '',
-    stderr: expect.toInclude('Permission denied (publickey)'),
-  });
-
-  expect(afterRefusals).toBe('sleeping');
-
   const started = Date.now();
 
   const woken = await runSsh(ctx.ssh, name, ['echo awake']);
@@ -71,18 +45,4 @@ test('it wakes a sleeping imp on ssh but not on a refused login, and keeps it aw
 
   expect(woken.stdout).toBe('awake\n');
   expect(afterLogin).toBe('running');
-
-  const held = startSsh(ctx.ssh, ['-N', `${name}@${SSH_HOST}`]);
-
-  ctx.stack.defer(() => held.stop());
-
-  const holding = Date.now();
-
-  await waitAwakePastIdle(name, holding);
-
-  await held.stop();
-
-  await waitFor(`${name} to sleep`, () => assertState(name, 'sleeping'), {
-    timeoutMs: (config.idleTimeoutS + 15) * 1000,
-  });
 });

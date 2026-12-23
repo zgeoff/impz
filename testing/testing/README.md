@@ -62,8 +62,10 @@ test fails. For more examples, see the [testing guide](../../docs/guides/testing
   failed requests and broken connections.
 - **[Test identity tokens](../../docs/guides/testing.md#sign-an-identity-token):** Test your
   verifier without starting impd.
-- **[TCP reverse forwards](../../docs/guides/testing.md#connect-to-a-reverse-forward):** Connect to
-  a forward from a stand-in guest.
+- **[Servers in an imp](../../docs/guides/testing.md#play-a-server-in-the-imp):** Answer the
+  connections your client opens to an imp with a handler.
+- **[Reverse forwards](../../docs/guides/testing.md#connect-to-a-reverse-forward):** Connect to a
+  forward from a stand-in guest, by port or by Unix socket.
 
 ## Configuration
 

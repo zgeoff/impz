@@ -1,6 +1,8 @@
 import { randomBytes } from 'node:crypto';
 import type { Socket } from 'node:net';
+import { posix } from 'node:path';
 import { Duplex } from 'node:stream';
+import type { MessageInitShape } from '@bufbuild/protobuf';
 import {
   ConnectionSchema,
   ErrorResponseSchema,
@@ -12,7 +14,7 @@ import {
   encodeFrame,
   encodeMessageFrame,
 } from '@impz/agent-protocol';
-import type { AgentFrame, Request } from '@impz/agent-protocol';
+import type { AgentFrame, ErrorSchema, Request } from '@impz/agent-protocol';
 import type { StubAgentHandler } from '@impz/testing/stand-in/vm/start-stub-agent';
 import type { TestGuest } from '../types';
 
@@ -24,57 +26,56 @@ export interface RelayGuest {
 interface GuestListener {
   readonly socket: Socket;
   readonly id: string;
-  readonly port: number;
+
+  // the port or the socket path that a process in the imp connects to
+  readonly target: number | string;
   readonly pending: Map<number, PromiseWithResolvers<Duplex>>;
   readonly counts: { next: number };
 }
 
-// The guest agent's reverse-forward side, after agent/internal/feature/listen and dial.Relay: it
-// listens where impd asks, and `connect` plays a process in the imp that dials the guest port. An
-// op it has no side of is refused as an agent refuses an unknown one.
+// The guest agent's listeners, after agent/internal/feature/listen and dial.Relay: it listens where
+// impd asks, and `connect` plays a process in the imp that connects there. An op it has no side of is
+// refused as an agent refuses an unknown one.
 export function createRelayGuest(): RelayGuest {
   const listeners = new Map<string, GuestListener>();
-  const ports = new Map<number, GuestListener>();
+  const targets = new Map<number | string, GuestListener>();
   const streams = new Map<Socket, Duplex>();
 
   const openListener = (socket: Socket, request: Readonly<Request>): void => {
-    const asked = Number(request.address?.split(':').at(-1));
-    const port = asked === 0 ? pickFreePort(ports) : asked;
+    const id = randomBytes(8).toString('hex');
+    const place = placeListener(request, id, new Set(targets.keys()));
 
-    if (ports.has(port)) {
-      socket.end(
-        encodeMessageFrame(FRAME_TYPES.response, ErrorResponseSchema, {
-          error: {
-            code: 'LISTEN_FAILED',
-            message: `listen on ${request.address ?? ''}: address already in use`,
-          },
-        }),
-      );
+    if ('refusal' in place) {
+      sendError(socket, place.refusal);
 
       return;
     }
 
     const listener: GuestListener = {
       socket,
-      id: randomBytes(8).toString('hex'),
-      port,
+      id,
+      target: place.port ?? place.path,
       pending: new Map(),
       counts: { next: 0 },
     };
 
-    listeners.set(listener.id, listener);
-    ports.set(port, listener);
+    listeners.set(id, listener);
+    targets.set(listener.target, listener);
 
     socket.once('close', () => {
-      listeners.delete(listener.id);
-      ports.delete(port);
+      listeners.delete(id);
+      targets.delete(listener.target);
+
+      for (const waiting of listener.pending.values()) {
+        waiting.reject(new Error(`the forward on ${String(listener.target)} ended`));
+      }
     });
 
     socket.write(
       encodeMessageFrame(FRAME_TYPES.response, ListeningSchema, {
         ok: true,
-        listener: listener.id,
-        port,
+        listener: id,
+        ...place,
       }),
     );
   };
@@ -84,14 +85,10 @@ export function createRelayGuest(): RelayGuest {
     const pending = listener?.pending.get(request.connection ?? 0);
 
     if (listener === undefined || pending === undefined) {
-      socket.end(
-        encodeMessageFrame(FRAME_TYPES.response, ErrorResponseSchema, {
-          error: {
-            code: 'NO_CONNECTION',
-            message: `no waiting connection ${String(request.connection)} on listener "${request.listener ?? ''}"`,
-          },
-        }),
-      );
+      sendError(socket, {
+        code: 'NO_CONNECTION',
+        message: `no waiting connection ${String(request.connection)} on listener "${request.listener ?? ''}"`,
+      });
 
       return;
     }
@@ -121,25 +118,22 @@ export function createRelayGuest(): RelayGuest {
 
     const parsed = decodeMessageFrame(RequestSchema, request);
 
-    if (parsed.op === 'listen' && parsed.network === 'tcp') {
+    if (parsed.op === 'listen' || parsed.op === 'agent.listen') {
       openListener(socket, parsed);
     } else if (parsed.op === 'agent.accept') {
       acceptConnection(socket, parsed);
     } else {
-      socket.end(
-        encodeMessageFrame(FRAME_TYPES.response, ErrorResponseSchema, {
-          error: { code: 'UNKNOWN_OP', message: `the test guest has no op ${parsed.op}` },
-        }),
-      );
+      sendError(socket, { code: 'UNKNOWN_OP', message: `the test guest has no op ${parsed.op}` });
     }
   };
 
   const guest: TestGuest = {
-    connect: (port) => {
-      const listener = ports.get(port);
+    connect: (target) => {
+      const listener = targets.get(target);
+      const place = typeof target === 'number' ? `port ${String(target)}` : target;
 
       if (listener === undefined) {
-        return Promise.reject(new Error(`no reverse forward listens on port ${String(port)}`));
+        return Promise.reject(new Error(`no reverse forward listens on ${place}`));
       }
 
       listener.counts.next += 1;
@@ -157,17 +151,82 @@ export function createRelayGuest(): RelayGuest {
   return { guest, readFrame };
 }
 
+type AgentErrorInit = MessageInitShape<typeof ErrorSchema>;
+
+type ListenPlace =
+  | { readonly port: number; readonly path?: never }
+  | { readonly path: string; readonly port?: never }
+  | { readonly refusal: AgentErrorInit };
+
+// listen.go's AgentRoot and ForwardRoot, and the folder the agent keeps its own sockets in
+const AGENT_ROOT = '/run/imp/ssh-agent';
+const FORWARD_ROOT = '/run/imp/forward';
+const OWN_FOLDER = '/run/imp';
+
+// where the listener goes, or the refusal of agent/internal/feature/dial/listenuser.go
+function placeListener(
+  request: Readonly<Request>,
+  id: string,
+  taken: ReadonlySet<number | string>,
+): ListenPlace {
+  const address = request.address ?? '';
+
+  if (request.op === 'agent.listen') {
+    return { path: `${AGENT_ROOT}/${id}/agent.sock` };
+  }
+
+  if (request.network === 'unix') {
+    if (address === '') {
+      return { path: `${FORWARD_ROOT}/${id}/sock` };
+    }
+
+    const folder = posix.dirname(posix.normalize(address));
+
+    if (folder === OWN_FOLDER || folder.startsWith(`${OWN_FOLDER}/`)) {
+      return {
+        refusal: { code: 'BAD_REQUEST', message: `${address} leads to the agent's own sockets` },
+      };
+    }
+
+    return { path: posix.normalize(address) };
+  }
+
+  const asked = Number(address.split(':').at(-1));
+  const port = asked === 0 ? pickFreePort(taken) : asked;
+
+  if (port < 1024) {
+    return {
+      refusal: {
+        code: 'LISTEN_FAILED',
+        message: `port ${String(port)} needs root in the imp; pick a port above 1023`,
+      },
+    };
+  }
+
+  if (taken.has(port)) {
+    return {
+      refusal: { code: 'LISTEN_FAILED', message: `listen on ${address}: address already in use` },
+    };
+  }
+
+  return { port };
+}
+
 // the first port the stand-in hands out for a forward that asks for port 0
 const FIRST_EPHEMERAL_PORT = 32_768;
 
-function pickFreePort(ports: ReadonlyMap<number, GuestListener>): number {
+function pickFreePort(taken: ReadonlySet<number | string>): number {
   let port = FIRST_EPHEMERAL_PORT;
 
-  while (ports.has(port)) {
+  while (taken.has(port)) {
     port += 1;
   }
 
   return port;
+}
+
+function sendError(socket: Socket, error: AgentErrorInit): void {
+  socket.end(encodeMessageFrame(FRAME_TYPES.response, ErrorResponseSchema, { error }));
 }
 
 // The process's side of an accepted connection. Its end sends STDOUT_EOF, as pumpOut does at EOF;
@@ -179,7 +238,12 @@ function createGuestStream(socket: Socket): Duplex {
       socket.write(encodeFrame(FRAME_TYPES.stdout, chunk), done);
     },
     final: (done) => {
-      socket.write(encodeFrame(FRAME_TYPES.stdoutEof), done);
+      // the connection can end first, and then there is no one to tell
+      if (socket.writable) {
+        socket.write(encodeFrame(FRAME_TYPES.stdoutEof), done);
+      } else {
+        done();
+      }
     },
     destroy: (error, done) => {
       socket.destroy();

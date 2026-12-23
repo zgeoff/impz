@@ -1331,9 +1331,7 @@ test('it leaves the size of a pty with no size to the agent', async () => {
   expect(run.request.rows).toBeUndefined();
 });
 
-// ssh2's client fails the exec on a refused env request, so a refused name is
-// tested end to end, where OpenSSH ignores the refusal as it should.
-test('it passes LANG and LC_* to the program’s env', async () => {
+test('it passes only LANG and LC_* to the program’s env', async () => {
   const ctx = await setupTest();
 
   const imp = buildMockImpRecord();
@@ -1355,12 +1353,13 @@ test('it passes LANG and LC_* to the program’s env', async () => {
   });
 
   const opened = await openSshChannel((done) => {
-    client.exec('env', { env: { LANG: 'C.UTF-8', LC_ALL: 'C' } }, done);
+    client.exec('env', { env: { LANG: 'C.UTF-8', LC_ALL: 'C', EDITOR: 'nano' } }, done);
   });
 
   await opened.result;
 
   expect(ctx.ssh.execs[0]?.request.env).toIncludeAllMembers(['LANG=C.UTF-8', 'LC_ALL=C']);
+  expect(ctx.ssh.execs[0]?.request.env).not.toContain('EDITOR=nano');
 });
 
 test('it runs sftp as the agent on the system drive', async () => {
@@ -3129,6 +3128,32 @@ test('it listens for ssh -R to a unix socket at that path, and relays its client
   });
 
   expect(reached).toStrictEqual(['/home/dev/.atc/atc.sock']);
+});
+
+test('it refuses ssh -R to a port that the guest agent refuses', async () => {
+  const ctx = await setupTest();
+
+  const imp = buildMockImpRecord();
+  const key = generateEd25519Key();
+
+  ctx.ssh.putImp(imp);
+
+  writeFileSync(ctx.keysPath, `${key.public}\n`, { mode: 0o600 });
+
+  ctx.ssh.stub.listenError = new AgentError('LISTEN_FAILED', 'port 80 needs root in the imp');
+
+  const client = await openSshClient({
+    host: '127.0.0.1',
+    port: ctx.gateway.port,
+    username: imp.name,
+    privateKey: key.private,
+  });
+
+  const forward = sendSshRequest<[number]>((done) => {
+    client.forwardIn('', 80, done);
+  });
+
+  await expect(forward).rejects.toThrowWithMessage(Error, 'Unable to bind to :80');
 });
 
 test('it refuses ssh -R on a bind address other than the loopback', async () => {

@@ -734,6 +734,7 @@ export async function startTestImpd(
     const started = createTestGuests(stack, {
       readImpName: readGuestImpName,
       exec: guest.exec,
+      dial: guest.dial,
       readAgentVersion: () => fake.agent.version,
     });
 

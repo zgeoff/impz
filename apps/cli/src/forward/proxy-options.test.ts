@@ -1,7 +1,9 @@
 import { expect, mock, onTestFinished, spyOn, test } from 'bun:test';
+import { once } from 'node:events';
 import { readFileSync } from 'node:fs';
 import { connect, createServer } from 'node:net';
 import type { Socket } from 'node:net';
+import { PassThrough } from 'node:stream';
 import { faker } from '@faker-js/faker';
 import {
   ErrorResponseSchema,
@@ -44,7 +46,11 @@ async function setupTest() {
 
   const rootToken = faker.string.alphanumeric(32);
 
-  const harness = await startTestImpd(stack, { rootToken });
+  // each server in an imp sends back what it reads
+  const harness = await startTestImpd(stack, {
+    rootToken,
+    guest: { dial: () => new PassThrough() },
+  });
 
   const server = harness.impd.app.server;
 
@@ -57,6 +63,7 @@ async function setupTest() {
     rootToken,
     dataDir: harness.dataDir,
     db: harness.db,
+    createTestImage: harness.createTestImage,
     impd: harness.impd,
     fake: harness.fake,
     server,
@@ -702,6 +709,178 @@ test('#proxyCommand prints the notice again once the clock of the command io has
     firstCount: 1,
     quietCount: 1,
     laterCount: 2,
+  });
+});
+
+test('#startProxy reports an agent too old to dial, resets the local connection and asks it nothing', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  ctx.fake.agent.version = '0.1.0';
+
+  const imp = await ctx.client.imps.create({ name: 'box' });
+
+  const agent = await startStubDialAgent(
+    buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket,
+    (asked) => `got ${asked}`,
+    { stack: ctx.stack },
+  );
+
+  const writeNotice = mock<(text: string) => void>();
+
+  const proxy = await startProxy(
+    { url: ctx.url, token: ctx.rootToken, host: null },
+    'box',
+    [{ local: 0, remote: 8080 }],
+    { now: () => 0, writeNotice },
+  );
+
+  ctx.stack.defer(() => {
+    proxy.stop();
+  });
+
+  const [port] = proxy.ports;
+
+  invariant(port !== undefined);
+
+  const reply = sendLocalRequest('127.0.0.1', port, new Uint8Array(1));
+
+  await expect(reply).rejects.toMatchObject({ code: 'ECONNRESET' });
+
+  await waitFor(() => {
+    expect(writeNotice).toHaveBeenCalledExactlyOnceWith(
+      expect.toStartWith('box:8080: AGENT_OUTDATED: '),
+    );
+  });
+
+  expect(agent.received).toStrictEqual([]);
+});
+
+test('#startProxy refuses only the connection past 256 open tunnels, and opens one again once they close', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+  await ctx.client.imps.create({ name: 'box' });
+
+  const writeNotice = mock<(text: string) => void>();
+
+  const proxy = await startProxy(
+    { url: ctx.url, token: ctx.rootToken, host: null },
+    'box',
+    [{ local: 0, remote: 9100 }],
+    { now: () => 0, writeNotice },
+  );
+
+  ctx.stack.defer(() => {
+    proxy.stop();
+  });
+
+  const [port] = proxy.ports;
+
+  invariant(port !== undefined);
+
+  const held = await Promise.all(
+    Array.from({ length: 256 }, async () => {
+      const socket = connect({ host: '127.0.0.1', port });
+
+      ctx.stack.defer(() => {
+        socket.destroy();
+      });
+
+      socket.write('x');
+
+      const [echo] = await once(socket, 'data');
+
+      return { socket, echo: String(echo) };
+    }),
+  );
+
+  const refused = sendLocalRequest('127.0.0.1', port, new Uint8Array(1));
+
+  await expect(refused).rejects.toMatchObject({ code: 'ECONNRESET' });
+
+  const noticesAtLimit = writeNotice.mock.calls.flat();
+  const dropped = held.filter((entry) => entry.socket.destroyed);
+
+  for (const entry of held) {
+    entry.socket.destroy();
+  }
+
+  const reply = await waitFor(() =>
+    sendLocalRequest('127.0.0.1', port, new TextEncoder().encode('again')),
+  );
+
+  expect(held.map((entry) => entry.echo)).toStrictEqual(Array.from({ length: 256 }, () => 'x'));
+  expect(noticesAtLimit).toStrictEqual([expect.toStartWith('box:9100: TUNNEL_LIMIT: ')]);
+  expect(dropped).toBeEmpty();
+  expect(reply).toBe('again');
+});
+
+test('#startProxy says that a sleep lost the connection, and wakes the imp for the next one', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+  await ctx.client.imps.create({ name: 'box' });
+
+  const writeNotice = mock<(text: string) => void>();
+
+  const proxy = await startProxy(
+    { url: ctx.url, token: ctx.rootToken, host: null },
+    'box',
+    [{ local: 0, remote: 9002 }],
+    { now: () => 0, writeNotice },
+  );
+
+  ctx.stack.defer(() => {
+    proxy.stop();
+  });
+
+  const [port] = proxy.ports;
+
+  invariant(port !== undefined);
+
+  const socket = connect({ host: '127.0.0.1', port });
+
+  ctx.stack.defer(() => {
+    socket.destroy();
+  });
+
+  socket.on('error', () => {});
+  socket.write('x');
+
+  await once(socket, 'data');
+
+  await ctx.client.imps.sleep({ name: 'box' });
+
+  await waitFor(() => {
+    expect(writeNotice).toHaveBeenCalledExactlyOnceWith(
+      'box:9002: the connection in the imp was lost',
+    );
+  });
+
+  const reply = await sendLocalRequest('127.0.0.1', port, new TextEncoder().encode('again'));
+  const imp = await ctx.client.imps.get({ name: 'box' });
+
+  expect(reply).toBe('again');
+  expect(imp.state).toBe('running');
+});
+
+test('#runProxy exits 1 with the guest’s reason when it refuses a reverse forward', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+  await ctx.client.imps.create({ name: 'box' });
+
+  const result = await runCLIInProcess({
+    args: ['proxy', 'box', '--reverse', '80:9'],
+    env: { IMP_URL: ctx.url, IMP_TOKEN: ctx.rootToken },
+  });
+
+  expect(result).toStrictEqual({
+    stdout: '',
+    stderr: expect.toInclude('port 80 needs root in the imp; pick a port above 1023'),
+    code: 1,
   });
 });
 
