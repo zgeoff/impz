@@ -1,5 +1,32 @@
 # Changelog
 
+## [9.0.0-rc.6](https://github.com/zgeoff/impz/compare/v9.0.0-rc.5...v9.0.0-rc.6) (2026-12-23)
+
+### Features
+
+- **daemon:** give each service with a port its own address. Copy the database before you upgrade,
+  because 9.0.0-rc.5 and older refuse to open it afterwards
+  ([#1524](https://github.com/zgeoff/impz/issues/1524))
+  ([b0dc189](https://github.com/zgeoff/impz/commit/b0dc18972118c03527a3351caed338d6673fd16d))
+- **testing:** run commands and add images in the test impd
+  ([#1520](https://github.com/zgeoff/impz/issues/1520))
+  ([055620b](https://github.com/zgeoff/impz/commit/055620bfbf58d1b23f6bcbc23afa2273fde96c32))
+
+### Bug Fixes
+
+- **broker:** close the socket of a refused guest
+  ([#1533](https://github.com/zgeoff/impz/issues/1533))
+  ([32dfe5a](https://github.com/zgeoff/impz/commit/32dfe5ae9ffa1b4abe654387f5150685d497a0ef))
+- **broker:** keep impd up when a guest leaves mid-connect
+  ([#1529](https://github.com/zgeoff/impz/issues/1529))
+  ([96c13fa](https://github.com/zgeoff/impz/commit/96c13fa5039644872b156efc1ce22a0a8699282c))
+- **deps:** remove a duplicate lock file entry ([#1530](https://github.com/zgeoff/impz/issues/1530))
+  ([a9a2fec](https://github.com/zgeoff/impz/commit/a9a2fecb8e945f94e48b8a784a804971ebda0db8))
+- **deps:** update @zgeoff/mcp-auth to v0.5.7 ([#1522](https://github.com/zgeoff/impz/issues/1522))
+  ([49eb4f5](https://github.com/zgeoff/impz/commit/49eb4f531844bf106aa9cbcba9fba3db434b4eb5))
+- **release:** retry a failed image push ([#1515](https://github.com/zgeoff/impz/issues/1515))
+  ([1c8d8ae](https://github.com/zgeoff/impz/commit/1c8d8ae709ba7231f0093418d9d3bc6582214452))
+
 ## [9.0.0-rc.5](https://github.com/zgeoff/impz/compare/v9.0.0-rc.4...v9.0.0-rc.5) (2026-12-22)
 
 ### Features
