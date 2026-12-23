@@ -106,7 +106,8 @@ test('it carries a list and a signature between a program in the imp and the cli
   expect(key.verify(data, signature)).toBeTrue();
 });
 
-test('it ends a program’s connection with no answer when the client’s agent is gone', async () => {
+// the limit is the promise: a program such as ssh-add must not hang on an agent that is gone
+test('it ends a program’s connection within 3 s, with no answer, when the client’s agent is gone', async () => {
   const ctx = await setupTest();
   const directory = await mkdtemp(join(tmpdir(), 'imp-agent-'));
 
@@ -117,7 +118,7 @@ test('it ends a program’s connection with no answer when the client’s agent 
   const answer = await buffer(stream);
 
   expect(answer).toHaveLength(0);
-});
+}, 3000);
 
 test('it removes the socket when the ssh connection ends', async () => {
   const ctx = await setupTest();

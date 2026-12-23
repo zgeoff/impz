@@ -1,5 +1,4 @@
 import { expect, mock, onTestFinished, test } from 'bun:test';
-import { once } from 'node:events';
 import { PassThrough } from 'node:stream';
 import { TUNNEL_CLOSE_LOST } from '@impz/api';
 import { openForwardTunnel } from '@impz/client';
@@ -92,15 +91,13 @@ test('it loses the connection when the server goes before its output ends', asyn
   expect(end).toStrictEqual({ kind: 'closed', code: TUNNEL_CLOSE_LOST });
 });
 
-test('it loses the connection when the handler gives a server that has gone', async () => {
+test('it loses the connection when the handler gives a server that a failure has ended', async () => {
   const ctx = await setupTest();
 
-  ctx.guest.dial = async () => {
+  ctx.guest.dial = () => {
     const server = new PassThrough();
 
-    server.destroy();
-
-    await once(server, 'close');
+    server.destroy(new Error('the upstream reset'));
 
     return server;
   };
@@ -130,7 +127,11 @@ test('it destroys a server that the handler gives after the imp has gone to slee
 
   await ending;
 
-  const server = new PassThrough();
+  const server = new PassThrough({
+    destroy: (_error, done) => {
+      done(new Error('the upstream cleanup failed'));
+    },
+  });
 
   answered.resolve(server);
 

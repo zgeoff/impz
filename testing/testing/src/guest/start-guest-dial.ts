@@ -1,5 +1,5 @@
 import type { Socket } from 'node:net';
-import type { Duplex } from 'node:stream';
+import { Duplex } from 'node:stream';
 import {
   ErrorResponseSchema,
   FRAME_TYPES,
@@ -74,8 +74,6 @@ export function startGuestDial(options: Readonly<GuestDialOptions>): {
       }
     });
 
-    server.on('error', () => {});
-
     socket.once('close', () => {
       server.destroy();
     });
@@ -103,7 +101,17 @@ export function startGuestDial(options: Readonly<GuestDialOptions>): {
 
   const openRelay = async (): Promise<void> => {
     try {
-      const server = await openServer();
+      const opening = openServer();
+
+      // An error of the stream shows as its close. A stream that has failed already reports it
+      // before an await goes on, so one that came at once is heard here.
+      if (opening instanceof Duplex) {
+        opening.on('error', () => {});
+      }
+
+      const server = await opening;
+
+      server.on('error', () => {});
 
       // the connection can end while the handler works, and its close event is then in the past
       if (socket.destroyed) {
