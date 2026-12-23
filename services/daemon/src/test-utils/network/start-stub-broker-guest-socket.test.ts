@@ -70,6 +70,19 @@ test('it sends what the test writes', async () => {
   await expect(ctx.received).resolves.toBe('CONNECT a.test:443 HTTP/1.1\r\n\r\n');
 });
 
+test('it sends the last bytes of a guest that ends', async () => {
+  const ctx = setupTest();
+
+  const guest = await startStubBrokerGuestSocket(ctx.stack, {
+    port: ctx.port,
+    address: '127.0.0.2',
+  });
+
+  guest.end('last');
+
+  await expect(ctx.received).resolves.toBe('last');
+});
+
 test('it resolves the reply when the test closes the guest', async () => {
   const ctx = setupTest();
 

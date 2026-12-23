@@ -1204,6 +1204,65 @@ test('it closes the connection to the tunnel target when the guest ends as the t
   await expect(relayClosed.promise).resolves.toBe('closed');
 });
 
+test('it sends the tunnel target what a guest wrote before it half-closed as the target resolved', async () => {
+  const ctx = setupTest();
+
+  const target = await startStubBrokerReplyTarget(ctx.stack, 'tunnel');
+
+  const relayClosed = Promise.withResolvers<string>();
+  const resolving = Promise.withResolvers<void>();
+  const halfClosed = Promise.withResolvers<void>();
+
+  const front = await startBrokerFront(claimFreePorts(1).take(), {
+    now: Date.now,
+    ...createStubGuestNetwork({ subnet: '127.0.0.0/16' }).deps,
+    recordAudit: () => {},
+    readPeer: () =>
+      Promise.resolve({
+        id: 'imp-0',
+        name: 'dev',
+        project: null,
+        egress: { mode: 'open', allow: [] },
+      }),
+    isGranted: () => Promise.resolve(false),
+    openTerminator: () => Promise.reject(new Error('no terminator in this test')),
+    resolveTunnelTarget: async () => {
+      resolving.resolve();
+
+      await halfClosed.promise;
+
+      return '127.0.0.1';
+    },
+    dialTunnel: (address) => {
+      const upstream = createConnection({ host: address, port: target.port });
+
+      upstream.once('close', () => {
+        relayClosed.resolve('closed');
+      });
+
+      return upstream;
+    },
+  });
+
+  ctx.stack.defer(() => front.stop());
+
+  const guest = await startStubBrokerGuestSocket(ctx.stack, {
+    port: front.port,
+    address: '127.0.0.2',
+  });
+
+  guest.write('CONNECT host.test:22 HTTP/1.1\r\n\r\n');
+
+  await resolving.promise;
+
+  guest.end('GET / HTTP/1.1\r\n\r\n');
+  halfClosed.resolve();
+
+  await expect(relayClosed.promise).resolves.toBe('closed');
+
+  expect(target.received).toStrictEqual(['GET / HTTP/1.1\r\n\r\n']);
+});
+
 test('it opens the terminator of a granted host under the lease of its connection', async () => {
   const ctx = setupTest();
   const guests = createStubGuestNetwork({ subnet: '127.0.0.0/16' });
