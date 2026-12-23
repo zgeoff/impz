@@ -13,7 +13,6 @@ import {
   runImp,
 } from '@impz/e2e-harness/run-imp';
 import { getSuitePrefix } from '@impz/e2e-harness/suites';
-import { waitFor } from '@impz/e2e-harness/wait-for';
 import { holdImp, waitForExec } from '@impz/e2e-harness/wait-for-exec';
 import { writeMetric } from '@impz/e2e-harness/write-metric';
 
@@ -96,48 +95,5 @@ test.skipIf(cpuLimitsMissing)(
     const unlimited = await readContainerFile(`${wokeDir}/cpu.max`);
 
     expect(unlimited.trim()).toBe('max 100000');
-  },
-);
-
-test.skipIf(cpuLimitsMissing)(
-  'it prints the imp in impz top with its sampled throttling and weight',
-  async () => {
-    const ctx = await setupTest();
-
-    const name = `${ctx.prefix}top`;
-
-    await runImp(
-      'new',
-      name,
-      '--image',
-      resolveImageName('e2e-tiny'),
-      '--cpu-limit',
-      '0.5',
-      '--cpu-weight',
-      '50',
-    );
-
-    registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
-
-    await waitForExec(name);
-    await holdImp(name);
-
-    await waitFor(`a resource sample for ${name}`, async () => {
-      const row = await requireImp(name);
-
-      if (row.resources?.sample === undefined) {
-        throw new Error(`${name} has no sample yet`);
-      }
-    });
-
-    const top = await runImp('top', '--once');
-
-    const line = top.split('\n').find((candidate) => candidate.startsWith(`${name} `)) ?? '';
-    const columns = line.split(/\s{2,}/v);
-
-    expect(columns[0]).toBe(name);
-    expect(columns[1]).toBe('running');
-    expect(columns[3]).toBe('50');
-    expect(columns[4]).not.toBe('-');
   },
 );

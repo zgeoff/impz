@@ -70,7 +70,15 @@ there when the test needs a real one. Read the command from `run.argv`, `run.env
   thrown once `run.closed` aborts doesn't count. An error thrown after `impd.stop()` has settled
   reaches the test runner as an uncaught error.
 - If you don't pass `guest.exec`, each command fails with an error that asks for it.
-- If your client names a session in a command, the command fails.
+- To play a program in a terminal session, answer the command as usual, and read the session's name
+  from `run.session`. Your client can detach, attach again, resume from an offset and read a log,
+  and a sleep and a wake keep the session. In a session, `run.closed` aborts only when the session
+  is killed, or when its imp stops, restores or is deleted. If you stop an imp that sleeps,
+  `run.closed` aborts at the imp's next start, or on `impd.stop()`. If you delete it, `run.closed`
+  aborts on `impd.stop()`.
+- Don't expect a sleep to freeze your handler. Your client sees at the wake what the handler wrote,
+  and any exit it returned, while the imp slept. The offsets of your client's attach count that
+  output.
 
 ## Add images
 
@@ -169,6 +177,33 @@ const identity = await verifyImpIdentity(headers.get(IDENTITY_HEADER), {
 Verify `forged` against `issuer.document` to test a wrong signature. Verify `token` against
 `retired` to test key retirement. Pass `iat` or `exp` in seconds to test time checks.
 
+## Play a server in the imp
+
+Pass `guest.dial` to answer the connections that a client opens to a port or a Unix socket in the
+imp, such as those of `impz proxy`. Return the server's side of the connection as a duplex stream.
+
+```ts
+import { PassThrough } from 'node:stream';
+
+const impd = await startTestImpd({
+  guest: {
+    dial: (dial) => {
+      if (dial.port !== 5432) {
+        throw new Error(`nothing listens on port ${dial.port}`);
+      }
+
+      return new PassThrough(); // sends back what it reads
+    },
+  },
+});
+```
+
+- To refuse a connection, throw. Your client gets the code `DIAL_FAILED` and your error's message.
+- To reset a connection, destroy the stream.
+- Match `dial.port` for a forward to `localhost` or to `::1`, because the handler can't tell the two
+  apart.
+- If you don't pass `guest.dial`, each connection is refused.
+
 ## Connect to a reverse forward
 
 Add these imports to the [first example](../../testing/testing/README.md#usage).
@@ -216,13 +251,17 @@ expect(echoed).toBe('hello');
 
 Read and write the duplex stream as you would from a process in the guest. The relay carries bytes
 and EOFs in both directions. Destroy the stream to simulate a reset. Request port `0` to get a free
-port. If you open a second forward on a port in use, the request fails. Expect the forward to end as
-`lost` when the imp sleeps or you remove it. Open a new forward after waking the imp.
+port. To forward a Unix socket, pass `{ network: 'unix', path: '/tmp/app.sock' }` as the guest, and
+connect with that path. If you open a second forward on a port in use, the request fails. Expect the
+forward to end as `lost` when the imp sleeps or you remove it. Open a new forward after waking the
+imp.
 
-Use a real impd host to test sessions, file copies, Unix-socket or SSH agent forwarding, the wake
-proxy with an app behind it, guest egress, privileged port checks, clock control, image builds, and
-limits or timeouts for connections waiting to pair. The stand-in guest runs your handler and relays
-TCP reverse forwards, and the stand-in broker refuses upstream tunnel targets.
+Use a real impd host to test file copies, who may open a socket in the imp, a forward to a folder
+that isn't there, the wake proxy with an app behind it, guest egress, clock control, image builds,
+and limits or timeouts for connections waiting to pair. Test there what a full-screen program looks
+like to a client that attaches, because the stand-in guest replays the last output of a session as
+it was written. The stand-in guest runs your handlers and relays forwards, and the stand-in broker
+refuses upstream tunnel targets.
 
 ## Configuration
 

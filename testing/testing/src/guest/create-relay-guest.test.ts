@@ -1,7 +1,7 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { once } from 'node:events';
 import { openReverseForward } from '@impz/client';
-import type { ReverseRelay } from '@impz/client';
+import type { ReverseGuest, ReverseRelay } from '@impz/client';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { waitFor } from '@zgeoff/testing';
 import { startTestImpd } from '../start-test-impd';
@@ -26,12 +26,12 @@ async function setupTest() {
   };
 
   // the forward's local end: it records what reaches it, and answers each chunk with pong
-  const openPortForward = (name: string, port: number) => {
+  const openForward = (name: string, listen: ReverseGuest) => {
     const forward = openReverseForward({
       baseUrl: impd.url,
       token: TEST_TOKEN,
       name,
-      guest: { network: 'tcp', port },
+      guest: listen,
       connect: (url, headers) => new WebSocket(url, { headers: { ...headers } }),
       onConnection: (accept) => {
         const relay = accept({
@@ -58,7 +58,10 @@ async function setupTest() {
     return forward;
   };
 
-  return { impd, events, relays, createImp, openPortForward };
+  const openPortForward = (name: string, port: number) =>
+    openForward(name, { network: 'tcp', port });
+
+  return { impd, events, relays, createImp, openForward, openPortForward };
 }
 
 // Accept pairs the CONNECTION with agent.accept, then Relay pumps both ways
@@ -252,4 +255,52 @@ test('it refuses a connection to a port no forward listens on', async () => {
   const guest = await ctx.createImp('box');
 
   await expect(guest.connect(4000)).rejects.toThrow('no reverse forward listens on port 4000');
+});
+
+test('it keeps a socket path with the forward that took it over when the first forward stops', async () => {
+  const ctx = await setupTest();
+  const guest = await ctx.createImp('box');
+
+  const first = openReverseForward({
+    baseUrl: ctx.impd.url,
+    token: TEST_TOKEN,
+    name: 'box',
+    guest: { network: 'unix', path: '/tmp/app.sock' },
+    connect: (url, headers) => new WebSocket(url, { headers: { ...headers } }),
+
+    // leaves the process waiting, so its connection fails once the guest sees this forward end
+    onConnection: () => {},
+  });
+
+  await first.listening;
+
+  const waiting = guest.connect('/tmp/app.sock');
+
+  await ctx.openForward('box', { network: 'unix', path: '/tmp/app.sock' }).listening;
+
+  first.stop();
+
+  await expect(waiting).rejects.toThrow('ended');
+
+  const stream = await guest.connect('/tmp/app.sock');
+
+  stream.write('ping');
+
+  const received: unknown[] = await once(stream, 'data');
+
+  expect(String(received[0])).toBe('pong');
+});
+
+test('it refuses a forward at a socket path with no name', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createImp('box');
+
+  const end = await ctx.openForward('box', { network: 'unix', path: '/' }).ended;
+
+  expect(end).toStrictEqual({
+    kind: 'failed',
+    code: 'BAD_REQUEST',
+    message: expect.toInclude('a unix socket path needs a name'),
+  });
 });

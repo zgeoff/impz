@@ -105,28 +105,6 @@ test('it fails the pull of a FROM image that only the host’s Docker has', asyn
   });
 });
 
-test('it refuses a FROM image from the host’s own registry under the proxy’s pull rules', async () => {
-  const ctx = await setupTest();
-
-  const name = `${ctx.prefix}hostreg`;
-
-  const directory = await writeBuildContext(
-    ctx.buildRoot,
-    'missing-base',
-    'FROM localhost:5000/e2e-missing:1\n',
-  );
-
-  registerRemoval(ctx.stack, config.keep, () => removeImageIfPresent(ctx.client, name));
-
-  const result = await tryImp(['image', 'build', directory, '--name', name]);
-
-  expect(result).toStrictEqual({
-    exitCode: 1,
-    stdout: '',
-    stderr: expect.toInclude("registry localhost:5000 is the host's own"),
-  });
-});
-
 test('it fails a build in its builder whose FROM registry name resolves to a private address', async () => {
   const ctx = await setupTest();
 

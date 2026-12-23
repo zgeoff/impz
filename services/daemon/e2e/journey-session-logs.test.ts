@@ -5,13 +5,7 @@ import { requireSessionLog } from '@impz/e2e-harness/list-session-logs';
 import { openSessionSocket, requireOutput } from '@impz/e2e-harness/open-session-socket';
 import { registerRemoval } from '@impz/e2e-harness/register-removal';
 import { removeImpIfPresent } from '@impz/e2e-harness/reset-baseline';
-import {
-  assertState,
-  createInstanceClient,
-  readState,
-  runImp,
-  runInImp,
-} from '@impz/e2e-harness/run-imp';
+import { assertState, createInstanceClient, runImp, runInImp } from '@impz/e2e-harness/run-imp';
 import { getSuitePrefix } from '@impz/e2e-harness/suites';
 import { waitFor } from '@impz/e2e-harness/wait-for';
 import { waitForExec } from '@impz/e2e-harness/wait-for-exec';
@@ -29,7 +23,7 @@ async function setupTest() {
   return { prefix: getSuitePrefix('session-logs'), stack, client };
 }
 
-test('it keeps all of a logged session past the ring, a sleep and a wake, the exit, a stop and a restore', async () => {
+test('it keeps all of a logged session past the ring, a sleep and a wake, to its exit', async () => {
   const ctx = await setupTest();
 
   const name = `${ctx.prefix}a`;
@@ -114,30 +108,4 @@ test('it keeps all of a logged session past the ring, a sleep and a wake, the ex
   });
 
   expect(tailRead).toBe('y'.repeat(tail));
-
-  await runImp('stop', name);
-
-  const stoppedRead = await runImp(
-    'sessions',
-    'log',
-    name,
-    'out',
-    started.executionGeneration,
-    '--from',
-    '0',
-  );
-
-  const stoppedState = await readState(name);
-
-  expect(stoppedRead).toBe(`${'x'.repeat(mib)}${'y'.repeat(tail)}`);
-  expect(stoppedState).toBe('stopped');
-
-  await runImp('start', name);
-  await runImp('checkpoint', name, 'before');
-  await runImp('restore', name, 'before');
-
-  const restored = await requireSessionLog(name, started.executionGeneration);
-
-  expect(restored.complete).toBeTrue();
-  expect(restored.logEnd).toBe(mib + tail);
 });

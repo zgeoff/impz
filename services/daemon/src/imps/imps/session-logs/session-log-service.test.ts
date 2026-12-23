@@ -1,5 +1,13 @@
 import { expect, onTestFinished, test } from 'bun:test';
-import { existsSync, mkdirSync, readdirSync, rmSync, rmdirSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readlinkSync,
+  rmSync,
+  rmdirSync,
+  writeFileSync,
+} from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve as resolvePath } from 'node:path';
@@ -4999,4 +5007,65 @@ test('#removeLogs deletes a log whose close failed', async () => {
   await expect(
     logs.readLog(imp, { session: 'main', executionGeneration: 'a'.repeat(32), from: 0 }),
   ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+});
+
+test('#stop writes how far a live log got, and closes its tap and its file', async () => {
+  const ctx = await setupTest();
+
+  const imp: SessionLogImp = {
+    id: 'imp-1',
+    state: 'running',
+    dial: dialStubAgent('/nonexistent/vsock.sock'),
+    sessionLogsDir: ctx.sessionLogsDir,
+  };
+
+  const logs = createSessionLogs({
+    limits: { generationMaxBytes: 1024, impMaxBytes: 4096, impMaxLive: 8, maxAgeMs: 1000 },
+    requireRoom: () => Promise.resolve(),
+    now: () => 10_000,
+    startTimer: ctx.timers.schedule,
+    openTap: ctx.openTap,
+  });
+
+  const tap = buildStubTapStream(
+    buildMockSessionOutput({
+      executionGeneration: 'a'.repeat(32),
+      bootId: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
+      bufferStart: 0,
+      end: 0,
+      offset: 0,
+    }),
+  );
+
+  ctx.answers.push(() => Promise.resolve(tap.stream));
+
+  logs.observe(imp, [
+    buildMockAgentSession({
+      name: 'main',
+      executionGeneration: 'a'.repeat(32),
+      bootId: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
+      log: true,
+    }),
+  ]);
+
+  tap.write('hello');
+
+  await waitFor(() => {
+    expect(logs.listLogs(imp)[0]?.logEnd).toBe(5);
+  });
+
+  await logs.stop();
+
+  const meta = readGenerationMeta(join(ctx.sessionLogsDir, 'a'.repeat(32)));
+
+  expect(meta).toMatchObject({ state: 'live', segments: [{ start: 0, length: 5 }] });
+  expect(tap.state.closed).toBeTrue();
+
+  await waitFor(() => {
+    const open = readdirSync('/proc/self/fd', { withFileTypes: true })
+      .filter((entry) => existsSync(join('/proc/self/fd', entry.name)))
+      .map((entry) => readlinkSync(join('/proc/self/fd', entry.name)));
+
+    expect(open).not.toContain(join(ctx.sessionLogsDir, 'a'.repeat(32), '0.seg'));
+  });
 });

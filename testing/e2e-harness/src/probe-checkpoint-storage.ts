@@ -15,10 +15,6 @@ export function hasCheckpointDataset(listing: string, checkpointId: string): boo
   });
 }
 
-export function hasImpDir(impId: string): Promise<boolean> {
-  return checkInContainer('test', '-e', `/var/lib/imp/imps/${impId}`);
-}
-
 export async function probeCheckpointStorage(
   impId: string,
   checkpointId: string,
@@ -74,12 +70,12 @@ export async function writeCrossFiles(
   right: string,
   tag: string,
 ): Promise<CrossWrites> {
-  await writeGuestFile(left, `/root/only-${tag}-a`, 'a');
-  await writeGuestFile(right, `/root/only-${tag}-b`, 'b');
+  await writeGuestFile(left, `/home/dev/only-${tag}-a`, 'a');
+  await writeGuestFile(right, `/home/dev/only-${tag}-b`, 'b');
 
-  const seenInA = await readGuestFile(left, `/root/only-${tag}-b`);
-  const seenInB = await readGuestFile(right, `/root/only-${tag}-a`);
-  const ownInB = await readGuestFile(right, `/root/only-${tag}-b`);
+  const seenInA = await readGuestFile(left, `/home/dev/only-${tag}-b`);
+  const seenInB = await readGuestFile(right, `/home/dev/only-${tag}-a`);
+  const ownInB = await readGuestFile(right, `/home/dev/only-${tag}-b`);
 
   return { seenInA, seenInB, ownInB };
 }

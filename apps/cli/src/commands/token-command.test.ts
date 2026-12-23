@@ -3,8 +3,13 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createImpClient } from '@impz/client';
-import { startStubImpdRelease } from '@impz/daemon/test-utils';
+import { generateEd25519Key, startStubImpdRelease } from '@impz/daemon/test-utils';
+import { openSshChannel } from '@impz/daemon/test-utils/surface/open-ssh-channel';
+import { openSshClient } from '@impz/daemon/test-utils/surface/open-ssh-client';
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
+import { waitFor } from '@zgeoff/testing';
+import { claimFreePorts } from '@zgeoff/testing/process';
 import { runCLIInProcess } from '../test-utils/run-cli-in-process';
 import { startStubInfoFaultImpd } from '../test-utils/start-stub-info-fault-impd';
 
@@ -13,7 +18,22 @@ async function setupTest() {
 
   onTestFinished(() => stack.disposeAsync());
 
-  const harness = await startTestImpd(stack, { rootToken: 'root-token' });
+  const ports = claimFreePorts(1, { cleanup: 'manual' });
+
+  stack.defer(ports.release);
+
+  // each program prints its first argument
+  const harness = await startTestImpd(stack, {
+    rootToken: 'root-token',
+    env: { IMP_SSH_PORT: String(ports.take()) },
+    guest: {
+      exec: (run) => {
+        run.stdout.write(`${run.argv.at(-1) ?? ''}\n`);
+
+        return { code: 0 };
+      },
+    },
+  });
 
   const sendRequest = (request: Request) => harness.impd.api.app.handle(request);
 
@@ -22,6 +42,9 @@ async function setupTest() {
     sendRequest,
     client: createImpClient({ url: 'http://impd.test', token: 'root-token', fetch: sendRequest }),
     url: harness.url,
+    db: harness.db,
+    sshPort: harness.config.sshPort ?? 0,
+    createTestImage: harness.createTestImage,
   };
 }
 
@@ -529,4 +552,122 @@ test.each([
   });
 
   expect(result).toStrictEqual({ stdout: '', stderr, code: 2 });
+});
+
+test('it lets a limited exec token run in its imp and touch no other, and nothing once removed', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  await createReadyImp(ctx.client, { name: 'dev-a' });
+  await createReadyImp(ctx.client, { name: 'other' });
+
+  const root = { IMP_URL: ctx.url, IMP_TOKEN: 'root-token' };
+
+  const made = await runCLIInProcess({
+    args: ['token', 'new', 'runner', '--scope', 'exec', '--imps', 'dev-*'],
+    env: root,
+  });
+
+  const limited = { IMP_URL: ctx.url, IMP_TOKEN: made.stdout.trim() };
+
+  const own = await runCLIInProcess({ args: ['exec', 'dev-a', '--', 'echo', 'hi'], env: limited });
+  const otherExec = await runCLIInProcess({ args: ['exec', 'other', '--', 'true'], env: limited });
+  const otherStop = await runCLIInProcess({ args: ['stop', 'other'], env: limited });
+  const otherProxy = await runCLIInProcess({ args: ['proxy', 'other', '0:80'], env: limited });
+  const listed = await runCLIInProcess({ args: ['ls'], env: limited });
+
+  await runCLIInProcess({ args: ['token', 'rm', 'runner'], env: root });
+
+  const after = await runCLIInProcess({ args: ['ls'], env: limited });
+
+  expect(own).toStrictEqual({ code: 0, stdout: 'hi\n', stderr: '' });
+
+  expect(otherExec).toStrictEqual({
+    code: 255,
+    stdout: '',
+    stderr: expect.toInclude('FORBIDDEN'),
+  });
+
+  expect(otherStop).toStrictEqual({ code: 1, stdout: '', stderr: expect.toInclude('NOT_FOUND') });
+  expect(otherProxy).toStrictEqual({ code: 1, stdout: '', stderr: expect.toInclude('NOT_FOUND') });
+  expect(listed).toStrictEqual({ code: 0, stdout: expect.toInclude('dev-a'), stderr: '' });
+  expect(listed.stdout).not.toContain('other');
+  expect(after).toStrictEqual({ code: 1, stdout: '', stderr: expect.toInclude('unauthorized') });
+
+  await waitFor(async () => {
+    const audited = await runCLIInProcess({
+      args: ['audit', '--kind', 'api', 'other', '--json'],
+      env: root,
+    });
+
+    expect(JSON.parse(audited.stdout)).toContainEqual(
+      expect.objectContaining({
+        procedure: 'imps.stop',
+        actor: 'token',
+        actorName: 'runner',
+        outcome: 'NOT_FOUND',
+      }),
+    );
+  });
+});
+
+test('it lists the ssh key of a token, names the token in the audit of its login, and refuses the key once unbound', async () => {
+  const ctx = await setupTest();
+  const directory = await mkdtemp(join(tmpdir(), 'imp-cli-key-'));
+
+  onTestFinished(() => rm(directory, { recursive: true, force: true }));
+
+  const key = generateEd25519Key();
+  const publicKey = join(directory, 'id_ed25519.pub');
+
+  await writeFile(publicKey, `${key.public}\n`);
+
+  await ctx.createTestImage('ubuntu');
+
+  await createReadyImp(ctx.client, { name: 'dev-a' });
+
+  const env = { IMP_URL: ctx.url, IMP_TOKEN: 'root-token' };
+
+  await runCLIInProcess({
+    args: ['token', 'new', 'laptop', '--scope', 'exec', '--imps', 'dev-*', '--ssh-key', publicKey],
+    env,
+  });
+
+  const login = { host: '127.0.0.1', port: ctx.sshPort, username: 'dev-a' };
+
+  const client = await openSshClient({ ...login, privateKey: key.private });
+
+  const opened = await openSshChannel((done) => {
+    client.exec('in', done);
+  });
+
+  const ran = await opened.result;
+  const bound = await runCLIInProcess({ args: ['token', 'key', 'ls', 'laptop'], env });
+
+  const [fingerprint = ''] = bound.stdout.trim().split(' ');
+
+  const unbound = await runCLIInProcess({
+    args: ['token', 'key', 'rm', 'laptop', fingerprint],
+    env,
+  });
+
+  expect(ran).toMatchObject({ code: 0, stdout: 'in\n' });
+  expect(fingerprint).toStartWith('SHA256:');
+  expect(unbound).toStrictEqual({ code: 0, stdout: '', stderr: '' });
+
+  await expect(openSshClient({ ...login, privateKey: key.private })).rejects.toThrow(
+    'All configured authentication methods failed',
+  );
+
+  await waitFor(async () => {
+    const audited = await runCLIInProcess({
+      args: ['audit', '--kind', 'api', 'dev-a', '--json'],
+      env,
+    });
+
+    expect(JSON.parse(audited.stdout)).toContainEqual(
+      expect.objectContaining({ actor: 'ssh', actorName: 'laptop', outcome: 'ok' }),
+    );
+  });
 });

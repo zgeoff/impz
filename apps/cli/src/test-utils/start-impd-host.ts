@@ -49,6 +49,10 @@ export async function startImpdHost(
     sendRequest,
     fake: harness.fake,
     createTestImage: harness.createTestImage,
+    diskUsage: harness.diskUsage,
+    tickers: harness.tickers,
+    advance: harness.advance,
+    setClock: harness.setClock,
 
     // a test that wants a template restore stops the builder once a template exists
     stopBootTemplates: () => harness.imps.bootTemplates?.stop(),

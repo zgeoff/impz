@@ -77,6 +77,9 @@ export function buildStubCpuCgroups(options: StubCpuCgroupsOptions = {}) {
         applyLimit: () => {
           calls.push(`limit ${impId}`);
         },
+        liftMemoryLimit: () => {
+          calls.push(`lift memory ${impId}`);
+        },
       };
     },
     apply: (impId, cpu) => {

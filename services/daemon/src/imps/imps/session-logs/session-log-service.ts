@@ -76,6 +76,9 @@ export interface SessionLogService {
   readonly removeLogs: (imp: SessionLogImp, target: SessionLogTarget) => number;
 
   readonly sweep: (imps: readonly SessionLogImp[]) => Promise<void>;
+
+  // writes how far each live log got, then lets go of it, and the next impd goes on from there
+  readonly stop: () => Promise<void>;
 }
 
 interface SessionLogDeps {
@@ -597,6 +600,22 @@ export function createSessionLogs(deps: SessionLogDeps): SessionLogService {
         } catch (error) {
           ctx.printError(imp, error);
         }
+      }
+    },
+
+    stop: async () => {
+      const live = ctx.listEveryLive();
+
+      for (const entry of live) {
+        try {
+          await entry.log.commit();
+        } catch (error) {
+          ctx.printError({ id: entry.impId }, error);
+        }
+      }
+
+      for (const entry of live) {
+        ctx.send({ type: 'imp.forget', impId: entry.impId });
       }
     },
   };

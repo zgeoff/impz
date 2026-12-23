@@ -5,6 +5,7 @@ import { createImpClient } from '@impz/client';
 import { sendServicesAdd, startStubServiceAgent } from '@impz/daemon/test-utils';
 import { buildTestVmPaths } from '@impz/daemon/test-utils/vm/build-test-vm-paths';
 import { dialStubAgent } from '@impz/daemon/test-utils/vm/dial-stub-agent';
+import { awaitWhileAdvancing } from '@impz/shared/test-utils/await-while-advancing';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { waitFor } from '@zgeoff/testing';
@@ -38,6 +39,7 @@ async function setupTest() {
     dataDir,
     client,
     url: harness.url,
+    advance: harness.advance,
   };
 }
 
@@ -382,6 +384,217 @@ test('#serviceCommand says when a sleeping imp’s last sleep recorded no list',
     stderr: 'box is sleeping, and its last sleep recorded no services list\n',
     code: 0,
   });
+});
+
+test('#serviceCommand restarts a service, which lists with a new process', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  ctx.fake.agent.version = '0.10.0';
+
+  const imp = await createReadyImp(ctx.client, { name: 'box' });
+
+  await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
+    knowsServices: true,
+    stack: ctx.stack,
+  });
+
+  const env = { IMP_URL: ctx.url, IMP_TOKEN: ctx.rootToken };
+
+  await ctx.client.services.add({ name: 'box', service: { name: 'web', argv: ['httpd'] } });
+
+  const before = await ctx.client.services.list({ name: 'box' });
+  const result = await runCLIInProcess({ args: ['service', 'restart', 'box', 'web'], env });
+  const after = await ctx.client.services.list({ name: 'box' });
+
+  expect(result).toStrictEqual({ stdout: '', stderr: '', code: 0 });
+
+  expect(before.services.map((service) => [service.name, service.pid])).toStrictEqual([
+    ['web', 40],
+  ]);
+
+  expect(after.services.map((service) => [service.name, service.pid])).toStrictEqual([['web', 41]]);
+});
+
+test('#serviceCommand removes a service', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  ctx.fake.agent.version = '0.10.0';
+
+  const imp = await createReadyImp(ctx.client, { name: 'box' });
+
+  const agent = await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
+    knowsServices: true,
+    stack: ctx.stack,
+  });
+
+  const env = { IMP_URL: ctx.url, IMP_TOKEN: ctx.rootToken };
+
+  await ctx.client.services.add({ name: 'box', service: { name: 'web', argv: ['httpd'] } });
+
+  const removed = await runCLIInProcess({ args: ['service', 'rm', 'box', 'web'], env });
+
+  expect(removed).toStrictEqual({ stdout: '', stderr: '', code: 0 });
+  expect(agent.services).toStrictEqual([]);
+});
+
+test('#serviceCommand exits 1 and says so when it removes a service that the imp lacks', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  ctx.fake.agent.version = '0.10.0';
+
+  const imp = await createReadyImp(ctx.client, { name: 'box' });
+
+  await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
+    knowsServices: true,
+    stack: ctx.stack,
+  });
+
+  const env = { IMP_URL: ctx.url, IMP_TOKEN: ctx.rootToken };
+
+  const result = await runCLIInProcess({ args: ['service', 'rm', 'box', 'web'], env });
+
+  expect(result).toStrictEqual({ stdout: '', stderr: expect.toInclude('not found'), code: 1 });
+});
+
+test('#logsCommand prints the log of the service it is given as it is', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  ctx.fake.agent.version = '0.10.0';
+
+  const imp = await createReadyImp(ctx.client, { name: 'box' });
+
+  const agent = await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
+    knowsServices: true,
+    stack: ctx.stack,
+  });
+
+  const env = { IMP_URL: ctx.url, IMP_TOKEN: ctx.rootToken };
+
+  await ctx.client.services.add({ name: 'box', service: { name: 'web', argv: ['httpd'] } });
+
+  agent.writeLog('web', 'GET /\nGET /about\n');
+
+  const result = await runCLIInProcess({ args: ['logs', 'box', 'web', '-n', '1'], env });
+
+  expect(result).toStrictEqual({ stdout: 'GET /about\n', stderr: '', code: 0 });
+});
+
+test('#logsCommand puts the name of its service before each line when it is given none', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  ctx.fake.agent.version = '0.10.0';
+
+  const imp = await createReadyImp(ctx.client, { name: 'box' });
+
+  const agent = await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
+    knowsServices: true,
+    stack: ctx.stack,
+  });
+
+  const env = { IMP_URL: ctx.url, IMP_TOKEN: ctx.rootToken };
+
+  await ctx.client.services.add({ name: 'box', service: { name: 'api', argv: ['httpd'] } });
+  await ctx.client.services.add({ name: 'box', service: { name: 'web', argv: ['httpd'] } });
+
+  agent.writeLog('api', 'listening\n');
+  agent.writeLog('web', 'GET /\n');
+
+  const result = await runCLIInProcess({ args: ['logs', 'box'], env });
+
+  expect({ ...result, stdout: result.stdout.split('\n').toSorted() }).toStrictEqual({
+    stdout: ['', 'api | listening', 'web | GET /'],
+    stderr: '',
+    code: 0,
+  });
+});
+
+test('#logsCommand follows a log across a sleep without a wake, and prints each new line once', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  ctx.fake.agent.version = '0.10.0';
+
+  const imp = await createReadyImp(ctx.client, { name: 'box' });
+
+  const agent = await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
+    knowsServices: true,
+    stack: ctx.stack,
+  });
+
+  const env = { IMP_URL: ctx.url, IMP_TOKEN: ctx.rootToken };
+
+  await ctx.client.services.add({ name: 'box', service: { name: 'web', argv: ['httpd'] } });
+
+  agent.writeLog('web', 'old\n');
+
+  const output = { stdout: '', stderr: '' };
+
+  const following = runCLIInProcess({
+    args: ['logs', 'box', 'web', '-f', '-n', '0'],
+    env,
+    liveOutput: output,
+  });
+
+  await waitFor(() => {
+    expect(agent.follows).toHaveLength(1);
+  });
+
+  agent.writeLog('web', 'before\n');
+
+  await waitFor(() => {
+    expect(output.stdout).toBe('before\n');
+  });
+
+  await ctx.client.imps.sleep({ name: 'box' });
+
+  agent.stopFollows();
+
+  // the follow looks again on impd's clock, which moves only when the test moves it
+  await waitFor(() => {
+    ctx.advance(500);
+
+    expect(output.stderr).toBe(
+      'impz: box is sleeping; waiting for it to run (a follow does not wake it)\n',
+    );
+  });
+
+  agent.writeLog('web', 'after\n');
+
+  await ctx.client.imps.wake({ name: 'box' });
+
+  await waitFor(() => {
+    ctx.advance(500);
+
+    expect(output.stdout).toBe('before\nafter\n');
+  });
+
+  await ctx.client.imps.destroy({ name: 'box' });
+
+  agent.stopFollows();
+
+  const result = await awaitWhileAdvancing(following, () => {
+    ctx.advance(500);
+  });
+
+  expect(result).toStrictEqual({
+    stdout: 'before\nafter\n',
+    stderr:
+      'impz: box is sleeping; waiting for it to run (a follow does not wake it)\nimpz: box runs again\n',
+    code: 0,
+  });
+
+  expect(ctx.fake.wakes).toHaveLength(1);
 });
 
 test('#logsCommand refuses a line count that is not a number before it calls impd', async () => {

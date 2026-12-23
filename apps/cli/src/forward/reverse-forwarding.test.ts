@@ -3,6 +3,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { text } from 'node:stream/consumers';
 import { faker } from '@faker-js/faker';
 import { FRAME_TYPES, decodeJsonPayload } from '@impz/agent-protocol';
 import type { ImpState } from '@impz/api';
@@ -25,12 +26,13 @@ async function setupTest() {
 
   const rootToken = faker.string.alphanumeric(32);
 
-  const harness = await startTestImpd(stack, { rootToken });
+  const harness = await startTestImpd(stack, { rootToken, guest: {} });
 
   const url = harness.url;
 
   return {
     createTestImage: harness.createTestImage,
+    startGuest: harness.startGuest,
     fake: harness.fake,
     stack,
     rootToken,
@@ -123,7 +125,7 @@ test('it rejects a listen the agent refuses, with the agent’s code', async () 
   const agent = buildStubListenAgent({ listening: { port: 9000 } });
 
   agent.refuseListens({
-    code: 'LISTEN_FAILED',
+    code: 'BAD_REQUEST',
     message: 'the directory /nope does not exist in the imp',
   });
 
@@ -140,7 +142,7 @@ test('it rejects a listen the agent refuses, with the agent’s code', async () 
 
   await expect(starting).rejects.toThrowWithMessage(
     Error,
-    'reverse forward to localhost:9000: LISTEN_FAILED: the directory /nope does not exist in the imp',
+    'reverse forward to localhost:9000: BAD_REQUEST: the directory /nope does not exist in the imp',
   );
 });
 
@@ -618,4 +620,67 @@ test('it listens again after the retry time when impd closes the tunnel to resta
     ],
     ['forwarding box:9000 -> localhost:9000 again'],
   ]);
+});
+
+test('it listens again at its socket path once a sleeping imp wakes, and wakes no imp itself', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  await createReadyImp(ctx.client, { name: 'box', image: 'ubuntu' });
+
+  const laptop = createServer((socket) => {
+    socket.end('from the laptop');
+  });
+
+  ctx.stack.defer(() => {
+    laptop.close();
+  });
+
+  await new Promise<void>((resolve) => {
+    laptop.listen(0, '127.0.0.1', resolve);
+  });
+
+  const address = laptop.address();
+
+  invariant(address !== null && typeof address === 'object');
+
+  const local = `localhost:${String(address.port)}`;
+  const stub = buildStubWait();
+  const watched = mock<(state: ImpState) => void>();
+  const writeNotice = mock<(text: string) => void>();
+
+  const forwarding = await startReverseForward(
+    { url: ctx.url, token: ctx.rootToken, host: null },
+    'box',
+    parseReverse(`/tmp/app.sock:${String(address.port)}`),
+    { writeNotice, wait: stub.wait, onWatchedState: watched },
+  );
+
+  ctx.stack.defer(() => {
+    forwarding.stop();
+  });
+
+  const slept = await ctx.client.imps.sleep({ name: 'box' });
+
+  await waitFor(() => {
+    expect(watched).toHaveBeenCalledWith('sleeping');
+  });
+
+  const waiting = await ctx.client.imps.get({ name: 'box' });
+
+  await ctx.client.imps.start({ name: 'box' });
+
+  await waitFor(() => {
+    expect(writeNotice).toHaveBeenLastCalledWith(`forwarding box:/tmp/app.sock -> ${local} again`);
+  });
+
+  const guest = await ctx.startGuest('box');
+  const stream = await guest.connect('/tmp/app.sock');
+  const reply = await text(stream);
+
+  expect(waiting.state).toBe('sleeping');
+  expect(waiting.resources?.wakeCount).toBe(slept.resources?.wakeCount);
+  expect(writeNotice).toHaveBeenCalledTimes(2);
+  expect(reply).toBe('from the laptop');
 });

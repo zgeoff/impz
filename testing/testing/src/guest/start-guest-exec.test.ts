@@ -338,18 +338,6 @@ test('it relays a reverse forward through the guest that startGuest returns with
   await expect(reply.promise).resolves.toBe('pong');
 });
 
-test('it fails an exec that names a session', async () => {
-  const ctx = await setupTest();
-
-  await ctx.impd.seedImage('ubuntu');
-
-  await createReadyImp(ctx.impd.client, { name: 'box', image: 'ubuntu' });
-
-  const exec = await ctx.impd.client.openExec('box', ['sh'], { tty: true, session: 'main' });
-
-  await expect(exec.started).rejects.toThrow('the test guest has no sessions');
-});
-
 test('it fails an exec and says to pass guest.exec when the test gave no handler', async () => {
   const impd = await startTestImpd();
 

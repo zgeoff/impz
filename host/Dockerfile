@@ -1,4 +1,4 @@
-# syntax=docker/dockerfile:1.29@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
+# syntax=mirror.gcr.io/docker/dockerfile:1.29@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
 # imp host container: impd, Firecracker and tailscaled. It needs no Docker
 # engine: oci-fetch reads the builder image from its registry.
 # Run with the privileges of deploy/imp-host.args.json, not --privileged
