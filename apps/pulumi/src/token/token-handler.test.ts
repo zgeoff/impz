@@ -136,7 +136,7 @@ test('it reports a token that was deleted outside pulumi as gone', async () => {
     scope: 'read',
   });
 
-  await ctx.impd.client.tokens.delete({ name: 'dispatcher' });
+  await ctx.impd.client.tokens.remove({ name: 'dispatcher' });
 
   const read = await ctx.provider.read('dispatcher', buildUrn('Token', 'dispatcher'), created.outs);
 

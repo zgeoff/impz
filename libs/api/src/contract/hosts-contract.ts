@@ -23,7 +23,7 @@ export const hostsContract = {
     .input(z.strictObject({ issuer: HostKeySchema.shape.kid, thumbprint: ThumbprintSchema }))
     .output(z.object({ trust: z.enum(['trusted', 'unknown', 'other-key']) })),
 
-  list: base.meta(ACCESS.readHost).input(NoInputSchema).output(z.array(TrustedHostSchema)),
+  listTrusted: base.meta(ACCESS.readHost).input(NoInputSchema).output(z.array(TrustedHostSchema)),
 
   // The same name, issuer, key and URL again sets only `isGrantsKept`, absent being false. Another
   // key or URL under the name, or the issuer under another name, fails with CONFLICT. The URL is

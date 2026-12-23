@@ -32,7 +32,7 @@ export function createSecretRoutes(os: RpcImplementer, deps: RouterDeps) {
     refresh: os.secrets.refresh.handler((context) =>
       deps.broker.refreshSecret(context.input.name, context.context.requireLive),
     ),
-    delete: os.secrets.delete.handler(async (context) => {
+    remove: os.secrets.remove.handler(async (context) => {
       await deps.broker.deleteSecret(context.input.name, context.context.requireLive);
 
       return {};

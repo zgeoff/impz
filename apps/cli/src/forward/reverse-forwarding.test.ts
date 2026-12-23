@@ -202,7 +202,7 @@ test('it fails the forward when the imp is destroyed while it waits for a wake',
     expect(watched).toHaveBeenCalled();
   });
 
-  await ctx.client.imps.destroy({ name: 'box' });
+  await ctx.client.imps.remove({ name: 'box' });
 
   const failure = await forwarding.failed;
 
@@ -241,7 +241,7 @@ test('it fails the forward with impd’s refusal of the state watch once its tok
 
   // impd closes the removed token's tunnel, and refuses its watch after the
   // retry time
-  await ctx.client.tokens.delete({ name: 'runner' });
+  await ctx.client.tokens.remove({ name: 'runner' });
 
   await waitFor(() => {
     expect(stub.calls).toHaveLength(1);

@@ -83,7 +83,7 @@ test('it rotates the value in place, and keeps the generation and the grants', a
     buildSecretInputs('dummy-two', binding),
   );
 
-  const grants = await ctx.impd.client.grants.details({ name: 'worker' });
+  const grants = await ctx.impd.client.grants.list({ name: 'worker' });
 
   const call = ctx.impd.calls.findLast((entry) => entry.procedure === 'secrets/add');
 
@@ -114,7 +114,7 @@ test('it rebinds the secret with a new generation, which drops its grants', asyn
     buildSecretInputs('dummy-one', { kind: 'static', rules: BINDING_FIXTURES.otherRules }),
   );
 
-  const grants = await ctx.impd.client.grants.details({ name: 'worker' });
+  const grants = await ctx.impd.client.grants.list({ name: 'worker' });
   const secrets = await ctx.impd.client.secrets.list();
 
   expect(findOut(updated.outs, 'ref')).toStrictEqual({
@@ -361,7 +361,7 @@ test('it plans an update for a secret that someone recreated outside pulumi with
 
   const created = await ctx.provider.create(buildUrn('Secret', 'relay-key'), inputs);
 
-  await ctx.impd.client.secrets.delete({ name: 'relay-key' });
+  await ctx.impd.client.secrets.remove({ name: 'relay-key' });
   await ctx.impd.client.secrets.add({ name: 'relay-key', value: 'dummy-one', preset: 'npm' });
 
   const read = await ctx.provider.read('relay-key', buildUrn('Secret', 'relay-key'), created.outs);
@@ -384,7 +384,7 @@ test('it reports a secret that was deleted outside pulumi as gone', async () => 
     buildSecretInputs('dummy-one', { preset: 'npm' }),
   );
 
-  await ctx.impd.client.secrets.delete({ name: 'relay-key' });
+  await ctx.impd.client.secrets.remove({ name: 'relay-key' });
 
   const read = await ctx.provider.read('relay-key', buildUrn('Secret', 'relay-key'), created.outs);
 

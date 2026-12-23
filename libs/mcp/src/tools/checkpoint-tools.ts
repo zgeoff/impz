@@ -103,7 +103,7 @@ export const CHECKPOINT_TOOLS: readonly Tool[] = [
     run: async (input, context) => {
       context.guard.require(input.imp);
 
-      await context.client.checkpoints.delete({ name: input.imp, checkpoint: input.checkpoint });
+      await context.client.checkpoints.remove({ name: input.imp, checkpoint: input.checkpoint });
 
       return { text: `Deleted ${input.checkpoint} on ${input.imp}.` };
     },

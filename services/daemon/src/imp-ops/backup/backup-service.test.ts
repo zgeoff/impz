@@ -3878,7 +3878,7 @@ test('#restoreBackup tells two imps with one id on two hosts apart by issuer, an
 
   const callerA = await verifyImpIdentity(identityA.mintToken(onA, audience), options);
   const callerB = await verifyImpIdentity(identityB.mintToken(onB, audience), options);
-  const grantsOnB = await hostB.client.grants.list({ name: 'dev' });
+  const grantsOnB = await hostB.client.grants.listNames({ name: 'dev' });
 
   const record = { impID: onA.id, impIssuer: 'imp-host-a', impName: 'dev' };
 

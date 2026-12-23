@@ -32,12 +32,13 @@ export const grantsContract = {
     )
     .output(EmptySchema),
 
-  delete: base
+  remove: base
     .meta(ACCESS.manageGrant)
     .input(z.strictObject({ name: ImpRefSchema, secret: SecretNameSchema }))
     .output(EmptySchema),
 
-  list: base.meta(ACCESS.readImp).input(ImpRefInputSchema).output(z.array(SecretNameSchema)),
+  // the names alone, for a caller that needs no filter or scope
+  listNames: base.meta(ACCESS.readImp).input(ImpRefInputSchema).output(z.array(SecretNameSchema)),
 
-  details: base.meta(ACCESS.readImp).input(ImpRefInputSchema).output(z.array(GrantSchema)),
+  list: base.meta(ACCESS.readImp).input(ImpRefInputSchema).output(z.array(GrantSchema)),
 };

@@ -133,7 +133,7 @@ test('it lets a host-wide manage token grant on any imp', async () => {
 
   await caller.grants.add({ name: 'prod', secret: 'npm' });
 
-  const grants = await ctx.client.grants.list({ name: 'prod' });
+  const grants = await ctx.client.grants.listNames({ name: 'prod' });
 
   expect(grants).toStrictEqual(['npm']);
 });
@@ -245,9 +245,9 @@ test('it revokes a secret taken off the list on the token’s imps only', async 
 
   const before = await ctx.impd.broker.isGranted(devA.id, 'api.github.com');
   const updated = await ctx.client.tokens.update({ name: 'agent', grantable: ['npm'] });
-  const devAGrants = await ctx.client.grants.list({ name: 'dev-a' });
-  const devBGrants = await ctx.client.grants.list({ name: 'dev-b' });
-  const prodGrants = await ctx.client.grants.list({ name: 'prod' });
+  const devAGrants = await ctx.client.grants.listNames({ name: 'dev-a' });
+  const devBGrants = await ctx.client.grants.listNames({ name: 'dev-b' });
+  const prodGrants = await ctx.client.grants.listNames({ name: 'prod' });
   const devAGithub = await ctx.impd.broker.isGranted(devA.id, 'api.github.com');
   const devANpm = await ctx.impd.broker.isGranted(devA.id, 'registry.npmjs.org');
   const prodGithub = await ctx.impd.broker.isGranted(prod.id, 'api.github.com');
@@ -455,8 +455,8 @@ test('it lets the token grant each secret on its updated list', async () => {
   await agent.grants.add({ name: 'dev-a', secret: 'gh' });
   await agent.grants.add({ name: 'dev-b', secret: 'npm' });
 
-  const devAGrants = await ctx.client.grants.list({ name: 'dev-a' });
-  const devBGrants = await ctx.client.grants.list({ name: 'dev-b' });
+  const devAGrants = await ctx.client.grants.listNames({ name: 'dev-a' });
+  const devBGrants = await ctx.client.grants.listNames({ name: 'dev-b' });
 
   expect(devAGrants).toStrictEqual(['gh']);
   expect(devBGrants).toStrictEqual(['npm']);
@@ -654,7 +654,7 @@ test('it refuses in the transaction a grant checked before an update took its se
     data: { reason: 'not_grantable' },
   });
 
-  const devAGrants = await ctx.client.grants.list({ name: 'dev-a' });
+  const devAGrants = await ctx.client.grants.listNames({ name: 'dev-a' });
 
   expect(devAGrants).toStrictEqual([]);
 });
@@ -722,7 +722,7 @@ test('#tokens.create makes a token whose grants reach a project imp and nothing 
 
   await expect(caller.exec.ticket({ name: 'pr-142' })).rejects.toMatchObject({ code: 'NOT_FOUND' });
 
-  await expect(caller.imps.destroy({ name: 'shop/pr-142' })).rejects.toMatchObject({
+  await expect(caller.imps.remove({ name: 'shop/pr-142' })).rejects.toMatchObject({
     code: 'FORBIDDEN',
   });
 });
@@ -887,7 +887,7 @@ test.each([
     const left: Record<string, readonly string[]> = {};
 
     for (const imp of Object.keys(row.left)) {
-      const secrets = await ctx.client.grants.list({ name: imp });
+      const secrets = await ctx.client.grants.listNames({ name: imp });
 
       left[imp] = secrets;
     }

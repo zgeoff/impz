@@ -181,8 +181,8 @@ test('it adds again after a test deleted every image, the builder’s too', asyn
   ctx.impd.stubImage('registry.example/tools:1', { digest: ctx.digest });
 
   await ctx.impd.client.images.add({ name: 'tools', ref: 'registry.example/tools:1' });
-  await ctx.impd.client.images.delete({ name: 'tools' });
-  await ctx.impd.client.images.delete({ name: 'imp-builder' });
+  await ctx.impd.client.images.remove({ name: 'tools' });
+  await ctx.impd.client.images.remove({ name: 'imp-builder' });
 
   const image = await ctx.impd.client.images.add({
     name: 'tools',
@@ -250,8 +250,8 @@ test('it adds again past the proxy after a test deleted the builder image', asyn
   ctx.impd.stubImage('registry.example/tools:1', { digest: ctx.digest });
 
   await direct.images.add({ name: 'tools', ref: 'registry.example/tools:1' });
-  await direct.images.delete({ name: 'tools' });
-  await direct.images.delete({ name: 'imp-builder' });
+  await direct.images.remove({ name: 'tools' });
+  await direct.images.remove({ name: 'imp-builder' });
 
   const image = await direct.images.add({ name: 'tools', ref: 'registry.example/tools:1' });
 

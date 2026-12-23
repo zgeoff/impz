@@ -57,7 +57,7 @@ export const tokensContract = {
     )
     .output(TokenSchema),
 
-  delete: base.meta(ACCESS.manageHost).input(NameInputSchema).output(EmptySchema),
+  remove: base.meta(ACCESS.manageHost).input(NameInputSchema).output(EmptySchema),
 
   addKey: base
     .meta(ACCESS.manageHost)

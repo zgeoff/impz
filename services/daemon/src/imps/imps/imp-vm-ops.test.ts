@@ -753,7 +753,7 @@ test('it kills the VM of a creating imp that would not stop once a destroy lets 
   ctx.fake.queue('stop', 'fail');
 
   await ctx.restartImpd();
-  await ctx.client.imps.destroy({ name: 'stuck' });
+  await ctx.client.imps.remove({ name: 'stuck' });
 
   expect(ctx.fake.alive.has(pid)).toBeFalse();
 });
@@ -1057,7 +1057,7 @@ test.each([1, 2, 3])(
                       client.imps.hold({ name: hold.name, seconds: 30 }),
                     )
                     .with({ kind: 'destroy' }, (destroy) =>
-                      client.imps.destroy({ name: destroy.name }),
+                      client.imps.remove({ name: destroy.name }),
                     )
                     .with({ kind: 'crash' }, async (crash) => {
                       const imp = await readImpByName(ctx.db, crash.name);
@@ -1996,7 +1996,7 @@ test.each([
   await match(action)
     .with('wakes', () => ctx.client.imps.wake({ name: 'dev' }))
     .with('stops', () => ctx.client.imps.stop({ name: 'dev' }))
-    .with('is destroyed', () => ctx.client.imps.destroy({ name: 'dev' }))
+    .with('is destroyed', () => ctx.client.imps.remove({ name: 'dev' }))
     .exhaustive();
 
   const warmPid = ctx.uffdHandler.readWarmRuns()[1]?.pid ?? 0;

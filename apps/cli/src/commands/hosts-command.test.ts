@@ -503,7 +503,7 @@ test('#hosts trust sends the key in the file, and prints its issuer and thumbpri
     env: { ...ctx.env, IMP_URL: ctx.url, IMP_TOKEN: ctx.rootToken },
   });
 
-  const rows = await ctx.client.hosts.list();
+  const rows = await ctx.client.hosts.listTrusted();
 
   expect({ result, keys: rows.map((row) => row.keys) }).toStrictEqual({
     result: {
@@ -528,7 +528,7 @@ test('#hosts trust reads the key from stdin for -', async () => {
     stdin: JSON.stringify({ issuer: key.kid, thumbprint, key }),
   });
 
-  const rows = await ctx.client.hosts.list();
+  const rows = await ctx.client.hosts.listTrusted();
 
   expect({ code: result.code, issuers: rows.map((row) => row.issuer) }).toStrictEqual({
     code: 0,
@@ -614,7 +614,7 @@ test('#hosts trust --grants sets isGrantsKept, and #hosts list-trusted shows it 
 
   const text = await runCLIInProcess({ args: ['hosts', 'list-trusted', '--human'], env });
   const json = await runCLIInProcess({ args: ['hosts', 'list-trusted'], env });
-  const rows = await ctx.client.hosts.list();
+  const rows = await ctx.client.hosts.listTrusted();
 
   const shape = z.array(z.object({ isGrantsKept: z.boolean() }));
 
@@ -637,7 +637,7 @@ test('#hosts list-trusted fills isGrantsKept as false for an impd that omits it'
   await ctx.client.hosts.trust({ name: 'cobalt', key: buildMockHostKey() });
 
   const older = startStubImpdRelease(ctx.stack, ctx.sendRequest, {
-    withoutFields: { 'hosts/list': ['isGrantsKept'] },
+    withoutFields: { 'hosts/listTrusted': ['isGrantsKept'] },
   });
 
   const json = await runCLIInProcess({
@@ -667,7 +667,7 @@ test('#hosts trust without --grants turns isGrantsKept off again', async () => {
     stdin: JSON.stringify({ issuer: key.kid, thumbprint, key }),
   });
 
-  const rows = await ctx.client.hosts.list();
+  const rows = await ctx.client.hosts.listTrusted();
 
   expect(rows.map((row) => row.isGrantsKept)).toStrictEqual([false]);
 });
@@ -687,7 +687,7 @@ test('#hosts trust --grants refuses an impd that reports no trustGrants, and sen
     stdin: JSON.stringify({ issuer: key.kid, thumbprint: 'a'.repeat(43), key }),
   });
 
-  const rows = await ctx.client.hosts.list();
+  const rows = await ctx.client.hosts.listTrusted();
 
   expect({ result, calls: older.calls, rows }).toStrictEqual({
     result: {
@@ -771,7 +771,7 @@ test('#hosts list-trusted prints the rows as JSON, and as a table with --human',
 
   const text = await runCLIInProcess({ args: ['hosts', 'list-trusted', '--human'], env });
   const json = await runCLIInProcess({ args: ['hosts', 'list-trusted'], env });
-  const rows = await ctx.client.hosts.list();
+  const rows = await ctx.client.hosts.listTrusted();
 
   expect({ text, json: z.unknown().parse(JSON.parse(json.stdout)) }).toStrictEqual({
     text: {
@@ -834,7 +834,7 @@ test('#hosts untrust removes the host, and answers an unknown name with NOT_FOUN
 
   const removed = await runCLIInProcess({ args: ['hosts', 'untrust', 'cobalt', '--human'], env });
   const again = await runCLIInProcess({ args: ['hosts', 'untrust', 'cobalt', '--human'], env });
-  const rows = await ctx.client.hosts.list();
+  const rows = await ctx.client.hosts.listTrusted();
 
   expect({ removed, again, rows }).toStrictEqual({
     removed: { stdout: '', stderr: '', code: 0 },
@@ -862,7 +862,7 @@ test('#hosts trust and #hosts untrust print what impd answered by default', asyn
     stdin: JSON.stringify({ issuer: key.kid, thumbprint, key }),
   });
 
-  const rows = await ctx.client.hosts.list();
+  const rows = await ctx.client.hosts.listTrusted();
   const untrusted = await runCLIInProcess({ args: ['hosts', 'untrust', 'cobalt'], env });
 
   expect({

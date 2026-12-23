@@ -207,7 +207,7 @@ const removeCommand = defineCommand({
   args: { name: secretArg },
   run: (ctx) =>
     runAction(ctx.extensions.impz, async (client) => {
-      await client.secrets.delete({ name: ctx.values.name });
+      await client.secrets.remove({ name: ctx.values.name });
 
       ctx.extensions.impz.print({}, null);
     }),

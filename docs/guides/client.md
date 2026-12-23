@@ -215,7 +215,7 @@ exit, look for the old generation in the host logs. See
    transcript.
 4. When you no longer need the retained output, run
    `impz sessions remove-log kiln build <generation>` to delete that generation's log. From
-   TypeScript, call `imp.sessions.deleteLog` with the imp name, session name and generation. If you
+   TypeScript, call `imp.sessions.removeLog` with the imp name, session name and generation. If you
    delete a live log, you stop recording output and the shell stays running.
 
 From TypeScript, get the generation with `imp.sessions.logs({ name: 'kiln', session: 'build' })`.

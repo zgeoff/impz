@@ -69,7 +69,7 @@ const listCommand = defineCommand({
         grantScopes: 'not show which repos each grant covers',
       });
 
-      const grants = await client.grants.details({ name: ctx.values.name });
+      const grants = await client.grants.list({ name: ctx.values.name });
 
       ctx.extensions.impz.print(grants, formatGrants);
     }),
@@ -81,7 +81,7 @@ const removeCommand = defineCommand({
   args: { name: nameArg, secret: secretArg },
   run: (ctx) =>
     runAction(ctx.extensions.impz, async (client) => {
-      await client.grants.delete({ name: ctx.values.name, secret: ctx.values.secret });
+      await client.grants.remove({ name: ctx.values.name, secret: ctx.values.secret });
 
       ctx.extensions.impz.print({}, null);
     }),

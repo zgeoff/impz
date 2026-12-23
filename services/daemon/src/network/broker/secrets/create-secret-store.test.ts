@@ -932,7 +932,7 @@ test('it holds a delete behind a refresh under way, then removes the secret', as
 
   await reached.promise;
 
-  const deleting = ctx.client.secrets.delete({ name: 'codex' });
+  const deleting = ctx.client.secrets.remove({ name: 'codex' });
 
   gate.resolve();
 
@@ -1143,7 +1143,7 @@ test('it refuses a changed binding without rebind and changes nothing', async ()
 
   const after = await readSecret(ctx.db, 'api');
   const files = await readdir(join(ctx.dataDir, 'secrets'));
-  const grants = await ctx.client.grants.list({ name: 'dev' });
+  const grants = await ctx.client.grants.listNames({ name: 'dev' });
 
   expect(after).toStrictEqual(before);
   expect(files).toStrictEqual([before.valueFile]);
@@ -1338,7 +1338,7 @@ test('it gives no credential for a grant of another generation', async () => {
   invariant(dev);
 
   const isGranted = await ctx.impd.broker.isGranted(dev.id, 'a.example.com');
-  const grants = await ctx.client.grants.list({ name: 'dev' });
+  const grants = await ctx.client.grants.listNames({ name: 'dev' });
 
   expect(isGranted).toBeFalse();
   expect(grants).toStrictEqual([]);
@@ -1376,7 +1376,7 @@ test('it leaves only the files rows name after a rotation and a delete at once',
 
   await Promise.allSettled([
     ctx.client.secrets.add({ name: 'api', kind: 'custom', value: 'v1', rules, replace: true }),
-    ctx.client.secrets.delete({ name: 'api' }),
+    ctx.client.secrets.remove({ name: 'api' }),
   ]);
 
   const named = await ctx.db.selectFrom('secrets').select('value_file').execute();
@@ -1393,7 +1393,7 @@ test('it leaves only the files rows name after a delete and a create at once', a
   await ctx.client.secrets.add({ name: 'api', kind: 'custom', value: 'v0', rules });
 
   await Promise.allSettled([
-    ctx.client.secrets.delete({ name: 'api' }),
+    ctx.client.secrets.remove({ name: 'api' }),
     ctx.client.secrets.add({ name: 'api', kind: 'custom', value: 'v1', rules }),
   ]);
 
@@ -1725,7 +1725,7 @@ test('it turns identity on with a rebind, which drops the grants of the imps tha
 
   expect(rebound.droppedGrants).toBe(1);
 
-  const grants = await ctx.client.grants.list({ name: 'dev' });
+  const grants = await ctx.client.grants.listNames({ name: 'dev' });
 
   expect(grants).toStrictEqual([]);
 });

@@ -70,7 +70,7 @@ test('it signs a client in with the owner’s passkey, and the grant lists the t
 
   await waitForExec(box);
 
-  const added = await ctx.client.oauth.clients.add({
+  const added = await ctx.client.auth.client.add({
     name: clientName,
     redirectUris: [ctx.redirect],
   });
@@ -80,7 +80,7 @@ test('it signs a client in with the owner’s passkey, and the grant lists the t
   const authenticator = await enrollPasskey(ctx.origin);
 
   registerRemoval(ctx.stack, config.keep, async () => {
-    await ctx.client.oauth.passkeys.delete({ id: authenticator.credentialID });
+    await ctx.client.auth.passkey.remove({ id: authenticator.credentialID });
   });
 
   const verifier = randomBytes(32).toString('base64url');
@@ -178,7 +178,7 @@ test('it stops the command a grant runs when the grant is revoked, then answers 
 
   await waitForExec(box);
 
-  const added = await ctx.client.oauth.clients.add({
+  const added = await ctx.client.auth.client.add({
     name: clientName,
     redirectUris: [ctx.redirect],
   });
@@ -188,7 +188,7 @@ test('it stops the command a grant runs when the grant is revoked, then answers 
   const authenticator = await enrollPasskey(ctx.origin);
 
   registerRemoval(ctx.stack, config.keep, async () => {
-    await ctx.client.oauth.passkeys.delete({ id: authenticator.credentialID });
+    await ctx.client.auth.passkey.remove({ id: authenticator.credentialID });
   });
 
   const tokens = await runSignIn({
@@ -221,7 +221,7 @@ test('it stops the command a grant runs when the grant is revoked, then answers 
     }
   });
 
-  const grants = await ctx.client.oauth.grants.list();
+  const grants = await ctx.client.auth.grant.list();
 
   const grant = grants.find((listed) => listed.client === clientName);
 

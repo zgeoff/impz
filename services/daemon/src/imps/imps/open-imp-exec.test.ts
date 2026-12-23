@@ -144,7 +144,7 @@ test('it fails an exec that requires the broker on an imp read before its name m
 
   invariant(read !== undefined, 'the read found the first imp');
 
-  await ctx.client.imps.destroy({ name: 'dev' });
+  await ctx.client.imps.remove({ name: 'dev' });
 
   await createReadyImp(ctx.client, { name: 'dev' });
 

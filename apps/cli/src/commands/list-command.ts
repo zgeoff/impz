@@ -117,7 +117,7 @@ export const removeCommand = defineCommand({
   args: { name: nameArg },
   run: (ctx) =>
     runAction(ctx.extensions.impz, async (client) => {
-      await client.imps.destroy({ name: ctx.values.name });
+      await client.imps.remove({ name: ctx.values.name });
 
       ctx.extensions.impz.print({}, null);
     }),

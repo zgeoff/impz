@@ -178,7 +178,7 @@ const removeCommand = defineCommand({
   args: { name: tokenArg },
   run: (ctx) =>
     runAction(ctx.extensions.impz, async (client) => {
-      await client.tokens.delete({ name: ctx.values.name });
+      await client.tokens.remove({ name: ctx.values.name });
 
       ctx.extensions.impz.print({}, null);
     }),

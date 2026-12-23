@@ -44,7 +44,7 @@ test('#ApiCallSchema accepts a row with every optional field', () => {
 test('#ApiCallSchema accepts an imp named by its project and name', () => {
   const payload = {
     at: new Date('2026-01-02T03:04:05.000Z'),
-    procedure: 'imps.destroy',
+    procedure: 'imps.remove',
     actor: 'token',
     outcome: 'ok',
     durationMs: 12,

@@ -53,7 +53,7 @@ test('#trust then #list answers the row, with the thumbprint of its key', async 
   const key = buildMockHostKey();
 
   const trusted = await ctx.client.hosts.trust({ name: 'cobalt', key });
-  const rows = await ctx.client.hosts.list();
+  const rows = await ctx.client.hosts.listTrusted();
 
   expect(rows).toStrictEqual([
     {
@@ -80,7 +80,7 @@ test('#trust the same name and key again changes nothing', async () => {
 
   const first = await ctx.client.hosts.trust({ name: 'cobalt', key });
   const second = await ctx.client.hosts.trust({ name: 'cobalt', key });
-  const rows = await ctx.client.hosts.list();
+  const rows = await ctx.client.hosts.listTrusted();
 
   expect({ second, rows }).toStrictEqual({ second: first, rows: [first] });
 });
@@ -92,9 +92,9 @@ test('#trust sets isGrantsKept, #list answers it, and trusting again with anothe
 
   const absent = await ctx.client.hosts.trust({ name: 'cobalt', key });
   const kept = await ctx.client.hosts.trust({ name: 'cobalt', key, isGrantsKept: true });
-  const listedKept = await ctx.client.hosts.list();
+  const listedKept = await ctx.client.hosts.listTrusted();
   const dropped = await ctx.client.hosts.trust({ name: 'cobalt', key });
-  const listedDropped = await ctx.client.hosts.list();
+  const listedDropped = await ctx.client.hosts.listTrusted();
 
   expect({
     absent: absent.isGrantsKept,
@@ -122,7 +122,7 @@ test('#trust stores a URL and #list answers it', async () => {
     url: 'http://100.64.0.7:7070',
   });
 
-  const rows = await ctx.client.hosts.list();
+  const rows = await ctx.client.hosts.listTrusted();
 
   expect({ trusted: trusted.url, rows: rows.map((row) => row.url) }).toStrictEqual({
     trusted: 'http://100.64.0.7:7070',
@@ -141,7 +141,7 @@ test('#trust the same name and key with another URL refuses with CONFLICT, and k
 
   await expect(trusting).rejects.toMatchObject({ code: 'CONFLICT' });
 
-  const rows = await ctx.client.hosts.list();
+  const rows = await ctx.client.hosts.listTrusted();
 
   expect(rows.map((row) => row.url)).toStrictEqual(['http://100.64.0.7:7070']);
 });
@@ -158,7 +158,7 @@ test.each([
 
   await expect(trusting).rejects.toMatchObject({ code: 'BAD_REQUEST' });
 
-  const rows = await ctx.client.hosts.list();
+  const rows = await ctx.client.hosts.listTrusted();
 
   expect(rows).toStrictEqual([]);
 });
@@ -174,7 +174,7 @@ test('#trust refuses another key under a trusted name with CONFLICT, and keeps t
 
   await expect(trusting).rejects.toMatchObject({ code: 'CONFLICT' });
 
-  const rows = await ctx.client.hosts.list();
+  const rows = await ctx.client.hosts.listTrusted();
 
   expect(rows.map((row) => row.keys)).toStrictEqual([[first]]);
 });
@@ -190,7 +190,7 @@ test('#trust refuses a name whose stored keys cannot be read with CONFLICT, and 
 
   await expect(trusting).rejects.toMatchObject({ code: 'CONFLICT' });
 
-  const rows = await ctx.client.hosts.list();
+  const rows = await ctx.client.hosts.listTrusted();
 
   expect(rows).toStrictEqual([]);
 });
@@ -235,7 +235,7 @@ test.each([
 
   await expect(trusting).rejects.toMatchObject({ code: 'BAD_REQUEST' });
 
-  const rows = await ctx.client.hosts.list();
+  const rows = await ctx.client.hosts.listTrusted();
 
   expect(rows).toStrictEqual([]);
 });
@@ -246,7 +246,7 @@ test('#untrust removes the row', async () => {
   await ctx.client.hosts.trust({ name: 'cobalt', key: buildMockHostKey() });
   await ctx.client.hosts.untrust({ name: 'cobalt' });
 
-  const rows = await ctx.client.hosts.list();
+  const rows = await ctx.client.hosts.listTrusted();
 
   expect(rows).toStrictEqual([]);
 });
@@ -265,7 +265,7 @@ test('#list sorts the rows by name', async () => {
   await ctx.client.hosts.trust({ name: 'cobalt', key: buildMockHostKey() });
   await ctx.client.hosts.trust({ name: 'amber', key: buildMockHostKey() });
 
-  const rows = await ctx.client.hosts.list();
+  const rows = await ctx.client.hosts.listTrusted();
 
   expect(rows.map((row) => row.name)).toStrictEqual(['amber', 'cobalt']);
 });
@@ -283,11 +283,11 @@ test('it refuses a token with manage on a project trust, untrust and list, and l
   const outcomes = await Promise.allSettled([
     caller.hosts.trust({ name: 'copper', key: buildMockHostKey() }),
     caller.hosts.untrust({ name: 'cobalt' }),
-    caller.hosts.list(),
+    caller.hosts.listTrusted(),
     caller.hosts.readKey(),
   ]);
 
-  const rows = await ctx.client.hosts.list();
+  const rows = await ctx.client.hosts.listTrusted();
 
   expect({
     refused: outcomes
@@ -375,7 +375,7 @@ test('#checkTrust answers a token that may move one imp and may not list the hos
     .update(`{"crv":"Ed25519","kty":"OKP","x":"${key.x}"}`)
     .digest('base64url');
 
-  const listing = caller.hosts.list();
+  const listing = caller.hosts.listTrusted();
 
   await expect(listing).rejects.toMatchObject({ code: 'FORBIDDEN' });
 

@@ -683,7 +683,7 @@ test('it boots a fork fresh on its first wake once namespaces are off, and never
   await ctx.client.imps.fork({ source: 'dev', name: 'copy', memory: true });
 
   // impd starts without namespaces only when no guest holds one
-  await ctx.client.imps.destroy({ name: 'dev' });
+  await ctx.client.imps.remove({ name: 'dev' });
 
   const loadsBefore = ctx.fake.loads.length;
 

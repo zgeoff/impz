@@ -44,7 +44,7 @@ test('it restores the checkpoint that the restore arrange found, with no lookup 
 
   invariant(arranged);
 
-  await ctx.box.client.checkpoints.delete({ name: 'bench-restore', checkpoint: arranged.id });
+  await ctx.box.client.checkpoints.remove({ name: 'bench-restore', checkpoint: arranged.id });
   await ctx.box.client.checkpoints.create({ name: 'bench-restore', label: 'bench' });
 
   await expect(step()).rejects.toMatchObject({ code: 'NOT_FOUND' });
@@ -133,8 +133,8 @@ test('it keeps and reports the imp that replaced its own under the name just bef
 
   const replaced: string[] = [];
 
-  const racedFetch = makeRacedCallFetch(ctx.box.sendRequest, '/rpc/imps/destroy', async () => {
-    await ctx.box.client.imps.destroy({ name: 'bench-swapped' });
+  const racedFetch = makeRacedCallFetch(ctx.box.sendRequest, '/rpc/imps/remove', async () => {
+    await ctx.box.client.imps.remove({ name: 'bench-swapped' });
 
     const second = await createReadyImp(ctx.box.client, { name: 'bench-swapped', image: 'base' });
 
@@ -252,7 +252,7 @@ test('it refuses to arrange a wake on an imp made under a name after the imp the
 
   const ours = await createReadyImp(ctx.box.client, { name: 'bench-swapped', image: 'base' });
 
-  await ctx.box.client.imps.destroy({ name: 'bench-swapped' });
+  await ctx.box.client.imps.remove({ name: 'bench-swapped' });
 
   await createReadyImp(ctx.box.client, { name: 'bench-swapped', image: 'base' });
 
@@ -297,7 +297,7 @@ test.each(['sleep', 'wake'])(
     invariant(scenario);
 
     const replace = async (): Promise<void> => {
-      await ctx.box.client.imps.destroy({ name: 'bench-waited' });
+      await ctx.box.client.imps.remove({ name: 'bench-waited' });
 
       await createReadyImp(ctx.box.client, { name: 'bench-waited', image: 'base' });
     };
@@ -344,7 +344,7 @@ test('it fails a sleep arrange whose imp went while it waited, and gives up the 
     name: 'bench-gone',
     settings: { memoryMib: null, image: 'base', awakeMs: 0, asleepMs: 0 },
     wait: async () => {
-      await ctx.box.client.imps.destroy({ name: 'bench-gone' });
+      await ctx.box.client.imps.remove({ name: 'bench-gone' });
     },
     owned,
     leftovers: new Set(),

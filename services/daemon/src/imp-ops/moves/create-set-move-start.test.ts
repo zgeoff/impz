@@ -1006,7 +1006,7 @@ test('it writes the history again without a checkpoint deleted while the first h
 
   await paused.opened;
 
-  await ctx.sourceApp.client.checkpoints.delete({ name: 'dev', checkpoint: 'first' });
+  await ctx.sourceApp.client.checkpoints.remove({ name: 'dev', checkpoint: 'first' });
 
   paused.release();
 
@@ -1060,7 +1060,7 @@ test('it deletes a zfs checkpoint whose clone the mark reads before the imp stop
 
   await paused.opened;
 
-  await ctx.sourceApp.client.checkpoints.delete({ name: 'dev', checkpoint: 'first' });
+  await ctx.sourceApp.client.checkpoints.remove({ name: 'dev', checkpoint: 'first' });
 
   paused.release();
 

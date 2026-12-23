@@ -182,7 +182,7 @@ export function TokensPage() {
           description="Its sessions, streams and sockets end at once."
           confirmLabel="Delete"
           onConfirm={async () => {
-            await impd.client.tokens.delete({ name: removing.name });
+            await impd.client.tokens.remove({ name: removing.name });
 
             await refresh();
           }}

@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { ProtocolSchemaSchema, buildProtocolSchema } from './build-protocol-schema';
 
 test('it renders a procedure under its RPC path as JSON Schema', () => {
-  expect(buildProtocolSchema().procedures['imps.destroy']).toMatchInlineSnapshot(`
+  expect(buildProtocolSchema().procedures['imps.remove']).toMatchInlineSnapshot(`
     {
       "input": {
         "additionalProperties": false,

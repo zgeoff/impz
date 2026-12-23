@@ -101,7 +101,7 @@ const removeCommand = defineCommand({
   args: { name: { type: 'positional', description: 'image name', required: true } },
   run: (ctx) =>
     runAction(ctx.extensions.impz, async (client) => {
-      await client.images.delete({ name: ctx.values.name });
+      await client.images.remove({ name: ctx.values.name });
 
       ctx.extensions.impz.print({}, null);
     }),
@@ -274,7 +274,7 @@ const templateRemoveCommand = defineCommand({
         );
       }
 
-      await client.images.delete({ name: ctx.values.name });
+      await client.images.remove({ name: ctx.values.name });
 
       ctx.extensions.impz.print({}, null);
     }),

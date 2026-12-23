@@ -425,7 +425,7 @@ export async function readLostCheckpoints(
         continue;
       }
 
-      await client.imps.destroy({ name: probe });
+      await client.imps.remove({ name: probe });
     }
   }
 

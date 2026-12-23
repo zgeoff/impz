@@ -119,7 +119,7 @@ async function resetImpd(ctx: TestImpd): Promise<void> {
   await ctx.imps.waitForLifecycle();
 
   for (const imp of await listImps(ctx.db)) {
-    await ctx.client.imps.destroy({ name: imp.name });
+    await ctx.client.imps.remove({ name: imp.name });
   }
 
   await ctx.imps.waitForLifecycle();

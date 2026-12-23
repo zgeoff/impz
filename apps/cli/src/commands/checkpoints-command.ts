@@ -91,7 +91,7 @@ const removeCommand = defineCommand({
   args: { name: nameArg, checkpoint: checkpointArg },
   run: (ctx) =>
     runAction(ctx.extensions.impz, async (client) => {
-      await client.checkpoints.delete({
+      await client.checkpoints.remove({
         name: ctx.values.name,
         checkpoint: ctx.values.checkpoint,
       });

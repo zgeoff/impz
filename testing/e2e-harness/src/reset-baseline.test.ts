@@ -106,12 +106,12 @@ test('#resetBaseline removes the secrets a journey named with its prefix, and th
   await ctx.client.grants.add({ name: 'dev', secret: 'e2e-x-gh' });
 
   const secretsBefore = await ctx.client.secrets.list();
-  const grantsBefore = await ctx.client.grants.list({ name: 'dev' });
+  const grantsBefore = await ctx.client.grants.listNames({ name: 'dev' });
 
   await resetBaseline({ client: ctx.client, prefixes: ['e2e-x-'], dataDir: ctx.dataDir });
 
   const secrets = await ctx.client.secrets.list();
-  const grants = await ctx.client.grants.list({ name: 'dev' });
+  const grants = await ctx.client.grants.listNames({ name: 'dev' });
 
   expect(secretsBefore.map((secret) => secret.name)).toStrictEqual(['e2e-x-gh']);
   expect(grantsBefore).toStrictEqual(['e2e-x-gh']);
@@ -129,7 +129,7 @@ test('#resetBaseline removes a prefixed imp together with the grants it holds', 
   await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'ghp_owner' });
   await ctx.client.grants.add({ name: 'e2e-x-dev', secret: 'gh' });
 
-  const grantsBefore = await ctx.client.grants.list({ name: 'e2e-x-dev' });
+  const grantsBefore = await ctx.client.grants.listNames({ name: 'e2e-x-dev' });
 
   await resetBaseline({ client: ctx.client, prefixes: ['e2e-x-'], dataDir: ctx.dataDir });
 
@@ -157,16 +157,16 @@ test('#resetBaseline removes the tokens a journey named with its prefix', async 
 test('#resetBaseline removes the OAuth clients a journey named with its prefix', async () => {
   const ctx = await setupTest();
 
-  await ctx.client.oauth.clients.add({
+  await ctx.client.auth.client.add({
     name: 'e2e-x-conn',
     redirectUris: ['https://claude.ai/api/mcp/auth_callback'],
   });
 
-  const before = await ctx.client.oauth.clients.list();
+  const before = await ctx.client.auth.client.list();
 
   await resetBaseline({ client: ctx.client, prefixes: ['e2e-x-'], dataDir: ctx.dataDir });
 
-  const after = await ctx.client.oauth.clients.list();
+  const after = await ctx.client.auth.client.list();
 
   expect(before.map((client) => client.name)).toStrictEqual(['e2e-x-conn']);
   expect(after).toBeEmpty();
@@ -269,7 +269,7 @@ test('#resetBaseline never removes what another owner named, a near-miss prefix 
   await ctx.client.tokens.create({ name: 'e2e-xy-reader', scope: 'read' });
 
   for (const name of ['conn', 'e2e-xy-conn']) {
-    await ctx.client.oauth.clients.add({
+    await ctx.client.auth.client.add({
       name,
       redirectUris: ['https://claude.ai/api/mcp/auth_callback'],
     });
@@ -282,7 +282,7 @@ test('#resetBaseline never removes what another owner named, a near-miss prefix 
   const networks = await ctx.client.networks.list();
   const secrets = await ctx.client.secrets.list();
   const tokens = await ctx.client.tokens.list();
-  const clients = await ctx.client.oauth.clients.list();
+  const clients = await ctx.client.auth.client.list();
 
   expect(imps.map((imp) => imp.name)).toIncludeSameMembers(['e2e-xy-dev', 'e2e-y-dev']);
 
@@ -497,7 +497,7 @@ test('#removeSecretIfPresent removes the secret it names, and its grants', async
   await removeSecretIfPresent(ctx.client, 'e2e-x-gh');
 
   const secrets = await ctx.client.secrets.list();
-  const grants = await ctx.client.grants.list({ name: 'e2e-x-dev' });
+  const grants = await ctx.client.grants.listNames({ name: 'e2e-x-dev' });
 
   expect(secrets).toBeEmpty();
   expect(grants).toBeEmpty();
@@ -566,14 +566,14 @@ test('#removeNetworkIfPresent fails when impd refuses the removal', async () => 
 test('#removeOAuthClientIfPresent removes the OAuth client it names', async () => {
   const ctx = await setupTest();
 
-  await ctx.client.oauth.clients.add({
+  await ctx.client.auth.client.add({
     name: 'e2e-x-conn',
     redirectUris: ['https://claude.ai/api/mcp/auth_callback'],
   });
 
   await removeOAuthClientIfPresent(ctx.client, 'e2e-x-conn');
 
-  const clients = await ctx.client.oauth.clients.list();
+  const clients = await ctx.client.auth.client.list();
 
   expect(clients).toBeEmpty();
 });
@@ -587,7 +587,7 @@ test('#removeOAuthClientIfPresent passes over an OAuth client that is already go
 test('#removeOAuthClientIfPresent fails when impd refuses the removal', async () => {
   const ctx = await setupTest();
 
-  await ctx.client.oauth.clients.add({
+  await ctx.client.auth.client.add({
     name: 'e2e-x-conn',
     redirectUris: ['https://claude.ai/api/mcp/auth_callback'],
   });

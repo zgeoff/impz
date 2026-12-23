@@ -100,7 +100,7 @@ test('it sends a stream with no cursor the snapshot, then each change with its r
 
   await ctx.client.imps.sleep({ name: 'dev' });
   await ctx.client.imps.wake({ name: 'dev' });
-  await ctx.client.imps.destroy({ name: 'dev' });
+  await ctx.client.imps.remove({ name: 'dev' });
 
   await waitFor(() => {
     expect(stream.items).toPartiallyContain({ ev: 'ImpRemoved' });

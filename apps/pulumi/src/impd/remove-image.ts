@@ -5,7 +5,7 @@ import { readIfPresent } from './read-if-present';
 // impd refuses to delete an image that an imp or an alias uses, with CONFLICT.
 export async function removeImage(client: ImpClient, name: string): Promise<void> {
   try {
-    await readIfPresent('images.delete', () => client.images.delete({ name }));
+    await readIfPresent('images.remove', () => client.images.remove({ name }));
   } catch (error) {
     if (error instanceof ImpdCallError && error.code === 'CONFLICT') {
       throw new Error(

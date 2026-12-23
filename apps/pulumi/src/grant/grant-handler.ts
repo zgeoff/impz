@@ -27,7 +27,7 @@ async function removeGrant(client: ImpClient, id: string): Promise<void> {
     throw new Error(`a grant's ID is <imp>/<secret name>, and ${id} is not`);
   }
 
-  await readIfPresent('grants.delete', () =>
-    client.grants.delete({ name: parsedID.imp, secret: parsedID.secret }),
+  await readIfPresent('grants.remove', () =>
+    client.grants.remove({ name: parsedID.imp, secret: parsedID.secret }),
   );
 }

@@ -59,7 +59,7 @@ test('it makes exactly one of two clashing grants made at once, and refuses the 
 
   const hosts = granted.map((each) => each.rule.host);
 
-  const left = await ctx.client.grants.list({ name: 'dev' });
+  const left = await ctx.client.grants.listNames({ name: 'dev' });
 
   expect(results).toIncludeSameMembers([
     { status: 'fulfilled', value: {} },
@@ -81,10 +81,10 @@ test('it ends a grant and a revoke made at once as one of the two orders', async
 
   const results = await Promise.allSettled([
     ctx.client.grants.add({ name: 'dev', secret: 'gh' }),
-    ctx.client.grants.delete({ name: 'dev', secret: 'gh' }),
+    ctx.client.grants.remove({ name: 'dev', secret: 'gh' }),
   ]);
 
-  const left = await ctx.client.grants.list({ name: 'dev' });
+  const left = await ctx.client.grants.listNames({ name: 'dev' });
 
   // one outcome of one order: grant then revoke leaves nothing; revoke first
   // finds no grant and the grant stays, so the results and the grants left
@@ -139,7 +139,7 @@ test('it skips the clashing copy when a fork gets a grant while its source’s a
 
   const hosts = granted.map((each) => each.rule.host);
 
-  const copied = await ctx.client.grants.list({ name: 'copy' });
+  const copied = await ctx.client.grants.listNames({ name: 'copy' });
 
   const skipped = ctx.logs.filter((line) => line.includes('forked without grant'));
 
@@ -222,7 +222,7 @@ test('it drops the old grant of a rebind onto a host granted before it', async (
     rebind: true,
   });
 
-  const left = await ctx.client.grants.list({ name: 'dev' });
+  const left = await ctx.client.grants.listNames({ name: 'dev' });
 
   expect(left).toStrictEqual(['gh']);
 });
@@ -256,7 +256,7 @@ test('it grants a host after a rebind onto it dropped the old grant', async () =
 
   await ctx.client.grants.add({ name: 'dev', secret: 'gh' });
 
-  const left = await ctx.client.grants.list({ name: 'dev' });
+  const left = await ctx.client.grants.listNames({ name: 'dev' });
 
   expect(left).toStrictEqual(['gh']);
 });
@@ -286,10 +286,10 @@ test('it ends a rebind and a revoke made at once with no grant left', async () =
       replace: true,
       rebind: true,
     }),
-    ctx.client.grants.delete({ name: 'dev', secret: 'other' }),
+    ctx.client.grants.remove({ name: 'dev', secret: 'other' }),
   ]);
 
-  const left = await ctx.client.grants.list({ name: 'dev' });
+  const left = await ctx.client.grants.listNames({ name: 'dev' });
 
   // revoke first, then a rebind with nothing to drop; or the rebind drops
   // the grant and the revoke finds none
@@ -353,7 +353,7 @@ test('it keeps the grant that was there when a clashing one is refused', async (
 
   await expect(clash).rejects.toMatchObject({ code: 'CONFLICT' });
 
-  const kept = await ctx.client.grants.list({ name: 'dev' });
+  const kept = await ctx.client.grants.listNames({ name: 'dev' });
 
   expect(kept).toStrictEqual(['gh']);
 });

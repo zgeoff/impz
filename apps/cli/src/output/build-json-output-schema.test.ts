@@ -15,7 +15,7 @@ test('it covers the commands other programs read, each with the procedure it pri
     ['hosts read-key', 'hosts.readKey'],
     ['hosts trust', 'hosts.trust'],
     ['hosts untrust', 'hosts.untrust'],
-    ['hosts list-trusted', 'hosts.list'],
+    ['hosts list-trusted', 'hosts.listTrusted'],
   ]);
 });
 

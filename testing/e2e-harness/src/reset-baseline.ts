@@ -17,7 +17,7 @@ export async function resetBaseline(options: Readonly<ResetBaselineOptions>): Pr
     client.imps.list(),
     client.networks.list(),
     client.secrets.list(),
-    client.oauth.clients.list(),
+    client.auth.client.list(),
     client.tokens.list(),
     client.images.list(),
   ]);
@@ -36,27 +36,27 @@ export async function resetBaseline(options: Readonly<ResetBaselineOptions>): Pr
   // Imps go first, since each holds its checkpoints, leases, networks, grants
   // and image.
   for (const name of listOwned(imps)) {
-    await client.imps.destroy({ name });
+    await client.imps.remove({ name });
   }
 
   for (const name of listOwned(networks)) {
-    await client.networks.delete({ name });
+    await client.networks.remove({ name });
   }
 
   for (const name of listOwned(secrets)) {
-    await client.secrets.delete({ name });
+    await client.secrets.remove({ name });
   }
 
   for (const name of listOwned(oauthClients)) {
-    await client.oauth.clients.delete({ client: name });
+    await client.auth.client.remove({ client: name });
   }
 
   for (const name of listOwned(tokens)) {
-    await client.tokens.delete({ name });
+    await client.tokens.remove({ name });
   }
 
   for (const name of listOwned(images)) {
-    await client.images.delete({ name });
+    await client.images.remove({ name });
   }
 
   await rm(join(options.dataDir, 'broker-test-upstreams.json'), { force: true });
@@ -90,7 +90,7 @@ export async function removeImpIfPresent(client: ImpClient, name: string): Promi
 
 async function removeImpUnlessGone(client: ImpClient, name: string): Promise<void> {
   try {
-    await client.imps.destroy({ name });
+    await client.imps.remove({ name });
   } catch (error) {
     if (!isNotFound(error)) {
       throw error;
@@ -100,7 +100,7 @@ async function removeImpUnlessGone(client: ImpClient, name: string): Promise<voi
 
 export async function removeTokenIfPresent(client: ImpClient, name: string): Promise<void> {
   try {
-    await client.tokens.delete({ name });
+    await client.tokens.remove({ name });
   } catch (error) {
     if (!isNotFound(error)) {
       throw error;
@@ -110,7 +110,7 @@ export async function removeTokenIfPresent(client: ImpClient, name: string): Pro
 
 export async function removeSecretIfPresent(client: ImpClient, name: string): Promise<void> {
   try {
-    await client.secrets.delete({ name });
+    await client.secrets.remove({ name });
   } catch (error) {
     if (!isNotFound(error)) {
       throw error;
@@ -120,7 +120,7 @@ export async function removeSecretIfPresent(client: ImpClient, name: string): Pr
 
 export async function removeNetworkIfPresent(client: ImpClient, name: string): Promise<void> {
   try {
-    await client.networks.delete({ name });
+    await client.networks.remove({ name });
   } catch (error) {
     if (!isNotFound(error)) {
       throw error;
@@ -130,7 +130,7 @@ export async function removeNetworkIfPresent(client: ImpClient, name: string): P
 
 export async function removeOAuthClientIfPresent(client: ImpClient, name: string): Promise<void> {
   try {
-    await client.oauth.clients.delete({ client: name });
+    await client.auth.client.remove({ client: name });
   } catch (error) {
     if (!isNotFound(error)) {
       throw error;
@@ -140,7 +140,7 @@ export async function removeOAuthClientIfPresent(client: ImpClient, name: string
 
 export async function removeImageIfPresent(client: ImpClient, name: string): Promise<void> {
   try {
-    await client.images.delete({ name });
+    await client.images.remove({ name });
   } catch (error) {
     if (!isNotFound(error)) {
       throw error;

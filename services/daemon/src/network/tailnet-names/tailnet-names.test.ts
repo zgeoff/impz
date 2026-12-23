@@ -725,7 +725,7 @@ test('it clears a destroyed imp’s serve config, then deletes its service', asy
   const names = createTailnetNames({ ...ctx.namesDeps, hostId: 'host-a' });
 
   await names.runSync();
-  await ctx.client.imps.destroy({ name: 'box' });
+  await ctx.client.imps.remove({ name: 'box' });
 
   const lastServeAtDelete = mock<(argv: readonly string[] | undefined) => void>();
 
@@ -757,7 +757,7 @@ test('it counts no live name once its imp is destroyed', async () => {
   const names = createTailnetNames({ ...ctx.namesDeps, hostId: 'host-a' });
 
   await names.runSync();
-  await ctx.client.imps.destroy({ name: 'box' });
+  await ctx.client.imps.remove({ name: 'box' });
   await names.runSync();
 
   expect(names.readStatus()).toStrictEqual({ live: 0, failed: [] });
@@ -773,7 +773,7 @@ test('it logs the removal of a service no imp has', async () => {
   const names = createTailnetNames({ ...ctx.namesDeps, hostId: 'host-a' });
 
   await names.runSync();
-  await ctx.client.imps.destroy({ name: 'box' });
+  await ctx.client.imps.remove({ name: 'box' });
   await names.runSync();
 
   expect(ctx.logs.at(-1)).toBe(
@@ -897,7 +897,7 @@ test('it never removes a service another host claimed for an imp it no longer ha
   const first = createTailnetNames({ ...ctx.namesDeps, hostId: 'host-a' });
 
   await first.runSync();
-  await ctx.client.imps.destroy({ name: 'box' });
+  await ctx.client.imps.remove({ name: 'box' });
 
   const second = createTailnetNames({ ...ctx.namesDeps, hostId: 'host-b' });
 
@@ -1063,7 +1063,7 @@ test('it logs a removal that fails, and goes on with the pass', async () => {
   const names = createTailnetNames({ ...ctx.namesDeps, hostId: 'host-a' });
 
   await names.runSync();
-  await ctx.client.imps.destroy({ name: 'box' });
+  await ctx.client.imps.remove({ name: 'box' });
 
   network.use(
     http.delete('https://api.tailscale.com/api/v2/tailnet/-/services/:name', () =>

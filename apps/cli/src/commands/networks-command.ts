@@ -35,7 +35,7 @@ const removeCommand = defineCommand({
   args: { network: networkArg },
   run: (ctx) =>
     runAction(ctx.extensions.impz, async (client) => {
-      await client.networks.delete({ name: ctx.values.network });
+      await client.networks.remove({ name: ctx.values.network });
 
       ctx.extensions.impz.print({}, null);
     }),

@@ -1401,7 +1401,7 @@ test('it ends a follow when the imp is destroyed', async () => {
     expect(reading.items).not.toBeEmpty();
   });
 
-  await ctx.client.imps.destroy({ name: 'dev' });
+  await ctx.client.imps.remove({ name: 'dev' });
 
   const ended = await reading.ended;
 

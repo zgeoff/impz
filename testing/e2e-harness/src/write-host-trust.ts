@@ -14,7 +14,7 @@ interface TrustInput {
 // the part of an impd client that a host's trust needs
 export interface TrustWriter {
   readonly hosts: {
-    readonly list: () => Promise<readonly TrustRecord[]>;
+    readonly listTrusted: () => Promise<readonly TrustRecord[]>;
     readonly trust: (input: TrustInput) => Promise<unknown>;
     readonly untrust: (input: Pick<TrustInput, 'name'>) => Promise<unknown>;
   };
@@ -29,7 +29,7 @@ export async function writeHostTrust(
   key: HostKey,
   url?: string,
 ): Promise<void> {
-  const trusted = await client.hosts.list();
+  const trusted = await client.hosts.listTrusted();
 
   for (const record of trusted) {
     if (record.name === name || record.issuer === key.kid) {

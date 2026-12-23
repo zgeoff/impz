@@ -49,7 +49,7 @@ export function createTokenRoutes(os: RpcImplementer, deps: RouterDeps) {
 
       return updated.token;
     }),
-    delete: os.tokens.delete.handler(async (context) => {
+    remove: os.tokens.remove.handler(async (context) => {
       await deps.tokens.remove(context.input.name, context.context.requireLive);
 
       return {};

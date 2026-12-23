@@ -47,7 +47,7 @@ test('it grants the secret to the imp, and sends a null filter when the program 
     secret: 'relay-key',
   });
 
-  const grants = await ctx.impd.client.grants.details({ name: 'worker' });
+  const grants = await ctx.impd.client.grants.list({ name: 'worker' });
 
   const call = ctx.impd.calls.findLast((entry) => entry.procedure === 'grants/add');
 
@@ -70,7 +70,7 @@ test('it takes the filter of the program over the one a grant already has', asyn
     secret: 'relay-key',
   });
 
-  const grants = await ctx.impd.client.grants.details({ name: 'worker' });
+  const grants = await ctx.impd.client.grants.list({ name: 'worker' });
 
   expect(grants).toStrictEqual([{ secret: 'relay-key', filter: null, scope: null }]);
 });
@@ -84,7 +84,7 @@ test('it creates a grant with the filter of the program', async () => {
     filter: { methods: ['GET'], paths: ['/v1/**'] },
   });
 
-  const grants = await ctx.impd.client.grants.details({ name: 'worker' });
+  const grants = await ctx.impd.client.grants.list({ name: 'worker' });
 
   expect(grants).toStrictEqual([
     { secret: 'relay-key', filter: { methods: ['GET'], paths: ['/v1/**'] }, scope: null },
@@ -149,7 +149,7 @@ test('it adds the grant again when a rebind carries a new generation', async () 
     next,
   );
 
-  const grants = await ctx.impd.client.grants.details({ name: 'worker' });
+  const grants = await ctx.impd.client.grants.list({ name: 'worker' });
 
   expect(diff).toStrictEqual({ changes: true, replaces: [], deleteBeforeReplace: true });
   expect(grants.map((grant) => grant.secret)).toStrictEqual(['relay-key']);
@@ -210,7 +210,7 @@ test('it updates a grant whose filter changes, and clears the filter that the pr
     without,
   );
 
-  const grants = await ctx.impd.client.grants.details({ name: 'worker' });
+  const grants = await ctx.impd.client.grants.list({ name: 'worker' });
 
   expect(diff.changes).toBe(true);
   expect(grants).toStrictEqual([{ secret: 'relay-key', filter: null, scope: null }]);
@@ -280,7 +280,7 @@ test('it reports a grant that was removed outside pulumi as gone', async () => {
     secret: 'relay-key',
   });
 
-  await ctx.impd.client.grants.delete({ name: 'worker', secret: 'relay-key' });
+  await ctx.impd.client.grants.remove({ name: 'worker', secret: 'relay-key' });
 
   const read = await ctx.provider.read(
     'worker/relay-key',
@@ -301,7 +301,7 @@ test('it reports a grant whose imp is gone as gone', async () => {
 
   const worker = await ctx.impd.client.imps.get({ name: 'worker' });
 
-  await ctx.impd.client.imps.destroy({ name: 'worker', id: worker.id });
+  await ctx.impd.client.imps.remove({ name: 'worker', id: worker.id });
 
   const read = await ctx.provider.read(
     'worker/relay-key',
@@ -322,7 +322,7 @@ test('it deletes the grant, and succeeds when the grant or its imp is gone', asy
 
   await ctx.provider.delete('worker/relay-key', buildUrn('Grant', 'worker-relay'), created.outs);
 
-  const grants = await ctx.impd.client.grants.details({ name: 'worker' });
+  const grants = await ctx.impd.client.grants.list({ name: 'worker' });
 
   expect(grants).toStrictEqual([]);
 
@@ -366,9 +366,7 @@ test('it reads a grant without listing the secrets when the state holds its refe
 
   await ctx.provider.read('worker/relay-key', buildUrn('Grant', 'worker-relay'), created.outs);
 
-  expect(ctx.impd.calls.slice(before).map((call) => call.procedure)).toStrictEqual([
-    'grants/details',
-  ]);
+  expect(ctx.impd.calls.slice(before).map((call) => call.procedure)).toStrictEqual(['grants/list']);
 });
 
 test('it fails a check of a filter key the grant does not define', async () => {
@@ -433,7 +431,7 @@ test('it grants a github-app secret for the repos of the scope, and reads them b
     created.outs,
   );
 
-  const grants = await ctx.impd.client.grants.details({ name: 'worker' });
+  const grants = await ctx.impd.client.grants.list({ name: 'worker' });
 
   expect(grants).toStrictEqual([
     {
@@ -474,7 +472,7 @@ test('it updates a grant whose scope changes', async () => {
 
   await ctx.provider.update('worker/app-key', buildUrn('Grant', 'worker-app'), created.outs, next);
 
-  const grants = await ctx.impd.client.grants.details({ name: 'worker' });
+  const grants = await ctx.impd.client.grants.list({ name: 'worker' });
 
   expect(diff.changes).toBe(true);
 

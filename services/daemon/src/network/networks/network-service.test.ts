@@ -129,7 +129,7 @@ test('it refuses a leave of an imp that does not exist with NOT_FOUND', async ()
 test('it refuses a delete of a network that does not exist with NOT_FOUND', async () => {
   const ctx = await setupTest();
 
-  await expect(ctx.client.networks.delete({ name: 'nope' })).rejects.toMatchObject({
+  await expect(ctx.client.networks.remove({ name: 'nope' })).rejects.toMatchObject({
     code: 'NOT_FOUND',
     data: { kind: 'network', name: 'nope' },
   });
@@ -191,7 +191,7 @@ test('it keeps the flows of a pair that still shares another network', async () 
   await createReadyImp(ctx.client, { name: 'web', networks: ['lab', 'ops'] });
   await createReadyImp(ctx.client, { name: 'db', networks: ['lab', 'ops'] });
 
-  await ctx.client.networks.delete({ name: 'lab' });
+  await ctx.client.networks.remove({ name: 'lab' });
 
   expect(ctx.flushPair).not.toHaveBeenCalled();
 });
@@ -206,8 +206,8 @@ test('it drops the flows of a pair once no network joins them', async () => {
   await createReadyImp(ctx.client, { name: 'web', networks: ['lab', 'ops'] });
   await createReadyImp(ctx.client, { name: 'db', networks: ['lab', 'ops'] });
 
-  await ctx.client.networks.delete({ name: 'lab' });
-  await ctx.client.networks.delete({ name: 'ops' });
+  await ctx.client.networks.remove({ name: 'lab' });
+  await ctx.client.networks.remove({ name: 'ops' });
 
   expect(ctx.flushPair).toHaveBeenCalledExactlyOnceWith('10.66.0.2', '10.66.0.6');
 });
@@ -220,7 +220,7 @@ test('it takes a deleted network’s set out of the table', async () => {
 
   await createReadyImp(ctx.client, { name: 'web', networks: ['lab'] });
 
-  await ctx.client.networks.delete({ name: 'lab' });
+  await ctx.client.networks.remove({ name: 'lab' });
 
   const script = ctx.nft.scripts.at(-1);
 
@@ -370,7 +370,7 @@ test('it puts back every member, the latest join included, when nft refuses a de
 
   ctx.nft.refuse({ reason: 'Error: Could not process rule', times: 1 });
 
-  await expect(ctx.client.networks.delete({ name: 'lab' })).rejects.toMatchObject({
+  await expect(ctx.client.networks.remove({ name: 'lab' })).rejects.toMatchObject({
     code: 'INTERNAL_SERVER_ERROR',
   });
 
@@ -390,7 +390,7 @@ test('it takes a destroyed imp out of its networks’ sets', async () => {
   await createReadyImp(ctx.client, { name: 'web', networks: ['lab'] });
   await createReadyImp(ctx.client, { name: 'db', networks: ['lab'] });
 
-  await ctx.client.imps.destroy({ name: 'db' });
+  await ctx.client.imps.remove({ name: 'db' });
 
   expect(ctx.nft.scripts.at(-1)).toInclude('elements = { "imp0" . 10.66.0.2 }');
 });
@@ -404,7 +404,7 @@ test('it takes a destroyed imp off its networks', async () => {
   await createReadyImp(ctx.client, { name: 'web', networks: ['lab'] });
   await createReadyImp(ctx.client, { name: 'db', networks: ['lab'] });
 
-  await ctx.client.imps.destroy({ name: 'db' });
+  await ctx.client.imps.remove({ name: 'db' });
 
   const networks = await ctx.client.networks.list();
 

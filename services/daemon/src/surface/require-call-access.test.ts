@@ -43,13 +43,13 @@ test('it refuses a manage call on an imp the caller reads, with the read grant a
   const ctx = setupTest([buildMockImpRecord({ name: 'dev-a' })]);
   const caller = buildMockPrincipal({ grants: [{ scope: 'read', on: { names: ['dev-*'] } }] });
 
-  await expect(ctx.run('imps.destroy', caller, { name: 'dev-a' })).rejects.toMatchObject({
+  await expect(ctx.run('imps.remove', caller, { name: 'dev-a' })).rejects.toMatchObject({
     code: 'FORBIDDEN',
     data: { reason: 'scope', closest: { scope: 'read', on: { names: ['dev-*'] } } },
   });
 });
 
-test.each([['imps.get'], ['imps.destroy']])(
+test.each([['imps.get'], ['imps.remove']])(
   'it fails %s on an imp no grant reaches with the error of a name that does not exist',
   async (procedure) => {
     const hidden = setupTest([buildMockImpRecord({ name: 'prod-a' })]);
@@ -130,7 +130,7 @@ test('it fails a read caller destroying a missing name inside its patterns as no
   const ctx = setupTest();
   const caller = buildMockPrincipal({ grants: [{ scope: 'read', on: { names: ['dev-*'] } }] });
 
-  await expect(ctx.run('imps.destroy', caller, { name: 'dev-gone' })).rejects.toMatchObject({
+  await expect(ctx.run('imps.remove', caller, { name: 'dev-gone' })).rejects.toMatchObject({
     code: 'NOT_FOUND',
     data: { kind: 'imp', name: 'dev-gone' },
   });

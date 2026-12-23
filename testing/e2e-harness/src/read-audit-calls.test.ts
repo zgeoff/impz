@@ -39,7 +39,7 @@ test('#pickNewCalls keeps the rows added ahead of the earlier ones', () => {
   const after = [
     {
       at: '2026-10-10T08:00:02.000Z',
-      procedure: 'imps.destroy',
+      procedure: 'imps.remove',
       actor: 'token',
       outcome: 'ok',
       durationMs: 40,
@@ -57,7 +57,7 @@ test('#pickNewCalls keeps the rows added ahead of the earlier ones', () => {
   expect(pickNewCalls(after, before)).toStrictEqual([
     {
       at: '2026-10-10T08:00:02.000Z',
-      procedure: 'imps.destroy',
+      procedure: 'imps.remove',
       actor: 'token',
       outcome: 'ok',
       durationMs: 40,
@@ -84,7 +84,7 @@ test('#pickNewCalls keeps the new rows when they push earlier rows out of a full
   const after = [
     {
       at: '2026-10-10T08:00:04.000Z',
-      procedure: 'imps.destroy',
+      procedure: 'imps.remove',
       actor: 'token',
       outcome: 'ok',
       durationMs: 40,
@@ -116,7 +116,7 @@ test('#pickNewCalls keeps the new rows when they push earlier rows out of a full
   expect(pickNewCalls(after, before)).toStrictEqual([
     {
       at: '2026-10-10T08:00:04.000Z',
-      procedure: 'imps.destroy',
+      procedure: 'imps.remove',
       actor: 'token',
       outcome: 'ok',
       durationMs: 40,

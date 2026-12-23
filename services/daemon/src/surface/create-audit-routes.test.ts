@@ -199,7 +199,7 @@ test('#audit.calls keeps showing the calls on a destroyed project imp to a grant
   await writeApiCall(
     ctx.db,
     buildMockNewApiCall({
-      procedure: 'imps.destroy',
+      procedure: 'imps.remove',
       impName: 'pr-142',
       impId: 'destroyed-id',
       impProject: 'shop',
@@ -210,7 +210,7 @@ test('#audit.calls keeps showing the calls on a destroyed project imp to a grant
     { scope: 'read', on: { projects: ['shop'], names: ['pr-*'] } },
   ]);
 
-  expect(calls.map((each) => each.procedure)).toStrictEqual(['imps.destroy']);
+  expect(calls.map((each) => each.procedure)).toStrictEqual(['imps.remove']);
 });
 
 test('#audit.calls hides the calls on a destroyed project imp from a names grant matching its name', async () => {

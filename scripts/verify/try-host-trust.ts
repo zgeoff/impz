@@ -30,7 +30,7 @@ export async function tryHostTrust(endpoints: Endpoints): Promise<{
 
   await operator.hosts.trust({ name: PEER_NAME, key, url: PEER_URL });
 
-  const trusted = await operator.hosts.list();
+  const trusted = await operator.hosts.listTrusted();
 
   const grantsOn = await operator.hosts.trust({
     name: PEER_NAME,
@@ -51,7 +51,7 @@ export async function tryHostTrust(endpoints: Endpoints): Promise<{
 
   await operator.hosts.untrust({ name: PEER_NAME });
 
-  const remaining = await operator.hosts.list();
+  const remaining = await operator.hosts.listTrusted();
 
   return {
     issuer: own.issuer,

@@ -23,7 +23,7 @@ const COVERED_OUTPUTS = {
   'hosts read-key': 'hosts.readKey',
   'hosts trust': 'hosts.trust',
   'hosts untrust': 'hosts.untrust',
-  'hosts list-trusted': 'hosts.list',
+  'hosts list-trusted': 'hosts.listTrusted',
 } as const;
 
 export function buildJsonOutputSchema(): JsonOutputSchema {

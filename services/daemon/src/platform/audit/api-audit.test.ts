@@ -41,7 +41,7 @@ test.each([
   ['images.add', { name: 'snap', imp: 'dev' }, 'dev'],
   ['images.addStream', { name: 'snap', imp: 'dev' }, 'dev'],
   ['secrets.add', { name: 'gh', value: 'v' }, null],
-  ['images.delete', { name: 'ubuntu' }, null],
+  ['images.remove', { name: 'ubuntu' }, null],
   ['imps.stop', { name: 42 }, null],
   ['imps.list', null, null],
 ])('#findImpName reads the imp of %s from %j as %p', (procedure, input, expected) => {
@@ -266,7 +266,7 @@ test('#record writes the imp it is given for an imp that no longer exists', asyn
 
   ctx.audit.record(
     {
-      procedure: 'imps.destroy',
+      procedure: 'imps.remove',
       actor: { kind: 'token', display: 'ci' },
       imp: { id: 'imp-gone', project: null, name: 'gone' },
       startedAt: 0,

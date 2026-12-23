@@ -14,7 +14,7 @@ function setupTest() {
     calls,
     buildClient: (trusted: readonly { name: string; issuer: string }[]) => ({
       hosts: {
-        list: () => Promise.resolve(trusted),
+        listTrusted: () => Promise.resolve(trusted),
         trust: (input: Named) => {
           calls.push(`trust ${input.name}${input.url === undefined ? '' : ` at ${input.url}`}`);
 

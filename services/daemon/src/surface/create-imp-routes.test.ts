@@ -140,11 +140,11 @@ async function setupTest() {
       call(routes.stop, { name }, { context: { principal, ends: null }, path: ['imps', 'stop'] }),
     callSleep: (principal: Principal, name: string) =>
       call(routes.sleep, { name }, { context: { principal, ends: null }, path: ['imps', 'sleep'] }),
-    callDestroy: (principal: Principal, name: string) =>
+    callRemove: (principal: Principal, name: string) =>
       call(
-        routes.destroy,
+        routes.remove,
         { name },
-        { context: { principal, ends: null }, path: ['imps', 'destroy'] },
+        { context: { principal, ends: null }, path: ['imps', 'remove'] },
       ),
     fake: harness.fake,
     advance: harness.advance,
@@ -302,7 +302,7 @@ test('#imps.create refuses a scoped caller the template of an imp that another i
   await createReadyImp(ctx.client, { name: 'dev-src', image: 'base-1' });
 
   await ctx.client.images.add({ imp: 'dev-src', name: 'tpl' });
-  await ctx.client.imps.destroy({ name: 'dev-src' });
+  await ctx.client.imps.remove({ name: 'dev-src' });
 
   await createReadyImp(ctx.client, { name: 'dev-src', image: 'base-1' });
 
@@ -321,7 +321,7 @@ test('#imps.create refuses a scoped caller the template of an imp that no longer
   await createReadyImp(ctx.client, { name: 'dev-src', image: 'base-1' });
 
   await ctx.client.images.add({ imp: 'dev-src', name: 'tpl' });
-  await ctx.client.imps.destroy({ name: 'dev-src' });
+  await ctx.client.imps.remove({ name: 'dev-src' });
 
   const made = await ctx.client.tokens.create({ name: 'dev', scope: 'manage', imps: ['dev-*'] });
 
@@ -353,7 +353,7 @@ test('#imps.create makes an imp for a host-wide manage caller from the template 
   await createReadyImp(ctx.client, { name: 'dev-src', image: 'base-1' });
 
   await ctx.client.images.add({ imp: 'dev-src', name: 'tpl' });
-  await ctx.client.imps.destroy({ name: 'dev-src' });
+  await ctx.client.imps.remove({ name: 'dev-src' });
 
   const imp = await createReadyImp(ctx.client, { name: 'dev-a', image: 'tpl' });
 
@@ -555,15 +555,15 @@ test('#imps.destroy records the destroy of a project imp and a later call on it 
   });
 
   await call(
-    ctx.routes.destroy,
+    ctx.routes.remove,
     { name: 'orchard/plot-7' },
-    { context: { principal, ends: null }, path: ['imps', 'destroy'] },
+    { context: { principal, ends: null }, path: ['imps', 'remove'] },
   );
 
   const again = call(
-    ctx.routes.destroy,
+    ctx.routes.remove,
     { name: 'orchard/plot-7' },
-    { context: { principal, ends: null }, path: ['imps', 'destroy'] },
+    { context: { principal, ends: null }, path: ['imps', 'remove'] },
   );
 
   await expect(again).rejects.toMatchObject({ code: 'NOT_FOUND' });
@@ -577,8 +577,8 @@ test('#imps.destroy records the destroy of a project imp and a later call on it 
   });
 
   expect(calls.map((each) => [each.procedure, each.imp, each.outcome])).toStrictEqual([
-    ['imps.destroy', 'orchard/plot-7', 'NOT_FOUND'],
-    ['imps.destroy', 'orchard/plot-7', 'ok'],
+    ['imps.remove', 'orchard/plot-7', 'NOT_FOUND'],
+    ['imps.remove', 'orchard/plot-7', 'ok'],
   ]);
 });
 
@@ -593,9 +593,9 @@ test('#imps.destroy names a project imp by its project and name when its ID no l
   });
 
   const destroying = call(
-    ctx.routes.destroy,
+    ctx.routes.remove,
     { name: 'shop/pr-142', id: '0193a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b' },
-    { context: { principal, ends: null }, path: ['imps', 'destroy'] },
+    { context: { principal, ends: null }, path: ['imps', 'remove'] },
   );
 
   await expect(destroying).rejects.toMatchObject({
@@ -721,7 +721,7 @@ test('#imps.sleep records a call made by ID against the project and name of the 
 test.each([
   { route: 'stop', run: (ctx: Ctx) => ctx.callStop },
   { route: 'sleep', run: (ctx: Ctx) => ctx.callSleep },
-  { route: 'destroy', run: (ctx: Ctx) => ctx.callDestroy },
+  { route: 'remove', run: (ctx: Ctx) => ctx.callRemove },
 ])('it refuses a $route call whose token went while it waited on the imp’s lock', async (row) => {
   const ctx = await setupTest();
 
@@ -990,7 +990,7 @@ test('#imps.create fails with NOT_FOUND when its image is removed after the rout
 
   await ctx.reachedCreate;
 
-  await ctx.client.images.delete({ name: 'base-1' });
+  await ctx.client.images.remove({ name: 'base-1' });
 
   await runArtifactRetention(ctx);
 
@@ -1590,7 +1590,7 @@ test('#imps.destroy refuses a destroy of an imp that moved out of the caller’s
   });
 
   const holding = ctx.impd.imps.lockImpId(seeded.id, () => held.promise);
-  const destroying = ctx.callDestroy(principal, seeded.id);
+  const destroying = ctx.callRemove(principal, seeded.id);
   const outcome = Promise.allSettled([destroying]);
 
   await waitFor(() => {

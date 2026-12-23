@@ -32,7 +32,7 @@ const clientAddCommand = defineCommand({
     runAction(ctx.extensions.impz, async (client) => {
       const redirectUris = parseRedirectUris(ctx.values['redirect-uri']);
 
-      const added = await client.oauth.clients.add({ name: ctx.values.name, redirectUris });
+      const added = await client.auth.client.add({ name: ctx.values.name, redirectUris });
 
       ctx.extensions.impz.print(added, (made) => made.clientId);
     }),
@@ -46,7 +46,7 @@ const clientUpdateCommand = defineCommand({
     runAction(ctx.extensions.impz, async (client) => {
       const redirectUris = parseRedirectUris(ctx.values['redirect-uri']);
 
-      const updated = await client.oauth.clients.update({
+      const updated = await client.auth.client.update({
         client: ctx.values.client,
         redirectUris,
       });
@@ -61,7 +61,7 @@ const clientListCommand = defineCommand({
   args: {},
   run: (ctx) =>
     runAction(ctx.extensions.impz, async (client) => {
-      const clients = await client.oauth.clients.list();
+      const clients = await client.auth.client.list();
 
       ctx.extensions.impz.print(clients, formatOAuthClients);
     }),
@@ -73,7 +73,7 @@ const clientRemoveCommand = defineCommand({
   args: { client: clientReferenceArg },
   run: (ctx) =>
     runAction(ctx.extensions.impz, async (client) => {
-      await client.oauth.clients.delete({ client: ctx.values.client });
+      await client.auth.client.remove({ client: ctx.values.client });
 
       ctx.extensions.impz.print({}, null);
     }),
@@ -96,7 +96,7 @@ const grantListCommand = defineCommand({
   args: {},
   run: (ctx) =>
     runAction(ctx.extensions.impz, async (client) => {
-      const grants = await client.oauth.grants.list();
+      const grants = await client.auth.grant.list();
 
       ctx.extensions.impz.print(grants, formatOAuthGrants);
     }),
@@ -110,7 +110,7 @@ const grantRemoveCommand = defineCommand({
   },
   run: (ctx) =>
     runAction(ctx.extensions.impz, async (client) => {
-      await client.oauth.grants.delete({ id: ctx.values.id });
+      await client.auth.grant.remove({ id: ctx.values.id });
 
       ctx.extensions.impz.print({}, null);
     }),
@@ -129,7 +129,7 @@ const passkeyEnrollCommand = defineCommand({
   args: {},
   run: (ctx) =>
     runAction(ctx.extensions.impz, async (client) => {
-      const enrollment = await client.oauth.passkeys.enroll();
+      const enrollment = await client.auth.passkey.enroll();
 
       ctx.extensions.impz.print(enrollment, formatOAuthEnrollment);
     }),
@@ -141,7 +141,7 @@ const passkeyListCommand = defineCommand({
   args: {},
   run: (ctx) =>
     runAction(ctx.extensions.impz, async (client) => {
-      const passkeys = await client.oauth.passkeys.list();
+      const passkeys = await client.auth.passkey.list();
 
       ctx.extensions.impz.print(passkeys, formatOAuthPasskeys);
     }),
@@ -155,7 +155,7 @@ const passkeyRemoveCommand = defineCommand({
   },
   run: (ctx) =>
     runAction(ctx.extensions.impz, async (client) => {
-      await client.oauth.passkeys.delete({ id: ctx.values.id });
+      await client.auth.passkey.remove({ id: ctx.values.id });
 
       ctx.extensions.impz.print({}, null);
     }),
@@ -167,7 +167,7 @@ const passkeyResetCommand = defineCommand({
   args: {},
   run: (ctx) =>
     runAction(ctx.extensions.impz, async (client) => {
-      await client.oauth.passkeys.reset();
+      await client.auth.passkey.reset();
 
       ctx.extensions.impz.print({}, null);
     }),

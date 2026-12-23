@@ -1514,7 +1514,7 @@ test('it keeps no grant, and logs each one once, when the target stops trusting 
     scope: { kind: 'github-app', owner: 'octo-org', repositories: ['widgets'] },
   });
 
-  const hosts = await ctx.targetApp.client.hosts.list();
+  const hosts = await ctx.targetApp.client.hosts.listTrusted();
 
   const trusted = hosts.find((host) => host.name === 'source');
 

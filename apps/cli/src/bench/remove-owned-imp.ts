@@ -17,7 +17,7 @@ export async function removeOwnedImp(
   name: string,
   id: string,
 ): Promise<Removal> {
-  const [error] = await safe(client.imps.destroy({ name, id }));
+  const [error] = await safe(client.imps.remove({ name, id }));
 
   if (error === null) {
     return { name, outcome: 'removed', error: null };

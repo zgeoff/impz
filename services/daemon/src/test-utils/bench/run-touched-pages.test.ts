@@ -72,7 +72,7 @@ test('it reports the pages a cold and a woken sleep touched, then removes its im
   );
 
   const create = mock(() => Promise.resolve(buildMockOperation()));
-  const destroy = mock(() => Promise.resolve({}));
+  const remove = mock(() => Promise.resolve({}));
 
   const measured = await runTouchedPages(
     {
@@ -81,7 +81,7 @@ test('it reports the pages a cold and a woken sleep touched, then removes its im
         system: {
           info: () => Promise.resolve(buildMockSystemInfo({ defaults: { image: 'base' } })),
         },
-        imps: { get: () => shownImp.next()(), create, destroy },
+        imps: { get: () => shownImp.next()(), create, remove },
         operations: { wait: () => Promise.resolve(buildMockOperation()) },
       },
       runImpz,
@@ -112,7 +112,7 @@ test('it reports the pages a cold and a woken sleep touched, then removes its im
   ]);
 
   expect(runInContainer).toHaveBeenLastCalledWith(['rm', '-f', '/var/lib/imp/touched-pages-base']);
-  expect(destroy).toHaveBeenCalledExactlyOnceWith({ name: 'touched-pages' });
+  expect(remove).toHaveBeenCalledExactlyOnceWith({ name: 'touched-pages' });
 });
 
 test("it reads the memory file from impd's memory dataset on a ZFS host", async () => {
@@ -165,7 +165,7 @@ test("it reads the memory file from impd's memory dataset on a ZFS host", async 
         imps: {
           get: () => shownImp.next()(),
           create: () => Promise.resolve(buildMockOperation()),
-          destroy: () => Promise.resolve({}),
+          remove: () => Promise.resolve({}),
         },
         operations: { wait: () => Promise.resolve(buildMockOperation()) },
       },
@@ -210,7 +210,7 @@ test('it looks for an imp of its name only once impd has its default image', asy
         imps: {
           get,
           create: () => Promise.reject(new Error('no create was expected')),
-          destroy: () => Promise.resolve({}),
+          remove: () => Promise.resolve({}),
         },
         operations: { wait: () => Promise.resolve(buildMockOperation()) },
       },
@@ -228,7 +228,7 @@ test('it looks for an imp of its name only once impd has its default image', asy
 });
 
 test('it removes the imp a failed create left behind', async () => {
-  const destroy = mock(() => Promise.resolve({}));
+  const remove = mock(() => Promise.resolve({}));
 
   const measured = runTouchedPages(
     {
@@ -244,7 +244,7 @@ test('it removes the imp a failed create left behind', async () => {
             Promise.reject(
               new ORPCError('INTERNAL_SERVER_ERROR', { message: 'the disk clone failed' }),
             ),
-          destroy,
+          remove,
         },
         operations: { wait: () => Promise.resolve(buildMockOperation()) },
       },
@@ -262,12 +262,12 @@ test('it removes the imp a failed create left behind', async () => {
     'measure-touched-pages: the create of touched-pages failed',
   );
 
-  expect(destroy).toHaveBeenCalledExactlyOnceWith({ name: 'touched-pages' });
+  expect(remove).toHaveBeenCalledExactlyOnceWith({ name: 'touched-pages' });
 });
 
 test('it leaves an imp of its name that it found before the create', async () => {
   const create = mock(() => Promise.resolve(buildMockOperation()));
-  const destroy = mock(() => Promise.resolve({}));
+  const remove = mock(() => Promise.resolve({}));
   const runInContainer = mock(() => Promise.resolve({ exitCode: 0, stdout: '', stderr: '' }));
 
   const measured = runTouchedPages(
@@ -280,7 +280,7 @@ test('it leaves an imp of its name that it found before the create', async () =>
         imps: {
           get: () => Promise.resolve(buildMockImp({ id: 'imp_kept', name: 'touched-pages' })),
           create,
-          destroy,
+          remove,
         },
         operations: { wait: () => Promise.resolve(buildMockOperation()) },
       },
@@ -299,12 +299,12 @@ test('it leaves an imp of its name that it found before the create', async () =>
   );
 
   expect(create).not.toHaveBeenCalled();
-  expect(destroy).not.toHaveBeenCalled();
+  expect(remove).not.toHaveBeenCalled();
   expect(runInContainer).not.toHaveBeenCalled();
 });
 
 test('it leaves an imp of its name that appeared during the run, when impd refuses the create', async () => {
-  const destroy = mock(() => Promise.resolve({}));
+  const remove = mock(() => Promise.resolve({}));
   const runInContainer = mock(() => Promise.resolve({ exitCode: 0, stdout: '', stderr: '' }));
 
   const measured = runTouchedPages(
@@ -321,7 +321,7 @@ test('it leaves an imp of its name that appeared during the run, when impd refus
             Promise.reject(
               new ORPCError('CONFLICT', { message: 'an imp named touched-pages already exists' }),
             ),
-          destroy,
+          remove,
         },
         operations: { wait: () => Promise.resolve(buildMockOperation()) },
       },
@@ -339,7 +339,7 @@ test('it leaves an imp of its name that appeared during the run, when impd refus
     'measure-touched-pages: touched-pages appeared during the run, so this run leaves it',
   );
 
-  expect(destroy).not.toHaveBeenCalled();
+  expect(remove).not.toHaveBeenCalled();
   expect(runInContainer).not.toHaveBeenCalled();
 });
 
@@ -357,7 +357,7 @@ test('it runs nothing while another bench holds the dev instance', async () => {
         imps: {
           get: () => Promise.resolve(buildMockImp()),
           create: () => Promise.resolve(buildMockOperation()),
-          destroy: () => Promise.resolve({}),
+          remove: () => Promise.resolve({}),
         },
         operations: { wait: () => Promise.resolve(buildMockOperation()) },
       },
@@ -393,7 +393,7 @@ test('it reports a cleanup that failed after a failed create, and keeps the crea
             Promise.reject(new ORPCError('NOT_FOUND', { message: 'no imp named touched-pages' })),
           create: () =>
             Promise.reject(new ORPCError('INTERNAL_SERVER_ERROR', { message: 'the boot failed' })),
-          destroy: () =>
+          remove: () =>
             Promise.reject(new ORPCError('INTERNAL_SERVER_ERROR', { message: 'the disk is busy' })),
         },
         operations: { wait: () => Promise.resolve(buildMockOperation()) },
@@ -442,7 +442,7 @@ test('it fails with the command error when the guest write fails, and removes it
     ),
   );
 
-  const destroy = mock(() => Promise.resolve({}));
+  const remove = mock(() => Promise.resolve({}));
 
   const measured = runTouchedPages(
     {
@@ -454,7 +454,7 @@ test('it fails with the command error when the guest write fails, and removes it
         imps: {
           get: () => shownImp.next()(),
           create: () => Promise.resolve(buildMockOperation()),
-          destroy,
+          remove,
         },
         operations: { wait: () => Promise.resolve(buildMockOperation()) },
       },
@@ -481,7 +481,7 @@ test('it fails with the command error when the guest write fails, and removes it
     '/var/lib/imp/touched-pages-base',
   ]);
 
-  expect(destroy).toHaveBeenCalledExactlyOnceWith({ name: 'touched-pages' });
+  expect(remove).toHaveBeenCalledExactlyOnceWith({ name: 'touched-pages' });
 });
 
 test('it keeps the measurement error and still removes its imp when the copy removal cannot start', async () => {
@@ -499,7 +499,7 @@ test('it keeps the measurement error and still removes its imp when the copy rem
     },
   };
 
-  const destroy = mock(() => Promise.resolve({}));
+  const remove = mock(() => Promise.resolve({}));
   const onStderr = mock<(text: string) => void>(() => {});
 
   const measured = runTouchedPages(
@@ -512,7 +512,7 @@ test('it keeps the measurement error and still removes its imp when the copy rem
         imps: {
           get: () => shownImp.next()(),
           create: () => Promise.resolve(buildMockOperation()),
-          destroy,
+          remove,
         },
         operations: { wait: () => Promise.resolve(buildMockOperation()) },
       },
@@ -533,7 +533,7 @@ test('it keeps the measurement error and still removes its imp when the copy rem
     'measure-touched-pages: impz exec touched-pages -- sh -c dd if=/dev/urandom of=/dev/shm/written bs=1M count=128 exited 1: dd: /dev/shm/written: Read-only file system\n',
   );
 
-  expect(destroy).toHaveBeenCalledExactlyOnceWith({ name: 'touched-pages' });
+  expect(remove).toHaveBeenCalledExactlyOnceWith({ name: 'touched-pages' });
 
   expect(onStderr).toHaveBeenCalledExactlyOnceWith(
     'measure-touched-pages: could not remove /var/lib/imp/touched-pages-base: spawn docker ENOENT',
@@ -557,7 +557,7 @@ test('it fails when stat gives no block count for the memory file, and removes i
     'rm -f /var/lib/imp/touched-pages-base': { exitCode: 0, stdout: '', stderr: '' },
   };
 
-  const destroy = mock(() => Promise.resolve({}));
+  const remove = mock(() => Promise.resolve({}));
 
   const measured = runTouchedPages(
     {
@@ -569,7 +569,7 @@ test('it fails when stat gives no block count for the memory file, and removes i
         imps: {
           get: () => shownImp.next()(),
           create: () => Promise.resolve(buildMockOperation()),
-          destroy,
+          remove,
         },
         operations: { wait: () => Promise.resolve(buildMockOperation()) },
       },
@@ -590,7 +590,7 @@ test('it fails when stat gives no block count for the memory file, and removes i
     'measure-touched-pages: stat gave no block count for /var/lib/imp/imps/imp_1/snapshot/mem',
   );
 
-  expect(destroy).toHaveBeenCalledExactlyOnceWith({ name: 'touched-pages' });
+  expect(remove).toHaveBeenCalledExactlyOnceWith({ name: 'touched-pages' });
 });
 
 test('it fails on a changed-page report it cannot read, and removes its imp', async () => {
@@ -618,7 +618,7 @@ test('it fails on a changed-page report it cannot read, and removes its imp', as
     'rm -f /var/lib/imp/touched-pages-base': { exitCode: 0, stdout: '', stderr: '' },
   };
 
-  const destroy = mock(() => Promise.resolve({}));
+  const remove = mock(() => Promise.resolve({}));
 
   const measured = runTouchedPages(
     {
@@ -630,7 +630,7 @@ test('it fails on a changed-page report it cannot read, and removes its imp', as
         imps: {
           get: () => shownImp.next()(),
           create: () => Promise.resolve(buildMockOperation()),
-          destroy,
+          remove,
         },
         operations: { wait: () => Promise.resolve(buildMockOperation()) },
       },
@@ -648,7 +648,7 @@ test('it fails on a changed-page report it cannot read, and removes its imp', as
 
   await expect(measured).rejects.toBeInstanceOf(z.ZodError);
 
-  expect(destroy).toHaveBeenCalledExactlyOnceWith({ name: 'touched-pages' });
+  expect(remove).toHaveBeenCalledExactlyOnceWith({ name: 'touched-pages' });
 });
 
 test('it fails with the lookup error and creates nothing when impd cannot look up its imp', async () => {
@@ -666,7 +666,7 @@ test('it fails with the lookup error and creates nothing when impd cannot look u
         imps: {
           get: () => Promise.reject(lookupFailure),
           create,
-          destroy: () => Promise.resolve({}),
+          remove: () => Promise.resolve({}),
         },
         operations: { wait: () => Promise.resolve(buildMockOperation()) },
       },
@@ -725,7 +725,7 @@ test('it fails a measurement whose cleanup left the base copy behind, and says s
         imps: {
           get: () => shownImp.next()(),
           create: () => Promise.resolve(buildMockOperation()),
-          destroy: () => Promise.resolve({}),
+          remove: () => Promise.resolve({}),
         },
         operations: { wait: () => Promise.resolve(buildMockOperation()) },
       },
@@ -780,7 +780,7 @@ test('it fails a measurement whose cleanup left the imp behind', async () => {
         imps: {
           get: () => shownImp.next()(),
           create: () => Promise.resolve(buildMockOperation()),
-          destroy: () =>
+          remove: () =>
             Promise.reject(new ORPCError('INTERNAL_SERVER_ERROR', { message: 'the disk is busy' })),
         },
         operations: { wait: () => Promise.resolve(buildMockOperation()) },

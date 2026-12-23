@@ -630,7 +630,7 @@ test('it gives a new token with a deleted token’s name another principal', asy
 
   const firstCaller = ctx.impd.tokens.authenticate(first.secret);
 
-  await ctx.client.tokens.delete({ name: 'ci' });
+  await ctx.client.tokens.remove({ name: 'ci' });
 
   const second = await ctx.client.tokens.create({ name: 'ci', scope: 'exec' });
 
@@ -657,7 +657,7 @@ test('it lists a new token with a deleted token’s name none of its leases', as
     fetch: ctx.sendToImpd,
   }).leases.acquire({ name: 'dev', label: 'job', ttlSeconds: 60 });
 
-  await ctx.client.tokens.delete({ name: 'ci' });
+  await ctx.client.tokens.remove({ name: 'ci' });
 
   const second = await ctx.client.tokens.create({ name: 'ci', scope: 'exec' });
 
@@ -685,7 +685,7 @@ test('it refuses a renew by a new token of a deleted token’s lease', async () 
     fetch: ctx.sendToImpd,
   }).leases.acquire({ name: 'dev', label: 'job', ttlSeconds: 60 });
 
-  await ctx.client.tokens.delete({ name: 'ci' });
+  await ctx.client.tokens.remove({ name: 'ci' });
 
   const second = await ctx.client.tokens.create({ name: 'ci', scope: 'exec' });
 

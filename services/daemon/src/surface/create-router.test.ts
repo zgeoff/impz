@@ -284,7 +284,7 @@ test('#imps.destroy removes a builder', async () => {
   );
 
   await ctx.impd.imps.createImp({ name: 'imp-build-x', image: 'base', kind: 'builder' });
-  await ctx.client.imps.destroy({ name: 'imp-build-x' });
+  await ctx.client.imps.remove({ name: 'imp-build-x' });
 
   const gone = await readImpByName(ctx.db, 'imp-build-x');
 
@@ -303,11 +303,11 @@ test('#imps.destroy refuses the id of an imp that a new imp under the name repla
 
   const first = await createReadyImp(ctx.client, { name: 'scratch', image: 'base' });
 
-  await ctx.client.imps.destroy({ name: 'scratch' });
+  await ctx.client.imps.remove({ name: 'scratch' });
 
   const second = await createReadyImp(ctx.client, { name: 'scratch', image: 'base' });
 
-  await expect(ctx.client.imps.destroy({ name: 'scratch', id: first.id })).rejects.toMatchObject({
+  await expect(ctx.client.imps.remove({ name: 'scratch', id: first.id })).rejects.toMatchObject({
     code: 'CONFLICT',
     data: { kind: 'imp', name: 'scratch', reason: 'id_changed' },
   });
@@ -329,7 +329,7 @@ test('#imps.destroy removes the imp whose id the call names', async () => {
 
   const created = await createReadyImp(ctx.client, { name: 'scratch', image: 'base' });
 
-  await ctx.client.imps.destroy({ name: 'scratch', id: created.id });
+  await ctx.client.imps.remove({ name: 'scratch', id: created.id });
 
   const gone = await readImpByName(ctx.db, 'scratch');
 
@@ -638,7 +638,7 @@ test('it refuses a removed token', async () => {
     fetch: ctx.sendToImpd,
   });
 
-  await ctx.client.tokens.delete({ name: 'ci' });
+  await ctx.client.tokens.remove({ name: 'ci' });
 
   await expect(ci.system.info()).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
 });
@@ -647,7 +647,7 @@ test('it lists no token once the only one is removed', async () => {
   const ctx = await setupTest();
 
   await ctx.client.tokens.create({ name: 'ci', scope: 'exec' });
-  await ctx.client.tokens.delete({ name: 'ci' });
+  await ctx.client.tokens.remove({ name: 'ci' });
 
   const left = await ctx.client.tokens.list();
 
@@ -1204,7 +1204,7 @@ test('it opens nothing for a ticket once its token is removed', async () => {
 
   const issued = await ci.exec.ticket({ name: 'dev' });
 
-  await ctx.client.tokens.delete({ name: 'ci' });
+  await ctx.client.tokens.remove({ name: 'ci' });
 
   const outcome = await tryExecSocket(ctx.port, `ticket=${issued.ticket}`);
 
@@ -1234,7 +1234,7 @@ test('it closes a token’s open sockets when the token is removed', async () =>
 
   await opened.promise;
 
-  await ctx.client.tokens.delete({ name: 'ci' });
+  await ctx.client.tokens.remove({ name: 'ci' });
 
   const event = await closed.promise;
 
@@ -1447,7 +1447,7 @@ test('it refuses every procedure above read scope for a token removed after the 
   await ctx.createTestImage('spare');
   await ctx.client.networks.create({ name: 'lab' });
 
-  await ctx.client.oauth.clients.add({
+  await ctx.client.auth.client.add({
     name: 'seed-app',
     redirectUris: ['https://seed.example.test/cb'],
   });
@@ -1480,7 +1480,7 @@ test('it refuses every procedure above read scope for a token removed after the 
 
   const inputs: Readonly<Record<string, unknown>> = {
     'imps.create': { name: 'plot-8', image: 'base', project: 'shop', labels: { tier: 'web' } },
-    'imps.destroy': { name: 'plot-7' },
+    'imps.remove': { name: 'plot-7' },
     'imps.start': { name: 'plot-7' },
     'imps.stop': { name: 'plot-7' },
     'imps.sleep': { name: 'plot-7' },
@@ -1499,10 +1499,10 @@ test('it refuses every procedure above read scope for a token removed after the 
     'moves.abort': { name: 'plot-7' },
     'checkpoints.create': { name: 'plot-7', label: 'before' },
     'checkpoints.restore': { name: 'plot-7', checkpoint: 'before' },
-    'checkpoints.delete': { name: 'plot-7', checkpoint: 'before' },
+    'checkpoints.remove': { name: 'plot-7', checkpoint: 'before' },
     'checkpoints.pin': { name: 'plot-7', checkpoint: 'before' },
     'checkpoints.unpin': { name: 'plot-7', checkpoint: 'before' },
-    'images.delete': { name: 'spare' },
+    'images.remove': { name: 'spare' },
     'images.pin': { name: 'spare' },
     'images.unpin': { name: 'spare' },
     'images.alias': { alias: 'agent', image: 'spare' },
@@ -1515,7 +1515,7 @@ test('it refuses every procedure above read scope for a token removed after the 
       executionGeneration: '0'.repeat(32),
       from: 0,
     },
-    'sessions.deleteLog': { name: 'plot-7' },
+    'sessions.removeLog': { name: 'plot-7' },
     'services.add': {
       name: 'plot-7',
       service: { name: 'db', argv: ['postgres'] },
@@ -1526,36 +1526,36 @@ test('it refuses every procedure above read scope for a token removed after the 
     'files.write': { name: 'plot-7', path: 'notes.txt', content: 'x' },
     'files.remove': { name: 'plot-7', path: 'notes.txt' },
     'secrets.add': { name: 'npm', kind: 'npm', value: 'sk-synthetic-9h-1' },
-    'secrets.delete': { name: 'gh' },
+    'secrets.remove': { name: 'gh' },
     'networks.create': { name: 'lab-2' },
-    'networks.delete': { name: 'lab' },
+    'networks.remove': { name: 'lab' },
     'networks.join': { network: 'lab', name: 'plot-7' },
     'networks.leave': { network: 'lab', name: 'plot-7' },
     'grants.add': { name: 'plot-7', secret: 'gh' },
-    'grants.delete': { name: 'plot-7', secret: 'gh' },
+    'grants.remove': { name: 'plot-7', secret: 'gh' },
     'system.gc': { dryRun: true },
     'system.copyDatabase': { name: 'copy-1' },
     'identity.stageKey': { at: new Date(Date.now() + 3_600_000) },
-    'oauth.clients.list': undefined,
-    'oauth.clients.add': {
+    'auth.client.list': undefined,
+    'auth.client.add': {
       name: 'agent-app',
       redirectUris: ['https://app.example.test/cb'],
     },
-    'oauth.clients.update': {
+    'auth.client.update': {
       client: 'seed-app',
       redirectUris: ['https://app.example.test/cb'],
     },
-    'oauth.clients.delete': { client: 'seed-app' },
-    'oauth.grants.list': undefined,
-    'oauth.grants.delete': { id: 'grant-1' },
-    'oauth.passkeys.list': undefined,
-    'oauth.passkeys.enroll': undefined,
-    'oauth.passkeys.delete': { id: 'passkey-1' },
-    'oauth.passkeys.reset': undefined,
+    'auth.client.remove': { client: 'seed-app' },
+    'auth.grant.list': undefined,
+    'auth.grant.remove': { id: 'grant-1' },
+    'auth.passkey.list': undefined,
+    'auth.passkey.enroll': undefined,
+    'auth.passkey.remove': { id: 'passkey-1' },
+    'auth.passkey.reset': undefined,
     'tokens.list': undefined,
     'tokens.create': { name: 'fresh', scope: 'read' },
     'tokens.update': { name: 'victim', grantable: ['gh'] },
-    'tokens.delete': { name: 'victim' },
+    'tokens.remove': { name: 'victim' },
     'tokens.addKey': { name: 'victim', key: generateEd25519Key().public },
     'tokens.removeKey': { name: 'keyed', fingerprint },
     'hosts.trust': { name: 'cobalt', key: buildMockHostKey() },

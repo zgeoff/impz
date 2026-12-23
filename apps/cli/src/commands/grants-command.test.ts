@@ -85,7 +85,7 @@ test('it grants a secret for the methods and paths given', async () => {
     env: { IMP_URL: ctx.url, IMP_TOKEN: ctx.rootToken },
   });
 
-  const grants = await ctx.client.grants.details({ name: 'dev' });
+  const grants = await ctx.client.grants.list({ name: 'dev' });
 
   expect(result).toStrictEqual({ stdout: '', stderr: '', code: 0 });
 
@@ -115,7 +115,7 @@ test('it grants a secret for the whole host without --methods or --paths', async
     env: { IMP_URL: ctx.url, IMP_TOKEN: ctx.rootToken },
   });
 
-  const grants = await ctx.client.grants.details({ name: 'dev' });
+  const grants = await ctx.client.grants.list({ name: 'dev' });
 
   expect(result).toStrictEqual({ stdout: '', stderr: '', code: 0 });
   expect(grants).toStrictEqual([{ secret: 'gh', filter: null, scope: null }]);
@@ -302,7 +302,7 @@ test('it grants a github-app secret for every repo of an owner with --repos owne
 
   expect(result).toStrictEqual({ stdout: '', stderr: '', code: 0 });
 
-  const grants = await ctx.client.grants.details({ name: 'dev' });
+  const grants = await ctx.client.grants.list({ name: 'dev' });
 
   expect(grants).toStrictEqual([
     {
