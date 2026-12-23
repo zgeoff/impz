@@ -9,10 +9,14 @@ const BackupStateSchema = z.object({
   lastCheckAt: z.coerce.date().nullable().default(null),
   lastCheckError: z.string().nullable().default(null),
 
-  // the backup that an unfinished restore of every imp reads
-  openRestoreID: z.string().nullable().default(null),
+  // the backup that an unfinished restore of every imp reads, and the time the caller named
+  openRestore: z
+    .object({ id: z.string(), at: z.coerce.date().nullable() })
+    .readonly()
+    .nullable()
+    .default(null),
 
-  // the last imp a restore began to create
+  // the imp that a restore is creating, until its disk and grants are whole or it is gone again
   restoringImpID: z.string().nullable().default(null),
 });
 

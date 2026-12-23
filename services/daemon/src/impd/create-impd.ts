@@ -5,6 +5,7 @@ import type { Config } from '../config';
 import { readTailscaleStatus } from '../host-net/net/tailscale-status';
 import { token } from '../identity/token';
 import { createBackupService } from '../imp-ops/backup/backup-service';
+import { removeCutOffRestore } from '../imp-ops/backup/remove-cut-off-restore';
 import { createIdleLoop } from '../imp-ops/idle/idle-loop';
 import { createBuilders } from '../imps/images/builders/create-builders';
 import { readMke2fsTarFailure } from '../imps/images/rootfs/read-mke2fs-tar-failure';
@@ -375,6 +376,8 @@ async function startImpdParts(
     }
   });
 
+  await runStep('restores', () => removeCutOffRestore({ dataDir: config.dataDir, db, imps }));
+
   const services = createImpdServices(config, deps, {
     storage: stored,
     imps,
@@ -415,8 +418,6 @@ async function startImpdParts(
           now,
           runCommand: deps.runCommand,
         });
-
-  await runStep('cut-off-restore', () => backups?.removeCutOffRestore());
 
   const peers = createForwardedPeers(now);
 

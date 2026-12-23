@@ -97,8 +97,8 @@ neither is a failure of the step.
 impd runs its timers, the changes that wait for an imp's next wake, image builds and backup runs
 outside the runner, because a restart costs them little. A timer starts again with impd. A waiting
 change stays in the imp's row until a wake applies it. A backup run falls due again, and someone who
-wants an image starts its build again. A restore from a backup also runs outside the runner, and you
-finish it by [running it again](../storage/backups.md#finishing-a-bulk-restore).
+wants an image starts its build again. A restore from a backup also runs outside the runner, and
+[running it again](../storage/backups.md#finishing-a-bulk-restore) finishes it.
 
 ## Reconciliation
 

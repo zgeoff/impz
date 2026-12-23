@@ -1,9 +1,8 @@
 import { formatImpRef } from '@impz/api';
 import { match } from 'ts-pattern';
 import type { ImpRecord } from '../../platform/db/list-imps';
-import { ImpdError } from '../../platform/errors/impd-error';
 import type { ManifestImp } from './backup-manifest';
-import { requireRestorableName } from './require-restorable-name';
+import { findNameClash } from './require-restorable-name';
 
 type PresentImp = Pick<ImpRecord, 'id' | 'name' | 'project' | 'servicePorts' | 'state' | 'error'>;
 
@@ -34,7 +33,7 @@ export function pickRestoreWork<Backed extends BackedUpImp>(
 
   for (const imp of backedUp) {
     const here = present.find((candidate) => candidate.id === imp.id);
-    const reason = here === undefined ? findClash(imp, present) : findFault(here);
+    const reason = here === undefined ? findNameClash(present, imp) : findFault(here);
 
     if (reason !== null) {
       failed.push({ imp: formatImpRef(imp), reason });
@@ -48,29 +47,12 @@ export function pickRestoreWork<Backed extends BackedUpImp>(
   return { missing, skipped, failed };
 }
 
-function findClash(
-  imp: Readonly<BackedUpImp>,
-  present: readonly Readonly<PresentImp>[],
-): string | null {
-  try {
-    requireRestorableName(present, imp, imp.name);
-
-    return null;
-  } catch (error) {
-    if (error instanceof ImpdError && error.code === 'CONFLICT') {
-      return error.message;
-    }
-
-    throw error;
-  }
-}
-
 function findFault(here: Readonly<PresentImp>): string | null {
   return match(here.state)
     .with(
       'error',
       () =>
-        `imp ${here.id} is here in the error state (${here.error ?? 'no reason recorded'}); start it, or remove it and run the restore again`,
+        `imp ${here.id} is here in the error state (${here.error ?? 'no reason recorded'}); if its restore never finished, remove it and run the restore again`,
     )
     .with('creating', () => `imp ${here.id} is still being created`)
     .with('running', 'sleeping', 'stopped', () => null)

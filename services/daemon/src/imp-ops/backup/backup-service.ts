@@ -32,7 +32,6 @@ import type { BackupManifest } from './backup-manifest';
 import { createBackupState } from './create-backup-state';
 import { readDatabaseCopy } from './read-database-copy';
 import type { DatabaseCopy } from './read-database-copy';
-import { removeCutOffRestore } from './remove-cut-off-restore';
 import { createRestic, isResticLocked } from './restic';
 import type { Restic } from './restic';
 import { runRestore } from './run-restore';
@@ -65,10 +64,6 @@ export interface BackupService {
   readonly readStatus: () => Promise<BackupStatus>;
   readonly restoreBackup: (input: RestoreInput, guard?: LiveGuard) => Promise<BackupRestore>;
   readonly checkBackups: (subset?: string, guard?: LiveGuard) => Promise<void>;
-
-  // Removes what a restore left when impd stopped: its downloaded files, and the imp it was
-  // creating. Run it at impd's start, before anyone can start that imp on its partial disk.
-  readonly removeCutOffRestore: () => Promise<void>;
   readonly runScheduled: () => Promise<void>;
 }
 
@@ -147,21 +142,7 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
     return at - (readState().lastRunAt?.getTime() ?? 0) >= intervalMs;
   };
 
-  const restoreDeps = {
-    ...deps,
-    restic,
-    paths,
-    now: readDate,
-    progress: {
-      readOpenPoint: () => readState().openRestoreID,
-      writeOpenPoint: (openRestoreID: string | null) => {
-        writeState({ openRestoreID });
-      },
-      writeRestoringImp: (restoringImpID: string) => {
-        writeState({ restoringImpID });
-      },
-    },
-  };
+  const restoreDeps = { ...deps, restic, paths, state: stateFile, now: readDate };
 
   const createCopy = async (imp: LockedImp, runId: string): Promise<DiskCopy> => {
     if (imp.state !== 'running') {
@@ -421,8 +402,13 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
 
       retry.failures = 0;
 
-      if (deps.backup.forget) {
+      // A backup of a half-restored host can push out the one that its restore still reads.
+      if (deps.backup.forget && readState().openRestore === null) {
         await restic.forget(deps.backup.keep);
+      } else if (deps.backup.forget) {
+        getImpdLogger('backup').warning(
+          'kept every backup: a restore of every imp is unfinished; run it again to finish it',
+        );
       }
 
       return {
@@ -548,8 +534,6 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
 
         return runCheck(subset ?? CHECK_SUBSET);
       }),
-
-    removeCutOffRestore: () => removeCutOffRestore(restoreDeps, readState().restoringImpID),
 
     runScheduled: () =>
       runExclusive(async () => {

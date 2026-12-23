@@ -3,7 +3,6 @@ import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSy
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { runCommand } from '@impz/process-bun';
-import { readImpEnv } from '@impz/shared/test-utils/read-imp-env';
 import { openDatabaseFile } from '@impz/testing/stand-in/platform/open-database-file';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import type { TestImpd } from '@impz/testing/stand-in/start-test-impd';
@@ -34,21 +33,14 @@ async function setupTest() {
   const source = await startTestImpd(stack, { frozenClockMs: Date.UTC(2026, 9, 2) });
 
   // the replacement host, whose own start cleans up after a restore that a restart cut off
-  const fresh = await startTestImpd(stack, {
-    frozenClockMs: Date.UTC(2026, 9, 3),
-    env: {
-      ...readImpEnv(),
-      IMP_BACKUP_REPOSITORY: repoDir,
-      IMP_BACKUP_PASSWORD_FILE: join(repoDir, 'password'),
-    },
-  });
+  const fresh = await startTestImpd(stack, { frozenClockMs: Date.UTC(2026, 9, 3) });
 
   // the backups of the impd that runs now; call it again after a restart
   const openBackups = (host: TestImpd) => {
     const stub = buildStubRestic({ repoDir, now: () => new Date(host.now()) });
 
     // resolves once a restore waits on the hold, which never ends, as when a crash stops it there
-    const hold = { grants: false, reached: false };
+    const hold = { grants: false, removal: false, reached: false };
 
     const park = (): Promise<never> => {
       hold.reached = true;
@@ -62,7 +54,10 @@ async function setupTest() {
       backup: buildMockBackupConfig({ database: true }),
       db: host.db,
       openDatabase: openDatabaseFile,
-      imps: host.imps,
+      imps: {
+        ...host.imps,
+        destroyImp: (...args) => (hold.removal ? park() : host.imps.destroyImp(...args)),
+      },
       grants: {
         addGrant: (...args) => (hold.grants ? park() : host.broker.addGrant(...args)),
       },
@@ -115,13 +110,13 @@ async function setupTest() {
     },
 
     // stops impd while a restore of every imp waits at the file it reads from `directory`
-    cutOffRestore: async (directory: string) => {
+    cutOffRestore: async (directory: string, at?: Date) => {
       const backups = openBackups(fresh);
 
       backups.stub.state.onRestore = (path) =>
         path.startsWith(directory) ? backups.park() : Promise.resolve();
 
-      ignoreRejection(backups.restoreBackup({ all: true }), 'the restore never settles');
+      ignoreRejection(backups.restoreBackup({ all: true, at }), 'the restore never settles');
 
       await waitFor(() => {
         expect(backups.hold.reached).toBe(true);
@@ -303,7 +298,7 @@ test('#restoreBackup refuses to finish a cut-off restore whose backup the reposi
   });
 });
 
-test('#restoreBackup restores the other imps when one fails, and the one that failed when it runs again', async () => {
+test('#restoreBackup restores the other imps when one fails, and says why it failed', async () => {
   const ctx = await setupTest();
   const seeded = await ctx.createBackup();
 
@@ -314,17 +309,117 @@ test('#restoreBackup restores the other imps when one fails, and the one that fa
       ? Promise.reject(new Error('Fatal: the bucket timed out'))
       : Promise.resolve();
 
-  const first = await backups.restoreBackup({ all: true });
+  const result = await backups.restoreBackup({ all: true });
+
+  expect(result.imps.map((imp) => imp.name)).toStrictEqual(['two']);
+  expect(result.failed).toStrictEqual([{ imp: 'one', reason: 'Fatal: the bucket timed out' }]);
+});
+
+test('#restoreBackup restores the imp that failed when it runs again', async () => {
+  const ctx = await setupTest();
+  const seeded = await ctx.createBackup();
+
+  const backups = ctx.openBackups(ctx.fresh);
+
+  backups.stub.state.onRestore = (path) =>
+    path === `imps/${seeded.one.id}/disk`
+      ? Promise.reject(new Error('Fatal: the bucket timed out'))
+      : Promise.resolve();
+
+  await backups.restoreBackup({ all: true });
 
   backups.stub.state.onRestore = null;
 
-  const second = await backups.restoreBackup({ all: true });
+  const result = await backups.restoreBackup({ all: true });
 
-  expect(first.imps.map((imp) => imp.name)).toStrictEqual(['two']);
-  expect(first.failed).toStrictEqual([{ imp: 'one', reason: 'Fatal: the bucket timed out' }]);
-  expect(second.imps.map((imp) => imp.name)).toStrictEqual(['one']);
-  expect(second.skipped).toStrictEqual(['two']);
-  expect(second.failed).toStrictEqual([]);
+  expect(result.imps.map((imp) => imp.name)).toStrictEqual(['one']);
+  expect(result.skipped).toStrictEqual(['two']);
+  expect(result.failed).toStrictEqual([]);
+});
+
+test('#restoreBackup restores the imps whose image it has when another image fails', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createBackup();
+
+  const tools = await ctx.source.createTestImage('tools');
+
+  writeFileSync(join(ctx.source.dataDir, 'images', 'tools', 'config.json'), '{}');
+
+  await ctx.source.imps.createImp({ name: 'three', image: tools });
+  await ctx.openBackups(ctx.source).runBackup();
+
+  const backups = ctx.openBackups(ctx.fresh);
+
+  backups.stub.state.onRestore = (path) =>
+    path.startsWith('images') && path.includes('tools')
+      ? Promise.reject(new Error('Fatal: a pack is damaged'))
+      : Promise.resolve();
+
+  const result = await backups.restoreBackup({ all: true });
+
+  expect(result.imps.map((imp) => imp.name)).toStrictEqual(['one', 'two']);
+
+  expect(result.failed).toStrictEqual([
+    { imp: 'three', reason: 'image tools: Fatal: a pack is damaged' },
+  ]);
+});
+
+test('#restoreBackup goes on with the same backup when the time it names has passed a newer one since', async () => {
+  const ctx = await setupTest();
+  const seeded = await ctx.createBackup();
+
+  const at = new Date(Date.UTC(2026, 9, 4));
+
+  await ctx.cutOffRestore(`imps/${seeded.two.id}/disk`, at);
+
+  const backups = ctx.openBackups(ctx.fresh);
+
+  await backups.runBackup();
+
+  const result = await backups.restoreBackup({ all: true, at });
+
+  expect(result.backup?.id).toBe(seeded.snapshotId);
+  expect(result.imps.map((imp) => imp.name)).toStrictEqual(['two']);
+});
+
+test('#runBackup forgets no backup while a restore of all imps is unfinished', async () => {
+  const ctx = await setupTest();
+  const seeded = await ctx.createBackup();
+
+  await ctx.cutOffRestore(`imps/${seeded.two.id}/disk`);
+
+  const backups = ctx.openBackups(ctx.fresh);
+
+  await backups.runBackup();
+
+  expect(backups.stub.calls).toStrictEqual(['unlock', 'backup']);
+});
+
+test('#removeCutOffRestore removes a partly restored imp at its start when it stopped after the restore failed', async () => {
+  const ctx = await setupTest();
+  const seeded = await ctx.createBackup();
+
+  const cut = ctx.openBackups(ctx.fresh);
+
+  cut.hold.removal = true;
+
+  cut.stub.state.onRestore = (path) =>
+    path === `imps/${seeded.one.id}/disk`
+      ? Promise.reject(new Error('Fatal: the bucket timed out'))
+      : Promise.resolve();
+
+  ignoreRejection(cut.restoreBackup({ all: true }), 'the restore never settles');
+
+  await waitFor(() => {
+    expect(cut.hold.reached).toBe(true);
+  });
+
+  await ctx.fresh.restartImpd();
+
+  const left = await listImps(ctx.fresh.db);
+
+  expect(left).toStrictEqual([]);
 });
 
 test('#restoreBackup restores one imp by name again after a restart cut that restore off', async () => {

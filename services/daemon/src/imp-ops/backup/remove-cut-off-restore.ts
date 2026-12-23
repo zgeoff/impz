@@ -1,38 +1,45 @@
 import { rmSync } from 'node:fs';
 import { getErrorMessage } from '@impz/shared';
-import { CREATE_CUT_OFF_ERROR } from '../../imps/imps/create-cut-off-error';
 import type { Imps } from '../../imps/imps/imp-service';
 import { readImpById } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
-import type { buildBackupPaths } from '../../vm/storage/build-imp-paths';
+import { buildBackupPaths } from '../../vm/storage/build-imp-paths';
+import { createBackupState } from './create-backup-state';
 
 interface CutOffRestoreDeps {
+  readonly dataDir: string;
   readonly db: ImpDatabase;
   readonly imps: Pick<Imps, 'destroyImpId'>;
-  readonly paths: Pick<ReturnType<typeof buildBackupPaths>, 'restoreDir'>;
 }
 
-// Logs a failure instead of throwing it, so impd starts either way.
-export async function removeCutOffRestore(
-  deps: CutOffRestoreDeps,
-  restoringImpID: string | null,
-): Promise<void> {
+// Removes the imp a restore was creating when it was cut off, and the restore's downloaded files.
+// Run it while no restore runs. It logs a failure instead of throwing it, so impd starts either way.
+export async function removeCutOffRestore(deps: CutOffRestoreDeps): Promise<void> {
+  const paths = buildBackupPaths(deps.dataDir);
+  const state = createBackupState(paths);
+
   try {
-    rmSync(deps.paths.restoreDir, { recursive: true, force: true });
+    const impID = state.readState().restoringImpID;
 
-    const imp = restoringImpID === null ? undefined : await readImpById(deps.db, restoringImpID);
+    if (impID !== null) {
+      const imp = await readImpById(deps.db, impID);
 
-    // a start clears this error, so an imp that still has it never ran
-    if (imp?.state !== 'error' || imp.error !== CREATE_CUT_OFF_ERROR) {
-      return;
+      // an imp that ran may hold work, even when its restore never finished
+      const hasRun = imp !== undefined && (imp.awakeSince !== null || imp.awakeMs > 0);
+
+      if (imp?.state === 'error' && !hasRun) {
+        await deps.imps.destroyImpId(imp.id);
+
+        getImpdLogger('backup')
+          .with({ imp: imp.name })
+          .info('removed: its restore was cut off partway; run the restore again');
+      }
+
+      state.writeState({ restoringImpID: null });
     }
 
-    await deps.imps.destroyImpId(imp.id);
-
-    getImpdLogger('backup')
-      .with({ imp: imp.name })
-      .info('removed: impd stopped partway through its restore; run the restore again');
+    rmSync(paths.restoreDir, { recursive: true, force: true });
   } catch (error) {
     getImpdLogger('backup').warning('what a cut-off restore left is still here: {error}', {
       error: getErrorMessage(error),

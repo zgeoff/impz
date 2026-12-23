@@ -39,7 +39,7 @@ test('it leaves alone an imp that is here under another name, and names it as it
 test.each([
   [
     'error',
-    'imp imp-1 is here in the error state (the disk is gone); start it, or remove it and run the restore again',
+    'imp imp-1 is here in the error state (the disk is gone); if its restore never finished, remove it and run the restore again',
   ],
   ['creating', 'imp imp-1 is still being created'],
 ] as const)('it reports an imp that is here in the state %s, and keeps it', (state, reason) => {

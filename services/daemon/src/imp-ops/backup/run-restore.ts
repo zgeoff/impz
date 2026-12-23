@@ -26,6 +26,7 @@ import { pickRestoreStep } from './pick-restore-step';
 import type { ManifestExcluded, RestoreStep, SnapshotView } from './pick-restore-step';
 import { pickRestoreWork } from './pick-restore-work';
 import type { FailedImp } from './pick-restore-work';
+import { removeCutOffRestore } from './remove-cut-off-restore';
 import { requireRestorableName } from './require-restorable-name';
 import type { ResticSnapshot } from './restic';
 import type { RestoreDeps, SkippedGrant } from './types';
@@ -65,13 +66,14 @@ export async function runRestore(deps: RestoreDeps, input: RestoreInput): Promis
   const label = requested ?? 'any imp';
   const tagged = ref === null ? undefined : await readTaggedName(deps, ref);
 
-  // A backup that ran since the restore was cut off holds only the imps that came back, so a rerun
-  // that names no time goes on with the backup it began with.
-  const openPoint = all === true ? deps.progress.readOpenPoint() : null;
+  // A backup that ran since the restore was cut off holds only the imps that came back, so the same
+  // restore goes on with the backup it began with, whatever backup its time picks by now.
+  const open = all === true ? deps.state.readState().openRestore : null;
+  const isRerun = open !== null && (input.at?.getTime() ?? null) === (open.at?.getTime() ?? null);
 
   const found = await readPoint(deps, {
     at: input.at ?? deps.now(),
-    pointID: input.at === undefined ? openPoint : null,
+    pointID: isRerun ? open.id : null,
     ref,
     tagged,
     label,
@@ -97,9 +99,11 @@ export async function runRestore(deps: RestoreDeps, input: RestoreInput): Promis
       ? manifest.excluded.map((imp) => ({ imp: imp.name, reason: imp.reason }))
       : [];
 
+  await removeCutOffRestore(deps);
+
   const present = await listImps(deps.db);
 
-  if (all === true && present.length > 0 && input.merge !== true && openPoint !== point.id) {
+  if (all === true && present.length > 0 && input.merge !== true && open?.id !== point.id) {
     throw new ImpdError('PRECONDITION_FAILED', {
       message: `impd has ${String(present.length)} imps already; restore --all --merge leaves them as they are and adds the backup's other imps`,
     });
@@ -128,7 +132,7 @@ export async function runRestore(deps: RestoreDeps, input: RestoreInput): Promis
   const failed: FailedImp[] = [...work.failed];
 
   if (all === true) {
-    deps.progress.writeOpenPoint(point.id);
+    deps.state.writeState({ openRestore: { id: point.id, at: input.at ?? null } });
   }
 
   try {
@@ -143,6 +147,7 @@ export async function runRestore(deps: RestoreDeps, input: RestoreInput): Promis
         : undefined;
 
     const imageNames = new Map<string, string>();
+    const imageFailures = new Map<string, string>();
 
     const templates = manifest.images.filter((image) => image.source === 'imp');
 
@@ -160,12 +165,37 @@ export async function runRestore(deps: RestoreDeps, input: RestoreInput): Promis
         throw new Error(`the backup holds no image ${digest}`);
       }
 
-      const imageName = await createRestoredImage(deps, { point, base, image, workDir });
+      const made = await toSettledResult(
+        createRestoredImage(deps, { point, base, image, workDir }),
+      );
 
-      imageNames.set(digest, imageName);
+      if (made.status === 'fulfilled') {
+        imageNames.set(digest, made.value);
+        continue;
+      }
+
+      if (all !== true) {
+        throw made.reason;
+      }
+
+      const reason = `image ${image.name}: ${getErrorMessage(made.reason)}`;
+
+      imageFailures.set(digest, reason);
+
+      // the imps on the image report its failure, and an unused template has none
+      if (!work.missing.some((imp) => imp.imageDigest === digest)) {
+        failed.push({ imp: image.name, reason });
+      }
     }
 
     for (const imp of work.missing) {
+      const imageFailure = imageFailures.get(imp.imageDigest);
+
+      if (imageFailure !== undefined) {
+        failed.push({ imp: formatImpRef(imp), reason: imageFailure });
+        continue;
+      }
+
       const target = { name: input.as ?? imp.name, image: imageNames.get(imp.imageDigest) ?? '' };
 
       const created = await toSettledResult(
@@ -197,7 +227,7 @@ export async function runRestore(deps: RestoreDeps, input: RestoreInput): Promis
     }
 
     if (all === true && failed.length === 0) {
-      deps.progress.writeOpenPoint(null);
+      deps.state.writeState({ openRestore: null });
     }
 
     return {
@@ -258,7 +288,7 @@ async function readPoint(deps: RestoreDeps, query: Readonly<PointQuery>): Promis
 
   if (query.pointID !== null && !points.some((point) => point.id === query.pointID)) {
     throw new ImpdError('PRECONDITION_FAILED', {
-      message: `the repository no longer holds backup ${query.pointID}, which an unfinished restore of every imp was reading; choose another with --at`,
+      message: `the repository no longer holds backup ${query.pointID}, which an unfinished restore of every imp was reading; choose another with --at, and add --merge to keep the imps that are here`,
     });
   }
 

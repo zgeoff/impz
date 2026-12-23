@@ -87,17 +87,22 @@ keeps the restored imp.
 
 ## Finishing a bulk restore
 
-When an imp fails in a bulk restore, impd reports it and restores the others. When a restart cuts a
-restore off, impd's next start removes the imp that the restore was creating. That imp's disk can
-hold an old checkpoint and still boot, so impd removes the imp before anyone can start it. Restore
-an imp's grants before it leaves the `creating` state, so an imp that stays after a restart is
-whole.
+When an imp or its image fails in a bulk restore, impd reports it and restores the others. When the
+database copy fails, impd ends the restore before it creates any imp.
 
-Run a bulk restore again to finish it. impd matches imps by ID, and never replaces or changes an imp
-that the host already holds, because the imp may have run since. impd records which backup an
-unfinished bulk restore reads. A rerun with no time reads that backup, because the host may have
-backed itself up since, and that newer backup holds only the imps that came back. The rerun needs no
-`merge`. A bulk restore of any other backup needs it when the host has imps.
+impd records the imp that a restore is creating until its disk is whole, and restores the imp's
+grants while the imp is still `creating`. A restart during a restore can leave that imp on an old
+checkpoint, which still boots. impd's next start removes the recorded imp before anyone can start
+it, unless the imp has run.
+
+Running the same bulk restore again finishes it. impd matches imps by ID, and never replaces or
+changes an imp that the host already holds, because the imp may have run since. impd records which
+backup an unfinished bulk restore reads, and the rerun reads that backup even when its time now
+picks a newer one. The host may have backed itself up since, and that backup holds only the imps
+that came back. For the same reason, impd's retention forgets no backup until the restore is
+finished.
+
+The rerun needs no `merge`. A bulk restore of any other backup needs it when the host has imps.
 
 ## Repository access
 

@@ -99,7 +99,7 @@ export async function createRestoredImp(
   const id = idHolder === undefined ? imp.id : Bun.randomUUIDv7();
 
   try {
-    deps.progress.writeRestoringImp(id);
+    deps.state.writeState({ restoringImpID: id });
 
     const restored = await deps.imps.createImp({
       id,
@@ -138,6 +138,8 @@ export async function createRestoredImp(
       start: false,
       prepareDisk: writeRestoredDisk,
     });
+
+    deps.state.writeState({ restoringImpID: null });
 
     return { imp: restored, skippedGrants };
   } catch (error) {
