@@ -3,9 +3,8 @@ import { sessionContract } from './session-contract';
 
 export const impContract = {
   ...callerContract,
-  ...sessionContract,
 
-  // both halves have an auth group
+  // the caller half has an auth group too, which a spread of the session half would replace
   auth: { ...callerContract.auth, ...sessionContract.auth },
 };
 

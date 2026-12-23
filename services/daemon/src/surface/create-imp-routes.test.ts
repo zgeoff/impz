@@ -544,7 +544,7 @@ test('#imps.fork records a failed fork by its new name in the source project, no
   }).toStrictEqual({ all: [['imps.fork', 'shop/dev', 'NOT_FOUND']], named: [] });
 });
 
-test('#imps.destroy records the destroy of a project imp and a later call on it by its project and name', async () => {
+test('#imps.remove records the destroy of a project imp and a later call on it by its project and name', async () => {
   const ctx = await setupTest();
 
   await seedProjectImp(ctx, { name: 'plot-7', project: 'orchard' });
@@ -582,7 +582,7 @@ test('#imps.destroy records the destroy of a project imp and a later call on it 
   ]);
 });
 
-test('#imps.destroy names a project imp by its project and name when its ID no longer matches', async () => {
+test('#imps.remove names a project imp by its project and name when its ID no longer matches', async () => {
   const ctx = await setupTest();
 
   await seedProjectImp(ctx, { name: 'pr-142', project: 'shop' });
@@ -1574,7 +1574,7 @@ test('#imps.fork decides again on the grants its token’s row holds when it wri
   ]);
 });
 
-test('#imps.destroy refuses a destroy of an imp that moved out of the caller’s project while the call waited on the lock, and leaves the imp and its VM', async () => {
+test('#imps.remove refuses a destroy of an imp that moved out of the caller’s project while the call waited on the lock, and leaves the imp and its VM', async () => {
   const ctx = await setupTest();
   const seeded = await seedProjectImp(ctx, { name: 'pr-142', project: 'shop', isRunning: true });
 

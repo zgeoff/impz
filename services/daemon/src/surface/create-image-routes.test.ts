@@ -163,7 +163,7 @@ test('#images.unalias removes the alias from the list', async () => {
   expect(images.map((image) => image.aliases)).toStrictEqual([[]]);
 });
 
-test('#images.delete refuses an aliased image and names the alias, then removes it after unalias', async () => {
+test('#images.remove refuses an aliased image and names the alias, then removes it after unalias', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('base-1');

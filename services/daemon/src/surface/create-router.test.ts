@@ -273,7 +273,7 @@ test('#imps.get shows a builder by its name as a builder', async () => {
   expect(info.kind).toBe('builder');
 });
 
-test('#imps.destroy removes a builder', async () => {
+test('#imps.remove removes a builder', async () => {
   const ctx = await setupTest();
 
   await Bun.write(buildImagePaths(ctx.dataDir, 'sha256:base').rootfs, 'rootfs');
@@ -291,7 +291,7 @@ test('#imps.destroy removes a builder', async () => {
   expect(gone).toBeUndefined();
 });
 
-test('#imps.destroy refuses the id of an imp that a new imp under the name replaced, and keeps the new imp', async () => {
+test('#imps.remove refuses the id of an imp that a new imp under the name replaced, and keeps the new imp', async () => {
   const ctx = await setupTest();
 
   await Bun.write(buildImagePaths(ctx.dataDir, 'sha256:base').rootfs, 'rootfs');
@@ -317,7 +317,7 @@ test('#imps.destroy refuses the id of an imp that a new imp under the name repla
   expect(kept?.id).toBe(second.id);
 });
 
-test('#imps.destroy removes the imp whose id the call names', async () => {
+test('#imps.remove removes the imp whose id the call names', async () => {
   const ctx = await setupTest();
 
   await Bun.write(buildImagePaths(ctx.dataDir, 'sha256:base').rootfs, 'rootfs');
