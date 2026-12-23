@@ -31,6 +31,7 @@ export const READ_TOOLS: readonly string[] = [
   'imp_list_images',
   'imp_list_checkpoints',
   'imp_inspect',
+  'operation_wait',
 ];
 
 // The image every journey boots, built from the e2e fixture of the same name on a KVM host.
