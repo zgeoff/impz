@@ -38,7 +38,7 @@
     },
     "adapters/client": {
       "name": "@impz/client",
-      "version": "9.0.0-rc.6",
+      "version": "9.0.0-rc.7",
       "dependencies": {
         "@orpc/client": "catalog:",
         "@orpc/contract": "catalog:",
@@ -84,7 +84,7 @@
     },
     "apps/cli": {
       "name": "@impz/cli",
-      "version": "9.0.0-rc.6",
+      "version": "9.0.0-rc.7",
       "bin": {
         "impz": "src/main.ts",
       },
@@ -148,7 +148,7 @@
     },
     "apps/pulumi": {
       "name": "@impz/pulumi",
-      "version": "9.0.0-rc.6",
+      "version": "9.0.0-rc.7",
       "dependencies": {
         "@impz/api": "workspace:*",
         "@impz/client": "workspace:*",
@@ -180,7 +180,7 @@
     },
     "libs/api": {
       "name": "@impz/api",
-      "version": "9.0.0-rc.6",
+      "version": "9.0.0-rc.7",
       "dependencies": {
         "@orpc/client": "catalog:",
         "@orpc/contract": "catalog:",
@@ -233,7 +233,6 @@
       "devDependencies": {
         "@bufbuild/protobuf": "catalog:",
         "@faker-js/faker": "catalog:",
-        "@msw/data": "catalog:",
         "@opentelemetry/api": "catalog:",
         "@opentelemetry/sdk-trace-base": "catalog:",
         "@peculiar/x509": "catalog:",
@@ -274,7 +273,7 @@
     },
     "services/daemon": {
       "name": "@impz/daemon",
-      "version": "9.0.0-rc.6",
+      "version": "9.0.0-rc.7",
       "dependencies": {
         "@bufbuild/protobuf": "catalog:",
         "@impz/agent-protocol": "workspace:*",
@@ -355,7 +354,7 @@
     },
     "testing/testing": {
       "name": "@impz/testing",
-      "version": "9.0.0-rc.6",
+      "version": "9.0.0-rc.7",
       "dependencies": {
         "@impz/client": "workspace:*",
       },
