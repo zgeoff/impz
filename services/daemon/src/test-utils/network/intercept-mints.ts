@@ -10,7 +10,7 @@ export function interceptMints(
   github.intercept(async (request, answer) => {
     const response = await answer();
 
-    return request.url.endsWith('/access_tokens') && response.status === 201
+    return new URL(request.url).pathname.endsWith('/access_tokens') && response.status === 201
       ? handle(response)
       : response;
   });

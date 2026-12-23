@@ -12,8 +12,8 @@ function setupTest() {
 
   return {
     github,
-    mint: (privateKey: string) =>
-      fetch('https://api.github.com/app/installations/4242/access_tokens', {
+    mint: (privateKey: string, query = '') =>
+      fetch(`https://api.github.com/app/installations/4242/access_tokens${query}`, {
         method: 'POST',
         headers: {
           authorization: `Bearer ${signAppJwt(privateKey, 'Iv1.fakeclient', Date.now())}`,
@@ -31,6 +31,19 @@ test('it answers a granted token with the answer of the test', async () => {
   interceptMints(ctx.github, () => Response.json({ message: 'try later' }, { status: 503 }));
 
   const answer = await ctx.mint(app.privateKey);
+
+  expect(answer.status).toBe(503);
+});
+
+test('it answers a granted token whose request has a query', async () => {
+  const ctx = setupTest();
+  const app = ctx.github.apps.seed({ clientID: 'Iv1.fakeclient' });
+
+  ctx.github.installations.seed({ id: 4242, appID: app.id, account: 'octo-org' });
+
+  interceptMints(ctx.github, () => Response.json({ message: 'try later' }, { status: 503 }));
+
+  const answer = await ctx.mint(app.privateKey, '?per_page=1');
 
   expect(answer.status).toBe(503);
 });

@@ -13,7 +13,7 @@ test('it keeps the requests for an installation token, and drops every other req
 
   const second = {
     method: 'POST',
-    path: '/app/installations/2/access_tokens',
+    path: '/app/installations/2/access_tokens?per_page=1',
     headers: {},
     body: '',
   };
