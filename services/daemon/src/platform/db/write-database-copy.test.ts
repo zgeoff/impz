@@ -19,6 +19,7 @@ import * as z from 'zod';
 import { buildMockMoveTicketRow } from '../../test-utils/imp-ops/build-mock-move-ticket-row';
 import { createMigratedDatabaseFile } from '../../test-utils/platform/create-migrated-database-file';
 import { createUnmigratedDatabase } from '../../test-utils/platform/create-unmigrated-database';
+import { seedOperation } from '../../test-utils/platform/seed-operation';
 import { createDiskBudget } from '../../vm/storage/disk-budget';
 import { openDatabase } from './open-database';
 import { writeMoveTicket } from './read-move-ticket';
@@ -323,6 +324,54 @@ test('#writeDatabaseCopy keeps the secret of a set ticket out of the copy, and o
     inCopy: [{ set_secret: null }],
     onDisk: false,
     live: [{ set_secret: secret }],
+  });
+});
+
+test('#writeDatabaseCopy fails the open operations in the copy, and leaves them open in the live database', async () => {
+  const ctx = await setupTest();
+
+  const budget = createDiskBudget({
+    storage: {
+      readUsage: () => Promise.resolve({ usedBytes: 1024 ** 3, availableBytes: 10 * 1024 ** 3 }),
+    },
+    reserveBytes: 1024 ** 3,
+  });
+
+  const operationId = await seedOperation(ctx.db, {
+    kind: 'shelf.build',
+    params: {},
+    targetId: null,
+    state: 'queued',
+    nowMs: 1_800_000_000_000,
+  });
+
+  const copy = await writeDatabaseCopy(ctx.db, {
+    diskBudget: budget,
+    dataDir: ctx.dataDir,
+    name: 'nightly',
+    now: () => 1_800_000_001_000,
+  });
+
+  const opened = new Database(copy.path, { readonly: true });
+
+  onTestFinished(() => {
+    opened.close();
+  });
+
+  const inCopy = opened.query('SELECT id, state, error_code, ended_at FROM operations').all();
+
+  const live = await ctx.db.selectFrom('operations').select(['id', 'state']).execute();
+
+  expect({ inCopy, live }).toStrictEqual({
+    inCopy: [
+      {
+        id: operationId,
+        state: 'failed',
+        error_code: 'interrupted',
+        ended_at: 1_800_000_001_000,
+      },
+    ],
+    live: [{ id: operationId, state: 'queued' }],
   });
 });
 

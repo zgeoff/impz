@@ -111,11 +111,15 @@ export interface DatabaseCopy {
 
 // `VACUUM INTO` copies the database in one read transaction, so a backup run
 // sees one consistent view.
-export async function readDatabaseCopy(db: ImpDatabase, path: string): Promise<DatabaseCopy> {
+export async function readDatabaseCopy(
+  db: ImpDatabase,
+  path: string,
+  now: () => number,
+): Promise<DatabaseCopy> {
   mkdirSync(dirname(path), { recursive: true });
   rmSync(path, { force: true });
 
-  await writeScrubbedCopy(db, path);
+  await writeScrubbedCopy(db, path, now);
 
   const copy = new Database(path, { readonly: true });
 

@@ -67,7 +67,7 @@ test('it copies the user imps and leaves out image builders', async () => {
     }),
   );
 
-  const copy = await readDatabaseCopy(ctx.db, join(ctx.directoryPath, 'copy.sqlite'));
+  const copy = await readDatabaseCopy(ctx.db, join(ctx.directoryPath, 'copy.sqlite'), Date.now);
 
   expect(copy.imps).toStrictEqual([
     {
@@ -120,7 +120,7 @@ test('it copies the checkpoints oldest first', async () => {
   await adoptCheckpoint(ctx.db, newer);
   await adoptCheckpoint(ctx.db, older);
 
-  const copy = await readDatabaseCopy(ctx.db, join(ctx.directoryPath, 'copy.sqlite'));
+  const copy = await readDatabaseCopy(ctx.db, join(ctx.directoryPath, 'copy.sqlite'), Date.now);
 
   expect(copy.checkpoints).toStrictEqual([
     {
@@ -150,7 +150,7 @@ test('it copies the images by name', async () => {
 
   const ubuntu = await createImage(ctx.db, newUbuntu);
   const saved = await createImage(ctx.db, newSaved);
-  const copy = await readDatabaseCopy(ctx.db, join(ctx.directoryPath, 'copy.sqlite'));
+  const copy = await readDatabaseCopy(ctx.db, join(ctx.directoryPath, 'copy.sqlite'), Date.now);
 
   expect(copy.images).toStrictEqual([
     {
@@ -184,7 +184,7 @@ test('it copies two names of one digest as two images of one id', async () => {
 
   await createImage(ctx.db, buildMockNewImage({ name: 'two', digest: 'sha256:1111' }));
 
-  const copy = await readDatabaseCopy(ctx.db, join(ctx.directoryPath, 'copy.sqlite'));
+  const copy = await readDatabaseCopy(ctx.db, join(ctx.directoryPath, 'copy.sqlite'), Date.now);
 
   expect(copy.images.map((image) => [image.name, image.id, image.digest])).toStrictEqual([
     ['one', one.id, 'sha256:1111'],
@@ -199,7 +199,7 @@ test('it copies an image that lost its last name but an imp still holds, under i
   await createImp(ctx.db, buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }));
   await seedImageUnnamed(ctx, { artifactId: image.id });
 
-  const copy = await readDatabaseCopy(ctx.db, join(ctx.directoryPath, 'copy.sqlite'));
+  const copy = await readDatabaseCopy(ctx.db, join(ctx.directoryPath, 'copy.sqlite'), Date.now);
 
   expect(copy.images.map((held) => [held.id, held.name, held.digest])).toStrictEqual([
     [image.id, image.id, image.digest],
@@ -212,7 +212,7 @@ test('it leaves out an image that lost its last name and no imp holds', async ()
 
   await seedImageUnnamed(ctx, { artifactId: image.id });
 
-  const copy = await readDatabaseCopy(ctx.db, join(ctx.directoryPath, 'copy.sqlite'));
+  const copy = await readDatabaseCopy(ctx.db, join(ctx.directoryPath, 'copy.sqlite'), Date.now);
 
   expect(copy.images).toStrictEqual([]);
 });
@@ -234,7 +234,7 @@ test('it leaves out a deleted checkpoint that only a fork holds', async () => {
     forkId: 'fork',
   });
 
-  const copy = await readDatabaseCopy(ctx.db, join(ctx.directoryPath, 'copy.sqlite'));
+  const copy = await readDatabaseCopy(ctx.db, join(ctx.directoryPath, 'copy.sqlite'), Date.now);
 
   expect(copy.checkpoints).toStrictEqual([]);
 });
@@ -245,7 +245,7 @@ test('it leaves out an alias, which no host takes with an image', async () => {
   await createImage(ctx.db, buildMockNewImage({ name: 'one' }));
   await updateImageAlias(ctx.db, 'agent', 'one', {});
 
-  const copy = await readDatabaseCopy(ctx.db, join(ctx.directoryPath, 'copy.sqlite'));
+  const copy = await readDatabaseCopy(ctx.db, join(ctx.directoryPath, 'copy.sqlite'), Date.now);
 
   expect(copy.images.map((image) => image.name)).toStrictEqual(['one']);
 });
@@ -264,7 +264,7 @@ test('it copies the grants by secret name', async () => {
   await createCheckedGrant(ctx.db, { impId: imp.id, secretName: 'npm', authority: null });
   await createCheckedGrant(ctx.db, { impId: imp.id, secretName: 'gh', authority: null });
 
-  const copy = await readDatabaseCopy(ctx.db, join(ctx.directoryPath, 'copy.sqlite'));
+  const copy = await readDatabaseCopy(ctx.db, join(ctx.directoryPath, 'copy.sqlite'), Date.now);
 
   expect(copy.grants).toStrictEqual([
     { impId: imp.id, secretName: 'gh', filter: null, scope: null, repoPins: null },
@@ -290,7 +290,7 @@ test('it copies the network members by network name', async () => {
   await writeMember(ctx.db, web.id, imp.id);
   await writeMember(ctx.db, db.id, imp.id);
 
-  const copy = await readDatabaseCopy(ctx.db, join(ctx.directoryPath, 'copy.sqlite'));
+  const copy = await readDatabaseCopy(ctx.db, join(ctx.directoryPath, 'copy.sqlite'), Date.now);
 
   expect(copy.members).toStrictEqual([
     { impId: imp.id, network: 'db' },
@@ -307,7 +307,7 @@ test('it keeps no byte of a set ticket secret in the copy, and leaves the live r
 
   const path = join(ctx.directoryPath, 'copy.sqlite');
 
-  await readDatabaseCopy(ctx.db, path);
+  await readDatabaseCopy(ctx.db, path, Date.now);
 
   const bytes = await readFile(path);
   const live = await ctx.db.selectFrom('move_tickets').select('set_secret').execute();
@@ -325,7 +325,7 @@ test('it removes the files of a copy that an earlier run left half made', async 
 
   await writeFile(`${path}.partial`, 'half a copy');
   await writeFile(`${path}.partial-journal`, 'half a journal');
-  await readDatabaseCopy(ctx.db, path);
+  await readDatabaseCopy(ctx.db, path, Date.now);
 
   expect([existsSync(`${path}.partial`), existsSync(`${path}.partial-journal`)]).toStrictEqual([
     false,
