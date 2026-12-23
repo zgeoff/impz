@@ -422,7 +422,7 @@ export function createWakeOperation(deps: Readonly<WakeOperationDeps>): WakeOper
 
         // a boot template's memory stays as it is, for the next imp
         if (memory.artifactId !== null) {
-          await deps.wake.markMemoryUsed(memory.memFile);
+          await deps.wake.writeMemoryUsed(memory.memFile);
         }
 
         await runStep(params, () => resumeWakeVm(deps, params));

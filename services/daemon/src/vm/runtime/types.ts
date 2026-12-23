@@ -115,7 +115,7 @@ export interface WakeDependencies {
   readonly spendMemory: (impId: string, artifactId: string) => Promise<void>;
 
   // marks the memory as used in a file beside it, which a restore of an older database keeps
-  readonly markMemoryUsed: (memFile: string) => Promise<void>;
+  readonly writeMemoryUsed: (memFile: string) => Promise<void>;
 
   // puts the memory back on the imp's `sleep` tag, for a resume that never ran the guest
   readonly restoreMemory: (impId: string, artifactId: string) => Promise<void>;

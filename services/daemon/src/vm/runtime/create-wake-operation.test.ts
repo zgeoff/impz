@@ -128,7 +128,7 @@ function setupTest(
     }),
     describeFailure: () => ({ reason: 'stubbed', logTail: '' }),
     wake: buildStubWakeDependencies({
-      markMemoryUsed: (memFile) => {
+      writeMemoryUsed: (memFile) => {
         calls.push(`mark ${memFile}`);
 
         return Promise.resolve();

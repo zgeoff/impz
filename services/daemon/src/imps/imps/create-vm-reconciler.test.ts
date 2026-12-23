@@ -31,6 +31,7 @@ import { FORK_KIND } from '../../vm/runtime/fork-params';
 import { readLegacyVmPids } from '../../vm/runtime/read-legacy-vm-pids';
 import { SLEEP_KIND } from '../../vm/runtime/sleep-params';
 import { WAKE_KIND } from '../../vm/runtime/wake-params';
+import { buildSleepTag } from '../../vm/sleep/build-sleep-tag';
 import { createSleepMemory } from '../../vm/sleep/create-sleep-memory';
 import { usedMemoryFile } from '../../vm/sleep/used-memory-file';
 import { buildSleepStageKey } from '../../vm/storage/build-sleep-stage-key';
@@ -1969,8 +1970,83 @@ test('it adopts the running VM of an imp that a restored database puts back to s
   expect({
     state: imp?.state,
     vmId: imp?.vmId,
-    canWakeFromMemory: (await readSleepMeta(ctx.db, created.id)) !== null,
-  }).toStrictEqual({ state: 'running', vmId: woken?.vmId, canWakeFromMemory: false });
+    hasOldMemory: (await readSleepFiles(ctx, created.id)) !== null,
+  }).toStrictEqual({ state: 'running', vmId: woken?.vmId, hasOldMemory: false });
+});
+
+test('it marks the memory of a paused VM that it adopts after a cut wake took the tag off', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const created = await ctx.client.imps.create({ name: 'dev' });
+
+  await ctx.client.imps.sleep({ name: 'dev' });
+
+  await seedSpentSleepMemory(ctx, created.id);
+
+  ctx.fake.spawnOrphan({ paths: buildTestVmPaths(ctx.dataDir, created.id), state: 'Paused' });
+
+  await ctx.restartImpd();
+
+  const files = await readSleepFiles(ctx, created.id);
+
+  invariant(files);
+
+  expect(usedMemoryFile.probe(files.memFile)).toBeTrue();
+});
+
+test('it boots an imp cold when a restored database puts it back to sleep on memory that it dropped', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const created = await ctx.client.imps.create({ name: 'dev' });
+
+  await ctx.client.imps.sleep({ name: 'dev' });
+
+  const memory = createSleepMemory(ctx);
+
+  const record = await memory.read(created.id);
+
+  invariant(record);
+
+  await memory.drop(created.id);
+
+  // the tag as the copy from before the drop has it
+  await ctx.artifacts.holdArtifact(record.artifact.id, { tag: buildSleepTag(created.id) });
+  await ctx.restartImpd();
+
+  const imp = await readImpByName(ctx.db, 'dev');
+
+  expect(imp?.state).toBe('stopped');
+});
+
+test('it boots an imp cold when a restored database names used memory and a VM that never loaded one is left', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const created = await ctx.client.imps.create({ name: 'dev' });
+
+  await ctx.client.imps.sleep({ name: 'dev' });
+
+  const files = await readSleepFiles(ctx, created.id);
+
+  invariant(files);
+
+  usedMemoryFile.write(files.memFile);
+
+  ctx.fake.spawnOrphan({
+    paths: buildTestVmPaths(ctx.dataDir, created.id),
+    state: 'Not started',
+  });
+
+  await ctx.restartImpd();
+
+  const imp = await readImpByName(ctx.db, 'dev');
+
+  expect(imp?.state).toBe('stopped');
 });
 
 test('it boots an imp cold when admission refuses its paused VM and a guest has used its memory', async () => {

@@ -16,7 +16,7 @@ export function buildStubWakeDependencies(
     probeMemoryKept: () => Promise.resolve(false),
     releaseMemory: () => Promise.resolve(),
     spendMemory: () => Promise.resolve(),
-    markMemoryUsed: () => Promise.resolve(),
+    writeMemoryUsed: () => Promise.resolve(),
     restoreMemory: () => Promise.resolve(),
     ...overrides,
   };

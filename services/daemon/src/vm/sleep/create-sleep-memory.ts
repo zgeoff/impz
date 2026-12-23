@@ -119,6 +119,12 @@ export function createSleepMemory(deps: Readonly<SleepMemoryDeps>): SleepMemory 
 
     drop: async (impId) => {
       const tagged = await deps.artifacts.readTagged(buildSleepTag(impId));
+      const record = await read(impId);
+
+      // retention removes the files later, and until then a restored database can have the tag back
+      if (record !== null) {
+        usedMemoryFile.write(record.memFile);
+      }
 
       if (tagged !== undefined) {
         await deps.artifacts.releaseArtifact(tagged.id, { tag: buildSleepTag(impId) });

@@ -123,7 +123,7 @@ export function createWakeDependencies(context: ImpContext): WakeDependencies {
     probeMemoryKept: async (impId) => (await context.sleepMemory.read(impId)) !== null,
     releaseMemory: (impId) => context.sleepMemory.release(impId),
     spendMemory: (impId, artifactId) => context.sleepMemory.spend(impId, artifactId),
-    markMemoryUsed: (memFile) => {
+    writeMemoryUsed: (memFile) => {
       usedMemoryFile.write(memFile);
 
       return Promise.resolve();
