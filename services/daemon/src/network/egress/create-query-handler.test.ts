@@ -892,7 +892,7 @@ test("#startResolverServer closes at once a TCP client past its slot's cap, and 
     claimFreePorts(1).take(),
     createStubGuestNetwork({ subnet: '127.0.0.0/16' }).attribution,
     createQueryHandler(egress.deps),
-    { now: Date.now, limits: { idleS: 60, maxPerSlot: 2 } },
+    { now: Date.now, limits: { maxOpenS: 60, maxPerSlot: 2 } },
   );
 
   onTestFinished(() => {
@@ -945,7 +945,7 @@ test('#startResolverServer serves a TCP client of the next lease of a slot while
     claimFreePorts(1).take(),
     egress.attribution,
     createQueryHandler(egress.deps),
-    { now: Date.now, limits: { idleS: 60, maxPerSlot: 1 } },
+    { now: Date.now, limits: { maxOpenS: 60, maxPerSlot: 1 } },
   );
 
   onTestFinished(() => {
@@ -995,8 +995,8 @@ test('#startResolverServer serves a TCP client of the next lease of a slot while
   expect(second).toBe('answered');
 });
 
-test('#startResolverServer gives TCP clients 10 s idle and 16 to a slot by default', () => {
-  expect(DEFAULT_TCP_LIMITS).toStrictEqual({ idleS: 10, maxPerSlot: 16 });
+test('#startResolverServer defaults to 10 s open for a TCP client and 16 clients to a slot', () => {
+  expect(DEFAULT_TCP_LIMITS).toStrictEqual({ maxOpenS: 10, maxPerSlot: 16 });
 });
 
 test('#startResolverServer closes at once the 17th TCP client of a slot without limits given', async () => {
@@ -1054,7 +1054,7 @@ test('#startResolverServer closes at once the 17th TCP client of a slot without 
   expect(outcomes.filter((outcome) => outcome === 'closed')).toHaveLength(1);
 });
 
-test('#startResolverServer closes each TCP client idleS after it connects, even one that sent a query', async () => {
+test('#startResolverServer closes a TCP client 10 s after it connects, even one that just got a reply', async () => {
   const clock = createFakeClock();
 
   const egress = createStubEgressService({
@@ -1066,7 +1066,7 @@ test('#startResolverServer closes each TCP client idleS after it connects, even 
     claimFreePorts(1).take(),
     createStubGuestNetwork({ subnet: '127.0.0.0/16' }).attribution,
     createQueryHandler(egress.deps),
-    { now: clock.now, limits: { idleS: 10, maxPerSlot: 2 }, startTimer: clock.schedule },
+    { now: clock.now, limits: { maxOpenS: 10, maxPerSlot: 2 }, startTimer: clock.schedule },
   );
 
   onTestFinished(() => {
@@ -1136,7 +1136,7 @@ test('#startResolverServer closes each TCP client idleS after it connects, even 
   expect(answered.subarray(2)).toStrictEqual(Buffer.from(buildMockDnsReply(query)));
 });
 
-test('#startResolverServer stops the idle timer of a TCP client that leaves', async () => {
+test('#startResolverServer cancels the pending close of a TCP client that leaves before its limit', async () => {
   const clock = createFakeClock();
   const egress = createStubEgressService({ subnet: '127.0.0.0/16', verdicts: {} });
 
