@@ -3,6 +3,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { listLocalEntries } from '@impz/local-tar';
 import { runCommand } from '@impz/process-bun';
 import { fireNextTimer } from '@impz/shared/test-utils/fire-next-timer';
 import { readNextDelayMs } from '@impz/shared/test-utils/read-next-delay-ms';
@@ -15,13 +16,13 @@ import { waitFor } from '@zgeoff/testing';
 import { createFakeClock } from '@zgeoff/testing/clock';
 import { startRealTimer } from '../../../platform/process/start-real-timer';
 import { countTreeBytes } from '../../../vm/storage/count-tree-bytes';
-import { DOCKERFILE_FRONTEND } from '../../docker-contract/dockerfile-frontend';
 import { createGuestExec } from '../builders/guest-exec';
 import { PIN_INSPECT_FORMAT } from '../pull/pick-repo-digest';
 import { createTarStarter } from '../rootfs/create-tar-starter';
 import { DockerBuildError } from './docker-build-error';
 import { ImageLimitError } from './image-limit-error';
 import { loadGuestImage, runGuestBuild, writeGuestTar } from './run-guest-build';
+import { writeContextTar } from './write-context-tar';
 
 async function setupTest() {
   const stack = new AsyncDisposableStack();
@@ -825,8 +826,14 @@ test('#runGuestBuild builds with the pinned frontend, the builder tag and the Do
   const ctx = await setupTest();
 
   const guest = buildStubGuest(() => ({}));
+  const context = join(ctx.directoryPath, 'context');
 
-  writeFileSync(join(ctx.directoryPath, 'context.tar'), 'the context');
+  mkdirSync(join(context, 'sub'), { recursive: true });
+  writeFileSync(join(context, 'sub', 'Dockerfile'), 'FROM scratch\n');
+
+  const entries = await listLocalEntries(context);
+
+  await writeContextTar(entries, join(ctx.directoryPath, 'context.tar'));
 
   await runGuestBuild(createGuestExec(guest.open), {
     tarPath: join(ctx.directoryPath, 'context.tar'),
@@ -840,7 +847,7 @@ test('#runGuestBuild builds with the pinned frontend, the builder tag and the Do
       'build',
       '--progress=plain',
       '--build-arg',
-      `BUILDKIT_SYNTAX=${DOCKERFILE_FRONTEND}`,
+      'BUILDKIT_SYNTAX=mirror.gcr.io/docker/dockerfile:1.29@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183',
       '--tag',
       'imp-build:latest',
       '--file',

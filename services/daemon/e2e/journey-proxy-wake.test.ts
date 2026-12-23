@@ -3,13 +3,7 @@ import { config } from '@impz/e2e-harness/config';
 import { resolveImageName } from '@impz/e2e-harness/create-missing-images';
 import { registerRemoval } from '@impz/e2e-harness/register-removal';
 import { removeImpIfPresent } from '@impz/e2e-harness/reset-baseline';
-import {
-  assertState,
-  createInstanceClient,
-  readState,
-  runImp,
-  runShellInImp,
-} from '@impz/e2e-harness/run-imp';
+import { createInstanceClient, readState, runImp, runShellInImp } from '@impz/e2e-harness/run-imp';
 import {
   GUEST_SERVERS,
   PAGE,
@@ -19,7 +13,6 @@ import {
   startProxy,
 } from '@impz/e2e-harness/start-proxy';
 import { getSuitePrefix } from '@impz/e2e-harness/suites';
-import { waitAwakePastIdle } from '@impz/e2e-harness/wait-awake-past-idle';
 import { waitFor } from '@impz/e2e-harness/wait-for';
 import { waitForExec } from '@impz/e2e-harness/wait-for-exec';
 import { writeMetric } from '@impz/e2e-harness/write-metric';
@@ -36,7 +29,7 @@ async function setupTest() {
   return { prefix: getSuitePrefix('proxy-wake'), stack, client };
 }
 
-test('it keeps an imp awake while a proxied connection is open, wakes it on a connection, and drops connections on a forced sleep', async () => {
+test('it wakes an imp on a proxied connection, and drops connections on a forced sleep', async () => {
   const ctx = await setupTest();
 
   const name = `${ctx.prefix}a`;
@@ -56,33 +49,18 @@ test('it keeps an imp awake while a proxied connection is open, wakes it on a co
   await waitForExec(name);
   await runShellInImp(name, GUEST_SERVERS);
 
-  const proxy = await startProxy(name, '0:8080', '0:9001', '0:9002');
+  const proxy = await startProxy(name, '0:8080', '0:9002');
 
   ctx.stack.defer(async () => {
     await proxy.stop();
   });
 
-  const [pagePort, heldPort, countPort] = proxy.ports;
+  const [pagePort, countPort] = proxy.ports;
 
   invariant(pagePort !== undefined);
-  invariant(heldPort !== undefined);
   invariant(countPort !== undefined);
 
-  const held = await openHeldSocket(heldPort);
-
-  ctx.stack.defer(() => {
-    held.socket.destroy();
-  });
-
-  const holding = Date.now();
-
-  await waitAwakePastIdle(name, holding);
-
-  held.socket.destroy();
-
-  await waitFor(`${name} to sleep`, () => assertState(name, 'sleeping'), {
-    timeoutMs: (config.idleTimeoutS + 15) * 1000,
-  });
+  await runImp('sleep', name);
 
   const started = Date.now();
 

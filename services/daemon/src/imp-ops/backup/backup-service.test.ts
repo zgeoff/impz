@@ -19,6 +19,7 @@ import { readImpEnv } from '@impz/shared/test-utils/read-imp-env';
 import { openDatabaseFile } from '@impz/testing/stand-in/platform/open-database-file';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { updateEnv, waitFor } from '@zgeoff/testing';
+import { createFakeGitHub } from '@zgeoff/testing/github';
 import invariant from 'tiny-invariant';
 import { createTemplateService } from '../../imps/images/template-service';
 import { loadOrCreateIdentity } from '../../network/broker/identity/load-or-create-identity';
@@ -38,8 +39,6 @@ import { buildMockNewCheckpoint } from '../../test-utils/imp-ops/build-mock-new-
 import { buildStubRestic } from '../../test-utils/imp-ops/build-stub-restic';
 import { seedLegacyCheckpoint } from '../../test-utils/imp-ops/seed-legacy-checkpoint';
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
-import { buildMockGithubAppKey } from '../../test-utils/network/build-mock-github-app-key';
-import { createStubGithubAppEndpoint } from '../../test-utils/network/create-stub-github-app-endpoint';
 import { buildQueryGate } from '../../test-utils/platform/build-query-gate';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { runSql } from '../../test-utils/platform/run-sql';
@@ -80,6 +79,10 @@ async function setupTest() {
       ),
     env: { ...readImpEnv(), IMP_IDENTITY_ISSUER: 'imp-host-a' },
   });
+
+  const github = createFakeGitHub();
+
+  testNetwork.use(...github.handlers);
 
   const restic = buildStubRestic({ repoDir, now: () => new Date(host.now()) });
   const freezes: string[] = [];
@@ -122,6 +125,7 @@ async function setupTest() {
 
   return Object.assign(host, {
     stack,
+    github,
     repoDir,
     restic,
     freezes,
@@ -130,14 +134,7 @@ async function setupTest() {
     pressure,
     createScopedApp: async () => {
       const backups = createBackupService({ ...deps, backup: buildMockBackupConfig() });
-      const app = createStubGithubAppEndpoint();
-
-      testNetwork.use(...app.handlers);
-      app.install('octo-org', '4242');
-
-      for (const token of ['ghs_one', 'ghs_two', 'ghs_three']) {
-        app.issue(token, () => Date.now() + 3_600_000);
-      }
+      const app = github.apps.seed({ clientID: 'Iv1.fakeclient' });
 
       await host.createTestImage('base');
 
@@ -145,13 +142,11 @@ async function setupTest() {
 
       await host.imps.createImp({ name: 'dev' });
 
-      const key = buildMockGithubAppKey().privateKeyPem;
-
       const addApp = (clientId: string, flags: { replace?: true; rebind?: true } = {}) =>
         host.broker.addSecret({
           name: 'app',
           kind: 'github-app',
-          value: key,
+          value: app.privateKey,
           githubApp: {
             clientId,
             permissions: { contents: 'read', issues: 'write' },
@@ -166,7 +161,7 @@ async function setupTest() {
         scope: { kind: 'github-app', owner: 'octo-org', repositories: ['widgets'] },
       });
 
-      return { backups, addApp };
+      return { backups, app, addApp };
     },
   });
 }
@@ -1062,11 +1057,12 @@ test('#restoreBackup rejects a restore of all imps on a host with imps as PRECON
 
   await expect(backups.restoreBackup({ all: true })).rejects.toMatchObject({
     code: 'PRECONDITION_FAILED',
-    message: "impd has 1 imps already; restore --all --merge adds the backup's imps to them",
+    message:
+      "impd has 1 imps already; restore --all --merge leaves them as they are and adds the backup's other imps",
   });
 });
 
-test('#restoreBackup rejects a merged restore of all imps over a name in use as CONFLICT', async () => {
+test('#restoreBackup leaves the host’s own imps as they are in a merged restore of all imps, and restores the missing one', async () => {
   const ctx = await setupTest();
 
   const backups = createBackupService({ ...ctx.deps, backup: buildMockBackupConfig() });
@@ -1075,13 +1071,19 @@ test('#restoreBackup rejects a merged restore of all imps over a name in use as 
 
   writeFileSync(join(ctx.dataDir, 'images', 'base', 'config.json'), '{}');
 
-  await ctx.imps.createImp({ name: 'dev' });
-  await backups.runBackup();
+  const dev = await ctx.imps.createImp({ name: 'dev' });
 
-  await expect(backups.restoreBackup({ all: true, merge: true })).rejects.toMatchObject({
-    code: 'CONFLICT',
-    data: { kind: 'imp', name: 'dev' },
-  });
+  await ctx.imps.createImp({ name: 'web' });
+  await backups.runBackup();
+  await ctx.imps.destroyImp({ kind: 'name', name: 'web' });
+
+  writeFileSync(buildImpPaths(ctx.dataDir, dev.id).disk, 'work done since');
+
+  const result = await backups.restoreBackup({ all: true, merge: true });
+
+  expect(result.skipped).toStrictEqual(['dev']);
+  expect(result.imps.map((imp) => imp.name)).toStrictEqual(['web']);
+  expect(readFileSync(buildImpPaths(ctx.dataDir, dev.id).disk, 'utf8')).toBe('work done since');
 });
 
 test('#restoreBackup rejects a restore that names neither an imp nor all of them as BAD_REQUEST', async () => {
@@ -2272,6 +2274,10 @@ test('#restoreBackup skips a scoped grant, and says so, when the secret is of an
   const scoped = await ctx.createScopedApp();
 
   await scoped.backups.runBackup();
+
+  // the new App keeps the same key, so only its client ID differs
+  ctx.github.apps.seed({ clientID: 'Iv1.otherclient' });
+
   await scoped.addApp('Iv1.otherclient', { replace: true, rebind: true });
 
   const result = await scoped.backups.restoreBackup({ name: 'dev', as: 'back' });
@@ -2319,7 +2325,7 @@ test('#restoreBackup skips a scoped grant when the secret has another permission
   await ctx.broker.addSecret({
     name: 'app',
     kind: 'github-app',
-    value: buildMockGithubAppKey().privateKeyPem,
+    value: scoped.app.privateKey,
     githubApp: {
       clientId: 'Iv1.fakeclient',
       permissions: { contents: 'write', issues: 'write' },
@@ -2347,7 +2353,7 @@ test('#restoreBackup skips a grant without a scope, and says so, when its secret
   await ctx.broker.addSecret({
     name: 'deploy',
     kind: 'github-app',
-    value: buildMockGithubAppKey().privateKeyPem,
+    value: scoped.app.privateKey,
     githubApp: { clientId: 'Iv1.fakeclient' },
   });
 
@@ -2392,7 +2398,7 @@ test('#restoreBackup skips, and says so, a grant from a manifest before scopes w
   await ctx.broker.addSecret({
     name: 'deploy',
     kind: 'github-app',
-    value: buildMockGithubAppKey().privateKeyPem,
+    value: scoped.app.privateKey,
     githubApp: { clientId: 'Iv1.fakeclient' },
   });
 

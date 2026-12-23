@@ -1,9 +1,26 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { buildMockImp } from '@impz/api/test-utils/build-mock-imp';
+import { buildStubCpuCgroups } from '@impz/daemon/test-utils/vm/build-stub-cpu-cgroups';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { runCLIInProcess } from '../test-utils/run-cli-in-process';
 import { startImpdHost } from '../test-utils/start-impd-host';
 import { formatTop } from './top-command';
+
+function setupTest() {
+  const stack = new AsyncDisposableStack();
+
+  onTestFinished(() => stack.disposeAsync());
+
+  return {
+    startBox: async () => {
+      const cpu = buildStubCpuCgroups();
+
+      const box = await startImpdHost(stack, { env: {}, cgroups: cpu.cgroups });
+
+      return { ...box, cpuStats: cpu.cpuStats };
+    },
+  };
+}
 
 test('#formatTop lists the busiest imp first, with disk use, traffic, wakes and awake time', () => {
   const { diskUsage, ...idle } = buildMockImp({
@@ -82,12 +99,42 @@ test('#formatTop lists the busiest imp first, with disk use, traffic, wakes and 
   ]);
 });
 
+test('#topCommand prints an imp with the throttling and weight that impd’s own ticker sampled', async () => {
+  const ctx = setupTest();
+
+  const box = await ctx.startBox();
+
+  box.setClock(Date.parse('2026-10-02T12:00:00Z'));
+
+  await box.createTestImage('base');
+
+  const created = await createReadyImp(box.client, { name: 'pr-142', cpuWeight: 50 });
+
+  await box.tickers.fire('resources');
+
+  box.advance(5000);
+  box.cpuStats.set(created.id, { usageUsec: 2_500_000, throttledUsec: 2_000_000 });
+
+  await box.tickers.fire('resources');
+
+  const result = await runCLIInProcess({
+    args: ['top', '--once', '--human'],
+    env: { IMP_URL: box.url, IMP_TOKEN: box.rootToken },
+  });
+
+  expect(result).toStrictEqual({
+    stdout:
+      'NAME    STATE    CPU  WEIGHT  THROTTLED  RAM      DISK         NET IN  NET OUT  WAKES  AWAKE\n' +
+      'pr-142  running  50%  50      2s         300 MiB  - / 1.0 MiB  0 B     0 B      0      5s\n',
+    stderr: '',
+    code: 0,
+  });
+});
+
 test('#topCommand prints the imps as one line of JSON by default', async () => {
-  const stack = new AsyncDisposableStack();
+  const ctx = setupTest();
 
-  onTestFinished(() => stack.disposeAsync());
-
-  const box = await startImpdHost(stack, { env: {} });
+  const box = await ctx.startBox();
 
   await box.createTestImage('base');
 
@@ -103,11 +150,9 @@ test('#topCommand prints the imps as one line of JSON by default', async () => {
 });
 
 test('#topCommand prints the table once with --human --once', async () => {
-  const stack = new AsyncDisposableStack();
+  const ctx = setupTest();
 
-  onTestFinished(() => stack.disposeAsync());
-
-  const box = await startImpdHost(stack, { env: {} });
+  const box = await ctx.startBox();
 
   await box.createTestImage('base');
 

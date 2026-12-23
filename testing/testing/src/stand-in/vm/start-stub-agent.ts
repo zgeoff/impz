@@ -1,5 +1,5 @@
 import { onTestFinished } from 'bun:test';
-import { mkdirSync } from 'node:fs';
+import { existsSync, mkdirSync, rmSync } from 'node:fs';
 import { createServer } from 'node:net';
 import type { Socket } from 'node:net';
 import { dirname } from 'node:path';
@@ -21,6 +21,11 @@ export async function startStubAgent(
   const counts = { reads: 0 };
 
   mkdirSync(dirname(path), { recursive: true });
+
+  // takes the place of an agent that listens there already, or listened there before its VM ended
+  if (existsSync(path)) {
+    rmSync(path);
+  }
 
   const server = createServer((socket) => {
     const decoder = buildFrameDecoder();

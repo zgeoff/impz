@@ -2,6 +2,7 @@ import { expect, onTestFinished, test } from 'bun:test';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { CONSOLE_SHELL } from '@impz/client';
 import {
   buildImagePaths,
   buildMockNewImage,
@@ -18,6 +19,9 @@ import { buildTestVmPaths } from '@impz/daemon/test-utils/vm/build-test-vm-paths
 import { readSleepMeta } from '@impz/daemon/test-utils/vm/read-sleep-meta';
 import { fireNextTimer } from '@impz/shared/test-utils/fire-next-timer';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
+import { runLocalCommand } from '@impz/testing/stand-in/run-local-command';
+import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
+import { TEST_TOKEN } from '@impz/testing/test-token';
 import { waitFor } from '@zgeoff/testing';
 import { createFakeClock } from '@zgeoff/testing/clock';
 import invariant from 'tiny-invariant';
@@ -197,6 +201,10 @@ test('#list lists every saved host and exits 3 when one of them fails', async ()
 
   await laptop.client.imps.sleep({ name: 'dev' });
 
+  await createReadyImp(laptop.client, { name: 'old' });
+
+  await laptop.client.imps.stop({ name: 'old' });
+
   writeHostConfig(ctx.home, {
     current: 'box',
     hosts: {
@@ -215,6 +223,7 @@ test('#list lists every saved host and exits 3 when one of them fails', async ()
     ['box', 'db', 'running'],
     ['box', 'web', 'running'],
     ['laptop', 'dev', 'sleeping'],
+    ['laptop', 'old', 'stopped'],
   ]);
 
   expect(rows[1]).toEndWith('  sending');
@@ -673,6 +682,36 @@ test('#list names the saved host under --all over a host field that a newer impd
   });
 });
 
+test('#url prints the https URL first when impd has a domain', async () => {
+  const ctx = await setupTest();
+
+  const box = await startImpdHost(ctx.stack, {
+    env: {
+      // the certificate order and the DNS calls go to a closed port
+      IMP_E2E: '1',
+      IMP_ACME_DIRECTORY: 'http://127.0.0.1:1/directory',
+      IMP_DOMAIN: 'imp.example.com',
+      IMP_DNS_PROVIDER: 'challtestsrv',
+      IMP_DNS_API_URL: 'http://127.0.0.1:1',
+    },
+  });
+
+  await box.createTestImage('ubuntu');
+
+  await createReadyImp(box.client, { name: 'box' });
+
+  const printed = await runCLIInProcess({
+    args: ['url', 'box', '--human'],
+    env: { ...ctx.home, IMP_URL: box.url, IMP_TOKEN: box.rootToken },
+  });
+
+  expect(printed).toStrictEqual({
+    stdout: 'https://box.imp.example.com\nhttp://box.imp.localhost:7080\n',
+    stderr: '',
+    code: 0,
+  });
+});
+
 test('#sleep sleeps an imp that holds a lease and ends the lease', async () => {
   const ctx = await setupTest();
   const box = await startImpdHost(ctx.stack, { env: {} });
@@ -704,6 +743,35 @@ test('#sleep sleeps an imp that holds a lease and ends the lease', async () => {
 
   expect(imp?.state).toBe('sleeping');
   expect(leases).toStrictEqual([]);
+});
+
+test('#sleep exits 1 with DISK_FULL on stderr when the disk has no room for the memory', async () => {
+  const ctx = await setupTest();
+  const box = await startImpdHost(ctx.stack, { env: {} });
+
+  await box.createTestImage('base');
+
+  await createReadyImp(box.client, { name: 'dev', memoryMib: 1024 });
+
+  box.diskUsage.usedBytes = 94.5 * 1024 ** 3;
+  box.diskUsage.availableBytes = 5.5 * 1024 ** 3;
+
+  const slept = await runCLIInProcess({
+    args: ['sleep', 'dev', '--human'],
+    env: { ...ctx.home, IMP_URL: box.url, IMP_TOKEN: box.rootToken },
+  });
+
+  const imp = await box.client.imps.get({ name: 'dev' });
+
+  const received: unknown = slept;
+
+  expect(received).toStrictEqual({
+    stdout: '',
+    stderr: expect.toStartWith('impz: DISK_FULL: '),
+    code: 1,
+  });
+
+  expect(imp.state).toBe('running');
 });
 
 test('#fork refuses --label on an impd from before projects, and makes no fork', async () => {
@@ -825,6 +893,41 @@ test('#fork refuses --memory on an impd from before memory forks, and makes no f
     code: 1,
     fork: undefined,
   });
+});
+
+test('#console exits with the exit code of its shell', async () => {
+  const ctx = await setupTest();
+
+  const asked: (readonly string[])[] = [];
+
+  // the login shell that the console picks would read this machine's own profile
+  const box = await startTestImpd(ctx.stack, {
+    guest: {
+      exec: (run) => {
+        asked.push(run.argv);
+
+        return runLocalCommand({ ...run, argv: ['/bin/sh'] });
+      },
+    },
+  });
+
+  await box.createTestImage('ubuntu');
+
+  await createReadyImp(box.client, { name: 'dev' });
+
+  const result = await runCLIInProcess({
+    args: ['console', 'dev'],
+    env: { ...ctx.home, IMP_URL: box.url, IMP_TOKEN: TEST_TOKEN },
+    stdin: 'echo console-$((40 + 2))\nexit 5\n',
+  });
+
+  expect(result).toStrictEqual({
+    stdout: expect.toInclude('console-42'),
+    stderr: '',
+    code: 5,
+  });
+
+  expect(asked).toStrictEqual([['/bin/sh', '-c', CONSOLE_SHELL]]);
 });
 
 test.each([['start'], ['wake']])(

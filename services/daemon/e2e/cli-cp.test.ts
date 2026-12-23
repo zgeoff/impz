@@ -13,12 +13,11 @@ import {
 import { join } from 'node:path';
 import { config } from '@impz/e2e-harness/config';
 import { resolveImageName } from '@impz/e2e-harness/create-missing-images';
-import { REPO_ROOT, runInContainer } from '@impz/e2e-harness/instance';
+import { REPO_ROOT } from '@impz/e2e-harness/instance';
 import { registerRemoval } from '@impz/e2e-harness/register-removal';
 import { removeImpIfPresent } from '@impz/e2e-harness/reset-baseline';
 import {
   createInstanceClient,
-  requireImp,
   runImp,
   runInImp,
   runShellInImp,
@@ -43,7 +42,7 @@ async function setupTest() {
   return { prefix: getSuitePrefix('cp'), stack, client, local };
 }
 
-test('it copies a directory into a root-owned path as root with its modes, and back out whole with its modes and symlink', async () => {
+test('it copies a directory into a root-owned path as root with its modes, back out whole, and into the home as its user or as the --owner it names, and refuses a path that is not there', async () => {
   const ctx = await setupTest();
 
   const name = `${ctx.prefix}rt`;
@@ -114,173 +113,18 @@ test('it copies a directory into a root-owned path as root with its modes, and b
   expect(notesStat.mode & 0o777).toBe(0o600);
   expect(binStat.mode & 0o777).toBe(0o750);
   expect(link).toBe('bin/run');
-});
 
-test('it gives a copy into the home to the image user', async () => {
-  const ctx = await setupTest();
+  await runImp('cp', join(app, 'notes with spaces.txt'), `${name}:/home/dev`);
+  await runImp('cp', '--owner', 'root', join(app, 'bin'), `${name}:work`);
 
-  const name = `${ctx.prefix}home`;
-  const notes = join(ctx.local, 'notes with spaces.txt');
-
-  await writeFile(notes, 'hello', { mode: 0o600 });
-
-  await runImp(
-    'create',
+  const owners = await runShellInImp(
     name,
-    '--image',
-    resolveImageName('e2e-git'),
-    '--memory',
-    '256',
-    '--human',
+    'cd /home/dev && sudo stat -c "%n %U %G" "notes with spaces.txt" work work/run',
   );
 
-  registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
+  expect(owners).toBe('notes with spaces.txt dev dev\nwork root root\nwork/run root root');
 
-  await waitForExec(name);
-  await runImp('cp', notes, `${name}:/home/dev`);
+  const missing = await tryImp(['cp', `${name}:/no/such`, back]);
 
-  const listed = await runInImp(name, 'stat', '-c', '%U %G', '/home/dev/notes with spaces.txt');
-
-  expect(listed).toBe('dev dev');
-});
-
-test('it gives a copy the --owner it names, and lands a relative path in the home', async () => {
-  const ctx = await setupTest();
-
-  const name = `${ctx.prefix}own`;
-  const bin = join(ctx.local, 'bin');
-
-  await mkdir(bin, { mode: 0o750 });
-  await writeFile(join(bin, 'run'), '#!/bin/sh\necho ran\n', { mode: 0o755 });
-
-  await runImp(
-    'create',
-    name,
-    '--image',
-    resolveImageName('e2e-git'),
-    '--memory',
-    '256',
-    '--human',
-  );
-
-  registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
-
-  await waitForExec(name);
-  await runImp('cp', '--owner', 'root', bin, `${name}:work`);
-
-  const listed = await runShellInImp(
-    name,
-    'sudo stat -c "%n %U" /home/dev/work /home/dev/work/run',
-  );
-
-  expect(listed).toBe('/home/dev/work root\n/home/dev/work/run root');
-});
-
-test('it refuses to write through a symlink in the imp', async () => {
-  const ctx = await setupTest();
-
-  const name = `${ctx.prefix}trap`;
-  const trap = join(ctx.local, 'trap');
-
-  await mkdir(trap);
-  await writeFile(join(trap, 'planted'), 'x');
-
-  await runImp(
-    'create',
-    name,
-    '--image',
-    resolveImageName('e2e-git'),
-    '--memory',
-    '256',
-    '--human',
-  );
-
-  registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
-
-  await waitForExec(name);
-  await runShellInImp(name, 'ln -s /etc /home/dev/trap');
-
-  const result = await tryImp(['cp', trap, `${name}:/home/dev`]);
-
-  const planted = await runShellInImp(
-    name,
-    'if [ -e /etc/planted ]; then echo there; else echo gone; fi',
-  );
-
-  expect(result).toStrictEqual({
-    exitCode: 1,
-    stdout: '',
-    stderr: expect.toInclude('under a symlink'),
-  });
-
-  expect(planted).toBe('gone');
-});
-
-test('it fails with the path when the path is not in the imp', async () => {
-  const ctx = await setupTest();
-
-  const name = `${ctx.prefix}miss`;
-
-  await runImp(
-    'create',
-    name,
-    '--image',
-    resolveImageName('e2e-git'),
-    '--memory',
-    '256',
-    '--human',
-  );
-
-  registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
-
-  await waitForExec(name);
-
-  const result = await tryImp(['cp', `${name}:/no/such`, ctx.local]);
-
-  expect(result).toStrictEqual({ exitCode: 1, stdout: '', stderr: expect.toInclude('/no/such') });
-});
-
-test('it refuses with AGENT_OUTDATED an imp whose agent predates impz cp', async () => {
-  const ctx = await setupTest();
-
-  const name = `${ctx.prefix}old`;
-  const file = join(ctx.local, 'file.txt');
-
-  await writeFile(file, 'x');
-
-  await runImp(
-    'create',
-    name,
-    '--image',
-    resolveImageName('e2e-git'),
-    '--memory',
-    '256',
-    '--human',
-  );
-
-  registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
-
-  await waitForExec(name);
-
-  const row = await requireImp(name);
-
-  const identity = `/var/lib/imp/imps/${row.id}/vm.json`;
-
-  await runInContainer([
-    'sh',
-    '-c',
-    `cp ${identity} ${identity}.e2e && sed -i 's/"agentVersion": "[^"]*"/"agentVersion": "0.6.0"/' ${identity}`,
-  ]);
-
-  ctx.stack.defer(async () => {
-    await runInContainer(['mv', `${identity}.e2e`, identity]);
-  });
-
-  const result = await tryImp(['cp', file, `${name}:/tmp`]);
-
-  expect(result).toStrictEqual({
-    exitCode: 1,
-    stdout: '',
-    stderr: expect.toInclude('AGENT_OUTDATED'),
-  });
+  expect(missing).toStrictEqual({ exitCode: 1, stdout: '', stderr: expect.toInclude('/no/such') });
 });

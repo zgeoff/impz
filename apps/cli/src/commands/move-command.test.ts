@@ -171,6 +171,51 @@ test('it stops a running imp that holds leases for --stop, ending them, and move
   ).toStrictEqual(['a imps/stop', 'a moves/send']);
 });
 
+test('it stops an imp that another owner leases for a typed impz move --stop, and lands it stopped with no lease', async () => {
+  const ctx = await setupTest();
+
+  await createUbuntuImage(ctx.sourceHost);
+  await createUbuntuImage(ctx.targetHost);
+
+  await ctx.sourceHost.imps.createImp({ name: 'dev', diskMib: 1 });
+
+  const made = await ctx.from.tokens.create({ name: 'ci', scope: 'exec' });
+
+  await ctx.sourceHost
+    .buildClient(made.secret)
+    .leases.acquire({ name: 'dev', label: 'nightly', ttlSeconds: 600 });
+
+  network.use(
+    http.all('http://100.100.0.2:7070/*', (info) => ctx.receiveFromSource(info.request)),
+    http.all('http://100.100.0.1:7070/*', (info) => ctx.receiveFromTarget(info.request)),
+  );
+
+  writeHostConfig(ctx.configEnv, {
+    current: 'box',
+    hosts: {
+      box: { url: ctx.sourceHost.url, token: 'root-token' },
+      laptop: { url: ctx.targetHost.url, token: 'root-token' },
+    },
+  });
+
+  const result = await runCLIInProcess({
+    args: ['move', 'dev', 'laptop', '--stop'],
+    env: ctx.configEnv,
+  });
+
+  const landed = await ctx.to.imps.list();
+  const leases = await ctx.to.leases.list({});
+
+  expect(result).toStrictEqual({
+    stdout: '{"name":"dev","movedTo":"laptop"}\n',
+    stderr: '',
+    code: 0,
+  });
+
+  expect(landed.map((imp) => [imp.name, imp.state])).toStrictEqual([['dev', 'stopped']]);
+  expect(leases).toStrictEqual([]);
+});
+
 test('it refuses a move from a source whose impd takes no moves over sets, naming the upgrade, and changes nothing', async () => {
   const ctx = await setupTest();
 

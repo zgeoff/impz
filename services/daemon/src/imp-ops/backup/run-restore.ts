@@ -1,45 +1,35 @@
 import { rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { parseImpRef } from '@impz/api';
+import { formatImpRef, parseImpRef } from '@impz/api';
 import type { BackupRestore, Imp, ImpRef } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
+import { toSettledResult } from '@zgeoff/std';
 import { P, match } from 'ts-pattern';
-import type { TokenStore } from '../../identity/auth/token-store';
-import type { ImageService } from '../../imps/images/image-service';
-import type { Imps } from '../../imps/imps/imp-service';
-import type { NetworkService } from '../../network/networks/network-service';
-import { readHostGuestArch } from '../../platform/arch/read-host-guest-arch';
 import type { AddressedImp } from '../../platform/db/find-address-refusal';
 import { listImps, readImpById } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
-import type { ImpDatabase, OpenImpDatabase } from '../../platform/db/open-database';
 import {
   buildNotBackedUpError,
   buildNotFoundError,
 } from '../../platform/errors/build-not-found-error';
 import { ImpdError } from '../../platform/errors/impd-error';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
-import type { ArtifactService } from '../../vm/storage/artifacts/types';
 import { BACKUP_TREE } from '../../vm/storage/build-imp-paths';
-import type { buildBackupPaths } from '../../vm/storage/build-imp-paths';
-import type { DiskBudget } from '../../vm/storage/disk-budget';
-import type { StorageBackend } from '../../vm/storage/storage-backend';
-import type { StorageGate } from '../../vm/storage/storage-gate';
-import { writeChangedBlocks } from '../../vm/storage/write-changed-blocks';
-import type { ImpGrants } from '../imp-grants';
 import { createImageFromFile } from '../imp-import/create-image-from-file';
 import { readImageInUse } from '../imp-import/read-image-in-use';
-import { replayCheckpoints } from '../imp-import/replay-checkpoints';
 import { resolveImportedImageName } from '../imp-import/resolve-imported-image-name';
-import { resolveImportedPolicy } from '../imp-import/resolve-imported-policy';
-import { restoreGrants } from '../imp-import/restore-grants';
 import { BackupManifestSchema } from './backup-manifest';
-import type { BackupManifest, ManifestImage, ManifestImp } from './backup-manifest';
+import type { BackupManifest, ManifestImage } from './backup-manifest';
 import { createRestoredAccess } from './create-restored-access';
+import { createRestoredImp } from './create-restored-imp';
 import { pickRestoreStep } from './pick-restore-step';
 import type { ManifestExcluded, RestoreStep, SnapshotView } from './pick-restore-step';
+import { pickRestoreWork } from './pick-restore-work';
+import type { FailedImp } from './pick-restore-work';
+import { removeCutOffRestore } from './remove-cut-off-restore';
 import { requireRestorableName } from './require-restorable-name';
-import type { Restic, ResticSnapshot } from './restic';
+import type { ResticSnapshot } from './restic';
+import type { RestoreDeps, SkippedGrant } from './types';
 
 export interface RestoreInput {
   readonly name?: string | undefined;
@@ -48,25 +38,6 @@ export interface RestoreInput {
   readonly as?: string | undefined;
   readonly merge?: boolean | undefined;
 }
-
-export interface RestoreDeps {
-  readonly db: ImpDatabase;
-  readonly openDatabase: OpenImpDatabase;
-  readonly imps: Pick<Imps, 'createImp' | 'destroyImp' | 'requireFreeName'>;
-  readonly grants: Pick<ImpGrants, 'addGrant'>;
-  readonly tokens: Pick<TokenStore, 'createRestored'>;
-  readonly networks: Pick<NetworkService, 'writeMissingNetworks' | 'removeEmptyNetworks'>;
-  readonly storage: Pick<StorageBackend, 'createImpDisk' | 'resolveImpPaths'>;
-  readonly artifacts: Pick<ArtifactService, 'createArtifact' | 'holdArtifact'>;
-  readonly images: Pick<ImageService, 'resolveImage'>;
-  readonly restic: Pick<Restic, 'unlock' | 'listSnapshots' | 'dump' | 'restore'>;
-  readonly paths: Pick<ReturnType<typeof buildBackupPaths>, 'tree' | 'restoreDir'>;
-  readonly storageGate: Pick<StorageGate, 'join'>;
-  readonly diskBudget: Pick<DiskBudget, 'withRoom'>;
-  readonly now: () => Date;
-}
-
-type SkippedGrant = BackupRestore['skippedGrants'][number];
 
 export async function runRestore(deps: RestoreDeps, input: RestoreInput): Promise<BackupRestore> {
   // read once: the restore awaits below, and a caller must not change what it decided on
@@ -95,8 +66,14 @@ export async function runRestore(deps: RestoreDeps, input: RestoreInput): Promis
   const label = requested ?? 'any imp';
   const tagged = ref === null ? undefined : await readTaggedName(deps, ref);
 
+  // A backup that ran since the restore was cut off holds only the imps that came back, so the same
+  // restore goes on with the backup it began with, whatever backup its time picks by now.
+  const open = all === true ? deps.state.readState().openRestore : null;
+  const isRerun = open !== null && (input.at?.getTime() ?? null) === (open.at?.getTime() ?? null);
+
   const found = await readPoint(deps, {
     at: input.at ?? deps.now(),
+    pointID: isRerun ? open.id : null,
     ref,
     tagged,
     label,
@@ -122,19 +99,24 @@ export async function runRestore(deps: RestoreDeps, input: RestoreInput): Promis
       ? manifest.excluded.map((imp) => ({ imp: imp.name, reason: imp.reason }))
       : [];
 
+  await removeCutOffRestore(deps);
+
   const present = await listImps(deps.db);
 
-  if (all === true && present.length > 0 && input.merge !== true) {
+  if (all === true && present.length > 0 && input.merge !== true && open?.id !== point.id) {
     throw new ImpdError('PRECONDITION_FAILED', {
-      message: `impd has ${String(present.length)} imps already; restore --all --merge adds the backup's imps to them`,
+      message: `impd has ${String(present.length)} imps already; restore --all --merge leaves them as they are and adds the backup's other imps`,
     });
   }
+
+  const work =
+    all === true ? pickRestoreWork(chosen, present) : { missing: chosen, skipped: [], failed: [] };
 
   // each entry counts the entries before it, so two that share a host label fail here, before
   // anything is written, and not at the second insert
   const claimed: AddressedImp[] = [...present];
 
-  for (const imp of chosen) {
+  for (const imp of work.missing) {
     const name = input.as ?? imp.name;
 
     deps.imps.requireFreeName(name, imp.project, imp.servicePorts);
@@ -147,6 +129,11 @@ export async function runRestore(deps: RestoreDeps, input: RestoreInput): Promis
   const workDir = join(deps.paths.restoreDir, Bun.randomUUIDv7());
   const restored: Imp[] = [];
   const skippedGrants: SkippedGrant[] = [];
+  const failed: FailedImp[] = [...work.failed];
+
+  if (all === true) {
+    deps.state.writeState({ openRestore: { id: point.id, at: input.at ?? null } });
+  }
 
   try {
     const database =
@@ -160,56 +147,98 @@ export async function runRestore(deps: RestoreDeps, input: RestoreInput): Promis
         : undefined;
 
     const imageNames = new Map<string, string>();
+    const imageFailures = new Map<string, string>();
 
     const templates = manifest.images.filter((image) => image.source === 'imp');
 
     const digests = new Set([
-      ...chosen.flatMap((imp) => (imp.absentImageName === undefined ? [imp.imageDigest] : [])),
+      ...work.missing.flatMap((imp) =>
+        imp.absentImageName === undefined ? [imp.imageDigest] : [],
+      ),
       ...(all === true ? templates.map((image) => image.digest) : []),
     ]);
 
     for (const digest of digests) {
       const image = manifest.images.find((candidate) => candidate.digest === digest);
 
-      if (image === undefined) {
-        throw new Error(`the backup holds no image ${digest}`);
+      const making =
+        image === undefined
+          ? Promise.reject(new Error(`the backup holds no image ${digest}`))
+          : createRestoredImage(deps, { point, base, image, workDir });
+
+      const made = await toSettledResult(making);
+
+      if (made.status === 'fulfilled') {
+        imageNames.set(digest, made.value);
+        continue;
       }
 
-      const imageName = await createRestoredImage(deps, { point, base, image, workDir });
+      if (all !== true) {
+        throw made.reason;
+      }
 
-      imageNames.set(digest, imageName);
+      const name = image?.name ?? digest;
+      const reason = `image ${name}: ${getErrorMessage(made.reason)}`;
+
+      imageFailures.set(digest, reason);
+
+      // the imps on the image report its failure, and an unused template has none
+      if (!work.missing.some((imp) => imp.imageDigest === digest)) {
+        failed.push({ imp: name, reason });
+      }
     }
 
-    for (const imp of chosen) {
+    for (const imp of work.missing) {
+      const imageFailure = imageFailures.get(imp.imageDigest);
+
+      if (imageFailure !== undefined) {
+        failed.push({ imp: formatImpRef(imp), reason: imageFailure });
+        continue;
+      }
+
       const target = { name: input.as ?? imp.name, image: imageNames.get(imp.imageDigest) ?? '' };
 
-      const created = await createRestoredImp(deps, { point, base, imp, target, workDir });
-
-      restored.push(created);
-
-      const skipped = await restoreGrants(
-        deps,
-        { kind: 'resolved', imp: { id: created.id, project: imp.project, name: target.name } },
-        imp,
+      const created = await toSettledResult(
+        createRestoredImp(deps, { point, base, imp, target, workDir }),
       );
 
-      skippedGrants.push(
-        ...skipped.map((grant) => ({
-          imp: target.name,
-          secret: grant.secret,
-          reason: grant.reason,
-        })),
-      );
+      if (created.status === 'rejected') {
+        if (all !== true) {
+          throw created.reason;
+        }
+
+        const reason = getErrorMessage(created.reason);
+
+        failed.push({ imp: formatImpRef(imp), reason });
+
+        getImpdLogger('backup')
+          .with({ imp: target.name })
+          .warning('not restored: {reason}', { reason });
+
+        continue;
+      }
+
+      restored.push(created.value.imp);
+      skippedGrants.push(...created.value.skippedGrants);
 
       getImpdLogger('backup')
         .with({ imp: target.name })
         .info('restored from {id} ({time})', { id: point.id, time: point.time.toISOString() });
     }
 
+    if (all === true && failed.length === 0) {
+      deps.state.writeState({ openRestore: null });
+    }
+
     return {
       imps: restored,
       skippedGrants,
       notRestorable,
+      ...(all === true && {
+        skipped: work.skipped,
+        failed,
+        backup: { id: point.id, time: point.time },
+      }),
       ...(database !== undefined && { database }),
     };
   } finally {
@@ -234,6 +263,9 @@ async function readTaggedName(
 
 interface PointQuery {
   readonly at: Date;
+
+  // the one backup to read whatever `at` says, or null to pick by time
+  readonly pointID: string | null;
   readonly ref: Readonly<ImpRef> | null;
 
   // the plain name the snapshots of the imp are tagged with, or none to search every snapshot
@@ -254,10 +286,18 @@ interface FoundPoint {
 async function readPoint(deps: RestoreDeps, query: Readonly<PointQuery>): Promise<FoundPoint> {
   const points = await deps.restic.listSnapshots();
 
+  if (query.pointID !== null && !points.some((point) => point.id === query.pointID)) {
+    throw new ImpdError('PRECONDITION_FAILED', {
+      message: `the repository no longer holds backup ${query.pointID}, which an unfinished restore of every imp was reading; choose another with --at, and add --merge to keep the imps that are here`,
+    });
+  }
+
   const candidates = points
     .filter(
       (candidate) =>
-        candidate.time.getTime() <= query.at.getTime() &&
+        (query.pointID === null
+          ? candidate.time.getTime() <= query.at.getTime()
+          : candidate.id === query.pointID) &&
         (query.tagged === undefined ||
           candidate.tags.includes(`imp=${query.tagged}`) ||
           candidate.tags.includes(`excluded=${query.tagged}`)),
@@ -474,130 +514,4 @@ async function createJoinedImage(
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
-}
-
-interface RestoreTarget {
-  readonly name: string;
-  readonly image: string;
-}
-
-interface RestoredSizes {
-  readonly diskBytes: number;
-  readonly usedBytes?: number | undefined;
-}
-
-interface CreateRestoredImpOptions {
-  readonly point: ResticSnapshot;
-  readonly base: string;
-  readonly imp: ManifestImp;
-  readonly target: RestoreTarget;
-  readonly workDir: string;
-}
-
-async function createRestoredImp(
-  deps: RestoreDeps,
-  options: CreateRestoredImpOptions,
-): Promise<Imp> {
-  const point = options.point;
-  const base = options.base;
-  const imp = options.imp;
-  const target = options.target;
-  const workDir = options.workDir;
-  const created: { id: string | null } = { id: null };
-
-  const writeRestoredFile = (file: string, disk: string, sizes: RestoredSizes) => {
-    const bytes = sizes.usedBytes === undefined ? sizes.diskBytes : 2 * sizes.usedBytes;
-
-    return deps.diskBudget.withRoom(bytes, async () => {
-      const fileDir = dirname(file);
-
-      await deps.restic.restore(point.id, join(base, fileDir), join(workDir, fileDir), []);
-
-      try {
-        await writeChangedBlocks(join(workDir, file), disk);
-      } finally {
-        rmSync(join(workDir, fileDir), { recursive: true, force: true });
-      }
-    });
-  };
-
-  const writeRestoredDisk = async (impId: string) => {
-    created.id = impId;
-
-    const disk = await replayCheckpoints(deps, {
-      impId,
-      checkpoints: imp.checkpoints,
-      writeCheckpoint: (checkpoint, _index, replayed) =>
-        writeRestoredFile(checkpoint.disk, replayed, checkpoint),
-    });
-
-    await writeRestoredFile(imp.disk, disk, imp);
-  };
-
-  const networks = await deps.networks.writeMissingNetworks(imp.networks);
-  const idHolder = await readImpById(deps.db, imp.id);
-
-  try {
-    return await deps.imps.createImp({
-      ...(idHolder === undefined && { id: imp.id }),
-      ...(imp.clonedDigest !== undefined && { imageDigest: imp.clonedDigest }),
-      name: target.name,
-      networkIds: networks.ids,
-      image:
-        imp.absentImageName === undefined
-          ? await deps.images.resolveImage(target.image)
-          : {
-              kind: 'absent',
-              name: imp.absentImageName,
-              digest: imp.clonedDigest ?? imp.imageDigest,
-              arch: readHostGuestArch(),
-            },
-      vcpus: imp.vcpus,
-      memoryMib: imp.memoryMib,
-      maxMemoryMib: imp.maxMemoryMib ?? undefined,
-      httpPort: imp.httpPort,
-      policy: resolveImportedPolicy({
-        mode: imp.egressPolicy,
-        allow: imp.egressAllow,
-        onUnknown: (mode) => {
-          getImpdLogger('backup')
-            .with({ imp: target.name })
-            .warning('unknown egress policy {egressPolicy}; imported as none', {
-              egressPolicy: JSON.stringify(mode),
-            });
-        },
-      }),
-      isIdentityResetPending: imp.identityResetPending,
-      owner: imp.owner,
-      project: imp.project,
-      labels: imp.labels,
-      servicePorts: imp.servicePorts,
-      start: false,
-      prepareDisk: writeRestoredDisk,
-    });
-  } catch (error) {
-    await removeFailedImp(deps, target.name, created.id);
-
-    await deps.networks.removeEmptyNetworks(networks.created);
-
-    throw error;
-  }
-}
-
-async function removeFailedImp(
-  deps: RestoreDeps,
-  name: string,
-  impId: string | null,
-): Promise<void> {
-  const found = impId === null ? undefined : await readImpById(deps.db, impId);
-
-  if (found === undefined) {
-    return;
-  }
-
-  await deps.imps.destroyImp({ kind: 'resolved', imp: found }).catch((error: unknown) => {
-    getImpdLogger('backup')
-      .with({ imp: name })
-      .warning('a failed restore left the imp: {error}', { error: getErrorMessage(error) });
-  });
 }

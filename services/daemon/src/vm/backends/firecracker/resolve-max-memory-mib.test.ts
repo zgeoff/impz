@@ -556,17 +556,12 @@ test('it allows on adopt after a restart what the guest holds', async () => {
   expect(memoryMax).toBe(buildMemoryMax(768));
 });
 
-test('it keeps the adopted memory.max through a sleep before any tick after a restart', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'imp-elastic-cgroups-'));
+test('it never limits a guest below its plugged memory in a sleep before any tick after a restart', async () => {
+  const stub = buildStubCpuCgroups();
 
-  await mkdir(join(root, 'imps'));
-  await writeFile(join(root, 'imps', 'cgroup.subtree_control'), 'cpu memory\n');
-
-  const ctx = await setupTest({ cgroups: createCpuCgroups({ root }) });
+  const ctx = await setupTest({ cgroups: stub.cgroups });
 
   await ctx.createTestImage('ubuntu');
-
-  onTestFinished(() => rm(root, { recursive: true, force: true }));
 
   const created = await ctx.impd.imps.createImp({
     name: 'dev',
@@ -584,13 +579,19 @@ test('it keeps the adopted memory.max through a sleep before any tick after a re
     unplugFloorMib: 512,
   });
 
+  // a new process keeps no guest sizes in memory
+  stub.forgetProcessState();
+
+  stub.memoryMaxWrites.length = 0;
+
   const restarted = await ctx.restartImpd();
 
   await restarted.imps.sleepImp({ kind: 'name', name: 'dev' });
 
-  const memoryMax = await readFile(join(root, 'imps', created.id, 'memory.max'), 'utf8');
+  const writes = stub.memoryMaxWrites.filter((write) => write.impId === created.id);
 
-  expect(memoryMax).toBe(buildMemoryMax(768));
+  expect(writes).not.toBeEmpty();
+  expect(writes).toSatisfyAll((write: (typeof writes)[number]) => write.guestMib === 768);
 
   const sleptMeta = await readSleepMeta(ctx.db, paths.impId);
 

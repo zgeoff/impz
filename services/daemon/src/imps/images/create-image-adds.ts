@@ -24,7 +24,10 @@ import { requireDockerImage } from './rootfs/create-image-writer';
 import type { ImageWriter } from './rootfs/create-image-writer';
 
 export const FALLBACK_DEFAULT_IMAGE = 'ubuntu';
-const SEED_REF = 'ubuntu:24.04';
+
+// Google's cache of Docker Hub's library images: Docker Hub answers an anonymous pull with 429 once
+// a shared address, such as a CI runner's or a cloud NAT's, has spent its limit
+const SEED_REF = 'mirror.gcr.io/library/ubuntu:24.04';
 
 interface AddImageOptions {
   readonly setPhase?: (phase: ImageBuildPhase) => void;

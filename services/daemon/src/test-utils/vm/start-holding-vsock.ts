@@ -1,4 +1,4 @@
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, rmSync } from 'node:fs';
 import { createServer } from 'node:net';
 import type { Socket } from 'node:net';
 import { dirname } from 'node:path';
@@ -21,6 +21,9 @@ export async function startHoldingVsock(
   let arrived = 0;
 
   mkdirSync(dirname(path), { recursive: true });
+
+  // takes the place of an agent that listens there already
+  rmSync(path, { force: true });
 
   const server = createServer((socket) => {
     held.push(socket);

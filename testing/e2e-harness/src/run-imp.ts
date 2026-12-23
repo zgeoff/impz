@@ -126,7 +126,7 @@ const tokens = new Map<string, Promise<string>>();
 
 // Read from the dev container when the runner passed no token, so a suite
 // file also runs on its own.
-function readImpToken(target: DevInstance): Promise<string> {
+export function readImpToken(target: DevInstance = instance): Promise<string> {
   if (target.token !== null) {
     return Promise.resolve(target.token);
   }

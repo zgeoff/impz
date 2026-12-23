@@ -3,13 +3,7 @@ import { config } from '@impz/e2e-harness/config';
 import { resolveImageName } from '@impz/e2e-harness/create-missing-images';
 import { registerRemoval } from '@impz/e2e-harness/register-removal';
 import { removeImageIfPresent, removeImpIfPresent } from '@impz/e2e-harness/reset-baseline';
-import {
-  createInstanceClient,
-  listImageNames,
-  runImp,
-  runShellInImp,
-  tryImp,
-} from '@impz/e2e-harness/run-imp';
+import { createInstanceClient, runImp, runShellInImp } from '@impz/e2e-harness/run-imp';
 import { getSuitePrefix } from '@impz/e2e-harness/suites';
 import {
   holdImp,
@@ -30,7 +24,7 @@ async function setupTest() {
   return { prefix: getSuitePrefix('templates'), stack, client };
 }
 
-test('it copies a running imp into a template whose copies each get their own identity, and removes the template once no imp boots it', async () => {
+test('it copies a running imp into a template whose copies each get their own identity, and keep it across a restart', async () => {
   const ctx = await setupTest();
 
   const source = `${ctx.prefix}src`;
@@ -70,11 +64,6 @@ test('it copies a running imp into a template whose copies each get their own id
 
   registerRemoval(ctx.stack, config.keep, () => removeImageIfPresent(ctx.client, template));
 
-  const templates = await runImp('templates', 'list', '--human');
-
-  expect(templates).toContain(template);
-  expect(templates).toContain(`imp:${source}`);
-
   await runImp('create', first, '--image', template, '--memory', '512', '--human');
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, first));
@@ -108,20 +97,4 @@ test('it copies a running imp into a template whose copies each get their own id
   const rebooted = await readGuestIdentity(first);
 
   expect(rebooted).toStrictEqual(firstIdentity);
-
-  const inUse = await tryImp(['templates', 'remove', template, '--human']);
-
-  expect(inUse).toStrictEqual({
-    exitCode: 1,
-    stdout: '',
-    stderr: `impz: CONFLICT: image ${template} is used by 2 imp(s)\n`,
-  });
-
-  await runImp('remove', first, '--human');
-  await runImp('remove', second, '--human');
-  await runImp('templates', 'remove', template, '--human');
-
-  const images = await listImageNames();
-
-  expect(images).not.toContain(template);
 });

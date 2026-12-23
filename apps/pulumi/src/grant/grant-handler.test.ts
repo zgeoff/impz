@@ -1,7 +1,7 @@
 import { expect, onTestFinished, test } from 'bun:test';
-import { buildMockGithubAppKey, createStubGithubAppEndpoint } from '@impz/daemon/test-utils';
 import { network } from '@impz/shared/test-utils/network';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
+import { createFakeGitHub } from '@zgeoff/testing/github';
 import { buildUrn } from '../test-utils/build-urn';
 import { startTestProvider } from '../test-utils/start-test-provider';
 import { UNKNOWN } from '../values';
@@ -22,17 +22,18 @@ async function setupTest(options: Parameters<typeof startTestProvider>[0] = {}) 
     preset: 'github',
   });
 
-  const addGithubAppSecret = async () => {
-    const app = createStubGithubAppEndpoint();
+  const github = createFakeGitHub();
 
-    network.use(...app.handlers);
-    app.issue('ghs_fake1', () => Date.now() + 3_600_000);
+  network.use(...github.handlers);
+
+  const addGithubAppSecret = async () => {
+    const app = github.apps.seed({ clientID: 'Iv1.fakeclient' });
 
     await started.impd.client.secrets.add({
       name: 'app-key',
       kind: 'github-app',
-      value: buildMockGithubAppKey().privateKeyPem,
-      githubApp: { clientId: 'Iv1.fakeclient' },
+      value: app.privateKey,
+      githubApp: { clientId: app.clientID },
     });
   };
 

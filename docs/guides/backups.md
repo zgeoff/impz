@@ -41,19 +41,24 @@ separately so you can put them back during recovery. See the
    secret before the restore, impd assigns the secret a new generation. Restored tokens that could
    grant the original secret cannot grant the new one.
 4. Run `impz backups restore --all --at <utc-time>` with the time of your chosen restore point. If
-   the destination already has imps, add `--merge` only when you mean to keep them alongside the
-   restored imps. Resolve name or host-label clashes before you retry. Review the output for
-   excluded imps and grants that impd skipped. If the restore fails, check which imps and access
-   records came back before you retry. impd can write some records before a later step fails.
-5. If the backup included a database copy, check the destination's tokens against your current
+   the destination already has imps, add `--merge` to keep them as they are and restore the others.
+   Review the output for the imps that impd restored, left as they were, excluded or could not
+   restore, and for the grants that it skipped.
+5. If impd restarts during the restore, or some imps were not restored, fix the causes in the output
+   and run the same command again. impd restores only the imps that are missing, and doesn't change
+   the ones already back. If a different imp has the name of a missing one, restore the missing imp
+   by its ID with `--at` and `--as <new-name>`. impd deletes no old backup until the restore is
+   finished. To give up on an imp that can't come back, run `impz backups run`, then
+   `impz backups restore --all --merge --at <utc-time>` with the current time.
+6. If the backup included a database copy, check the destination's tokens against your current
    access list. A named token you deleted after the backup can work again. Revoke each such token
    with `impz tokens remove <name>`, even if the restore failed after importing tokens.
-6. For each restored secret, supply its value with `impz secrets add <name> --replace`, using the
+7. For each restored secret, supply its value with `impz secrets add <name> --replace`, using the
    original kind and rules. Keep the same [binding](./connectors.md#rotate-or-rebind) so existing
    grants and token permissions still work. impd can restore grants you revoked after the backup.
    Review the [restored grants](./connectors.md#restores) and revoke those grants again before
    starting workloads.
-7. Run `impz start <name>` for each imp you need. Each imp boots from disk, even if it was asleep at
+8. Run `impz start <name>` for each imp you need. Each imp boots from disk, even if it was asleep at
    backup time. If you used OAuth, [register your clients and enroll a passkey](./mcp.md#sign-in) on
    the replacement host to sign in again. If impd managed retention, turn it back on.
 

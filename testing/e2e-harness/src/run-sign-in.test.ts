@@ -4,7 +4,6 @@ import {
   buildRouteOrigin,
   parseEnrollmentToken,
   parseMcpBody,
-  parsePasskeyPage,
   readCookies,
   sendMcp,
 } from './run-sign-in';
@@ -17,24 +16,6 @@ test('#buildPkceChallenge gives RFC 7636 appendix B challenge', () => {
   expect(buildPkceChallenge('dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk')).toBe(
     'E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM',
   );
-});
-
-test('#parsePasskeyPage reads the sign-in options a login page hands the browser', () => {
-  const page = [
-    '<form method="post" action="/login"></form>',
-    '<script type="application/json" id="mcp-auth-passkey">',
-    '{"mode":"get","options":{"challenge":"Y2hhbA","rpId":"imp.example"}}',
-    '</script>',
-  ].join('');
-
-  expect(parsePasskeyPage(page)).toStrictEqual({
-    mode: 'get',
-    options: { challenge: 'Y2hhbA', rpId: 'imp.example' },
-  });
-});
-
-test('#parsePasskeyPage reads a page with no passkey block as null', () => {
-  expect(parsePasskeyPage('<p>expired</p>')).toBeNull();
 });
 
 test.each([

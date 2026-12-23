@@ -87,11 +87,13 @@ test('it runs a new imp jailed under a memory cap, sleeps and wakes it full unde
   await runImp('sleep', name, '--human');
   await assertState(name, 'sleeping');
 
+  const asleepMax = await readImpCgroupText(name, 'memory.max');
   const asleepEvents = await readImpCgroupText(name, 'memory.events');
 
   // A boot template build has a jail of its own while it runs.
   const asleepMounts = await listJailMounts(`firecracker/${booted.impId}/`);
 
+  expect(asleepMax).toBe('max');
   expect(asleepEvents).toMatch(/^oom_kill 0$/mu);
   expect(asleepMounts).toStrictEqual([]);
 
@@ -101,12 +103,12 @@ test('it runs a new imp jailed under a memory cap, sleeps and wakes it full unde
 
   const size = await runShellInImp(name, 'cat /run/fill/f | wc -c');
   const wokeEvents = await readImpCgroupText(name, 'memory.events');
-  const peak = await readImpCgroupText(name, 'memory.peak');
+  const wokeMax = await readImpCgroupText(name, 'memory.max');
   const woke = await readJailState(name);
 
   expect(parseWholeNumber(size, 'the fill size')).toBe(380 * 1024 * 1024);
   expect(wokeEvents).toMatch(/^oom_kill 0$/mu);
-  expect(parseWholeNumber(peak, 'memory.peak')).toBeLessThanOrEqual((512 + 256) * 1024 * 1024);
+  expect(parseWholeNumber(wokeMax, 'memory.max')).toBe((512 + 256) * 1024 * 1024);
   expect(collectJailViolations(woke)).toStrictEqual([]);
 
   const beforeRestart = await readVmProcess(name);

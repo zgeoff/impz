@@ -5,6 +5,7 @@ import type { Config } from '../config';
 import { readTailscaleStatus } from '../host-net/net/tailscale-status';
 import { token } from '../identity/token';
 import { createBackupService } from '../imp-ops/backup/backup-service';
+import { removeCutOffRestore } from '../imp-ops/backup/remove-cut-off-restore';
 import { createIdleLoop } from '../imp-ops/idle/idle-loop';
 import { createBuilders } from '../imps/images/builders/create-builders';
 import { readMke2fsTarFailure } from '../imps/images/rootfs/read-mke2fs-tar-failure';
@@ -280,7 +281,7 @@ async function startImpdParts(
   // wakes on a closed database
   const moveWaits = createStoppableWait();
 
-  const dbWrites = {
+  plan.dbWrites = {
     stop: async (): Promise<void> => {
       unsubscribeWrites();
 
@@ -289,8 +290,6 @@ async function startImpdParts(
       await stopBackground(writeWork, STOP_WRITES_MAX_MS);
     },
   };
-
-  plan.dbWrites = dbWrites;
 
   const operations = governed.operations;
 
@@ -374,6 +373,8 @@ async function startImpdParts(
       getImpdLogger('storage').info('removed system drive {name}: no imp uses it', { name });
     }
   });
+
+  await runStep('restores', () => removeCutOffRestore({ dataDir: config.dataDir, db, imps }));
 
   const services = createImpdServices(config, deps, {
     storage: stored,
@@ -521,7 +522,7 @@ async function startImpdParts(
 
   const idle = createIdleLoop({ config, db, imps, host, now });
 
-  const tickers = runStep('tickers', () =>
+  plan.tickers = runStep('tickers', () =>
     startImpdTickers(
       config,
       {
@@ -540,8 +541,6 @@ async function startImpdParts(
       { ...(deps.tickerTimer !== undefined && { timer: deps.tickerTimer }) },
     ),
   );
-
-  plan.tickers = tickers;
 
   await runStep('reconcilers', async () => {
     const runner = registerReconcilers({

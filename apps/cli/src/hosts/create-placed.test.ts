@@ -2,12 +2,23 @@ import { expect, mock, onTestFinished, test } from 'bun:test';
 import { ORPCError } from '@impz/client';
 import { buildStubImpdError } from '@impz/client/test-utils/build-stub-impd-error';
 import { createImage } from '@impz/daemon/test-utils';
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { TEST_TOKEN } from '@impz/testing/test-token';
+import invariant from 'tiny-invariant';
 import { RefusedError } from '../cli/refused-error';
 import { createImpClient } from '../config/create-imp-client';
 import { buildMockHostProbe } from '../test-utils/build-mock-host-probe';
 import { buildRanking, createPlaced, readHostProbe } from './create-placed';
+import type { PlaceRequest } from './create-placed';
+
+function setupTest() {
+  const stack = new AsyncDisposableStack();
+
+  onTestFinished(() => stack.disposeAsync());
+
+  return { stack };
+}
 
 test('#buildRanking ranks the host with the most free RAM first, a tie in name order', () => {
   const ram = {
@@ -1228,11 +1239,9 @@ test('#createPlaced rejects an empty ranking without a create', async () => {
 });
 
 test('#readHostProbe lists the names and the aliases of the images of a host', async () => {
-  const stack = new AsyncDisposableStack();
+  const ctx = setupTest();
 
-  onTestFinished(() => stack.disposeAsync());
-
-  const harness = await startTestImpd(stack);
+  const harness = await startTestImpd(ctx.stack);
 
   await createImage(harness.db, {
     name: 'base-1',
@@ -1263,6 +1272,77 @@ test('#readHostProbe lists the names and the aliases of the images of a host', a
     images: ['base-1', 'agent'],
     imps: [],
     networks: [],
+  });
+});
+
+test('#createPlaced creates on the host whose RAM no sleeping imp takes, over the first in name order', async () => {
+  const ctx = setupTest();
+  const env = { IMP_RAM_BUDGET_MIB: '8192' };
+  const frozenClockMs = Date.UTC(2026, 9, 2);
+
+  const drowsy = await startTestImpd(ctx.stack, { env, frozenClockMs });
+  const empty = await startTestImpd(ctx.stack, { env, frozenClockMs });
+
+  const drowsyClient = createImpClient({ url: drowsy.url, token: TEST_TOKEN });
+  const emptyClient = createImpClient({ url: empty.url, token: TEST_TOKEN });
+
+  await drowsy.createTestImage('base');
+  await empty.createTestImage('base');
+
+  await createReadyImp(drowsyClient, { name: 'idle', memoryMib: 1024 });
+
+  await drowsyClient.imps.sleep({ name: 'idle' });
+
+  const request: PlaceRequest = {
+    name: 'dev',
+    project: null,
+    labels: {},
+    image: 'base',
+    memoryMib: 512,
+    cpuLimit: null,
+    policyMode: null,
+    networks: [],
+    needsWholeHost: false,
+  };
+
+  const signal = new AbortController().signal;
+
+  const ranking = buildRanking(
+    [
+      { host: 'a', value: await readHostProbe(drowsyClient, signal, request) },
+      { host: 'b', value: await readHostProbe(emptyClient, signal, request) },
+    ],
+    request,
+  );
+
+  const clients = new Map([
+    ['a', drowsyClient],
+    ['b', emptyClient],
+  ]);
+
+  const placed = await createPlaced(
+    ranking.ranked,
+    async (host) => {
+      const client = clients.get(host);
+
+      invariant(client);
+
+      const imp = await createReadyImp(client, { name: 'dev', memoryMib: 512 });
+
+      return imp.name;
+    },
+    () => {},
+  );
+
+  expect({ ranking, placed }).toStrictEqual({
+    ranking: {
+      ranked: [
+        { host: 'b', freeMib: 8192 },
+        { host: 'a', freeMib: 7168 },
+      ],
+      dropped: [],
+    },
+    placed: { host: 'b', value: 'dev' },
   });
 });
 
