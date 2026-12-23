@@ -14,8 +14,8 @@ import { readProcessCgroup } from './read-process-uid';
 
 const PERIOD_US = 100_000;
 
-// Room above the guest for Firecracker and the page cache of its disk and
-// snapshot I/O, which the kernel reclaims at memory.max before an OOM kill.
+// Room above the guest for Firecracker and the page cache of its disk I/O, which the kernel reclaims
+// at memory.max before an OOM kill.
 const MEMORY_MIN_OVERHEAD_MIB = 256;
 const MEMORY_OVERHEAD_DIVISOR = 8;
 const BYTES_PER_MIB = 1024 * 1024;
@@ -31,6 +31,11 @@ export interface ImpCgroup {
   // tolerates, so the limit lifts while a snapshot is made or loaded
   readonly liftLimit: () => void;
   readonly applyLimit: () => void;
+
+  // The kernel kills the VM when its snapshot reaches memory.max while a busy disk holds up the
+  // writeback, since a page not yet written can't be reclaimed. So the limit makes room for the whole
+  // memory file, and keeps it until the next VM starts: a lower limit could kill in the same way.
+  readonly makeSnapshotRoom: () => void;
 }
 
 export interface CpuStat {
@@ -93,13 +98,13 @@ export function parseCpuStat(text: string): CpuStat | null {
 }
 
 /* @internal */
-export function buildMemoryMax(memoryMib: number): string {
+export function buildMemoryMax(memoryMib: number, snapshotMib = 0): string {
   const overhead = Math.max(
     MEMORY_MIN_OVERHEAD_MIB,
     Math.ceil(memoryMib / MEMORY_OVERHEAD_DIVISOR),
   );
 
-  return String((memoryMib + overhead) * BYTES_PER_MIB);
+  return String((memoryMib + overhead + snapshotMib) * BYTES_PER_MIB);
 }
 
 /* @internal */
@@ -132,6 +137,9 @@ export function createCpuCgroups(options: CpuCgroupOptions): CpuCgroups {
   };
 
   const guestMibs = new Map<string, number>();
+
+  // the imps whose running VM has room for its memory file above its limit
+  const withSnapshotRoom = new Set<string>();
   const oomBaselines = new Map<string, number>();
 
   const readOomKills = (impId: string): number | null => {
@@ -162,8 +170,9 @@ export function createCpuCgroups(options: CpuCgroupOptions): CpuCgroups {
     }
 
     const directory = getDir(impId);
+    const snapshotMib = withSnapshotRoom.has(impId) ? guestMib : 0;
 
-    writeFileSync(join(directory, 'memory.max'), buildMemoryMax(guestMib));
+    writeFileSync(join(directory, 'memory.max'), buildMemoryMax(guestMib, snapshotMib));
     writeFileSync(join(directory, 'memory.high'), 'max');
     writeFileSync(join(directory, 'memory.swap.max'), '0');
     writeFileSync(join(directory, 'memory.oom.group'), '1');
@@ -185,6 +194,10 @@ export function createCpuCgroups(options: CpuCgroupOptions): CpuCgroups {
     try {
       if (!guestMibs.has(impId)) {
         guestMibs.set(impId, memoryMib);
+      }
+
+      if (!probeProcesses(getDir(impId))) {
+        withSnapshotRoom.delete(impId);
       }
 
       mkdirSync(getDir(impId), { recursive: true });
@@ -221,6 +234,13 @@ export function createCpuCgroups(options: CpuCgroupOptions): CpuCgroups {
       applyLimit: () => {
         tryWrite(impId, 'apply the limit', () => {
           writeSettings(impId, cpu, cpu.limit);
+        });
+      },
+      makeSnapshotRoom: () => {
+        withSnapshotRoom.add(impId);
+
+        tryWrite(impId, 'make room for a snapshot', () => {
+          writeMemory(impId);
         });
       },
     };
@@ -306,6 +326,7 @@ export function createCpuCgroups(options: CpuCgroupOptions): CpuCgroups {
       oomBaselines.delete(impId);
       poolMibs.delete(impId);
       uncapped.delete(impId);
+      withSnapshotRoom.delete(impId);
 
       if (!isEnforced) {
         return;

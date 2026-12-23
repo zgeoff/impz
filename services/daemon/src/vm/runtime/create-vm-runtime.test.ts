@@ -158,6 +158,10 @@ function setupTest(options: Readonly<SetupOptions> = {}) {
             limits.push('applied');
             made.applyLimit();
           },
+          makeSnapshotRoom: () => {
+            limits.push('room');
+            made.makeSnapshotRoom();
+          },
         }
       );
     },
@@ -1154,7 +1158,7 @@ test('#sleepVm resumes a VM whose pause fails and leaves it running, its limit b
     'GET /',
   ]);
 
-  expect(ctx.limits).toStrictEqual(['lifted', 'applied']);
+  expect(ctx.limits).toStrictEqual(['lifted', 'room', 'applied']);
   expect(probeProcessAlive(vm.pid, paths.apiSocket)).toBeTrue();
 });
 
@@ -2337,7 +2341,7 @@ test.each([
     isMemoryKept: false,
     wakes: 0,
     launches: 0,
-    limits: ['lifted'],
+    limits: ['lifted', 'room'],
   },
   {
     code: 'incompatible',
@@ -2349,7 +2353,7 @@ test.each([
     isMemoryKept: true,
     wakes: 0,
     launches: 0,
-    limits: ['lifted'],
+    limits: ['lifted', 'room'],
   },
   {
     code: 'no-room',
@@ -2361,7 +2365,7 @@ test.each([
     isMemoryKept: true,
     wakes: 0,
     launches: 0,
-    limits: ['lifted'],
+    limits: ['lifted', 'room'],
   },
   {
     code: 'load-failed',
@@ -2373,7 +2377,7 @@ test.each([
     isMemoryKept: true,
     wakes: 0,
     launches: 1,
-    limits: ['lifted', 'lifted', 'applied'],
+    limits: ['lifted', 'room', 'lifted', 'applied'],
   },
   {
     code: 'wrong-guest',
@@ -2388,7 +2392,7 @@ test.each([
     isMemoryKept: false,
     wakes: 1,
     launches: 1,
-    limits: ['lifted', 'lifted', 'applied', 'applied'],
+    limits: ['lifted', 'room', 'lifted', 'applied', 'applied'],
   },
 ] as const)(
   '#wakeVm boots fresh under boot with a $code fallback, and launches a restore only when it must',

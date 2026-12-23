@@ -54,6 +54,7 @@ async function setupTest() {
         procsPath: `/cg/${impId}/cgroup.procs`,
         liftLimit: () => {},
         applyLimit: () => {},
+        makeSnapshotRoom: () => {},
       })),
       remove: mock(() => Promise.resolve()),
     },

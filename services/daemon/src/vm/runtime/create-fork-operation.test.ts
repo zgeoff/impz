@@ -117,6 +117,26 @@ test('it runs every step of a fork and leaves no holder and an unpaused source',
   });
 });
 
+test('it makes room for the memory file under the limit of the source of a fork', async () => {
+  await using stack = new AsyncDisposableStack();
+
+  const ctx = await setupTest(stack);
+
+  await ctx.createWokenDev();
+
+  const source = await ctx.readSource();
+
+  const callsBefore = ctx.cgroups.calls.length;
+
+  await ctx.forkDev();
+
+  expect(ctx.cgroups.calls.slice(callsBefore)).toIncludeAllMembers([
+    `lift ${source.id}`,
+    `room ${source.id}`,
+    `limit ${source.id}`,
+  ]);
+});
+
 test('it stamps a fork and the memory it commits with the clock impd was given', async () => {
   await using stack = new AsyncDisposableStack();
 

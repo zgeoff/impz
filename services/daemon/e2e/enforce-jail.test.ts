@@ -93,12 +93,19 @@ test('it runs a new imp jailed under a memory cap, sleeps and wakes it full unde
 
   const size = await runShellInImp(name, 'cat /run/fill/f | wc -c');
   const wokeEvents = await readImpCgroupText(name, 'memory.events');
+  const wokeMax = await readImpCgroupText(name, 'memory.max');
   const peak = await readImpCgroupText(name, 'memory.peak');
   const woke = await readJailState(name);
 
   expect(parseWholeNumber(size, 'the fill size')).toBe(380 * 1024 * 1024);
   expect(wokeEvents).toMatch(/^oom_kill 0$/mu);
-  expect(parseWholeNumber(peak, 'memory.peak')).toBeLessThanOrEqual((512 + 256) * 1024 * 1024);
+  expect(parseWholeNumber(wokeMax, 'memory.max')).toBe((512 + 256) * 1024 * 1024);
+
+  // the sleep had room for the memory file on top
+  expect(parseWholeNumber(peak, 'memory.peak')).toBeLessThanOrEqual(
+    (512 + 256 + 512) * 1024 * 1024,
+  );
+
   expect(collectJailViolations(woke)).toStrictEqual([]);
 
   const beforeRestart = await readVmProcess(name);
