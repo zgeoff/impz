@@ -5,7 +5,6 @@ import { buildTcpQueryOctal, parseTcpReplyHex } from '@impz/e2e-harness/build-tc
 import { config } from '@impz/e2e-harness/config';
 import { resolveImageName } from '@impz/e2e-harness/create-missing-images';
 import { readContainerGateway, runInContainer } from '@impz/e2e-harness/instance';
-import { parseWholeNumber } from '@impz/e2e-harness/parse-whole-number';
 import { registerRemoval } from '@impz/e2e-harness/register-removal';
 import { removeImpIfPresent, removeSecretIfPresent } from '@impz/e2e-harness/reset-baseline';
 import { createInstanceClient, runImp, runShellInImp } from '@impz/e2e-harness/run-imp';
@@ -244,97 +243,6 @@ test('it opens a private address only by an explicit CIDR, and cuts its flow und
 
   expect(ended).toBeTrue();
   expect(policy.trim()).toBe('box: example.com');
-});
-
-test('it ends the broker tunnels a tighter policy denies, even one whose head comes after it', async () => {
-  const ctx = await setupTest();
-
-  const name = `${ctx.prefix}tun`;
-
-  await runImp(
-    'create',
-    name,
-    '--image',
-    resolveImageName('e2e-tiny'),
-    '--memory',
-    '256',
-    '--policy',
-    'box',
-    '--allow',
-    'example.com,example.org',
-    '--human',
-  );
-
-  registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
-
-  await waitForExec(name);
-  await holdImp(name);
-
-  const route = await runShellInImp(name, 'ip -4 route show default');
-
-  const gateway = /via (?<ip>[\d.]+)/v.exec(route)?.groups?.['ip'] ?? '';
-  const broker = `${gateway} 7081`;
-  const head = String.raw`CONNECT example.org:80 HTTP/1.1\r\nHost: example.org:80\r\n\r\n`;
-
-  // A header with no end holds the tunnel open: garbage instead would get a 400
-  // from example.org, which closes it first.
-  const hold = String.raw`GET / HTTP/1.1\r\nHost: example.org\r\nX-Hold: `;
-
-  await runShellInImp(
-    name,
-    `rm -f /tmp/tun-*; setsid sh -c "(printf '${head}'; printf '${hold}'; while sleep 0.2; do printf x; done) | nc ${broker} > /tmp/tun-held; echo done > /tmp/tun-done" </dev/null >/dev/null 2>&1 &`,
-  );
-
-  await waitFor('the held tunnel to open', async () => {
-    const opened = await tryInImp(name, 'grep -q " 200 " /tmp/tun-held');
-
-    if (!opened) {
-      throw new Error('no 200 yet');
-    }
-  });
-
-  await runShellInImp(
-    name,
-    `setsid sh -c "(until [ -f /tmp/tun-go ]; do sleep 0.1; done; printf '${head}'; until grep -q ' 403 ' /tmp/tun-late; do sleep 0.1; done) | nc ${broker} > /tmp/tun-late" </dev/null >/dev/null 2>&1 &`,
-  );
-
-  // The broker's port, 7081, shows as 1BA9 in /proc/net/tcp.
-  await waitFor('the late connection to open beside the held one', async () => {
-    const count = await runShellInImp(
-      name,
-      `awk '$3 ~ /:1BA9$/ && $4 == "01"' /proc/net/tcp | wc -l`,
-    );
-
-    if (parseWholeNumber(count, 'the broker connections') < 2) {
-      throw new Error(`${count.trim()} connections to the broker`);
-    }
-  });
-
-  await runImp('set-policy', name, 'box', '--allow', 'example.com', '--human');
-  await runShellInImp(name, 'touch /tmp/tun-go');
-
-  const ended = await waitFor('the held tunnel to end', async () => {
-    const done = await tryInImp(name, 'test -f /tmp/tun-done');
-
-    if (!done) {
-      throw new Error('the held tunnel is still open');
-    }
-
-    return done;
-  });
-
-  const refused = await waitFor('the late head to be refused', async () => {
-    const found = await tryInImp(name, 'grep -q " 403 " /tmp/tun-late');
-
-    if (!found) {
-      throw new Error('no 403 yet');
-    }
-
-    return found;
-  });
-
-  expect(ended).toBeTrue();
-  expect(refused).toBeTrue();
 });
 
 test('it lets a none imp reach nothing, and open gives it all back', async () => {

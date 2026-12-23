@@ -1,7 +1,7 @@
 import { formatImpRef, isProjectImpName } from '@impz/api';
 import { match } from 'ts-pattern';
 import { findAddressRefusal, formatAddressRefusal } from '../../platform/db/find-address-refusal';
-import type { AddressedImp } from '../../platform/db/find-address-refusal';
+import type { AddressRefusal, AddressedImp } from '../../platform/db/find-address-refusal';
 import { buildConflictError } from '../../platform/errors/build-not-found-error';
 import { ImpdError } from '../../platform/errors/impd-error';
 
@@ -26,14 +26,32 @@ export function requireRestorableName(
     return;
   }
 
-  const taken = formatImpRef(claim);
-
   if (refusal.kind !== 'taken') {
     throw new ImpdError('BAD_REQUEST', {
       message: `${formatAddressRefusal(claim, refusal)}; restore it --as another name`,
     });
   }
 
+  throw buildConflictError('imp', formatImpRef(claim), formatClash(claim, refusal));
+}
+
+// Why the imp cannot keep its name beside the present imps, or null when none of them holds its
+// addresses.
+export function findNameClash(
+  present: readonly AddressedImp[],
+  imp: Readonly<Pick<AddressedImp, 'project' | 'name' | 'servicePorts'>>,
+): string | null {
+  const claim = { project: imp.project, name: imp.name, servicePorts: imp.servicePorts };
+  const refusal = findAddressRefusal(claim, present);
+
+  return refusal?.kind === 'taken' ? formatClash(claim, refusal) : null;
+}
+
+function formatClash(
+  claim: Readonly<AddressedImp>,
+  refusal: Extract<AddressRefusal, { kind: 'taken' }>,
+): string {
+  const taken = formatImpRef(claim);
   const holder = refusal.holder;
   const isBetweenImps = refusal.service === null && refusal.holderService === null;
 
@@ -46,5 +64,5 @@ export function requireRestorableName(
     )
     .exhaustive();
 
-  throw buildConflictError('imp', taken, `${reason}; restore it --as another name`);
+  return `${reason}; restore it --as another name`;
 }

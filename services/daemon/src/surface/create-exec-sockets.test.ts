@@ -1,6 +1,12 @@
 import { expect, jest, onTestFinished, test } from 'bun:test';
+import { once } from 'node:events';
+import { createImpClient } from '@impz/client';
+import type { TestExecHandler } from '@impz/testing';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
+import invariant from 'tiny-invariant';
+import { readImpByName } from '../platform/db/list-imps';
+import { getStubPid } from '../test-utils/imps/get-stub-pid';
 import { captureImpdLogs } from '../test-utils/platform/capture-impd-logs';
 import { seedProjectImp } from '../test-utils/platform/seed-project-imp';
 import { tryExecSocket } from '../test-utils/surface/try-exec-socket';
@@ -10,11 +16,22 @@ import { startHoldingVsock } from '../test-utils/vm/start-holding-vsock';
 async function setupTest() {
   const stack = new AsyncDisposableStack();
 
+  // a test sets what the program in each session does
+  const guest: { exec: TestExecHandler } = { exec: () => ({ code: 0 }) };
+
   onTestFinished(() => stack.disposeAsync());
 
-  const harness = await startTestImpd(stack, { rootToken: 'root-token' });
+  const harness = await startTestImpd(stack, {
+    rootToken: 'root-token',
+    guest: { exec: (run) => guest.exec(run) },
+  });
 
-  return Object.assign(harness, { stack, port: new URL(harness.url).port });
+  return Object.assign(harness, {
+    stack,
+    guest,
+    port: new URL(harness.url).port,
+    execClient: createImpClient({ url: harness.url, token: 'root-token' }),
+  });
 }
 
 test.each([
@@ -85,11 +102,7 @@ test('it lets a exec socket into an imp the token’s grant covers', async () =>
 
   const reply = await tryExecSocket(ctx.port, '', name, { authorization: `Bearer ${made.secret}` });
 
-  // the imp is not running, so the start reaches the backend and fails there
-  expect(JSON.parse(reply)).toMatchObject({
-    type: 'error',
-    message: expect.stringContaining('ENOENT'),
-  });
+  expect(JSON.parse(reply)).toStrictEqual({ type: 'started', pid: expect.toBePositive() });
 });
 
 test('it reads NOT_FOUND on an exec socket into a missing imp the token’s grant covers', async () => {
@@ -133,11 +146,7 @@ test('it opens an exec socket into an imp in a project by its project and name',
     authorization: 'Bearer root-token',
   });
 
-  // the test impd runs no guest, so a call that found the imp fails reaching its agent
-  expect(JSON.parse(reply)).toMatchObject({
-    type: 'error',
-    message: expect.stringContaining('vsock.sock'),
-  });
+  expect(JSON.parse(reply)).toStrictEqual({ type: 'started', pid: expect.toBePositive() });
 });
 
 test('it redeems an exec ticket issued by an imp ID with the imp’s project and name', async () => {
@@ -151,10 +160,7 @@ test('it redeems an exec ticket issued by an imp ID with the imp’s project and
   const issued = await ctx.client.exec.ticket({ name: seeded.id });
   const reply = await tryExecSocket(ctx.port, `ticket=${issued.ticket}`, 'shop/pr-142');
 
-  expect(JSON.parse(reply)).toMatchObject({
-    type: 'error',
-    message: expect.stringContaining('vsock.sock'),
-  });
+  expect(JSON.parse(reply)).toStrictEqual({ type: 'started', pid: expect.toBePositive() });
 });
 
 test('it answers an exec whose agent never answers the connection with BAD_GATEWAY and the imp and op', async () => {
@@ -200,4 +206,142 @@ test('it answers an exec whose agent never answers the connection with BAD_GATEW
   ).toStrictEqual([
     'WARNING impd.imps imp=dev the agent connection for exec failed at the awaiting-ok stage after 10000 ms',
   ]);
+});
+
+test('it names the start after a stop, then the boot before it, to a client whose session is gone', async () => {
+  const ctx = await setupTest();
+
+  ctx.guest.exec = async (run) => {
+    await once(run.closed, 'abort');
+
+    return { code: 0 };
+  };
+
+  await ctx.createTestImage('ubuntu');
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
+  const exec = await ctx.execClient.openExec('dev', ['sh'], { tty: true, session: 'main' });
+  const started = await exec.started;
+
+  invariant(started.output.continuity === 'offsets');
+
+  const anotherBoot: unknown = expect.not.stringContaining(started.output.bootId);
+
+  await ctx.client.imps.stop({ name: 'dev' });
+  await ctx.client.imps.start({ name: 'dev' });
+
+  const attach = await ctx.execClient.openAttach('dev', 'main');
+
+  await expect(attach.started).rejects.toMatchObject({
+    code: 'NO_SESSION',
+    data: {
+      bootId: anotherBoot,
+      coldBoots: [{ cause: 'start' }, { bootId: started.output.bootId, cause: 'start' }],
+    },
+  });
+});
+
+test('it names a restore, then the boot before it, to a client whose session is gone', async () => {
+  const ctx = await setupTest();
+
+  ctx.guest.exec = async (run) => {
+    await once(run.closed, 'abort');
+
+    return { code: 0 };
+  };
+
+  await ctx.createTestImage('ubuntu');
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
+  const exec = await ctx.execClient.openExec('dev', ['sh'], { tty: true, session: 'main' });
+  const started = await exec.started;
+
+  invariant(started.output.continuity === 'offsets');
+
+  const anotherBoot: unknown = expect.not.stringContaining(started.output.bootId);
+
+  await ctx.client.checkpoints.create({ name: 'dev', label: 'before' });
+  await ctx.client.checkpoints.restore({ name: 'dev', checkpoint: 'before' });
+
+  const attach = await ctx.execClient.openAttach('dev', 'main');
+
+  await expect(attach.started).rejects.toMatchObject({
+    code: 'NO_SESSION',
+    data: {
+      bootId: anotherBoot,
+      coldBoots: [{ cause: 'restore' }, { bootId: started.output.bootId, cause: 'start' }],
+    },
+  });
+});
+
+test('it names a recovery from a crash, then the boot before it, to a client whose session is gone', async () => {
+  const ctx = await setupTest();
+
+  ctx.guest.exec = async (run) => {
+    await once(run.closed, 'abort');
+
+    return { code: 0 };
+  };
+
+  await ctx.createTestImage('ubuntu');
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
+  const exec = await ctx.execClient.openExec('dev', ['sh'], { tty: true, session: 'main' });
+  const started = await exec.started;
+
+  invariant(started.output.continuity === 'offsets');
+
+  const anotherBoot: unknown = expect.not.stringContaining(started.output.bootId);
+
+  const imp = await readImpByName(ctx.db, 'dev');
+
+  invariant(imp !== undefined);
+
+  ctx.fake.alive.delete(getStubPid(ctx.fake, imp));
+
+  // a read of the imp is what finds its VM gone
+  await ctx.client.imps.get({ name: 'dev' });
+
+  const attach = await ctx.execClient.openAttach('dev', 'main');
+
+  await expect(attach.started).rejects.toMatchObject({
+    code: 'NO_SESSION',
+    data: {
+      bootId: anotherBoot,
+      coldBoots: [{ cause: 'recovery' }, { bootId: started.output.bootId, cause: 'start' }],
+    },
+  });
+});
+
+test('it refuses an attach that may not wake a stopped imp, and boots nothing', async () => {
+  const ctx = await setupTest();
+
+  ctx.guest.exec = async (run) => {
+    await once(run.closed, 'abort');
+
+    return { code: 0 };
+  };
+
+  await ctx.createTestImage('ubuntu');
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
+  const exec = await ctx.execClient.openExec('dev', ['sh'], { tty: true, session: 'main' });
+  const started = await exec.started;
+
+  invariant(started.output.continuity === 'offsets');
+
+  await ctx.client.imps.stop({ name: 'dev' });
+
+  const attach = await ctx.execClient.openAttach('dev', 'main', { wake: false });
+
+  await expect(attach.started).rejects.toMatchObject({
+    code: 'INVALID_STATE',
+    data: { state: 'stopped', coldBoots: [{ bootId: started.output.bootId, cause: 'start' }] },
+  });
+
+  expect(ctx.fake.boots).toHaveLength(1);
 });

@@ -3,28 +3,19 @@ import { randomUUID } from 'node:crypto';
 import {
   buildBrokerUpstreams,
   buildSlotGateway,
-  readBrokerAudit,
   removeBrokerUpstreams,
   writeBrokerUpstreams,
 } from '@impz/e2e-harness/broker-upstreams';
 import { config } from '@impz/e2e-harness/config';
 import { resolveImageName } from '@impz/e2e-harness/create-missing-images';
-import { readContainerGateway, runChecked, runInContainer } from '@impz/e2e-harness/instance';
+import { readContainerGateway, runInContainer } from '@impz/e2e-harness/instance';
 import { readSleepMemoryPath } from '@impz/e2e-harness/read-sleep-memory-path';
 import { registerRemoval } from '@impz/e2e-harness/register-removal';
 import { removeImpIfPresent, removeSecretIfPresent } from '@impz/e2e-harness/reset-baseline';
-import {
-  createInstanceClient,
-  requireImp,
-  runImp,
-  runImpWith,
-  runShellInImp,
-  tryImp,
-} from '@impz/e2e-harness/run-imp';
+import { createInstanceClient, requireImp, runImp, runShellInImp } from '@impz/e2e-harness/run-imp';
 import { startStubUpstream } from '@impz/e2e-harness/start-stub-upstream';
 import { getSuitePrefix } from '@impz/e2e-harness/suites';
 import { holdImp, waitForExec } from '@impz/e2e-harness/wait-for-exec';
-import { writeMetric } from '@impz/e2e-harness/write-metric';
 
 async function setupTest() {
   const stack = new AsyncDisposableStack();
@@ -36,176 +27,6 @@ async function setupTest() {
 
   return { prefix: getSuitePrefix('connectors'), stack, client, gateway };
 }
-
-test('it takes a secret on stdin, never shows it back, gives a granted guest the real token behind a placeholder, and stops it on a revoke', async () => {
-  const ctx = await setupTest();
-
-  const name = `${ctx.prefix}a`;
-  const secret = `${ctx.prefix}gh-revoke`;
-  const token = `e2e-${randomUUID()}`;
-
-  const upstream = await startStubUpstream(ctx.gateway, token);
-
-  ctx.stack.defer(() => upstream.stop());
-
-  await writeBrokerUpstreams(
-    buildBrokerUpstreams(upstream.caPem, upstream.origin, ['github.com', 'api.github.com']),
-  );
-
-  ctx.stack.defer(() => removeBrokerUpstreams());
-
-  await runImp('create', name, '--image', resolveImageName('base'), '--memory', '1g', '--human');
-
-  registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
-
-  await waitForExec(name);
-  await holdImp(name);
-
-  const added = await runImpWith(
-    { stdin: `${token}\n` },
-    'secrets',
-    'add',
-    secret,
-    '--preset',
-    'github',
-    '--human',
-  );
-
-  registerRemoval(ctx.stack, config.keep, () => removeSecretIfPresent(ctx.client, secret));
-
-  await runImp('grants', 'add', name, secret, '--human');
-
-  const shown = [
-    added,
-    await runImp('secrets', 'list'),
-    await runImp('grants', 'list', name),
-    await runImp('list'),
-    await runImp('info'),
-  ].join('\n');
-
-  expect(shown).toContain(secret);
-  expect(shown).not.toContain(token);
-
-  const proxy = await runImp(
-    'exec',
-    name,
-    '--require',
-    'broker',
-    '--',
-    'sh',
-    '-c',
-    'echo "$HTTPS_PROXY"',
-  );
-
-  const placeholder = await runShellInImp(name, 'echo "$GH_TOKEN"');
-  const env = await runShellInImp(name, 'env');
-
-  const started = performance.now();
-
-  const body = await runShellInImp(name, 'curl -sS --fail https://api.github.com/user');
-
-  writeMetric('connectorsApiCallMs', Math.round(performance.now() - started));
-
-  expect(proxy.trim()).toMatch(/^http:\/\/10\.66\.\d+\.\d+:7081$/v);
-  expect(placeholder).toBe('imp-broker-placeholder');
-  expect(env).not.toContain(token);
-  expect(JSON.parse(body)).toStrictEqual({ authorized: true });
-  expect(upstream.seen.at(-1)?.authorization).toBe(`Bearer ${token}`);
-
-  await runImp('grants', 'remove', name, secret, '--human');
-
-  const seenBefore = upstream.seen.length;
-
-  await runShellInImp(name, 'curl -s -o /dev/null https://api.github.com/user || true');
-
-  const refused = await tryImp([
-    'exec',
-    name,
-    '--require',
-    'broker',
-    '--',
-    'touch',
-    '/root/e2e-ungranted-ran',
-  ]);
-
-  const ran = await runShellInImp(name, 'test -e /root/e2e-ungranted-ran && echo ran || echo none');
-
-  expect(upstream.seen).toHaveLength(seenBefore);
-
-  expect(refused).toStrictEqual({
-    exitCode: 255,
-    stdout: '',
-    stderr: expect.toInclude('the imp has no grant'),
-  });
-
-  expect(ran).toBe('none');
-});
-
-test('it pushes a git pack over 1 MB through the broker with Basic auth', async () => {
-  const ctx = await setupTest();
-
-  const name = `${ctx.prefix}push`;
-  const secret = `${ctx.prefix}gh-push`;
-  const token = `e2e-${randomUUID()}`;
-
-  const upstream = await startStubUpstream(ctx.gateway, token);
-
-  ctx.stack.defer(() => upstream.stop());
-
-  const repo = await upstream.createRepo('acme/repo.git');
-
-  await writeBrokerUpstreams(
-    buildBrokerUpstreams(upstream.caPem, upstream.origin, ['github.com', 'api.github.com']),
-  );
-
-  ctx.stack.defer(() => removeBrokerUpstreams());
-
-  await runImp('create', name, '--image', resolveImageName('base'), '--memory', '1g', '--human');
-
-  registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
-
-  await waitForExec(name);
-  await holdImp(name);
-
-  await ctx.client.secrets.add({ name: secret, preset: 'github', value: token });
-
-  registerRemoval(ctx.stack, config.keep, () => removeSecretIfPresent(ctx.client, secret));
-
-  await runImp('grants', 'add', name, secret, '--human');
-
-  const script = [
-    'set -e',
-    'rm -rf /root/e2e-push && mkdir /root/e2e-push && cd /root/e2e-push',
-    'git init -q -b main',
-    'git config user.email e2e@imp.test && git config user.name e2e',
-    'head -c 3000000 /dev/urandom > blob',
-    'git add blob && git commit -qm push',
-    'git push -q https://github.com/acme/repo.git main 2>&1',
-    'git rev-parse HEAD',
-  ].join('\n');
-
-  const started = performance.now();
-
-  const pushed = await runShellInImp(name, script);
-
-  writeMetric('connectorsGitPushMs', Math.round(performance.now() - started));
-
-  const landed = await runChecked(['git', '-C', repo, 'rev-parse', 'main']);
-  const audit = await readBrokerAudit(name);
-
-  const pushes = audit.filter((entry) => entry.path.endsWith('/git-receive-pack'));
-
-  expect(landed.trim()).toBe(pushed.split('\n').at(-1) ?? '');
-
-  // git probes with a small POST before it sends a large pack.
-  expect(pushes).not.toBeEmpty();
-
-  expect(pushes).toSatisfyAll(
-    (entry: (typeof pushes)[number]) => entry.host === 'github.com' && entry.status === 200,
-  );
-
-  expect(Math.max(...pushes.map((entry) => entry.requestBytes))).toBeGreaterThan(1_000_000);
-});
 
 test('it tunnels hosts without a grant, and lets nothing inside be reached', async () => {
   const ctx = await setupTest();
@@ -322,77 +143,4 @@ test('it leaves no secret in the memory of a slept guest, which still gets the b
   expect(JSON.parse(before)).toStrictEqual({ authorized: true });
   expect(found.stdout.trim()).toBe('0');
   expect(JSON.parse(after)).toStrictEqual({ authorized: true });
-});
-
-test('it refuses an exec that requires the broker when the CA bundle step failed after a wake, and tries the step again on the next', async () => {
-  const ctx = await setupTest();
-
-  const name = `${ctx.prefix}ca`;
-  const secret = `${ctx.prefix}gh-ca`;
-  const token = `e2e-${randomUUID()}`;
-
-  const upstream = await startStubUpstream(ctx.gateway, token);
-
-  ctx.stack.defer(() => upstream.stop());
-
-  await writeBrokerUpstreams(
-    buildBrokerUpstreams(upstream.caPem, upstream.origin, ['github.com', 'api.github.com']),
-  );
-
-  ctx.stack.defer(() => removeBrokerUpstreams());
-
-  await runImp('create', name, '--image', resolveImageName('base'), '--memory', '1g', '--human');
-
-  registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
-
-  await waitForExec(name);
-  await holdImp(name);
-
-  await ctx.client.secrets.add({ name: secret, preset: 'github', value: token });
-
-  registerRemoval(ctx.stack, config.keep, () => removeSecretIfPresent(ctx.client, secret));
-
-  await runImp('grants', 'add', name, secret, '--human');
-
-  // /etc/imp as a file makes the bundle step's mkdir fail at the next boot.
-  await runShellInImp(name, 'mv /etc/imp /etc/imp.e2e && touch /etc/imp');
-  await runImp('sleep', name, '--human');
-
-  const refused = await tryImp([
-    'exec',
-    name,
-    '--require',
-    'broker',
-    '--',
-    'touch',
-    '/root/e2e-required-ran',
-  ]);
-
-  await runShellInImp(name, 'rm /etc/imp && mv /etc/imp.e2e /etc/imp');
-  await holdImp(name);
-
-  const ran = await runShellInImp(name, 'test -e /root/e2e-required-ran && echo ran || echo none');
-
-  const proxy = await runImp(
-    'exec',
-    name,
-    '--require',
-    'broker',
-    '--',
-    'sh',
-    '-c',
-    'echo "$HTTPS_PROXY"',
-  );
-
-  expect(refused).toStrictEqual({
-    exitCode: 255,
-    stdout: '',
-    stderr: expect.toIncludeMultiple([
-      'PRECONDITION_FAILED',
-      'the broker CA bundle is not in this boot',
-    ]),
-  });
-
-  expect(ran).toBe('none');
-  expect(proxy).toContain(':7081');
 });

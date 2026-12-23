@@ -84,6 +84,8 @@ export function createSessionLogState(deps: SessionLogStateDeps) {
   const listLive = (impId: string) =>
     [...getContext().live.values()].filter((entry) => entry.impId === impId);
 
+  const listEveryLive = () => [...getContext().live.values()];
+
   const listUnsaved = (impId: string) =>
     [...getContext().unsaved.values()].filter((entry) => entry.impId === impId);
 
@@ -189,6 +191,7 @@ export function createSessionLogState(deps: SessionLogStateDeps) {
     buildOptions,
     readLive,
     listLive,
+    listEveryLive,
     listUnsaved,
     printError,
     setLive,
@@ -200,7 +203,7 @@ export function createSessionLogState(deps: SessionLogStateDeps) {
   };
 }
 
-function printError(imp: SessionLogImp, error: unknown): void {
+function printError(imp: Pick<SessionLogImp, 'id'>, error: unknown): void {
   getImpdLogger('session').warning('session logs of imp {id}: {error}', {
     id: imp.id,
     error: getErrorMessage(error),

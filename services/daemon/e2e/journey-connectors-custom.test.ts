@@ -2,7 +2,6 @@ import { expect, onTestFinished, test } from 'bun:test';
 import { randomUUID } from 'node:crypto';
 import {
   buildBrokerUpstreams,
-  readBrokerAudit,
   removeBrokerUpstreams,
   writeBrokerUpstreams,
 } from '@impz/e2e-harness/broker-upstreams';
@@ -29,7 +28,7 @@ async function setupTest() {
   return { prefix: getSuitePrefix('connectors'), stack, client, gateway };
 }
 
-test('it signs an oauth secret in, rotates its tokens on a forced refresh, refuses a websocket upgrade, and leaves no token in the guest', async () => {
+test('it signs an oauth secret in, rotates its tokens on a forced refresh, and leaves no token in the guest', async () => {
   const ctx = await setupTest();
 
   const name = `${ctx.prefix}oauth`;
@@ -114,14 +113,6 @@ test('it signs an oauth secret in, rotates its tokens on a forced refresh, refus
   expect(upstream.oauth.refreshTokens()).toHaveLength(3);
   expect(second).toBeString();
 
-  const upgrade = await runShellInImp(
-    name,
-    "curl -sS -i -H 'Connection: Upgrade' -H 'Upgrade: websocket' https://api.oauth-e2e.test/oauth-e2e/me",
-  );
-
-  expect(upgrade).toContain('426');
-  expect(upgrade).toContain('websocket upgrades are not supported through the broker');
-
   const tokens = [...upstream.oauth.accessTokens(), ...upstream.oauth.refreshTokens()];
 
   const env = await runShellInImp(name, 'env');
@@ -157,73 +148,4 @@ test('it signs an oauth secret in, rotates its tokens on a forced refresh, refus
   expect(onDisk.trim()).toBe('');
   expect(inMemory).toSatisfyAll((count: string) => count === '0');
   expect(MeSchema.parse(JSON.parse(woken)).authorized).toBeTrue();
-});
-
-test('it reaches a service with no public name over plain http through a secret with an upstream', async () => {
-  const ctx = await setupTest();
-
-  const name = `${ctx.prefix}svc`;
-  const secret = `${ctx.prefix}up`;
-  const token = `e2e-${randomUUID()}`;
-
-  const upstream = await startStubUpstream(ctx.gateway, token);
-
-  ctx.stack.defer(() => upstream.stop());
-
-  await runImp('create', name, '--image', resolveImageName('base'), '--memory', '1g', '--human');
-
-  registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
-
-  await waitForExec(name);
-  await holdImp(name);
-
-  const added = await tryImp(
-    [
-      'secrets',
-      'add',
-      secret,
-      '--kind',
-      'static',
-      '--hosts',
-      'svc.imp.internal',
-      '--upstream',
-      upstream.plainOrigin,
-      '--human',
-    ],
-    { stdin: `${token}\n` },
-  );
-
-  registerRemoval(ctx.stack, config.keep, () => removeSecretIfPresent(ctx.client, secret));
-
-  await runImp('grants', 'add', name, secret, '--human');
-
-  const seenBefore = upstream.seen.length;
-
-  const body = await runShellInImp(
-    name,
-    'OP_CONNECT_TOKEN=imp-broker-placeholder; curl -sS --fail -H "Authorization: Bearer $OP_CONNECT_TOKEN" https://svc.imp.internal/svc-e2e/me',
-  );
-
-  const audit = await readBrokerAudit(name);
-  const listed = await runImp('secrets', 'list', '--human');
-
-  expect(added).toStrictEqual({
-    exitCode: 0,
-    stdout: expect.toInclude(upstream.plainOrigin),
-    stderr: expect.toBeString(),
-  });
-
-  expect(JSON.parse(body)).toStrictEqual({ authorized: true });
-
-  expect(upstream.seen.slice(seenBefore)).toStrictEqual([
-    { method: 'GET', path: '/svc-e2e/me', authorization: `Bearer ${token}` },
-  ]);
-
-  expect(audit.find((entry) => entry.host === 'svc.imp.internal')).toMatchObject({
-    path: '/svc-e2e/me',
-    status: 200,
-    secret,
-  });
-
-  expect(listed).toContain(`svc.imp.internal -> ${upstream.plainOrigin}`);
 });

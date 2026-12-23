@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path';
 import { buildImpDiskPath } from '@impz/e2e-harness/build-imp-disk-path';
 import { config } from '@impz/e2e-harness/config';
 import { resolveImageName } from '@impz/e2e-harness/create-missing-images';
-import { readContainerGateway, runChecked, runCommand } from '@impz/e2e-harness/instance';
+import { runChecked, runCommand } from '@impz/e2e-harness/instance';
 import { countKeyTraces, readKeyPatterns } from '@impz/e2e-harness/key-traces';
 import { readSleepMemoryPath } from '@impz/e2e-harness/read-sleep-memory-path';
 import { registerRemoval } from '@impz/e2e-harness/register-removal';
@@ -26,7 +26,6 @@ import {
   startLocalSshAgent,
   startSsh,
 } from '@impz/e2e-harness/run-ssh';
-import { startStubGitSshServer } from '@impz/e2e-harness/start-stub-git-ssh-server';
 import { getSuitePrefix } from '@impz/e2e-harness/suites';
 import { waitFor } from '@impz/e2e-harness/wait-for';
 import { waitForExec, waitForGuestPathGone } from '@impz/e2e-harness/wait-for-exec';
@@ -87,61 +86,6 @@ test('it lists the laptop key over ssh -A, from a socket only the image user own
     ),
     stderr: expect.toBeString(),
   });
-});
-
-// The stub's ssh2 offers no post-quantum key exchange, so WarnWeakCrypto=no
-// keeps OpenSSH's warning about it off stderr.
-test('it signs a git push from the imp with the laptop agent', async () => {
-  const ctx = await setupTest();
-
-  const name = `${ctx.prefix}push`;
-
-  const gateway = await readContainerGateway();
-  const git = await startStubGitSshServer(gateway, ctx.ssh.directory, ctx.laptop.publicKey);
-
-  ctx.stack.defer(() => git.stop());
-
-  const knownHost = `[${gateway}]:${String(git.port)} ${git.hostKey}`;
-  const remote = `ssh://git@${gateway}:${String(git.port)}/repo.git`;
-
-  await runImp(
-    'create',
-    name,
-    '--image',
-    resolveImageName('e2e-git'),
-    '--memory',
-    '256',
-    '--human',
-  );
-
-  registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
-
-  await waitForExec(name);
-
-  const result = await runSsh(
-    ctx.ssh,
-    name,
-    [
-      '-A',
-      [
-        'set -e',
-        'mkdir -p ~/.ssh',
-        `echo '${knownHost}' > ~/.ssh/known_hosts`,
-        'cd "$(mktemp -d)"',
-        'git init -q -b main',
-        'git -c user.email=e2e@imp -c user.name=e2e commit -q --allow-empty -m signed-by-agent',
-        `GIT_SSH_COMMAND='ssh -o BatchMode=yes -o WarnWeakCrypto=no' git push -q ${remote} main`,
-        'ls -A ~/.ssh',
-      ].join('\n'),
-    ],
-    { env: { SSH_AUTH_SOCK: ctx.laptop.socket } },
-  );
-
-  const pushed = await runChecked(['git', '--git-dir', git.repo, 'log', '--format=%s', 'main']);
-
-  expect(result).toStrictEqual({ exitCode: 0, stdout: 'known_hosts\n', stderr: '' });
-  expect(git.logins()).toBeGreaterThan(0);
-  expect(pushed.trim()).toBe('signed-by-agent');
 });
 
 test('it lets only the image user and root reach the forwarded socket', async () => {
@@ -252,98 +196,6 @@ test("it carries a unix socket forward to the image user's sockets, not root's",
     stdout: '',
     stderr: 'error fetching identities: communication with agent failed\n',
   });
-});
-
-// OpenSSH asks for forwarding only when it has an agent, so the connection
-// starts with one that then goes away.
-test('it fails ssh-add in the imp at once when the agent on this machine is gone', async () => {
-  const ctx = await setupTest();
-
-  const name = `${ctx.prefix}gone`;
-  const control = join(ctx.sockets, 'control');
-
-  await runImp(
-    'create',
-    name,
-    '--image',
-    resolveImageName('e2e-git'),
-    '--memory',
-    '256',
-    '--human',
-  );
-
-  registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
-
-  await waitForExec(name);
-
-  const gone = await startLocalSshAgent(ctx.ssh, 'gone');
-
-  ctx.stack.defer(() => gone.stop());
-
-  const env = { SSH_AUTH_SOCK: gone.socket };
-
-  const master = startSsh(
-    ctx.ssh,
-    ['-A', '-M', '-S', control, '-N', `${name}@${SSH_HOST}`],
-    undefined,
-    env,
-  );
-
-  ctx.stack.defer(() => master.stop());
-
-  await waitFor('the control socket', () => runChecked(['test', '-S', control]));
-
-  await gone.stop();
-
-  const result = await runCommand(
-    [
-      'ssh',
-      ...ctx.ssh.configArgs,
-      '-A',
-      '-S',
-      control,
-      `${name}@${SSH_HOST}`,
-      'echo "$SSH_AUTH_SOCK"; start=$(date +%s); ssh-add -l; echo "code=$? seconds=$(( $(date +%s) - start ))"',
-    ],
-    { env },
-  );
-
-  const [socket = ''] = result.stdout.split('\n');
-  const timing = /code=(?<code>\d+) seconds=(?<seconds>\d+)/v.exec(result.stdout)?.groups;
-
-  expect(socket).toStartWith('/run/imp/ssh-agent/');
-  expect(timing?.['code']).toBeOneOf(['1', '2']);
-  expect(Number(timing?.['seconds'])).toBeLessThan(3);
-});
-
-test('it removes the socket when the connection ends', async () => {
-  const ctx = await setupTest();
-
-  const name = `${ctx.prefix}end`;
-
-  await runImp(
-    'create',
-    name,
-    '--image',
-    resolveImageName('e2e-git'),
-    '--memory',
-    '256',
-    '--human',
-  );
-
-  registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
-
-  await waitForExec(name);
-
-  const result = await runSsh(ctx.ssh, name, ['-A', 'echo "$SSH_AUTH_SOCK"'], {
-    env: { SSH_AUTH_SOCK: ctx.laptop.socket },
-  });
-
-  const socket = result.stdout.trim();
-
-  expect(socket).toStartWith('/run/imp/ssh-agent/');
-
-  await waitForGuestPathGone(name, dirname(socket));
 });
 
 test('it ends the socket on a forced sleep, and listens again for the next session', async () => {

@@ -1,4 +1,5 @@
 import { expect, onTestFinished, test } from 'bun:test';
+import { once } from 'node:events';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 import { faker } from '@faker-js/faker';
@@ -25,6 +26,7 @@ import {
   createImage,
 } from '@impz/daemon/test-utils';
 import { buildTestVmPaths } from '@impz/daemon/test-utils/vm/build-test-vm-paths';
+import type { TestExecHandler } from '@impz/testing';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { startStubAgent } from '@impz/testing/stand-in/vm/start-stub-agent';
@@ -45,11 +47,17 @@ import type { ExecIo } from './create-exec-io';
 async function setupTest() {
   const stack = new AsyncDisposableStack();
 
+  // a test sets what the program in each session does
+  const guest: { exec: TestExecHandler } = { exec: () => ({ code: 0 }) };
+
   onTestFinished(() => stack.disposeAsync());
 
   const rootToken = faker.string.alphanumeric(32);
 
-  const harness = await startTestImpd(stack, { rootToken });
+  const harness = await startTestImpd(stack, {
+    rootToken,
+    guest: { exec: (run) => guest.exec(run) },
+  });
 
   const port = harness.config.apiPort;
   const url = harness.url;
@@ -74,11 +82,15 @@ async function setupTest() {
 
   return {
     stack,
+    guest,
     rootToken,
     dataDir: harness.dataDir,
     db: harness.db,
     impd: harness.impd,
     fake: harness.fake,
+    config: harness.config,
+    advance: harness.advance,
+    createTestImage: harness.createTestImage,
     client: createImpClient({ url, token: rootToken }),
     url,
     port,
@@ -2026,4 +2038,220 @@ test('#createExecIO gives up on attaching again once the clock of the command io
       'impz: detached, the connection was lost: session main (impz sessions attach box main)',
     ],
   });
+});
+
+test('it leaves the session running, detached and 80 by 24, when the detach key ends the terminal', async () => {
+  const ctx = await setupTest();
+
+  ctx.guest.exec = async (run) => {
+    await once(run.closed, 'abort');
+
+    return { code: 0 };
+  };
+
+  await ctx.createTestImage('ubuntu');
+
+  await createReadyImp(ctx.client, { name: 'box' });
+
+  const terminal = buildStubTerminal();
+
+  terminal.stdin.write('\u001D');
+
+  const code = await runExec(
+    {
+      host: null,
+      name: 'box',
+      argv: ['sh'],
+      tty: true,
+      session: { name: 'main', attachOnly: false, detachKey: 0x1d },
+    },
+    { ...ctx.io, stdin: terminal.stdin },
+  );
+
+  const listed = await waitFor(async () => {
+    const sessions = await ctx.client.sessions.list({ name: 'box' });
+
+    expect(sessions.map((session) => session.attached)).toStrictEqual([false]);
+
+    return sessions;
+  });
+
+  expect(code).toBe(0);
+
+  expect(ctx.errors).toStrictEqual([
+    'impz: detached from session main (impz sessions attach box main)',
+  ]);
+
+  expect(listed).toStrictEqual([
+    {
+      name: 'main',
+      pid: expect.toBePositive(),
+      argv: ['sh'],
+      state: 'running',
+      attached: false,
+      cols: 80,
+      rows: 24,
+      startedAt: expect.toBeDate(),
+      continuity: 'offsets',
+      executionGeneration: expect.toBeString(),
+      bootId: expect.toBeString(),
+      end: 0,
+      endObservedAt: expect.toBeDate(),
+    },
+  ]);
+});
+
+test('it lets the imp sleep when idle once the terminal has detached from a running session', async () => {
+  const ctx = await setupTest();
+
+  ctx.guest.exec = async (run) => {
+    await once(run.closed, 'abort');
+
+    return { code: 0 };
+  };
+
+  await ctx.createTestImage('ubuntu');
+
+  await createReadyImp(ctx.client, { name: 'box' });
+
+  const terminal = buildStubTerminal();
+
+  terminal.stdin.write('\u001D');
+
+  await runExec(
+    {
+      host: null,
+      name: 'box',
+      argv: ['sh'],
+      tty: true,
+      session: { name: 'main', attachOnly: false, detachKey: 0x1d },
+    },
+    { ...ctx.io, stdin: terminal.stdin },
+  );
+
+  // the detach reaches impd after the CLI has ended, and counts as activity when it does
+  const imp = await waitFor(async () => {
+    ctx.advance(ctx.config.idleTimeoutS * 1000);
+
+    await ctx.impd.idle.runCheck();
+
+    const found = await ctx.client.imps.get({ name: 'box' });
+
+    expect(found.state).toBe('sleeping');
+
+    return found;
+  });
+
+  expect(imp.sessions).toBe(1);
+});
+
+test('it wakes a sleeping imp to attach, and shows the output the session had', async () => {
+  const ctx = await setupTest();
+
+  ctx.guest.exec = async (run) => {
+    run.stdout.write('ripe plums: 42');
+
+    await once(run.closed, 'abort');
+
+    return { code: 0 };
+  };
+
+  await ctx.createTestImage('ubuntu');
+
+  await createReadyImp(ctx.client, { name: 'box' });
+
+  const main = await ctx.client.openExec('box', ['sh'], { tty: true, session: 'main' });
+
+  await main.started;
+
+  main.close();
+
+  await ctx.client.imps.sleep({ name: 'box' });
+
+  const terminal = buildStubTerminal();
+
+  const attaching = runExec(
+    {
+      host: null,
+      name: 'box',
+      argv: [],
+      tty: true,
+      session: { name: 'main', attachOnly: true, detachKey: 0x1d },
+    },
+    { ...ctx.io, stdin: terminal.stdin },
+  );
+
+  await waitFor(() => {
+    expect(ctx.output).toStrictEqual(['1:\u001B[H\u001B[2J', '1:ripe plums: 42']);
+  });
+
+  terminal.stdin.write('\u001D');
+
+  const code = await attaching;
+
+  expect(code).toBe(0);
+  expect(ctx.fake.wakes).toHaveLength(1);
+});
+
+test('it attaches again after the imp sleeps, and sends later keys to the same process', async () => {
+  const ctx = await setupTest();
+
+  ctx.guest.exec = async (run) => {
+    await run.stdin.pipeTo(
+      new WritableStream({
+        write: (bytes) => {
+          run.stdout.write(`heard ${new TextDecoder().decode(bytes)}`);
+        },
+      }),
+    );
+
+    return { code: 0 };
+  };
+
+  await ctx.createTestImage('ubuntu');
+
+  await createReadyImp(ctx.client, { name: 'box' });
+
+  const terminal = buildStubTerminal();
+
+  const running = runExec(
+    {
+      host: null,
+      name: 'box',
+      argv: ['sh'],
+      tty: true,
+      session: { name: 'main', attachOnly: false, detachKey: 0x1d },
+    },
+    { ...ctx.io, stdin: terminal.stdin, wait: () => Promise.resolve() },
+  );
+
+  terminal.stdin.write('plum');
+
+  await waitFor(() => {
+    expect(ctx.output.join('')).toInclude('heard plum');
+  });
+
+  const before = await ctx.client.sessions.list({ name: 'box' });
+
+  await ctx.client.imps.sleep({ name: 'box' });
+
+  await waitFor(() => {
+    expect(ctx.output.join('')).toInclude('attached again to session main');
+  });
+
+  terminal.stdin.write('quince');
+
+  await waitFor(() => {
+    expect(ctx.output.join('')).toInclude('heard quince');
+  });
+
+  const after = await ctx.client.sessions.list({ name: 'box' });
+
+  terminal.stdin.write('\u001D');
+
+  const code = await running;
+
+  expect(code).toBe(0);
+  expect(ctx.output.join('')).toInclude('lost the connection to session main; attaching again');
+  expect(after.map((session) => session.pid)).toStrictEqual(before.map((session) => session.pid));
 });

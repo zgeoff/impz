@@ -1,4 +1,5 @@
 import { defineCommand, defineGroup } from '../cli/define-command';
+import { RefusedError } from '../cli/refused-error';
 import { runAction } from '../cli/run-action';
 import { UsageError } from '../cli/usage-error';
 import { formatImps } from '../output/format-imps';
@@ -58,7 +59,10 @@ const restoreCommand = defineCommand({
     all: { type: 'boolean', description: 'every imp in the backup' },
     at: { type: 'string', description: 'the newest backup at or before this time, in UTC' },
     as: { type: 'string', description: 'the restored imp’s name, when not its own' },
-    merge: { type: 'boolean', description: 'with --all: add to a host that has imps already' },
+    merge: {
+      type: 'boolean',
+      description: 'with --all: keep the imps this host has, and add the others',
+    },
   },
   run: (ctx) =>
     runAction(ctx.extensions.impz, async (client) => {
@@ -116,6 +120,28 @@ const restoreCommand = defineCommand({
       }
 
       ctx.extensions.impz.print(result, (restored) => formatImps(restored.imps));
+
+      const failed = result.failed ?? [];
+
+      for (const left of failed) {
+        ctx.extensions.impz.io.printError(`impz: ${left.imp}: not restored: ${left.reason}`);
+      }
+
+      if (result.backup !== undefined) {
+        const skipped = result.skipped ?? [];
+        const names = skipped.length > 0 ? ` (${skipped.join(', ')})` : '';
+
+        ctx.extensions.impz.io.printError(
+          `impz: backup of ${result.backup.time.toISOString()}: ${String(result.imps.length)} restored, ${String(skipped.length)} here already and left as they are${names}, ${String(failed.length)} not restored`,
+        );
+      }
+
+      if (failed.length > 0) {
+        throw new RefusedError(
+          'RESTORE_INCOMPLETE',
+          'some imps were not restored; fix the causes above, then run it again',
+        );
+      }
     }),
 });
 

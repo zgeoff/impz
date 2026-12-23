@@ -33,6 +33,7 @@ export interface SessionService {
     logs: Readonly<SessionLogTarget>,
     guard?: LiveGuard,
   ) => Promise<number>;
+  readonly stopSessionLogs: () => Promise<void>;
 }
 
 interface SessionServiceParts {
@@ -93,6 +94,7 @@ export function createSessionService(parts: SessionServiceParts): SessionService
 
       return context.sessionLogs.removeLogs(imp, logs);
     },
+    stopSessionLogs: context.sessionLogs.stop,
 
     listSessions: async (target) => {
       const imp = await parts.lock.findImp(target);

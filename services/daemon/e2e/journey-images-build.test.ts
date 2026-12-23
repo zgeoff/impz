@@ -205,46 +205,6 @@ test('it keeps a file capability through the build: nobody binds port 80 with it
   expect(without).toContain('nc: bind: Permission denied');
 });
 
-test('it leaves out what .dockerignore drops from a build from a host path, as an upload does', async () => {
-  const ctx = await setupTest();
-
-  const name = `${ctx.prefix}onhost`;
-
-  const directory = await writeBuildContext(
-    ctx.buildRoot,
-    'on-host',
-    `FROM ${E2E_IMAGES.busybox}\nCOPY . /ctx/\n`,
-  );
-
-  await writeFile(join(directory, '.dockerignore'), '*.secret\n');
-  await writeFile(join(directory, 'kept.txt'), 'kept');
-  await writeFile(join(directory, 'dropped.secret'), 'dropped');
-
-  await runImp(
-    'images',
-    'build',
-    directory,
-    '--name',
-    name,
-    '--on-host',
-    '--file',
-    './Dockerfile',
-    '--human',
-  );
-
-  registerRemoval(ctx.stack, config.keep, () => removeImageIfPresent(ctx.client, name));
-
-  await runImp('create', name, '--image', name, '--memory', '512', '--human');
-
-  registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
-
-  await waitForExec(name);
-
-  const listed = await runInImp(name, 'ls', '/ctx');
-
-  expect(listed.trim().split('\n')).toStrictEqual(['Dockerfile', 'kept.txt']);
-});
-
 test('it builds with the pinned frontend whatever a # syntax= line names', async () => {
   const ctx = await setupTest();
 

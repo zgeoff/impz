@@ -10331,6 +10331,51 @@
               "additionalProperties": false
             }
           },
+          "skipped": {
+            "readOnly": true,
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "failed": {
+            "readOnly": true,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "imp": {
+                  "type": "string"
+                },
+                "reason": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "imp",
+                "reason"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "backup": {
+            "readOnly": true,
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "time": {
+                "type": "string",
+                "format": "date-time"
+              }
+            },
+            "required": [
+              "id",
+              "time"
+            ],
+            "additionalProperties": false
+          },
           "database": {
             "readOnly": true,
             "type": "object",

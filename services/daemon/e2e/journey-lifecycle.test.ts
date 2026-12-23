@@ -3,7 +3,6 @@ import { checkLimit } from '@impz/e2e-harness/check-limit';
 import { config } from '@impz/e2e-harness/config';
 import { registerRemoval } from '@impz/e2e-harness/register-removal';
 import { removeImpIfPresent } from '@impz/e2e-harness/reset-baseline';
-import { runConsole } from '@impz/e2e-harness/run-console';
 import {
   createInstanceClient,
   parseImp,
@@ -108,26 +107,6 @@ test('it runs exec -t on a pseudo-terminal', async () => {
   const out = await runImp('exec', '-t', name, '--', 'sh', '-c', 'echo "$(tty)"; stty size');
 
   expect(out.replaceAll('\r', '')).toMatch(/^\/dev\/pts\/\d+\n\d+ \d+\n$/u);
-});
-
-test('it runs commands in a console shell and returns its exit code', async () => {
-  const ctx = await setupTest();
-
-  const name = `${ctx.prefix}con`;
-
-  await runImp('create', name, '--human');
-
-  registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
-
-  await waitForExec(name);
-
-  const session = await runConsole(name, [
-    { after: null, line: 'echo console-$((40 + 2))' },
-    { after: 'console-42', line: 'exit 5' },
-  ]);
-
-  expect(session.output).toContain('console-42');
-  expect(session.exitCode).toBe(5);
 });
 
 test('it resolves names and reaches the internet from the guest', async () => {

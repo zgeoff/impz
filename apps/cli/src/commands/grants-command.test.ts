@@ -3,15 +3,14 @@ import { faker } from '@faker-js/faker';
 import { createImpClient } from '@impz/client';
 import {
   buildImagePaths,
-  buildMockGithubAppKey,
   buildMockNewImage,
   createImage,
-  createStubGithubAppEndpoint,
   startStubImpdRelease,
 } from '@impz/daemon/test-utils';
 import { network } from '@impz/shared/test-utils/network';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
+import { createFakeGitHub } from '@zgeoff/testing/github';
 import { runCLIInProcess } from '../test-utils/run-cli-in-process';
 
 async function setupTest() {
@@ -23,6 +22,10 @@ async function setupTest() {
 
   const harness = await startTestImpd(stack, { rootToken });
 
+  const github = createFakeGitHub();
+
+  network.use(...github.handlers);
+
   const sendRequest = (request: Request) => harness.impd.api.app.handle(request);
 
   return {
@@ -33,6 +36,7 @@ async function setupTest() {
     rootToken,
     client: createImpClient({ url: 'http://impd.test', token: rootToken, fetch: sendRequest }),
     url: harness.url,
+    github,
   };
 }
 
@@ -230,15 +234,12 @@ test('it grants a github-app secret for the repos given, and shows them in the g
 
   await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'ghp_value' });
 
-  const app = createStubGithubAppEndpoint();
-
-  network.use(...app.handlers);
-  app.issue('ghs_fake', () => Date.now() + 3_600_000);
+  const app = ctx.github.apps.seed({ clientID: 'Iv1.fakeclient' });
 
   await ctx.client.secrets.add({
     name: 'app',
     kind: 'github-app',
-    value: buildMockGithubAppKey().privateKeyPem,
+    value: app.privateKey,
     githubApp: { clientId: 'Iv1.fakeclient' },
   });
 
@@ -283,15 +284,12 @@ test('it grants a github-app secret for every repo of an owner with --repos owne
 
   await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'ghp_value' });
 
-  const app = createStubGithubAppEndpoint();
-
-  network.use(...app.handlers);
-  app.issue('ghs_fake', () => Date.now() + 3_600_000);
+  const app = ctx.github.apps.seed({ clientID: 'Iv1.fakeclient' });
 
   await ctx.client.secrets.add({
     name: 'app',
     kind: 'github-app',
-    value: buildMockGithubAppKey().privateKeyPem,
+    value: app.privateKey,
     githubApp: { clientId: 'Iv1.fakeclient' },
   });
 
@@ -325,15 +323,12 @@ test('it lists each grant with its repos', async () => {
 
   await ctx.client.secrets.add({ name: 'npm', kind: 'npm', value: 'npm_value' });
 
-  const app = createStubGithubAppEndpoint();
-
-  network.use(...app.handlers);
-  app.issue('ghs_fake', () => Date.now() + 3_600_000);
+  const app = ctx.github.apps.seed({ clientID: 'Iv1.fakeclient' });
 
   await ctx.client.secrets.add({
     name: 'app',
     kind: 'github-app',
-    value: buildMockGithubAppKey().privateKeyPem,
+    value: app.privateKey,
     githubApp: { clientId: 'Iv1.fakeclient' },
   });
 
@@ -402,15 +397,12 @@ test('it refuses a github-app grant without --repos and says to pass it', async 
 
   await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'ghp_value' });
 
-  const app = createStubGithubAppEndpoint();
-
-  network.use(...app.handlers);
-  app.issue('ghs_fake', () => Date.now() + 3_600_000);
+  const app = ctx.github.apps.seed({ clientID: 'Iv1.fakeclient' });
 
   await ctx.client.secrets.add({
     name: 'app',
     kind: 'github-app',
-    value: buildMockGithubAppKey().privateKeyPem,
+    value: app.privateKey,
     githubApp: { clientId: 'Iv1.fakeclient' },
   });
 
@@ -452,15 +444,12 @@ test('it refuses --repos on a secret of another kind', async () => {
 
   await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'ghp_value' });
 
-  const app = createStubGithubAppEndpoint();
-
-  network.use(...app.handlers);
-  app.issue('ghs_fake', () => Date.now() + 3_600_000);
+  const app = ctx.github.apps.seed({ clientID: 'Iv1.fakeclient' });
 
   await ctx.client.secrets.add({
     name: 'app',
     kind: 'github-app',
-    value: buildMockGithubAppKey().privateKeyPem,
+    value: app.privateKey,
     githubApp: { clientId: 'Iv1.fakeclient' },
   });
 

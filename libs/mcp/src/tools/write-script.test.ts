@@ -72,6 +72,51 @@ test('it keeps the mode of a file that exists', async () => {
   expect(statSync(path).mode & 0o777).toBe(0o600);
 });
 
+test('it gives a new file the mode that the umask allows', async () => {
+  const ctx = setupTest();
+  const path = join(ctx.directoryPath, 'f');
+
+  const subprocess = Bun.spawn(['/bin/sh', '-c', `umask 027\n${WRITE_SCRIPT}`, 'sh', path], {
+    stdin: new TextEncoder().encode('new'),
+    stdout: 'pipe',
+    stderr: 'pipe',
+  });
+
+  onTestFinished(() => {
+    subprocess.kill();
+  });
+
+  const code = await subprocess.exited;
+
+  expect(code).toBe(0);
+  expect(statSync(path).mode & 0o777).toBe(0o640);
+});
+
+test('it writes through a symlink whose own path and target path hold spaces', async () => {
+  const ctx = setupTest();
+  const target = join(ctx.directoryPath, 'real file');
+  const link = join(ctx.directoryPath, 'a link');
+
+  writeFileSync(target, 'old');
+  symlinkSync(target, link);
+
+  const subprocess = Bun.spawn(['/bin/sh', '-c', WRITE_SCRIPT, 'sh', link], {
+    stdin: new TextEncoder().encode('new'),
+    stdout: 'pipe',
+    stderr: 'pipe',
+  });
+
+  onTestFinished(() => {
+    subprocess.kill();
+  });
+
+  const code = await subprocess.exited;
+
+  expect(code).toBe(0);
+  expect(lstatSync(link).isSymbolicLink()).toBeTrue();
+  expect(readFileSync(target, 'utf8')).toBe('new');
+});
+
 test('it writes through a symlink without replacing it', async () => {
   const ctx = setupTest();
   const target = join(ctx.directoryPath, 'real');

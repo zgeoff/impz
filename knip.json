@@ -3,7 +3,9 @@
   "ignoreDependencies": [
     "@stylistic/eslint-plugin",
     // the synced start-up stub in .claude/ imports it, outside every project pattern
-    "@zgeoff/agent-hooks"
+    "@zgeoff/agent-hooks",
+    // tsconfig.web.json names the types of the dashboard's own vite by path
+    "vite"
   ],
   // a POSIX tool the tests run through Bun's shell, and the shell linters that the runner and a
   // dev machine install, for lint:shell-extensionless

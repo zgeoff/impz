@@ -8,12 +8,9 @@ import (
 	"encoding/base64"
 	"encoding/binary"
 	"errors"
-	"fmt"
 	"io"
 	"log"
 	"net/http"
-	"os"
-	"strconv"
 	"strings"
 )
 
@@ -26,8 +23,6 @@ const (
 	opPing   = 0x9
 	opPong   = 0xa
 )
-
-const lastCloseFile = "/tmp/ws-last-close"
 
 func main() {
 	http.HandleFunc("/", serve)
@@ -78,57 +73,16 @@ func echo(rw *bufio.ReadWriter) error {
 			return err
 		}
 		switch op {
-		case opText:
-			if code, reason, ok := parseCloseRequest(string(payload)); ok {
-				return closeWith(rw, code, reason)
-			}
-			err = writeFrame(rw, opText, append([]byte("echo "), payload...))
-		case opBinary:
-			err = writeFrame(rw, opBinary, append([]byte("echo "), payload...))
+		case opText, opBinary:
+			err = writeFrame(rw, op, append([]byte("echo "), payload...))
 		case opPing:
 			err = writeFrame(rw, opPong, payload)
 		case opClose:
-			recordClose(payload)
 			return writeFrame(rw, opClose, payload)
 		}
 		if err != nil {
 			return err
 		}
-	}
-}
-
-func parseCloseRequest(message string) (uint16, string, bool) {
-	fields := strings.SplitN(message, " ", 3)
-	if len(fields) != 3 || fields[0] != "close" {
-		return 0, "", false
-	}
-	code, err := strconv.ParseUint(fields[1], 10, 16)
-	if err != nil {
-		return 0, "", false
-	}
-	return uint16(code), fields[2], true
-}
-
-func closeWith(rw *bufio.ReadWriter, code uint16, reason string) error {
-	payload := binary.BigEndian.AppendUint16(nil, code)
-	if err := writeFrame(rw, opClose, append(payload, reason...)); err != nil {
-		return err
-	}
-	for {
-		op, _, err := readFrame(rw.Reader)
-		if err != nil || op == opClose {
-			return err
-		}
-	}
-}
-
-func recordClose(payload []byte) {
-	text := "none"
-	if len(payload) >= 2 {
-		text = fmt.Sprintf("%d %s", binary.BigEndian.Uint16(payload), payload[2:])
-	}
-	if err := os.WriteFile(lastCloseFile, []byte(text+"\n"), 0o644); err != nil {
-		log.Printf("record close: %v", err)
 	}
 }
 
