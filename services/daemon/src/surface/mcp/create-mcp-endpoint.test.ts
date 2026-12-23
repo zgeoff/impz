@@ -1199,18 +1199,30 @@ test('it lifts the server’s idle timeout from a call through the wake proxy be
   const response = await call;
   const text = await response.text();
 
-  expect(lifted).toContainEqual({ session, seconds: 0 });
-  expect(response.headers.get('content-type')).toBe('text/event-stream');
+  const events = text
+    .split('\n')
+    .filter((line) => line.startsWith('data: '))
+    .map((line): unknown => JSON.parse(line.slice('data: '.length)));
 
-  expect(
-    text
-      .split('\n')
-      .filter((line) => line.startsWith('data: '))
-      .map((line): unknown => JSON.parse(line.slice('data: '.length))),
-  ).toMatchObject([
-    {
-      id: 1,
-      result: { isError: false, content: [{ type: 'text', text: '<output>waited\n</output>' }] },
-    },
-  ]);
+  expect({
+    lifted,
+    contentType: response.headers.get('content-type'),
+    events,
+  }).toStrictEqual({
+    lifted: [
+      { session: null, seconds: 0 },
+      { session, seconds: 0 },
+    ],
+    contentType: 'text/event-stream',
+    events: [
+      {
+        jsonrpc: '2.0',
+        id: 1,
+        result: {
+          isError: false,
+          content: [{ type: 'text', text: '<output>waited\n</output>' }],
+        },
+      },
+    ],
+  });
 });
