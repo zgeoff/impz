@@ -1895,9 +1895,10 @@ test('it holds a request to a service’s address until the service listens', as
   ctx.stack.defer(() => upstream.stop(true));
 
   const response = await answering;
-  const body = await response.text();
 
-  expect(body).toBe('ready');
+  const answer = { status: response.status, body: await response.text() };
+
+  expect(answer).toStrictEqual({ status: 200, body: 'ready' });
 });
 
 test('it answers a 503 with Retry-After when a service does not listen in time', async () => {
@@ -1934,4 +1935,57 @@ test('it answers a 503 with Retry-After when a service does not listen in time',
   }).toStrictEqual({ status: 503, retryAfter: '5' });
 
   expect(body).toInclude(`Service web of imp dev is not listening on port ${String(port)}`);
+});
+
+test('it sends nothing to a service’s old port when the service changed while the request waited', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const proxy = startWakeProxy({
+    config: ctx.config,
+    db: ctx.db,
+    imps: ctx.impd.imps,
+    peers: createForwardedPeers(Date.now),
+    ports: { proxy: 0, slot: () => 0 },
+  });
+
+  ctx.stack.defer(() => proxy.stop());
+
+  const ports = claimFreePorts(2);
+  const oldPort = ports.take();
+
+  const imp = await seedLoopbackImp({ db: ctx.db, imps: ctx.impd.imps }, { name: 'dev' });
+
+  await updateServicePort(ctx.db, imp.id, { service: 'web', port: oldPort });
+
+  const answering = fetch(`http://127.0.0.1:${String(proxy.port)}/`, {
+    method: 'POST',
+    body: 'for the old service',
+    headers: { host: 'web--dev.imp.localhost' },
+  });
+
+  await waitFor(() => {
+    expect(ctx.impd.imps.tracker.count(imp.id)).toBe(1);
+  });
+
+  await updateServicePort(ctx.db, imp.id, { service: 'web', port: ports.take() });
+
+  const seen: string[] = [];
+
+  const other = Bun.serve({
+    port: oldPort,
+    hostname: '127.0.0.1',
+    fetch: (request) => {
+      seen.push(request.method);
+
+      return new Response('another program');
+    },
+  });
+
+  ctx.stack.defer(() => other.stop(true));
+
+  const response = await answering;
+
+  expect({ status: response.status, seen }).toStrictEqual({ status: 503, seen: [] });
 });

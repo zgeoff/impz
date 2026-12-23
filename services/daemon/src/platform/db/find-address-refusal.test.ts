@@ -62,10 +62,15 @@ test.each<AddressCase & { readonly message: string }>([
 
   invariant(refusal);
 
-  expect(formatAddressRefusal(row.claim, refusal)).toBe(row.message);
+  expect(formatAddressRefusal(row.claim, refusal)).toStrictEqual(row.message);
 });
 
 test.each<AddressCase>([
+  {
+    title: 'an imp whose own name is an encoded international one',
+    claim: { project: null, name: 'xn--bcher-kva', servicePorts: { web: 3000 } },
+    present: [],
+  },
   {
     title: 'a service address of 63 characters',
     claim: { project: 'demo', name: 'shop', servicePorts: { ['w'.repeat(51)]: 3000 } },

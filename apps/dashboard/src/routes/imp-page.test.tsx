@@ -1,6 +1,6 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { mkdtemp, rm } from 'node:fs/promises';
-import { buildImpPaths } from '@impz/daemon/test-utils';
+import { buildImpPaths, buildTestVmPaths, startStubServiceAgent } from '@impz/daemon/test-utils';
 import { within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { waitFor } from '@zgeoff/testing';
@@ -15,6 +15,7 @@ async function setupTest() {
   const dashboardImpd = await startDashboardImpd(stack);
 
   return {
+    stack,
     harness: dashboardImpd.harness,
     client: dashboardImpd.harness.client,
     logIn: dashboardImpd.logIn,
@@ -335,4 +336,34 @@ test('it forks the imp in the project, not the imp that shares its name', async 
   await user.type(within(dialog).getByLabelText('New name'), 'pr-143');
   await user.click(within(dialog).getByRole('button', { name: 'Fork' }));
   await rendered.findByRole('heading', { name: 'shop/pr-143' });
+});
+
+test('it links the URL of each service that has a port', async () => {
+  const ctx = await setupTest();
+
+  await ctx.harness.createTestImage('base');
+
+  ctx.harness.fake.agent.version = '0.10.0';
+
+  const web = await ctx.client.imps.create({ name: 'web' });
+
+  await startStubServiceAgent(buildTestVmPaths(ctx.harness.dataDir, web.id).vsockSocket, {
+    knowsServices: true,
+    stack: ctx.stack,
+  });
+
+  await ctx.client.services.add({
+    name: 'web',
+    service: { name: 'api', argv: ['serve'] },
+    port: 3000,
+  });
+
+  await ctx.logIn();
+
+  const rendered = renderApp(`/imps/${web.id}`);
+
+  const link = await rendered.findByRole('link', { name: /api--web/u });
+  const urls = await ctx.client.imps.url({ name: 'web' });
+
+  expect(link).toHaveAttribute('href', urls.services?.[0]?.local);
 });

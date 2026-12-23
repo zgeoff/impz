@@ -6,6 +6,7 @@ import {
   readImpByName,
   startStubExecAgent,
   startStubImpdRelease,
+  startStubServiceAgent,
 } from '@impz/daemon/test-utils';
 import { buildStubCpuCgroups } from '@impz/daemon/test-utils/vm/build-stub-cpu-cgroups';
 import { buildTestVmPaths } from '@impz/daemon/test-utils/vm/build-test-vm-paths';
@@ -1484,4 +1485,52 @@ test('it refuses a memory fork on an impd from before memory forks, and makes no
     ],
     fork: undefined,
   });
+});
+
+test('it gives the URL of each service that has a port', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  ctx.fake.agent.version = '0.10.0';
+
+  const imp = await ctx.rootClient.imps.create({ name: 'dev' });
+
+  await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
+    knowsServices: true,
+    stack: ctx.stack,
+  });
+
+  await ctx.rootClient.services.add({
+    name: 'dev',
+    service: { name: 'web', argv: ['serve'] },
+    port: 3000,
+  });
+
+  await ctx.mcp.receive(
+    JSON.stringify({
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'tools/call',
+      params: { name: 'imp_inspect', arguments: { imp: 'dev' } },
+    }),
+    {
+      reply: ctx.reply,
+      client: createImpClient({ url: ctx.url, token: 'root-token' }),
+      guard: buildImpGuard({ all: true }),
+      scope: 'manage',
+    },
+  );
+
+  const urls = await ctx.rootClient.imps.url({ name: 'dev' });
+
+  expect(ctx.sent).toMatchObject([
+    {
+      result: {
+        content: [
+          { text: expect.stringContaining(`service web ${String(urls.services?.[0]?.local)}`) },
+        ],
+      },
+    },
+  ]);
 });

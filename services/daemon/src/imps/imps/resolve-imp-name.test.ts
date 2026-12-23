@@ -45,7 +45,7 @@ test('it skips a generated name that is the label of the API host', async () => 
     () => draws.shift() ?? 0.5,
   );
 
-  expect(name).toBe('imp-ssss');
+  expect(name).toStrictEqual('imp-ssss');
 });
 
 test('it generates the name that the draw gives when no API host is set', async () => {

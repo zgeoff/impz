@@ -234,13 +234,12 @@ export function startWakeProxy(deps: WakeProxyDeps): WakeProxy {
     const releaseRoute = publicRequest?.release ?? (() => {});
     const opened: { release: () => void } = { release: releaseRoute };
     let running: { readonly imp: ImpRecord; readonly wokeMs: number | null };
-    let service: RoutedImp['service'] = null;
+    let routed: RoutedImp | undefined;
 
     try {
-      const routed = route.authorized === undefined ? await readRoutedImp(deps, route) : undefined;
-      const found = route.authorized ?? routed?.imp;
+      routed = route.authorized === undefined ? await readRoutedImp(deps, route) : undefined;
 
-      service = routed?.service ?? null;
+      const found = route.authorized ?? routed?.imp;
 
       if (found === undefined || (route.ownerId !== undefined && found.id !== route.ownerId)) {
         throw buildNotFoundError('imp', name);
@@ -281,14 +280,15 @@ export function startWakeProxy(deps: WakeProxyDeps): WakeProxy {
       await deps.imps.recordRequest(imp.id);
     } catch {}
 
-    const port = service?.port ?? imp.httpPort;
+    const port = routed?.service?.port ?? imp.httpPort;
 
     const refusal = await waitForService({
       imp,
-      service,
+      service: routed?.service ?? null,
       timeoutMs: deps.serviceStartTimeoutMs,
       startTimer,
       signal: request.signal,
+      readRoute: () => readRoutedImp(deps, route),
     });
 
     if (refusal !== null) {
