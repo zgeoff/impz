@@ -86,24 +86,24 @@ export function createServicePortStore(deps: ServicePortsDeps): ServicePortStore
       }
 
       await mutex.runExclusive(found.id, async () => {
-        let missing: unknown = null;
-
         try {
           await remove();
         } catch (error) {
-          if (!isImpdError(error, 'NOT_FOUND')) {
-            throw error;
+          const isGone = isImpdError(error, 'NOT_FOUND');
+
+          if (isGone && (await removeServicePort(deps.db, found.id, service)) !== null) {
+            return;
           }
 
-          missing = error;
+          throw error;
         }
 
-        const previous = await updateServicePort(deps.db, found.id, { service, port: null });
-
-        if (missing !== null && previous === null) {
-          throw missing;
-        }
+        await removeServicePort(deps.db, found.id, service);
       });
     },
   };
+}
+
+function removeServicePort(db: ImpDatabase, id: string, service: string): Promise<number | null> {
+  return updateServicePort(db, id, { service, port: null });
 }
