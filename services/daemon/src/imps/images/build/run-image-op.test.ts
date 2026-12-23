@@ -6,6 +6,7 @@ import type { Image } from '@impz/api';
 import { buildMockImage } from '@impz/api/test-utils/build-mock-image';
 import { readErrorStatus } from '@impz/client';
 import { runCommand } from '@impz/process-bun';
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { buildStubImageBuilder } from '@impz/testing/stand-in/images/build-stub-image-builder';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { waitFor } from '@zgeoff/testing';
@@ -541,8 +542,7 @@ test('it streams the copy of a template and audits it with its imp', async () =>
   await Bun.write(buildImagePaths(ctx.dataDir, image.digest).rootfs, 'rootfs');
 
   await createImage(harness.db, image);
-
-  await harness.client.imps.create({ name: 'source', image: 'base' });
+  await createReadyImp(harness.client, { name: 'source', image: 'base' });
 
   const stream = await harness.client.images.addStream({ imp: 'source', name: 'tpl' });
   const events = await Array.fromAsync(stream);

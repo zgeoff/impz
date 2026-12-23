@@ -11,6 +11,7 @@ import {
   createImage,
   startStubImpdRelease,
 } from '@impz/daemon/test-utils';
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { runCLIInProcess } from '../test-utils/run-cli-in-process';
 
@@ -51,7 +52,7 @@ test('it writes the newest log to stdout and the bytes the log lost to stderr', 
 
   await createImage(ctx.db, image);
 
-  const imp = await ctx.client.imps.create({ name: 'dev' });
+  const imp = await createReadyImp(ctx.client, { name: 'dev' });
 
   const generation = 'c'.repeat(32);
 
@@ -93,7 +94,7 @@ test('it reads a named generation from the --from offset', async () => {
 
   await createImage(ctx.db, image);
 
-  const imp = await ctx.client.imps.create({ name: 'dev' });
+  const imp = await createReadyImp(ctx.client, { name: 'dev' });
 
   const generation = 'c'.repeat(32);
 
@@ -179,8 +180,7 @@ test('it says the imp has no log of a session that never logged', async () => {
   await Bun.write(buildImagePaths(ctx.dataDir, image.digest).rootfs, 'rootfs');
 
   await createImage(ctx.db, image);
-
-  await ctx.client.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   const result = await runCLIInProcess({ args: ['sessions', 'log', 'dev', 'main'], env: ctx.env });
 
@@ -200,7 +200,7 @@ test('it lists the logs of an imp as JSON', async () => {
 
   await createImage(ctx.db, image);
 
-  const imp = await ctx.client.imps.create({ name: 'dev' });
+  const imp = await createReadyImp(ctx.client, { name: 'dev' });
 
   const generation = 'c'.repeat(32);
 
@@ -258,7 +258,7 @@ test('it deletes the logs of the session it names', async () => {
 
   await createImage(ctx.db, image);
 
-  const imp = await ctx.client.imps.create({ name: 'dev' });
+  const imp = await createReadyImp(ctx.client, { name: 'dev' });
 
   const generation = 'c'.repeat(32);
   const directory = join(buildImpPaths(ctx.dataDir, imp.id).sessionLogsDir, generation);
@@ -304,8 +304,8 @@ test('it never deletes the logs of another session or another imp', async () => 
 
   await createImage(ctx.db, image);
 
-  const dev = await ctx.client.imps.create({ name: 'dev' });
-  const web = await ctx.client.imps.create({ name: 'web' });
+  const dev = await createReadyImp(ctx.client, { name: 'dev' });
+  const web = await createReadyImp(ctx.client, { name: 'web' });
 
   const named = join(buildImpPaths(ctx.dataDir, dev.id).sessionLogsDir, 'c'.repeat(32));
 

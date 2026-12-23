@@ -1,5 +1,5 @@
 import type { Scope } from '@impz/api';
-import { ExecError, ORPCError } from '@impz/client';
+import { ExecError, ORPCError, OperationError } from '@impz/client';
 import type {
   CallToolResult,
   McpServer,
@@ -131,6 +131,10 @@ function buildErrorResult(text: string): CallToolResult {
 function formatErrorText(error: unknown): string {
   if (error instanceof ORPCError) {
     return formatCoded(String(error.code), error.message);
+  }
+
+  if (error instanceof OperationError) {
+    return formatCoded(error.code, error.message);
   }
 
   if (error instanceof ExecError) {

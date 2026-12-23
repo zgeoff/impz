@@ -2,6 +2,7 @@ import { expect, onTestFinished, spyOn, test } from 'bun:test';
 import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { readImpEnv } from '@impz/shared/test-utils/read-imp-env';
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import { ignoreRejection } from '@zgeoff/std';
@@ -46,7 +47,7 @@ test('it keeps the snapshot of a sleeping imp whose group record a cut sleep lef
 
   await ctx.createTestImage('ubuntu');
 
-  const created = await ctx.client.imps.create({ name: 'dev' });
+  const created = await createReadyImp(ctx.client, { name: 'dev' });
 
   const paths = buildTestVmPaths(ctx.dataDir, created.id);
 
@@ -83,7 +84,7 @@ test('it spends the memory on a good wake, so a VM that dies later does not coun
 
   await ctx.createTestImage('ubuntu');
 
-  const created = await ctx.client.imps.create({ name: 'dev' });
+  const created = await createReadyImp(ctx.client, { name: 'dev' });
 
   const paths = buildTestVmPaths(ctx.dataDir, created.id);
 
@@ -114,7 +115,7 @@ test('it resumes a VM that an older impd’s cut sleep left paused, and removes 
 
   await ctx.createTestImage('ubuntu');
 
-  const created = await ctx.client.imps.create({ name: 'dev' });
+  const created = await createReadyImp(ctx.client, { name: 'dev' });
 
   const paths = buildTestVmPaths(ctx.dataDir, created.id);
   const sleeping = ctx.fake.hold('sleep');
@@ -175,7 +176,7 @@ test('it rolls back a sleep that impd died in the memory write, which resumes it
 
   await ctx.createTestImage('ubuntu');
 
-  const created = await ctx.client.imps.create({ name: 'dev' });
+  const created = await createReadyImp(ctx.client, { name: 'dev' });
 
   const paths = buildTestVmPaths(ctx.dataDir, created.id);
   const sleeping = ctx.fake.hold('sleep');
@@ -225,7 +226,8 @@ test('it stops the VM of a rolled back sleep when it will not resume', async () 
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'dev' });
+
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   const sleeping = ctx.fake.hold('sleep');
 
@@ -251,7 +253,8 @@ test('it puts the imp in error with its VM ID when a rolled back sleep can neith
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'dev' });
+
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   const sleeping = ctx.fake.hold('sleep');
 
@@ -283,7 +286,11 @@ test('it never limits the memory of a guest below its plugged memory while it fi
 
   await ctx.createTestImage('ubuntu');
 
-  const created = await ctx.client.imps.create({ name: 'dev', memoryMib: 256, maxMemoryMib: 1024 });
+  const created = await createReadyImp(ctx.client, {
+    name: 'dev',
+    memoryMib: 256,
+    maxMemoryMib: 1024,
+  });
 
   const paths = buildTestVmPaths(ctx.dataDir, created.id);
 
@@ -327,7 +334,7 @@ test('it stops the imp with its out-of-memory error when the memory limit killed
 
   await ctx.createTestImage('ubuntu');
 
-  const created = await ctx.client.imps.create({ name: 'dev' });
+  const created = await createReadyImp(ctx.client, { name: 'dev' });
 
   const sleeping = ctx.fake.hold('sleep');
 
@@ -363,7 +370,7 @@ test('it writes the ID of a running imp that an older impd started into its row,
 
   await ctx.createTestImage('ubuntu');
 
-  const created = await ctx.client.imps.create({ name: 'dev' });
+  const created = await createReadyImp(ctx.client, { name: 'dev' });
   const booted = await readImpByName(ctx.db, 'dev');
 
   invariant(typeof booted?.vmId === 'string');
@@ -408,7 +415,7 @@ test('it adopts a running imp from a release with a pid column and no VM ID in t
 
   await ctx.createTestImage('ubuntu');
 
-  const created = await ctx.client.imps.create({ name: 'dev' });
+  const created = await createReadyImp(ctx.client, { name: 'dev' });
   const booted = await readImpByName(ctx.db, 'dev');
 
   invariant(typeof booted?.vmId === 'string');
@@ -441,7 +448,7 @@ test('it adopts no VM for a row from a release with a pid column whose pid is no
 
   await ctx.createTestImage('ubuntu');
 
-  const created = await ctx.client.imps.create({ name: 'dev' });
+  const created = await createReadyImp(ctx.client, { name: 'dev' });
   const booted = await readImpByName(ctx.db, 'dev');
 
   invariant(typeof booted?.vmId === 'string');
@@ -471,7 +478,7 @@ test('it keeps no pid of an older release after the start that adopts its VMs', 
 
   await ctx.createTestImage('ubuntu');
 
-  const created = await ctx.client.imps.create({ name: 'dev' });
+  const created = await createReadyImp(ctx.client, { name: 'dev' });
   const booted = await readImpByName(ctx.db, 'dev');
 
   invariant(typeof booted?.vmId === 'string');
@@ -491,7 +498,7 @@ test('it adds one adopted event for a running imp that an older impd started, at
 
   await ctx.createTestImage('ubuntu');
 
-  const created = await ctx.client.imps.create({ name: 'dev' });
+  const created = await createReadyImp(ctx.client, { name: 'dev' });
   const booted = await readImpByName(ctx.db, 'dev');
 
   invariant(typeof booted?.vmId === 'string');
@@ -528,7 +535,7 @@ test('it adopts a VM a cut wake left running with its memory', async () => {
 
   await ctx.createTestImage('ubuntu');
 
-  const created = await ctx.client.imps.create({ name: 'dev' });
+  const created = await createReadyImp(ctx.client, { name: 'dev' });
 
   const paths = buildTestVmPaths(ctx.dataDir, created.id);
 
@@ -569,7 +576,7 @@ test('it takes the sleep tag off the memory of a VM a cut wake left before it le
 
   await ctx.createTestImage('ubuntu');
 
-  const created = await ctx.client.imps.create({ name: 'dev' });
+  const created = await createReadyImp(ctx.client, { name: 'dev' });
 
   const paths = buildTestVmPaths(ctx.dataDir, created.id);
 
@@ -609,8 +616,10 @@ test('it adopts the VM a cut wake left of an imp with a priority name into the k
   const paths = buildTestVmPaths(ctx.dataDir, created.id);
 
   await ctx.client.imps.sleep({ name: 'build-a' });
-  await ctx.client.imps.create({ name: 'agent-a', memoryMib: 768 });
-  await ctx.client.imps.create({ name: 'agent-b', memoryMib: 768 });
+
+  await createReadyImp(ctx.client, { name: 'agent-a', memoryMib: 768 });
+  await createReadyImp(ctx.client, { name: 'agent-b', memoryMib: 768 });
+
   await ctx.client.leases.acquire({ name: 'agent-a', label: 'job', ttlSeconds: 600 });
   await ctx.client.leases.acquire({ name: 'agent-b', label: 'job', ttlSeconds: 600 });
 
@@ -628,7 +637,7 @@ test('it kills both VMs of a sleeping imp that a retried wake left, and drops th
 
   await ctx.createTestImage('ubuntu');
 
-  const created = await ctx.client.imps.create({ name: 'dev' });
+  const created = await createReadyImp(ctx.client, { name: 'dev' });
 
   const paths = buildTestVmPaths(ctx.dataDir, created.id);
 
@@ -654,7 +663,7 @@ test('it sends a sleeping imp to error, and keeps the snapshot, when one of the 
 
   await ctx.createTestImage('ubuntu');
 
-  const created = await ctx.client.imps.create({ name: 'dev' });
+  const created = await createReadyImp(ctx.client, { name: 'dev' });
 
   const paths = buildTestVmPaths(ctx.dataDir, created.id);
 
@@ -682,7 +691,7 @@ test('it keeps an imp whose stray will not die in error, with its snapshot, when
 
   await ctx.createTestImage('ubuntu');
 
-  const created = await ctx.client.imps.create({ name: 'dev' });
+  const created = await createReadyImp(ctx.client, { name: 'dev' });
 
   const paths = buildTestVmPaths(ctx.dataDir, created.id);
 
@@ -713,7 +722,7 @@ test('it writes the surviving VM into the row of an imp in error after a second 
 
   await ctx.createTestImage('ubuntu');
 
-  const created = await ctx.client.imps.create({ name: 'dev' });
+  const created = await createReadyImp(ctx.client, { name: 'dev' });
 
   const paths = buildTestVmPaths(ctx.dataDir, created.id);
 
@@ -763,7 +772,8 @@ test('it keeps the VM of an imp in error paused, so no guest writes its disk', a
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'dev' });
+
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   const sleeping = ctx.fake.hold('sleep');
 
@@ -803,7 +813,7 @@ test('it sends a sleeping imp to error, with its snapshot, when a VM a cut wake 
 
   await ctx.createTestImage('ubuntu');
 
-  const created = await ctx.client.imps.create({ name: 'dev' });
+  const created = await createReadyImp(ctx.client, { name: 'dev' });
 
   const paths = buildTestVmPaths(ctx.dataDir, created.id);
 
@@ -843,7 +853,7 @@ test('it kills a VM a cut wake left before its load, and keeps the snapshot', as
 
   await ctx.createTestImage('ubuntu');
 
-  const created = await ctx.client.imps.create({ name: 'dev' });
+  const created = await createReadyImp(ctx.client, { name: 'dev' });
 
   const paths = buildTestVmPaths(ctx.dataDir, created.id);
 
@@ -868,7 +878,7 @@ test('it kills a VM a cut wake left whose agent does not answer, so the imp boot
 
   await ctx.createTestImage('ubuntu');
 
-  const created = await ctx.client.imps.create({ name: 'dev' });
+  const created = await createReadyImp(ctx.client, { name: 'dev' });
 
   const paths = buildTestVmPaths(ctx.dataDir, created.id);
 
@@ -903,7 +913,7 @@ test('it keeps the snapshot held but untagged, and the imp in error, when the VM
 
   await ctx.createTestImage('ubuntu');
 
-  const created = await ctx.client.imps.create({ name: 'dev' });
+  const created = await createReadyImp(ctx.client, { name: 'dev' });
 
   const paths = buildTestVmPaths(ctx.dataDir, created.id);
 
@@ -936,7 +946,7 @@ test('it kills a VM a cut wake left with another agent than the snapshot recorde
 
   await ctx.createTestImage('ubuntu');
 
-  const created = await ctx.client.imps.create({ name: 'dev' });
+  const created = await createReadyImp(ctx.client, { name: 'dev' });
 
   const paths = buildTestVmPaths(ctx.dataDir, created.id);
 
@@ -963,7 +973,7 @@ test('it kills a second VM on a running imp socket, and keeps the one on the rec
 
   await ctx.createTestImage('ubuntu');
 
-  const created = await ctx.client.imps.create({ name: 'dev' });
+  const created = await createReadyImp(ctx.client, { name: 'dev' });
 
   const paths = buildTestVmPaths(ctx.dataDir, created.id);
 
@@ -998,7 +1008,7 @@ test('it sends the imp to error, with its own VM on the row, and logs why, when 
 
   await ctx.createTestImage('ubuntu');
 
-  const created = await ctx.client.imps.create({ name: 'dev' });
+  const created = await createReadyImp(ctx.client, { name: 'dev' });
 
   const paths = buildTestVmPaths(ctx.dataDir, created.id);
 
@@ -1031,7 +1041,7 @@ test('it kills a VM only /proc shows after a start cut before its pid file', asy
 
   await ctx.createTestImage('ubuntu');
 
-  const created = await ctx.client.imps.create({ name: 'dev' });
+  const created = await createReadyImp(ctx.client, { name: 'dev' });
 
   const paths = buildTestVmPaths(ctx.dataDir, created.id);
 
@@ -1077,7 +1087,7 @@ test('it leaves the imp stopped, never on the old snapshot, after a wake of an o
 
   await ctx.createTestImage('ubuntu');
 
-  const created = await ctx.client.imps.create({ name: 'dev' });
+  const created = await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.client.imps.sleep({ name: 'dev' });
 
@@ -1107,7 +1117,7 @@ test('it finishes a wake that a restart cut during its launch, and marks no memo
 
   await ctx.createTestImage('ubuntu');
 
-  const created = await ctx.client.imps.create({ name: 'dev' });
+  const created = await createReadyImp(ctx.client, { name: 'dev' });
 
   const paths = buildTestVmPaths(ctx.dataDir, created.id);
 
@@ -1144,8 +1154,8 @@ test('it ignores a VM forged on a sleeping imp socket from another jail, and kee
 
   await ctx.createTestImage('ubuntu');
 
-  const evil = await ctx.client.imps.create({ name: 'evil' });
-  const created = await ctx.client.imps.create({ name: 'dev' });
+  const evil = await createReadyImp(ctx.client, { name: 'evil' });
+  const created = await createReadyImp(ctx.client, { name: 'dev' });
 
   const paths = buildTestVmPaths(ctx.dataDir, created.id);
 
@@ -1178,8 +1188,8 @@ test('it does not kill a VM forged on a running imp socket from another jail as 
 
   await ctx.createTestImage('ubuntu');
 
-  const evil = await ctx.client.imps.create({ name: 'evil' });
-  const created = await ctx.client.imps.create({ name: 'dev' });
+  const evil = await createReadyImp(ctx.client, { name: 'evil' });
+  const created = await createReadyImp(ctx.client, { name: 'dev' });
 
   const paths = buildTestVmPaths(ctx.dataDir, created.id);
 
@@ -1209,7 +1219,7 @@ test('it adopts a jailed VM a cut wake left by its own uid', async () => {
 
   await ctx.createTestImage('ubuntu');
 
-  const created = await ctx.client.imps.create({ name: 'dev' });
+  const created = await createReadyImp(ctx.client, { name: 'dev' });
 
   const paths = buildTestVmPaths(ctx.dataDir, created.id);
 
@@ -1234,7 +1244,7 @@ test('it adopts a jailed VM a cut wake left by its own cgroup', async () => {
 
   await ctx.createTestImage('ubuntu');
 
-  const created = await ctx.client.imps.create({ name: 'box' });
+  const created = await createReadyImp(ctx.client, { name: 'box' });
 
   const paths = buildTestVmPaths(ctx.dataDir, created.id);
 
@@ -1258,7 +1268,7 @@ test('it does not kill a VM forged from another jail on the socket of an imp wit
 
   await ctx.createTestImage('ubuntu');
 
-  const evil = await ctx.client.imps.create({ name: 'evil' });
+  const evil = await createReadyImp(ctx.client, { name: 'evil' });
   const attacker = await readImpByName(ctx.db, 'evil');
 
   invariant(typeof attacker?.jailUid === 'number');
@@ -1301,9 +1311,9 @@ test('it stops an imp whose recycled pid another jail forged, and leaves that pr
 
   await ctx.createTestImage('ubuntu');
 
-  const evil = await ctx.client.imps.create({ name: 'evil' });
+  const evil = await createReadyImp(ctx.client, { name: 'evil' });
 
-  await ctx.client.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   const attacker = await readImpByName(ctx.db, 'evil');
   const running = await readImpByName(ctx.db, 'dev');
@@ -1376,7 +1386,8 @@ test('it keeps the imp running, and logs why, when the VM that an older impd’s
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'dev' });
+
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   const sleeping = ctx.fake.hold('sleep');
 
@@ -1417,7 +1428,8 @@ test('it keeps the VM a cut sleep left paused, paused, when admission refuses it
   const ctx = await setupTest({ env: readImpEnv() });
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'dev' });
+
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   const sleeping = ctx.fake.hold('sleep');
 
@@ -1451,7 +1463,7 @@ test('it stops the VM that the pid file of a running imp with no VM ID does not 
 
   await ctx.createTestImage('ubuntu');
 
-  const created = await ctx.client.imps.create({ name: 'dev' });
+  const created = await createReadyImp(ctx.client, { name: 'dev' });
   const booted = await readImpByName(ctx.db, 'dev');
 
   invariant(typeof booted?.vmId === 'string');
@@ -1486,9 +1498,9 @@ test('it lists an imp whose lost VM will not stop as in error, with its handle, 
 
   await ctx.createTestImage('ubuntu');
 
-  const created = await ctx.client.imps.create({ name: 'dev' });
+  const created = await createReadyImp(ctx.client, { name: 'dev' });
 
-  await ctx.client.imps.create({ name: 'other' });
+  await createReadyImp(ctx.client, { name: 'other' });
 
   const paths = buildTestVmPaths(ctx.dataDir, created.id);
 
@@ -1517,7 +1529,7 @@ test('it keeps a paused VM paused, and the imp in error with its group, when a s
 
   await ctx.createTestImage('ubuntu');
 
-  const created = await ctx.client.imps.create({ name: 'dev' });
+  const created = await createReadyImp(ctx.client, { name: 'dev' });
 
   const paths = buildTestVmPaths(ctx.dataDir, created.id);
   const sleeping = ctx.fake.hold('sleep');
@@ -1551,7 +1563,7 @@ test('it keeps a paused VM paused, and the imp in error with its group, when a s
 
   await ctx.createTestImage('ubuntu');
 
-  const created = await ctx.client.imps.create({ name: 'dev' });
+  const created = await createReadyImp(ctx.client, { name: 'dev' });
 
   const paths = buildTestVmPaths(ctx.dataDir, created.id);
   const sleeping = ctx.fake.hold('sleep');
@@ -1643,7 +1655,7 @@ test('it keeps a VM that an undoing operation holds, though its imp row names no
 
   await ctx.createTestImage('ubuntu');
 
-  const created = await ctx.client.imps.create({ name: 'dev' });
+  const created = await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.client.imps.stop({ name: 'dev' });
 
@@ -1670,7 +1682,7 @@ test('it sends a sleeping imp to error, with the VM of a wake that recovery coul
 
   await ctx.createTestImage('ubuntu');
 
-  const created = await ctx.client.imps.create({ name: 'dev' });
+  const created = await createReadyImp(ctx.client, { name: 'dev' });
 
   const paths = buildTestVmPaths(ctx.dataDir, created.id);
 
@@ -1702,7 +1714,7 @@ test('it sends a sleeping imp to error, with the VM of a wake from an earlier im
 
   await ctx.createTestImage('ubuntu');
 
-  const created = await ctx.client.imps.create({ name: 'dev' });
+  const created = await createReadyImp(ctx.client, { name: 'dev' });
 
   const paths = buildTestVmPaths(ctx.dataDir, created.id);
 
@@ -1745,7 +1757,7 @@ test('it sends a running imp to error, with the VM of a sleep from an earlier im
 
   await ctx.createTestImage('ubuntu');
 
-  const created = await ctx.client.imps.create({ name: 'dev' });
+  const created = await createReadyImp(ctx.client, { name: 'dev' });
   const running = await readImpByName(ctx.db, 'dev');
 
   invariant(typeof running?.vmId === 'string');
@@ -1791,7 +1803,7 @@ test('it keeps a running imp running, with its VM, when a fork of it that recove
 
   await ctx.createTestImage('ubuntu');
 
-  const created = await ctx.client.imps.create({ name: 'dev' });
+  const created = await createReadyImp(ctx.client, { name: 'dev' });
   const running = await readImpByName(ctx.db, 'dev');
 
   invariant(typeof running?.vmId === 'string');
@@ -1839,7 +1851,7 @@ test('it stops the VM that a boot left beside a sleeping imp, and leaves the imp
 
   await ctx.createTestImage('ubuntu');
 
-  const created = await ctx.client.imps.create({ name: 'dev' });
+  const created = await createReadyImp(ctx.client, { name: 'dev' });
 
   const paths = buildTestVmPaths(ctx.dataDir, created.id);
 
@@ -1896,7 +1908,7 @@ test('it leaves the imp stopped, and removes its memory, when a guest resumed fr
 
   await ctx.createTestImage('ubuntu');
 
-  const created = await ctx.client.imps.create({ name: 'dev' });
+  const created = await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.client.imps.sleep({ name: 'dev' });
 
@@ -1920,7 +1932,7 @@ test('it releases the admission of a sleeping imp whose memory a guest resumed f
 
   await ctx.createTestImage('ubuntu');
 
-  const created = await ctx.client.imps.create({ name: 'dev' });
+  const created = await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.client.imps.sleep({ name: 'dev' });
 
@@ -1938,7 +1950,7 @@ test('it keeps a sleeping imp and its memory when a wake that a restart cut befo
 
   await ctx.createTestImage('ubuntu');
 
-  const created = await ctx.client.imps.create({ name: 'dev' });
+  const created = await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.client.imps.sleep({ name: 'dev' });
 
@@ -1984,7 +1996,8 @@ test.each([
     const ctx = await setupTest();
 
     await ctx.createTestImage('ubuntu');
-    await ctx.client.imps.create({ name: 'dev' });
+
+    await createReadyImp(ctx.client, { name: 'dev' });
 
     const holding = ctx.fake.holdCall(row.call, row.moment);
 
@@ -2022,7 +2035,9 @@ test.each([
     const ctx = await setupTest();
 
     await ctx.createTestImage('ubuntu');
-    await ctx.client.imps.create({ name: 'dev' });
+
+    await createReadyImp(ctx.client, { name: 'dev' });
+
     await ctx.client.imps.sleep({ name: 'dev' });
 
     const holding = ctx.fake.holdCall(row.call, row.moment);
@@ -2050,7 +2065,9 @@ test('it leaves one process group, no loaded sleep tag and no staging after a re
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'dev' });
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
   await ctx.client.imps.sleep({ name: 'dev' });
   await ctx.restartImpd();
 
@@ -2063,7 +2080,9 @@ test('it leaves one process group, no loaded sleep tag and no staging after a re
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'dev' });
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
   await ctx.client.imps.sleep({ name: 'dev' });
   await ctx.client.imps.wake({ name: 'dev' });
   await ctx.restartImpd();
@@ -2078,7 +2097,7 @@ test('it commits the sleep of an imp whose restart cut it after its staged files
 
   await ctx.createTestImage('ubuntu');
 
-  const created = await ctx.client.imps.create({ name: 'dev' });
+  const created = await createReadyImp(ctx.client, { name: 'dev' });
 
   const paths = buildTestVmPaths(ctx.dataDir, created.id);
   const holding = ctx.fake.holdCall('commitMemory', 'after');
@@ -2125,7 +2144,7 @@ test('it adopts the VM a cut wake left of a pool imp with no RAM left outside th
 
   await ctx.createTestImage('ubuntu');
 
-  const created = await ctx.client.imps.create({
+  const created = await createReadyImp(ctx.client, {
     name: 'dev',
     memoryMib: 256,
     maxMemoryMib: 512,
@@ -2155,7 +2174,7 @@ test('it leaves a pool imp asleep with its memory when the pool cannot hold the 
 
   await ctx.createTestImage('ubuntu');
 
-  const created = await ctx.client.imps.create({
+  const created = await createReadyImp(ctx.client, {
     name: 'dev',
     memoryMib: 256,
     maxMemoryMib: 512,
@@ -2189,7 +2208,8 @@ test('it resumes a pool imp that an older impd’s cut sleep left paused, with n
   const ctx = await setupTest({ env: readImpEnv(), readHugePagePool: () => ({ ...pool }) });
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'dev', memoryMib: 256, maxMemoryMib: 512 });
+
+  await createReadyImp(ctx.client, { name: 'dev', memoryMib: 256, maxMemoryMib: 512 });
 
   const sleeping = ctx.fake.hold('sleep');
 
@@ -2227,7 +2247,8 @@ test.each([
     const ctx = await setupTest({ env: readImpEnv(), readHugePagePool: () => ({ ...pool }) });
 
     await ctx.createTestImage('ubuntu');
-    await ctx.client.imps.create({ name: 'dev', memoryMib: 256, maxMemoryMib: 512 });
+
+    await createReadyImp(ctx.client, { name: 'dev', memoryMib: 256, maxMemoryMib: 512 });
 
     const sleeping = ctx.fake.hold('sleep');
 
@@ -2267,7 +2288,7 @@ test('it keeps the guest of a pool imp that a cut wake left running, however sho
 
   await ctx.createTestImage('ubuntu');
 
-  const created = await ctx.client.imps.create({
+  const created = await createReadyImp(ctx.client, {
     name: 'dev',
     memoryMib: 256,
     maxMemoryMib: 512,
@@ -2298,7 +2319,7 @@ test.each([
 
     await ctx.createTestImage('ubuntu');
 
-    const created = await ctx.client.imps.create({ name: 'dev', memoryMib: 512 });
+    const created = await createReadyImp(ctx.client, { name: 'dev', memoryMib: 512 });
 
     const paths = buildTestVmPaths(ctx.dataDir, created.id);
 
@@ -2322,7 +2343,7 @@ test('it leaves an imp asleep with its memory when admission refuses a paused VM
 
   await ctx.createTestImage('ubuntu');
 
-  const created = await ctx.client.imps.create({ name: 'dev', memoryMib: 512 });
+  const created = await createReadyImp(ctx.client, { name: 'dev', memoryMib: 512 });
 
   const paths = buildTestVmPaths(ctx.dataDir, created.id);
 
@@ -2352,7 +2373,7 @@ test('it charges the paused VM of a pool imp for its pool pages after IMP_HUGE_P
 
   await ctx.createTestImage('ubuntu');
 
-  const created = await ctx.client.imps.create({ name: 'dev', memoryMib: 512 });
+  const created = await createReadyImp(ctx.client, { name: 'dev', memoryMib: 512 });
 
   const paths = buildTestVmPaths(ctx.dataDir, created.id);
 

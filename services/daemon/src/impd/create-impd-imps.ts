@@ -22,6 +22,7 @@ import type { SetMoveStart, SetMoveStartParts } from '../imp-ops/moves/create-se
 import type { SetMoveReceiveParts } from '../imp-ops/moves/types';
 import { createImpWatchdog } from '../imp-ops/watchdog/create-imp-watchdog';
 import { writeTarRootfs } from '../imps/images/rootfs/write-tar-rootfs';
+import type { ImpCreates } from '../imps/imps/create-imp-creates';
 import { findImpHandle } from '../imps/imps/find-imp-handle';
 import { getPoolChargeMib } from '../imps/imps/get-pool-charge-mib';
 import { createImpService } from '../imps/imps/imp-service';
@@ -59,6 +60,7 @@ import { runPartHashes } from '../vm/storage/artifacts/run-part-hashes';
 import type { ArtifactService } from '../vm/storage/artifacts/types';
 import { buildImpPaths } from '../vm/storage/build-imp-paths';
 import { writeDiskPart } from '../vm/storage/write-disk-part';
+import { createCreatesLink } from './create-creates-link';
 import type { ImpdHost } from './create-impd-host';
 import type { ImpdStorage } from './create-impd-storage';
 import { createPeerRepositoryLink } from './create-peer-repository-link';
@@ -89,6 +91,7 @@ const NO_HOTPLUG: MemoryHotplug = {
 
 export interface GovernedImps {
   readonly imps: Imps;
+  readonly creates: ImpCreates;
 
   // the VM runtime, for the composition root's tests: only impd's own layers call it
   readonly vms: VmRuntime;
@@ -175,6 +178,14 @@ export function createImpdImps(
 
   const now = deps.clock.now;
   const operationsHolder: { runner: OperationRunner<ImpTransaction> | null } = { runner: null };
+
+  const findRunner = () => {
+    invariant(operationsHolder.runner, 'the VM runtime builds the operation runner');
+
+    return operationsHolder.runner;
+  };
+
+  const createsLink = createCreatesLink({ ids: deps.operationIds, findRunner });
   const joinedStorage = createJoinedArtifactStorage(deps.storage, parts.storage.storageGate);
 
   const artifactCreate = createArtifactOperation({
@@ -203,11 +214,7 @@ export function createImpdImps(
     storage: joinedStorage,
     now,
     gate: parts.storage.storageGate,
-    findRunner: () => {
-      invariant(operationsHolder.runner, 'the VM runtime builds the operation runner');
-
-      return operationsHolder.runner;
-    },
+    findRunner,
     createOperation: artifactCreate.definition,
     markLive: artifactCreate.markLive,
     forgetLive: artifactCreate.forgetLive,
@@ -231,11 +238,7 @@ export function createImpdImps(
     now,
     hashParts: (paths, signal) => runPartHashes(paths, signal, deps.runCommand),
     diskBudget: parts.storage.diskBudget,
-    findRunner: () => {
-      invariant(operationsHolder.runner, 'the VM runtime builds the operation runner');
-
-      return operationsHolder.runner;
-    },
+    findRunner,
     findArtifacts: () => artifacts,
     repositories: registry === undefined ? {} : { registry },
     connectPeer: peerRepositories.connect,
@@ -259,11 +262,7 @@ export function createImpdImps(
 
       return moveStartHolder.parts;
     },
-    findRunner: () => {
-      invariant(operationsHolder.runner, 'the VM runtime builds the operation runner');
-
-      return operationsHolder.runner;
-    },
+    findRunner,
   });
 
   const moveReceiveHolder: { parts: SetMoveReceiveParts | null } = { parts: null };
@@ -330,6 +329,7 @@ export function createImpdImps(
             ...artifactSets.definitions,
             moveStart.definition,
             moveReceive.definition,
+            createsLink.definition,
           ],
         });
 
@@ -542,6 +542,7 @@ export function createImpdImps(
 
   return {
     imps,
+    creates: createsLink.connect(imps),
     vms,
     operations,
     governor,

@@ -11,6 +11,7 @@ import {
 import { buildStubCpuCgroups } from '@impz/daemon/test-utils/vm/build-stub-cpu-cgroups';
 import { buildTestVmPaths } from '@impz/daemon/test-utils/vm/build-test-vm-paths';
 import { readSleepMeta } from '@impz/daemon/test-utils/vm/read-sleep-meta';
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import invariant from 'tiny-invariant';
 import { buildImpGuard, createPatternGuard } from '../imp-guard';
@@ -118,8 +119,10 @@ test('it lists the imps with their state', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.rootClient.imps.create({ name: 'dev' });
-  await ctx.rootClient.imps.create({ name: 'off' });
+
+  await createReadyImp(ctx.rootClient, { name: 'dev' });
+  await createReadyImp(ctx.rootClient, { name: 'off' });
+
   await ctx.rootClient.imps.stop({ name: 'off' });
 
   await ctx.mcp.receive(
@@ -164,7 +167,8 @@ test('it lists a compact summary once', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.rootClient.imps.create({ name: 'dev' });
+
+  await createReadyImp(ctx.rootClient, { name: 'dev' });
 
   await ctx.mcp.receive(
     JSON.stringify({
@@ -195,11 +199,12 @@ test('it filters by project, name and state and returns the qualified reference'
   await ctx.createTestImage('ubuntu');
 
   for (const name of ['sample', 'trial']) {
-    await ctx.rootClient.imps.create({ name, project: 'tools' });
+    await createReadyImp(ctx.rootClient, { name, project: 'tools' });
   }
 
-  await ctx.rootClient.imps.create({ name: 'sample', project: 'garden' });
-  await ctx.rootClient.imps.create({ name: 'sample-off', project: 'tools' });
+  await createReadyImp(ctx.rootClient, { name: 'sample', project: 'garden' });
+  await createReadyImp(ctx.rootClient, { name: 'sample-off', project: 'tools' });
+
   await ctx.rootClient.imps.sleep({ name: 'tools/sample-off' });
 
   await ctx.mcp.receive(
@@ -229,8 +234,9 @@ test('it hides the imps the guard does not allow from the list', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.rootClient.imps.create({ name: 'prod' });
-  await ctx.rootClient.imps.create({ name: 'agent-one' });
+
+  await createReadyImp(ctx.rootClient, { name: 'prod' });
+  await createReadyImp(ctx.rootClient, { name: 'agent-one' });
 
   await ctx.mcp.receive(
     JSON.stringify({
@@ -278,8 +284,8 @@ test.each([
 
   const guest = buildStubExecGuest();
 
-  await ctx.rootClient.imps.create({ name: 'prod' });
-  await ctx.rootClient.imps.create({ name: 'agent-one' });
+  await createReadyImp(ctx.rootClient, { name: 'prod' });
+  await createReadyImp(ctx.rootClient, { name: 'agent-one' });
 
   const record = await readImpByName(ctx.db, 'prod');
 
@@ -434,7 +440,8 @@ test('it puts an imp to sleep', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.rootClient.imps.create({ name: 'dev' });
+
+  await createReadyImp(ctx.rootClient, { name: 'dev' });
 
   await ctx.mcp.receive(
     JSON.stringify({
@@ -471,7 +478,8 @@ test("it answers with an imp's URLs", async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.rootClient.imps.create({ name: 'dev' });
+
+  await createReadyImp(ctx.rootClient, { name: 'dev' });
 
   await ctx.mcp.receive(
     JSON.stringify({
@@ -506,7 +514,8 @@ test('it destroys an imp', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.rootClient.imps.create({ name: 'dev' });
+
+  await createReadyImp(ctx.rootClient, { name: 'dev' });
 
   await ctx.mcp.receive(
     JSON.stringify({
@@ -644,7 +653,8 @@ test('it lists to a token for some imps the images that only other imps boot fro
 
   await ctx.createTestImage('ubuntu');
   await ctx.createTestImage('alpine');
-  await ctx.rootClient.imps.create({ name: 'work-a', image: 'alpine' });
+
+  await createReadyImp(ctx.rootClient, { name: 'work-a', image: 'alpine' });
 
   const made = await ctx.rootClient.tokens.create({
     name: 'assistant',
@@ -677,7 +687,9 @@ test('it forks a sleeping imp from a checkpoint', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.rootClient.imps.create({ name: 'asleep' });
+
+  await createReadyImp(ctx.rootClient, { name: 'asleep' });
+
   await ctx.rootClient.checkpoints.create({ name: 'asleep', label: 'before' });
   await ctx.rootClient.imps.sleep({ name: 'asleep' });
 
@@ -719,7 +731,9 @@ test('it forks a stopped imp as it is now', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.rootClient.imps.create({ name: 'off' });
+
+  await createReadyImp(ctx.rootClient, { name: 'off' });
+
   await ctx.rootClient.imps.stop({ name: 'off' });
 
   await ctx.mcp.receive(
@@ -757,7 +771,9 @@ test('it names beside the fork the grants a scoped token could not copy', async 
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.rootClient.imps.create({ name: 'dev-a' });
+
+  await createReadyImp(ctx.rootClient, { name: 'dev-a' });
+
   await ctx.rootClient.secrets.add({ name: 'gh', kind: 'github', value: 'sk-synthetic-168' });
   await ctx.rootClient.grants.add({ name: 'dev-a', secret: 'gh' });
 
@@ -809,7 +825,8 @@ test('it reports beside the fork each grant it did not get', async () => {
 
   const sent: unknown[] = [];
 
-  await ctx.rootClient.imps.create({ name: 'dev-a' });
+  await createReadyImp(ctx.rootClient, { name: 'dev-a' });
+
   await ctx.rootClient.secrets.add({ name: 'gh', kind: 'github', value: 'sk-synthetic-1' });
   await ctx.rootClient.grants.add({ name: 'dev-a', secret: 'gh' });
 
@@ -867,7 +884,7 @@ test('it omits an empty grant report beside a fork that got every grant', async 
 
   const sent: unknown[] = [];
 
-  await ctx.rootClient.imps.create({ name: 'dev-a' });
+  await createReadyImp(ctx.rootClient, { name: 'dev-a' });
 
   await mcp.receive(
     JSON.stringify({
@@ -917,7 +934,8 @@ test('it reports beside the fork why it got none of the grants', async () => {
 
   const sent: unknown[] = [];
 
-  await ctx.rootClient.imps.create({ name: 'dev-a' });
+  await createReadyImp(ctx.rootClient, { name: 'dev-a' });
+
   await ctx.db.schema.dropTable('grants').execute();
 
   await mcp.receive(
@@ -966,7 +984,7 @@ test('it reports uncertainty of a fork from an impd that sends none', async () =
 
   const sent: unknown[] = [];
 
-  await ctx.rootClient.imps.create({ name: 'dev-a' });
+  await createReadyImp(ctx.rootClient, { name: 'dev-a' });
 
   await mcp.receive(
     JSON.stringify({
@@ -1017,7 +1035,7 @@ test('it returns a single concise fork confirmation', async () => {
 
   const sent: unknown[] = [];
 
-  await ctx.rootClient.imps.create({ name: 'dev-a' });
+  await createReadyImp(ctx.rootClient, { name: 'dev-a' });
 
   await mcp.receive(
     JSON.stringify({
@@ -1079,7 +1097,12 @@ test('it forks an imp into another project with its own labels', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.rootClient.imps.create({ name: 'pr-142', project: 'shop', labels: { tier: 'web' } });
+
+  await createReadyImp(ctx.rootClient, {
+    name: 'pr-142',
+    project: 'shop',
+    labels: { tier: 'web' },
+  });
 
   await ctx.mcp.receive(
     JSON.stringify({
@@ -1113,7 +1136,8 @@ test('it checks the guard against the project a fork inherits from its source', 
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.rootClient.imps.create({ name: 'pr-142', project: 'shop' });
+
+  await createReadyImp(ctx.rootClient, { name: 'pr-142', project: 'shop' });
 
   await ctx.mcp.receive(
     JSON.stringify({
@@ -1155,7 +1179,8 @@ test('it forks into the inherited project when the guard allows that name', asyn
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.rootClient.imps.create({ name: 'pr-142', project: 'shop' });
+
+  await createReadyImp(ctx.rootClient, { name: 'pr-142', project: 'shop' });
 
   await ctx.mcp.receive(
     JSON.stringify({
@@ -1182,7 +1207,7 @@ test('it forks into the project the guard checked when the source moves before t
 
   await ctx.createTestImage('ubuntu');
 
-  const source = await ctx.rootClient.imps.create({ name: 'pr-142', project: 'shop' });
+  const source = await createReadyImp(ctx.rootClient, { name: 'pr-142', project: 'shop' });
 
   const client = createImpClient({
     url: ctx.url,
@@ -1227,7 +1252,8 @@ test.each([
     const ctx = await setupTest();
 
     await ctx.createTestImage('ubuntu');
-    await ctx.rootClient.imps.create({ name: 'pr-142', labels: { tier: 'web' } });
+
+    await createReadyImp(ctx.rootClient, { name: 'pr-142', labels: { tier: 'web' } });
 
     await ctx.mcp.receive(
       `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"${row.tool}","arguments":{${row.fields},"labels":{"__proto__":"x"}}}}`,
@@ -1310,7 +1336,8 @@ test.each([
     const ctx = await setupTest();
 
     await ctx.createTestImage('ubuntu');
-    await ctx.rootClient.imps.create({ name: 'dev' });
+
+    await createReadyImp(ctx.rootClient, { name: 'dev' });
 
     const older = buildStubImpdReleaseFetch(ctx.sendToImpd, { withoutFeatures: ['projects'] });
 
@@ -1367,7 +1394,9 @@ test('it forks the memory of a running imp when memory is true', async () => {
   ctx.fake.agent.version = '0.22.0';
 
   await ctx.createTestImage('ubuntu');
-  await ctx.rootClient.imps.create({ name: 'dev' });
+
+  await createReadyImp(ctx.rootClient, { name: 'dev' });
+
   await ctx.callFork({ source: 'dev', name: 'dev-live', mode: 'memory' });
 
   const fork = await readImpByName(ctx.db, 'dev-live');
@@ -1388,7 +1417,9 @@ test('it forks the disk of a running imp when memory is left off', async () => {
   ctx.fake.agent.version = '0.22.0';
 
   await ctx.createTestImage('ubuntu');
-  await ctx.rootClient.imps.create({ name: 'dev' });
+
+  await createReadyImp(ctx.rootClient, { name: 'dev' });
+
   await ctx.callFork({ source: 'dev', name: 'dev-disk' });
 
   const fork = await readImpByName(ctx.db, 'dev-disk');
@@ -1404,7 +1435,9 @@ test('it answers a memory fork of a stopped imp with the refusal code', async ()
   const ctx = await setupTest({ IMP_JAILER: 'true', IMP_GUEST_NETNS: 'true' });
 
   await ctx.createTestImage('ubuntu');
-  await ctx.rootClient.imps.create({ name: 'off' });
+
+  await createReadyImp(ctx.rootClient, { name: 'off' });
+
   await ctx.rootClient.imps.stop({ name: 'off' });
   await ctx.callFork({ source: 'off', name: 'off-live', mode: 'memory' });
 
@@ -1446,7 +1479,8 @@ test('it refuses a memory fork on an impd from before memory forks, and makes no
   const ctx = await setupTest({ IMP_JAILER: 'true', IMP_GUEST_NETNS: 'true' });
 
   await ctx.createTestImage('ubuntu');
-  await ctx.rootClient.imps.create({ name: 'dev' });
+
+  await createReadyImp(ctx.rootClient, { name: 'dev' });
 
   const older = startStubImpdRelease(ctx.stack, ctx.sendToImpd, {
     withoutFeatures: ['memoryForks'],
@@ -1494,7 +1528,7 @@ test('it gives the URL of each service that has a port', async () => {
 
   ctx.fake.agent.version = '0.10.0';
 
-  const imp = await ctx.rootClient.imps.create({ name: 'dev' });
+  const imp = await createReadyImp(ctx.rootClient, { name: 'dev' });
 
   await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
     knowsServices: true,

@@ -2,6 +2,7 @@ import { expect, onTestFinished, spyOn, test } from 'bun:test';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { readOperationsOfKind } from '@impz/durable';
 import { readImpEnv } from '@impz/shared/test-utils/read-imp-env';
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { STUB_AGENT_VERSION } from '@impz/testing/stand-in/vm/build-stub-vmm';
 import { updateEnv } from '@zgeoff/testing';
@@ -94,7 +95,7 @@ async function setupTest(options: Readonly<TestOptions> = {}) {
 
 test('it codes a wake with no snapshot as none, in the event and the status', async () => {
   const ctx = await setupTest();
-  const created = await ctx.client.imps.create({ name: 'dev' });
+  const created = await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.client.imps.sleep({ name: 'dev' });
 
@@ -127,7 +128,8 @@ test('it codes a wake with no snapshot as none, in the event and the status', as
 test('it codes a wake on a host with another Firecracker as incompatible, with the part, was and now', async () => {
   const ctx = await setupTest();
 
-  await ctx.client.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.client, { name: 'dev' });
+
   await ctx.client.imps.sleep({ name: 'dev' });
   await ctx.restartImpd({ ...ctx.readIdentity(), firecrackerVersion: 'v1.18.0' });
   await ctx.client.imps.wake({ name: 'dev' });
@@ -150,7 +152,7 @@ test('it codes a wake that admission refused as no-room, with the refusal as its
   updateEnv('IMP_RAM_BUDGET_MIB', '4096');
 
   const ctx = await setupTest({ hugePool: { totalMib: 3968, freeMib: 3968 } });
-  const created = await ctx.client.imps.create({ name: 'dev', memoryMib: 256 });
+  const created = await createReadyImp(ctx.client, { name: 'dev', memoryMib: 256 });
 
   await ctx.client.imps.sleep({ name: 'dev' });
 
@@ -186,7 +188,8 @@ test('it codes a wake that admission refused as no-room, with the refusal as its
 test('it codes a wake whose load failed as load-failed, with the failure and no OOM kill', async () => {
   const ctx = await setupTest();
 
-  await ctx.client.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.client, { name: 'dev' });
+
   await ctx.client.imps.sleep({ name: 'dev' });
 
   ctx.fake.queue('wake', 'fail');
@@ -208,7 +211,7 @@ test('it codes a wake whose load failed as load-failed, with the failure and no 
 
 test('it codes a wake whose load the memory limit killed as load-failed with an OOM kill', async () => {
   const ctx = await setupTest({ isJailed: true });
-  const created = await ctx.client.imps.create({ name: 'dev' });
+  const created = await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.client.imps.sleep({ name: 'dev' });
 
@@ -240,7 +243,7 @@ test('it codes a wake whose load the memory limit killed as load-failed with an 
 
 test('it codes a wake that lands on another agent as wrong-guest', async () => {
   const ctx = await setupTest();
-  const created = await ctx.client.imps.create({ name: 'dev' });
+  const created = await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.client.imps.sleep({ name: 'dev' });
 
@@ -275,7 +278,8 @@ test('it codes a wake that lands on another agent as wrong-guest', async () => {
 test('it leaves the fallback out of a wake that restored its memory', async () => {
   const ctx = await setupTest();
 
-  await ctx.client.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.client, { name: 'dev' });
+
   await ctx.client.imps.sleep({ name: 'dev' });
   await ctx.client.imps.wake({ name: 'dev' });
 
@@ -289,7 +293,8 @@ test('it leaves the fallback out of a wake that restored its memory', async () =
 test('it clears the fallback from the status once the imp sleeps and wakes again', async () => {
   const ctx = await setupTest();
 
-  await ctx.client.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.client, { name: 'dev' });
+
   await ctx.client.imps.sleep({ name: 'dev' });
 
   ctx.fake.queue('wake', 'fail');
@@ -307,7 +312,7 @@ test('it clears the fallback from the status once the imp sleeps and wakes again
 
 test('it keeps the imp asleep while a fresh guest boots after a load that never resumed', async () => {
   const ctx = await setupTest();
-  const created = await ctx.client.imps.create({ name: 'dev' });
+  const created = await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.client.imps.sleep({ name: 'dev' });
 
@@ -364,7 +369,7 @@ test('it keeps the imp asleep while a fresh guest boots after a load that never 
 
 test('it writes no stopped event for a load that never resumed', async () => {
   const ctx = await setupTest();
-  const created = await ctx.client.imps.create({ name: 'dev' });
+  const created = await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.client.imps.sleep({ name: 'dev' });
 
@@ -384,7 +389,7 @@ test('it writes no stopped event for a load that never resumed', async () => {
 
 test('it writes a stopped event for a wake that landed on another agent', async () => {
   const ctx = await setupTest();
-  const created = await ctx.client.imps.create({ name: 'dev' });
+  const created = await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.client.imps.sleep({ name: 'dev' });
 
@@ -405,7 +410,7 @@ test('it writes a stopped event for a wake that landed on another agent', async 
 
 test('it marks the next cold boot of an imp as a wake fallback when a wake fails after its resume', async () => {
   const ctx = await setupTest();
-  const created = await ctx.client.imps.create({ name: 'dev' });
+  const created = await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.client.imps.sleep({ name: 'dev' });
 
@@ -449,7 +454,8 @@ test('it records the survivor of a fallback boot in the row of the imp', async (
     },
   });
 
-  await ctx.client.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.client, { name: 'dev' });
+
   await ctx.client.imps.sleep({ name: 'dev' });
   await ctx.restartImpd({ ...ctx.readIdentity(), firecrackerVersion: 'v1.18.0' });
 
@@ -467,7 +473,7 @@ test('it records the survivor of a fallback boot in the row of the imp', async (
 
 test('it binds the system drive and the memory files of the sleep into the jail of a wake', async () => {
   const ctx = await setupTest({ isJailed: true });
-  const created = await ctx.client.imps.create({ name: 'dev' });
+  const created = await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.client.imps.sleep({ name: 'dev' });
 
@@ -500,7 +506,8 @@ test('it fails a wake whose lease was released after its launch, and keeps the m
 
   const baselineCtx = await setupTest({ wrapDatabase: baseline.wrap });
 
-  await baselineCtx.client.imps.create({ name: 'dev' });
+  await createReadyImp(baselineCtx.client, { name: 'dev' });
+
   await baselineCtx.client.imps.sleep({ name: 'dev' });
 
   const setupWrites = baseline.countWrites();
@@ -511,7 +518,7 @@ test('it fails a wake whose lease was released after its launch, and keeps the m
     const killer = buildOperationKiller({ stopAt, moment: 'after-commit' });
 
     const ctx = await setupTest({ wrapDatabase: killer.wrap });
-    const created = await ctx.client.imps.create({ name: 'dev' });
+    const created = await createReadyImp(ctx.client, { name: 'dev' });
 
     await ctx.client.imps.sleep({ name: 'dev' });
 
@@ -573,7 +580,8 @@ test('it sets the slot up once, in the fresh boot, for a wake whose memory the h
     },
   });
 
-  await ctx.client.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.client, { name: 'dev' });
+
   await ctx.client.imps.sleep({ name: 'dev' });
   await ctx.restartImpd({ ...ctx.readIdentity(), firecrackerVersion: 'v1.18.0' });
 
@@ -595,7 +603,8 @@ test('it boots fresh when the tap setup of a wake that could restore fails once'
     },
   });
 
-  await ctx.client.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.client, { name: 'dev' });
+
   await ctx.client.imps.sleep({ name: 'dev' });
   await ctx.client.imps.wake({ name: 'dev' });
 
@@ -606,7 +615,7 @@ test('it boots fresh when the tap setup of a wake that could restore fails once'
 
 test('it points the first wake of a received imp at its own agent socket, and no other wake', async () => {
   const ctx = await setupTest();
-  const created = await ctx.client.imps.create({ name: 'dev' });
+  const created = await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.client.imps.sleep({ name: 'dev' });
   await ctx.client.imps.wake({ name: 'dev' });

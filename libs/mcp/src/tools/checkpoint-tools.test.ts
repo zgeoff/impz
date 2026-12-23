@@ -1,5 +1,6 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { createImpClient } from '@impz/client';
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { buildImpGuard } from '../imp-guard';
 import { createMcpServer } from '../test-utils/create-mcp-server';
@@ -45,7 +46,8 @@ test.each([
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.rootClient.imps.create({ name: 'dev' });
+
+  await createReadyImp(ctx.rootClient, { name: 'dev' });
 
   for (const transition of transitions) {
     await ctx.rootClient.imps[transition]({ name: 'dev' });
@@ -95,7 +97,9 @@ test.each([
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.rootClient.imps.create({ name: 'dev' });
+
+  await createReadyImp(ctx.rootClient, { name: 'dev' });
+
   await ctx.rootClient.checkpoints.create({ name: 'dev', label: 'cp1' });
 
   for (const transition of transitions) {
@@ -145,7 +149,9 @@ test.each([
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.rootClient.imps.create({ name: 'dev' });
+
+  await createReadyImp(ctx.rootClient, { name: 'dev' });
+
   await ctx.rootClient.checkpoints.create({ name: 'dev', label: 'cp1' });
 
   for (const transition of transitions) {
@@ -193,7 +199,9 @@ test.each([
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.rootClient.imps.create({ name: 'dev' });
+
+  await createReadyImp(ctx.rootClient, { name: 'dev' });
+
   await ctx.rootClient.checkpoints.create({ name: 'dev', label: 'cp1' });
 
   for (const transition of transitions) {
@@ -239,7 +247,8 @@ test('it answers a restore to a checkpoint that does not exist with an isError r
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.rootClient.imps.create({ name: 'dev' });
+
+  await createReadyImp(ctx.rootClient, { name: 'dev' });
 
   await ctx.mcp.receive(
     JSON.stringify({

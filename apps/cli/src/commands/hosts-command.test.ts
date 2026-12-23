@@ -19,6 +19,7 @@ import {
 import { buildTestVmPaths } from '@impz/daemon/test-utils/vm/build-test-vm-paths';
 import { probeUpdateReadOnly } from '@impz/shared/test-utils/probe-update-read-only';
 import { updateReadOnly } from '@impz/shared/test-utils/update-read-only';
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import invariant from 'tiny-invariant';
 import * as z from 'zod';
@@ -367,7 +368,7 @@ test('#hostFlag sends the saved token over IMP_TOKEN on exec’s socket', async 
 
   await createImage(ctx.db, image);
 
-  const imp = await createImpClient({ url: ctx.url, token: ctx.rootToken }).imps.create({
+  const imp = await createReadyImp(createImpClient({ url: ctx.url, token: ctx.rootToken }), {
     name: 'box',
     image: 'ubuntu',
   });

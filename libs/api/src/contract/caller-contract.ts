@@ -78,6 +78,7 @@ import { contractBase as base } from './contract-base';
 import { grantsContract } from './grants-contract';
 import { hostsContract } from './hosts-contract';
 import { impsContract } from './imps-contract';
+import { operationsContract } from './operations-contract';
 import { tokensContract } from './tokens-contract';
 
 // A lease labelled `hold` never blocks a sleep, so it would hold nothing.
@@ -109,6 +110,7 @@ export const CheckpointCreateInputSchema = z.strictObject({
 
 export const callerContract = {
   imps: impsContract,
+  operations: operationsContract,
 
   leases: {
     acquire: base.meta(ACCESS.execImp).input(LeaseInputSchema).output(LeaseSchema),

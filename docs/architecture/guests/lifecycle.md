@@ -40,6 +40,17 @@ VM ID because a surviving process can still hold the disk. The row can lag behin
 effect. When the sleep or wake commits, impd checks the state and VM ID it expected before it writes
 the new state.
 
+## Create
+
+impd answers a create as soon as the imp's row and the `imp.create` operation commit together. The
+operation then sets up the network, copies the image's disk and boots the guest, and holds the imp's
+lock throughout. If impd restarts during a create, it copies the disk again before the boot because
+the copy, or the guest that was booting, can have left a partial disk.
+
+When a create fails, impd removes the imp and everything it claimed. A failed boot leaves the imp in
+`error` instead, so a person can read why. impd still removes the imp if the boot was refused for
+RAM or the create was cancelled. The operation keeps the reason in every case.
+
 ## Sleep and wake
 
 impd reserves disk space for the memory write before pausing the guest because the finished snapshot

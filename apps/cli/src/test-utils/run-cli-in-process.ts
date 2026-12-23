@@ -7,11 +7,15 @@ import type { Clock } from '@zgeoff/std';
 import { systemClock } from '@zgeoff/std';
 import type { CommandIO } from '../cli/command-io';
 import { main } from '../main';
+import type { SignalSource } from '../prompts/read-token';
+import { buildStubSignals } from './build-stub-signals';
 import type { CliResult, StartCliOptions } from './start-cli';
 
 interface InProcessOptions extends StartCliOptions {
   readonly sleep?: (durationMs: number) => Promise<void>;
   readonly clock?: Clock;
+  readonly signals?: SignalSource;
+  readonly isStderrTerminal?: boolean;
 
   // what the command has printed so far, readable while it runs, such as from a stub impd
   readonly liveOutput?: { stdout: string; stderr: string };
@@ -46,11 +50,12 @@ export async function runCLIInProcess(options: Readonly<InProcessOptions>): Prom
         typeof chunk === 'string' ? chunk : decoders.stderr.decode(chunk, { stream: true });
     },
     isStdinTerminal: false,
-    isStderrTerminal: false,
+    isStderrTerminal: options.isStderrTerminal ?? false,
     readStdin: () => Promise.resolve(options.stdin ?? ''),
     openStdin: () => Readable.from(piped),
     sleep: options.sleep ?? ((durationMs) => clock.sleep(durationMs)),
     clock,
+    signals: options.signals ?? buildStubSignals().signals,
   };
 
   const outcome = await main(options.args, io);

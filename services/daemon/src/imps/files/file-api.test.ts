@@ -1,4 +1,5 @@
 import { expect, onTestFinished, test } from 'bun:test';
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { seedProjectImp } from '../../test-utils/platform/seed-project-imp';
 import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
@@ -21,7 +22,7 @@ test('it writes a file through the agent and answers its guest path', async () =
 
   ctx.fake.agent.version = '0.19.0';
 
-  const imp = await ctx.client.imps.create({ name: 'dev' });
+  const imp = await createReadyImp(ctx.client, { name: 'dev' });
 
   const agent = await startStubFilesAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
     knowsFiles: true,
@@ -45,7 +46,7 @@ test('it removes a file through the agent and reports that it was there', async 
 
   ctx.fake.agent.version = '0.19.0';
 
-  const imp = await ctx.client.imps.create({ name: 'dev' });
+  const imp = await createReadyImp(ctx.client, { name: 'dev' });
 
   const agent = await startStubFilesAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
     knowsFiles: true,
@@ -67,7 +68,7 @@ test('it reports a remove of a missing file as not removed', async () => {
 
   ctx.fake.agent.version = '0.19.0';
 
-  const imp = await ctx.client.imps.create({ name: 'dev' });
+  const imp = await createReadyImp(ctx.client, { name: 'dev' });
 
   await startStubFilesAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
     knowsFiles: true,
@@ -86,7 +87,7 @@ test('it refuses a path outside the rule before it reaches the agent', async () 
 
   ctx.fake.agent.version = '0.19.0';
 
-  const imp = await ctx.client.imps.create({ name: 'dev' });
+  const imp = await createReadyImp(ctx.client, { name: 'dev' });
 
   const agent = await startStubFilesAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
     knowsFiles: true,
@@ -107,7 +108,7 @@ test('it refuses a write to a full tree as BAD_REQUEST with the agent’s reason
 
   ctx.fake.agent.version = '0.19.0';
 
-  const imp = await ctx.client.imps.create({ name: 'dev' });
+  const imp = await createReadyImp(ctx.client, { name: 'dev' });
 
   const agent = await startStubFilesAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
     knowsFiles: true,
@@ -128,7 +129,7 @@ test('it refuses a write on an agent from before the read-only files as AGENT_OU
 
   ctx.fake.agent.version = '0.18.0';
 
-  const imp = await ctx.client.imps.create({ name: 'dev' });
+  const imp = await createReadyImp(ctx.client, { name: 'dev' });
 
   const agent = await startStubFilesAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
     knowsFiles: false,
@@ -149,7 +150,7 @@ test('it lets an exec-scope token write a file', async () => {
 
   ctx.fake.agent.version = '0.19.0';
 
-  const imp = await ctx.client.imps.create({ name: 'dev' });
+  const imp = await createReadyImp(ctx.client, { name: 'dev' });
 
   const agent = await startStubFilesAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
     knowsFiles: true,
@@ -172,7 +173,7 @@ test('it refuses a read-scope token’s write as FORBIDDEN', async () => {
 
   ctx.fake.agent.version = '0.19.0';
 
-  const imp = await ctx.client.imps.create({ name: 'dev' });
+  const imp = await createReadyImp(ctx.client, { name: 'dev' });
 
   const agent = await startStubFilesAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
     knowsFiles: true,

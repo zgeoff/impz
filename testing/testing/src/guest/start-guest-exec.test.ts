@@ -2,6 +2,7 @@ import { expect, onTestFinished, test } from 'bun:test';
 import { once } from 'node:events';
 import { openReverseForward } from '@impz/client';
 import type { ExecHandle } from '@impz/client';
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { waitFor } from '@zgeoff/testing';
 import { startTestImpd } from '../start-test-impd';
 import { TEST_TOKEN } from '../test-token';
@@ -31,7 +32,8 @@ test('it answers the first exec after a create with what the handler writes and 
   const ctx = await setupTest();
 
   await ctx.impd.seedImage('ubuntu');
-  await ctx.impd.client.imps.create({ name: 'box', image: 'ubuntu' });
+
+  await createReadyImp(ctx.impd.client, { name: 'box', image: 'ubuntu' });
 
   ctx.handler.current = (run) => {
     run.stdout.write(`ran ${run.argv.join(' ')}`);
@@ -54,7 +56,8 @@ test('it hands the handler what the client asked for', async () => {
   const ctx = await setupTest();
 
   await ctx.impd.seedImage('ubuntu');
-  await ctx.impd.client.imps.create({ name: 'box', image: 'ubuntu' });
+
+  await createReadyImp(ctx.impd.client, { name: 'box', image: 'ubuntu' });
 
   await ctx.impd.client.run('box', ['env'], {
     env: { GREETING: 'a=b' },
@@ -83,7 +86,8 @@ test.each([
   const ctx = await setupTest();
 
   await ctx.impd.seedImage('ubuntu');
-  await ctx.impd.client.imps.create({ name: 'box', image: 'ubuntu' });
+
+  await createReadyImp(ctx.impd.client, { name: 'box', image: 'ubuntu' });
 
   const exec = await ctx.impd.client.openExec('box', ['true'], {
     ...(row.killGraceMs !== undefined && { killGraceMs: row.killGraceMs }),
@@ -98,7 +102,8 @@ test('it streams what the client writes to the handler, ending at its EOF', asyn
   const ctx = await setupTest();
 
   await ctx.impd.seedImage('ubuntu');
-  await ctx.impd.client.imps.create({ name: 'box', image: 'ubuntu' });
+
+  await createReadyImp(ctx.impd.client, { name: 'box', image: 'ubuntu' });
 
   ctx.handler.current = async (run) => {
     const input = await new Response(run.stdin).text();
@@ -117,7 +122,8 @@ test('it gives a terminal its size, its resizes and one output', async () => {
   const ctx = await setupTest();
 
   await ctx.impd.seedImage('ubuntu');
-  await ctx.impd.client.imps.create({ name: 'box', image: 'ubuntu' });
+
+  await createReadyImp(ctx.impd.client, { name: 'box', image: 'ubuntu' });
 
   const sizes: unknown[] = [];
 
@@ -153,7 +159,8 @@ test('it gives each signal to the handler, which decides the exit', async () => 
   const ctx = await setupTest();
 
   await ctx.impd.seedImage('ubuntu');
-  await ctx.impd.client.imps.create({ name: 'box', image: 'ubuntu' });
+
+  await createReadyImp(ctx.impd.client, { name: 'box', image: 'ubuntu' });
 
   ctx.handler.current = (run) =>
     new Promise((resolve) => {
@@ -179,7 +186,8 @@ test('it ends the exec with no exit when the handler drops it', async () => {
   const ctx = await setupTest();
 
   await ctx.impd.seedImage('ubuntu');
-  await ctx.impd.client.imps.create({ name: 'box', image: 'ubuntu' });
+
+  await createReadyImp(ctx.impd.client, { name: 'box', image: 'ubuntu' });
 
   ctx.handler.current = (run) => {
     run.drop();
@@ -197,7 +205,8 @@ test('it aborts closed when the client closes its connection', async () => {
   const ctx = await setupTest();
 
   await ctx.impd.seedImage('ubuntu');
-  await ctx.impd.client.imps.create({ name: 'box', image: 'ubuntu' });
+
+  await createReadyImp(ctx.impd.client, { name: 'box', image: 'ubuntu' });
 
   ctx.handler.current = async (run) => {
     await once(run.closed, 'abort');
@@ -235,7 +244,8 @@ test.each([
   const ctx = await setupTest();
 
   await ctx.impd.seedImage('ubuntu');
-  await ctx.impd.client.imps.create({ name: 'box', image: 'ubuntu' });
+
+  await createReadyImp(ctx.impd.client, { name: 'box', image: 'ubuntu' });
 
   ctx.handler.current = async (run) => {
     await once(run.closed, 'abort');
@@ -258,7 +268,9 @@ test.each(['sleep', 'stop'] as const)('it runs an exec after a %s', async (endin
   const ctx = await setupTest();
 
   await ctx.impd.seedImage('ubuntu');
-  await ctx.impd.client.imps.create({ name: 'box', image: 'ubuntu' });
+
+  await createReadyImp(ctx.impd.client, { name: 'box', image: 'ubuntu' });
+
   await ctx.impd.client.imps[ending]({ name: 'box' });
 
   const result = await ctx.impd.client.run('box', ['true']);
@@ -272,7 +284,9 @@ test('it runs an exec in a fork, which the handler sees by the fork’s name', a
   const ctx = await setupTest();
 
   await ctx.impd.seedImage('ubuntu');
-  await ctx.impd.client.imps.create({ name: 'box', image: 'ubuntu' });
+
+  await createReadyImp(ctx.impd.client, { name: 'box', image: 'ubuntu' });
+
   await ctx.impd.client.imps.fork({ source: 'box', name: 'copy' });
 
   const result = await ctx.impd.client.run('copy', ['true']);
@@ -285,7 +299,8 @@ test('it relays a reverse forward through the guest that startGuest returns with
   const ctx = await setupTest();
 
   await ctx.impd.seedImage('ubuntu');
-  await ctx.impd.client.imps.create({ name: 'box', image: 'ubuntu' });
+
+  await createReadyImp(ctx.impd.client, { name: 'box', image: 'ubuntu' });
 
   const guest = await ctx.impd.startGuest('box');
 
@@ -327,7 +342,8 @@ test('it fails an exec that names a session', async () => {
   const ctx = await setupTest();
 
   await ctx.impd.seedImage('ubuntu');
-  await ctx.impd.client.imps.create({ name: 'box', image: 'ubuntu' });
+
+  await createReadyImp(ctx.impd.client, { name: 'box', image: 'ubuntu' });
 
   const exec = await ctx.impd.client.openExec('box', ['sh'], { tty: true, session: 'main' });
 
@@ -340,7 +356,8 @@ test('it fails an exec and says to pass guest.exec when the test gave no handler
   onTestFinished(impd.stop);
 
   await impd.seedImage('ubuntu');
-  await impd.client.imps.create({ name: 'box', image: 'ubuntu' });
+
+  await createReadyImp(impd.client, { name: 'box', image: 'ubuntu' });
 
   await expect(impd.client.run('box', ['true'])).rejects.toThrow('pass guest.exec');
 });
@@ -357,7 +374,8 @@ test('it ends the exec with no exit when the handler throws, and stop rejects wi
   onTestFinished(impd.stop);
 
   await impd.seedImage('ubuntu');
-  await impd.client.imps.create({ name: 'box', image: 'ubuntu' });
+
+  await createReadyImp(impd.client, { name: 'box', image: 'ubuntu' });
 
   await expect(impd.client.run('box', ['true'])).rejects.toMatchObject({
     code: 'EXEC_ERROR',
@@ -389,7 +407,8 @@ test.each([
   ctx.handler.current = row.handler;
 
   await ctx.impd.seedImage('ubuntu');
-  await ctx.impd.client.imps.create({ name: 'box', image: 'ubuntu' });
+
+  await createReadyImp(ctx.impd.client, { name: 'box', image: 'ubuntu' });
 
   const exec = await ctx.impd.client.openExec('box', ['true']);
 
@@ -416,7 +435,8 @@ test('it stops cleanly when the end of an exec rejects a wait on closed', async 
   };
 
   await ctx.impd.seedImage('ubuntu');
-  await ctx.impd.client.imps.create({ name: 'box', image: 'ubuntu' });
+
+  await createReadyImp(ctx.impd.client, { name: 'box', image: 'ubuntu' });
 
   const exec = await ctx.impd.client.openExec('box', ['sleep']);
 
@@ -447,7 +467,8 @@ test('it gives a signal once to a listener that a listener adds', async () => {
     });
 
   await ctx.impd.seedImage('ubuntu');
-  await ctx.impd.client.imps.create({ name: 'box', image: 'ubuntu' });
+
+  await createReadyImp(ctx.impd.client, { name: 'box', image: 'ubuntu' });
 
   const exec = await ctx.impd.client.openExec('box', ['serve']);
 
@@ -464,7 +485,8 @@ test('it stops while a handler never settles', async () => {
   const ctx = await setupTest();
 
   await ctx.impd.seedImage('ubuntu');
-  await ctx.impd.client.imps.create({ name: 'box', image: 'ubuntu' });
+
+  await createReadyImp(ctx.impd.client, { name: 'box', image: 'ubuntu' });
 
   ctx.handler.current = () => new Promise(() => {});
 
@@ -486,7 +508,8 @@ test.each([
   onTestFinished(impd.stop);
 
   await impd.seedImage('ubuntu');
-  await impd.client.imps.create({ name: 'box', image: 'ubuntu' });
+
+  await createReadyImp(impd.client, { name: 'box', image: 'ubuntu' });
 
   await expect(
     impd.client.files.write({ name: 'box', path: 'note.txt', content: 'hi' }),

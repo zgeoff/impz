@@ -2,6 +2,7 @@ import { expect, onTestFinished, test } from 'bun:test';
 import { stat } from 'node:fs/promises';
 import { createImpClient } from '@impz/client';
 import { buildImagePaths, buildMockNewImage, createImage } from '@impz/daemon/test-utils';
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import invariant from 'tiny-invariant';
 import { startImpdHost } from './start-impd-host';
 
@@ -54,8 +55,7 @@ test('it reports the KSM saving the test sets for an awake imp', async () => {
   await Bun.write(buildImagePaths(host.dataDir, image.digest).rootfs, 'rootfs');
 
   await createImage(host.db, image);
-
-  await host.client.imps.create({ name: 'web', image: 'base' });
+  await createReadyImp(host.client, { name: 'web', image: 'base' });
 
   host.ksm.profitMib = 16_000;
 
@@ -73,7 +73,7 @@ test('it creates a test image that a new imp boots from', async () => {
 
   await host.createTestImage('base');
 
-  const imp = await host.client.imps.create({ name: 'dev' });
+  const imp = await createReadyImp(host.client, { name: 'dev' });
 
   expect(imp.state).toBe('running');
 });

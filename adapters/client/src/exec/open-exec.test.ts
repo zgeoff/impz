@@ -9,6 +9,7 @@ import {
 } from '@impz/daemon/test-utils';
 import { buildTestVmPaths } from '@impz/daemon/test-utils/vm/build-test-vm-paths';
 import { network } from '@impz/shared/test-utils/network';
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { startStubAgent } from '@impz/testing/stand-in/vm/start-stub-agent';
 import { ORPCError } from '@orpc/client';
@@ -56,7 +57,7 @@ test('#runCommand collects both streams and the exit code', async () => {
 
   await ctx.createTestImage('ubuntu');
 
-  const dev = await ctx.client.imps.create({ name: 'dev' });
+  const dev = await createReadyImp(ctx.client, { name: 'dev' });
 
   await startStubAgent(buildTestVmPaths(ctx.dataDir, dev.id).vsockSocket, ctx.agent.readFrame, {
     stack: ctx.stack,
@@ -77,7 +78,7 @@ test('#runCommand sends its stdin and closes it', async () => {
 
   await ctx.createTestImage('ubuntu');
 
-  const dev = await ctx.client.imps.create({ name: 'dev' });
+  const dev = await createReadyImp(ctx.client, { name: 'dev' });
 
   await startStubAgent(buildTestVmPaths(ctx.dataDir, dev.id).vsockSocket, ctx.agent.readFrame, {
     stack: ctx.stack,
@@ -95,7 +96,7 @@ test('#runCommand drains both streams at once', async () => {
 
   await ctx.createTestImage('ubuntu');
 
-  const dev = await ctx.client.imps.create({ name: 'dev' });
+  const dev = await createReadyImp(ctx.client, { name: 'dev' });
 
   await startStubAgent(buildTestVmPaths(ctx.dataDir, dev.id).vsockSocket, ctx.agent.readFrame, {
     stack: ctx.stack,
@@ -112,7 +113,7 @@ test('#runCommand returns the exit and output of a command that exits as it star
 
   await ctx.createTestImage('ubuntu');
 
-  const dev = await ctx.client.imps.create({ name: 'dev' });
+  const dev = await createReadyImp(ctx.client, { name: 'dev' });
 
   await startStubAgent(buildTestVmPaths(ctx.dataDir, dev.id).vsockSocket, ctx.agent.readFrame, {
     stack: ctx.stack,
@@ -133,7 +134,7 @@ test('#runCommand rejects with the agent code of a command that cannot start', a
 
   await ctx.createTestImage('ubuntu');
 
-  const dev = await ctx.client.imps.create({ name: 'dev' });
+  const dev = await createReadyImp(ctx.client, { name: 'dev' });
 
   await startStubAgent(buildTestVmPaths(ctx.dataDir, dev.id).vsockSocket, ctx.agent.readFrame, {
     stack: ctx.stack,
@@ -159,7 +160,7 @@ test('#openExec streams stdout as the command writes it', async () => {
 
   await ctx.createTestImage('ubuntu');
 
-  const dev = await ctx.client.imps.create({ name: 'dev' });
+  const dev = await createReadyImp(ctx.client, { name: 'dev' });
 
   await startStubAgent(buildTestVmPaths(ctx.dataDir, dev.id).vsockSocket, ctx.agent.readFrame, {
     stack: ctx.stack,
@@ -191,7 +192,7 @@ test('#openExec sends a signal as a signal without a tty', async () => {
 
   await ctx.createTestImage('ubuntu');
 
-  const dev = await ctx.client.imps.create({ name: 'dev' });
+  const dev = await createReadyImp(ctx.client, { name: 'dev' });
 
   await startStubAgent(buildTestVmPaths(ctx.dataDir, dev.id).vsockSocket, ctx.agent.readFrame, {
     stack: ctx.stack,
@@ -214,7 +215,7 @@ test('#openExec rejects with RESTARTING when impd closes the session for a resta
 
   await ctx.createTestImage('ubuntu');
 
-  const dev = await ctx.client.imps.create({ name: 'dev' });
+  const dev = await createReadyImp(ctx.client, { name: 'dev' });
 
   await startStubAgent(buildTestVmPaths(ctx.dataDir, dev.id).vsockSocket, ctx.agent.readFrame, {
     stack: ctx.stack,
@@ -234,7 +235,7 @@ test('#openExec ends the session and its streams on close', async () => {
 
   await ctx.createTestImage('ubuntu');
 
-  const dev = await ctx.client.imps.create({ name: 'dev' });
+  const dev = await createReadyImp(ctx.client, { name: 'dev' });
 
   await startStubAgent(buildTestVmPaths(ctx.dataDir, dev.id).vsockSocket, ctx.agent.readFrame, {
     stack: ctx.stack,
@@ -258,7 +259,7 @@ test('#openExec ends the session on an abort once the command runs', async () =>
 
   await ctx.createTestImage('ubuntu');
 
-  const dev = await ctx.client.imps.create({ name: 'dev' });
+  const dev = await createReadyImp(ctx.client, { name: 'dev' });
 
   await startStubAgent(buildTestVmPaths(ctx.dataDir, dev.id).vsockSocket, ctx.agent.readFrame, {
     stack: ctx.stack,
@@ -280,7 +281,7 @@ test('#openExec rejects with an AbortError for an abort during the connect', asy
 
   await ctx.createTestImage('ubuntu');
 
-  const dev = await ctx.client.imps.create({ name: 'dev' });
+  const dev = await createReadyImp(ctx.client, { name: 'dev' });
 
   await startStubAgent(buildTestVmPaths(ctx.dataDir, dev.id).vsockSocket, ctx.agent.readFrame, {
     stack: ctx.stack,
@@ -305,7 +306,7 @@ test('#openExec rejects with the reason of an abort during the connect', async (
 
   await ctx.createTestImage('ubuntu');
 
-  const dev = await ctx.client.imps.create({ name: 'dev' });
+  const dev = await createReadyImp(ctx.client, { name: 'dev' });
 
   await startStubAgent(buildTestVmPaths(ctx.dataDir, dev.id).vsockSocket, ctx.agent.readFrame, {
     stack: ctx.stack,
@@ -326,7 +327,7 @@ test('#openExec ends a session whose unread output passes maxUnreadBytes', async
 
   await ctx.createTestImage('ubuntu');
 
-  const dev = await ctx.client.imps.create({ name: 'dev' });
+  const dev = await createReadyImp(ctx.client, { name: 'dev' });
 
   await startStubAgent(buildTestVmPaths(ctx.dataDir, dev.id).vsockSocket, ctx.agent.readFrame, {
     stack: ctx.stack,
@@ -343,7 +344,7 @@ test('#openExec stops the command after a break out of the output loop and a can
 
   await ctx.createTestImage('ubuntu');
 
-  const dev = await ctx.client.imps.create({ name: 'dev' });
+  const dev = await createReadyImp(ctx.client, { name: 'dev' });
 
   await startStubAgent(buildTestVmPaths(ctx.dataDir, dev.id).vsockSocket, ctx.agent.readFrame, {
     stack: ctx.stack,
@@ -374,7 +375,7 @@ test('#openExec answers started and exit with the same promise on every read', a
 
   await ctx.createTestImage('ubuntu');
 
-  const dev = await ctx.client.imps.create({ name: 'dev' });
+  const dev = await createReadyImp(ctx.client, { name: 'dev' });
 
   await startStubAgent(buildTestVmPaths(ctx.dataDir, dev.id).vsockSocket, ctx.agent.readFrame, {
     stack: ctx.stack,
@@ -395,7 +396,7 @@ test('#openExec rejects a write after the exit with CLOSED', async () => {
 
   await ctx.createTestImage('ubuntu');
 
-  const dev = await ctx.client.imps.create({ name: 'dev' });
+  const dev = await createReadyImp(ctx.client, { name: 'dev' });
 
   await startStubAgent(buildTestVmPaths(ctx.dataDir, dev.id).vsockSocket, ctx.agent.readFrame, {
     stack: ctx.stack,
@@ -413,7 +414,7 @@ test('#openExec does nothing when closing the stdin of a command that already ex
 
   await ctx.createTestImage('ubuntu');
 
-  const dev = await ctx.client.imps.create({ name: 'dev' });
+  const dev = await createReadyImp(ctx.client, { name: 'dev' });
 
   await startStubAgent(buildTestVmPaths(ctx.dataDir, dev.id).vsockSocket, ctx.agent.readFrame, {
     stack: ctx.stack,
@@ -431,7 +432,7 @@ test('#openExec rejects a write after the session failed with why it failed', as
 
   await ctx.createTestImage('ubuntu');
 
-  const dev = await ctx.client.imps.create({ name: 'dev' });
+  const dev = await createReadyImp(ctx.client, { name: 'dev' });
 
   await startStubAgent(buildTestVmPaths(ctx.dataDir, dev.id).vsockSocket, ctx.agent.readFrame, {
     stack: ctx.stack,
@@ -453,7 +454,7 @@ test('#openExec resolves a close of the stdin after the session failed', async (
 
   await ctx.createTestImage('ubuntu');
 
-  const dev = await ctx.client.imps.create({ name: 'dev' });
+  const dev = await createReadyImp(ctx.client, { name: 'dev' });
 
   await startStubAgent(buildTestVmPaths(ctx.dataDir, dev.id).vsockSocket, ctx.agent.readFrame, {
     stack: ctx.stack,
@@ -475,7 +476,7 @@ test('#openExec passes a kill grace to the agent and reports that it kills the g
 
   await ctx.createTestImage('ubuntu');
 
-  const dev = await ctx.client.imps.create({ name: 'dev' });
+  const dev = await createReadyImp(ctx.client, { name: 'dev' });
 
   await startStubAgent(buildTestVmPaths(ctx.dataDir, dev.id).vsockSocket, ctx.agent.readFrame, {
     stack: ctx.stack,
@@ -497,7 +498,7 @@ test('#openExec reports no group kill from an agent from before it', async () =>
 
   await ctx.createTestImage('ubuntu');
 
-  const dev = await ctx.client.imps.create({ name: 'dev' });
+  const dev = await createReadyImp(ctx.client, { name: 'dev' });
 
   await startStubAgent(buildTestVmPaths(ctx.dataDir, dev.id).vsockSocket, ctx.agent.readFrame, {
     stack: ctx.stack,
@@ -518,7 +519,7 @@ test('#openExec reports no group kill without a kill grace', async () => {
 
   await ctx.createTestImage('ubuntu');
 
-  const dev = await ctx.client.imps.create({ name: 'dev' });
+  const dev = await createReadyImp(ctx.client, { name: 'dev' });
 
   await startStubAgent(buildTestVmPaths(ctx.dataDir, dev.id).vsockSocket, ctx.agent.readFrame, {
     stack: ctx.stack,
@@ -539,7 +540,7 @@ test("#openExec starts a command that requires the broker with the broker's vari
 
   await ctx.createTestImage('ubuntu');
 
-  const dev = await ctx.client.imps.create({ name: 'dev' });
+  const dev = await createReadyImp(ctx.client, { name: 'dev' });
 
   await startStubAgent(buildTestVmPaths(ctx.dataDir, dev.id).vsockSocket, ctx.agent.readFrame, {
     stack: ctx.stack,
@@ -565,7 +566,7 @@ test('#openExec starts nothing that requires anything on an impd without execReq
 
   await ctx.createTestImage('ubuntu');
 
-  const dev = await ctx.client.imps.create({ name: 'dev' });
+  const dev = await createReadyImp(ctx.client, { name: 'dev' });
 
   await startStubAgent(buildTestVmPaths(ctx.dataDir, dev.id).vsockSocket, ctx.agent.readFrame, {
     stack: ctx.stack,
@@ -601,7 +602,7 @@ test('#openExec starts nothing that drops CAP_SYS_ADMIN on an impd without execD
 
   await ctx.createTestImage('ubuntu');
 
-  const dev = await ctx.client.imps.create({ name: 'dev' });
+  const dev = await createReadyImp(ctx.client, { name: 'dev' });
 
   await startStubAgent(buildTestVmPaths(ctx.dataDir, dev.id).vsockSocket, ctx.agent.readFrame, {
     stack: ctx.stack,
@@ -637,7 +638,7 @@ test('#openExec hands a start that drops CAP_SYS_ADMIN to impd, which refuses an
 
   ctx.fake.agent.version = '0.18.0';
 
-  const dev = await ctx.client.imps.create({ name: 'dev' });
+  const dev = await createReadyImp(ctx.client, { name: 'dev' });
 
   await startStubAgent(buildTestVmPaths(ctx.dataDir, dev.id).vsockSocket, ctx.agent.readFrame, {
     stack: ctx.stack,
@@ -655,7 +656,7 @@ test('#openConsole opens a login shell with a tty, and sends ^C as a key', async
 
   await ctx.createTestImage('ubuntu');
 
-  const dev = await ctx.client.imps.create({ name: 'dev' });
+  const dev = await createReadyImp(ctx.client, { name: 'dev' });
 
   await startStubAgent(buildTestVmPaths(ctx.dataDir, dev.id).vsockSocket, ctx.agent.readFrame, {
     stack: ctx.stack,
@@ -691,7 +692,7 @@ test('#openConsole starts the session it names and reports it', async () => {
 
   ctx.fake.agent.version = '0.18.0';
 
-  const dev = await ctx.client.imps.create({ name: 'dev' });
+  const dev = await createReadyImp(ctx.client, { name: 'dev' });
 
   await startStubAgent(buildTestVmPaths(ctx.dataDir, dev.id).vsockSocket, ctx.agent.readFrame, {
     stack: ctx.stack,
@@ -722,7 +723,7 @@ test('#openConsole asks impd for a log of the session it starts', async () => {
 
   ctx.fake.agent.version = '0.18.0';
 
-  const dev = await ctx.client.imps.create({ name: 'dev' });
+  const dev = await createReadyImp(ctx.client, { name: 'dev' });
 
   await startStubAgent(buildTestVmPaths(ctx.dataDir, dev.id).vsockSocket, ctx.agent.readFrame, {
     stack: ctx.stack,
@@ -744,7 +745,7 @@ test('#openAttach streams the replay and rejects with DETACHED on a takeover', a
 
   await ctx.createTestImage('ubuntu');
 
-  const dev = await ctx.client.imps.create({ name: 'dev' });
+  const dev = await createReadyImp(ctx.client, { name: 'dev' });
 
   await startStubAgent(buildTestVmPaths(ctx.dataDir, dev.id).vsockSocket, ctx.agent.readFrame, {
     stack: ctx.stack,
@@ -774,7 +775,7 @@ test('#openAttach resumes at its place in the output and gives the offset at the
 
   await ctx.createTestImage('ubuntu');
 
-  const dev = await ctx.client.imps.create({ name: 'dev' });
+  const dev = await createReadyImp(ctx.client, { name: 'dev' });
 
   await startStubAgent(buildTestVmPaths(ctx.dataDir, dev.id).vsockSocket, ctx.agent.readFrame, {
     stack: ctx.stack,
@@ -820,7 +821,7 @@ test('#openAttach rejects a session that is not there as a NoSessionError withou
 
   await ctx.createTestImage('ubuntu');
 
-  const dev = await ctx.client.imps.create({ name: 'dev' });
+  const dev = await createReadyImp(ctx.client, { name: 'dev' });
 
   await startStubAgent(buildTestVmPaths(ctx.dataDir, dev.id).vsockSocket, ctx.agent.readFrame, {
     stack: ctx.stack,
@@ -837,7 +838,7 @@ test('#openAttach rejects a session that ended as a NoSessionError with its data
 
   await ctx.createTestImage('ubuntu');
 
-  const dev = await ctx.client.imps.create({ name: 'dev' });
+  const dev = await createReadyImp(ctx.client, { name: 'dev' });
 
   await startStubAgent(buildTestVmPaths(ctx.dataDir, dev.id).vsockSocket, ctx.agent.readFrame, {
     stack: ctx.stack,
@@ -861,7 +862,7 @@ test('#openAttach rejects an attach without a wake to a sleeping imp as an Inval
 
   await ctx.createTestImage('ubuntu');
 
-  const dev = await ctx.client.imps.create({ name: 'dev' });
+  const dev = await createReadyImp(ctx.client, { name: 'dev' });
 
   await startStubAgent(buildTestVmPaths(ctx.dataDir, dev.id).vsockSocket, ctx.agent.readFrame, {
     stack: ctx.stack,
@@ -883,7 +884,7 @@ test('#openAttach rejects a resume past the end as an InvalidResumeError with it
 
   await ctx.createTestImage('ubuntu');
 
-  const dev = await ctx.client.imps.create({ name: 'dev' });
+  const dev = await createReadyImp(ctx.client, { name: 'dev' });
 
   await startStubAgent(buildTestVmPaths(ctx.dataDir, dev.id).vsockSocket, ctx.agent.readFrame, {
     stack: ctx.stack,

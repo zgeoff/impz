@@ -1,4 +1,5 @@
 import { expect, onTestFinished, test } from 'bun:test';
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { buildUrn } from '../test-utils/build-urn';
 import { findOut } from '../test-utils/find-out';
 import { startTestProvider } from '../test-utils/start-test-provider';
@@ -11,7 +12,8 @@ async function setupTest() {
 
   await started.provider.configure({ url: started.impd.url });
   await started.impd.seedImage('base');
-  await started.impd.client.imps.create({ name: 'builder', image: 'base' });
+
+  await createReadyImp(started.impd.client, { name: 'builder', image: 'base' });
 
   return { ...started, urn: buildUrn('Template', 'toolchain') };
 }
@@ -142,7 +144,7 @@ test('it fails a delete with a clear diagnostic while an imp uses the template',
     triggers: ['v1'],
   });
 
-  await ctx.impd.client.imps.create({ name: 'from-template', image: 'toolchain' });
+  await createReadyImp(ctx.impd.client, { name: 'from-template', image: 'toolchain' });
 
   await expect(ctx.provider.delete('toolchain', ctx.urn, created.outs)).rejects.toThrow(
     'an imp or an alias still uses it',
@@ -188,7 +190,7 @@ test('it reports an OCI image of the same name as gone', async () => {
 test('it shows a template that someone copied again from another imp as a changed imp', async () => {
   const ctx = await setupTest();
 
-  await ctx.impd.client.imps.create({ name: 'other', image: 'base' });
+  await createReadyImp(ctx.impd.client, { name: 'other', image: 'base' });
 
   const inputs = { name: 'toolchain', imp: 'builder' };
 

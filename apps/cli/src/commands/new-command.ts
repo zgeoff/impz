@@ -17,6 +17,7 @@ import { buildRanking, createPlaced, readHostProbe } from '../hosts/create-place
 import type { PlaceRequest } from '../hosts/create-placed';
 import { listSavedTargets, runOnHosts } from '../hosts/run-on-hosts';
 import type { SavedTarget } from '../hosts/run-on-hosts';
+import { createImp } from '../operations/create-imp';
 import { formatExposeResult } from '../output/format-expose-result';
 import { formatImp } from '../output/format-imp';
 import { formatJson } from '../output/format-output';
@@ -193,7 +194,7 @@ async function runNew(
 
   const { networks, ...fields } = input;
 
-  const imp = await client.imps.create({
+  const imp = await createImp(client, io, {
     ...fields,
     ...(networks !== undefined && { networks: [...networks] }),
   });

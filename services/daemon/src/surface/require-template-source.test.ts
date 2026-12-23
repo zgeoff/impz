@@ -1,4 +1,5 @@
 import { expect, onTestFinished, test } from 'bun:test';
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { createImage } from '../platform/db/create-image';
 
@@ -15,12 +16,14 @@ test('#requireTemplateSource lets a scoped caller copy the template of an imp ma
   const ctx = await setupTest();
 
   await ctx.createTestImage('base-1');
-  await ctx.client.imps.create({ name: 'dev-src', image: 'base-1' });
+
+  await createReadyImp(ctx.client, { name: 'dev-src', image: 'base-1' });
+
   await ctx.client.images.add({ imp: 'dev-src', name: 'tpl' });
 
   const made = await ctx.client.tokens.create({ name: 'dev', scope: 'manage', imps: ['dev-*'] });
 
-  const creating = ctx.buildClient(made.secret).imps.create({ name: 'dev-a', image: 'tpl' });
+  const creating = createReadyImp(ctx.buildClient(made.secret), { name: 'dev-a', image: 'tpl' });
 
   await expect(creating).resolves.toMatchObject({ name: 'dev-a' });
 });
@@ -29,14 +32,17 @@ test('#requireTemplateSource refuses a scoped caller the template of an imp that
   const ctx = await setupTest();
 
   await ctx.createTestImage('base-1');
-  await ctx.client.imps.create({ name: 'dev-src', image: 'base-1' });
+
+  await createReadyImp(ctx.client, { name: 'dev-src', image: 'base-1' });
+
   await ctx.client.images.add({ imp: 'dev-src', name: 'tpl' });
   await ctx.client.imps.destroy({ name: 'dev-src' });
-  await ctx.client.imps.create({ name: 'dev-src', image: 'base-1' });
+
+  await createReadyImp(ctx.client, { name: 'dev-src', image: 'base-1' });
 
   const made = await ctx.client.tokens.create({ name: 'dev', scope: 'manage', imps: ['dev-*'] });
 
-  const creating = ctx.buildClient(made.secret).imps.create({ name: 'dev-a', image: 'tpl' });
+  const creating = createReadyImp(ctx.buildClient(made.secret), { name: 'dev-a', image: 'tpl' });
 
   await expect(creating).rejects.toMatchObject({ code: 'FORBIDDEN' });
 });
@@ -46,7 +52,7 @@ test('#requireTemplateSource lets a scoped caller copy a template with no source
 
   await ctx.createTestImage('base-1');
 
-  const source = await ctx.client.imps.create({ name: 'dev-src', image: 'base-1' });
+  const source = await createReadyImp(ctx.client, { name: 'dev-src', image: 'base-1' });
 
   await Bun.write(`${ctx.dataDir}/images/tpl/rootfs.ext4`, 'rootfs');
 
@@ -65,7 +71,7 @@ test('#requireTemplateSource lets a scoped caller copy a template with no source
 
   const made = await ctx.client.tokens.create({ name: 'dev', scope: 'manage', imps: ['dev-*'] });
 
-  const creating = ctx.buildClient(made.secret).imps.create({ name: 'dev-a', image: 'tpl' });
+  const creating = createReadyImp(ctx.buildClient(made.secret), { name: 'dev-a', image: 'tpl' });
 
   await expect(creating).resolves.toMatchObject({ name: 'dev-a' });
 });
@@ -75,7 +81,7 @@ test('#requireTemplateSource refuses a scoped caller a template with no source I
 
   await ctx.createTestImage('base-1');
 
-  const source = await ctx.client.imps.create({ name: 'dev-src', image: 'base-1' });
+  const source = await createReadyImp(ctx.client, { name: 'dev-src', image: 'base-1' });
 
   await Bun.write(`${ctx.dataDir}/images/tpl/rootfs.ext4`, 'rootfs');
 
@@ -94,7 +100,7 @@ test('#requireTemplateSource refuses a scoped caller a template with no source I
 
   const made = await ctx.client.tokens.create({ name: 'dev', scope: 'manage', imps: ['dev-*'] });
 
-  const creating = ctx.buildClient(made.secret).imps.create({ name: 'dev-a', image: 'tpl' });
+  const creating = createReadyImp(ctx.buildClient(made.secret), { name: 'dev-a', image: 'tpl' });
 
   await expect(creating).rejects.toMatchObject({ code: 'FORBIDDEN' });
 });
@@ -104,7 +110,7 @@ test('#requireTemplateSource refuses a scoped caller a template with no source I
 
   await ctx.createTestImage('base-1');
 
-  const source = await ctx.client.imps.create({ name: 'dev-src', image: 'base-1' });
+  const source = await createReadyImp(ctx.client, { name: 'dev-src', image: 'base-1' });
 
   await Bun.write(`${ctx.dataDir}/images/tpl/rootfs.ext4`, 'rootfs');
 
@@ -123,7 +129,7 @@ test('#requireTemplateSource refuses a scoped caller a template with no source I
 
   const made = await ctx.client.tokens.create({ name: 'dev', scope: 'manage', imps: ['dev-*'] });
 
-  const creating = ctx.buildClient(made.secret).imps.create({ name: 'dev-a', image: 'tpl' });
+  const creating = createReadyImp(ctx.buildClient(made.secret), { name: 'dev-a', image: 'tpl' });
 
   await expect(creating).rejects.toMatchObject({ code: 'FORBIDDEN' });
 });

@@ -4,6 +4,7 @@ import { isatty } from 'node:tty';
 import type { Clock } from '@zgeoff/std';
 import type { CliEnv } from '../config/read-host-config';
 import type { ProgressOutput } from '../cp/copy-progress';
+import type { SignalSource } from '../prompts/read-token';
 
 export type CommandStdin = Pick<Readable, 'on' | 'off' | 'pause' | 'resume'> & {
   readonly isTTY?: boolean;
@@ -22,6 +23,7 @@ export interface CommandIO {
   readonly openStdin: () => CommandStdin;
   readonly sleep: (durationMs: number) => Promise<void>;
   readonly clock: Clock;
+  readonly signals: SignalSource;
 }
 
 // an open stdin keeps the process alive, so nothing opens it until a command
@@ -50,6 +52,7 @@ export function readProcessIO(clock: Clock): CommandIO {
     openStdin: () => process.stdin,
     sleep: (durationMs) => clock.sleep(durationMs),
     clock,
+    signals: process,
   };
 }
 

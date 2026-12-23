@@ -8,6 +8,7 @@ import { buildMockOAuthConfig } from '@impz/api/test-utils/build-mock-oauth-conf
 import { verifyImpIdentity } from '@impz/client/identity';
 import { buildStubAnswerQueue } from '@impz/shared/test-utils/build-stub-answer-queue';
 import { network } from '@impz/shared/test-utils/network';
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { waitFor } from '@zgeoff/testing';
 import { HttpResponse, http } from 'msw';
@@ -228,7 +229,8 @@ test('it sends the real credential in place of the placeholder to a granted host
 
   ctx.answers.set('/user', () => new Response('from upstream'));
 
-  await ctx.client.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.client, { name: 'dev' });
+
   await ctx.impd.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_real' });
   await ctx.impd.broker.addGrant({ kind: 'name', name: 'dev' }, 'gh');
 
@@ -276,7 +278,8 @@ test.each([
 
     ctx.answers.set('/thing', () => new Response('from upstream'));
 
-    await ctx.client.imps.create({ name: 'dev' });
+    await createReadyImp(ctx.client, { name: 'dev' });
+
     await ctx.impd.broker.addSecret({ name: 'cred', value: 'ghp_real', ...binding });
     await ctx.impd.broker.addGrant({ kind: 'name', name: 'dev' }, 'cred');
 
@@ -299,7 +302,7 @@ test('it records an audit row for a forwarded request', async () => {
 
   ctx.answers.set('/user', () => new Response('from upstream'));
 
-  const dev = await ctx.client.imps.create({ name: 'dev' });
+  const dev = await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.impd.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_real' });
   await ctx.impd.broker.addGrant({ kind: 'name', name: 'dev' }, 'gh');
@@ -339,7 +342,8 @@ test('it records the audit row of a request that ends after its imp was destroye
     JSON.stringify({ ca: ctx.upstreamCaPem, upstreams: { 'api.github.com': ctx.upstreamOrigin } }),
   );
 
-  await ctx.client.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.client, { name: 'dev' });
+
   await ctx.impd.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_real' });
   await ctx.impd.broker.addGrant({ kind: 'name', name: 'dev' }, 'gh');
 
@@ -402,7 +406,8 @@ test('it streams a large upload through and counts its bytes', async () => {
 
   ctx.answers.set('/upload', () => new Response('from upstream'));
 
-  await ctx.client.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.client, { name: 'dev' });
+
   await ctx.impd.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_real' });
   await ctx.impd.broker.addGrant({ kind: 'name', name: 'dev' }, 'gh');
 
@@ -434,7 +439,7 @@ test('it tunnels an ungranted host, whose real certificate the guest does not tr
     JSON.stringify({ ca: ctx.upstreamCaPem, upstreams: { 'api.github.com': ctx.upstreamOrigin } }),
   );
 
-  await ctx.client.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   const result = await ctx.guest.curl('https://api.github.com/user');
 
@@ -455,7 +460,7 @@ test('it adds no credential to an ungranted host the guest reaches past the cert
 
   ctx.tunnelAnswers.set('/user', () => new Response('from the real host'));
 
-  await ctx.client.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   const result = await ctx.guest.curl('https://api.github.com/user', [
     '-k',
@@ -484,7 +489,7 @@ test('it tunnels a websocket upgrade to an ungranted host as sent, with no crede
 
   ctx.tunnelAnswers.set('/socket', () => new Response('from the real host'));
 
-  await ctx.client.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   const result = await ctx.guest.curl('https://api.github.com/socket', [
     '-k',
@@ -517,7 +522,7 @@ test('it dials the checked address for a plain tunnel under an open policy', asy
 
   const target = await startStubBrokerReplyTarget(ctx.stack, 'tunnel');
 
-  await ctx.client.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   const result = await ctx.guest.curl(`http://plain.test:${String(target.port)}/`, [
     '--proxytunnel',
@@ -533,7 +538,8 @@ test('it relays the guest’s bytes to the tunnel target', async () => {
 
   const target = await startStubBrokerReplyTarget(ctx.stack, 'tunnel');
 
-  await ctx.client.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.client, { name: 'dev' });
+
   await ctx.guest.curl(`http://plain.test:${String(target.port)}/hello`, ['--proxytunnel']);
 
   // curl adds its own headers after the Host line
@@ -549,7 +555,7 @@ test('it tunnels to a host a box policy lists', async () => {
 
   const target = await startStubBrokerReplyTarget(ctx.stack, 'tunnel');
 
-  await ctx.client.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.impd.egress.setPolicy(
     { kind: 'name', name: 'dev' },
@@ -570,7 +576,7 @@ test('it refuses a tunnel to a host a box policy does not list', async () => {
 
   const target = await startStubBrokerReplyTarget(ctx.stack, 'tunnel');
 
-  await ctx.client.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.impd.egress.setPolicy(
     { kind: 'name', name: 'dev' },
@@ -601,7 +607,7 @@ test('it audits a tunnel the egress policy refuses, with the imp, the host and t
 
   const target = await startStubBrokerReplyTarget(ctx.stack, 'tunnel');
 
-  await ctx.client.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.impd.egress.setPolicy(
     { kind: 'name', name: 'dev' },
@@ -650,7 +656,7 @@ test('it keeps no credential, header, query or body in the audit row of a refuse
     JSON.stringify({ ca: ctx.upstreamCaPem, upstreams: { 'api.github.com': ctx.upstreamOrigin } }),
   );
 
-  const dev = await ctx.client.imps.create({ name: 'dev' });
+  const dev = await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.impd.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_real' });
   await ctx.impd.broker.addGrant({ kind: 'name', name: 'dev' }, 'gh');
@@ -711,7 +717,8 @@ test('it refuses every tunnel under a closed egress policy', async () => {
 
   const target = await startStubBrokerReplyTarget(ctx.stack, 'tunnel');
 
-  await ctx.client.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.client, { name: 'dev' });
+
   await ctx.impd.egress.setPolicy({ kind: 'name', name: 'dev' }, { mode: 'none', allow: [] });
 
   const guest = await startStubBrokerGuestSocket(ctx.stack, {
@@ -738,7 +745,7 @@ test('it ends the open tunnels a tighter policy denies, and keeps the rest', asy
 
   const target = await startStubBrokerHoldTarget(ctx.stack);
 
-  await ctx.client.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.impd.egress.setPolicy(
     { kind: 'name', name: 'dev' },
@@ -776,7 +783,8 @@ test('it gives no tunnel to a connection opened under an open policy once a tigh
   const ctx = await setupTest();
 
   await ctx.createTestImage('base');
-  await ctx.client.imps.create({ name: 'dev' });
+
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   const early = await startStubBrokerTunnel(ctx.stack, {
     proxyPort: ctx.proxyPort,
@@ -795,7 +803,9 @@ test('it closes the connection of a guest on another imp’s gateway without a r
   const ctx = await setupTest();
 
   await ctx.createTestImage('base');
-  await ctx.client.imps.create({ name: 'dev' });
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
   await ctx.impd.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_real' });
   await ctx.impd.broker.addGrant({ kind: 'name', name: 'dev' }, 'gh');
 
@@ -821,7 +831,8 @@ test('it refuses a proxy request that is not a CONNECT', async () => {
     JSON.stringify({ ca: ctx.upstreamCaPem, upstreams: { 'api.github.com': ctx.upstreamOrigin } }),
   );
 
-  await ctx.client.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.client, { name: 'dev' });
+
   await ctx.impd.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_real' });
   await ctx.impd.broker.addGrant({ kind: 'name', name: 'dev' }, 'gh');
 
@@ -843,7 +854,8 @@ test('it stops sending the credential as soon as the grant is revoked', async ()
 
   ctx.answers.set('/a', () => new Response('from upstream'));
 
-  await ctx.client.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.client, { name: 'dev' });
+
   await ctx.impd.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_real' });
   await ctx.impd.broker.addGrant({ kind: 'name', name: 'dev' }, 'gh');
   await ctx.guest.curl('https://api.github.com/a');
@@ -866,7 +878,8 @@ test('it passes a 204 through without a body', async () => {
     JSON.stringify({ ca: ctx.upstreamCaPem, upstreams: { 'api.github.com': ctx.upstreamOrigin } }),
   );
 
-  await ctx.client.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.client, { name: 'dev' });
+
   await ctx.impd.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_real' });
   await ctx.impd.broker.addGrant({ kind: 'name', name: 'dev' }, 'gh');
 
@@ -890,7 +903,8 @@ test('it passes a 304 through without a body', async () => {
     JSON.stringify({ ca: ctx.upstreamCaPem, upstreams: { 'api.github.com': ctx.upstreamOrigin } }),
   );
 
-  await ctx.client.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.client, { name: 'dev' });
+
   await ctx.impd.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_real' });
   await ctx.impd.broker.addGrant({ kind: 'name', name: 'dev' }, 'gh');
 
@@ -914,7 +928,8 @@ test('it passes a redirect through without following it', async () => {
     JSON.stringify({ ca: ctx.upstreamCaPem, upstreams: { 'api.github.com': ctx.upstreamOrigin } }),
   );
 
-  await ctx.client.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.client, { name: 'dev' });
+
   await ctx.impd.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_real' });
   await ctx.impd.broker.addGrant({ kind: 'name', name: 'dev' }, 'gh');
 
@@ -948,7 +963,7 @@ test('it gives no credential to the next request on a connection whose grant is 
     JSON.stringify({ ca: ctx.upstreamCaPem, upstreams: { 'api.github.com': ctx.upstreamOrigin } }),
   );
 
-  const dev = await ctx.client.imps.create({ name: 'dev' });
+  const dev = await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.impd.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_real' });
   await ctx.impd.broker.addGrant({ kind: 'name', name: 'dev' }, 'gh');
@@ -984,7 +999,7 @@ test('it lets the request under way finish on a revoke, and the next gets no cre
     JSON.stringify({ ca: ctx.upstreamCaPem, upstreams: { 'api.github.com': ctx.upstreamOrigin } }),
   );
 
-  const dev = await ctx.client.imps.create({ name: 'dev' });
+  const dev = await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.impd.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_real' });
   await ctx.impd.broker.addGrant({ kind: 'name', name: 'dev' }, 'gh');
@@ -1032,7 +1047,7 @@ test('it never sends a rebound value to the host the secret had before', async (
     JSON.stringify({ ca: ctx.upstreamCaPem, upstreams: { 'api.github.com': ctx.upstreamOrigin } }),
   );
 
-  await ctx.client.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.impd.broker.addSecret({
     name: 'api',
@@ -1094,7 +1109,7 @@ test('it sends no credential for a grant whose value file is gone', async () => 
     JSON.stringify({ ca: ctx.upstreamCaPem, upstreams: { 'api.github.com': ctx.upstreamOrigin } }),
   );
 
-  await ctx.client.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.impd.broker.addSecret({
     name: 'api',
@@ -1135,7 +1150,8 @@ test('it sends the rotated value on the next request, with the grant kept', asyn
   ctx.answers.set('/one', () => new Response('from upstream'));
   ctx.answers.set('/two', () => new Response('from upstream'));
 
-  await ctx.client.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.client, { name: 'dev' });
+
   await ctx.impd.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_real' });
   await ctx.impd.broker.addGrant({ kind: 'name', name: 'dev' }, 'gh');
   await ctx.guest.curl('https://api.github.com/one');
@@ -1175,7 +1191,7 @@ test('it sends the request of a host with no public name to its rule’s upstrea
     }),
   );
 
-  await ctx.client.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.impd.broker.addSecret({
     name: 'op',
@@ -1215,7 +1231,7 @@ test('it gives a rule’s upstream its own authority as the Host', async () => {
     return new Response('from the rule upstream');
   });
 
-  await ctx.client.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.impd.broker.addSecret({
     name: 'op',
@@ -1241,7 +1257,7 @@ test('it audits a request sent to a rule’s upstream under the guest’s host',
     ),
   );
 
-  const dev = await ctx.client.imps.create({ name: 'dev' });
+  const dev = await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.impd.broker.addSecret({
     name: 'op',
@@ -1286,7 +1302,7 @@ test('it sends the next request to the host’s own origin once a rebind drops t
     }),
   );
 
-  await ctx.client.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.impd.broker.addSecret({
     name: 'op',
@@ -1329,7 +1345,8 @@ test('it refuses a test upstream whose certificate the file’s CA did not sign'
     JSON.stringify({ ca: otherCa.certPem, upstreams: { 'api.github.com': ctx.upstreamOrigin } }),
   );
 
-  await ctx.client.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.client, { name: 'dev' });
+
   await ctx.impd.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_real' });
   await ctx.impd.broker.addGrant({ kind: 'name', name: 'dev' }, 'gh');
 
@@ -1351,7 +1368,8 @@ test('it sends the real credential with a request inside the grant’s filter', 
 
   ctx.answers.set('/repos/a/b/issues', () => new Response('the issues'));
 
-  await ctx.client.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.client, { name: 'dev' });
+
   await ctx.impd.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_real' });
 
   await ctx.client.grants.add({
@@ -1382,7 +1400,8 @@ test('it refuses a method outside the grant’s filter and audits it with the re
     JSON.stringify({ ca: ctx.upstreamCaPem, upstreams: { 'api.github.com': ctx.upstreamOrigin } }),
   );
 
-  await ctx.client.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.client, { name: 'dev' });
+
   await ctx.impd.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_real' });
 
   await ctx.client.grants.add({
@@ -1441,7 +1460,8 @@ test('it refuses a path outside the grant’s filter and audits it with the reas
     JSON.stringify({ ca: ctx.upstreamCaPem, upstreams: { 'api.github.com': ctx.upstreamOrigin } }),
   );
 
-  await ctx.client.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.client, { name: 'dev' });
+
   await ctx.impd.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_real' });
 
   await ctx.client.grants.add({
@@ -1498,7 +1518,8 @@ test('it applies a filter given to an existing grant from the next request on', 
 
   ctx.answers.set('/user', () => new Response('from upstream'));
 
-  await ctx.client.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.client, { name: 'dev' });
+
   await ctx.impd.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_real' });
   await ctx.client.grants.add({ name: 'dev', secret: 'gh' });
   await ctx.guest.curl('https://api.github.com/user');
@@ -1535,7 +1556,7 @@ test('it sends the current access token to the granted host', async () => {
     expires_in: 3600,
   });
 
-  await ctx.client.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.impd.broker.addSecret({
     name: 'codex',
@@ -1587,7 +1608,7 @@ test('it sends the new access token after a refresh that used the rotated refres
     expires_in: 3600,
   });
 
-  await ctx.client.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.impd.broker.addSecret({
     name: 'codex',
@@ -1641,7 +1662,7 @@ test('it refreshes an access token the granted host revoked and sends the reques
     expires_in: 240 * 3600,
   });
 
-  await ctx.client.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.impd.broker.addSecret({
     name: 'codex',
@@ -1677,7 +1698,7 @@ test('it gives no credential for a secret with no access token', async () => {
 
   network.use(createStubBrokerTokenEndpoint('https://auth.example.com/oauth/token').handler);
 
-  await ctx.client.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.impd.broker.addSecret({
     name: 'codex',
@@ -1728,7 +1749,7 @@ test.each([
 
     ctx.answers.set('/thing', () => new Response('from upstream'));
 
-    await ctx.client.imps.create({ name: 'dev' });
+    await createReadyImp(ctx.client, { name: 'dev' });
 
     await ctx.impd.broker.addSecret({
       name: 'app',
@@ -1778,7 +1799,7 @@ test.each([
 
     ctx.answers.set(path, () => new Response('from git'));
 
-    await ctx.client.imps.create({ name: 'dev' });
+    await createReadyImp(ctx.client, { name: 'dev' });
 
     await ctx.impd.broker.addSecret({
       name: 'app',
@@ -1825,7 +1846,7 @@ test('it holds a github-app secret to its grant’s filter, sending the token in
 
   ctx.answers.set('/repos/a/b/issues', () => new Response('the issues'));
 
-  await ctx.client.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.impd.broker.addSecret({
     name: 'app',
@@ -1867,7 +1888,7 @@ test('it mints a token for the repos of the grant’s scope only, and sends it o
 
   ctx.answers.set('/repos/octo-org/widgets/pulls', () => new Response('the pulls'));
 
-  await ctx.client.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.impd.broker.addSecret({
     name: 'app',
@@ -1927,7 +1948,7 @@ test('it records no key, JWT or token in the audit of a request sent with a gith
 
   const key = buildMockGithubAppKey();
 
-  const dev = await ctx.client.imps.create({ name: 'dev' });
+  const dev = await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.impd.broker.addSecret({
     name: 'app',
@@ -1968,7 +1989,7 @@ test('it answers 502 with GitHub’s status and message when no token can be min
     JSON.stringify({ ca: ctx.upstreamCaPem, upstreams: { 'api.github.com': ctx.upstreamOrigin } }),
   );
 
-  await ctx.client.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.impd.broker.addSecret({
     name: 'app',
@@ -2031,7 +2052,7 @@ test('it calls GitHub once in 30 seconds for requests that find no token', async
     JSON.stringify({ ca: ctx.upstreamCaPem, upstreams: { 'api.github.com': ctx.upstreamOrigin } }),
   );
 
-  await ctx.client.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.impd.broker.addSecret({
     name: 'app',
@@ -2085,7 +2106,7 @@ test('it answers the guest 502, naming the owner, for a grant of an owner the Ap
 
   ctx.answers.set('/repos/other-org/widgets', () => new Response('the repo'));
 
-  await ctx.client.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.impd.broker.addSecret({
     name: 'app',
@@ -2122,7 +2143,7 @@ test('it answers the guest 502, saying to grant again, for a github-app grant th
 
   ctx.answers.set('/v1', () => new Response('from the api'));
 
-  const dev = await ctx.client.imps.create({ name: 'dev' });
+  const dev = await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.impd.broker.addSecret({
     name: 'app',
@@ -2154,7 +2175,7 @@ test('it checks the grant’s filter before a mint, so a request outside it mint
     JSON.stringify({ ca: ctx.upstreamCaPem, upstreams: { 'api.github.com': ctx.upstreamOrigin } }),
   );
 
-  await ctx.client.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.impd.broker.addSecret({
     name: 'app',
@@ -2191,7 +2212,7 @@ test('it sends a request again with a new token after a 401 when it has no body,
     JSON.stringify({ ca: ctx.upstreamCaPem, upstreams: { 'api.github.com': ctx.upstreamOrigin } }),
   );
 
-  await ctx.client.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.impd.broker.addSecret({
     name: 'app',
@@ -2232,7 +2253,7 @@ test('it gives the guest the 401 and mints nothing when the grant is removed whi
     JSON.stringify({ ca: ctx.upstreamCaPem, upstreams: { 'api.github.com': ctx.upstreamOrigin } }),
   );
 
-  const dev = await ctx.client.imps.create({ name: 'dev' });
+  const dev = await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.impd.broker.addSecret({
     name: 'app',
@@ -2282,7 +2303,7 @@ test('it gives the guest the 401 for a request with a body, drops the token, and
     JSON.stringify({ ca: ctx.upstreamCaPem, upstreams: { 'api.github.com': ctx.upstreamOrigin } }),
   );
 
-  await ctx.client.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.impd.broker.addSecret({
     name: 'app',
@@ -2332,7 +2353,7 @@ test('it forces a new mint after a 401 at most once in 5 minutes, and gives the 
     JSON.stringify({ ca: ctx.upstreamCaPem, upstreams: { 'api.github.com': ctx.upstreamOrigin } }),
   );
 
-  await ctx.client.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.impd.broker.addSecret({
     name: 'app',
@@ -2369,7 +2390,7 @@ test('it answers 502 and audits a refusal when the mint after a 401 fails', asyn
     JSON.stringify({ ca: ctx.upstreamCaPem, upstreams: { 'api.github.com': ctx.upstreamOrigin } }),
   );
 
-  await ctx.client.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.impd.broker.addSecret({
     name: 'app',
@@ -2417,7 +2438,7 @@ test('it finishes a delete of a github-app secret while a mint is pending, refus
     JSON.stringify({ ca: ctx.upstreamCaPem, upstreams: { 'api.github.com': ctx.upstreamOrigin } }),
   );
 
-  await ctx.client.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.impd.broker.addSecret({
     name: 'app',
@@ -2479,7 +2500,7 @@ test('it finishes a rebind of a github-app secret while a mint is pending, refus
     JSON.stringify({ ca: ctx.upstreamCaPem, upstreams: { 'api.github.com': ctx.upstreamOrigin } }),
   );
 
-  const dev = await ctx.client.imps.create({ name: 'dev' });
+  const dev = await createReadyImp(ctx.client, { name: 'dev' });
 
   const key = buildMockGithubAppKey().privateKeyPem;
 
@@ -2563,7 +2584,7 @@ test('it names GitHub’s 5xx status in the 502 of a request whose token could n
     JSON.stringify({ ca: ctx.upstreamCaPem, upstreams: { 'api.github.com': ctx.upstreamOrigin } }),
   );
 
-  await ctx.client.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.impd.broker.addSecret({
     name: 'app',
@@ -2617,7 +2638,7 @@ test('it sends a read and refuses a push with the token minted for a read-only r
   // GitHub refuses a push from a token minted without write access to contents
   ctx.answers.set('/octo/repo.git/git-receive-pack', () => new Response('denied', { status: 403 }));
 
-  await ctx.client.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.impd.broker.addSecret({
     name: 'reader',
@@ -2680,7 +2701,7 @@ test('it keeps sending the valid access token of a secret that needs a new sign-
     expires_in: 3600,
   });
 
-  await ctx.client.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.impd.broker.addSecret({
     name: 'codex',
@@ -2717,7 +2738,7 @@ test('it opens a websocket to a granted host with the real credential in place o
     JSON.stringify({ ca: upstream.caPem, upstreams: { 'realtime.example.com': upstream.origin } }),
   );
 
-  await ctx.client.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.impd.broker.addSecret({
     name: 'rt',
@@ -2768,7 +2789,7 @@ test('it passes messages both ways unchanged until the guest closes', async () =
     JSON.stringify({ ca: upstream.caPem, upstreams: { 'realtime.example.com': upstream.origin } }),
   );
 
-  await ctx.client.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.impd.broker.addSecret({
     name: 'rt',
@@ -2845,7 +2866,7 @@ test('it closes the guest’s websocket with the code the upstream closed with',
     JSON.stringify({ ca: upstream.caPem, upstreams: { 'realtime.example.com': upstream.origin } }),
   );
 
-  await ctx.client.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.impd.broker.addSecret({
     name: 'rt',
@@ -2906,7 +2927,7 @@ test('it gives the guest the subprotocol the upstream picked and none of its coo
     JSON.stringify({ ca: upstream.caPem, upstreams: { 'realtime.example.com': upstream.origin } }),
   );
 
-  await ctx.client.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.impd.broker.addSecret({
     name: 'rt',
@@ -2964,7 +2985,7 @@ test('it records an audit row when a websocket opens and another with its bytes 
     JSON.stringify({ ca: upstream.caPem, upstreams: { 'realtime.example.com': upstream.origin } }),
   );
 
-  const dev = await ctx.client.imps.create({ name: 'dev' });
+  const dev = await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.impd.broker.addSecret({
     name: 'rt',
@@ -3064,7 +3085,7 @@ test('it answers 502 and records the failure when the upstream refuses the webso
 
   ctx.answers.set('/v1/stream', () => new Response('no key', { status: 401 }));
 
-  const dev = await ctx.client.imps.create({ name: 'dev' });
+  const dev = await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.impd.broker.addSecret({
     name: 'rt',
@@ -3135,7 +3156,7 @@ test('it ends the websocket when its grant is revoked while the service answers 
     JSON.stringify({ ca: upstream.caPem, upstreams: { 'realtime.example.com': upstream.origin } }),
   );
 
-  const dev = await ctx.client.imps.create({ name: 'dev' });
+  const dev = await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.impd.broker.addSecret({
     name: 'rt',
@@ -3199,7 +3220,7 @@ test('it renews the leaf of a pair with an open websocket and leaves the websock
     JSON.stringify({ ca: upstream.caPem, upstreams: { 'realtime.example.com': upstream.origin } }),
   );
 
-  await ctx.client.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.impd.broker.addSecret({
     name: 'rt',
@@ -3270,7 +3291,7 @@ test('it closes the open websockets of a revoked grant', async () => {
     JSON.stringify({ ca: upstream.caPem, upstreams: { 'realtime.example.com': upstream.origin } }),
   );
 
-  await ctx.client.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.impd.broker.addSecret({
     name: 'rt',
@@ -3373,7 +3394,7 @@ test('it sends a secret with identity one Imp-Identity header that the verifier 
 
   ctx.answers.set('/v1/tasks', () => new Response('tasks'));
 
-  const dev = await ctx.client.imps.create({ name: 'dev' });
+  const dev = await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.client.secrets.add({
     name: 'tasks',
@@ -3421,7 +3442,7 @@ test('it sends a secret without identity none of the guest’s Imp-Identity head
 
   ctx.answers.set('/v1/tasks', () => new Response('tasks'));
 
-  await ctx.client.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.client.secrets.add({
     name: 'tasks',
@@ -3459,7 +3480,7 @@ test('it sends one verified Imp-Identity line for a request the guest wrote with
 
   ctx.answers.set('/v1/tasks', () => new Response('tasks'));
 
-  const dev = await ctx.client.imps.create({ name: 'dev' });
+  const dev = await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.client.secrets.add({
     name: 'tasks',
@@ -3510,7 +3531,7 @@ test('it sends the service none of the lines of an obs-folded Imp-Identity heade
 
   ctx.answers.set('/v1/tasks', () => new Response('tasks'));
 
-  await ctx.client.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.client.secrets.add({
     name: 'tasks',
@@ -3555,8 +3576,8 @@ test('it records each request of two imps under its sender, whatever id the send
 
   ctx.answers.set('/v1/tasks', () => new Response('tasks'));
 
-  const first = await ctx.client.imps.create({ name: 'first' });
-  const second = await ctx.client.imps.create({ name: 'second' });
+  const first = await createReadyImp(ctx.client, { name: 'first' });
+  const second = await createReadyImp(ctx.client, { name: 'second' });
 
   await ctx.client.secrets.add({
     name: 'tasks',
@@ -3604,7 +3625,7 @@ test('it sends a websocket handshake the token and not the guest’s forged copy
 
   ctx.answers.set('/v1/tasks', () => new Response('tasks'));
 
-  const dev = await ctx.client.imps.create({ name: 'dev' });
+  const dev = await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.client.secrets.add({
     name: 'tasks',

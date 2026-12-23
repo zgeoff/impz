@@ -2,6 +2,7 @@ import { expect, onTestFinished, test } from 'bun:test';
 import { once } from 'node:events';
 import { openReverseForward } from '@impz/client';
 import type { ReverseRelay } from '@impz/client';
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { waitFor } from '@zgeoff/testing';
 import { startTestImpd } from '../start-test-impd';
 import { TEST_TOKEN } from '../test-token';
@@ -19,7 +20,7 @@ async function setupTest() {
   const relays: ReverseRelay[] = [];
 
   const createImp = async (name: string) => {
-    await impd.client.imps.create({ name, image: 'ubuntu' });
+    await createReadyImp(impd.client, { name, image: 'ubuntu' });
 
     return impd.startGuest(name);
   };

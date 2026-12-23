@@ -1,6 +1,7 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { createImpClient } from '@impz/client';
 import { buildImagePaths, buildMockNewImage, createImage } from '@impz/daemon/test-utils';
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { claimFreePorts } from '@zgeoff/testing/process';
 import { startImpdHost } from '../test-utils/start-impd-host';
 import { readImp } from './read-imp';
@@ -24,7 +25,7 @@ test('it reads the imp under a name', async () => {
 
   await createImage(ctx.box.db, image);
 
-  const created = await ctx.box.client.imps.create({ name: 'bench-fern', image: 'base' });
+  const created = await createReadyImp(ctx.box.client, { name: 'bench-fern', image: 'base' });
   const imp = await readImp(ctx.box.client, 'bench-fern');
 
   expect(imp?.id).toBe(created.id);

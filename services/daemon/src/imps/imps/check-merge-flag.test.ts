@@ -1,4 +1,5 @@
 import { expect, onTestFinished, test } from 'bun:test';
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
@@ -22,7 +23,8 @@ test('it reports no KSM in system info without IMP_KSM', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('base');
-  await ctx.client.imps.create({ name: 'dev' });
+
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   const info = await ctx.client.system.info();
 
@@ -34,7 +36,7 @@ test('it records the unshared size for the wake reserve on a sleep with IMP_KSM'
 
   await ctx.createTestImage('base');
 
-  const created = await ctx.client.imps.create({ name: 'dev' });
+  const created = await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.client.imps.sleep({ name: 'dev' });
 
@@ -48,7 +50,7 @@ test('it records the Pss on a sleep without IMP_KSM', async () => {
 
   await ctx.createTestImage('base');
 
-  const created = await ctx.client.imps.create({ name: 'dev' });
+  const created = await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.client.imps.sleep({ name: 'dev' });
 
@@ -66,7 +68,8 @@ test('it shows the saving, the headroom and the unmergeable imps in system info'
   });
 
   await ctx.createTestImage('base');
-  await ctx.client.imps.create({ name: 'dev' });
+
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   const info = await ctx.client.system.info();
 
@@ -90,7 +93,7 @@ test('it logs an imp whose VM KSM cannot merge', async () => {
 
   const lines = captureImpdLogs();
 
-  await ctx.client.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   expect(lines).toContain(
     'WARNING impd.imps imp=dev KSM cannot merge its guest memory (no merge flag after the exec)',
@@ -105,7 +108,8 @@ test('it counts a merge flag impd cannot read as mergeable', async () => {
   });
 
   await ctx.createTestImage('base');
-  await ctx.client.imps.create({ name: 'dev' });
+
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   const info = await ctx.client.system.info();
 
@@ -122,7 +126,7 @@ test('it logs a merge flag impd cannot read', async () => {
 
   const lines = captureImpdLogs();
 
-  await ctx.client.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   expect(lines).toContain(
     'WARNING impd.imps imp=dev cannot read whether KSM may merge its guest memory',
@@ -133,7 +137,8 @@ test('it logs nothing about the merge flag when impd itself started the VM witho
   const ctx = await setupTest({ checkGuestMerge: () => Promise.resolve(true) });
 
   await ctx.createTestImage('base');
-  await ctx.client.imps.create({ name: 'dev' });
+
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   expect(ctx.logs).not.toSatisfyAny((line: string) => line.includes('keeps the KSM merge flag'));
 });
@@ -142,7 +147,9 @@ test('it logs an adopted VM that keeps the merge flag without IMP_KSM once', asy
   const ctx = await setupTest({ checkGuestMerge: () => Promise.resolve(true) });
 
   await ctx.createTestImage('base');
-  await ctx.client.imps.create({ name: 'dev' });
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
   await ctx.restartImpd();
 
   expect(ctx.logs.filter((line) => line.includes('keeps the KSM merge flag'))).toStrictEqual([

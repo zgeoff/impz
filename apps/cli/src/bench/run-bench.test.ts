@@ -10,6 +10,7 @@ import {
   buildStubImpdReleaseFetch,
   createImage,
 } from '@impz/daemon/test-utils';
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import invariant from 'tiny-invariant';
 import { buildStubEventFeed } from '../test-utils/build-stub-event-feed';
 import { makeLostAnswerFetch } from '../test-utils/make-lost-answer-fetch';
@@ -41,8 +42,7 @@ test('it refuses a run whose imp names are taken, and leaves those imps alone', 
   await Bun.write(buildImagePaths(ctx.box.dataDir, image.digest).rootfs, 'rootfs');
 
   await createImage(ctx.box.db, image);
-
-  await ctx.box.client.imps.create({ name: 'bench-c0ffee15a7e1-1-0', image: 'base' });
+  await createReadyImp(ctx.box.client, { name: 'bench-c0ffee15a7e1-1-0', image: 'base' });
 
   const run = runBench(
     {
@@ -219,7 +219,7 @@ test('it leaves the imp made under a name after a destroy whose answer was lost,
   const reset = Object.assign(new TypeError('socket closed'), { code: 'ECONNRESET' });
 
   const replace = () =>
-    ctx.box.client.imps.create({ name: 'bench-0dd0bead0001-1-0', image: 'base' });
+    createReadyImp(ctx.box.client, { name: 'bench-0dd0bead0001-1-0', image: 'base' });
 
   const lostFetch = makeLostAnswerFetch(ctx.box.sendRequest, '/rpc/imps/destroy', reset, replace);
 
@@ -293,7 +293,7 @@ test('it fails a run whose event stream broke, since its impd figures are incomp
   );
 });
 
-test('it counts an arrange whose create failed under its code, times no step, and leaves and reports the imp it cannot prove it made', async () => {
+test('it counts an arrange whose create failed under its code, times no step, and removes the imp it made', async () => {
   const ctx = await setupTest();
 
   const image = buildMockNewImage({ name: 'base', sizeBytes: 6 });
@@ -308,17 +308,13 @@ test('it counts an arrange whose create failed under its code, times no step, an
 
   invariant(wake);
 
-  const lines: string[] = [];
-
   const results = await runBench(
     {
       client: ctx.box.client,
       watchEvents,
       now: () => performance.now(),
       wait: () => setImmediatePromise(),
-      onProgress: (line) => {
-        lines.push(line);
-      },
+      onProgress: () => {},
     },
     {
       namePrefix: 'bench-a11ce0000b0b-',
@@ -336,18 +332,14 @@ test('it counts an arrange whose create failed under its code, times no step, an
       scenario: 'wake',
       concurrency: 1,
       samples: 0,
-      failures: { 'arrange INTERNAL_SERVER_ERROR': 1 },
+      failures: { 'arrange CREATE_FAILED': 1 },
       impdMs: null,
       memFileMib: null,
       latencyMs: null,
     },
   ]);
 
-  expect(imps.map((imp) => imp.name)).toStrictEqual(['bench-a11ce0000b0b-1-0']);
-
-  expect(lines).toContain(
-    'bench: left bench-a11ce0000b0b-1-0 on the host: nothing proves the imp under that name is one this run created',
-  );
+  expect(imps).toStrictEqual([]);
 });
 
 test('it fails with the stream error and makes no imp when the event stream never opens', async () => {

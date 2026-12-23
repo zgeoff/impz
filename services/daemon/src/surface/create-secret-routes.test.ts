@@ -1,4 +1,5 @@
 import { expect, onTestFinished, test } from 'bun:test';
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import invariant from 'tiny-invariant';
 import { readSecret } from '../platform/db/create-checked-grant';
@@ -17,10 +18,10 @@ test('#secrets.list names to a caller whose grant covers dev-* only the imps tha
   const ctx = await setupTest();
 
   await ctx.createTestImage('base');
-  await ctx.client.imps.create({ name: 'dev-a', image: 'base' });
-  await ctx.client.imps.create({ name: 'dev-b', image: 'base' });
-  await ctx.client.imps.create({ name: 'prod-a', image: 'base' });
 
+  await createReadyImp(ctx.client, { name: 'dev-a', image: 'base' });
+  await createReadyImp(ctx.client, { name: 'dev-b', image: 'base' });
+  await createReadyImp(ctx.client, { name: 'prod-a', image: 'base' });
   await seedProjectImp(ctx, { name: 'dev-b', project: 'shop' });
 
   const shop = await seedProjectImp(ctx, { name: 'dev-c', project: 'shop' });

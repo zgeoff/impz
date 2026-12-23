@@ -13,6 +13,7 @@ import {
   createImage,
   startBuilderImpd,
 } from '@impz/daemon/test-utils';
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { runImageAdd, runOnHostBuild } from './run-image-add';
 
 async function setupTest() {
@@ -67,8 +68,7 @@ test('#runImageAdd makes a template from an imp through the stream of a current 
   await Bun.write(buildImagePaths(ctx.dataDir, base.digest).rootfs, 'rootfs');
 
   await createImage(ctx.db, base);
-
-  await ctx.client.imps.create({ name: 'box', image: 'ubuntu' });
+  await createReadyImp(ctx.client, { name: 'box', image: 'ubuntu' });
 
   const image = await runImageAdd(ctx.client, { imp: 'box', name: 'tpl' }, 'impz template create', {
     isTTY: false,
@@ -90,7 +90,7 @@ test('#runImageAdd makes a template from an imp through the stream of a current 
     aliases: [],
   });
 
-  expect(ctx.calls).toStrictEqual(['imps/create', 'system/features', 'images/addStream']);
+  expect(ctx.calls.slice(-2)).toStrictEqual(['system/features', 'images/addStream']);
 });
 
 test('#runOnHostBuild builds an image from a directory on the impd host through the stream of a current impd', async () => {
@@ -151,8 +151,7 @@ test('#runImageAdd adds through the call that answers at the end on an impd from
   await Bun.write(buildImagePaths(ctx.dataDir, base.digest).rootfs, 'rootfs');
 
   await createImage(ctx.db, base);
-
-  await ctx.client.imps.create({ name: 'box', image: 'ubuntu' });
+  await createReadyImp(ctx.client, { name: 'box', image: 'ubuntu' });
 
   const older = buildStubImpdReleaseFetch(ctx.sendRequest, { withoutFeatures: ['imageOpStream'] });
 
@@ -226,8 +225,7 @@ test('#runImageAdd rejects when impd faults by ending the stream before it answe
   await Bun.write(buildImagePaths(ctx.dataDir, base.digest).rootfs, 'rootfs');
 
   await createImage(ctx.db, base);
-
-  await ctx.client.imps.create({ name: 'box', image: 'ubuntu' });
+  await createReadyImp(ctx.client, { name: 'box', image: 'ubuntu' });
 
   const faulty = buildStubImpdReleaseFetch(ctx.sendRequest, {
     withoutEvents: { 'images/addStream': ['image'] },

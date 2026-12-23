@@ -2,6 +2,7 @@ import { expect, onTestFinished, test } from 'bun:test';
 import { connect } from 'node:net';
 import { openReverseForward } from '@impz/client';
 import { TEST_TOKEN, startTestImpd } from '@impz/testing';
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { waitFor } from '@zgeoff/testing';
 import type { TestImpdOptions } from '../types';
 
@@ -11,7 +12,8 @@ async function setupTest(options: TestImpdOptions = {}) {
   onTestFinished(impd.stop);
 
   await impd.seedImage('ubuntu');
-  await impd.client.imps.create({ name: 'box', image: 'ubuntu' });
+
+  await createReadyImp(impd.client, { name: 'box', image: 'ubuntu' });
 
   const openSocket = async (path: string, baseUrl = impd.url) => {
     const socket = new WebSocket(`${baseUrl.replace('http', 'ws')}${path}`, {
@@ -108,7 +110,7 @@ test('it refuses one call with a defined error and lets the next reach impd', as
 test('it narrows a fault to the calls whose input the predicate accepts', async () => {
   const ctx = await setupTest();
 
-  await ctx.impd.client.imps.create({ name: 'other', image: 'ubuntu' });
+  await createReadyImp(ctx.impd.client, { name: 'other', image: 'ubuntu' });
 
   ctx.impd.fail(
     'imps/sleep',

@@ -1,6 +1,8 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { existsSync, readFileSync, rmSync } from 'node:fs';
+import { waitForOperation } from '@impz/client';
 import { readImpEnv } from '@impz/shared/test-utils/read-imp-env';
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { StubVmError } from '@impz/testing/stand-in/vm/build-stub-vmm';
 import type { VmOutcome } from '@impz/testing/stand-in/vm/build-stub-vmm';
@@ -136,15 +138,15 @@ test('it lets a restore waiting for admission past the governor sleeping its imp
 
   await ctx.createTestImage('ubuntu');
 
-  const x = await ctx.client.imps.create({ name: 'x' });
-  const first = await ctx.client.imps.create({ name: 'a' });
+  const x = await createReadyImp(ctx.client, { name: 'x' });
+  const first = await createReadyImp(ctx.client, { name: 'a' });
   const checkpoint = await ctx.client.checkpoints.create({ name: 'a' });
 
   await updateImpActivity(ctx.db, x.id, new Date(1000));
   await updateImpActivity(ctx.db, first.id, new Date(2000));
 
   const sleepGate = ctx.fake.hold('sleep');
-  const admitting = ctx.client.imps.create({ name: 'b', memoryMib: 720 });
+  const admitting = createReadyImp(ctx.client, { name: 'b', memoryMib: 720 });
 
   await sleepGate.reached;
 
@@ -181,9 +183,9 @@ test('it leaves an imp whose boot fails in error with no VM and no reservation',
 
   ctx.fake.queue('boot', 'fail');
 
-  const creating = ctx.client.imps.create({ name: 'dev' });
+  const creating = createReadyImp(ctx.client, { name: 'dev' });
 
-  await expect(creating).rejects.toMatchObject({ code: 'INTERNAL_SERVER_ERROR' });
+  await expect(creating).rejects.toMatchObject({ code: 'CREATE_FAILED' });
 
   const imp = await readImpByName(ctx.db, 'dev');
   const usage = await ctx.governor.readUsage();
@@ -201,12 +203,13 @@ test('it finds a VM that died right after its boot stopped on the next read', as
 
   ctx.fake.queue('boot', 'die');
 
-  const created = await ctx.client.imps.create({ name: 'dev' });
+  const creating = await ctx.client.imps.create({ name: 'dev' });
+  const created = await waitForOperation(ctx.client, creating.id);
   const before = await readBrokenInvariants(ctx, false);
   const read = await ctx.client.imps.get({ name: 'dev' });
   const after = await readBrokenInvariants(ctx, true);
 
-  expect(created.state).toBe('running');
+  expect(created.state).toBe('succeeded');
   expect(before).toBeEmpty();
   expect(read.state).toBe('stopped');
   expect(after).toBeEmpty();
@@ -216,7 +219,9 @@ test('it boots an imp cold when its wake fails', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'dev' });
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
   await ctx.client.imps.sleep({ name: 'dev' });
 
   ctx.fake.queue('wake', 'fail');
@@ -232,7 +237,9 @@ test('it leaves an imp in error when its wake and the cold boot after it fail', 
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'dev' });
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
   await ctx.client.imps.sleep({ name: 'dev' });
 
   ctx.fake.queue('wake', 'fail');
@@ -254,7 +261,7 @@ test('it leaves an imp in error with its snapshot, and boots nothing cold, when 
 
   await ctx.createTestImage('ubuntu');
 
-  const created = await ctx.client.imps.create({ name: 'dev' });
+  const created = await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.client.imps.sleep({ name: 'dev' });
 
@@ -291,7 +298,7 @@ test('it spends the memory, and sends the imp to error, when a wake lands on ano
 
   await ctx.createTestImage('ubuntu');
 
-  const created = await ctx.client.imps.create({ name: 'dev' });
+  const created = await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.client.imps.sleep({ name: 'dev' });
 
@@ -320,7 +327,8 @@ test('it sends a running imp to error, keeping its handle, when its stop leaves 
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'dev' });
+
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   const running = await readImpByName(ctx.db, 'dev');
 
@@ -345,11 +353,13 @@ test('it drops the used snapshot when the budget refuses the cold boot after a w
 
   await ctx.createTestImage('ubuntu');
 
-  const first = await ctx.client.imps.create({ name: 'a' });
+  const first = await createReadyImp(ctx.client, { name: 'a' });
 
   await ctx.client.imps.sleep({ name: 'a' });
-  await ctx.client.imps.create({ name: 'b' });
-  await ctx.client.imps.create({ name: 'c' });
+
+  await createReadyImp(ctx.client, { name: 'b' });
+  await createReadyImp(ctx.client, { name: 'c' });
+
   await ctx.client.imps.hold({ name: 'b', seconds: 600 });
   await ctx.client.imps.hold({ name: 'c', seconds: 600 });
 
@@ -384,11 +394,13 @@ test('it keeps the snapshot when the budget refuses a cold boot before anything 
 
   await ctx.createTestImage('ubuntu');
 
-  const first = await ctx.client.imps.create({ name: 'a' });
+  const first = await createReadyImp(ctx.client, { name: 'a' });
 
   await ctx.client.imps.sleep({ name: 'a' });
-  await ctx.client.imps.create({ name: 'b' });
-  await ctx.client.imps.create({ name: 'c' });
+
+  await createReadyImp(ctx.client, { name: 'b' });
+  await createReadyImp(ctx.client, { name: 'c' });
+
   await ctx.client.imps.hold({ name: 'b', seconds: 600 });
   await ctx.client.imps.hold({ name: 'c', seconds: 600 });
 
@@ -425,11 +437,13 @@ test('it restores the memory on a retry after the budget refuses the cold boot o
 
   await ctx.createTestImage('ubuntu');
 
-  const first = await ctx.client.imps.create({ name: 'a' });
+  const first = await createReadyImp(ctx.client, { name: 'a' });
 
   await ctx.client.imps.sleep({ name: 'a' });
-  await ctx.client.imps.create({ name: 'b' });
-  await ctx.client.imps.create({ name: 'c' });
+
+  await createReadyImp(ctx.client, { name: 'b' });
+  await createReadyImp(ctx.client, { name: 'c' });
+
   await ctx.client.imps.hold({ name: 'b', seconds: 600 });
   await ctx.client.imps.hold({ name: 'c', seconds: 600 });
 
@@ -475,7 +489,7 @@ test('it releases the reservation of a cold boot that fails after its admit', as
 
   await ctx.createTestImage('ubuntu');
 
-  const created = await ctx.client.imps.create({ name: 'dev' });
+  const created = await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.client.imps.sleep({ name: 'dev' });
 
@@ -505,7 +519,8 @@ test('it keeps the VM running when its snapshot fails', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'dev' });
+
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   ctx.fake.queue('sleep', 'fail');
 
@@ -525,7 +540,7 @@ test('it stops the imp when its snapshot is lost after the kill', async () => {
 
   await ctx.createTestImage('ubuntu');
 
-  const created = await ctx.client.imps.create({ name: 'dev' });
+  const created = await createReadyImp(ctx.client, { name: 'dev' });
 
   ctx.fake.queue('sleep', 'die');
 
@@ -558,7 +573,7 @@ test('it settles imps a restarted impd finds in every state', async () => {
     'stopped',
     'failed',
   ]) {
-    await ctx.client.imps.create({ name });
+    await createReadyImp(ctx.client, { name });
   }
 
   const image = await ctx.images.resolveImage('ubuntu');
@@ -765,8 +780,10 @@ test('it leaves every imp asleep for the next impd when impd stops with a wake u
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'waking' });
-  await ctx.client.imps.create({ name: 'running' });
+
+  await createReadyImp(ctx.client, { name: 'waking' });
+  await createReadyImp(ctx.client, { name: 'running' });
+
   await ctx.client.imps.sleep({ name: 'waking' });
 
   const wakeGate = ctx.fake.hold('wake');
@@ -800,7 +817,7 @@ test('it refuses a wake still waiting for a wake slot when impd stops, and leave
 
   const names = ['a', 'b', 'c', 'd', 'e'];
 
-  await Promise.all(names.map((name) => ctx.client.imps.create({ name })));
+  await Promise.all(names.map((name) => createReadyImp(ctx.client, { name })));
   await Promise.all(names.map((name) => ctx.client.imps.sleep({ name })));
 
   ctx.fake.queue('wake', 'hang', 'hang', 'hang', 'hang', 'hang');
@@ -842,7 +859,9 @@ test('it wakes an imp that impd stopping left asleep on the next impd', async ()
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'waking' });
+
+  await createReadyImp(ctx.client, { name: 'waking' });
+
   await ctx.client.imps.sleep({ name: 'waking' });
 
   const wakeGate = ctx.fake.hold('wake');
@@ -866,7 +885,9 @@ test('it re-adopts the VM of a boot under way once impd restarting in place wait
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'dev' });
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
   await ctx.client.imps.stop({ name: 'dev' });
 
   const bootGate = ctx.fake.hold('boot');
@@ -897,13 +918,14 @@ test('it re-adopts the VM of a boot under way once impd restarting in place wait
   expect(broken).toBeEmpty();
 });
 
-test('it leaves the next impd an error record and no VM when impd dies mid-create', async () => {
+test('it finishes a create on the next impd, with one VM, when impd dies mid-create', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
 
   const bootGate = ctx.fake.hold('boot');
-  const creating = ctx.client.imps.create({ name: 'dev' });
+
+  const creating = await ctx.client.imps.create({ name: 'dev' });
 
   await bootGate.reached;
 
@@ -918,11 +940,12 @@ test('it leaves the next impd an error record and no VM when impd dies mid-creat
     expect(ctx.fake.countParkedCalls()).toBe(1);
   });
 
+  await waitForOperation(ctx.client, creating.id);
+
   const imp = await readImpByName(ctx.db, 'dev');
 
-  expect(ctx.fake.alive.size).toBe(0);
-  expect(Bun.peek.status(creating)).toBe('pending');
-  expect(imp).toMatchObject({ state: 'error', vmId: null });
+  expect(ctx.fake.alive.size).toBe(1);
+  expect(imp?.state).toBe('running');
 });
 
 // a case takes about 250 ms, most of it building 3 imps through impd, so the 15 cases run 5 to a
@@ -997,12 +1020,17 @@ test.each([1, 2, 3])(
                 const ctx = lease.ctx;
                 const client = ctx.client;
 
-                await client.imps.create({ name: 'c' });
+                await createReadyImp(client, { name: 'c' });
+
                 await client.checkpoints.create({ name: 'c', label: 'base' });
                 await client.imps.sleep({ name: 'c' });
-                await client.imps.create({ name: 'a' });
+
+                await createReadyImp(client, { name: 'a' });
+
                 await client.checkpoints.create({ name: 'a', label: 'base' });
-                await client.imps.create({ name: 'b' });
+
+                await createReadyImp(client, { name: 'b' });
+
                 await client.checkpoints.create({ name: 'b', label: 'base' });
 
                 ctx.fake.queue('boot', ...script.boot);
@@ -1015,7 +1043,9 @@ test.each([1, 2, 3])(
                 const runOp = async (op: (typeof ops)[number]): Promise<void> => {
                   await match(op)
                     .returnType<unknown>()
-                    .with({ kind: 'create' }, (create) => client.imps.create({ name: create.name }))
+                    .with({ kind: 'create' }, (create) =>
+                      createReadyImp(client, { name: create.name }),
+                    )
                     .with({ kind: 'sleep' }, (sleep) => client.imps.sleep({ name: sleep.name }))
                     .with({ kind: 'wake' }, (wake) => client.imps.wake({ name: wake.name }))
                     .with({ kind: 'start' }, (start) => client.imps.start({ name: start.name }))
@@ -1209,7 +1239,7 @@ test('it boots a fixed imp on 2 MiB pages with huge pages on, and records them',
 
   await ctx.createTestImage('ubuntu');
 
-  const created = await ctx.client.imps.create({ name: 'dev', memoryMib: 256 });
+  const created = await createReadyImp(ctx.client, { name: 'dev', memoryMib: 256 });
 
   expect(ctx.fake.bootPlans.map((plan) => plan.hugePages)).toStrictEqual(['2M']);
   expect(readVmIdentity(buildTestVmPaths(ctx.dataDir, created.id))?.hugePages).toBe('2M');
@@ -1220,7 +1250,7 @@ test('it boots an imp on host pages with huge pages off, and records none', asyn
 
   await ctx.createTestImage('ubuntu');
 
-  const created = await ctx.client.imps.create({ name: 'dev', memoryMib: 256 });
+  const created = await createReadyImp(ctx.client, { name: 'dev', memoryMib: 256 });
 
   const identity = readVmIdentity(buildTestVmPaths(ctx.dataDir, created.id));
 
@@ -1238,7 +1268,11 @@ test('it boots an elastic imp on transparent huge pages, records them, and asks 
 
   await ctx.createTestImage('ubuntu');
 
-  const created = await ctx.client.imps.create({ name: 'dev', memoryMib: 256, maxMemoryMib: 512 });
+  const created = await createReadyImp(ctx.client, {
+    name: 'dev',
+    memoryMib: 256,
+    maxMemoryMib: 512,
+  });
 
   expect(ctx.fake.bootPlans.map((plan) => plan.hugePages)).toStrictEqual(['Transparent']);
   expect(readVmIdentity(buildTestVmPaths(ctx.dataDir, created.id))?.hugePages).toBe('Transparent');
@@ -1253,8 +1287,9 @@ test('it leaves the whole pool to the next imp while an elastic imp runs on tran
   ctx.hugePool.freeMib = 512;
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'elastic', memoryMib: 256, maxMemoryMib: 512 });
-  await ctx.client.imps.create({ name: 'fixed', memoryMib: 512 });
+
+  await createReadyImp(ctx.client, { name: 'elastic', memoryMib: 256, maxMemoryMib: 512 });
+  await createReadyImp(ctx.client, { name: 'fixed', memoryMib: 512 });
 
   expect(ctx.fake.bootPlans.map((plan) => plan.hugePages)).toStrictEqual(['Transparent', '2M']);
 });
@@ -1266,7 +1301,7 @@ test('it boots an elastic imp on host pages on a kernel without transparent huge
 
   ctx.kernel.hasTransparentHugePages = false;
 
-  await ctx.client.imps.create({ name: 'dev', memoryMib: 256, maxMemoryMib: 512 });
+  await createReadyImp(ctx.client, { name: 'dev', memoryMib: 256, maxMemoryMib: 512 });
 
   expect(ctx.fake.bootPlans.map((plan) => plan.hugePages)).toStrictEqual(['None']);
 });
@@ -1278,7 +1313,11 @@ test('it boots an elastic imp on host pages when IMP_ELASTIC_TRANSPARENT_HUGE_PA
 
   await ctx.createTestImage('ubuntu');
 
-  const created = await ctx.client.imps.create({ name: 'dev', memoryMib: 256, maxMemoryMib: 512 });
+  const created = await createReadyImp(ctx.client, {
+    name: 'dev',
+    memoryMib: 256,
+    maxMemoryMib: 512,
+  });
 
   const identity = readVmIdentity(buildTestVmPaths(ctx.dataDir, created.id));
 
@@ -1298,7 +1337,7 @@ test.each([
 
     await ctx.createTestImage('ubuntu');
 
-    const creating = ctx.client.imps.create({
+    const creating = createReadyImp(ctx.client, {
       name: 'dev',
       memoryMib: row.memoryMib,
       maxMemoryMib: row.maxMemoryMib,
@@ -1316,7 +1355,11 @@ test('it wakes an elastic imp from a transparent boot on host pages, and records
 
   await ctx.createTestImage('ubuntu');
 
-  const created = await ctx.client.imps.create({ name: 'dev', memoryMib: 256, maxMemoryMib: 512 });
+  const created = await createReadyImp(ctx.client, {
+    name: 'dev',
+    memoryMib: 256,
+    maxMemoryMib: 512,
+  });
 
   const paths = buildTestVmPaths(ctx.dataDir, created.id);
 
@@ -1350,7 +1393,7 @@ test('it refuses a 2M imp the huge page pool cannot hold before any VM starts', 
 
   await ctx.createTestImage('ubuntu');
 
-  await expect(ctx.client.imps.create({ name: 'dev', memoryMib: 256 })).rejects.toMatchObject({
+  await expect(createReadyImp(ctx.client, { name: 'dev', memoryMib: 256 })).rejects.toMatchObject({
     code: 'RAM_BUDGET_EXCEEDED',
     message: expect.toInclude('not enough 2 MiB pages'),
   });
@@ -1371,9 +1414,12 @@ test('it refuses a 2M imp the pool could hold only with the pages an awake 2M im
   });
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'first', memoryMib: 256 });
 
-  await expect(ctx.client.imps.create({ name: 'second', memoryMib: 256 })).rejects.toMatchObject({
+  await createReadyImp(ctx.client, { name: 'first', memoryMib: 256 });
+
+  await expect(
+    createReadyImp(ctx.client, { name: 'second', memoryMib: 256 }),
+  ).rejects.toMatchObject({
     code: 'RAM_BUDGET_EXCEEDED',
     message: expect.toInclude('256 MiB requested'),
   });
@@ -1392,20 +1438,22 @@ test('it wakes and creates priority imps up to their kept RAM after other imps t
   Object.assign(ctx.hugePool, { totalMib: 2048, freeMib: 2048 });
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'chat-a', memoryMib: 256 });
+
+  await createReadyImp(ctx.client, { name: 'chat-a', memoryMib: 256 });
+
   await ctx.client.imps.sleep({ name: 'chat-a' });
 
   await Promise.allSettled(
     ['agent-a', 'agent-b', 'agent-c', 'agent-d', 'agent-e', 'agent-f', 'agent-g', 'agent-h'].map(
-      (name) => ctx.client.imps.create({ name, memoryMib: 256 }),
+      (name) => createReadyImp(ctx.client, { name, memoryMib: 256 }),
     ),
   );
 
   const outcomes = await Promise.allSettled([
     ctx.client.imps.wake({ name: 'chat-a' }),
-    ctx.client.imps.create({ name: 'chat-b', memoryMib: 256 }),
-    ctx.client.imps.create({ name: 'chat-c', memoryMib: 256 }),
-    ctx.client.imps.create({ name: 'chat-d', memoryMib: 256 }),
+    createReadyImp(ctx.client, { name: 'chat-b', memoryMib: 256 }),
+    createReadyImp(ctx.client, { name: 'chat-c', memoryMib: 256 }),
+    createReadyImp(ctx.client, { name: 'chat-d', memoryMib: 256 }),
   ]);
 
   expect(outcomes.map((outcome) => outcome.status)).toStrictEqual([
@@ -1427,10 +1475,13 @@ test('it refuses to create an imp outside the priority patterns into the pool ke
   Object.assign(ctx.hugePool, { totalMib: 2048, freeMib: 2048 });
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'agent-a', memoryMib: 512 });
-  await ctx.client.imps.create({ name: 'agent-b', memoryMib: 512 });
 
-  await expect(ctx.client.imps.create({ name: 'agent-c', memoryMib: 256 })).rejects.toMatchObject({
+  await createReadyImp(ctx.client, { name: 'agent-a', memoryMib: 512 });
+  await createReadyImp(ctx.client, { name: 'agent-b', memoryMib: 512 });
+
+  await expect(
+    createReadyImp(ctx.client, { name: 'agent-c', memoryMib: 256 }),
+  ).rejects.toMatchObject({
     code: 'RAM_BUDGET_EXCEEDED',
     message:
       "not enough 2 MiB pages: 1024 of the host's 2048 MiB pool in use or promised to awake imps and 1024 MiB kept for priority imps (chat-*), 256 MiB requested",
@@ -1448,10 +1499,13 @@ test('it refuses to wake an imp outside the priority patterns into the pool kept
   Object.assign(ctx.hugePool, { totalMib: 2048, freeMib: 2048 });
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'agent-a', memoryMib: 256 });
+
+  await createReadyImp(ctx.client, { name: 'agent-a', memoryMib: 256 });
+
   await ctx.client.imps.sleep({ name: 'agent-a' });
-  await ctx.client.imps.create({ name: 'agent-b', memoryMib: 512 });
-  await ctx.client.imps.create({ name: 'agent-c', memoryMib: 512 });
+
+  await createReadyImp(ctx.client, { name: 'agent-b', memoryMib: 512 });
+  await createReadyImp(ctx.client, { name: 'agent-c', memoryMib: 512 });
 
   await expect(ctx.client.imps.wake({ name: 'agent-a' })).rejects.toMatchObject({
     code: 'RAM_BUDGET_EXCEEDED',
@@ -1470,8 +1524,10 @@ test('it starts an imp created under a priority name into the kept RAM again aft
   await ctx.createTestImage('ubuntu');
   await ctx.impd.imps.createImp({ name: 'build-a', memoryMib: 512, priorityName: 'chat-notes' });
   await ctx.impd.imps.stopImp({ kind: 'name', name: 'build-a' });
-  await ctx.client.imps.create({ name: 'agent-a', memoryMib: 768 });
-  await ctx.client.imps.create({ name: 'agent-b', memoryMib: 768 });
+
+  await createReadyImp(ctx.client, { name: 'agent-a', memoryMib: 768 });
+  await createReadyImp(ctx.client, { name: 'agent-b', memoryMib: 768 });
+
   await ctx.client.leases.acquire({ name: 'agent-a', label: 'job', ttlSeconds: 600 });
   await ctx.client.leases.acquire({ name: 'agent-b', label: 'job', ttlSeconds: 600 });
 
@@ -1491,8 +1547,10 @@ test('it wakes an imp created under a priority name into the kept RAM', async ()
   await ctx.createTestImage('ubuntu');
   await ctx.impd.imps.createImp({ name: 'build-a', memoryMib: 512, priorityName: 'chat-notes' });
   await ctx.client.imps.sleep({ name: 'build-a' });
-  await ctx.client.imps.create({ name: 'agent-a', memoryMib: 768 });
-  await ctx.client.imps.create({ name: 'agent-b', memoryMib: 768 });
+
+  await createReadyImp(ctx.client, { name: 'agent-a', memoryMib: 768 });
+  await createReadyImp(ctx.client, { name: 'agent-b', memoryMib: 768 });
+
   await ctx.client.leases.acquire({ name: 'agent-a', label: 'job', ttlSeconds: 600 });
   await ctx.client.leases.acquire({ name: 'agent-b', label: 'job', ttlSeconds: 600 });
 
@@ -1516,7 +1574,7 @@ test('it refuses a 2M imp on a host container with no userfaultfd device before 
 
   await ctx.createTestImage('ubuntu');
 
-  await expect(ctx.client.imps.create({ name: 'dev', memoryMib: 256 })).rejects.toMatchObject({
+  await expect(createReadyImp(ctx.client, { name: 'dev', memoryMib: 256 })).rejects.toMatchObject({
     code: 'PRECONDITION_FAILED',
     message: expect.toInclude('needs /dev/userfaultfd'),
   });
@@ -1541,7 +1599,7 @@ test('it keeps a 2M imp asleep with its snapshot on a host container with no use
 
   await ctx.createTestImage('ubuntu');
 
-  const created = await ctx.client.imps.create({ name: 'dev', memoryMib: 256 });
+  const created = await createReadyImp(ctx.client, { name: 'dev', memoryMib: 256 });
 
   await ctx.client.imps.sleep({ name: 'dev' });
 
@@ -1566,7 +1624,8 @@ test('it watches the page handler of each running imp a restarted impd adopts', 
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'dev', memoryMib: 256 });
+
+  await createReadyImp(ctx.client, { name: 'dev', memoryMib: 256 });
 
   const running = await readImpByName(ctx.db, 'dev');
 
@@ -1592,7 +1651,9 @@ test('it wakes a 2M imp through its page handler with huge pages on', async () =
   });
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'dev', memoryMib: 256 });
+
+  await createReadyImp(ctx.client, { name: 'dev', memoryMib: 256 });
+
   await ctx.client.imps.sleep({ name: 'dev' });
   await ctx.client.imps.wake({ name: 'dev' });
 
@@ -1612,7 +1673,7 @@ test("it warms a 2M imp's memory file after its sleep when its data fills the ca
 
   await ctx.createTestImage('ubuntu');
 
-  const created = await ctx.client.imps.create({ name: 'dev', memoryMib: 256 });
+  const created = await createReadyImp(ctx.client, { name: 'dev', memoryMib: 256 });
 
   await ctx.client.imps.sleep({ name: 'dev' });
 
@@ -1648,7 +1709,7 @@ test("it warms only the blocks a 2M imp's last wake served when its sleep kept a
 
   await ctx.createTestImage('ubuntu');
 
-  const created = await ctx.client.imps.create({ name: 'dev', memoryMib: 256 });
+  const created = await createReadyImp(ctx.client, { name: 'dev', memoryMib: 256 });
 
   const paths = buildTestVmPaths(ctx.dataDir, created.id);
 
@@ -1696,7 +1757,7 @@ test("it warms from the record a restarted impd finds beside a 2M imp's memory f
 
   await ctx.createTestImage('ubuntu');
 
-  const created = await ctx.client.imps.create({ name: 'dev', memoryMib: 256 });
+  const created = await createReadyImp(ctx.client, { name: 'dev', memoryMib: 256 });
 
   const paths = buildTestVmPaths(ctx.dataDir, created.id);
 
@@ -1734,7 +1795,7 @@ test("it drops a 2M imp's record when a later sleep replaces the memory file wit
 
   await ctx.createTestImage('ubuntu');
 
-  const created = await ctx.client.imps.create({ name: 'dev', memoryMib: 256 });
+  const created = await createReadyImp(ctx.client, { name: 'dev', memoryMib: 256 });
 
   const paths = buildTestVmPaths(ctx.dataDir, created.id);
 
@@ -1788,7 +1849,7 @@ test("it stops a 2M imp's running warm of recorded blocks when the imp wakes", a
 
   await ctx.createTestImage('ubuntu');
 
-  const created = await ctx.client.imps.create({ name: 'dev', memoryMib: 256 });
+  const created = await createReadyImp(ctx.client, { name: 'dev', memoryMib: 256 });
 
   const paths = buildTestVmPaths(ctx.dataDir, created.id);
 
@@ -1832,7 +1893,9 @@ test('it warms by default the memory file of a 2M imp of 2 GiB whose data fills 
   ctx.uffdHandler.answerWarm({ blocks: 955 });
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'dev', memoryMib: 2048 });
+
+  await createReadyImp(ctx.client, { name: 'dev', memoryMib: 2048 });
+
   await ctx.client.imps.sleep({ name: 'dev' });
 
   await waitFor(() => {
@@ -1856,7 +1919,9 @@ test("it leaves a 2M imp's memory file cold after its sleep when its data passes
   ctx.uffdHandler.answerWarm({ blocks: 33 });
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'dev', memoryMib: 256 });
+
+  await createReadyImp(ctx.client, { name: 'dev', memoryMib: 256 });
+
   await ctx.client.imps.sleep({ name: 'dev' });
 
   await waitFor(() => {
@@ -1878,8 +1943,13 @@ test('it warms the memory file of no imp that slept on host pages', async () => 
 
   await ctx.createTestImage('ubuntu');
 
-  const elastic = await ctx.client.imps.create({ name: 'web', memoryMib: 256, maxMemoryMib: 512 });
-  const fixed = await ctx.client.imps.create({ name: 'dev', memoryMib: 256 });
+  const elastic = await createReadyImp(ctx.client, {
+    name: 'web',
+    memoryMib: 256,
+    maxMemoryMib: 512,
+  });
+
+  const fixed = await createReadyImp(ctx.client, { name: 'dev', memoryMib: 256 });
 
   await ctx.client.imps.sleep({ name: 'web' });
   await ctx.client.imps.sleep({ name: 'dev' });
@@ -1914,7 +1984,9 @@ test.each([
   ctx.uffdHandler.answerWarm({ blocks: 32, hangs: true });
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'dev', memoryMib: 256 });
+
+  await createReadyImp(ctx.client, { name: 'dev', memoryMib: 256 });
+
   await ctx.client.imps.sleep({ name: 'dev' });
 
   await waitFor(() => {
@@ -1952,7 +2024,9 @@ test("it logs the page handler's faults, data blocks and serve time on a 2M imp'
   });
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'dev', memoryMib: 256 });
+
+  await createReadyImp(ctx.client, { name: 'dev', memoryMib: 256 });
+
   await ctx.client.imps.sleep({ name: 'dev' });
 
   ctx.fake.setPageHandlerStats({ faults: 214, blocks: 151, serveMs: 388 });
@@ -1970,7 +2044,9 @@ test('it logs no page handler on the wake line of an imp on host pages', async (
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'dev', memoryMib: 256 });
+
+  await createReadyImp(ctx.client, { name: 'dev', memoryMib: 256 });
+
   await ctx.client.imps.sleep({ name: 'dev' });
 
   ctx.fake.setPageHandlerStats({ faults: 214, blocks: 151, serveMs: 388 });
@@ -1987,7 +2063,7 @@ test('it wakes a 2M imp on host pages with huge pages off, and records none', as
 
   await ctx.createTestImage('ubuntu');
 
-  const created = await ctx.client.imps.create({ name: 'dev', memoryMib: 256 });
+  const created = await createReadyImp(ctx.client, { name: 'dev', memoryMib: 256 });
 
   await ctx.client.imps.sleep({ name: 'dev' });
 
@@ -2024,7 +2100,7 @@ test('it boots a fixed imp cold on the pool when its 4 KiB wake does not fit the
 
   await ctx.createTestImage('ubuntu');
 
-  const created = await ctx.client.imps.create({ name: 'dev', memoryMib: 256 });
+  const created = await createReadyImp(ctx.client, { name: 'dev', memoryMib: 256 });
 
   await ctx.client.imps.sleep({ name: 'dev' });
 
@@ -2068,7 +2144,7 @@ test.each([
 
     await ctx.createTestImage('ubuntu');
 
-    const created = await ctx.client.imps.create({ name: 'dev', ...shape });
+    const created = await createReadyImp(ctx.client, { name: 'dev', ...shape });
 
     await ctx.client.imps.sleep({ name: 'dev' });
 
@@ -2105,7 +2181,7 @@ test('it keeps a fixed imp asleep with its snapshot when the pool is too short f
 
   await ctx.createTestImage('ubuntu');
 
-  const created = await ctx.client.imps.create({ name: 'dev', memoryMib: 256 });
+  const created = await createReadyImp(ctx.client, { name: 'dev', memoryMib: 256 });
 
   await ctx.client.imps.sleep({ name: 'dev' });
 
@@ -2148,7 +2224,9 @@ test('it wakes an imp on 4 KiB pages against the whole budget when the host pool
   });
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'dev', memoryMib: 256, maxMemoryMib: 512 });
+
+  await createReadyImp(ctx.client, { name: 'dev', memoryMib: 256, maxMemoryMib: 512 });
+
   await ctx.client.imps.sleep({ name: 'dev' });
 
   const woken = await ctx.client.imps.wake({ name: 'dev' });
@@ -2161,7 +2239,9 @@ test('it wakes a host-page imp as it always has, with no huge pages asked for', 
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'dev', memoryMib: 256 });
+
+  await createReadyImp(ctx.client, { name: 'dev', memoryMib: 256 });
+
   await ctx.client.imps.sleep({ name: 'dev' });
   await ctx.client.imps.wake({ name: 'dev' });
 
@@ -2175,7 +2255,9 @@ test('it boots a stopped imp in a namespace that translates to the address the h
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'dev', policy: { mode: 'open', allow: [] } });
+
+  await createReadyImp(ctx.client, { name: 'dev', policy: { mode: 'open', allow: [] } });
+
   await ctx.imps.stopImp({ kind: 'name', name: 'dev' });
   await ctx.restartImpd(undefined, { env: { IMP_SUBNET: '10.77.0.0/16' } });
   await ctx.imps.startImp({ kind: 'name', name: 'dev' });
@@ -2224,7 +2306,9 @@ test('it restores the egress chain of a stopped imp in a namespace when its firs
   });
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'dev', policy: { mode: 'open', allow: [] } });
+
+  await createReadyImp(ctx.client, { name: 'dev', policy: { mode: 'open', allow: [] } });
+
   await ctx.imps.stopImp({ kind: 'name', name: 'dev' });
   await ctx.restartImpd(undefined, { env: { IMP_SUBNET: '10.77.0.0/16' } });
 
@@ -2251,7 +2335,7 @@ test('it boots cold a sleeping imp on a host tap whose snapshot never recorded i
 
   await ctx.createTestImage('ubuntu');
 
-  const created = await ctx.client.imps.create({
+  const created = await createReadyImp(ctx.client, {
     name: 'dev',
     policy: { mode: 'open', allow: [] },
   });
@@ -2291,7 +2375,9 @@ test('it boots a stopped imp in a namespace that translates to the addresses the
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'dev', policy: { mode: 'open', allow: [] } });
+
+  await createReadyImp(ctx.client, { name: 'dev', policy: { mode: 'open', allow: [] } });
+
   await ctx.imps.stopImp({ kind: 'name', name: 'dev' });
 
   const prefix = parsePrefix64('2001:db8:77::/64');
@@ -2335,7 +2421,7 @@ test('it corrects the row and the host rules of a stopped imp whose namespace al
 
   await ctx.createTestImage('ubuntu');
 
-  const created = await ctx.client.imps.create({
+  const created = await createReadyImp(ctx.client, {
     name: 'dev',
     policy: { mode: 'open', allow: [] },
   });
@@ -2369,7 +2455,9 @@ test('it boots a stopped imp on a host tap with the address its lease and the ho
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'dev', policy: { mode: 'open', allow: [] } });
+
+  await createReadyImp(ctx.client, { name: 'dev', policy: { mode: 'open', allow: [] } });
+
   await ctx.imps.stopImp({ kind: 'name', name: 'dev' });
   await ctx.restartImpd(undefined, { env: { IMP_SUBNET: '10.77.0.0/16' } });
   await ctx.imps.startImp({ kind: 'name', name: 'dev' });
@@ -2399,7 +2487,9 @@ test('it boots cold a sleeping imp on a host tap that wakes after a restart onto
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'dev', policy: { mode: 'open', allow: [] } });
+
+  await createReadyImp(ctx.client, { name: 'dev', policy: { mode: 'open', allow: [] } });
+
   await ctx.imps.sleepImp({ kind: 'name', name: 'dev' });
   await ctx.restartImpd(undefined, { env: { IMP_SUBNET: '10.77.0.0/16' } });
   await ctx.client.imps.wake({ name: 'dev' });
@@ -2431,7 +2521,11 @@ test('it boots an elastic imp on 2 MiB pages with IMP_ELASTIC_POOL_PAGES on, and
 
   await ctx.createTestImage('ubuntu');
 
-  const created = await ctx.client.imps.create({ name: 'dev', memoryMib: 256, maxMemoryMib: 512 });
+  const created = await createReadyImp(ctx.client, {
+    name: 'dev',
+    memoryMib: 256,
+    maxMemoryMib: 512,
+  });
 
   expect(ctx.fake.bootPlans.map((plan) => plan.hugePages)).toStrictEqual(['2M']);
   expect(readVmIdentity(buildTestVmPaths(ctx.dataDir, created.id))?.hugePages).toBe('2M');
@@ -2446,12 +2540,15 @@ test('it counts the maximum of a running elastic pool imp against the pool', asy
   Object.assign(ctx.hugePool, { totalMib: 768, freeMib: 768 });
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'elastic', memoryMib: 256, maxMemoryMib: 512 });
 
-  await expect(ctx.client.imps.create({ name: 'fixed', memoryMib: 512 })).rejects.toMatchObject({
-    code: 'RAM_BUDGET_EXCEEDED',
-    message: expect.toInclude("512 of the host's 768 MiB pool"),
-  });
+  await createReadyImp(ctx.client, { name: 'elastic', memoryMib: 256, maxMemoryMib: 512 });
+
+  await expect(createReadyImp(ctx.client, { name: 'fixed', memoryMib: 512 })).rejects.toMatchObject(
+    {
+      code: 'RAM_BUDGET_EXCEEDED',
+      message: expect.toInclude("512 of the host's 768 MiB pool"),
+    },
+  );
 });
 
 test('it boots an elastic imp off a pool that cannot hold its maximum, on the pages it has with the setting off', async () => {
@@ -2465,7 +2562,11 @@ test('it boots an elastic imp off a pool that cannot hold its maximum, on the pa
 
   await ctx.createTestImage('ubuntu');
 
-  const created = await ctx.client.imps.create({ name: 'dev', memoryMib: 256, maxMemoryMib: 512 });
+  const created = await createReadyImp(ctx.client, {
+    name: 'dev',
+    memoryMib: 256,
+    maxMemoryMib: 512,
+  });
 
   expect(ctx.fake.bootPlans.map((plan) => plan.hugePages)).toStrictEqual(['Transparent']);
   expect(readVmIdentity(buildTestVmPaths(ctx.dataDir, created.id))?.hugePages).toBe('Transparent');
@@ -2485,7 +2586,11 @@ test('it refuses to wake an elastic pool imp that the pool cannot hold, and keep
 
   await ctx.createTestImage('ubuntu');
 
-  const created = await ctx.client.imps.create({ name: 'dev', memoryMib: 256, maxMemoryMib: 512 });
+  const created = await createReadyImp(ctx.client, {
+    name: 'dev',
+    memoryMib: 256,
+    maxMemoryMib: 512,
+  });
 
   await ctx.client.imps.sleep({ name: 'dev' });
 
@@ -2514,7 +2619,11 @@ test('it keeps an elastic imp off the pool asleep, never booting it onto the poo
   await ctx.createTestImage('ubuntu');
 
   // the pool is empty at the boot, so the imp boots off it
-  const created = await ctx.client.imps.create({ name: 'dev', memoryMib: 256, maxMemoryMib: 512 });
+  const created = await createReadyImp(ctx.client, {
+    name: 'dev',
+    memoryMib: 256,
+    maxMemoryMib: 512,
+  });
 
   await ctx.client.imps.sleep({ name: 'dev' });
 
@@ -2541,12 +2650,16 @@ test('it charges an elastic pool imp its maximum again after a restart of impd',
   Object.assign(ctx.hugePool, { totalMib: 768, freeMib: 768 });
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'elastic', memoryMib: 256, maxMemoryMib: 512 });
+
+  await createReadyImp(ctx.client, { name: 'elastic', memoryMib: 256, maxMemoryMib: 512 });
+
   await ctx.restartImpd();
 
-  await expect(ctx.client.imps.create({ name: 'fixed', memoryMib: 512 })).rejects.toMatchObject({
-    message: expect.toInclude("512 of the host's 768 MiB pool"),
-  });
+  await expect(createReadyImp(ctx.client, { name: 'fixed', memoryMib: 512 })).rejects.toMatchObject(
+    {
+      message: expect.toInclude("512 of the host's 768 MiB pool"),
+    },
+  );
 });
 
 test('it keeps charging and waking a pool imp on the pool once IMP_ELASTIC_POOL_PAGES is turned off', async () => {
@@ -2558,12 +2671,16 @@ test('it keeps charging and waking a pool imp on the pool once IMP_ELASTIC_POOL_
   Object.assign(ctx.hugePool, { totalMib: 768, freeMib: 768 });
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'elastic', memoryMib: 256, maxMemoryMib: 512 });
+
+  await createReadyImp(ctx.client, { name: 'elastic', memoryMib: 256, maxMemoryMib: 512 });
+
   await ctx.restartImpd(undefined, { env: { IMP_ELASTIC_POOL_PAGES: 'off' } });
 
-  await expect(ctx.client.imps.create({ name: 'fixed', memoryMib: 512 })).rejects.toMatchObject({
-    code: 'RAM_BUDGET_EXCEEDED',
-  });
+  await expect(createReadyImp(ctx.client, { name: 'fixed', memoryMib: 512 })).rejects.toMatchObject(
+    {
+      code: 'RAM_BUDGET_EXCEEDED',
+    },
+  );
 
   await ctx.client.imps.sleep({ name: 'elastic' });
   await ctx.client.imps.wake({ name: 'elastic' });
@@ -2584,7 +2701,8 @@ test('it boots an elastic imp outside the priority patterns off the pool when it
   Object.assign(ctx.hugePool, { totalMib: 1536, freeMib: 1536 });
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'agent', memoryMib: 256, maxMemoryMib: 1024 });
+
+  await createReadyImp(ctx.client, { name: 'agent', memoryMib: 256, maxMemoryMib: 1024 });
 
   expect(ctx.fake.bootPlans.map((plan) => plan.hugePages)).toStrictEqual(['Transparent']);
 });
@@ -2611,7 +2729,7 @@ test.each([
 
     await ctx.createTestImage('ubuntu');
 
-    const created = await ctx.client.imps.create({
+    const created = await createReadyImp(ctx.client, {
       name: 'dev',
       memoryMib: row.memoryMib,
       maxMemoryMib: 512,
@@ -2660,7 +2778,9 @@ test('it counts the pool pages that a loaded VM holds once when it replays a wak
   Object.assign(ctx.hugePool, { totalMib: 512, freeMib: 512 });
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'dev', memoryMib: 256, maxMemoryMib: 512 });
+
+  await createReadyImp(ctx.client, { name: 'dev', memoryMib: 256, maxMemoryMib: 512 });
+
   await ctx.client.imps.sleep({ name: 'dev' });
 
   ignoreRejection(
@@ -2693,7 +2813,7 @@ test('it keeps an imp asleep with its memory when the RAM budget refuses a wake 
 
   await ctx.createTestImage('ubuntu');
 
-  const created = await ctx.client.imps.create({ name: 'dev', memoryMib: 512 });
+  const created = await createReadyImp(ctx.client, { name: 'dev', memoryMib: 512 });
 
   await ctx.client.imps.sleep({ name: 'dev' });
 
@@ -2729,7 +2849,11 @@ test('it takes the memory off its tag again when a replayed wake resumes a guest
 
   await ctx.createTestImage('ubuntu');
 
-  const created = await ctx.client.imps.create({ name: 'dev', memoryMib: 256, maxMemoryMib: 512 });
+  const created = await createReadyImp(ctx.client, {
+    name: 'dev',
+    memoryMib: 256,
+    maxMemoryMib: 512,
+  });
 
   await ctx.client.imps.sleep({ name: 'dev' });
 
@@ -2767,8 +2891,9 @@ test('it wakes two elastic pool imps whose maximums do not both fit the pool, ea
   Object.assign(ctx.hugePool, { totalMib: 1024, freeMib: 1024 });
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'one', memoryMib: 256, maxMemoryMib: 768 });
-  await ctx.client.imps.create({ name: 'two', memoryMib: 256, maxMemoryMib: 768 });
+
+  await createReadyImp(ctx.client, { name: 'one', memoryMib: 256, maxMemoryMib: 768 });
+  await createReadyImp(ctx.client, { name: 'two', memoryMib: 256, maxMemoryMib: 768 });
 
   expect(ctx.fake.bootPlans.map((plan) => plan.hugePages)).toStrictEqual(['2M', '2M']);
 });
@@ -2784,11 +2909,15 @@ test('it wakes an elastic pool imp at its base and the plugged size its snapshot
   Object.assign(ctx.hugePool, { totalMib: 768, freeMib: 768 });
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'dev', memoryMib: 256, maxMemoryMib: 768 });
+
+  await createReadyImp(ctx.client, { name: 'dev', memoryMib: 256, maxMemoryMib: 768 });
+
   await ctx.client.imps.sleep({ name: 'dev' });
   await ctx.client.imps.wake({ name: 'dev' });
 
-  await expect(ctx.client.imps.create({ name: 'fixed', memoryMib: 512 })).resolves.toMatchObject({
+  await expect(
+    createReadyImp(ctx.client, { name: 'fixed', memoryMib: 512 }),
+  ).resolves.toMatchObject({
     state: 'running',
   });
 });
@@ -2805,7 +2934,7 @@ test('it wakes an elastic pool imp at its maximum when its snapshot saved no plu
 
   await ctx.createTestImage('ubuntu');
 
-  const created = await ctx.client.imps.create({
+  const created = await createReadyImp(ctx.client, {
     name: 'dev',
     memoryMib: 256,
     maxMemoryMib: 768,
@@ -2823,9 +2952,11 @@ test('it wakes an elastic pool imp at its maximum when its snapshot saved no plu
 
   await ctx.client.imps.wake({ name: 'dev' });
 
-  await expect(ctx.client.imps.create({ name: 'fixed', memoryMib: 512 })).rejects.toMatchObject({
-    message: expect.toInclude("768 of the host's 768 MiB pool"),
-  });
+  await expect(createReadyImp(ctx.client, { name: 'fixed', memoryMib: 512 })).rejects.toMatchObject(
+    {
+      message: expect.toInclude("768 of the host's 768 MiB pool"),
+    },
+  );
 });
 
 test('it charges a readable elastic pool imp what it reports again after a restart of impd', async () => {
@@ -2839,10 +2970,14 @@ test('it charges a readable elastic pool imp what it reports again after a resta
   Object.assign(ctx.hugePool, { totalMib: 768, freeMib: 768 });
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'elastic', memoryMib: 256, maxMemoryMib: 768 });
+
+  await createReadyImp(ctx.client, { name: 'elastic', memoryMib: 256, maxMemoryMib: 768 });
+
   await ctx.restartImpd();
 
-  await expect(ctx.client.imps.create({ name: 'fixed', memoryMib: 512 })).resolves.toMatchObject({
+  await expect(
+    createReadyImp(ctx.client, { name: 'fixed', memoryMib: 512 }),
+  ).resolves.toMatchObject({
     state: 'running',
   });
 });
@@ -2859,7 +2994,7 @@ test('it fails the sleep of an elastic pool imp whose full snapshot the pool has
 
   await ctx.createTestImage('ubuntu');
 
-  const created = await ctx.client.imps.create({
+  const created = await createReadyImp(ctx.client, {
     name: 'dev',
     memoryMib: 256,
     maxMemoryMib: 768,
@@ -2921,8 +3056,10 @@ test('it wakes an imp that a restart cut, beside a running elastic pool imp coun
   Object.assign(ctx.hugePool, { totalMib: 768, freeMib: 768 });
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'peer', memoryMib: 256, maxMemoryMib: 768 });
-  await ctx.client.imps.create({ name: 'dev', memoryMib: 256, maxMemoryMib: 512 });
+
+  await createReadyImp(ctx.client, { name: 'peer', memoryMib: 256, maxMemoryMib: 768 });
+  await createReadyImp(ctx.client, { name: 'dev', memoryMib: 256, maxMemoryMib: 512 });
+
   await ctx.client.imps.sleep({ name: 'dev' });
 
   ignoreRejection(
@@ -2973,7 +3110,7 @@ test.each([
   await ctx.createTestImage('ubuntu');
 
   for (const name of ['one', 'two']) {
-    const created = await ctx.client.imps.create({ name, memoryMib: 128, maxMemoryMib: 512 });
+    const created = await createReadyImp(ctx.client, { name, memoryMib: 128, maxMemoryMib: 512 });
     const imp = await readImpByName(ctx.db, name);
 
     invariant(typeof imp?.vmId === 'string');
@@ -3029,9 +3166,14 @@ test('it starts and recovers a cut wake beside an imp whose VM is gone and whose
 
   await ctx.createTestImage('ubuntu');
 
-  const gone = await ctx.client.imps.create({ name: 'gone', memoryMib: 256, maxMemoryMib: 768 });
+  const gone = await createReadyImp(ctx.client, {
+    name: 'gone',
+    memoryMib: 256,
+    maxMemoryMib: 768,
+  });
 
-  await ctx.client.imps.create({ name: 'dev', memoryMib: 256, maxMemoryMib: 512 });
+  await createReadyImp(ctx.client, { name: 'dev', memoryMib: 256, maxMemoryMib: 512 });
+
   await ctx.client.imps.sleep({ name: 'dev' });
 
   ignoreRejection(
@@ -3064,7 +3206,11 @@ test('it sleeps an elastic pool imp with a full snapshot on a spent pool when it
 
   await ctx.createTestImage('ubuntu');
 
-  const created = await ctx.client.imps.create({ name: 'dev', memoryMib: 256, maxMemoryMib: 768 });
+  const created = await createReadyImp(ctx.client, {
+    name: 'dev',
+    memoryMib: 256,
+    maxMemoryMib: 768,
+  });
 
   ctx.fake.guestMemory.set(buildTestVmPaths(ctx.dataDir, created.id).directory, {
     baseMib: 256,
@@ -3112,9 +3258,14 @@ test('it keeps the pool cap and charge of a failed wake whose VM will not die, u
 
   await ctx.createTestImage('ubuntu');
 
-  const created = await ctx.client.imps.create({ name: 'dev', memoryMib: 256, maxMemoryMib: 512 });
+  const created = await createReadyImp(ctx.client, {
+    name: 'dev',
+    memoryMib: 256,
+    maxMemoryMib: 512,
+  });
 
-  await ctx.client.imps.create({ name: 'peer', memoryMib: 256, maxMemoryMib: 512 });
+  await createReadyImp(ctx.client, { name: 'peer', memoryMib: 256, maxMemoryMib: 512 });
+
   await ctx.client.imps.sleep({ name: 'dev' });
   await ctx.client.imps.sleep({ name: 'peer' });
 

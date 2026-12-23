@@ -1,4 +1,5 @@
 import { expect, onTestFinished, test } from 'bun:test';
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import invariant from 'tiny-invariant';
@@ -274,7 +275,7 @@ test('it removes the tap and the lease of an imp when a refusal comes after its 
 
   await ctx.createTestImage('ubuntu');
 
-  const refused = ctx.client.imps.create({ name: 'dev', memoryMib: 256 });
+  const refused = createReadyImp(ctx.client, { name: 'dev', memoryMib: 256 });
 
   await expect(refused).rejects.toMatchObject({ code: 'RAM_BUDGET_EXCEEDED' });
 

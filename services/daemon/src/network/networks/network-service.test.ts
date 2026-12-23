@@ -1,4 +1,5 @@
 import { expect, mock, onTestFinished, test } from 'bun:test';
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import invariant from 'tiny-invariant';
 import { listImps, readImpByName, updateImpMove } from '../../platform/db/list-imps';
@@ -32,8 +33,10 @@ test('it puts the imps on a network into its set', async () => {
 
   await ctx.createTestImage('base');
   await ctx.client.networks.create({ name: 'lab' });
-  await ctx.client.imps.create({ name: 'web', networks: ['lab'] });
-  await ctx.client.imps.create({ name: 'db' });
+
+  await createReadyImp(ctx.client, { name: 'web', networks: ['lab'] });
+  await createReadyImp(ctx.client, { name: 'db' });
+
   await ctx.client.networks.join({ network: 'lab', name: 'db' });
 
   expect(ctx.nft.scripts.at(-1)).toInclude('elements = { "imp1" . 10.66.0.6, "imp0" . 10.66.0.2 }');
@@ -44,8 +47,10 @@ test('it answers a second join with the network as it stands', async () => {
 
   await ctx.createTestImage('base');
   await ctx.client.networks.create({ name: 'lab' });
-  await ctx.client.imps.create({ name: 'web', networks: ['lab'] });
-  await ctx.client.imps.create({ name: 'db' });
+
+  await createReadyImp(ctx.client, { name: 'web', networks: ['lab'] });
+  await createReadyImp(ctx.client, { name: 'db' });
+
   await ctx.client.networks.join({ network: 'lab', name: 'db' });
 
   const again = await ctx.client.networks.join({ network: 'lab', name: 'db' });
@@ -63,8 +68,10 @@ test('it lists each network with its imps', async () => {
 
   await ctx.createTestImage('base');
   await ctx.client.networks.create({ name: 'lab' });
-  await ctx.client.imps.create({ name: 'web', networks: ['lab'] });
-  await ctx.client.imps.create({ name: 'db' });
+
+  await createReadyImp(ctx.client, { name: 'web', networks: ['lab'] });
+  await createReadyImp(ctx.client, { name: 'db' });
+
   await ctx.client.networks.join({ network: 'lab', name: 'db' });
 
   const networks = await ctx.client.networks.list();
@@ -88,7 +95,8 @@ test('it refuses a join to a network that does not exist with NOT_FOUND', async 
   const ctx = await setupTest();
 
   await ctx.createTestImage('base');
-  await ctx.client.imps.create({ name: 'web' });
+
+  await createReadyImp(ctx.client, { name: 'web' });
 
   await expect(ctx.client.networks.join({ network: 'nope', name: 'web' })).rejects.toMatchObject({
     code: 'NOT_FOUND',
@@ -132,8 +140,10 @@ test('it takes a leaving imp out of the set', async () => {
 
   await ctx.createTestImage('base');
   await ctx.client.networks.create({ name: 'lab' });
-  await ctx.client.imps.create({ name: 'web', networks: ['lab'] });
-  await ctx.client.imps.create({ name: 'db' });
+
+  await createReadyImp(ctx.client, { name: 'web', networks: ['lab'] });
+  await createReadyImp(ctx.client, { name: 'db' });
+
   await ctx.client.networks.join({ network: 'lab', name: 'db' });
 
   const left = await ctx.client.networks.leave({ network: 'lab', name: 'db' });
@@ -147,8 +157,10 @@ test('it drops the flows of a pair that a leave parts', async () => {
 
   await ctx.createTestImage('base');
   await ctx.client.networks.create({ name: 'lab' });
-  await ctx.client.imps.create({ name: 'web', networks: ['lab'] });
-  await ctx.client.imps.create({ name: 'db' });
+
+  await createReadyImp(ctx.client, { name: 'web', networks: ['lab'] });
+  await createReadyImp(ctx.client, { name: 'db' });
+
   await ctx.client.networks.join({ network: 'lab', name: 'db' });
   await ctx.client.networks.leave({ network: 'lab', name: 'db' });
 
@@ -160,8 +172,10 @@ test('it drops no flows for a leave by an imp that is not on the network', async
 
   await ctx.createTestImage('base');
   await ctx.client.networks.create({ name: 'lab' });
-  await ctx.client.imps.create({ name: 'web', networks: ['lab'] });
-  await ctx.client.imps.create({ name: 'db' });
+
+  await createReadyImp(ctx.client, { name: 'web', networks: ['lab'] });
+  await createReadyImp(ctx.client, { name: 'db' });
+
   await ctx.client.networks.leave({ network: 'lab', name: 'db' });
 
   expect(ctx.flushPair).not.toHaveBeenCalled();
@@ -173,8 +187,10 @@ test('it keeps the flows of a pair that still shares another network', async () 
   await ctx.createTestImage('base');
   await ctx.client.networks.create({ name: 'lab' });
   await ctx.client.networks.create({ name: 'ops' });
-  await ctx.client.imps.create({ name: 'web', networks: ['lab', 'ops'] });
-  await ctx.client.imps.create({ name: 'db', networks: ['lab', 'ops'] });
+
+  await createReadyImp(ctx.client, { name: 'web', networks: ['lab', 'ops'] });
+  await createReadyImp(ctx.client, { name: 'db', networks: ['lab', 'ops'] });
+
   await ctx.client.networks.delete({ name: 'lab' });
 
   expect(ctx.flushPair).not.toHaveBeenCalled();
@@ -186,8 +202,10 @@ test('it drops the flows of a pair once no network joins them', async () => {
   await ctx.createTestImage('base');
   await ctx.client.networks.create({ name: 'lab' });
   await ctx.client.networks.create({ name: 'ops' });
-  await ctx.client.imps.create({ name: 'web', networks: ['lab', 'ops'] });
-  await ctx.client.imps.create({ name: 'db', networks: ['lab', 'ops'] });
+
+  await createReadyImp(ctx.client, { name: 'web', networks: ['lab', 'ops'] });
+  await createReadyImp(ctx.client, { name: 'db', networks: ['lab', 'ops'] });
+
   await ctx.client.networks.delete({ name: 'lab' });
   await ctx.client.networks.delete({ name: 'ops' });
 
@@ -199,7 +217,9 @@ test('it takes a deleted network’s set out of the table', async () => {
 
   await ctx.createTestImage('base');
   await ctx.client.networks.create({ name: 'lab' });
-  await ctx.client.imps.create({ name: 'web', networks: ['lab'] });
+
+  await createReadyImp(ctx.client, { name: 'web', networks: ['lab'] });
+
   await ctx.client.networks.delete({ name: 'lab' });
 
   const script = ctx.nft.scripts.at(-1);
@@ -213,9 +233,10 @@ test('it leaves no imp when a create names a network that does not exist', async
   const ctx = await setupTest();
 
   await ctx.createTestImage('base');
-  await ctx.client.imps.create({ name: 'web' });
 
-  const refused = ctx.client.imps.create({ name: 'api', networks: ['nope'] });
+  await createReadyImp(ctx.client, { name: 'web' });
+
+  const refused = createReadyImp(ctx.client, { name: 'api', networks: ['nope'] });
 
   await expect(refused).rejects.toMatchObject({
     code: 'NOT_FOUND',
@@ -236,9 +257,11 @@ test('it refuses a create on a network to a token limited to some imps, even for
 
   const limited = ctx.buildClient(created.secret);
 
-  await expect(limited.imps.create({ name: 'dev-a', networks: ['lab'] })).rejects.toMatchObject({
-    code: 'FORBIDDEN',
-  });
+  await expect(createReadyImp(limited, { name: 'dev-a', networks: ['lab'] })).rejects.toMatchObject(
+    {
+      code: 'FORBIDDEN',
+    },
+  );
 
   const imps = await listImps(ctx.db);
 
@@ -255,7 +278,7 @@ test('it lets a manage token limited to some imps join one of its imps to a netw
 
   const limited = ctx.buildClient(created.secret);
 
-  await limited.imps.create({ name: 'dev-a' });
+  await createReadyImp(limited, { name: 'dev-a' });
 
   const joined = await limited.networks.join({ network: 'lab', name: 'dev-a' });
 
@@ -267,7 +290,8 @@ test('it refuses a join to an exec token limited to some imps', async () => {
 
   await ctx.createTestImage('base');
   await ctx.client.networks.create({ name: 'lab' });
-  await ctx.client.imps.create({ name: 'dev-a' });
+
+  await createReadyImp(ctx.client, { name: 'dev-a' });
 
   const created = await ctx.client.tokens.create({ name: 'dev', scope: 'exec', imps: ['dev-*'] });
 
@@ -287,7 +311,8 @@ test('it refuses a join of an imp outside the patterns of a token as not found',
 
   await ctx.createTestImage('base');
   await ctx.client.networks.create({ name: 'lab' });
-  await ctx.client.imps.create({ name: 'prod-a' });
+
+  await createReadyImp(ctx.client, { name: 'prod-a' });
 
   const created = await ctx.client.tokens.create({ name: 'dev', scope: 'manage', imps: ['dev-*'] });
 
@@ -303,7 +328,8 @@ test('it lets a root token put an imp on a network', async () => {
 
   await ctx.createTestImage('base');
   await ctx.client.networks.create({ name: 'lab' });
-  await ctx.client.imps.create({ name: 'dev-a' });
+
+  await createReadyImp(ctx.client, { name: 'dev-a' });
 
   const joined = await ctx.client.networks.join({ network: 'lab', name: 'dev-a' });
 
@@ -315,8 +341,9 @@ test('it puts the membership back when nft refuses a leave’s table', async () 
 
   await ctx.createTestImage('base');
   await ctx.client.networks.create({ name: 'lab' });
-  await ctx.client.imps.create({ name: 'web', networks: ['lab'] });
-  await ctx.client.imps.create({ name: 'db', networks: ['lab'] });
+
+  await createReadyImp(ctx.client, { name: 'web', networks: ['lab'] });
+  await createReadyImp(ctx.client, { name: 'db', networks: ['lab'] });
 
   ctx.nft.refuse({ reason: 'Error: Could not process rule', times: 1 });
 
@@ -335,8 +362,10 @@ test('it puts back every member, the latest join included, when nft refuses a de
 
   await ctx.createTestImage('base');
   await ctx.client.networks.create({ name: 'lab' });
-  await ctx.client.imps.create({ name: 'web', networks: ['lab'] });
-  await ctx.client.imps.create({ name: 'db' });
+
+  await createReadyImp(ctx.client, { name: 'web', networks: ['lab'] });
+  await createReadyImp(ctx.client, { name: 'db' });
+
   await ctx.client.networks.join({ network: 'lab', name: 'db' });
 
   ctx.nft.refuse({ reason: 'Error: Could not process rule', times: 1 });
@@ -357,8 +386,10 @@ test('it takes a destroyed imp out of its networks’ sets', async () => {
 
   await ctx.createTestImage('base');
   await ctx.client.networks.create({ name: 'lab' });
-  await ctx.client.imps.create({ name: 'web', networks: ['lab'] });
-  await ctx.client.imps.create({ name: 'db', networks: ['lab'] });
+
+  await createReadyImp(ctx.client, { name: 'web', networks: ['lab'] });
+  await createReadyImp(ctx.client, { name: 'db', networks: ['lab'] });
+
   await ctx.client.imps.destroy({ name: 'db' });
 
   expect(ctx.nft.scripts.at(-1)).toInclude('elements = { "imp0" . 10.66.0.2 }');
@@ -369,8 +400,10 @@ test('it takes a destroyed imp off its networks', async () => {
 
   await ctx.createTestImage('base');
   await ctx.client.networks.create({ name: 'lab' });
-  await ctx.client.imps.create({ name: 'web', networks: ['lab'] });
-  await ctx.client.imps.create({ name: 'db', networks: ['lab'] });
+
+  await createReadyImp(ctx.client, { name: 'web', networks: ['lab'] });
+  await createReadyImp(ctx.client, { name: 'db', networks: ['lab'] });
+
   await ctx.client.imps.destroy({ name: 'db' });
 
   const networks = await ctx.client.networks.list();
@@ -383,7 +416,9 @@ test('it puts a fork on no network', async () => {
 
   await ctx.createTestImage('base');
   await ctx.client.networks.create({ name: 'lab' });
-  await ctx.client.imps.create({ name: 'web', networks: ['lab'] });
+
+  await createReadyImp(ctx.client, { name: 'web', networks: ['lab'] });
+
   await ctx.client.imps.fork({ source: 'web', name: 'copy' });
 
   const networks = await ctx.client.networks.list();
@@ -396,8 +431,10 @@ test('it warns a box imp that joins next to an open one', async () => {
 
   await ctx.createTestImage('base');
   await ctx.client.networks.create({ name: 'lab' });
-  await ctx.client.imps.create({ name: 'web', networks: ['lab'] });
-  await ctx.client.imps.create({ name: 'db' });
+
+  await createReadyImp(ctx.client, { name: 'web', networks: ['lab'] });
+  await createReadyImp(ctx.client, { name: 'db' });
+
   await ctx.client.imps.setPolicy({ name: 'db', policy: { mode: 'box', allow: [] } });
 
   const joined = await ctx.client.networks.join({ network: 'lab', name: 'db' });
@@ -412,9 +449,12 @@ test('it warns an open imp that joins next to a box one', async () => {
 
   await ctx.createTestImage('base');
   await ctx.client.networks.create({ name: 'lab' });
-  await ctx.client.imps.create({ name: 'db', networks: ['lab'] });
+
+  await createReadyImp(ctx.client, { name: 'db', networks: ['lab'] });
+
   await ctx.client.imps.setPolicy({ name: 'db', policy: { mode: 'box', allow: [] } });
-  await ctx.client.imps.create({ name: 'web' });
+
+  await createReadyImp(ctx.client, { name: 'web' });
 
   const joined = await ctx.client.networks.join({ network: 'lab', name: 'web' });
 
@@ -428,9 +468,11 @@ test('it says “are open” when several open imps can relay for a box imp', as
 
   await ctx.createTestImage('base');
   await ctx.client.networks.create({ name: 'lab' });
-  await ctx.client.imps.create({ name: 'web', networks: ['lab'] });
-  await ctx.client.imps.create({ name: 'api', networks: ['lab'] });
-  await ctx.client.imps.create({ name: 'db' });
+
+  await createReadyImp(ctx.client, { name: 'web', networks: ['lab'] });
+  await createReadyImp(ctx.client, { name: 'api', networks: ['lab'] });
+  await createReadyImp(ctx.client, { name: 'db' });
+
   await ctx.client.imps.setPolicy({ name: 'db', policy: { mode: 'box', allow: [] } });
 
   const joined = await ctx.client.networks.join({ network: 'lab', name: 'db' });
@@ -445,11 +487,15 @@ test('it says “are public” when several public imps can relay for a none imp
 
   await ctx.createTestImage('base');
   await ctx.client.networks.create({ name: 'lab' });
-  await ctx.client.imps.create({ name: 'web', networks: ['lab'] });
-  await ctx.client.imps.create({ name: 'api', networks: ['lab'] });
+
+  await createReadyImp(ctx.client, { name: 'web', networks: ['lab'] });
+  await createReadyImp(ctx.client, { name: 'api', networks: ['lab'] });
+
   await ctx.client.imps.setPolicy({ name: 'web', policy: { mode: 'public', allow: [] } });
   await ctx.client.imps.setPolicy({ name: 'api', policy: { mode: 'public', allow: [] } });
-  await ctx.client.imps.create({ name: 'db' });
+
+  await createReadyImp(ctx.client, { name: 'db' });
+
   await ctx.client.imps.setPolicy({ name: 'db', policy: { mode: 'none', allow: [] } });
 
   const joined = await ctx.client.networks.join({ network: 'lab', name: 'db' });
@@ -481,8 +527,9 @@ test('it gives no warning to a join of imps of one policy', async () => {
 
   await ctx.createTestImage('base');
   await ctx.client.networks.create({ name: 'lab' });
-  await ctx.client.imps.create({ name: 'web', networks: ['lab'] });
-  await ctx.client.imps.create({ name: 'db' });
+
+  await createReadyImp(ctx.client, { name: 'web', networks: ['lab'] });
+  await createReadyImp(ctx.client, { name: 'db' });
 
   const joined = await ctx.client.networks.join({ network: 'lab', name: 'db' });
 
@@ -494,8 +541,10 @@ test('it warns a public imp next to an open one that the open one can relay for 
 
   await ctx.createTestImage('base');
   await ctx.client.networks.create({ name: 'lab' });
-  await ctx.client.imps.create({ name: 'web', networks: ['lab'] });
-  await ctx.client.imps.create({ name: 'db', networks: ['lab'] });
+
+  await createReadyImp(ctx.client, { name: 'web', networks: ['lab'] });
+  await createReadyImp(ctx.client, { name: 'db', networks: ['lab'] });
+
   await ctx.client.imps.setPolicy({ name: 'web', policy: { mode: 'public', allow: [] } });
 
   const warnings = await ctx.client.networks.warnings({ name: 'web' });
@@ -510,8 +559,10 @@ test('it warns a none imp next to a public one that the public one can relay for
 
   await ctx.createTestImage('base');
   await ctx.client.networks.create({ name: 'lab' });
-  await ctx.client.imps.create({ name: 'web', networks: ['lab'] });
-  await ctx.client.imps.create({ name: 'db', networks: ['lab'] });
+
+  await createReadyImp(ctx.client, { name: 'web', networks: ['lab'] });
+  await createReadyImp(ctx.client, { name: 'db', networks: ['lab'] });
+
   await ctx.client.imps.setPolicy({ name: 'web', policy: { mode: 'public', allow: [] } });
   await ctx.client.imps.setPolicy({ name: 'db', policy: { mode: 'none', allow: [] } });
 
@@ -527,8 +578,10 @@ test('it warns a public imp next to a none one that the none one can reach the i
 
   await ctx.createTestImage('base');
   await ctx.client.networks.create({ name: 'lab' });
-  await ctx.client.imps.create({ name: 'web', networks: ['lab'] });
-  await ctx.client.imps.create({ name: 'db', networks: ['lab'] });
+
+  await createReadyImp(ctx.client, { name: 'web', networks: ['lab'] });
+  await createReadyImp(ctx.client, { name: 'db', networks: ['lab'] });
+
   await ctx.client.imps.setPolicy({ name: 'web', policy: { mode: 'public', allow: [] } });
   await ctx.client.imps.setPolicy({ name: 'db', policy: { mode: 'none', allow: [] } });
 
@@ -544,8 +597,9 @@ test('it has no warnings for an imp on a network of one policy', async () => {
 
   await ctx.createTestImage('base');
   await ctx.client.networks.create({ name: 'lab' });
-  await ctx.client.imps.create({ name: 'web', networks: ['lab'] });
-  await ctx.client.imps.create({ name: 'db', networks: ['lab'] });
+
+  await createReadyImp(ctx.client, { name: 'web', networks: ['lab'] });
+  await createReadyImp(ctx.client, { name: 'db', networks: ['lab'] });
 
   const warnings = await ctx.client.networks.warnings({ name: 'db' });
 
@@ -557,8 +611,10 @@ test('it warns an imp whose policy change mixes its network with an open one', a
 
   await ctx.createTestImage('base');
   await ctx.client.networks.create({ name: 'lab' });
-  await ctx.client.imps.create({ name: 'web', networks: ['lab'] });
-  await ctx.client.imps.create({ name: 'db', networks: ['lab'] });
+
+  await createReadyImp(ctx.client, { name: 'web', networks: ['lab'] });
+  await createReadyImp(ctx.client, { name: 'db', networks: ['lab'] });
+
   await ctx.client.imps.setPolicy({ name: 'db', policy: { mode: 'none', allow: [] } });
 
   const warnings = await ctx.client.networks.warnings({ name: 'db' });
@@ -574,8 +630,10 @@ test('it warns once for each of the networks a policy change mixes', async () =>
   await ctx.createTestImage('base');
   await ctx.client.networks.create({ name: 'lab' });
   await ctx.client.networks.create({ name: 'ops' });
-  await ctx.client.imps.create({ name: 'web', networks: ['lab', 'ops'] });
-  await ctx.client.imps.create({ name: 'db', networks: ['lab', 'ops'] });
+
+  await createReadyImp(ctx.client, { name: 'web', networks: ['lab', 'ops'] });
+  await createReadyImp(ctx.client, { name: 'db', networks: ['lab', 'ops'] });
+
   await ctx.client.imps.setPolicy({ name: 'db', policy: { mode: 'box', allow: [] } });
 
   const warnings = await ctx.client.networks.warnings({ name: 'db' });
@@ -624,7 +682,9 @@ test('it keeps a network with members that a failed restore names', async () => 
 
   await ctx.createTestImage('base');
   await ctx.client.networks.create({ name: 'lab' });
-  await ctx.client.imps.create({ name: 'web', networks: ['lab'] });
+
+  await createReadyImp(ctx.client, { name: 'web', networks: ['lab'] });
+
   await ctx.impd.networks.removeEmptyNetworks(['lab']);
 
   const networks = await ctx.client.networks.list();
@@ -637,7 +697,8 @@ test('it refuses a join of an imp a move marked with MOVING', async () => {
 
   await ctx.createTestImage('base');
   await ctx.client.networks.create({ name: 'lab' });
-  await ctx.client.imps.create({ name: 'web' });
+
+  await createReadyImp(ctx.client, { name: 'web' });
 
   const imp = await readImpByName(ctx.db, 'web');
 
@@ -655,7 +716,9 @@ test('it names no imp the caller cannot see in a join or a leave of a limited to
 
   await ctx.createTestImage('base');
   await ctx.client.networks.create({ name: 'lab' });
-  await ctx.client.imps.create({ name: 'other-a' });
+
+  await createReadyImp(ctx.client, { name: 'other-a' });
+
   await ctx.client.imps.setPolicy({ name: 'other-a', policy: { mode: 'public', allow: [] } });
   await ctx.client.networks.join({ network: 'lab', name: 'other-a' });
 
@@ -663,7 +726,8 @@ test('it names no imp the caller cannot see in a join or a leave of a limited to
 
   const limited = ctx.buildClient(created.secret);
 
-  await limited.imps.create({ name: 'dev-a' });
+  await createReadyImp(limited, { name: 'dev-a' });
+
   await limited.imps.setPolicy({ name: 'dev-a', policy: { mode: 'box', allow: [] } });
 
   const joined = await limited.networks.join({ network: 'lab', name: 'dev-a' });
@@ -793,7 +857,8 @@ test('#joinNetwork reads the caller first in the transaction that adds the membe
 
   await ctx.createTestImage('base');
   await ctx.client.networks.create({ name: 'lab' });
-  await ctx.client.imps.create({ name: 'db' });
+
+  await createReadyImp(ctx.client, { name: 'db' });
 
   const token = buildMockTokenRecord();
 
@@ -822,7 +887,8 @@ test('#leaveNetwork reads the caller first in the transaction that removes the m
 
   await ctx.createTestImage('base');
   await ctx.client.networks.create({ name: 'lab' });
-  await ctx.client.imps.create({ name: 'db', networks: ['lab'] });
+
+  await createReadyImp(ctx.client, { name: 'db', networks: ['lab'] });
 
   const token = buildMockTokenRecord();
 
@@ -851,7 +917,8 @@ test('#joinNetwork refuses a caller whose token was removed, and adds no member'
 
   await ctx.createTestImage('base');
   await ctx.client.networks.create({ name: 'lab' });
-  await ctx.client.imps.create({ name: 'db' });
+
+  await createReadyImp(ctx.client, { name: 'db' });
 
   const caller = buildMockPrincipal({ credentialId: 'gone', revokedBy: ['gone'] });
   const joining = networks.joinNetwork('lab', { kind: 'name', name: 'db', caller }, () => true);
@@ -875,7 +942,8 @@ test('#leaveNetwork refuses a caller whose token was removed, and keeps the memb
 
   await ctx.createTestImage('base');
   await ctx.client.networks.create({ name: 'lab' });
-  await ctx.client.imps.create({ name: 'db', networks: ['lab'] });
+
+  await createReadyImp(ctx.client, { name: 'db', networks: ['lab'] });
 
   const caller = buildMockPrincipal({ credentialId: 'gone', revokedBy: ['gone'] });
   const leaving = networks.leaveNetwork('lab', { kind: 'name', name: 'db', caller }, () => true);

@@ -5,6 +5,7 @@ import { createImpClient } from '@impz/client';
 import { sendServicesAdd, startStubServiceAgent } from '@impz/daemon/test-utils';
 import { buildTestVmPaths } from '@impz/daemon/test-utils/vm/build-test-vm-paths';
 import { dialStubAgent } from '@impz/daemon/test-utils/vm/dial-stub-agent';
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { waitFor } from '@zgeoff/testing';
 import { UsageError } from '../cli/usage-error';
@@ -145,7 +146,7 @@ test('#serviceCommand sends the definition to the guest with --env given more th
 
   ctx.fake.agent.version = '0.10.0';
 
-  const imp = await ctx.client.imps.create({ name: 'box' });
+  const imp = await createReadyImp(ctx.client, { name: 'box' });
 
   const agent = await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
     knowsServices: true,
@@ -188,7 +189,7 @@ test('#serviceCommand gives the service its own URL for --port, which impz url p
 
   ctx.fake.agent.version = '0.10.0';
 
-  const imp = await ctx.client.imps.create({ name: 'box' });
+  const imp = await createReadyImp(ctx.client, { name: 'box' });
 
   await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
     knowsServices: true,
@@ -215,7 +216,7 @@ test('#serviceCommand adds the service and then sets the imp’s HTTP port for -
 
   ctx.fake.agent.version = '0.10.0';
 
-  const imp = await ctx.client.imps.create({ name: 'box' });
+  const imp = await createReadyImp(ctx.client, { name: 'box' });
 
   const agent = await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
     knowsServices: true,
@@ -264,7 +265,7 @@ test('#serviceCommand sets no HTTP port when the guest refuses the add', async (
 
   ctx.fake.agent.version = '0.10.0';
 
-  const imp = await ctx.client.imps.create({ name: 'box' });
+  const imp = await createReadyImp(ctx.client, { name: 'box' });
 
   const vsockPath = buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket;
 
@@ -303,7 +304,7 @@ test('#serviceCommand says the service runs and how to set the port when an exec
 
   ctx.fake.agent.version = '0.10.0';
 
-  const imp = await ctx.client.imps.create({ name: 'box' });
+  const imp = await createReadyImp(ctx.client, { name: 'box' });
   const made = await ctx.client.tokens.create({ name: 'runner', scope: 'exec' });
 
   const agent = await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
@@ -366,7 +367,9 @@ test('#serviceCommand says when a sleeping imp’s last sleep recorded no list',
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'box' });
+
+  await createReadyImp(ctx.client, { name: 'box' });
+
   await ctx.client.imps.sleep({ name: 'box' });
 
   const result = await runCLIInProcess({

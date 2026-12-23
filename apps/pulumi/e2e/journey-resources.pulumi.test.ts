@@ -1,6 +1,7 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { network } from '@impz/shared/test-utils/network';
 import { startTestImpd } from '@impz/testing';
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { TEST_TOKEN } from '@impz/testing/test-token';
 import { HttpResponse, http } from 'msw';
 import { buildImpzProgram } from '../src/test-utils/build-impz-program';
@@ -15,7 +16,8 @@ async function setupTest() {
   onTestFinished(impd.stop);
 
   await impd.seedImage('base');
-  await impd.client.imps.create({ name: 'worker', image: 'base' });
+
+  await createReadyImp(impd.client, { name: 'worker', image: 'base' });
 
   const project = await startPulumiProject('');
 

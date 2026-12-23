@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buildStubImageBuilder, createFilesTar, startBuilderImpd } from '@impz/daemon/test-utils';
 import { network } from '@impz/shared/test-utils/network';
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { ORPCError } from '@orpc/client';
 import { waitFor } from '@zgeoff/testing';
@@ -66,12 +67,14 @@ test('#createImpClient calls the contract under the base url with the bearer tok
     }),
   );
 
-  await ctx.client.imps.create({ name: 'dev' });
+  await createReadyImp(harness.client, { name: 'dev' });
+
+  await ctx.client.imps.sleep({ name: 'dev' });
 
   const listed = await ctx.client.imps.list();
 
-  expect(listed).toMatchObject([{ name: 'dev', state: 'running' }]);
-  expect(paths.mock.calls).toStrictEqual([['/rpc/imps/create'], ['/rpc/imps/list']]);
+  expect(listed).toMatchObject([{ name: 'dev', state: 'sleeping' }]);
+  expect(paths.mock.calls).toStrictEqual([['/rpc/imps/sleep'], ['/rpc/imps/list']]);
 });
 
 test('#createImpClient rejects a call with a wrong token as UNAUTHORIZED', async () => {
@@ -215,7 +218,9 @@ test('#requireAwake wakes a sleeping imp', async () => {
   const harness = await ctx.startImpd();
 
   await harness.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'asleep' });
+
+  await createReadyImp(ctx.client, { name: 'asleep' });
+
   await ctx.client.imps.sleep({ name: 'asleep' });
 
   const woken = await ctx.client.requireAwake('asleep');
@@ -228,7 +233,9 @@ test('#requireAwake boots a stopped imp', async () => {
   const harness = await ctx.startImpd();
 
   await harness.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'off' });
+
+  await createReadyImp(ctx.client, { name: 'off' });
+
   await ctx.client.imps.stop({ name: 'off' });
 
   const booted = await ctx.client.requireAwake('off');
@@ -241,7 +248,8 @@ test('#requireAwake answers a running imp as it is', async () => {
   const harness = await ctx.startImpd();
 
   await harness.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'dev' });
+
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   const awake = await ctx.client.requireAwake('dev');
 
@@ -256,7 +264,7 @@ test('#requireAwake refuses an imp in error with INVALID_STATE', async () => {
 
   harness.fake.queue('boot', 'fail');
 
-  await ctx.client.imps.create({ name: 'dev' }).catch(() => null);
+  await createReadyImp(ctx.client, { name: 'dev' }).catch(() => null);
 
   await expect(ctx.client.requireAwake('dev')).rejects.toMatchObject({
     code: 'INVALID_STATE',
@@ -272,7 +280,7 @@ test('#requireAwake restarts an imp in error when told to', async () => {
 
   harness.fake.queue('boot', 'fail');
 
-  await ctx.client.imps.create({ name: 'dev' }).catch(() => null);
+  await createReadyImp(ctx.client, { name: 'dev' }).catch(() => null);
 
   const restarted = await ctx.client.requireAwake('dev', { restartError: true });
 
@@ -289,9 +297,13 @@ test('#requireAwake passes RAM_BUDGET_EXCEEDED on after one wake', async () => {
   });
 
   await harness.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'a' });
+
+  await createReadyImp(ctx.client, { name: 'a' });
+
   await ctx.client.imps.stop({ name: 'a' });
-  await ctx.client.imps.create({ name: 'b' });
+
+  await createReadyImp(ctx.client, { name: 'b' });
+
   await ctx.client.imps.hold({ name: 'b', seconds: 600 });
 
   const paths = mock<(path: string) => void>();
@@ -319,7 +331,9 @@ test('#requireAwake rejects with SERVICE_UNAVAILABLE while impd stops', async ()
   const harness = await ctx.startImpd();
 
   await harness.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'dev' });
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
   await harness.imps.sleepAllImps();
 
   await expect(ctx.client.requireAwake('dev')).rejects.toMatchObject({
@@ -335,7 +349,8 @@ test('#requireAwake waits out a stopping impd for the one that replaces it when 
 
   const stopping = harness.impd;
 
-  await ctx.client.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.client, { name: 'dev' });
+
   await stopping.imps.sleepAllImps();
 
   const replacement = await harness.restartImpd();
@@ -389,7 +404,9 @@ test('#requireAwake retries an impd it cannot reach when asked to', async () => 
   const harness = await ctx.startImpd();
 
   await harness.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'dev' });
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
   await ctx.client.imps.sleep({ name: 'dev' });
 
   network.use(
@@ -409,7 +426,9 @@ test('#requireAwake rejects with the abort reason when aborted while it waits to
   const harness = await ctx.startImpd();
 
   await harness.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'dev' });
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
   await ctx.client.imps.sleep({ name: 'dev' });
 
   const wakes = mock<() => void>();
@@ -446,7 +465,8 @@ test('#requireAwake rejects with the reason of a signal that already aborted', a
   const harness = await ctx.startImpd();
 
   await harness.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'dev' });
+
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   const reason = new Error('gave up');
 
@@ -633,7 +653,7 @@ test('#events.stream passes on an event whose reason this client does not know',
 
   network.use(http.all('http://impd.test/*', (info) => newer(info.request)));
 
-  await ctx.client.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   const events = await ctx.client.events.stream();
 

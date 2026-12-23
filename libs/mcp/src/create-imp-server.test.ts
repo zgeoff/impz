@@ -7,6 +7,7 @@ import {
   startStubExecAgent,
 } from '@impz/daemon/test-utils';
 import { buildTestVmPaths } from '@impz/daemon/test-utils/vm/build-test-vm-paths';
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { INVALID_PARAMS, METHOD_NOT_FOUND } from '@modelcontextprotocol/server';
 import { ignoreRejection } from '@zgeoff/std';
@@ -280,6 +281,7 @@ test('it lists every tool to a manage caller', async () => {
     'imp_inspect',
     'imp_fork',
     'imp_list_images',
+    'operation_wait',
     'imp_exec',
     'imp_output',
     'imp_stop',
@@ -323,6 +325,7 @@ test('it lists only the read tools to a read caller on a server a manage caller 
     'imp_list',
     'imp_inspect',
     'imp_list_images',
+    'operation_wait',
     'imp_list_checkpoints',
   ]);
 });
@@ -785,7 +788,8 @@ test('it still answers a cancelled fork, so the agent learns the name of what it
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'agent-src' });
+
+  await createReadyImp(ctx.client, { name: 'agent-src' });
 
   const context = {
     reply: ctx.reply,
@@ -844,7 +848,9 @@ test('it still answers a cancelled restore, so the agent learns the state of the
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'agent-src' });
+
+  await createReadyImp(ctx.client, { name: 'agent-src' });
+
   await ctx.client.checkpoints.create({ name: 'agent-src', label: 'cp' });
 
   const context = {
@@ -902,7 +908,7 @@ test('it stops reporting progress for a cancelled call', async () => {
 
   const guest = buildStubExecGuest();
 
-  await ctx.client.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   const record = await readImpByName(ctx.db, 'dev');
 
@@ -1017,7 +1023,7 @@ test('it reports the seconds a call has run from the clock it was given', async 
 
   const guest = buildStubExecGuest();
 
-  await ctx.client.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   const record = await readImpByName(ctx.db, 'dev');
 

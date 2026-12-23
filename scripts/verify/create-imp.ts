@@ -1,3 +1,4 @@
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import type { Endpoints } from '@wringer/core';
 import { IMAGE_NAME } from './constants.ts';
 import { createRunClient } from './create-run-client.ts';
@@ -8,7 +9,7 @@ export async function createImp(
   name: string,
 ): Promise<{ readonly name: string; readonly state: string }> {
   const client = await createRunClient(endpoints);
-  const imp = await client.imps.create({ name, image: IMAGE_NAME });
+  const imp = await createReadyImp(client, { name, image: IMAGE_NAME });
 
   return { name: imp.name, state: imp.state };
 }

@@ -2,6 +2,7 @@ import { expect, mock, onTestFinished, test } from 'bun:test';
 import { buildStubExecAgent } from '@impz/daemon/test-utils';
 import { buildTestVmPaths } from '@impz/daemon/test-utils/vm/build-test-vm-paths';
 import { network } from '@impz/shared/test-utils/network';
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { startStubAgent } from '@impz/testing/stand-in/vm/start-stub-agent';
 import { claimFreePorts } from '@zgeoff/testing/process';
@@ -84,7 +85,7 @@ test('it reads a start that impd answers without output as continuity none', asy
 
   await ctx.createTestImage('ubuntu');
 
-  const dev = await ctx.client.imps.create({ name: 'dev' });
+  const dev = await createReadyImp(ctx.client, { name: 'dev' });
 
   await startStubAgent(buildTestVmPaths(ctx.dataDir, dev.id).vsockSocket, ctx.agent.readFrame, {
     stack: ctx.stack,
@@ -162,7 +163,7 @@ test('it sends a resize made while the start waits on impd after the start', asy
 
   await ctx.createTestImage('ubuntu');
 
-  const dev = await ctx.client.imps.create({ name: 'dev' });
+  const dev = await createReadyImp(ctx.client, { name: 'dev' });
 
   await startStubAgent(buildTestVmPaths(ctx.dataDir, dev.id).vsockSocket, ctx.agent.readFrame, {
     stack: ctx.stack,
@@ -209,7 +210,7 @@ test('it sends a signal made before the socket opens after the start', async () 
 
   await ctx.createTestImage('ubuntu');
 
-  const dev = await ctx.client.imps.create({ name: 'dev' });
+  const dev = await createReadyImp(ctx.client, { name: 'dev' });
 
   await startStubAgent(buildTestVmPaths(ctx.dataDir, dev.id).vsockSocket, ctx.agent.readFrame, {
     stack: ctx.stack,
@@ -237,7 +238,7 @@ test('it counts stdin held while the start waits on impd toward backpressure', a
 
   await ctx.createTestImage('ubuntu');
 
-  const dev = await ctx.client.imps.create({ name: 'dev' });
+  const dev = await createReadyImp(ctx.client, { name: 'dev' });
 
   await startStubAgent(buildTestVmPaths(ctx.dataDir, dev.id).vsockSocket, ctx.agent.readFrame, {
     stack: ctx.stack,
@@ -307,7 +308,7 @@ test('it reports an output handler that throws as a local error with what it thr
 
   await ctx.createTestImage('ubuntu');
 
-  const dev = await ctx.client.imps.create({ name: 'dev' });
+  const dev = await createReadyImp(ctx.client, { name: 'dev' });
 
   await startStubAgent(buildTestVmPaths(ctx.dataDir, dev.id).vsockSocket, ctx.agent.readFrame, {
     stack: ctx.stack,

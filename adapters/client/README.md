@@ -42,7 +42,8 @@ const imp = createImpClient({ url: 'http://localhost:7070', token: process.env.I
 Call any procedure of impd's API, such as `imps`, `checkpoints`, `events` or `system`:
 
 ```ts
-const dev = await imp.imps.create({ name: 'dev', memoryMib: 2048 });
+const operation = await imp.imps.create({ name: 'dev', memoryMib: 2048 }); // returns at once
+await waitForOperation(imp, operation.id); // returns once the imp runs, and throws if it fails
 const checkpoint = await imp.checkpoints.create({ name: 'dev', label: 'clean' });
 await imp.imps.fork({ source: 'dev', name: 'dev-2', checkpoint: checkpoint.id }); // from the checkpoint's disk
 await imp.imps.sleep({ name: 'dev' });
@@ -91,11 +92,11 @@ await readWithoutIdleLimit(request); // fetch, with Bun's 360 s idle limit lifte
 Handle errors:
 
 ```ts
-const [error, created] = await safe(imp.imps.create({ name: 'dev' }));
+const [error, started] = await safe(imp.imps.start({ name: 'dev' }));
 if (isDefinedError(error) && error.code === 'RAM_BUDGET_EXCEEDED') {
   console.error(error.data.requestedMib);
 }
-// ORPCError, ExecError, NoSessionError, InvalidStateError, InvalidResumeError,
+// OperationError (waitForOperation), ORPCError, ExecError, NoSessionError, InvalidStateError, InvalidResumeError,
 // UnknownProcedureError (an older impd) and MissingFeatureError (requireFeatures)
 if (readErrorStatus(error) === 401) {
   console.error('the token is wrong'); // the HTTP status of impd's answer, which an ORPCError lacks

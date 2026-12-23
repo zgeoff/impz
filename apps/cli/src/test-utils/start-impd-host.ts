@@ -6,6 +6,7 @@ import type { TestImpd, TestImpdOptions } from '@impz/testing/stand-in/start-tes
 interface ImpdHostOptions {
   readonly env: Readonly<Record<string, string>>;
   readonly cgroups?: TestImpdOptions['cgroups'];
+  readonly cloneDisk?: TestImpdOptions['cloneDisk'];
 }
 
 export async function startImpdHost(
@@ -20,6 +21,7 @@ export async function startImpdHost(
   const harness = await startTestImpd(stack, {
     env: options.env,
     ...(options.cgroups !== undefined && { cgroups: options.cgroups }),
+    ...(options.cloneDisk !== undefined && { cloneDisk: options.cloneDisk }),
     rootToken,
 
     // held a minute past every span a test opens, so an imp's awake time

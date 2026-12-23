@@ -1,6 +1,7 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { existsSync } from 'node:fs';
 import { readImpEnv } from '@impz/shared/test-utils/read-imp-env';
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { readImpByName } from '../../platform/db/list-imps';
 import { updateImpState } from '../../platform/db/update-imp-state';
@@ -29,7 +30,7 @@ async function setupTest() {
 
 test('it imports the snapshot folder of an older impd as the sleep artifact of its imp, and wakes from it', async () => {
   const ctx = await setupTest();
-  const created = await ctx.client.imps.create({ name: 'dev' });
+  const created = await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.client.imps.sleep({ name: 'dev' });
 
@@ -55,7 +56,7 @@ test('it imports the snapshot folder of an older impd as the sleep artifact of i
 
 test('it removes the memory of an older impd whose wake was cut in its load, and boots the imp cold', async () => {
   const ctx = await setupTest();
-  const created = await ctx.client.imps.create({ name: 'dev' });
+  const created = await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.client.imps.sleep({ name: 'dev' });
 
@@ -77,7 +78,7 @@ test('it removes the memory of an older impd whose wake was cut in its load, and
 
 test('it removes the memory of an older impd that lies beside an imp that is not asleep', async () => {
   const ctx = await setupTest();
-  const created = await ctx.client.imps.create({ name: 'dev' });
+  const created = await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.client.imps.sleep({ name: 'dev' });
 

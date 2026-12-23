@@ -12,6 +12,8 @@ import { createFileApi } from '../files/file-api';
 import type { FileApi } from '../files/file-api';
 import { readBootStatus } from './boot-status';
 import type { BootStatus } from './boot-status';
+import { createImpCreates } from './create-imp-creates';
+import type { ImpCreateOperations, ImpCreates } from './create-imp-creates';
 import { createWakeDependencies } from './create-wake-dependencies';
 import { dialImpAgent } from './dial-imp-agent';
 import type { ImpCommands } from './imp-commands';
@@ -69,6 +71,9 @@ export interface ImpCheckpointHooks {
   readonly memoryFork: MemoryFork;
   readonly dialImp: (imp: Pick<ImpRecord, 'name' | 'vmId'>) => AgentDial;
   readonly toApi: (imp: ImpRecord) => Promise<Imp>;
+
+  // the creates that run as durable operations, once the program has the operations' runner
+  readonly connectCreates: (operations: ImpCreateOperations) => ImpCreates;
 }
 
 export type ImpService = ImpCommands &
@@ -179,6 +184,7 @@ export function createImpService(deps: ImpServiceDeps, createWatchdog: CreateImp
     memoryFork: makeMemoryFork(context, ops),
     dialImp: (imp) => dialImpAgent(context.vms, imp),
     toApi: presenter.readApi,
+    connectCreates: (operations) => createImpCreates({ context, lock, ops, operations }),
     events,
     sampleResources: async () => {
       const deltas = await readRunningImpUsage(context);

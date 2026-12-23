@@ -1,6 +1,8 @@
 import { callerContract } from '@impz/api';
 import type { SystemInfo } from '@impz/api';
+import type { OperationRunner } from '@impz/durable';
 import { implement } from '@orpc/server';
+import type { Clock } from '@zgeoff/std';
 import type { TailscaleStatus } from '../host-net/net/tailscale-status';
 import type { TokenStore } from '../identity/auth/token-store';
 import type { ImpdMcpAuth } from '../identity/oauth/create-impd-mcp-auth';
@@ -13,6 +15,7 @@ import type { MoveService } from '../imp-ops/moves/move-service';
 import type { Repeat } from '../imps/images/build/run-image-op';
 import type { ImageService } from '../imps/images/image-service';
 import type { TemplateService } from '../imps/images/template-service';
+import type { ImpCreates } from '../imps/imps/create-imp-creates';
 import type { ImpService } from '../imps/imps/imp-service';
 import type { BrokerService } from '../network/broker/broker-service';
 import type { EgressService } from '../network/egress/egress-service';
@@ -23,6 +26,7 @@ import type { NetworkService } from '../network/networks/network-service';
 import type { TailnetNamesStatus } from '../network/tailnet-names/tailnet-names';
 import type { ApiAudit } from '../platform/audit/api-audit';
 import type { ImpDatabase } from '../platform/db/open-database';
+import type { ImpTransaction } from '../platform/db/with-imp-transaction';
 import type { DatabaseCopyFile } from '../platform/db/write-database-copy';
 import type { KsmHostStats } from '../vm/host/host-resources';
 import type { ArtifactService } from '../vm/storage/artifacts/types';
@@ -48,6 +52,7 @@ import { createLeaseRoutes } from './create-lease-routes';
 import { createMoveRoutes } from './create-move-routes';
 import { createNetworkRoutes } from './create-network-routes';
 import { createOAuthRoutes } from './create-oauth-routes';
+import { createOperationRoutes } from './create-operation-routes';
 import { createSecretRoutes } from './create-secret-routes';
 import { createServiceRoutes } from './create-service-routes';
 import { createSessionRoutes } from './create-session-routes';
@@ -63,6 +68,9 @@ export interface RouterDeps {
   readonly exposure: ExposureService;
   readonly writeDatabaseCopy: (name: string) => Promise<DatabaseCopyFile>;
   readonly imps: ImpService;
+  readonly creates: Pick<ImpCreates, 'startCreate'>;
+  readonly operations: Pick<OperationRunner<ImpTransaction>, 'cancel'>;
+  readonly clock: Pick<Clock, 'schedule'>;
   readonly images: ImageService;
   readonly artifacts: Pick<ArtifactService, 'checkFiles'>;
   readonly buildContexts: Pick<BuildContextRoute, 'takeUpload'>;
@@ -105,6 +113,7 @@ export function createRouter(deps: RouterDeps) {
     .$context<RpcContext>()
     .router({
       imps: createImpRoutes(os, deps, views),
+      operations: createOperationRoutes(os, deps),
       leases: createLeaseRoutes(os, deps),
       checkpoints: createCheckpointRoutes(os, deps, views),
       moves: createMoveRoutes(os, deps),

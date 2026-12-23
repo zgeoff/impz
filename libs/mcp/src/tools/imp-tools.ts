@@ -12,6 +12,7 @@ import * as z from 'zod';
 import { defineTool } from './define-tool';
 import type { Tool, ToolContext } from './define-tool';
 import { PageInput, formatPage } from './format-page';
+import { waitForCreate } from './wait-for-create';
 
 export const ImpNameInput = ImpRefSchema.describe(
   'The reference from imp_list, such as orchard or tools/build.',
@@ -96,7 +97,7 @@ export const IMP_TOOLS: readonly Tool[] = [
     scope: 'manage',
     cancellable: false,
     description:
-      'Creates a persistent Linux computer and returns its reference, state and URL. Use it for a fresh environment. To copy an existing computer use imp_fork. Cancelling a call leaves a creation in progress, so check imp_list before retrying.',
+      'Creates a persistent Linux computer and returns its reference, state and URL. Use it for a fresh environment. To copy an existing computer use imp_fork. A creation that takes over 50 seconds returns pending and an operation ID for operation_wait. Cancelling a call leaves a creation in progress, so check imp_list before retrying.',
     input: z.strictObject({
       name: ImpCreateInputSchema.shape.name.describe(
         'Name such as orchard. Start with a lowercase letter, then up to 30 lowercase letters, digits or hyphens. Omit for an assigned name.',
@@ -131,12 +132,14 @@ export const IMP_TOOLS: readonly Tool[] = [
         context.guard.require(formatImpRef({ project: input.project, name }));
       }
 
-      const imp = await context.client.imps.create({
+      const operation = await context.client.imps.create({
         ...input,
         ...(name !== null && { name }),
       });
 
-      return { text: `Created ${formatImpRef(imp)} (${imp.state}).\n${imp.url}` };
+      const text = await waitForCreate(context, operation.id, null);
+
+      return { text };
     },
   }),
   defineTool({

@@ -2,7 +2,9 @@ import { expect, onTestFinished, test } from 'bun:test';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { waitForOperation } from '@impz/client';
 import { readOperationsOfKind } from '@impz/durable';
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { formatRunPrefix } from '@impz/testing/stand-in/platform/format-run-prefix';
 import { readRunOwner } from '@impz/testing/stand-in/platform/read-run-owner';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
@@ -105,8 +107,10 @@ async function setupTest(
   // an impd that holds a template for the shape, and builds no more
   const prepareShape = async () => {
     await harness.createTestImage('ubuntu');
-    await harness.client.imps.create({ name: 'once', vcpus: 1, memoryMib: 256 });
-    await harness.client.imps.create({ name: 'first', vcpus: 1, memoryMib: 256 });
+
+    await createReadyImp(harness.client, { name: 'once', vcpus: 1, memoryMib: 256 });
+    await createReadyImp(harness.client, { name: 'first', vcpus: 1, memoryMib: 256 });
+
     await templates.stop();
   };
 
@@ -127,7 +131,8 @@ test('it boots the kernel for the first boot of a shape and builds no template',
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'once', vcpus: 1, memoryMib: 256 });
+
+  await createReadyImp(ctx.client, { name: 'once', vcpus: 1, memoryMib: 256 });
 
   expect(ctx.fake.boots.map((boot) => boot.hostname)).toStrictEqual(['once']);
   expect(ctx.fake.templateBuilds).toBeEmpty();
@@ -137,10 +142,13 @@ test('it builds the template on the second boot of a shape, and the next restore
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'once', vcpus: 1, memoryMib: 256 });
-  await ctx.client.imps.create({ name: 'first', vcpus: 1, memoryMib: 256 });
+
+  await createReadyImp(ctx.client, { name: 'once', vcpus: 1, memoryMib: 256 });
+  await createReadyImp(ctx.client, { name: 'first', vcpus: 1, memoryMib: 256 });
+
   await ctx.templates.stop();
-  await ctx.client.imps.create({ name: 'second', vcpus: 1, memoryMib: 256 });
+
+  await createReadyImp(ctx.client, { name: 'second', vcpus: 1, memoryMib: 256 });
 
   const key = buildTemplateKey(ctx.readIdentity(), { vcpus: 1, memoryMib: 256 });
 
@@ -170,13 +178,15 @@ test('it logs the guest steps after the host steps of a restore', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'once', vcpus: 1, memoryMib: 256 });
-  await ctx.client.imps.create({ name: 'first', vcpus: 1, memoryMib: 256 });
+
+  await createReadyImp(ctx.client, { name: 'once', vcpus: 1, memoryMib: 256 });
+  await createReadyImp(ctx.client, { name: 'first', vcpus: 1, memoryMib: 256 });
+
   await ctx.templates.stop();
 
   ctx.fake.setGuestBootSteps({ claim: 3, mount: 40, grow: 0, ready: 2 });
 
-  await ctx.client.imps.create({ name: 'second', vcpus: 1, memoryMib: 256 });
+  await createReadyImp(ctx.client, { name: 'second', vcpus: 1, memoryMib: 256 });
 
   expect(ctx.logs).toSatisfyAny(
     (line: string) =>
@@ -189,8 +199,10 @@ test('it logs the host stall that grew while a restore ran, after its guest step
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'once', vcpus: 1, memoryMib: 256 });
-  await ctx.client.imps.create({ name: 'first', vcpus: 1, memoryMib: 256 });
+
+  await createReadyImp(ctx.client, { name: 'once', vcpus: 1, memoryMib: 256 });
+  await createReadyImp(ctx.client, { name: 'first', vcpus: 1, memoryMib: 256 });
+
   await ctx.templates.stop();
 
   ctx.fake.setGuestBootSteps({ claim: 3, mount: 40 });
@@ -206,7 +218,7 @@ test('it logs the host stall that grew while a restore ran, after its guest step
   });
 
   const restoring = ctx.fake.hold('restore');
-  const second = ctx.client.imps.create({ name: 'second', vcpus: 1, memoryMib: 256 });
+  const second = createReadyImp(ctx.client, { name: 'second', vcpus: 1, memoryMib: 256 });
 
   await restoring.reached;
 
@@ -240,7 +252,7 @@ test('it logs the guest steps after the host steps of a kernel boot', async () =
 
   ctx.fake.setGuestBootSteps({ world: 9, mount: 35, ready: 1 });
 
-  await ctx.client.imps.create({ name: 'once', vcpus: 1, memoryMib: 256 });
+  await createReadyImp(ctx.client, { name: 'once', vcpus: 1, memoryMib: 256 });
 
   expect(ctx.logs).toSatisfyAny(
     (line: string) =>
@@ -267,7 +279,7 @@ test('it logs the host stall that grew while a kernel boot ran, after its guest 
   });
 
   const booting = ctx.fake.hold('boot');
-  const once = ctx.client.imps.create({ name: 'once', vcpus: 1, memoryMib: 256 });
+  const once = createReadyImp(ctx.client, { name: 'once', vcpus: 1, memoryMib: 256 });
 
   await booting.reached;
 
@@ -298,10 +310,14 @@ test('it leaves no broken record behind once a restored imp settles', async () =
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'once', vcpus: 1, memoryMib: 256 });
-  await ctx.client.imps.create({ name: 'first', vcpus: 1, memoryMib: 256 });
+
+  await createReadyImp(ctx.client, { name: 'once', vcpus: 1, memoryMib: 256 });
+  await createReadyImp(ctx.client, { name: 'first', vcpus: 1, memoryMib: 256 });
+
   await ctx.templates.stop();
-  await ctx.client.imps.create({ name: 'second', vcpus: 1, memoryMib: 256 });
+
+  await createReadyImp(ctx.client, { name: 'second', vcpus: 1, memoryMib: 256 });
+
   await ctx.imps.waitForLifecycle();
 
   const broken = await readBrokenInvariants(ctx, false);
@@ -315,10 +331,19 @@ test('it boots the kernel for an elastic imp even when its memory has a template
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'first', vcpus: 1, memoryMib: 256 });
+
+  await createReadyImp(ctx.client, { name: 'first', vcpus: 1, memoryMib: 256 });
+
   await ctx.templates.buildTemplate({ vcpus: 1, memoryMib: 256 });
-  await ctx.client.imps.create({ name: 'elastic', vcpus: 1, memoryMib: 256, maxMemoryMib: 1024 });
-  await ctx.client.imps.create({ name: 'plain', vcpus: 1, memoryMib: 256 });
+
+  await createReadyImp(ctx.client, {
+    name: 'elastic',
+    vcpus: 1,
+    memoryMib: 256,
+    maxMemoryMib: 1024,
+  });
+
+  await createReadyImp(ctx.client, { name: 'plain', vcpus: 1, memoryMib: 256 });
 
   expect(ctx.fake.boots.map((boot) => boot.hostname)).toStrictEqual(['first', 'elastic']);
   expect(ctx.fake.restores.map((restore) => restore.hostname)).toStrictEqual(['plain']);
@@ -329,12 +354,14 @@ test('it removes a template whose restore fails in it, and boots the kernel', as
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'first', vcpus: 1, memoryMib: 256 });
+
+  await createReadyImp(ctx.client, { name: 'first', vcpus: 1, memoryMib: 256 });
+
   await ctx.templates.buildTemplate({ vcpus: 1, memoryMib: 256 });
 
   ctx.fake.queue('restore', 'fail');
 
-  const second = await ctx.client.imps.create({ name: 'second', vcpus: 1, memoryMib: 256 });
+  const second = await createReadyImp(ctx.client, { name: 'second', vcpus: 1, memoryMib: 256 });
 
   const key = buildTemplateKey(ctx.readIdentity(), { vcpus: 1, memoryMib: 256 });
 
@@ -355,14 +382,15 @@ test('it boots no kernel beside a restored VM that survives its kill, and keeps 
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'first', vcpus: 1, memoryMib: 256 });
+
+  await createReadyImp(ctx.client, { name: 'first', vcpus: 1, memoryMib: 256 });
 
   const built = await ctx.templates.buildTemplate({ vcpus: 1, memoryMib: 256 });
 
   ctx.fake.queue('claim', 'fail');
   ctx.fake.queue('restoreKill', 'fail');
 
-  const creating = ctx.client.imps.create({ name: 'second', vcpus: 1, memoryMib: 256 });
+  const creating = createReadyImp(ctx.client, { name: 'second', vcpus: 1, memoryMib: 256 });
 
   await Promise.allSettled([creating]);
 
@@ -390,13 +418,16 @@ test('it removes a template whose parked agent never answers, though an earlier 
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'first', vcpus: 1, memoryMib: 256 });
+
+  await createReadyImp(ctx.client, { name: 'first', vcpus: 1, memoryMib: 256 });
+
   await ctx.templates.buildTemplate({ vcpus: 1, memoryMib: 256 });
-  await ctx.client.imps.create({ name: 'second', vcpus: 1, memoryMib: 256 });
+
+  await createReadyImp(ctx.client, { name: 'second', vcpus: 1, memoryMib: 256 });
 
   ctx.fake.queue('parkedAgent', 'fail');
 
-  await ctx.client.imps.create({ name: 'third', vcpus: 1, memoryMib: 256 });
+  await createReadyImp(ctx.client, { name: 'third', vcpus: 1, memoryMib: 256 });
 
   const key = buildTemplateKey(ctx.readIdentity(), { vcpus: 1, memoryMib: 256 });
 
@@ -411,19 +442,21 @@ test('it keeps a template whose parked agent timed out while another restore of 
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'first', vcpus: 1, memoryMib: 256 });
+
+  await createReadyImp(ctx.client, { name: 'first', vcpus: 1, memoryMib: 256 });
+
   await ctx.templates.buildTemplate({ vcpus: 1, memoryMib: 256 });
 
   ctx.fake.queue('restore', 'hang', 'ok');
   ctx.fake.queue('parkedAgent', 'ok', 'fail');
 
-  const slow = ctx.client.imps.create({ name: 'slow', vcpus: 1, memoryMib: 256 });
+  const slow = createReadyImp(ctx.client, { name: 'slow', vcpus: 1, memoryMib: 256 });
 
   await waitFor(() => {
     expect(ctx.fake.countHungCalls()).toBe(1);
   });
 
-  await ctx.client.imps.create({ name: 'quick', vcpus: 1, memoryMib: 256 });
+  await createReadyImp(ctx.client, { name: 'quick', vcpus: 1, memoryMib: 256 });
 
   ctx.fake.releaseHangs();
 
@@ -442,13 +475,15 @@ test('it keeps the template for the next imp after a restore fails past the clai
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'first', vcpus: 1, memoryMib: 256 });
+
+  await createReadyImp(ctx.client, { name: 'first', vcpus: 1, memoryMib: 256 });
+
   await ctx.templates.buildTemplate({ vcpus: 1, memoryMib: 256 });
 
   ctx.fake.queue('claim', 'fail');
 
-  await ctx.client.imps.create({ name: 'second', vcpus: 1, memoryMib: 256 });
-  await ctx.client.imps.create({ name: 'third', vcpus: 1, memoryMib: 256 });
+  await createReadyImp(ctx.client, { name: 'second', vcpus: 1, memoryMib: 256 });
+  await createReadyImp(ctx.client, { name: 'third', vcpus: 1, memoryMib: 256 });
 
   expect(ctx.fake.boots.map((boot) => boot.hostname)).toStrictEqual(['first', 'second']);
   expect(ctx.fake.restores.map((restore) => restore.hostname)).toStrictEqual(['third']);
@@ -459,14 +494,16 @@ test('it fails a create whose clone fails before any restore', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'first', vcpus: 1, memoryMib: 256 });
+
+  await createReadyImp(ctx.client, { name: 'first', vcpus: 1, memoryMib: 256 });
+
   await ctx.templates.buildTemplate({ vcpus: 1, memoryMib: 256 });
 
   ctx.disk.setCloneFailing(true);
 
-  const creating = ctx.client.imps.create({ name: 'second', vcpus: 1, memoryMib: 256 });
+  const creating = createReadyImp(ctx.client, { name: 'second', vcpus: 1, memoryMib: 256 });
 
-  await expect(creating).rejects.toMatchObject({ code: 'INTERNAL_SERVER_ERROR' });
+  await expect(creating).rejects.toMatchObject({ code: 'CREATE_FAILED' });
 
   expect(ctx.fake.restorePlans).toBeEmpty();
 });
@@ -475,7 +512,9 @@ test('it keeps the template through more failed clones than turn a key off', asy
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'first', vcpus: 1, memoryMib: 256 });
+
+  await createReadyImp(ctx.client, { name: 'first', vcpus: 1, memoryMib: 256 });
+
   await ctx.templates.buildTemplate({ vcpus: 1, memoryMib: 256 });
 
   const aliveBefore = ctx.fake.alive.size;
@@ -483,24 +522,21 @@ test('it keeps the template through more failed clones than turn a key off', asy
   ctx.disk.setCloneFailing(true);
 
   await expect(
-    ctx.client.imps.create({ name: 'second', vcpus: 1, memoryMib: 256 }),
+    createReadyImp(ctx.client, { name: 'second', vcpus: 1, memoryMib: 256 }),
   ).rejects.toMatchObject({
-    code: 'INTERNAL_SERVER_ERROR',
-    message: 'Internal server error',
+    code: 'CREATE_FAILED',
   });
 
   await expect(
-    ctx.client.imps.create({ name: 'third', vcpus: 1, memoryMib: 256 }),
+    createReadyImp(ctx.client, { name: 'third', vcpus: 1, memoryMib: 256 }),
   ).rejects.toMatchObject({
-    code: 'INTERNAL_SERVER_ERROR',
-    message: 'Internal server error',
+    code: 'CREATE_FAILED',
   });
 
   await expect(
-    ctx.client.imps.create({ name: 'fourth', vcpus: 1, memoryMib: 256 }),
+    createReadyImp(ctx.client, { name: 'fourth', vcpus: 1, memoryMib: 256 }),
   ).rejects.toMatchObject({
-    code: 'INTERNAL_SERVER_ERROR',
-    message: 'Internal server error',
+    code: 'CREATE_FAILED',
   });
 
   const second = await readImpByName(ctx.db, 'second');
@@ -511,13 +547,11 @@ test('it keeps the template through more failed clones than turn a key off', asy
 
   ctx.disk.setCloneFailing(false);
 
-  await ctx.client.imps.create({ name: 'fifth', vcpus: 1, memoryMib: 256 });
+  await createReadyImp(ctx.client, { name: 'fifth', vcpus: 1, memoryMib: 256 });
 
   const key = buildTemplateKey(ctx.readIdentity(), { vcpus: 1, memoryMib: 256 });
 
-  expect(second?.error).toBe('clone failed: no space');
-  expect(third?.error).toBe('clone failed: no space');
-  expect(fourth?.error).toBe('clone failed: no space');
+  expect([second, third, fourth]).toStrictEqual([undefined, undefined, undefined]);
   expect(plansAfterFailures).toBeEmpty();
   expect(ctx.fake.alive.size).toBe(aliveBefore + 1);
   expect(ctx.fake.boots.map((boot) => boot.hostname)).toStrictEqual(['first']);
@@ -532,7 +566,9 @@ test('it ends the restored VM when the grow after the clone fails, and keeps the
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'first', vcpus: 1, memoryMib: 256 });
+
+  await createReadyImp(ctx.client, { name: 'first', vcpus: 1, memoryMib: 256 });
+
   await ctx.templates.buildTemplate({ vcpus: 1, memoryMib: 256 });
 
   const aliveBefore = ctx.fake.alive.size;
@@ -540,24 +576,21 @@ test('it ends the restored VM when the grow after the clone fails, and keeps the
   ctx.disk.setCloneEmpty(true);
 
   await expect(
-    ctx.client.imps.create({ name: 'second', vcpus: 1, memoryMib: 256 }),
+    createReadyImp(ctx.client, { name: 'second', vcpus: 1, memoryMib: 256 }),
   ).rejects.toMatchObject({
-    code: 'INTERNAL_SERVER_ERROR',
-    message: 'Internal server error',
+    code: 'CREATE_FAILED',
   });
 
   await expect(
-    ctx.client.imps.create({ name: 'third', vcpus: 1, memoryMib: 256 }),
+    createReadyImp(ctx.client, { name: 'third', vcpus: 1, memoryMib: 256 }),
   ).rejects.toMatchObject({
-    code: 'INTERNAL_SERVER_ERROR',
-    message: 'Internal server error',
+    code: 'CREATE_FAILED',
   });
 
   await expect(
-    ctx.client.imps.create({ name: 'fourth', vcpus: 1, memoryMib: 256 }),
+    createReadyImp(ctx.client, { name: 'fourth', vcpus: 1, memoryMib: 256 }),
   ).rejects.toMatchObject({
-    code: 'INTERNAL_SERVER_ERROR',
-    message: 'Internal server error',
+    code: 'CREATE_FAILED',
   });
 
   const second = await readImpByName(ctx.db, 'second');
@@ -566,7 +599,7 @@ test('it ends the restored VM when the grow after the clone fails, and keeps the
 
   ctx.disk.setCloneEmpty(false);
 
-  await ctx.client.imps.create({ name: 'fifth', vcpus: 1, memoryMib: 256 });
+  await createReadyImp(ctx.client, { name: 'fifth', vcpus: 1, memoryMib: 256 });
 
   const key = buildTemplateKey(ctx.readIdentity(), { vcpus: 1, memoryMib: 256 });
 
@@ -610,7 +643,7 @@ test('it keeps the handle of a booting VM that will not stop when the disk grow 
   ctx.disk.setCloneEmpty(true);
   ctx.fake.queue('stop', 'fail');
 
-  const creating = ctx.client.imps.create({ name: 'stuck', vcpus: 1, memoryMib: 256 });
+  const creating = createReadyImp(ctx.client, { name: 'stuck', vcpus: 1, memoryMib: 256 });
 
   await Promise.allSettled([creating]);
 
@@ -628,7 +661,7 @@ test('it claims the identity reset an imp owes with a restore, and clears it onc
 
   await ctx.createTestImage('ubuntu');
 
-  const created = await ctx.client.imps.create({ name: 'first', vcpus: 1, memoryMib: 256 });
+  const created = await createReadyImp(ctx.client, { name: 'first', vcpus: 1, memoryMib: 256 });
 
   await ctx.templates.buildTemplate({ vcpus: 1, memoryMib: 256 });
   await ctx.client.imps.stop({ name: 'first' });
@@ -654,9 +687,9 @@ test('it never waits for the template build of a shape with no template yet', as
     held.release();
   });
 
-  await ctx.client.imps.create({ name: 'once', vcpus: 1, memoryMib: 256 });
+  await createReadyImp(ctx.client, { name: 'once', vcpus: 1, memoryMib: 256 });
 
-  const created = await ctx.client.imps.create({ name: 'first', vcpus: 1, memoryMib: 256 });
+  const created = await createReadyImp(ctx.client, { name: 'first', vcpus: 1, memoryMib: 256 });
 
   await held.reached;
 
@@ -667,10 +700,13 @@ test('it runs a jailed restore as the imp, with the template and its drive bound
   const ctx = await setupTest({ isJailed: true });
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'once', vcpus: 1, memoryMib: 256 });
-  await ctx.client.imps.create({ name: 'first', vcpus: 1, memoryMib: 256 });
+
+  await createReadyImp(ctx.client, { name: 'once', vcpus: 1, memoryMib: 256 });
+  await createReadyImp(ctx.client, { name: 'first', vcpus: 1, memoryMib: 256 });
+
   await ctx.templates.stop();
-  await ctx.client.imps.create({ name: 'second', vcpus: 1, memoryMib: 256 });
+
+  await createReadyImp(ctx.client, { name: 'second', vcpus: 1, memoryMib: 256 });
 
   const key = buildTemplateKey(ctx.readIdentity(), { vcpus: 1, memoryMib: 256 });
 
@@ -696,12 +732,14 @@ test('it starts a jailed restore only once the clone is in place', async () => {
   const ctx = await setupTest({ isJailed: true });
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'first', vcpus: 1, memoryMib: 256 });
+
+  await createReadyImp(ctx.client, { name: 'first', vcpus: 1, memoryMib: 256 });
+
   await ctx.templates.buildTemplate({ vcpus: 1, memoryMib: 256 });
 
   const clone = ctx.disk.holdClone();
 
-  const creating = ctx.client.imps.create({
+  const creating = createReadyImp(ctx.client, {
     name: 'second',
     vcpus: 1,
     memoryMib: 256,
@@ -724,12 +762,14 @@ test('it overlaps a jailed restore with the grow of its disk', async () => {
   const ctx = await setupTest({ isJailed: true });
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'first', vcpus: 1, memoryMib: 256 });
+
+  await createReadyImp(ctx.client, { name: 'first', vcpus: 1, memoryMib: 256 });
+
   await ctx.templates.buildTemplate({ vcpus: 1, memoryMib: 256 });
 
   const grow = ctx.disk.holdGrow();
 
-  const creating = ctx.client.imps.create({
+  const creating = createReadyImp(ctx.client, {
     name: 'second',
     vcpus: 1,
     memoryMib: 256,
@@ -754,14 +794,16 @@ test('it restores a boot template for a create while four wakes hold every wake 
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'once', vcpus: 1, memoryMib: 256 });
-  await ctx.client.imps.create({ name: 'first', vcpus: 1, memoryMib: 256 });
+
+  await createReadyImp(ctx.client, { name: 'once', vcpus: 1, memoryMib: 256 });
+  await createReadyImp(ctx.client, { name: 'first', vcpus: 1, memoryMib: 256 });
+
   await ctx.templates.stop();
 
   const sleepers = ['a', 'b', 'c', 'd'];
 
   await Promise.all(
-    sleepers.map((name) => ctx.client.imps.create({ name, vcpus: 1, memoryMib: 256 })),
+    sleepers.map((name) => createReadyImp(ctx.client, { name, vcpus: 1, memoryMib: 256 })),
   );
 
   await Promise.all(sleepers.map((name) => ctx.client.imps.sleep({ name })));
@@ -777,7 +819,7 @@ test('it restores a boot template for a create while four wakes hold every wake 
   const restoresBefore = ctx.fake.restorePlans.length;
 
   const created = await waitForOutcome(
-    ctx.client.imps.create({ name: 'fresh', vcpus: 1, memoryMib: 256 }),
+    createReadyImp(ctx.client, { name: 'fresh', vcpus: 1, memoryMib: 256 }),
     5000,
   );
 
@@ -796,14 +838,16 @@ test('it boots four imps whose wakes failed from a boot template while they hold
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'once', vcpus: 1, memoryMib: 256 });
-  await ctx.client.imps.create({ name: 'first', vcpus: 1, memoryMib: 256 });
+
+  await createReadyImp(ctx.client, { name: 'once', vcpus: 1, memoryMib: 256 });
+  await createReadyImp(ctx.client, { name: 'first', vcpus: 1, memoryMib: 256 });
+
   await ctx.templates.stop();
 
   const sleepers = ['a', 'b', 'c', 'd'];
 
   await Promise.all(
-    sleepers.map((name) => ctx.client.imps.create({ name, vcpus: 1, memoryMib: 256 })),
+    sleepers.map((name) => createReadyImp(ctx.client, { name, vcpus: 1, memoryMib: 256 })),
   );
 
   await Promise.all(sleepers.map((name) => ctx.client.imps.sleep({ name })));
@@ -824,8 +868,10 @@ test('it holds a fifth template restore until one of four running restores ends'
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'once', vcpus: 1, memoryMib: 256 });
-  await ctx.client.imps.create({ name: 'first', vcpus: 1, memoryMib: 256 });
+
+  await createReadyImp(ctx.client, { name: 'once', vcpus: 1, memoryMib: 256 });
+  await createReadyImp(ctx.client, { name: 'first', vcpus: 1, memoryMib: 256 });
+
   await ctx.templates.stop();
 
   const restoresBefore = ctx.fake.restorePlans.length;
@@ -835,7 +881,7 @@ test('it holds a fifth template restore until one of four running restores ends'
   const names = ['a', 'b', 'c', 'd', 'e'];
 
   const creates = names.map((name) =>
-    waitForOutcome(ctx.client.imps.create({ name, vcpus: 1, memoryMib: 256 }), 10_000),
+    waitForOutcome(createReadyImp(ctx.client, { name, vcpus: 1, memoryMib: 256 }), 10_000),
   );
 
   await waitFor(async () => {
@@ -871,10 +917,12 @@ test('it holds the template for the imp that restored from it', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'first', vcpus: 1, memoryMib: 256 });
+
+  await createReadyImp(ctx.client, { name: 'first', vcpus: 1, memoryMib: 256 });
+
   await ctx.templates.buildTemplate({ vcpus: 1, memoryMib: 256 });
 
-  const second = await ctx.client.imps.create({ name: 'second', vcpus: 1, memoryMib: 256 });
+  const second = await createReadyImp(ctx.client, { name: 'second', vcpus: 1, memoryMib: 256 });
 
   const key = buildTemplateKey(ctx.readIdentity(), { vcpus: 1, memoryMib: 256 });
 
@@ -893,9 +941,12 @@ test('it lets the template go when the imp that restored from it sleeps', async 
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'first', vcpus: 1, memoryMib: 256 });
+
+  await createReadyImp(ctx.client, { name: 'first', vcpus: 1, memoryMib: 256 });
+
   await ctx.templates.buildTemplate({ vcpus: 1, memoryMib: 256 });
-  await ctx.client.imps.create({ name: 'second', vcpus: 1, memoryMib: 256 });
+
+  await createReadyImp(ctx.client, { name: 'second', vcpus: 1, memoryMib: 256 });
 
   const key = buildTemplateKey(ctx.readIdentity(), { vcpus: 1, memoryMib: 256 });
 
@@ -916,9 +967,12 @@ test('it lets the template go when the imp that restored from it stops', async (
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'first', vcpus: 1, memoryMib: 256 });
+
+  await createReadyImp(ctx.client, { name: 'first', vcpus: 1, memoryMib: 256 });
+
   await ctx.templates.buildTemplate({ vcpus: 1, memoryMib: 256 });
-  await ctx.client.imps.create({ name: 'second', vcpus: 1, memoryMib: 256 });
+
+  await createReadyImp(ctx.client, { name: 'second', vcpus: 1, memoryMib: 256 });
 
   const key = buildTemplateKey(ctx.readIdentity(), { vcpus: 1, memoryMib: 256 });
 
@@ -939,13 +993,14 @@ test('it lets the template go when its restore fails and the kernel boots', asyn
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'first', vcpus: 1, memoryMib: 256 });
+
+  await createReadyImp(ctx.client, { name: 'first', vcpus: 1, memoryMib: 256 });
 
   const built = await ctx.templates.buildTemplate({ vcpus: 1, memoryMib: 256 });
 
   ctx.fake.queue('restore', 'fail');
 
-  await ctx.client.imps.create({ name: 'second', vcpus: 1, memoryMib: 256 });
+  await createReadyImp(ctx.client, { name: 'second', vcpus: 1, memoryMib: 256 });
 
   const holders = await readArtifactHolders(ctx.db, built.artifactId);
 
@@ -956,13 +1011,16 @@ test('it lets the template go when the disk grow after its restore fails', async
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'first', vcpus: 1, memoryMib: 256 });
+
+  await createReadyImp(ctx.client, { name: 'first', vcpus: 1, memoryMib: 256 });
 
   const built = await ctx.templates.buildTemplate({ vcpus: 1, memoryMib: 256 });
 
   ctx.disk.setCloneEmpty(true);
 
-  await Promise.allSettled([ctx.client.imps.create({ name: 'second', vcpus: 1, memoryMib: 256 })]);
+  await Promise.allSettled([
+    createReadyImp(ctx.client, { name: 'second', vcpus: 1, memoryMib: 256 }),
+  ]);
 
   const holders = await readArtifactHolders(ctx.db, built.artifactId);
 
@@ -1008,7 +1066,7 @@ test.each([
 
     const setupWrites = baseline.countWrites();
 
-    await baselineCtx.client.imps.create({ name: 'second', vcpus: 1, memoryMib: 256 });
+    await baselineCtx.imps.createImp({ name: 'second', vcpus: 1, memoryMib: 256 });
 
     const killer = buildOperationKiller({
       stopAt: setupWrites + row.stop,
@@ -1020,7 +1078,7 @@ test.each([
     await ctx.prepareShape();
 
     ignoreRejection(
-      ctx.client.imps.create({ name: 'second', vcpus: 1, memoryMib: 256 }),
+      ctx.imps.createImp({ name: 'second', vcpus: 1, memoryMib: 256 }),
       'the test replaces impd during this call, and reads what the next impd finds',
     );
 
@@ -1085,9 +1143,10 @@ test('it boots the kernel and builds no template while namespaces are off', asyn
   });
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'one', vcpus: 1, memoryMib: 256 });
-  await ctx.client.imps.create({ name: 'two', vcpus: 1, memoryMib: 256 });
-  await ctx.client.imps.create({ name: 'three', vcpus: 1, memoryMib: 256 });
+
+  await createReadyImp(ctx.client, { name: 'one', vcpus: 1, memoryMib: 256 });
+  await createReadyImp(ctx.client, { name: 'two', vcpus: 1, memoryMib: 256 });
+  await createReadyImp(ctx.client, { name: 'three', vcpus: 1, memoryMib: 256 });
 
   expect({
     boots: ctx.fake.boots.map((boot) => boot.hostname),
@@ -1106,10 +1165,14 @@ test('it boots a stopped imp again through a restore on the namespace it kept', 
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'once', vcpus: 1, memoryMib: 256 });
-  await ctx.client.imps.create({ name: 'first', vcpus: 1, memoryMib: 256 });
+
+  await createReadyImp(ctx.client, { name: 'once', vcpus: 1, memoryMib: 256 });
+  await createReadyImp(ctx.client, { name: 'first', vcpus: 1, memoryMib: 256 });
+
   await ctx.templates.stop();
-  await ctx.client.imps.create({ name: 'second', vcpus: 1, memoryMib: 256 });
+
+  await createReadyImp(ctx.client, { name: 'second', vcpus: 1, memoryMib: 256 });
+
   await ctx.client.imps.stop({ name: 'second' });
   await ctx.client.imps.start({ name: 'second' });
 
@@ -1157,7 +1220,9 @@ test.each([
     const baselineCtx = await setupTest({ wrapDatabase: baseline.wrap });
 
     await baselineCtx.prepareShape();
-    await baselineCtx.client.imps.create({ name: 'second', vcpus: 1, memoryMib: 256 });
+
+    await createReadyImp(baselineCtx.client, { name: 'second', vcpus: 1, memoryMib: 256 });
+
     await baselineCtx.client.imps.stop({ name: 'second' });
 
     const setupWrites = baseline.countWrites();
@@ -1172,7 +1237,9 @@ test.each([
     const ctx = await setupTest({ wrapDatabase: killer.wrap });
 
     await ctx.prepareShape();
-    await ctx.client.imps.create({ name: 'second', vcpus: 1, memoryMib: 256 });
+
+    await createReadyImp(ctx.client, { name: 'second', vcpus: 1, memoryMib: 256 });
+
     await ctx.client.imps.stop({ name: 'second' });
 
     const claimsBefore = ctx.fake.restores.length;
@@ -1251,7 +1318,7 @@ test('it fails a creating imp whose template restore is cut after its claim answ
   const hold = ctx.fake.holdCall('claimParkedGuest', 'after');
 
   ignoreRejection(
-    ctx.client.imps.create({ name: 'second', vcpus: 1, memoryMib: 256 }),
+    ctx.imps.createImp({ name: 'second', vcpus: 1, memoryMib: 256 }),
     'the test replaces impd during this call, and reads what the next impd finds',
   );
 
@@ -1300,7 +1367,9 @@ test('it fails the restore of a stopped imp cut after its claim answered and bef
   const ctx = await setupTest();
 
   await ctx.prepareShape();
-  await ctx.client.imps.create({ name: 'second', vcpus: 1, memoryMib: 256 });
+
+  await createReadyImp(ctx.client, { name: 'second', vcpus: 1, memoryMib: 256 });
+
   await ctx.client.imps.stop({ name: 'second' });
 
   const hold = ctx.fake.holdCall('claimParkedGuest', 'after');
@@ -1358,7 +1427,7 @@ test('it fails a template restore that a restart cut before its launch, and laun
   await ctx.prepareShape();
 
   ignoreRejection(
-    ctx.client.imps.create({ name: 'second', vcpus: 1, memoryMib: 256 }),
+    ctx.imps.createImp({ name: 'second', vcpus: 1, memoryMib: 256 }),
     'the test replaces impd during this call, and reads what the next impd finds',
   );
 
@@ -1435,7 +1504,7 @@ test.each([
 
     // the claim step's own commit is the next transaction after the claimed agent is awaited
     const hold = ctx.fake.holdCall('waitForGuest', 'before');
-    const creating = ctx.client.imps.create({ name: 'second', vcpus: 1, memoryMib: 256 });
+    const creating = ctx.imps.createImp({ name: 'second', vcpus: 1, memoryMib: 256 });
 
     await hold.reached;
 
@@ -1485,7 +1554,8 @@ test.each([
 
     invariant(template, 'the shape has no template');
 
-    await ctx.client.imps.create({ name: 'second', vcpus: 1, memoryMib: 256 });
+    await createReadyImp(ctx.client, { name: 'second', vcpus: 1, memoryMib: 256 });
+
     await ctx.client.imps.stop({ name: 'second' });
 
     const hold = ctx.fake.holdCall('waitForGuest', 'before');
@@ -1528,7 +1598,9 @@ test('it keeps the close error of the lease when the first stop of the VM fails 
   const ctx = await setupTest({ wrapDatabase: failure.wrap });
 
   await ctx.prepareShape();
-  await ctx.client.imps.create({ name: 'second', vcpus: 1, memoryMib: 256 });
+
+  await createReadyImp(ctx.client, { name: 'second', vcpus: 1, memoryMib: 256 });
+
   await ctx.client.imps.stop({ name: 'second' });
 
   const hold = ctx.fake.holdCall('waitForGuest', 'before');
@@ -1572,7 +1644,9 @@ test.each([
     const ctx = await setupTest({ wrapDatabase: failure.wrap });
 
     await ctx.prepareShape();
-    await ctx.client.imps.create({ name: 'second', vcpus: 1, memoryMib: 256 });
+
+    await createReadyImp(ctx.client, { name: 'second', vcpus: 1, memoryMib: 256 });
+
     await ctx.client.imps.stop({ name: 'second' });
 
     const failedHold = ctx.fake.holdCall('waitForGuest', 'before');
@@ -1619,7 +1693,7 @@ test('it shuts the lease that a template restore opened, and stops the VM, when 
   const hold = ctx.fake.holdCall('waitForGuest', 'before');
 
   ignoreRejection(
-    ctx.client.imps.create({ name: 'second', vcpus: 1, memoryMib: 256 }),
+    ctx.imps.createImp({ name: 'second', vcpus: 1, memoryMib: 256 }),
     'the test replaces impd during this call, and reads what the next impd finds',
   );
 
@@ -1661,6 +1735,40 @@ test('it shuts the lease that a template restore opened, and stops the VM, when 
 // A sleeping imp whose memory no longer fits the host gives the wake up before any load, so the
 // row stays `sleeping` while a template restore boots it. The restore's last write is the operation
 // that ends, and impd dies there, before the boot record of the imp commits.
+
+test.each([
+  { step: 'waitForGuest', moment: 'before' },
+  { step: 'claimParkedGuest', moment: 'after' },
+] as const)(
+  'it finishes a create from a template with one VM when impd restarts $moment $step',
+  async (row) => {
+    const ctx = await setupTest();
+
+    await ctx.prepareShape();
+
+    const aliveBefore = ctx.fake.alive.size;
+    const hold = ctx.fake.holdCall(row.step, row.moment);
+
+    const creating = await ctx.client.imps.create({ name: 'second', vcpus: 1, memoryMib: 256 });
+
+    await hold.reached;
+
+    await ctx.restartImpd();
+
+    hold.release();
+
+    await waitForOperation(ctx.client, creating.id);
+
+    const imp = await readImpByName(ctx.db, 'second');
+    const lease = await ctx.readLease('second');
+    const broken = await readBrokenInvariants(ctx, true);
+
+    expect([imp?.state, lease?.state]).toStrictEqual(['running', 'open']);
+    expect(ctx.fake.alive.size).toBe(aliveBefore + 1);
+    expect(broken).toBeEmpty();
+  },
+);
+
 test('it stops the VM that a wake fallback restored, and stops the still-sleeping imp for a wake_fallback boot, when impd restarts before the boot record commits', async () => {
   const baseline = buildOperationKiller({
     stopAt: Number.MAX_SAFE_INTEGER,
@@ -1669,7 +1777,9 @@ test('it stops the VM that a wake fallback restored, and stops the still-sleepin
 
   const sleepOnIncompatibleMemory = async (ctx: Awaited<ReturnType<typeof setupTest>>) => {
     await ctx.prepareShape();
-    await ctx.client.imps.create({ name: 'second', vcpus: 1, memoryMib: 256 });
+
+    await createReadyImp(ctx.client, { name: 'second', vcpus: 1, memoryMib: 256 });
+
     await ctx.client.imps.sleep({ name: 'second' });
 
     const imp = await readImpByName(ctx.db, 'second');
@@ -1741,7 +1851,9 @@ test('it loads the closed ruleset again for a stopped imp whose lease a failed c
   const ctx = await setupTest();
 
   await ctx.prepareShape();
-  await ctx.client.imps.create({ name: 'second', vcpus: 1, memoryMib: 256 });
+
+  await createReadyImp(ctx.client, { name: 'second', vcpus: 1, memoryMib: 256 });
+
   await ctx.client.imps.stop({ name: 'second' });
 
   const open = await ctx.readLease('second');
@@ -1785,7 +1897,7 @@ test.each([
   await ctx.createTestImage('ubuntu');
 
   for (const name of row.creates) {
-    await ctx.client.imps.create({ name, vcpus: 1, memoryMib: 256 });
+    await createReadyImp(ctx.client, { name, vcpus: 1, memoryMib: 256 });
 
     if (name === 'first') {
       await ctx.templates.stop();

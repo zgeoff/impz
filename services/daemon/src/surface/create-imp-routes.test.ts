@@ -1,4 +1,5 @@
 import { expect, onTestFinished, test } from 'bun:test';
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { call } from '@orpc/server';
 import { isRecord } from '@zgeoff/std';
@@ -91,6 +92,8 @@ async function setupTest() {
     os,
     {
       ...harness.impd,
+      creates: harness.impd.governed.creates,
+      db: harness.db,
       exposure: {
         expose: () => Promise.reject(new Error('the test exposes no imp')),
         unexpose: () => Promise.reject(new Error('the test unexposes no imp')),
@@ -182,7 +185,7 @@ test('#imps.create makes an imp from the image an alias points at', async () => 
   await ctx.createTestImage('base-1');
   await ctx.client.images.alias({ alias: 'agent', image: 'base-1' });
 
-  const imp = await ctx.client.imps.create({ name: 'dev', image: 'agent' });
+  const imp = await createReadyImp(ctx.client, { name: 'dev', image: 'agent' });
 
   expect(imp.image).toBe('base-1');
 });
@@ -193,9 +196,12 @@ test('#imps.create gives an existing imp the image it was made from after the al
   await ctx.createTestImage('base-1');
   await ctx.createTestImage('base-2');
   await ctx.client.images.alias({ alias: 'agent', image: 'base-1' });
-  await ctx.client.imps.create({ name: 'old', image: 'agent' });
+
+  await createReadyImp(ctx.client, { name: 'old', image: 'agent' });
+
   await ctx.client.images.alias({ alias: 'agent', image: 'base-2' });
-  await ctx.client.imps.create({ name: 'new', image: 'agent' });
+
+  await createReadyImp(ctx.client, { name: 'new', image: 'agent' });
 
   const [old, current] = await Promise.all([
     ctx.client.imps.get({ name: 'old' }),
@@ -209,7 +215,9 @@ test('#imps.create checks a scoped caller and creates from one resolved record',
   const ctx = await setupTest();
 
   await ctx.createTestImage('base-1');
-  await ctx.client.imps.create({ name: 'secret', image: 'base-1' });
+
+  await createReadyImp(ctx.client, { name: 'secret', image: 'base-1' });
+
   await ctx.client.images.add({ imp: 'secret', name: 'tpl' });
   await ctx.client.images.alias({ alias: 'agent', image: 'base-1' });
 
@@ -217,7 +225,7 @@ test('#imps.create checks a scoped caller and creates from one resolved record',
 
   ctx.holdNextCreate();
 
-  const creating = ctx.buildClient(made.secret).imps.create({ name: 'dev-a', image: 'agent' });
+  const creating = createReadyImp(ctx.buildClient(made.secret), { name: 'dev-a', image: 'agent' });
 
   await ctx.reachedCreate;
 
@@ -235,13 +243,15 @@ test('#imps.create refuses a scoped caller the template an alias points at', asy
   const ctx = await setupTest();
 
   await ctx.createTestImage('base-1');
-  await ctx.client.imps.create({ name: 'secret', image: 'base-1' });
+
+  await createReadyImp(ctx.client, { name: 'secret', image: 'base-1' });
+
   await ctx.client.images.add({ imp: 'secret', name: 'tpl' });
   await ctx.client.images.alias({ alias: 'agent', image: 'tpl' });
 
   const made = await ctx.client.tokens.create({ name: 'dev', scope: 'manage', imps: ['dev-*'] });
 
-  const creating = ctx.buildClient(made.secret).imps.create({ name: 'dev-a', image: 'agent' });
+  const creating = createReadyImp(ctx.buildClient(made.secret), { name: 'dev-a', image: 'agent' });
 
   await expect(creating).rejects.toMatchObject({ code: 'FORBIDDEN' });
 });
@@ -250,9 +260,9 @@ test('#imps.list shows a caller whose grant covers dev-* only the imps with no p
   const ctx = await setupTest();
 
   await ctx.createTestImage('base-1');
-  await ctx.client.imps.create({ name: 'dev-a', image: 'base-1' });
-  await ctx.client.imps.create({ name: 'prod-a', image: 'base-1' });
 
+  await createReadyImp(ctx.client, { name: 'dev-a', image: 'base-1' });
+  await createReadyImp(ctx.client, { name: 'prod-a', image: 'base-1' });
   await seedProjectImp(ctx, { name: 'dev-b', project: 'shop' });
 
   const made = await ctx.client.tokens.create({ name: 'dev', scope: 'read', imps: ['dev-*'] });
@@ -265,8 +275,9 @@ test('#imps.list shows a token with an exec grant on one name only that imp, and
   const ctx = await setupTest();
 
   await ctx.createTestImage('base-1');
-  await ctx.client.imps.create({ name: 'dev-a', image: 'base-1' });
-  await ctx.client.imps.create({ name: 'prod-a', image: 'base-1' });
+
+  await createReadyImp(ctx.client, { name: 'dev-a', image: 'base-1' });
+  await createReadyImp(ctx.client, { name: 'prod-a', image: 'base-1' });
 
   const made = await ctx.client.tokens.create({
     name: 'dev',
@@ -286,14 +297,17 @@ test('#imps.create refuses a scoped caller the template of an imp that another i
   const ctx = await setupTest();
 
   await ctx.createTestImage('base-1');
-  await ctx.client.imps.create({ name: 'dev-src', image: 'base-1' });
+
+  await createReadyImp(ctx.client, { name: 'dev-src', image: 'base-1' });
+
   await ctx.client.images.add({ imp: 'dev-src', name: 'tpl' });
   await ctx.client.imps.destroy({ name: 'dev-src' });
-  await ctx.client.imps.create({ name: 'dev-src', image: 'base-1' });
+
+  await createReadyImp(ctx.client, { name: 'dev-src', image: 'base-1' });
 
   const made = await ctx.client.tokens.create({ name: 'dev', scope: 'manage', imps: ['dev-*'] });
 
-  const creating = ctx.buildClient(made.secret).imps.create({ name: 'dev-a', image: 'tpl' });
+  const creating = createReadyImp(ctx.buildClient(made.secret), { name: 'dev-a', image: 'tpl' });
 
   await expect(creating).rejects.toMatchObject({ code: 'FORBIDDEN' });
 });
@@ -302,13 +316,15 @@ test('#imps.create refuses a scoped caller the template of an imp that no longer
   const ctx = await setupTest();
 
   await ctx.createTestImage('base-1');
-  await ctx.client.imps.create({ name: 'dev-src', image: 'base-1' });
+
+  await createReadyImp(ctx.client, { name: 'dev-src', image: 'base-1' });
+
   await ctx.client.images.add({ imp: 'dev-src', name: 'tpl' });
   await ctx.client.imps.destroy({ name: 'dev-src' });
 
   const made = await ctx.client.tokens.create({ name: 'dev', scope: 'manage', imps: ['dev-*'] });
 
-  const creating = ctx.buildClient(made.secret).imps.create({ name: 'dev-a', image: 'tpl' });
+  const creating = createReadyImp(ctx.buildClient(made.secret), { name: 'dev-a', image: 'tpl' });
 
   await expect(creating).rejects.toMatchObject({ code: 'FORBIDDEN' });
 });
@@ -317,11 +333,13 @@ test('#imps.create makes an imp for a scoped caller from the template of an imp 
   const ctx = await setupTest();
 
   await ctx.createTestImage('base-1');
-  await ctx.client.imps.create({ name: 'dev-src', image: 'base-1' });
+
+  await createReadyImp(ctx.client, { name: 'dev-src', image: 'base-1' });
+
   await ctx.client.images.add({ imp: 'dev-src', name: 'tpl' });
 
   const made = await ctx.client.tokens.create({ name: 'dev', scope: 'manage', imps: ['dev-*'] });
-  const imp = await ctx.buildClient(made.secret).imps.create({ name: 'dev-a', image: 'tpl' });
+  const imp = await createReadyImp(ctx.buildClient(made.secret), { name: 'dev-a', image: 'tpl' });
 
   expect(imp.name).toBe('dev-a');
 });
@@ -330,11 +348,13 @@ test('#imps.create makes an imp for a host-wide manage caller from the template 
   const ctx = await setupTest();
 
   await ctx.createTestImage('base-1');
-  await ctx.client.imps.create({ name: 'dev-src', image: 'base-1' });
+
+  await createReadyImp(ctx.client, { name: 'dev-src', image: 'base-1' });
+
   await ctx.client.images.add({ imp: 'dev-src', name: 'tpl' });
   await ctx.client.imps.destroy({ name: 'dev-src' });
 
-  const imp = await ctx.client.imps.create({ name: 'dev-a', image: 'tpl' });
+  const imp = await createReadyImp(ctx.client, { name: 'dev-a', image: 'tpl' });
 
   expect(imp.name).toBe('dev-a');
 });
@@ -1021,7 +1041,7 @@ test('#imps.create puts an imp in a project with its labels, and a get by projec
 
   await ctx.createTestImage('base-1');
 
-  const created = await ctx.client.imps.create({
+  const created = await createReadyImp(ctx.client, {
     name: 'pr-142',
     image: 'base-1',
     project: 'shop',
@@ -1039,7 +1059,7 @@ test('#imps.create serves an imp in a project at its host label', async () => {
 
   await ctx.createTestImage('base-1');
 
-  const created = await ctx.client.imps.create({
+  const created = await createReadyImp(ctx.client, {
     name: 'pr-142',
     image: 'base-1',
     project: 'shop',
@@ -1057,7 +1077,7 @@ test.each([
   await ctx.createTestImage('base-1');
 
   await expect(
-    ctx.client.imps.create({ name: row.name, image: 'base-1', project: 'shop' }),
+    createReadyImp(ctx.client, { name: row.name, image: 'base-1', project: 'shop' }),
   ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
 
   const imps = await ctx.client.imps.list();
@@ -1070,7 +1090,7 @@ test('#imps.fork gives the fork the source’s project and labels when it names 
 
   await ctx.createTestImage('base-1');
 
-  await ctx.client.imps.create({
+  await createReadyImp(ctx.client, {
     name: 'pr-142',
     image: 'base-1',
     project: 'shop',
@@ -1087,7 +1107,7 @@ test('#imps.fork gives the fork an address for each service of its source that h
 
   await ctx.createTestImage('base');
 
-  const source = await ctx.client.imps.create({ name: 'shop', image: 'base' });
+  const source = await createReadyImp(ctx.client, { name: 'shop', image: 'base' });
 
   await updateServicePort(ctx.db, source.id, { service: 'web', port: 3000 });
 
@@ -1110,7 +1130,7 @@ test('#imps.fork gives the fork the project and labels it names', async () => {
 
   await ctx.createTestImage('base-1');
 
-  await ctx.client.imps.create({
+  await createReadyImp(ctx.client, {
     name: 'pr-142',
     image: 'base-1',
     project: 'shop',
@@ -1132,7 +1152,7 @@ test('#imps.update replaces the labels and leaves the project alone', async () =
 
   await ctx.createTestImage('base-1');
 
-  await ctx.client.imps.create({
+  await createReadyImp(ctx.client, {
     name: 'pr-142',
     image: 'base-1',
     project: 'shop',
@@ -1149,7 +1169,7 @@ test('#imps.update leaves the labels alone when it names none', async () => {
 
   await ctx.createTestImage('base-1');
 
-  await ctx.client.imps.create({
+  await createReadyImp(ctx.client, {
     name: 'pr-142',
     image: 'base-1',
     project: 'shop',
@@ -1166,7 +1186,7 @@ test('#imps.update takes an imp out of its project with null and moves its host 
 
   await ctx.createTestImage('base-1');
 
-  const created = await ctx.client.imps.create({
+  const created = await createReadyImp(ctx.client, {
     name: 'pr-142',
     image: 'base-1',
     project: 'shop',
@@ -1186,7 +1206,8 @@ test('#imps.update moves an imp into a project and its URL follows', async () =>
   const ctx = await setupTest();
 
   await ctx.createTestImage('base-1');
-  await ctx.client.imps.create({ name: 'pr-142', image: 'base-1' });
+
+  await createReadyImp(ctx.client, { name: 'pr-142', image: 'base-1' });
 
   const updated = await ctx.client.imps.update({ name: 'pr-142', project: 'shop' });
 
@@ -1200,9 +1221,10 @@ test('#imps.update refuses a move into a project that holds the name, and change
   const ctx = await setupTest();
 
   await ctx.createTestImage('base-1');
-  await ctx.client.imps.create({ name: 'pr-142', image: 'base-1', project: 'shop' });
 
-  const moving = await ctx.client.imps.create({
+  await createReadyImp(ctx.client, { name: 'pr-142', image: 'base-1', project: 'shop' });
+
+  const moving = await createReadyImp(ctx.client, {
     name: 'pr-142',
     image: 'base-1',
     labels: { tier: 'web' },
@@ -1225,9 +1247,10 @@ test('#imps.update refuses a move that takes the host label of another imp, and 
   const ctx = await setupTest();
 
   await ctx.createTestImage('base-1');
-  await ctx.client.imps.create({ name: 'pr-142--shop', image: 'base-1' });
 
-  const moving = await ctx.client.imps.create({ name: 'pr-142', image: 'base-1' });
+  await createReadyImp(ctx.client, { name: 'pr-142--shop', image: 'base-1' });
+
+  const moving = await createReadyImp(ctx.client, { name: 'pr-142', image: 'base-1' });
 
   await expect(ctx.client.imps.update({ name: moving.id, project: 'shop' })).rejects.toMatchObject({
     code: 'CONFLICT',
@@ -1251,7 +1274,7 @@ test.each([
 
   await ctx.createTestImage('base-1');
 
-  const moving = await ctx.client.imps.create({ name: row.name, image: 'base-1' });
+  const moving = await createReadyImp(ctx.client, { name: row.name, image: 'base-1' });
 
   await expect(ctx.client.imps.update({ name: moving.id, project: 'shop' })).rejects.toMatchObject({
     code: 'BAD_REQUEST',

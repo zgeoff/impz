@@ -1,6 +1,7 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { buildMockGithubAppKey, createStubGithubAppEndpoint } from '@impz/daemon/test-utils';
 import { network } from '@impz/shared/test-utils/network';
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { buildUrn } from '../test-utils/build-urn';
 import { startTestProvider } from '../test-utils/start-test-provider';
 import { UNKNOWN } from '../values';
@@ -12,7 +13,8 @@ async function setupTest(options: Parameters<typeof startTestProvider>[0] = {}) 
 
   await started.provider.configure({ url: started.impd.url });
   await started.impd.seedImage('base');
-  await started.impd.client.imps.create({ name: 'worker', image: 'base' });
+
+  await createReadyImp(started.impd.client, { name: 'worker', image: 'base' });
 
   const secret = await started.impd.client.secrets.add({
     name: 'relay-key',

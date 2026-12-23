@@ -38,7 +38,7 @@ const impd = await startTestImpd({
 onTestFinished(impd.stop);
 
 await impd.seedImage('ubuntu');
-await impd.client.imps.create({ name: 'worker', image: 'ubuntu' });
+await createReadyImp(impd.client, { name: 'worker', image: 'ubuntu' });
 
 const result = await impd.client.run('worker', ['uname', '-a']);
 ```
@@ -80,7 +80,7 @@ const digest = `sha256:${'a'.repeat(64)}`;
 impd.stubImage('registry.example/tools:1', { digest });
 
 await impd.client.images.add({ name: 'tools', ref: 'registry.example/tools:1' });
-await impd.client.imps.create({ name: 'worker', image: 'tools' });
+await createReadyImp(impd.client, { name: 'worker', image: 'tools' });
 ```
 
 - impd checks the image's name, your client's token and the reference as on a real host. It pulls

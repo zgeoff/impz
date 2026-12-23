@@ -89,6 +89,10 @@ can see event rows that impd cannot associate with an imp. A caller keeps owners
 across credentials that prove the same principal's identity. A user who can read an imp sees only
 their own lease details unless they have host-wide `manage`.
 
+To read an operation, a caller needs `read` on its imp, and to cancel it, `manage`. Once the imp is
+gone, show the operation only to a caller with host-wide `manage` and to the principal that started
+it. Return `NOT_FOUND` to anyone else.
+
 ## Authority at the write
 
 Keep the resolved imp ID and the placement used for admission while the operation waits. Use the ID

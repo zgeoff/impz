@@ -1,5 +1,9 @@
 import { formatHostLabel } from '@impz/api';
+import { readOperation } from '@impz/durable';
+import invariant from 'tiny-invariant';
 import { requireLeaseHolder } from '../identity/auth/require-lease-holder';
+import { toCreateParams } from '../imps/imps/create-operation';
+import { readImpById } from '../platform/db/list-imps';
 import type { ImpTarget } from '../platform/db/read-imp-by-target';
 import { toImpAttributes } from '../platform/db/to-imp-attributes';
 import { findForkAuthority } from '../platform/principal/find-fork-authority';
@@ -16,10 +20,11 @@ import {
   requireWriteTarget,
 } from './require-resolved-imp';
 import { requireTemplateSource } from './require-template-source';
+import { toApiOperation } from './to-api-operation';
 
 type ImpRouteDeps = Pick<
   RouterDeps,
-  'broker' | 'checkpoints' | 'egress' | 'images' | 'imps' | 'networks'
+  'broker' | 'checkpoints' | 'creates' | 'db' | 'egress' | 'images' | 'imps' | 'networks'
 > & {
   readonly exposure: Pick<RouterDeps['exposure'], 'expose' | 'unexpose' | 'writeRecords'>;
 };
@@ -28,35 +33,51 @@ export function createImpRoutes(os: RpcImplementer, deps: ImpRouteDeps, views: C
   return {
     create: os.imps.create.handler(async (context) => {
       const principal = context.context.principal;
-      const { networks, backup, ...input } = context.input;
+      const { retryKey, ...params } = context.input;
+      const { networks, backup, ...input } = params;
 
       if (networks !== undefined) {
         requireNetworkScope(principal);
       }
 
-      // the check and the create share this record, so an alias that moves between them cannot
-      // bypass the check
-      const image = await deps.images.resolveCallerImage(input.image);
+      const operationId = await deps.creates.startCreate({
+        params: toCreateParams(params),
+        principal: principal.id,
+        retryKey: retryKey ?? null,
+        readInput: async () => {
+          // the check and the create share this record, so an alias that moves between them cannot
+          // bypass the check
+          const image = await deps.images.resolveCallerImage(input.image);
 
-      await requireTemplateSource(deps, {
-        principal,
-        nowMs: context.context.nowMs,
-        image,
+          await requireTemplateSource(deps, {
+            principal,
+            nowMs: context.context.nowMs,
+            image,
+          });
+
+          const networkIds = await deps.networks.resolveNetworkIds(networks ?? []);
+
+          return {
+            ...input,
+            image,
+            networkIds,
+            isBackedUp: backup,
+            owner: toImpOwner(principal),
+            caller: principal,
+          };
+        },
       });
 
-      const networkIds = await deps.networks.resolveNetworkIds(networks ?? []);
+      const operation = await readOperation(deps.db, operationId);
 
-      return views.readCallerImp(
-        context.context,
-        deps.imps.createImp({
-          ...input,
-          image,
-          networkIds,
-          isBackedUp: backup,
-          owner: toImpOwner(principal),
-          caller: principal,
-        }),
-      );
+      invariant(operation !== null, `operation ${operationId} went as soon as it was queued`);
+
+      const made =
+        operation.targetId === null ? undefined : await readImpById(deps.db, operation.targetId);
+
+      context.context.auditDetail.imp = made ?? null;
+
+      return toApiOperation(operation);
     }),
     list: os.imps.list.handler(async (context) => {
       const builders = context.input?.builders === true;

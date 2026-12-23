@@ -4,6 +4,7 @@ import { openReverseForward, readErrorStatus } from '@impz/client';
 import { loadIdentityIssuers, verifyImpIdentity } from '@impz/client/identity';
 import { TEST_TOKEN, startTestImpd } from '@impz/testing';
 import { createTestIdentityIssuer } from '@impz/testing/identity';
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 
 // The installed package as a user's test runs it: impd starts, a reverse forward relays a process
 // in the imp to its local end, and the forward ends and reopens across a sleep and a wake.
@@ -13,7 +14,8 @@ test('it relays a process in an imp through a reverse forward across a sleep and
   onTestFinished(impd.stop);
 
   await impd.seedImage('ubuntu');
-  await impd.client.imps.create({ name: 'box', image: 'ubuntu' });
+
+  await createReadyImp(impd.client, { name: 'box', image: 'ubuntu' });
 
   const guest = await impd.startGuest('box');
 
@@ -92,7 +94,8 @@ test('it runs a command in an imp through the guest’s handler', async () => {
   onTestFinished(impd.stop);
 
   await impd.seedImage('ubuntu');
-  await impd.client.imps.create({ name: 'box', image: 'ubuntu' });
+
+  await createReadyImp(impd.client, { name: 'box', image: 'ubuntu' });
 
   const result = await impd.client.run('box', ['uname', '-a']);
 
@@ -111,7 +114,7 @@ test('it adds a stubbed image and creates an imp from it', async () => {
 
   await impd.client.images.add({ name: 'tools', ref: 'registry.example/tools:1' });
 
-  const imp = await impd.client.imps.create({ name: 'box', image: 'tools' });
+  const imp = await createReadyImp(impd.client, { name: 'box', image: 'tools' });
 
   expect(imp.state).toBe('running');
 });

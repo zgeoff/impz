@@ -1,6 +1,7 @@
 import {
   MissingFeatureError,
   ORPCError,
+  OperationError,
   formatValidationIssues,
   readErrorStatus,
 } from '@impz/client';
@@ -44,6 +45,10 @@ export function formatError(error: unknown, config: CliConfig | null = null): st
     const issues = code === 'BAD_REQUEST' ? formatValidationIssues(error.data) : '';
 
     return `${code}: ${error.message}${issues}`;
+  }
+
+  if (error instanceof OperationError) {
+    return `${error.code}: ${error.message}`;
   }
 
   if (error instanceof MissingFeatureError) {

@@ -466,6 +466,8 @@ async function startImpdParts(
     },
   );
 
+  // before the moves, which start every deferred operation
+  await runStep('creates', () => governed.creates.resumeCreates());
   await runStep('moves', () => moves.recover());
 
   const api = createImpdApp(config, deps, {
@@ -473,6 +475,7 @@ async function startImpdParts(
     access,
     services,
     imps: { ...imps, ...deps.agent },
+    governed,
     artifacts: governed.artifacts,
     governor,
     broker,

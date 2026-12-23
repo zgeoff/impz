@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync, statSync, truncateSync, writeFileSync } from 'node
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { runCommand } from '@impz/process-bun';
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { createImp, readImpByName } from '../../platform/db/list-imps';
 import { runChecked } from '../../platform/process/run-checked';
@@ -44,7 +45,7 @@ test('it makes a new disk the size asked for', async () => {
 
   const lines = captureImpdLogs();
 
-  const created = await ctx.client.imps.create({ name: 'sized', diskMib: 2048 });
+  const created = await createReadyImp(ctx.client, { name: 'sized', diskMib: 2048 });
   const imp = await readImpByName(ctx.db, 'sized');
 
   // the clone takes as long as the host's copy takes, so the line matches any duration
@@ -62,7 +63,7 @@ test('it grows the filesystem of a new disk on the host before the first boot', 
 
   await ctx.createTestImage('ubuntu');
 
-  const created = await ctx.client.imps.create({ name: 'sized', diskMib: 2048 });
+  const created = await createReadyImp(ctx.client, { name: 'sized', diskMib: 2048 });
 
   expect(ctx.filesystemGrows).toStrictEqual([buildImpPaths(ctx.dataDir, created.id).disk]);
 });
@@ -76,7 +77,7 @@ test('it leaves an unclean filesystem of a new disk for its boot to grow, and sa
 
   await ctx.createTestImage('ubuntu');
 
-  const created = await ctx.client.imps.create({ name: 'sized', diskMib: 2048 });
+  const created = await createReadyImp(ctx.client, { name: 'sized', diskMib: 2048 });
 
   expect(created.state).toBe('running');
   expect(disk.grows).toStrictEqual([buildImpPaths(ctx.dataDir, created.id).disk]);
@@ -94,7 +95,7 @@ test('it refuses a disk smaller than its image filesystem', async () => {
   truncateSync(`${ctx.dataDir}/images/big/rootfs.ext4`, 3 * 1024 ** 3);
 
   await expect(
-    ctx.client.imps.create({ name: 'small', image: 'big', diskMib: 2048 }),
+    createReadyImp(ctx.client, { name: 'small', image: 'big', diskMib: 2048 }),
   ).rejects.toMatchObject({
     code: 'BAD_REQUEST',
     message: "a disk of 2.0 GiB is smaller than the image's filesystem (3.0 GiB)",
@@ -108,7 +109,7 @@ test('it sizes a disk asked for no size to its image filesystem, with no grow', 
 
   truncateSync(`${ctx.dataDir}/images/big/rootfs.ext4`, 3 * 1024 ** 3);
 
-  const fitted = await ctx.client.imps.create({ name: 'fitted', image: 'big' });
+  const fitted = await createReadyImp(ctx.client, { name: 'fitted', image: 'big' });
 
   expect(fitted.diskMib).toBe(3072);
   expect(ctx.filesystemGrows).toBeEmpty();
@@ -119,7 +120,7 @@ test('it grows a stopped disk and its filesystem on the host at a resize', async
 
   await ctx.createTestImage('ubuntu');
 
-  const created = await ctx.client.imps.create({ name: 'dev', diskMib: 2048 });
+  const created = await createReadyImp(ctx.client, { name: 'dev', diskMib: 2048 });
 
   await ctx.client.imps.stop({ name: 'dev' });
 
@@ -146,7 +147,7 @@ test('it grows a stopped disk at a resize, and logs why, when the host cannot gr
 
   await ctx.createTestImage('ubuntu');
 
-  const created = await ctx.client.imps.create({ name: 'dev', diskMib: 2048 });
+  const created = await createReadyImp(ctx.client, { name: 'dev', diskMib: 2048 });
 
   await ctx.client.imps.stop({ name: 'dev' });
 
@@ -167,7 +168,9 @@ test('it refuses to shrink a disk', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'dev', diskMib: 4096 });
+
+  await createReadyImp(ctx.client, { name: 'dev', diskMib: 4096 });
+
   await ctx.client.imps.stop({ name: 'dev' });
 
   await expect(ctx.client.imps.resizeDisk({ name: 'dev', diskMib: 3072 })).rejects.toMatchObject({
@@ -195,7 +198,7 @@ test('it grows the filesystem of a running guest at once', async () => {
 
   await ctx.createTestImage('ubuntu');
 
-  const created = await ctx.client.imps.create({ name: 'dev', diskMib: 2048 });
+  const created = await createReadyImp(ctx.client, { name: 'dev', diskMib: 2048 });
 
   await ctx.client.imps.resizeDisk({ name: 'dev', diskMib: 3072 });
 
@@ -210,7 +213,7 @@ test('it marks the grow pending when a running guest fails to grow', async () =>
 
   await ctx.createTestImage('ubuntu');
 
-  const created = await ctx.client.imps.create({ name: 'dev', diskMib: 2048 });
+  const created = await createReadyImp(ctx.client, { name: 'dev', diskMib: 2048 });
 
   ctx.fake.queue('grow', 'fail');
 
@@ -239,7 +242,7 @@ test('it retries a failed guest grow at the next wake', async () => {
 
   await ctx.createTestImage('ubuntu');
 
-  const created = await ctx.client.imps.create({ name: 'dev', diskMib: 2048 });
+  const created = await createReadyImp(ctx.client, { name: 'dev', diskMib: 2048 });
 
   ctx.fake.queue('grow', 'fail');
 
@@ -264,7 +267,8 @@ test('it leaves the grow to the next boot for an agent from before grow', async 
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'dev', diskMib: 2048 });
+
+  await createReadyImp(ctx.client, { name: 'dev', diskMib: 2048 });
 
   ctx.fake.queue('grow', 'die');
 
@@ -280,7 +284,7 @@ test('it marks the grow of a sleeping guest pending, with no grow call', async (
 
   await ctx.createTestImage('ubuntu');
 
-  const created = await ctx.client.imps.create({ name: 'dev', diskMib: 2048 });
+  const created = await createReadyImp(ctx.client, { name: 'dev', diskMib: 2048 });
 
   await ctx.client.imps.sleep({ name: 'dev' });
   await ctx.client.imps.resizeDisk({ name: 'dev', diskMib: 3072 });
@@ -296,7 +300,9 @@ test('it grows a sleeping guest when it wakes', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'dev', diskMib: 2048 });
+
+  await createReadyImp(ctx.client, { name: 'dev', diskMib: 2048 });
+
   await ctx.client.imps.sleep({ name: 'dev' });
   await ctx.client.imps.resizeDisk({ name: 'dev', diskMib: 3072 });
   await ctx.client.imps.wake({ name: 'dev' });
@@ -311,7 +317,9 @@ test('it clears a pending grow at a cold boot, with no grow call', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'dev', diskMib: 2048 });
+
+  await createReadyImp(ctx.client, { name: 'dev', diskMib: 2048 });
+
   await ctx.client.imps.sleep({ name: 'dev' });
   await ctx.client.imps.resizeDisk({ name: 'dev', diskMib: 3072 });
   await ctx.client.imps.stop({ name: 'dev' });
@@ -327,7 +335,8 @@ test('it keeps the disk size in a checkpoint', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'dev', diskMib: 2048 });
+
+  await createReadyImp(ctx.client, { name: 'dev', diskMib: 2048 });
 
   const checkpoint = await ctx.client.checkpoints.create({ name: 'dev', label: 'small' });
 
@@ -338,7 +347,9 @@ test('it gives a fork from a checkpoint the disk size of the checkpoint', async 
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'dev', diskMib: 2048 });
+
+  await createReadyImp(ctx.client, { name: 'dev', diskMib: 2048 });
+
   await ctx.client.checkpoints.create({ name: 'dev', label: 'small' });
   await ctx.client.imps.resizeDisk({ name: 'dev', diskMib: 5120 });
 
@@ -351,7 +362,9 @@ test('it gives a live fork the disk size of its source now', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'dev', diskMib: 2048 });
+
+  await createReadyImp(ctx.client, { name: 'dev', diskMib: 2048 });
+
   await ctx.client.checkpoints.create({ name: 'dev', label: 'small' });
   await ctx.client.imps.resizeDisk({ name: 'dev', diskMib: 5120 });
 
@@ -365,7 +378,7 @@ test('it gives a restored imp the disk size of the checkpoint', async () => {
 
   await ctx.createTestImage('ubuntu');
 
-  const created = await ctx.client.imps.create({ name: 'dev', diskMib: 2048 });
+  const created = await createReadyImp(ctx.client, { name: 'dev', diskMib: 2048 });
 
   await ctx.client.checkpoints.create({ name: 'dev', label: 'small' });
   await ctx.client.imps.resizeDisk({ name: 'dev', diskMib: 5120 });
@@ -382,7 +395,8 @@ test('it refuses a sleep the disk has no room for, and keeps the VM running', as
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'dev', diskMib: 2048, memoryMib: 1024 });
+
+  await createReadyImp(ctx.client, { name: 'dev', diskMib: 2048, memoryMib: 1024 });
 
   ctx.diskUsage.usedBytes = 94.5 * 1024 ** 3;
   ctx.diskUsage.availableBytes = 5.5 * 1024 ** 3;
@@ -402,7 +416,7 @@ test('it refuses a create past the disk reserve', async () => {
   ctx.diskUsage.usedBytes = 96 * 1024 ** 3;
   ctx.diskUsage.availableBytes = 4 * 1024 ** 3;
 
-  await expect(ctx.client.imps.create({ name: 'more' })).rejects.toMatchObject({
+  await expect(createReadyImp(ctx.client, { name: 'more' })).rejects.toMatchObject({
     code: 'DISK_FULL',
   });
 });
@@ -411,7 +425,8 @@ test('it refuses a resize past the disk reserve', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'dev', diskMib: 2048 });
+
+  await createReadyImp(ctx.client, { name: 'dev', diskMib: 2048 });
 
   ctx.diskUsage.usedBytes = 96 * 1024 ** 3;
   ctx.diskUsage.availableBytes = 4 * 1024 ** 3;
@@ -425,7 +440,8 @@ test('it refuses a checkpoint past the disk reserve', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'dev', diskMib: 2048 });
+
+  await createReadyImp(ctx.client, { name: 'dev', diskMib: 2048 });
 
   ctx.diskUsage.usedBytes = 96 * 1024 ** 3;
   ctx.diskUsage.availableBytes = 4 * 1024 ** 3;
@@ -439,7 +455,9 @@ test('it wakes a sleeping imp past the disk reserve', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'idle', diskMib: 2048 });
+
+  await createReadyImp(ctx.client, { name: 'idle', diskMib: 2048 });
+
   await ctx.client.imps.sleep({ name: 'idle' });
 
   ctx.diskUsage.usedBytes = 96 * 1024 ** 3;
@@ -454,8 +472,9 @@ test('it reports the reserve, the low disk and the imp disks in system info', as
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'dev', diskMib: 2048 });
-  await ctx.client.imps.create({ name: 'idle', diskMib: 2048 });
+
+  await createReadyImp(ctx.client, { name: 'dev', diskMib: 2048 });
+  await createReadyImp(ctx.client, { name: 'idle', diskMib: 2048 });
 
   ctx.diskUsage.usedBytes = 96 * 1024 ** 3;
   ctx.diskUsage.availableBytes = 4 * 1024 ** 3;

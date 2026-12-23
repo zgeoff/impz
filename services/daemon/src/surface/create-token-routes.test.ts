@@ -1,5 +1,6 @@
 import { expect, onTestFinished, spyOn, test } from 'bun:test';
 import type { ImpContract } from '@impz/api';
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { createORPCClient } from '@orpc/client';
 import { RPCLink } from '@orpc/client/fetch';
@@ -114,7 +115,9 @@ test('it lets a host-wide manage token grant on any imp', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('base');
-  await ctx.client.imps.create({ name: 'prod' });
+
+  await createReadyImp(ctx.client, { name: 'prod' });
+
   await ctx.client.secrets.add({ name: 'npm', kind: 'npm', value: 'sk-synthetic-119-1' });
 
   const admin = await ctx.client.tokens.create({ name: 'admin', scope: 'manage' });
@@ -151,7 +154,9 @@ test.each([
   const ctx = await setupTest();
 
   await ctx.createTestImage('base');
-  await ctx.client.imps.create({ name: 'prod' });
+
+  await createReadyImp(ctx.client, { name: 'prod' });
+
   await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'sk-synthetic-119-0' });
   await ctx.client.secrets.add({ name: 'npm', kind: 'npm', value: 'sk-synthetic-119-1' });
 
@@ -203,9 +208,11 @@ test('it revokes a secret taken off the list on the token’s imps only', async 
   const ctx = await setupTest();
 
   await ctx.createTestImage('base');
-  await ctx.client.imps.create({ name: 'dev-a' });
-  await ctx.client.imps.create({ name: 'dev-b' });
-  await ctx.client.imps.create({ name: 'prod' });
+
+  await createReadyImp(ctx.client, { name: 'dev-a' });
+  await createReadyImp(ctx.client, { name: 'dev-b' });
+  await createReadyImp(ctx.client, { name: 'prod' });
+
   await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'sk-synthetic-119-0' });
   await ctx.client.secrets.add({ name: 'npm', kind: 'npm', value: 'sk-synthetic-119-1' });
 
@@ -259,7 +266,9 @@ test('it refuses a grant of a secret taken off the list', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('base');
-  await ctx.client.imps.create({ name: 'dev-a' });
+
+  await createReadyImp(ctx.client, { name: 'dev-a' });
+
   await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'sk-synthetic-119-0' });
   await ctx.client.secrets.add({ name: 'npm', kind: 'npm', value: 'sk-synthetic-119-1' });
 
@@ -291,7 +300,9 @@ test('it refuses a list entry a rebind left stale', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('base');
-  await ctx.client.imps.create({ name: 'dev-a' });
+
+  await createReadyImp(ctx.client, { name: 'dev-a' });
+
   await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'sk-synthetic-119-0' });
 
   const made = await ctx.client.tokens.create({
@@ -407,8 +418,10 @@ test('it lets the token grant each secret on its updated list', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('base');
-  await ctx.client.imps.create({ name: 'dev-a' });
-  await ctx.client.imps.create({ name: 'dev-b' });
+
+  await createReadyImp(ctx.client, { name: 'dev-a' });
+  await createReadyImp(ctx.client, { name: 'dev-b' });
+
   await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'sk-synthetic-119-0' });
   await ctx.client.secrets.add({ name: 'npm', kind: 'npm', value: 'sk-synthetic-119-1' });
 
@@ -608,7 +621,9 @@ test('it refuses in the transaction a grant checked before an update took its se
   const ctx = await setupTest();
 
   await ctx.createTestImage('base');
-  await ctx.client.imps.create({ name: 'dev-a' });
+
+  await createReadyImp(ctx.client, { name: 'dev-a' });
+
   await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'sk-synthetic-119-0' });
   await ctx.client.secrets.add({ name: 'npm', kind: 'npm', value: 'sk-synthetic-119-1' });
 

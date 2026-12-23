@@ -1,4 +1,4 @@
-import { ORPCError } from '@impz/client';
+import { ORPCError, waitForOperation } from '@impz/client';
 import type { ImpClient } from '@impz/client';
 import { parseHugetlbMib } from '@impz/e2e-harness/build-huge-page-settings';
 import type { CommandResult } from '@impz/e2e-harness/instance';
@@ -10,6 +10,7 @@ import { ChangedPagesReportSchema } from './changed-pages-report-schema';
 interface TouchedPagesClient {
   readonly system: Pick<ImpClient['system'], 'info'>;
   readonly imps: Pick<ImpClient['imps'], 'get' | 'create' | 'destroy'>;
+  readonly operations: Pick<ImpClient['operations'], 'wait'>;
 }
 
 export interface TouchedPages {
@@ -62,9 +63,7 @@ export async function runTouchedPages(
       throw new Error(`measure-touched-pages: ${NAME} already exists, so this run leaves it`);
     }
 
-    const creation = await toSettledResult(
-      deps.client.imps.create({ name: NAME, memoryMib: options.memoryMib }),
-    );
+    const creation = await toSettledResult(createImp(deps.client, options.memoryMib));
 
     if (creation.status === 'rejected' && isRPCCode(creation.reason, 'CONFLICT')) {
       throw new Error(
@@ -125,6 +124,12 @@ async function requireDefaultImage(deps: TouchedPagesDeps): Promise<void> {
 
 function isRPCCode(error: unknown, code: string): boolean {
   return error instanceof ORPCError && error.code === code;
+}
+
+async function createImp(client: TouchedPagesClient, memoryMib: number): Promise<void> {
+  const operation = await client.imps.create({ name: NAME, memoryMib });
+
+  await waitForOperation(client, operation.id);
 }
 
 const BASE_COPY = '/var/lib/imp/touched-pages-base';

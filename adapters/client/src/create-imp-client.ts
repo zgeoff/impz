@@ -112,6 +112,7 @@ export function createImpClient(options: Readonly<ImpClientOptions>): ImpClient 
   // The oRPC client is a proxy that a spread cannot copy.
   const namespaces = {
     imps: rpc.imps,
+    operations: rpc.operations,
     leases: rpc.leases,
     checkpoints: rpc.checkpoints,
     backups: rpc.backups,

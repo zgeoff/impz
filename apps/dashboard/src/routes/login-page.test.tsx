@@ -1,5 +1,6 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { network } from '@impz/shared/test-utils/network';
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import userEvent from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { IMPD_ORIGIN } from '../test-utils/impd-origin';
@@ -83,7 +84,9 @@ test('it clears what the dashboard knew and opens the login page on log out', as
   const ctx = await setupTest();
 
   await ctx.harness.createTestImage('base');
-  await ctx.client.imps.create({ name: 'web' });
+
+  await createReadyImp(ctx.client, { name: 'web' });
+
   await ctx.logIn();
 
   const rendered = renderApp();

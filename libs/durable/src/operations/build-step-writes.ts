@@ -2,6 +2,7 @@ import { getErrorMessage } from '@impz/shared';
 import { match } from 'ts-pattern';
 import type { JsonValue } from '../json-value';
 import type { OperationEnding } from './move-operation';
+import { OperationStepError } from './operation-step-error';
 import type { OperationError } from './read-operation';
 
 export type StepOutcome =
@@ -44,10 +45,7 @@ export function buildStepWrites(outcome: StepOutcome): StepWrite[] {
     ])
     .with({ kind: 'start-failed' }, (failed): StepWrite[] => {
       // the step never started, so it stays queued and only the operation ends
-      const error = {
-        code: failed.isAborted ? 'cancelled' : 'step_failed',
-        message: getErrorMessage(failed.cause),
-      };
+      const error = toStepError(failed);
 
       return [
         { kind: 'set-ending', ending: failed.isAborted ? 'cancelled' : 'failed', error },
@@ -55,10 +53,7 @@ export function buildStepWrites(outcome: StepOutcome): StepWrite[] {
       ];
     })
     .with({ kind: 'effect-failed' }, { kind: 'commit-failed' }, (failed): StepWrite[] => {
-      const error = {
-        code: failed.isAborted ? 'cancelled' : 'step_failed',
-        message: getErrorMessage(failed.cause),
-      };
+      const error = toStepError(failed);
 
       return [
         ...(failed.kind === 'commit-failed' ? [{ kind: 'mark-effect-done' } as const] : []),
@@ -68,4 +63,19 @@ export function buildStepWrites(outcome: StepOutcome): StepWrite[] {
       ];
     })
     .exhaustive();
+}
+
+function toStepError(
+  failed: Exclude<StepOutcome, { readonly kind: 'effect-ran' }>,
+): OperationError {
+  const message = getErrorMessage(failed.cause);
+
+  if (failed.isAborted) {
+    return { code: 'cancelled', message };
+  }
+
+  return {
+    code: failed.cause instanceof OperationStepError ? failed.cause.code : 'step_failed',
+    message,
+  };
 }

@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setImmediate as setImmediatePromise } from 'node:timers/promises';
 import { buildImagePaths, buildMockNewImage, createImage } from '@impz/daemon/test-utils';
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { waitFor } from '@zgeoff/testing';
 import * as z from 'zod';
 import { runCLIInProcess } from '../test-utils/run-cli-in-process';
@@ -77,8 +78,7 @@ test('it removes every imp it made once the run ends', async () => {
   await Bun.write(buildImagePaths(ctx.box.dataDir, image.digest).rootfs, 'rootfs');
 
   await createImage(ctx.box.db, image);
-
-  await ctx.box.client.imps.create({ name: 'keep', image: 'base' });
+  await createReadyImp(ctx.box.client, { name: 'keep', image: 'base' });
 
   const result = await runCLIInProcess({
     args: [

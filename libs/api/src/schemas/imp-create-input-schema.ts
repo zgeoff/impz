@@ -33,4 +33,8 @@ export const ImpCreateInputSchema = z.strictObject({
   networks: z.array(NameSchema).max(MAX_CREATE_NETWORKS).optional(),
 
   backup: z.boolean().optional(),
+
+  // A create with a key that names an earlier create of the same caller returns that one's
+  // operation. impd keeps a key for 24 hours after its operation ends.
+  retryKey: z.string().min(1).max(128).optional(),
 });

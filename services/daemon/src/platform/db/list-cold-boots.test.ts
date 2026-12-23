@@ -6,6 +6,7 @@ import {
   StartedSchema,
   encodeMessageFrame,
 } from '@impz/agent-protocol';
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { buildStubBootId } from '@impz/testing/stand-in/vm/build-stub-vmm';
 import invariant from 'tiny-invariant';
@@ -54,7 +55,7 @@ test('it records a create and a start after a stop as start', async () => {
 
   await ctx.createTestImage('ubuntu');
 
-  const created = await ctx.client.imps.create({ name: 'dev' });
+  const created = await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.client.imps.stop({ name: 'dev' });
   await ctx.client.imps.start({ name: 'dev' });
@@ -69,7 +70,7 @@ test('it records no cold boot for a wake from memory', async () => {
 
   await ctx.createTestImage('ubuntu');
 
-  const created = await ctx.client.imps.create({ name: 'dev' });
+  const created = await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.client.imps.sleep({ name: 'dev' });
   await ctx.client.imps.wake({ name: 'dev' });
@@ -84,7 +85,7 @@ test('it records a wake that falls back to a cold boot as wake_fallback, with a 
 
   await ctx.createTestImage('ubuntu');
 
-  const created = await ctx.client.imps.create({ name: 'dev' });
+  const created = await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.client.imps.sleep({ name: 'dev' });
 
@@ -107,7 +108,7 @@ test('it keeps the last 4 cold boots, newest first', async () => {
 
   await ctx.createTestImage('ubuntu');
 
-  const created = await ctx.client.imps.create({ name: 'dev' });
+  const created = await createReadyImp(ctx.client, { name: 'dev' });
 
   for (let restart = 0; restart < 5; restart += 1) {
     ctx.fake.queue('wake', 'fail');
@@ -135,7 +136,7 @@ test('it records the boot of a restore of a running imp as restore', async () =>
 
   await ctx.createTestImage('ubuntu');
 
-  const created = await ctx.client.imps.create({ name: 'dev' });
+  const created = await createReadyImp(ctx.client, { name: 'dev' });
   const checkpoint = await ctx.client.checkpoints.create({ name: 'dev' });
 
   await ctx.client.checkpoints.restore({ name: 'dev', checkpoint: checkpoint.id });
@@ -150,7 +151,7 @@ test('it records the next boot of a stopped imp a restore reset as restore', asy
 
   await ctx.createTestImage('ubuntu');
 
-  const created = await ctx.client.imps.create({ name: 'dev' });
+  const created = await createReadyImp(ctx.client, { name: 'dev' });
   const checkpoint = await ctx.client.checkpoints.create({ name: 'dev' });
 
   await ctx.client.imps.stop({ name: 'dev' });
@@ -167,7 +168,7 @@ test('it records the boot after impd found the VM gone as recovery, and only tha
 
   await ctx.createTestImage('ubuntu');
 
-  const created = await ctx.client.imps.create({ name: 'dev' });
+  const created = await createReadyImp(ctx.client, { name: 'dev' });
   const running = await readImpByName(ctx.db, 'dev');
 
   invariant(typeof running?.vmId === 'string');
@@ -191,7 +192,7 @@ test('it answers an attach that boots a crashed imp with NO_SESSION and its cold
 
   await ctx.createTestImage('ubuntu');
 
-  const created = await ctx.client.imps.create({ name: 'dev' });
+  const created = await createReadyImp(ctx.client, { name: 'dev' });
   const running = await readImpByName(ctx.db, 'dev');
 
   invariant(typeof running?.vmId === 'string');
@@ -238,7 +239,9 @@ test('it refuses an attach without wake to a stopped imp, with its cold boots', 
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'dev' });
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
   await ctx.client.imps.stop({ name: 'dev' });
 
   await expect(ctx.imps.openAttach('dev', { session: 'main', wake: false })).rejects.toMatchObject({
@@ -251,7 +254,9 @@ test('it boots nothing for an attach without wake to a stopped imp', async () =>
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'dev' });
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
   await ctx.client.imps.stop({ name: 'dev' });
 
   await expect(ctx.imps.openAttach('dev', { session: 'main', wake: false })).rejects.toThrow();
@@ -263,7 +268,9 @@ test('it refuses an attach without wake to a sleeping imp, and wakes nothing', a
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'dev' });
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
   await ctx.client.imps.sleep({ name: 'dev' });
 
   await expect(ctx.imps.openAttach('dev', { session: 'main', wake: false })).rejects.toMatchObject({
@@ -281,7 +288,7 @@ test('it names the cold boots in a session’s started output', async () => {
 
   const createdAfter = new Date(Date.now());
 
-  const created = await ctx.client.imps.create({ name: 'dev' });
+  const created = await createReadyImp(ctx.client, { name: 'dev' });
 
   const createdBefore = new Date(Date.now());
 
@@ -353,7 +360,7 @@ test('it keeps the data of a resume error the agent sends', async () => {
 
   await ctx.createTestImage('ubuntu');
 
-  const created = await ctx.client.imps.create({ name: 'dev' });
+  const created = await createReadyImp(ctx.client, { name: 'dev' });
 
   await startStubAttachAgent(buildTestVmPaths(ctx.dataDir, created.id).vsockSocket, {
     bootId: 'boot-old',
@@ -385,7 +392,7 @@ test('it records a VM impd adopts with a boot it has no record of as unknown', a
 
   await ctx.createTestImage('ubuntu');
 
-  const created = await ctx.client.imps.create({ name: 'dev' });
+  const created = await createReadyImp(ctx.client, { name: 'dev' });
 
   await startStubAttachAgent(buildTestVmPaths(ctx.dataDir, created.id).vsockSocket, {
     bootId: 'boot-before',
@@ -405,7 +412,7 @@ test('it records a memory wake into a boot impd has no record of as unknown', as
 
   await ctx.createTestImage('ubuntu');
 
-  const created = await ctx.client.imps.create({ name: 'dev' });
+  const created = await createReadyImp(ctx.client, { name: 'dev' });
   const [booted] = await listColdBoots(ctx.db, created.id);
 
   invariant(booted);
@@ -425,7 +432,7 @@ test('it records the next boot of a sleeping imp whose snapshot is gone as wake_
 
   await ctx.createTestImage('ubuntu');
 
-  const created = await ctx.client.imps.create({ name: 'dev' });
+  const created = await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.client.imps.sleep({ name: 'dev' });
 
@@ -449,7 +456,7 @@ test('it spends the pending cause on a boot without a boot_id, so a later boot d
 
   await ctx.createTestImage('ubuntu');
 
-  const created = await ctx.client.imps.create({ name: 'dev' });
+  const created = await createReadyImp(ctx.client, { name: 'dev' });
   const running = await readImpByName(ctx.db, 'dev');
 
   invariant(typeof running?.vmId === 'string');

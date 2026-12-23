@@ -1,4 +1,5 @@
 import { expect, onTestFinished, test } from 'bun:test';
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { buildUrn } from '../test-utils/build-urn';
 import { startTestProvider } from '../test-utils/start-test-provider';
 
@@ -9,7 +10,9 @@ async function setupTest() {
 
   await started.provider.configure({ url: started.impd.url });
   await started.impd.seedImage('base');
-  await started.impd.client.imps.create({ name: 'worker', image: 'base' });
+
+  await createReadyImp(started.impd.client, { name: 'worker', image: 'base' });
+
   await started.impd.client.networks.create({ name: 'backend' });
 
   return { ...started, urn: buildUrn('NetworkMember', 'worker-backend') };

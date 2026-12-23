@@ -8,6 +8,7 @@ import {
   startStubImpdRelease,
 } from '@impz/daemon/test-utils';
 import { network } from '@impz/shared/test-utils/network';
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { runCLIInProcess } from '../test-utils/run-cli-in-process';
 import { startImpdHost } from '../test-utils/start-impd-host';
 import { formatTop } from './top-command';
@@ -122,7 +123,7 @@ async function setupTest() {
 test('#setCommand takes an imp out of its project for --no-project', async () => {
   const box = await setupTest();
 
-  await box.client.imps.create({ name: 'pr-142', project: 'shop' });
+  await createReadyImp(box.client, { name: 'pr-142', project: 'shop' });
 
   const result = await runCLIInProcess({
     args: ['set', 'shop/pr-142', '--no-project', '--json'],
@@ -139,7 +140,7 @@ test('#setCommand takes an imp out of its project for --no-project', async () =>
 test('#setCommand moves an imp to a project and replaces its labels', async () => {
   const box = await setupTest();
 
-  await box.client.imps.create({ name: 'pr-142', labels: { tier: 'web' } });
+  await createReadyImp(box.client, { name: 'pr-142', labels: { tier: 'web' } });
 
   const result = await runCLIInProcess({
     args: ['set', 'pr-142', '--project', 'shop', '--label', 'env=dev', '--label', 'team=a'],
@@ -179,8 +180,8 @@ test('#setCommand warns, and exits 0, when the public record of a moved imp is n
   await Bun.write(buildImagePaths(box.dataDir, image.digest).rootfs, 'rootfs');
 
   await createImage(box.db, image);
+  await createReadyImp(box.client, { name: 'pr-142', project: 'shop' });
 
-  await box.client.imps.create({ name: 'pr-142', project: 'shop' });
   await box.client.imps.expose({ name: 'shop/pr-142', auth: 'none' });
 
   const result = await runCLIInProcess({
@@ -216,8 +217,7 @@ test('#setCommand refuses --project on an impd from before projects, and changes
   await Bun.write(buildImagePaths(box.dataDir, image.digest).rootfs, 'rootfs');
 
   await createImage(box.db, image);
-
-  await box.client.imps.create({ name: 'pr-142' });
+  await createReadyImp(box.client, { name: 'pr-142' });
 
   const older = startStubImpdRelease(stack, box.sendRequest, { withoutFeatures: ['projects'] });
 

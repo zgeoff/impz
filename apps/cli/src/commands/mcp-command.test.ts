@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { createImpClient } from '@impz/client';
 import { buildStubExecGuest, readImpByName, startStubExecAgent } from '@impz/daemon/test-utils';
 import { buildTestVmPaths } from '@impz/daemon/test-utils/vm/build-test-vm-paths';
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { ignoreRejection } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
@@ -259,7 +260,7 @@ test('it runs a command in the guest over stdio', async () => {
 
   const guest = buildStubExecGuest();
 
-  await ctx.client.imps.create({ name: 'agent-a' });
+  await createReadyImp(ctx.client, { name: 'agent-a' });
 
   const record = await readImpByName(ctx.db, 'agent-a');
 
@@ -336,7 +337,7 @@ test('it stops a command still running in the guest when the client goes away', 
 
   const guest = buildStubExecGuest();
 
-  await ctx.client.imps.create({ name: 'box' });
+  await createReadyImp(ctx.client, { name: 'box' });
 
   const record = await readImpByName(ctx.db, 'box');
 

@@ -1,5 +1,6 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { createImpClient } from '@impz/client';
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from './start-test-impd';
 import { TEST_TOKEN } from './test-token';
 
@@ -27,7 +28,8 @@ test('it serves impd at its url to a client that holds its token', async () => {
   const ctx = await setupTest();
 
   await ctx.impd.seedImage('ubuntu');
-  await ctx.impd.client.imps.create({ name: 'box', image: 'ubuntu' });
+
+  await createReadyImp(ctx.impd.client, { name: 'box', image: 'ubuntu' });
 
   const response = await fetch(`${ctx.impd.url}/health`);
   const imps = await ctx.impd.client.imps.list();
@@ -74,7 +76,9 @@ test('it creates an imp from an added image and runs a command in it', async () 
   ctx.impd.stubImage('registry.example/tools', { digest: ctx.digest });
 
   await ctx.impd.client.images.add({ name: 'tools', ref: 'registry.example/tools' });
-  await ctx.impd.client.imps.create({ name: 'tooled', image: 'tools' });
+
+  await createReadyImp(ctx.impd.client, { name: 'tooled', image: 'tools' });
+
   await ctx.impd.client.run('tooled', ['true']);
 
   // the builder's own commands never reach the test's handler
@@ -90,7 +94,7 @@ test('it adds an image and creates an imp from it on disks smaller than a real i
 
   await impd.client.images.add({ name: 'tools', ref: 'registry.example/tools:1' });
 
-  const imp = await impd.client.imps.create({ name: 'small', image: 'tools', diskMib: 1024 });
+  const imp = await createReadyImp(impd.client, { name: 'small', image: 'tools', diskMib: 1024 });
 
   expect(imp.state).toBe('running');
 });
@@ -99,7 +103,8 @@ test('it leaves no builder imp, and an imp that ran before the add still runs', 
   const ctx = await setupTest();
 
   await ctx.impd.seedImage('ubuntu');
-  await ctx.impd.client.imps.create({ name: 'box', image: 'ubuntu' });
+
+  await createReadyImp(ctx.impd.client, { name: 'box', image: 'ubuntu' });
 
   ctx.impd.stubImage('registry.example/tools:1', { digest: ctx.digest });
 
@@ -257,7 +262,9 @@ test('it adds a template with no builder image', async () => {
   const ctx = await setupTest();
 
   await ctx.impd.seedImage('ubuntu');
-  await ctx.impd.client.imps.create({ name: 'box', image: 'ubuntu' });
+
+  await createReadyImp(ctx.impd.client, { name: 'box', image: 'ubuntu' });
+
   await ctx.impd.client.images.add({ name: 'template', imp: 'box' });
 
   const images = await ctx.impd.client.images.list();

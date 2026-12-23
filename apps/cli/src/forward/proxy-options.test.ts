@@ -25,6 +25,7 @@ import {
   startStubDialAgent,
 } from '@impz/daemon/test-utils';
 import { buildTestVmPaths } from '@impz/daemon/test-utils/vm/build-test-vm-paths';
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { startStubAgent } from '@impz/testing/stand-in/vm/start-stub-agent';
 import { waitFor } from '@zgeoff/testing';
@@ -76,7 +77,7 @@ test('#startProxy relays a half-closed request and its reply on both loopbacks',
 
   await createImage(ctx.db, image);
 
-  const imp = await ctx.client.imps.create({ name: 'box' });
+  const imp = await createReadyImp(ctx.client, { name: 'box' });
 
   const agent = await startStubDialAgent(
     buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket,
@@ -130,7 +131,7 @@ test('#startProxy stops reading an upload at the window while the guest takes no
 
   await createImage(ctx.db, image);
 
-  const imp = await ctx.client.imps.create({ name: 'box' });
+  const imp = await createReadyImp(ctx.client, { name: 'box' });
 
   // the guest's server takes the dial, then reads nothing, so impd holds
   // its acks once the agent's socket is full
@@ -194,7 +195,7 @@ test('#startProxy sends the rest of an upload once the guest takes it again', as
 
   await createImage(ctx.db, image);
 
-  const imp = await ctx.client.imps.create({ name: 'box' });
+  const imp = await createReadyImp(ctx.client, { name: 'box' });
 
   const size = 2 * TUNNEL_WINDOW_BYTES;
   const guest = Promise.withResolvers<Socket>();
@@ -373,7 +374,7 @@ test('#startProxy reports impd’s refusal of a dial and resets the local connec
 
   await createImage(ctx.db, image);
 
-  const imp = await ctx.client.imps.create({ name: 'box' });
+  const imp = await createReadyImp(ctx.client, { name: 'box' });
 
   const agent = await startStubAgent(
     buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket,
@@ -429,7 +430,7 @@ test('#startProxy ends only the tunnel that gets a message that is not JSON, and
 
   await createImage(ctx.db, image);
 
-  const imp = await ctx.client.imps.create({ name: 'box' });
+  const imp = await createReadyImp(ctx.client, { name: 'box' });
 
   await startStubDialAgent(
     buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket,
@@ -516,7 +517,7 @@ test('#startProxy says impd restarted when impd closes an open tunnel to restart
 
   await createImage(ctx.db, image);
 
-  const imp = await ctx.client.imps.create({ name: 'box' });
+  const imp = await createReadyImp(ctx.client, { name: 'box' });
 
   const dialed = Promise.withResolvers<void>();
 
@@ -570,8 +571,7 @@ test('#startProxy prints one notice for a burst of connections that cannot reach
   await Bun.write(buildImagePaths(ctx.dataDir, image.digest).rootfs, 'rootfs');
 
   await createImage(ctx.db, image);
-
-  await ctx.client.imps.create({ name: 'box' });
+  await createReadyImp(ctx.client, { name: 'box' });
 
   const writeNotice = mock<(text: string) => void>();
 
@@ -610,8 +610,7 @@ test('#startProxy prints the notice again once the quiet time passed without a f
   await Bun.write(buildImagePaths(ctx.dataDir, image.digest).rootfs, 'rootfs');
 
   await createImage(ctx.db, image);
-
-  await ctx.client.imps.create({ name: 'box' });
+  await createReadyImp(ctx.client, { name: 'box' });
 
   const writeNotice = mock<(text: string) => void>();
   const clock = { nowMs: Date.UTC(2026, 0, 1) };
@@ -652,8 +651,7 @@ test('#proxyCommand prints the notice again once the clock of the command io has
   await Bun.write(buildImagePaths(ctx.dataDir, image.digest).rootfs, 'rootfs');
 
   await createImage(ctx.db, image);
-
-  await ctx.client.imps.create({ name: 'box' });
+  await createReadyImp(ctx.client, { name: 'box' });
 
   const port = claimFreePorts(1).take();
   const clock = createFakeClock({ startMs: Date.UTC(2026, 0, 1) });

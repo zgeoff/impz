@@ -1,5 +1,6 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { buildImagePaths, buildMockNewImage, createImage } from '@impz/daemon/test-utils';
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { runCLIInProcess } from '../test-utils/run-cli-in-process';
 import { startImpdHost } from '../test-utils/start-impd-host';
 
@@ -44,8 +45,7 @@ test.each(['pin', 'unpin'])('it checkpoints an imp named %s', async (name) => {
   await Bun.write(buildImagePaths(box.dataDir, image.digest).rootfs, 'rootfs');
 
   await createImage(box.db, image);
-
-  await box.client.imps.create({ name });
+  await createReadyImp(box.client, { name });
 
   const result = await runCLIInProcess({
     args: ['checkpoint', name],

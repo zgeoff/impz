@@ -1,5 +1,6 @@
 import { expect, mock, onTestFinished, test } from 'bun:test';
 import type { ImpRef } from '@impz/api';
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { call } from '@orpc/server';
 import type { ImpRecord } from '../platform/db/list-imps';
@@ -99,7 +100,7 @@ test('#services.restart lets a manage token limited to some imps restart a servi
 
   ctx.fake.agent.version = '0.10.0';
 
-  const imp = await ctx.client.imps.create({ name: 'dev-a' });
+  const imp = await createReadyImp(ctx.client, { name: 'dev-a' });
 
   const agent = await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
     knowsServices: true,
@@ -125,7 +126,7 @@ test('#services.restart answers NOT_FOUND to a manage token limited to some imps
 
   ctx.fake.agent.version = '0.10.0';
 
-  const imp = await ctx.client.imps.create({ name: 'prod-a' });
+  const imp = await createReadyImp(ctx.client, { name: 'prod-a' });
 
   await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
     knowsServices: true,

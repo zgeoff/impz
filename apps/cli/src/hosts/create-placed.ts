@@ -9,7 +9,7 @@ import {
   parseImpRef,
 } from '@impz/api';
 import type { EgressMode, Identity, Image, SystemInfo } from '@impz/api';
-import { ORPCError, findMissingFeatures } from '@impz/client';
+import { ORPCError, OperationError, findMissingFeatures } from '@impz/client';
 import type { ImpClient } from '../config/create-imp-client';
 import { getImageAliases } from '../image/get-image-aliases';
 import type { HostAnswer } from './run-on-hosts';
@@ -110,7 +110,7 @@ export function buildRanking(
   return { ranked: ranked.toSorted((first, second) => second.freeMib - first.freeMib), dropped };
 }
 
-// impd removes the imp before it answers that the governor turned the boot
+// impd removes the imp before a create ends because the governor turned the boot
 // away, so only that refusal tries the next host; any other failure, a
 // timeout too, may leave an imp behind
 export async function createPlaced<T>(
@@ -124,7 +124,7 @@ export async function createPlaced<T>(
     try {
       return { host, value: await create(host) };
     } catch (error) {
-      if (!(error instanceof ORPCError) || error.code !== 'RAM_BUDGET_EXCEEDED') {
+      if (!isRamRefusal(error)) {
         throw error;
       }
 
@@ -133,6 +133,13 @@ export async function createPlaced<T>(
   }
 
   throw new Error('every host that could take the imp turned it away for RAM');
+}
+
+function isRamRefusal(error: unknown): error is OperationError | ORPCError<string, unknown> {
+  return (
+    (error instanceof OperationError || error instanceof ORPCError) &&
+    error.code === 'RAM_BUDGET_EXCEEDED'
+  );
 }
 
 // Another imp that holds the host label the new imp would take fails the create, so this host

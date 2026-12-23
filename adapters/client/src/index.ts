@@ -15,6 +15,9 @@ export type {
   ColdBootCause,
   InvalidResumeData,
   NoSessionData,
+  Operation,
+  OperationState,
+  OperationStep,
   PreviousGeneration,
   ResumeFrom,
   ResumeResult,
@@ -68,6 +71,9 @@ export type {
   ExecStarted,
 } from './exec/open-exec-session';
 
+export { OperationError } from './operations/operation-error';
+export { waitForOperation } from './operations/wait-for-operation';
+export type { WaitForOperationOptions } from './operations/wait-for-operation';
 export { openForwardTunnel } from './tunnel/open-forward-tunnel';
 
 export type {

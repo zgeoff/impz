@@ -335,6 +335,7 @@ export { LabelsSchema, MAX_LABELS } from './schemas/labels-schema';
 export { isGrantMatching } from './schemas/is-grant-matching';
 export { parseImpRef } from './schemas/parse-imp-ref';
 export type { ImpRef } from './schemas/parse-imp-ref';
+export type { Operation, OperationState, OperationStep } from './schemas/operation-schema';
 export { PrincipalIdSchema } from './schemas/principal-id-schema';
 export type { PrincipalId } from './schemas/principal-id-schema';
 export { PortSchema } from './schemas/port-schema';

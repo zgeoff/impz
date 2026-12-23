@@ -8,6 +8,7 @@ import {
   buildStubImpdReleaseFetch,
   createImage,
 } from '@impz/daemon/test-utils';
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { ignoreRejection } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
@@ -60,9 +61,8 @@ test('it prints only the named imp’s events, and reconnects after impd’s con
   await Bun.write(buildImagePaths(ctx.dataDir, image.digest).rootfs, 'rootfs');
 
   await createImage(ctx.db, image);
-
-  await ctx.client.imps.create({ name: 'dev', image: 'base' });
-  await ctx.client.imps.create({ name: 'web', image: 'base' });
+  await createReadyImp(ctx.client, { name: 'dev', image: 'base' });
+  await createReadyImp(ctx.client, { name: 'web', image: 'base' });
 
   const live = createImpClient({ url: ctx.url, token: ctx.rootToken });
   const warn = mock<(line: string) => void>();
@@ -143,9 +143,8 @@ test('it prints every imp’s events when no imp is named', async () => {
   await Bun.write(buildImagePaths(ctx.dataDir, image.digest).rootfs, 'rootfs');
 
   await createImage(ctx.db, image);
-
-  await ctx.client.imps.create({ name: 'dev', image: 'base' });
-  await ctx.client.imps.create({ name: 'web', image: 'base' });
+  await createReadyImp(ctx.client, { name: 'dev', image: 'base' });
+  await createReadyImp(ctx.client, { name: 'web', image: 'base' });
 
   const live = createImpClient({ url: ctx.url, token: ctx.rootToken });
   const lines: string[] = [];

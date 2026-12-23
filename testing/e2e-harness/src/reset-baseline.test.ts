@@ -9,6 +9,7 @@ import {
   updateImpMove,
 } from '@impz/daemon/test-utils';
 import { runArtifactRetention } from '@impz/daemon/test-utils/vm/run-artifact-retention';
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import {
   removeImageIfPresent,
@@ -51,7 +52,8 @@ test('#resetBaseline removes the imps a journey named with its prefix, with thei
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'e2e-x-dev' });
+
+  await createReadyImp(ctx.client, { name: 'e2e-x-dev' });
 
   const checkpoint = await ctx.client.checkpoints.create({ name: 'e2e-x-dev', label: 'cp1' });
 
@@ -97,7 +99,9 @@ test('#resetBaseline removes the secrets a journey named with its prefix, and th
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'dev' });
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
   await ctx.client.secrets.add({ name: 'e2e-x-gh', kind: 'github', value: 'ghp_e2e' });
   await ctx.client.grants.add({ name: 'dev', secret: 'e2e-x-gh' });
 
@@ -119,7 +123,9 @@ test('#resetBaseline removes a prefixed imp together with the grants it holds', 
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'e2e-x-dev' });
+
+  await createReadyImp(ctx.client, { name: 'e2e-x-dev' });
+
   await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'ghp_owner' });
   await ctx.client.grants.add({ name: 'e2e-x-dev', secret: 'gh' });
 
@@ -175,8 +181,7 @@ test('#resetBaseline removes the images a journey named with its prefix, after t
   await Bun.write(buildImagePaths(ctx.dataDir, prefixedImage.digest).rootfs, 'rootfs');
 
   await createImage(ctx.db, prefixedImage);
-
-  await ctx.client.imps.create({ name: 'e2e-x-dev', image: 'e2e-x-img' });
+  await createReadyImp(ctx.client, { name: 'e2e-x-dev', image: 'e2e-x-img' });
 
   const before = await ctx.client.images.list();
 
@@ -192,7 +197,8 @@ test('#resetBaseline removes the templates a journey made from its imps', async 
   const ctx = await setupTest();
   const ubuntu = await ctx.createTestImage('ubuntu');
 
-  await ctx.client.imps.create({ name: 'e2e-x-dev' });
+  await createReadyImp(ctx.client, { name: 'e2e-x-dev' });
+
   await ctx.client.images.add({ imp: 'e2e-x-dev', name: 'e2e-x-golden' });
 
   const before = await ctx.client.images.list();
@@ -252,8 +258,9 @@ test('#resetBaseline never removes what another owner named, a near-miss prefix 
     await createImage(ctx.db, image);
   }
 
-  await ctx.client.imps.create({ name: 'e2e-y-dev', image: 'e2e-tiny-0123abcd' });
-  await ctx.client.imps.create({ name: 'e2e-xy-dev' });
+  await createReadyImp(ctx.client, { name: 'e2e-y-dev', image: 'e2e-tiny-0123abcd' });
+  await createReadyImp(ctx.client, { name: 'e2e-xy-dev' });
+
   await ctx.client.networks.create({ name: 'lab' });
   await ctx.client.networks.create({ name: 'e2e-xy-lab' });
   await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'ghp_owner' });
@@ -299,8 +306,7 @@ test('#resetBaseline fails when impd refuses to remove what the prefix names', a
   await Bun.write(buildImagePaths(ctx.dataDir, image.digest).rootfs, 'rootfs');
 
   await createImage(ctx.db, image);
-
-  await ctx.client.imps.create({ name: 'dev', image: 'e2e-x-img' });
+  await createReadyImp(ctx.client, { name: 'dev', image: 'e2e-x-img' });
 
   await expect(
     resetBaseline({ client: ctx.client, prefixes: ['e2e-x-'], dataDir: ctx.dataDir }),
@@ -312,7 +318,7 @@ test('#resetBaseline ends the move of an imp a failed move left marked, then rem
 
   await ctx.createTestImage('ubuntu');
 
-  const created = await ctx.client.imps.create({ name: 'e2e-x-dev' });
+  const created = await createReadyImp(ctx.client, { name: 'e2e-x-dev' });
 
   await ctx.client.imps.stop({ name: 'e2e-x-dev' });
 
@@ -335,8 +341,8 @@ test('#resetBaseline removes an imp that a failed boot left in error', async () 
 
   ctx.vmm.queue('boot', 'fail');
 
-  await expect(ctx.client.imps.create({ name: 'e2e-x-dev' })).rejects.toMatchObject({
-    code: 'INTERNAL_SERVER_ERROR',
+  await expect(createReadyImp(ctx.client, { name: 'e2e-x-dev' })).rejects.toMatchObject({
+    code: 'CREATE_FAILED',
   });
 
   const before = await ctx.client.imps.list();
@@ -353,8 +359,8 @@ test('#removeImpIfPresent removes the imp it names', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'e2e-x-dev' });
 
+  await createReadyImp(ctx.client, { name: 'e2e-x-dev' });
   await removeImpIfPresent(ctx.client, 'e2e-x-dev');
 
   const imps = await ctx.client.imps.list();
@@ -373,7 +379,7 @@ test('#removeImpIfPresent ends the move of an imp a stopped move left marked, th
 
   await ctx.createTestImage('ubuntu');
 
-  const created = await ctx.client.imps.create({ name: 'e2e-x-dev' });
+  const created = await createReadyImp(ctx.client, { name: 'e2e-x-dev' });
 
   await ctx.client.imps.stop({ name: 'e2e-x-dev' });
 
@@ -389,7 +395,8 @@ test('#removeImpIfPresent fails when impd refuses the removal', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'e2e-x-dev' });
+
+  await createReadyImp(ctx.client, { name: 'e2e-x-dev' });
 
   const sendStrangerRequest = (request: Request) => ctx.impd.api.app.handle(request);
 
@@ -408,7 +415,8 @@ test('#removeImageIfPresent removes the template it names', async () => {
   const ctx = await setupTest();
   const ubuntu = await ctx.createTestImage('ubuntu');
 
-  await ctx.client.imps.create({ name: 'e2e-x-dev' });
+  await createReadyImp(ctx.client, { name: 'e2e-x-dev' });
+
   await ctx.client.images.add({ imp: 'e2e-x-dev', name: 'e2e-x-golden' });
 
   await removeImageIfPresent(ctx.client, 'e2e-x-golden');
@@ -428,9 +436,12 @@ test('#removeImageIfPresent fails while an imp boots the image', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'e2e-x-dev' });
+
+  await createReadyImp(ctx.client, { name: 'e2e-x-dev' });
+
   await ctx.client.images.add({ imp: 'e2e-x-dev', name: 'e2e-x-golden' });
-  await ctx.client.imps.create({ name: 'e2e-x-copy', image: 'e2e-x-golden' });
+
+  await createReadyImp(ctx.client, { name: 'e2e-x-copy', image: 'e2e-x-golden' });
 
   await expect(removeImageIfPresent(ctx.client, 'e2e-x-golden')).rejects.toMatchObject({
     code: 'CONFLICT',
@@ -477,7 +488,9 @@ test('#removeSecretIfPresent removes the secret it names, and its grants', async
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'e2e-x-dev' });
+
+  await createReadyImp(ctx.client, { name: 'e2e-x-dev' });
+
   await ctx.client.secrets.add({ name: 'e2e-x-gh', kind: 'github', value: 'ghp_e2e' });
   await ctx.client.grants.add({ name: 'e2e-x-dev', secret: 'e2e-x-gh' });
 

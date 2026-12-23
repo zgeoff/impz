@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { SECRET_PRESETS } from '@impz/api';
 import type { GithubAppConfig, GrantScope } from '@impz/api';
 import { network } from '@impz/shared/test-utils/network';
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { HttpResponse, http } from 'msw';
 import invariant from 'tiny-invariant';
@@ -102,7 +103,7 @@ async function setupTest() {
   };
 
   const addImp = async (name: string): Promise<string> => {
-    const imp = await harness.client.imps.create({ name });
+    const imp = await createReadyImp(harness.client, { name });
 
     return imp.id;
   };

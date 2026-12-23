@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { readOperationsOfKind } from '@impz/durable';
 import { readImpEnv } from '@impz/shared/test-utils/read-imp-env';
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { ignoreRejection } from '@zgeoff/std';
 import { updateEnv } from '@zgeoff/testing';
@@ -56,7 +57,8 @@ async function setupTest(stack: AsyncDisposableStack, options: Readonly<TestOpti
 
     // a source that has slept and woken, so it tracks dirty pages
     createWokenDev: async () => {
-      await ctx.client.imps.create({ name: 'dev' });
+      await createReadyImp(ctx.client, { name: 'dev' });
+
       await ctx.client.imps.sleep({ name: 'dev' });
       await ctx.client.imps.wake({ name: 'dev' });
     },
