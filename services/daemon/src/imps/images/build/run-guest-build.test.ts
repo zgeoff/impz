@@ -15,7 +15,6 @@ import { waitFor } from '@zgeoff/testing';
 import { createFakeClock } from '@zgeoff/testing/clock';
 import { startRealTimer } from '../../../platform/process/start-real-timer';
 import { countTreeBytes } from '../../../vm/storage/count-tree-bytes';
-import { DOCKERFILE_FRONTEND } from '../../docker-contract/dockerfile-frontend';
 import { createGuestExec } from '../builders/guest-exec';
 import { PIN_INSPECT_FORMAT } from '../pull/pick-repo-digest';
 import { createTarStarter } from '../rootfs/create-tar-starter';
@@ -840,7 +839,7 @@ test('#runGuestBuild builds with the pinned frontend, the builder tag and the Do
       'build',
       '--progress=plain',
       '--build-arg',
-      `BUILDKIT_SYNTAX=${DOCKERFILE_FRONTEND}`,
+      'BUILDKIT_SYNTAX=mirror.gcr.io/docker/dockerfile:1.29@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183',
       '--tag',
       'imp-build:latest',
       '--file',

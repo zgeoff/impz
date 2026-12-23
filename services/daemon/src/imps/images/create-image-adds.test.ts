@@ -1365,7 +1365,16 @@ test('it seeds the default image at the next start once the builder image has la
     IMP_BUILD_DISK_GIB: '4',
   });
 
-  await createBuilderImage({ db: ctx.db, dataDir: ctx.dataDir, ref: config.build.image });
+  createStubOciFetch({
+    directory: ctx.dataDir,
+    images: [
+      {
+        ref: config.build.image,
+        digest: `sha256:${'f'.repeat(64)}`,
+        exportTar: createFilesTar(ctx.dataDir, { dockerd: 'builder\n' }),
+      },
+    ],
+  });
 
   const pulls: (readonly string[])[] = [];
 
@@ -1403,6 +1412,10 @@ test('it seeds the default image at the next start once the builder image has la
     ensureImage: (signal) => images.ensureBuilderImage(signal),
   });
 
+  await images.ensureBuilderImage();
+
+  const fetchedBeforeSeed = ctx.ociFetch.readCalls();
+
   await images.addDefaultImage();
 
   const seeded = await readImageByName(ctx.db, 'ubuntu');
@@ -1420,7 +1433,7 @@ test('it seeds the default image at the next start once the builder image has la
     ],
   ]);
 
-  expect(ctx.ociFetch.readCalls()).toStrictEqual([]);
+  expect(ctx.ociFetch.readCalls()).toStrictEqual(fetchedBeforeSeed);
 });
 
 test('it fails a builder image fetch that hangs at its limit, naming IMP_BUILD_IMAGE', async () => {
