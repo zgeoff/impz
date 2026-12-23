@@ -5,6 +5,7 @@ import { updateImpActivity } from '../../platform/db/list-imps';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { snapshotTypeFile } from '../../vm/runtime/snapshot-type-file';
 import type { AdoptedVm } from '../../vm/runtime/vm-runtime';
+import { usedMemoryFile } from '../../vm/sleep/used-memory-file';
 import { readVmIdentity } from '../../vm/sleep/vm-identity';
 import { buildWatchdogSlot } from '../../vm/storage/build-imp-paths';
 import type { ImpPaths } from '../../vm/storage/build-imp-paths';
@@ -191,9 +192,10 @@ export function createVmReconciler(
         }
       };
 
-      // A paused guest never ran from the memory it holds. Asked before that memory is spent, a
-      // refusal leaves the imp asleep with it.
-      const isAdmittedFirst = memory !== null && vm.phase === 'paused';
+      // A paused guest never ran from the memory it holds, unless that memory is marked as used. Asked
+      // before that memory is spent, a refusal leaves the imp asleep with it.
+      const isAdmittedFirst =
+        memory !== null && vm.phase === 'paused' && !usedMemoryFile.probe(memory.memFile);
 
       if (isAdmittedFirst) {
         try {
@@ -206,6 +208,10 @@ export function createVmReconciler(
       if (tagged !== null) {
         await context.sleepMemory.hold(imp.id, tagged);
         await context.sleepMemory.spend(imp.id, tagged.artifact.id);
+      }
+
+      if (memory !== null) {
+        usedMemoryFile.write(memory.memFile);
       }
 
       // A VM that a cut wake left paused runs again once admission has its RAM: its seal lands
@@ -271,6 +277,10 @@ export function createVmReconciler(
       const imp = adoptLegacyVm(found, vm);
 
       removePartialFiles(paths);
+
+      if (imp.state === 'sleeping') {
+        await spendUsedMemory(context, imp.id);
+      }
 
       const owned = imp.state === 'sleeping' || imp.state === 'stopped' ? null : imp.vmId;
 
@@ -436,6 +446,20 @@ function removePartialFiles(paths: ImpPaths): void {
 
   for (const directory of [paths.snapshotDir, slot.snapshotDir]) {
     rmSync(snapshotTypeFile.buildPath({ snapshotDir: directory }), { force: true });
+  }
+}
+
+// A database restored from a copy that is older than the imp's last wake has the `sleep` tag on
+// memory that a guest has run past. This leaves the memory as that wake did: held, with no tag.
+async function spendUsedMemory(
+  context: Pick<ImpDisk, 'sleepMemory'>,
+  impId: string,
+): Promise<void> {
+  const tagged = await context.sleepMemory.read(impId);
+
+  if (tagged !== null && usedMemoryFile.probe(tagged.memFile)) {
+    await context.sleepMemory.hold(impId, tagged);
+    await context.sleepMemory.spend(impId, tagged.artifact.id);
   }
 }
 

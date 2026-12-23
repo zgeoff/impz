@@ -417,6 +417,14 @@ export function createWakeOperation(deps: Readonly<WakeOperationDeps>): WakeOper
 
         // A restart after the start recorded skips start, so the run checks the lease again.
         await readStepLease(deps.readLease, params);
+
+        const memory = requireWakeMemory(params);
+
+        // a boot template's memory stays as it is, for the next imp
+        if (memory.artifactId !== null) {
+          await deps.wake.markMemoryUsed(memory.memFile);
+        }
+
         await runStep(params, () => resumeWakeVm(deps, params));
         await applyLimit(ctx.operationId, params);
 
