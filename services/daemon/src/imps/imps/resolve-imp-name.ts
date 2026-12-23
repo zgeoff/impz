@@ -3,7 +3,7 @@ import type { ImpDatabase } from '../../platform/db/open-database';
 import { readAddressRefusal } from '../../platform/db/read-address-refusal';
 import type { ServicePorts } from '../../platform/db/service-ports-schema';
 import type { ImpHttpsConfig } from '../imps-config';
-import { readReservedName } from './require-free-name';
+import { findReservedService, readReservedName } from './require-free-name';
 
 interface NamingContext {
   readonly db: ImpDatabase;
@@ -41,7 +41,13 @@ export async function resolveImpName(
     // an address that is too long stays so under every picked name, so the insert refuses it
     const refusal = await readAddressRefusal(context.db, { project, name, servicePorts });
 
-    if (refusal?.kind !== 'taken' && label !== readReservedName(context.config.https)) {
+    const reserved = readReservedName(context.config.https);
+
+    const isReserved =
+      label === reserved ||
+      findReservedService({ project, name }, servicePorts, reserved) !== undefined;
+
+    if (refusal?.kind !== 'taken' && !isReserved) {
       return name;
     }
   }

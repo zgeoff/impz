@@ -1,6 +1,5 @@
 import { appendImpChange } from './append-imp-change';
-import type { ImpRecord } from './list-imps';
-import type { ImpDatabase, ImpQueries } from './open-database';
+import type { ImpDatabase } from './open-database';
 import { requireFreeHostLabel } from './require-free-host-label';
 import type { ServicePorts } from './service-ports-schema';
 import { toImpRecord } from './to-imp-record';
@@ -13,21 +12,18 @@ interface ServicePortChange {
   readonly port: number | null;
 }
 
-// Sets the port a service's own address leads to, and returns the port it had. The caller's check
-// reads the imp as it is now, in the transaction of the write. Returns null, with nothing changed,
-// when the imp is gone or moves between hosts.
+// Sets the port a service's own address leads to, and returns the port it had, null for none. The
+// check of the address runs in the transaction of the write. An imp that is gone has no port.
 export function updateServicePort(
   db: ImpDatabase,
   id: string,
   change: Readonly<ServicePortChange>,
-  check?: (trx: ImpQueries, imp: ImpRecord) => Promise<void>,
-): Promise<{ readonly previous: number | null } | null> {
+): Promise<number | null> {
   return withImpTransaction(db, async (trx, at) => {
     const current = await trx
       .selectFrom('imps')
       .selectAll()
       .where('id', '=', id)
-      .where('move_state', 'is', null)
       .executeTakeFirst();
 
     if (current === undefined) {
@@ -36,15 +32,21 @@ export function updateServicePort(
 
     const imp = toImpRecord(current);
 
-    await check?.(trx, imp);
+    const held = new Map(Object.entries(imp.servicePorts));
 
-    const previous = imp.servicePorts[change.service] ?? null;
+    const previous = held.get(change.service) ?? null;
 
     if (previous === change.port) {
-      return { previous };
+      return previous;
     }
 
-    const servicePorts = buildChangedPorts(imp.servicePorts, change);
+    if (change.port === null) {
+      held.delete(change.service);
+    } else {
+      held.set(change.service, change.port);
+    }
+
+    const servicePorts: ServicePorts = Object.fromEntries(held);
 
     if (change.port !== null) {
       await requireFreeHostLabel(trx, { ...imp, servicePorts });
@@ -59,13 +61,6 @@ export function updateServicePort(
 
     await appendImpChange(trx, at, toImpRecord(row), { reason: 'updated' });
 
-    return { previous };
+    return previous;
   });
-}
-
-function buildChangedPorts(held: ServicePorts, change: Readonly<ServicePortChange>): ServicePorts {
-  const others = Object.entries(held).filter(([service]) => service !== change.service);
-  const added = change.port === null ? [] : [[change.service, change.port] as const];
-
-  return Object.fromEntries([...others, ...added]);
 }

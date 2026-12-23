@@ -9,7 +9,7 @@ export function buildAddressRefusalError(
 ): ImpdError {
   const message = formatAddressRefusal(claim, refusal);
 
-  if (refusal.kind === 'long') {
+  if (refusal.kind !== 'taken') {
     return new ImpdError('BAD_REQUEST', { message });
   }
 

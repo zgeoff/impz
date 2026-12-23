@@ -45,6 +45,13 @@ test.each<AddressCase & { readonly message: string }>([
     message: `service ${'w'.repeat(52)} of imp demo/shop would be served at ${'w'.repeat(52)}--shop--demo, which has 64 characters where an address allows 63; give the service a name of 51 characters or fewer, or the imp a shorter name`,
   },
   {
+    title: 'a service address that reads as an encoded name',
+    claim: { project: null, name: 'shop', servicePorts: { xn: 3000 } },
+    present: [],
+    message:
+      'service xn of imp shop would be served at xn--shop, and xn-- opens an encoded international name; choose another service name',
+  },
+  {
     title: 'a service of an imp whose own address leaves no room',
     claim: { project: 'p'.repeat(30), name: 'n'.repeat(31), servicePorts: { ab: 3000 } },
     present: [],

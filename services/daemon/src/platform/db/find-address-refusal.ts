@@ -11,6 +11,7 @@ export interface AddressedImp {
 
 export type AddressRefusal<Holder extends AddressedImp = AddressedImp> =
   | { readonly kind: 'long'; readonly label: string; readonly service: string }
+  | { readonly kind: 'encoded'; readonly label: string; readonly service: string | null }
   | {
       readonly kind: 'taken';
       readonly label: string;
@@ -21,9 +22,9 @@ export type AddressRefusal<Holder extends AddressedImp = AddressedImp> =
       readonly holderService: string | null;
     };
 
-// Why an imp may not hold its addresses beside the imps present, or null when it may. An address
-// is refused when it is too long for DNS, or when another imp or its service is served there. An
-// imp's own label always fits, because its name and project are short enough.
+// Why an imp may not hold its addresses beside the imps present, or null when it may. An imp's own
+// label always fits, because its name and project are short enough. No URL parser takes a label
+// that opens with xn--, the mark of an encoded international name.
 export function findAddressRefusal<Holder extends AddressedImp>(
   claim: Readonly<AddressedImp>,
   present: readonly Holder[],
@@ -33,6 +34,10 @@ export function findAddressRefusal<Holder extends AddressedImp>(
   for (const address of claimed) {
     if (address.service !== null && address.label.length > HOST_LABEL_MAX) {
       return { kind: 'long', label: address.label, service: address.service };
+    }
+
+    if (address.label.startsWith('xn--')) {
+      return { kind: 'encoded', label: address.label, service: address.service };
     }
   }
 
@@ -62,21 +67,24 @@ export function formatAddressRefusal(
   refusal: Readonly<AddressRefusal>,
 ): string {
   const claimant = formatOwner(claim, refusal.service);
+  const fix = refusal.service === null ? 'imp name' : 'service or imp name';
+
+  if (refusal.kind === 'encoded') {
+    return `${claimant} would be served at ${refusal.label}, and xn-- opens an encoded international name; choose another ${refusal.service === null ? 'imp' : 'service'} name`;
+  }
 
   if (refusal.kind === 'taken') {
-    const fix = refusal.service === null ? 'imp name' : 'service or imp name';
-
     return `${claimant} would share the address ${refusal.label} with ${formatOwner(refusal.holder, refusal.holderService)}; choose another ${fix}`;
   }
 
   const room = HOST_LABEL_MAX - formatServiceLabel(claim, '').length;
 
-  const fix =
+  const advice =
     room > 0
       ? `give the service a name of ${String(room)} characters or fewer, or the imp a shorter name`
       : 'give the imp a shorter name';
 
-  return `${claimant} would be served at ${refusal.label}, which has ${String(refusal.label.length)} characters where an address allows ${String(HOST_LABEL_MAX)}; ${fix}`;
+  return `${claimant} would be served at ${refusal.label}, which has ${String(refusal.label.length)} characters where an address allows ${String(HOST_LABEL_MAX)}; ${advice}`;
 }
 
 function formatOwner(imp: Readonly<AddressedImp>, service: string | null): string {

@@ -26,9 +26,7 @@ export function requireFreeName(
     return;
   }
 
-  const service = Object.keys(servicePorts).find(
-    (each) => formatServiceLabel({ project, name }, each) === reserved,
-  );
+  const service = findReservedService({ project, name }, servicePorts, reserved);
 
   if (service !== undefined) {
     throw new ImpdError('BAD_REQUEST', {
@@ -43,8 +41,17 @@ export function requireFreeName(
   }
 
   throw new ImpdError('BAD_REQUEST', {
-    message: `imp name ${name} is taken: ${https.apiHost} serves impd's API and dashboard (IMP_API_HOST), so an imp served at ${label} would share its host`,
+    message: `imp name ${name} is taken: ${https.apiHost} serves impd's API and dashboard (IMP_API_HOST), so an imp served at ${label} would share its host; choose another name`,
   });
+}
+
+// The service, of those with a port, that would be served at the reserved label.
+export function findReservedService(
+  imp: Readonly<{ project: string | null; name: string }>,
+  servicePorts: ServicePorts,
+  reserved: string | null,
+): string | undefined {
+  return Object.keys(servicePorts).find((each) => formatServiceLabel(imp, each) === reserved);
 }
 
 // An imp already named like the API host would lose its hostname to the API, so impd

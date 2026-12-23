@@ -151,7 +151,7 @@ export function createImpService(deps: ImpServiceDeps, createWatchdog: CreateImp
       ports: createServicePortStore({
         db: context.db,
         https: context.config.https,
-        now: context.now,
+        lockImp: lock.withImp,
       }),
       requireLive: (caller) => requireLiveCaller(context.db, caller, context.now()),
       clock: context.clock,

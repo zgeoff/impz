@@ -5346,6 +5346,45 @@
                 "type": "null"
               }
             ]
+          },
+          "services": {
+            "readOnly": true,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "port": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 65535
+                },
+                "local": {
+                  "type": "string",
+                  "format": "uri"
+                },
+                "https": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "format": "uri"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "name",
+                "port",
+                "local",
+                "https"
+              ],
+              "additionalProperties": false
+            }
           }
         },
         "required": [
@@ -11359,6 +11398,11 @@
               "argv"
             ],
             "additionalProperties": false
+          },
+          "port": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 65535
           },
           "replace": {
             "type": "boolean"

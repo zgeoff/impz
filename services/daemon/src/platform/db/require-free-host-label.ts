@@ -17,7 +17,7 @@ export async function requireFreeHostLabel(
     return;
   }
 
-  if (refusal.kind === 'long' || refusal.service !== null || refusal.holderService !== null) {
+  if (refusal.kind !== 'taken' || refusal.service !== null || refusal.holderService !== null) {
     throw buildAddressRefusalError(claim, refusal);
   }
 

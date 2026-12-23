@@ -28,7 +28,7 @@ export function requireRestorableName(
 
   const taken = formatImpRef(claim);
 
-  if (refusal.kind === 'long') {
+  if (refusal.kind !== 'taken') {
     throw new ImpdError('BAD_REQUEST', {
       message: `${formatAddressRefusal(claim, refusal)}; restore it --as another name`,
     });

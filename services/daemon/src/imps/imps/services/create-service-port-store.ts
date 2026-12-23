@@ -1,84 +1,109 @@
-import { formatImpRef } from '@impz/api';
 import type { ImpDatabase } from '../../../platform/db/open-database';
-import { formatImpTarget, readImpByTarget } from '../../../platform/db/read-imp-by-target';
+import { readImpByTarget } from '../../../platform/db/read-imp-by-target';
 import type { ImpTarget } from '../../../platform/db/read-imp-by-target';
-import { requireLiveCredential } from '../../../platform/db/require-live-credential';
 import { toImpAttributes } from '../../../platform/db/to-imp-attributes';
 import { updateServicePort } from '../../../platform/db/update-service-port';
-import {
-  buildMovingError,
-  buildNotFoundError,
-} from '../../../platform/errors/build-not-found-error';
+import { isImpdError } from '../../../platform/errors/impd-error';
 import { requireAllowed } from '../../../platform/principal/require-allowed';
+import { buildKeyedMutex } from '../../../platform/process/keyed-mutex';
 import type { ImpHttpsConfig } from '../../imps-config';
+import type { ImpLock } from '../imp-lock';
 import { requireFreeName } from '../require-free-name';
 
 interface ServicePortsDeps {
   readonly db: ImpDatabase;
   readonly https: ImpHttpsConfig | null;
-  readonly now: () => number;
+  readonly lockImp: ImpLock['withImp'];
+}
+
+interface ServicePort {
+  readonly service: string;
+  readonly port: number;
 }
 
 export interface ServicePortStore {
-  // Gives the service an address that leads to the port, and returns the call that puts back the
-  // port it had. Refuses a caller who may not manage the imp, and an address that is taken or too
-  // long.
-  readonly setPort: (
+  // Gives the service an address that leads to the port, then runs the add, and puts back the port
+  // it had when the add fails. Refuses a caller who may not manage the imp, and an address that is
+  // taken or too long, before the add runs.
+  readonly runAdd: (
+    target: ImpTarget,
+    claim: ServicePort,
+    add: () => Promise<void>,
+  ) => Promise<void>;
+
+  // Runs the remove, then takes the service's address away. A service the guest no longer has
+  // counts as removed when it still had an address.
+  readonly runRemove: (
     target: ImpTarget,
     service: string,
-    port: number,
-  ) => Promise<() => Promise<void>>;
-
-  // Takes the service's address away, and returns whether it had one.
-  readonly removePort: (target: ImpTarget, service: string) => Promise<boolean>;
+    remove: () => Promise<void>,
+  ) => Promise<void>;
 }
 
 export function createServicePortStore(deps: ServicePortsDeps): ServicePortStore {
+  // One change of an imp's ports at a time, from the claim to the guest's answer, so a failed add
+  // never undoes the port of another one. The imp's lock can't cover it: the add may wake the imp.
+  const mutex = buildKeyedMutex();
+
+  const claimPort = (target: ImpTarget, claim: ServicePort): Promise<number | null> =>
+    deps.lockImp(target, (imp, live) => {
+      requireAllowed(live, 'manage', {
+        on: 'imps',
+        imps: [toImpAttributes(imp)],
+        becomes: null,
+      });
+
+      requireFreeName(deps.https, imp.name, imp.project, { [claim.service]: claim.port });
+
+      return updateServicePort(deps.db, imp.id, claim);
+    });
+
   return {
-    setPort: async (target, service, port) => {
-      const imp = await readImpByTarget(deps.db, target);
+    runAdd: async (target, claim, add) => {
+      const found = await readImpByTarget(deps.db, target);
 
-      if (imp === undefined) {
-        throw buildNotFoundError('imp', formatImpTarget(target));
-      }
+      await mutex.runExclusive(found?.id ?? '', async () => {
+        const previous = await claimPort(target, claim);
 
-      const caller = target.caller;
+        try {
+          await add();
+        } catch (error) {
+          if (found !== undefined) {
+            await updateServicePort(deps.db, found.id, { service: claim.service, port: previous });
+          }
 
-      const changed = await updateServicePort(
-        deps.db,
-        imp.id,
-        { service, port },
-        async (trx, current) => {
-          const live =
-            caller === undefined ? undefined : await requireLiveCredential(trx, caller, deps.now());
-
-          requireAllowed(live, 'manage', {
-            on: 'imps',
-            imps: [toImpAttributes(current)],
-            becomes: null,
-          });
-
-          requireFreeName(deps.https, current.name, current.project, { [service]: port });
-        },
-      );
-
-      if (changed === null) {
-        throw buildMovingError(formatImpRef(imp));
-      }
-
-      return async () => {
-        await updateServicePort(deps.db, imp.id, { service, port: changed.previous });
-      };
+          throw error;
+        }
+      });
     },
-    removePort: async (target, service) => {
-      const imp = await readImpByTarget(deps.db, target);
+    runRemove: async (target, service, remove) => {
+      const found = await readImpByTarget(deps.db, target);
 
-      const changed =
-        imp === undefined
-          ? null
-          : await updateServicePort(deps.db, imp.id, { service, port: null });
+      if (found === undefined) {
+        await remove();
 
-      return (changed?.previous ?? null) !== null;
+        return;
+      }
+
+      await mutex.runExclusive(found.id, async () => {
+        let missing: unknown = null;
+
+        try {
+          await remove();
+        } catch (error) {
+          if (!isImpdError(error, 'NOT_FOUND')) {
+            throw error;
+          }
+
+          missing = error;
+        }
+
+        const previous = await updateServicePort(deps.db, found.id, { service, port: null });
+
+        if (missing !== null && previous === null) {
+          throw missing;
+        }
+      });
     },
   };
 }

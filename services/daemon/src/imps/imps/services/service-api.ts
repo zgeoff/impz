@@ -227,48 +227,32 @@ export function createServiceApi(parts: ServiceApiParts): ServiceApi {
     },
 
     addService: async (target, def, request) => {
-      // claimed first, so a refused address leaves no service running
-      const undoPort =
-        request.port === undefined
-          ? null
-          : await parts.ports.setPort(target, def.name, request.port);
+      const add = () => sendAdd(target, def, request);
 
-      try {
-        await sendAdd(target, def, request);
-      } catch (error) {
-        await undoPort?.();
-
-        throw error;
-      }
+      // the address comes first, so a refused one leaves no service running
+      await (request.port === undefined
+        ? add()
+        : parts.ports.runAdd(target, { service: def.name, port: request.port }, add));
     },
 
-    removeService: async (target, service, rights) => {
-      await runtime
-        .sendToAgent(
-          target,
-          async (dial) => {
-            if (!rights.canManage) {
-              const listed = await sendServicesList(dial);
+    removeService: (target, service, rights) =>
+      parts.ports.runRemove(target, service, async () => {
+        await runtime
+          .sendToAgent(
+            target,
+            async (dial) => {
+              if (!rights.canManage) {
+                const listed = await sendServicesList(dial);
 
-              requireNotRoot(listed, service, 'remove');
-            }
+                requireNotRoot(listed, service, 'remove');
+              }
 
-            await sendServicesRemove(dial, service);
-          },
-          'services',
-        )
-        .catch(handleAgentError(service))
-        .catch(async (error: unknown) => {
-          // a service whose file someone deleted in the guest still gives its address back
-          const isGone = isImpdError(error, 'NOT_FOUND');
-
-          if (!isGone || !(await parts.ports.removePort(target, service))) {
-            throw error;
-          }
-        });
-
-      await parts.ports.removePort(target, service);
-    },
+              await sendServicesRemove(dial, service);
+            },
+            'services',
+          )
+          .catch(handleAgentError(service));
+      }),
 
     restartService: async (target, service, rights) => {
       await runtime

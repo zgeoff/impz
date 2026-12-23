@@ -110,3 +110,21 @@ test('it keeps a generated name that only an imp in another project holds', asyn
 
   expect(name).toBe('imp-aaaa');
 });
+
+test('it skips a generated name that would serve a service at the label of the API host', async () => {
+  const ctx = await setupTest();
+
+  const draws = [0, 0, 0, 0, 0.5, 0.5, 0.5, 0.5];
+
+  const name = await resolveImpName(
+    {
+      db: ctx.db,
+      config: { https: { ...ctx.https, apiHost: 'web--imp-aaaa.imp.example.com' } },
+    },
+    undefined,
+    { project: null, servicePorts: { web: 3000 } },
+    () => draws.shift() ?? 0.5,
+  );
+
+  expect(name).toBe('imp-ssss');
+});
