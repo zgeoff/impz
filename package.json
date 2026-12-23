@@ -129,7 +129,7 @@
     "test:docker": "rig docker",
     "test:small-fs": "rig small-fs",
     "test:dashboard": "bun run --cwd apps/dashboard test",
-    "typecheck": "tsrs --fast -p tsconfig.json --noEmit && tsrs --fast -p apps/dashboard/tsconfig.json --noEmit",
+    "typecheck": "tsrs --fast -p tsconfig.json --noEmit && tsrs --fast -p tsconfig.web.json --noEmit",
     "format": "oxfmt . && format-codemod --quiet .",
     "format:check": "oxfmt --check . && format-codemod --check --quiet .",
     "prepare": "command -v git > /dev/null 2>&1 && lefthook install --force || true",
