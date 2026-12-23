@@ -36,6 +36,7 @@ import invariant from 'tiny-invariant';
 import { createImpClient } from '../config/create-imp-client';
 import { runCLIInProcess } from '../test-utils/run-cli-in-process';
 import { sendLocalRequest } from '../test-utils/send-local-request';
+import { startCli } from '../test-utils/start-cli';
 import { startStubTunnelFaultProxy } from '../test-utils/start-stub-tunnel-fault-proxy';
 import { formatTunnelClose, startProxy } from './proxy-options';
 
@@ -709,6 +710,37 @@ test('#proxyCommand prints the notice again once the clock of the command io has
     firstCount: 1,
     quietCount: 1,
     laterCount: 2,
+  });
+});
+
+test('#proxyCommand exits 0 on SIGINT', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+  await ctx.client.imps.create({ name: 'box' });
+
+  const port = claimFreePorts(1).take();
+
+  const child = startCli({
+    args: ['proxy', 'box', `${String(port)}:80`],
+    env: { IMP_URL: ctx.url, IMP_TOKEN: ctx.rootToken },
+  });
+
+  onTestFinished(() => {
+    child.kill('SIGKILL');
+  });
+
+  // an answered request shows that the command is past its start
+  const reply = await waitFor(() => sendLocalRequest('127.0.0.1', port, Buffer.from('ping')));
+
+  child.kill('SIGINT');
+
+  const [code, stderr] = await Promise.all([child.exited, new Response(child.stderr).text()]);
+
+  expect({ reply, code, stderr }).toStrictEqual({
+    reply: 'ping',
+    code: 0,
+    stderr: '',
   });
 });
 
