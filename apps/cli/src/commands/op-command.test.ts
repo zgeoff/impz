@@ -79,7 +79,7 @@ test('#wait fails with the reason of an operation that failed', async () => {
   });
 });
 
-test('#show prints an operation and its steps', async () => {
+test('#get prints an operation and its steps', async () => {
   const ctx = await setupTest();
   const operation = await ctx.client.imps.create({ name: 'dev', image: 'base' });
 
