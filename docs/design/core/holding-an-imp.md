@@ -179,7 +179,11 @@ export const acceptMove = (ticket: string) =>
       { claim: buildGoneClaim(claims.buildToken(`gone/${ticket}`)) },
     );
 
-    await writeOutcome(trx, sent, isRefused(moved) ? 'aborted' : 'moved');
+    if (isRefused(moved)) {
+      return moved; // rolls back: nothing was decided, and the target asks again
+    }
+
+    await writeOutcome(trx, sent, 'moved');
 
     return null;
   });
@@ -254,7 +258,8 @@ claim.
 3. Add the claim columns. Turn the move mark and the builder kind into claims in one migration, and
    keep the ticket's ID in the token.
 4. Give policy, exposure and grants `writeImp` with the proof.
-5. Remove the forks' exemptions when forks (`features/forks`) capture first and create after.
+5. Remove the forks' exemptions when forks ([`features/forks`](../features/forks.md)) capture first
+   and create after.
 
 ## Done when
 

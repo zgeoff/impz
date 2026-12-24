@@ -1,9 +1,9 @@
 # Which credentials the host keeps, and which imp may use which
 
 A secret is a credential that stays on the host. A grant lets one imp use it, through requests that
-the credential broker (`features/credential-broker`) completes on their way out. One service owns
-both, so every grant has one writer, a copied imp gets its grants in the transaction that creates
-it, and a guest never holds a value.
+the credential broker ([`features/credential-broker`](../features/credential-broker.md)) completes
+on their way out. One service owns both, so every grant has one writer, a copied imp gets its grants
+in the transaction that creates it, and a guest never holds a value.
 
 Its users are the credential broker, forks, moves and backups. [Access](./access.md) and
 [network policy](./network-policy.md) get single functions through the feature list.
@@ -234,8 +234,6 @@ only in impd's memory.
 | a failed write of a new token is tried again        | kept                                        | `it keeps a result it could not write and sends its rotated token on the next call`   |
 | a timer calls the followers, every 60 s             | kept, as a plain loop                       | the builder writes one                                                                |
 | a fork's grants come after the fork                 | changed: in the transaction that creates it | the builder writes one                                                                |
-| taking a grant from a moving imp is refused         | changed: it works                           | the builder writes one                                                                |
-| a backup holds grants of an old generation          | changed: live ones only                     | the builder writes one                                                                |
 
 ## What holds each boundary
 

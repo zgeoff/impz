@@ -38,7 +38,7 @@ await core.start(buildParts({ core, drivers, now: clock.now }));
 | 4. `beforeImps`   | the firewall, trusted hosts, the resolver for guests                                                                                       | a hook of a cut wake may need them                                  |
 | 5. networks       | `NetworkDriver.restoreAll`, then the memory of running guests is charged                                                                   | a cut wake needs its network, and must see the memory that is taken |
 | 6. cut work       | the core takes the turn of each imp with open work; starts, sleeps and stops run until they end or are parked, all at once                 | nobody gets between a kill and its recovery                         |
-| 7. match          | each other row is compared with `VmDriver.listVMs`; a VM that no row and no open work names is stopped                                     | after step 6, a VM that is left belongs to its row or to nobody     |
+| 7. match          | each other row is compared with `VmDriver.listVMs`; a VM that no row and no open work names is stopped; each row gets the size of its disk | after step 6, a VM that is left belongs to its row or to nobody     |
 | 8. long work      | cut creates, restores and removals go on in the background, still in their turns                                                           | they can take minutes                                               |
 | 9. claims         | `recover` for each claim whose imp has no open work, in the order of the list                                                              | the imp is settled, and nobody else can touch it                    |
 | 10. `afterImps`   | each part's full pass; then the parts' own stored work goes on                                                                             | a part reads imps that are true                                     |
@@ -49,6 +49,11 @@ limits are set again, since they lived in the old process. A guest that a cut sl
 on, or waits paused when there is no memory for it. A row whose VM is gone is written as
 [life](./life.md) says. A VM that won't stop puts its imp in `error` with its VM named, so nothing
 boots beside it.
+
+**The size of each disk** is read from the disk driver, for each imp without open work. When it
+isn't the size on the row, the start writes the real one and logs both. They differ after a copy of
+the database is put back, since the disk may have grown or been restored after the copy was made. A
+disk that is missing puts its imp in `error`.
 
 ### Limits on a start
 
@@ -208,6 +213,8 @@ the sleep of one imp: its guest runs on until the container goes, and it boots c
 
 - [ ] "it runs the steps in order" compares the steps of a start and of a stop with the two tables.
 - [ ] "it recovers from a kill at each step of a start" starts twice, and every imp matches its row.
+- [ ] "it writes the size of a disk that differs from its row" passes with a database from before a
+      growth and from before a restore.
 - [ ] "it opens while a restore goes on": the API answers, and a call on that imp waits.
 - [ ] "it opens although a claim's recovery hangs" passes after 30 seconds of the test's clock.
 - [ ] "it stops in order during a start" passes for a signal at each step.

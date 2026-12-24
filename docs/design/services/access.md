@@ -53,6 +53,7 @@ export interface Principal {
   readonly grants: readonly AccessGrant[];
   readonly grantable: readonly SecretRef[]; // secrets it may give to imps
   readonly credentialID: string;
+  readonly canOwn: boolean; // false for one that has no stable ID, such as the root token
   readonly endedBy: readonly string[]; // each ID whose removal ends this caller
   readonly expiresAtMs: number | null;
   // …existing fields
@@ -64,10 +65,21 @@ export interface Caller {
   readonly ended: Stop;
 }
 
-// One kind of credential. This service has tokens, SSH keys and tailnet identities. The feature
-// list passes in the others.
+// What a way in may read of a request. The API server fills it, and a client can set none of it.
+export interface RequestFacts {
+  readonly listener: 'api' | 'public'; // the one that the request came in on
+  readonly bearer: string | null;
+  readonly sessionCookies: readonly string[]; // each one of that name: a browser may send two
+  readonly takesCookies: boolean; // false for a path that no browser page calls
+  readonly isSameOrigin: boolean;
+  readonly peerAddress: string;
+}
+
+// One kind of credential. This service has tokens, SSH keys and tailnet identities. The feature that
+// owns another kind adds it.
 export interface WayIn {
   readonly kinds: readonly Principal['kind'][];
+  readonly on: readonly RequestFacts['listener'][]; // the listeners where it counts
   // null: the request tries no credential of this kind, so the next way in is asked.
   // Refused: it tried one and failed. Nobody else is asked.
   readonly findPrincipal: (request: RequestFacts) => Promise<Principal | Refused | null>;
@@ -98,8 +110,25 @@ export interface Access {
   ) => (trx: Trx) => Promise<Refused | null>;
   // which secrets a copy that this caller makes may bring
   readonly readGrantable: (trx: Trx, caller: Caller) => Promise<(secret: SecretRef) => boolean>;
+  // the same for an image, by the prefix that a token may write
+  readonly checkImage: (caller: Caller, scope: 'read' | 'manage') => ImageCheck;
   // for lists, events and errors that name other imps
   readonly canSee: (caller: Caller, imp: Imp) => boolean;
+  // for a row that outlived its imp, such as a checkpoint: judged by the imp's last definition
+  readonly canSeeRow: (caller: Caller, was: Pick<Imp, 'name' | 'project' | 'labels'>) => boolean;
+  // whether a caller could reach an imp of this name, before anybody reads whether there is one
+  readonly couldReach: (
+    caller: Caller,
+    name: { readonly project: string | null; readonly name: string },
+  ) => boolean;
+  // for the features that own other credentials; throws once core.start has begun
+  readonly addWayIn: (way: WayIn) => void;
+  // for sign-in, which turns a token into a browser session
+  readonly tokens: {
+    readonly findBySecret: (secret: string) => Principal | null; // from memory
+    readonly findByID: (id: string) => Principal | null;
+    readonly readLive: (trx: Trx, id: string) => Promise<Principal | Refused>;
+  };
   // for the feature that owns another kind of credential, after it removed one
   readonly endCredential: (id: string) => void;
   // never awaited and never fails the call
@@ -111,7 +140,6 @@ export interface AccessNeeds {
   readonly transact: Core['transact'];
   readonly openTables: OpenTables;
   readonly issuer: string; // this host, from host-identity
-  readonly waysIn: readonly WayIn[];
   readonly nowMs: () => number;
   // three functions of secrets-and-grants, joined in the feature list
   readonly readSecretRef: (trx: Trx, name: string) => Promise<SecretRef | null>;
@@ -144,7 +172,7 @@ that its callers still have.
 - `decide(principal, need, nowMs)` is pure. It reads no table and no clock, and every method above
   ends in it.
 - The decision covers a host, an imp, a new imp, an image and a grant of a secret. A move's ticket
-  has rules of its own, which `features/moves` keeps.
+  has rules of its own, which [`features/moves`](../features/moves.md) keeps.
 - The project, labels, owner and name are judged as they are in the write's transaction. An imp that
   was relabelled during the wait passes when the caller may touch it now, and is refused when not.
 - With `change`, the same single grant must reach the imp before and after, so nobody moves an imp
@@ -166,6 +194,8 @@ that its callers still have.
 - A tailnet rule and a line of `authorized_keys` are settings of the host, not credentials that impd
   stores. A change to one serves the next caller.
 - A failed lookup of a tailnet address gives no identity.
+- A way in is asked only for a request on a listener that it names. The public listener takes the
+  tokens of OAuth clients and no other credential.
 
 ## Ending what a credential opened
 
@@ -251,8 +281,9 @@ commit that stored it.
 
 - A relabelled imp is judged again and not refused. The rights decide, and the caller's work isn't
   lost to a label that doesn't matter. Turned down: compare with the first look.
-- Dashboard sessions, OAuth and service clients belong to `features/sign-in`, which passes them in
-  as ways in. Turned down: this service owning every credential.
+- Dashboard sessions, OAuth and service clients belong to
+  [`features/sign-in`](../features/sign-in.md), which adds them with `addWayIn`. Turned down: this
+  service owning every credential.
 - impd can lose the audit rows of its last moments when it is killed. An operator sees the gap
   beside the log. Waiting for the row would slow every call.
 - A service serves its own procedures, `tokens.*` and `audit.calls` here. Turned down: a feature
@@ -262,7 +293,7 @@ commit that stored it.
 
 1. Move the principal, the decision, the token store and the audit into `services/access`, changing
    nothing.
-2. Open the three tables through `openTables`, and take the other ways in as a parameter.
+2. Open the three tables through `openTables`, and take the other ways in through `addWayIn`.
 3. Build a `Check` in place of the caller and the approved placement, one procedure at a time.
 4. Delete the placement comparison when no caller is left.
 
@@ -272,6 +303,7 @@ commit that stored it.
 - [ ] `it judges an imp by the project it has after the wait`
 - [ ] `it answers an imp out of sight with the words for a missing one`
 - [ ] `it asks no other way in after a bad bearer`
+- [ ] `it takes no token of this host on the public listener`
 - [ ] `it ends a connection that opens after its token went`
 - [ ] `it takes a lost secret from an imp that a move has claimed`
 - [ ] `it finds an access rule for every procedure of the contract`

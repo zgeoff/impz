@@ -4,9 +4,10 @@ A host has one ID and one signing key for life, and a list of other hosts whose 
 pinned. This service keeps the three. It decides nothing about an imp, and trusts no host for its
 address.
 
-The ID has four users: [access](./access.md) and `features/sign-in` name it as the issuer of each
-caller, `features/tailnet-names` marks its entries with it, and `features/moves` sends it. Only
-moves uses the key and the trust list today.
+The ID has four users: [access](./access.md) and [`features/sign-in`](../features/sign-in.md) name
+it as the issuer of each caller, [`features/tailnet-names`](../features/tailnet-names.md) marks its
+entries with it, and [`features/moves`](../features/moves.md) sends it. Only moves uses the key and
+the trust list today.
 
 ## Signing a call, and checking one
 

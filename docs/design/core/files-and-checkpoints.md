@@ -35,10 +35,12 @@ const saved = await imps.withImp({ id, by }, (held) =>
 
 1. Check that the disk keeps its reserve, and for memory hold room for all that the guest may write.
    Refuse with `DISK_FULL` while the guest is still untouched.
-2. For `synced`, wake a sleeping imp: its memory holds writes that its disk lacks.
+2. For `synced`, wake a sleeping imp: its memory holds writes that its disk lacks. The capture is on
+   record before the wake, so its caller has an operation to watch from the start.
 3. Freeze the guest's file system, clone the disk to a stage, and thaw the guest, also when the
    freeze or the clone failed. With `hasMemory`, pause the VM in place of the freeze, and write
-   both.
+   both. With `'for-another-imp'` the capture is refused before the pause when no other imp could
+   wake with the memory.
 4. Commit the stage: the files, their row and the caller's hold appear together.
 
 The caller may then read the copy for hours, without holding the imp. Files are flushed to disk
@@ -90,6 +92,9 @@ export interface NewFiles {
 }
 ```
 
+- `to.systemDrive` is where to write the drive that the memory's notes name. It is `null` when the
+  files bring no memory, and when this host has the drive. `openFiles` gives the path to read it
+  from. The core proves its digest, so memory from a host of another release still wakes here.
 - `to.receive` takes a whole disk as a stream from another host: see
   [sending files](#sending-files-to-another-host). It is `null` where the disk driver has no such
   form.
@@ -99,13 +104,14 @@ export interface NewFiles {
   the row `ready`, in that order. A refusal from `also` therefore moves nothing.
 - The files move by rename while impd's one database writer is held, and no bytes are copied.
 - When `digest` is given and the bytes differ, the answer is `FILES_DIFFER` and the stage goes.
-- When `id` names ready files with the same digest, the core adds the hold and writes nothing. When
-  a second call brings the same ID at the same time, it waits for the first and then does the same.
+- When `id` names ready files, the core adds the hold and writes nothing. A `digest` that differs
+  from theirs is refused. When a second call brings the same ID at the same time, it waits for the
+  first and then does the same.
 - When `growRoom` finds no more room, it throws, the stage goes, and the answer is `DISK_FULL`.
 - Reserve the larger of 5 GiB and 5% of the disk, unless the operator sets the reserve. A request
   for 0 bytes checks only that the reserve is whole.
-- Room is a count in memory, so a caller that resumes after a restart asks again. `readRoom` gives
-  the free, total and reserved bytes. `readDiskUse` gives the last background measurement of each
+- Room is a count in memory, so a caller that resumes after a restart asks again. `readDiskUse`
+  gives the free, total and reserved bytes as they are, and the last background measurement of each
   imp's disk, for lists.
 
 ## Sending files to another host
@@ -147,8 +153,9 @@ await to.receive?.(body, maxBytes);
   which the disk's parent is unheld. ZFS says that a clone needs its parent. XFS never does.
 - While files are open through `openFiles`, the core keeps them, also after their last hold is
   dropped.
-- A checkpoint is held by the checkpoints feature (`features/checkpoints`), and never by the imp. A
-  pin is a second hold with a key of its own, so it stays when the imp and its checkpoints go.
+- A checkpoint is held by the checkpoints feature
+  ([`features/checkpoints`](../features/checkpoints.md)), and never by the imp. A pin is a second
+  hold with a key of its own, so it stays when the imp and its checkpoints go.
 
 **A hold whose owner died.** A holder is a feature's name and a key. The key names the row that is
 the reason, such as a ticket or a pin. At each start, a feature reads the holds that carry its name
@@ -183,11 +190,12 @@ be mistaken for a leftover.
 ## Digests come later
 
 A capture gives an ID at once. A background job reads the files and stores the digest, one set of
-files at a time, at the lowest priority, base before child. It needs no turn, since ready files
-never change. `sealFiles` puts the ones it is asked for first, and works before start-up has ended.
-After three failures it answers with the error, while the job goes on trying, 10 s to 10 min apart.
-A digest covers the bytes, the notes and the digest of the base. It leaves out IDs and times, so
-equal files have equal digests on every host.
+files at a time, at the lowest priority, base before child. It starts on files an hour after they
+were made, so a disk that is gone by then costs no read. It needs no turn, since ready files never
+change. `sealFiles` puts the ones it is asked for first, and works before start-up has ended. After
+three failures it answers with the error, while the job goes on trying, 10 s to 10 min apart. A
+digest covers the bytes, the notes and the digest of the base. It leaves out IDs and times, so equal
+files have equal digests on every host.
 
 ## The notes that go with memory
 
@@ -209,9 +217,25 @@ interface MemoryNotesV1 {
   a field that it can't read, before it writes a byte. `readColdReasons` gives the same as a reason,
   so a target can refuse before anything is handed over.
 - The core compares `host` with this host's facts at each wake. A fact that the notes never had
-  counts as equal, apart from the system drive, which must be there.
+  counts as equal. The system drive must be here, or come with the files.
 - `SavedFiles.origin` says which imp wrote the memory. When another imp wakes with it, the guest
   gets a new identity before its network opens.
+
+## Whose identity a disk holds
+
+A guest has a machine ID and SSH host keys on its disk. A disk that goes back into an imp must not
+bring those of another one.
+
+```ts
+// the core, when a restore is stored
+const needsNewIdentity = saved.wasPending || saved.origin !== impID;
+```
+
+- `origin` is the imp whose disk it was. A fetch and a restored backup keep the origin of the files.
+- `wasPending` is written at the capture: the imp was new, and its guest had not yet had an identity
+  of its own.
+- The commit of the swap writes the answer on the imp, and the next boot clears it. So a guest that
+  is rolled back to its own checkpoint keeps its keys, and nobody is asked.
 
 ## When something arrives in the middle
 
@@ -232,16 +256,16 @@ is dropped, the files stay for the fork. When the fork is removed too, the next 
 
 ## What stays as it is, and what changes
 
-| Behaviour                                                                           | Here                             | Test                                                                                                                |
-| ----------------------------------------------------------------------------------- | -------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| Files with a name or a holder stay; a parent stays while its child does             | kept                             | `it keeps an artifact that a holder names`, `it keeps the files and the row of a parent while its child row exists` |
-| A cut capture is undone, and a cut commit is finished                               | kept                             | `it undoes a capture that a restart cut, dropping the staged files and the parent hold`                             |
-| Files that no row names are only reported                                           | kept                             | `it keeps every orphan of a lost database through start, the hourly pass and impz system gc`                        |
-| A dry run removes nothing, and a caller's right is checked before the first removal | kept, in `features/host-upkeep`  | `it refuses an XFS collection whose credential went while it waited on the gate, and removes nothing`               |
-| Clean-up waits for all storage work, and refuses when a backup runs                 | dropped: holds protect the work  | the builder replaces the tests of the storage gate                                                                  |
-| Tags with a scope, beside holders                                                   | one kind of hold, with a label   | the builder writes one for `LABEL_TAKEN`                                                                            |
-| Checkpoints cross to another host as disk deltas                                    | kept, over a clone of the `base` | the delta tests of the move suites                                                                                  |
-| ZFS hosts exchange a `zfs send`                                                     | kept, as `Files.streams`         | the ZFS tests of the move suites                                                                                    |
+| Behaviour                                                                           | Here                                                          | Test                                                                                                                |
+| ----------------------------------------------------------------------------------- | ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| Files with a name or a holder stay; a parent stays while its child does             | kept                                                          | `it keeps an artifact that a holder names`, `it keeps the files and the row of a parent while its child row exists` |
+| A cut capture is undone, and a cut commit is finished                               | kept                                                          | `it undoes a capture that a restart cut, dropping the staged files and the parent hold`                             |
+| Files that no row names are only reported                                           | kept                                                          | `it keeps every orphan of a lost database through start, the hourly pass and impz system gc`                        |
+| A dry run removes nothing, and a caller's right is checked before the first removal | kept, in [`features/host-upkeep`](../features/host-upkeep.md) | `it refuses an XFS collection whose credential went while it waited on the gate, and removes nothing`               |
+| Clean-up waits for all storage work, and refuses when a backup runs                 | dropped: holds protect the work                               | the builder replaces the tests of the storage gate                                                                  |
+| Tags with a scope, beside holders                                                   | one kind of hold, with a label                                | the builder writes one for `LABEL_TAKEN`                                                                            |
+| Checkpoints cross to another host as disk deltas                                    | kept, over a clone of the `base`                              | the delta tests of the move suites                                                                                  |
+| ZFS hosts exchange a `zfs send`                                                     | kept, as `Files.streams`                                      | the ZFS tests of the move suites                                                                                    |
 
 ## Designer's calls and assumptions
 
@@ -272,6 +296,9 @@ is dropped, the files stay for the fork. When the fork is removed too, the next 
 - [ ] `it keeps the files of work that starts while a sweep lists the storage`
 - [ ] `it sends a disk between two ZFS hosts as one stream, and between other hosts as blocks`
 - [ ] `it uploads a backup for an hour while clean-up runs, and loses nothing`, with a test clock
+- [ ] `it makes an identity for a guest that is restored from another imp's disk`, and
+      `it keeps the identity of a guest that is rolled back`
+- [ ] `it takes a system drive that it lacks, and refuses one with other bytes`
 - [ ] `it refuses memory notes of a version it does not know, and writes nothing`
 - [ ] `it drops the holds of a dead owner at start, and keeps one whose row is there`
 - [ ] No code outside the core removes a saved file, and the import check says so.

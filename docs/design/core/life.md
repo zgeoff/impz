@@ -1,9 +1,8 @@
 # How each change of an imp's life finishes after a crash
 
-A create, a wake and a sleep are stored work, and go on after a restart. A checkpoint restore, a
-stop, a removal and a disk growth are not, so a kill can leave an imp half changed, with a row that
-doesn't match its disk. In this design each change of an imp's life is one stored operation, and the
-core alone starts it. After a kill it finishes, undoes itself, or stays open and says why.
+Each change of an imp's life is one stored operation, and the core alone starts it: a create, a wake
+and a sleep, as well as a checkpoint restore, a stop, a removal and a disk growth. After a kill it
+finishes, undoes itself, or stays open and says why.
 
 It starts with what the library of stored work, `libs/durable`, must learn.
 
@@ -84,8 +83,8 @@ no fact.
 
 - The core takes the imp's turn for the work, and gives it back when the work ends or is parked.
 - A kind's list of steps never changes once it has shipped. A new list is a new kind, and impd still
-  finishes the old one for one release. So `imp.create` and `vm.fork-memory` stay known for one
-  release, and nothing starts them.
+  finishes the old one until the [last step of the route](../route.md#18-clear-out). So `imp.create`
+  and `vm.fork-memory` stay known until then, and nothing starts them.
 - A wake has no final step. Its undo is to stop the VM, which is right at any point. The commit that
   starts `resume` spends the saved memory, because the guest may write to its disk from then on.
 - Capturing files for a checkpoint or a fork is stored work too, and changes no state of the imp.
@@ -112,7 +111,7 @@ somebody holds them.
 ## A restore, killed anywhere
 
 ```ts
-const imp = await held.restore(filesID, { how: 'forced' });
+const imp = await held.restore(filesID);
 // => the imp, running if it ran or slept; in state "error" when the boot after the swap failed
 ```
 
@@ -126,8 +125,10 @@ export const RESTORE_STEPS = [
 ```
 
 The stage is named for the work, and [the disk driver](./drivers.md) keeps the stages of open work
-when it starts. One commit after the swap writes the new size, the files that the disk needs, and
-that the old memory is gone.
+when it starts. One commit after the swap writes the new size, the files that the disk needs,
+whether the next boot
+[makes a new identity](./files-and-checkpoints.md#whose-identity-a-disk-holds), and that the old
+memory is gone.
 
 | impd is killed                             | The next start finds                       | Then the restore                              |
 | ------------------------------------------ | ------------------------------------------ | --------------------------------------------- |
@@ -162,17 +163,21 @@ feature after another, in the order of the feature list.
 | `beforeStop`     | before the work is stored                      | asked again when its rows have not committed                                              | see below                                              |
 | `afterSlotFreed` | after the network device is gone               | asked again                                                                               | the slot stays taken, and the hook is asked every 30 s |
 
-| `StopHow`                  | An open use | `beforeStop` refuses | `beforeStop` is silent    |
-| -------------------------- | ----------- | -------------------- | ------------------------- |
-| `ifUnused`                 | refuses     | refuses              | refuses                   |
-| `asked`                    | no effect   | refuses              | refuses                   |
-| `forced`, and a `shutdown` | no effect   | goes on              | goes on, without its rows |
+| `StopNotice.how`      | An open use | `beforeStop` refuses | `beforeStop` is silent    |
+| --------------------- | ----------- | -------------------- | ------------------------- |
+| `ifUnused`            | refuses     | refuses              | refuses                   |
+| `asked`               | no effect   | refuses              | refuses                   |
+| `forced`              | no effect   | goes on              | goes on, without its rows |
+| `restart`, `shutdown` | no effect   | goes on              | goes on, without its rows |
 
 - Rows from `beforeStop` commit with the new state, and can't refuse it. When they throw, they alone
   are lost, and the log says so.
 - After a kill the guest may be gone. The hook then gets `guest: null`, and a refusal changes
   nothing.
-- A cold restart asks with `forced`. A removal asks with `to: 'gone'`.
+- A `restart` is the stop of a checkpoint restore and of a cold restart: the imp boots again at
+  once. What holds for as long as an imp is awake goes on, so a lease survives both. After a
+  `forced` stop it ends.
+- A removal asks with `to: 'gone'`.
 
 ## Parked work
 
@@ -204,15 +209,16 @@ next caller. At a start, the recovery gives the turn back itself.
 
 ## What stays and what changes
 
-| Behaviour                                                   |                                         | Held by the test                                                                                                |
-| ----------------------------------------------------------- | --------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| A failed copy leaves the guest running                      | kept                                    | `checkpoint-service.test.ts`: "it leaves a running imp running on its own disk when a restore’s clone fails"    |
-| A failed swap leaves the imp stopped                        | changed: it boots again on its old disk | replaces "it leaves the imp stopped on its old disk when a restore’s swap fails after the kill"                 |
-| A sleeping imp keeps its memory while a fresh boot is tried | kept                                    | `make-wake-imp-vm.test.ts`: "it keeps the imp asleep while a fresh guest boots after a load that never resumed" |
-| A guest that resumed never wakes from that memory again     | kept                                    | `make-sleep-imp-vm.test.ts`: "it never wakes from memory that a guest resumed from, and retention removes it"   |
-| Work of an unknown kind ends as failed                      | changed: it is parked                   | new                                                                                                             |
-| Leases end after a forced stop, in a write of their own     | changed: in the stop's commit           | new                                                                                                             |
-| A removal ignores leases                                    | kept                                    | new                                                                                                             |
+| Behaviour                                                    |                                         | Held by the test                                                                                                |
+| ------------------------------------------------------------ | --------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| A failed copy leaves the guest running                       | kept                                    | `checkpoint-service.test.ts`: "it leaves a running imp running on its own disk when a restore’s clone fails"    |
+| A failed swap leaves the imp stopped                         | changed: it boots again on its old disk | replaces "it leaves the imp stopped on its old disk when a restore’s swap fails after the kill"                 |
+| A sleeping imp keeps its memory while a fresh boot is tried  | kept                                    | `make-wake-imp-vm.test.ts`: "it keeps the imp asleep while a fresh guest boots after a load that never resumed" |
+| A guest that resumed never wakes from that memory again      | kept                                    | `make-sleep-imp-vm.test.ts`: "it never wakes from memory that a guest resumed from, and retention removes it"   |
+| Work of an unknown kind ends as failed                       | changed: it is parked                   | new                                                                                                             |
+| Leases end after a forced stop, in a write of their own      | changed: in the stop's commit           | new                                                                                                             |
+| Leases survive a checkpoint restore and a watchdog's restart | kept, by `restart`                      | new                                                                                                             |
+| A removal ignores leases                                     | kept                                    | new                                                                                                             |
 
 ## What holds each rule
 
@@ -245,18 +251,12 @@ wording, and how the drivers are passed to the steps.
 - A driver that never answers holds its imp's turn. Calls on that imp wait, and the log names the
   step after a minute. A restart of impd ends the wait.
 
-## Open questions
-
-- The owner settles whether a checkpoint restore stops an imp that somebody keeps awake with a
-  lease. With `asked` a lease refuses it, as it refuses a stop. "Asked, unless forced" is the pick.
-  Until then the API passes `forced`, and nothing changes.
-
 ## Build it
 
 1. Teach `libs/durable` the seven rules, with no kind that uses them. Every kind of today passes its
    tests unchanged, but for the unknown kind.
 2. Store the restore as `imp.restore`, with stages named for their work in both disk drivers. Keep
-   the rule for the old stage name for one release.
+   the rule for the old stage name until the [last step of the route](../route.md#18-clear-out).
 3. Store the stop, the growth and the removal.
 4. Move the create to `imp.new`, for every way that an imp is made.
 5. Bring the row writes of a boot, a wake and a sleep to the one writer.
@@ -275,7 +275,8 @@ wording, and how the drivers are passed to the steps.
       restore" passes with both disk drivers, with one kill and with two.
 - [ ] The same test passes with a cancel at each point, and with a boot that fails.
 - [ ] "it finishes a removal that was cut" passes for a kill at each step.
-- [ ] "it ends the leases in the commit of a forced stop" passes.
+- [ ] "it ends the leases in the commit of a forced stop" passes, and "it keeps the leases of an imp
+      that restarts" does.
 - [ ] "it stops an imp whose hook never answers" passes for `forced`, and is refused for `asked`.
 - [ ] "it finishes a create that the release before stored" passes.
 - [ ] On a host with real Firecracker, the median wake adds at most 5 ms for each added commit.

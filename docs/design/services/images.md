@@ -54,18 +54,21 @@ export interface Images {
     write: (to: string) => Promise<void>,
   ) => Promise<Image | Refused>;
   readonly withHelper: WithHelper;
+  // Every rule that publishImage has for the name and the caller, ahead of long work.
+  readonly checkImage: (image: Pick<NewImage, 'kind' | 'name' | 'by'>) => Promise<Refused | null>;
 }
 ```
 
-| Who uses it                          | For what                                             |
-| ------------------------------------ | ---------------------------------------------------- |
-| `features/imps-api`                  | `findImage` for a create                             |
-| `features/moves`, `features/backups` | `useImage` and `importImage` for an imp that arrives |
-| `features/image-builds`              | `withHelper`, `newHold`, `publishImage`              |
-| `features/templates`                 | `newHold` for the capture, `publishImage`            |
+| Who uses it                                                                            | For what                                             |
+| -------------------------------------------------------------------------------------- | ---------------------------------------------------- |
+| [`features/imps-api`](../features/imps-api.md)                                         | `findImage` for a create                             |
+| [`features/moves`](../features/moves.md), [`features/backups`](../features/backups.md) | `useImage` and `importImage` for an imp that arrives |
+| [`features/image-builds`](../features/image-builds.md)                                 | `withHelper`, `newHold`, `publishImage`              |
+| [`features/templates`](../features/templates.md)                                       | `newHold` for the capture, `publishImage`            |
 
-A fork (`features/forks`) isn't in the table. It copies files, and needs no image. The service also
-has the API's own procedures: add from a registry, list, remove, alias and pin.
+A fork ([`features/forks`](../features/forks.md)) isn't in the table. It copies files, and needs no
+image. The service also has the API's own procedures: add from a registry, list, remove, alias and
+pin.
 
 ## What keeps an image
 
@@ -119,8 +122,8 @@ const publish = core.transact(async (trx) => {
 ## Helper imps
 
 A pull or a build runs in an imp of its own, never on the host. This service makes that imp, and is
-the only one that can touch it. Adds use it inside the service, and `features/image-builds` use it
-through `withHelper`.
+the only one that can touch it. Adds use it inside the service, and
+[`features/image-builds`](../features/image-builds.md) use it through `withHelper`.
 
 ```ts
 export interface HelperRequest {
@@ -145,7 +148,8 @@ is special about a helper: nobody else can start, open or stop it, and other fea
 imp out. Its policy, `public`, comes from [network policy](./network-policy.md) through the feature
 list.
 
-`withHelper` removes the helper when the work ends, however it ends. When that fails, the work's
+`withHelper` runs the work once Docker answers in the helper, and refuses when it hasn't within a
+minute. It removes the helper when the work ends, however it ends. When that fails, the work's
 result still stands. Every 30 s, a timer takes each imp whose claim `readKey` knows and whose key
 isn't `live`, tries for its turn, and removes it.
 
@@ -184,16 +188,15 @@ doesn't end it.
 
 ## Today's behaviour
 
-| Behaviour                                                            | Here                                               | The test that holds it                                                                                               |
-| -------------------------------------------------------------------- | -------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| Leftover helpers go at start, and never a user's imp                 | kept                                               | `create-builders.test.ts`                                                                                            |
-| A helper takes the memory priority of its image                      | kept, as `chargeAs`                                | `create-image-adds.test.ts`                                                                                          |
-| Moving a name moves its aliases                                      | kept                                               | "#updateImageAlias moving an alias changes later creates and leaves existing imps"                                   |
-| A refused create records no use                                      | kept: `findImage` only reads                       | "#resolveCallerImage reads the image an alias names, and records no use"                                             |
-| An alias is a tag on the files                                       | changed: a row that points at a name               | the alias tests of `image-service.test.ts`                                                                           |
-| Every imp holds its image's files                                    | changed: only when its disk needs them             | "#removeImage keeps the files of an image that an imp holds after its last name goes, until the imp lets go", on ZFS |
-| `imp-builder` is refused as a name for an add, a build or a template | changed: in every call, alias and removal included | the builder writes one                                                                                               |
-| Storage calls image code to write the disk                           | dropped: the maker writes the staged files         | `write-tar-rootfs.test.ts`                                                                                           |
+| Behaviour                                            | Here                                       | The test that holds it                                                                                               |
+| ---------------------------------------------------- | ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------- |
+| Leftover helpers go at start, and never a user's imp | kept                                       | `create-builders.test.ts`                                                                                            |
+| A helper takes the memory priority of its image      | kept, as `chargeAs`                        | `create-image-adds.test.ts`                                                                                          |
+| Moving a name moves its aliases                      | kept                                       | "#updateImageAlias moving an alias changes later creates and leaves existing imps"                                   |
+| A refused create records no use                      | kept: `findImage` only reads               | "#resolveCallerImage reads the image an alias names, and records no use"                                             |
+| An alias is a tag on the files                       | changed: a row that points at a name       | the alias tests of `image-service.test.ts`                                                                           |
+| Every imp holds its image's files                    | changed: only when its disk needs them     | "#removeImage keeps the files of an image that an imp holds after its last name goes, until the imp lets go", on ZFS |
+| Storage calls image code to write the disk           | dropped: the maker writes the staged files | `write-tar-rootfs.test.ts`                                                                                           |
 
 ## When something happens in the middle
 
@@ -226,7 +229,7 @@ An add isn't stored work: a caller whose add was cut adds again.
 
 - "In use" has one meaning, for removal and eviction: an imp's `imageName` names it.
 - Eviction removes files, then measures the disk again. It uses the clean-up and the reading of room
-  that [saved files](../core/files-and-checkpoints.md) owns: `files.sweep` and `files.readRoom`.
+  that [saved files](../core/files-and-checkpoints.md) owns: `files.sweep` and `files.readDiskUse`.
 - The first image is fetched after everything else has started, and impd says it is ready once that
   fetch has ended or failed. [Start and stop](../core/start-and-stop.md) owns the order.
 

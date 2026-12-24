@@ -1,0 +1,382 @@
+# How today's impd becomes this design
+
+impd changes in place, in 18 steps. Each step ships on its own, to hosts with live imps, and leaves
+impd whole: you could stop after any of them and keep what you have. This page settles the rules
+that every step follows, and the steps. The `plan` page says which work runs side by side.
+
+```mermaid
+flowchart LR
+  tests["1 to 2: tests, work that waits"] --> frame["3 to 7: turns, parts, one writer"]
+  frame --> life["8 to 10: stored work, memory"]
+  life --> files["11 to 14: files, claims, one create"]
+  files --> parts["15 to 17: network, moves, folders"]
+  parts --> clear["18: clear out"]
+```
+
+## Rules for every step
+
+### New code beside old code
+
+- Old code may call new code. New code never imports old code. When the core needs an old file, move
+  the file into the core or behind a driver in the same change.
+- One list in the lint config names each old path, the files that still use it and the step that
+  deletes it. A new use fails lint. CI fails when the list grows, and when a step ends with a row of
+  its own still there.
+- Move code first and change what it does after, in separate commits. A move changes no test but its
+  imports.
+- Until step 17, a call of the API waits for its work and answers as it does now, also when the work
+  behind it is stored.
+
+### Read first, write later
+
+A release that writes a new form of anything ships after one that can read that form or leave it
+alone. This holds for stored work, names on disk, copies of an imp and calls between hosts.
+
+- A reader of an old form goes in a release of its own, and only in step 18. That release looks for
+  the old form before it migrates anything. When it finds some, it refuses to start, and names the
+  release to install first. So a host may skip releases.
+- The readers of older backups never go: a backup may be the last copy.
+
+### Stored state
+
+- Run each migration in a transaction. One that can't must be safe to run twice.
+- Ship a migration in a release with nothing else that changes behaviour, since going back from it
+  costs the most.
+- A migration that meets a row it can't map stops the start and names the row. It never guesses.
+
+### An upgrade, and the way back
+
+An upgrade puts running imps to sleep, copies the database and replaces the container. A VM never
+runs on under another release.
+
+| Before the upgrade the imp is  | After it                                                                        |
+| ------------------------------ | ------------------------------------------------------------------------------- |
+| running                        | asleep with its memory, and wakes at the next request                           |
+| running, when its sleep failed | the script stops and nothing was changed                                        |
+| running, when the host was cut | stopped, with the cause, and boots cold                                         |
+| sleeping                       | asleep; it boots cold only when Firecracker, the kernel or the CPU rule says so |
+| stopped                        | stopped                                                                         |
+| in the middle of stored work   | the new release finishes the work, or [parks it](./core/life.md#parked-work)    |
+| in the middle of a move        | the move goes on, under the rules it began with                                 |
+
+Checkpoints, images and session logs stay where they are. There are three ways back:
+
+- **Image:** put the old image back. The database is unchanged. Open work of a kind that the old
+  release doesn't know is parked there, from step 2 on, and goes on when the new release returns.
+- **Copy:** the database has moved on, and an older impd refuses it. Put the old image and the
+  [copy of the database](./features/host-upkeep.md#moving-a-host-to-another-release) back. Every row
+  written since is lost. Disks are not: an imp made since is a disk that no row names, and
+  [clean-up](./core/files-and-checkpoints.md#what-removes-files) keeps it.
+- **None:** what left the host. An imp that moved away after the copy was made is in the copy as if
+  it were still here. So make no move on a host until you have decided to keep its release.
+
+After a copy is put back, the start compares the size of each disk with its row and writes the real
+one.
+
+### Releases and hosts
+
+1. Ship each step as one or more pre-releases. Never put the migrations of two steps in one.
+2. Install it on one host that has a running, a sleeping and a stopped imp, with checkpoints. Keep
+   it there until that host has slept and woken imps, restored a checkpoint, ended a backup run and
+   restarted.
+3. Move an imp there and back, once you have decided to keep the release.
+4. Install it on the other hosts, one at a time.
+
+Hosts on two releases still move imps between them, or refuse before the imp stops:
+
+| Source and target                      | Up to step 15                               | From step 16                            |
+| -------------------------------------- | ------------------------------------------- | --------------------------------------- |
+| both on one release                    | as now                                      | the new way                             |
+| older to newer                         | as now: the header and its forms are frozen | as now, until step 18                   |
+| newer to older                         | as now                                      | refused, with "upgrade that host first" |
+| a sleeping imp whose facts don't match | refused with the reason; `--stop` moves it  | the same                                |
+
+### The tests that each step passes
+
+- The upgrade test of step 1, from the release before, with open work and an open move.
+- The way back that the step promises, run and not read.
+- For steps 3, 7, 10, 13 and 15, the wake comparison on real Firecracker: old build and new build,
+  wake about.
+- The step's own proof, below, and the "Done when" lines that its page gives it.
+
+## The steps
+
+"Needs" leaves out what another needed step already needs.
+
+| Step                                         | Needs         | Stored state                        | Way back |
+| -------------------------------------------- | ------------- | ----------------------------------- | -------- |
+| 1. Tests that judge the rest                 | none          | none                                | image    |
+| 2. Stored work that can wait                 | 1             | none                                | image    |
+| 3. Turns and uses                            | 1             | none                                | image    |
+| 4. The list of parts, with leases            | 3             | none                                | image    |
+| 5. Reads that change nothing                 | 4             | none                                | image    |
+| 6. One definition of an imp                  | 4             | none                                | image    |
+| 7. One writer of an imp's state              | 3             | none                                | image    |
+| 8. Checkpoint restore as stored work         | 2, 4, 7       | a new kind of work                  | image    |
+| 9. Stops, growth and removals as stored work | 8             | new kinds of work                   | image    |
+| 10. Host memory in the core                  | 9             | none                                | image    |
+| 11. Saved files and holds                    | 9             | tags become holds                   | copy     |
+| 12. Claims                                   | 5, 9          | the marks on imps become claims     | copy     |
+| 13. One create                               | 6, 11, 12     | a new kind of work, a new backup    | image    |
+| 14. Memory forks                             | 13            | a new kind of capture               | image    |
+| 15. Access, grants and the network           | 13            | columns become tables               | copy     |
+| 16. Moves                                    | 15            | tickets gain a phase                | copy     |
+| 17. The other folders, and the API           | 5, 10, 14, 15 | columns become tables, one per part | copy     |
+| 18. Clear out                                | 16, 17        | old columns and tables go           | copy     |
+
+### 1. Tests that judge the rest
+
+- **Builds:** the fake guest, held to one contract with the real agent. A test that starts the last
+  release on a data folder, leaves imps, checkpoints, open work and an open move there, and starts
+  this build on it. The same test puts the old image and the copy back. A wake comparison of two
+  builds.
+- **Deletes:** the stand-ins for the agent that tests write by hand.
+- **You notice:** nothing.
+- **Proof:** each test fails on a planted fault: a dropped checkpoint row, a renamed step, a slower
+  wake.
+
+### 2. Stored work that can wait
+
+- **Builds:** the [seven rules](./core/life.md#what-stored-work-gains) in `libs/durable`, used by no
+  kind yet. impd parks work that it doesn't know, and today's lock refuses all but a removal on its
+  imp. Both disk drivers leave a stage alone at start when its name holds the ID of open work.
+- **Deletes:** the end of unknown work as failed.
+- **You notice:** `parked` in the health answer and on an operation.
+- **Proof:** "it parks work of a kind it does not know, and starts everything else", with a stage of
+  that work on XFS and on ZFS that is there after the start.
+- **Install it on every host before step 8.** An older release would destroy the stage of a restore
+  that was cut, and on ZFS that can be the only disk in reach.
+
+### 3. Turns and uses
+
+- **Builds:** [`withImp`, `tryWithImp` and `openGuest`](./core/holding-an-imp.md) over today's lock
+  and counts, with today's check of the caller behind `Check`. The guard against a second imp logs
+  in one release and throws in the next. The disk fork and the memory fork are its only exemptions.
+- **Deletes:** `imp-lock.ts`, `lock-free-sleep.ts`, and the copies of the "running and free" test.
+- **You notice:** nothing.
+- **Proof:** one host runs the logging release for the time of a trial, and logs no nested wait
+  outside the exemptions.
+
+### 4. The list of parts, with leases
+
+- **Builds:**
+  [`transact`, `openTables`, the list, its checks and the import zones](./core/features-and-wiring.md).
+  `writeImp`, which refuses what the move mark refuses now. The hook `beforeStop`, at the one place
+  where leases are read today. Three places in the start for parts. Leases in a folder of their own.
+- **Trial:** network policy, public exposure and the two commits of a move, written with the proof
+  on the fake guest and then thrown away.
+- **Deletes:** the leases in the imp service, and `register-lease-drains.ts` as far as it serves
+  them.
+- **You notice:** nothing.
+- **Proof:** the trial needs no way round the proof. Three agents each change leases and stay in the
+  folder.
+
+### 5. Reads that change nothing
+
+- **Builds:** [`repairImp`](./core/holding-an-imp.md) and the
+  [guest activity service](./services/guest-activity.md).
+- **Deletes:** the repair inside `findImp` and `listImps`, and the side effects of the idle check.
+- **You notice:** a list shows a VM that died up to one pass of the repair later.
+- **Proof:** a list of 100 imps writes no row.
+
+### 6. One definition of an imp
+
+- **Builds:** [the definition, its rules for each copy](./core/the-imp.md), `exportImp` and
+  `parseCopy`. `parseCopy` reads the move header, the backup manifest and the new copy. The names
+  and forms of the parts are fixed here, over today's tables. Senders still write the old forms.
+- **Deletes:** the five lists of fields that are written by hand.
+- **You notice:** a fork keeps its main port and says what it left behind.
+- **Proof:** an imp whose every field differs from its default goes through each copy. A stored
+  header and manifest of each release since 9.0.0 are read.
+
+### 7. One writer of an imp's state
+
+- **Builds:** [`decideImpChange`](./core/the-imp.md#the-status-of-an-imp). The VM layer and the
+  checkpoint code hand it facts, in the commit in which they write a state now.
+- **Deletes:** the writes of a state in the VM layer and in `imp-ops`, and `require-transition.ts`.
+- **You notice:** nothing.
+- **Proof:** a search finds one file that updates the state. A late fact about an old VM changes
+  nothing.
+
+### 8. Checkpoint restore as stored work
+
+- **Builds:** [`imp.restore`](./core/life.md#a-restore-killed-anywhere). Stages carry the name of
+  their work. The start still finishes a stage with the old name by the old rule.
+- **Deletes:** `restoreImpDisk`, its halt callback and the restore branch of
+  `checkpoint-service.ts`.
+- **You notice:** a restore that was cut goes on. One whose swap failed leaves the imp running on
+  its old disk. The operation can be followed.
+- **Proof:** the kill test at each stored write and driver call, on real XFS and on real ZFS, with a
+  cancel at each point and a boot that fails.
+- **Way back:** to step 2 or later. To go further back, let each open restore end first.
+
+### 9. Stops, growth and removals as stored work
+
+- **Builds:** `imp.stop`, `imp.grow` and `imp.remove`. A forced stop ends leases in its own commit.
+  The start compares each disk with its row.
+- **Deletes:** the halt, resize and destroy paths of the imp service.
+- **You notice:** a removal that was cut goes on by itself.
+- **Proof:** the kill test for each kind.
+
+### 10. Host memory in the core
+
+- **Builds:** [the governor behind `MemoryNeeds`](./core/host-memory.md), charged by VM from the one
+  writer of step 7.
+- **Deletes:** the releases of a reservation in the imp service, `RamAdmission` as a public type,
+  and the wake's callbacks into the imp service.
+- **You notice:** a start that finds no room in 60 seconds says so.
+- **Proof:** "it lets two boots make room by sleeping each other's imps". After a day on a host, the
+  charges equal the VMs that run.
+
+### 11. Saved files and holds
+
+- **Builds:** [`Files`](./core/files-and-checkpoints.md) over the artifact store, `held.capture` and
+  `openHolds`. Images, checkpoints, templates, backups and moves take holds one at a time.
+- **Migrates:** each tag to a hold with a label. IDs, paths and digests stay, so no file moves.
+- **Deletes:** `create-consistent-disk.ts`, the backup's own freeze, and the storage gate with its
+  last user.
+- **You notice:** clean-up no longer waits for a backup.
+- **Proof:** the files that clean-up would remove are the same before and after the migration, on a
+  copy of a real host's database. In the first release, automatic clean-up logs what it would remove
+  and removes nothing.
+
+### 12. Claims
+
+- **Builds:** [claims](./core/holding-an-imp.md), hidden imps, and `recover` in the start. Policy,
+  exposure and grants write with the proof, still to their old columns.
+- **Migrates:** the move mark, the open ticket and the open `move-start` to one claim with the
+  ticket's ID. A staged imp to a hidden claim. The builder kind to a claim of images. The marks stay
+  in their old columns, unread, until step 18.
+- **Keeps:** the steps of `move-start` and `move-receive`, by name and in order. What they do
+  changes from a mark to a claim.
+- **Deletes:** `move-transitions.ts`, `isMove`, `destroyStagedImp`, `is-staged-for.ts`, and each
+  check of the mark or the kind outside its owner.
+- **You notice:** nothing.
+- **Proof:** the upgrade test from each phase of a move, on either host, ends with one usable imp.
+
+### 13. One create
+
+- **Builds:** [`imp.new` and `createImp`](./core/the-imp.md). The API comes first, then disk forks
+  as capture and create, templates, builders, restored backups and staged moves, one at a time.
+  Backups write the new copy.
+- **Deletes:** the second create in `imp-commands.ts`, `create-restored-imp.ts`,
+  `remove-cut-off-restore.ts`, `updateImpCommitted`, both replays of checkpoints, and the disk
+  fork's exemption.
+- **You notice:** a cut fork leaves no half-made imp. A release from before step 6 can't restore a
+  backup that this one made.
+- **Proof:** a search finds one insert into `imps`. "It finishes a create that the release before
+  stored."
+
+### 14. Memory forks
+
+- **Builds:** a capture with memory, and a create from it.
+- **Keeps:** the kind `vm.fork-memory` and its column `memory_fork_pending`, until step 18. A fork
+  that the release before began still needs both.
+- **Deletes:** `make-memory-fork.ts`, `create-memory-forked-imp.ts` and the last exemption, but for
+  what an open fork of the old kind runs.
+- **You notice:** a memory fork takes one more clone, and its files show in the disk use.
+- **Proof:** the memory fork suite on real Firecracker, with its time beside the old one's.
+
+### 15. Access, grants and the network at a start
+
+- **Builds:** the services [access](./services/access.md),
+  [secrets and grants](./services/secrets-and-grants.md),
+  [network policy](./services/network-policy.md) and [host identity](./services/host-identity.md),
+  the [credential broker](./features/credential-broker.md), and the hooks `beforeStart`,
+  `afterStart` and `afterSlotFreed` that they need.
+- **Migrates:** the policy columns, `trust_pending` and the grants, to the tables of their parts.
+  The firewall's rules are compared with the ones in force before the first imp starts.
+- **Deletes:** the egress and exec fields of `ImpContext`, and the holders in `create-impd.ts` that
+  serve them.
+- **You notice:** a policy change says which connections are still open.
+- **Proof:** for each imp on a copy of a real host's database, the rules before and after are equal.
+  The egress and isolation suites pass.
+
+### 16. Moves
+
+It ships as two releases. The first answers `check` and takes the new copy. The second sends it, and
+only to a host that answers `check`.
+
+- **Builds:** [phases, the loop and the second export](./features/moves.md).
+- **Migrates:** tickets gain a phase. An open `move-start` or `move-receive` ends by its own rules.
+  Only an offer from an older host still begins a `move-receive`.
+- **Deletes:** the start of a `move-start`, the history, and the read records.
+- **You notice:** a move to a full host is refused while the imp still runs. A send answers with its
+  ticket.
+- **Proof:** each kill point on either host, once and twice, between two real hosts. Each pair in
+  the table of [releases and hosts](#releases-and-hosts).
+
+### 17. The other folders, and the API
+
+- **Builds:** each part that is left, one at a time, with its page. Then the
+  [answers with an operation](./core/public-api.md#which-calls-answer-when), one group of calls at a
+  time, with every client in the same change.
+- **Migrates:** each part's columns to its own table.
+- **Deletes:** `create-impd-imps.ts`, `create-impd-services.ts`, `create-impd-moves.ts` and the
+  table of tickers.
+- **You notice:** calls answer with an operation. The CLI waits for the end, as it does now, because
+  the upgrade script of one release runs the CLI of another and needs `sleep` to mean asleep.
+- **Proof:** the upgrade script of this release against the one before, and the other way round.
+
+### 18. Clear out
+
+It ships as two releases. The first finds old forms and reports them. The second refuses to start on
+one, as [read first, write later](#read-first-write-later) says.
+
+- **Deletes:** the kinds `imp.create`, `vm.fork-memory`, `move-start` and `move-receive`, the old
+  stage names, the old header, the unread columns, the old import zones and the list of old paths.
+- **You notice:** a host that skipped a release is told which to install.
+- **Proof:** the list of old paths is gone, and the upgrade test passes from the first of the two.
+
+## The riskiest step
+
+Step 12. The mark that it replaces is what keeps one imp from running on two hosts, or from being
+removed on both. A wrong claim loses an imp, a migration makes the change, and the copy that leads
+back knows nothing of a move that ended since. So:
+
+- The upgrade script refuses to start while a move is open, unless you tell it to go on.
+- The migration handles open moves all the same, since a host may be upgraded without the script.
+- The start after the migration counts claims by owner beside the marks they came from, and stops
+  when the numbers differ.
+
+## When to stop
+
+Ship nothing more, and take it to the owner, when:
+
+- the trial of step 4 needs a way round the proof
+- a step fails its proof twice
+- the median wake is more than 10% slower, or the added commits cost more than 5 ms each
+- the upgrade test, or a real host, shows an imp that no longer matches its record
+- a step needs an old path that an earlier step deleted
+- old and new ways to do one thing have lived together for three steps
+
+The steps shipped so far stay. Steps 4, 9, 13 and 17 are the best places to rest, because no job has
+two ways to do it there but those that the next step names.
+
+## Designer's calls and assumptions
+
+- Stored work learns to wait six steps before a restore needs it. The alternative, both in one
+  release, has no safe way back.
+- Leases come first among the parts, since they are small and use a hook, a table and a turn.
+- Old marks stay unread for some steps. Dropping them at once would save a migration, and would
+  leave nothing to compare the claims with.
+- Assumption: nothing outside impd reads the columns that leave. The builder searches `deploy/` and
+  `scripts/` first.
+
+## Accepted risks
+
+- A host that goes back with its copy loses the rows written since. The operator reads this in the
+  upgrade's own output, and the disks are there to adopt.
+- Between steps 16 and 18, a host that isn't upgraded can send imps and can't receive any. The
+  refusal names the host to upgrade.
+
+## Done when
+
+- [ ] Each step's proof passes, on the fake guest and where it says so on real hosts.
+- [ ] The upgrade test has passed between each release and the next, and back by the way the table
+      names.
+- [ ] A move between a host on each release and one on the next ends well or is refused before the
+      imp stops.
+- [ ] The list of old paths is empty and deleted.
+- [ ] A running, a sleeping and a stopped imp that were there before step 1 are there after step 18,
+      with their checkpoints.

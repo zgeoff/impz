@@ -68,7 +68,7 @@ export interface NetworkPolicy extends Feature {
 
 export interface PolicyNeeds {
   // no withImp, no tryWithImp and no openGuest: see "The queue"
-  readonly imps: Pick<Imps, 'listImps' | 'writeImp' | 'findGuest' | 'readLease' | 'followImps'>;
+  readonly imps: Pick<Imps, 'listImps' | 'writeImp' | 'findLease' | 'followImps'>;
   readonly transact: Core['transact'];
   readonly openTables: OpenTables;
   readonly enforcement: EgressEnforcement; // nftables on Linux, imp-net on macOS
@@ -82,14 +82,14 @@ export interface PolicyNeeds {
 `EgressEnforcement` is the contract in [the macOS network design](../macos/imp-net.md#contracts). On
 Linux its adapter writes an nftables table.
 
-| Who uses it                                     | For what                                          |
-| ----------------------------------------------- | ------------------------------------------------- |
-| `features/imps-api`                             | the policy and networks of a new imp, and changes |
-| `features/credential-broker`                    | `pickTunnelAddress`, `keepsTunnel`, `onNarrowed`  |
-| [images](./images.md), through the feature list | the policy `public` for helper imps               |
-| `features/moves`                                | `readNetworks`, to say what stays behind          |
+| Who uses it                                                      | For what                                          |
+| ---------------------------------------------------------------- | ------------------------------------------------- |
+| [`features/imps-api`](../features/imps-api.md)                   | the policy and networks of a new imp, and changes |
+| [`features/credential-broker`](../features/credential-broker.md) | `pickTunnelAddress`, `keepsTunnel`, `onNarrowed`  |
+| [images](./images.md), through the feature list                  | the policy `public` for helper imps               |
+| [`features/moves`](../features/moves.md)                         | `readNetworks`, to say what stays behind          |
 
-`features/telemetry` owns the byte counters.
+[`features/telemetry`](../features/telemetry.md) owns the byte counters.
 
 ## A change
 
@@ -154,7 +154,7 @@ Otherwise it applies the table first. It refuses when the policy isn't `open` an
 applied. For `public`, it also refuses while the host's own routes can't be read.
 
 - An `open` imp starts without a firewall, and host info says that the firewall is off and why.
-- `imps.readLease` has the guest's addresses when `beforeStart` runs, so they are in the table
+- `imps.findLease` has the guest's addresses when `beforeStart` runs, so they are in the table
   before its device comes up.
 - `afterSlotFreed` takes the lease out of the table, ends its connections, drops its learned
   addresses and waits for DNS queries of the old guest. The slot stays taken until that is done.
@@ -178,12 +178,12 @@ guest's `db` and `db.lab.internal` both give the peer's address, for 5 s.
 Guests in `public`, `box` and `none` get DNS from impd, whichever server they ask. An `open` imp
 does when it is on a network and asks one of the host's servers.
 
-1. `findGuest` maps the source address to an imp. No imp, no answer.
+1. `findLease` maps the source address to an imp. No imp, no answer.
 2. A name on a private network is answered at once, also under `none`.
 3. A host that the broker serves for this imp resolves, and opens no address in the firewall.
 4. In `box`, a name that isn't on the list is refused with a reason that DNS tools show, and never
    goes upstream.
-5. After the upstream has answered, the service asks `findGuest` and the policy again. The address
+5. After the upstream has answered, the service asks `findLease` and the policy again. The address
    may belong to another guest by now.
 6. In `box`, the answer's addresses go into the firewall. Only then does the guest get the reply.
 
@@ -227,7 +227,6 @@ a later copy lacks. A new imp that names a missing network is refused, and doesn
 | A policy change works in any state, and takes no turn   | kept                                                       | `egress-service.test.ts`                                                            |
 | A restrictive imp doesn't start without a firewall      | kept                                                       | "it refuses to boot an imp whose policy is none without nft"                        |
 | A failed flush fails the call, with the policy in force | changed: `stillOpen`, and tried again                      | "it rejects for a failed IPv4 flush only once the IPv6 flush has ended", rewritten  |
-| After a failed first table, only a restart tries again  | changed: the 30 s timer does too                           | the builder writes one                                                              |
 | A change to `public` ends every tunnel                  | changed: a tunnel to an address that `public` allows stays | "it ends every plain tunnel of an imp that becomes public", rewritten               |
 | A failed restore removes the networks it made           | dropped: they roll back with the imp                       | "it removes the networks a failed restore made once they are empty"                 |
 | A join waits for the imp's turn                         | changed: the write refuses a claimed imp instead           | "it refuses a join of an imp a move marked with MOVING"                             |
@@ -276,6 +275,7 @@ a later copy lacks. A new imp that names a missing network is refused, and doesn
 - [ ] "it applies the stored policy when a claim ends"
 - [ ] "it ends old connections after a kill between the table and the flush"
 - [ ] "it answers with the policy and stillOpen when a flush fails, and the next pass ends them"
+- [ ] "it applies a table that failed at the start on the next pass of the timer"
 - [ ] "it changes a policy while the imp boots"
 - [ ] "it starts an imp from the table in force, without writing it again"
 - [ ] "it takes a moving imp off a network, and refuses to put one on"

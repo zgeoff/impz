@@ -32,20 +32,16 @@ export function buildParts({ core, drivers, now }: PartNeeds): readonly Feature[
     onNarrowed: policy.onNarrowed,
   });
 
-  const commands = createCommands({
-    imps,
-    transact,
-    openTables,
-    now,
-    ...drivers.guestTools,
-    prepareGuest: broker.prepareGuest, // another feature's function
-  });
+  const programs = createPrograms({ imps, transact, openTables, ...drivers.guestTools });
 
+  programs.addSetUp({ refusal: 'BROKER_NOT_READY', prepare: broker.prepareGuest });
+
+  const commands = createCommands({ imps, transact, now, openProgram: programs.openProgram });
   const leases = createLeases({ imps, transact, openTables, now });
 
-  const parts = [grants, policy, broker, commands, leases];
+  const parts = [grants, policy, broker, programs, commands, leases];
 
-  return [...parts, createApiServer({ procedures: joinProcedures(parts), ...drivers.http })];
+  return [...parts, createApiServer({ parts, ...drivers.http })];
 }
 ```
 
@@ -54,12 +50,32 @@ export function buildParts({ core, drivers, now }: PartNeeds): readonly Feature[
 - The order of the list is the order of each start-up step, and of each hook but `beforeStop`, which
   asks all parts at the same time. [Start and stop](./start-and-stop.md) uses the reverse to close.
   Nothing else depends on it.
-- `commands` declares `prepareGuest` in its own types and never learns who gives it. In a test, pass
+- `commands` declares `openProgram` in its own types and never learns who gives it. In a test, pass
   a function.
 - A feature that is switched off stays in the list with its tables. It has no loop, hook or
   listener, and its procedures answer `PRECONDITION_FAILED`, with the setting that turns it on.
 - Services stand in the list as features do, since they may have hooks, a part of the imp's copy and
   loops too.
+
+### When a feature needs what another one has
+
+Two features that are joined change together. Take the first of these that works:
+
+1. **Leave it out.** Idle sleep asks nobody whether an imp may sleep: it tries, and a lease refuses
+   in its `beforeStop`.
+2. **Let the core carry it.** Checkpoints travel with a move because they are a part of the copy,
+   and moves learns only which saved files to send.
+3. **Make the shared job a service,** when two features do it today and it names no feature. SSH and
+   commands both run a program in a guest, so [programs](../services/programs.md) does. A service
+   that only passes calls on is no service.
+4. **Pass one feature's function to another,** in the feature list. A test counts these, and the
+   builder adds the reason beside the count.
+
+| The link that stays                                             | Why                                                                                       |
+| --------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| forks asks checkpoints for a checkpoint by its name             | the name of a checkpoint is a rule of that feature, and forks needs no other              |
+| moves asks tailnet names to let a name go before the hand-over  | it must end before the other host hears "moved", and no hook of one host orders two hosts |
+| public exposure asks HTTPS to open listeners with a certificate | that is all of HTTPS's job; cut in two, both halves change together                       |
 
 ### When two parts need each other
 
@@ -92,23 +108,46 @@ createHostUpkeep({ sections: { broker: broker.readInfo, images: images.readInfo 
 Each section has 2 seconds. A late or failed one is left out, and the answer names it, so one slow
 part never holds up the others.
 
+## What you edit to add a feature
+
+| Edit                                  | Why                                                           |
+| ------------------------------------- | ------------------------------------------------------------- |
+| the feature's folder in impd          | its code, its migrations and its settings                     |
+| its folder in the API contract        | its procedures, its error codes, the fields it adds to an imp |
+| `build-parts.ts`, the one shared file | one call that makes it, and its name in the list              |
+
+A script writes the rest from those folders, and CI fails when it is stale: the list of migrations,
+the types of the rows, and the contract's list of procedures, table of error codes and exports.
+Nobody edits these by hand:
+
+- **The router.** The server reads `procedures`, `routes` and `refusals` from each part in the list.
+- **The audit log.** The server takes the imp of a call from the procedure's own
+  [`access` rule](./public-api.md#declaring-a-procedure). A procedure without the rule doesn't
+  compile. One whose input names an imp, but whose rule doesn't, fails a test that reads every
+  input. So no call on an imp is written without its imp.
+- **The fields of an imp.** Each contract folder exports the fields that its feature adds, and the
+  [imps API](../features/imps-api.md#one-view-from-many-features) asks each feature for them.
+
 ## What a part declares
 
 The contract's `Feature` has everything the core reads: a name, a part of the imp's copy, hooks,
-loops, stored operations and three start-up steps. A new part declares only those it uses. The
-[overview](../overview.md#writing-a-feature) has a whole feature.
+loops, stored operations and three start-up steps. The API server reads three fields more. A new
+part declares only those it uses. The [overview](../overview.md#writing-a-feature) has a whole
+feature.
 
-| Declares               | Use it for                              | Where its rules are                                 |
-| ---------------------- | --------------------------------------- | --------------------------------------------------- |
-| `part`                 | what goes with an imp when it is copied | [The imp](./the-imp.md)                             |
-| `hooks`                | the four fixed points in an imp's life  | [Life](./life.md)                                   |
-| `openClaims`           | keeping everyone off an imp for days    | [Holding an imp](./holding-an-imp.md)               |
-| `openHolds`            | keeping saved files                     | [Files and checkpoints](./files-and-checkpoints.md) |
-| `openTables`           | rows of its own                         | this page                                           |
-| `operations`           | work that must finish after a crash     | this page                                           |
-| `loops`                | plain timers                            | this page                                           |
-| `beforeImps` to `open` | its place in the start                  | [Start and stop](./start-and-stop.md)               |
-| its procedures         | what clients call                       | [Public API](./public-api.md)                       |
+| Declares               | Use it for                              | Where its rules are                                        |
+| ---------------------- | --------------------------------------- | ---------------------------------------------------------- |
+| `part`                 | what goes with an imp when it is copied | [The imp](./the-imp.md)                                    |
+| `hooks`                | the four fixed points in an imp's life  | [Life](./life.md)                                          |
+| `openClaims`           | keeping everyone off an imp for days    | [Holding an imp](./holding-an-imp.md)                      |
+| `openHolds`            | keeping saved files                     | [Files and checkpoints](./files-and-checkpoints.md)        |
+| `openTables`           | rows of its own                         | this page                                                  |
+| `operations`           | work that must finish after a crash     | this page                                                  |
+| `loops`                | plain timers                            | this page                                                  |
+| `beforeImps` to `open` | its place in the start                  | [Start and stop](./start-and-stop.md)                      |
+| `procedures`           | what clients call                       | [Public API](./public-api.md)                              |
+| `routes`               | plain HTTP paths, such as `/mcp`        | [Public API](./public-api.md#what-a-part-gives-the-server) |
+| `refusals`             | what one caller may read in a refusal   | the same                                                   |
 
 ## Tables
 
@@ -133,6 +172,7 @@ const tables = needs.openTables<GrantTables>({
   [rights that go on the way](./the-imp.md#rights-that-go-on-the-way).
 - Use `'right'` only where a missing row allows less. A row whose absence opens something is a
   `'part'`.
+- `put` and `putFor` replace the row with the same primary key.
 - Two owners write in one commit when one of them passes its `trx`. A move writes its ticket, and
   the core the imp's claim, in one `transact`. A service offers a call that takes `trx` and the
   `WritableImp`, and writes its own table with them.
@@ -167,14 +207,14 @@ const tables = needs.openTables<GrantTables>({
 - **A loop** waits its interval after the last pass ends, so it never overlaps itself. A pass that
   throws is logged, and the next one runs. Work that can't wait for the next pass also has a
   function that the feature calls.
-- **Stored work** starts in the transaction that asks for it, with a key. The same key gives the
-  first operation again, so a repair loop may ask at every pass. Its kind and step names are stored:
-  a new release still reads the old ones, or the work is parked.
+- **Stored work** starts in the transaction that asks for it, with a key and whoever asked. The same
+  key gives the first operation again, so a repair loop may ask at every pass. Its kind and step
+  names are stored: a new release still reads the old ones, or the work is parked.
 - **A follower** never reads the imp again to learn what changed: it gets `before` and `after`. Its
   full pass runs in `afterImps`, after it began to follow.
 - **An event** commits with the change it tells of, through `events.append(trx, …)`. The core adds
-  the imp as it is then. A follower stores its position in the transaction of the rows that it
-  derived.
+  the imp as it is then. Its own events also have the imp as it was before. A follower stores its
+  position in the transaction of the rows that it derived.
 - When `events.read` refuses a position, the log was cut past it. Take the end of the log with
   `null`, do a full pass in the same transaction, and store that position.
 
@@ -201,16 +241,16 @@ const tables = needs.openTables<GrantTables>({
 
 ## What holds each boundary
 
-| Boundary                                             | Held by                                                | The test that plants the fault                           | It can't see                            |
-| ---------------------------------------------------- | ------------------------------------------------------ | -------------------------------------------------------- | --------------------------------------- |
-| a feature imports no feature, driver or core insides | `zgeoff/import-zones`, one zone for each folder        | a file in `leases` that imports `moves`                  | a function joined in the list           |
-| a service imports no service                         | the same, with an exception only by name               | a file in `images` that imports `access`                 | the same                                |
-| only `build-parts.ts` joins parts                    | the same                                               | a second file that imports two parts                     | nothing known                           |
-| a service has two users                              | a test that reads the needs filled in `build-parts.ts` | a service that one feature uses                          | a user that never calls it              |
-| one owner for each table, and none without           | `core.start` throws                                    | two parts that open one table; a table that nobody opens | nothing known                           |
-| a migration keeps to its part's tables               | a test compares the schema before and after each one   | a migration in `leases` that alters `imps`               | rows that it changes in another table   |
-| two migrations never share a number                  | the script that generates the list fails               | two files with one number                                | two open branches, until one has merged |
-| a row about an imp goes with the imp                 | `core.start` reads the foreign keys                    | a `perImp` table without one                             | an imp ID under another name            |
+| Boundary                                             | Held by                                                | The test that plants the fault                           | It can't see                                       |
+| ---------------------------------------------------- | ------------------------------------------------------ | -------------------------------------------------------- | -------------------------------------------------- |
+| a feature imports no feature, driver or core insides | `zgeoff/import-zones`, one zone for each folder        | a file in `leases` that imports `moves`                  | a function joined in the list, which a test counts |
+| a service imports no service                         | the same, with an exception only by name               | a file in `images` that imports `access`                 | the same                                           |
+| only `build-parts.ts` joins parts                    | the same                                               | a second file that imports two parts                     | nothing known                                      |
+| a service has two users                              | a test that reads the needs filled in `build-parts.ts` | a service that one feature uses                          | a user that never calls it                         |
+| one owner for each table, and none without           | `core.start` throws                                    | two parts that open one table; a table that nobody opens | nothing known                                      |
+| a migration keeps to its part's tables               | a test compares the schema before and after each one   | a migration in `leases` that alters `imps`               | rows that it changes in another table              |
+| two migrations never share a number                  | the script that generates the list fails               | two files with one number                                | two open branches, until one has merged            |
+| a row about an imp goes with the imp                 | `core.start` reads the foreign keys                    | a `perImp` table without one                             | an imp ID under another name                       |
 
 ## Behaviour kept and changed
 
@@ -230,6 +270,8 @@ const tables = needs.openTables<GrantTables>({
 
 ## Designer's calls and assumptions
 
+- The three kinds of link above are kept, and each was tried against the other ways. Turned down: a
+  service for the names of checkpoints, which would only pass calls on.
 - One written function joins the parts. A registry that finds them would hide which function goes
   where.
 - Migrations keep one numbered order. An order for each part would leave no answer when a foreign
@@ -252,6 +294,10 @@ const tables = needs.openTables<GrantTables>({
 - [ ] "it starts with an empty list": impd on a new database makes, sleeps and wakes an imp with no
       feature.
 - [ ] "it refuses two owners of one table" and "it refuses a table without an owner" pass.
+- [ ] "it adds a feature with one shared file edited": a planted feature with a table, a procedure,
+      an error code and a field on the imp works after the generator has run.
+- [ ] "it joins two features only where the page says so" reads the needs filled in `build-parts.ts`
+      and finds three.
 - [ ] "it refuses an import of another feature" fails when the zones are loosened.
 - [ ] "it hands every part its needs when it is made": no part is made with a value that is set
       later.

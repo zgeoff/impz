@@ -72,6 +72,7 @@ interface Call {
   // the caller's rights, checked after each wait and inside the write; see services/access
   readonly by: Check;
   readonly holder: string;
+  readonly caller: Caller; // for whoever filters a list, or checks a second imp
 
   // aborted when the caller leaves, and only for a call that ends then
   readonly signal: Stop;
@@ -85,10 +86,43 @@ The API server does the rest for every procedure, in this order:
    may not see answers as a missing one.
 3. It runs the feature's function.
 4. It turns a refusal into the wire's error.
-5. It answers, and then writes the audit row.
+5. It answers, and then writes the audit row, with the imp that step 2 found.
 
-The feature list passes each part's `procedures` to the server. impd doesn't start when a declared
-procedure has no answer, or the other way round.
+impd doesn't start when a declared procedure has no answer, or the other way round.
+
+### What a part gives the server
+
+```ts
+// read from each part of the feature list, beside the core's Feature
+export interface ApiPart {
+  readonly procedures?: object; // its share of the contract
+  readonly routes?: readonly Route[];
+
+  // Writes a refusal of its own again for one caller, by code. Leases names the holders that this
+  // caller may see.
+  readonly refusals?: Readonly<
+    Record<string, (refused: Refused, caller: Caller) => Promise<Refused>>
+  >;
+}
+
+// Plain HTTP, for what no procedure can be: a WebSocket, a redirect, somebody else's protocol
+export interface Route {
+  readonly path: string; // '/mcp', or '/auth/*' for all below it
+  readonly on: readonly ('api' | 'public')[]; // which of the two listeners answers it
+  readonly handle: (request: Request, from: RequestFacts) => Promise<Response>;
+}
+```
+
+- The server owns both listeners. `public` is the one that the internet may reach, and is off until
+  the operator sets its address. It answers the routes that name it and nothing else.
+- `RequestFacts` says which listener a request came in on, and a route can't change it. So the
+  [access service](../services/access.md) refuses a kind of caller that a listener doesn't take.
+- The public listener serves 64 requests at once. 16 more places take only a `DELETE` or a body
+  under 4 KiB, so that a cancel gets in when the rest is full. One more answers 503.
+- Two parts that declare one path on one listener fail the start.
+- A route finds its caller through the access service, as a procedure does. No check runs before it.
+- The refusal of a hook, such as `LEASED`, passes through the core with no caller in it. The server
+  asks the part that owns the code before it answers.
 
 ## Refusals on the wire
 
@@ -115,12 +149,12 @@ server reads it.
 
 Every call that changes an imp, its disk or its saved files answers with an operation.
 
-| Kind                                                                                                                                             | Answers                   | When the caller leaves |
-| ------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------- | ---------------------- |
-| create, fork, start, wake, sleep, stop, resize or remove an imp; make, restore or remove a checkpoint; run a backup; clean up the host's storage | with an operation         | goes on                |
-| move an imp                                                                                                                                      | with its own ticket       | goes on                |
-| change settings, labels, a lease, a policy, a grant or a token                                                                                   | with the result           | goes on                |
-| run a command, build an image, follow events or output, wait for an operation                                                                    | as a stream or the result | ends                   |
+| Kind                                                                                                                                                              | Answers                   | When the caller leaves |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------- | ---------------------- |
+| create, fork, start, wake, sleep, stop, resize or remove an imp; make, restore or remove a checkpoint; make a template; run a backup; clean up the host's storage | with an operation         | goes on                |
+| move an imp                                                                                                                                                       | with its own ticket       | goes on                |
+| change settings, labels, a lease, a policy, a grant or a token                                                                                                    | with the result           | goes on                |
+| run a command, build an image, follow events or output, wait for an operation                                                                                     | as a stream or the result | ends                   |
 
 ```ts
 // the answer of every call in the first row
@@ -139,10 +173,12 @@ const { state, result } = await client.imps.stop({ name: 'web', waitSeconds: 10 
 - A refusal that comes before any work is stored, such as `LEASED`, is an error and no operation.
 - A stop of a stopped imp, and a removal of a checkpoint, are done when they answer: the ID is
   `null`.
-- The feature makes this answer with `operations.begin(work)`, which gives the ID of the first
-  operation that the work stores.
+- The feature makes this answer with `operations.begin(startedBy, work)`, which gives the ID of the
+  first operation that the work stores. `startedBy` is the caller's issuer and subject. Whoever
+  started work may read how it ended, also after the imp has gone.
 - The same retry key gives the same operation, for 24 hours after it ended.
-- Clean-up is stored work of `features/host-upkeep`, so one that runs for minutes is never silent.
+- Clean-up is stored work of [`features/host-upkeep`](../features/host-upkeep.md), so one that runs
+  for minutes is never silent.
 - One wait for an operation ends after 60 seconds at most, and the client asks again. Leaving the
   wait never cancels the work. A cancel is its own call, and may answer `TOO_LATE`.
 - A client that lost its answer lists the operations of the imp. `parked` on an operation says why
@@ -154,19 +190,21 @@ const { state, result } = await client.imps.stop({ name: 'web', waitSeconds: 10 
 | ----------------------------------------- | -------------------------------------- | ---------------------------------------------------------- |
 | Which host is this?                       | `system.info`: `hostID`, name, version | [host identity](../services/host-identity.md)              |
 | Would this imp fit here, and if not, why? | `system.fits`                          | [host memory](./host-memory.md), and each part with a rule |
-| Could this sleeping imp move there awake? | the target host, before the move       | `features/moves`                                           |
+| Could this sleeping imp move there awake? | the target host, before the move       | [`features/moves`](../features/moves.md)                   |
 | What may I do with this imp?              | `allowedActions` on the imp            | [access](../services/access.md) and the imp's state        |
-| Why is it awake, or why did it boot cold? | `imps.explain`                         | `features/imps-api`                                        |
+| Why is it awake, or why did it boot cold? | `imps.explain`                         | [`features/imps-api`](../features/imps-api.md)             |
 | May I manage this whole host?             | the answer to "who am I"               | [access](../services/access.md)                            |
 | Does this impd know that field?           | `system.features`                      | each feature's folder in the contract                      |
 
 ```ts
-await client.system.fits({ vcpus: 2, memoryMib: 4096, diskMib: 20_480, project: 'shop' });
+await client.system.fits({ name: 'web', image: 'tools', memoryMib: 4096, project: 'shop' });
+// { fits: true, reasons: [], sleepsOthers: false, freeMemoryMib: 20480, freeDiskBytes: … }
 // { fits: false, reasons: [{ code: 'RAM_BUDGET_EXCEEDED', message: '…', freeMib: 1024 }] }
 ```
 
-- `system.fits` runs the rules that a create runs, reserves nothing and changes nothing. It gives
-  every reason and not only the first. A create may still be refused a moment later.
+- `system.fits` takes the input of a create. It runs the rules that a create runs, reserves nothing
+  and changes nothing. It gives every reason and not only the first. A create may still be refused a
+  moment later.
 - Placement over several hosts stays with the client: it asks each host, and ranks those that fit.
 - `system.features` measures nothing. A flag means that impd reads the field, and not that the
   feature is switched on.
@@ -190,7 +228,8 @@ for await (const event of client.events.stream({ after: position })) {
 
 - The server reads the imps and the end of the log in one transaction, so nothing falls between
   them. After any break the controller asks again from its stored position.
-- An event has the imp as it was then, and goes only to a caller who may have seen that imp.
+- An event has the imp as it was then, and the core's own events also have it as it was before. It
+  goes only to a caller who may have seen that imp.
 - impd never calls a controller, and works the same without one. A plugin acts with a token of its
   own, and finds its imps by label.
 
@@ -218,14 +257,15 @@ for await (const event of client.events.stream({ after: position })) {
 
 ## What holds each rule
 
-| Rule                                      | Held by                                                             | It can't see                     |
-| ----------------------------------------- | ------------------------------------------------------------------- | -------------------------------- |
-| each procedure has all its rules          | a type                                                              | a rule that is wrong             |
-| each declared procedure is answered       | a type, and a check at the start                                    | nothing known                    |
-| a refusal is declared                     | the test daemon throws on another code                              | a refusal that no test meets     |
-| a claimed imp is refused where it says so | one test walks the whole table with a claimed imp                   | a write that skips the core      |
-| a long call isn't cut                     | one test keeps each such call silent for longer than the idle limit | a proxy between client and host  |
-| clients use the contract alone            | import lint: no client imports impd                                 | a client that reads the database |
+| Rule                                      | Held by                                                                                | It can't see                     |
+| ----------------------------------------- | -------------------------------------------------------------------------------------- | -------------------------------- |
+| each procedure has all its rules          | a type                                                                                 | a rule that is wrong             |
+| the audit names the imp of each call      | a type wants the `access` rule; a test reads every input for a field that names an imp | an imp named in free text        |
+| each declared procedure is answered       | a type, and a check at the start                                                       | nothing known                    |
+| a refusal is declared                     | the test daemon throws on another code                                                 | a refusal that no test meets     |
+| a claimed imp is refused where it says so | one test walks the whole table with a claimed imp                                      | a write that skips the core      |
+| a long call isn't cut                     | one test keeps each such call silent for longer than the idle limit                    | a proxy between client and host  |
+| clients use the contract alone            | import lint: no client imports impd                                                    | a client that reads the database |
 
 ## Behaviour kept and changed
 
@@ -276,4 +316,7 @@ for await (const event of client.events.stream({ after: position })) {
 - [ ] "it gives every reason that an imp doesn't fit", and a create is then refused for the first of
       them.
 - [ ] "it misses no change around a snapshot": an imp changes during one, and arrives as an event.
+- [ ] "it answers a route on the listeners that it names" passes, with a planted route that names
+      one and is asked on the other.
+- [ ] "it names the holders that a caller may see" passes for a `LEASED` that a hook gave.
 - [ ] The controller and plugin sketches type-check against the published client.

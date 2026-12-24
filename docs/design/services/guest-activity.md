@@ -52,9 +52,11 @@ export interface ActivityNeeds {
 }
 ```
 
-Three features follow it: `features/sessions`, `features/watchdog` and `features/idle-sleep`. The
-imps API (`features/imps-api`) reads the last answer. `VmUsage` is the host's figure for one VM,
-from [drivers](../core/drivers.md).
+Three features follow it: [`features/sessions`](../features/sessions.md),
+[`features/watchdog`](../features/watchdog.md) and
+[`features/idle-sleep`](../features/idle-sleep.md). The imps API
+([`features/imps-api`](../features/imps-api.md)) reads the last answer. `VmUsage` is the host's
+figure for one VM, from the core, with the memory that the VM has now.
 
 ## One look at one guest
 
@@ -116,14 +118,14 @@ An error becomes an answer at each step, so one bad guest can't stop the look at
 
 ## Today's behaviour
 
-| Behaviour                                                                           | Here                                                                                    | The test that holds it                                                                                                             |
-| ----------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| One pass every 2 s feeds sleep, sessions, logs and the watchdog                     | kept                                                                                    | `idle-loop.test.ts`, `journey-sessions.test.ts`                                                                                    |
-| A busy imp resets the watchdog's count                                              | kept, as `skipped`                                                                      | `agent-watchdog.test.ts`                                                                                                           |
-| The inner container shows only while the agent answers, and not from before a sleep | kept, in `readLast`                                                                     | "it shows no inner container once the agent stops answering", "it shows no inner container from before a sleep once the imp wakes" |
-| A silent guest reads as one with no connections                                     | changed: followers see `silent`, and `features/idle-sleep` decides what it means        | the builder writes one in `idle-sleep`                                                                                             |
-| Reading an imp or a list finds a dead VM                                            | changed: this pass finds it within 2 s, and the API's reads call `repairImp` themselves | `check-liveness.test.ts`                                                                                                           |
-| The pass asks image builders too                                                    | changed: nobody asks a claimed imp, so neither the watchdog nor idle sleep acts on one  | the builder writes one here                                                                                                        |
+| Behaviour                                                                           | Here                                                                                                          | The test that holds it                                                                                                             |
+| ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| One pass every 2 s feeds sleep, sessions, logs and the watchdog                     | kept                                                                                                          | `idle-loop.test.ts`, `journey-sessions.test.ts`                                                                                    |
+| A busy imp resets the watchdog's count                                              | kept, as `skipped`                                                                                            | `agent-watchdog.test.ts`                                                                                                           |
+| The inner container shows only while the agent answers, and not from before a sleep | kept, in `readLast`                                                                                           | "it shows no inner container once the agent stops answering", "it shows no inner container from before a sleep once the imp wakes" |
+| A silent guest reads as one with no connections                                     | changed: followers see `silent`, and [`features/idle-sleep`](../features/idle-sleep.md) decides what it means | the builder writes one in `idle-sleep`                                                                                             |
+| Reading an imp or a list finds a dead VM                                            | changed: this pass finds it within 2 s, and the API's reads call `repairImp` themselves                       | `check-liveness.test.ts`                                                                                                           |
+| The pass asks image builders too                                                    | changed: nobody asks a claimed imp, so neither the watchdog nor idle sleep acts on one                        | the builder writes one here                                                                                                        |
 
 ## When something happens in the middle
 

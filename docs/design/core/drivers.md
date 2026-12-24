@@ -219,7 +219,7 @@ to sections of the older page. Point them here in the same change, then delete i
 
 1. Declare the interfaces in the core, and wrap what exists, changing nothing.
 2. Name stages for their work in both disk drivers, and answer `Swap`. Keep the old stage name
-   readable for one release.
+   readable until the [last step of the route](../route.md#18-clear-out).
 3. Move the writes of an imp's state out of the VM layer, and its callbacks with them.
 4. Merge the older page, and put the templates behind `VmDriver.templates`.
 

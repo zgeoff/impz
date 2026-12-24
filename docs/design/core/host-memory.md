@@ -116,8 +116,9 @@ async function makeRoom(needs: MemoryNeeds, ask: MemoryAsk, limit: Stop): Promis
 - Ask idle elastic guests for their spare memory first, once, with `tryUnplug`, and measure again.
 - When all candidates together would not be enough, let nobody sleep, and refuse. Else sleep the one
   that was unused for longest, measure, and pick again.
-- Leave out an imp that somebody holds or uses. `trySleep` checks that again in the imp's turn,
-  where each feature's `beforeStop` may refuse, such as for a lease.
+- Leave out an imp that somebody holds or uses, and one whose `awakeUntilMs` is still to come.
+  `trySleep` checks that again in the imp's turn, where each feature's `beforeStop` may refuse, such
+  as for a lease.
 - Leave out a priority imp when an ordinary one asks. Leave out an imp on huge pages when ordinary
   memory is short: its sleep frees none.
 - A refusal says which budget ran short. It names the imps in the way only to a caller who may see

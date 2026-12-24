@@ -9,8 +9,8 @@ work together, and to find the page that settles a question.
 
 ```mermaid
 flowchart TB
-  callers["API, CLI, MCP server"] --> features["features: leases, moves, wake proxy"]
-  features --> services["services: access, images, network policy"]
+  callers["API, CLI, MCP server"] --> features["features: leases, moves, checkpoints"]
+  features --> services["services: access, wake proxy, network policy"]
   features --> core["core: imps, saved files, host memory"]
   services --> core
   core -->|"four hooks and one part"| features
@@ -60,7 +60,9 @@ than remove it.
 
 ## Writing a feature
 
-This is the leases feature, cut to one call. A lease keeps an imp awake for a caller.
+This is the leases feature, cut down to one call and one hook. The [real one](./features/leases.md)
+also renews and releases leases, keeps an imp on for a person, names each lease with a label, and
+logs events. A lease keeps an imp awake for a caller.
 
 ```ts
 interface LeaseTables {
@@ -104,8 +106,8 @@ export function createLeases(needs: LeaseNeeds) {
 
     hooks: {
       beforeStop: async (imp, stop) => {
-        if (stop.how === 'shutdown' || stop.to === 'gone') {
-          return null;
+        if (stop.how === 'shutdown' || stop.how === 'restart' || stop.to === 'gone') {
+          return null; // nobody may refuse these, and a lease goes on after a restart
         }
 
         const live = await tables
@@ -120,7 +122,9 @@ export function createLeases(needs: LeaseNeeds) {
         }
 
         if (stop.how !== 'forced') {
-          return buildRefused('LEASED', 'someone keeps this imp awake');
+          const untilMs = Math.max(...live.map((lease) => lease.untilMs));
+
+          return buildRefused('LEASED', 'someone keeps this imp awake', { untilMs });
         }
 
         // a forced stop ends the leases in the commit that writes the new state
@@ -141,9 +145,11 @@ export function createLeases(needs: LeaseNeeds) {
 - With `imp_leases: 'stays'`, no fork, move or backup brings the leases. A feature whose rows do
   travel gives the core a part, with a rule for each of the three.
 
-To add the feature to impd, you touch its folder, which holds its migrations, one line in the
-feature list, and the folder of the same name in the API contract. The table types and the clients'
-types are generated.
+To add the feature to impd, you edit its folder, which holds its migrations, one shared file, which
+is the feature list, and the folder of the same name in the API contract. The table types, the
+clients' types and the contract's lists of procedures and error codes are generated.
+[Features and wiring](./core/features-and-wiring.md#what-you-edit-to-add-a-feature) has the whole
+list.
 
 ## What holds each boundary
 
@@ -186,7 +192,11 @@ A type holds the first nine. The types' own tests try each wrong change and fail
   design comes back here.
 - The core refuses a nested wait when it runs, since no type can see it. The alternative, one closed
   list of changes that the core knows, would bring each new kind of work back to the core.
-- Six services pass the rule of two features. Find the users of each one on its page.
+- Eight services pass the rule of two features. Find the users of each one on its page.
+- The feature list joins two features in three places: forks finds a checkpoint by name, a move
+  gives a Tailscale name back before the other host takes it, and public exposure opens listeners
+  with the certificates of HTTPS. [Features and wiring](./core/features-and-wiring.md) says what
+  else may carry a link, and when to use which.
 
 ## Open questions
 
@@ -219,35 +229,36 @@ how today's code becomes this design, and `plan` for the order of the work.
 | [`host-identity`](./services/host-identity.md)           | Which host is this, and which hosts does it trust?         |
 | [`images`](./services/images.md)                         | Which images are here, and what keeps each one?            |
 | [`network-policy`](./services/network-policy.md)         | What may each guest reach?                                 |
+| [`programs`](./services/programs.md)                     | How does a program start in a guest, with all it needs?    |
 | [`secrets-and-grants`](./services/secrets-and-grants.md) | Which imp may use which credential?                        |
+| [`wake-proxy`](./services/wake-proxy.md)                 | How does a request reach an imp by name, and wake it?      |
 
-| Page in `features/`     | What it covers                                         |
-| ----------------------- | ------------------------------------------------------ |
-| `backups`               | copies kept elsewhere, and restores                    |
-| `checkpoints`           | saved disks of an imp, their limits, pins and restores |
-| `commands`              | running a program in a guest, and copying files        |
-| `credential-broker`     | adding a credential to a request as it leaves          |
-| `dashboard`             | the web pages that impd serves                         |
-| `events-and-operations` | what clients follow and wait for                       |
-| `forks`                 | new imps from a disk, a checkpoint or running memory   |
-| `guest-services`        | programs a guest keeps running, and their addresses    |
-| `host-upkeep`           | host facts, clean-up, upgrades and database copies     |
-| `https`                 | names and certificates on the operator's own domain    |
-| `idle-sleep`            | putting an unused imp to sleep                         |
-| `image-builds`          | images from a Dockerfile                               |
-| `imps-api`              | creating, listing, changing and removing imps          |
-| `leases`                | keeping an imp awake for a caller                      |
-| `mcp`                   | impz as tools for an agent                             |
-| `moves`                 | an imp going to another host                           |
-| `public-exposure`       | an imp on the public internet                          |
-| `sessions`              | terminals that outlive a connection, and their logs    |
-| `sign-in`               | browser sessions, passkeys and OAuth clients           |
-| `ssh`                   | SSH into an imp                                        |
-| `tailnet-names`         | a Tailscale name for each imp                          |
-| `telemetry`             | metrics, traces and samples                            |
-| `templates`             | an image made from an imp                              |
-| `tunnels`               | ports forwarded in either direction                    |
-| `wake-proxy`            | requests that wake an imp by name                      |
-| `watchdog`              | a guest that stopped answering                         |
+| Page in `features/`                                            | What it covers                                         |
+| -------------------------------------------------------------- | ------------------------------------------------------ |
+| [`backups`](./features/backups.md)                             | copies kept elsewhere, and restores                    |
+| [`checkpoints`](./features/checkpoints.md)                     | saved disks of an imp, their limits, pins and restores |
+| [`commands`](./features/commands.md)                           | running a program in a guest, and copying files        |
+| [`credential-broker`](./features/credential-broker.md)         | adding a credential to a request as it leaves          |
+| [`dashboard`](./features/dashboard.md)                         | the web pages that impd serves                         |
+| [`events-and-operations`](./features/events-and-operations.md) | what clients follow and wait for                       |
+| [`forks`](./features/forks.md)                                 | new imps from a disk, a checkpoint or running memory   |
+| [`guest-services`](./features/guest-services.md)               | programs a guest keeps running, and their addresses    |
+| [`host-upkeep`](./features/host-upkeep.md)                     | host facts, clean-up, upgrades and database copies     |
+| [`https`](./features/https.md)                                 | names and certificates on the operator's own domain    |
+| [`idle-sleep`](./features/idle-sleep.md)                       | putting an unused imp to sleep                         |
+| [`image-builds`](./features/image-builds.md)                   | images from a Dockerfile                               |
+| [`imps-api`](./features/imps-api.md)                           | creating, listing, changing and removing imps          |
+| [`leases`](./features/leases.md)                               | keeping an imp awake for a caller                      |
+| [`mcp`](./features/mcp.md)                                     | impz as tools for an agent                             |
+| [`moves`](./features/moves.md)                                 | an imp going to another host                           |
+| [`public-exposure`](./features/public-exposure.md)             | an imp on the public internet                          |
+| [`sessions`](./features/sessions.md)                           | terminals that outlive a connection, and their logs    |
+| [`sign-in`](./features/sign-in.md)                             | browser sessions, passkeys and OAuth clients           |
+| [`ssh`](./features/ssh.md)                                     | SSH into an imp                                        |
+| [`tailnet-names`](./features/tailnet-names.md)                 | a Tailscale name for each imp                          |
+| [`telemetry`](./features/telemetry.md)                         | metrics, traces and samples                            |
+| [`templates`](./features/templates.md)                         | an image made from an imp                              |
+| [`tunnels`](./features/tunnels.md)                             | ports forwarded in either direction                    |
+| [`watchdog`](./features/watchdog.md)                           | a guest that stopped answering                         |
 
 Two sketches in `outside/` test the public API from beyond impd: `controller` and `plugin`.
