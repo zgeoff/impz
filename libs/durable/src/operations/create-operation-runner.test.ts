@@ -7,6 +7,7 @@ import type { Transaction } from 'kysely';
 import type { DurableTables } from '../durable-tables';
 import { appendEvent } from '../events/append-event';
 import { readEventsAfter } from '../events/read-events-after';
+import { buildFinalOperation } from '../test-utils/build-final-operation';
 import {
   buildRecordingOperation,
   parseRecordingParams,
@@ -923,7 +924,7 @@ test('it refuses a retry key with other params as a conflict', async () => {
   expect(second).toStrictEqual({ kind: 'conflict', operationId: first.operationId });
 });
 
-test('it ends an operation of a kind the runner doesn’t define failed', async () => {
+test('it leaves an operation of a kind the runner doesn’t define open, and says so', async () => {
   const ctx = await setupTest();
 
   const shelf = buildRecordingOperation('shelf.build', [buildRecordingStep({ name: 'cut' })], []);
@@ -950,12 +951,191 @@ test('it ends an operation of a kind the runner doesn’t define failed', async 
 
   const operation = await ctx.readOperation(queued.operationId);
 
-  expect(operation).toStrictEqual(
-    expect.objectContaining({
-      state: 'failed',
-      error: { code: 'unknown_kind', message: 'no operation of kind shelf.paint is defined' },
-    }),
+  expect([operation?.state, operation?.error]).toStrictEqual(['queued', null]);
+
+  expect(ctx.warnings).toStrictEqual([
+    'operation {operationId} stays open: this version does not know its kind {kind}, or one of its steps',
+  ]);
+});
+
+test('it leaves an operation with a step the runner doesn’t define open, and recovers the others', async () => {
+  const ctx = await setupTest();
+
+  const effects: string[] = [];
+  const cut = buildRecordingStep({ name: 'cut' });
+
+  const newer = buildRecordingOperation(
+    'shelf.build',
+    [buildRecordingStep({ name: 'measure' }), cut],
+    [],
   );
+
+  const older = buildRecordingOperation('shelf.build', [cut], effects);
+
+  const paint = buildRecordingOperation(
+    'shelf.paint',
+    [buildRecordingStep({ name: 'coat' })],
+    effects,
+  );
+
+  const ids = buildTimeSortedIds();
+
+  const queue = (definition: OperationDefinition<RecordingParams>) =>
+    ctx.db.transaction().execute((trx) =>
+      queueOperation(
+        trx,
+        definition,
+        {
+          params: { label: 'oak' },
+          principal: 'owner',
+          targetId: null,
+          parentId: null,
+          retryKey: null,
+          now: 1_800_000_000_000,
+        },
+        ids,
+      ),
+    );
+
+  const unknown = await queue(newer);
+  const known = await queue(paint);
+
+  await ctx.createRunner([older, paint]).recover();
+
+  const left = await ctx.readOperation(unknown.operationId);
+  const ended = await ctx.readOperation(known.operationId);
+
+  expect([left?.state, ended?.state, effects]).toStrictEqual(['queued', 'succeeded', ['coat']]);
+});
+
+test.each([
+  { answers: ['done'], state: 'succeeded', ran: ['stage', 'swap', 'boot'] },
+  { answers: ['unchanged'], state: 'failed', ran: ['stage', 'swap', 'undo stage'] },
+  { answers: ['unsettled', 'throw', 'done'], state: 'succeeded' },
+  { answers: ['unsettled', 'throw', 'unsettled'], state: 'running' },
+  { answers: ['write-fails', 'done'], state: 'succeeded' },
+] as const)('it ends $state after a final step that answers $answers', async (row) => {
+  const ctx = await setupTest();
+
+  const effects: string[] = [];
+  const shelf = buildFinalOperation({ effects, answers: [...row.answers] });
+  const runner = ctx.createRunner([shelf]);
+
+  const started = await runner.start(shelf, {
+    params: { label: 'oak' },
+    principal: 'owner',
+    targetId: null,
+    parentId: null,
+    retryKey: null,
+  });
+
+  await runner.run(started.operationId);
+
+  const operation = await ctx.readOperation(started.operationId);
+
+  const swaps = row.answers.map(() => 'swap');
+  const ending = row.state === 'running' ? [] : ['boot'];
+
+  expect([operation?.state, effects]).toStrictEqual([
+    row.state,
+    'ran' in row ? [...row.ran] : ['stage', ...swaps, ...ending],
+  ]);
+});
+
+test('it runs an unsettled final step again on the next run', async () => {
+  const ctx = await setupTest();
+
+  const effects: string[] = [];
+
+  const shelf = buildFinalOperation({
+    effects,
+    answers: ['unsettled', 'unsettled', 'unsettled', 'done'],
+  });
+
+  const runner = ctx.createRunner([shelf]);
+
+  const started = await runner.start(shelf, {
+    params: { label: 'oak' },
+    principal: 'owner',
+    targetId: null,
+    parentId: null,
+    retryKey: null,
+  });
+
+  await runner.run(started.operationId);
+  await runner.run(started.operationId);
+
+  const operation = await ctx.readOperation(started.operationId);
+
+  expect(operation?.state).toBe('succeeded');
+});
+
+test('it runs a step after the final one again when it throws, and never undoes', async () => {
+  const ctx = await setupTest();
+
+  const effects: string[] = [];
+  const shelf = buildFinalOperation({ effects, answers: ['done'], bootFailures: 2 });
+  const runner = ctx.createRunner([shelf]);
+
+  const started = await runner.start(shelf, {
+    params: { label: 'oak' },
+    principal: 'owner',
+    targetId: null,
+    parentId: null,
+    retryKey: null,
+  });
+
+  await runner.run(started.operationId);
+
+  const operation = await ctx.readOperation(started.operationId);
+
+  expect([operation?.state, effects]).toStrictEqual([
+    'succeeded',
+    ['stage', 'swap', 'boot', 'boot', 'boot'],
+  ]);
+});
+
+test.each([
+  { during: 'stage', isAsked: true, state: 'cancelled', ran: ['stage', 'undo stage'] },
+  { during: 'swap', isAsked: false, state: 'succeeded', ran: ['stage', 'swap', 'boot'] },
+  { during: 'boot', isAsked: false, state: 'succeeded', ran: ['stage', 'swap', 'boot'] },
+] as const)('it ends $state after a cancel during $during', async (row) => {
+  const ctx = await setupTest();
+
+  const effects: string[] = [];
+  const cancel: { run: (id: string) => Promise<void> } = { run: () => Promise.resolve() };
+
+  const shelf = buildFinalOperation({
+    effects,
+    answers: ['done'],
+    onStep: async (name, id) => {
+      if (name === row.during) {
+        await cancel.run(id);
+      }
+    },
+  });
+
+  const runner = ctx.createRunner([shelf]);
+
+  cancel.run = runner.cancel;
+
+  const started = await runner.start(shelf, {
+    params: { label: 'oak' },
+    principal: 'owner',
+    targetId: null,
+    parentId: null,
+    retryKey: null,
+  });
+
+  await runner.run(started.operationId);
+
+  const operation = await ctx.readOperation(started.operationId);
+
+  expect([operation?.cancelRequested, operation?.state, effects]).toStrictEqual([
+    row.isAsked,
+    row.state,
+    [...row.ran],
+  ]);
 });
 
 test('it runs an operation once when two callers run it at the same time', async () => {
@@ -1570,7 +1750,7 @@ test('it changes nothing when the definition lost the first step the operation w
 
   const runner = ctx.createRunner([current]);
 
-  await expect(runner.run(queued.operationId)).toReject();
+  await runner.run(queued.operationId);
 
   const operation = await ctx.readOperation(queued.operationId);
   const events = await ctx.readEvents();
@@ -1617,7 +1797,7 @@ test('it changes nothing when the definition lost the second step the operation 
 
   const runner = ctx.createRunner([current]);
 
-  await expect(runner.run(queued.operationId)).toReject();
+  await runner.run(queued.operationId);
 
   const operation = await ctx.readOperation(queued.operationId);
 

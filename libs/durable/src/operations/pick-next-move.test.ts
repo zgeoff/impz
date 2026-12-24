@@ -133,3 +133,19 @@ test.each([
 
   expect(move).toStrictEqual({ kind: 'undo-step', step: cut });
 });
+
+test.each([
+  { state: 'queued', kind: 'begin-cancel' },
+  { state: 'running', kind: 'run-step' },
+  { state: 'succeeded', kind: 'end' },
+] as const)('it picks $kind for a cancel request while the final step is $state', (row) => {
+  const swap = buildMockOperationStep({ name: 'swap', state: row.state });
+
+  const move = pickNextMove(
+    buildMockOperation({ cancelRequested: true, steps: [swap] }),
+    new Set(),
+    swap,
+  );
+
+  expect(move.kind).toBe(row.kind);
+});

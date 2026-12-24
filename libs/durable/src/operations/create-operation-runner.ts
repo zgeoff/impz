@@ -8,31 +8,44 @@ import type { DurableLog } from '../types';
 import { buildFinishedWrites } from './build-finished-writes';
 import { buildStepWrites } from './build-step-writes';
 import type { StepWrite } from './build-step-writes';
+import { collectUndoable } from './collect-undoable';
 import { createActiveRuns } from './create-active-runs';
 import type { ChangeSignal } from './create-change-signal';
 import type { OperationDefinition, RunnableStep, StepOutput } from './define-operation';
+import { findFinalStep } from './find-final-step';
+import { getRunnableStep } from './get-runnable-step';
+import { isOneWayStep } from './is-one-way-step';
+import { logUnknownOperation } from './log-unknown-operation';
+import { logUnsettledStep } from './log-unsettled-step';
 import { moveOperation } from './move-operation';
 import { pickNextMove } from './pick-next-move';
 import type { NextMove } from './pick-next-move';
 import { prepareStepStart } from './prepare-step-start';
 import { probeCancelRequested } from './probe-cancel-requested';
+import { probeKnownSteps } from './probe-known-steps';
 import { queueOperation } from './queue-operation';
 import type { OperationInput, QueueOutcome } from './queue-operation';
 import { readOperation } from './read-operation';
 import type { Operation, OperationError, OperationStep } from './read-operation';
 import { recoverOperations, runDeferredOperations } from './recover-operations';
-import type { OperationIdSource } from './types';
-import { writeCancelRequest } from './write-cancel-request';
+import { runStepEffect } from './run-step-effect';
+import type { StepEffect } from './run-step-effect';
+import { StepUnchangedError } from './step-unchanged-error';
+import type { FinishedStep, OperationIdSource } from './types';
+import { writeAllowedCancel } from './write-allowed-cancel';
 import { writeFinishedStep } from './write-finished-step';
 import type { FinishedStepProgress } from './write-finished-step';
 import { writeOperationEnd } from './write-operation-end';
 import { writeOperationFirstStep } from './write-operation-first-step';
 import { writeOperationStart } from './write-operation-start';
-import { writeStepStart } from './write-step-start';
 import type { WriteFailure } from './write-step-start';
 import { writeStepUndo } from './write-step-undo';
 import { writeStepUndone } from './write-step-undone';
 import { writeStepWrites } from './write-step-writes';
+import { writeUncancelledStepStart } from './write-uncancelled-step-start';
+
+// how many times one run tries a step that no undo can cross before it leaves the operation open
+const ONE_WAY_ATTEMPTS = 3;
 
 export interface OperationRunnerDeps<TTrx extends DurableTransaction> {
   readonly withTransaction: <T>(run: (trx: TTrx) => Promise<T>) => Promise<T>;
@@ -51,8 +64,9 @@ export interface OperationRunner<TTrx extends DurableTransaction> {
   readonly run: (id: string) => Promise<void>;
 
   // Asks an open operation to stop. The check runs first in the transaction of the write, and false
-  // leaves the operation as it is.
+  // leaves the operation as it is. So does an operation whose final step has started.
   readonly cancel: (id: string, check?: (trx: TTrx) => Promise<boolean>) => Promise<void>;
+
   readonly recover: () => Promise<void>;
   readonly runDeferred: () => Promise<void>;
 
@@ -60,17 +74,6 @@ export interface OperationRunner<TTrx extends DurableTransaction> {
   // as it stands, so the next start's recovery resumes it. A stopped runner starts no run and
   // writes nothing.
   readonly stop: () => Promise<void>;
-}
-
-interface NextStep<TTrx> {
-  readonly step: OperationStep;
-  readonly runnable: RunnableStep<TTrx>;
-}
-
-interface FinishedStep<TTrx> {
-  readonly step: OperationStep;
-  readonly output: StepOutput<TTrx> | undefined;
-  readonly next: NextStep<TTrx> | undefined;
 }
 
 export function createOperationRunner<TTrx extends DurableTransaction>(
@@ -105,6 +108,7 @@ export function createOperationRunner<TTrx extends DurableTransaction>(
 
   const runToEnd = async (id: string, signal: AbortSignal): Promise<void> => {
     const attemptedUndos = new Set<number>();
+    const oneWayAttempts = new Map<number, number>();
 
     for (;;) {
       const operation = await withTransaction((trx) => readOperation(trx, id));
@@ -115,13 +119,14 @@ export function createOperationRunner<TTrx extends DurableTransaction>(
 
       const definition = definitions.get(operation.kind);
 
-      if (definition === undefined) {
-        await endUnknownKind(operation);
+      if (definition === undefined || !probeKnownSteps(operation, definition.steps)) {
+        logUnknownOperation(deps.log, operation);
 
         return;
       }
 
-      const move = pickNextMove(operation, collectUndoable(definition.steps));
+      const finalStep = findFinalStep(operation, definition.steps);
+      const move = pickNextMove(operation, collectUndoable(definition.steps), finalStep);
 
       if (move.kind === 'done') {
         return;
@@ -136,25 +141,33 @@ export function createOperationRunner<TTrx extends DurableTransaction>(
         attemptedUndos.add(move.step.position);
       }
 
-      await applyMove(operation, definition, move, signal);
+      const isOneWay =
+        move.kind === 'run-step' && isOneWayStep(operation, definition.steps, move.step);
+
+      if (!isOneWay) {
+        await applyMove(operation, definition, move, signal);
+
+        continue;
+      }
+
+      const attempt = (oneWayAttempts.get(move.step.position) ?? 0) + 1;
+
+      oneWayAttempts.set(move.step.position, attempt);
+
+      try {
+        await applyMove(operation, definition, move, signal);
+      } catch (error) {
+        if (runs.isStopped()) {
+          throw error;
+        }
+
+        logUnsettledStep(deps.log, operation, move.step, error);
+
+        if (attempt >= ONE_WAY_ATTEMPTS) {
+          return;
+        }
+      }
     }
-  };
-
-  const endUnknownKind = async (operation: Operation): Promise<void> => {
-    if (operation.state !== 'queued' && operation.state !== 'running') {
-      return;
-    }
-
-    const error = {
-      code: 'unknown_kind',
-      message: `no operation of kind ${operation.kind} is defined`,
-    };
-
-    const from = operation.state;
-
-    await commit((trx) =>
-      writeOperationEnd(trx, { operation, from, to: 'failed', error, now: deps.now() }),
-    );
   };
 
   const applyMove = (
@@ -263,6 +276,7 @@ export function createOperationRunner<TTrx extends DurableTransaction>(
   ): Promise<void> => {
     const runnable = getRunnableStep(definition, step);
     const nextStep = operation.steps[step.position + 1];
+    const isOneWay = isOneWayStep(operation, definition.steps, step);
 
     // checked before the effect runs, so a definition that lost the next step stops here
     const next =
@@ -297,6 +311,10 @@ export function createOperationRunner<TTrx extends DurableTransaction>(
     const ran = await runEffect(operation, runnable, step, signal);
 
     if (ran.kind === 'failed') {
+      if (isOneWay && !(ran.error instanceof StepUnchangedError)) {
+        throw ran.error;
+      }
+
       await commitStepWrites(
         operation,
         step,
@@ -307,7 +325,7 @@ export function createOperationRunner<TTrx extends DurableTransaction>(
       return;
     }
 
-    await finishStep(operation, { step, output: ran.output, next }, signal);
+    await finishStep(operation, { step, output: ran.output, next, isOneWay }, signal);
   };
 
   // A step's success commits with the next start, or the operation's end after the last step. It
@@ -356,6 +374,10 @@ export function createOperationRunner<TTrx extends DurableTransaction>(
       );
     } catch (error) {
       if (!progress.hasEnded) {
+        if (finished.isOneWay) {
+          throw error;
+        }
+
         await commitStepWrites(
           operation,
           finished.step,
@@ -398,6 +420,10 @@ export function createOperationRunner<TTrx extends DurableTransaction>(
         buildFinishedWrites(finished.output),
       );
     } catch (error) {
+      if (finished.isOneWay) {
+        throw error;
+      }
+
       await commitStepWrites(
         operation,
         finished.step,
@@ -432,8 +458,8 @@ export function createOperationRunner<TTrx extends DurableTransaction>(
     const writeFailure: WriteFailure = { hasFailed: false };
 
     try {
-      await commit((trx) =>
-        writeStepStart(trx, {
+      const isStarted = await withTransaction((trx) =>
+        writeUncancelledStepStart(trx, {
           operation,
           step,
           write: prepared.write,
@@ -442,7 +468,9 @@ export function createOperationRunner<TTrx extends DurableTransaction>(
         }),
       );
 
-      return { kind: 'started' };
+      deps.changes.notify();
+
+      return { kind: isStarted ? 'started' : 'cancelled' };
     } catch (error) {
       if (writeFailure.hasFailed) {
         return { kind: 'failed', error: writeFailure.error };
@@ -452,35 +480,22 @@ export function createOperationRunner<TTrx extends DurableTransaction>(
     }
   };
 
-  const runEffect = async (
+  const runEffect = (
     operation: Operation,
     runnable: RunnableStep<TTrx>,
     step: OperationStep,
     signal: AbortSignal,
-  ): Promise<
-    | { readonly kind: 'ran'; readonly output: StepOutput<TTrx> | undefined }
-    | { readonly kind: 'failed'; readonly error: unknown }
-  > => {
-    try {
-      const output = await runs.withRunning(() =>
-        runnable.run({
-          operationId: operation.id,
-          targetId: operation.targetId,
-          params: operation.params,
-          signal,
-          undoRecord: step.undoRecord,
-          writeUndo: (record) =>
-            commit((trx) =>
-              writeStepUndo(trx, { operationId: operation.id, position: step.position, record }),
-            ),
-        }),
-      );
-
-      return { kind: 'ran', output };
-    } catch (error) {
-      return { kind: 'failed', error };
-    }
-  };
+  ): Promise<StepEffect<TTrx>> =>
+    runStepEffect(
+      { operation, runnable, step, signal },
+      {
+        withRunning: runs.withRunning,
+        writeUndo: (record) =>
+          commit((trx) =>
+            writeStepUndo(trx, { operationId: operation.id, position: step.position, record }),
+          ),
+      },
+    );
 
   const commitStepWrites = (
     operation: Operation,
@@ -558,7 +573,9 @@ export function createOperationRunner<TTrx extends DurableTransaction>(
     },
     run,
     cancel: async (id, check) => {
-      const isAsked = await withTransaction((trx) => writeCancelRequest(trx, id, check));
+      const isAsked = await withTransaction((trx) =>
+        writeAllowedCancel(trx, { id, definitions, check }),
+      );
 
       if (isAsked) {
         deps.changes.notify();
@@ -569,22 +586,4 @@ export function createOperationRunner<TTrx extends DurableTransaction>(
     runDeferred: () => runDeferredOperations({ ...deps, withTransaction, definitions }, run),
     stop: runs.stop,
   };
-}
-
-function collectUndoable<TTrx>(steps: readonly RunnableStep<TTrx>[]): ReadonlySet<string> {
-  return new Set(steps.filter((step) => step.undo !== null).map((step) => step.name));
-}
-
-function getRunnableStep<TTrx>(
-  definition: OperationDefinition<JsonValue, TTrx>,
-  step: OperationStep,
-): RunnableStep<TTrx> {
-  const runnable = definition.steps[step.position];
-
-  invariant(
-    runnable?.name === step.name,
-    `operation ${definition.kind} has no step ${step.name} at position ${step.position}`,
-  );
-
-  return runnable;
 }

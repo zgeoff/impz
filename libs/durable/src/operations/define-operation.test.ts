@@ -104,3 +104,24 @@ test('it types resolve only on a step with the unknown rule', () => {
     Extract<Step, { onRestart: 'rerun' | 'fail' }>['resolve']
   >().toEqualTypeOf<undefined>();
 });
+
+test('it refuses a step after the final one that has an undo', () => {
+  expect(() =>
+    defineOperation({
+      kind: 'shelf.swap',
+      parseParams: () => ({ label: 'oak' }),
+      steps: {
+        swap: {
+          isFinal: true,
+          onRestart: 'rerun',
+          run: () => Promise.resolve({ kind: 'done' as const }),
+        },
+        boot: {
+          onRestart: 'rerun',
+          run: () => Promise.resolve({}),
+          undo: () => Promise.resolve(),
+        },
+      },
+    }),
+  ).toThrow('after its final step');
+});

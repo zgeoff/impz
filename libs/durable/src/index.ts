@@ -33,6 +33,7 @@ export type { OperationRunner, OperationRunnerDeps } from './operations/create-o
 export { defineOperation } from './operations/define-operation';
 
 export type {
+  FinalStepOutput,
   OperationDefinition,
   ResolveContext,
   RestartRule,
@@ -59,6 +60,7 @@ export { readOperation } from './operations/read-operation';
 export type { Operation, OperationError, OperationStep } from './operations/read-operation';
 export { readRetryOutcome } from './operations/read-retry-outcome';
 export type { OperationIdSource } from './operations/types';
+export { writeAbandonedOperation } from './operations/write-abandoned-operation';
 export { writeInterruptedOperations } from './operations/write-interrupted-operations';
 export { waitForChange } from './operations/wait-for-change';
 export { createReconcilerRunner } from './reconciler/create-reconciler-runner';

@@ -33,8 +33,9 @@ The runner commits the request, its ordered step records, and the queue event to
 recover the operation even if impd exits before the background run begins. If you ask one runner to
 run an operation that is already running, the calls share the active run. Keep stored parameters
 readable and preserve the names and positions of steps in open operations across upgrades. When the
-runner looks up a step by its saved position, it requires a matching name. The runner fails open
-operations with `unknown_kind` if their kind is missing.
+runner looks up a step by its saved position, it requires a matching name. The runner leaves an open
+operation as it is when this version of impd lacks its kind or one of its steps, so a version that
+has them can finish it.
 
 Reuse the retry key when you retry a submission. With an unexpired key, the runner returns the
 existing operation if the kind, target, principal, and canonical parameters match. If they differ,
@@ -73,8 +74,16 @@ something, queue the operation with the first step's undo record, so a cancel un
 if no step has started. If the runner cannot commit a step's success and records the step as failed,
 it marks the effect as done so the step still qualifies for undo. Make undo safe to repeat because
 impd can crash before it records that undo is complete. When undo throws, impd logs the error and
-leaves the operation open for another run. The runner stores a cancellation request and signals the
-active run, so an undo handler can receive a signal that has already been aborted.
+leaves the operation open for another run.
+
+Mark a step final when its effect can't be taken back, such as the swap of an imp's disk. The runner
+reads a cancellation in the transaction that starts the final step, refuses one from then on, and
+undoes nothing once the step has succeeded. A final step reports that its effect never happened, and
+the runner then undoes the steps before it. When a final step or a step after it throws, the runner
+tries it again, and leaves the operation open for the next run after three attempts.
+
+The runner stores a cancellation request and signals the active run, so an undo handler can receive
+a signal that has already been aborted.
 
 ## Stopping the runner
 

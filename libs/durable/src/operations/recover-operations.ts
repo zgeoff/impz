@@ -11,6 +11,7 @@ import { moveOperation } from './move-operation';
 import { moveStep } from './move-step';
 import { pickRecoveryMove, pickResolutionMove } from './pick-recovery-move';
 import type { RecoveryMove } from './pick-recovery-move';
+import { probeKnownSteps } from './probe-known-steps';
 import { readOperation } from './read-operation';
 import type { Operation, OperationError, OperationStep } from './read-operation';
 
@@ -41,9 +42,10 @@ export async function recoverOperations<TTrx extends DurableTransaction>(
   for (const row of open) {
     const operation = await deps.withTransaction((trx) => readOperation(trx, row.id));
 
-    if (operation !== null) {
-      const steps = deps.definitions.get(operation.kind)?.steps ?? [];
+    const steps = operation === null ? undefined : deps.definitions.get(operation.kind)?.steps;
 
+    // the run of one that this version does not know logs it and leaves it open
+    if (operation !== null && steps !== undefined && probeKnownSteps(operation, steps)) {
       const restartRules = new Map(steps.map((step) => [step.name, step.onRestart]));
 
       const move = await resolveMove(
