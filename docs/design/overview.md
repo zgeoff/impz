@@ -1,0 +1,247 @@
+# How the redesigned impd fits together
+
+impd keeps small computers, called imps, on one host. In this design one part, the core, owns
+everything that can happen to an imp. Each feature sits in a folder of its own and asks the core.
+You add a feature without reading the others, and a wrong change fails a check.
+
+Read [the target](./target.md) for what the redesign must achieve. Read this page for how the parts
+work together, and to find the page that settles a question.
+
+```mermaid
+flowchart TB
+  callers["API, CLI, MCP server"] --> features["features: leases, moves, wake proxy"]
+  features --> services["services: access, images, network policy"]
+  features --> core["core: imps, saved files, host memory"]
+  services --> core
+  core -->|"four hooks and one part"| features
+  core --> drivers["drivers: VMs, disks, network, host"]
+```
+
+The core knows imps and saved files, and names no feature.
+
+- **An imp** changes its life only while one caller holds it. The hold is a turn: one caller at a
+  time, for as long as one piece of work.
+- **A claim** is a stored mark that keeps everyone but its owner off an imp, for days if need be. A
+  move claims the imp that it sends.
+- **Saved files** are a disk that never changes, with or without the memory that goes with it. A
+  checkpoint, an image and the memory of a sleeping imp are all saved files. They stay while
+  somebody holds them, so a checkpoint outlives its imp.
+- **A copy** of an imp is always the same two calls: capture the imp into files, then create an imp
+  from files. A fork, a move and a restored backup differ in what happens between the two.
+
+## One request that wakes an imp
+
+A browser asks for `http://web.example.com/`, and the imp `web` is asleep.
+
+1. The wake proxy finds the imp by its name and calls `openGuest` with `mode: 'wake'`. The core
+   counts the request as a use before it waits for anything, so idle sleep can't slip in between.
+2. The core takes the imp's turn, reads the imp again, and runs the caller's check on it as it is
+   now. A claimed imp is refused here, in its owner's words.
+3. The core asks for host memory. To make room it may put unused imps to sleep, but it only tries:
+   an imp that somebody holds is passed over. So two wakes never wait for each other.
+4. Each feature's `beforeStart` runs. Network policy refuses the wake when it can't enforce the
+   imp's rules.
+5. The core stores an operation and runs its steps: launch the VM, load the memory, set up the
+   network, resume. When another imp wrote that memory, the network stays shut until the guest has a
+   name, a machine ID and SSH keys of its own.
+6. One transaction writes that the imp runs. The features that follow imps hear of it after the
+   commit.
+7. Each feature's `afterStart` runs. The credential broker installs its certificate in the guest.
+   When that fails, the core logs it, and the imp stays awake.
+8. The proxy sends the request on. When the answer ends, it calls `end()`, and the imp may sleep
+   again.
+
+**When impd dies at step 5,** the operation is on record. The next start takes the imp's turn before
+anyone else can, and finishes the wake or undoes it. The browser has lost its connection. Its next
+request finds the imp awake, or wakes it.
+
+## Writing a feature
+
+This is the leases feature, cut to one call. A lease keeps an imp awake for a caller.
+
+```ts
+interface LeaseTables {
+  readonly own: Record<never, never>;
+  readonly perImp: {
+    readonly imp_leases: { impID: ImpID; holder: string; untilMs: number };
+  };
+}
+
+export function createLeases(needs: LeaseNeeds) {
+  const tables = needs.openTables<LeaseTables>({
+    feature: 'leases',
+    own: {},
+    perImp: { imp_leases: 'stays' }, // no copy of an imp brings its leases
+  });
+
+  return {
+    name: 'leases',
+
+    acquireLease: (id: ImpID, by: Check, holder: string, ttlMs: number) =>
+      needs.imps.withImp({ id, by }, async (held) => {
+        const guest = await held.start(); // returns at once when the imp runs
+
+        if (isRefused(guest)) {
+          return guest;
+        }
+
+        return needs.transact(async (trx) => {
+          const imp = await needs.imps.writeImp(trx, { id, by }, {}); // changes nothing, only asks
+
+          if (isRefused(imp)) {
+            return imp;
+          }
+
+          const untilMs = needs.now() + ttlMs;
+          await tables.putFor(trx, imp, 'imp_leases', { holder, untilMs });
+
+          return { untilMs };
+        });
+      }),
+
+    hooks: {
+      beforeStop: async (imp, stop) => {
+        if (stop.how === 'shutdown' || stop.to === 'gone') {
+          return null;
+        }
+
+        const live = await tables
+          .select()
+          .from('imp_leases')
+          .where('impID', '=', imp.id)
+          .where('untilMs', '>', needs.now())
+          .list();
+
+        if (live.length === 0) {
+          return null;
+        }
+
+        if (stop.how !== 'forced') {
+          return buildRefused('LEASED', 'someone keeps this imp awake');
+        }
+
+        // a forced stop ends the leases in the commit that writes the new state
+        return async (trx, stopped) => {
+          await tables.removeFor(trx, stopped, 'imp_leases', {});
+
+          return null;
+        };
+      },
+    },
+  } satisfies Feature & Record<string, unknown>;
+}
+```
+
+- `LeaseNeeds` lists all that the feature may reach: two calls on imps, a transaction, its tables
+  and the time. It can name nothing else.
+- `writeImp` returns the imp only when the core lets the write through. `putFor` takes that imp as
+  proof, so the row can't be written after a refusal, such as for an imp that is moving.
+- The transaction rolls back when its work returns a refusal.
+- With `imp_leases: 'stays'`, no fork, move or backup brings the leases. A feature whose rows do
+  travel gives the core a part, with a rule for each of the three.
+
+To add the feature to impd, you touch its folder, which holds its migrations, one line in the
+feature list, and the folder of the same name in the API contract. The table types and the clients'
+types are generated.
+
+## What holds each boundary
+
+A type holds the first six. The types' own tests try each wrong change and fail when one compiles.
+
+| Boundary                                                             | Held by                                                                                                        | What that can't see                                            |
+| -------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| A feature reaches only what it declares                              | the type of its needs                                                                                          | a needs type that asks for too much                            |
+| Only the core writes an imp's state                                  | a type: a transaction runs no SQL, and a feature's handle has only its own tables                              | code inside the core                                           |
+| No row about an imp after a refusal                                  | a type: the write needs the proof                                                                              | a proof used in a later transaction, which throws when it runs |
+| A new field of an imp has a rule for each copy                       | a type: `FIELD_RULES` has a row for each field                                                                 | whether the rule is the right one                              |
+| There is one way to create an imp                                    | a type: `createImp` is the only call, and a fork, move or restore must give it a copy that only the core makes | nothing known                                                  |
+| Every claim is settled after a crash                                 | a type: no claim without its `recover`                                                                         | whether `recover` settles it well                              |
+| Nobody waits for one imp while holding another                       | a type for host memory; elsewhere a check that throws on the first nested wait, even for a free imp            | a queue that a feature builds for itself                       |
+| Features never import each other, and the core imports none          | import lint, with a test that plants a forbidden import                                                        | two features joined in the feature list                        |
+| Two features never own one table                                     | a check at each start, which the tests of the feature list run                                                 | nothing known                                                  |
+| A refusal is never dropped                                           | lint: an answer that may be a refusal must be used                                                             | an answer that is read and then ignored                        |
+| A turn is short, and a hook changes nothing that a refusal must undo | nothing but review                                                                                             | all of it                                                      |
+
+## How each claim is tested
+
+| Claim of the target           | What runs                                                                                                                                                                               |
+| ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The core knows no feature     | A move between two test daemons through the calls above. A daemon that starts with an empty feature list. A search of the core for feature names.                                       |
+| Changes survive a crash       | The restore's steps killed at each stored write and each driver call, once and twice, with a cancel at each point. First on a model, then on the test daemon with both storage drivers. |
+| A feature stays in its folder | Three agents, each with one change to leases, and a list of the files that each touched.                                                                                                |
+| The public API is enough      | The controller and plugin sketches, type-checked against the published client.                                                                                                          |
+| A wake stays fast             | The old build and the new one, wake about, on one host with real Firecracker.                                                                                                           |
+| Each step ships alone         | An upgrade from the release before, with a running, a sleeping and a stopped imp that have checkpoints.                                                                                 |
+
+## Designer's calls and assumptions
+
+- A feature gets handles on its own tables, never SQL. The builder checks this first on network
+  policy, public exposure and the two commits of a move. When one of them needs a way round, the
+  design comes back here.
+- The core refuses a nested wait when it runs, since no type can see it. The alternative, one closed
+  list of changes that the core knows, would bring each new kind of work back to the core.
+- Six services pass the rule of two features. Find the users of each one on its page.
+
+## Open questions
+
+- The owner settles whether a feature may have two folders. Clients import the API contract without
+  impd, so a feature's procedures sit in the contract's package, under the feature's name. The
+  target allows one folder. Until it is settled, a change with no new procedure must stay in the one
+  folder, and a change with one may touch both.
+
+## The pages
+
+Each page settles one question and owns its contracts, and the others link to it. Read `route` for
+how today's code becomes this design, and `plan` for the order of the work.
+
+| Page in `core/`         | The question it settles                                         |
+| ----------------------- | --------------------------------------------------------------- |
+| `the-imp`               | What is an imp, and what does each kind of copy bring along?    |
+| `holding-an-imp`        | Who may touch an imp now, and who may touch it for days?        |
+| `life`                  | How does each change of an imp's life finish after a crash?     |
+| `files-and-checkpoints` | What keeps a saved disk or memory, and what may remove it?      |
+| `host-memory`           | May this imp start, and who sleeps to make room?                |
+| `features-and-wiring`   | What does a feature declare, and how is it joined to the rest?  |
+| `start-and-stop`        | In what order does impd start, recover and stop?                |
+| `drivers`               | What does the core ask of Firecracker, storage and the network? |
+| `public-api`            | What do clients, a controller and plugins see?                  |
+
+| Page in `services/`  | The question it settles                                    |
+| -------------------- | ---------------------------------------------------------- |
+| `access`             | Who is calling, and may they do this?                      |
+| `guest-activity`     | What is each running guest doing, asked once for everyone? |
+| `host-identity`      | Which host is this, and which hosts does it trust?         |
+| `images`             | Which images are here, and what keeps each one?            |
+| `network-policy`     | What may each guest reach?                                 |
+| `secrets-and-grants` | Which imp may use which credential?                        |
+
+| Page in `features/`     | What it covers                                         |
+| ----------------------- | ------------------------------------------------------ |
+| `backups`               | copies kept elsewhere, and restores                    |
+| `checkpoints`           | saved disks of an imp, their limits, pins and restores |
+| `commands`              | running a program in a guest, and copying files        |
+| `credential-broker`     | adding a credential to a request as it leaves          |
+| `dashboard`             | the web pages that impd serves                         |
+| `events-and-operations` | what clients follow and wait for                       |
+| `forks`                 | new imps from a disk, a checkpoint or running memory   |
+| `guest-services`        | programs a guest keeps running, and their addresses    |
+| `host-upkeep`           | host facts, clean-up, upgrades and database copies     |
+| `https`                 | names and certificates on the operator's own domain    |
+| `idle-sleep`            | putting an unused imp to sleep                         |
+| `image-builds`          | images from a Dockerfile                               |
+| `imps-api`              | creating, listing, changing and removing imps          |
+| `leases`                | keeping an imp awake for a caller                      |
+| `mcp`                   | impz as tools for an agent                             |
+| `moves`                 | an imp going to another host                           |
+| `public-exposure`       | an imp on the public internet                          |
+| `sessions`              | terminals that outlive a connection, and their logs    |
+| `sign-in`               | browser sessions, passkeys and OAuth clients           |
+| `ssh`                   | SSH into an imp                                        |
+| `tailnet-names`         | a Tailscale name for each imp                          |
+| `telemetry`             | metrics, traces and samples                            |
+| `templates`             | an image made from an imp                              |
+| `tunnels`               | ports forwarded in either direction                    |
+| `wake-proxy`            | requests that wake an imp by name                      |
+| `watchdog`              | a guest that stopped answering                         |
+
+Two sketches in `outside/` test the public API from beyond impd: `controller` and `plugin`.

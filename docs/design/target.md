@@ -28,7 +28,8 @@ flowchart TB
 ```
 
 - **The core** alone changes an imp's state. It holds the one definition of an imp, every step of
-  its life, its checkpoints and forks, and the host's memory.
+  its life, checkpoints and forks, and the host's memory. A checkpoint outlives the imp it came
+  from.
 - **A service** does one job that at least two features use today. It never imports another service,
   apart from exceptions that lint names.
 - **A feature** is one folder. It declares what it needs, and never imports another feature.
@@ -38,14 +39,14 @@ flowchart TB
 
 When a design fails a test twice, stop work on it. Record the failure, and take it to the owner.
 
-| Claim                                                         | It passes when                                                                                                                                                                         |
-| ------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| The core runs an imp's whole life without knowing any feature | a move between hosts works through the core's operations, and no core file names a feature or branches for one                                                                         |
-| Every change to an imp's life survives a crash                | impd is killed before and after each stored write of a restore, and after each restart the imp matches its record, and the restore has finished, undone itself or reported its failure |
-| A feature stays in its folder                                 | three agents that know only the repo each make a different change to a feature, and outside its folder touch only the feature list and generated files                                 |
-| A controller and a plugin need only the public API            | a sketch of each type-checks against the published client, with no import from impd and no hook inside it                                                                              |
-| An imp still wakes in about a tenth of a second               | the median wake on real Firecracker is within 10% of the median before the change, on the same host                                                                                    |
-| Each step ships on its own                                    | an upgrade from the release before it keeps a running, a sleeping and a stopped imp, with their checkpoints                                                                            |
+| Claim                                                         | It passes when                                                                                                                                                                                    |
+| ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The core runs an imp's whole life without knowing any feature | a move between hosts works through the core's operations, and no core file names a feature or branches for one                                                                                    |
+| Every change to an imp's life survives a crash                | impd is killed before and after each stored write of a checkpoint restore, and after each restart the imp matches its record, and the restore has finished, undone itself or reported its failure |
+| A feature stays in its folder                                 | three agents that know only the repo each make a different change to a feature, and outside its folder touch only the feature list and generated files                                            |
+| A controller and a plugin need only the public API            | a sketch of each type-checks against the published client, with no import from impd and no hook inside it                                                                                         |
+| An imp still wakes in about a tenth of a second               | the median wake on real Firecracker is within 10% of the median before the change, on the same host                                                                                               |
+| Each step ships on its own                                    | an upgrade from the release before it keeps a running, a sleeping and a stopped imp, with their checkpoints                                                                                       |
 
 ## Decisions
 
