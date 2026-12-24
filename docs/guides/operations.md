@@ -32,8 +32,8 @@ to replace the container.
    <!-- x-release-please-start-version -->
 
    ```sh
-   podman pull ghcr.io/zgeoff/imp-host:9.0.0-rc.9
-   podman run --rm ghcr.io/zgeoff/imp-host:9.0.0-rc.9 tar -cf - -C /usr/local/share/imp deploy | tar -xf -
+   podman pull ghcr.io/zgeoff/imp-host:9.0.0-rc.10
+   podman run --rm ghcr.io/zgeoff/imp-host:9.0.0-rc.10 tar -cf - -C /usr/local/share/imp deploy | tar -xf -
    bash deploy/upgrade.sh
    ```
 
