@@ -33,7 +33,9 @@ export interface StoredOperation {
 
   // what the last step gave; null until the work has succeeded
   readonly result: Json;
-  readonly state: 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled';
+
+  // parked: it is open and waits, and "parked" says for what
+  readonly state: 'queued' | 'running' | 'parked' | 'succeeded' | 'failed' | 'cancelled';
   readonly error: OperationError | null;
   readonly parked: Parked | null;
 }

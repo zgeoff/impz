@@ -1,4 +1,4 @@
-import type { Swap } from '../disk-driver';
+import type { StageMark, Swap } from '../disk-driver';
 import type { FilesID } from '../types';
 import type { ImpFact } from './decide-imp-change';
 import type { OperationSteps, StepContext } from './operation-step';
@@ -16,9 +16,12 @@ export interface RestoreParams {
 export interface RestoreCalls {
   // as the row says now
   readonly readVmID: () => Promise<string | null>;
-  readonly stageDisk: () => Promise<void>;
+  readonly stageDisk: () => Promise<StageMark>;
+
+  // the result that the step "stage" committed
+  readonly readStageMark: () => Promise<StageMark>;
   readonly dropStage: () => Promise<void>;
-  readonly swapDisk: () => Promise<Swap>;
+  readonly swapDisk: (mark: StageMark) => Promise<Swap>;
   readonly stopVm: (vmID: string) => Promise<'stopped' | 'survived'>;
 
   // A stored operation of its own under this one. It finds a guest that already runs. A boot that
@@ -36,9 +39,9 @@ export const RESTORE_STEPS = {
   stage: {
     onRestart: 'rerun',
     run: async (context) => {
-      await context.stageDisk();
+      const mark = await context.stageDisk();
 
-      return { write: null };
+      return { result: mark, write: null };
     },
     undo: async (context) => {
       await context.dropStage();
@@ -98,7 +101,14 @@ export const RESTORE_STEPS = {
     kind: 'final',
     onRestart: 'rerun',
     run: async (context) => {
-      const swap = await context.swapDisk();
+      const vmID = await context.readVmID();
+
+      if (vmID !== null) {
+        return { kind: 'unchanged', why: 'a VM still has the old disk' };
+      }
+
+      const mark = await context.readStageMark();
+      const swap = await context.swapDisk(mark);
 
       if (swap.kind !== 'swapped') {
         return swap;

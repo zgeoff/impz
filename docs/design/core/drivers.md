@@ -117,10 +117,17 @@ repeated: the core stops that VM and boots cold.
 | --------------------------------------------------------------- | ---------------------------------- | ----------------------------- |
 | the old disk in place, and the stage                            | both renames                       | `swapped`                     |
 | no disk in place, and the stage                                 | the second rename                  | `swapped`                     |
-| a disk in place, and no stage                                   | nothing: it was swapped before     | `swapped`                     |
+| the disk with the stage's mark in place, and no stage           | nothing: it was swapped before     | `swapped`                     |
+| another disk in place, and no stage                             | nothing: the stage was lost        | `unchanged`                   |
+| no disk in place, and no stage                                  | nothing                            | `unsettled`                   |
 | the old disk in place, and a rename that failed before it moved | nothing                            | `unchanged`                   |
 | no disk in place, and a rename that fails                       | puts the old disk back when it can | `unchanged`, else `unsettled` |
 
+- `stageDisk` answers with a mark: the file's inode number on XFS, and the dataset's `guid` on ZFS.
+  A rename keeps it. The core stores it with the end of the step, and passes it to `swapDisk`. So a
+  stage that got lost is never taken for a swap that was done.
+- The file in a stage gets the name that an imp's disk has, whatever it is called in the saved
+  files. Files that another host made may use another name.
 - The old disk is removed only after the swap is recorded, by `dropStage`. Until then it lies under
   a name with the `WorkID`, and `start` leaves it alone while that work is open.
 - After `unsettled` the imp stays held and has no VM. Each later call reads the table again.
@@ -242,3 +249,4 @@ change, then delete it.
 - [ ] On a host with KVM: Firecracker passes the VM suite.
 - [ ] On a host with a pool: ZFS passes the disk suite, with a rename that fails, and with a
       checkpoint whose disk file came from another host under another name.
+- [ ] `it answers unchanged when the stage was lost and the old disk is in place`

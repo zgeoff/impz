@@ -15,7 +15,11 @@ interface NotSwapped {
   readonly why: string;
 }
 
-// swapped: the new disk is in place, also when an earlier call did it. unchanged: the old disk is
+// What proves which disk is which: the file's inode number on XFS, the dataset's guid on ZFS. A rename
+// keeps it, and no two stages share one.
+export type StageMark = string & { readonly stageMark: true };
+
+// swapped: the disk with the stage's mark is in place, also when an earlier call did it. unchanged: the old disk is
 // whole and in place. unsettled: neither is, or nobody can tell, so keep the imp held and ask again.
 export type Swap = Swapped | NotSwapped;
 
@@ -65,13 +69,14 @@ export interface DiskDriver {
   readonly removeDisk: (id: ImpID) => Promise<void>;
 
   // staging again replaces a part-made stage
-  readonly stageDisk: (work: WorkID, files: FilesID) => Promise<void>;
+  readonly stageDisk: (work: WorkID, files: FilesID) => Promise<StageMark>;
 
   // also drops the disk that a swap of this work replaced
   readonly dropStage: (work: WorkID) => Promise<void>;
 
-  // Puts the stage in place of the disk. A stage that is gone, with a disk in place, was swapped in.
-  readonly swapDisk: (id: ImpID, work: WorkID) => Promise<Swap>;
+  // Puts the stage with this mark in place of the disk. When the stage is gone, the mark tells the new
+  // disk from the old one.
+  readonly swapDisk: (id: ImpID, work: WorkID, mark: StageMark) => Promise<Swap>;
 
   // null when the disk is missing
   readonly readDiskBytes: (id: ImpID) => Promise<number | null>;

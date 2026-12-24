@@ -261,7 +261,10 @@ const tables = needs.openTables<GrantTables>({
 ## Constraints
 
 - A refusal's `message` is the whole text that a caller reads: what is wrong, and what to do about
-  it. The feature writes it once, and every client prints it as it is.
+  it. The feature writes it, and every client prints it as it is. The refusal itself is for nobody
+  in particular, such as a log, so it leaves out what only some callers may see. `refusals` gives
+  the text and the data for one caller.
+- A test outside a feature calls it through the API client.
 - Every part has a name of its own, which is also its folder's name and the `feature` of each
   `open…` call.
 - A part's needs name single calls, such as `Pick<Imps, 'openGuest'>`, never the whole `Core`.

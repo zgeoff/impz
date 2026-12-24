@@ -2,7 +2,9 @@
 export interface Changed<T> {
   // null when nothing was stored: there was nothing left to do, or only settings changed
   readonly operationID: string | null;
-  readonly state: 'running' | 'succeeded' | 'failed' | 'cancelled';
+
+  // parked: the work waits for something, and "error" says for what; a wait ends at once
+  readonly state: 'running' | 'parked' | 'succeeded' | 'failed' | 'cancelled';
   readonly result: T | null;
   readonly error: ChangedError | null;
 }

@@ -105,8 +105,10 @@ server reads it.
   of claims. The builder of the contract adds them.
 - A refusal that names other imps leaves out those that the caller may not see, and counts them.
 - An internal error gives the client an ID to find in the log, and no detail.
-- The `message` on the wire is the whole text. It says what is wrong and what to do, so a client
-  prints it, and builds no text from the code or the data.
+- The view of an imp is the core's fields and those that each feature's folder declares, which are
+  all optional.
+- The `message` on the wire is the whole text, and the data is for programs. It says what is wrong
+  and what to do, so a client prints it, and builds no text from the code or the data.
 
 ## Which calls answer when
 
@@ -142,8 +144,8 @@ The type is [`Changed`](../contract/api/changed.ts).
   for minutes is never silent.
 - One wait for an operation ends after 60 seconds at most, and the client asks again. Leaving the
   wait never cancels the work. A cancel is its own call, and may answer `TOO_LATE`.
-- A client that lost its answer lists the operations of the imp. `parked` on an operation says why
-  nobody works on it.
+- A client that lost its answer lists the operations of the imp. Work that waits has the state
+  `parked`, with the reason, and a wait for it ends at once.
 
 ## What impd answers so that clients don't work it out
 

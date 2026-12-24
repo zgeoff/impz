@@ -156,16 +156,19 @@ const imp = await held.restore(filesID);
 // => the imp, running if it ran or slept; in state "error" when the boot after the swap failed
 ```
 
-1. `stage` copies the files while the guest still runs. Its undo drops the copy.
+1. `stage` copies the files while the guest still runs, and stores the mark of the copy. Its undo
+   drops the copy.
 2. `halt` stops the VM. Its undo boots the imp again, if it ran.
-3. `swap` puts the copy in place of the disk. It is the final step.
+3. `swap` puts the copy in place of the disk, and proves by its mark that it is there. It refuses
+   while the row names a VM. It is the final step.
 4. `boot` starts the imp, if it ran or slept.
 5. `clear` removes the old disk. A failure here is only logged, and the next clean-up removes it.
 
 The code is in [`restore-steps.ts`](../contract/core/inside/restore-steps.ts). The stage is named
-for the work. The disk driver reads the [list of open work](./start-and-stop.md#start) before it
-clears anything, and keeps the stages of that work. One commit after the swap writes the new size,
-the files that the disk needs, whether the next boot
+for the work. At a start, the core reads the [list of open work](./start-and-stop.md#start) before
+storage clears anything, and the driver keeps the stages of that work. This holds for every step
+that leaves files behind. One commit after the swap writes the new size, the files that the disk
+needs, whether the next boot
 [makes a new identity](./files-and-checkpoints.md#whose-identity-a-disk-holds), and that the old
 memory is gone.
 
@@ -187,7 +190,12 @@ memory is gone.
   the row gives both reasons.
 - When `swap` is `unsettled`, neither disk is in place. After three tries the restore is parked, and
   no call on a hold but `remove` works on the imp, so nothing boots without a disk.
-- When `boot` is refused, such as for memory, the imp is stopped on the new disk.
+- When `boot` is refused, such as for memory, the imp is stopped on the new disk and isn't in
+  `error`. The restore has succeeded, and the imp's row gives the reason.
+- A lost stage fails the restore, and the imp boots again on its old disk.
+- A program that somebody starts during a restore waits for the turn, as it does for any other
+  change, and then runs on the disk that is in place. One that ran before is cut by `halt`. When the
+  restore is parked, the start is refused with `PARKED`.
 - When `boot` fails, the restore has happened. The imp is in `error` on the new disk, and the row
   says why.
 
@@ -239,9 +247,17 @@ next caller. At a start, the recovery gives the turn back itself.
 - `writeImp` still works, since it changes no life: a policy or a grant can be narrowed.
 - Parked work is tried again at each start. An unsettled step and a failed undo are tried every
   minute as well, when nobody has the imp.
+- A caller who follows the work sees the state `parked` and the reason, never `running`. A wait for
+  it ends at once.
+- Work of a kind that this impd doesn't know ends in one of three ways. A release that knows the
+  kind finishes it. `remove` ends it with its imp. When it has no imp, a cancel by a manager of the
+  host ends it as failed and undoes nothing, and the next clean-up clears what it left.
+- A release that drops a kind refuses to start while work of that kind is open, and names the
+  release that can finish it.
 - Every other operation and every other imp goes on.
-- The refusal has the reason and the operation's ID. `operations.list` gives `parked: { why }` on
-  the operation, the health answer counts them, and the log names the work, its kind and its step.
+- The refusal has the reason and the operation's ID. `operations.list` gives the state `parked` and
+  `parked: { why }`, the health answer counts them, and the log names the work, its kind and its
+  step.
 
 ## What can arrive in the middle
 
@@ -322,6 +338,9 @@ The row writes of a boot, a wake and a sleep go to the one writer before step 2,
       runner.
 - [ ] "it gives the turn back when a swap can't settle or an undo fails" passes, for a call and for
       a start.
+- [ ] "it fails a restore whose stage was lost, and keeps the old disk" passes with both disk
+      drivers.
+- [ ] "it shows parked work as parked, and ends a wait for it" passes.
 - [ ] "it undoes the step that was cut" passes for a kill in each step.
 - [ ] "it matches the imp to its record after a kill at each stored write and driver call of a
       restore" passes with both disk drivers, with one kill and with two.
