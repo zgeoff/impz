@@ -676,6 +676,41 @@ test('it flushes the IPv6 flows of the guest too when its policy tightens', asyn
   expect(ctx.flushed).toStrictEqual(['10.66.0.2', 'fd12:3456:789a::a42:2']);
 });
 
+test('it flushes the IPv6 flows and then rejects when the IPv4 flush of a tighter policy fails', async () => {
+  const prefix = parsePrefix64('fd12:3456:789a::/64');
+
+  invariant(prefix);
+
+  const flushed: string[] = [];
+
+  const ctx = await setupTest({
+    resolveIpv6: () => Promise.resolve({ prefix, nat66: true, uplink: 'eth0' }),
+    egress: {
+      flushConnections: async (guestIp) => {
+        if (guestIp === '10.66.0.2') {
+          throw new Error('conntrack exited 2');
+        }
+
+        await Promise.resolve();
+
+        flushed.push(guestIp);
+      },
+    },
+  });
+
+  await ctx.createTestImage('base');
+  await ctx.impd.imps.createImp({ name: 'dev' });
+
+  const change = ctx.impd.egress.setPolicy(
+    { kind: 'name', name: 'dev' },
+    { mode: 'box', allow: ['github.com'] },
+  );
+
+  await expect(change).rejects.toThrow(new Error('conntrack exited 2'));
+
+  expect(flushed).toStrictEqual(['fd12:3456:789a::a42:2']);
+});
+
 test('it flushes no flows and drops the sets when an imp opens up', async () => {
   const ctx = await setupTest();
 

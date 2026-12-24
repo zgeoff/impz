@@ -89,7 +89,15 @@ export function makeSetPolicy(
         const guestIp6 = deps.findGuestIp6(imp.ip);
         const guestIps = guestIp6 === null ? [imp.ip] : [imp.ip, guestIp6];
 
-        await Promise.all(guestIps.map((guestIp) => deps.flushConnections(guestIp)));
+        const flushes = await Promise.allSettled(
+          guestIps.map((guestIp) => deps.flushConnections(guestIp)),
+        );
+
+        const failed = flushes.find((flush) => flush.status === 'rejected');
+
+        if (failed !== undefined) {
+          throw failed.reason;
+        }
       }
 
       ignoreRejection(deps.resolveExactNames(imp.slot), 'resolveExactNames logs each failure');
