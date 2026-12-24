@@ -9,16 +9,19 @@ import type { LiveCredential } from '../../platform/db/types';
 import {
   buildMovingError,
   buildNotFoundError,
+  buildParkedError,
   isMovingError,
+  isParkedError,
 } from '../../platform/errors/build-not-found-error';
 import { buildKeyedMutex } from '../../platform/process/keyed-mutex';
 import type { TryResult } from '../../platform/process/keyed-mutex';
 import { withImpLogContext } from '../../platform/process/with-imp-log-context';
 import { checkLiveness } from './check-liveness';
 import type { ImpClock, ImpDisk, ImpHost, ImpMemory, ImpVms } from './imp-context';
+import { readOpenRestore } from './read-open-restore';
 
 const LOCKED = Symbol('locked');
-const MOVING: unique symbol = Symbol('moving');
+const REFUSED: unique symbol = Symbol('refused');
 
 interface LockHold {
   readonly impId: string;
@@ -30,6 +33,9 @@ export type LockedImp = ImpRecord & { readonly [LOCKED]: LockHold };
 
 interface WithImpOptions {
   readonly isMove?: boolean;
+
+  // whether the action may take an imp whose restore is not settled
+  readonly isParkedAllowed?: boolean;
 }
 
 export interface ImpLock {
@@ -95,6 +101,13 @@ export function createImpLock(context: ImpHost & ImpClock & ImpVms & ImpMemory &
 
     if (imp === undefined) {
       return undefined;
+    }
+
+    const parked =
+      options.isParkedAllowed === true ? undefined : await readOpenRestore(context.db, id);
+
+    if (parked !== undefined) {
+      throw buildParkedError(formatImpRef(imp));
     }
 
     const live = await checkLiveness(context, imp, true);
@@ -165,15 +178,15 @@ export function createImpLock(context: ImpHost & ImpClock & ImpVms & ImpMemory &
     tryWithImpId: async (id, action, options = {}) => {
       const result = await mutex.tryRunExclusive(id, () =>
         runJoined(async () => {
-          const imp = await readLocked(id, options).catch((error: unknown): typeof MOVING => {
-            if (isMovingError(error)) {
-              return MOVING;
+          const imp = await readLocked(id, options).catch((error: unknown): typeof REFUSED => {
+            if (isMovingError(error) || isParkedError(error)) {
+              return REFUSED;
             }
 
             throw error;
           });
 
-          return imp === MOVING ? MOVING : runAbout(imp, action);
+          return imp === REFUSED ? REFUSED : runAbout(imp, action);
         }),
       );
 
@@ -181,7 +194,7 @@ export function createImpLock(context: ImpHost & ImpClock & ImpVms & ImpMemory &
         return result;
       }
 
-      return result.value === MOVING ? { ran: false } : { ran: true, value: result.value };
+      return result.value === REFUSED ? { ran: false } : { ran: true, value: result.value };
     },
     isLocked: (id) => mutex.isLocked(id),
     countQueued: (id) => mutex.countQueued(id),

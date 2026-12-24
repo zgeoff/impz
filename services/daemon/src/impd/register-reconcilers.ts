@@ -9,6 +9,7 @@ import type {
 } from '@impz/durable';
 import type { HostTapGuestNetwork } from '../host-net/leases/create-host-tap-guest-network';
 import { createLeaseReleaser } from '../host-net/leases/create-lease-releaser';
+import type { CheckpointRestores } from '../imp-ops/checkpoints/create-checkpoint-restores';
 import { createEventLogPruner } from '../platform/db/create-event-log-pruner';
 import type { ImpDatabase } from '../platform/db/open-database';
 import type { ImpTransaction } from '../platform/db/with-imp-transaction';
@@ -32,7 +33,10 @@ interface ReconcilerDeps extends OperationDeps {
   readonly network: Pick<HostTapGuestNetwork, 'listRetiringLeases' | 'releaseSlot'>;
   readonly operations: OperationRunner<ImpTransaction>;
   readonly retention: ReconcilerDefinition<ImpTransaction>;
-  readonly artifactSealer: Pick<ArtifactSealer, 'reconciler'>;
+  readonly governed: {
+    readonly artifactSealer: Pick<ArtifactSealer, 'reconciler'>;
+    readonly restores: Pick<CheckpointRestores, 'reconciler'>;
+  };
   readonly moveExpirers: readonly ReconcilerDefinition<ImpTransaction>[];
   readonly startTimer: StartTimer;
 }
@@ -63,8 +67,9 @@ export function registerReconcilers(deps: ReconcilerDeps): ReconcilerRunner {
       createEventLogPruner(deps.db, deps.now),
       createLeaseReleaser(deps.network),
       deps.retention,
-      deps.artifactSealer.reconciler,
+      deps.governed.artifactSealer.reconciler,
       ...deps.moveExpirers,
+      deps.governed.restores.reconciler,
     ],
     withTransaction,
     startOperation: deps.operations.start,
@@ -78,7 +83,8 @@ export function registerReconcilers(deps: ReconcilerDeps): ReconcilerRunner {
 // The seal reconciler alone, which startup recovery runs: an operation that a restart resumes can
 // wait for a seal, and the full runner starts only after recovery has ended.
 export function registerSealReconciler(
-  deps: Pick<ReconcilerDeps, 'db' | 'now' | 'operations' | 'artifactSealer' | 'startTimer'>,
+  deps: Pick<ReconcilerDeps, 'db' | 'now' | 'operations' | 'startTimer'> &
+    Pick<ReconcilerDeps['governed'], 'artifactSealer'>,
 ): ReconcilerRunner {
   return createReconcilerRunner({
     reconcilers: [deps.artifactSealer.reconciler],

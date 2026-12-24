@@ -317,16 +317,20 @@ export function createImpCommands(parts: ImpCommandParts): ImpCommands {
 
           await removeLockedImp(context, imp);
         },
-        options,
+        { ...options, isParkedAllowed: true },
       );
     },
 
     destroyImpId: async (id, kind) => {
-      await lock.withImpId(id, async (imp) => {
-        if (imp !== undefined && (kind === undefined || imp.kind === kind)) {
-          await removeLockedImp(context, imp);
-        }
-      });
+      await lock.withImpId(
+        id,
+        async (imp) => {
+          if (imp !== undefined && (kind === undefined || imp.kind === kind)) {
+            await removeLockedImp(context, imp);
+          }
+        },
+        { isParkedAllowed: true },
+      );
     },
 
     destroyStagedImp: async (id, moveTicketId) => {

@@ -81,8 +81,10 @@ import { readGroupRecord } from '../vm/backends/firecracker/group-record';
 import { SLEEP_KIND } from '../vm/runtime/sleep-params';
 import { WAKE_KIND, WakeParamsSchema } from '../vm/runtime/wake-params';
 import { buildSleepTag } from '../vm/sleep/build-sleep-tag';
+import { ARTIFACT_CREATE_KIND } from '../vm/storage/artifacts/constants';
 import { readTaggedArtifact } from '../vm/storage/artifacts/read-tagged-artifact';
 import { runPartHashes } from '../vm/storage/artifacts/run-part-hashes';
+import type { ArtifactCreateParams } from '../vm/storage/artifacts/types';
 import {
   buildArtifactsDir,
   buildImpPaths,
@@ -1247,18 +1249,34 @@ test('it recovers an open operation before the startup reconcile of imps', async
 
   invariant(dev !== undefined);
 
-  const shelf = defineOperation({
-    kind: 'shelf.build',
-    parseParams: () => ({ label: 'oak' }),
-    steps: { cut: { onRestart: 'rerun', run: () => Promise.resolve({}) } },
+  // the copy of a disk that no caller holds still, which a start refuses to run and so ends
+  const copy = defineOperation({
+    kind: ARTIFACT_CREATE_KIND,
+    parseParams: (): ArtifactCreateParams => ({
+      artifactId: 'cp-1',
+      kind: 'checkpoint',
+      origin: null,
+      parentId: null,
+      source: { kind: 'imp-disk', impId: dev.id },
+      configPath: null,
+      sourceDigest: null,
+      createdAtMs: null,
+      meta: null,
+      tag: null,
+      holder: null,
+    }),
+    steps: {
+      capture: { onRestart: 'fail', run: () => Promise.resolve({}) },
+      commit: { onRestart: 'rerun', run: () => Promise.resolve({}) },
+    },
   });
 
   await ctx.db.transaction().execute((trx) =>
     queueOperation(
       trx,
-      shelf,
+      copy,
       {
-        params: { label: 'oak' },
+        params: copy.parseParams(null),
         principal: 'owner',
         targetId: null,
         parentId: null,
@@ -1283,7 +1301,12 @@ test('it recovers an open operation before the startup reconcile of imps', async
 
   invariant(after.kind === 'events');
 
-  expect(after.events.map((event) => event.kind)).toStrictEqual(['operation.ended', 'ImpChanged']);
+  expect(after.events.map((event) => event.kind)).toStrictEqual([
+    'operation.started',
+    'operation.step',
+    'operation.ended',
+    'ImpChanged',
+  ]);
 });
 
 test('it finishes the startup recovery of a publish that waits for a seal, with no reconciler running yet', async () => {

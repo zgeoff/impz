@@ -29,7 +29,7 @@ const ResourceDataSchema = z.object({
   kind: ResourceKindSchema,
   name: z.string(),
 
-  reason: z.enum(['binding_changed', 'id_changed']).optional(),
+  reason: z.enum(['binding_changed', 'id_changed', 'restore_open']).optional(),
 });
 
 const ForbiddenReasonSchema = z.enum(['imp_out_of_scope', 'not_grantable', 'scope']);

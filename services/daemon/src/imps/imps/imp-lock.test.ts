@@ -6,12 +6,14 @@ import { updateImpState } from '../../platform/db/update-imp-state';
 import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
 import { buildMockTokenRecord } from '../../test-utils/identity/build-mock-token-record';
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
+import { seedOperation } from '../../test-utils/platform/seed-operation';
 import { buildStubHostResources } from '../../test-utils/vm/build-stub-host-resources';
 import { createTestVmRuntime } from '../../test-utils/vm/create-test-vm-runtime';
 import { createCpuCgroups } from '../../vm/backends/firecracker/cpu-cgroups';
 import { createImpContext } from './imp-context';
 import { createImpLock } from './imp-lock';
 import { NO_KERNEL_OOPS } from './kernel-oops-watch';
+import { RESTORE_KIND } from './restore-kind';
 
 async function setupTest() {
   const stack = new AsyncDisposableStack();
@@ -324,4 +326,57 @@ test('#withImp repairs a sleeping imp whose memory is lost for a call from impd 
   );
 
   expect(state).toBe('stopped');
+});
+
+test('#withImpId refuses an imp whose restore is open, and #tryWithImpId does not run', async () => {
+  const ctx = await setupTest();
+  const image = await ctx.createTestImage('ubuntu');
+
+  const imp = await createImp(
+    ctx.db,
+    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }),
+  );
+
+  await seedOperation(ctx.db, {
+    kind: RESTORE_KIND,
+    params: {},
+    targetId: imp.id,
+    state: 'queued',
+    nowMs: Date.UTC(2026, 0, 1),
+  });
+
+  const action = mock(() => Promise.resolve());
+
+  await expect(ctx.lock.withImpId(imp.id, action)).rejects.toMatchObject({
+    code: 'CONFLICT',
+    data: { reason: 'restore_open' },
+  });
+
+  await expect(ctx.lock.tryWithImpId(imp.id, action)).resolves.toStrictEqual({ ran: false });
+
+  expect(action).not.toHaveBeenCalled();
+});
+
+test('#withImpId runs an action that may take an imp whose restore is open', async () => {
+  const ctx = await setupTest();
+  const image = await ctx.createTestImage('ubuntu');
+
+  const imp = await createImp(
+    ctx.db,
+    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }),
+  );
+
+  await seedOperation(ctx.db, {
+    kind: RESTORE_KIND,
+    params: {},
+    targetId: imp.id,
+    state: 'queued',
+    nowMs: Date.UTC(2026, 0, 1),
+  });
+
+  const seen = await ctx.lock.withImpId(imp.id, (locked) => Promise.resolve(locked?.id), {
+    isParkedAllowed: true,
+  });
+
+  expect(seen).toBe(imp.id);
 });

@@ -5582,3 +5582,111 @@ test('#removeArtifact removes the memory files of an imported sleep', async () =
     existsSync(join(directory, 'mem')),
   ]).toStrictEqual([false, false]);
 });
+
+test('#start keeps the disk stage of an open operation and drops the others', async () => {
+  const ctx = setupTest();
+
+  await ctx.backend.start({
+    impIds: new Set(),
+    checkpointIds: new Set(),
+    imageDigests: new Set(),
+    artifactKeys: new Set(),
+    openOperationIds: new Set(),
+    templateKeys: new Set(),
+  });
+
+  await ctx.backend.createImpDisk('a', { kind: 'empty' });
+  await ctx.backend.captureArtifactDisk('cp-one', 'a');
+  await ctx.backend.writeDiskStage('a', 'op1', 'cp-one');
+  await ctx.backend.writeDiskStage('a', 'op2', 'cp-one');
+
+  await ctx.startBackend().start({
+    impIds: new Set(['a']),
+    checkpointIds: new Set(),
+    imageDigests: new Set(),
+    artifactKeys: new Set(['cp-one']),
+    openOperationIds: new Set(['op1']),
+    templateKeys: new Set(),
+  });
+
+  expect(
+    ctx.fake.listDatasets().filter((name) => name.startsWith('tank/imp/staging/')),
+  ).toStrictEqual(['tank/imp/staging/op-op1']);
+});
+
+test('#commitDiskStage swaps the disk, and says so again on a rerun', async () => {
+  const ctx = setupTest();
+
+  await ctx.backend.start({
+    impIds: new Set(),
+    checkpointIds: new Set(),
+    imageDigests: new Set(),
+    artifactKeys: new Set(),
+    openOperationIds: new Set(),
+    templateKeys: new Set(),
+  });
+
+  await ctx.backend.createImpDisk('a', { kind: 'empty' });
+  await ctx.backend.captureArtifactDisk('cp-one', 'a');
+  await ctx.backend.writeDiskStage('a', 'op1', 'cp-one');
+
+  const swap = await ctx.backend.commitDiskStage('a', 'op1');
+  const again = await ctx.backend.commitDiskStage('a', 'op1');
+
+  expect({ swap, again, origin: ctx.fake.readOrigin('tank/imp/disks/a') }).toStrictEqual({
+    swap: { kind: 'swapped', diskBytes: expect.any(Number) },
+    again: { kind: 'swapped', diskBytes: expect.any(Number) },
+    origin: expect.stringContaining('tank/imp/artifacts/cp-one@'),
+  });
+});
+
+test('#commitDiskStage leaves the old disk mounted when it cannot retire it', async () => {
+  const ctx = setupTest();
+
+  await ctx.backend.start({
+    impIds: new Set(),
+    checkpointIds: new Set(),
+    imageDigests: new Set(),
+    artifactKeys: new Set(),
+    openOperationIds: new Set(),
+    templateKeys: new Set(),
+  });
+
+  await ctx.backend.createImpDisk('a', { kind: 'empty' });
+  await ctx.backend.captureArtifactDisk('cp-one', 'a');
+  await ctx.backend.writeDiskStage('a', 'op1', 'cp-one');
+
+  ctx.fake.failOnce((command) => command.startsWith('zfs rename tank/imp/disks/a '));
+
+  const swap = await ctx.backend.commitDiskStage('a', 'op1');
+
+  expect({
+    swap,
+    mounted: ctx.fake.readMountedAt(join(ctx.dataDir, 'imps', 'a', 'disk')),
+    hasStage: ctx.fake.listDatasets().includes('tank/imp/staging/op-op1'),
+  }).toStrictEqual({
+    swap: { kind: 'unchanged', why: expect.any(String) },
+    mounted: 'tank/imp/disks/a',
+    hasStage: true,
+  });
+});
+
+test('#commitDiskStage cannot settle a swap that finds neither the disk nor its stage', async () => {
+  const ctx = setupTest();
+
+  await ctx.backend.start({
+    impIds: new Set(),
+    checkpointIds: new Set(),
+    imageDigests: new Set(),
+    artifactKeys: new Set(),
+    openOperationIds: new Set(),
+    templateKeys: new Set(),
+  });
+
+  await ctx.backend.createImpDisk('a', { kind: 'empty' });
+  await ctx.backend.captureArtifactDisk('cp-one', 'a');
+
+  const swap = await ctx.backend.commitDiskStage('b', 'op1');
+
+  expect(swap).toStrictEqual({ kind: 'unsettled', why: expect.any(String) });
+});

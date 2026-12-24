@@ -22,7 +22,6 @@ import type { SetMoveStart, SetMoveStartParts } from '../imp-ops/moves/create-se
 import type { SetMoveReceiveParts } from '../imp-ops/moves/types';
 import { createImpWatchdog } from '../imp-ops/watchdog/create-imp-watchdog';
 import { writeTarRootfs } from '../imps/images/rootfs/write-tar-rootfs';
-import type { ImpCreates } from '../imps/imps/create-imp-creates';
 import { findImpHandle } from '../imps/imps/find-imp-handle';
 import { getPoolChargeMib } from '../imps/imps/get-pool-charge-mib';
 import { createImpService } from '../imps/imps/imp-service';
@@ -60,7 +59,8 @@ import { runPartHashes } from '../vm/storage/artifacts/run-part-hashes';
 import type { ArtifactService } from '../vm/storage/artifacts/types';
 import { buildImpPaths } from '../vm/storage/build-imp-paths';
 import { writeDiskPart } from '../vm/storage/write-disk-part';
-import { createCreatesLink } from './create-creates-link';
+import { createCallerOperations } from './create-caller-operations';
+import type { CallerOperations } from './create-caller-operations';
 import type { ImpdHost } from './create-impd-host';
 import type { ImpdStorage } from './create-impd-storage';
 import { createPeerRepositoryLink } from './create-peer-repository-link';
@@ -85,9 +85,8 @@ export interface GovernedParts {
   readonly triggerSeal: () => void;
 }
 
-export interface GovernedImps {
+export interface GovernedImps extends CallerOperations {
   readonly imps: Imps;
-  readonly creates: ImpCreates;
 
   // the VM runtime, for the composition root's tests: only impd's own layers call it
   readonly vms: VmRuntime;
@@ -181,7 +180,7 @@ export function createImpdImps(
     return operationsHolder.runner;
   };
 
-  const createsLink = createCreatesLink({ ids: deps.operationIds, findRunner });
+  const callerOperations = createCallerOperations({ ids: deps.operationIds, findRunner });
   const joinedStorage = createJoinedArtifactStorage(deps.storage, parts.storage.storageGate);
 
   const artifactCreate = createArtifactOperation({
@@ -326,7 +325,7 @@ export function createImpdImps(
             ...artifactSets.definitions,
             moveStart.definition,
             moveReceive.definition,
-            createsLink.definition,
+            ...callerOperations.definitions,
           ],
         });
 
@@ -539,7 +538,7 @@ export function createImpdImps(
 
   return {
     imps,
-    creates: createsLink.connect(imps),
+    ...callerOperations.connect({ db: deps.db, now, imps, storage: deps.storage, artifacts }),
     vms,
     operations,
     governor,

@@ -13,11 +13,12 @@ import {
 } from '../build-imp-paths';
 import { parseStorageKey } from '../parse-storage-key';
 import { printSweep } from '../print-sweep';
-import type { DiskSource, StorageBackend } from '../storage-backend';
+import type { DiskSource, LiveStorage, StorageBackend } from '../storage-backend';
 import { checkZfsVersions } from './check-zfs-versions';
 import { createZfsArtifacts } from './create-zfs-artifacts';
 import { createZfsBackups } from './create-zfs-backups';
 import { createZfsCheckpoints } from './create-zfs-checkpoints';
+import { createZfsDiskStages } from './create-zfs-disk-stages';
 import { createZfsKeys } from './create-zfs-keys';
 import { createZfsMoves } from './create-zfs-moves';
 import { createZfsReclaim } from './create-zfs-reclaim';
@@ -87,6 +88,7 @@ export function createZfsBackend(deps: ZfsBackendDeps): ZfsBackend {
 
   const buildDiskName = (impId: string) => `${datasets.disks}/${impId}`;
   const buildRestoreName = (impId: string) => `${datasets.staging}/restore-${impId}`;
+  const buildStageName = (operationId: string) => `${datasets.staging}/op-${operationId}`;
 
   const buildDiskDir = (impId: string) =>
     join(buildImpPaths(deps.dataDir, impId).directory, 'disk');
@@ -197,13 +199,29 @@ export function createZfsBackend(deps: ZfsBackendDeps): ZfsBackend {
     }
   };
 
-  const resolveStaging = async (): Promise<void> => {
+  // an artifact fetched from a set names its disk `disk.ext4`, and the imp's disk is `rootfs.ext4`
+  const renameFetchedDisk = (impId: string): void => {
+    const fetched = join(buildDiskDir(impId), FETCHED_DISK_FILE);
+
+    if (existsSync(fetched)) {
+      renameSync(fetched, join(buildDiskDir(impId), ROOTFS_FILE));
+    }
+  };
+
+  const resolveStaging = async (live: LiveStorage): Promise<void> => {
     const entries = await listAll();
 
     const names = new Set(entries.map((entry) => entry.name));
 
+    // an open restore goes on from its stage once the imps are up
+    const kept = new Set([...live.openOperationIds].map((id) => buildStageName(id)));
+
+    const leftovers = listChildren(entries, datasets.staging).filter(
+      (staged) => !kept.has(staged.name),
+    );
+
     // Newest first, because ZFS destroys a clone only before its origin.
-    for (const staged of listChildren(entries, datasets.staging).toReversed()) {
+    for (const staged of leftovers.toReversed()) {
       const impId = staged.name.slice(buildRestoreName('').length);
 
       if (staged.name.startsWith(buildRestoreName('')) && !names.has(buildDiskName(impId))) {
@@ -304,7 +322,7 @@ export function createZfsBackend(deps: ZfsBackendDeps): ZfsBackend {
 
         await createMissingDatasets();
         await setupMount(datasets.mem, join(deps.dataDir, 'mem'));
-        await resolveStaging();
+        await resolveStaging(live);
 
         const swept = await sweep.removeLeftovers(live, { isDryRun: false, isOrphans: false });
 
@@ -382,12 +400,7 @@ export function createZfsBackend(deps: ZfsBackendDeps): ZfsBackend {
         await setupMount(target, buildDiskDir(impId));
       });
 
-      // an artifact fetched from a set names its disk `disk.ext4`, and the imp's disk is `rootfs.ext4`
-      const fetched = join(buildDiskDir(impId), FETCHED_DISK_FILE);
-
-      if (existsSync(fetched)) {
-        renameSync(fetched, join(buildDiskDir(impId), ROOTFS_FILE));
-      }
+      renameFetchedDisk(impId);
     },
 
     removeImpDisk: async (impId, checkpoints) => {
@@ -437,6 +450,21 @@ export function createZfsBackend(deps: ZfsBackendDeps): ZfsBackend {
       buildDiskDir,
       buildRestoreName,
       disksDataset: datasets.disks,
+    }),
+
+    ...createZfsDiskStages({
+      zfs,
+      runSerial,
+      readOrigin: keys.readOrigin,
+      setupMount,
+      removeMount,
+      removeDataset,
+      startReclaim: reclaim.startReclaim,
+      buildDiskName,
+      buildDiskDir,
+      buildStageName,
+      renameFetchedDisk,
+      resolveDisk: (impId) => resolveImpPaths(impId).disk,
     }),
 
     ...artifacts,

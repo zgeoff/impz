@@ -13,6 +13,7 @@ export const IMPD_STARTUP_STEPS = [
   'restores',
   'access',
   'creates',
+  'checkpoint-restores',
   'moves',
   'api',
   'public-mcp',

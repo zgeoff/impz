@@ -1,7 +1,7 @@
 import type { ColdBoot, ColdBootCause } from '@impz/api';
 import type { Transaction } from 'kysely';
 import type { DB } from './db';
-import type { ImpDatabase } from './open-database';
+import type { ImpDatabase, ImpQueries } from './open-database';
 
 const KEPT_BOOTS = 4;
 
@@ -71,7 +71,7 @@ export async function writeMovedBoots(
 }
 
 export async function writeNextBootCause(
-  db: ImpDatabase,
+  db: ImpQueries,
   impId: string,
   cause: Extract<ColdBootCause, 'recovery' | 'restore'>,
 ): Promise<void> {

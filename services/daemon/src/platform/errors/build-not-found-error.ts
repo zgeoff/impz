@@ -1,4 +1,5 @@
 import type { AccessGrant, ForbiddenReason, ImpState } from '@impz/api';
+import { isRecord } from '@zgeoff/std';
 import { ImpdError, isImpdError } from './impd-error';
 
 type ResourceKind =
@@ -87,6 +88,21 @@ export function buildMovingError(name: string) {
 
 export function isMovingError(error: unknown): error is ImpdError<'MOVING'> {
   return isImpdError(error, 'MOVING');
+}
+
+const PARKED_REASON = 'restore_open';
+
+export function buildParkedError(name: string) {
+  return new ImpdError('CONFLICT', {
+    message: `a checkpoint restore of ${name} is not settled, and impd tries it again; only remove reaches the imp until it ends`,
+    data: { kind: 'imp', name, reason: PARKED_REASON },
+  });
+}
+
+export function isParkedError(error: unknown): boolean {
+  return (
+    isImpdError(error, 'CONFLICT') && isRecord(error.data) && error.data['reason'] === PARKED_REASON
+  );
 }
 
 export function buildBuilderError(name: string) {

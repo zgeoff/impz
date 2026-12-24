@@ -1,9 +1,12 @@
+import { readOperation } from '@impz/durable';
+import invariant from 'tiny-invariant';
 import { isHostManager } from '../platform/principal/is-host-manager';
 import type { Principal } from '../platform/principal/types';
 import type { CallerImps } from './build-caller-imps';
 import type { RpcImplementer } from './create-implementer';
 import type { RouterDeps } from './create-router';
 import { requireResolvedTarget, requireWriteTarget } from './require-resolved-imp';
+import { toApiOperation } from './to-api-operation';
 
 export function createCheckpointRoutes(os: RpcImplementer, deps: RouterDeps, views: CallerImps) {
   return {
@@ -27,6 +30,19 @@ export function createCheckpointRoutes(os: RpcImplementer, deps: RouterDeps, vie
         ),
       ),
     ),
+    startRestore: os.checkpoints.startRestore.handler(async (context) => {
+      const operationId = await deps.restores.startRestore({
+        target: requireWriteTarget(context.context, 'name', context.input.name),
+        checkpoint: context.input.checkpoint,
+        principal: context.context.principal.id,
+      });
+
+      const operation = await readOperation(deps.db, operationId);
+
+      invariant(operation !== null, `operation ${operationId} went as it started`);
+
+      return toApiOperation(operation);
+    }),
     pin: os.checkpoints.pin.handler(async (context) => {
       await deps.checkpoints.pinCheckpoint(
         requireWriteTarget(context.context, 'name', context.input.name),

@@ -7,6 +7,7 @@ import { removeImp } from '../../platform/db/list-imps';
 import { findImpHandle } from './find-imp-handle';
 import type { ImpContext } from './imp-context';
 import type { LockedImp } from './imp-lock';
+import { readOpenRestore } from './read-open-restore';
 import { releaseImpSlot } from './release-imp-slot';
 import { removeImpFiles } from './remove-imp-files';
 
@@ -36,6 +37,14 @@ export async function removeLockedImp(context: ImpContext, imp: LockedImp): Prom
 
   const details = [...held, ...kept];
 
+  // a restore that never settled ends with its imp, and its stage goes first, because on ZFS it is a
+  // clone of a checkpoint
+  const restore = await readOpenRestore(context.db, imp.id);
+
+  if (restore !== undefined) {
+    await context.storage.removeDiskStage(imp.id, restore.id);
+  }
+
   // a checkpoint of a migrated key is a snapshot or a folder under the imp, and goes with it
   // unless a pin keeps it
   await removeImpFiles(
@@ -51,5 +60,5 @@ export async function removeLockedImp(context: ImpContext, imp: LockedImp): Prom
   context.admission.release(imp.id);
   context.priorityNames.delete(imp.id);
 
-  await removeImp(context.db, imp.id);
+  await removeImp(context.db, imp.id, restore?.id);
 }

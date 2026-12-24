@@ -6,6 +6,7 @@ import type {
   PrincipalId,
   PublicAuth,
 } from '@impz/api';
+import { writeAbandonedOperation } from '@impz/durable';
 import { sql } from 'kysely';
 import { allocateSlot } from './allocate-slot';
 import { appendImpChange } from './append-imp-change';
@@ -23,6 +24,7 @@ import { toImpRecord } from './to-imp-record';
 import type { LiveCheck } from './types';
 import { withImpTransaction } from './with-imp-transaction';
 import type { ImpTransaction } from './with-imp-transaction';
+import { writeImpDisk } from './write-imp-disk';
 import { writeTicketsCommitted } from './write-tickets-committed';
 
 export interface CpuSettings {
@@ -485,24 +487,7 @@ export function updateImpDisk(
   id: string,
   disk: Readonly<{ diskBytes: number; isGrowPending: boolean }>,
 ): Promise<ImpRecord> {
-  return withImpTransaction(db, async (trx, at) => {
-    const before = await readImpById(trx, id);
-
-    const row = await trx
-      .updateTable('imps')
-      .set({ disk_bytes: disk.diskBytes, disk_grow_pending: disk.isGrowPending ? 1 : 0 })
-      .where('id', '=', id)
-      .returningAll()
-      .executeTakeFirstOrThrow();
-
-    const sized = toImpRecord(row);
-
-    if (before?.diskBytes === sized.diskBytes) {
-      return sized;
-    }
-
-    return appendImpChange(trx, at, sized, { reason: 'resized' });
-  });
+  return withImpTransaction(db, (trx, at) => writeImpDisk(trx, { ...disk, id, at }));
 }
 
 // A lease with no end counts as one that ends at the last time a Date holds.
@@ -559,8 +544,21 @@ export function updateImpExposure(
   });
 }
 
-export function removeImp(db: ImpDatabase, id: string): Promise<boolean> {
+// `abandonedOperationId` names an open operation about the imp that can't go on without it
+export function removeImp(
+  db: ImpDatabase,
+  id: string,
+  abandonedOperationId?: string,
+): Promise<boolean> {
   return withImpTransaction(db, async (trx, at) => {
+    if (abandonedOperationId !== undefined) {
+      await writeAbandonedOperation(trx, {
+        id: abandonedOperationId,
+        error: { code: 'imp_removed', message: 'the imp was removed' },
+        now: at,
+      });
+    }
+
     const row = await trx.deleteFrom('imps').where('id', '=', id).returningAll().executeTakeFirst();
 
     if (row === undefined) {

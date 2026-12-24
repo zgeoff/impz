@@ -36,6 +36,7 @@ import { readRunningImpUsage } from './read-running-imp-usage';
 import { createServicePortStore } from './services/create-service-port-store';
 import { createServiceApi } from './services/service-api';
 import type { ServiceApi } from './services/service-api';
+import { findSessionLogImp } from './session-logs/find-session-log-imp';
 import { countSessions } from './sessions/count-sessions';
 import { createSessionService } from './sessions/session-service';
 import type { SessionService } from './sessions/session-service';
@@ -56,6 +57,9 @@ export interface ImpCheckpointHooks {
     action: (imp: LockedImp | undefined) => Promise<T>,
   ) => Promise<T>;
 
+  // as `lockImpId`, and takes an imp whose restore is not settled too
+  readonly lockParkedImpId: ImpCheckpointHooks['lockImpId'];
+
   readonly tryLockImpId: <T>(
     id: string,
     action: (imp: LockedImp | undefined) => Promise<T>,
@@ -64,6 +68,9 @@ export interface ImpCheckpointHooks {
   readonly haltImp: (imp: LockedImp, graceful?: boolean) => Promise<LockedImp>;
 
   readonly bootImp: (imp: LockedImp) => Promise<LockedImp>;
+
+  // closes the session logs of a guest that is gone
+  readonly endSessionLogs: (imp: LockedImp) => Promise<void>;
 
   readonly requireRunningImp: (imp: LockedImp) => Promise<LockedImp>;
 
@@ -177,9 +184,12 @@ export function createImpService(deps: ImpServiceDeps, createWatchdog: CreateImp
     isUnmergeable: (id) => context.mergeFlags.isLost(id),
     lockImp: lock.withImp,
     lockImpId: (id, action) => lock.withImpId(id, action, { isMove: true }),
+    lockParkedImpId: (id, action) =>
+      lock.withImpId(id, action, { isMove: true, isParkedAllowed: true }),
     tryLockImpId: lock.tryWithImpId,
     haltImp: ops.stopImpVm,
     bootImp: (imp) => ops.startImpVm(imp, 'restore'),
+    endSessionLogs: (imp) => context.sessionLogs.endImp(findSessionLogImp(context, imp)),
     requireRunningImp: ops.requireRunningImp,
     memoryFork: makeMemoryFork(context, ops),
     dialImp: (imp) => dialImpAgent(context.vms, imp),

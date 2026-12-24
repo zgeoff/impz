@@ -153,6 +153,12 @@ export interface ArtifactStreams {
   readonly commit: (stageKey: StorageKey, artifactId: string) => Promise<void>;
 }
 
+// `unchanged` says that the old disk is in place as it was. `unsettled` says that the backend cannot
+// tell, or that neither disk is there.
+export type DiskSwap =
+  | { readonly kind: 'swapped'; readonly diskBytes: number }
+  | { readonly kind: 'unchanged' | 'unsettled'; readonly why: string };
+
 export interface StorageBackend {
   readonly kind: StorageBackendKind;
   readonly start: (live: LiveStorage) => Promise<void>;
@@ -180,6 +186,17 @@ export interface StorageBackend {
     key: StorageKey,
     halt: () => Promise<T>,
   ) => Promise<T>;
+
+  // Clones an artifact beside the imp's disk, under a name that the operation's ID makes unique.
+  // A stage that exists is whole, and the start keeps the stages of open operations.
+  readonly writeDiskStage: (impId: string, operationId: string, key: StorageKey) => Promise<void>;
+
+  // a rerun finds nothing to remove
+  readonly removeDiskStage: (impId: string, operationId: string) => Promise<void>;
+
+  // Puts the stage in the place of the imp's disk, which no VM may hold. A rerun after a crash goes
+  // on from where the last call stopped, and answers `swapped` once the stage is the disk.
+  readonly commitDiskStage: (impId: string, operationId: string) => Promise<DiskSwap>;
 
   // The caller holds the imp's lock and freezes a running guest only around this call, so the
   // copy is crash-consistent.

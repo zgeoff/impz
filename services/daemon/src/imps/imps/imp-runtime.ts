@@ -15,7 +15,6 @@ import { requireLiveCaller } from '../../platform/db/require-live-caller';
 import {
   buildBuilderError,
   buildInvalidStateError,
-  isMovingError,
 } from '../../platform/errors/build-not-found-error';
 import { ImpdError } from '../../platform/errors/impd-error';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
@@ -61,6 +60,7 @@ import { openImpExec } from './open-imp-exec';
 import { requireFeature } from './require-feature';
 import { restoreNetworkEarly } from './resume-slot-leases';
 import { findSessionLogImp } from './session-logs/find-session-log-imp';
+import { throwUnlessMoving } from './throw-unless-moving';
 import { withColdBoots } from './with-cold-boots';
 
 export interface ImpRuntime {
@@ -536,12 +536,10 @@ export function createImpRuntime(parts: ImpRuntimeParts): ImpRuntime {
       await Promise.all(
         imps.map((imp) =>
           lock
-            .withImpId(imp.id, (fresh) => sleepIfRunning(fresh, 'impd is stopping'))
-            .catch((error: unknown) => {
-              if (!isMovingError(error)) {
-                throw error;
-              }
-            }),
+            .withImpId(imp.id, (fresh) => sleepIfRunning(fresh, 'impd is stopping'), {
+              isParkedAllowed: true,
+            })
+            .catch(throwUnlessMoving),
         ),
       );
     },

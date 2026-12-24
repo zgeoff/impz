@@ -1,8 +1,10 @@
 import type { ImpAttributes } from '@impz/api';
 import { readOperation, readOperationsOfKind, waitForChange } from '@impz/durable';
 import type { Operation } from '@impz/durable';
+import { isOneOf } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import { CREATE_KIND } from '../imps/imps/create-operation';
+import { RESTORE_KIND } from '../imps/imps/restore-kind';
 import { readImpById } from '../platform/db/list-imps';
 import type { ImpQueries } from '../platform/db/open-database';
 import { toImpAttributes } from '../platform/db/to-imp-attributes';
@@ -17,6 +19,8 @@ import type { RouterDeps } from './create-router';
 import { isOperationVisible } from './is-operation-visible';
 import { toApiOperation } from './to-api-operation';
 
+// the work that a caller asks for by an operation; impd's own is hidden
+const CALLER_KINDS = [CREATE_KIND, RESTORE_KIND] as const;
 const LIST_LIMIT = 100;
 const WAIT_MAX_MS = 60_000;
 
@@ -59,7 +63,14 @@ export function createOperationRoutes(os: RpcImplementer, deps: OperationRouteDe
     }),
 
     list: os.operations.list.handler(async (context) => {
-      const operations = await readOperationsOfKind(deps.db, CREATE_KIND);
+      const listed = await Promise.all(
+        CALLER_KINDS.map((kind) => readOperationsOfKind(deps.db, kind)),
+      );
+
+      const operations = listed
+        .flat()
+        .toSorted((first, second) => first.createdAt - second.createdAt);
+
       const records = await deps.imps.listImpRecords();
 
       const imps = new Map(records.map((record) => [record.id, toImpAttributes(record)]));
@@ -155,7 +166,7 @@ async function readSeen(
 ): Promise<SeenOperation> {
   const operation = await readOperation(queries, id);
 
-  if (operation?.kind !== CREATE_KIND) {
+  if (operation === null || !isOneOf(operation.kind, CALLER_KINDS)) {
     throw buildNotFoundError('operation', id);
   }
 

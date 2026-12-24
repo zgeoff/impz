@@ -30,6 +30,7 @@ import type { OwnedFile } from './count-owner-bytes';
 import { countTreeBytes } from './count-tree-bytes';
 import { createReflinkClone } from './create-reflink-clone';
 import { createXfsBackups } from './create-xfs-backups';
+import { createXfsDiskStages } from './create-xfs-disk-stages';
 import { parseStorageKey } from './parse-storage-key';
 import { printSweep } from './print-sweep';
 import { listFilesUnder, probeHoldingFiles, readDirectoryOrphan } from './probe-holding-files';
@@ -123,9 +124,11 @@ export function createXfsBackend(deps: XfsBackendDeps): StorageBackend {
     return join(buildArtifactsDir(deps.dataDir), parsed.key);
   };
 
+  const resolveKeyFile = (key: string) => resolveArtifactPartPath(resolveKeyDirectory(key), 'disk');
+
   const getSourceFile = (source: DiskSource): string => {
     if (source.kind === 'artifact') {
-      return resolveArtifactPartPath(resolveKeyDirectory(source.key), 'disk');
+      return resolveKeyFile(source.key);
     }
 
     if (source.kind === 'imp') {
@@ -523,11 +526,13 @@ export function createXfsBackend(deps: XfsBackendDeps): StorageBackend {
       }
     },
 
+    ...createXfsDiskStages({ cloneFile, resolveImpPaths, resolveKeyFile, flushToDisk }),
+
     ...createXfsBackups({
       dataDir: deps.dataDir,
       cloneFile,
       resolveImpPaths,
-      resolveKeyFile: (key) => resolveArtifactPartPath(resolveKeyDirectory(key), 'disk'),
+      resolveKeyFile,
       resolveKeyDirectory,
     }),
 

@@ -46,6 +46,7 @@ import {
   OAuthPasskeySchema,
   RedirectUrisSchema,
 } from '../schemas/oauth-client-schema';
+import { OperationSchema } from '../schemas/operation-schema';
 import { PortSchema } from '../schemas/port-schema';
 import { SecretAddSchema } from '../schemas/secret-add-schema';
 import {
@@ -155,6 +156,14 @@ export const callerContract = {
       .meta(ACCESS.manageImp)
       .input(z.strictObject({ name: ImpRefSchema, checkpoint: CheckpointRefSchema }))
       .output(ImpSchema),
+
+    // Starts the restore and returns its operation, which `operations.wait` follows. A cancel puts
+    // the imp back as it was until the disk is swapped, and changes nothing from then on. A boot
+    // that fails on the restored disk leaves the imp in `error`, and the operation succeeds.
+    startRestore: base
+      .meta(ACCESS.manageImp)
+      .input(z.strictObject({ name: ImpRefSchema, checkpoint: CheckpointRefSchema }))
+      .output(OperationSchema),
 
     remove: base
       .meta(ACCESS.manageImp)

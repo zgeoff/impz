@@ -242,7 +242,7 @@ export function makeReconcileImps(parts: ReconcileParts): () => Promise<void> {
               error,
             });
           },
-          { isMove: true },
+          { isMove: true, isParkedAllowed: true },
         ),
       ),
     );

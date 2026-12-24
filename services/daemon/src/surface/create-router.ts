@@ -9,6 +9,7 @@ import type { ImpdMcpAuth } from '../identity/oauth/create-impd-mcp-auth';
 import type { TrustBundle } from '../identity/trust/create-trust-bundle';
 import type { BackupService } from '../imp-ops/backup/backup-service';
 import type { CheckpointService } from '../imp-ops/checkpoints/checkpoint-service';
+import type { CheckpointRestores } from '../imp-ops/checkpoints/create-checkpoint-restores';
 import type { RamGovernor } from '../imp-ops/governor/ram-governor';
 import type { SetMoveSend } from '../imp-ops/moves/create-set-move-send';
 import type { MoveService } from '../imp-ops/moves/move-service';
@@ -69,6 +70,7 @@ export interface RouterDeps {
   readonly writeDatabaseCopy: (name: string) => Promise<DatabaseCopyFile>;
   readonly imps: ImpService;
   readonly creates: Pick<ImpCreates, 'startCreate'>;
+  readonly restores: Pick<CheckpointRestores, 'startRestore'>;
   readonly operations: Pick<OperationRunner<ImpTransaction>, 'cancel'>;
   readonly clock: Pick<Clock, 'schedule'>;
   readonly images: ImageService;

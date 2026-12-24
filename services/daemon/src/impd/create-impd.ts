@@ -291,8 +291,6 @@ async function startImpdParts(
     },
   };
 
-  const operations = governed.operations;
-
   // the leases and their namespaces come first, as an operation that a restart cut can resume a
   // wake, and the wake needs its guest's namespace; the reconcile then reads the imps it left
   await runStep('reconcile', async () => {
@@ -312,7 +310,7 @@ async function startImpdParts(
     const recoverySeals = registerSealReconciler({
       db,
       now,
-      operations,
+      operations: governed.operations,
       artifactSealer: governed.artifactSealer,
       startTimer: deps.reconcilerTimer ?? startRealTimer,
     });
@@ -322,7 +320,7 @@ async function startImpdParts(
     reconcilerHolder.runner = recoverySeals;
 
     try {
-      await operations.recover();
+      await governed.operations.recover();
     } finally {
       reconcilerHolder.runner = null;
 
@@ -469,6 +467,7 @@ async function startImpdParts(
 
   // before the moves, which start every deferred operation
   await runStep('creates', () => governed.creates.resumeCreates());
+  await runStep('checkpoint-restores', () => governed.restores.resumeRestores());
   await runStep('moves', () => moves.recover());
 
   const api = createImpdApp(config, deps, {
@@ -546,9 +545,9 @@ async function startImpdParts(
     const runner = registerReconcilers({
       db,
       now,
-      operations,
+      operations: governed.operations,
       retention,
-      artifactSealer: governed.artifactSealer,
+      governed,
       moveExpirers: [moves.sendExpirer, moves.ticketExpirer, governed.moveReceive.reconciler],
       network: imps.guestNetwork,
       startTimer: deps.reconcilerTimer ?? startRealTimer,
