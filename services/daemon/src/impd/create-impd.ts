@@ -534,7 +534,7 @@ async function startImpdParts(
         proxy: listeners.proxy,
         tailnetNames,
         broker,
-        gc: services.gc,
+        services,
         diskUsage,
         backups,
       },

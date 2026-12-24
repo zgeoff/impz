@@ -10,8 +10,8 @@ import type { TailnetNames } from '../network/tailnet-names/tailnet-names';
 import { startTicker } from '../platform/process/ticker';
 import type { Ticker, TickerTimer } from '../platform/process/ticker';
 import type { MemoryController } from '../vm/memory/memory-controller';
-import type { StorageGcService } from '../vm/storage/create-storage-gc';
 import type { DiskUsageCache } from '../vm/storage/disk-usage-cache';
+import type { ImpdServices } from './create-impd-services';
 
 export interface ImpdTickerParts {
   readonly idle: Pick<IdleLoop, 'runCheck'>;
@@ -22,7 +22,7 @@ export interface ImpdTickerParts {
   readonly proxy: Pick<WakeProxy, 'syncListeners'>;
   readonly tailnetNames: Pick<TailnetNames, 'runSync'> | null;
   readonly broker: Pick<BrokerService, 'applyGrants'>;
-  readonly gc: Pick<StorageGcService, 'runScheduled'>;
+  readonly services: Pick<ImpdServices, 'gc' | 'vmLogs'>;
   readonly diskUsage: Pick<DiskUsageCache, 'runPass' | 'requestRefresh'>;
   readonly backups: Pick<BackupService, 'runScheduled'> | null;
 }
@@ -47,7 +47,8 @@ export function startImpdTickers(
       ? []
       : [start('tailnet-names', 600_000, parts.tailnetNames.runSync)]),
     start('broker', 60_000, parts.broker.applyGrants),
-    start('gc', 3_600_000, parts.gc.runScheduled),
+    start('vm-logs', 10_000, parts.services.vmLogs.trim),
+    start('gc', 3_600_000, parts.services.gc.runScheduled),
 
     // a pass runs FIEMAP over every file on XFS, so it runs rarely
     start('disk-usage', 300_000, parts.diskUsage.runPass),

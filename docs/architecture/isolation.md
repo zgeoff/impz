@@ -73,6 +73,10 @@ restore are read-only. Before starting or resuming a newly launched VM, impd tak
 the directory where Firecracker opens its sockets. Check which sockets and files impd can trust
 after impd takes back the directory so Firecracker cannot add an entry during the check.
 
+Firecracker writes the guest’s serial console to a log on the host. impd cuts a long log to its end
+at each launch and on a timer, which limits the disk space that a guest can take by flooding its
+console.
+
 impd refuses to load a memory fork unless the launched VM has a jail and the network lease supplies
 a namespace. Check the launched VM’s identity at load time, because the daemon setting can change
 after launch. Firecracker opens the disk path stored in the snapshot, so impd puts a disk-sized

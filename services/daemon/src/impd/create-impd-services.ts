@@ -9,6 +9,7 @@ import { createApiAudit } from '../platform/audit/api-audit';
 import { readErrorCode } from '../surface/read-error-code';
 import type { ArtifactService } from '../vm/storage/artifacts/types';
 import { createStorageGc } from '../vm/storage/create-storage-gc';
+import { trimImpLogs } from '../vm/storage/trim-imp-logs';
 import type { ImpdStorage } from './create-impd-storage';
 import type { ImpdDeps } from './impd-deps';
 
@@ -66,6 +67,8 @@ export function createImpdServices(
     secretFiles: parts.secretFiles,
   });
 
+  const vmLogs = { trim: () => trimImpLogs({ db, storage }) };
+
   const audit = createApiAudit({
     db,
     background: deps.background,
@@ -73,7 +76,7 @@ export function createImpdServices(
     readErrorCode,
   });
 
-  return { checkpoints, templates, networks, gc, audit };
+  return { checkpoints, templates, networks, gc, vmLogs, audit };
 }
 
 export type ImpdServices = Readonly<ReturnType<typeof createImpdServices>>;

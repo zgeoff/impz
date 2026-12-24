@@ -1,5 +1,13 @@
 import { expect, onTestFinished, test } from 'bun:test';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  truncateSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { awaitWithClock } from '@impz/shared/test-utils/await-with-clock';
@@ -184,6 +192,14 @@ test('#readLogTail reads the last lines of the log', () => {
   expect(readLogTail(join(ctx.directoryPath, 'log'), 2)).toBe('two\nthree');
 });
 
+test('#readLogTail reads at most the last 16 KiB of an endless line', () => {
+  const ctx = setupTest();
+
+  writeFileSync(join(ctx.directoryPath, 'log'), 'x'.repeat(20 * 1024));
+
+  expect(readLogTail(join(ctx.directoryPath, 'log'))).toBe('x'.repeat(16 * 1024));
+});
+
 test('#readLogTail reads a missing log as none', () => {
   const ctx = setupTest();
 
@@ -281,6 +297,35 @@ test('#startFirecracker resolves with the pid and writes it to the pid file once
   });
 
   expect(readPidFile(join(ctx.directoryPath, 'pid'))).toBe(pid);
+});
+
+test('#startFirecracker trims the log that earlier boots filled', async () => {
+  const ctx = setupTest();
+  const apiSocket = join(ctx.directoryPath, 'api.sock');
+  const logFile = join(ctx.directoryPath, 'log');
+  const listen = `Bun.listen({ unix: ${JSON.stringify(apiSocket)}, socket: { data() {} } }); await Bun.sleep(30_000);`;
+
+  // sparse, so the size costs no write
+  writeFileSync(logFile, '');
+  truncateSync(logFile, 5 * 1024 * 1024);
+
+  const pid = await startFirecracker(
+    [process.execPath, '-e', listen],
+    {
+      apiSocket,
+      vsockSocket: join(ctx.directoryPath, 'vsock.sock'),
+      logFile,
+      pidFile: join(ctx.directoryPath, 'pid'),
+    },
+    null,
+    { spawn: Bun.spawn, clock: systemClock },
+  );
+
+  onTestFinished(() => {
+    stopPid(pid);
+  });
+
+  expect(statSync(logFile).size).toBe(1024 * 1024);
 });
 
 test('#startFirecracker waits past a socket file that refuses connections until the socket listens', async () => {
