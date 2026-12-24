@@ -3370,8 +3370,10 @@ test('it runs no command on an open connection once the imp left the token’s p
 
   const result = await opened.result;
 
-  expect(result).toMatchObject({
+  expect(result).toStrictEqual({
     code: 255,
+    signal: null,
+    stdout: '',
     stderr: expect.toInclude('ssh ci may not exec in imp orchard/dev'),
   });
 
@@ -3410,8 +3412,10 @@ test('it runs no command on an open connection once the imp lost the token’s l
 
   const result = await opened.result;
 
-  expect(result).toMatchObject({
+  expect(result).toStrictEqual({
     code: 255,
+    signal: null,
+    stdout: '',
     stderr: expect.toInclude('ssh ci may not exec in imp dev'),
   });
 
@@ -3450,8 +3454,10 @@ test('it runs no command on an open connection once the imp is gone', async () =
 
   const result = await opened.result;
 
-  expect(result).toMatchObject({
+  expect(result).toStrictEqual({
     code: 255,
+    signal: null,
+    stdout: '',
     stderr: expect.toInclude('ssh ci may not exec in imp orchard/dev'),
   });
 
@@ -3529,8 +3535,10 @@ test('it starts no sftp on an open connection once the imp left the token’s pr
 
   const result = await opened.result;
 
-  expect(result).toMatchObject({
+  expect(result).toStrictEqual({
     code: 255,
+    signal: null,
+    stdout: '',
     stderr: expect.toInclude('ssh ci may not exec in imp orchard/dev'),
   });
 
@@ -3775,4 +3783,89 @@ test('it closes a guest client of the agent socket once the imp left the token�
   });
 
   expect(ctx.logs.join('\n')).toInclude('may not exec in imp');
+});
+
+test('it names no caller when it closes a refused guest client, so an expired login still closes it', async () => {
+  const ctx = await setupTest();
+
+  const imp = buildMockImpRecord({ project: 'orchard' });
+  const key = generateEd25519Key();
+
+  ctx.ssh.putImp(imp);
+
+  await ctx.tokens.create(
+    {
+      name: 'ci',
+      grants: [{ scope: 'exec', on: { projects: ['orchard'] } }],
+      sshKeys: [key.public],
+    },
+    buildMockPrincipal(),
+  );
+
+  const client = await openSshClient({
+    host: '127.0.0.1',
+    port: ctx.gateway.port,
+    username: imp.id,
+    privateKey: key.private,
+  });
+
+  await sendSshRequest<[number]>((done) => {
+    client.forwardIn('', 0, done);
+  });
+
+  ctx.ssh.putImp({ ...imp, project: 'vault' });
+  ctx.ssh.listeners[0]?.connect(1);
+
+  await waitFor(() => {
+    expect(ctx.ssh.acceptTargets).toHaveLength(1);
+  });
+
+  expect(ctx.ssh.acceptTargets).toStrictEqual([{ kind: 'resolved', imp }]);
+});
+
+test('it runs a command on an open connection once the imp is back in the token’s project', async () => {
+  const ctx = await setupTest();
+
+  const imp = buildMockImpRecord({ project: 'orchard' });
+  const key = generateEd25519Key();
+
+  ctx.ssh.putImp(imp);
+
+  await ctx.tokens.create(
+    {
+      name: 'ci',
+      grants: [{ scope: 'exec', on: { projects: ['orchard'] } }],
+      sshKeys: [key.public],
+    },
+    buildMockPrincipal(),
+  );
+
+  ctx.ssh.stub.onExec = (run) => {
+    run.emit({ type: 'exit', code: 0, signal: 0 });
+  };
+
+  const client = await openSshClient({
+    host: '127.0.0.1',
+    port: ctx.gateway.port,
+    username: imp.id,
+    privateKey: key.private,
+  });
+
+  ctx.ssh.putImp({ ...imp, project: 'vault' });
+
+  const refused = await openSshChannel((done) => {
+    client.exec('true', done);
+  });
+
+  await refused.result;
+
+  ctx.ssh.putImp(imp);
+
+  const opened = await openSshChannel((done) => {
+    client.exec('true', done);
+  });
+
+  const result = await opened.result;
+
+  expect(result.code).toBe(0);
 });

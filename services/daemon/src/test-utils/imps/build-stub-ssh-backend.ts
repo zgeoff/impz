@@ -58,6 +58,7 @@ export function buildStubSshBackend() {
   const dialImps: (ImpTarget | undefined)[] = [];
   const listeners: StubListener[] = [];
   const accepts: StubAccept[] = [];
+  const acceptTargets: ImpTarget[] = [];
   const tracker = buildActivityTracker();
   const actors: AuditActor[] = [];
   const activity: string[] = [];
@@ -116,10 +117,14 @@ export function buildStubSshBackend() {
     name: string,
     request: AgentExecRequest,
     feature: string | undefined,
-    caller?: Readonly<{ actor: AuditActor }> | Readonly<ImpTarget>,
+    caller?:
+      | Readonly<{ actor: AuditActor; requireAccess: () => Promise<void> }>
+      | Readonly<ImpTarget>,
   ): Promise<OpenedExec> => {
-    if (caller !== undefined && 'actor' in caller) {
+    if (caller !== undefined && 'requireAccess' in caller) {
       actors.push(caller.actor);
+
+      await caller.requireAccess();
     }
 
     if (stub.execError !== null) {
@@ -264,6 +269,8 @@ export function buildStubSshBackend() {
       }
     };
 
+    acceptTargets.push(target);
+
     accepts.push({
       listener,
       id,
@@ -364,6 +371,7 @@ export function buildStubSshBackend() {
     dialImps,
     listeners,
     accepts,
+    acceptTargets,
     tracker,
 
     removeImp,

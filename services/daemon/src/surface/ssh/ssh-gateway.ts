@@ -330,7 +330,7 @@ function handleLogin(
   const release = backend.tracker.open(imp.id, 'ssh');
 
   const wakeImp = async (): Promise<void> => {
-    const running = await backend.requireRunning(buildSshTarget(imp, granted.principal));
+    const running = await deps.backend.requireRunning(buildSshTarget(imp, granted.principal));
 
     if (running.wokeMs !== null) {
       getImpdLogger('ssh')

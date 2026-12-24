@@ -81,10 +81,10 @@ entry before unbinding the key or deleting the token. When you revoke a bound ke
 closes the affected SSH connections. Existing sessions opened with a file key keep their access
 until they close.
 
-If a change to an imp's project or labels takes it out of a token's reach, open SSH connections with
-that token start no more commands, file transfers or forwards on the imp. Those already running
-continue. To end them too, revoke the token or its key. See
-[authorization](../architecture/access/authorization.md) and
+When someone changes an imp's project or labels so that a token no longer covers the imp, impd
+refuses new commands, file transfers and forwards on that imp from SSH connections open with the
+token. Those already running continue, but impd closes each new connection to an open `ssh -R`
+listener. See [authorization](../architecture/access/authorization.md) and
 [restarting the host](./operations.md#restart-the-host).
 
 ## File transfers

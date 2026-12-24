@@ -122,8 +122,8 @@ browser can present the ticket without putting its bearer token in the URL. When
 the ticket, impd checks revocation, reloads token-backed grants where applicable, and checks current
 exec access to the imp. Check scope again on an exec socket when a command starts or attaches. Check
 exec access on a tunnel socket when resolving an imp for a new open. On an SSH connection, check
-exec access against the imp's current project and labels before each program, forward and relayed
-guest connection. Programs and forwards that are already open keep running.
+exec access against the imp's current project and labels before each program, each forward, and each
+connection a guest program makes through a forward. What is already running keeps running.
 
 impd closes exec and tunnel sockets and token-bound SSH connections when any credential they watch
 is revoked. impd records removals in the revocation signals so it can close a connection even if it

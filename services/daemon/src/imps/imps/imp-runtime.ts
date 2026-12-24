@@ -1,7 +1,6 @@
 import type { Activity, InnerStatus } from '@impz/agent-protocol';
 import { formatImpRef, parseImpRef } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
-import { listColdBoots } from '../../platform/db/list-cold-boots';
 import {
   listImps,
   readImpById,
@@ -12,12 +11,7 @@ import type { ImpRecord } from '../../platform/db/list-imps';
 import { readImpByRef } from '../../platform/db/read-imp-by-ref';
 import type { ImpTarget } from '../../platform/db/read-imp-by-target';
 import { requireLiveCaller } from '../../platform/db/require-live-caller';
-import {
-  buildBuilderError,
-  buildInvalidStateError,
-  isMovingError,
-} from '../../platform/errors/build-not-found-error';
-import { ImpdError } from '../../platform/errors/impd-error';
+import { buildBuilderError, isMovingError } from '../../platform/errors/build-not-found-error';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { AgentFeature } from '../../vm/agent-client/build-agent-outdated-error';
 import { openDialStream } from '../../vm/agent-client/dial-stream';
@@ -58,6 +52,7 @@ import { makeReconcileImps } from './make-reconcile-imps';
 import type { YoungGuestWait } from './make-sleep-imp-vm';
 import { openBuilderExecStream } from './open-builder-exec-stream';
 import { openImpExec } from './open-imp-exec';
+import { readNotAwakeError } from './read-not-awake-error';
 import { requireFeature } from './require-feature';
 import { restoreNetworkEarly } from './resume-slot-leases';
 import { findSessionLogImp } from './session-logs/find-session-log-imp';
@@ -425,6 +420,9 @@ export function createImpRuntime(parts: ImpRuntimeParts): ImpRuntime {
         target: imp,
         kind,
         open: (_paths, _imp, dial) => openAccept(dial, listener, connection),
+
+        // a sleep ends the listener with every client that waits on it
+        wake: false,
       }),
 
     readActivity: async (imp) => {
@@ -592,21 +590,6 @@ function buildLockTarget(found: Readonly<ImpRecord>, named: Readonly<ImpTarget>)
     ...(named.caller !== undefined && { caller: named.caller }),
     ...(named.approved !== undefined && { approved: named.approved }),
   };
-}
-
-async function readNotAwakeError(context: ImpHost, imp: ImpRecord): Promise<Error> {
-  const error = buildInvalidStateError(imp.state, ['running'], 'attach without a wake to');
-
-  if (imp.state === 'creating') {
-    return error;
-  }
-
-  const coldBoots = await listColdBoots(context.db, imp.id);
-
-  return new ImpdError('INVALID_STATE', {
-    message: error.message,
-    data: { state: imp.state, allowed: ['running'], coldBoots },
-  });
 }
 
 function updateInner(context: ImpGuest, impId: string, inner: InnerStatus | undefined): void {

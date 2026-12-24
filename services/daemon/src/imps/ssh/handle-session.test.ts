@@ -2,7 +2,9 @@ import { expect, onTestFinished, test } from 'bun:test';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
+import { waitFor } from '@zgeoff/testing';
 import { claimFreePorts } from '@zgeoff/testing/process';
+import { listApiCalls } from '../../platform/db/list-api-calls';
 import { generateEd25519Key } from '../../surface/ssh/load-or-create-host-key';
 import { openSshChannel } from '../../test-utils/surface/open-ssh-channel';
 import { openSshClient } from '../../test-utils/surface/open-ssh-client';
@@ -94,9 +96,28 @@ test('it runs no program on an open connection once an update moves the imp out 
 
   const result = await opened.result;
 
-  expect(result).toMatchObject({
-    code: 255,
-    stdout: '',
-    stderr: expect.toInclude('may not exec in imp orchard/dev'),
+  const calls = await waitFor(async () => {
+    const listed = await listApiCalls(
+      ctx.harness.impd.db,
+      { kind: 'name', project: 'vault', name: 'dev' },
+      10,
+      null,
+    );
+
+    const opens = listed.filter((call) => call.procedure === 'ssh');
+
+    expect(opens).toHaveLength(1);
+
+    return opens;
+  });
+
+  expect({ result, outcomes: calls.map((call) => call.outcome) }).toStrictEqual({
+    result: {
+      code: 255,
+      signal: null,
+      stdout: '',
+      stderr: expect.toInclude('may not exec in imp orchard/dev'),
+    },
+    outcomes: ['FORBIDDEN'],
   });
 });

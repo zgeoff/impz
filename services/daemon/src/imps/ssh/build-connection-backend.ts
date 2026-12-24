@@ -42,11 +42,8 @@ export function buildConnectionBackend(deps: ConnectionBackendDeps): SshConnecti
 
       return backend.requireRunning(...args);
     },
-    openExec: async (...args) => {
-      await requireAccess();
-
-      return backend.openExec(...args);
-    },
+    openExec: (reference, request, feature, who) =>
+      backend.openExec(reference, request, feature, { ...who, requireAccess }),
     openDial: async (...args) => {
       await requireAccess();
 
@@ -64,10 +61,10 @@ export function buildConnectionBackend(deps: ConnectionBackendDeps): SshConnecti
     },
 
     // The guest's client waits until impd takes its connection, so a caller without access still
-    // closes it.
+    // closes it. The target names no caller, because an expired credential would fail the close.
     refuseGuestClient: (listenerID, id) =>
       stopGuestClient(() =>
-        backend.openAccept(buildSshTarget(imp, principal), listenerID, id, 'ssh'),
+        backend.openAccept(buildSshTarget(imp, undefined), listenerID, id, 'ssh'),
       ),
   };
 }
