@@ -83,6 +83,9 @@ export function createOAuthRefresher(deps: OAuthRefresherDeps): OAuthRefresher {
   // work for a secret whose lock another task holds runs apart from the pass, so the pass ends
   const detached = new Map<string, Promise<void>>();
 
+  // A refresh that checks its caller joins no other, so the stop finds it here.
+  const checkedRefreshes = new Set<Promise<RefreshOutcome>>();
+
   const lifecycle = { stopping: false };
   const timer: { ticker: Ticker | null } = { ticker: null };
   const withLock = locks.runExclusive;
@@ -193,6 +196,12 @@ export function createOAuthRefresher(deps: OAuthRefresherDeps): OAuthRefresher {
 
     if (!force && state.status === 'needs_login') {
       return { kind: 'needs-login', error: state.error ?? 'needs login' };
+    }
+
+    // a refresh that waited for the lock until the stop began sends nothing, so the stop waits for
+    // one request per secret at most
+    if (lifecycle.stopping) {
+      return { kind: 'transient', error: 'impd is stopping' };
     }
 
     const classified = await sendTokenRequest(secret.oauth, state.refreshToken);
@@ -333,17 +342,21 @@ export function createOAuthRefresher(deps: OAuthRefresherDeps): OAuthRefresher {
       return { kind: 'transient', error: 'impd is stopping' };
     }
 
-    const runChecked = (): Promise<RefreshOutcome> =>
-      withLock(name, async () => {
-        // the stop waits for each secret's lock, so a refresh still queued for one sends nothing
-        if (lifecycle.stopping) {
-          return { kind: 'transient', error: 'impd is stopping' };
-        }
-
+    const runChecked = async (): Promise<RefreshOutcome> => {
+      const running = withLock(name, async () => {
         await check?.();
 
         return runRefresh(name, force, check);
       });
+
+      checkedRefreshes.add(running);
+
+      try {
+        return await running;
+      } finally {
+        checkedRefreshes.delete(running);
+      }
+    };
 
     const run = (): Promise<RefreshOutcome> =>
       check === undefined
@@ -538,9 +551,7 @@ export function createOAuthRefresher(deps: OAuthRefresherDeps): OAuthRefresher {
 
       await timer.ticker?.stop();
       await inflight.waitForAll();
-
-      // a refresh that checks its caller joins no other, so only its lock shows that it still runs
-      await locks.waitForAll();
+      await Promise.allSettled(checkedRefreshes);
       await Promise.all(detached.values());
       await Promise.allSettled([...unsaved.keys()].map((name) => writeUnsaved(name)));
     },

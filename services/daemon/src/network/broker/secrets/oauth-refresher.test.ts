@@ -2390,7 +2390,6 @@ test('it answers stop only once a refresh that checks its caller has stored the 
 
   await reached.promise;
 
-  // what impd has on disk when it exits, right after the stop
   const stopping = (async () => {
     await refresher.stop();
 
@@ -2406,26 +2405,16 @@ test('it answers stop only once a refresh that checks its caller has stored the 
   expect(stored).toBe('fake-refresh-1');
 });
 
-test('it sends no request for a refresh that a stop finds still waiting for the secret', async () => {
+test('it sends no request for a refresh that waited for its secret until the stop', async () => {
   const ctx = await setupTest();
 
   const endpoint = createStubBrokerTokenEndpoint('https://auth.example.com/oauth/token');
-  const reached = Promise.withResolvers<void>();
   const gate = Promise.withResolvers<void>();
 
   network.use(endpoint.handler);
 
-  network.use(
-    http.post('https://auth.example.com/oauth/token', async () => {
-      reached.resolve();
-
-      await gate.promise;
-    }),
-  );
-
   endpoint.issue('fake-refresh-0', {
     access_token: 'fake-access-1',
-    refresh_token: 'fake-refresh-1',
   });
 
   const valueFile = buildValueFile('codex');
@@ -2448,25 +2437,65 @@ test('it sends no request for a refresh that a stop finds still waiting for the 
     resolveUpstream: (host) => ({ origin: `https://${host}`, ca: null }),
   });
 
-  const first = refresher.refresh('codex', true, () => Promise.resolve());
-
-  await reached.promise;
-
-  const waiting = refresher.refresh('codex', true, () => Promise.resolve());
+  const holding = refresher.withLock('codex', () => gate.promise);
+  const waiting = refresher.refresh('codex', true);
   const stopping = refresher.stop();
 
   gate.resolve();
 
-  const outcomes = await Promise.all([first, waiting]);
+  const outcome = await waiting;
 
-  await stopping;
+  await Promise.all([holding, stopping]);
 
-  expect(outcomes).toStrictEqual([
-    { kind: 'refreshed', rotated: true },
-    { kind: 'transient', error: 'impd is stopping' },
-  ]);
+  expect(outcome).toStrictEqual({ kind: 'transient', error: 'impd is stopping' });
+  expect(endpoint.requests).toBeEmpty();
+});
 
-  expect(endpoint.requests).toHaveLength(1);
+test('it refuses a refresh whose credential went while it waited for its secret until the stop', async () => {
+  const ctx = await setupTest();
+
+  const endpoint = createStubBrokerTokenEndpoint('https://auth.example.com/oauth/token');
+  const gate = Promise.withResolvers<void>();
+
+  network.use(endpoint.handler);
+
+  endpoint.issue('fake-refresh-0', {
+    access_token: 'fake-access-1',
+  });
+
+  const valueFile = buildValueFile('codex');
+
+  ctx.files.write(valueFile, formatOAuthState(buildPendingState('fake-refresh-0')));
+
+  await seedSecret(ctx, {
+    name: 'codex',
+    kind: 'oauth',
+    rules: [buildMockBrokerRule()],
+    oauth: buildMockOAuthConfig({ tokenUrl: 'https://auth.example.com/oauth/token' }),
+    valueFile,
+  });
+
+  const refresher = createOAuthRefresher({
+    fetch: createSendWithCA(fetch),
+    now: Date.now,
+    db: ctx.db,
+    files: ctx.files,
+    resolveUpstream: (host) => ({ origin: `https://${host}`, ca: null }),
+  });
+
+  const holding = refresher.withLock('codex', () => gate.promise);
+
+  const waiting = refresher.refresh('codex', true, () =>
+    Promise.reject(new Error('credential gone')),
+  );
+
+  const stopping = refresher.stop();
+
+  gate.resolve();
+
+  await expect(waiting).rejects.toThrow('credential gone');
+
+  await Promise.all([holding, stopping]);
 });
 
 test('it answers a refresh after stop as transient without a call', async () => {
