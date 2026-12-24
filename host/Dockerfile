@@ -83,15 +83,15 @@ RUN echo "deb [check-valid-until=no] https://snapshot.debian.org/archive/debian/
 # Tailscale from its upstream apt repo, at a pinned version: 1.106.3 breaks the e2e tailnet, where a
 # member on 1.104 cannot reach the host (no relay, ping gets no answer).
 ARG TAILSCALE_VERSION=1.104.7
-RUN curl -fsSL https://pkgs.tailscale.com/stable/debian/trixie.noarmor.gpg -o /usr/share/keyrings/tailscale-archive-keyring.gpg \
- && curl -fsSL https://pkgs.tailscale.com/stable/debian/trixie.tailscale-keyring.list -o /etc/apt/sources.list.d/tailscale.list \
+RUN curl -fsSL --retry 5 https://pkgs.tailscale.com/stable/debian/trixie.noarmor.gpg -o /usr/share/keyrings/tailscale-archive-keyring.gpg \
+ && curl -fsSL --retry 5 https://pkgs.tailscale.com/stable/debian/trixie.tailscale-keyring.list -o /etc/apt/sources.list.d/tailscale.list \
  && apt-get update \
  && apt-get install -y --no-install-recommends "tailscale=${TAILSCALE_VERSION}" \
  && rm -rf /var/lib/apt/lists/*
 
 # the pipe feeds echo into `sha256sum -c`, where only the check can fail
 # hadolint ignore=DL4006
-RUN curl -fsSL -o /tmp/firecracker.tgz "https://github.com/firecracker-microvm/firecracker/releases/download/${FIRECRACKER_VERSION}/firecracker-${FIRECRACKER_VERSION}-x86_64.tgz" \
+RUN curl -fsSL --retry 5 -o /tmp/firecracker.tgz "https://github.com/firecracker-microvm/firecracker/releases/download/${FIRECRACKER_VERSION}/firecracker-${FIRECRACKER_VERSION}-x86_64.tgz" \
  && echo "${FIRECRACKER_SHA256}  /tmp/firecracker.tgz" | sha256sum -c - \
  && tar -xzf /tmp/firecracker.tgz -C /tmp \
  && install -m 0755 "/tmp/release-${FIRECRACKER_VERSION}-x86_64/firecracker-${FIRECRACKER_VERSION}-x86_64" /usr/local/bin/firecracker \
@@ -104,7 +104,7 @@ COPY --from=uffd-handler /out/uffd-handler /usr/local/bin/uffd-handler
 
 # the pipe feeds echo into `sha256sum -c`, where only the check can fail
 # hadolint ignore=DL4006
-RUN curl -fsSL -o /tmp/restic.bz2 "https://github.com/restic/restic/releases/download/v${RESTIC_VERSION}/restic_${RESTIC_VERSION}_linux_amd64.bz2" \
+RUN curl -fsSL --retry 5 -o /tmp/restic.bz2 "https://github.com/restic/restic/releases/download/v${RESTIC_VERSION}/restic_${RESTIC_VERSION}_linux_amd64.bz2" \
  && echo "${RESTIC_SHA256}  /tmp/restic.bz2" | sha256sum -c - \
  && bunzip2 -c /tmp/restic.bz2 >/usr/local/bin/restic \
  && chmod 0755 /usr/local/bin/restic \

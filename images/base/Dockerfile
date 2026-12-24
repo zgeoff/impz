@@ -30,7 +30,7 @@ RUN apt-get update \
       ca-certificates curl iproute2 iptables procps sudo less vim-tiny \
       openssh-client git busybox-static \
  && install -m 0755 -d /etc/apt/keyrings \
- && curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc \
+ && curl --retry 5 -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc \
  && echo "$DOCKER_APT_GPG_SHA256  /etc/apt/keyrings/docker.asc" | sha256sum -c - \
  && echo "deb [signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu resolute stable" \
       > /etc/apt/sources.list.d/docker.list \
@@ -55,7 +55,7 @@ RUN set -eu; \
       url="https://raw.githubusercontent.com/$2/$3$version/$4"; \
       dest="/usr/share/doc/$1/$4"; \
       mkdir -p "/usr/share/doc/$1"; \
-      curl -fsSL "$url" -o "$dest"; \
+      curl --retry 5 -fsSL "$url" -o "$dest"; \
       if ! echo "$5  $dest" | sha256sum -c --status; then \
         echo "$url changed upstream: review it, then pin $(sha256sum "$dest" | cut -d' ' -f1)" >&2; \
         exit 1; \
