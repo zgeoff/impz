@@ -76,7 +76,11 @@ export async function startSsh(deps: StartSshDeps): Promise<SshGateway | null> {
                 name,
                 ...(who.caller !== undefined && { caller: who.caller }),
               },
-              (target) => imps.openExec(name, request, feature, target),
+              async (target) => {
+                await who.requireAccess();
+
+                return imps.openExec(name, request, feature, target);
+              },
             ),
           openDial: imps.openDial,
           openListener: imps.openListener,

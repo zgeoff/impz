@@ -2228,3 +2228,23 @@ test('it stamps the activity of an exec with the clock', async () => {
 
   expect(imp?.lastActiveAt).toStrictEqual(new Date(Date.UTC(2026, 9, 9, 12) + 45_000));
 });
+
+test('it accepts no guest client of a sleeping imp, and leaves it asleep', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+  await ctx.imps.createImp({ name: 'dev' });
+  await ctx.imps.sleepImp({ kind: 'name', name: 'dev' });
+
+  const imp = await readImpByName(ctx.db, 'dev');
+
+  invariant(imp);
+
+  const accept = ctx.imps.openAccept({ kind: 'resolved', imp }, 'listener1', 1, 'ssh');
+
+  await expect(accept).rejects.toMatchObject({ code: 'INVALID_STATE' });
+
+  const after = await readImpByName(ctx.db, 'dev');
+
+  expect(after?.state).toBe('sleeping');
+});

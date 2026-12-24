@@ -4,6 +4,7 @@ import type { BackgroundWork } from '@zgeoff/std';
 import type { Connection, ServerChannel } from 'ssh2';
 import type { Principal } from '../../platform/principal/types';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
+import type { DialStream } from '../../vm/agent-client/dial-stream';
 import type { GuestListener, ListenSpec } from '../../vm/agent-client/open-listener';
 import { formatGuestFailure } from '../../vm/guest-channels/format-guest-failure';
 import { IMP_RUN_DIR } from '../../vm/guest-channels/imp-run-dir';
@@ -11,10 +12,9 @@ import {
   MAX_RELAYS_PER_FORWARD,
   runGuestListener,
 } from '../../vm/guest-channels/run-guest-listener';
-import { stopGuestClient } from '../../vm/guest-channels/stop-guest-client';
 import { buildSshTarget } from './build-ssh-target';
 import { runChannelRelay } from './run-channel-relay';
-import type { SshBackend, SshImp } from './ssh-connection-context';
+import type { SshConnectionBackend, SshImp } from './ssh-connection-context';
 
 // ssh2 leaves out both callbacks when a global request wants no reply.
 type AcceptRequest = ((chosenPort?: number) => void) | undefined;
@@ -54,7 +54,10 @@ interface RemoteForwardingDeps {
 
   // the principal that logged in, whose credential each open of the imp checks is still live
   readonly caller?: Readonly<Principal> | undefined;
-  readonly backend: Pick<SshBackend, 'openListener' | 'openAccept'>;
+  readonly backend: Pick<
+    SshConnectionBackend,
+    'requireAccess' | 'openListener' | 'openAccept' | 'refuseGuestClient'
+  >;
   readonly background: Pick<BackgroundWork, 'run'>;
   readonly awake: Promise<void>;
 }
@@ -81,11 +84,6 @@ export function createRemoteForwarding(deps: RemoteForwardingDeps): RemoteForwar
       .with({ imp: formatImpRef(deps.imp) })
       .info('remote forward {message}', { message });
   };
-
-  const refuseGuestClient = (listener: GuestListener, id: number): Promise<void> =>
-    stopGuestClient(() =>
-      deps.backend.openAccept(buildSshTarget(deps.imp, deps.caller), listener.id, id, 'ssh'),
-    );
 
   const openClientChannel = (request: RemoteForwardRequest, port: number): Promise<ServerChannel> =>
     new Promise((resolve, reject) => {
@@ -116,23 +114,37 @@ export function createRemoteForwarding(deps: RemoteForwardingDeps): RemoteForwar
       let channel: ServerChannel;
 
       try {
+        await deps.backend.requireAccess();
+
         channel = await openClientChannel(request, port);
       } catch (error) {
-        writeLog(`${forward.label}: the client refused the channel: ${formatGuestFailure(error)}`);
+        writeLog(`${forward.label}: no channel to the client: ${formatGuestFailure(error)}`);
 
-        await refuseGuestClient(forward.listener, id);
+        await deps.backend.refuseGuestClient(forward.listener.id, id);
 
         return;
       }
 
+      let relay: DialStream;
+
       try {
-        const relay = await deps.backend.openAccept(
+        relay = await deps.backend.openAccept(
           buildSshTarget(deps.imp, deps.caller),
           forward.listener.id,
           id,
           'ssh',
         );
+      } catch (error) {
+        channel.destroy();
 
+        writeLog(`${forward.label}: ${formatGuestFailure(error)}`);
+
+        await deps.backend.refuseGuestClient(forward.listener.id, id);
+
+        return;
+      }
+
+      try {
         await runChannelRelay(channel, relay);
       } catch (error) {
         channel.destroy();
@@ -154,7 +166,7 @@ export function createRemoteForwarding(deps: RemoteForwardingDeps): RemoteForwar
     try {
       await runGuestListener(forward.listener, {
         deliver: (id) => runClientRelay(request, forward, port, id),
-        refuse: (id) => refuseGuestClient(forward.listener, id),
+        refuse: (id) => deps.backend.refuseGuestClient(forward.listener.id, id),
         isFull: () => (relays.get(key) ?? 0) >= MAX_RELAYS_PER_FORWARD,
       });
     } catch (error) {

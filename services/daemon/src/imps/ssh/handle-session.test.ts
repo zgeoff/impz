@@ -2,7 +2,9 @@ import { expect, onTestFinished, test } from 'bun:test';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
+import { waitFor } from '@zgeoff/testing';
 import { claimFreePorts } from '@zgeoff/testing/process';
+import { listApiCalls } from '../../platform/db/list-api-calls';
 import { generateEd25519Key } from '../../surface/ssh/load-or-create-host-key';
 import { openSshChannel } from '../../test-utils/surface/open-ssh-channel';
 import { openSshClient } from '../../test-utils/surface/open-ssh-client';
@@ -63,5 +65,59 @@ test('it gives a program over ssh the broker variables of the imp’s grant', as
   expect(result).toMatchObject({
     code: 0,
     stdout: expect.stringMatching(/^http:\/\/[\d.]+:\d+ imp-broker-placeholder$/v),
+  });
+});
+
+test('it runs no program on an open connection once an update moves the imp out of the token’s project', async () => {
+  const ctx = await setupTest();
+
+  const key = generateEd25519Key();
+
+  await ctx.harness.client.imps.create({ name: 'dev', project: 'orchard' });
+
+  await ctx.harness.client.tokens.create({
+    name: 'ci',
+    grants: [{ scope: 'exec', on: { projects: ['orchard'] } }],
+    sshKeys: [key.public],
+  });
+
+  const client = await openSshClient({
+    host: '127.0.0.1',
+    port: ctx.harness.config.sshPort ?? 0,
+    username: 'orchard/dev',
+    privateKey: key.private,
+  });
+
+  await ctx.harness.client.imps.update({ name: 'orchard/dev', project: 'vault' });
+
+  const opened = await openSshChannel((done) => {
+    client.exec('env', done);
+  });
+
+  const result = await opened.result;
+
+  const calls = await waitFor(async () => {
+    const listed = await listApiCalls(
+      ctx.harness.impd.db,
+      { kind: 'name', project: 'vault', name: 'dev' },
+      10,
+      null,
+    );
+
+    const opens = listed.filter((call) => call.procedure === 'ssh');
+
+    expect(opens).toHaveLength(1);
+
+    return opens;
+  });
+
+  expect({ result, outcomes: calls.map((call) => call.outcome) }).toStrictEqual({
+    result: {
+      code: 255,
+      signal: null,
+      stdout: '',
+      stderr: expect.toInclude('may not exec in imp orchard/dev'),
+    },
+    outcomes: ['FORBIDDEN'],
   });
 });

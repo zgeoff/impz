@@ -58,6 +58,7 @@ export function buildStubSshBackend() {
   const dialImps: (ImpTarget | undefined)[] = [];
   const listeners: StubListener[] = [];
   const accepts: StubAccept[] = [];
+  const acceptTargets: ImpTarget[] = [];
   const tracker = buildActivityTracker();
   const actors: AuditActor[] = [];
   const activity: string[] = [];
@@ -94,6 +95,14 @@ export function buildStubSshBackend() {
   const findImp = (reference: string): ImpRecord | undefined =>
     imps.get(reference) ?? [...imps.values()].find((imp) => imp.id === reference);
 
+  const removeImp = (id: string): void => {
+    for (const [reference, held] of imps) {
+      if (held.id === id) {
+        imps.delete(reference);
+      }
+    }
+  };
+
   const countStream = (name: string, kind: ConnectionKind | null): (() => void) => {
     const imp = findImp(name);
 
@@ -108,10 +117,14 @@ export function buildStubSshBackend() {
     name: string,
     request: AgentExecRequest,
     feature: string | undefined,
-    caller?: Readonly<{ actor: AuditActor }> | Readonly<ImpTarget>,
+    caller?:
+      | Readonly<{ actor: AuditActor; requireAccess: () => Promise<void> }>
+      | Readonly<ImpTarget>,
   ): Promise<OpenedExec> => {
-    if (caller !== undefined && 'actor' in caller) {
+    if (caller !== undefined && 'requireAccess' in caller) {
       actors.push(caller.actor);
+
+      await caller.requireAccess();
     }
 
     if (stub.execError !== null) {
@@ -240,7 +253,7 @@ export function buildStubSshBackend() {
   };
 
   const openAccept: SshBackend['openAccept'] = async (target, listener, id, kind) => {
-    const name = target.kind === 'resolved' ? target.imp.name : target.name;
+    const name = target.kind === 'resolved' ? target.imp.id : target.name;
     const release = countStream(name, kind);
     const queue = createEventQueue<DialEvent>();
     const input: string[] = [];
@@ -255,6 +268,8 @@ export function buildStubSshBackend() {
         queue.emit(null);
       }
     };
+
+    acceptTargets.push(target);
 
     accepts.push({
       listener,
@@ -356,9 +371,15 @@ export function buildStubSshBackend() {
     dialImps,
     listeners,
     accepts,
+    acceptTargets,
     tracker,
 
+    removeImp,
+
+    // replaces the imp's earlier record, as a change of its name or project does
     putImp: (imp: ImpRecord): void => {
+      removeImp(imp.id);
+
       imps.set(formatImpRef(imp), imp);
     },
   };

@@ -14,6 +14,11 @@ interface ExecCaller {
   readonly caller?: Readonly<Principal>;
 }
 
+interface CheckedExecCaller extends ExecCaller {
+  // the open runs it first, inside the audit, so a refused open leaves its row
+  readonly requireAccess: () => Promise<void>;
+}
+
 export interface SshBackend extends Pick<
   ImpRuntime,
   'requireRunning' | 'tracker' | 'openDial' | 'openListener' | 'openAccept' | 'recordActivity'
@@ -23,8 +28,21 @@ export interface SshBackend extends Pick<
     reference: string,
     request: AgentExecRequest,
     feature: AgentFeature | undefined,
+    who: CheckedExecCaller,
+  ) => Promise<ExecStream>;
+}
+
+// One login's backend. Each open and wake first checks that the login may still exec in the imp, as
+// the imp's record stands now.
+export interface SshConnectionBackend extends Omit<SshBackend, 'openExec'> {
+  readonly openExec: (
+    reference: string,
+    request: AgentExecRequest,
+    feature: AgentFeature | undefined,
     who: ExecCaller,
   ) => Promise<ExecStream>;
+  readonly requireAccess: () => Promise<void>;
+  readonly refuseGuestClient: (listenerID: string, id: number) => Promise<void>;
 }
 
 export interface SshConnectionContext {
@@ -33,7 +51,7 @@ export interface SshConnectionContext {
 
   // the principal that logged in, whose credential each exec checks is still live
   readonly caller?: Readonly<Principal>;
-  readonly backend: SshBackend;
+  readonly backend: SshConnectionBackend;
   readonly background: Pick<BackgroundWork, 'run'>;
   readonly awake: Promise<void>;
   readonly sshEnv: readonly string[];

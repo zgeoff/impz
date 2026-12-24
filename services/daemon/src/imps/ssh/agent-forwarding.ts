@@ -4,13 +4,13 @@ import { ignoreRejection } from '@zgeoff/std';
 import type { Connection, ServerChannel } from 'ssh2';
 import type { Principal } from '../../platform/principal/types';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
+import type { DialStream } from '../../vm/agent-client/dial-stream';
 import type { GuestListener } from '../../vm/agent-client/open-listener';
 import { formatGuestFailure } from '../../vm/guest-channels/format-guest-failure';
 import { runGuestListener } from '../../vm/guest-channels/run-guest-listener';
-import { stopGuestClient } from '../../vm/guest-channels/stop-guest-client';
 import { buildSshTarget } from './build-ssh-target';
 import { runChannelRelay } from './run-channel-relay';
-import type { SshBackend, SshImp } from './ssh-connection-context';
+import type { SshConnectionBackend, SshImp } from './ssh-connection-context';
 
 /* @internal */
 export const MAX_AGENT_CHANNELS = 16;
@@ -27,7 +27,10 @@ interface AgentForwardingDeps {
 
   // the principal that logged in, whose credential each open of the imp checks is still live
   readonly caller?: Readonly<Principal> | undefined;
-  readonly backend: Pick<SshBackend, 'requireRunning' | 'openListener' | 'openAccept'>;
+  readonly backend: Pick<
+    SshConnectionBackend,
+    'requireAccess' | 'requireRunning' | 'openListener' | 'openAccept' | 'refuseGuestClient'
+  >;
   readonly background: Pick<BackgroundWork, 'run'>;
 }
 
@@ -76,11 +79,6 @@ export function createAgentForwarding(deps: AgentForwardingDeps): AgentForwardin
       .info('agent forwarding: {message}', { message });
   };
 
-  const refuseGuestClient = (listener: GuestListener, id: number): Promise<void> =>
-    stopGuestClient(() =>
-      deps.backend.openAccept(buildSshTarget(deps.imp, deps.caller), listener.id, id, 'ssh'),
-    );
-
   const openClientChannel = (): Promise<ServerChannel> =>
     new Promise((resolve, reject) => {
       deps.client.openssh_authAgent((failure, channel) => {
@@ -98,23 +96,37 @@ export function createAgentForwarding(deps: AgentForwardingDeps): AgentForwardin
     let channel: ServerChannel;
 
     try {
+      await deps.backend.requireAccess();
+
       channel = await openClientChannel();
     } catch (error) {
-      writeLog(`the client refused the agent channel: ${formatGuestFailure(error)}`);
+      writeLog(`no agent channel to the client: ${formatGuestFailure(error)}`);
 
-      await refuseGuestClient(listener, id);
+      await deps.backend.refuseGuestClient(listener.id, id);
 
       return;
     }
 
+    let relay: DialStream;
+
     try {
-      const relay = await deps.backend.openAccept(
+      relay = await deps.backend.openAccept(
         buildSshTarget(deps.imp, deps.caller),
         listener.id,
         id,
         'ssh',
       );
+    } catch (error) {
+      channel.destroy();
 
+      writeLog(formatGuestFailure(error));
+
+      await deps.backend.refuseGuestClient(listener.id, id);
+
+      return;
+    }
+
+    try {
       await runChannelRelay(channel, relay);
     } catch (error) {
       channel.destroy();
@@ -137,7 +149,7 @@ export function createAgentForwarding(deps: AgentForwardingDeps): AgentForwardin
     try {
       await runGuestListener(listener, {
         deliver: (id) => handleConnection(listener, id),
-        refuse: (id) => refuseGuestClient(listener, id),
+        refuse: (id) => deps.backend.refuseGuestClient(listener.id, id),
         isFull: () => state.channels >= MAX_AGENT_CHANNELS,
       });
     } catch (error) {

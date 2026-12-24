@@ -114,7 +114,7 @@ test('it records an exec’s request, stdin, resizes and signals', async () => {
     'box',
     { argv: ['/bin/sh', '-c', 'cat'], tty: false },
     undefined,
-    { actor: { kind: 'ssh', display: 'ci' } },
+    { actor: { kind: 'ssh', display: 'ci' }, requireAccess: () => Promise.resolve() },
   );
 
   stream.writeStdin(new TextEncoder().encode('input'));
@@ -141,6 +141,7 @@ test('it records who each exec ran as', async () => {
 
   await ssh.backend.openExec('box', { argv: ['true'], tty: false }, undefined, {
     actor: { kind: 'ssh', display: 'ci' },
+    requireAccess: () => Promise.resolve(),
   });
 
   expect(ssh.actors).toStrictEqual([{ kind: 'ssh', display: 'ci' }]);
@@ -159,6 +160,7 @@ test('it yields the events a test emits on an exec, until null', async () => {
 
   const stream = await ssh.backend.openExec('box', { argv: ['true'], tty: false }, undefined, {
     actor: { kind: 'ssh', display: 'ci' },
+    requireAccess: () => Promise.resolve(),
   });
 
   const events = await Array.fromAsync(stream.events());
@@ -179,6 +181,7 @@ test('it holds an exec’s stdin drain until the gate a test sets opens', async 
 
   const stream = await ssh.backend.openExec('box', { argv: ['cat'], tty: false }, undefined, {
     actor: { kind: 'ssh', display: 'ci' },
+    requireAccess: () => Promise.resolve(),
   });
 
   const drain = stream.stdinDrained();
@@ -200,6 +203,7 @@ test('it counts an open exec on the tracker as an exec until it closes', async (
 
   const stream = await ssh.backend.openExec('box', { argv: ['true'], tty: false }, undefined, {
     actor: { kind: 'ssh', display: 'ci' },
+    requireAccess: () => Promise.resolve(),
   });
 
   const countWhileOpen = ssh.tracker.count(imp.id, 'exec');
@@ -215,6 +219,7 @@ test('it rejects an exec on an imp it does not hold as NOT_FOUND', async () => {
 
   const exec = ssh.backend.openExec('nobody', { argv: ['true'], tty: false }, undefined, {
     actor: { kind: 'ssh', display: 'ci' },
+    requireAccess: () => Promise.resolve(),
   });
 
   await expect(exec).rejects.toMatchObject({ code: 'NOT_FOUND' });
@@ -230,6 +235,7 @@ test('it rejects an exec with the exec error a test sets, and counts nothing', a
 
   const exec = ssh.backend.openExec('box', { argv: ['true'], tty: false }, undefined, {
     actor: { kind: 'ssh', display: 'ci' },
+    requireAccess: () => Promise.resolve(),
   });
 
   await expect(exec).rejects.toThrowWithMessage(Error, 'agent outdated');
@@ -627,4 +633,45 @@ test('it marks a guest client closed when the gateway closes its relay', async (
   relay.close();
 
   expect(ssh.accepts[0]?.state.closed).toBeTrue();
+});
+
+test('it holds only the latest record of an imp whose project changed', async () => {
+  const ssh = buildStubSshBackend();
+  const imp = buildMockImpRecord({ name: 'box', project: 'orchard' });
+  const moved = { ...imp, project: 'vault' };
+
+  ssh.putImp(imp);
+  ssh.putImp(moved);
+
+  const found = await Promise.all([
+    ssh.backend.readImp('orchard/box'),
+    ssh.backend.readImp(imp.id),
+  ]);
+
+  expect(found).toStrictEqual([undefined, moved]);
+});
+
+test('it finds no imp a test removed', async () => {
+  const ssh = buildStubSshBackend();
+  const imp = buildMockImpRecord();
+
+  ssh.putImp(imp);
+  ssh.removeImp(imp.id);
+
+  const found = await ssh.backend.readImp(imp.id);
+
+  expect(found).toBeUndefined();
+});
+
+test('it accepts a guest client of an imp in a project', async () => {
+  const ssh = buildStubSshBackend();
+  const imp = buildMockImpRecord({ project: 'orchard' });
+
+  ssh.putImp(imp);
+
+  await ssh.backend.openAccept({ kind: 'resolved', imp }, 'stub1', 1, 'ssh');
+
+  expect(ssh.accepts).toStrictEqual([
+    expect.objectContaining({ listener: 'stub1', id: 1, kind: 'ssh' }),
+  ]);
 });
