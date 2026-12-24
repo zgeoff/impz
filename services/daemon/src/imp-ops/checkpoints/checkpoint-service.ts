@@ -205,8 +205,6 @@ export function createCheckpointService(deps: CheckpointServiceDeps): Checkpoint
         );
       }
     });
-
-    await runRetention(imp.name);
   };
 
   return {
@@ -339,8 +337,8 @@ export function createCheckpointService(deps: CheckpointServiceDeps): Checkpoint
       await runRetention(checkpointId);
     },
 
-    removeCheckpoint: (target, ref, guard) =>
-      deps.imps.lockImp(target, async (imp) => {
+    removeCheckpoint: async (target, ref, guard) => {
+      const impName = await deps.imps.lockImp(target, async (imp) => {
         const checkpoint = await readCheckpointOrThrow(imp, ref);
 
         // the label and the imp's hold go together, and retention removes the files once no other
@@ -361,8 +359,11 @@ export function createCheckpointService(deps: CheckpointServiceDeps): Checkpoint
           await appendCheckpointEvent(trx, at, 'CheckpointRemoved', checkpoint);
         });
 
-        await runRetention(imp.name);
-      }),
+        return imp.name;
+      });
+
+      await runRetention(impName);
+    },
 
     restoreCheckpoint: (target, ref) =>
       deps.imps.lockImp(target, async (imp) => {

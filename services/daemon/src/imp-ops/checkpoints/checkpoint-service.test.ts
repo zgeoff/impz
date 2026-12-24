@@ -1,4 +1,4 @@
-import { expect, onTestFinished, test } from 'bun:test';
+import { expect, onTestFinished, spyOn, test } from 'bun:test';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { copyFile, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import type { Imp } from '@impz/api';
 import { runCommand } from '@impz/process-bun';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
+import { peek } from 'bun';
 import invariant from 'tiny-invariant';
 import { adoptCheckpoint, listCheckpoints } from '../../platform/db/checkpoint-record';
 import { createImage } from '../../platform/db/create-image';
@@ -28,6 +29,7 @@ import { seedImageContent } from '../../test-utils/platform/seed-image-content';
 import { buildStubZfs } from '../../test-utils/vm/build-stub-zfs';
 import { readSleepMeta } from '../../test-utils/vm/read-sleep-meta';
 import { readStoredArtifactKeys } from '../../test-utils/vm/read-stored-artifact-keys';
+import { runArtifactRetention } from '../../test-utils/vm/run-artifact-retention';
 import { seedLegacyCheckpointFiles } from '../../test-utils/vm/seed-legacy-checkpoint-files';
 import { buildImpPaths } from '../../vm/storage/build-imp-paths';
 import { createXfsBackend } from '../../vm/storage/create-xfs-backend';
@@ -320,6 +322,79 @@ test('it restores a stopped imp and leaves it stopped', async () => {
   expect(readFileSync(disk, 'utf8')).toBe('rootfs');
 });
 
+test('it boots an imp restored on zfs while the host still holds artifacts it cannot remove', async () => {
+  const ctx = await setupTest({ storage: 'zfs' });
+  const image = await createImage(ctx.db, buildMockNewImage({ name: 'base' }));
+
+  const gone = await createImp(
+    ctx.db,
+    buildMockNewImp({ name: 'gone', imageName: image.name, imageArtifactId: image.id }),
+  );
+
+  await runSql(ctx.db, `UPDATE imps SET state = 'stopped' WHERE id = '${gone.id}'`);
+
+  await ctx.storage.createImpDisk(gone.id, { kind: 'empty' });
+  await ctx.impd.checkpoints.createCheckpoint({ kind: 'name', name: 'gone' }, undefined);
+  await ctx.impd.imps.destroyImp({ kind: 'name', name: 'gone' });
+
+  const imp = await createImp(
+    ctx.db,
+    buildMockNewImp({ name: 'dev', imageName: image.name, imageArtifactId: image.id }),
+  );
+
+  await runSql(ctx.db, `UPDATE imps SET state = 'stopped' WHERE id = '${imp.id}'`);
+
+  await ctx.storage.createImpDisk(imp.id, { kind: 'empty' });
+  await ctx.impd.imps.startImp({ kind: 'name', name: 'dev' });
+  await ctx.impd.checkpoints.createCheckpoint({ kind: 'name', name: 'dev' }, 'v1');
+
+  spyOn(ctx.storage, 'removeArtifact').mockImplementation(() => new Promise(() => {}));
+
+  const restored = await ctx.impd.checkpoints.restoreCheckpoint(
+    { kind: 'name', name: 'dev' },
+    'v1',
+  );
+
+  expect(restored).toMatchObject({ id: imp.id, state: 'running' });
+});
+
+test('it lets go of the checkpoint a zfs disk came from when another restore replaces the disk', async () => {
+  const ctx = await setupTest({ storage: 'zfs' });
+  const image = await createImage(ctx.db, buildMockNewImage({ name: 'base' }));
+
+  const imp = await createImp(
+    ctx.db,
+    buildMockNewImp({ name: 'dev', imageName: image.name, imageArtifactId: image.id }),
+  );
+
+  await runSql(ctx.db, `UPDATE imps SET state = 'stopped' WHERE id = '${imp.id}'`);
+
+  await ctx.storage.createImpDisk(imp.id, { kind: 'empty' });
+
+  const first = await ctx.impd.checkpoints.createCheckpoint({ kind: 'name', name: 'dev' }, 'one');
+  const second = await ctx.impd.checkpoints.createCheckpoint({ kind: 'name', name: 'dev' }, 'two');
+
+  await ctx.impd.checkpoints.restoreCheckpoint({ kind: 'name', name: 'dev' }, 'one');
+  await ctx.impd.checkpoints.removeCheckpoint({ kind: 'name', name: 'dev' }, 'one');
+  await ctx.impd.checkpoints.restoreCheckpoint({ kind: 'name', name: 'dev' }, 'two');
+
+  await runArtifactRetention(ctx);
+
+  const checkpoints = await ctx.db
+    .selectFrom('artifacts')
+    .select(['id', 'state'])
+    .where('kind', '=', 'checkpoint')
+    .execute();
+
+  const disks = [
+    await ctx.storage.readPartState(first.id, 'disk'),
+    await ctx.storage.readPartState(second.id, 'disk'),
+  ];
+
+  expect(checkpoints).toStrictEqual([{ id: second.id, state: 'ready' }]);
+  expect(disks).toStrictEqual(['missing', 'present']);
+});
+
 test('it forks a checkpoint into a new slot with its source’s shape', async () => {
   const ctx = await setupTest({ storage: 'xfs' });
 
@@ -588,6 +663,41 @@ test('it deletes a checkpoint by its label and keeps the others', async () => {
   expect(storedBefore).toIncludeSameMembers([first.id, second.id]);
   expect(readStoredArtifactKeys(ctx.dataDir)).toStrictEqual([second.id]);
   expect(remaining).toStrictEqual([second]);
+});
+
+test('it leaves an imp usable while the files of its deleted checkpoint are removed', async () => {
+  const ctx = await setupTest({ storage: 'xfs' });
+
+  await Bun.write(join(ctx.dataDir, 'images', 'base', 'rootfs.ext4'), 'rootfs');
+
+  await createImage(ctx.db, buildMockNewImage({ name: 'base', digest: 'sha256:base' }));
+
+  await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
+  await ctx.impd.checkpoints.createCheckpoint({ kind: 'name', name: 'dev' }, 'one');
+
+  const reached = Promise.withResolvers<void>();
+  const removal = Promise.withResolvers<void>();
+
+  spyOn(ctx.storage, 'removeArtifact').mockImplementation(() => {
+    reached.resolve();
+
+    return removal.promise;
+  });
+
+  const removing = ctx.impd.checkpoints.removeCheckpoint({ kind: 'name', name: 'dev' }, 'one');
+
+  await reached.promise;
+
+  const stopped = await ctx.impd.imps.stopImp({ kind: 'name', name: 'dev' });
+
+  const whileRemoving = peek.status(removing);
+
+  removal.resolve();
+
+  await removing;
+
+  expect(stopped).toMatchObject({ name: 'dev', state: 'stopped' });
+  expect(whileRemoving).toBe('pending');
 });
 
 test('it keeps a checkpoint that a restored zfs disk was cloned from until the imp is destroyed', async () => {
