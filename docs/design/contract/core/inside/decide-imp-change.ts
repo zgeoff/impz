@@ -1,4 +1,3 @@
-import { match } from 'ts-pattern';
 import type { Claim, ClaimAnswer, ClaimToken } from '../claim';
 import type { State } from '../imp';
 import { buildRefused } from '../refused';
@@ -125,41 +124,54 @@ interface DeleteRow {
 
 export type ImpDecision = WriteStatus | DeleteRow | Refused;
 
-export function decideImpChange(imp: ImpStatus, fact: ImpFact): ImpDecision {
-  return match(fact)
-    .with({ kind: 'running' }, (one) => decideRunning(imp, one))
-    .with({ kind: 'memory-spent' }, (one) =>
-      imp.state === 'sleeping' && imp.memory === one.memory
-        ? write(imp, { memory: null, nextBootCause: 'a wake that did not finish' })
-        : buildRefused('NOT_RUNNING', 'this imp does not sleep with that memory'),
-    )
-    .with({ kind: 'sleeping' }, (one) => decideSleeping(imp, one))
-    .with({ kind: 'stopped' }, (one) =>
-      decideEnd(imp, one, { state: 'stopped', vmID: null, error: null, nextBootCause: one.cause }),
-    )
-    .with({ kind: 'failed' }, (one) => {
-      const vmID = one.isVmGone ? null : imp.vmID;
+type FactKind = ImpFact['kind'];
 
-      return decideEnd(imp, one, { state: 'error', vmID, error: one.error });
-    })
-    .with({ kind: 'disk-made' }, (one) =>
-      imp.state === 'creating'
-        ? write(imp, { diskBytes: one.diskBytes, diskNeeds: one.needs })
-        : buildRefused('DISK_THERE', 'only a new imp gets its first disk'),
-    )
-    .with({ kind: 'disk-swapped' }, (one) => decideSwapped(imp, one))
-    .with({ kind: 'disk-grown' }, (one) =>
-      one.diskBytes >= imp.diskBytes
-        ? write(imp, { diskBytes: one.diskBytes, needsDiskGrow: true })
-        : buildRefused('DISK_SMALLER', 'a disk only grows'),
-    )
-    .with({ kind: 'claim' }, (one) => decideClaim(imp, one))
-    .with({ kind: 'removed' }, () =>
-      imp.vmID === null
-        ? ({ kind: 'delete' } as const)
-        : buildRefused('VM_ALIVE', 'an imp with a VM keeps its row'),
-    )
-    .exhaustive();
+type FactOf<Kind extends FactKind> = {
+  [Each in Kind]: { readonly kind: Each } & Extract<ImpFact, { readonly kind: Each }>;
+}[Kind];
+
+// one rule for each fact, so a new fact without a rule doesn't compile
+type FactRules = {
+  readonly [Kind in FactKind]: (imp: ImpStatus, fact: FactOf<Kind>) => ImpDecision;
+};
+
+const FACT_RULES: FactRules = {
+  running: decideRunning,
+  'memory-spent': (imp, fact) =>
+    imp.state === 'sleeping' && imp.memory === fact.memory
+      ? write(imp, { memory: null, nextBootCause: 'a wake that did not finish' })
+      : buildRefused('NOT_RUNNING', 'this imp does not sleep with that memory'),
+  sleeping: decideSleeping,
+  stopped: (imp, fact) =>
+    decideEnd(imp, fact, { state: 'stopped', vmID: null, error: null, nextBootCause: fact.cause }),
+  failed: (imp, fact) => {
+    const vmID = fact.isVmGone ? null : imp.vmID;
+
+    return decideEnd(imp, fact, { state: 'error', vmID, error: fact.error });
+  },
+  'disk-made': (imp, fact) =>
+    imp.state === 'creating'
+      ? write(imp, { diskBytes: fact.diskBytes, diskNeeds: fact.needs })
+      : buildRefused('DISK_THERE', 'only a new imp gets its first disk'),
+  'disk-swapped': decideSwapped,
+  'disk-grown': (imp, fact) =>
+    fact.diskBytes >= imp.diskBytes
+      ? write(imp, { diskBytes: fact.diskBytes, needsDiskGrow: true })
+      : buildRefused('DISK_SMALLER', 'a disk only grows'),
+  claim: decideClaim,
+  removed: (imp) =>
+    imp.vmID === null
+      ? { kind: 'delete' }
+      : buildRefused('VM_ALIVE', 'an imp with a VM keeps its row'),
+};
+
+export function decideImpChange<Kind extends FactKind>(
+  imp: ImpStatus,
+  fact: FactOf<Kind>,
+): ImpDecision {
+  const rule: FactRules[Kind] = FACT_RULES[fact.kind];
+
+  return rule(imp, fact);
 }
 
 function decideRunning(imp: ImpStatus, fact: Running): ImpDecision {
