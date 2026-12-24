@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test';
+import * as z from 'zod';
 import { waitFor } from './wait-for';
 
 test('it resolves with the value of an attempt that succeeds at once', async () => {
@@ -79,4 +80,48 @@ test('it names what it waited for and the last failure once the deadline passes'
     Error,
     'timed out after 60 ms waiting for the flaky thing: attempt 3 failed',
   );
+});
+
+test('it fails at once with the parse error when an answer has another shape', async () => {
+  let attempts = 0;
+
+  const pending = waitFor(
+    'the greenhouse list',
+    () => {
+      attempts += 1;
+
+      return z.array(z.string()).parse({ greenhouses: [] });
+    },
+    { intervalMs: 10, timeoutMs: 50 },
+  );
+
+  await expect(pending).rejects.toThrowWithMessage(
+    Error,
+    /^cannot parse what was read for the greenhouse list: [\s\S]*expected array, received object/v,
+  );
+
+  expect(attempts).toBe(1);
+});
+
+test('it fails at once with the parse error when an answer is not JSON', async () => {
+  let attempts = 0;
+
+  const pending = waitFor(
+    'the greenhouse list',
+    () => {
+      attempts += 1;
+
+      const answer: unknown = JSON.parse('NAME  STATE');
+
+      return answer;
+    },
+    { intervalMs: 10, timeoutMs: 50 },
+  );
+
+  await expect(pending).rejects.toThrowWithMessage(
+    Error,
+    /^cannot parse what was read for the greenhouse list: JSON Parse error/v,
+  );
+
+  expect(attempts).toBe(1);
 });
