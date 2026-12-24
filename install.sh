@@ -22,13 +22,16 @@ fail() {
 }
 
 # curl 8.18 exits 0 when it gives up on a Retry-After past --retry-max-time,
-# so the last answer's status decides.
+# so a fetch fails unless the last answer was a success.
 fetch() {
   url=$1
   shift
   answer=$(curl -fsSL --retry 5 --retry-max-time 60 -w '%{http_code} %{url_effective}' "$@" "$url") ||
     return 1
-  [ "${answer%% *}" = 200 ] || return 1
+  case "${answer%% *}" in
+    2??) ;;
+    *) return 1 ;;
+  esac
   printf '%s' "${answer#* }"
 }
 

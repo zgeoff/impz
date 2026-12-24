@@ -35,6 +35,14 @@ test('it answers on a tag page', async () => {
   expect(response.status).toBe(200);
 });
 
+test('it answers 204 on a tag page when it stands for a mirror with empty tag pages', async () => {
+  const releases = startStubGithubReleases({ latest: 'v1.2.3', emptyTagPage: true, assets: {} });
+
+  const response = await fetch(`${releases.url}/tag/v1.2.3`, { method: 'HEAD' });
+
+  expect(response.status).toBe(204);
+});
+
 test('it serves an asset under its tag', async () => {
   const releases = startStubGithubReleases({
     latest: 'v1.2.3',

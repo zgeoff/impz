@@ -9,6 +9,9 @@ interface StubGithubReleasesOptions {
   // a mirror redirects /latest to <mirror>/tag/<tag>, with no /releases in it
   readonly mirrorRedirect?: boolean;
 
+  // some mirrors answer a HEAD of their tag page with 204 and no body
+  readonly emptyTagPage?: boolean;
+
   readonly pathsToRateLimitOnce?: readonly string[];
   readonly retryAfterSeconds?: number;
 }
@@ -44,6 +47,10 @@ export function startStubGithubReleases(options: StubGithubReleasesOptions): Stu
           : `${options.mirrorRedirect === true ? '' : '/releases'}/tag/${options.latest}`;
 
       return Response.redirect(location, 302);
+    }
+
+    if (path.startsWith('/tag/') && options.emptyTagPage === true) {
+      return new Response(null, { status: 204 });
     }
 
     if (path.startsWith('/tag/') || path === '/') {
