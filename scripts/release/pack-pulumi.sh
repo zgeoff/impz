@@ -22,8 +22,8 @@ mkdir -p "$out"
 # the script prints the tarball path, so it is absolute whatever IMP_NPM_DIR was
 out=$(cd "$out" && pwd)
 
-# tsc and npm both read a backslash in a path as a separator, so everything they touch sits in a
-# temp directory, whose name is safe, and only the tarball moves to the output directory
+# tsc reads a backslash in a path as a separator, so everything the script builds sits in a temp
+# directory, whose name is safe, and only the tarball moves to the output directory
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 stage=$work/stage
@@ -88,6 +88,8 @@ if grep -Eq '"(catalog|workspace):' "$stage/package.json"; then
 fi
 
 mkdir "$work/packed"
-name=$(cd "$stage" && npm pack --silent --pack-destination "$work/packed")
-mv "$work/packed/$name" "$out/$name"
+# npm's first start on a CI runner takes seconds, and Bun already runs there
+packed=$(cd "$stage" && bun pm pack --quiet --destination "$work/packed")
+name=$(basename "$packed")
+mv "$packed" "$out/$name"
 echo "$out/$name"
