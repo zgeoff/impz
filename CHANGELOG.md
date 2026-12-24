@@ -2,18 +2,26 @@
 
 ## [9.0.0-rc.9](https://github.com/zgeoff/impz/compare/v9.0.0-rc.8...v9.0.0-rc.9) (2026-12-24)
 
-
 ### ⚠ BREAKING CHANGES
 
-* **api:** name each procedure by the word its command has ([#1546](https://github.com/zgeoff/impz/issues/1546))
-* **cli:** name commands by their procedure and print json ([#1541](https://github.com/zgeoff/impz/issues/1541))
-* **api:** return the operation of a create at once ([#1534](https://github.com/zgeoff/impz/issues/1534))
+- **api:** name each procedure by the word its command has
+  ([#1546](https://github.com/zgeoff/impz/issues/1546))
+- **cli:** name commands by their procedure and print json
+  ([#1541](https://github.com/zgeoff/impz/issues/1541))
+- **api:** return the operation of a create at once
+  ([#1534](https://github.com/zgeoff/impz/issues/1534))
 
 ### Features
 
-* **api:** name each procedure by the word its command has ([#1546](https://github.com/zgeoff/impz/issues/1546)) ([14b4966](https://github.com/zgeoff/impz/commit/14b4966a02a14b1778f574200b368a4eca5103bc))
-* **api:** return the operation of a create at once ([#1534](https://github.com/zgeoff/impz/issues/1534)) ([d625ac2](https://github.com/zgeoff/impz/commit/d625ac2e2845da902e0f1b889010c7e67b685ce7))
-* **cli:** name commands by their procedure and print json ([#1541](https://github.com/zgeoff/impz/issues/1541)) ([3830f4b](https://github.com/zgeoff/impz/commit/3830f4b07a68155cbbee9e12ec89c7cd085565be))
+- **api:** name each procedure by the word its command has
+  ([#1546](https://github.com/zgeoff/impz/issues/1546))
+  ([14b4966](https://github.com/zgeoff/impz/commit/14b4966a02a14b1778f574200b368a4eca5103bc))
+- **api:** return the operation of a create at once
+  ([#1534](https://github.com/zgeoff/impz/issues/1534))
+  ([d625ac2](https://github.com/zgeoff/impz/commit/d625ac2e2845da902e0f1b889010c7e67b685ce7))
+- **cli:** name commands by their procedure and print json
+  ([#1541](https://github.com/zgeoff/impz/issues/1541))
+  ([3830f4b](https://github.com/zgeoff/impz/commit/3830f4b07a68155cbbee9e12ec89c7cd085565be))
 
 ## [9.0.0-rc.8](https://github.com/zgeoff/impz/compare/v9.0.0-rc.7...v9.0.0-rc.8) (2026-12-23)
 
