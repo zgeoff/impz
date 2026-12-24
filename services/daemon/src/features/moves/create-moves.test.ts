@@ -6,6 +6,7 @@ import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { setupMoveHosts } from '../../test-utils/imp-ops/create-move-hosts';
 import { seedMovableImp } from '../../test-utils/imp-ops/seed-movable-imp';
+import { runSql } from '../../test-utils/platform/run-sql';
 
 type MoveClient = TestImpd['client'];
 
@@ -87,6 +88,23 @@ test('it brings the imp with every setting to the other host', async () => {
     httpPort: 3456,
     backup: false,
   });
+});
+
+test('it brings the image, the service ports and the egress policy', async () => {
+  const ctx = await setupTest();
+
+  await seedMovableImp(ctx.source);
+
+  const columns = 'SELECT image_digest, service_ports, egress_policy, egress_allow FROM imps';
+
+  const before = await runSql(ctx.source.db, columns);
+
+  await ctx.runMove('dev');
+
+  const after = await runSql(ctx.target.db, columns);
+
+  expect(before).toHaveLength(1);
+  expect(after).toStrictEqual(before);
 });
 
 test('it brings the checkpoint with its ID, label and time', async () => {
