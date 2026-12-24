@@ -1,5 +1,7 @@
 import { expect, test } from 'bun:test';
-import { findImpRow, parseImages, parseImp, parseSystemInfo } from './run-imp';
+import { updateEnv } from '@zgeoff/testing';
+import { instance } from './instance';
+import { findImpRow, parseImages, parseImp, parseSystemInfo, tryImp } from './run-imp';
 
 test('#parseImp reads an imp as impz prints it, with its dates as ISO strings', () => {
   const stdout = JSON.stringify({
@@ -217,4 +219,28 @@ test('#findImpRow finds no imp of another project by the ref of a project', () =
   const ctx = setupTest();
 
   expect(findImpRow([ctx.readRow('web-1', 'other')], 'mvs/web-1')).toBeUndefined();
+});
+
+test.each([
+  ['command', ['water', 'fern', '--human'], 'impz water fern --human: impz: unknown command water'],
+  ['command, as JSON', ['water', 'fern'], 'unknown command water'],
+  ['flag', ['sleep', 'fern', '--deep', '--human'], 'unknown flag --deep for sleep'],
+])('#tryImp throws when the CLI has no such %s', async (_case, args, message) => {
+  const target = { ...instance, apiUrl: 'http://127.0.0.1:1', token: 'garden-token' };
+
+  await expect(tryImp(args, { target })).rejects.toThrow(message);
+});
+
+test('#tryImp gives back a failure of a command the CLI has, from the target and not from a saved host', async () => {
+  updateEnv('IMP_HOST', 'greenhouse');
+
+  const target = { ...instance, apiUrl: 'http://127.0.0.1:1', token: 'garden-token' };
+
+  const result = await tryImp(['sleep', 'fern', '--human'], { target });
+
+  expect(result).toStrictEqual({
+    exitCode: 3,
+    stdout: '',
+    stderr: expect.toInclude('ECONNREFUSED'),
+  });
 });
