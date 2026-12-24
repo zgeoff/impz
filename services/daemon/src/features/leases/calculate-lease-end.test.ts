@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { calculateAwakeUntil, calculateLeaseEnd } from './calculate-lease-end';
+import { calculateAwakeUntil, calculateHoldEnd, calculateLeaseEnd } from './calculate-lease-end';
 import { buildMockLeaseRow } from './test-utils/build-mock-lease-row';
 
 test.each([
@@ -14,6 +14,14 @@ test.each([
 
 test('#calculateLeaseEnd counts a new lease from now', () => {
   expect(calculateLeaseEnd(undefined, 10_000, 60)).toBe(70_000);
+});
+
+test.each([
+  { title: 'the time a hold asks for', seconds: 60, end: 70_000 },
+  { title: 'the last time a Date holds', seconds: 8_639_999_999_990, end: 8_640_000_000_000_000 },
+  { title: 'no end past the last time a Date holds', seconds: 8_639_999_999_991, end: null },
+])('#calculateHoldEnd gives $title', (row) => {
+  expect(calculateHoldEnd(10_000, row.seconds)).toBe(row.end);
 });
 
 test('#calculateAwakeUntil answers null for no leases', () => {

@@ -1492,7 +1492,7 @@ test('it still lists the imp and its leases after a hold past the last time a da
     ends: leases.map((lease) => lease.until),
   }).toStrictEqual({
     held: [new Date(8_640_000_000_000_000)],
-    ends: [new Date(8_640_000_000_000_000)],
+    ends: [null],
   });
 });
 
