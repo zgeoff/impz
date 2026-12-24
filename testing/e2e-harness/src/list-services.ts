@@ -7,6 +7,7 @@ const ServiceRowSchema = z.object({
   name: z.string(),
   state: ServiceStateSchema,
   pid: z.int().nullable(),
+  restarts: z.int(),
   argv: z.array(z.string()),
   envKeys: z.array(z.string()),
   source: z.string(),
@@ -15,8 +16,10 @@ const ServiceRowSchema = z.object({
 
 export type ServiceRow = z.infer<typeof ServiceRowSchema>;
 
+const ServiceListSchema = z.object({ services: z.array(ServiceRowSchema) });
+
 export function parseServices(stdout: string): ServiceRow[] {
-  return z.array(ServiceRowSchema).parse(JSON.parse(stdout));
+  return ServiceListSchema.parse(JSON.parse(stdout)).services;
 }
 
 export async function listServices(imp: string): Promise<ServiceRow[]> {
@@ -30,15 +33,21 @@ export function waitForServicePid(
   service: string,
   other: number | null,
 ): Promise<number> {
-  return waitFor(`the ${service} service to run`, async () => {
-    const services = await listServices(imp);
+  return waitFor(
+    `the ${service} service to run`,
+    async () => {
+      const services = await listServices(imp);
 
-    const found = services.find((row) => row.name === service);
+      const found = services.find((row) => row.name === service);
 
-    if (found?.state !== 'running' || found.pid === null || found.pid === other) {
-      throw new Error(`${service}: ${JSON.stringify(found)}`);
-    }
+      if (found?.state !== 'running' || found.pid === null || found.pid === other) {
+        throw new Error(`${service}: ${JSON.stringify(found)}`);
+      }
 
-    return found.pid;
-  });
+      return found.pid;
+    },
+
+    // half a journey's limit, so a wait that never ends fails with its reason
+    { timeoutMs: 30_000 },
+  );
 }

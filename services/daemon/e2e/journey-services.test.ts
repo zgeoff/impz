@@ -85,6 +85,7 @@ test('it runs an added service through logs, a restart, a sleep, a reboot and a 
       name: 'web',
       state: 'running',
       pid: firstPid,
+      restarts: 0,
       argv: ['busybox', 'httpd', '-f', '-vv', '-p', '8080', '-h', '/srv/www'],
       envKeys: ['GREETING'],
       source: 'api',
