@@ -1,6 +1,7 @@
 import * as z from 'zod';
 
-const RefusalSchema = z.object({ code: z.string(), message: z.string() });
+export const JsonSchema = z.json();
+export const RefusalSchema = z.object({ code: z.string(), message: z.string() });
 
 export type Refusal = z.infer<typeof RefusalSchema>;
 

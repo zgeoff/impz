@@ -22,9 +22,9 @@ export interface MovesNeeds extends Omit<Core, 'start'> {
   readonly writeLog: (message: string, values: Readonly<Record<string, string>>) => void;
 }
 
-export type SendPhase = 'preparing' | 'offered' | 'moved' | 'removing' | 'removed' | 'aborted';
+type SendPhase = 'preparing' | 'offered' | 'moved' | 'removing' | 'removed' | 'aborted';
 
-export type ReceivePhase = 'fetching' | 'asking' | 'here' | 'done' | 'dropping' | 'dropped';
+type ReceivePhase = 'fetching' | 'asking' | 'here' | 'done' | 'dropping' | 'dropped';
 
 interface TicketRow {
   readonly id: string;

@@ -17,7 +17,7 @@ import type {
 } from '../../core/types';
 import { buildClaim } from './build-claim';
 import type { AcceptAnswerSchema, IndexAnswerSchema, MoveIndex, Refusal } from './constants';
-import { HeardAnswerSchema, MoveIndexSchema } from './constants';
+import { HeardAnswerSchema, JsonSchema, MoveIndexSchema, RefusalSchema } from './constants';
 import type { MoveTables, MovesNeeds, SendTicket, StepResult } from './types';
 
 interface SenderParts {
@@ -26,8 +26,6 @@ interface SenderParts {
   readonly buildHolder: (ticket: string) => Holder;
   readonly trigger: (ticket: string) => void;
 }
-
-export type Sender = ReturnType<typeof createSender>;
 
 // The host that an imp leaves. One commit here, in `acceptMove`, is the move.
 export function createSender(needs: MovesNeeds, parts: SenderParts) {
@@ -347,9 +345,12 @@ export function createSender(needs: MovesNeeds, parts: SenderParts) {
         .with('preparing', 'offered', () => ({ kind: 'not-yet' as const }))
         .with('moved', 'removing', 'removed', () => ({
           kind: 'moved' as const,
-          rights: JSON.parse(row.rights ?? 'null'),
+          rights: JsonSchema.parse(JSON.parse(row.rights ?? 'null')),
         }))
-        .with('aborted', () => ({ kind: 'aborted' as const, why: JSON.parse(row.why ?? 'null') }))
+        .with('aborted', () => ({
+          kind: 'aborted' as const,
+          why: RefusalSchema.parse(JSON.parse(row.why ?? 'null')),
+        }))
         .exhaustive();
     },
 

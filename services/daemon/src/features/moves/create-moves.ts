@@ -21,8 +21,6 @@ const POLL_MS = 250;
 const HEARD = { kind: 'heard' } as const;
 const GIVEN_UP = { code: 'CONFLICT', message: 'somebody aborted the move' };
 
-export type Moves = ReturnType<typeof createMoves>;
-
 // Moves between two hosts, on the core's operations alone. The tickets hold where each one stands.
 export function createMoves(needs: MovesNeeds) {
   const tables = needs.openTables<MoveTables>({

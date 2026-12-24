@@ -6,7 +6,13 @@ import { buildRefused } from '../../core/build-refused';
 import { isRefused } from '../../core/is-refused';
 import type { Claims, Holder, ImpID, Left, Refused, Tables, Trx } from '../../core/types';
 import { buildClaim } from './build-claim';
-import { AcceptAnswerSchema, HeardAnswerSchema, IndexAnswerSchema, LeftSchema } from './constants';
+import {
+  AcceptAnswerSchema,
+  HeardAnswerSchema,
+  IndexAnswerSchema,
+  JsonSchema,
+  LeftSchema,
+} from './constants';
 import type { MoveIndex, OpenAskSchema, Refusal, WantedSchema } from './constants';
 import type { MoveTables, MovesNeeds, ReceiveTicket, StepResult } from './types';
 
@@ -16,8 +22,6 @@ interface ReceiverParts {
   readonly buildHolder: (ticket: string) => Holder;
   readonly trigger: (ticket: string) => void;
 }
-
-export type Receiver = ReturnType<typeof createReceiver>;
 
 // The host that an imp comes to. Once it has asked for the imp it drops nothing alone.
 export function createReceiver(needs: MovesNeeds, parts: ReceiverParts) {
@@ -214,7 +218,7 @@ export function createReceiver(needs: MovesNeeds, parts: ReceiverParts) {
     // any answer that the source signed means that it heard
     await needs.callPeer(row.peer, 'drop', {
       ticket: row.id,
-      why: JSON.parse(row.why ?? 'null'),
+      why: JsonSchema.parse(JSON.parse(row.why ?? 'null')),
     });
 
     await writePhase(row, { phase: 'dropped' });

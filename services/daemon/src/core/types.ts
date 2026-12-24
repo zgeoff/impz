@@ -101,7 +101,7 @@ export interface NewFiles extends Pick<
   readonly holder: Holder;
 }
 
-export interface FilesFilter {
+interface FilesFilter {
   readonly ids?: readonly string[];
   readonly holder?: Holder;
   readonly kind?: string;
@@ -128,7 +128,7 @@ export interface Files {
   ) => Promise<readonly SavedFiles[]>;
 }
 
-export interface CaptureRequest {
+interface CaptureRequest {
   readonly kind: string;
   readonly holder: Holder;
 }
@@ -208,7 +208,7 @@ export interface RetriedImp {
   readonly resolve: () => Promise<NewImp | Refused>;
 }
 
-export interface CreatedImp {
+interface CreatedImp {
   readonly id: ImpID;
   readonly left: readonly Left[];
 }
@@ -255,9 +255,9 @@ export interface ClaimsSpec {
   readonly recover: (imp: Imp, key: string) => Promise<void>;
 }
 
-export type OpenClaims = (spec: ClaimsSpec) => Claims;
+type OpenClaims = (spec: ClaimsSpec) => Claims;
 
-export type OpenHolds = (feature: string) => { readonly buildHolder: (key: string) => Holder };
+type OpenHolds = (feature: string) => { readonly buildHolder: (key: string) => Holder };
 
 export interface Query<Row> {
   readonly where: <Column extends keyof Row & string>(
