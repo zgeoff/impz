@@ -11,6 +11,8 @@ import (
 	"syscall"
 	"time"
 
+	"golang.org/x/sys/unix"
+
 	"github.com/zgeoff/impz/agent/internal/base/reaper"
 	"github.com/zgeoff/impz/agent/internal/base/safe"
 	"github.com/zgeoff/impz/agent/internal/feature/launch"
@@ -485,9 +487,52 @@ func pump(f *os.File, typ proto.Type, w *proto.Writer) {
 				return
 			}
 		}
+		if errors.Is(err, os.ErrDeadlineExceeded) {
+			pumpUnread(f, typ, w, buf)
+			return
+		}
 		if err != nil {
 			return
 		}
+	}
+}
+
+// More than a terminal holds unread, which is about 12 KiB: the kernel stops a
+// writer at 8 KiB queued behind the 4 KiB read buffer.
+const maxUnreadTTY = 64 << 10
+
+// A host that reads slowly can hold the pump past the deadline with output of
+// the ended command still unread, and a read past its deadline returns none of
+// it. The reads here never wait, and they stop at what the pipe can hold, so a
+// background child cannot hold the exec, even one that keeps writing.
+func pumpUnread(f *os.File, typ proto.Type, w *proto.Writer, buf []byte) {
+	conn, err := f.SyscallConn()
+	if err != nil || f.SetReadDeadline(time.Time{}) != nil {
+		return
+	}
+	left := maxUnreadTTY
+	_ = conn.Control(func(fd uintptr) {
+		if size, err := unix.FcntlInt(fd, unix.F_GETPIPE_SZ, 0); err == nil {
+			left = size
+		}
+	})
+	for left > 0 {
+		var n int
+		var readErr error
+		err := conn.Read(func(fd uintptr) bool {
+			n, readErr = unix.Read(int(fd), buf[:min(left, len(buf))])
+			return true
+		})
+		if errors.Is(readErr, unix.EINTR) {
+			continue
+		}
+		if err != nil || readErr != nil || n == 0 {
+			return
+		}
+		if w.Write(typ, buf[:n]) != nil {
+			return
+		}
+		left -= n
 	}
 }
 
