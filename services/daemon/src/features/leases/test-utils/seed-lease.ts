@@ -1,3 +1,4 @@
+import { writeFeatureRow } from '../../../platform/db/list-feature-rows';
 import { updateImpAwakeUntil } from '../../../platform/db/list-imps';
 import type { ImpDatabase } from '../../../platform/db/open-database';
 import { calculateAwakeUntil } from '../calculate-lease-end';
@@ -11,17 +12,14 @@ export async function seedLease(db: ImpDatabase, input: SeededLease): Promise<vo
   const { impID, ...overrides } = input;
   const mock = buildMockLeaseRow(overrides);
 
-  await db
-    .insertInto('imp_leases')
-    .values({
-      imp_id: impID,
-      principal: mock.principal,
-      label: mock.label,
-      display: mock.display,
-      until: mock.until,
-      created_at: mock.createdAt,
-    })
-    .execute();
+  await writeFeatureRow(db, 'imp_leases', {
+    imp_id: impID,
+    principal: mock.principal,
+    label: mock.label,
+    display: mock.display,
+    until: mock.until,
+    created_at: mock.createdAt,
+  });
 
   const rows = await db
     .selectFrom('imp_leases')

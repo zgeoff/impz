@@ -1,13 +1,18 @@
 import { expect, test } from 'bun:test';
 import { createImage } from '../../../platform/db/create-image';
 import { createImp, readImpById } from '../../../platform/db/list-imps';
+import { runFeatureMigrations } from '../../../platform/db/run-migrations';
 import { buildMockNewImage } from '../../../test-utils/imps/build-mock-new-image';
 import { buildMockNewImp } from '../../../test-utils/imps/build-mock-new-imp';
 import { createTestDatabase } from '../../../test-utils/platform/create-test-database';
+import { LEASE_MIGRATIONS } from '../lease-migrations';
 import { seedLease } from './seed-lease';
 
 test('it keeps the imp awake until the latest end of the leases it seeds', async () => {
   const ctx = await createTestDatabase();
+
+  await runFeatureMigrations(ctx.db, [{ name: 'leases', migrations: LEASE_MIGRATIONS }]);
+
   const image = await createImage(ctx.db, buildMockNewImage());
 
   const imp = await createImp(
