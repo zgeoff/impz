@@ -38,8 +38,8 @@ import { holdImp, waitForExec } from '@impz/e2e-harness/wait-for-exec';
 import invariant from 'tiny-invariant';
 
 interface BootKill {
+  // the Firecracker processes of the boot that ran when impd died
   readonly pids: readonly number[];
-  readonly states: readonly string[];
   readonly vmsAfter: readonly number[];
   readonly settledState: string | undefined;
 }
@@ -51,12 +51,11 @@ async function setupTest() {
 
   const client = await createInstanceClient();
 
-  // Boots an imp and kills impd once its Firecracker runs. What the imp's row did is read from the
-  // event log after the restart, which holds every commit, so a late event cannot hide one.
+  // Creates an imp, kills impd once the imp's Firecracker runs, and reads the imp and its VMs once
+  // the restarted impd has settled it.
   const killImpdDuringBoot = async (name: string): Promise<BootKill> => {
     registerRemoval(stack, config.keep, () => removeImpIfPresent(client, name));
 
-    const start = await client.events.list({});
     const impdPid = await readImpdPid();
 
     invariant(impdPid !== null, 'no impd runs');
@@ -97,28 +96,8 @@ async function setupTest() {
     const settled = await readSettledImps([name]);
     const vms = await listContainerVms();
 
-    const states: string[] = [];
-    let cursor = { after: start.after, logId: start.logId };
-
-    for (;;) {
-      const page = await client.events.list({ ...cursor, limit: 500 });
-
-      for (const event of page.events) {
-        if (event.ev === 'ImpChanged' && event.imp.name === name) {
-          states.push(event.imp.state);
-        }
-      }
-
-      cursor = { after: page.after, logId: page.logId };
-
-      if (!page.hasMore) {
-        break;
-      }
-    }
-
     return {
       pids: liveAtKill,
-      states,
       vmsAfter: vms.get(started.id) ?? [],
       settledState: settled.find((row) => row.name === name)?.state,
     };
@@ -283,20 +262,20 @@ test.each(buildChaosParts(config.chaosRounds, config.chaosSeed))(
   },
 );
 
-test('it stops the group of a boot that impd died in, after its Firecracker started and before the imp row committed', async () => {
+test('it stops the VM of a create that impd died in, and boots the imp again in one new VM', async () => {
   const ctx = await setupTest();
 
-  // A boot can commit in the gap between the poll that sees its Firecracker and the kill. The event
-  // log shows whether it did, and such a round is tried again.
+  // A boot can commit in the gap between the poll that sees its Firecracker and the kill. The
+  // restarted impd then keeps that VM, and such a round is tried again.
   const first = await ctx.killImpdDuringBoot(`${ctx.prefix}boot1`);
 
-  const isMissed = first.states.includes('running');
+  const isMissed = first.settledState === 'running' && Bun.deepEquals(first.vmsAfter, first.pids);
   const kill = isMissed ? await ctx.killImpdDuringBoot(`${ctx.prefix}boot2`) : first;
 
   expect({
     isProcessSeen: kill.pids.length > 0,
-    states: kill.states.filter((state) => state === 'running'),
-    vmsAfter: kill.vmsAfter,
-    isRunningAfter: kill.settledState === 'running',
-  }).toStrictEqual({ isProcessSeen: true, states: [], vmsAfter: [], isRunningAfter: false });
+    survivors: kill.vmsAfter.filter((pid) => kill.pids.includes(pid)),
+    vmCount: kill.vmsAfter.length,
+    settledState: kill.settledState,
+  }).toStrictEqual({ isProcessSeen: true, survivors: [], vmCount: 1, settledState: 'running' });
 });
