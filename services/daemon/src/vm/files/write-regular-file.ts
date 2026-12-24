@@ -98,7 +98,8 @@ function trimToEnd(path: string, limits: LogLimits): void {
   try {
     const stat = fstatSync(fd);
 
-    if (stat.isFile() && stat.size > limits.maxBytes) {
+    // a jailed VMM can plant a hard link here to another file it can reach
+    if (stat.isFile() && stat.nlink === 1 && stat.size > limits.maxBytes) {
       const kept = readEnd(fd, stat.size, limits.keptBytes);
       let written = 0;
 

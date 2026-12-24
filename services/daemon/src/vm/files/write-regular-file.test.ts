@@ -133,6 +133,18 @@ test('#trimLogFile keeps the end of a log that a writer holds open, and what it 
   expect(readFileSync(path, 'utf8')).toBe('three\nfour\n');
 });
 
+test('#trimLogFile leaves a file that a hard link also names untouched', () => {
+  const ctx = setupTest();
+  const target = join(ctx.directoryPath, 'target');
+  const path = join(ctx.directoryPath, 'log');
+
+  writeFileSync(target, 'untouched');
+  linkSync(target, path);
+  trimLogFile(path, { maxBytes: 4, keptBytes: 2 });
+
+  expect(readFileSync(target, 'utf8')).toBe('untouched');
+});
+
 test('#trimLogFile logs a log that it cannot open, and throws nothing', () => {
   const ctx = setupTest();
   const logs = captureImpdLogs();
@@ -144,13 +156,14 @@ test('#trimLogFile logs a log that it cannot open, and throws nothing', () => {
   expect(logs.join('\n')).toInclude(`could not trim ${join(blocker, 'log')}: ENOTDIR`);
 });
 
-test('#trimLogFile makes no log where there is none', () => {
+test('#trimLogFile makes no log where there is none, and logs nothing', () => {
   const ctx = setupTest();
+  const logs = captureImpdLogs();
   const path = join(ctx.directoryPath, 'log');
 
   trimLogFile(path);
 
-  expect(existsSync(path)).toBeFalse();
+  expect({ exists: existsSync(path), logs }).toStrictEqual({ exists: false, logs: [] });
 });
 
 test('#trimLogFile leaves the target of a planted symlink untouched', () => {
