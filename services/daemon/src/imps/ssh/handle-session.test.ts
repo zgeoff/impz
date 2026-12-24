@@ -65,3 +65,38 @@ test('it gives a program over ssh the broker variables of the imp’s grant', as
     stdout: expect.stringMatching(/^http:\/\/[\d.]+:\d+ imp-broker-placeholder$/v),
   });
 });
+
+test('it runs no program on an open connection once an update moves the imp out of the token’s project', async () => {
+  const ctx = await setupTest();
+
+  const key = generateEd25519Key();
+
+  await ctx.harness.client.imps.create({ name: 'dev', project: 'orchard' });
+
+  await ctx.harness.client.tokens.create({
+    name: 'ci',
+    grants: [{ scope: 'exec', on: { projects: ['orchard'] } }],
+    sshKeys: [key.public],
+  });
+
+  const client = await openSshClient({
+    host: '127.0.0.1',
+    port: ctx.harness.config.sshPort ?? 0,
+    username: 'orchard/dev',
+    privateKey: key.private,
+  });
+
+  await ctx.harness.client.imps.update({ name: 'orchard/dev', project: 'vault' });
+
+  const opened = await openSshChannel((done) => {
+    client.exec('env', done);
+  });
+
+  const result = await opened.result;
+
+  expect(result).toMatchObject({
+    code: 255,
+    stdout: '',
+    stderr: expect.toInclude('may not exec in imp orchard/dev'),
+  });
+});

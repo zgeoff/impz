@@ -94,6 +94,14 @@ export function buildStubSshBackend() {
   const findImp = (reference: string): ImpRecord | undefined =>
     imps.get(reference) ?? [...imps.values()].find((imp) => imp.id === reference);
 
+  const removeImp = (id: string): void => {
+    for (const [reference, held] of imps) {
+      if (held.id === id) {
+        imps.delete(reference);
+      }
+    }
+  };
+
   const countStream = (name: string, kind: ConnectionKind | null): (() => void) => {
     const imp = findImp(name);
 
@@ -240,7 +248,7 @@ export function buildStubSshBackend() {
   };
 
   const openAccept: SshBackend['openAccept'] = async (target, listener, id, kind) => {
-    const name = target.kind === 'resolved' ? target.imp.name : target.name;
+    const name = target.kind === 'resolved' ? target.imp.id : target.name;
     const release = countStream(name, kind);
     const queue = createEventQueue<DialEvent>();
     const input: string[] = [];
@@ -358,7 +366,12 @@ export function buildStubSshBackend() {
     accepts,
     tracker,
 
+    removeImp,
+
+    // replaces the imp's earlier record, as a change of its name or project does
     putImp: (imp: ImpRecord): void => {
+      removeImp(imp.id);
+
       imps.set(formatImpRef(imp), imp);
     },
   };

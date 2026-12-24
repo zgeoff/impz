@@ -27,13 +27,22 @@ export interface SshBackend extends Pick<
   ) => Promise<ExecStream>;
 }
 
+// One login's backend. Each open and wake first checks that the login may still exec in the imp, as
+// the imp's record stands now.
+export interface SshConnectionBackend extends SshBackend {
+  readonly requireAccess: () => Promise<void>;
+
+  // closes a connection that a guest program made to a listener
+  readonly refuseGuestClient: (listenerID: string, id: number) => Promise<void>;
+}
+
 export interface SshConnectionContext {
   readonly imp: SshImp;
   readonly actor: AuditActor;
 
   // the principal that logged in, whose credential each exec checks is still live
   readonly caller?: Readonly<Principal>;
-  readonly backend: SshBackend;
+  readonly backend: SshConnectionBackend;
   readonly background: Pick<BackgroundWork, 'run'>;
   readonly awake: Promise<void>;
   readonly sshEnv: readonly string[];

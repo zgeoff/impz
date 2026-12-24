@@ -2202,7 +2202,7 @@ test('it closes a guest agent client at once when the client refuses the agent c
   });
 
   expect(ctx.ssh.accepts[0]?.input).toStrictEqual([]);
-  expect(ctx.logs.join('\n')).toInclude('the client refused the agent channel');
+  expect(ctx.logs.join('\n')).toInclude('no agent channel to the client');
 });
 
 test('it closes the guest agent clients past the cap of agent channels', async () => {
@@ -3336,4 +3336,443 @@ test('it closes a guest client of ssh -R at once when the ssh client refuses it'
   await waitFor(() => {
     expect(ctx.ssh.accepts[0]?.state.closed).toBeTrue();
   });
+});
+
+test('it runs no command on an open connection once the imp left the token’s project', async () => {
+  const ctx = await setupTest();
+
+  const imp = buildMockImpRecord({ name: 'dev', project: 'orchard' });
+  const key = generateEd25519Key();
+
+  ctx.ssh.putImp(imp);
+
+  await ctx.tokens.create(
+    {
+      name: 'ci',
+      grants: [{ scope: 'exec', on: { projects: ['orchard'] } }],
+      sshKeys: [key.public],
+    },
+    buildMockPrincipal(),
+  );
+
+  const client = await openSshClient({
+    host: '127.0.0.1',
+    port: ctx.gateway.port,
+    username: imp.id,
+    privateKey: key.private,
+  });
+
+  ctx.ssh.putImp({ ...imp, project: 'vault' });
+
+  const opened = await openSshChannel((done) => {
+    client.exec('true', done);
+  });
+
+  const result = await opened.result;
+
+  expect(result).toMatchObject({
+    code: 255,
+    stderr: expect.toInclude('ssh ci may not exec in imp orchard/dev'),
+  });
+
+  expect(ctx.ssh.execs).toStrictEqual([]);
+});
+
+test('it runs no command on an open connection once the imp lost the token’s label', async () => {
+  const ctx = await setupTest();
+
+  const imp = buildMockImpRecord({ name: 'dev', labels: { team: 'fruit' } });
+  const key = generateEd25519Key();
+
+  ctx.ssh.putImp(imp);
+
+  await ctx.tokens.create(
+    {
+      name: 'ci',
+      grants: [{ scope: 'exec', on: { labels: { team: 'fruit' } } }],
+      sshKeys: [key.public],
+    },
+    buildMockPrincipal(),
+  );
+
+  const client = await openSshClient({
+    host: '127.0.0.1',
+    port: ctx.gateway.port,
+    username: imp.id,
+    privateKey: key.private,
+  });
+
+  ctx.ssh.putImp({ ...imp, labels: {} });
+
+  const opened = await openSshChannel((done) => {
+    client.exec('true', done);
+  });
+
+  const result = await opened.result;
+
+  expect(result).toMatchObject({
+    code: 255,
+    stderr: expect.toInclude('ssh ci may not exec in imp dev'),
+  });
+
+  expect(ctx.ssh.execs).toStrictEqual([]);
+});
+
+test('it runs no command on an open connection once the imp is gone', async () => {
+  const ctx = await setupTest();
+
+  const imp = buildMockImpRecord({ name: 'dev', project: 'orchard' });
+  const key = generateEd25519Key();
+
+  ctx.ssh.putImp(imp);
+
+  await ctx.tokens.create(
+    {
+      name: 'ci',
+      grants: [{ scope: 'exec', on: { projects: ['orchard'] } }],
+      sshKeys: [key.public],
+    },
+    buildMockPrincipal(),
+  );
+
+  const client = await openSshClient({
+    host: '127.0.0.1',
+    port: ctx.gateway.port,
+    username: imp.id,
+    privateKey: key.private,
+  });
+
+  ctx.ssh.removeImp(imp.id);
+
+  const opened = await openSshChannel((done) => {
+    client.exec('true', done);
+  });
+
+  const result = await opened.result;
+
+  expect(result).toMatchObject({
+    code: 255,
+    stderr: expect.toInclude('ssh ci may not exec in imp orchard/dev'),
+  });
+
+  expect(ctx.ssh.execs).toStrictEqual([]);
+});
+
+test('it runs a command on an open connection after a change that keeps the imp in the token’s project', async () => {
+  const ctx = await setupTest();
+
+  const imp = buildMockImpRecord({ project: 'orchard' });
+  const key = generateEd25519Key();
+
+  ctx.ssh.putImp(imp);
+
+  await ctx.tokens.create(
+    {
+      name: 'ci',
+      grants: [{ scope: 'exec', on: { projects: ['orchard'] } }],
+      sshKeys: [key.public],
+    },
+    buildMockPrincipal(),
+  );
+
+  ctx.ssh.stub.onExec = (run) => {
+    run.emit({ type: 'exit', code: 0, signal: 0 });
+  };
+
+  const client = await openSshClient({
+    host: '127.0.0.1',
+    port: ctx.gateway.port,
+    username: imp.id,
+    privateKey: key.private,
+  });
+
+  ctx.ssh.putImp({ ...imp, name: 'renamed', labels: { team: 'fruit' } });
+
+  const opened = await openSshChannel((done) => {
+    client.exec('true', done);
+  });
+
+  const result = await opened.result;
+
+  expect(result.code).toBe(0);
+});
+
+test('it starts no sftp on an open connection once the imp left the token’s project', async () => {
+  const ctx = await setupTest();
+
+  const imp = buildMockImpRecord({ name: 'dev', project: 'orchard' });
+  const key = generateEd25519Key();
+
+  ctx.ssh.putImp(imp);
+
+  await ctx.tokens.create(
+    {
+      name: 'ci',
+      grants: [{ scope: 'exec', on: { projects: ['orchard'] } }],
+      sshKeys: [key.public],
+    },
+    buildMockPrincipal(),
+  );
+
+  const client = await openSshClient({
+    host: '127.0.0.1',
+    port: ctx.gateway.port,
+    username: imp.id,
+    privateKey: key.private,
+  });
+
+  ctx.ssh.putImp({ ...imp, project: 'vault' });
+
+  const opened = await openSshChannel((done) => {
+    client.subsys('sftp', done);
+  });
+
+  const result = await opened.result;
+
+  expect(result).toMatchObject({
+    code: 255,
+    stderr: expect.toInclude('ssh ci may not exec in imp orchard/dev'),
+  });
+
+  expect(ctx.ssh.execs).toStrictEqual([]);
+});
+
+test('it dials no forward on an open connection once the imp left the token’s project', async () => {
+  const ctx = await setupTest();
+
+  const imp = buildMockImpRecord({ project: 'orchard' });
+  const key = generateEd25519Key();
+
+  ctx.ssh.putImp(imp);
+
+  await ctx.tokens.create(
+    {
+      name: 'ci',
+      grants: [{ scope: 'exec', on: { projects: ['orchard'] } }],
+      sshKeys: [key.public],
+    },
+    buildMockPrincipal(),
+  );
+
+  const client = await openSshClient({
+    host: '127.0.0.1',
+    port: ctx.gateway.port,
+    username: imp.id,
+    privateKey: key.private,
+  });
+
+  ctx.ssh.putImp({ ...imp, project: 'vault' });
+
+  const opening = openSshChannel((done) => {
+    client.forwardOut('127.0.0.1', 50_000, 'localhost', 8080, done);
+  });
+
+  await expect(opening).rejects.toThrow();
+
+  expect(ctx.ssh.dials).toStrictEqual([]);
+});
+
+test('it dials no streamlocal forward on an open connection once the imp left the token’s project', async () => {
+  const ctx = await setupTest();
+
+  const imp = buildMockImpRecord({ project: 'orchard' });
+  const key = generateEd25519Key();
+
+  ctx.ssh.putImp(imp);
+
+  await ctx.tokens.create(
+    {
+      name: 'ci',
+      grants: [{ scope: 'exec', on: { projects: ['orchard'] } }],
+      sshKeys: [key.public],
+    },
+    buildMockPrincipal(),
+  );
+
+  const client = await openSshClient({
+    host: '127.0.0.1',
+    port: ctx.gateway.port,
+    username: imp.id,
+    privateKey: key.private,
+  });
+
+  ctx.ssh.putImp({ ...imp, project: 'vault' });
+
+  const opening = openSshChannel((done) => {
+    client.openssh_forwardOutStreamLocal('/home/dev/app.sock', done);
+  });
+
+  await expect(opening).rejects.toThrow();
+
+  expect(ctx.ssh.dials).toStrictEqual([]);
+});
+
+test('it opens no guest listener for ssh -R once the imp left the token’s project', async () => {
+  const ctx = await setupTest();
+
+  const imp = buildMockImpRecord({ project: 'orchard' });
+  const key = generateEd25519Key();
+
+  ctx.ssh.putImp(imp);
+
+  await ctx.tokens.create(
+    {
+      name: 'ci',
+      grants: [{ scope: 'exec', on: { projects: ['orchard'] } }],
+      sshKeys: [key.public],
+    },
+    buildMockPrincipal(),
+  );
+
+  const client = await openSshClient({
+    host: '127.0.0.1',
+    port: ctx.gateway.port,
+    username: imp.id,
+    privateKey: key.private,
+  });
+
+  ctx.ssh.putImp({ ...imp, project: 'vault' });
+
+  const listening = sendSshRequest<[number]>((done) => {
+    client.forwardIn('', 0, done);
+  });
+
+  await expect(listening).rejects.toThrow();
+
+  expect(ctx.ssh.listeners).toStrictEqual([]);
+});
+
+test('it closes a guest client of an open ssh -R once the imp left the token’s project', async () => {
+  const ctx = await setupTest();
+
+  const imp = buildMockImpRecord({ project: 'orchard' });
+  const key = generateEd25519Key();
+
+  ctx.ssh.putImp(imp);
+
+  await ctx.tokens.create(
+    {
+      name: 'ci',
+      grants: [{ scope: 'exec', on: { projects: ['orchard'] } }],
+      sshKeys: [key.public],
+    },
+    buildMockPrincipal(),
+  );
+
+  const client = await openSshClient({
+    host: '127.0.0.1',
+    port: ctx.gateway.port,
+    username: imp.id,
+    privateKey: key.private,
+  });
+
+  const reached: string[] = [];
+
+  client.on('tcp connection', (info, accept) => {
+    accept();
+
+    reached.push(info.destIP);
+  });
+
+  await sendSshRequest<[number]>((done) => {
+    client.forwardIn('', 0, done);
+  });
+
+  ctx.ssh.putImp({ ...imp, project: 'vault' });
+  ctx.ssh.listeners[0]?.connect(1);
+
+  await waitFor(() => {
+    expect(ctx.ssh.accepts[0]?.state.closed).toBeTrue();
+  });
+
+  expect(reached).toStrictEqual([]);
+});
+
+test('it closes a guest client whose ssh -R channel opened as the imp left the token’s project', async () => {
+  const ctx = await setupTest();
+
+  const imp = buildMockImpRecord({ project: 'orchard' });
+  const key = generateEd25519Key();
+
+  ctx.ssh.putImp(imp);
+
+  await ctx.tokens.create(
+    {
+      name: 'ci',
+      grants: [{ scope: 'exec', on: { projects: ['orchard'] } }],
+      sshKeys: [key.public],
+    },
+    buildMockPrincipal(),
+  );
+
+  const client = await openSshClient({
+    host: '127.0.0.1',
+    port: ctx.gateway.port,
+    username: imp.id,
+    privateKey: key.private,
+  });
+
+  client.on('tcp connection', (_info, accept) => {
+    ctx.ssh.putImp({ ...imp, project: 'vault' });
+
+    accept();
+  });
+
+  await sendSshRequest<[number]>((done) => {
+    client.forwardIn('', 0, done);
+  });
+
+  ctx.ssh.listeners[0]?.connect(1);
+
+  await waitFor(() => {
+    expect(ctx.ssh.accepts[0]?.state.closed).toBeTrue();
+  });
+});
+
+test('it closes a guest client of the agent socket once the imp left the token’s project', async () => {
+  const ctx = await setupTest();
+
+  const imp = buildMockImpRecord({ project: 'orchard' });
+  const key = generateEd25519Key();
+
+  const agent = await startStubSshAgent({ mode: 'answer' });
+
+  ctx.ssh.putImp(imp);
+
+  await ctx.tokens.create(
+    {
+      name: 'ci',
+      grants: [{ scope: 'exec', on: { projects: ['orchard'] } }],
+      sshKeys: [key.public],
+    },
+    buildMockPrincipal(),
+  );
+
+  ctx.ssh.stub.onExec = (run) => {
+    run.emit({ type: 'exit', code: 0, signal: 0 });
+  };
+
+  const client = await openSshClient({
+    host: '127.0.0.1',
+    port: ctx.gateway.port,
+    username: imp.id,
+    privateKey: key.private,
+    agent: agent.path,
+    agentForward: true,
+  });
+
+  const opened = await openSshChannel((done) => {
+    client.exec('ssh-add -l', done);
+  });
+
+  await opened.result;
+
+  ctx.ssh.putImp({ ...imp, project: 'vault' });
+  ctx.ssh.listeners[0]?.connect(1);
+
+  await waitFor(() => {
+    expect(ctx.ssh.accepts[0]?.state.closed).toBeTrue();
+  });
+
+  expect(ctx.logs.join('\n')).toInclude('may not exec in imp');
 });

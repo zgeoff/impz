@@ -79,7 +79,12 @@ Follow these steps to move a key from the file to a token.
 If someone later adds a bound key to the file, the gateway still uses its token. Remove the file
 entry before unbinding the key or deleting the token. When you revoke a bound key or its token, impd
 closes the affected SSH connections. Existing sessions opened with a file key keep their access
-until they close. See [authorization](../architecture/access/authorization.md) and
+until they close.
+
+If a change to an imp's project or labels takes it out of a token's reach, open SSH connections with
+that token start no more commands, file transfers or forwards on the imp. Those already running
+continue. To end them too, revoke the token or its key. See
+[authorization](../architecture/access/authorization.md) and
 [restarting the host](./operations.md#restart-the-host).
 
 ## File transfers

@@ -1,11 +1,11 @@
 import { createServer } from 'node:net';
 import type { Socket } from 'node:net';
 import { parseImpRef } from '@impz/api';
-import type { ImpAttributes } from '@impz/api';
 import type { BackgroundWork } from '@zgeoff/std';
 import { Server } from 'ssh2';
 import type { AuthContext, ClientInfo, Connection } from 'ssh2';
 import { createAgentForwarding } from '../../imps/ssh/agent-forwarding';
+import { buildConnectionBackend } from '../../imps/ssh/build-connection-backend';
 import { buildSshTarget } from '../../imps/ssh/build-ssh-target';
 import {
   handleForward,
@@ -18,7 +18,7 @@ import type { RemoteForwardRequest } from '../../imps/ssh/remote-forwarding';
 import type { SshBackend, SshConnectionContext } from '../../imps/ssh/ssh-connection-context';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import { toImpAttributes } from '../../platform/db/to-imp-attributes';
-import { decide } from '../../platform/principal/decide';
+import { isImpVisible } from '../../platform/principal/is-imp-visible';
 import type { Principal } from '../../platform/principal/types';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { startRealTimer } from '../../platform/process/start-real-timer';
@@ -284,8 +284,6 @@ async function checkLogin(ctx: AuthContext, deps: SshGatewayDeps): Promise<Login
     return 'rejected';
   }
 
-  // Checked once for the whole connection, which holds only because a token
-  // never changes.
   const principal = found.principal;
 
   // a username is an imp ID, a name or project/name, as an API call names an imp
@@ -299,27 +297,18 @@ async function checkLogin(ctx: AuthContext, deps: SshGatewayDeps): Promise<Login
   // ID reads.
   if (
     ref.kind === 'name' &&
-    !isExecAllowed(principal, buildNamedAttributes(ctx.username, ref, undefined), deps.now())
+    !isImpVisible(principal, buildNamedAttributes(ctx.username, ref, undefined), 'exec', deps.now())
   ) {
     return 'rejected';
   }
 
   const imp = await deps.backend.readImp(ctx.username);
 
-  if (imp === undefined || !isExecAllowed(principal, toImpAttributes(imp), deps.now())) {
+  if (imp === undefined || !isImpVisible(principal, toImpAttributes(imp), 'exec', deps.now())) {
     return 'rejected';
   }
 
   return { imp, principal };
-}
-
-function isExecAllowed(principal: Readonly<Principal>, imp: ImpAttributes, now: number): boolean {
-  return decide({
-    principal,
-    scope: 'exec',
-    target: { on: 'imps', imps: [imp], becomes: null },
-    now,
-  }).allowed;
 }
 
 function handleLogin(
@@ -329,7 +318,14 @@ function handleLogin(
   deps: SshGatewayDeps,
 ): void {
   const imp = granted.imp;
-  const backend = deps.backend;
+
+  const backend = buildConnectionBackend({
+    backend: deps.backend,
+    imp,
+    principal: granted.principal,
+    now: deps.now,
+  });
+
   const background = deps.background;
   const release = backend.tracker.open(imp.id, 'ssh');
 

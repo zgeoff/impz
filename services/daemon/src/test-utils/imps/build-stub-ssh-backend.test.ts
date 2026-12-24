@@ -628,3 +628,42 @@ test('it marks a guest client closed when the gateway closes its relay', async (
 
   expect(ssh.accepts[0]?.state.closed).toBeTrue();
 });
+
+test('it holds only the latest record of an imp whose project changed', async () => {
+  const ssh = buildStubSshBackend();
+  const imp = buildMockImpRecord({ name: 'box', project: 'orchard' });
+  const moved = { ...imp, project: 'vault' };
+
+  ssh.putImp(imp);
+  ssh.putImp(moved);
+
+  const found = await Promise.all([
+    ssh.backend.readImp('orchard/box'),
+    ssh.backend.readImp(imp.id),
+  ]);
+
+  expect(found).toStrictEqual([undefined, moved]);
+});
+
+test('it finds no imp a test removed', async () => {
+  const ssh = buildStubSshBackend();
+  const imp = buildMockImpRecord();
+
+  ssh.putImp(imp);
+  ssh.removeImp(imp.id);
+
+  const found = await ssh.backend.readImp(imp.id);
+
+  expect(found).toBeUndefined();
+});
+
+test('it accepts a guest client of an imp in a project', async () => {
+  const ssh = buildStubSshBackend();
+  const imp = buildMockImpRecord({ project: 'orchard' });
+
+  ssh.putImp(imp);
+
+  await ssh.backend.openAccept({ kind: 'resolved', imp }, 'stub1', 1, 'ssh');
+
+  expect(ssh.accepts).toHaveLength(1);
+});
