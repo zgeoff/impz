@@ -258,8 +258,11 @@ export function parseSystemInfo(stdout: string): SystemInfo {
   return SystemInfoSchema.parse(JSON.parse(stdout));
 }
 
-export async function listCheckpoints(name: string): Promise<readonly CheckpointRow[]> {
-  const stdout = await runImp('checkpoints', 'list', name);
+export async function listCheckpoints(
+  name: string,
+  target: DevInstance = instance,
+): Promise<readonly CheckpointRow[]> {
+  const stdout = await runImpWith({ target }, 'checkpoints', 'list', name);
 
   return z.array(CheckpointRowSchema).parse(JSON.parse(stdout));
 }

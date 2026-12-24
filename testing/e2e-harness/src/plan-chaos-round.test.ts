@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { createImpClient } from '@impz/client';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
+import { instance } from './instance';
 import {
   CHAOS_EXEC_S,
   buildChaosParts,
@@ -18,6 +19,7 @@ import {
   pickOne,
   planChaosRound,
   readLostCheckpoints,
+  runChaosStep,
 } from './plan-chaos-round';
 
 test('#createParkMiller gives the minimal standard sequence from state 1 for seed 0', () => {
@@ -295,7 +297,17 @@ async function setupTest() {
 
   await createReadyImp(client, { name: 'dev', image: 'ubuntu' });
 
-  return { client, dataDir: harness.dataDir };
+  const server = Bun.serve({
+    hostname: '127.0.0.1',
+    port: 0,
+    fetch: (request) => harness.impd.api.app.handle(request),
+  });
+
+  stack.defer(() => server.stop(true));
+
+  const target = { ...instance, apiUrl: server.url.origin, token: 'chaos-token' };
+
+  return { client, dataDir: harness.dataDir, target };
 }
 
 test('#readLostCheckpoints reports no checkpoint that a fork can open and leaves no fork behind', async () => {
@@ -319,4 +331,27 @@ test('#readLostCheckpoints reports a listed checkpoint whose files are gone', as
   const lost = await readLostCheckpoints(ctx.client, ['dev']);
 
   expect(lost).toStrictEqual([`dev ${checkpoint.id}`]);
+});
+
+test('#runChaosStep checkpoints the imp of a checkpoint step', async () => {
+  const ctx = await setupTest();
+
+  await runChaosStep({ op: 'checkpoint', name: 'dev' }, ctx.target);
+
+  const checkpoints = await ctx.client.checkpoints.list({ name: 'dev' });
+
+  expect(checkpoints).toHaveLength(1);
+});
+
+test('#runChaosStep removes the newest checkpoint of a checkpoint-delete step', async () => {
+  const ctx = await setupTest();
+  const kept = await ctx.client.checkpoints.create({ name: 'dev', label: 'first' });
+
+  await ctx.client.checkpoints.create({ name: 'dev', label: 'second' });
+
+  await runChaosStep({ op: 'checkpoint-delete', name: 'dev' }, ctx.target);
+
+  const checkpoints = await ctx.client.checkpoints.list({ name: 'dev' });
+
+  expect(checkpoints.map((checkpoint) => checkpoint.id)).toStrictEqual([kept.id]);
 });
