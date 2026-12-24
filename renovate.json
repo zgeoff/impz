@@ -25,11 +25,11 @@
       "overridePackageName": "{{{replace '^mirror\\.gcr\\.io/(library/)?' '' packageName}}}"
     },
     {
-      "description": "Give digest-only image updates a pull request of their own, outside the weekly group. Renovate checks a digest's age when it looks the update up, but records no release date on the update, so renovate/stability-days stays pending for good on every branch that holds one. A person merges this pull request, because its status never passes. Drop this rule once Renovate records the date.",
+      "description": "Let an image update that changes only the digest pass renovate/stability-days once its tag was last pushed at least 7 days ago. Renovate checks that date when it looks the update up, but its later check of the branch finds no date on the update, and would hold the branch for good. This rule turns off the wait only for a tag whose last push is old enough. A tag pushed less than 7 days ago waits, and a tag with no date never updates. Keep the 7 days here equal to minimumReleaseAge in the shared preset, github>zgeoff/tools: with a shorter wait there, an update between the two ages would hold the branch. Drop this rule once https://github.com/renovatebot/renovate/issues/45236 is fixed.",
       "matchDatasources": ["docker"],
       "matchUpdateTypes": ["digest"],
-      "groupName": "docker digests",
-      "automerge": false
+      "matchCurrentAge": ">= 7 days",
+      "minimumReleaseAge": null
     },
     {
       "description": "Hold the kernel-builder stage of host/Dockerfile on Ubuntu 22.04. Its gcc 11 is the compiler kernel/config-base records, its apt sources name jammy, and a new compiler changes the guest kernel's bytes.",
