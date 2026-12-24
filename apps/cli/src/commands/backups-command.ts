@@ -102,7 +102,7 @@ const restoreCommand = defineCommand({
 
       for (const name of result.wasPublic ?? []) {
         ctx.extensions.impz.io.printError(
-          `impz: ${name}: was public and isn't now; impz expose ${name} makes it public again, with a new token unless you pass --auth`,
+          `impz: ${name}: was public and isn't now; make it public again with impz expose ${name} and the --auth it had; any old credential is gone`,
         );
       }
 

@@ -82,7 +82,7 @@ test('it says which restored imps got a lower CPU limit and which were public', 
     code: 0,
     stdout: expect.stringMatching(/^NAME[^\n]*\n$/v),
     stderr: `impz: worker: CPU limit lowered from 16 to this host's 8 cores
-impz: shop/web: was public and isn't now; impz expose shop/web makes it public again, with a new token unless you pass --auth
+impz: shop/web: was public and isn't now; make it public again with impz expose shop/web and the --auth it had; any old credential is gone
 `,
   });
 });

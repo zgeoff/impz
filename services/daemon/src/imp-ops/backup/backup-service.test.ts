@@ -582,6 +582,7 @@ test('#restoreBackup says which imps were public, and leaves them off the intern
   const restored = await backups.restoreBackup({ all: true });
   const imps = await listImps(ctx.db);
 
+  expect(restored.imps.map((imp) => imp.name)).toIncludeSameMembers(['dev', 'web']);
   expect(restored.wasPublic).toStrictEqual(['shop/web']);
   expect(imps.map((imp) => imp.publicAuth)).toStrictEqual([null, null]);
 });
