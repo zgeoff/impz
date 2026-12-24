@@ -22,7 +22,7 @@ SSH forward. On NixOS, follow the [module guide](./nixos.md). For source builds 
    <!-- x-release-please-start-version -->
 
    ```sh
-   curl -fsSLO https://raw.githubusercontent.com/zgeoff/impz/v9.0.0-rc.8/deploy/bootstrap.sh
+   curl -fsSLO https://raw.githubusercontent.com/zgeoff/impz/v9.0.0-rc.9/deploy/bootstrap.sh
    ```
 
    <!-- x-release-please-end -->
@@ -156,7 +156,7 @@ these steps as root from the archive's top directory.
    <!-- x-release-please-start-version -->
 
    ```sh
-   curl -fsSL https://raw.githubusercontent.com/zgeoff/impz/main/install.sh | IMP_INSTALL_VERSION=9.0.0-rc.8 sh
+   curl -fsSL https://raw.githubusercontent.com/zgeoff/impz/main/install.sh | IMP_INSTALL_VERSION=9.0.0-rc.9 sh
    ```
 
    <!-- x-release-please-end -->
