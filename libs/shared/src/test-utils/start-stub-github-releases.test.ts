@@ -47,6 +47,22 @@ test('it serves an asset under its tag', async () => {
   expect(body).toBe('the sums');
 });
 
+test('it answers 429 on the first request of a rate-limited path, then serves it', async () => {
+  const releases = startStubGithubReleases({
+    latest: 'v1.2.3',
+    assets: { 'v1.2.3/SHA256SUMS': 'the sums' },
+    rateLimitedOnce: ['/download/v1.2.3/SHA256SUMS'],
+  });
+
+  const first = await fetch(`${releases.url}/download/v1.2.3/SHA256SUMS`);
+  const second = await fetch(`${releases.url}/download/v1.2.3/SHA256SUMS`);
+
+  expect({ first: first.status, second: await second.text() }).toStrictEqual({
+    first: 429,
+    second: 'the sums',
+  });
+});
+
 test('it answers 404 for an asset it does not have', async () => {
   const releases = startStubGithubReleases({
     latest: 'v1.2.3',

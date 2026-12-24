@@ -193,6 +193,44 @@ test('it installs the release IMP_INSTALL_VERSION names without asking for the l
   ]);
 });
 
+test('it installs the latest release when each request is rate-limited once', async () => {
+  const ctx = setupTest();
+  const binary = '#!/bin/sh\necho 1.2.3\n';
+
+  const releases = startStubGithubReleases({
+    latest: 'v1.2.3',
+    assets: {
+      'v1.2.3/impz-linux-x64': binary,
+      'v1.2.3/SHA256SUMS': `${new Bun.CryptoHasher('sha256').update(binary).digest('hex')}  impz-linux-x64\n`,
+    },
+    rateLimitedOnce: ['/latest', '/download/v1.2.3/SHA256SUMS', '/download/v1.2.3/impz-linux-x64'],
+  });
+
+  createStubUname({ bin: ctx.bin, system: 'Linux', machine: 'x86_64' });
+  createStubGhAttestation({ bin: ctx.bin, loggedIn: true, verifies: true });
+
+  const result = await $`sh ${join(import.meta.dir, 'install.sh')}`
+    .env({
+      PATH: `${ctx.bin}:${process.env['PATH'] ?? ''}`,
+      HOME: ctx.directoryPath,
+      IMP_RELEASES_URL: releases.url,
+      IMP_INSTALL_DIR: join(ctx.directoryPath, 'install'),
+    })
+    .nothrow()
+    .quiet();
+
+  expect({ stdout: result.stdout.toString(), exitCode: result.exitCode }).toStrictEqual({
+    stdout: [
+      'impz: downloading impz-linux-x64 v1.2.3',
+      'impz: provenance verified',
+      `impz: installed 1.2.3 to ${ctx.directoryPath}/install/impz`,
+      `impz: add ${ctx.directoryPath}/install to your PATH`,
+      '',
+    ].join('\n'),
+    exitCode: 0,
+  });
+});
+
 test('it checks a release from 9.0.0 on against the shared release workflow', async () => {
   const ctx = setupTest();
   const binary = '#!/bin/sh\necho 9.0.0-rc.1\n';
