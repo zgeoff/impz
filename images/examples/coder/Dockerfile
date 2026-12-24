@@ -22,11 +22,11 @@ ENV DISABLE_UPDATES=1
 # the pipe feeds echo into `sha256sum -c`, where only the check can fail
 # hadolint ignore=DL4006
 RUN set -eu; \
-    curl -fsSLo /tmp/claude "https://downloads.claude.ai/claude-code-releases/$CLAUDE_CODE_VERSION/linux-x64/claude"; \
+    curl --retry 5 -fsSLo /tmp/claude "https://downloads.claude.ai/claude-code-releases/$CLAUDE_CODE_VERSION/linux-x64/claude"; \
     echo "$CLAUDE_CODE_SHA256  /tmp/claude" | sha256sum -c -; \
     install -m 0755 /tmp/claude /usr/local/bin/claude; \
     gh_dir="gh_${GH_VERSION}_linux_amd64"; \
-    curl -fsSLo /tmp/gh.tar.gz "https://github.com/cli/cli/releases/download/v$GH_VERSION/$gh_dir.tar.gz"; \
+    curl --retry 5 -fsSLo /tmp/gh.tar.gz "https://github.com/cli/cli/releases/download/v$GH_VERSION/$gh_dir.tar.gz"; \
     echo "$GH_SHA256  /tmp/gh.tar.gz" | sha256sum -c -; \
     tar -xzf /tmp/gh.tar.gz -C /tmp; \
     install -m 0755 "/tmp/$gh_dir/bin/gh" /usr/local/bin/gh; \

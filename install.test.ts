@@ -150,6 +150,50 @@ test('it installs the latest release when a mirror redirects to its /tag/ page',
   expect(readFileSync(join(ctx.directoryPath, 'install', 'impz'), 'utf8')).toBe(binary);
 });
 
+test('it installs the latest release when a mirror answers its tag page with 204', async () => {
+  const ctx = setupTest();
+  const binary = '#!/bin/sh\necho 1.2.3\n';
+
+  const releases = startStubGithubReleases({
+    latest: 'v1.2.3',
+    mirrorRedirect: true,
+    emptyTagPage: true,
+    assets: {
+      'v1.2.3/impz-linux-x64': binary,
+      'v1.2.3/SHA256SUMS': `${new Bun.CryptoHasher('sha256').update(binary).digest('hex')}  impz-linux-x64\n`,
+    },
+  });
+
+  createStubUname({ bin: ctx.bin, system: 'Linux', machine: 'x86_64' });
+  createStubGhAttestation({ bin: ctx.bin, loggedIn: true, verifies: true });
+
+  const result = await $`sh ${join(import.meta.dir, 'install.sh')}`
+    .env({
+      PATH: `${ctx.bin}:${process.env['PATH'] ?? ''}`,
+      HOME: ctx.directoryPath,
+      IMP_RELEASES_URL: releases.url,
+      IMP_INSTALL_DIR: join(ctx.directoryPath, 'install'),
+    })
+    .nothrow()
+    .quiet();
+
+  expect({
+    stdout: result.stdout.toString(),
+    stderr: result.stderr.toString(),
+    exitCode: result.exitCode,
+  }).toStrictEqual({
+    stdout: [
+      'impz: downloading impz-linux-x64 v1.2.3',
+      'impz: provenance verified',
+      `impz: installed 1.2.3 to ${ctx.directoryPath}/install/impz`,
+      `impz: add ${ctx.directoryPath}/install to your PATH`,
+      '',
+    ].join('\n'),
+    stderr: '',
+    exitCode: 0,
+  });
+});
+
 test('it installs the release IMP_INSTALL_VERSION names without asking for the latest', async () => {
   const ctx = setupTest();
   const binary = '#!/bin/sh\necho 1.0.0\n';
@@ -191,6 +235,92 @@ test('it installs the release IMP_INSTALL_VERSION names without asking for the l
     '/download/v1.0.0/SHA256SUMS',
     '/download/v1.0.0/impz-linux-x64',
   ]);
+});
+
+test('it installs the latest release when each request is rate-limited once', async () => {
+  const ctx = setupTest();
+  const binary = '#!/bin/sh\necho 1.2.3\n';
+
+  const releases = startStubGithubReleases({
+    latest: 'v1.2.3',
+    assets: {
+      'v1.2.3/impz-linux-x64': binary,
+      'v1.2.3/SHA256SUMS': `${new Bun.CryptoHasher('sha256').update(binary).digest('hex')}  impz-linux-x64\n`,
+    },
+    pathsToRateLimitOnce: [
+      '/latest',
+      '/download/v1.2.3/SHA256SUMS',
+      '/download/v1.2.3/impz-linux-x64',
+    ],
+  });
+
+  createStubUname({ bin: ctx.bin, system: 'Linux', machine: 'x86_64' });
+  createStubGhAttestation({ bin: ctx.bin, loggedIn: true, verifies: true });
+
+  const result = await $`sh ${join(import.meta.dir, 'install.sh')}`
+    .env({
+      PATH: `${ctx.bin}:${process.env['PATH'] ?? ''}`,
+      HOME: ctx.directoryPath,
+      IMP_RELEASES_URL: releases.url,
+      IMP_INSTALL_DIR: join(ctx.directoryPath, 'install'),
+    })
+    .nothrow()
+    .quiet();
+
+  expect({
+    stdout: result.stdout.toString(),
+    stderr: result.stderr.toString(),
+    exitCode: result.exitCode,
+  }).toStrictEqual({
+    stdout: [
+      'impz: downloading impz-linux-x64 v1.2.3',
+      'impz: provenance verified',
+      `impz: installed 1.2.3 to ${ctx.directoryPath}/install/impz`,
+      `impz: add ${ctx.directoryPath}/install to your PATH`,
+      '',
+    ].join('\n'),
+    stderr: expect.stringMatching(
+      /^(?:curl: \(22\) The requested URL returned error: 429[^\n]*\n)*$/u,
+    ),
+    exitCode: 0,
+  });
+});
+
+test('it gives up at once when a rate limit asks it to wait longer than a minute', async () => {
+  const ctx = setupTest();
+
+  const releases = startStubGithubReleases({
+    latest: 'v1.2.3',
+    assets: { 'v1.0.0/SHA256SUMS': 'the sums\n' },
+    pathsToRateLimitOnce: ['/download/v1.0.0/SHA256SUMS'],
+    retryAfterSeconds: 86_400,
+  });
+
+  createStubUname({ bin: ctx.bin, system: 'Linux', machine: 'x86_64' });
+  createStubGhAttestation({ bin: ctx.bin, loggedIn: true, verifies: true });
+
+  const result = await $`sh ${join(import.meta.dir, 'install.sh')}`
+    .env({
+      PATH: `${ctx.bin}:${process.env['PATH'] ?? ''}`,
+      HOME: ctx.directoryPath,
+      IMP_RELEASES_URL: releases.url,
+      IMP_INSTALL_DIR: join(ctx.directoryPath, 'install'),
+      IMP_INSTALL_VERSION: '1.0.0',
+    })
+    .nothrow()
+    .quiet();
+
+  expect({
+    stdout: result.stdout.toString(),
+    stderr: result.stderr.toString(),
+    exitCode: result.exitCode,
+  }).toStrictEqual({
+    stdout: '',
+    stderr: expect.stringMatching(
+      /^(?:curl: \(22\) The requested URL returned error: 429[^\n]*\n)*impz: release v1\.0\.0 has no SHA256SUMS yet;/u,
+    ),
+    exitCode: 1,
+  });
 });
 
 test('it checks a release from 9.0.0 on against the shared release workflow', async () => {

@@ -21,6 +21,20 @@ fail() {
   exit 1
 }
 
+# curl 8.18 exits 0 when it gives up on a Retry-After past --retry-max-time,
+# so a fetch fails unless the last answer was a success.
+fetch() {
+  url=$1
+  shift
+  answer=$(curl -fsSL --retry 5 --retry-max-time 60 -w '%{http_code} %{url_effective}' "$@" "$url") ||
+    return 1
+  case "${answer%% *}" in
+    2??) ;;
+    *) return 1 ;;
+  esac
+  printf '%s' "${answer#* }"
+}
+
 case "$(uname -s)" in
   Darwin) os=darwin ;;
   Linux) os=linux ;;
@@ -38,7 +52,7 @@ esac
 if [ -n "${IMP_INSTALL_VERSION:-}" ]; then
   tag=v${IMP_INSTALL_VERSION#v}
 else
-  latest=$(curl -fsSLI -o /dev/null -w '%{url_effective}' "$releases/latest") ||
+  latest=$(fetch "$releases/latest" -I -o /dev/null) ||
     fail "cannot reach $releases/latest"
   tag=${latest##*/tag/}
   tag=$(printf '%s' "$tag" | sed -e 's/%40/@/g' -e 's/%2[Ff]/\//g')
@@ -52,7 +66,7 @@ esac
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
-curl -fsSL "$releases/download/$tag/SHA256SUMS" -o "$tmp/SHA256SUMS" ||
+fetch "$releases/download/$tag/SHA256SUMS" -o "$tmp/SHA256SUMS" > /dev/null ||
   fail "release $tag has no SHA256SUMS yet; install a named version with IMP_INSTALL_VERSION, or try again after the next release"
 
 # The CLI was named imp before impz, and a release from before the rename
@@ -73,7 +87,7 @@ fi
 asset=$name-$os-$arch
 
 echo "impz: downloading $asset $tag"
-curl -fsSL "$releases/download/$tag/$asset" -o "$tmp/$asset" || fail "cannot download $asset $tag"
+fetch "$releases/download/$tag/$asset" -o "$tmp/$asset" > /dev/null || fail "cannot download $asset $tag"
 
 want=$(awk -v name="$asset" '$2 == name { print $1 }' "$tmp/SHA256SUMS")
 if command -v sha256sum > /dev/null 2>&1; then
