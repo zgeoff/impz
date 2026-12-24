@@ -258,15 +258,38 @@ func TestServeSendsTheExitWithinTheDrainGraceWhileABackgroundChildHoldsStdout(t 
 	assert.Check(t, took <= m.drainGrace+time.Second, "EXIT after %s", took)
 }
 
-func TestServeSendsTheExitWhileABackgroundChildKeepsWriting(t *testing.T) {
+func TestServeSendsTheExitToASlowHostWhileABackgroundChildKeepsWriting(t *testing.T) {
 	m := newManager()
-	m.drainGrace = 100 * time.Millisecond
-	h := startExec(t, m, &proto.Request{Argv: []string{"sh", "-c", "yes & exit 3"}})
-	h.started(t)
+	m.drainGrace = 50 * time.Millisecond
+	guest, conn := net.Pipe()
+	served := make(chan error, 1)
+	go func() {
+		served <- m.Serve(&proto.Request{Argv: []string{"sh", "-c", "yes & exit 3"}}, proto.NewReader(guest), proto.NewWriter(guest))
+	}()
+	t.Cleanup(func() {
+		conn.Close()
+		select {
+		case <-served:
+		case <-time.After(5 * time.Second):
+			t.Error("Serve did not end")
+		}
+	})
+	r := proto.NewReader(conn)
+	deadline := time.Now().Add(3 * time.Second)
 
-	_, exit := h.wait(t, 5*time.Second)
-
-	assert.Check(t, cmp.DeepEqual(exit, &proto.Exit{Code: 3}, protocmp.Transform()))
+	for {
+		f, err := r.Next()
+		assert.NilError(t, err)
+		if f.Type == proto.TypeExit {
+			var exit proto.Exit
+			assert.NilError(t, proto.Unmarshal(f.Payload, &exit))
+			assert.Equal(t, exit.Code, int32(3))
+			return
+		}
+		assert.Assert(t, time.Now().Before(deadline), "no EXIT while the child writes")
+		// The child refills the pipe between two reads of this host.
+		time.Sleep(2 * time.Millisecond)
+	}
 }
 
 func TestServeSendsAllTheOutputOfAFinishedProcessToAHostThatReadsAfterTheDrainGrace(t *testing.T) {
