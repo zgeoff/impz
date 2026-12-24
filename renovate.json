@@ -25,6 +25,13 @@
       "overridePackageName": "{{{replace '^mirror\\.gcr\\.io/(library/)?' '' packageName}}}"
     },
     {
+      "description": "Give digest-only image updates a pull request of their own, outside the weekly group. Renovate checks a digest's age when it looks the update up, but records no release date on the update, so renovate/stability-days stays pending for good on every branch that holds one. A person merges this pull request, because its status never passes. Drop this rule once Renovate records the date.",
+      "matchDatasources": ["docker"],
+      "matchUpdateTypes": ["digest"],
+      "groupName": "docker digests",
+      "automerge": false
+    },
+    {
       "description": "Hold the kernel-builder stage of host/Dockerfile on Ubuntu 22.04. Its gcc 11 is the compiler kernel/config-base records, its apt sources name jammy, and a new compiler changes the guest kernel's bytes.",
       "matchFileNames": ["host/Dockerfile"],
       "matchDepNames": ["ubuntu"],
