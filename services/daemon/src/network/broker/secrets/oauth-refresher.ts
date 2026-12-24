@@ -198,8 +198,8 @@ export function createOAuthRefresher(deps: OAuthRefresherDeps): OAuthRefresher {
       return { kind: 'needs-login', error: state.error ?? 'needs login' };
     }
 
-    // a refresh that waited for the lock until the stop began sends nothing, so the stop waits for
-    // one request per secret at most
+    // impd gives this stop 40 s and one request can take 30, so a second one could be cut off after
+    // the provider has rotated the token
     if (lifecycle.stopping) {
       return { kind: 'transient', error: 'impd is stopping' };
     }
