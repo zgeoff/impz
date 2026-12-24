@@ -404,9 +404,7 @@ async function readWrong(ctx: TestImpd, trial: Readonly<TrialEnd>): Promise<stri
     ...(imp.diskBytes === (isRestored ? MIB : 2 * MIB) ? [] : ['the disk has the wrong size']),
     ...(mark === (isRestored ? 'A' : 'B') ? [] : [`the disk is marked ${mark}`]),
     ...(imp.state === wantedState || isFailedBoot ? [] : [`the imp is ${imp.state}`]),
-    ...(isRestored && trial.ended?.cancelRequested === true
-      ? ['it took a cancel and went on']
-      : []),
+    ...(isRestored && trial.ended.cancelRequested ? ['it took a cancel and went on'] : []),
     ...(input.event === 'die' && input.fault === undefined && trial.ended !== null && !isRestored
       ? [`it ended ${trial.ended.state} with no cancel`]
       : []),
