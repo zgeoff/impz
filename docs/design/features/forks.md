@@ -199,7 +199,9 @@ second call finds the name taken. A caller that didn't wait for the end reads th
 | `BAD_REQUEST`                                                    | memory and a checkpoint are both asked for                                                                       |
 | `PRECONDITION_FAILED`                                            | memory is asked for, and the setting is off or no other imp could wake with it                                   |
 | `INVALID_STATE`                                                  | memory of an imp that doesn't run                                                                                |
-| `CONFLICT` on the new name                                       | an imp or a service has it; carries the ID of an imp that the caller may see                                     |
+| `CONFLICT` on the new name                                       | an imp or a service has it; carries the ID of the imp when the caller may see it                                 |
+| `NAME_RESERVED`                                                  | the new name is one that impd keeps                                                                              |
+| `FILES_MISSING`, `FILES_REMOVING`                                | the checkpoint's files are gone, or went after it was found                                                      |
 | `CONFLICT` on the source                                         | it is gone, or has another project or other labels than its copy; nothing is left, and the caller reads it again |
 | `NOT_FOUND`                                                      | no such checkpoint                                                                                               |
 | `DISK_FULL`, `FREEZE_LOST`, `VM_ALIVE`, and those of host memory | as for any [capture](../core/files-and-checkpoints.md) and create                                                |

@@ -38,6 +38,10 @@ const done = await needs.transact(async (trx) => {
     return buildRefused('NOT_FOUND', `no secret ${ask.secret}`);
   }
 
+  if (ask.generation !== undefined && ask.generation !== secret.generation) {
+    return buildRefused('CONFLICT', `secret ${ask.secret} was bound again: read it, then grant it`);
+  }
+
   // then whether the caller may give this generation of it
   const refused = await ask.by.secret(secret)(trx, imp);
 
@@ -105,13 +109,16 @@ The database holds no value, so a copy of it has none to leave out.
 - A replaced secret with the same rules keeps its generation and its grants. A new binding must say
   so, gets a new generation, and drops every grant in that commit.
 - Removing a secret drops its grants in that commit, also from a moving imp.
-- `removeGrant` works on a claimed imp: it reads the imp in its transaction with `readImp`, runs the
-  caller's check on it, and takes the row away with `revokeFor`.
+- `removeGrant` works on a claimed imp: it reads the imp in its transaction with `readImp`, runs
+  `by.imp` on it and then `by.secret` on the generation that the grant has, and takes the row away
+  with `revokeFor`.
 - A rule with `wantsIdentity` is refused while `isIdentityOn` is false, and the refusal names
   `IMP_IDENTITY_ISSUER`.
 - An OAuth or service caller gives and takes no secret.
 - The first token for a scope stores the ID of each repository. A name that later leads to another
   ID is refused.
+- A caller that names the `generation` it means is refused with `CONFLICT` when the secret has
+  another one by now.
 - An empty list of repositories or permissions is refused here. GitHub reads it as everything.
 - A GitHub message can name a repository, so it goes to the broker's audit and to the guest that
   asked, never to `listSecrets`.
@@ -203,6 +210,8 @@ only in impd's memory.
 
 ## Done when
 
+- [ ] `it refuses a grant that names an older binding of the secret`
+- [ ] `it refuses to take off a secret that the caller may not give`
 - [ ] `it gives a fork its grants before its first process runs`
 - [ ] `it leaves no fork without its grants when impd is killed at any write`
 - [ ] `it reports a grant that this host has no secret for, and still creates the imp`

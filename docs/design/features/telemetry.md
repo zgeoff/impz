@@ -183,7 +183,8 @@ A body that doesn't parse is one that this release can't read.
 - **A label comes from a closed set.** The name or ID of an imp is never one, so the number of
   series stays bounded. Only a span carries `imp.name`, `imp.trigger` and `imp.cold_boot_reason`.
 - The spans are `imp.boot`, `imp.wake`, `imp.sleep` and `imp.restore`, for the reasons `booted`,
-  `woke`, `slept` and `restored`, with one child for each step.
+  `woke`, `slept` and `restored`, with one child for each step. The span of a restore ends at its
+  swap, and has the steps up to it. The boot after it has a span of its own.
 - Each metric that somebody may alert on has a fault behind it that an agent reads and ends through
   the API: `WORK_PARKED`, `DISK_LOW` and `HOST_NEEDS_REBOOT` are
   [warnings](./host-upkeep.md#health-and-warnings). A line in impd's log alone tells of nothing that

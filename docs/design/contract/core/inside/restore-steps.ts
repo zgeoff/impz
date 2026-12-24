@@ -65,7 +65,7 @@ export const RESTORE_STEPS = {
         throw new Error('its VM will not die, so its disk stays as it is');
       }
 
-      return { write: { kind: 'stopped', vmID, cause: 'a checkpoint restore' } };
+      return { write: { kind: 'stopped', vmID, cause: 'a restore' } };
     },
     undo: async (context) => {
       if (context.params.before !== 'running') {

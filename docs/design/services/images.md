@@ -31,17 +31,19 @@ service also has the API's own procedures: add from a registry, list, remove, al
 
 ## What keeps an image
 
-| Reason                            | Kept as                                                          | Ends when                                          |
-| --------------------------------- | ---------------------------------------------------------------- | -------------------------------------------------- |
-| a name                            | a hold with the name as its label, so a name points at one image | it is removed, moves to newer files, or is evicted |
-| a pin                             | a hold for each caller who pinned                                | the caller unpins, or the last name goes           |
-| being made                        | `newHold`                                                        | it is published, or impd starts again              |
-| an imp whose disk needs the files | the core's own hold                                              | the imp's disk no longer needs them                |
+| Reason                            | Kept as                                                          | Ends when                                            |
+| --------------------------------- | ---------------------------------------------------------------- | ---------------------------------------------------- |
+| a name                            | a hold with the name as its label, so a name points at one image | it is removed, moves to newer files, or is evicted   |
+| a pin                             | a hold for each caller who pinned                                | someone who may pin it unpins, or the last name goes |
+| being made                        | `newHold`                                                        | it is published, or impd starts again                |
+| an imp whose disk needs the files | the core's own hold                                              | the imp's disk no longer needs them                  |
 
 - **An alias keeps nothing.** It is a row of this service, from the alias to a name, so it follows
   the name to newer files by itself. A name with an alias can't be removed.
 - **An imp may outlive its image.** It keeps the name and the digest it was made from. Its disk is
   its own, or the core holds what the disk needs.
+- **An unpin drops every pin.** It drops only the caller's own when the files also have a name that
+  the caller may not pin.
 - **The digest isn't the digest of the files.** It names the registry's manifest, so it never goes
   into `NewFiles.digest`, which the core checks against what it wrote.
 
@@ -71,8 +73,9 @@ const publish = core.transact(async (trx) => {
 });
 ```
 
-- A cut before the transaction leaves files that only `newHold` keeps. The next start drops that
-  hold before any feature runs, and the core removes the files.
+- A cut before the transaction leaves files that only `newHold` keeps. At the next start,
+  `afterImps` drops that hold, once cut captures have ended and before any call is answered, and the
+  core removes the files.
 - A refusal drops the hold in a transaction of its own.
 - Adding the same digest again makes new files. Only `hostPart` reuses files by their digest: an
   image that is here gains a name, and its disk isn't fetched.
@@ -124,6 +127,9 @@ doesn't end it.
 ## Constraints
 
 - `isReady` turns true when the default image is there or has failed.
+- `checkFit` answers `NOT_FOUND` for an image that isn't here, and `listWarnings` gives
+  `FILES_MISSING` for each image whose files are gone. A create from one answers with the same code.
+- `by` gets the name and the ref that the caller asked for, and the image that has the name now.
 - `recordUse` and an eviction each run in one transaction. The eviction sees the use, or has taken
   the image, and the create is refused with NOT_FOUND.
 - `createImp` takes the hold on the files it clones, or refuses because they are gone. The caller
@@ -133,8 +139,8 @@ doesn't end it.
 - The name is checked before the pull or the build begins, and again in `publishImage`. `by` runs
   once the helper is ready, right before the pull, and again there.
 - A registry on the host or given as an IP address is refused before a helper boots.
-- A name that an imp was made from can't be removed. The answer names the imps that the caller may
-  see, and the aliases.
+- A name that an imp was made from can't be removed. The answer names the imps and the aliases. A
+  removal needs `manage` on the host, so its caller may see them all.
 - Removing the last name removes the pins.
 - Eviction drops the image used longest ago, while the disk is over the high mark and until it is
   under the low one. It keeps an image that was used in the last hour, that has a pin or an alias,
@@ -143,7 +149,8 @@ doesn't end it.
   rules are today's.
 - With no name given, the image is the configured default, then `ubuntu`. Either may be an alias.
 - An image whose architecture isn't the host's is refused when it is added, when it is brought back,
-  and in `beforeStart` for an imp made from it.
+  and in `beforeStart` for an imp made from it. The code is `WRONG_ARCH`, which `hookCodes` has for
+  a start.
 - Room for an export grows with it, through `growRoom`. The limits stay 8192 MiB and one million
   files.
 
@@ -173,12 +180,12 @@ An add isn't stored work: a caller whose add was cut adds again.
 
 ## What holds each boundary
 
-| Boundary                              | Held by                                 | What that can't see                               |
-| ------------------------------------- | --------------------------------------- | ------------------------------------------------- |
-| Only this service touches a helper    | a type: nobody else can build its token | nothing known                                     |
-| Every helper is settled after a crash | a type: `openClaims` wants `recover`    | whether the removal works; the timer repeats it   |
-| A name points at one image            | the core: a holder uses each label once | nothing known                                     |
-| Another feature can't publish by hand | a type: names are holds of this service | a feature that keeps files and gives them no name |
+| Boundary                                 | Held by                                                                                       | What that can't see                               |
+| ---------------------------------------- | --------------------------------------------------------------------------------------------- | ------------------------------------------------- |
+| Only this service holds a helper's claim | a type: nobody else can build its token. A build reaches the guest through `Helper.openGuest` | nothing known                                     |
+| Every helper is settled after a crash    | a type: `openClaims` wants `recover`                                                          | whether the removal works; the timer repeats it   |
+| A name points at one image               | the core: a holder uses each label once                                                       | nothing known                                     |
+| Another feature can't publish by hand    | a type: names are holds of this service                                                       | a feature that keeps files and gives them no name |
 
 ## Builder decides
 
@@ -213,6 +220,8 @@ An add isn't stored work: a caller whose add was cut adds again.
 
 - [ ] "it publishes files and their name in one commit, and drops them when the name is refused"
 - [ ] "it drops the files of an image that a kill left without a name"
+- [ ] "it drops the files of a template whose capture ended at the start"
+- [ ] "it says that an image's files are gone", in the warnings and in the refusal of a create
 - [ ] "it removes a helper that a kill left, and keeps a user's imp of the same name"
 - [ ] "it tries again to remove a helper that would not go"
 - [ ] "it ends the helper when the client leaves, also while the helper boots"

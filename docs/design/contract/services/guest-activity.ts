@@ -1,3 +1,4 @@
+import type { ApiPart } from '../api/api-part';
 import type { Feature } from '../core/feature';
 import type { OpenGuest } from '../core/held';
 import type { Imp } from '../core/imp';
@@ -35,7 +36,7 @@ export type Seen = GuestAnswered | GuestSilent | GuestSkipped;
 
 export type FollowGuest = (imp: Imp, seen: Seen) => Promise<void>;
 
-export interface GuestActivity extends Feature {
+export interface GuestActivity extends Feature, Required<Pick<ApiPart, 'impFields'>> {
   // the last answer from this run of the VM; null after a silence, a sleep or a cold boot
   readonly readLast: (imp: Imp) => GuestReading | null;
 }

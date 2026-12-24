@@ -7,6 +7,9 @@ export type Json =
   | readonly Json[]
   | { readonly [key: string]: Json };
 
+// what an answer of the API may hold: the client gets a Date as a Date
+export type Wire = Json | Date | readonly Wire[] | { readonly [key: string]: Wire };
+
 declare const trxBrand: unique symbol;
 
 // The one open database transaction. It runs no SQL: rows go through a part's own tables. In the

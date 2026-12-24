@@ -22,13 +22,13 @@ const operation = await client.operations.wait({ id, revision: 4 }); // 60 s at 
 const answer = await client.operations.cancel({ id }); // the operation, or refused: TOO_LATE
 ```
 
-| Procedure                           | Rule                                                                            |
-| ----------------------------------- | ------------------------------------------------------------------------------- |
-| `events.snapshot`                   | the imps that the caller may see, and the log's end at that moment              |
-| `events.stream`, `events.list`      | the same events, live or by page; `after` is required                           |
-| `operations.get`, `operations.list` | every kind of work on an imp that the caller may see, open work first           |
-| `operations.wait`                   | answers at a newer revision, at the end, when the work is parked, or after 60 s |
-| `operations.cancel`                 | needs `manage` on the imp, or on the host for work without an imp               |
+| Procedure                           | Rule                                                                                 |
+| ----------------------------------- | ------------------------------------------------------------------------------------ |
+| `events.snapshot`                   | each imp that the caller may see, as an `EventImp`, and the log's end at that moment |
+| `events.stream`, `events.list`      | the same events, live or by page; `after` is required                                |
+| `operations.get`, `operations.list` | every kind of work on an imp that the caller may see, open work first                |
+| `operations.wait`                   | answers at a newer revision, at the end, when the work is parked, or after 60 s      |
+| `operations.cancel`                 | needs `manage` on the imp, or on the host for work without an imp                    |
 
 - A snapshot repairs nothing. An imp whose VM has just died shows as running until the next pass of
   [guest activity](../services/guest-activity.md), 2 s at most, and that pass then gives an event.
@@ -41,8 +41,9 @@ const answer = await client.operations.cancel({ id }); // the operation, or refu
 This feature's folder of the API contract declares the events.
 
 ```ts
-// the core's own fields of the imp as it was then, under the names that the imps API gives them
-export type EventImp = Omit<Imp, 'isBusy' | 'uses'>;
+// The imp as it was then: the fields of imps.get that come from its row, with the same names and
+// dates. showCore makes it from a core Imp.
+export type EventImp = CoreFields;
 
 interface Placed {
   readonly position: EventPosition; // opaque to a client
@@ -113,7 +114,8 @@ The word in the log is `StoredEvent.kind`, and the core's own are `CoreEventKind
 | `updated`                     | the core, for settings, and for a claim that is set or changed    |
 | `held`, `released`, `exposed` | [leases](./leases.md) and [public exposure](./public-exposure.md) |
 
-`disk-made` and `memory-spent` are steps on the way to another fact, and no client hears of them.
+`disk-made`, `memory-spent`, `disk-measured` and `disk-fitted` give no event, and no client hears of
+them.
 
 An event has none of the fields that features add to the view of an imp. Those can't be read as they
 were then. A client that shows one asks `imps.get` when an event names the imp.
@@ -130,6 +132,7 @@ export interface EventNeeds {
   readonly access: Pick<Access, 'canSee' | 'checkImp' | 'checkHost'>;
   readonly stopping: Stop;
   readonly after: (ms: number) => Stop; // aborts after that long, for the 60 s and the comments
+  readonly nowMs: () => number;
 }
 
 const readSnapshot = (needs: EventNeeds, caller: Caller) =>
@@ -142,13 +145,20 @@ const readSnapshot = (needs: EventNeeds, caller: Caller) =>
 
     const imps = await needs.imps.listImps('shown', trx);
 
-    return { position: end.next, imps: imps.filter((each) => needs.access.canSee(caller, each)) };
+    const seen = imps.filter((each) => needs.access.canSee(caller, each));
+
+    return { position: end.next, imps: seen.map((each) => showCore(each)) };
   });
 ```
 
 ```ts
 async function* streamEvents(needs: EventNeeds, call: HostCall, after: EventPosition) {
-  const signal = AbortSignal.any([call.signal, call.caller.ended, needs.stopping]);
+  const { expiresAtMs } = call.caller.principal;
+
+  // "ended" fires for a removal or a lost right, and not for an expiry
+  const expiry =
+    expiresAtMs === null ? [] : [needs.after(Math.max(0, expiresAtMs - needs.nowMs()))];
+  const signal = AbortSignal.any([call.signal, call.caller.ended, needs.stopping, ...expiry]);
   const news = createNews(needs.events.follow); // remembers that something came, also before a wait
   let position = after;
 
@@ -221,8 +231,8 @@ function pickChange(
 - A comment goes out every 5 s on a quiet stream.
 - A position of another log, such as that of a database that was put back, or one before the cut,
   gives `Reset`. `events.list` answers it as its one event.
-- A stream ends when a credential of the caller ends or loses a right. The client connects again
-  from its position, and gets what it may see now.
+- A stream ends when a credential of the caller ends, expires or loses a right. The client connects
+  again from its position, and gets what it may see now.
 
 ## Waiting for work
 
@@ -282,14 +292,14 @@ const cancelOperation = (needs: EventNeeds, caller: Caller, operationID: string)
 
 ## What can arrive in the middle
 
-| Event                          | A stream                                      | A wait or a cancel                                     |
-| ------------------------------ | --------------------------------------------- | ------------------------------------------------------ |
-| impd is killed or restarts     | it breaks, and goes on from the last position | it breaks; the work goes on, and the client asks again |
-| the log is cut past the reader | `Reset`                                       | nothing: work keeps its own rows                       |
-| the caller's credential goes   | it ends                                       | `UNAUTHORIZED`                                         |
-| the imp is removed             | `ImpRemoved`                                  | the starter still reads the outcome                    |
-| the same cancel twice          | nothing                                       | the same answer                                        |
-| a client that reads too slowly | it waits at its position, and may get `Reset` | nothing                                                |
+| Event                          | A stream                                      | A wait or a cancel                                                             |
+| ------------------------------ | --------------------------------------------- | ------------------------------------------------------------------------------ |
+| impd is killed or restarts     | it breaks, and goes on from the last position | it breaks; the work goes on, and the client asks again                         |
+| the log is cut past the reader | `Reset`                                       | nothing: work keeps its own rows                                               |
+| the caller's credential goes   | it ends                                       | `UNAUTHORIZED`                                                                 |
+| the imp is removed             | `ImpRemoved`                                  | the starter still reads the outcome                                            |
+| the same cancel twice          | nothing                                       | the same answer while the steps are undone; `TOO_LATE` once the work has ended |
+| a client that reads too slowly | it waits at its position, and may get `Reset` | nothing                                                                        |
 
 The core cuts the log every hour, at 7 days or 100,000 events. This feature has no table, hook, loop
 or stored work of its own, and adds nothing to an answer of another part. Its only state is the
@@ -318,6 +328,8 @@ position of each open stream.
 
 ## Done when
 
+- [ ] "it ends a stream when the caller's credential expires" passes
+- [ ] "it gives an imp the same fields in a snapshot, an event and imps.get" passes
 - [ ] "it misses no change around a snapshot" passes: an imp changes between the two reads
 - [ ] "it goes on from a position after a restart" passes, with no event twice and none missing
 - [ ] "it says Reset when the log was cut, and when the database was put back" passes

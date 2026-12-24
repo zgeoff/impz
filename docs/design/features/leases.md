@@ -73,7 +73,7 @@ export interface LeaseNeeds {
 
 export type Leases = Feature &
   Pick<ApiPart, 'procedures'> &
-  Required<Pick<ApiPart, 'impFields' | 'refusals'>>;
+  Required<Pick<ApiPart, 'impFields' | 'refusals' | 'hookCodes'>>;
 ```
 
 - **The time on the imp.** Each write also sets `awakeUntilMs` to the latest end of the live rows,
@@ -189,6 +189,7 @@ caller's own leases in full and the number of the others, or every lease for one
 host.
 
 - `impFields` has the name `leases`, and reads the live rows of all imps in one query.
+- `hookCodes` is `{ stop: ['LEASED'] }`, so each call that may stop an imp has the code.
 - `refusals.LEASED` keeps the text, which is the same for everybody. It reads the live rows of
   `data.impID`, and puts those that this caller may see into `data.leases`. `otherCount` is the rest
   of the count in the refusal. Nobody else builds this data.

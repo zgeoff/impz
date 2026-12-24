@@ -1,9 +1,10 @@
 import type { Check, HostCheck } from '../core/ask';
 import type { Begun } from '../core/core';
 import type { Refused } from '../core/refused';
-import type { ImpID, Json, Stop } from '../core/types';
-import type { Caller, RequestFacts } from '../services/access';
+import type { ImpID, Stop, Wire } from '../core/types';
+import type { RequestFacts } from '../services/access';
 import type { GrantCheck } from '../services/secrets-and-grants';
+import type { Caller, ImageCheck } from '../services/types';
 import type { Changed } from './changed';
 
 // what the API server hands to a procedure whose access is "none", such as a login
@@ -25,13 +26,13 @@ interface AnyCall {
   readonly signal: Stop;
 
   // the whole imp for this caller, as "imps.get" gives it, for an answer that has an imp
-  readonly showImp: (id: ImpID) => Promise<Readonly<Record<string, Json>>>;
+  readonly showImp: (id: ImpID) => Promise<Readonly<Record<string, Wire>>>;
 
   // Answers a change. Waits for the end for as long as the input's "waitSeconds" says.
   readonly answer: <T>(
     begun: Begun<T> | Refused,
-    show: (value: T) => Promise<Json>,
-  ) => Promise<Changed<Json> | Refused>;
+    show: (value: T) => Promise<Wire>,
+  ) => Promise<Changed<Wire> | Refused>;
 }
 
 // a call whose "access" names an imp
@@ -46,6 +47,11 @@ export interface Call extends AnyCall {
 // a call whose "access" names a grant
 export interface GrantCall extends Call {
   readonly byGrant: GrantCheck;
+}
+
+// a call whose "access" names an image
+export interface ImageCall extends AnyCall {
+  readonly by: ImageCheck;
 }
 
 // a call that names no imp

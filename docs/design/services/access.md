@@ -48,16 +48,18 @@ The first look gives a fast answer and picks the imp by ID. The second one count
 The types are in [`contract/services/access.ts`](../contract/services/access.ts). These are the
 calls that other parts use:
 
-| Call                                    | For                                                                                       |
-| --------------------------------------- | ----------------------------------------------------------------------------------------- |
-| `findCaller`, `findKeyCaller`           | who is behind a request, or behind an SSH key                                             |
-| `decideImp`                             | a quick answer on an imp that was read already                                            |
-| `checkImp`, `checkCreate`, `checkGrant` | the same decision as a `Check`, for the write                                             |
-| `checkHost`, `checkImage`               | the decision for a call that names no imp                                                 |
-| `readGrantable`                         | which secrets a copy may bring: all for a caller with full rights, none for anyone else   |
-| `canSee`, `canSeeRow`, `couldReach`     | lists, events, and errors that name other imps                                            |
-| `addWayIn`, `endCredential`, `tokens`   | the features that own other credentials                                                   |
-| `hostPart`                              | the hashes and rights of tokens, for a [backup of the whole host](../features/backups.md) |
+| Call                                    | For                                                                                                  |
+| --------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `findCaller`, `findKeyCaller`           | who is behind a request, or behind an SSH key                                                        |
+| `decideImp`                             | a quick answer on an imp that was read already                                                       |
+| `checkImp`, `checkCreate`, `checkGrant` | the same decision as a `Check`, for the write                                                        |
+| `checkHost`                             | the decision for a call on the host                                                                  |
+| `checkAny`                              | the decision for a call that touches no imp, such as a list: the scope on anything is enough         |
+| `checkImage`                            | the decision for an image that is added or pinned, on the name and the ref that the caller asked for |
+| `readGrantable`                         | which secrets a copy may bring: all for a caller with full rights, none for anyone else              |
+| `canSee`, `canSeeRow`, `couldReach`     | lists, events, and errors that name other imps                                                       |
+| `addWayIn`, `endCredential`, `tokens`   | the features that own other credentials                                                              |
+| `hostPart`                              | the hashes and rights of tokens, for a [backup of the whole host](../features/backups.md)            |
 
 `dropGrants` and its two neighbours are the only way this service reaches a grant. It also answers
 `tokens.*` and `audit.calls`: create, list, update and remove a token, and bind and unbind a key.
@@ -81,6 +83,11 @@ that its callers still have.
   a private network is `manage` on the imp, at a create too, and to make or remove one is `manage`
   on the host. A move's ticket has rules of its own, which [`features/moves`](../features/moves.md)
   keeps.
+- A caller limited to some imps may add an image only under a name that its grant covers, from a ref
+  that starts with its image prefix and is pinned by digest. It may pin a held image by the same
+  name and prefix. A build, a template, an alias and a removal need `manage` on the host.
+- A grant selects by name, project, label and owner. A list that is `null` matches everything, and
+  names with no projects match only imps with no project.
 - The project, labels, owner and name are judged as they are in the write's transaction. An imp that
   was relabelled during the wait passes when the caller may touch it now, and is refused when not.
 - With `change`, the same single grant must reach the imp before and after, so nobody moves an imp
@@ -218,6 +225,10 @@ commit that stored it.
 - [ ] `it takes no token of this host on the public listener`
 - [ ] `it ends a connection that opens after its token went`
 - [ ] `it ends an event stream whose token loses a right`
+- [ ] `it refuses an image under a covered name when its ref has another prefix or no digest`, for a
+      new name and for one that is held
+- [ ] `it reaches only the imps of the owners that a grant names`
+- [ ] `it answers a list to a caller limited to some imps`
 - [ ] `it takes a lost secret from an imp that a move has claimed`
 - [ ] `it finds an access rule for every procedure of the contract`
 - [ ] lint refuses a planted import of `decide` from a feature, and a planted `'impd'` in a routes

@@ -1,3 +1,4 @@
+import type { ApiPart } from '../api/api-part';
 import type { Check, HostCheck } from '../core/ask';
 import type { Core } from '../core/core';
 import type { Feature } from '../core/feature';
@@ -7,7 +8,7 @@ import type { Imps } from '../core/imps';
 import type { Left, StoredPart } from '../core/part';
 import type { Refused } from '../core/refused';
 import type { OpenTables } from '../core/tables';
-import type { ImpID, Trx } from '../core/types';
+import type { ImpID, Log, Trx } from '../core/types';
 import type { SecretRef } from './types';
 
 // methods and paths that a grant is limited to; null for a half that has no limit
@@ -48,6 +49,9 @@ export interface NewGrant extends GrantRef {
   // left out keeps the filter that is there
   readonly filter?: GrantFilter | null;
   readonly scope?: GrantScope;
+
+  // the binding that the caller means: CONFLICT when the secret has another by now
+  readonly generation?: string;
 }
 
 export interface Grants {
@@ -154,7 +158,7 @@ export interface Secrets {
 }
 
 // one object is both interfaces, and the part of the list
-export interface SecretsAndGrants extends Feature, Grants, Secrets {
+export interface SecretsAndGrants extends Feature, ApiPart, Grants, Secrets {
   readonly part: StoredPart;
 
   // definitions with no values
@@ -195,6 +199,7 @@ export interface SecretsAndGrantsNeeds {
   readonly nowMs: () => number;
   readonly files: SecretFiles;
   readonly tokenHost: TokenHost;
+  readonly log: Log;
 
   // IMP_IDENTITY_ISSUER is set
   readonly isIdentityOn: boolean;

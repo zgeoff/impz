@@ -52,10 +52,16 @@ export interface ElasticMemory {
   readonly readGuestMemory: (vmID: string) => Promise<GuestMemory>;
 }
 
+export interface TemplatePlan extends Pick<VmPlan, 'vmID' | 'vcpus' | 'memoryMib' | 'pages'> {
+  readonly folder: string;
+}
+
 // Guests that wait, booted, for a disk. A claim that was cut isn't repeated: the core stops that VM
 // and boots cold.
 export interface VmTemplates {
-  readonly park: (vmID: string) => Promise<void>;
+  // Boots a guest with a link and a placeholder disk of the driver's own, writes its memory into the
+  // folder, and ends the VM. It leaves nothing behind when it fails.
+  readonly build: (plan: TemplatePlan) => Promise<void>;
   readonly claim: (vmID: string, disk: string, identity: Identity) => Promise<void>;
 }
 
@@ -65,7 +71,9 @@ export interface VmStopOptions {
 
 export interface FoundVm {
   readonly vmID: string;
-  readonly impID: ImpID;
+
+  // null for a template
+  readonly impID: ImpID | null;
 }
 
 // Each call names its VM by an ID that is never used twice, and is safe to repeat.

@@ -215,7 +215,13 @@ interface SavedDisk {
 ```
 
 One adapter turns version 1 into this shape. Where version 1 has no `origin`, it writes null, and
-`wasPending` comes from its `identityResetPending`.
+`wasPending` comes from its `identityResetPending`. It turns version 1's `images` into the host part
+of images.
+
+Version 1 keeps tokens and the definitions of secrets in its copy of the database alone. When the
+snapshot has that copy, a restore of the whole host reads the host parts of secrets and access from
+it, and skips the values of secrets as for any other snapshot. Without it, the report says that
+neither came back.
 
 ## Restoring one imp
 
@@ -381,6 +387,8 @@ the error of the last run.
 ## Done when
 
 - [ ] "it puts a new field of an imp into a backup with no change here"
+- [ ] "it brings back the tokens and the definitions of secrets of a version 1 snapshot that has a
+      database copy", and "it says so when there is none"
 - [ ] "it skips a busy imp and a moving one, and waits for neither"
 - [ ] "it keeps a checkpoint that is removed during the upload"
 - [ ] "it keeps one copy of a sleeping imp between runs, and none of an imp that is gone"

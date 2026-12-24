@@ -17,7 +17,7 @@ export interface GuestServiceNeeds {
 
   // ends each follow of a log when impd stops
   readonly stopping: Stop;
-  readonly settings: ServiceSettings;
+
   readonly guest: ServiceCalls;
 }
 
@@ -68,18 +68,11 @@ export interface ServiceLogs {
   readonly chunks: AsyncIterable<{ readonly cursor: string; readonly bytes: Uint8Array }>;
   readonly close: () => void;
 }
-
-export interface ServiceSettings {
-  readonly proxyPort: number;
-
-  // the operator's own domain; null without HTTPS
-  readonly httpsDomain: string | null;
-}
 ```
 
-It declares `procedures`, `afterStart`, `beforeStop`, `afterImps`, `listAddresses` and `open`. For
-each service with a port, `listAddresses` gives the same kinds of URL as the imp's own, with the
-service's label in place of the imp's.
+It declares `procedures`, `afterStart`, `beforeStop`, `afterImps` and `open`. The URLs of a service
+come from the parts that give the imp its own: the [wake proxy](../services/wake-proxy.md),
+[HTTPS](./https.md) and the like.
 
 ## Adding a service with an address
 
@@ -223,7 +216,9 @@ const decideAddress = (row: { readonly digest: string | null }, found: Service |
 - For a caller without `manage`, the feature reads the guest's list before it asks for the change.
   It answers `FORBIDDEN` when the service runs as root, or when the add names another user than
   `imageUser`. A service that isn't there counts as root for a removal or a restart.
-- An add of a service that exists is `CONFLICT` without `replace: true`.
+- An add of a service that exists is `CONFLICT` without `replace: true`. So is one whose address an
+  imp or another service has. `NAME_RESERVED` is for an address that impd keeps for itself.
+- The calls that open the guest with `mode: 'wake'` declare `may: ['start']`.
 
 ### Listing
 
@@ -313,4 +308,4 @@ agent can remove it.
 - [ ] "it wakes nothing for an address that is taken"
 - [ ] "it wakes an imp that has an add under way, and the wake ends"
 - [ ] "it lists an address that has no service, and removes it"
-- [ ] "it gives the URLs of each service that has a port"
+- [ ] "it refuses a service whose address impd keeps for itself", with `NAME_RESERVED`

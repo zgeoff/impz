@@ -28,8 +28,8 @@ for await (const event of client.images.buildStream({ upload: upload.id, logs: t
 | `images.builds`      | reads the host   | the builds and the waiting uploads of this host               | nothing                               |
 
 - A build takes `{ upload }`, or `{ contextDir, name, dockerfile? }` for a folder on impd's own
-  host. The server checks the right on the host before impd reads that folder. `checkImage` then
-  asks for the right on the image's name.
+  host. The server checks the right on the host before impd reads that folder. `images.checkImage`
+  then asks whether the name can be used.
 - A failed build ends the stream in an error with the refusal, as any call would answer. A stream
   that ends with neither an image nor an error was cut.
 
@@ -40,7 +40,7 @@ for await (const event of client.images.buildStream({ upload: upload.id, logs: t
 export interface ImageBuildNeeds {
   readonly images: Pick<Images, 'withHelper' | 'newHold' | 'publishImage' | 'checkImage'>;
   readonly files: Pick<Files, 'createFiles' | 'withRoom'>;
-  readonly access: Pick<Access, 'findCaller' | 'checkHost' | 'checkImage'>;
+  readonly access: Pick<Access, 'findCaller' | 'checkHost'>;
   readonly tools: BuildTools;
   readonly stopping: Stop;
   readonly nowMs: () => number;
@@ -87,8 +87,8 @@ export interface BuildRequest {
   readonly context: string;
   readonly dockerfile: string;
 
-  // access.checkImage(caller, 'manage')
-  readonly by: ImageCheck;
+  // access.checkHost(caller, 'manage')
+  readonly by: HostCheck;
 }
 
 export interface BuildRun {
@@ -99,7 +99,7 @@ export interface BuildRun {
 
 ```ts
 async function buildImage(needs: ImageBuildNeeds, request: BuildRequest, run: BuildRun) {
-  const image = { kind: 'image', name: request.name, by: request.by } as const;
+  const image = { kind: 'image', name: request.name, ref: null, by: request.by } as const;
   const refused = await needs.images.checkImage(image);
 
   if (refused !== null) {
@@ -148,9 +148,10 @@ async function buildImage(needs: ImageBuildNeeds, request: BuildRequest, run: Bu
 }
 ```
 
-It declares its `procedures`, the upload's `Route` with `answersWithin: { hours: 24 }`, and
-`beforeImps`. It has no table, hook, part, loop or stored work. Uploads are files in a folder of its
-own, and `beforeImps` empties that folder. The slots and the list of builds are in memory.
+It declares its `procedures`, the upload's `Route` with `answersWithin: { hours: 24 }` and
+`takesCookies: true`, and `beforeImps`. It has no table, hook, part, loop or stored work. Uploads
+are files in a folder of its own, and `beforeImps` empties that folder. The slots and the list of
+builds are in memory.
 
 ## An upload that waits for its build
 
@@ -212,7 +213,7 @@ Dockerfile without a second call.
 | `NOT_FOUND`         | the upload has run out, was taken, or belongs to another caller                              |
 | `BUILD_FAILED`      | a step of the Dockerfile failed, or the helper died                                          |
 | `BAD_GATEWAY`       | the Dockerfile frontend can't be pulled                                                      |
-| from `checkImage`   | the caller may not write the name, or the name can't be used                                 |
+| from `checkImage`   | the caller no longer manages the host, or the name can't be used                             |
 
 ## Behaviour kept and changed
 

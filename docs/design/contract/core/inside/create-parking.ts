@@ -12,14 +12,22 @@ interface Unsettled {
   readonly why: string;
 }
 
+// impd is stopping. The work stays open as it is, and the next start goes on with it.
+interface Cut {
+  readonly kind: 'cut';
+}
+
 // One go at an operation, from where its record says. It throws, or says "unsettled", when a step or
 // an undo could not be settled.
-export type Attempt = () => Promise<Ended | Unsettled>;
+export type Attempt = () => Promise<Ended | Unsettled | Cut>;
 
 export interface LifeWork {
   readonly operationID: string;
   readonly impID: string;
   readonly attempt: Attempt;
+
+  // its row says parked, and this impd knows its steps
+  readonly isParked: boolean;
 }
 
 export interface Parking {
@@ -68,6 +76,13 @@ export function createParking(needs: ParkingNeeds): Parking {
         return null;
       }
 
+      if (said.kind === 'cut') {
+        return buildRefused(
+          'SERVICE_UNAVAILABLE',
+          'impd is stopping; the work goes on at the next start',
+        );
+      }
+
       why = said.why;
     }
 
@@ -86,13 +101,21 @@ export function createParking(needs: ParkingNeeds): Parking {
 
   return {
     settle,
-    recover: (work) => needs.turns.runInTurn(work.impID, () => settle(work)),
+    recover: (work) =>
+      needs.turns.runInTurn(work.impID, async () => {
+        // it goes on now, and its readers see that
+        if (work.isParked) {
+          await needs.writeParked(work.operationID, null);
+        }
+
+        return settle(work);
+      }),
     tryAgain: (work) => needs.turns.tryRunInTurn(work.impID, () => settle(work)),
     readRefusal: (impID) => parked.get(impID) ?? null,
   };
 }
 
-async function runAttempt(attempt: Attempt): Promise<Ended | Unsettled> {
+async function runAttempt(attempt: Attempt): Promise<Ended | Unsettled | Cut> {
   try {
     return await attempt();
   } catch (error) {

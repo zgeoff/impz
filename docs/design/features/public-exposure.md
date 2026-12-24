@@ -78,7 +78,7 @@ export interface PublicExposure extends Feature, ApiPart {
 const tables = needs.openTables<ExposureTables>({
   feature: 'public-exposure',
   own: {},
-  perImp: { exposures: 'part' },
+  perImp: { exposures: 'part' }, // the part's rules keep them out of every copy
 });
 
 // null takes the imp off the internet

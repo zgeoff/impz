@@ -25,12 +25,16 @@ limits: a way in that has them answers with `answer`.
 ## One request
 
 ```ts
-const sendToImp = async (request: Request, route: ImpRoute): Promise<Response> => {
+const sendToImp = async (
+  request: Request,
+  peerAddress: string | null, // of the socket
+  route: ImpRoute,
+): Promise<Response> => {
   // counts the use before any wait, so the imp can't fall asleep between here and the send
   const ask = { id: route.id, by: route.by };
 
   const guest = await needs.imps
-    .openGuest(ask, { countAs: 'proxy', mode: 'wake' })
+    .openGuest(ask, { countAs: 'proxy', isRequest: true, mode: 'wake' })
     .catch((error: unknown) => {
       route.release?.();
       throw error;
@@ -48,7 +52,13 @@ const sendToImp = async (request: Request, route: ImpRoute): Promise<Response> =
   };
 
   try {
-    const sent = await sendToGuest(request, route, guest);
+    if (hasEnded(route)) {
+      finish();
+
+      return buildNotFoundPage(route.visitor); // the route ended during the wake
+    }
+
+    const sent = await sendToGuest(request, peerAddress, route, guest);
 
     if (sent instanceof Response) {
       finish(); // a page of the proxy's own
@@ -57,6 +67,12 @@ const sendToImp = async (request: Request, route: ImpRoute): Promise<Response> =
     }
 
     route.until?.addEventListener('abort', sent.cut);
+
+    // a signal that has fired calls no listener that comes later
+    if (hasEnded(route)) {
+      sent.cut();
+    }
+
     connections.add(guest.lease.leaseID, sent); // for afterSlotFreed
     void sent.ended.finally(finish);
 
@@ -67,7 +83,12 @@ const sendToImp = async (request: Request, route: ImpRoute): Promise<Response> =
   }
 };
 
-const sendToGuest = async (request: Request, route: ImpRoute, guest: OpenGuest) => {
+const sendToGuest = async (
+  request: Request,
+  peerAddress: string | null,
+  route: ImpRoute,
+  guest: OpenGuest,
+) => {
   const port = readPort(guest.imp, route);
 
   if (port === undefined || !route.isStill(guest.imp)) {
@@ -89,16 +110,27 @@ const sendToGuest = async (request: Request, route: ImpRoute, guest: OpenGuest) 
     }
   }
 
-  const to = { address: guest.lease.address, port, route, wokeMs: guest.wokeMs };
+  const to = {
+    address: guest.lease.address,
+    port,
+    route,
+    peerAddress,
+    peerHandle: null, // for the API alone
+    wokeMs: guest.wokeMs,
+  };
 
   return needs.adapters.forward(request, to);
 };
+
+const hasEnded = (route: ImpRoute) => route.until?.aborted === true;
 
 const readPort = (imp: Imp, route: ImpRoute) =>
   route.service === null ? imp.httpPort : imp.servicePorts[route.service];
 ```
 
-- The core writes the time of the request, since the use is a `proxy` one.
+- The core writes the time of the request, since the use is opened with `isRequest`.
+- `serve` gives the address of the socket with each request. For an `api` route the proxy calls
+  `forward` with impd's own address and a new peer handle.
 - The proxy dials the guest's address itself. The guest's agent takes no part.
 - A client that leaves ends its request to the imp, and never the wake.
 - `release` is called once, however the request ends, also when a step throws.
@@ -132,6 +164,14 @@ it can't reach the next owner of the slot.
 One queue runs these changes, so a close always ends before the next open. `afterSlotFreed` returns
 when the connections have ended, and the core gives the slot to nobody until then. An imp that keeps
 its slot keeps its port open meanwhile, and a request waits for the imp's turn.
+
+It declares three shares of joined answers:
+
+- `listAddresses` gives, of kind `local`, `http://<label>.imp.localhost:<port>` for the imp and for
+  each service that has a port. Of kind `tailnet`, it gives the imp's own port at the host's tailnet
+  name.
+- `impFields` gives the imp's own port and its plain URL, under the names that they have now.
+- `readHostInfo` gives the `proxy` section.
 
 It has no tables and no part of a copy. A loop syncs the ports with the imps every 30 seconds, to
 try again a port that was taken. `afterImps` begins to follow and then does the full pass. `open`
@@ -185,7 +225,7 @@ a crash needs no repair.
 | a new `httpPort` works for the next request            | kept                                        | "it sends the next request to the port that an update of the imp set"                                     |
 | WebSockets keep their frames, codes and early messages | kept                                        | "it relays an early greeting, then text and binary of each frame length…"                                 |
 | no request reaches the slot's next imp                 | kept, by ID                                 | "it answers 404 on the slot listener of a destroyed imp, and the imp that takes its slot sees no request" |
-| a service that moved gets nothing on its old port      | kept                                        | "it sends nothing to a service's old port when the service changed while the request waited"              |
+| a service that moved gets nothing on its old port      | kept                                        | "it sends nothing to a service’s old port when the service changed while the request waited"              |
 | the label is looked up in the database each time       | changed: a map, and `isStill` on the answer | the builder writes "it answers 404 for a name that changed during the wake"                               |
 | a wake that replaces the lease shuts the port          | changed: only its connections end           | the builder writes "it keeps an imp's port open while its lease is replaced"                              |
 | a port that can't open is only logged                  | changed: host info names it too             | the builder writes "it names a taken port in host info"                                                   |
@@ -219,4 +259,9 @@ a crash needs no repair.
 - [ ] "it names a taken port in host info" passes, and the port opens once it is free.
 - [ ] The listed tests that are kept pass against the new folder.
 - [ ] "it releases a request whose wake throws"
-- [ ] On real Firecracker, an open WebSocket goes on after a requested sleep and a wake.
+- [ ] "it sends nothing to an imp whose route ended during the wake", and "it cuts a request whose
+      route ended while the port was awaited"
+- [ ] "it gives the API the address of the socket, whatever the client's headers say"
+- [ ] "it gives the URLs of each service that has a port"
+- [ ] On real Firecracker, an open WebSocket relays a message after a requested sleep and a wake, or
+      was closed before the sleep. It never hangs.

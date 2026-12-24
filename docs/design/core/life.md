@@ -41,8 +41,8 @@ const resume: OperationStep<WakeContext, ImpFact> = {
 The type is [`OperationStep`](../contract/core/inside/operation-step.ts). A step keeps all that it
 has today: the stored parameters, undo records that commit before the effect they describe, one of
 three restart rules (`rerun`, `fail`, or `unknown` with a `resolve`), and a write that commits with
-its start. Two kinds are new. A `final` step answers `done`, `unchanged` or `unsettled`. An `after`
-step has no undo.
+its start. Two kinds are new. A `final` step answers `done`, `failed`, `unchanged` or `unsettled`.
+An `after` step has no undo.
 
 The library knows nothing of imps, so each of these writes has a type of the caller's. The core
 turns a fact into the write with [one function](./the-imp.md#the-status-of-an-imp).
@@ -53,6 +53,7 @@ turns a fact into the write with [one function](./the-imp.md#the-status-of-an-im
 2. **Nothing is undone once a final step is done.** The work has succeeded, whatever the steps after
    it find.
 3. **`unchanged` undoes the work. `unsettled` leaves it open,** and the same step runs again.
+   `failed` commits its write and ends the work as failed, with no undo and no later step.
 4. **An undo starts with the step that was cut,** and not with the one before it.
 5. **A step after the final one, an unsettled one and an undo run again** when they throw: three
    times, a second apart. Then the work is parked.
@@ -70,15 +71,15 @@ no fact.
 
 ## The kinds of work
 
-| Kind            | Steps, with the final one in bold  | Cut before the final step ends                      | Fails                                     |
-| --------------- | ---------------------------------- | --------------------------------------------------- | ----------------------------------------- |
-| `imp.new`       | disk, boot, **finish**             | copies the disk again, boots                        | see below                                 |
-| `imp.stop`      | **stop**                           | stops again                                         | `error`, with the VM named                |
-| `imp.restart`   | **stop**, boot                     | goes on                                             | `error`, and says why                     |
-| `imp.restore`   | stage, halt, **swap**, boot, clear | goes on                                             | see below                                 |
-| `imp.grow`      | **grow**, fit                      | grows again, to the same size                       | the guest's part waits for the next start |
-| `imp.remove`    | **stop**, network, disk, row       | goes on until the row is gone                       | parked                                    |
-| `files.capture` | stage, **commit**                  | a cut `stage` is undone; a cut `commit` is finished | the guest runs on, and no files stay      |
+| Kind            | Steps, with the final one in bold  | Cut before the final step ends                                        | Fails                                     |
+| --------------- | ---------------------------------- | --------------------------------------------------------------------- | ----------------------------------------- |
+| `imp.new`       | disk, boot, **finish**             | copies the disk again, boots                                          | see below                                 |
+| `imp.stop`      | **stop**                           | stops again                                                           | `error`, with the VM named                |
+| `imp.restart`   | **stop**, boot                     | goes on                                                               | `error`, and says why                     |
+| `imp.restore`   | stage, halt, **swap**, boot, clear | goes on                                                               | see below                                 |
+| `imp.grow`      | **grow**, fit                      | grows again, to the same size; `fit` ends with the fact `disk-fitted` | the guest's part waits for the next start |
+| `imp.remove`    | **stop**, network, disk, row       | goes on until the row is gone                                         | parked                                    |
+| `files.capture` | stage, **commit**                  | a cut `stage` is undone; a cut `commit` is finished                   | the guest runs on, and no files stay      |
 
 Each other kind keeps the steps that it has today:
 
@@ -123,7 +124,8 @@ When the VM is gone after `resume` began, nobody knows what the guest wrote, so 
 `error` and the next start is a cold one.
 
 **A create** ends in `finish`, which reads how the boot ended. A guest that didn't come up leaves
-the imp in `error`, for someone to look into. A cancel, a broken disk or a refusal of memory undoes
+the imp in `error`, for someone to look into, and the operation ends as failed with `START_FAILED`.
+A cancel, a broken disk, or a refusal before the boot, by host memory or by a `beforeStart`, undoes
 the work, and no imp is left. A create can be cancelled until `finish` starts. The boot writes its
 own fact, so `finish` writes one only for an imp that is made stopped or asleep.
 
@@ -138,9 +140,10 @@ with every row that is about the imp. Its [checkpoints](./files-and-checkpoints.
 somebody holds them.
 
 **A VM that won't die** stays named on the row, and the imp is in `error`. No VM starts beside it:
-`start`, `restore`, `capture` and `resize` answer `VM_ALIVE`. Stop or remove the imp to try again.
-When it is the VM of a start that is being undone, no row names it yet. The undo throws, and the
-work is parked with its memory charge.
+`start`, `restore`, `capture` and `resize` answer `VM_ALIVE`. The stop that found it ends as
+`failed`, and `held.stop` answers `VM_ALIVE` too. Stop or remove the imp to try again. When it is
+the VM of a start that is being undone, no row names it yet. The undo throws, and the work is parked
+with its memory charge.
 
 **A fault in the host's kernel** can kill a VM, and the next one too. When the core records the end
 of a VM, it asks `HostDriver.readKernelFault()` first, and writes the host's boot ID on the row in
@@ -244,16 +247,17 @@ feature after another, in the order of the feature list.
 
 ## Parked work
 
-Parked work is open, and nobody works on it. The turn is given back in the same step that parks it.
-A call that was waiting for the work answers `PARKED`, so its hold ends and the turn goes to the
-next caller. At a start, the recovery gives the turn back itself.
+Parked work is open, and nobody works on it. The rules here are for work of the core's own kinds. A
+feature's stored work holds no turn, so when it is parked it closes no imp. The turn is given back
+in the same step that parks it. A call that was waiting for the work answers `PARKED`, so its hold
+ends and the turn goes to the next caller. At a start, the recovery gives the turn back itself.
 
 - Each call on a hold of its imp answers `PARKED` with the reason, but for `remove`. A wake by a
   request gets the same answer.
 - `remove` ends the parked work as failed, and removes the imp.
 - `writeImp` still works, since it changes no life: a policy or a grant can be narrowed.
-- Parked work is tried again at each start. An unsettled step and a failed undo are tried every
-  minute as well, when nobody has the imp.
+- Parked work is tried again at each start, and is no longer shown as parked while it runs. An
+  unsettled step and a failed undo are tried every minute as well, when nobody has the imp.
 - A caller who follows the work sees the state `parked` and the reason, never `running`. A wait for
   it ends at once.
 - Work of a kind that this impd doesn't know ends in one of three ways. A release that knows the
@@ -268,16 +272,16 @@ next caller. At a start, the recovery gives the turn back itself.
 
 ## What can arrive in the middle
 
-| Event                       | A start                                                                               | A sleep                                   | A stop or a removal | A restore                                   |
-| --------------------------- | ------------------------------------------------------------------------------------- | ----------------------------------------- | ------------------- | ------------------------------------------- |
-| impd is killed              | a wake goes on; a cold boot is stopped                                                | resumes or finishes                       | goes on             | goes on                                     |
-| the host reboots            | wakes from the memory if it wasn't spent, else ends in `error`                        | from a whole memory, asleep; else stopped | goes on             | goes on                                     |
-| the guest or its VM dies    | the start fails, and says why                                                         | stopped, with the cause                   | goes on             | before the swap, goes on; after it, `error` |
-| another change is asked for | waits for the turn                                                                    | waits                                     | waits               | waits                                       |
-| a cancel                    | undoes a create; a client that leaves a wake changes nothing                          | none                                      | none                | undoes it before the swap; refused after    |
-| the disk is full            | refused, or undone                                                                    | refused before the pause                  | goes on             | fails in `stage`, and the guest never stops |
-| shutdown                    | no new work starts; what runs has the time that [stopping](./start-and-stop.md) gives | same                                      | same                | cut, as by a kill                           |
-| an upgrade                  | finishes under the new impd, or is parked                                             | same                                      | same                | same                                        |
+| Event                       | A start                                                                                                              | A sleep                                   | A stop or a removal | A restore                                   |
+| --------------------------- | -------------------------------------------------------------------------------------------------------------------- | ----------------------------------------- | ------------------- | ------------------------------------------- |
+| impd is killed              | a wake goes on; a cold boot is stopped                                                                               | resumes or finishes                       | goes on             | goes on                                     |
+| the host reboots            | wakes from the memory if it wasn't spent, else ends in `error`                                                       | from a whole memory, asleep; else stopped | goes on             | goes on                                     |
+| the guest or its VM dies    | the start fails, and says why                                                                                        | stopped, with the cause                   | goes on             | before the swap, goes on; after it, `error` |
+| another change is asked for | waits for the turn                                                                                                   | waits                                     | waits               | waits                                       |
+| a cancel                    | undoes a create; a client that leaves a wake changes nothing                                                         | none                                      | none                | undoes it before the swap; refused after    |
+| the disk is full            | refused, or undone                                                                                                   | refused before the pause                  | goes on             | fails in `stage`, and the guest never stops |
+| shutdown                    | no new work starts; what runs has the time that [stopping](./start-and-stop.md) gives, and is then cut, as by a kill | same                                      | same                | cut, as by a kill                           |
+| an upgrade                  | finishes under the new impd, or is parked                                                                            | same                                      | same                | same                                        |
 
 ## What stays and what changes
 
@@ -359,8 +363,10 @@ The row writes of a boot, a wake and a sleep go to the one writer before step 2,
 - [ ] "it refuses a start until the host reboots, when its kernel had a fault" passes for a VM that
       died while impd was down.
 - [ ] "it finishes a removal that was cut" passes for a kill at each step.
-- [ ] "it ends the leases in the commit of a forced stop" passes, and "it keeps the leases of an imp
-      that restarts" does.
+- [ ] "it ends a stop as failed when the VM won't die, and names the VM" passes, for `imp.stop` and
+      for `imp.restart`, and no boot follows. - [ ] "it undoes a create that a feature refuses"
+      passes. - [ ] "it ends the leases in the commit of a forced stop" passes, and "it keeps the
+      leases of an imp that restarts" does.
 - [ ] "it stops an imp whose hook never answers, when the stop is forced" passes, and so does "it
       refuses an asked stop whose hook never answers".
 - [ ] "it finishes a create that the release before stored" passes.

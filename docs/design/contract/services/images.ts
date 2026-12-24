@@ -1,3 +1,4 @@
+import type { ApiPart } from '../api/api-part';
 import type { Core } from '../core/core';
 import type { Feature } from '../core/feature';
 import type { Files, Hold } from '../core/files';
@@ -35,7 +36,7 @@ export type WithHelper = <T>(
   work: (helper: Helper) => Promise<T | Refused>,
 ) => Promise<T | Refused>;
 
-export interface Images extends Feature {
+export interface Images extends Feature, ApiPart {
   // null is the default image. Reads only.
   readonly findImage: (name: string | null, trx?: Trx) => Promise<Image | Refused>;
 
@@ -52,7 +53,9 @@ export interface Images extends Feature {
   readonly isReady: () => boolean;
 
   // every rule that publishImage has for the name and the caller, ahead of long work
-  readonly checkImage: (image: Pick<NewImage, 'kind' | 'name' | 'by'>) => Promise<Refused | null>;
+  readonly checkImage: (
+    image: Pick<NewImage, 'kind' | 'name' | 'by'> & { readonly ref: string | null },
+  ) => Promise<Refused | null>;
 
   // Images and templates, for a backup of the whole host. A digest that is here already gains the
   // name, and its disk isn't fetched.

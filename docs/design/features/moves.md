@@ -124,8 +124,14 @@ export interface MoveNeeds {
   // from tailnet names, through the feature list
   readonly beforeHandover: (id: ImpID) => Promise<void>;
 
-  // adapters: a signed call, and a signed read of a file that starts at a byte
+  // adapters: a signed call, a signed read of the source's index, and a signed read of a file that
+  // starts at a byte; the index is checked before the ticket stores it
   readonly callPeer: CallPeer;
+  readonly readIndex: (
+    peer: TrustedHost,
+    ticket: string,
+    signal: Stop,
+  ) => Promise<MoveIndex | Refused>;
   readonly readPeer: (
     peer: TrustedHost,
     file: { readonly ticket: string; readonly digest: string; readonly fromByte: number },
@@ -137,9 +143,9 @@ export interface MoveNeeds {
 
 It also declares `procedures` for `moves.*` and `hosts.*`, a `Route` for `/move/*` on the `api`
 listener, the flag `moveSets` (`takesMoves`, from `IMP_MOVE_SETS`), and `readHostInfo` with this
-host's issuer and the thumbprint of its key. `listWarnings` gives `MOVE_WAITS`. Its folder of the
-API contract has the codes above and those of its claims: `MOVING`, `MOVED` and `ARRIVING`. It has
-no part and no hook.
+host's issuer and the thumbprint of its key. `listWarnings` gives `MOVE_WAITS`, and `impFields`
+gives `move` from the open ticket of the imp. Its folder of the API contract has the codes above and
+those of its claims: `MOVING`, `MOVED` and `ARRIVING`. It has no part and no hook.
 
 | Table             | Holds                                                                                                         |
 | ----------------- | ------------------------------------------------------------------------------------------------------------- |

@@ -90,8 +90,9 @@ async function makeRoom(needs: MemoryNeeds, ask: MemoryAsk, limit: Stop): Promis
 - When all candidates together would not be enough, let nobody sleep, and refuse. Else sleep the one
   that was unused for longest, measure, and pick again.
 - Leave out an imp that somebody holds or uses, and one whose `awakeUntilMs` is still to come.
-  `trySleep` checks that again in the imp's turn, where each feature's `beforeStop` may refuse, such
-  as for a lease.
+  `trySleep` runs in `Beginner.runApart`, so a victim's sleep is impd's own work and never the
+  operation that the caller gets. It checks that again in the imp's turn, where each feature's
+  `beforeStop` may refuse, such as for a lease.
 - Leave out a priority imp when an ordinary one asks. Leave out an imp on huge pages when ordinary
   memory is short: its sleep frees none.
 - A refusal says which budget ran short. It names the imps in the way only to a caller who may see
@@ -155,7 +156,8 @@ the larger charge stays until the guest can be read.
 
 Charges live in memory. `rebuild` runs after the disks are mounted and before any cut work goes on:
 
-1. Count each VM that the VM driver finds, at what the host measures for it.
+1. Count each VM that the VM driver finds, at what the host measures for it. One that no row names
+   counts too, with no imp.
 2. Count a guest on huge pages at what it holds or has asked for. When it can't be read, or its imp
    is in error, count the most that it may use.
 3. Then let the cut work ask, with nobody else put to sleep for it.
@@ -231,6 +233,7 @@ Without an argument, the call gives the figures for host info and telemetry, and
 - [ ] `it ends a charge for each fact that ends a VM, and for no other`
 - [ ] `it keeps the charge of a VM that would not die, also after a restart`
 - [ ] `it answers DISK_FULL when the imps in the way have no disk to sleep to`
+- [ ] `it answers a start with its own operation when another imp slept for it`
 - [ ] `it gives up after 60 s of hooks that do not answer`, with a test clock
 - [ ] `it counts every VM that runs before cut work asks for memory`
 - [ ] `it answers "now" exactly when a grant would sleep nobody`, over generated hosts

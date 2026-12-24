@@ -21,7 +21,7 @@ const activity = createGuestActivity({
   ],
 });
 
-// the imps API shows what a guest last said
+// the field "inner" of an imp is what its guest last said
 activity.readLast(imp)?.inner; // { up: true, restarts: 0 }
 ```
 
@@ -30,9 +30,9 @@ follower gets the imp and one of three answers: `answered` with the reading, `si
 
 Three features follow it: [`features/sessions`](../features/sessions.md),
 [`features/watchdog`](../features/watchdog.md) and
-[`features/idle-sleep`](../features/idle-sleep.md). The imps API
-([`features/imps-api`](../features/imps-api.md)) reads the last answer. `VmUsage` is the host's
-figure for one VM, from the core, with the memory that the VM has now.
+[`features/idle-sleep`](../features/idle-sleep.md). The service declares `impFields` with the one
+name `inner`, read from the last answer, so the [imps API](../features/imps-api.md) shows it.
+`VmUsage` is the host's figure for one VM, from the core, with the memory that the VM has now.
 
 ## One look at one guest
 

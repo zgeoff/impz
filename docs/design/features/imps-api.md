@@ -22,21 +22,25 @@ await client.imps.update({ name: 'web', vcpus: 4, labels: { tier: 'shop' } }); /
 await client.imps.explain({ name: 'web' }); // why it is awake, or why it will boot cold
 ```
 
-| Procedure                 | Needs    | The core's call                            | Answers                                   | Codes of its own                                                        |
-| ------------------------- | -------- | ------------------------------------------ | ----------------------------------------- | ----------------------------------------------------------------------- |
-| `imps.list`               | `read`   | `listImps('shown')`                        | the view of each imp that the caller sees |                                                                         |
-| `imps.get`                | `read`   | `repairImp`                                | the view                                  |                                                                         |
-| `imps.url`                | `read`   | `readImp`                                  | `{ addresses, missing? }`                 |                                                                         |
-| `imps.explain`            | `read`   | `readImp`, `readColdReasons`               | `Explained`                               |                                                                         |
-| `imps.create`             | `manage` | `createImp`                                | `Changed`                                 | `CONFLICT`, `RAM_BUDGET_EXCEEDED`, `DISK_FULL`, `FORBIDDEN`             |
-| `imps.start`, `imps.wake` | `exec`   | `held.start`                               | `Changed`                                 | `RAM_BUDGET_EXCEEDED`, `HOST_NEEDS_REBOOT`, `VM_ALIVE`, `INVALID_STATE` |
-| `imps.stop`, `imps.sleep` | `exec`   | `held.stop`, `held.sleep`                  | `Changed`                                 | `LEASED`, `DISK_FULL`, `INVALID_STATE`                                  |
-| `imps.update`             | `manage` | `writeImp`, or `held.resize(size, change)` | `Changed`                                 | `CONFLICT`, `FORBIDDEN`, `INVALID_STATE`, `VM_ALIVE`                    |
-| `imps.resizeDisk`         | `manage` | `held.resize`                              | `Changed`                                 | `DISK_FULL`, `INVALID_STATE`, `VM_ALIVE`                                |
-| `imps.remove`             | `manage` | `held.remove`                              | `Changed`, with `result: null` at the end |                                                                         |
+| Procedure                 | Needs    | The core's call                            | Answers                                   | Codes of its own                                                                    |
+| ------------------------- | -------- | ------------------------------------------ | ----------------------------------------- | ----------------------------------------------------------------------------------- |
+| `imps.list`               | `read`   | `listImps('shown')`                        | the view of each imp that the caller sees |                                                                                     |
+| `imps.get`                | `read`   | `repairImp`                                | the view                                  |                                                                                     |
+| `imps.url`                | `read`   | `readImp`                                  | `{ addresses, missing? }`                 |                                                                                     |
+| `imps.explain`            | `read`   | `readImp`, `readColdReasons`               | `Explained`                               |                                                                                     |
+| `imps.create`             | `manage` | `createImp`                                | `Changed`                                 | `CONFLICT`, `NAME_RESERVED`, `BAD_REQUEST`, `NOT_FOUND`, `FILES_MISSING`; may start |
+| `imps.start`, `imps.wake` | `exec`   | `held.start`                               | `Changed`                                 | `INVALID_STATE`; may start                                                          |
+| `imps.stop`, `imps.sleep` | `exec`   | `held.stop`, `held.sleep`                  | `Changed`                                 | `INVALID_STATE`; may stop                                                           |
+| `imps.update`             | `manage` | `writeImp`, or `held.resize(size, change)` | `Changed`                                 | `CONFLICT`, `NAME_RESERVED`, `INVALID_STATE`, `VM_ALIVE`                            |
+| `imps.resizeDisk`         | `manage` | `held.resize`                              | `Changed`                                 | `DISK_FULL`, `INVALID_STATE`, `VM_ALIVE`                                            |
+| `imps.remove`             | `manage` | `held.remove`                              | `Changed`, with `result: null` at the end |                                                                                     |
 
-- A hook of another feature may refuse a start or a stop too. The server adds the codes that each
-  part declares, so this folder lists only the core's.
+- "May start" and "may stop" are the [`may`](../core/public-api.md#refusals-on-the-wire) of the
+  procedure. It adds the core's codes for a start or a stop, and those of other features' hooks,
+  such as `LEASED`.
+- When `createImp` answers `FILES_MISSING` or `FILES_REMOVING`, the image may have gone after it was
+  found. The feature runs `resolve` and `createImp` once more: `findImage` then gives newer files or
+  `NOT_FOUND`. A second `FILES_MISSING` is the answer.
 - The other procedures of the `imps` group are in the folder of the feature that answers them:
   `fork`, `hold`, `expose`, `unexpose`, `policy` and `setPolicy`.
 - An answer that has an imp has its view, as this page builds it for that caller.
@@ -53,6 +57,8 @@ export interface ImpsAPINeeds {
     | 'withImp'
     | 'writeImp'
     | 'createImp'
+    | 'findNameClash'
+    | 'findLease'
     | 'readUsage'
     | 'readHostFacts'
     | 'readColdReasons'
@@ -168,11 +174,17 @@ const create = async (input: CreateInput, call: HostCall) => {
 };
 ```
 
-- `pickGiven` is pure code in this feature's folder of the API contract, so `system.fits` uses the
-  same defaults. It fills every field from the input, then from `ImpDefaults`. The rest are fixed:
-  the image's first name and digest, no service ports, `maxMemoryMib` equal to `memoryMib` when left
-  out, `isBackedUp` true unless `backup` is false, `needsNewIdentity` true, `needsDiskGrow` true
-  when the disk is larger than the image's, and the caller as the owner when `canOwn` is true.
+- `pickSettings(input, defaults)` is pure code in this feature's folder of the API contract. It
+  gives all that needs no image, from the input and then from `ImpDefaults`, and `system.fits` uses
+  it too. `pickGiven` adds what the image and the caller decide. The rest are fixed: the image's
+  first name and digest, no service ports, `maxMemoryMib` equal to `memoryMib` when left out,
+  `isBackedUp` true unless `backup` is false, `needsNewIdentity` true, `needsDiskGrow` true when the
+  disk is larger than the image's, and the caller as the owner when `canOwn` is true.
+- The default disk is the larger of `ImpDefaults.diskMib` and the image's `diskBytes`. An asked size
+  below the image's is refused with `BAD_REQUEST`, which names both sizes.
+- `checkFit` answers with `findNameClash` for the name, and with nothing when the input has no name.
+- `refusals.CONFLICT` of this feature takes out each of `data.impIDs` that the caller can't see, for
+  every procedure. The core's message names no imp.
 - The same key gives the first imp and its operation, also after the image has gone. A repeat runs
   no `resolve`. `hideFromStranger` turns it into `CONFLICT` when the caller may no longer see that
   imp.
@@ -202,19 +214,26 @@ const showAll = async (imps: readonly Imp[], caller: Caller) => {
 
 The API server takes this function as `call.showImp`, for every feature whose answer has an imp.
 `buildView` puts the fields of all shares beside the core's, flat, so a client reads `imp.sessions`
-and `imp.leases` alike. Its own fields come from these:
+and `imp.leases` alike. `showCore(imp)`, pure code in this feature's folder of the API contract,
+gives the [fields that come from the row alone](../contract/api/core-fields.ts). The
+[events](./events-and-operations.md) use it too, so an imp has one form everywhere. The other fields
+come from these:
 
-| Field                            | From                                                                                     |
-| -------------------------------- | ---------------------------------------------------------------------------------------- |
-| `missing`                        | the names of the parts that were late or failed; left out when there are none            |
-| `allowedActions`                 | the table below                                                                          |
-| `holdUntil`                      | `awakeUntilMs`, while it is ahead; the last time that a date can hold when it has no end |
-| `lastRequestAt`                  | now while a `proxy` use is open, else `lastRequestAtMs`                                  |
-| `ramMib`, `rssMib`, `pluggedMib` | the core's `readUsage(imp.vmID)`: `ramMib`, `residentMib`, `pluggedMib`                  |
-| `outdated`                       | `madeWith` differs from `readHostFacts()`                                                |
-| `nextBootReason`                 | the first of `readColdReasons`, for a sleeping imp                                       |
-| `diskUsage`                      | `readDiskUse().imps`, measured in the background                                         |
-| each other field of today        | the field of the core with that name                                                     |
+| Field                            | From                                                                                                                                                                             |
+| -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `missing`                        | the names of the parts that were late or failed; left out when there are none                                                                                                    |
+| `allowedActions`                 | the table below                                                                                                                                                                  |
+| `holdUntil`, in `showCore`       | `awakeUntilMs`, while it is ahead; the last time that a date can hold when it has no end                                                                                         |
+| `lastRequestAt`                  | now while a `proxy` use is open, else `lastRequestAtMs`                                                                                                                          |
+| `ramMib`, `rssMib`, `pluggedMib` | the core's `readUsage(imp.vmID)`: `ramMib`, `residentMib`, `pluggedMib`                                                                                                          |
+| `outdated`                       | the names of the parts that differ between `madeWith` and `readHostFacts()`, of `firecracker`, `kernel`, `agent`, `impd` and `ipv6`: the drivers give the facts under these keys |
+| `coldBootReason`                 | the cause of the last of `coldBoots`, for a running imp whose last start was cold                                                                                                |
+| `nextBootReason`                 | the first of `readColdReasons`, for a sleeping imp                                                                                                                               |
+| `ip`                             | `findLease(imp.id)`                                                                                                                                                              |
+| `inner`                          | the [guest activity](../services/guest-activity.md) service, as a share                                                                                                          |
+| `port`, `url`                    | the [wake proxy](../services/wake-proxy.md), as a share                                                                                                                          |
+| `move`                           | [moves](./moves.md), as a share                                                                                                                                                  |
+| `diskUsage`                      | `readDiskUse().imps`, measured in the background                                                                                                                                 |
 
 - One share has 2 seconds for the whole list. A late one, or one that throws, is left out and named
   in `missing` on each imp, and the log has the reason. So one slow feature never hides the imps.
@@ -224,19 +243,20 @@ and `imp.leases` alike. Its own fields come from these:
 
 ### What the caller may do
 
-| Action   | Procedures                                 | Right                | In the state                     |
-| -------- | ------------------------------------------ | -------------------- | -------------------------------- |
-| `use`    | running a program, a connection, a lease   | `exec`               | any but `creating`               |
-| `start`  | `imps.start`, `imps.wake`                  | `exec`               | `sleeping`, `stopped`, `error`   |
-| `sleep`  | `imps.sleep`                               | `exec`               | `running`                        |
-| `stop`   | `imps.stop`                                | `exec`               | `running`, `sleeping`, `error`   |
-| `update` | `imps.update`, `imps.resizeDisk`, exposure | `manage`             | any but `creating`               |
-| `copy`   | a fork, a move                             | `manage`, `isCopied` | `running`, `sleeping`, `stopped` |
-| `remove` | `imps.remove`                              | `manage`             | any                              |
+| Action   | Procedures                                 | Right                | In the state                              |
+| -------- | ------------------------------------------ | -------------------- | ----------------------------------------- |
+| `use`    | running a program, a connection, a lease   | `exec`               | any but `creating`                        |
+| `start`  | `imps.start`, `imps.wake`                  | `exec`               | `sleeping`, `stopped`, `error`            |
+| `sleep`  | `imps.sleep`                               | `exec`               | `running`                                 |
+| `stop`   | `imps.stop`                                | `exec`               | `running`, `sleeping`, `error`            |
+| `update` | `imps.update`, `imps.resizeDisk`, exposure | `manage`             | any but `creating`                        |
+| `copy`   | a fork, a move                             | `manage`, `isCopied` | `running`, `sleeping`, `stopped`, `error` |
+| `remove` | `imps.remove`                              | `manage`             | any                                       |
 
 One pure function gives the list, from `access.decideImp`, the state, the claim and the parked work.
 An imp with a claim allows nothing. One with parked work allows `remove` alone. An action that is
-listed can still be refused, such as a stop by a lease.
+listed can still be refused, such as a stop by a lease, or a copy while a VM won't die. A call that
+would change nothing, such as the start of a running imp, succeeds and isn't listed.
 
 ## Reading
 
@@ -285,16 +305,19 @@ interface Explained {
 
 The tests are in `create-imp-routes.test.ts`, but for the ones that the builder writes.
 
-| Behaviour                                                        | Here                                                     | Held by                                                                                                         |
-| ---------------------------------------------------------------- | -------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| a list shows only what the caller may see                        | kept                                                     | "#imps.list shows a caller whose grant covers dev-* only the imps with no project that match"                   |
-| a create checks the image that it uses                           | kept                                                     | "#imps.create checks a scoped caller and creates from one resolved record"                                      |
-| a template needs manage on its own source                        | kept                                                     | "#imps.create refuses a scoped caller the template of an imp that another imp has since replaced"               |
-| an update decides on the old place and the new                   | kept                                                     | "#imps.update decides a move to another project again on the grants its token’s row holds, and changes nothing" |
-| a list repairs each imp whose VM died                            | changed: guest activity does, within 2 s                 | the builder writes "it repairs nothing in a list"                                                               |
-| an update answers with a warning when the DNS record isn't there | changed: `imps.url` says so, whoever changed the project | the [public exposure](./public-exposure.md) page                                                                |
-| `list` can include image builders                                | dropped: they are hidden, and the builds list shows them | the builder writes "it lists no helper"                                                                         |
-| `imps.url` has one field for each kind of address                | changed: one list, each address with its kind            | the builder writes "it lists the addresses that each part gives"                                                |
+| Behaviour                                                         | Here                                                         | Held by                                                                                                         |
+| ----------------------------------------------------------------- | ------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------- |
+| a list shows only what the caller may see                         | kept                                                         | "#imps.list shows a caller whose grant covers dev-* only the imps with no project that match"                   |
+| a create checks the image that it uses                            | kept                                                         | "#imps.create checks a scoped caller and creates from one resolved record"                                      |
+| a template needs manage on its own source                         | kept                                                         | "#imps.create refuses a scoped caller the template of an imp that another imp has since replaced"               |
+| an update decides on the old place and the new                    | kept                                                         | "#imps.update decides a move to another project again on the grants its token’s row holds, and changes nothing" |
+| a list repairs each imp whose VM died                             | changed: guest activity does, within 2 s                     | the builder writes "it repairs nothing in a list"                                                               |
+| an update answers with a warning when the DNS record isn't there  | changed: `imps.url` says so, whoever changed the project     | the [public exposure](./public-exposure.md) page                                                                |
+| an imp from an ordinary image boots with no reset of its identity | changed: every new imp gets its own                          | the builder writes "it gives every new imp an identity"                                                         |
+| the field `fallback` says why a wake became a cold boot           | changed: `coldBootReason` and `imps.explain` say it in words | the builder writes "it says why a wake became a cold boot"                                                      |
+| the field `diskUsage` splits shared from exclusive bytes          | changed: one figure, and whether it is an upper bound        | the builder writes "it shows what an imp's disk takes"                                                          |
+| `list` can include image builders                                 | dropped: they are hidden, and the builds list shows them     | the builder writes "it lists no helper"                                                                         |
+| `imps.url` has one field for each kind of address                 | changed: one list, each address with its kind                | the builder writes "it lists the addresses that each part gives"                                                |
 
 ## Builder decides
 
@@ -314,5 +337,10 @@ Each line is a test of this feature, on the test daemon unless it says more.
 - [ ] "it repairs nothing in a list", and "it repairs the one imp that a caller reads"
 - [ ] "it answers without a share that is late, and names its part"
 - [ ] "it allows only a removal for an imp with parked work, and nothing for a claimed one"
-- [ ] "it allows what the core then does": each state with each action, against the real calls
+- [ ] "it lists no action that the core refuses for the imp's state": each state with each listed
+      action, against the real calls, for an imp whose VM is gone
+- [ ] "it refuses a disk smaller than its image's", and "it fills a disk larger than its image's"
+- [ ] "it makes the imp from newer files when its image is replaced meanwhile"
+- [ ] "it names no imp that the caller can't see when a name is taken"
+- [ ] "it gives a field for each one of the imp's schema", with every part in the list
 - [ ] "it explains why an imp is awake: by a lease, an open connection and its CPU"

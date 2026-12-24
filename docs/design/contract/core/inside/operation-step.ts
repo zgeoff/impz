@@ -51,6 +51,15 @@ interface Done<Write> extends StepOutput<Write> {
   readonly kind: 'done';
 }
 
+// The step is settled and the work has failed. Its write commits, nothing is undone, and no later
+// step runs.
+interface FailedForGood<Write> {
+  readonly kind: 'failed';
+  readonly code: string;
+  readonly why: string;
+  readonly write: Write;
+}
+
 interface NotDone {
   readonly kind: 'unchanged' | 'unsettled';
   readonly why: string;
@@ -60,7 +69,7 @@ interface NotDone {
 // the work. "unsettled" leaves it open, and the step runs again.
 interface FinalStep<Context, Write> extends StepBase<Context, Write> {
   readonly kind: 'final';
-  readonly run: (context: Context) => Promise<Done<Write> | NotDone>;
+  readonly run: (context: Context) => Promise<Done<Write> | FailedForGood<Write> | NotDone>;
   readonly undo?: never;
 }
 

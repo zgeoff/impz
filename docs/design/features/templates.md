@@ -15,7 +15,12 @@ await client.templates.create({ imp: 'web', name: 'web-ready', waitSeconds: 25 }
 // features/templates
 const makeTemplate = async (request: TemplateRequest, signal: Stop): Promise<Image | Refused> => {
   const { source, by, name } = request;
-  const refusal = await needs.images.checkImage({ kind: 'template', name, by: request.mayPublish });
+  const refusal = await needs.images.checkImage({
+    kind: 'template',
+    name,
+    ref: name,
+    by: request.mayPublish,
+  });
 
   if (refusal !== null) {
     return refusal; // before the guest is frozen; publishImage asks all of it again
@@ -50,12 +55,16 @@ const makeTemplate = async (request: TemplateRequest, signal: Stop): Promise<Ima
   });
 };
 
-const dropCopy = (files: FilesID) =>
-  needs.transact(async (trx) => {
+const dropCopy = async (files: FilesID) => {
+  // a refusal inside would roll the drop back
+  await needs.transact(async (trx) => {
     await needs.files.dropFiles(trx, needs.images.newHold, files);
 
-    return buildRefused('CANCELLED', 'no template was made');
+    return null;
   });
+
+  return buildRefused('CANCELLED', 'no template was made');
+};
 ```
 
 ```ts
@@ -63,7 +72,7 @@ export interface TemplateRequest {
   readonly source: ImpID;
   readonly by: Check; // "manage" on the source, with "isCopied"
   readonly name: string;
-  readonly mayPublish: ImageCheck; // access.checkImage(caller, 'manage')
+  readonly mayPublish: HostCheck; // access.checkHost(caller, 'manage')
   readonly startedBy: Owner;
 }
 
@@ -72,7 +81,7 @@ export interface TemplateNeeds {
   readonly files: Pick<Files, 'dropFiles'>;
   readonly transact: Core['transact'];
   readonly operations: Pick<Core['operations'], 'begin' | 'start' | 'list' | 'follow'>;
-  readonly access: Pick<Access, 'checkImage'>;
+  readonly access: Pick<Access, 'checkHost'>;
   readonly images: Pick<Images, 'checkImage' | 'newHold' | 'publishImage'>;
   readonly newID: () => string;
   readonly buildDigest: () => string; // "imp-" and a new ID
@@ -117,15 +126,15 @@ const createTemplate = (request: TemplateRequest) =>
 - The capture inside it is stored work of the core, as always.
 
 The feature declares that operation, and one procedure, `templates.create`. It has no table, hook,
-loop, part, flag or field. The procedure wants `manage` on the source, with `isCopied`, and answers
-`Changed<Image>`, with the image as `images.list` shows it. It goes on when the caller leaves, may
-be repeated, and is refused for a claimed source. Clients add an image with an `imp` field through
-`images.add` today. They call this one in its place, and the field goes.
+loop, part, flag or field. The procedure wants `manage` on the source, with `isCopied`, and `manage`
+on the host, and answers `Changed<Image>`, with the image as `images.list` shows it. It goes on when
+the caller leaves, may be repeated, and is refused for a claimed source. Clients add an image with
+an `imp` field through `images.add` today. They call this one in its place, and the field goes.
 
 | Refusal                                                          | When                                                   |
 | ---------------------------------------------------------------- | ------------------------------------------------------ |
 | `CONFLICT`                                                       | the name is an alias, a reserved name, or an image's   |
-| `FORBIDDEN`                                                      | the caller may not make an image of this name          |
+| `FORBIDDEN`                                                      | the caller doesn't manage the host                     |
 | `NOT_BACKED_UP`                                                  | the source is left out of backups                      |
 | `DISK_FULL`, `FREEZE_LOST`, `VM_ALIVE`, and those of host memory | as for any [capture](../core/files-and-checkpoints.md) |
 
@@ -141,7 +150,7 @@ be repeated, and is refused for a claimed source. Clients add an image with an `
   imp while it is there, and on the host after, or when there is no `sourceImp`. The
   [imps API](./imps-api.md) asks for it, in the check that runs in the create's commit.
 - An imp made from a template gets a new identity at its first boot. The imps API sets
-  `needsNewIdentity` for an image of this kind.
+  `needsNewIdentity` for every create.
 - A template carries no settings, grants, checkpoints or memory of its source.
 
 ## Stored source names
@@ -188,7 +197,7 @@ A caller that lost its answer finds the operation in `operations.list` for the s
 - [ ] "it refuses a name that an image has, before it freezes the guest"
 - [ ] "it says succeeded only once the image has its name"
 - [ ] "it leaves no files when impd is killed between the capture and the name"
-- [ ] "it leaves no files after a cancel"
+- [ ] "it leaves no files after a cancel", with the files read again after the refusal
 - [ ] "it gives an imp made from a template an identity of its own"
 - [ ] "it lets a caller limited to a project use a template of an imp in that project"
 - [ ] "it gives a stored template with an unknown source to host managers only"

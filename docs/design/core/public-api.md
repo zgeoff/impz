@@ -15,8 +15,9 @@ export const leasesContract = {
   leases: {
     acquire: procedure({
       access: { scope: 'exec', on: 'imp', fields: ['name'] },
-      refusals: ['RAM_BUDGET_EXCEEDED'],
-      answersWithin: { seconds: 25 },
+      refusals: [], // of its own; every call that names an imp adds the shared ones
+      may: ['start'], // adds the codes of a start
+      answersWithin: { seconds: 120 },
       whenCallerLeaves: 'goes on',
       canRepeat: true,
       onClaimedImp: 'refused',
@@ -55,10 +56,11 @@ const procedures = {
 
 The server hands each procedure a [`Call`](../contract/api/call.ts): the imp's ID, the caller's
 rights as a `Check`, a signal, and `answer`, which turns stored work into the answer below. A call
-on a grant also gets `byGrant`, and one that names no imp gets a check of the host. A call whose
-access is `none`, such as a login, has no caller, and gets an `OpenCall`: what the request says of
-itself, and a way to set a cookie. A feature whose answer has an imp takes it from `call.showImp`,
-which gives the view that `imps.get` gives this caller.
+on a grant also gets `byGrant`. One whose `access` names an image gets a check of that image, and
+one that names no imp gets a check of the host. A call whose access is `none`, such as a login, has
+no caller, and gets an `OpenCall`: what the request says of itself, and a way to set a cookie. A
+feature whose answer has an imp takes it from `call.showImp`, which gives the view that `imps.get`
+gives this caller. An answer may hold a `Date`: the client gets it as a `Date`.
 
 The API server does the rest for every procedure, in this order:
 
@@ -101,6 +103,8 @@ server reads it.
 | a feature or a service                | the same code, with its data                                                       |
 | a claim: whatever its owner gave      | the same code, such as `MOVING` with `retryAfterS`; the owner's folder declares it |
 | `NOT_FOUND`                           | the same                                                                           |
+| `UNAUTHORIZED`, `FORBIDDEN`           | the same, on every call but one whose access is `none`                             |
+| a login or a token that doesn't hold  | `UNAUTHORIZED`                                                                     |
 | `BUSY`                                | the same, and the caller may try again                                             |
 | `PARKED`                              | the same, with the operation's ID and the message "only remove works on this imp"  |
 | `CLAIM_ENDED`, `CLAIM_CHANGED`        | never: only a claim's owner gets them, and answers from its own record             |
@@ -109,6 +113,15 @@ server reads it.
 
 - Every call on an imp may answer `NOT_FOUND`, `BUSY`, `PARKED`, `SERVICE_UNAVAILABLE` and the codes
   of claims. The builder of the contract adds them.
+- A call that may start an imp declares `may: ['start']`, and also gets `RAM_BUDGET_EXCEEDED`,
+  `DISK_FULL`, `HOST_NEEDS_REBOOT`, `VM_ALIVE`, `START_FAILED` and `HOOK_SILENT`. One that may stop
+  an imp gets `VM_ALIVE`, `DISK_FULL`, `IN_USE` and `HOOK_SILENT`. Both get the codes that parts
+  list in `hookCodes` for that hook, such as `LEASED` for a stop.
+- `START_FAILED` means that the guest never came up, `HOOK_SILENT` that a feature gave no answer in
+  10 seconds, and `IN_USE` that an `ifUnused` stop found a use or came before `awakeUntilMs`.
+  `openGuest` without a wake answers `INVALID_STATE` when the imp doesn't run.
+- A call that gives an imp or a service a name may also answer `CONFLICT` and `NAME_RESERVED`, and
+  lists them itself.
 - A refusal that names other imps leaves out those that the caller may not see, and counts them.
 - An internal error gives the client an ID to find in the log, and no detail.
 - The view of an imp is the core's fields and those that each feature's folder declares, which are
@@ -168,7 +181,7 @@ The type is [`Changed`](../contract/api/changed.ts).
 ```ts
 await client.system.fits({ name: 'web', image: 'tools', memoryMib: 4096, project: 'shop' });
 // { fits: true, reasons: [], sleepsOthers: false, freeMemoryMib: 20480, freeDiskBytes: … }
-// { fits: false, reasons: [{ code: 'RAM_BUDGET_EXCEEDED', message: '…', freeMib: 1024 }] }
+// { fits: false, reasons: [{ code: 'RAM_BUDGET_EXCEEDED', message: '…', data: { freeMib: 1024 } }] }
 ```
 
 - `system.fits` takes the input of a create, but the retry key and the wait. It runs the rules that
@@ -255,8 +268,9 @@ for await (const event of client.events.stream({ after: position })) {
 
 ## Designer's calls and assumptions
 
-- The names `system.fits`, `allowedActions` and `imps.explain` are new and public. The owner reads
-  the whole list of public names once, before the release.
+- The names `system.fits`, `allowedActions`, `imps.explain`, `START_FAILED`, `HOOK_SILENT` and
+  `IN_USE` are new and public. They show what impd already knows, so they pass the target's rule
+  against new features. The owner reads the whole list of public names once, before the release.
 - `waitSeconds` saves the second request for work that mostly takes under a second. The CLI passes
   25, and then waits on the operation.
 - 25 seconds is chosen, below the server's idle limit of 30.

@@ -59,6 +59,11 @@ const openProgram = async (
 
   request.signal.addEventListener('abort', stream.close);
 
+  // the client or its credential went during the wake or the open
+  if (request.signal.aborted) {
+    stream.close();
+  }
+
   void stream.ended.finally(use.end);
 
   return stream;
@@ -269,6 +274,7 @@ const tables = needs.openTables<ProgramTables>({
 - [ ] "it opens a second program while the first one runs, and waits for nothing"
 - [ ] "it holds the imp from the set-up until the stream is open, and no longer"
 - [ ] "it refuses the set-up of an earlier boot"
+- [ ] "it closes a program whose client or credential went while it opened, and lets the use go"
 - [ ] "it lets the use go once, however the stream ends"
 - [ ] "it refuses an attach that needs the set-up when the row was never written", and writes none
 - [ ] "it starts nothing for an attach whose guest slept in between"

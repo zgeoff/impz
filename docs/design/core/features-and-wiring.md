@@ -11,7 +11,7 @@ another part.
 
 ```ts
 // impd/build-parts.ts, the only file that imports more than one part
-export const buildParts = ({ core, drivers, settings, nowMs, log }: PartNeeds) => {
+export const buildParts = ({ core, drivers, host, settings, nowMs, log }: PartNeeds) => {
   const { imps, transact, openTables } = core;
   const base = { imps, transact, openTables, nowMs, log };
 
@@ -28,6 +28,7 @@ export const buildParts = ({ core, drivers, settings, nowMs, log }: PartNeeds) =
     adapters: drivers.policy, // nftables on Linux
     settings: settings.policy,
     isGranted: grants.isGranted, // a service's function
+    canSee: access.canSee,
   });
 
   const broker = createCredentialBroker({
@@ -50,7 +51,13 @@ export const buildParts = ({ core, drivers, settings, nowMs, log }: PartNeeds) =
 
   programs.addSetUp({ refusal: 'BROKER_NOT_READY', prepare: broker.prepareGuest });
 
-  const commands = createCommands({ ...base, openProgram: programs.openProgram });
+  const commands = createCommands({
+    ...base,
+    ...drivers.commands,
+    access,
+    openProgram: programs.openProgram,
+    appendEvent: core.events.append,
+  });
   const leases = createLeases({ ...base, access, appendEvent: core.events.append });
 
   const images = createImages({
@@ -73,7 +80,7 @@ export const buildParts = ({ core, drivers, settings, nowMs, log }: PartNeeds) =
   });
 
   // …every other part, made in the same way
-  const named = [grants, access, policy, broker, programs, commands, leases, images, watchdog];
+  const named = [images, grants, access, policy, broker, programs, commands, leases, watchdog];
 
   // the last ones read what every part declares, the other two of them included
   const impsAPI = createImpsAPI({
@@ -81,6 +88,7 @@ export const buildParts = ({ core, drivers, settings, nowMs, log }: PartNeeds) =
     access,
     images,
     toNetworkValue: policy.toValue,
+
     operations: core.operations,
     readDiskUse: core.files.readDiskUse,
     settings: settings.imps,
@@ -106,15 +114,23 @@ export const buildParts = ({ core, drivers, settings, nowMs, log }: PartNeeds) =
 
 - A part is made after the parts whose functions it takes. A function that is used before it exists
   doesn't compile.
+- `host` is what [host identity](../services/host-identity.md) read. The parts that need an issuer
+  or a host ID get that one value.
+- The list needn't be in the order in which the parts are made. Images, grants and access stand
+  first, because [backups](../features/backups.md) puts their host parts back in that order.
 - The order of the list is the order of each start-up step, and of each hook but `beforeStop`, which
   asks all parts at the same time. [Start and stop](./start-and-stop.md) uses the reverse to close.
   Nothing else depends on it. The followers of [guest activity](../services/guest-activity.md) have
   an order of their own.
 - `commands` declares `openProgram` in its own types and never learns who gives it. In a test, pass
   a function.
-- A feature that is switched off stays in the list with its tables. It keeps its loops, its recovery
-  and the calls that end or remove what it has, so nothing is stranded. It opens no listener, and it
+- A feature that is switched off stays in the list with its tables. When it stores something, it
+  keeps its loops, its recovery and the calls that end or remove what it has, so nothing is
+  stranded. One that stores nothing, such as HTTPS, runs nothing. It opens no listener, and it
   refuses new work with `PRECONDITION_FAILED` and the setting that turns it on.
+- What must be opened with a wait, such as the library of
+  [sign-in](../features/sign-in.md#start-background-work-and-stop), the composition root opens first
+  and passes in.
 - The API server is no feature, so `showImp` is no link between two of them.
 - Services stand in the list as features do, since they may have hooks, a part of the imp's copy and
   loops too.
@@ -137,11 +153,11 @@ Three such links stay. A function that a _service_ gives or takes isn't one: a s
 feature, so a feature that follows [guest activity](../services/guest-activity.md) or adds a set-up
 to programs registers with it.
 
-| The link that stays                                                               | Why                                                                                       |
-| --------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
-| forks asks checkpoints for a checkpoint by its name (`findCheckpoint`)            | the name of a checkpoint is a rule of that feature, and forks needs no other              |
-| moves asks tailnet names to let a name go before the hand-over (`releaseName`)    | it must end before the other host hears "moved", and no hook of one host orders two hosts |
-| public exposure asks HTTPS to open listeners with a certificate (`openListeners`) | that is all of HTTPS's job; cut in two, both halves change together                       |
+| The link that stays                                                                        | Why                                                                                       |
+| ------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------- |
+| forks asks checkpoints for a checkpoint by its name (`findCheckpoint`)                     | the name of a checkpoint is a rule of that feature, and forks needs no other              |
+| moves asks tailnet names to let a name go before it answers the other host (`releaseName`) | it must end before the other host hears "moved", and no hook of one host orders two hosts |
+| public exposure asks HTTPS to open listeners with a certificate (`openListeners`)          | that is all of HTTPS's job; cut in two, both halves change together                       |
 
 ### When two parts need each other
 
@@ -177,7 +193,8 @@ const shares = await Promise.all(needs.parts.map((part) => part.impFields?.read(
 ```
 
 So neither side names the other, and a new part changes no list but the feature list. These parts
-read the list, and are made last:
+read the list, and are made last, in this order: telemetry, backups, the imps API, host upkeep, MCP
+and the API server. Each gets the parts that were made before it:
 
 | Reads the list                            | For                                                            |
 | ----------------------------------------- | -------------------------------------------------------------- |
@@ -244,17 +261,17 @@ feature.
 ## Tables
 
 ```ts
-const tables = needs.openTables<GrantTables>({
-  feature: 'grants',
-  own: { token_secrets: true }, // stays when an imp goes
-  perImp: { grants: 'right' }, // goes with the imp, copied by the part, and can be revoked at any time
-  secrets: { token_secrets: ['value'] }, // left out of a copy of the database
+const tables = needs.openTables<ParcelTables>({
+  feature: 'parcels', // an invented feature
+  own: { parcel_keys: true }, // stays when an imp goes
+  perImp: { parcel_rights: 'right' }, // goes with the imp, copied by the part, and can be revoked at any time
+  secrets: { parcel_keys: ['value'] }, // left out of a copy of the database
 });
 ```
 
 | Word         | Where    | Meaning                                                                                      |
 | ------------ | -------- | -------------------------------------------------------------------------------------------- |
-| `'part'`     | `perImp` | the feature's part copies the rows                                                           |
+| `'part'`     | `perImp` | the feature's part says what becomes of the rows in each copy                                |
 | `'stays'`    | `perImp` | no copy brings them                                                                          |
 | `'right'`    | `perImp` | as `'part'`, and `revokeFor` removes a row without the core's leave, also from a claimed imp |
 | `true`       | `own`    | the rows name no imp                                                                         |
@@ -343,16 +360,16 @@ const tables = needs.openTables<GrantTables>({
 
 ## What holds each boundary
 
-| Boundary                                             | Held by                                                                         | The test that plants the fault                           | It can't see                                       |
-| ---------------------------------------------------- | ------------------------------------------------------------------------------- | -------------------------------------------------------- | -------------------------------------------------- |
-| a feature imports no feature, driver or core insides | `zgeoff/import-zones`, one zone for each folder                                 | a file in `leases` that imports `moves`                  | a function joined in the list, which a test counts |
-| a service imports no service                         | the same, with an exception only by name                                        | a file in `images` that imports `access`                 | the same                                           |
-| only `build-parts.ts` joins parts                    | the same                                                                        | a second file that imports two parts                     | nothing known                                      |
-| a service has two users                              | a test that finds, for each service, two other parts that take a function of it | a service that one feature uses                          | a user that never calls it                         |
-| one owner for each table, and none without           | `core.start` throws                                                             | two parts that open one table; a table that nobody opens | nothing known                                      |
-| a migration keeps to its part's tables               | a test compares the schema before and after each one                            | a migration in `leases` that alters `imps`               | rows that it changes in another table              |
-| two migrations never share a number                  | the script that generates the list fails                                        | two files with one number                                | two open branches, until one has merged            |
-| a row about an imp goes with the imp                 | `core.start` reads the foreign keys                                             | a `perImp` table without one                             | an imp ID under another name                       |
+| Boundary                                             | Held by                                                                                                                                                                               | The test that plants the fault                           | It can't see                                       |
+| ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------- | -------------------------------------------------- |
+| a feature imports no feature, driver or core insides | `zgeoff/import-zones`, one zone for each folder                                                                                                                                       | a file in `leases` that imports `moves`                  | a function joined in the list, which a test counts |
+| a service imports no service                         | the same, with an exception only by name                                                                                                                                              | a file in `images` that imports `access`                 | the same                                           |
+| only `build-parts.ts` joins parts                    | the same                                                                                                                                                                              | a second file that imports two parts                     | nothing known                                      |
+| a service has two users                              | a test that finds, for each service, two other parts that take a function of it or give it one; the composition root's read of host identity counts for each part that gets its value | a service that one feature uses                          | a user that never calls it                         |
+| one owner for each table, and none without           | `core.start` throws                                                                                                                                                                   | two parts that open one table; a table that nobody opens | nothing known                                      |
+| a migration keeps to its part's tables               | a test compares the schema before and after each one                                                                                                                                  | a migration in `leases` that alters `imps`               | rows that it changes in another table              |
+| two migrations never share a number                  | the script that generates the list fails                                                                                                                                              | two files with one number                                | two open branches, until one has merged            |
+| a row about an imp goes with the imp                 | `core.start` reads the foreign keys                                                                                                                                                   | a `perImp` table without one                             | an imp ID under another name                       |
 
 ## Behaviour kept and changed
 
@@ -407,8 +424,8 @@ const tables = needs.openTables<GrantTables>({
 - [ ] A test of a feature compares only the fields it is about, so a planted new field on an imp
       fails no other feature's test.
 - [ ] "it refuses an import of another feature" fails when the zones are loosened.
-- [ ] "it hands every part its needs when it is made": no part is made with a value that is set
-      later.
+- [ ] "it hands every part its needs when it is made": a test calls each function in each part's
+      needs before `core.start`, and none throws because it isn't set yet.
 - [ ] "it undoes a migration that stops halfway" passes, and the next start runs that migration
       again.
 - [ ] "it catches up after a kill": a follower whose event was cut has the right state after the

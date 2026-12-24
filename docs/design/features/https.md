@@ -170,8 +170,9 @@ call, so a replaced file works at once. No error or log line shows it.
 
 ## What an agent reads
 
-The feature declares `readHostInfo`, with the answer below, and `listAddresses`: the URL of the imp
-and of each of its services, and nothing while no certificate is served.
+The feature declares `readHostInfo`, with the answer below, and `listAddresses`, of kind `https`:
+the URL of the imp and of each of its services, and nothing while no certificate is served. No other
+part gives an HTTPS URL on this domain.
 
 ```ts
 export interface HttpsInfo {

@@ -17,7 +17,10 @@ flowchart TB
   core --> drivers["drivers: VMs, disks, network, host"]
 ```
 
-The core knows imps and saved files, and names no feature.
+The core knows imps and saved files, and names no feature. It holds the mechanism of capture, saved
+files and restore. The calls that clients make for checkpoints and forks are features that use it.
+The words `new`, `fork`, `move` and `backup` in the core name the ways to copy an imp, each with a
+rule for every field, and no core file calls a feature or branches for one.
 
 - **An imp** changes its life only while one caller holds it. The hold is a turn: one caller at a
   time, for as long as one piece of work.
@@ -205,14 +208,16 @@ fail when one compiles.
 
 ## How each claim is tested
 
-| Claim of the target           | What runs                                                                                                                                                                                                                                                     |
-| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| The core knows no feature     | A move between two test daemons through the calls above. A daemon that starts with an empty feature list. A search of the core for feature names.                                                                                                             |
-| Changes survive a crash       | The restore's steps killed at each stored write and each driver call, once and twice, with a cancel at each point and with a boot that fails. Both hosts of a move, killed the same way. First on a model, then on the test daemon with both storage drivers. |
-| A feature stays in its folder | Three agents, each with one change to leases, and a list of the files that each touched.                                                                                                                                                                      |
-| The public API is enough      | The controller and plugin sketches, type-checked against the published client.                                                                                                                                                                                |
-| A wake stays fast             | The old build and the new one, wake about, on one host with real Firecracker.                                                                                                                                                                                 |
-| Each step ships alone         | An upgrade from the release before, with a running, a sleeping and a stopped imp that have checkpoints.                                                                                                                                                       |
+No claim has passed its whole test yet. The last column says what has been proven, and by what.
+
+| Claim of the target           | What runs                                                                                                                                                                                                                                                     | Proven so far                                                                                                                                                                                                                                                                                                                                                                     |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The core knows no feature     | A move between two test daemons through the calls above. A daemon that starts with an empty feature list. A search of the core for feature names.                                                                                                             | By the type check: the contract compiles, and its examples use an invented feature. The move is on paper.                                                                                                                                                                                                                                                                         |
+| Changes survive a crash       | The restore's steps killed at each stored write and each driver call, once and twice, with a cancel at each point and with a boot that fails. Both hosts of a move, killed the same way. First on a model, then on the test daemon with both storage drivers. | By a prototype of the restore in impd: 11,057 trials on the test daemon with stand-ins for both storage drivers, and none ended wrong. On real Firecracker with real XFS, 19 kills with SIGKILL ended right. ZFS ran as a stand-in only, and no run cut the power. The mark that proves a swap came later, and has run on a model only, as have the move, the sleep and the wake. |
+| A feature stays in its folder | Three agents, each with one change to leases, and a list of the files that each touched.                                                                                                                                                                      | Failed twice by the letter. In each of two rounds, three agents changed a prototype of leases. In the second, none changed production code outside the feature's two folders. One of the two is the second folder that the target doesn't allow yet, two agents edited one shared docs page, and one agent a test of the core. The owner decides how to go on.                    |
+| The public API is enough      | The controller and plugin sketches, type-checked against the published client.                                                                                                                                                                                | By the type check: both sketches compile against the contract on these pages. The published client doesn't have these calls yet.                                                                                                                                                                                                                                                  |
+| A wake stays fast             | The old build and the new one, wake about, on one host with real Firecracker.                                                                                                                                                                                 | Nothing: the host of the prototype was too noisy to compare two builds.                                                                                                                                                                                                                                                                                                           |
+| Each step ships alone         | An upgrade from the release before, with a running, a sleeping and a stopped imp that have checkpoints.                                                                                                                                                       | Nothing yet.                                                                                                                                                                                                                                                                                                                                                                      |
 
 ## Designer's calls and assumptions
 
@@ -294,3 +299,10 @@ how today's code becomes this design, and `plan` for the order of the work.
 
 Two sketches test the public API from beyond impd: a [controller](./outside/controller.md) and a
 [plugin](./outside/plugin.md).
+
+The pages in [`macos/`](./macos/README.md) and [`spikes/`](./spikes/) design impd for a Mac. The
+redesign leaves room for them, and its plan doesn't build them. [`vm-runtime`](./vm-runtime.md) is
+an older page that goes once its last part is behind the drivers.
+
+On every page, "kept", "as now" and "today" mean impd as it is on `main`. The pages in
+[`docs/architecture/`](../architecture/overview.md) describe that.

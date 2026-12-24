@@ -97,10 +97,13 @@ boot.
 ## Starting a guest
 
 `beforeStart` answers at once when the applied table has this imp's lease with its stored policy.
-Otherwise it applies the table first. It refuses when the policy isn't `open` and the table can't be
-applied. For `public`, it also refuses while the host's own routes can't be read.
+Otherwise it applies the table first. It refuses with `POLICY_NOT_IN_FORCE` when the policy isn't
+`open` and the table can't be applied, and `hookCodes` has that code for a start. For `public`, it
+also refuses while the host's own routes can't be read.
 
 - An `open` imp starts without a firewall, and host info says that the firewall is off and why.
+  `listWarnings` gives `FIREWALL_OFF` for it.
+- `checkFit` answers for a new imp as `beforeStart` would, and refuses a network that isn't there.
 - `imps.findLease` has the guest's addresses when `beforeStart` runs, so they are in the table
   before its device comes up.
 - A sleeping or a stopped imp keeps its lease, and the table keeps it too. `afterSlotFreed` comes
@@ -122,6 +125,8 @@ guest's `db` and `db.lab.internal` both give the peer's address, for 5 s.
   between them.
 - A join answers with a warning when a stricter imp gets a peer that could relay for it. It names
   the peers for which `canSee` says yes, and counts the others.
+- `networks.list`, `join` and `leave` answer with the members that the caller may see, and count the
+  others. `networks.warnings` gives the warnings of a join again, for one imp.
 - Traffic between peers doesn't wake a peer.
 
 ## Guest DNS
@@ -229,6 +234,8 @@ a later copy lacks. A new imp that names a missing network is refused, and doesn
 - [ ] "it applies a table that failed at the start on the next pass of the timer"
 - [ ] "it ends no connection for a policy that was put back"
 - [ ] "it says POLICY_NOT_IN_FORCE when neither table can be applied"
+- [ ] "it names only the members that the caller may see", for a list, a join, a leave and the
+      warnings
 - [ ] "it takes every member off a removed network"
 - [ ] "it changes a policy while the imp boots"
 - [ ] "it starts an imp from the table in force, without writing it again"

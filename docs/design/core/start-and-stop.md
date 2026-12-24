@@ -32,19 +32,19 @@ const core = createCore({ database, drivers, clock, settings: settings.core, res
 await core.start(buildParts({ core, drivers, host, settings, nowMs: clock.now, log }));
 ```
 
-| Step              | What happens                                                                                                                                                               | Why here                                                            |
-| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
-| 1. build          | signals, settings, checks of the host's kernel, the export of telemetry, the data folder, the database and its migrations, then every part                                 | a host that can't run imps is refused before anything changes       |
-| 2. check the list | names, owners of tables, foreign keys                                                                                                                                      | a wrong list changes nothing on the host                            |
-| 3. disks          | the core reads the open work, and then calls `DiskDriver.start` with it and the live imps and files                                                                        | a VM that is taken over needs its disk; a stage of open work stays  |
-| 4. `beforeImps`   | the firewall, the resolver for guests                                                                                                                                      | a hook of a cut wake may need them                                  |
-| 5. networks       | `NetworkDriver.restoreAll`, then the memory of running guests is charged                                                                                                   | a cut wake needs its network, and must see the memory that is taken |
-| 6. cut work       | the core takes the turn of each imp with open work; starts, sleeps, stops and captures run until they end or are parked, all at once, and so does a boot inside other work | nobody gets between a kill and its recovery                         |
-| 7. match          | each other row is compared with `VmDriver.listVMs`; a VM that no row and no open work names is stopped; each row gets the size of its disk                                 | after step 6, a VM that is left belongs to its row or to nobody     |
-| 8. long work      | cut creates, restores, growths and removals go on in the background, still in their turns                                                                                  | they can take minutes                                               |
-| 9. claims         | `recover` for each claim whose imp has no open work, in the order of the list                                                                                              | the imp is settled, and nobody else can touch it                    |
-| 10. `afterImps`   | each part's full pass; then the parts' own stored work goes on                                                                                                             | a part reads imps that are true                                     |
-| 11. `open`        | listeners, one part after another, the API among them; then the loops                                                                                                      | a caller arrives only after all that                                |
+| Step              | What happens                                                                                                                                                                         | Why here                                                            |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------- |
+| 1. build          | signals, settings, checks of the host's kernel, the export of telemetry, the data folder, the database and its migrations, then every part                                           | a host that can't run imps is refused before anything changes       |
+| 2. check the list | names, owners of tables, foreign keys                                                                                                                                                | a wrong list changes nothing on the host                            |
+| 3. disks          | the core reads the open work, and then calls `DiskDriver.start` with it and the live imps and files                                                                                  | a VM that is taken over needs its disk; a stage of open work stays  |
+| 4. `beforeImps`   | the firewall, the resolver for guests                                                                                                                                                | a hook of a cut wake may need them                                  |
+| 5. networks       | `NetworkDriver.restoreAll`, then the memory of running guests is charged                                                                                                             | a cut wake needs its network, and must see the memory that is taken |
+| 6. cut work       | the core takes the turn of each imp with open work; starts, sleeps, stops, restarts and captures run until they end or are parked, all at once, and so does a boot inside other work | nobody gets between a kill and its recovery                         |
+| 7. match          | each other row is compared with `VmDriver.listVMs`; a VM that no row and no open work names is stopped; each row gets the size of its disk                                           | after step 6, a VM that is left belongs to its row or to nobody     |
+| 8. long work      | cut creates, restores, growths and removals go on in the background, still in their turns                                                                                            | they can take minutes                                               |
+| 9. claims         | `recover` for each claim whose imp has no open work, in the order of the list                                                                                                        | the imp is settled, and nobody else can touch it                    |
+| 10. `afterImps`   | each part's full pass; then the parts' own stored work goes on                                                                                                                       | a part reads imps that are true                                     |
+| 11. `open`        | listeners, one part after another, the API among them; then the loops                                                                                                                | a caller arrives only after all that                                |
 
 **Taking over a VM** changes no row when the VM lives, even if its guest doesn't answer yet. Its
 limits are set again, since they lived in the old process. A guest that a cut sleep left paused goes
@@ -53,10 +53,11 @@ with the cause, and with a [fault of the host's kernel](./life.md#the-kinds-of-w
 one. A VM that won't stop puts its imp in `error` with its VM named, so nothing boots beside it.
 
 **The size of each disk** is read from the disk driver, for each imp without open work. When it
-isn't the size on the row, the start writes the real one and logs both. They differ after a copy of
-the database is put back, since the disk may have grown or been restored after the copy was made. A
-disk that is missing puts its imp in `error`. A copy of the database also lists saved files as they
-were. [The way back](../route.md) says what that costs.
+isn't the size on the row, the start writes the real one, as the fact
+[`disk-measured`](./the-imp.md#the-status-of-an-imp), and logs both. They differ after a copy of the
+database is put back, since the disk may have grown or been restored after the copy was made. A disk
+that is missing puts its imp in `error`. A copy of the database also lists saved files as they were.
+[The way back](../route.md) says what that costs.
 
 ### Limits on a start
 
@@ -107,7 +108,8 @@ part its own section and no more.
 - A set that is wrong is refused before step 1 changes anything. The refusal lists each problem, and
   never shows the value of a secret.
 - An empty value counts as unset.
-- A feature that is switched off keeps its loops and its recovery, and refuses only new work.
+- A feature that is switched off [ends what it holds](./features-and-wiring.md#the-list), and
+  refuses new work.
 - A setting is read once. A file that a setting names may be read again.
 - `impd --network-env` parses the guest network's section alone, since it runs before the rest is
   known.
@@ -132,8 +134,9 @@ await core.stop({ sleepImps: false }); // SIGHUP: the VMs run on, and the next i
 
 - The whole stop has 100 s. The container allows 120 s and the service 150 s.
 - A step that fails or runs out of time is logged by name, and the next one runs.
-- A stop is no cancel. Work that ends because of `stopping` is neither failed nor undone, so the
-  runner drops whatever a step answers after the signal.
+- A stop is no cancel. Work that ends because of `stopping` is neither failed, undone nor parked, so
+  the runner drops whatever a step answers after the signal. A caller that waits for that work gets
+  `SERVICE_UNAVAILABLE`.
 - A sleep of step 3 asks `beforeStop` with `how: 'shutdown'`. A refusal doesn't count, a lease
   included. So a part's hooks must work after its close: that is where the last output of a session
   is saved.
@@ -205,8 +208,10 @@ the sleep of one imp: its guest runs on until the container goes, and it boots c
 - 40 s for one close is inherited: a token exchange may take 30 s, and its new token must be stored.
   The 50 s for all of them is chosen, and leaves the sleeps at least 25 s.
 - The 30 s for `recover` is chosen. When a test on a host with many claims needs longer, raise it.
-- A part that fails to open ends the start. [SSH](../features/ssh.md#what-it-keeps) is the
-  exception: impd runs on without it and gives a warning, since every other way in still works.
+- A part that fails to open ends the start, unless its page says that it tries again.
+  [SSH](../features/ssh.md#what-it-keeps), [HTTPS](../features/https.md) and the ports of the
+  [wake proxy](../services/wake-proxy.md) do: impd runs on without them and gives a warning, since
+  other ways in still work.
 
 ## Accepted risks
 
@@ -227,7 +232,8 @@ the sleep of one imp: its guest runs on until the container goes, and it boots c
       growth and from before a restore.
 - [ ] "it opens while a restore goes on": the API answers, and a call on that imp waits.
 - [ ] "it opens although a claim's recovery hangs" passes after 30 seconds of the test's clock.
-- [ ] "it stops in order during a start" passes for a signal at each step.
+- [ ] "it stops in order during a start" passes for a signal at each step, and work that the stop
+      cuts goes on at the next start and is never parked.
 - [ ] "it closes consoles before imps sleep" passes.
 - [ ] "it keeps the database open for a late sleep" passes.
 - [ ] On real Firecracker: a guest's process has the same start time after a restart in place.

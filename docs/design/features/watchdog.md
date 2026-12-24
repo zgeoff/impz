@@ -184,15 +184,15 @@ The warning in the log names the imp by ID, the seconds of silence and the actio
 
 ## What can arrive in the middle
 
-| Event                               | Outcome                                                                                     |
-| ----------------------------------- | ------------------------------------------------------------------------------------------- |
-| impd is killed during the restart   | the core finishes the stop. The boot that was cut ends in `error` or is run by the next use |
-| impd restarts                       | silences and the count of restarts begin again, so three more may follow                    |
-| the guest answers during the check  | nothing is restarted, and the log says "the agent answers again" if it was reported         |
-| somebody takes the imp              | `BUSY`, and the silence counts from 0                                                       |
-| the memory for the start is refused | the imp is stopped, and the log has the refusal. The next use starts it                     |
-| the disk is full                    | no memory is kept, and the restart goes on                                                  |
-| a removal                           | it waits for the turn, and the kept files go after it                                       |
+| Event                               | Outcome                                                                                                                            |
+| ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| impd is killed during the restart   | the core goes on with the restart, as [life](../core/life.md#the-kinds-of-work) says: it finishes the stop and boots the imp again |
+| impd restarts                       | silences and the count of restarts begin again, so three more may follow                                                           |
+| the guest answers during the check  | nothing is restarted, and the log says "the agent answers again" if it was reported                                                |
+| somebody takes the imp              | `BUSY`, and the silence counts from 0                                                                                              |
+| the memory for the start is refused | the imp is stopped, and the log has the refusal. The next use starts it                                                            |
+| the disk is full                    | no memory is kept, and the restart goes on                                                                                         |
+| a removal                           | it waits for the turn, and the kept files go after it                                                                              |
 
 ## Today's behaviour
 

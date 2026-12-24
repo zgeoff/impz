@@ -1,11 +1,19 @@
-import type { GuestAddress } from './imps';
 import type { ImpID, Json, SlotLease } from './types';
 
-export interface NetworkDriver {
-  readonly restoreAll: () => Promise<void>;
+// a row of "slot_leases", which the core alone writes
+export interface SavedLease {
+  readonly lease: SlotLease;
 
-  // the lease that this imp has, or a new one, shut and with no device yet
-  readonly recordLease: (id: ImpID, slot: number) => Promise<SlotLease>;
+  // leaving: the device is gone or going, and a part has still to let the slot go
+  readonly state: 'open' | 'shut' | 'leaving';
+}
+
+export interface NetworkDriver {
+  // what the host had before impd stopped, from the rows that the core kept
+  readonly restoreAll: (leases: readonly SavedLease[]) => Promise<void>;
+
+  // the addresses that a slot has on this host; pure, and stores nothing
+  readonly buildLease: (leaseID: string, id: ImpID, slot: number) => SlotLease;
 
   // The device. "guestLink" comes from the notes of saved memory, whose guest already has its end.
   readonly setUp: (
@@ -16,7 +24,4 @@ export interface NetworkDriver {
   readonly openLease: (lease: SlotLease) => Promise<void>;
   readonly shutLease: (lease: SlotLease) => Promise<void>;
   readonly removeDevice: (lease: SlotLease) => Promise<void>;
-
-  // by address only while it is open
-  readonly findLease: (of: ImpID | GuestAddress) => SlotLease | null;
 }

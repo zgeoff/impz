@@ -41,8 +41,12 @@ export type AnswerLimit = WithinSeconds | WithinHours;
 export interface ProcedureRules {
   readonly access: ProcedureAccess;
 
-  // the codes of its own; every call on an imp adds the shared ones
+  // the codes of its own; the generator adds the shared ones
   readonly refusals: readonly string[];
+
+  // It may start or stop an imp. The generator adds the core's codes for that, and those that parts
+  // declare for their hook.
+  readonly may?: readonly ('start' | 'stop')[];
   readonly answersWithin: AnswerLimit;
   readonly whenCallerLeaves: 'goes on' | 'ends';
 

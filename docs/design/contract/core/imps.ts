@@ -3,7 +3,7 @@ import type { Claim, ClaimToken } from './claim';
 import type { CopyPath, Given } from './field-rules';
 import type { MemoryNotes } from './files';
 import type { Held, OpenGuest } from './held';
-import type { Definition, Imp, ImpChange, Owner, UseKind, WritableImp } from './imp';
+import type { Definition, Imp, ImpChange, Owner, WritableImp } from './imp';
 import type { ImpCopy } from './imp-copy';
 import type { Left, PartValue } from './part';
 import type { Refused } from './refused';
@@ -121,7 +121,12 @@ export interface ImpName {
 // "wake" starts the imp if it has to. "wait" waits for a change under way, and is refused when the
 // imp doesn't run after it. "now" is refused when the imp isn't running and free this moment.
 export interface UseRequest {
-  readonly countAs: UseKind | null;
+  // the opener's own name for the use, for whoever shows them; null counts nothing
+  readonly countAs: string | null;
+
+  // somebody sent a request from outside: also writes lastRequestAtMs, when it opens and when it ends
+  readonly isRequest?: true;
+
   readonly mode: 'wake' | 'wait' | 'now';
 }
 
@@ -169,7 +174,7 @@ export interface Imps {
   readonly tryWithImp: <T>(ask: Ask, work: WithHeld<T>) => Promise<T | Refused>;
 
   // Counts the use before it waits for anything. A counted use writes lastActiveAtMs when it opens
-  // and when it ends, and a proxy use lastRequestAtMs too.
+  // and when it ends.
   readonly openGuest: (ask: Ask, how: UseRequest) => Promise<OpenGuest | Refused>;
 
   // From memory, at once. By address it is null unless the lease is open, and an address changes

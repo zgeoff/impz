@@ -50,7 +50,8 @@ one is `start` or `attach`:
   names the run and the offset, which become `resumeFrom`.
 - `wake: false` on an `attach` becomes `wakes: false`. Everything else wakes the imp.
 - The name of the imp is turned into an ID once, before the audit row and the open. A name that no
-  imp has answers `NOT_FOUND` to a caller who could reach it, and `FORBIDDEN` to anyone else.
+  imp has answers `NOT_FOUND` to every caller, in the words for an imp that the caller can't see. So
+  the answer never tells a stranger which imps exist.
 
 ```ts
 interface OpenHow {
@@ -164,6 +165,7 @@ forgotten, so the next command repeats it.
 
 ## Done when
 
+- [ ] "it answers a missing imp and one out of sight alike"
 - [ ] "it cuts off a client that sends past the window of a copy"
 - [ ] "it closes the sockets of a credential that goes, with 1008"
 - [ ] "it opens nothing with a ticket that was used, and nothing as root with any ticket"

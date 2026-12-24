@@ -2,7 +2,7 @@ import type { Claim, ClaimAnswer, ClaimToken } from '../claim';
 import type { State } from '../imp';
 import { buildRefused } from '../refused';
 import type { Refused } from '../refused';
-import type { FilesID } from '../types';
+import type { FilesID, HostFacts } from '../types';
 
 // The columns that say what an imp is doing. One private writer sets them, from decideImpChange.
 export interface ImpStatus {
@@ -37,6 +37,11 @@ interface Running {
 
   // whether the guest's file system fills the disk now
   readonly isDiskFitted: boolean;
+
+  // booted: a cold boot, which the writer adds to "coldBoots". woke: from saved memory.
+  readonly how: 'booted' | 'woke';
+  readonly bootID: string;
+  readonly madeWith: HostFacts;
 }
 
 // the guest may write to its disk from now on, so this memory never wakes again
@@ -78,6 +83,18 @@ interface DiskGrown {
   readonly diskBytes: number;
 }
 
+// the disk isn't the size on the row, as after an older copy of the database is put back
+interface DiskMeasured {
+  readonly kind: 'disk-measured';
+  readonly diskBytes: number;
+}
+
+// the file system of a running guest fills its disk now
+interface DiskFitted {
+  readonly kind: 'disk-fitted';
+  readonly vmID: string;
+}
+
 // the VM is known to be gone, or it stays named because it won't die
 interface Failed {
   readonly kind: 'failed';
@@ -108,6 +125,8 @@ export type ImpFact =
   | DiskMade
   | DiskSwapped
   | DiskGrown
+  | DiskMeasured
+  | DiskFitted
   | Failed
   | Claimed
   | Removed;
@@ -158,6 +177,13 @@ const FACT_RULES: FactRules = {
     fact.diskBytes >= imp.diskBytes
       ? write(imp, { diskBytes: fact.diskBytes, needsDiskGrow: true })
       : buildRefused('DISK_SMALLER', 'a disk only grows'),
+  'disk-measured': (imp, fact) =>
+    write(imp, {
+      diskBytes: fact.diskBytes,
+      needsDiskGrow: imp.needsDiskGrow || fact.diskBytes > imp.diskBytes,
+    }),
+  'disk-fitted': (imp, fact) =>
+    imp.vmID === fact.vmID ? write(imp, { needsDiskGrow: false }) : refuseOtherVm(),
   claim: decideClaim,
   removed: (imp) =>
     imp.vmID === null

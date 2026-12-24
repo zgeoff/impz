@@ -262,8 +262,9 @@ cookie on the answer.
 
 ## Start, background work and stop
 
-- `build-parts` opens the library and reads the two service files before it makes any part, so a bad
-  file or address ends the start before any imp is touched.
+- The [composition root](../core/start-and-stop.md#start) opens the library and reads the two
+  service files after impd's migrations and before `buildParts`, and passes them in. So a bad file
+  or address ends the start before any imp is touched.
 - `beforeImps` reads the ended sessions into memory. The ways in are added while the feature is
   made.
 - One loop runs each hour, also with no public address. It calls `removeExpired`, removes ended

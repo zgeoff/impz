@@ -14,6 +14,10 @@ export interface Beginner {
 
   // the core calls it after the commit that stored an operation, wherever that happens
   readonly noteStored: (operationID: string) => void;
+
+  // For work on another imp, such as the sleep of one that makes room: "begin" doesn't hear of it,
+  // and nobody asked for it.
+  readonly runApart: <T>(work: () => T) => T;
 }
 
 interface Listening {
@@ -48,5 +52,6 @@ export function createBeginner(turns: Pick<Turns, 'requireOutside'>): Beginner {
     begin,
     noteStored: (operationID) => listening.getStore()?.note(operationID),
     readStarter: () => listening.getStore()?.startedBy ?? null,
+    runApart: (work) => listening.exit(work),
   };
 }

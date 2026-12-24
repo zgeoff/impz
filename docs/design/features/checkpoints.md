@@ -93,6 +93,7 @@ export interface CheckpointNeeds {
   readonly openHolds: Core['openHolds'];
   readonly events: Pick<Core['events'], 'append'>;
   readonly operations: Pick<Core['operations'], 'begin'>;
+  readonly access: Pick<Access, 'checkHost'>; // for an unpin
   readonly limits: { readonly count: number; readonly bytes: number }; // 0 turns one off
 }
 ```
@@ -154,7 +155,7 @@ The input names the imp by `name`, and the checkpoint by its ID or its label.
 | Procedure                  | Access               | Answers                                  | Refuses with                                                                                                     |
 | -------------------------- | -------------------- | ---------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
 | `checkpoints.create`       | `manage` on the imp  | `Changed<Checkpoint>`                    | `BAD_REQUEST`, `CHECKPOINT_BUDGET_EXCEEDED`, `CONFLICT`, `DISK_FULL`, `FREEZE_LOST`, `VM_ALIVE`, those of a wake |
-| `checkpoints.restore`      | `manage` on the imp  | `Changed` of the whole imp               | `VM_ALIVE`, `DISK_FULL`, `FILES_MISSING`                                                                         |
+| `checkpoints.restore`      | `manage` on the imp  | `Changed` of the whole imp               | `VM_ALIVE`, `DISK_FULL`, `FILES_MISSING`, and those of a stop                                                    |
 | `checkpoints.remove`       | `manage` on the imp  | `Changed`, done, with no operation       | none                                                                                                             |
 | `checkpoints.list`         | `read` on the imp    | each `Checkpoint`                        | none                                                                                                             |
 | `checkpoints.listDetails`  | `read` on the imp    | the same, with `pinned` and `digest`     | none                                                                                                             |
@@ -168,8 +169,8 @@ The input names the imp by `name`, and the checkpoint by its ID or its label.
   refuses with.
 - `CHECKPOINT_BUDGET_EXCEEDED` says which limit is full, how much is used, the setting that changes
   it, and the oldest checkpoint to remove. Its data is `{ budget: 'count' | 'bytes', used, limit }`.
-- `CONFLICT` is for a label that is taken, and carries the ID that has it. A caller that lost its
-  answer and asks again so finds the checkpoint it made.
+- `CONFLICT` is for a label that is taken, and carries the ID that has it as `checkpointID`. A
+  caller that lost its answer and asks again so finds the checkpoint it made.
 - `create` and `restore` go on when the caller leaves. `create` may not be repeated without a label.
 - Each call on the imp but the two lists is refused while the imp is claimed.
 
@@ -246,7 +247,8 @@ missing, for the warning.
 - A label is unique for its imp. One that starts with `cp-`, or has the form of a files ID, is
   refused with `BAD_REQUEST`.
 - A checkpoint holds the disk alone: no memory, settings or grants.
-- A caller drops only its own pin. One that manages the host drops every pin of the checkpoint.
+- A caller drops only its own pin. One that manages the host, by `access.checkHost`, drops every pin
+  of the checkpoint.
 - A moved or restored imp has its checkpoints, and no pins.
 
 ## When something arrives in the middle

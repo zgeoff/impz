@@ -1,3 +1,4 @@
+import type { ApiPart } from '../api/api-part';
 import type { Check, HostCheck } from '../core/ask';
 import type { Core } from '../core/core';
 import type { Feature } from '../core/feature';
@@ -6,57 +7,16 @@ import type { Imp, ImpChange, Owner } from '../core/imp';
 import type { ImpName, Imps } from '../core/imps';
 import type { Refused } from '../core/refused';
 import type { OpenTables } from '../core/tables';
-import type { ImpID, Json, Stop, Trx } from '../core/types';
-import type { ImageCheck, SecretRef } from './types';
-
-export type PrincipalKind =
-  | 'token'
-  | 'dashboard'
-  | 'ssh'
-  | 'tailnet'
-  | 'oauth'
-  | 'service'
-  | 'host'
-  | 'imp';
-
-export type Scope = 'read' | 'exec' | 'manage';
-
-// one right: a scope over the imps that its patterns match, or over the host
-export interface AccessGrant {
-  readonly scope: Scope;
-  readonly on: 'imps' | 'host';
-  readonly names: readonly string[];
-  readonly projects: readonly string[] | null;
-  readonly labels: Readonly<Record<string, string>>;
-}
-
-export interface Principal {
-  // an issuer and a subject; a name is only for messages
-  readonly id: Owner;
-  readonly kind: PrincipalKind;
-  readonly display: string;
-  readonly grants: readonly AccessGrant[];
-
-  // secrets that it may give to imps
-  readonly grantable: readonly SecretRef[];
-  readonly imagePrefix: string | null;
-  readonly credentialID: string;
-
-  // false for one that has no stable ID, such as the root token
-  readonly canOwn: boolean;
-
-  // each ID whose removal ends this caller
-  readonly endedBy: readonly string[];
-  readonly expiresAtMs: number | null;
-}
-
-export interface Caller {
-  readonly principal: Principal;
-
-  // Aborts when a credential in "endedBy" is removed or loses a right, also for a call that was
-  // still opening.
-  readonly ended: Stop;
-}
+import type { ImpID, Json, Log, Trx } from '../core/types';
+import type {
+  AccessGrant,
+  Caller,
+  ImageCheck,
+  Principal,
+  PrincipalKind,
+  Scope,
+  SecretRef,
+} from './types';
 
 // what a way in may read of a request; the API server fills it, and a client can set none of it
 export interface RequestFacts {
@@ -116,9 +76,9 @@ export interface ApiCall {
   readonly refusedWith: string | null;
 }
 
-export type ImpPlace = Pick<Imp, 'name' | 'project' | 'labels'>;
+export type ImpPlace = Pick<Imp, 'name' | 'project' | 'labels' | 'owner'>;
 
-export interface Access extends Feature {
+export interface Access extends Feature, ApiPart {
   readonly findCaller: (request: RequestFacts) => Promise<Caller | Refused>;
   readonly findKeyCaller: (publicKey: string) => Promise<Caller | Refused>;
 
@@ -133,12 +93,16 @@ export interface Access extends Feature {
   readonly checkGrant: (caller: Caller, secret: SecretRef) => Check;
   readonly checkHost: (caller: Caller, scope: 'read' | 'manage') => HostCheck;
 
+  // for a call that touches no imp: the scope on anything is enough
+  readonly checkAny: (caller: Caller, scope: Scope) => HostCheck;
+
   // Which secrets a copy that this caller makes may bring: every one for a caller with full rights,
   // and none for any other that may copy.
   readonly readGrantable: (trx: Trx, caller: Caller) => Promise<(secret: SecretRef) => boolean>;
 
-  // the same decision for an image, by the prefix that a token may write
-  readonly checkImage: (caller: Caller, scope: 'read' | 'manage') => ImageCheck;
+  // The same decision for an image that is added or pinned, on the name and the ref that were asked
+  // for and on the image that has the name now.
+  readonly checkImage: (caller: Caller) => ImageCheck;
 
   // for lists, events and errors that name other imps
   readonly canSee: (caller: Caller, imp: Imp) => boolean;
@@ -189,6 +153,7 @@ export interface AccessNeeds {
   readonly nowMs: () => number;
   readonly adapters: AccessAdapters;
   readonly settings: AccessSettings;
+  readonly log: Log;
 
   // three functions of secrets and grants, joined in the feature list
   readonly readSecretRef: (trx: Trx, name: string) => Promise<SecretRef | null>;

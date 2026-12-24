@@ -20,7 +20,10 @@ await client.system.gc({ dryRun: true, waitSeconds: 25 });
 // features/host-upkeep
 export interface HostUpkeepNeeds {
   readonly imps: Pick<Imps, 'listImps' | 'readHostMemory' | 'readHostFacts'>;
-  readonly files: Pick<Files, 'sweep' | 'readDiskUse' | 'withRoom'>;
+  readonly files: Pick<Files, 'sweep' | 'readDiskUse' | 'withRoom' | 'listFiles'>;
+  readonly access: Pick<Access, 'checkHost'>; // who may read which warning is about what
+  readonly defaults: ImpDefaults; // the same section that the imps API gets
+  readonly isStarted: Core['isStarted'];
   readonly transact: Core['transact'];
   readonly operations: Pick<Core['operations'], 'begin' | 'start' | 'list' | 'follow'>;
   readonly copyDatabase: Core['copyDatabase'];
@@ -71,8 +74,9 @@ Each part declares its share of these answers on itself:
 | `system.copyDatabase` | `manage` on the host       | `DatabaseCopy`                                                 | `BAD_REQUEST`, `CONFLICT`, `DISK_FULL` |
 
 A clean-up and a copy go on when the caller leaves, and declare `answersWithin: { hours: 1 }`. The
-feature has one route, one stored operation, two loops and `beforeImps`. It has no table, hook, part
-or field. The operation of a clean-up keeps its result for as long as impd keeps ended operations.
+feature has one route, one stored operation, two loops, `beforeImps` and `afterImps`. It has no
+table, hook, part or field. The operation of a clean-up keeps its result for as long as impd keeps
+ended operations.
 
 ## Reading the host
 
@@ -118,17 +122,19 @@ const readFit = async (ask: FitAsk): Promise<Fit> => {
 };
 ```
 
-- The procedure fills `FitAsk` from its input with the function that a create uses, which the
-  [imps API](./imps-api.md) keeps as pure code in its folder of the API contract. So both have the
-  same defaults.
+- The procedure fills `FitAsk` from its input with `pickSettings`, the function that a create uses.
+  The [imps API](./imps-api.md) keeps it as pure code in its folder of the API contract, so both
+  have the same defaults. No image is looked up for it.
 - A new disk is a clone, so it needs no room of its own at first. It is refused only when the
-  reserve is already in use, as a create is. A network rule, a taken name or a missing image comes
-  from the `checkFit` of the part that knows it.
+  reserve is already in use, as a create is. The `checkFit` of
+  [network policy](../services/network-policy.md) answers for a network rule, that of the imps API
+  for a taken name, and that of [images](../services/images.md) for a missing image.
 
 ## Health and warnings
 
-`/health` answers from memory, so a monitor may ask each second. `ready` is true once `core.start`
-has returned and no part's `isReady` says false. A host with warnings is still `ready`.
+`/health` answers from memory, so a monitor may ask each second. `ready` is true once `isStarted()`
+says that `core.start` has returned and no part's `isReady` says false. A host with warnings is
+still `ready`.
 
 A warning is a fault that stays until somebody acts. Each has a code that never changes, so an agent
 can choose what to do without reading the log. Its message names no imp, file or operation. Those

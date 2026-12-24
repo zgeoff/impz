@@ -14,7 +14,7 @@ export interface Claim {
   // what everyone else is told
   readonly refusal: Refused;
 
-  // run: the owner may do anything with it. keep: it may copy the imp, change it and end the claim,
+  // run: the owner may do anything with it. keep: it may copy the imp, change it, stop it and end the claim,
   // and nobody may start it. remove: all that is left is to remove it, and nothing ends this claim.
   // "remove" is refused while the imp has a VM.
   readonly ownerMay: 'run' | 'keep' | 'remove';

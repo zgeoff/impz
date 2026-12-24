@@ -1,8 +1,9 @@
 import type { Swept } from '../core/files';
 import type { Imp } from '../core/imp';
 import type { Refused } from '../core/refused';
-import type { ImpID, Json } from '../core/types';
-import type { Caller, RequestFacts } from '../services/access';
+import type { ImpID, Json, Wire } from '../core/types';
+import type { RequestFacts } from '../services/access';
+import type { Caller } from '../services/types';
 import type { CheckFit } from './fit';
 import type { AnswerLimit } from './procedure-rules';
 
@@ -13,6 +14,9 @@ interface AnyRoute {
   // which of the server's two listeners answers it
   readonly on: readonly RequestFacts['listener'][];
   readonly answersWithin: AnswerLimit;
+
+  // a page of the dashboard calls it, so its session counts; left out means no
+  readonly takesCookies?: true;
 }
 
 // plain HTTP, for what no procedure can be: a redirect, a file, somebody else's protocol
@@ -47,11 +51,11 @@ export interface ImpFields {
   readonly read: (
     imps: readonly Imp[],
     caller: Caller,
-  ) => Promise<ReadonlyMap<ImpID, Readonly<Record<string, Json>>>>;
+  ) => Promise<ReadonlyMap<ImpID, Readonly<Record<string, Wire>>>>;
 }
 
 export interface ImpAddress {
-  readonly kind: string;
+  readonly kind: 'local' | 'https' | 'public' | 'tailnet' | 'tailnet-name';
   readonly url: string;
 
   // the service that it leads to; null for the imp's own port
@@ -114,9 +118,17 @@ export interface SharedAnswers {
 }
 
 // what the API server reads from each part of the list, beside the core's Feature
+interface HookCodes {
+  readonly start?: readonly string[];
+  readonly stop?: readonly string[];
+}
+
 export interface ApiPart extends SharedAnswers {
   // its share of the contract
   readonly procedures?: object;
   readonly routes?: readonly Route[];
   readonly refusals?: Readonly<Record<string, ShowRefusal>>;
+
+  // what its own beforeStart and beforeStop may refuse with, for every call that starts or stops
+  readonly hookCodes?: HookCodes;
 }

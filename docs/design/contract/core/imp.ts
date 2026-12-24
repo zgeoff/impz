@@ -3,8 +3,6 @@ import type { HostFacts, ImpID } from './types';
 
 export type State = 'creating' | 'running' | 'sleeping' | 'stopped' | 'error';
 
-export type UseKind = 'exec' | 'proxy' | 'ssh' | 'tunnel';
-
 export interface ColdBoot {
   readonly bootID: string;
   readonly cause: string;
@@ -75,7 +73,9 @@ export interface Imp extends Definition {
 
   // From memory, at the moment of the read. Busy: somebody has the imp's turn. A claim isn't busy.
   readonly isBusy: boolean;
-  readonly uses: Readonly<Record<UseKind, number>>;
+
+  // open uses, by the name that each opener counts under
+  readonly uses: Readonly<Record<string, number>>;
 }
 
 declare const writable: unique symbol;

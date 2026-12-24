@@ -360,8 +360,9 @@ The `audit` group is shared: `audit.calls` belongs to [access](../services/acces
 
 ## The rows that are there today
 
-The migration turns the mark `trust_pending` into `broker_trust`. An imp with the mark gets no row,
-so its next start installs. Any other granted imp gets a row with this host's certificate.
+The migration turns the mark `trust_pending` into `broker_trust`. It writes no rows and drops the
+mark, so each granted imp installs once more at its next start. That changes nothing in a guest that
+has the same bundle.
 
 ## Done when
 

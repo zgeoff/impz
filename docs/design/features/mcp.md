@@ -48,6 +48,11 @@ export function createMcp(needs: McpNeeds) {
   const transport: McpTransport = createHttpTransport(needs);
 
   const handle = async (request: Request, from: RequestFacts) => {
+    // a browser's request whose origin isn't this one; a client that sends no origin passes
+    if (isFromOtherPage(request)) {
+      return new Response('a page on another origin may not call MCP', { status: 403 });
+    }
+
     const caller = await needs.findCaller(from);
 
     return isRefused(caller) ? respondRefused(caller) : transport.respond(request, caller);
@@ -163,6 +168,7 @@ tools live in `libs/mcp`, so the CLI serves the same ones.
 
 ## Done when
 
+- [ ] "it answers 403 to a page of another origin, and asks for no caller" passes
 - [ ] "it runs a command, reads the rest of its output and stops it" passes over HTTP and over stdio
 - [ ] "it refuses what the caller's token doesn't allow" passes for one tool of each scope
 - [ ] "it answers with an operation after 50 s, and operation_wait finishes it" passes on the test's

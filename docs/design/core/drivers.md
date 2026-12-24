@@ -23,7 +23,7 @@ macOS needs a fifth driver, for enforcing egress. It belongs to the
 ## One start, as the drivers see it
 
 ```ts
-const lease = await network.recordLease(imp.id, imp.slot);
+const lease = leases.record(imp.id, imp.slot); // the core's own, from "network.buildLease"
 await network.setUp(lease, 'shut', notes.guestLink);
 await vm.launch({
   ...size, // vCPUs, memory, limits, host name, kind of pages
@@ -41,7 +41,7 @@ await vm.setIdentity(vmID, { claimID, hostname: 'web-2', machineID }); // memory
 await network.openLease(lease);
 ```
 
-The lease is recorded before the work is stored. The rest runs inside the steps of a stored
+The core records the lease before the work is stored. The rest runs inside the steps of a stored
 operation: [an imp's life](./life.md#the-kinds-of-work) says in which step, what each one undoes,
 and what happens after a kill.
 
@@ -94,9 +94,10 @@ the wrapper that lets the kernel merge equal pages, placing the process in its c
 between a full and a partial snapshot, and reading memory ahead of the next wake.
 
 **Boot templates are split.** The core decides when to build one, asks for its memory in the
-background, and holds its files. The driver parks a guest, writes its memory, and gives a parked
-guest its disk and its identity, through `VmDriver.templates`. A `claim` that was cut isn't
-repeated: the core stops that VM and boots cold.
+background, and holds its files. `listVMs` gives such a VM with no imp. Through
+`VmDriver.templates`, the driver builds one in a single call, with a link and an empty disk of its
+own, and gives a waiting guest its disk and its identity. A `claim` that was cut isn't repeated: the
+core stops that VM and boots cold.
 
 ## The disk driver
 
@@ -140,19 +141,22 @@ repeated: the core stops that VM and boots cold.
 
 ## The network driver
 
-- `recordLease` returns the lease that this imp has, or stores a new one, shut and with no device.
-  The core asks for it before any `beforeStart`, so the firewall knows the address first.
+- The core keeps each lease in its table `slot_leases`. It stores the one that `buildLease` gives,
+  shut, before any `beforeStart`, so the firewall knows the address first.
 - `setUp` makes the device, and never touches another imp's. With `'shut'`, the guest can send
   nothing.
 - `guestLink` is the guest's end of the link, from the notes of saved memory. A cold boot passes
   `null`.
-- `openLease` changes the host first and its record second, and `shutLease` the other way round, so
+- The core calls `openLease` and then stores `open`. It stores `shut` and then calls `shutLease`. So
   a kill between the two leaves the guest shut.
 - The lease of a start that was refused stays with the imp, shut.
-- A sleeping or stopped imp keeps its lease. `removeDevice` comes after the VM is gone. The slot is
-  free only when every feature's `afterSlotFreed` has returned.
-- `findLease` answers from memory: by address only for an open lease, by imp for any.
-- `restoreAll` runs at start before any cut wake goes on. It may be repeated.
+- A sleeping or stopped imp keeps its lease. `removeDevice` comes after the VM is gone. The core
+  stores `leaving` before it calls `removeDevice`. It deletes the row, and the slot is free, only
+  when every feature's `afterSlotFreed` has returned. Each start of impd asks that hook again for
+  every `leaving` row.
+- `Imps.findLease` answers from the core's memory: by address only for an open lease, by imp for
+  any.
+- `restoreAll` gets the saved leases at start, before any cut wake goes on. It may be repeated.
 
 ## The host driver
 
@@ -178,7 +182,8 @@ which owns them, and each driver implements one. Only impd's composition root im
 import check holds both rules, with a test that plants a forbidden import.
 
 This page owns the four interfaces. [The shared VM runtime](../vm-runtime.md) describes an earlier
-split of the same work. Merge them in the change that puts Firecracker behind `VmDriver`:
+split of the same work. Merge them in the change that puts the boot templates behind `VmDriver`, in
+[step 14 of the route](../route.md#14-memory-forks):
 
 | In that page                                      | Goes to                                                                                                                                                     |
 | ------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |

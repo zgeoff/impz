@@ -29,7 +29,9 @@ export interface MemoryGrant {
 
 export interface FoundCharge {
   readonly vmID: string;
-  readonly imp: Imp;
+
+  // null for a VM that no row names
+  readonly imp: Imp | null;
 }
 
 // what grants memory can only try things on another imp, and never waits for a turn or for memory

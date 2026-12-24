@@ -11,12 +11,12 @@ seconds, and it gives `imps.explain` the reason why an imp is awake.
 
 The first line that fits wins, and its word is what `imps.explain` shows.
 
-| Word                             | The imp is in use when                                | Known from                             |
-| -------------------------------- | ----------------------------------------------------- | -------------------------------------- |
-| `hold`                           | a lease or a hold is live                             | `imp.awakeUntilMs`                     |
-| `exec`, `proxy`, `ssh`, `tunnel` | a connection through impd is open                     | `imp.uses`                             |
-| `tcp`                            | the guest has a TCP connection open                   | the guest's answer                     |
-| `cpu`                            | it used more than 10% of one core since the last look | the host's figure, compared for one VM |
+| Word                              | The imp is in use when                                | Known from                             |
+| --------------------------------- | ----------------------------------------------------- | -------------------------------------- |
+| `hold`                            | a lease or a hold is live                             | `imp.awakeUntilMs`                     |
+| the opener's word, such as `exec` | a connection through impd is open                     | `imp.uses`                             |
+| `tcp`                             | the guest has a TCP connection open                   | the guest's answer                     |
+| `cpu`                             | it used more than 10% of one core since the last look | the host's figure, compared for one VM |
 
 - An imp in use gets a new `lastActiveAtMs` at each look, beside
   [what the core writes](../core/holding-an-imp.md#when-an-imp-was-last-used). The imp sleeps 60
@@ -38,7 +38,8 @@ export interface IdleSleepNeeds {
   readonly busyCpuPercent: number;
 }
 
-export type AwakeWord = 'hold' | UseKind | 'tcp' | 'cpu';
+// "hold", "tcp", "cpu", or the word under which an open use is counted
+export type AwakeWord = string;
 
 export interface IdleSleep extends Feature, Pick<ApiPart, 'explainAwake'> {
   // the last of the followers of guest activity

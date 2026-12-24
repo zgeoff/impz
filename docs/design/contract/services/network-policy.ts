@@ -1,3 +1,4 @@
+import type { ApiPart } from '../api/api-part';
 import type { Check, HostCheck } from '../core/ask';
 import type { Core } from '../core/core';
 import type { Feature } from '../core/feature';
@@ -8,6 +9,7 @@ import type { Refused } from '../core/refused';
 import type { OpenTables } from '../core/tables';
 import type { ImpID, Log, Stop, Trx } from '../core/types';
 import type { EgressEnforcement, GatewayPorts } from './egress-enforcement';
+import type { Caller } from './types';
 
 export type EgressMode = 'open' | 'public' | 'box' | 'none';
 
@@ -53,7 +55,7 @@ export interface PickedAddress {
   readonly address: string;
 }
 
-export interface NetworkPolicy extends Feature {
+export interface NetworkPolicy extends Feature, ApiPart {
   readonly setPolicy: (
     id: ImpID,
     by: Check,
@@ -129,4 +131,7 @@ export interface PolicyNeeds {
 
   // from secrets and grants
   readonly isGranted: (id: ImpID, host: string) => Promise<boolean>;
+
+  // from access, for each answer that names members of a network
+  readonly canSee: (caller: Caller, imp: Imp) => boolean;
 }

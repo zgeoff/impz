@@ -222,4 +222,7 @@ export interface Core {
   // an empty list is a whole impd: it makes, sleeps, wakes and removes imps
   readonly start: (features: readonly Feature[]) => Promise<void>;
   readonly stop: (options: StopOptions) => Promise<Stopped>;
+
+  // true once "start" has returned
+  readonly isStarted: () => boolean;
 }

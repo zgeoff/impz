@@ -63,18 +63,24 @@ const someRules = {
 
 Some fields look like a feature's, and stay in the core. Imps and their services share one space of
 host names, so the core holds each name with its port: `httpPort` and `servicePorts`. Backups and
-templates both obey `isBackedUp`, and neither may import the other. Clients see the `uses` of an imp
-counted by kind, and a `proxy` use also writes the time of the last request, so a new kind of use is
-an edit in the core.
+templates both obey `isBackedUp`, and neither may import the other. The core counts the `uses` of an
+imp under the word that each opener gives, and knows none of the words.
 
 ## The status of an imp
 
 The definition says what an imp is. The status says what it is doing. One function decides each
-change to it, and one private writer stores the answer with the event for it. `disk-made` and
-`memory-spent` log none, because they are steps on the way to another fact.
+change to it, and one private writer stores the answer with the event for it. `disk-made`,
+`memory-spent`, `disk-measured` and `disk-fitted` log none, because no client waits for them.
 
 ```ts
-decideImpChange(imp, { kind: 'running', vmID: 'vm-12', isDiskFitted: true });
+decideImpChange(imp, {
+  kind: 'running',
+  vmID: 'vm-12',
+  isDiskFitted: true,
+  how: 'woke',
+  bootID: '0f3c…',
+  madeWith: hostFacts,
+});
 // { kind: 'write', status: { …imp, state: 'running', vmID: 'vm-12', memory: null, … } }, or a refusal
 ```
 
@@ -85,24 +91,26 @@ them.
 A fact is something that has happened. `decideImpChange` is pure, and refuses a fact that doesn't
 fit:
 
-| Fact           | Accepted when                                                        | Writes                                                                             |
-| -------------- | -------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
-| `disk-made`    | the imp is new                                                       | the size, and the files that the disk needs                                        |
-| `running`      | the claim lets its owner run the imp, and no other VM is on the row  | the VM; the memory, the need of an identity and the host's fault go                |
-| `memory-spent` | the imp sleeps with that memory                                      | no memory, and why the next boot is cold                                           |
-| `sleeping`     | the imp ran, is new, or was woken by a guest that never ran          | the memory; the VM goes                                                            |
-| `stopped`      | it names the VM on the row                                           | no VM, no memory, and the cause                                                    |
-| `failed`       | it names the VM on the row                                           | the error; the VM stays named when it won't die                                    |
-| `disk-swapped` | there is no VM                                                       | size, needed files, whether to make an identity; no memory; asleep becomes stopped |
-| `disk-grown`   | the size isn't smaller                                               | the size, and that the next start fits the file system to it                       |
-| `claim`        | the token fits, as [the claim rules](./holding-an-imp.md#claims) say | the claim                                                                          |
-| `removed`      | there is no VM                                                       | nothing: the row is deleted                                                        |
+| Fact            | Accepted when                                                        | Writes                                                                                                                           |
+| --------------- | -------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `disk-made`     | the imp is new                                                       | the size, and the files that the disk needs                                                                                      |
+| `running`       | the claim lets its owner run the imp, and no other VM is on the row  | the VM; the memory, the need of an identity and the host's fault go; a cold boot adds its boot ID, cause and time to `coldBoots` |
+| `memory-spent`  | the imp sleeps with that memory                                      | no memory, and why the next boot is cold                                                                                         |
+| `sleeping`      | the imp ran, is new, or was woken by a guest that never ran          | the memory; the VM goes                                                                                                          |
+| `stopped`       | it names the VM on the row                                           | no VM, no memory, and the cause                                                                                                  |
+| `failed`        | it names the VM on the row                                           | the error; the VM stays named when it won't die                                                                                  |
+| `disk-swapped`  | there is no VM                                                       | size, needed files, whether to make an identity; no memory; asleep becomes stopped                                               |
+| `disk-grown`    | the size isn't smaller                                               | the size, and that the next start fits the file system to it                                                                     |
+| `disk-measured` | always                                                               | the size, and that the next start fits the file system when the disk is larger than the row says; the state and the memory stay  |
+| `disk-fitted`   | it names the VM on the row                                           | the file system fits the disk                                                                                                    |
+| `claim`         | the token fits, as [the claim rules](./holding-an-imp.md#claims) say | the claim                                                                                                                        |
+| `removed`       | there is no VM                                                       | nothing: the row is deleted                                                                                                      |
 
 A fact about the end of a VM names that VM, so one that comes late never touches the VM that came
 after. It names `null` when the row names none: a first boot that failed is `failed`, an imp made
 stopped is `stopped` with no cause, and a missing disk is `failed`. A row is never put back to
-`creating`. The same writer keeps `awakeMs`, `wakes`, `sleptAtMs`, `madeWith` and `diskChangedAtMs`,
-since each follows from the fact.
+`creating`. The same writer keeps `awakeMs`, `wakes`, `sleptAtMs`, `coldBoots`, `madeWith` and
+`diskChangedAtMs`, since each follows from the fact.
 
 - `madeWith` has the versions that the VM or the sleeping memory was made with. Compare it with
   `readHostFacts` to learn that an imp needs a restart after an upgrade.
@@ -129,9 +137,9 @@ const COLUMN_PLACES: Record<keyof ImpRow, Place> = {
 | the 18 fields of the rules                                                                            | the definition                                                                                                                            |
 | `state`, `error`, `vm_id`, claim columns                                                              | the status                                                                                                                                |
 | `id`, `slot`, `created_at`, `last_active_at`, `last_request_at`, `slept_at`, `wake_count`, `awake_ms` | `Imp`, written by the core                                                                                                                |
-| `awake_since`, `next_boot_cause`, `host_fault_boot_id`                                                | the core only                                                                                                                             |
+| `awake_since`, `next_boot_cause`                                                                      | the core only                                                                                                                             |
 | `firecracker_version`                                                                                 | `Imp.madeWith`                                                                                                                            |
-| the two `oops` columns                                                                                | `Imp.hostFaultBootID`, written by the core                                                                                                |
+| the two `oops` columns, which become the new `host_fault_boot_id`                                     | `Imp.hostFaultBootID`, written by the core                                                                                                |
 | `identity_reset_pending`, `disk_grow_pending`                                                         | the definition, still columns                                                                                                             |
 | `move_state`, `move_ticket_id`, `kind`                                                                | a [claim](./holding-an-imp.md#claims)                                                                                                     |
 | `ip`, `guest_link`, `jail_uid`                                                                        | the slot lease, the notes of saved memory and the VM driver: see [drivers](./drivers.md)                                                  |
@@ -157,7 +165,8 @@ const COLUMN_PLACES: Record<keyof ImpRow, Place> = {
   `reservedLabels`, such as the label of `IMP_API_HOST`, answers `NAME_RESERVED` on every path that
   gives one.
 - `findNameClash` gives the same answer ahead of long work, for one imp or for a batch. It reserves
-  nothing.
+  nothing. The data of its `CONFLICT` is `{ impIDs }`, the imps in the way, and its message names
+  none, because the core knows no caller.
 - An absent project is its own scope: a bare name never matches an imp in a project.
 - A new CPU limit reaches a running VM after the commit. When that fails, the answer says so, and
   the next start applies it.
@@ -172,9 +181,9 @@ every part when it exports, and writes every part when it creates.
 ```ts
 const checkpointsPart = definePart({
   name: 'checkpoints', // the name it is stored under
-  initial: [],
+  initial: { list: [], pins: 0 },
   parse: parseTravelling, // also reads what an older host or backup wrote
-  files: (value) => value.map((one) => one.files), // the saved files that travel along, oldest first
+  files: (value) => value.list.map((one) => one.files), // the saved files that travel along, oldest first
   read: readTravelling,
   write: writeTravelling, // answers what it left behind, or refuses the whole create
   rules: { fork: 'silent', move: 'carry', backup: 'carry' },

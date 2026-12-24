@@ -15,7 +15,7 @@ The core compares tokens and runs the caller's check. It knows no access rule an
 ## Use an imp
 
 ```ts
-const guest = await imps.openGuest({ id, by }, { countAs: 'proxy', mode: 'wake' });
+const guest = await imps.openGuest({ id, by }, { countAs: 'proxy', isRequest: true, mode: 'wake' });
 // => { imp, vmID, lease, wokeMs: 84, dial, end }, or a refusal
 
 if (isRefused(guest)) {
@@ -40,21 +40,23 @@ try {
   gives up.
 - The core opens a running imp only when, in one synchronous step after the row was read, nobody has
   the turn and no turn has begun since the count. Otherwise the call takes the slow way.
-- A stop or a sleep that was `asked` or `forced` doesn't look at uses. The connection ends with the
-  VM, and `end()` still works.
+- A stop or a sleep that was `asked` or `forced` doesn't look at uses. The use ends with the VM, and
+  `end()` still works. Whoever opened the connection cuts it, but for an open web connection of the
+  [wake proxy](../services/wake-proxy.md), which may go on after the next wake.
 - A client that leaves doesn't stop a wake.
 - While stored work of the imp is [parked](./life.md#parked-work), each mode answers `PARKED`.
 - With `countAs: null` nothing is counted, for a caller that only looks, such as the poll of running
   guests.
 - Uses are lost when impd stops, with the connections that they stand for.
-- `countAs` is `exec`, `proxy`, `ssh`, `tunnel` or `null`.
+- `countAs` is a word of the opener's own, such as `exec` for commands. The core counts under it and
+  never reads it. Clients see the counts, so a feature's word is part of the public API.
 
 ### When an imp was last used
 
-The core writes `lastActiveAtMs` when an imp starts, and when a counted use opens and ends. A
-`proxy` use writes `lastRequestAtMs` at the same moments. Idle sleep also writes `lastActiveAtMs`
-while an imp is in use, and a lease does when somebody acquires it. Neither time goes back. An imp
-is unused since the later of the two.
+The core writes `lastActiveAtMs` when an imp starts, and when a counted use opens and ends. A use
+opened with `isRequest` writes `lastRequestAtMs` at the same moments. Idle sleep also writes
+`lastActiveAtMs` while an imp is in use, and a lease does when somebody acquires it. Neither time
+goes back. An imp is unused since the later of the two.
 
 ## Take a turn
 

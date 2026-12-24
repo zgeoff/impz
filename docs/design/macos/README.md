@@ -1,5 +1,9 @@
 # impd on macOS
 
+These pages say how the four drivers and the enforcement of egress work on a Mac. The pages in
+[`core/`](../core/) and the types in [`contract/`](../contract/) win where the two differ, names of
+fields included. The work here isn't in the [plan](../plan.md) of the redesign.
+
 Run arm64 Linux imps on Apple Silicon with Apple's Virtualization.framework. Run impd under launchd
 and use the host's tailscaled. Handle the macOS installer and launchd service files separately.
 

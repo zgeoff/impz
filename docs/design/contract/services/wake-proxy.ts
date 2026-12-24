@@ -1,3 +1,4 @@
+import type { ApiPart } from '../api/api-part';
 import type { Check } from '../core/ask';
 import type { Feature } from '../core/feature';
 import type { Imp } from '../core/imp';
@@ -70,7 +71,7 @@ export type PickRoute = (request: Request) => Promise<ProxyRoute>;
 
 export type FoundLabel = Pick<ImpRoute, 'id' | 'service' | 'isStill'>;
 
-export interface WakeProxy extends Feature {
+export interface WakeProxy extends Feature, ApiPart {
   readonly listen: (at: ListenAt, pick: PickRoute) => ProxyListener;
   readonly findLabel: (label: string) => Promise<FoundLabel | null>;
 
@@ -81,7 +82,13 @@ export interface WakeProxy extends Feature {
 export interface ForwardTo {
   readonly address: string;
   readonly port: number;
-  readonly route: ImpRoute;
+  readonly route: ImpRoute | ApiRoute;
+
+  // of the socket that the request came in on; null for a Unix socket
+  readonly peerAddress: string | null;
+
+  // for the API alone, which redeems it; null for an imp
+  readonly peerHandle: string | null;
   readonly wokeMs: number | null;
 }
 
@@ -93,7 +100,10 @@ export interface Forwarded {
 
 export interface ProxyAdapters {
   // opens a port or a socket, plain or with a certificate
-  readonly serve: (at: ListenAt, answer: (request: Request) => Promise<Response>) => ProxyListener;
+  readonly serve: (
+    at: ListenAt,
+    answer: (request: Request, peerAddress: string | null) => Promise<Response>,
+  ) => ProxyListener;
 
   // HTTP and WebSockets to an address
   readonly forward: (request: Request, to: ForwardTo) => Forwarded;
@@ -117,6 +127,9 @@ export interface WakeProxyNeeds {
   readonly imps: Pick<Imps, 'readImp' | 'listImps' | 'openGuest' | 'followImps'>;
   readonly adapters: ProxyAdapters;
   readonly settings: ProxySettings;
+
+  // null when the host has no tailnet name
+  readonly readTailnetHostname: () => Promise<string | null>;
   readonly nowMs: () => number;
   readonly log: Log;
 }

@@ -45,7 +45,11 @@ export interface Fit {
 
 // the same question inside impd, with every default filled in
 export interface FitAsk {
-  readonly given: Given<'new'>;
+  // all that a create says of the imp but for what its image and its caller decide
+  readonly given: Omit<
+    Given<'new'>,
+    'imageName' | 'imageDigest' | 'needsNewIdentity' | 'needsDiskGrow' | 'owner'
+  >;
   readonly image: string | null;
   readonly policy: EgressPolicy;
   readonly networks: readonly string[];
