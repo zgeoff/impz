@@ -3,6 +3,7 @@ package exec
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"net"
 	"os"
 	"strconv"
@@ -257,50 +258,73 @@ func TestServeSendsTheExitWithinTheDrainGraceWhileABackgroundChildHoldsStdout(t 
 	assert.Check(t, took <= m.drainGrace+time.Second, "EXIT after %s", took)
 }
 
-func TestServeSendsAllTheOutputOfAFinishedProcessToAHostThatReadsAfterTheDrainGrace(t *testing.T) {
+func TestServeSendsTheExitWhileABackgroundChildKeepsWriting(t *testing.T) {
 	m := newManager()
-	m.drainGrace = 50 * time.Millisecond
-	// Below the 64 KiB a pipe holds, so the process exits with its output unread,
-	// and above the one read that the blocked write to the host carries.
-	const size = 60_000
-	guest, conn := net.Pipe()
-	served := make(chan error, 1)
-	go func() {
-		served <- m.Serve(&proto.Request{Argv: []string{"head", "-c", strconv.Itoa(size), "/dev/zero"}}, proto.NewReader(guest), proto.NewWriter(guest))
-	}()
-	t.Cleanup(func() {
-		conn.Close()
-		select {
-		case <-served:
-		case <-time.After(5 * time.Second):
-			t.Error("Serve did not end")
-		}
-	})
-	r := proto.NewReader(conn)
-	first, err := r.Next()
-	assert.NilError(t, err)
-	var st proto.Started
-	assert.NilError(t, proto.Unmarshal(first.Payload, &st))
-	for deadline := time.Now().Add(5 * time.Second); !errors.Is(syscall.Kill(int(st.Pid), 0), syscall.ESRCH); {
-		assert.Assert(t, time.Now().Before(deadline), "the process did not exit")
-		time.Sleep(time.Millisecond)
-	}
-	time.Sleep(4 * m.drainGrace)
+	m.drainGrace = 100 * time.Millisecond
+	h := startExec(t, m, &proto.Request{Argv: []string{"sh", "-c", "yes & exit 3"}})
+	h.started(t)
 
-	received := 0
-	exit := &proto.Exit{}
-	for {
-		f, err := r.Next()
-		assert.NilError(t, err)
-		if f.Type == proto.TypeExit {
-			assert.NilError(t, proto.Unmarshal(f.Payload, exit))
-			break
-		}
-		received += len(f.Payload)
-	}
+	_, exit := h.wait(t, 5*time.Second)
 
-	assert.Check(t, cmp.Equal(received, size))
-	assert.Check(t, cmp.DeepEqual(exit, &proto.Exit{}, protocmp.Transform()))
+	assert.Check(t, cmp.DeepEqual(exit, &proto.Exit{Code: 3}, protocmp.Transform()))
+}
+
+func TestServeSendsAllTheOutputOfAFinishedProcessToAHostThatReadsAfterTheDrainGrace(t *testing.T) {
+	// Each size fits in the kernel's buffer, so the process exits with its output
+	// unread, and is more than the reads before the deadline take.
+	for _, tc := range []struct {
+		name  string
+		tty   bool
+		count int
+	}{
+		{name: "pipe", count: 60_000},
+		{name: "terminal", tty: true, count: 10_000},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := newManager()
+			m.drainGrace = 50 * time.Millisecond
+			guest, conn := net.Pipe()
+			served := make(chan error, 1)
+			go func() {
+				script := fmt.Sprintf("head -c %d /dev/zero | tr '\\0' x", tc.count)
+				served <- m.Serve(&proto.Request{Argv: []string{"sh", "-c", script}, Tty: &tc.tty}, proto.NewReader(guest), proto.NewWriter(guest))
+			}()
+			t.Cleanup(func() {
+				conn.Close()
+				select {
+				case <-served:
+				case <-time.After(5 * time.Second):
+					t.Error("Serve did not end")
+				}
+			})
+			r := proto.NewReader(conn)
+			first, err := r.Next()
+			assert.NilError(t, err)
+			var st proto.Started
+			assert.NilError(t, proto.Unmarshal(first.Payload, &st))
+			for deadline := time.Now().Add(5 * time.Second); !errors.Is(syscall.Kill(int(st.Pid), 0), syscall.ESRCH); {
+				assert.Assert(t, time.Now().Before(deadline), "the process did not exit")
+				time.Sleep(time.Millisecond)
+			}
+			time.Sleep(4 * m.drainGrace)
+
+			var stdout bytes.Buffer
+			exit := &proto.Exit{}
+			for {
+				f, err := r.Next()
+				assert.NilError(t, err)
+				if f.Type == proto.TypeExit {
+					assert.NilError(t, proto.Unmarshal(f.Payload, exit))
+					break
+				}
+				assert.Equal(t, f.Type, proto.TypeStdout)
+				stdout.Write(f.Payload)
+			}
+
+			assert.Check(t, stdout.String() == strings.Repeat("x", tc.count), "got %d bytes", stdout.Len())
+			assert.Check(t, cmp.DeepEqual(exit, &proto.Exit{}, protocmp.Transform()))
+		})
+	}
 }
 
 func TestServeReturnsBeforeTheHangupGraceWhenTheProcessExitsOnSIGHUP(t *testing.T) {

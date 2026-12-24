@@ -497,38 +497,43 @@ func pump(f *os.File, typ proto.Type, w *proto.Writer) {
 	}
 }
 
+// More than a terminal holds unread, which is about 12 KiB: the kernel stops a
+// writer at 8 KiB queued behind the 4 KiB read buffer.
+const maxUnreadTTY = 64 << 10
+
 // A host that reads slowly can hold the pump past the deadline with output of
 // the ended command still unread, and a read past its deadline returns none of
-// it. The bytes there now are the last ones sent, so a background child that
-// keeps writing cannot hold the exec.
+// it. The reads here never wait, and they stop at what the pipe can hold, so a
+// background child cannot hold the exec, even one that keeps writing.
 func pumpUnread(f *os.File, typ proto.Type, w *proto.Writer, buf []byte) {
-	unread, err := countUnread(f)
+	conn, err := f.SyscallConn()
 	if err != nil || f.SetReadDeadline(time.Time{}) != nil {
 		return
 	}
-	for unread > 0 {
-		n, err := f.Read(buf[:min(unread, len(buf))])
-		if n > 0 && w.Write(typ, buf[:n]) != nil {
-			return
+	left := maxUnreadTTY
+	_ = conn.Control(func(fd uintptr) {
+		if size, err := unix.FcntlInt(fd, unix.F_GETPIPE_SZ, 0); err == nil {
+			left = size
 		}
-		if err != nil {
-			return
-		}
-		unread -= n
-	}
-}
-
-func countUnread(f *os.File) (int, error) {
-	conn, err := f.SyscallConn()
-	if err != nil {
-		return 0, err
-	}
-	var unread int
-	var ioctlErr error
-	err = conn.Control(func(fd uintptr) {
-		unread, ioctlErr = unix.IoctlGetInt(int(fd), unix.TIOCINQ)
 	})
-	return unread, errors.Join(err, ioctlErr)
+	for left > 0 {
+		var n int
+		var readErr error
+		err := conn.Read(func(fd uintptr) bool {
+			n, readErr = unix.Read(int(fd), buf[:min(left, len(buf))])
+			return true
+		})
+		if errors.Is(readErr, unix.EINTR) {
+			continue
+		}
+		if err != nil || readErr != nil || n == 0 {
+			return
+		}
+		if w.Write(typ, buf[:n]) != nil {
+			return
+		}
+		left -= n
+	}
 }
 
 func closeAll(pipes [][2]*os.File) {
