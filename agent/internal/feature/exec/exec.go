@@ -11,6 +11,8 @@ import (
 	"syscall"
 	"time"
 
+	"golang.org/x/sys/unix"
+
 	"github.com/zgeoff/impz/agent/internal/base/reaper"
 	"github.com/zgeoff/impz/agent/internal/base/safe"
 	"github.com/zgeoff/impz/agent/internal/feature/launch"
@@ -485,10 +487,48 @@ func pump(f *os.File, typ proto.Type, w *proto.Writer) {
 				return
 			}
 		}
+		if errors.Is(err, os.ErrDeadlineExceeded) {
+			pumpUnread(f, typ, w, buf)
+			return
+		}
 		if err != nil {
 			return
 		}
 	}
+}
+
+// A host that reads slowly can hold the pump past the deadline with output of
+// the ended command still unread, and a read past its deadline returns none of
+// it. The bytes there now are the last ones sent, so a background child that
+// keeps writing cannot hold the exec.
+func pumpUnread(f *os.File, typ proto.Type, w *proto.Writer, buf []byte) {
+	unread, err := countUnread(f)
+	if err != nil || f.SetReadDeadline(time.Time{}) != nil {
+		return
+	}
+	for unread > 0 {
+		n, err := f.Read(buf[:min(unread, len(buf))])
+		if n > 0 && w.Write(typ, buf[:n]) != nil {
+			return
+		}
+		if err != nil {
+			return
+		}
+		unread -= n
+	}
+}
+
+func countUnread(f *os.File) (int, error) {
+	conn, err := f.SyscallConn()
+	if err != nil {
+		return 0, err
+	}
+	var unread int
+	var ioctlErr error
+	err = conn.Control(func(fd uintptr) {
+		unread, ioctlErr = unix.IoctlGetInt(int(fd), unix.TIOCINQ)
+	})
+	return unread, errors.Join(err, ioctlErr)
 }
 
 func closeAll(pipes [][2]*os.File) {
