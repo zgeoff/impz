@@ -78,6 +78,32 @@ test('it logs a TXT record it could not remove after an order fails', async () =
   ]);
 });
 
+test('it fails an order when the ACME server takes a request and never answers it', async () => {
+  const ctx = await setupTest();
+
+  const acmeServer = startStubAcmeServer(ctx.stack, {
+    challengeTypes: ['dns-01'],
+    unanswered: 'POST /new-order',
+  });
+
+  const issue = createAcmeIssuer({
+    fetch,
+    directoryUrl: acmeServer.directoryUrl,
+    email: null,
+    caPem: null,
+    store: createCertStore(ctx.directoryPath),
+    dns: createChalltestsrvProvider('http://127.0.0.1:9', fetch),
+    requestTimeoutMs: 200,
+  });
+
+  const issued = issue('imp.test');
+
+  await expect(issued).rejects.toThrowWithMessage(
+    Error,
+    'the ACME server did not answer (a connection or TLS failure)',
+  );
+});
+
 test('it asks the ACME directory through the fetch it is given', async () => {
   const ctx = await setupTest();
 

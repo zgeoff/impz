@@ -6,7 +6,7 @@ const JwsSchema = z.object({ payload: z.string() });
 
 export function startStubAcmeServer(
   stack: Readonly<AsyncDisposableStack>,
-  options: Readonly<{ challengeTypes: readonly string[] }>,
+  options: Readonly<{ challengeTypes: readonly string[]; unanswered?: string }>,
 ) {
   const unexpected: string[] = [];
   const orders: { value: string }[][] = [];
@@ -23,6 +23,10 @@ export function startStubAcmeServer(
 
     const path = url.pathname;
     const call = `${request.method} ${path}`;
+
+    if (call === options.unanswered) {
+      return Promise.withResolvers<Response>().promise;
+    }
 
     if (call === 'GET /dir') {
       return Response.json({
