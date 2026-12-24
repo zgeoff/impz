@@ -83,16 +83,6 @@ test('#ImpSchema accepts an imp with every optional field', () => {
     rssMib: 600,
     sleptAt: new Date('2026-01-02T04:05:06.000Z'),
     holdUntil: new Date('2026-01-02T04:05:06.000Z'),
-    leases: {
-      leases: [
-        {
-          name: 'dev',
-          owner: { principal: 'token:1', display: 'laptop', label: 'hold' },
-          until: null,
-        },
-      ],
-      otherCount: 0,
-    },
     error: 'boot failed',
     sessions: 2,
     coldBootReason: 'kernel changed',
@@ -711,31 +701,6 @@ test('#ImpSchema rejects a negative CPU percent in a sample', () => {
 
   expect(result.error?.issues).toPartiallyContain({
     path: ['resources', 'sample', 'cpuPercent'],
-    code: 'too_small',
-  });
-});
-
-test('#ImpSchema rejects a negative count of other leases', () => {
-  const result = ImpSchema.safeParse({
-    id: 'imp-1',
-    name: 'dev',
-    image: 'base',
-    state: 'running',
-    vcpus: 2,
-    memoryMib: 1024,
-    diskMib: 4096,
-    ip: '10.0.0.2',
-    slot: 1,
-    port: 7001,
-    httpPort: 8080,
-    url: 'https://dev.example.com',
-    createdAt: new Date('2026-01-02T03:04:05.000Z'),
-    lastActiveAt: new Date('2026-01-02T04:05:06.000Z'),
-    leases: { leases: [], otherCount: -1 },
-  });
-
-  expect(result.error?.issues).toPartiallyContain({
-    path: ['leases', 'otherCount'],
     code: 'too_small',
   });
 });

@@ -142,15 +142,22 @@ invented name.
   tables, routes and tests. In that folder, import only the folder itself, the types and helpers
   directly in `services/daemon/src/core/`, and packages. `daemon-feature-sealed` fails any other
   import, including one of another feature. A test may import the daemon's test utils.
+- Change a feature in three places: its folder in `services/daemon/src/features/`, its folder in
+  `libs/api/src/`, and the generated files. In its `libs/api/src/` folder, put the feature's
+  contract, schemas, errors, error statuses, the fields it adds to an imp, and the mock values of
+  those fields in `test-utils/`. The shared schemas, error lists and mocks are built from these, so
+  leave them alone. After a change there, run `bun run render:protocol` and commit what it writes.
 - To add a feature, write a `create…` function that takes the parts of `Core` it needs and returns a
   `Feature`, both from [`core/types.ts`](services/daemon/src/core/types.ts). Then add its lines in
   these places:
   - its `create…` and its routes in
     [`create-features.ts`](services/daemon/src/features/create-features.ts);
-  - its contract, errors and error statuses in `libs/api/src/<feature>/`, spread into
+  - its contract, errors, error statuses and imp fields in `libs/api/src/<feature>/`, spread into
     [`caller-contract.ts`](libs/api/src/contract/caller-contract.ts),
-    [`imp-errors.ts`](libs/api/src/contract/imp-errors.ts) and
-    [`imp-error-status-map.ts`](libs/api/src/contract/imp-error-status-map.ts);
+    [`imp-errors.ts`](libs/api/src/contract/imp-errors.ts),
+    [`imp-error-status-map.ts`](libs/api/src/contract/imp-error-status-map.ts),
+    [`imp-schema.ts`](libs/api/src/schemas/imp-schema.ts) and, for the mock values,
+    [`build-mock-imp.ts`](libs/api/src/test-utils/build-mock-imp.ts);
   - its group's router in [`create-router.ts`](services/daemon/src/surface/create-router.ts);
   - its group in `IMP_NAMESPACES` in
     [`api-audit.ts`](services/daemon/src/platform/audit/api-audit.ts), when its calls take an imp in
@@ -159,7 +166,12 @@ invented name.
   names. Never edit a released one. Give each table an `imp_id` column that references `imps(id)`
   with `ON DELETE CASCADE`, because no check fails a table without one.
 - In a feature, refuse with a value from `buildRefused`, and check each result with `isRefused`: no
-  check fails a refusal that you drop.
+  check fails a refusal that you drop. Write the refusal's whole text in the feature, because the
+  CLI, the dashboard and the MCP server print it as it is. When the text or the data depends on who
+  asks, return both from `showTo`, and keep what only some callers may see out of `message` and
+  `data`, which logs and other readers get.
+- In a test outside a feature's folder, call the feature through the API client, and compare only
+  the fields that the test is about, so a change inside the feature doesn't break the test.
 - The agent's packages in `agent/internal/` sit in one folder per layer, and the `layer-*` depguard
   rules in [`agent/.golangci.yml`](agent/.golangci.yml) give the order and deny each upward import.
   Put a new package in its layer's folder, under that layer's rule. Two packages sit outside the

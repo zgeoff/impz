@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
 import { COMMON_ERROR_STATUSES } from '@orpc/client';
+import { LEASE_ERROR_STATUS_MAP } from '../leases/lease-error-status-map';
 import { IMP_ERROR_STATUS_MAP } from './imp-error-status-map';
 import { IMP_ERRORS } from './imp-errors';
 
@@ -10,8 +11,7 @@ test('it gives each code of impz its HTTP status', () => {
     INVALID_RESUME: 409,
     DISK_FULL: 507,
     CHECKPOINT_BUDGET_EXCEEDED: 409,
-    LEASED: 409,
-    LEASE_NOT_HELD: 409,
+    ...LEASE_ERROR_STATUS_MAP,
     AGENT_OUTDATED: 409,
     MOVING: 409,
     MINT_FAILED: 502,

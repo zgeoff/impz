@@ -20,13 +20,14 @@ export interface Refused {
 
   // a code of the API contract
   readonly code: string;
-  readonly message: string;
 
-  // what a reader who is nobody in particular may see
+  // The whole text, which every client prints as it is. This one is for a reader who is nobody in
+  // particular, and so is the data.
+  readonly message: string;
   readonly data?: unknown;
 
-  // the data for one caller, when it depends on who asks
-  readonly showTo?: (caller: Caller | null) => unknown;
+  // the text and the data for one caller, when they depend on who asks
+  readonly showTo?: (caller: Caller | null) => Pick<Refused, 'message' | 'data'>;
   readonly cause?: unknown;
 }
 

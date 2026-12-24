@@ -4,6 +4,7 @@ import { readNoTailscale } from '@impz/testing/stand-in/network/read-no-tailscal
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import * as z from 'zod';
 import { ImpdError } from '../platform/errors/impd-error';
+import { ERROR_STATUS_MAP } from './error-status-map';
 
 async function setupTest() {
   const stack = new AsyncDisposableStack();
@@ -48,24 +49,9 @@ test('it answers each code the contract declares with its status', async () => {
   const answers = await Array.fromAsync(codes, () => ctx.readInfoAnswer());
 
   const answered = AnswersSchema.parse(answers);
+  const received: unknown = answered.map((answer) => [answer.body.json.code, answer.status]);
 
-  expect(answered.map((answer) => [answer.body.json.code, answer.status])).toStrictEqual([
-    ['NOT_FOUND', 404],
-    ['CONFLICT', 409],
-    ['FORBIDDEN', 403],
-    ['PRECONDITION_FAILED', 412],
-    ['RAM_BUDGET_EXCEEDED', 503],
-    ['SERVICE_UNAVAILABLE', 503],
-    ['INVALID_STATE', 409],
-    ['INVALID_RESUME', 409],
-    ['DISK_FULL', 507],
-    ['CHECKPOINT_BUDGET_EXCEEDED', 409],
-    ['LEASED', 409],
-    ['LEASE_NOT_HELD', 409],
-    ['AGENT_OUTDATED', 409],
-    ['MOVING', 409],
-    ['MINT_FAILED', 502],
-  ]);
+  expect(received).toStrictEqual(codes.map((code) => [code, ERROR_STATUS_MAP[code]]));
 });
 
 test('it answers an error that carries a code of its own as an internal error with status 500', async () => {

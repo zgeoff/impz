@@ -1,4 +1,6 @@
 import { faker } from '@faker-js/faker';
+import type { LEASE_IMP_FIELDS } from '../leases/lease-imp-fields';
+import { buildMockLeaseImpFields } from '../leases/test-utils/build-mock-lease-imp-fields';
 import type { Fallback } from '../schemas/fallback-schema';
 import type { Imp } from '../schemas/imp-schema';
 
@@ -8,7 +10,7 @@ type Nested<T> = T extends Date | Fallback | readonly unknown[] | null
     ? Partial<T>
     : T;
 
-type WholeKey = 'labels' | 'owner';
+type WholeKey = 'labels' | 'owner' | keyof typeof LEASE_IMP_FIELDS;
 
 type ImpOverrides = {
   readonly [K in Exclude<keyof Imp, WholeKey>]?: Nested<Exclude<Imp[K], undefined>>;
@@ -27,7 +29,6 @@ export function buildMockImp(overrides: ImpOverrides = {}): Imp {
   };
 
   const publicExposure: NonNullable<Imp['public']> = { auth: 'token' };
-  const leases: NonNullable<Imp['leases']> = { leases: [], otherCount: 0 };
   const cpu: NonNullable<Imp['cpu']> = { limit: null, weight: 100 };
 
   const inner: NonNullable<Imp['inner']> = {
@@ -68,7 +69,7 @@ export function buildMockImp(overrides: ImpOverrides = {}): Imp {
     rssMib: faker.number.int({ min: 0, max: 16_384 }),
     sleptAt: createdAt,
     holdUntil: faker.date.soon({ refDate: lastActiveAt }),
-    leases,
+    ...buildMockLeaseImpFields(),
     error: faker.lorem.sentence(),
     sessions: faker.number.int({ min: 0, max: 8 }),
     coldBootReason: faker.lorem.sentence(),
@@ -85,7 +86,6 @@ export function buildMockImp(overrides: ImpOverrides = {}): Imp {
     ...overrides,
     diskUsage: { ...diskUsage, ...overrides.diskUsage },
     public: { ...publicExposure, ...overrides.public },
-    leases: { ...leases, ...overrides.leases },
     inner: { ...inner, ...overrides.inner },
     cpu: { ...cpu, ...overrides.cpu },
     resources: { ...resources, ...overrides.resources },

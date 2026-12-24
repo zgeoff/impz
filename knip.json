@@ -55,7 +55,7 @@
       "project": ["**/*.ts!", "!src/test-utils/**!"]
     },
     "{apps,services,libs,adapters,testing}/*": {
-      "project": ["src/**/*.ts!", "!src/test-utils/**!"]
+      "project": ["src/**/*.ts!", "!src/**/test-utils/**!"]
     },
     "services/daemon": {
       // impd, which host/Dockerfile compiles, the scripts a test runs in a

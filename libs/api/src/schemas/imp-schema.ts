@@ -1,5 +1,5 @@
 import * as z from 'zod';
-import { LeaseSummarySchema } from '../leases/lease-schema';
+import { LEASE_IMP_FIELDS } from '../leases/lease-imp-fields';
 import { PublicAuthSchema } from './exposure-schema';
 import { FallbackSchema } from './fallback-schema';
 import { LabelsSchema } from './labels-schema';
@@ -97,7 +97,7 @@ export const ImpSchema = z.object({
 
   holdUntil: z.date().optional(),
 
-  leases: LeaseSummarySchema.optional(),
+  ...LEASE_IMP_FIELDS,
   error: z.string().optional(),
 
   sessions: z.int().nonnegative().optional(),

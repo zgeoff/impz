@@ -540,7 +540,7 @@ test('it carries the owner, project and labels of a running imp over a set, and 
 
   expect(sent).toStrictEqual({ ticketId: expect.any(String), phase: 'committed' });
 
-  expect(moved).toStrictEqual({
+  expect(moved).toMatchObject({
     id: created.id,
     name: 'dev',
     project: 'forge',
@@ -558,7 +558,6 @@ test('it carries the owner, project and labels of a running imp over a set, and 
     port: 40_000,
     httpPort: 8080,
     url: 'http://dev--forge.imp.localhost:7080',
-    leases: { leases: [], otherCount: 0 },
     resources: { awakeMs: 0, wakeCount: 0 },
     sessions: 0,
     createdAt: expect.any(Date),

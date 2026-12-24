@@ -15,30 +15,37 @@ function setupTest() {
   };
 }
 
-test('#toCallerError gives a refusal the data that it shows the caller', () => {
+test('#toCallerError gives a refusal the text and the data that it shows the caller', () => {
   const ctx = setupTest();
   const caller = buildMockPrincipal({ kind: 'token', display: 'ci' });
 
   const error = new RefusedError(
     buildRefused('LEASED', 'imp dev is taken', {
       data: { names: [] },
-      showTo: (reader) => ({ names: [reader?.name] }),
+      showTo: (reader) => ({
+        message: `imp dev is taken by ${String(reader?.name)}`,
+        data: { names: [reader?.name] },
+      }),
     }),
   );
 
   expect(toCallerError(error, ctx.viewAs(caller))).toMatchObject({
     code: 'LEASED',
-    message: 'imp dev is taken',
+    message: 'imp dev is taken by token ci',
     data: { names: ['token ci'] },
   });
 });
 
-test('#toCallerError gives a refusal its own data when it shows every caller the same', () => {
+test('#toCallerError gives a refusal its own text and data when it shows every caller the same', () => {
   const error = new RefusedError(
     buildRefused('LEASED', 'imp dev is taken', { data: { names: [] } }),
   );
 
-  expect(toCallerError(error, null)).toMatchObject({ code: 'LEASED', data: { names: [] } });
+  expect(toCallerError(error, null)).toMatchObject({
+    code: 'LEASED',
+    message: 'imp dev is taken',
+    data: { names: [] },
+  });
 });
 
 test('#toCallerError shows a caller the protected imps it may manage, and counts the rest', () => {

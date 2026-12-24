@@ -15,10 +15,11 @@ interface Viewer {
 export function toCallerError(error: unknown, viewer: Readonly<Viewer> | null): unknown {
   if (error instanceof RefusedError) {
     const caller = viewer === null ? null : toCaller(viewer.principal, viewer.nowMs);
+    const shown = error.refused.showTo?.(caller) ?? error.refused;
 
     return new ImpdError(error.code, {
-      message: error.message,
-      data: error.refused.showTo?.(caller) ?? error.data,
+      message: shown.message,
+      data: shown.data,
       cause: error.cause,
     });
   }

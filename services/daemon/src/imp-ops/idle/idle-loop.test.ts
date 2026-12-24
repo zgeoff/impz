@@ -7,9 +7,6 @@ import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { TEST_TOKEN } from '@impz/testing/test-token';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
-import { toCoreImpID } from '../../core/to-core-imp-id';
-import { buildMockLeaseHolder } from '../../features/leases/test-utils/build-mock-lease-holder';
-import { seedLease } from '../../features/leases/test-utils/seed-lease';
 import { createForwardedPeers } from '../../network/proxy/forwarded-peers';
 import { startWakeProxy } from '../../network/proxy/wake-proxy';
 import { createImage } from '../../platform/db/create-image';
@@ -37,64 +34,6 @@ async function setupTest() {
   return Object.assign(harness, { stack });
 }
 
-test('it holds the imp until the end of its earlier lease once the later lease is released', async () => {
-  const ctx = await setupTest();
-
-  const image = buildMockNewImage({ name: 'ubuntu', sizeBytes: 6 });
-
-  await Bun.write(buildImagePaths(ctx.dataDir, image.digest).rootfs, 'rootfs');
-
-  await createImage(ctx.db, image);
-
-  const imp = await ctx.impd.imps.createImp({ name: 'dev' });
-
-  const at = ctx.now();
-  const lease = { impID: imp.id, principal: 'token:a', display: 'a' };
-
-  await seedLease(ctx.db, { ...lease, label: 'early', until: at + 60_000 });
-  await seedLease(ctx.db, { ...lease, label: 'late', until: at + 600_000 });
-
-  await ctx.impd.governed.features.list.leases.releaseLease(
-    { id: toCoreImpID(imp.id), by: 'impd' },
-    buildMockLeaseHolder('token:a', 'a'),
-    'late',
-  );
-
-  const held = await readImpByName(ctx.db, 'dev');
-
-  expect(held?.holdUntil).toStrictEqual(new Date(at + 60_000));
-});
-
-test('it reports that it released a lease the caller held', async () => {
-  const ctx = await setupTest();
-
-  const image = buildMockNewImage({ name: 'ubuntu', sizeBytes: 6 });
-
-  await Bun.write(buildImagePaths(ctx.dataDir, image.digest).rootfs, 'rootfs');
-
-  await createImage(ctx.db, image);
-
-  const imp = await ctx.impd.imps.createImp({ name: 'dev' });
-
-  const at = ctx.now();
-
-  await seedLease(ctx.db, {
-    impID: imp.id,
-    principal: 'token:a',
-    display: 'a',
-    label: 'late',
-    until: at + 600_000,
-  });
-
-  const released = await ctx.impd.governed.features.list.leases.releaseLease(
-    { id: toCoreImpID(imp.id), by: 'impd' },
-    buildMockLeaseHolder('token:a', 'a'),
-    'late',
-  );
-
-  expect(released).toBeTrue();
-});
-
 test('it keeps an idle imp awake while the earlier of its leases runs', async () => {
   const ctx = await setupTest();
 
@@ -106,19 +45,11 @@ test('it keeps an idle imp awake while the earlier of its leases runs', async ()
 
   const imp = await ctx.impd.imps.createImp({ name: 'dev' });
 
-  const at = ctx.now();
-  const lease = { impID: imp.id, principal: 'token:a', display: 'a' };
+  await ctx.client.leases.acquire({ name: 'dev', label: 'early', ttlSeconds: 60 });
+  await ctx.client.leases.acquire({ name: 'dev', label: 'late', ttlSeconds: 600 });
+  await ctx.client.leases.release({ name: 'dev', label: 'late' });
 
-  await seedLease(ctx.db, { ...lease, label: 'early', until: at + 60_000 });
-  await seedLease(ctx.db, { ...lease, label: 'late', until: at + 600_000 });
-
-  await ctx.impd.governed.features.list.leases.releaseLease(
-    { id: toCoreImpID(imp.id), by: 'impd' },
-    buildMockLeaseHolder('token:a', 'a'),
-    'late',
-  );
-
-  await updateImpActivity(ctx.db, imp.id, new Date(at - 60_000));
+  await updateImpActivity(ctx.db, imp.id, new Date(ctx.now() - 60_000));
 
   const idle = createIdleLoop({
     config: { ...ctx.config, idleTimeoutS: 1 },
@@ -146,19 +77,11 @@ test('it sleeps an idle imp once the earlier of its leases has ended', async () 
 
   const imp = await ctx.impd.imps.createImp({ name: 'dev' });
 
-  const at = ctx.now();
-  const lease = { impID: imp.id, principal: 'token:a', display: 'a' };
+  await ctx.client.leases.acquire({ name: 'dev', label: 'early', ttlSeconds: 60 });
+  await ctx.client.leases.acquire({ name: 'dev', label: 'late', ttlSeconds: 600 });
+  await ctx.client.leases.release({ name: 'dev', label: 'late' });
 
-  await seedLease(ctx.db, { ...lease, label: 'early', until: at + 60_000 });
-  await seedLease(ctx.db, { ...lease, label: 'late', until: at + 600_000 });
-
-  await ctx.impd.governed.features.list.leases.releaseLease(
-    { id: toCoreImpID(imp.id), by: 'impd' },
-    buildMockLeaseHolder('token:a', 'a'),
-    'late',
-  );
-
-  await updateImpActivity(ctx.db, imp.id, new Date(at - 60_000));
+  await updateImpActivity(ctx.db, imp.id, new Date(ctx.now() - 60_000));
 
   const idle = createIdleLoop({
     config: { ...ctx.config, idleTimeoutS: 1 },

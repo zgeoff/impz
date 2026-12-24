@@ -12,6 +12,7 @@ import type {
   Trx,
   WritableImp,
 } from '../../core/types';
+import { buildLeasedRefusal } from './build-leased-refusal';
 import { calculateAwakeUntil, calculateLeaseEnd } from './calculate-lease-end';
 import { HOLD_LABEL, LEGACY_PRINCIPAL } from './constants';
 import { isBlockingLease, isHeldBy, isLiveLease } from './is-blocking-lease';
@@ -316,16 +317,7 @@ export function createLeases(needs: LeaseNeeds): Leases {
 
         const blocking = await listBlocking(imp.id);
 
-        return blocking.length === 0
-          ? null
-          : buildRefused(
-              'LEASED',
-              `imp ${imp.name} has ${String(blocking.length)} lease(s); force ends them`,
-              {
-                data: toLeaseSummary(null, imp.name, blocking),
-                showTo: (caller) => toLeaseSummary(caller, imp.name, blocking),
-              },
-            );
+        return blocking.length === 0 ? null : buildLeasedRefusal(imp, blocking);
       },
     },
   };

@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test';
+import { buildMockLeaseImpFields } from '../leases/test-utils/build-mock-lease-imp-fields';
 import { ImpSchema } from '../schemas/imp-schema';
 import { buildMockImp } from './build-mock-imp';
 
@@ -38,7 +39,7 @@ test('it builds a default imp', () => {
     rssMib: expect.any(Number),
     sleptAt: expect.toBeValidDate(),
     holdUntil: expect.toBeValidDate(),
-    leases: { leases: [], otherCount: 0 },
+    ...buildMockLeaseImpFields(),
     error: expect.any(String),
     sessions: expect.any(Number),
     coldBootReason: expect.any(String),
@@ -98,7 +99,7 @@ test('it applies overrides on top of the defaults', () => {
     rssMib: expect.any(Number),
     sleptAt: expect.toBeValidDate(),
     holdUntil: expect.toBeValidDate(),
-    leases: { leases: [], otherCount: 0 },
+    ...buildMockLeaseImpFields(),
     error: expect.any(String),
     sessions: expect.any(Number),
     coldBootReason: expect.any(String),
