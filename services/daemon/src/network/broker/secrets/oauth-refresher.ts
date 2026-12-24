@@ -335,6 +335,11 @@ export function createOAuthRefresher(deps: OAuthRefresherDeps): OAuthRefresher {
 
     const runChecked = (): Promise<RefreshOutcome> =>
       withLock(name, async () => {
+        // the stop waits for each secret's lock, so a refresh still queued for one sends nothing
+        if (lifecycle.stopping) {
+          return { kind: 'transient', error: 'impd is stopping' };
+        }
+
         await check?.();
 
         return runRefresh(name, force, check);
@@ -533,6 +538,9 @@ export function createOAuthRefresher(deps: OAuthRefresherDeps): OAuthRefresher {
 
       await timer.ticker?.stop();
       await inflight.waitForAll();
+
+      // a refresh that checks its caller joins no other, so only its lock shows that it still runs
+      await locks.waitForAll();
       await Promise.all(detached.values());
       await Promise.allSettled([...unsaved.keys()].map((name) => writeUnsaved(name)));
     },
