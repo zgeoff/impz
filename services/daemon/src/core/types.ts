@@ -41,7 +41,7 @@ export interface WritableImp extends Imp {
 }
 
 // Decides on the imp as it is now, inside the write.
-export type Check = (trx: Trx, imp: Imp) => Promise<Refused | null>;
+type Check = (trx: Trx, imp: Imp) => Promise<Refused | null>;
 
 // Which imp, on whose word: a request's check, or impd's own work.
 export interface Ask {
@@ -49,7 +49,7 @@ export interface Ask {
   readonly by: Check | 'impd';
 }
 
-export interface ImpChange {
+interface ImpChange {
   readonly lastActiveAtMs?: number;
 
   // idle sleep and the RAM governor pass over the imp until then; null lets them take it
@@ -86,13 +86,9 @@ export interface ImpEvent {
 }
 
 // Logs a change of the imp, as it is in this transaction.
-export type AppendEvent = (trx: Trx, event: ImpEvent) => Promise<void>;
+type AppendEvent = (trx: Trx, event: ImpEvent) => Promise<void>;
 
-export type WriteLog = (
-  imp: Imp,
-  message: string,
-  values: Readonly<Record<string, string>>,
-) => void;
+type WriteLog = (imp: Imp, message: string, values: Readonly<Record<string, string>>) => void;
 
 // A feature's tables, by name. Each row is about one imp and goes when the imp goes.
 export type TableSet<T> = { readonly [Name in keyof T]: { readonly impID: ImpID } };
@@ -147,7 +143,7 @@ export interface StopNotice {
 // Rows about a stop that has already happened, so they can't refuse it.
 export type Rows = (trx: Trx, imp: WritableImp) => Promise<void>;
 
-export interface Hooks {
+interface Hooks {
   // Runs before a requested sleep, a requested stop and a move's stop. impd's shutdown, a destroy and
   // a rollback of a checkpoint never ask.
   readonly beforeStop?: (imp: Imp, stop: StopNotice) => Promise<Refused | Rows | null>;
