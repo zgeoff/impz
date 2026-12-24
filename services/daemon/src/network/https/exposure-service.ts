@@ -5,6 +5,7 @@ import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { formatImpTarget, readImpByTarget } from '../../platform/db/read-imp-by-target';
 import type { ImpTarget } from '../../platform/db/read-imp-by-target';
+import { requireUnclaimed } from '../../platform/db/read-imp-claim';
 import { requireLiveCaller } from '../../platform/db/require-live-caller';
 import { buildMovingError, buildNotFoundError } from '../../platform/errors/build-not-found-error';
 import { ImpdError } from '../../platform/errors/impd-error';
@@ -49,6 +50,8 @@ export function createExposureService(deps: ExposureDeps): ExposureService {
     if (imp.moveState !== null) {
       throw buildMovingError(formatImpRef(imp));
     }
+
+    await requireUnclaimed(deps.db, imp.id);
 
     return imp;
   };

@@ -33,6 +33,7 @@ import { KERNEL_OOPS_REASON } from './kernel-oops-watch';
 import { makeMemoryFork } from './make-memory-fork';
 import type { MemoryFork } from './make-memory-fork';
 import { readRunningImpUsage } from './read-running-imp-usage';
+import { removeLockedImp } from './remove-locked-imp';
 import { createServicePortStore } from './services/create-service-port-store';
 import { createServiceApi } from './services/service-api';
 import type { ServiceApi } from './services/service-api';
@@ -60,6 +61,12 @@ export interface ImpCheckpointHooks {
     id: string,
     action: (imp: LockedImp | undefined) => Promise<T>,
   ) => Promise<TryResult<T>>;
+
+  // takes a claimed imp too: the core compares the claim itself
+  readonly lockClaimedImpId: ImpCheckpointHooks['lockImpId'];
+
+  // its VM, slot, disk and row, under the lock that the caller has
+  readonly removeHeldImp: (imp: LockedImp) => Promise<void>;
 
   readonly haltImp: (imp: LockedImp, graceful?: boolean) => Promise<LockedImp>;
 
@@ -177,6 +184,8 @@ export function createImpService(deps: ImpServiceDeps, createWatchdog: CreateImp
     isUnmergeable: (id) => context.mergeFlags.isLost(id),
     lockImp: lock.withImp,
     lockImpId: (id, action) => lock.withImpId(id, action, { isMove: true }),
+    lockClaimedImpId: (id, action) => lock.withImpId(id, action, { passesClaim: true }),
+    removeHeldImp: (imp) => removeLockedImp(context, imp),
     tryLockImpId: lock.tryWithImpId,
     haltImp: ops.stopImpVm,
     bootImp: (imp) => ops.startImpVm(imp, 'restore'),

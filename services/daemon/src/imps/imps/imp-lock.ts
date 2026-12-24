@@ -3,6 +3,7 @@ import { readImpById } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import { formatImpTarget, readImpByTarget } from '../../platform/db/read-imp-by-target';
 import type { ImpTarget } from '../../platform/db/read-imp-by-target';
+import { requireUnclaimed } from '../../platform/db/read-imp-claim';
 import { requireApprovedPlacement } from '../../platform/db/require-approved-placement';
 import { requireLiveCredential } from '../../platform/db/require-live-credential';
 import type { LiveCredential } from '../../platform/db/types';
@@ -11,6 +12,7 @@ import {
   buildNotFoundError,
   isMovingError,
 } from '../../platform/errors/build-not-found-error';
+import { ImpClaimedError } from '../../platform/errors/imp-claimed-error';
 import { buildKeyedMutex } from '../../platform/process/keyed-mutex';
 import type { TryResult } from '../../platform/process/keyed-mutex';
 import { withImpLogContext } from '../../platform/process/with-imp-log-context';
@@ -30,6 +32,9 @@ export type LockedImp = ImpRecord & { readonly [LOCKED]: LockHold };
 
 interface WithImpOptions {
   readonly isMove?: boolean;
+
+  // for impd's own repair, and for the core, which compares the claim itself
+  readonly passesClaim?: boolean;
 }
 
 export interface ImpLock {
@@ -99,6 +104,10 @@ export function createImpLock(context: ImpHost & ImpClock & ImpVms & ImpMemory &
 
     const live = await checkLiveness(context, imp, true);
 
+    if (options.passesClaim !== true) {
+      await requireUnclaimed(context.db, id);
+    }
+
     if (live.moveState !== null && options.isMove !== true) {
       throw buildMovingError(formatImpRef(live));
     }
@@ -166,7 +175,7 @@ export function createImpLock(context: ImpHost & ImpClock & ImpVms & ImpMemory &
       const result = await mutex.tryRunExclusive(id, () =>
         runJoined(async () => {
           const imp = await readLocked(id, options).catch((error: unknown): typeof MOVING => {
-            if (isMovingError(error)) {
+            if (isMovingError(error) || error instanceof ImpClaimedError) {
               return MOVING;
             }
 

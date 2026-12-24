@@ -5,6 +5,7 @@ import type { ImpDatabase } from '../../platform/db/open-database';
 import { readEgressPolicy, writeEgressPolicy } from '../../platform/db/read-egress-policy';
 import { formatImpTarget, readImpByTarget } from '../../platform/db/read-imp-by-target';
 import type { ImpTarget } from '../../platform/db/read-imp-by-target';
+import { requireUnclaimed } from '../../platform/db/read-imp-claim';
 import { requireLiveCaller } from '../../platform/db/require-live-caller';
 import { buildMovingError, buildNotFoundError } from '../../platform/errors/build-not-found-error';
 import type { KeyedMutex } from '../../platform/process/keyed-mutex';
@@ -49,6 +50,8 @@ export function makeSetPolicy(
       if (imp.moveState !== null) {
         throw buildMovingError(formatImpRef(imp));
       }
+
+      await requireUnclaimed(deps.db, imp.id);
 
       await writeEgressPolicy(deps.db, imp.id, policy, (trx) =>
         requireLiveCaller(trx, target.caller, deps.now()),

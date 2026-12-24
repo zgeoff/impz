@@ -7,6 +7,7 @@ import { listImps, removeImp, updateImpDisk } from '../../platform/db/list-imps'
 import type { ImpRecord } from '../../platform/db/list-imps';
 import { readImpByRef } from '../../platform/db/read-imp-by-ref';
 import type { ImpTarget } from '../../platform/db/read-imp-by-target';
+import { listHiddenImpIds } from '../../platform/db/read-imp-claim';
 import { requireTransition } from '../../platform/db/require-transition';
 import type { ServicePorts } from '../../platform/db/service-ports-schema';
 import {
@@ -256,9 +257,12 @@ export function createImpCommands(parts: ImpCommandParts): ImpCommands {
 
     listImps: async () => {
       const imps = await listImps(context.db);
+      const hidden = await listHiddenImpIds(context.db);
+
+      const shown = imps.filter((imp) => !hidden.has(imp.id));
 
       const fresh = await Promise.all(
-        imps.map((imp) => checkLiveness(context, imp, !lock.isLocked(imp.id))),
+        shown.map((imp) => checkLiveness(context, imp, !lock.isLocked(imp.id))),
       );
 
       return presenter.readApiList(fresh);

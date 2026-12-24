@@ -21,6 +21,8 @@ import { parsePeerClaim } from './parse-peer-claim';
 import type { PeerClaim } from './parse-peer-claim';
 import { readBoundedBody } from './read-bounded-body';
 import { readSetRoute } from './read-set-route';
+import { TICKET_CALL_PREFIX, respondTicketCall } from './respond-ticket-call';
+import type { TicketCalls } from './respond-ticket-call';
 import { serveSet } from './serve-set';
 import { toPeerError } from './to-peer-error';
 import type { SetRoute, Verified } from './types';
@@ -47,6 +49,9 @@ interface MovePeerHandlerDeps {
     SendCalls,
     'requireTicket' | 'readFetched' | 'accept' | 'abort' | 'ask' | 'done'
   >;
+
+  // the moves that go through the core, beside the ones above
+  readonly tickets?: TicketCalls | null;
   readonly audit: Pick<ApiAudit, 'record'>;
   readonly signer: PeerSigner;
   readonly now: () => number;
@@ -376,6 +381,16 @@ export function createMovePeerHandler(deps: MovePeerHandlerDeps): MovePeerHandle
       }
 
       try {
+        if (deps.tickets && new URL(request.url).pathname.startsWith(TICKET_CALL_PREFIX)) {
+          await requireNewNonce(authenticated.claim);
+
+          const called = await respondTicketCall(deps.tickets, deps.signer, authenticated);
+
+          return called.isSigned
+            ? called.response
+            : await signAnswer(authenticated, called.response);
+        }
+
         const answered =
           route === null ? await answer(authenticated) : await respondSet(route, authenticated);
 

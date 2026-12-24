@@ -23,6 +23,7 @@ import { createMovePeerHandler } from '../surface/moves/create-move-peer-handler
 import type { MovePeerHandler } from '../surface/moves/create-move-peer-handler';
 import { createSleepMemory } from '../vm/sleep/create-sleep-memory';
 import type { HostIdentity } from '../vm/sleep/vm-identity';
+import { createCoreMoves } from './create-core-moves';
 import type { GovernedImps } from './create-impd-imps';
 import type { ImpdStorage } from './create-impd-storage';
 import type { PeerRepositoryLink } from './create-peer-repository-link';
@@ -41,6 +42,9 @@ export type ImpdMoveBoundaries = Partial<
 
       // the most artifacts that a bounded fetch takes, which is 64 unless a test sets a small limit
       readonly maxBoundedManifests: number;
+
+      // whether `moves.send` goes through the core, which only a test asks for
+      readonly isThroughCore: boolean;
 
       // the real time that a move's poll or retry waits for a delay it names, which is the delay
       // itself unless a test shortens it; a deadline reads the clock, never this wait
@@ -129,7 +133,23 @@ export function createImpdMoves(
     now,
   });
 
+  const wait: StoppableWait['wait'] = (durationMs, signal) =>
+    parts.wait(pickWaitMs(durationMs), signal);
+
+  const coreMoves =
+    boundaries.isThroughCore === true
+      ? createCoreMoves(deps, {
+          storage: parts.storage,
+          imps: parts.imps,
+          governed: parts.governed,
+          peer: peerDeps,
+          ranges: buildPeerRanges(config.moves.testCidr),
+          wait,
+        })
+      : null;
+
   const handler = createMovePeerHandler({
+    tickets: coreMoves?.calls ?? null,
     calls: service.peerCalls,
     sends: service.sendCalls,
     sets: {
@@ -192,11 +212,17 @@ export function createImpdMoves(
   return {
     ...service,
     ...setSend,
+    ...(coreMoves !== null && {
+      sendSet: coreMoves.sendSet,
+      readStatus: coreMoves.readStatus,
+      abort: coreMoves.abort,
+    }),
 
     // The operations of a move over a set wait out the recovery, because their steps need the
     // parts attached above, and they may wait on a peer for as long as the peer is away.
     recover: async () => {
       await service.recover();
+      await coreMoves?.start();
       await parts.governed.operations.runDeferred();
     },
     respond: handler.respond,

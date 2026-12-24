@@ -42,6 +42,7 @@ import type { AuditedImpRef } from '../../platform/db/list-visible-rows';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { formatImpTarget, readImpByTarget } from '../../platform/db/read-imp-by-target';
 import type { ImpTarget } from '../../platform/db/read-imp-by-target';
+import { requireUnclaimed } from '../../platform/db/read-imp-claim';
 import type { LiveGuard } from '../../platform/db/types';
 import { listAuditEntries, listRefusedRequests } from '../../platform/db/write-audit-entry';
 import { buildCredentialGoneError } from '../../platform/errors/build-credential-gone-error';
@@ -345,6 +346,8 @@ export async function createBroker(deps: BrokerDeps): Promise<BrokerService> {
       if (imp.moveState === 'sending' || imp.moveState === 'moved') {
         throw buildMovingError(impName);
       }
+
+      await requireUnclaimed(db, imp.id);
 
       const outcome = await createCheckedGrant(db, {
         impId: imp.id,

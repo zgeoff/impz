@@ -257,6 +257,7 @@ export { SESSION_NAME_PATTERN, SessionNameSchema } from './schemas/session-schem
 
 export {
   ColdBootCauseSchema,
+  ColdBootsSchema,
   ExecutionGenerationSchema,
   InvalidResumeDataSchema,
   NoSessionDataSchema,

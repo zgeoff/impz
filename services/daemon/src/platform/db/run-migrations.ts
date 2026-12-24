@@ -4,6 +4,7 @@ import type { Kysely } from 'kysely';
 import { Migrator } from 'kysely/migration';
 import type { Migration, MigrationProvider, MigrationResultSet } from 'kysely/migration';
 import * as z from 'zod';
+import type { Feature } from '../../core/types';
 import { MIGRATION_001_CREATE_INITIAL_SCHEMA } from './migrations/migration-001-create-initial-schema';
 import { MIGRATION_002_ADD_IMP_HTTP_PORT } from './migrations/migration-002-add-imp-http-port';
 import { MIGRATION_003_ADD_BROKER } from './migrations/migration-003-add-broker';
@@ -84,6 +85,8 @@ import { MIGRATION_077_ADD_TRUSTED_HOST_GRANTS } from './migrations/migration-07
 import { MIGRATION_078_END_STREAM_MOVES } from './migrations/migration-078-end-stream-moves';
 import { MIGRATION_079_NAME_GITHUB_APP_OWNERS } from './migrations/migration-079-name-github-app-owners';
 import { MIGRATION_080_ADD_IMP_SERVICE_PORTS } from './migrations/migration-080-add-imp-service-ports';
+import { MIGRATION_081_ADD_IMP_CLAIMS } from './migrations/migration-081-add-imp-claims';
+import type { ImpQueries } from './open-database';
 
 export const MIGRATIONS: Record<string, Migration> = {
   '001_create_initial_schema': MIGRATION_001_CREATE_INITIAL_SCHEMA,
@@ -167,6 +170,7 @@ export const MIGRATIONS: Record<string, Migration> = {
   '078_end_stream_moves': MIGRATION_078_END_STREAM_MOVES,
   '079_name_github_app_owners': MIGRATION_079_NAME_GITHUB_APP_OWNERS,
   '080_add_imp_service_ports': MIGRATION_080_ADD_IMP_SERVICE_PORTS,
+  '081_add_imp_claims': MIGRATION_081_ADD_IMP_CLAIMS,
 };
 
 // the durable package numbers its migrations apart from impd's, so they keep a table of their own:
@@ -202,6 +206,51 @@ export async function runMigrations<T>(db: Kysely<T>): Promise<void> {
   const durableResult = await durable.migrateToLatest();
 
   requireMigrated(durableResult);
+}
+
+// Each feature numbers its migrations apart from impd's and from every other feature's, so each keeps
+// a table of its own. A feature with none leaves no table behind.
+export async function runFeatureMigrations(
+  db: ImpQueries,
+  features: readonly Pick<Feature, 'name' | 'migrations'>[],
+): Promise<void> {
+  for (const feature of features) {
+    const table = `kysely_migration_${feature.name}`;
+
+    const migrations = Object.fromEntries(
+      Object.entries(feature.migrations ?? {}).map(([name, statements]) => [
+        name,
+        buildStatementMigration(statements),
+      ]),
+    );
+
+    const ran = await requireKnownMigrations(db, table, migrations);
+
+    if (isEveryMigrationRun(ran, migrations)) {
+      continue;
+    }
+
+    const migrator = new Migrator({
+      db,
+      provider: buildProvider(migrations),
+      migrationTableName: table,
+      migrationLockTableName: `${table}_lock`,
+    });
+
+    const result = await migrator.migrateToLatest();
+
+    requireMigrated(result);
+  }
+}
+
+function buildStatementMigration(statements: readonly string[]): Migration {
+  return {
+    up: async (db) => {
+      for (const statement of statements) {
+        await sql.raw(statement).execute(db);
+      }
+    },
+  };
 }
 
 interface RanMigration {

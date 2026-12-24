@@ -63,6 +63,9 @@ export interface MoveHostsOptions {
   // Two impds in one process cannot share a data dir as a warm move needs, so both hosts
   // report the target's warm facts and the source's VMs open the target's system drive path.
   readonly isShared?: boolean;
+
+  // whether both hosts move their imps through the core
+  readonly isThroughCore?: boolean;
   readonly source?: TestImpdOptions;
   readonly target?: TestImpdOptions;
 
@@ -109,6 +112,7 @@ export async function createMoveHosts(
             ? sendToSource
             : (request) => receiverHook(request, sendToSource),
         ...options.target?.boundaries?.moves,
+        isThroughCore: options.isThroughCore ?? false,
         onCommitted: (name) => {
           commits.push(name);
         },
@@ -204,6 +208,7 @@ export async function createMoveHosts(
       ...options.source?.boundaries,
       moves: {
         ...shared,
+        isThroughCore: options.isThroughCore ?? false,
         readTapMac:
           options.readTapMac ??
           ((tap) => deriveSlotAddress(Number(tap.slice('imp'.length)), slotPlan).hostMac),

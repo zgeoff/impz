@@ -161,12 +161,30 @@ export interface Images {
   source_imp: string | null;
 }
 
+export interface ImpClaims {
+  feature: string;
+  imp_id: string;
+  is_hidden: number;
+  key: string;
+  owner_may: "keep" | "remove" | "run";
+  refusal: string;
+}
+
 export interface ImpColdBoots {
   at: number;
   boot_id: string;
   cause: ColdBootCause;
   imp_id: string;
   seq: Generated<number>;
+}
+
+export interface ImpCreateKeys {
+  caller: string;
+  ended_at: number | null;
+  imp_id: string;
+  key: string;
+  left_behind: string;
+  request: string;
 }
 
 export interface ImpLeases {
@@ -603,7 +621,9 @@ export interface DB {
   image_aliases: ImageAliases;
   image_removals: ImageRemovals;
   images: Images;
+  imp_claims: ImpClaims;
   imp_cold_boots: ImpColdBoots;
+  imp_create_keys: ImpCreateKeys;
   imp_leases: ImpLeases;
   imp_legacy_vms: ImpLegacyVms;
   imps: Imps;

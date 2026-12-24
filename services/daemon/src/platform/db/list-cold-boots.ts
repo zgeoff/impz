@@ -1,7 +1,7 @@
 import type { ColdBoot, ColdBootCause } from '@impz/api';
 import type { Transaction } from 'kysely';
 import type { DB } from './db';
-import type { ImpDatabase } from './open-database';
+import type { ImpDatabase, ImpQueries } from './open-database';
 
 const KEPT_BOOTS = 4;
 
@@ -61,13 +61,20 @@ export async function writeMovedBoots(
   boots: readonly Readonly<ColdBoot>[],
   now: number,
 ): Promise<void> {
-  await db.transaction().execute(async (trx) => {
-    for (const boot of boots.toReversed()) {
-      const at = Math.min(Date.parse(boot.at), now);
+  await db.transaction().execute((trx) => writeMovedBootRows(trx, impId, boots, now));
+}
 
-      await writeBootRow(trx, impId, { ...boot, at: new Date(at) });
-    }
-  });
+export async function writeMovedBootRows(
+  trx: Transaction<DB>,
+  impId: string,
+  boots: readonly Readonly<ColdBoot>[],
+  now: number,
+): Promise<void> {
+  for (const boot of boots.toReversed()) {
+    const at = Math.min(Date.parse(boot.at), now);
+
+    await writeBootRow(trx, impId, { ...boot, at: new Date(at) });
+  }
 }
 
 export async function writeNextBootCause(
@@ -96,7 +103,7 @@ export async function readNextBootCause(
   return row?.next_boot_cause ?? null;
 }
 
-export async function listColdBoots(db: ImpDatabase, impId: string): Promise<ColdBoot[]> {
+export async function listColdBoots(db: ImpQueries, impId: string): Promise<ColdBoot[]> {
   const rows = await db
     .selectFrom('imp_cold_boots')
     .selectAll()
