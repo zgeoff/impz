@@ -14,7 +14,7 @@ import type {
 } from '../../core/types';
 import { buildLeasedRefusal } from './build-leased-refusal';
 import { calculateAwakeUntil, calculateLeaseEnd } from './calculate-lease-end';
-import { HOLD_LABEL, LEGACY_PRINCIPAL } from './constants';
+import { HOLD_LABEL, LEGACY_PRINCIPAL, NO_END_MS } from './constants';
 import { isBlockingLease, isHeldBy, isLiveLease } from './is-blocking-lease';
 import { LEASE_MIGRATIONS } from './lease-migrations';
 import { toLeaseSummary } from './to-lease-summary';
@@ -253,7 +253,7 @@ export function createLeases(needs: LeaseNeeds): Leases {
           principal: live?.principal ?? holder.storedID,
           label: HOLD_LABEL,
           display: holder.display,
-          until: nowMs + seconds * 1000,
+          until: Math.min(nowMs + seconds * 1000, NO_END_MS),
           createdAt: live?.createdAt ?? nowMs,
         };
 

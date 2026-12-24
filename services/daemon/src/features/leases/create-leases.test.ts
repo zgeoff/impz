@@ -1475,6 +1475,27 @@ test('it emits nothing for a release that releases nothing', async () => {
   expect(logged).toStrictEqual([]);
 });
 
+test('it still lists the imp and its leases after a hold past the last time a date holds', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
+  await ctx.client.imps.hold({ name: 'dev', seconds: 9_000_000_000_000 });
+
+  const imps = await ctx.client.imps.list();
+  const leases = await ctx.client.leases.list({});
+
+  expect({
+    held: imps.map((imp) => imp.holdUntil),
+    ends: leases.map((lease) => lease.until),
+  }).toStrictEqual({
+    held: [new Date(8_640_000_000_000_000)],
+    ends: [new Date(8_640_000_000_000_000)],
+  });
+});
+
 test('it takes an imp’s leases with the imp', async () => {
   const ctx = await setupTest();
 
