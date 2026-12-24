@@ -19,8 +19,6 @@ export interface ZfsCommands {
   // The cost grows with each dataset and snapshot under `root`, so name the smallest tree that
   // answers the question.
   readonly list: (root: string) => Promise<ZfsEntry[]>;
-
-  // the same rows, or none when no dataset has the name
   readonly listIfPresent: (root: string) => Promise<ZfsEntry[]>;
   readonly create: (name: string, properties?: Readonly<Record<string, string>>) => Promise<void>;
   readonly snapshot: (name: string) => Promise<void>;
@@ -84,7 +82,10 @@ export function createZfsCommands(run: CommandRunner): ZfsCommands {
 
       const result = await run(argv);
 
-      if (result.exitCode !== 0 && result.stderr.includes('dataset does not exist')) {
+      if (
+        result.exitCode !== 0 &&
+        result.stderr.includes(`cannot open '${root}': dataset does not exist`)
+      ) {
         return [];
       }
 

@@ -2,7 +2,6 @@ import { getErrorMessage } from '@impz/shared';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import { planReclaimStep } from './plan-reclaim-step';
 import type { ReclaimStep } from './plan-reclaim-step';
-import { listChildren } from './zfs-commands';
 import type { ZfsCommands, ZfsEntry } from './zfs-commands';
 
 interface ZfsReclaimContext {
@@ -26,19 +25,25 @@ export function createZfsReclaim(ctx: ZfsReclaimContext) {
     isWanted: false,
   };
 
-  // Only a retired dataset whose snapshots are all marked can have clones to look for, and they can
-  // be anywhere in the pool. Every restore waits in this lane, so the whole pool is listed only then.
+  // The plan starts at the first retired dataset whose snapshots are all marked. Only its snapshots
+  // can have clones to look for, and those can be anywhere in the pool. Every restore waits in this
+  // lane, so the whole pool is listed only then.
   const readReclaimStep = async (): Promise<ReclaimStep | null> => {
     const retired = await ctx.zfs.listIfPresent(ctx.datasets.retired);
 
-    const found = findSnapshotlessOrMarked(retired, ctx.datasets.retired);
+    const next = retired.find(
+      (dataset) =>
+        dataset.type === 'filesystem' &&
+        dataset.name !== ctx.datasets.retired &&
+        !retired.some((entry) => isSnapshotOf(entry, dataset) && !entry.deferDestroy),
+    );
 
-    if (found.snapshotless !== undefined) {
-      return { kind: 'destroy', name: found.snapshotless };
+    if (next === undefined) {
+      return null;
     }
 
-    if (!found.hasMarked) {
-      return null;
+    if (!retired.some((entry) => isSnapshotOf(entry, next))) {
+      return { kind: 'destroy', name: next.name };
     }
 
     const entries = await ctx.listAll();
@@ -125,18 +130,6 @@ export function createZfsReclaim(ctx: ZfsReclaimContext) {
   return { runReclaimStep, runReclaim, startReclaim, waitForReclaim };
 }
 
-function findSnapshotlessOrMarked(entries: readonly ZfsEntry[], retiredRoot: string) {
-  const found = listChildren(entries, retiredRoot).map((dataset) => ({
-    name: dataset.name,
-    snapshots: entries.filter(
-      (entry) => entry.type === 'snapshot' && entry.name.startsWith(`${dataset.name}@`),
-    ),
-  }));
-
-  return {
-    snapshotless: found.find((dataset) => dataset.snapshots.length === 0)?.name,
-    hasMarked: found.some((dataset) =>
-      dataset.snapshots.every((snapshot) => snapshot.deferDestroy),
-    ),
-  };
+function isSnapshotOf(entry: ZfsEntry, dataset: ZfsEntry): boolean {
+  return entry.type === 'snapshot' && entry.name.startsWith(`${dataset.name}@`);
 }

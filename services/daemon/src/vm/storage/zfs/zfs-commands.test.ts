@@ -497,3 +497,17 @@ test('#destroy fails with the stdout of zfs when its stderr is empty', async () 
     'zfs destroy tank/imp/disks/a exited 2: usage: zfs destroy ...',
   );
 });
+
+test('#listIfPresent throws a refusal about a dataset whose name holds the missing-dataset text', async () => {
+  const root = 'tank/dataset does not exist/imp';
+
+  const zfs = createZfsCommands(() =>
+    Promise.resolve({
+      exitCode: 1,
+      stdout: '',
+      stderr: `cannot open '${root}': permission denied`,
+    }),
+  );
+
+  await expect(zfs.listIfPresent(root)).rejects.toThrow('permission denied');
+});
