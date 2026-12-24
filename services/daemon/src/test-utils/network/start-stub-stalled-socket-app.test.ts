@@ -2,16 +2,22 @@ import { expect, onTestFinished, test } from 'bun:test';
 import { waitFor } from '@zgeoff/testing';
 import { startStubStalledSocketApp } from './start-stub-stalled-socket-app';
 
-test('it opens a WebSocket and leaves what the client sends unread', async () => {
+function setupTest() {
   const stack = new AsyncDisposableStack();
 
   onTestFinished(() => stack.disposeAsync());
 
-  const app = await startStubStalledSocketApp(stack);
+  return { stack };
+}
+
+test('it opens a WebSocket and leaves what the client sends unread', async () => {
+  const ctx = setupTest();
+
+  const app = await startStubStalledSocketApp(ctx.stack);
 
   const socket = new WebSocket(`ws://127.0.0.1:${String(app.port)}/`);
 
-  stack.defer(() => {
+  ctx.stack.defer(() => {
     socket.terminate();
   });
 
@@ -25,7 +31,7 @@ test('it opens a WebSocket and leaves what the client sends unread', async () =>
   // a later event on another connection shows that the app had its chance to read
   const second = new WebSocket(`ws://127.0.0.1:${String(app.port)}/`);
 
-  stack.defer(() => {
+  ctx.stack.defer(() => {
     second.terminate();
   });
 

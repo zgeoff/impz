@@ -19,10 +19,12 @@ test('it passes a message on while the queue is below the limit', () => {
     100,
   );
 
-  expect(isSent).toBeTrue();
-  expect(ctx.send).toHaveBeenCalledExactlyOnceWith('hello');
-  expect(ctx.close).not.toHaveBeenCalled();
-  expect(ctx.terminate).not.toHaveBeenCalled();
+  expect({
+    isSent,
+    sends: ctx.send.mock.calls,
+    closes: ctx.close.mock.calls,
+    terminates: ctx.terminate.mock.calls,
+  }).toStrictEqual({ isSent: true, sends: [['hello']], closes: [], terminates: [] });
 });
 
 test('it closes the client with 1013 and terminates the upstream once the queue is at the limit', () => {
@@ -35,8 +37,15 @@ test('it closes the client with 1013 and terminates the upstream once the queue 
     100,
   );
 
-  expect(isSent).toBeFalse();
-  expect(ctx.send).not.toHaveBeenCalled();
-  expect(ctx.close).toHaveBeenCalledExactlyOnceWith(1013, 'the service fell behind');
-  expect(ctx.terminate).toHaveBeenCalledTimes(1);
+  expect({
+    isSent,
+    sends: ctx.send.mock.calls,
+    closes: ctx.close.mock.calls,
+    terminates: ctx.terminate.mock.calls,
+  }).toStrictEqual({
+    isSent: false,
+    sends: [],
+    closes: [[1013, 'the service fell behind']],
+    terminates: [[]],
+  });
 });

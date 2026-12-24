@@ -1,26 +1,10 @@
 import type { WebSocketHandler } from 'bun';
-import { closeUpstream } from '../../platform/http/close-upstream';
 import { sendOrClose } from '../../platform/http/send-or-close';
 import { sendUpstreamOrClose } from '../../platform/http/send-upstream-or-close';
 import { toSendableCloseCode } from '../../platform/http/to-sendable-close-code';
-import type { UpstreamSocket } from '../../platform/http/types';
-import type { StartTimer } from '../../platform/process/start-timer';
+import type { SocketData } from './types';
 
-export interface SocketData {
-  readonly upstream: UpstreamSocket;
-  readonly release: () => void;
-
-  readonly pending: (string | ArrayBuffer)[];
-  readonly handleEarlyMessage: (event: MessageEvent<string | ArrayBuffer>) => void;
-}
-
-interface SocketHandlerOptions {
-  readonly maxUpstreamQueueBytes: number;
-  readonly startTimer: StartTimer;
-}
-
-// relays messages between a client of the wake proxy and an imp
-export function createSocketHandler(options: SocketHandlerOptions): WebSocketHandler<SocketData> {
+export function createSocketHandler(maxQueueBytes?: number): WebSocketHandler<SocketData> {
   return {
     open: (ws) => {
       const upstream = ws.data.upstream;
@@ -42,12 +26,14 @@ export function createSocketHandler(options: SocketHandlerOptions): WebSocketHan
       });
     },
     message: (ws, message) => {
-      sendUpstreamOrClose(ws, ws.data.upstream, message, options.maxUpstreamQueueBytes);
+      sendUpstreamOrClose(ws, ws.data.upstream, message, maxQueueBytes);
     },
     close: (ws, code, reason) => {
       ws.data.release();
 
-      closeUpstream(ws.data.upstream, code, reason, options.startTimer);
+      if (ws.data.upstream.readyState <= WebSocket.OPEN) {
+        ws.data.upstream.close(toSendableCloseCode(code), reason);
+      }
     },
   };
 }

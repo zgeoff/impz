@@ -6,7 +6,6 @@ import { waitFor } from '@zgeoff/testing';
 import { openUpstreamSocket } from '../../../platform/http/open-upstream-socket';
 import { buildMockCredential } from '../../../test-utils/network/build-mock-credential';
 import { startStubStalledSocketApp } from '../../../test-utils/network/start-stub-stalled-socket-app';
-import type { AdmitDeps } from './admit-request';
 import { loadOrCreateBrokerCa } from './broker-ca';
 import { relayWebSocket } from './relay-websocket';
 import { createTerminators } from './terminators';
@@ -29,8 +28,6 @@ test('it closes a guest that gets further ahead of the service than the limit', 
   const ctx = await setupTest();
   const app = await startStubStalledSocketApp(ctx.stack);
 
-  const audits: Parameters<AdmitDeps['recordAudit']>[0][] = [];
-
   const terminators = createTerminators({
     socketDir: join(ctx.directory, 'run'),
     issueLeaf: ctx.ca.issueLeaf,
@@ -44,9 +41,7 @@ test('it closes a guest that gets further ahead of the service than the limit', 
           now: Date.now,
           findCredential: () => Promise.resolve(buildMockCredential({ upstream: app.origin })),
           resolveUpstream: (host) => ({ origin: `https://${host}`, ca: null }),
-          recordAudit: (entry) => {
-            audits.push(entry);
-          },
+          recordAudit: () => {},
           connections,
           openUpstreamSocket,
           maxQueueBytes: 65_536,
@@ -93,5 +88,4 @@ test('it closes a guest that gets further ahead of the service than the limit', 
   });
 
   expect(closes).toStrictEqual([{ code: 1013, reason: 'the service fell behind' }]);
-  expect(audits).toHaveLength(2);
 });

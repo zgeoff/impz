@@ -10,7 +10,6 @@ import { listImps } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { buildNotFoundError } from '../../platform/errors/build-not-found-error';
 import { openUpstreamSocket } from '../../platform/http/open-upstream-socket';
-import { MAX_UPSTREAM_QUEUE_BYTES } from '../../platform/http/send-upstream-or-close';
 import type { UpstreamSocket } from '../../platform/http/types';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { createSemaphore } from '../../platform/process/semaphore';
@@ -22,7 +21,6 @@ import { buildErrorPage } from './build-error-page';
 import { HOP_HEADERS, buildUpstreamHeaders } from './build-upstream-headers';
 import { buildWakeErrorPage } from './build-wake-error-page';
 import { createSocketHandler } from './create-socket-handler';
-import type { SocketData } from './create-socket-handler';
 import { PEER_HEADER, isCallerPath } from './forwarded-peers';
 import type { ForwardedPeers } from './forwarded-peers';
 import { parseHostName } from './parse-host-name';
@@ -30,6 +28,7 @@ import { readRoutedImp } from './read-routed-imp';
 import type { RoutedImp } from './read-routed-imp';
 import { serveTailnetSockets } from './serve-tailnet-sockets';
 import type { TailnetSocketSettings } from './serve-tailnet-sockets';
+import type { SocketData } from './types';
 import { waitForService } from './wait-for-service';
 
 const UPSTREAM_SOCKET_TIMEOUT_MS = 10_000;
@@ -45,8 +44,6 @@ interface WakeProxyDeps {
   readonly ports?: { readonly proxy: number; readonly slot: (slot: number) => number };
 
   readonly upstreamSocketTimeoutMs?: number;
-
-  // how much a WebSocket client may send ahead of a service before it is cut off
   readonly maxUpstreamQueueBytes?: number;
   readonly serviceStartTimeoutMs?: number;
 
@@ -153,11 +150,10 @@ export function startWakeProxy(deps: WakeProxyDeps): WakeProxy {
   };
 
   const upstreamSocketTimeoutMs = deps.upstreamSocketTimeoutMs ?? UPSTREAM_SOCKET_TIMEOUT_MS;
-  const maxUpstreamQueueBytes = deps.maxUpstreamQueueBytes ?? MAX_UPSTREAM_QUEUE_BYTES;
   const startTimer = deps.startTimer ?? startRealTimer;
   const logger = deps.logger ?? getImpdLogger('proxy');
   const syncSlot = createSemaphore(1);
-  const websocket = createSocketHandler({ maxUpstreamQueueBytes, startTimer });
+  const websocket = createSocketHandler(deps.maxUpstreamQueueBytes);
 
   const handleRequest = async (
     request: Request,

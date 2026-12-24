@@ -14,10 +14,18 @@ export async function startStubStalledSocketApp(stack: Readonly<AsyncDisposableS
     sockets.push(socket);
     socket.on('error', () => {});
 
-    socket.once('data', (head) => {
-      const key = /sec-websocket-key: (?<key>\S+)/iu.exec(head.toString('latin1'))?.groups?.['key'];
+    let head = '';
 
-      invariant(key !== undefined, 'the first packet holds the whole handshake');
+    socket.on('data', (chunk) => {
+      head += chunk.toString('latin1');
+
+      if (!head.endsWith('\r\n\r\n')) {
+        return;
+      }
+
+      const key = /sec-websocket-key: (?<key>\S+)/iu.exec(head)?.groups?.['key'];
+
+      invariant(key !== undefined, 'a WebSocket handshake carries a key');
 
       const accept = createHash('sha1').update(`${key}${WEBSOCKET_GUID}`).digest('base64');
 
@@ -35,7 +43,8 @@ export async function startStubStalledSocketApp(stack: Readonly<AsyncDisposableS
     });
   });
 
-  await new Promise<void>((resolve) => {
+  await new Promise<void>((resolve, reject) => {
+    server.once('error', reject);
     server.listen(0, '127.0.0.1', resolve);
   });
 

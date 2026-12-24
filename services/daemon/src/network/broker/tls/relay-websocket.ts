@@ -1,6 +1,5 @@
 import type { Server } from 'bun';
 import type { openUpstreamSocket } from '../../../platform/http/open-upstream-socket';
-import { MAX_UPSTREAM_QUEUE_BYTES } from '../../../platform/http/send-upstream-or-close';
 import type { UpstreamSocket } from '../../../platform/http/types';
 import { startRealTimer } from '../../../platform/process/start-real-timer';
 import { planUpgrade } from './plan-upgrade';
@@ -11,8 +10,6 @@ import type { LiveConnections } from './terminators';
 export interface RelayDeps extends UpgradeDeps {
   readonly connections: LiveConnections;
   readonly openUpstreamSocket: typeof openUpstreamSocket;
-
-  // how much a guest may send ahead of a service before it is cut off
   readonly maxQueueBytes?: number;
 }
 
@@ -101,7 +98,7 @@ export async function relayWebSocket(
       audit: plan.audit,
       untrack,
       guest,
-      maxQueueBytes: deps.maxQueueBytes ?? MAX_UPSTREAM_QUEUE_BYTES,
+      maxQueueBytes: deps.maxQueueBytes,
     },
     ...(upstream.protocol !== '' && { headers: { 'sec-websocket-protocol': upstream.protocol } }),
   });
