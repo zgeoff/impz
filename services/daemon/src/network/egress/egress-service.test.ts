@@ -589,6 +589,87 @@ test('it prunes the set of a tighter box to the names it still allows, and flush
   expect(ctx.flushed).toStrictEqual(['10.66.0.2']);
 });
 
+test('it keeps an address out of a tighter box when its lookup began under the old policy', async () => {
+  const lookup = Promise.withResolvers<{ address: string; ttlS: number }[]>();
+
+  const ctx = await setupTest({
+    egress: {
+      resolveExact: (name) => (name === 'github.com' ? lookup.promise : Promise.resolve([])),
+    },
+  });
+
+  await ctx.createTestImage('base');
+  await ctx.impd.imps.createImp({ name: 'dev', policy: { mode: 'box', allow: ['github.com'] } });
+
+  await ctx.impd.egress.setPolicy(
+    { kind: 'name', name: 'dev' },
+    { mode: 'box', allow: ['npmjs.org'] },
+  );
+
+  lookup.resolve([{ address: '140.82.112.3', ttlS: 60 }]);
+
+  await new Promise((resolve) => {
+    setImmediate(resolve);
+  });
+
+  expect(ctx.nft.scripts.join('')).not.toContain('140.82.112.3');
+});
+
+test('it takes an address back out when its answer lands while the tighter box is written', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  await ctx.impd.imps.createImp({
+    name: 'dev',
+    policy: { mode: 'box', allow: ['github.com', 'npmjs.org'] },
+  });
+
+  const table = ctx.nft.hold((script) => script.startsWith('table inet imp_egress {}\n'));
+
+  const change = ctx.impd.egress.setPolicy(
+    { kind: 'name', name: 'dev' },
+    { mode: 'box', allow: ['npmjs.org'] },
+  );
+
+  await table.reached;
+
+  const answer = ctx.impd.egress.writeAnswers(
+    0,
+    ['github.com'],
+    [{ address: '140.82.112.3', ttlS: 300 }],
+  );
+
+  table.release();
+
+  await Promise.all([change, answer]);
+
+  expect(ctx.nft.scripts.slice(-2)).toStrictEqual([
+    'add element inet imp_egress allow0 { 140.82.112.3 }\n',
+    expect.not.stringContaining('140.82.112.3'),
+  ]);
+});
+
+test('it flushes the IPv6 flows of the guest too when its policy tightens', async () => {
+  const prefix = parsePrefix64('fd12:3456:789a::/64');
+
+  invariant(prefix);
+
+  const ctx = await setupTest({
+    resolveIpv6: () => Promise.resolve({ prefix, nat66: true, uplink: 'eth0' }),
+  });
+
+  await ctx.createTestImage('base');
+  await ctx.impd.imps.createImp({ name: 'dev' });
+
+  await ctx.impd.egress.setPolicy(
+    { kind: 'name', name: 'dev' },
+    { mode: 'box', allow: ['github.com'] },
+  );
+
+  expect(ctx.flushed).toStrictEqual(['10.66.0.2', 'fd12:3456:789a::a42:2']);
+});
+
 test('it flushes no flows and drops the sets when an imp opens up', async () => {
   const ctx = await setupTest();
 

@@ -22,6 +22,7 @@ interface SetPolicyDeps {
   readonly tryApplyTable: () => Promise<void>;
   readonly closeTunnels: (impId: string, keep: (host: string) => boolean) => void;
   readonly flushConnections: (guestIp: string) => Promise<void>;
+  readonly findGuestIp6: (guestIp: string) => string | null;
   readonly resolveExactNames: (slot: number) => Promise<void>;
 }
 
@@ -49,9 +50,10 @@ export function makeSetPolicy(
       );
 
       const rules = buildAllowRules(policy.allow);
+      const isKept = (name: string): boolean => isNameAllowed(rules, name);
 
       if (EGRESS_MODE_TRAITS[policy.mode].hasAllowList) {
-        deps.sets.prune(imp.slot, (allowed) => isNameAllowed(rules, allowed));
+        deps.sets.prune(imp.slot, isKept);
       } else {
         deps.sets.clear(imp.slot);
       }
@@ -68,6 +70,12 @@ export function makeSetPolicy(
         throw error;
       }
 
+      // The old policy admitted answers until the new table was in place, so a name it no longer
+      // allows can have an address in the set. The table is then built again without it.
+      if (deps.sets.prune(imp.slot, isKept).length > 0) {
+        await deps.applyTable();
+      }
+
       const isNewlyPublic =
         EGRESS_MODE_TRAITS[policy.mode].isPublic && !EGRESS_MODE_TRAITS[previous.mode].isPublic;
 
@@ -75,6 +83,12 @@ export function makeSetPolicy(
 
       if (EGRESS_MODE_TRAITS[policy.mode].needsRuleset) {
         await deps.flushConnections(imp.ip);
+
+        const guestIp6 = deps.findGuestIp6(imp.ip);
+
+        if (guestIp6 !== null) {
+          await deps.flushConnections(guestIp6);
+        }
       }
 
       ignoreRejection(deps.resolveExactNames(imp.slot), 'resolveExactNames logs each failure');

@@ -43,6 +43,7 @@ import { listPeerGroups } from './list-peer-groups';
 import { makeChangeNetworks } from './make-change-networks';
 import type { NetworkChange } from './make-change-networks';
 import { makeSetPolicy } from './make-set-policy';
+import { pickRenamedMembers } from './pick-renamed-members';
 import { resolveNetworkName } from './resolve-network-name';
 
 const MIN_TTL_S = 300;
@@ -318,12 +319,24 @@ export function createEgressService(deps: EgressDeps): EgressService {
     }
   };
 
+  const isAdmitted = (slot: number, view: SlotView, name: string): boolean =>
+    isNameAllowed(view.rules, name) || sets.isAlias(slot, name, now());
+
   const writeAnswers = async (
     slot: number,
     names: readonly string[],
     answers: readonly AddressAnswer[],
   ): Promise<void> => {
-    if (!hasAllowList(state.slots.get(slot))) {
+    const view = state.slots.get(slot);
+    const [name] = names;
+
+    // The lookup took time, and the policy may have changed since, so the name is checked again.
+    if (
+      view === undefined ||
+      name === undefined ||
+      !hasAllowList(view) ||
+      !isAdmitted(slot, view, name)
+    ) {
       return;
     }
 
@@ -355,10 +368,7 @@ export function createEgressService(deps: EgressDeps): EgressService {
       return 'screen';
     }
 
-    if (
-      traits.hasAllowList &&
-      (isNameAllowed(view.rules, name) || sets.isAlias(slot, name, now()))
-    ) {
+    if (traits.hasAllowList && isAdmitted(slot, view, name)) {
       return 'admit';
     }
 
@@ -450,6 +460,7 @@ export function createEgressService(deps: EgressDeps): EgressService {
     tryApplyTable,
     closeTunnels: deps.closeTunnels,
     flushConnections,
+    findGuestIp6,
     resolveExactNames,
   });
 
@@ -584,21 +595,6 @@ export function createEgressService(deps: EgressDeps): EgressService {
     runSweep,
     readAnswers: (slot) => sets.listAnswers(slot, now()),
   };
-}
-
-// the members that stay in the same network at the same slot and address, with their names from
-// the rows; a member that joins or leaves is left out
-function pickRenamedMembers(
-  current: readonly NetworkMember[],
-  rows: readonly NetworkMember[],
-): NetworkMember[] {
-  const placements = new Set(current.map((member) => formatPlacement(member)));
-
-  return rows.filter((member) => placements.has(formatPlacement(member)));
-}
-
-function formatPlacement(member: Readonly<NetworkMember>): string {
-  return `${member.network} ${member.impId} ${String(member.slot)} ${member.guestIp}`;
 }
 
 function hasAllowList(view: SlotView | undefined): boolean {
