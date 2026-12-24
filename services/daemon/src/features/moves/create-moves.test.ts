@@ -1,11 +1,66 @@
 import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
-import { pick } from '@zgeoff/std';
+import type { TestImpd } from '@impz/testing/stand-in/start-test-impd';
+import { pick, toSettledResult } from '@zgeoff/std';
+import { waitFor } from '@zgeoff/testing';
+import invariant from 'tiny-invariant';
 import { setupMoveHosts } from '../../test-utils/imp-ops/create-move-hosts';
 import { seedMovableImp } from '../../test-utils/imp-ops/seed-movable-imp';
 
+type MoveClient = TestImpd['client'];
+
 function setupTest() {
-  return setupMoveHosts({ isThroughCore: true });
+  const held = {
+    call: '',
+    reached: Promise.withResolvers<void>(),
+    go: Promise.withResolvers<void>(),
+  };
+
+  const lost = { call: '', left: 0, answers: new Array<string>() };
+
+  const onTargetCall = async (
+    request: Request,
+    forward: (request: Request) => Promise<Response>,
+  ): Promise<Response> => {
+    const call = new URL(request.url).pathname.split('/').at(-1);
+
+    if (call === held.call) {
+      held.reached.resolve();
+
+      await held.go.promise;
+    }
+
+    const response = await forward(request);
+
+    if (call !== lost.call) {
+      return response;
+    }
+
+    const answer = await response.clone().text();
+
+    lost.answers.push(answer);
+
+    lost.left -= 1;
+
+    invariant(lost.left < 0, 'the answer was lost');
+
+    return response;
+  };
+
+  const moves = { pickWaitMs: () => 5 };
+
+  const start = async () => {
+    const hosts = await setupMoveHosts({
+      isThroughCore: true,
+      receiverHook: onTargetCall,
+      source: { boundaries: { moves } },
+      target: { boundaries: { moves } },
+    });
+
+    return { ...hosts, held, lost };
+  };
+
+  return start();
 }
 
 test('it brings the imp with every setting to the other host', async () => {
@@ -74,4 +129,146 @@ test('it leaves no imp on the source', async () => {
   const left = await ctx.source.client.imps.list({});
 
   expect(left).toStrictEqual([]);
+});
+
+test.each([
+  ['a start', (client: MoveClient): Promise<unknown> => client.imps.start({ name: 'dev' })],
+  ['a wake', (client: MoveClient): Promise<unknown> => client.imps.wake({ name: 'dev' })],
+  ['a sleep', (client: MoveClient): Promise<unknown> => client.imps.sleep({ name: 'dev' })],
+  ['a stop', (client: MoveClient): Promise<unknown> => client.imps.stop({ name: 'dev' })],
+  [
+    'an update',
+    (client: MoveClient): Promise<unknown> => client.imps.update({ name: 'dev', httpPort: 9999 }),
+  ],
+  ['a removal', (client: MoveClient): Promise<unknown> => client.imps.remove({ name: 'dev' })],
+  [
+    'a fork',
+    (client: MoveClient): Promise<unknown> => client.imps.fork({ source: 'dev', name: 'twin' }),
+  ],
+  [
+    'a checkpoint',
+    (client: MoveClient): Promise<unknown> => client.checkpoints.create({ name: 'dev' }),
+  ],
+  [
+    'a restore',
+    (client: MoveClient): Promise<unknown> =>
+      client.checkpoints.restore({ name: 'dev', checkpoint: 'v1' }),
+  ],
+  [
+    'a checkpoint removal',
+    (client: MoveClient): Promise<unknown> =>
+      client.checkpoints.remove({ name: 'dev', checkpoint: 'v1' }),
+  ],
+])('it refuses %s on the source while the move holds the imp', async (_, use) => {
+  const ctx = await setupTest();
+
+  await seedMovableImp(ctx.source);
+
+  ctx.held.call = 'index';
+
+  const moving = ctx.runMove('dev');
+
+  await ctx.held.reached.promise;
+
+  const refused = await toSettledResult(use(ctx.source.client));
+
+  ctx.held.go.resolve();
+
+  await moving;
+
+  expect(refused).toMatchObject({ status: 'rejected', reason: { code: 'MOVING' } });
+});
+
+test('it refuses a start on the target until the imp is handed over', async () => {
+  const ctx = await setupTest();
+
+  await seedMovableImp(ctx.source);
+
+  ctx.held.call = 'accept';
+
+  const moving = ctx.runMove('dev');
+
+  await ctx.held.reached.promise;
+
+  const listed = await ctx.target.client.imps.list({});
+  const refused = await toSettledResult(ctx.target.client.imps.start({ name: 'dev' }));
+
+  ctx.held.go.resolve();
+
+  await moving;
+
+  expect({ listed, refused }).toMatchObject({
+    listed: [],
+    refused: { status: 'rejected', reason: { code: 'MOVING' } },
+  });
+});
+
+test('it answers a repeated accept from the record', async () => {
+  const ctx = await setupTest();
+
+  await seedMovableImp(ctx.source);
+
+  ctx.lost.call = 'accept';
+  ctx.lost.left = 2;
+
+  await ctx.runMove('dev');
+
+  const [first, second, third] = ctx.lost.answers;
+
+  expect({ first, count: ctx.lost.answers.length }).toStrictEqual({
+    first: expect.stringContaining('"kind":"moved"'),
+    count: 3,
+  });
+
+  expect([second, third]).toStrictEqual([first, first]);
+});
+
+test('it gives the imp back when the source aborts before the handover', async () => {
+  const ctx = await setupTest();
+
+  await seedMovableImp(ctx.source);
+
+  ctx.held.call = 'accept';
+
+  const moving = toSettledResult(ctx.runMove('dev'));
+
+  await ctx.held.reached.promise;
+
+  await ctx.source.client.moves.abort({ name: 'dev' });
+
+  ctx.held.go.resolve();
+
+  const moved = await moving;
+  const started = await ctx.source.client.imps.start({ name: 'dev' });
+
+  await waitFor(async () => {
+    const hosted = await ctx.target.db.selectFrom('imps').select('id').execute();
+
+    invariant(hosted.length === 0, 'the target still has the imp');
+  });
+
+  expect({ moved: moved.status, state: started.state }).toStrictEqual({
+    moved: 'rejected',
+    state: 'running',
+  });
+});
+
+test('it refuses an abort after the handover', async () => {
+  const ctx = await setupTest();
+
+  await seedMovableImp(ctx.source);
+
+  ctx.held.call = 'done';
+
+  const moving = ctx.runMove('dev');
+
+  await ctx.held.reached.promise;
+
+  const aborted = await toSettledResult(ctx.source.client.moves.abort({ name: 'dev' }));
+
+  ctx.held.go.resolve();
+
+  await moving;
+
+  expect(aborted).toMatchObject({ status: 'rejected', reason: { code: 'CONFLICT' } });
 });

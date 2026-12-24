@@ -149,6 +149,11 @@ export function buildDeathPoints(options: Readonly<DeathPointsOptions>) {
     arm: (): void => {
       state.isArmed = true;
     },
+
+    // counts nothing more, so that what checks the end of a trial can't kill the process
+    disarm: (): void => {
+      state.isArmed = false;
+    },
     pass,
     wrapCall,
 

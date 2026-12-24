@@ -207,6 +207,7 @@ export async function createMoveHosts(
     boundaries: {
       ...options.source?.boundaries,
       moves: {
+        ...options.source?.boundaries?.moves,
         ...shared,
         isThroughCore: options.isThroughCore ?? false,
         readTapMac:

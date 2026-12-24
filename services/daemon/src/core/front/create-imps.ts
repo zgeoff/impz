@@ -5,7 +5,7 @@ import type { LockedImp } from '../../imps/imps/imp-lock';
 import type { Imps as ImpService } from '../../imps/imps/imp-service';
 import { readHostGuestArch } from '../../platform/arch/read-host-guest-arch';
 import { ImpClashError } from '../../platform/db/imp-clash-error';
-import { writeMovedBootRows } from '../../platform/db/list-cold-boots';
+import { writeCarriedBootRows } from '../../platform/db/list-cold-boots';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { RefusalSchema, writeImpClaim } from '../../platform/db/read-imp-claim';
 import type { ImpClaimRecord } from '../../platform/db/read-imp-claim';
@@ -186,7 +186,7 @@ export function createImps(deps: Readonly<CoreImpsDeps>, parts: Readonly<CoreImp
       await writeImpClaim(db, input.id, toClaimRecord(input.claim));
     }
 
-    await writeMovedBootRows(db, input.id, input.copy.definition.coldBoots, deps.now());
+    await writeCarriedBootRows(db, input.id, input.copy.definition.coldBoots, deps.now());
 
     const found = await readCoreImp(db, input.id);
 

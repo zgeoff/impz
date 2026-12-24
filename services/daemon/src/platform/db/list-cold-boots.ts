@@ -61,10 +61,10 @@ export async function writeMovedBoots(
   boots: readonly Readonly<ColdBoot>[],
   now: number,
 ): Promise<void> {
-  await db.transaction().execute((trx) => writeMovedBootRows(trx, impId, boots, now));
+  await db.transaction().execute((trx) => writeCarriedBootRows(trx, impId, boots, now));
 }
 
-export async function writeMovedBootRows(
+export async function writeCarriedBootRows(
   trx: Transaction<DB>,
   impId: string,
   boots: readonly Readonly<ColdBoot>[],
