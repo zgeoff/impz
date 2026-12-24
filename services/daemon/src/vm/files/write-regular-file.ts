@@ -11,7 +11,9 @@ import {
   rmSync,
   writeSync,
 } from 'node:fs';
+import { getErrorMessage } from '@impz/shared';
 import { isRecord } from '@zgeoff/std';
+import { getImpdLogger } from '../../platform/process/get-impd-logger';
 
 interface LogLimits {
   readonly maxBytes: number;
@@ -30,33 +32,17 @@ export function setupLogFile(path: string, limits: LogLimits = LOG_LIMITS): numb
   return openRegularFile(path, constants.O_WRONLY | constants.O_APPEND, 0o644);
 }
 
-// The writer holds the log open for as long as it runs, so the trim keeps the same file. The writer
-// appends, so its next write lands after what the trim kept. A line that it writes during the trim
-// can be lost.
+// The writer holds the log open and appends, so the trim keeps the same file, and the next write
+// lands after what it kept. A line written during the trim can be lost. A log that cannot be trimmed
+// stops no launch.
 export function trimLogFile(path: string, limits: LogLimits = LOG_LIMITS): void {
-  let fd: number;
-
   try {
-    fd = openSync(path, constants.O_RDWR | constants.O_APPEND | SAFE_FLAGS);
+    trimToEnd(path, limits);
   } catch (error) {
-    if (isMissing(error) || isNotRegular(error)) {
-      return;
-    }
-
-    throw error;
-  }
-
-  try {
-    const stat = fstatSync(fd);
-
-    if (stat.isFile() && stat.size > limits.maxBytes) {
-      const kept = readEnd(fd, stat.size, limits.keptBytes);
-
-      ftruncateSync(fd, 0);
-      writeSync(fd, kept);
-    }
-  } finally {
-    closeSync(fd);
+    getImpdLogger('disk').warning('could not trim {path}: {error}', {
+      path,
+      error: getErrorMessage(error),
+    });
   }
 }
 
@@ -94,6 +80,38 @@ function openRegularFile(path: string, flags: number, mode: number): number {
   rmSync(path, { force: true, recursive: true });
 
   return openSync(path, flags | constants.O_CREAT | constants.O_EXCL | SAFE_FLAGS, mode);
+}
+
+function trimToEnd(path: string, limits: LogLimits): void {
+  let fd: number;
+
+  try {
+    fd = openSync(path, constants.O_RDWR | SAFE_FLAGS);
+  } catch (error) {
+    if (isMissing(error) || isNotRegular(error)) {
+      return;
+    }
+
+    throw error;
+  }
+
+  try {
+    const stat = fstatSync(fd);
+
+    if (stat.isFile() && stat.size > limits.maxBytes) {
+      const kept = readEnd(fd, stat.size, limits.keptBytes);
+      let written = 0;
+
+      // a disk too full to take the write still gets its space back
+      try {
+        written = writeSync(fd, kept, 0, kept.length, 0);
+      } finally {
+        ftruncateSync(fd, written);
+      }
+    }
+  } finally {
+    closeSync(fd);
+  }
 }
 
 function readEnd(fd: number, sizeBytes: number, maxBytes: number): Buffer {

@@ -13,6 +13,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import {
   createOwnedFile,
   readOwnedFile,
@@ -130,6 +131,17 @@ test('#trimLogFile keeps the end of a log that a writer holds open, and what it 
   writeSync(fd, 'four\n');
 
   expect(readFileSync(path, 'utf8')).toBe('three\nfour\n');
+});
+
+test('#trimLogFile logs a log that it cannot open, and throws nothing', () => {
+  const ctx = setupTest();
+  const logs = captureImpdLogs();
+  const blocker = join(ctx.directoryPath, 'blocker');
+
+  writeFileSync(blocker, '');
+  trimLogFile(join(blocker, 'log'));
+
+  expect(logs.join('\n')).toInclude(`could not trim ${join(blocker, 'log')}: ENOTDIR`);
 });
 
 test('#trimLogFile makes no log where there is none', () => {
