@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
+import { buildMockBrokerRule } from '@impz/api/test-utils/build-mock-broker-rule';
 import type { TestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { pick, toSettledResult } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
@@ -107,6 +108,35 @@ test('it brings the image, the service ports and the egress policy', async () =>
   expect(after).toStrictEqual(before);
 });
 
+test('it brings the owner, the project, the pending work and the cold boots', async () => {
+  const ctx = await setupTest();
+  const seeded = await seedMovableImp(ctx.source);
+
+  await ctx.source.client.imps.stop({ name: 'dev' });
+
+  await runSql(
+    ctx.source.db,
+    `UPDATE imps SET project = 'meadow', owner_iss = 'https://id.example.com', owner_sub = 'fern',
+     identity_reset_pending = 1, disk_grow_pending = 1 WHERE id = '${seeded.impId}'`,
+  );
+
+  const columns =
+    'SELECT project, owner_iss, owner_sub, identity_reset_pending, disk_grow_pending FROM imps';
+
+  const boots = 'SELECT boot_id, cause, at FROM imp_cold_boots ORDER BY at';
+
+  const imps = await runSql(ctx.source.db, columns);
+  const coldBoots = await runSql(ctx.source.db, boots);
+
+  await ctx.runMove('meadow/dev');
+
+  const movedImps = await runSql(ctx.target.db, columns);
+  const movedBoots = await runSql(ctx.target.db, boots);
+
+  expect(coldBoots).not.toBeEmpty();
+  expect({ imps: movedImps, coldBoots: movedBoots }).toStrictEqual({ imps, coldBoots });
+});
+
 test('it brings the checkpoint with its ID, label and time', async () => {
   const ctx = await setupTest();
   const seeded = await seedMovableImp(ctx.source);
@@ -158,6 +188,15 @@ test.each([
     'an update',
     (client: MoveClient): Promise<unknown> => client.imps.update({ name: 'dev', httpPort: 9999 }),
   ],
+  [
+    'a policy change',
+    (client: MoveClient): Promise<unknown> =>
+      client.imps.setPolicy({ name: 'dev', policy: { mode: 'none' } }),
+  ],
+  [
+    'a grant',
+    (client: MoveClient): Promise<unknown> => client.grants.add({ name: 'dev', secret: 'gh' }),
+  ],
   ['a removal', (client: MoveClient): Promise<unknown> => client.imps.remove({ name: 'dev' })],
   [
     'a fork',
@@ -181,6 +220,13 @@ test.each([
   const ctx = await setupTest();
 
   await seedMovableImp(ctx.source);
+
+  await ctx.source.client.secrets.add({
+    name: 'gh',
+    kind: 'static',
+    value: 'not-a-real-token',
+    rules: [buildMockBrokerRule({ host: 'api.example.com' })],
+  });
 
   ctx.held.call = 'index';
 
