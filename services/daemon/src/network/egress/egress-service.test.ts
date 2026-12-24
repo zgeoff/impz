@@ -676,12 +676,14 @@ test('it flushes the IPv6 flows of the guest too when its policy tightens', asyn
   expect(ctx.flushed).toStrictEqual(['10.66.0.2', 'fd12:3456:789a::a42:2']);
 });
 
-test('it flushes the IPv6 flows and then rejects when the IPv4 flush of a tighter policy fails', async () => {
+test('it rejects for a failed IPv4 flush only once the IPv6 flush has ended', async () => {
   const prefix = parsePrefix64('fd12:3456:789a::/64');
 
   invariant(prefix);
 
-  const flushed: string[] = [];
+  const events: string[] = [];
+  const started = Promise.withResolvers<void>();
+  const held = Promise.withResolvers<void>();
 
   const ctx = await setupTest({
     resolveIpv6: () => Promise.resolve({ prefix, nat66: true, uplink: 'eth0' }),
@@ -691,9 +693,11 @@ test('it flushes the IPv6 flows and then rejects when the IPv4 flush of a tighte
           throw new Error('conntrack exited 2');
         }
 
-        await Promise.resolve();
+        started.resolve();
 
-        flushed.push(guestIp);
+        await held.promise;
+
+        events.push(`flushed ${guestIp}`);
       },
     },
   });
@@ -706,9 +710,25 @@ test('it flushes the IPv6 flows and then rejects when the IPv4 flush of a tighte
     { mode: 'box', allow: ['github.com'] },
   );
 
-  await expect(change).rejects.toThrow(new Error('conntrack exited 2'));
+  const rejection = (async () => {
+    try {
+      await change;
+    } catch (error) {
+      events.push(String(error));
+    }
+  })();
 
-  expect(flushed).toStrictEqual(['fd12:3456:789a::a42:2']);
+  await started.promise;
+
+  await new Promise((resolve) => {
+    setImmediate(resolve);
+  });
+
+  held.resolve();
+
+  await rejection;
+
+  expect(events).toStrictEqual(['flushed fd12:3456:789a::a42:2', 'Error: conntrack exited 2']);
 });
 
 test('it flushes no flows and drops the sets when an imp opens up', async () => {
