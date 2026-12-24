@@ -1,6 +1,7 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { config } from '@impz/e2e-harness/config';
 import { resolveImageName } from '@impz/e2e-harness/create-missing-images';
+import { listServices } from '@impz/e2e-harness/list-services';
 import { findSocketListenAgain, parseProxyForwards } from '@impz/e2e-harness/parse-proxy-forwards';
 import { parseWholeNumber } from '@impz/e2e-harness/parse-whole-number';
 import { readOkBody, readThroughProxy } from '@impz/e2e-harness/read-through-proxy';
@@ -25,7 +26,6 @@ import {
 } from '@impz/e2e-harness/wait-for-exec';
 import { readInitStart, readUptime, waitForInnerInit } from '@impz/e2e-harness/wait-for-inner-init';
 import invariant from 'tiny-invariant';
-import * as z from 'zod';
 
 async function setupTest() {
   const stack = new AsyncDisposableStack();
@@ -69,27 +69,23 @@ test('it starts the container again on a reboot inside, not the guest, and its s
   expect(uptimeAfter).toBeGreaterThanOrEqual(uptimeBefore);
 
   // A second start would bind :8080 again, fail, and count a restart.
-  const service = await waitFor(`www running in ${name} after the restart`, async () => {
-    const listed = await runImp('services', 'list', name);
+  const service = await waitFor(
+    `www running in ${name} after the restart`,
+    async () => {
+      const services = await listServices(name);
 
-    const found = z
-      .array(
-        z.object({
-          name: z.string(),
-          state: z.string(),
-          pid: z.number().nullable(),
-          restarts: z.number(),
-        }),
-      )
-      .parse(JSON.parse(listed))
-      .find((candidate) => candidate.name === 'www');
+      const found = services.find((candidate) => candidate.name === 'www');
 
-    if (found?.state !== 'running') {
-      throw new Error(`www is ${found?.state ?? 'not listed'}`);
-    }
+      if (found?.state !== 'running') {
+        throw new Error(`www is ${found?.state ?? 'not listed'}`);
+      }
 
-    return found;
-  });
+      return found;
+    },
+
+    // half the journey's limit, so a wait that never ends fails with its reason
+    { timeoutMs: 30_000 },
+  );
 
   const pids = await runShellInImp(name, 'pidof httpd || true');
 
