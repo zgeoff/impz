@@ -1499,6 +1499,7 @@ test('it refuses every procedure above read scope for a token removed after the 
     'moves.abort': { name: 'plot-7' },
     'checkpoints.create': { name: 'plot-7', label: 'before' },
     'checkpoints.restore': { name: 'plot-7', checkpoint: 'before' },
+    'checkpoints.startRestore': { name: 'plot-7', checkpoint: 'before' },
     'checkpoints.remove': { name: 'plot-7', checkpoint: 'before' },
     'checkpoints.pin': { name: 'plot-7', checkpoint: 'before' },
     'checkpoints.unpin': { name: 'plot-7', checkpoint: 'before' },

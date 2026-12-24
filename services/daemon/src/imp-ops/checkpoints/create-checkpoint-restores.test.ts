@@ -158,7 +158,7 @@ test('it removes an imp whose restore is not settled, with its stage', async () 
 test.each(
   (['xfs', 'zfs'] as const).flatMap((storage) =>
     (['running', 'sleeping'] as const).flatMap((stateBefore) =>
-      Array.from({ length: 8 }, (_, index) => ({ storage, stateBefore, index })),
+      Array.from({ length: 20 }, (_, index) => ({ storage, stateBefore, index })),
     ),
   ),
 )(
@@ -169,7 +169,7 @@ test.each(
       stateBefore: row.stateBefore,
       event: 'die',
       isBootFailing: false,
-      part: { index: row.index, count: 8 },
+      part: { index: row.index, count: 20 },
     });
 
     expect(trials).not.toBeEmpty();
