@@ -1,11 +1,9 @@
 # Which images are here, and what keeps each one
 
-Which images are here, by what names, and what keeps each one?
-
-Making an imp needs an image, and making an image needs an imp. Joined by hand, the code for each
-reaches into the other. In this design an image is [saved files](../core/files-and-checkpoints.md)
-that somebody gave a name. The core knows saved files and imps, and this service knows names, where
-an image came from, and the helper imps that make one.
+Making an imp needs an image, and making an image needs an imp. To keep the code for each out of the
+other, an image is [saved files](../core/files-and-checkpoints.md) that somebody gave a name. The
+core knows saved files and imps, and this service knows names, where an image came from, and the
+helper imps that make one.
 
 ## The call
 
@@ -26,8 +24,8 @@ imp or not at all.
 | [`features/templates`](../features/templates.md)       | `newHold` for the capture, `publishImage`                        |
 | [`features/backups`](../features/backups.md)           | `hostPart`: images and templates, for a backup of the whole host |
 
-A fork, a move and a restored imp aren't in the table. Each copies files, and needs no image. The
-service also has the API's own procedures: add from a registry, list, remove, alias and pin.
+A fork, a move and a restored imp copy files, and need no image. The service also has the API's own
+procedures: add from a registry, list, remove, alias and pin.
 
 ## What keeps an image
 
@@ -86,7 +84,7 @@ const publish = core.transact(async (trx) => {
 
 A pull or a build runs in an imp of its own, never on the host. This service makes that imp, and is
 the only one that can touch it. Adds use it inside the service, and
-[`features/image-builds`](../features/image-builds.md) use it through `withHelper`.
+[`features/image-builds`](../features/image-builds.md) uses it through `withHelper`.
 
 ```ts
 export interface HelperRequest {
@@ -106,10 +104,9 @@ export type WithHelper = <T>(
 ```
 
 `createImp` gets a claim from its first commit, with a fresh key, `ownerMay: 'run'` and
-`isHidden: true`. `chargeAs` is the name of the image, and `by` is `'impd'`. The claim says all that
-is special about a helper: nobody else can start, open or stop it, and other features leave a hidden
-imp out. Its policy, `public`, comes from [network policy](./network-policy.md) through the feature
-list.
+`isHidden: true`. `chargeAs` is the name of the image, and `by` is `'impd'`. Because of the claim,
+nobody else can start, open or stop a helper, and other features leave a hidden imp out. Its policy,
+`public`, comes from [network policy](./network-policy.md) through the feature list.
 
 `withHelper` runs the work once Docker answers in the helper, and refuses when it hasn't within a
 minute. It removes the helper when the work ends, however it ends. When that fails, the work's
@@ -130,8 +127,8 @@ doesn't end it.
 - `checkFit` answers `NOT_FOUND` for an image that isn't here, and `listWarnings` gives
   `FILES_MISSING` for each image whose files are gone. A create from one answers with the same code.
 - `by` gets the name and the ref that the caller asked for, and the image that has the name now.
-- `recordUse` and an eviction each run in one transaction. The eviction sees the use, or has taken
-  the image, and the create is refused with NOT_FOUND.
+- `recordUse` and an eviction each run in one transaction. Either the eviction sees the use, or it
+  has taken the image and the create is refused with NOT_FOUND.
 - `createImp` takes the hold on the files it clones, or refuses because they are gone. The caller
   then finds the image again.
 - A name, an alias and `imp-builder` never collide, in any call that takes a name from a caller.

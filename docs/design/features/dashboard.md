@@ -41,8 +41,8 @@ and a restart of impd costs it nothing. The files need no credential, since they
 
 - A path that leaves the folder is refused with 400.
 - A file under `assets/` has its hash in its name, so a browser keeps it for ever. One that is
-  missing answers 404, never the page's shell. A browser would run that HTML as a script.
-- Each other path answers with the shell, which the browser checks again each time.
+  missing answers 404, never the page's shell, because a browser would run that HTML as a script.
+- Every other path answers with the shell, which the browser checks again each time.
 - No page may show the dashboard in a frame, because imps serve pages of their own on this host. The
   page may connect only to impd.
 - Without a folder, `/ui/` answers 404 with the name of the setting that turns it on.
@@ -63,8 +63,8 @@ for await (const event of client.events.stream({ after: position })) {
 
 - The stream comes from [events and operations](./events-and-operations.md). An event about a
   command that ran makes no page ask again.
-- What changes without an event is asked for every 10 s while its page is open: memory, sessions,
-  images and tokens.
+- Memory, sessions, images and tokens change without an event, so their page asks for them every 10
+  s while it is open.
 - A page names each imp by its ID, so an imp that gets another name keeps its page and its console.
 - `allowedActions` on the imp decides which buttons show. A page works out no rule of its own.
 - The `reason` of an event says what happened, such as `booted` for a cold boot and `woke` for a

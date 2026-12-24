@@ -71,7 +71,8 @@ The API server does the rest for every procedure, in this order:
 4. It turns a refusal into the wire's error.
 5. It answers, and then writes the audit row, with the imp that step 2 found.
 
-impd doesn't start when a declared procedure has no answer, or the other way round.
+impd doesn't start when a declared procedure has no answer, or when an answer has no declared
+procedure.
 
 ### What a part gives the server
 
@@ -87,7 +88,7 @@ written again for one caller: leases names the holders that this caller may see.
 - `RequestFacts` says which listener a request came in on, and a route can't change it. So the
   [access service](../services/access.md) refuses a kind of caller that a listener doesn't take.
 - The public listener serves 64 requests at once. 16 more places take only a `DELETE` or a body
-  under 4 KiB, so that a cancel gets in when the rest is full. One more answers 503.
+  under 4 KiB, so that a cancel gets in when the rest is full. A request past those gets a 503.
 - Two parts that declare one path on one listener fail the start.
 - A route finds its caller through the access service, as a procedure does. No check runs before it.
 - The refusal of a hook, such as `LEASED`, passes through the core with no caller in it. The server
@@ -126,8 +127,8 @@ server reads it.
 - An internal error gives the client an ID to find in the log, and no detail.
 - The view of an imp is the core's fields and those that each feature's folder declares, which are
   all optional.
-- The `message` on the wire is the whole text, and the data is for programs. It says what is wrong
-  and what to do, so a client prints it, and builds no text from the code or the data.
+- The `message` on the wire is the whole text: what is wrong and what to do. A client prints it, and
+  builds no text from the code or the data. The data is for programs.
 
 ## Which calls answer when
 
@@ -155,7 +156,7 @@ The type is [`Changed`](../contract/api/changed.ts).
   not.
 - The feature runs its work through `operations.begin(startedBy, work)`, which gives the ID of the
   first operation that the work stores, and hands the outcome to `call.answer`. `startedBy` is the
-  caller's issuer and subject. Whoever started work may read how it ended, also after the imp has
+  caller's issuer and subject. Whoever started work may read how it ended, even after the imp has
   gone.
 - A fork answers after its copy, since its operation is that of the new imp.
 - The same retry key gives the same operation, for 24 hours after it ended.
@@ -184,9 +185,9 @@ await client.system.fits({ name: 'web', image: 'tools', memoryMib: 4096, project
 // { fits: false, reasons: [{ code: 'RAM_BUDGET_EXCEEDED', message: '…', data: { freeMib: 1024 } }] }
 ```
 
-- `system.fits` takes the input of a create, but the retry key and the wait. It runs the rules that
-  a create runs, reserves nothing and changes nothing. It gives every reason and not only the first.
-  A create may still be refused a moment later.
+- `system.fits` takes the input of a create, except the retry key and the wait. It runs the rules
+  that a create runs, reserves nothing and changes nothing. It gives every reason, not only the
+  first. A create may still be refused a moment later.
 - Placement over several hosts stays with the client: it asks each host, and ranks those that fit.
 - `system.features` measures nothing, and lists each part's flags.
 

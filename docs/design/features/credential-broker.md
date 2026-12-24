@@ -171,16 +171,17 @@ export function createCredentialBroker(needs: BrokerNeeds) {
   [the programs page](../services/programs.md).
 - The row is written after the install. A kill between the two installs again, and an install of the
   same bundle writes nothing to the guest's disk.
-- The row speaks for the last install. After a checkpoint restore, the disk may lack the certificate
-  although the row is there. So a command asks `ensure` in each new VM, and never the row.
+- The row records only the last install. After a checkpoint restore, the disk may lack the
+  certificate although the row is there. So in each new VM a command asks `ensure`, and never relies
+  on the row.
 - An install runs as root in the guest, and ends within the 10 s of the hook or of the programs
   service. The bundle is the guest's own roots with the certificate added, or the host's roots when
   the guest has none.
 
 ## Finding whose connection it is
 
-The guest's address is the only proof of who is calling, and an address changes hands. So the broker
-asks `findLease` before the first wait and after each one, and compares the lease.
+The guest's address is the only proof of who is calling, and an address can pass to another imp. So
+the broker asks `findLease` before the first wait and after each one, and compares the lease.
 
 ```ts
 async function openTunnel(source: string, host: string, port: number, guest: Connection) {
@@ -226,7 +227,7 @@ async function openTunnel(source: string, host: string, port: number, guest: Con
 - The name is looked up once, and only the address that was checked is dialled.
 - A granted host on port 443 goes to TLS. On another port it is a plain tunnel with no credential.
 - When a policy gets narrower, the listener closes each tunnel that `keepsTunnel` refuses.
-- A tunnel counts as no use of the imp. The guest's own open connection keeps it awake, through
+- A tunnel doesn't count as use of the imp. The guest's own open connection keeps it awake, through
   [guest activity](../services/guest-activity.md).
 - The audit rows are those of `refuse` and of a request to a granted host. A plain tunnel that opens
   leaves none.
@@ -269,8 +270,8 @@ needs.imps.followImps('all', ({ before, after }) => {
 });
 ```
 
-The core tells of the end before the commit of the next start, so a connection of the next VM is
-never in the list yet.
+The core reports the end of a VM before the commit of the next start, so a connection of the next VM
+is never in the list yet.
 
 `afterSlotFreed` runs when the address may go to another imp. The device is gone by then, so nothing
 new can arrive. `endLease` makes sure that nothing old is left for the next guest at this address:
@@ -327,7 +328,7 @@ The `audit` group is shared: `audit.calls` belongs to [access](../services/acces
 | the guest dies during the install | the install fails, and the next VM starts again                                         |
 | two commands ask at once          | they wait for one install                                                               |
 | a grant goes during a request     | that one may end, and the next is refused                                               |
-| the imp is renamed                | the next audit row and identity token have the new name                                 |
+| the imp gets a new project        | the next audit row and identity token have the new name                                 |
 | the certificate files are lost    | impd makes a new authority, and each granted guest gets it at its next start or command |
 | the listener can't open           | impd doesn't start, and says which port                                                 |
 

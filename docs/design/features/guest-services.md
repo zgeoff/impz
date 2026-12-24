@@ -162,8 +162,8 @@ const addWithAddress = (ask: Ask, service: NewService, port: number, replaces: b
 - **An add without a port** changes no address, so it writes no row: it waits its turn in `inOrder`,
   settles, and asks the guest. A service that is replaced this way keeps the port that it has.
 - **A removal** writes a row with `digest: null` and the port left as it is, then asks the guest,
-  then takes the address away. When the guest has no such service but there is an address, that
-  goes, and the call succeeds.
+  then takes the address away. When the guest has no such service but there is an address, the
+  address still goes, and the call succeeds.
 - **When the guest gives no answer,** the call throws and the row stays, because nobody knows
   whether the service is there.
 - **`settleBefore`** does nothing without an open row. With one, it wakes the imp and settles the
@@ -223,8 +223,8 @@ const decideAddress = (row: { readonly digest: string | null }, found: Service |
 ### Listing
 
 `services.list` never wakes. It gives up its wait for a busy imp after 10 seconds, with
-`INVALID_STATE`. A stopped imp gets the same. For a sleeping imp it answers what the sleep saved,
-and `recorded: false` with no services when nothing was saved.
+`INVALID_STATE`. A stopped imp gets `INVALID_STATE` too. For a sleeping imp it answers what the
+sleep saved, and `recorded: false` with no services when nothing was saved.
 
 `beforeStop` asks the guest for the list, and returns the row to store, as
 [sessions](./sessions.md#hard-case-a-sleep-that-saves-the-list) does. The same `run` tells an old
@@ -237,9 +237,10 @@ agent can remove it.
 ### Logs
 
 - With no service named, the answer has the lines of each, with its name.
-- A follow never wakes the imp and counts nothing. When the guest goes, it says `sleeping` and waits
-  for `followImps`. Once the imp runs, it says `awake` and goes on from its cursor. It registers
-  before it reads the imp's state, so it misses no wake, and also looks again every 5 seconds.
+- A follow never wakes the imp, and doesn't count as use of it. When the guest goes, it says
+  `sleeping` and waits for `followImps`. Once the imp runs, it says `awake` and goes on from its
+  cursor. It registers before it reads the imp's state, so it misses no wake, and also looks again
+  every 5 seconds.
 - Each time it opens the guest, the core runs the caller's check again. A refusal ends the follow.
 - A character that a sleep splits is still decoded whole.
 - A follow ends with `restarting` when impd stops, and with an error when the imp is removed or the

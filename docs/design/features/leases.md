@@ -1,7 +1,5 @@
 # Keeping an imp awake for a caller
 
-How does a caller keep an imp awake, and what does that promise?
-
 A build agent that works in an imp for an hour is quiet for minutes at a time. With a lease, the imp
 doesn't sleep under it, and nobody stops the imp by accident. With a hold, a person says "leave it
 on for the evening", and can still stop it whenever they like.
@@ -36,8 +34,8 @@ await client.imps.hold({ name: 'web', seconds: 14_400 }); // the imp; 0 seconds 
 
 - A lease on the wire is `{ name, owner: { principal, display, label }, until }`.
 - A label has 1 to 64 letters, digits, `_`, `.`, `:` or `-`. `leases.*` refuses the label `hold`.
-- A list shows the caller's own leases, on the imps where it has `exec`. One that manages the host
-  sees every holder.
+- A list shows the caller's own leases, on the imps where it has `exec`. A caller that manages the
+  host sees every holder.
 - Each call answers with its result and makes no
   [operation](../core/public-api.md#which-calls-answer-when). The start inside an acquire or a hold
   is the core's own stored work.
@@ -125,18 +123,18 @@ const writeLease = (id: ImpID, by: Check, wanted: WantedLease) =>
 
 - Every write of a lease takes the imp's turn. So the set of leases can't change between the moment
   a stop reads it and the commit that ends it.
-- A renewal changes the end and the display name, wakes nothing and logs no event. It answers
-  `LEASE_NOT_HELD` when the lease has ended, by itself or by force. The holder then knows that the
+- A renewal changes the end and the display name, wakes nothing and logs no event. When the lease
+  has ended, by itself or by force, it answers `LEASE_NOT_HELD`. The holder then knows that the
   guest may have stopped in between.
 - An acquire or a renewal never brings the end of a lease forward. A second hold may.
 - A release logs `held`, because the imp's time changed. One that finds no lease answers
   `{ released: false }` and logs nothing.
 - `hold` writes its row first and then starts the imp, in one turn. When the start is refused, the
-  refusal is the answer and the hold stays, so the imp keeps awake from its next start on.
+  refusal is the answer and the hold stays, so the imp stays awake from its next start on.
 - `hold` with 0 seconds wakes nothing. It releases the caller's own hold and a `legacy` one, and
   logs an event even when there was none.
-- Rows that have ended count for nothing. The next write for that imp removes them.
-- Match the holder by the ID inside the stored string, so each stored form of it belongs to the same
+- Rows that have ended don't count. The next write for that imp removes them.
+- Match the holder by the ID inside the stored string, so that each stored form belongs to the same
   caller. A new token with an old token's name is another holder.
 
 ## What refuses a stop
@@ -178,15 +176,15 @@ const buildLeased = (imp: Imp, count: number) =>
 
 - When a forced stop fails, its rows never commit, so the leases stand. One that ends leases logs "a
   forced sleep or stop ended 2 lease(s)".
-- A stop of an imp that is stopped already answers, and keeps its leases.
+- A stop of an imp that is already stopped answers, and keeps its leases.
 - `writeAwakeUntil` gives `writeImp` the proof of its transaction, so it also works for a claimed
   imp whose owner stops it.
 
 ## Who sees which lease
 
 Both answers use one function, `splitLeases(rows, caller)`. It gives `{ leases, otherCount }`: the
-caller's own leases in full and the number of the others, or every lease for one that manages the
-host.
+caller's own leases in full and the number of the others, or every lease for a caller that manages
+the host.
 
 - `impFields` has the name `leases`, and reads the live rows of all imps in one query.
 - `hookCodes` is `{ stop: ['LEASED'] }`, so each call that may stop an imp has the code.

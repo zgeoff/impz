@@ -3,10 +3,10 @@
 A host has one ID for life. This service reads it, or makes it on the first start. It decides
 nothing about an imp, and knows no other host.
 
-The ID has four users. [Access](./access.md) and [`features/sign-in`](../features/sign-in.md) name
-it as the issuer of each caller. [`features/tailnet-names`](../features/tailnet-names.md) marks its
-entries with it, and [`features/moves`](../features/moves.md) sends it. Moves alone calls other
-hosts, so the host's signing key and the list of trusted hosts are [its own](../features/moves.md).
+[Access](./access.md) and [`features/sign-in`](../features/sign-in.md) name the ID as the issuer of
+each caller. [`features/tailnet-names`](../features/tailnet-names.md) marks its entries with it, and
+[`features/moves`](../features/moves.md) sends it. Moves alone calls other hosts, so the host's
+signing key and the list of trusted hosts are [its own](../features/moves.md).
 
 ## The value
 
@@ -63,8 +63,8 @@ copy of the database never makes a second host with this one's identity.
 
 ## Designer's calls
 
-- The file keeps its path in `tailnet-names/`, though that feature doesn't own it. Moving it risks
-  every stored owner and gains a tidier folder.
+- The file keeps its path in `tailnet-names/`, though that feature doesn't own it. Moving it would
+  risk every stored owner for a tidier folder.
 - The signing key and the trust list are in moves, their only user. Turned down: keeping them here
   for a second feature that calls other hosts, which doesn't exist.
 

@@ -1,8 +1,8 @@
 # Who may touch an imp now, and who may keep it for days
 
-One lock covers most changes to an imp, and some features write beside it. An imp that is moving,
-half restored or building an image has a mark of its own for each case. In this design an imp has
-three kinds of hold, all in the core: a use, a turn and a claim.
+Today, one lock covers most changes to an imp, and some features write beside it. An imp that is
+moving, half restored or building an image has a mark of its own for each case. In this design an
+imp has three kinds of hold, all in the core: a use, a turn and a claim.
 
 |             | Means                         | Kept in            | Lasts                        | Stops                          |
 | ----------- | ----------------------------- | ------------------ | ---------------------------- | ------------------------------ |
@@ -41,7 +41,7 @@ try {
 - The core opens a running imp only when, in one synchronous step after the row was read, nobody has
   the turn and no turn has begun since the count. Otherwise the call takes the slow way.
 - A stop or a sleep that was `asked` or `forced` doesn't look at uses. The use ends with the VM, and
-  `end()` still works. Whoever opened the connection cuts it, but for an open web connection of the
+  `end()` still works. Whoever opened the connection cuts it, except an open web connection of the
   [wake proxy](../services/wake-proxy.md), which may go on after the next wake.
 - A client that leaves doesn't stop a wake.
 - While stored work of the imp is [parked](./life.md#parked-work), each mode answers `PARKED`.
@@ -80,15 +80,15 @@ const imp = await imps.withImp({ id, by, signal }, async (held) => {
   goes.
 - `tryWithImp` does the same but never waits. It answers `BUSY` when somebody has the turn or waits
   for it.
-- `repairImp` does step 2 alone, and for that only tries for the turn. While somebody has the imp it
-  answers with the row as it is. A VM that is gone is written as stopped, with the cause.
+- `repairImp` does step 2 alone, and only tries for the turn. While somebody has the imp it answers
+  with the row as it is. A VM that is gone is written as stopped, with the cause.
 
 ### Never wait for a second imp
 
-Two callers that each hold an imp and wait for the other's never end. So `withImp`, `createImp` and
-`openGuest` throw inside a turn or a transaction, even when the other imp is free. `openGuest` with
-`now` works inside a turn, and so does `tryWithImp`, because neither waits. No call that takes a
-turn works inside a transaction.
+Two callers that each hold an imp and wait for the other's never finish. So `withImp`, `createImp`
+and `openGuest` throw inside a turn or a transaction, even when the other imp is free. `openGuest`
+with `now` works inside a turn, and so does `tryWithImp`, because neither waits. No call that takes
+a turn works inside a transaction.
 
 The guard follows the async context, so work that you begin inside a turn and leave to run still
 counts as inside until the turn ends. To start work on another imp:
@@ -122,9 +122,10 @@ await transact(async (trx) => {
 ```
 
 It waits for no boot and works while stored work of the imp is parked, so a tighter policy always
-lands. It meets a claim inside one database, where one of the two commits first. If the claim does,
-the policy is refused. If the policy does, the export of the move carries it. The `WritableImp` that
-comes back is the proof that `putFor` needs, and it throws in another transaction.
+lands. The policy and a claim are written in one database, so one of the two commits first. If the
+claim commits first, the policy is refused. If the policy commits first, the export of the move
+carries it. The `WritableImp` that comes back is the proof that `putFor` needs, and it throws in
+another transaction.
 
 ## Claims
 
@@ -195,7 +196,7 @@ const acceptMove = (ticket: string) =>
       return imp; // rolls back: nothing was decided, and the target asks again
     }
 
-    const left = await core.imps.exportImp(trx, imp, 'move'); // the rights that are left
+    const left = await core.imps.exportImp(trx, imp, 'same'); // the rights that are left
 
     if (isRefused(left)) {
       return left;
@@ -232,9 +233,8 @@ for the answer.
 | the same request twice         | two counts                                       | one after the other                                      | the owner reads its record first |
 | an upgrade with live imps      | gone, as with a kill                             | as with a kill                                           | stays; the next release reads it |
 
-Two pairs matter most. A removal that waits for a wake removes the imp when the wake ends. A use
-that opens while a forced sleep ends sees that a turn has begun since its count, and wakes the imp
-again.
+A removal that waits for a wake removes the imp when the wake ends. A use that opens while a forced
+sleep ends sees that a turn has begun since its count, and wakes the imp again.
 
 ## What stays and what changes
 

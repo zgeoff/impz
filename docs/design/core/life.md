@@ -1,10 +1,10 @@
 # How each change of an imp's life finishes after a crash
 
-Each change of an imp's life is one stored operation, and the core alone starts it: a create, a wake
-and a sleep, as well as a checkpoint restore, a stop, a removal and a disk growth. After a kill it
-finishes, undoes itself, or stays open and says why.
+Each change of an imp's life is one stored operation, and the core alone starts it: a create, a
+wake, a sleep, a stop, a checkpoint restore, a disk growth and a removal. After a kill it finishes,
+undoes itself, or stays open and says why.
 
-It starts with what the library of stored work, `libs/durable`, must learn.
+The library of stored work is `libs/durable`.
 
 ```mermaid
 flowchart LR
@@ -236,9 +236,9 @@ feature after another, in the order of the feature list.
 - After a kill the guest may be gone. The hook then gets `guest: null`, and a refusal changes
   nothing.
 - A `restart` is the stop of a checkpoint restore and of a cold restart: the imp boots again at
-  once. What holds for as long as an imp is awake goes on, so a lease survives both. After a
-  `forced` stop it ends.
-- A removal asks with `to: 'gone'`, also for an imp that has no VM. An open use has no effect, a
+  once. What holds for as long as an imp is awake goes on, so a lease survives both. A `forced` stop
+  ends the lease.
+- A removal asks with `to: 'gone'`, even for an imp that has no VM. An open use has no effect, a
   refusal is ignored, and a silent hook is passed over. The rows commit with the delete of the imp's
   row.
 - `ifUnused` also refuses before the imp's `awakeUntilMs`.
@@ -252,7 +252,7 @@ feature's stored work holds no turn, so when it is parked it closes no imp. The 
 in the same step that parks it. A call that was waiting for the work answers `PARKED`, so its hold
 ends and the turn goes to the next caller. At a start, the recovery gives the turn back itself.
 
-- Each call on a hold of its imp answers `PARKED` with the reason, but for `remove`. A wake by a
+- Each call on a hold of its imp answers `PARKED` with the reason, except `remove`. A wake by a
   request gets the same answer.
 - `remove` ends the parked work as failed, and removes the imp.
 - `writeImp` still works, since it changes no life: a policy or a grant can be narrowed.
@@ -331,7 +331,7 @@ wording, and how the drivers are passed to the steps.
 ## Build it
 
 1. Teach `libs/durable` the seven rules and the two new kinds of step, with no kind that uses them.
-   Every kind of today passes its tests unchanged, but for the unknown kind.
+   Every kind of today passes its tests unchanged, except the unknown kind.
 2. Store the restore as `imp.restore`, with stages named for their work in both disk drivers. Keep
    the rule for the old stage name until the [last step of the route](../route.md#18-clear-out).
 3. Store the stop, the growth and the removal.
@@ -364,11 +364,12 @@ The row writes of a boot, a wake and a sleep go to the one writer before step 2,
       died while impd was down.
 - [ ] "it finishes a removal that was cut" passes for a kill at each step.
 - [ ] "it ends a stop as failed when the VM won't die, and names the VM" passes, for `imp.stop` and
-      for `imp.restart`, and no boot follows. - [ ] "it undoes a create that a feature refuses"
-      passes. - [ ] "it ends the leases in the commit of a forced stop" passes, and "it keeps the
-      leases of an imp that restarts" does.
+      for `imp.restart`, and no boot follows.
+- [ ] "it undoes a create that a feature refuses" passes.
+- [ ] "it ends the leases in the commit of a forced stop" passes, and "it keeps the leases of an imp
+      that restarts" does.
 - [ ] "it stops an imp whose hook never answers, when the stop is forced" passes, and so does "it
       refuses an asked stop whose hook never answers".
 - [ ] "it finishes a create that the release before stored" passes.
-- [ ] The bench workflow runs 50 wakes on the old build and the new one, wake about, on real
+- [ ] The bench workflow runs 50 wakes on the old build and the new one, which wake in turn, on real
       Firecracker. The median wake adds at most 5 ms for each added commit.

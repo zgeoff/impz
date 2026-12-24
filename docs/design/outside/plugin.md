@@ -1,14 +1,14 @@
 # Sketch: a plugin that gives each branch an imp
 
-This page settles whether a plugin can keep one preview imp for each open branch with the public API
-alone. It can, and it stores nothing of its own: what it knows is in the labels of its imps.
+A plugin can keep one preview imp for each open branch with the public API alone. It stores nothing
+of its own: what it knows is in the labels of its imps.
 
-The sketch tests the API. It isn't the design of the plugin system. The owner designs the manifest,
-the recipe file and how a plugin is installed and run.
+The sketch only tests the API. The owner designs the plugin system, with the manifest, the recipe
+file and how a plugin is installed and run.
 
 The example plugin is `branch-preview`, for a repo called `quillpad`. When somebody opens the branch
 `feature/new-menu`, an imp appears with that code running, at an address of its own. It sleeps when
-nobody looks, and goes when the branch goes.
+nobody looks, and is removed with the branch.
 
 ## One pass
 
@@ -124,8 +124,9 @@ async function bringUp(needs: PreviewNeeds, key: string, branch: Branch, imp?: I
 }
 ```
 
-- The label `commit` says what runs, and `failed` which commit didn't build. A new commit clears
-  both. An agent that asks why a preview is old reads the label, and then the session log.
+- The label `commit` names the commit that runs, and `failed` the one that didn't build. A new
+  commit clears both. An agent that asks why a preview is old reads the label, and then the session
+  log.
 - The name comes from the branch, so two passes at once can't make two imps: the second create is
   refused with `CONFLICT`. When the imp that has the name isn't the plugin's, the plugin reports it
   and leaves it alone.

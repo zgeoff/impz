@@ -1,11 +1,9 @@
 # impz as tools for an agent
 
-How does an agent use impz as a set of tools, and what limits it?
-
 An agent connects to `/mcp` and gets tools to make an imp, run commands in it, edit its files and
 save checkpoints. Each tool is one or more calls of the [public API](../core/public-api.md), made as
-the caller. So a tool can do nothing that the caller couldn't do without it, and no access rule is
-written twice.
+the caller. So a tool can do only what the caller could do without it, and no access rule is written
+twice.
 
 ## The call
 
@@ -17,7 +15,7 @@ imp_exec { imp: "tidepool", command: "make test", waitSeconds: 10 }
   <output-x7f2>…</output-x7f2>
 ```
 
-There are three ways in, with the same tools:
+Each way in has the same tools:
 
 | Way in            | Who calls                                          | Which tools are listed                 |
 | ----------------- | -------------------------------------------------- | -------------------------------------- |
@@ -74,8 +72,9 @@ export interface McpTransport {
 - `openClient` serves the procedures and the routes of every part, through the API server's own
   code. So `openExec` works too: the route gets one end of a pair of
   [`RouteSocket`](../contract/api/api-part.ts) in memory, and the client the other.
-- The server checks and audits each call of this client like one from outside. It sets `inProcess`
-  in the `RequestFacts` to the caller that `openClient` was given, and no request can set it.
+- The server checks and audits each call of this client as it does a call from outside. It sets
+  `inProcess` in the `RequestFacts` to the caller that `openClient` was given, and no request can
+  set it.
 - `build-parts.ts` makes this feature last, and builds `openClient` from the list of all other
   parts, as it gives [the imps API](../core/features-and-wiring.md#the-list) its list. The feature
   calls it only while it answers a request.
@@ -101,12 +100,11 @@ tools live in `libs/mcp`, so the CLI serves the same ones.
 - **A change waits up to 50 s** in all, first with `waitSeconds: 25` and then on its operation. Many
   clients give up after a minute. After 50 s the tool answers with the operation's ID, and
   `operation_wait` goes on from there, for every kind of change.
-- **A create, a fork and a restore always answer**, also after a cancel, so the agent learns what
+- **A create, a fork and a restore always answer**, even after a cancel, so the agent learns what
   now exists. A fork's answer names the secrets that it didn't get.
 - **An edit** gives the exact text to replace, and fails when the file changed since it was read.
   The rename is the last step, so a cut leaves the old file whole.
-- Each failure is a tool result that starts with the refusal's code and then has its message as it
-  is.
+- Each failure is a tool result: the refusal's code, and then its message, unchanged.
 
 ## Commands and their output
 
@@ -119,23 +117,23 @@ tools live in `libs/mcp`, so the CLI serves the same ones.
   same.
 - A stop sends SIGTERM to the process group, and SIGKILL after 2 s. Closing the connection alone
   wouldn't end a program that ignores SIGHUP.
-- What a guest prints stands between tags with an ending that the text doesn't contain, so a guest
+- A guest's output stands between tags with an ending that the output doesn't contain, so a guest
   can't write a message that looks like the server's.
 
 ## Constraints
 
 - A request from a page of another origin gets 403 before any credential is read. `/mcp` ignores the
   dashboard's cookie.
-- Another caller's session answers as a missing one, with 404.
+- Another caller's session gets a 404, as a missing one does.
 - A caller has at most 16 sessions, and the host 256. The idle one used longest ago goes first, and
   a busy one never goes. When all are busy, the answer is 429.
 - A second call with the ID of a running one is refused.
 - A comment every 5 s keeps a silent call open.
 - When `caller.ended` aborts, the caller's sessions and commands end.
 - On the public port a tool call keeps its
-  [place](../core/public-api.md#what-a-part-gives-the-server) until the tool ends, though its client
-  left.
-- An open stream on the public port has its token checked every 10 minutes, through `findCaller`.
+  [place](../core/public-api.md#what-a-part-gives-the-server) until the tool ends, even when its
+  client has left.
+- The token of an open stream on the public port is checked every 10 minutes, through `findCaller`.
 - No tool takes a path on the host.
 
 ## What can arrive in the middle

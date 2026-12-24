@@ -1,9 +1,8 @@
 # How an imp moves to another host
 
 A move sends an imp's disk, its checkpoints, its settings and, when it sleeps, its memory to another
-host. This page settles how two hosts that can each die at any moment end with one imp, and never
-with two or none. [Host calls](./host-calls.md) has what the two hosts say to each other, and whom a
-host trusts.
+host. This page settles how two hosts that can each die at any moment end with exactly one imp. What
+the two hosts say to each other, and whom a host trusts, is in [host calls](./host-calls.md).
 
 - **The source decides.** One commit there gives the imp away, and that commit is the move.
 - **Each host stores what it is about to do before the other can hear of it.** After a kill it reads
@@ -48,13 +47,13 @@ await client.moves.status({ ticket, waitSeconds: 25 });
 - `to` takes the name that a host is trusted under, or its issuer, `host:<id>`. `status` and `abort`
   take `{ ticket }` or `{ id }`, the ID of the imp.
 - The rule for a ticket holds while the imp is hidden, since `readImp` finds it. Once the imp is
-  gone, whoever sent it or manages the host is left. Anybody else gets `NOT_FOUND`.
+  gone, only whoever sent it or manages the host passes it. Anybody else gets `NOT_FOUND`.
 - The imp keeps its ID. A running or stopped imp arrives stopped. A sleeping imp arrives asleep,
   with its processes, in any slot.
 - A refusal that comes before the stop leaves a running imp running. It is `UNTRUSTED_HOST`,
-  `PEER_UNREACHABLE`, `PEER_TOO_OLD` ("upgrade that host first"), `NAME_TAKEN`, `DISK_FULL`,
-  `TOO_MANY_MOVES`, `LEASED`, `COLD` with every reason, or what a part of the copy refuses with,
-  such as for a public imp.
+  `PEER_UNREACHABLE`, `PEER_TOO_OLD` ("upgrade that host first"), `CONFLICT` for a name that is
+  taken there, `DISK_FULL`, `TOO_MANY_MOVES`, `LEASED`, `COLD` with every reason, or what a part of
+  the copy refuses with, such as for a public imp.
 - A sleeping imp that is on a private network is refused with `ON_NETWORK`. So is one that has not
   woken since it was forked, with `NEVER_WOKEN`.
 - A move that ends after the stop leaves the imp stopped at the source, as now. `why` has the code
@@ -171,8 +170,9 @@ older host starts a `move-receive`.
 
 ### Stored work of older releases
 
-These kinds aren't started again, but for the `artifact-fetch` of a `move-receive`. A kill does the
-same to all four: a step that was cut runs again, and what it wrote is found by the operation's ID.
+These kinds aren't started again, except for the `artifact-fetch` of a `move-receive`. A kill does
+the same to all four: a step that was cut runs again, and what it wrote is found by the operation's
+ID.
 
 | Kind               | Steps                                                     | When it fails                                                                          |
 | ------------------ | --------------------------------------------------------- | -------------------------------------------------------------------------------------- |
@@ -202,7 +202,7 @@ const claimed = await transact(async (trx) => {
     );
   }
 
-  const copy = await imps.exportImp(trx, imp, 'move');
+  const copy = await imps.exportImp(trx, imp, 'same');
 
   if (isRefused(copy)) {
     return copy; // such as an imp that is public
@@ -223,14 +223,14 @@ const claimed = await transact(async (trx) => {
 - The claim comes first, so no checkpoint, policy or grant is added after the export. A grant may
   still be taken away.
 - Then the imp stops with `how: 'asked'`. When a lease refuses, the source gives the claim back, and
-  the imp has run all along.
+  the imp never stopped running.
 - The capture is `best-effort` and has `hasMemory` for a sleeping imp, which never wakes. The turn
   ends here.
 - The source seals the files, and stores the phase `offered` with the index. That commit reads the
   phase first. When an abort came in between, it drops the ticket's hold and offers nothing.
 - Only then does it call `open`. A refusal aborts the ticket, with the refusal as `why`.
 
-The hand-over is one commit, asked for as often as the target likes. Its code is the hard case of
+The hand-over is one commit, asked for as often as the target likes. Its code is in the hard case of
 [holding an imp](../core/holding-an-imp.md#hard-case-an-accept-that-is-asked-twice), where `outcome`
 stands for the phases `moved` and `aborted`. It exports the imp again, and stores that copy as
 `rights` with the phase `moved`.
@@ -253,7 +253,7 @@ const receive = async (row: ReceiveTicket, index: MoveIndex, disk: FilesID, sign
   const created = await needs.imps.createImp({
     retry: { caller: 'moves', key: row.id, request: { ticket: row.id } },
     resolve: async () => {
-      const copy = needs.imps.parseCopy('move', index.copy);
+      const copy = needs.imps.parseCopy('same', index.copy);
 
       return isRefused(copy)
         ? copy
@@ -294,19 +294,19 @@ const receive = async (row: ReceiveTicket, index: MoveIndex, disk: FilesID, sign
   them, and holds the files for the ticket.
 - Memory needs the system drive that its guest has open. When this host lacks it, `to.systemDrive`
   says where to write it, and the target fetches it as one more file.
-- A dropped connection is no failure, and the next pass goes on. A refusal, such as `DISK_FULL`,
-  turns the phase to `dropping`, with the refusal as `why`. So does a ticket that is still in
-  `fetching` after 24 hours and 10 minutes, when the source has given up too.
+- A dropped connection doesn't count as a failure, and the next pass goes on. A refusal, such as
+  `DISK_FULL`, turns the phase to `dropping`, with the refusal as `why`. So does a ticket that is
+  still in `fetching` after 24 hours and 10 minutes, when the source has given up too.
 - In `dropping` the loop removes the imp if it is there, lets the files go, and calls `drop` until
   the source has heard it or 24 hours have passed. Then it stores `dropped`. After an `aborted`
   answer it calls nobody.
 
-The target ends its claim in the commit that takes the rights which went on the way:
+The target ends its claim in the same commit that takes away the rights lost on the way:
 
 ```ts
 const activate = (row: ReceiveTicket, answer: Json) =>
   transact(async (trx) => {
-    const rights = imps.parseCopy('move', answer);
+    const rights = imps.parseCopy('same', answer);
 
     if (isRefused(rights)) {
       return rights; // the imp stays claimed, and the loop asks again
@@ -397,7 +397,7 @@ again.
 
 ## Accepted risks
 
-- Two hosts wait for ever when one of them is gone for good. The operator sees `MOVE_WAITS`, and the
+- When one host is gone for good, the other waits for ever. The operator sees `MOVE_WAITS`, and the
   copy that is left stays on its disk.
 - After `moved`, a target that lost its database leaves the only copy at the source, hidden and
   claimed. The status says so, and nothing removes it.

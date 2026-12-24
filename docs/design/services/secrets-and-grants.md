@@ -2,11 +2,11 @@
 
 A secret is a credential that stays on the host. A grant lets one imp use it, through requests that
 the credential broker ([`features/credential-broker`](../features/credential-broker.md)) completes
-on their way out. One service owns both, so every grant has one writer, a copied imp gets its grants
-in the transaction that creates it, and a guest never holds a value.
+on their way out. One service owns both, so every grant has one writer, and a copied imp gets its
+grants in the transaction that creates it. A guest never holds a value.
 
-Its users are the credential broker, forks, moves and backups. [Access](./access.md) and
-[network policy](./network-policy.md) get single functions through the feature list.
+[Access](./access.md) and [network policy](./network-policy.md) get single functions through the
+feature list.
 
 ## Giving an imp a secret
 
@@ -104,8 +104,8 @@ The database holds no value, so a copy of it has none to leave out.
 
 ## Rules
 
-- One credential for each host and imp. A second grant whose secret serves the same host is refused,
-  whatever the filters say.
+- An imp has at most one credential for each host. A second grant whose secret serves the same host
+  is refused, whatever the filters say.
 - A replaced secret with the same rules keeps its generation and its grants. A new binding must say
   so, gets a new generation, and drops every grant in that commit.
 - Removing a secret drops its grants in that commit, also from a moving imp.

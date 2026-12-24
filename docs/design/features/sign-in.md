@@ -3,8 +3,8 @@
 How does a person or a machine without an imp token prove who it is? This feature owns three kinds
 of credential: a browser session for the dashboard, an OAuth grant that the owner approves with a
 passkey, and a service client from the operator's files. Each is one more way in for
-[access](../services/access.md), which decides what the caller may do. It asks nothing of an imp's
-life.
+[access](../services/access.md), which decides what the caller may do. It never holds or changes an
+imp.
 
 ## Plugging in
 
@@ -60,7 +60,7 @@ export type ServiceClients = Readonly<
 >;
 ```
 
-The adapter gets the library's own tables, and is the only code that can open the answer:
+The adapter gets the library's own tables, and is the only code that can unwrap the answer:
 
 ```ts
 // in build-parts, before any part is made
@@ -144,14 +144,15 @@ const dashboard: WayIn = {
   token's ID, the expiry and a signature. impd stores no live session, so each one survives a
   restart.
 - `auth.logout` stores the end, clears the cookie and calls `endCredential(session.id)`. That ends
-  what this session opened, on every tab, and nobody else's. `session.id` is a hash of the cookie.
+  what this session opened, on every tab, and nothing that anyone else opened. `session.id` is a
+  hash of the cookie.
 - An ended session stays ended, after a restart too, whoever still has a copy of the cookie.
 - Removing the token ends its sessions. A new root token ends all of them.
 - Both calls are `POST` only and same-origin only.
 - Over HTTPS the cookie is `__Host-imp_session`, which no other host can set. `x-forwarded-proto`
   can add `Secure` and never takes it away.
 - `takesCookies` is true for `/rpc` and the upload of a build. `/mcp`, `/exec` and `/tunnel` ignore
-  a session. A browser opens those with a [ticket](./commands.md).
+  a session. A browser opens `/exec` with a [ticket](./commands.md), and can't open the other two.
 - [The wake proxy](../services/wake-proxy.md) takes the cookie out of each request before it reaches
   an imp.
 
@@ -185,7 +186,7 @@ const logOut = async (session: { readonly id: string; readonly expiresAtMs: numb
 
 ## OAuth grants and service clients
 
-They count on the [public listener](../core/public-api.md#what-a-part-gives-the-server) alone: these
+They work on the [public listener](../core/public-api.md#what-a-part-gives-the-server) alone: these
 ways in say `on: ['public']`, and access asks no other one there. This feature declares the sign-in
 pages as routes on that listener, and `server.answer` serves them.
 
@@ -202,9 +203,9 @@ pages as routes on that listener, and `server.answer` serves them.
 - **Both files or neither,** `IMP_MCP_SERVICE_CLIENTS_FILE` and `IMP_MCP_SERVICE_TOKEN_FILE`. A
   missing or unreadable one ends the start, with its path.
 - **An older grant was approved by an imp token.** It has at most the rights that the token has now,
-  and copies the token's `grantable` list, so it can't fork or move an imp. Its `endedBy` names the
-  token too, so it gives no access from the moment the token goes. `auth.grant.list` leaves it out,
-  and the hourly loop removes its row.
+  and the token's `grantable` list. A fork and a move refuse a caller with such a list, and so they
+  refuse this grant. Its `endedBy` names the token too, so it gives no access from the moment the
+  token goes. `auth.grant.list` leaves it out, and the hourly loop removes its row.
 
 ### A grant that ends while a call waits
 
@@ -234,15 +235,15 @@ const readGrantLive: WayIn['readLive'] = async (trx, principal) => {
 needs.library.onRevoked(needs.endCredential); // closes what the grant has open
 ```
 
-- The row decides, and the callback only closes streams. So a write is refused after a grant ended
-  in a way that the library doesn't tell of.
-- `readGrant` is the one read of the library that runs in impd's transaction. The adapter makes it
-  itself, because the library's own reads wait for the transaction to end, and would hang it.
+- The row decides, and the callback only closes streams. So a write is refused even when the library
+  doesn't report that the grant ended.
+- `readGrant` is the one read of the library that runs in impd's transaction. The adapter reads the
+  row itself, because the library's own reads wait for the transaction to end, and would hang it.
 - A service client's rights come from the operator's file. Its `readLive` answers with the
   principal.
 - An admin call checks `call.by` in a transaction of its own, right before the library's write. The
-  write can't be in that transaction, so a caller whose token goes between the two still gets that
-  one change. Its next call is refused.
+  write can't be in that transaction, so a caller whose token is removed between the two still gets
+  that one change. Its next call is refused.
 
 ## Procedures
 
@@ -300,7 +301,7 @@ cookie on the answer.
 
 - how the library's errors map to impd's codes
 - the hash that names a session
-- the words on the consent page's side of the adapter
+- how the adapter shows the consent page, and its words
 
 ## Designer's calls and assumptions
 

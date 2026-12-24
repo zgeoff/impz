@@ -3,8 +3,8 @@
 How does a caller save an imp's disk under a name, go back to it, and decide when it may go?
 
 A checkpoint is a set of [saved files](../core/files-and-checkpoints.md) that this feature holds for
-an imp. The hold is the whole record: it carries the label, and while it stays the files stay. The
-core copies the disk and puts it back. This feature adds the names, the budget and the pins.
+an imp. The hold is the whole record. It carries the label, and the files stay as long as it does.
+The core copies the disk and puts it back. This feature adds the names, the budget and the pins.
 
 ## Taking one
 
@@ -99,8 +99,8 @@ export interface CheckpointNeeds {
 ```
 
 `listCheckpoints` reads `listFiles({ holder: holds.buildHolder(id) })`, newest first, and takes the
-label from this feature's own entry in `SavedFiles.holds`. So a checkpoint that was removed, but
-that a pin or a fork still keeps, is no longer in it.
+label from this feature's own entry in `SavedFiles.holds`. So the list leaves out a removed
+checkpoint, even while a pin or a fork keeps its files.
 
 ## Going back
 
@@ -135,13 +135,13 @@ const beforeStop = async (imp: Imp, stop: StopNotice): Promise<Rows | null> =>
     : null;
 ```
 
-- **A removal** is one transaction. `writeImp` checks the caller and refuses for a claim, and then
-  the hold, the row and a `CheckpointRemoved` event with the checkpoint go or come together. It
-  waits for no turn.
+- **A removal** is one transaction, and waits for no turn. `writeImp` checks the caller, and refuses
+  while the imp is claimed. The same transaction drops the hold and the row, and writes a
+  `CheckpointRemoved` event with the checkpoint.
 - **A pin** is a second hold on the same files, with the key `pin:<caller>`, and a row in
   `checkpoint_pins`. The two commit together, after the same `writeImp` that checks the caller. When
   the files are on their way out, `holdFiles` refuses, and the answer is `NOT_FOUND`.
-- Pinning twice changes nothing. Unpinning what isn't pinned changes nothing.
+- Pinning twice changes nothing, and neither does unpinning what isn't pinned.
 - A pinned checkpoint outlives its imp. One without a pin goes with its imp. impd never removes the
   checkpoint of a living imp by itself, so a pin matters only once the checkpoint was removed or its
   imp is gone.
@@ -163,21 +163,21 @@ The input names the imp by `name`, and the checkpoint by its ID or its label.
 | `checkpoints.listKept`     | `read` on the host   | details, with `originImpID` and no label | none                                                                                                             |
 | `checkpoints.unpinKept`    | `manage` on the host | `{}`                                     | none                                                                                                             |
 
-- Each that names a checkpoint also refuses with `NOT_FOUND`. `digest` is null until the files are
-  sealed.
+- Each call that names a checkpoint also refuses with `NOT_FOUND`. `digest` is null until the files
+  are sealed.
 - "Those of a wake" are the codes of [host memory](../core/host-memory.md), and what a `beforeStart`
   refuses with.
 - `CHECKPOINT_BUDGET_EXCEEDED` says which limit is full, how much is used, the setting that changes
   it, and the oldest checkpoint to remove. Its data is `{ budget: 'count' | 'bytes', used, limit }`.
-- `CONFLICT` is for a label that is taken, and carries the ID that has it as `checkpointID`. A
-  caller that lost its answer and asks again so finds the checkpoint it made.
+- `CONFLICT` is for a label that is taken, and carries the ID that has it as `checkpointID`. So a
+  caller that lost its answer and asks again finds the checkpoint it made.
 - `create` and `restore` go on when the caller leaves. `create` may not be repeated without a label.
 - Each call on the imp but the two lists is refused while the imp is claimed.
 
-Its other shares: `listWarnings` gives `FILES_MISSING` while a checkpoint or a pin has files with
-`isMissing`, such as after a copy of the database was put back. The message has the count, and says
-to remove each one that `system.info` names. A restore of one is refused with `FILES_MISSING`,
-before the guest is touched. The feature has no field on an imp and no gauge.
+`listWarnings` gives `FILES_MISSING` while a checkpoint or a pin has files with `isMissing`, such as
+after a copy of the database was put back. The message has the count, and says to remove each one
+that `system.info` names. A restore of such a checkpoint is refused with `FILES_MISSING`, before the
+guest is touched. The feature has no field on an imp and no gauge.
 
 ## How checkpoints travel
 
@@ -213,17 +213,17 @@ const part = definePart<Travelling>({
       }
     }
 
-    return from.path === 'move' && value.pins > 0
+    return from.path === 'same' && value.pins > 0
       ? [{ what: `${value.pins} pins`, why: 'a pin stays on its host' }]
       : [];
   },
-  rules: { fork: 'silent', move: 'carry', backup: 'carry' },
+  rules: { twin: 'silent', same: 'carry', kept: 'carry' },
 });
 ```
 
 - The files are on the host before the imp is made, under the same IDs. Whoever sends them passes on
   their `origin` and `wasPending`, so this part doesn't.
-- The part passes over the budget: an imp must not lose a checkpoint because it moved.
+- The part ignores the budget, because an imp must not lose a checkpoint when it moves.
 - [Forks](./forks.md) gets `findCheckpoint(id, ref)` through the feature list. Nothing else of this
   feature is exported.
 
@@ -275,7 +275,7 @@ missing, for the warning.
 
 ## Open questions
 
-- The owner settles when checkpoints that rotate come, with a budget of their own from which the
+- The owner settles when to add checkpoints that rotate, with a budget of their own from which the
   oldest goes first. Until then every checkpoint is kept until somebody removes it.
 
 ## Done when

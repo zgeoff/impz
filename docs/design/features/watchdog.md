@@ -146,9 +146,9 @@ const keepMemory = async (held: Held) => {
 };
 ```
 
-- One is kept for each imp, the newest. It goes when the imp goes: a follower of all imps drops the
-  hold, and a full pass in `afterImps` drops those whose imp is no longer there.
-- Nothing wakes from it. Only impd's own user can read the files, on the host.
+- Only the newest memory of each imp is kept. It goes when the imp goes: a follower of all imps
+  drops the hold, and a full pass in `afterImps` drops the holds of imps that are gone.
+- No imp wakes from it. Only impd's own user can read the files, on the host.
 - Memory holds the guest's secrets, so no procedure sends it. The log and the imp's view give the ID
   of the files.
 - A capture always takes the disk too. It is a clone that copies nothing, and it keeps its old

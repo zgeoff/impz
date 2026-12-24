@@ -1,10 +1,8 @@
 # The wake proxy
 
-How does a web request find an imp by its name, wake it and reach its port?
-
-You open `http://web.imp.localhost:<port>/`, or the port of the imp's own on the host. A sleeping
-imp wakes and a stopped one starts, and the answer says how long that took. A running imp answers
-with no wait.
+A web request reaches an imp by its name, as in `http://web.imp.localhost:<port>/`, or by the imp's
+own port on the host. A sleeping imp wakes and a stopped one starts, and the answer says how long
+that took. A running imp answers with no wait.
 
 The proxy opens the plain address and the ports itself. Three features give an imp other ways in,
 and hand each request to this service:
@@ -144,8 +142,8 @@ label to an imp's ID, built by one function from `listImps('shown')` and kept ri
 - Compare whole labels, and never split one: a name may hold `--`.
 - When the map has no such label, read the imps once more before the 404. The caller may have
   created the imp a moment ago.
-- `isStill` compares the label with the imp that answers, so a rename during a wake gives a 404 and
-  never another imp.
+- `isStill` compares the label with the imp that answers, so a new project during a wake gives a 404
+  and never another imp.
 - When two imps hold one label, neither gets the request.
 
 Each imp also has a port of its own, `portBase` plus its slot. That listener holds the imp's ID, so
@@ -165,7 +163,7 @@ One queue runs these changes, so a close always ends before the next open. `afte
 when the connections have ended, and the core gives the slot to nobody until then. An imp that keeps
 its slot keeps its port open meanwhile, and a request waits for the imp's turn.
 
-It declares three shares of joined answers:
+It adds its part to three answers that many parts give together:
 
 - `listAddresses` gives, of kind `local`, `http://<label>.imp.localhost:<port>` for the imp and for
   each service that has a port. Of kind `tailnet`, it gives the imp's own port at the host's tailnet
@@ -179,7 +177,7 @@ starts the listeners, and its closing ends every connection.
 
 ## Headers and WebSockets
 
-- impd's session cookies never reach an imp. A browser sends them to every port of the host.
+- impd's session cookies never reach an imp, though a browser sends them to every port of the host.
 - A peer handle that a client sends is dropped. For the API, the proxy adds one that lasts 30
   seconds, works once and counts from loopback alone.
 - For a `public` visitor, `X-Forwarded-For` comes from the socket, and the visitor's own forwarding
@@ -235,7 +233,7 @@ a crash needs no repair.
 - Hostname rules live in two places: the core keeps each name and address unique, and the proxy
   turns them into labels. Both use the one function that the API contract exports.
 - The core's refusal of a claimed imp has no time in it. The proxy reads `retryAfterS` from the
-  refusal's `data` and falls back to 30, so it needs to know no owner of a claim.
+  refusal's `data` and falls back to 30, so it never needs to know who owns a claim.
 
 ## Builder decides
 

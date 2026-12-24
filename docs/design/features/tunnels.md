@@ -4,7 +4,8 @@ What keeps an imp awake when a port is forwarded, and what happens to the forwar
 
 A tunnel carries one connection from the caller's machine to a port in the guest. A reverse forward
 listens in the guest, and hands each client there to the caller's machine. A connection counts as a
-use. A listener that waits for clients doesn't, so an idle imp still sleeps, and its listener ends.
+use. A listener that waits for clients doesn't, so an idle imp still sleeps, and then its listener
+ends.
 
 ## The three calls
 
@@ -174,11 +175,11 @@ it has the open sockets, the places taken for each imp ID, and the forwards. The
 ## The way in
 
 `/tunnel` is a [`SocketRoute`](../core/public-api.md#what-a-part-gives-the-server) for one
-connection, on the `api` listener and with hours to answer. Its messages stay as they are in the API
-contract, and the first one says `open`, `listen` or `accept`. The route finds the caller with
-`findCaller`, turns the name into an ID, and passes `checkImp(caller, { scope: 'exec' })` as the
-check of each call. No ticket opens one. A refusal is an `error` message, and then the socket closes
-with 1000.
+connection, on the `api` listener. Its `answersWithin` is in hours, as a tunnel may stay open that
+long. Its messages stay as they are in the API contract, and the first one says `open`, `listen` or
+`accept`. The route finds the caller with `findCaller`, turns the name into an ID, and passes
+`checkImp(caller, { scope: 'exec' })` as the check of each call. No ticket opens one. A refusal is
+an `error` message, and then the socket closes with 1000.
 
 | Close code | Means                                                | What the caller does            |
 | ---------- | ---------------------------------------------------- | ------------------------------- |

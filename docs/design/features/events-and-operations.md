@@ -117,8 +117,8 @@ The word in the log is `StoredEvent.kind`, and the core's own are `CoreEventKind
 `disk-made`, `memory-spent`, `disk-measured` and `disk-fitted` give no event, and no client hears of
 them.
 
-An event has none of the fields that features add to the view of an imp. Those can't be read as they
-were then. A client that shows one asks `imps.get` when an event names the imp.
+An event has none of the fields that features add to the view of an imp, because those can't be read
+as they were then. A client that shows one asks `imps.get` when an event names the imp.
 
 ## Reading the log for one caller
 
@@ -192,9 +192,9 @@ async function* streamEvents(needs: EventNeeds, call: HostCall, after: EventPosi
 
 ### An imp that comes into sight or leaves it
 
-A token may see the project `shop` alone. The imp `web` moves from `shop` to `lab`. Judged only by
-the imp as it is after the change, the event is hidden, and the client keeps `web` in its table for
-ever. So each change is judged twice, on the imp before it and on the imp after it.
+A token may see the project `shop` alone. The imp `web` moves from `shop` to `lab`. If impd judged
+the event only by the imp after the change, it would hide the event, and the client would keep `web`
+in its table for ever. So each change is judged twice, on the imp before it and on the imp after it.
 
 ```ts
 // What one caller hears of a change. "was" and "imp" are null when there was none.
@@ -280,7 +280,7 @@ const cancelOperation = (needs: EventNeeds, caller: Caller, operationID: string)
   });
 ```
 
-- Work that the caller may not see answers `NOT_FOUND`, as work that doesn't exist.
+- Work that the caller may not see answers `NOT_FOUND`, as for work that doesn't exist.
 - A wait looks again at the caller's rights before it answers. Leaving it never cancels the work.
 - A wait starts to follow before it reads, so an end in between isn't missed.
 - **A cancel** answers with the operation, which may still run while it undoes its steps. `TOO_LATE`

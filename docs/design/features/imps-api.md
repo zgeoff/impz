@@ -1,10 +1,9 @@
 # The API of imps
 
-How does a caller make, read and change an imp, and how does one answer show what many features know
-about it?
-
-The core changes imps and knows no caller. This feature turns a request into a call on the core, and
-an imp into what clients see. It has no table, no hook, no stored work and no background work.
+This page settles how a caller makes, reads and changes an imp, and how one answer shows what many
+features know about it. The core changes imps and knows no caller. This feature turns a request into
+a call on the core, and an imp into what clients see. It has no table, no hook, no stored work and
+no background work.
 
 ## The calls
 
@@ -40,10 +39,10 @@ await client.imps.explain({ name: 'web' }); // why it is awake, or why it will b
   such as `LEASED`.
 - When `createImp` answers `FILES_MISSING` or `FILES_REMOVING`, the image may have gone after it was
   found. The feature runs `resolve` and `createImp` once more: `findImage` then gives newer files or
-  `NOT_FOUND`. A second `FILES_MISSING` is the answer.
+  `NOT_FOUND`. When `FILES_MISSING` comes a second time, it is the answer.
 - The other procedures of the `imps` group are in the folder of the feature that answers them:
   `fork`, `hold`, `expose`, `unexpose`, `policy` and `setPolicy`.
-- An answer that has an imp has its view, as this page builds it for that caller.
+- An answer that has an imp shows the view that this page builds for that caller.
 
 ## What it needs
 
@@ -106,12 +105,12 @@ const update = async (call: Call, size: ImpSize, change: ImpChange) => {
 - A stop, a sleep, a start and a removal have the same shape, with `withImp` and one call on `held`.
   `force: true` stops with `how: 'forced'`, and without it `how` is `'asked'`. `why` is `'api'`.
 - An update takes `vcpus`, `cpuLimit`, `cpuWeight`, `httpPort`, `project` and `labels`. It is one
-  commit, so a refused label leaves the vCPUs as they were. One that changes settings alone answers
-  with `operationID: null`.
+  commit, so a refused label leaves the vCPUs as they were. An update that changes only settings
+  answers with `operationID: null`.
 - The `change` in the check matters only when it has a new project or labels: one grant must cover
   the imp in both places.
-- A CPU limit or weight is on the VM's cgroup when the update answers. Labels that are given replace
-  the whole set, and `project: null` takes the imp out of its project.
+- A CPU limit or weight is on the VM's cgroup by the time the update answers. Labels that are given
+  replace the whole set, and `project: null` takes the imp out of its project.
 - A stop, a sleep and a removal act on the ID that the server found once. `remove` also takes an
   `id`, and answers `NOT_FOUND` when the name belongs to another imp by now.
 - `wake` with `restartError: false` answers `INVALID_STATE` for an imp in `error`. It looks at
@@ -175,23 +174,24 @@ const create = async (input: CreateInput, call: HostCall) => {
 ```
 
 - `pickSettings(input, defaults)` is pure code in this feature's folder of the API contract. It
-  gives all that needs no image, from the input and then from `ImpDefaults`, and `system.fits` uses
-  it too. `pickGiven` adds what the image and the caller decide. The rest are fixed: the image's
-  first name and digest, no service ports, `maxMemoryMib` equal to `memoryMib` when left out,
-  `isBackedUp` true unless `backup` is false, `needsNewIdentity` true, `needsDiskGrow` true when the
-  disk is larger than the image's, and the caller as the owner when `canOwn` is true.
+  gives every setting that needs no image, from the input and then from `ImpDefaults`. `system.fits`
+  uses it too. `pickGiven` adds what the image and the caller decide. The rest are fixed: the
+  image's first name and digest, no service ports, `maxMemoryMib` equal to `memoryMib` when left
+  out, `isBackedUp` true unless `backup` is false, `needsNewIdentity` true, `needsDiskGrow` true
+  when the disk is larger than the image's, and the caller as the owner when `canOwn` is true.
 - The default disk is the larger of `ImpDefaults.diskMib` and the image's `diskBytes`. An asked size
   below the image's is refused with `BAD_REQUEST`, which names both sizes.
 - `checkFit` answers with `findNameClash` for the name, and with nothing when the input has no name.
 - `refusals.CONFLICT` of this feature takes out each of `data.impIDs` that the caller can't see, for
   every procedure. The core's message names no imp.
-- The same key gives the first imp and its operation, also after the image has gone. A repeat runs
+- The same key gives the first imp and its operation, even after the image has gone. A repeat runs
   no `resolve`. `hideFromStranger` turns it into `CONFLICT` when the caller may no longer see that
   imp.
 - `toRequest` is the input without `retryKey` and `waitSeconds`.
 - To join a network at a create, the caller needs `manage` on the new imp, which `checkCreate` asks.
   Network policy refuses a network that doesn't exist, in the same transaction.
-- A cancel leaves no imp. A failed boot leaves the imp in `error`, to look into.
+- A cancel leaves no imp. A failed boot leaves the imp in `error`, so that somebody can look into
+  it.
 
 ## One view from many features
 
@@ -235,7 +235,7 @@ come from these:
 | `move`                           | [moves](./moves.md), as a share                                                                                                                                                  |
 | `diskUsage`                      | `readDiskUse().imps`, measured in the background                                                                                                                                 |
 
-- One share has 2 seconds for the whole list. A late one, or one that throws, is left out and named
+- One share has 2 seconds for the whole list. A share that is late or throws is left out and named
   in `missing` on each imp, and the log has the reason. So one slow feature never hides the imps.
 - A part declares its fields in its own folder of the API contract: see
   [features and wiring](../core/features-and-wiring.md#when-one-answer-has-facts-from-many-parts).
@@ -254,9 +254,9 @@ come from these:
 | `remove` | `imps.remove`                              | `manage`             | any                                       |
 
 One pure function gives the list, from `access.decideImp`, the state, the claim and the parked work.
-An imp with a claim allows nothing. One with parked work allows `remove` alone. An action that is
-listed can still be refused, such as a stop by a lease, or a copy while a VM won't die. A call that
-would change nothing, such as the start of a running imp, succeeds and isn't listed.
+A claimed imp allows nothing. One with parked work allows only `remove`. A listed action can still
+be refused, such as a stop by a lease, or a copy while a VM won't die. A call that would change
+nothing, such as the start of a running imp, succeeds and isn't listed.
 
 ## Reading
 

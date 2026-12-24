@@ -1,15 +1,13 @@
 # Putting an unused imp to sleep
 
-When is an imp unused, and who puts it to sleep?
-
-An imp that nobody uses for 60 seconds goes to sleep and gives its memory back. Nobody asks for it,
-and the next request wakes the imp. This feature decides when. It has no procedure and no table: it
-follows [guest activity](../services/guest-activity.md), which looks at every running guest every 2
-seconds, and it gives `imps.explain` the reason why an imp is awake.
+An imp that nobody uses for 60 seconds goes to sleep and gives its memory back. Nobody has to ask
+for it, and the next request wakes the imp. This feature decides when. It has no procedure and no
+table. It follows [guest activity](../services/guest-activity.md), which looks at every running
+guest every 2 seconds, and it gives `imps.explain` the reason why an imp is awake.
 
 ## What counts as use
 
-The first line that fits wins, and its word is what `imps.explain` shows.
+The first line that fits wins, and `imps.explain` shows its word.
 
 | Word                              | The imp is in use when                                | Known from                             |
 | --------------------------------- | ----------------------------------------------------- | -------------------------------------- |
@@ -23,7 +21,7 @@ The first line that fits wins, and its word is what `imps.explain` shows.
   seconds after its last sign of use, which is the later of `lastActiveAtMs` and `lastRequestAtMs`.
   The 60 seconds and the 10% are the host's settings, `IMP_IDLE_TIMEOUT_S` and
   `IMP_IDLE_CPU_PERCENT`.
-- A listener that waits for reverse forwards is no use. A connection that it relays is one.
+- A listener that waits for reverse forwards doesn't count as use. A connection that it relays does.
 - The first look at a VM has nothing to compare its CPU figure with, so CPU doesn't count then.
 
 ## The code
@@ -88,13 +86,13 @@ const follow: FollowGuest = async (imp, seen) => {
 ```
 
 - **It only tries.** When somebody has the imp or waits for it, `tryWithImp` answers `BUSY`, and the
-  imp is plainly in use.
+  imp is in use.
 - **A use that opens after the look wins.** The core counts it before anything else, and `ifUnused`
   refuses for an open use. One that opened and ended in between moved `lastActiveAtMs`.
 - **A lease that lands after the look wins too:** the core refuses `ifUnused` before `awakeUntilMs`,
   which [leases](./leases.md) writes. `findUse` reads that time first, so a held imp keeps a fresh
   `lastActiveAtMs` and doesn't sleep the moment its hold ends.
-- **Claimed and hidden imps never get here.** Guest activity answers `skipped` for a claimed one and
+- **Claimed and hidden imps are left out.** Guest activity answers `skipped` for a claimed one and
   doesn't look at a hidden one.
 
 ## Why it is awake
@@ -117,18 +115,18 @@ const explainAwake: ApiPart['explainAwake'] = async (imp) => {
 };
 ```
 
-`recent` is an imp that is in use by none of the signs and hasn't been quiet for the whole time. A
+`recent` means that no sign shows a use, but the imp hasn't been quiet for the whole time. A
 refusal, such as `DISK_FULL`, is why an imp that should sleep doesn't.
 
 ## A guest that gives no answer
 
-`silent` brings no count of TCP connections, so `findUse` can't answer `tcp`. It is no use by
-itself. An imp whose guest answers `tcp` at one look and then falls silent has a fresh
+`silent` brings no count of TCP connections, so `findUse` can't answer `tcp`. Silence by itself
+doesn't count as use. An imp whose guest answers `tcp` at one look and then falls silent has a fresh
 `lastActiveAtMs`, so it sleeps only after 60 seconds with no sign of use at all. One late answer
 never puts it to sleep.
 
 A guest that is stuck and idle may therefore sleep before the [watchdog](./watchdog.md) reports it.
-It frees its memory, and the watchdog starts to count again when something wakes it.
+The sleep frees its memory, and the watchdog starts to count again when something wakes it.
 
 ## What can arrive in the middle
 
@@ -142,7 +140,7 @@ It frees its memory, and the watchdog starts to count again when something wakes
 | a stop, removal or cold restart    | the look saw another `vmID`, so nothing happens                      |
 
 Nothing here is stored or can be cancelled. After a restart that took longer than 60 seconds, an imp
-that was busy only on its CPU may sleep at the first look. Its work goes on when it wakes.
+whose only use was its CPU may sleep at the first look. Its work goes on when it wakes.
 
 While a WebSocket stays open, `lastRequestAtMs` stands still on the row. The
 [imps API](./imps-api.md) shows "now" for an imp with an open `proxy` use.

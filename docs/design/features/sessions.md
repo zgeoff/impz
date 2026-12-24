@@ -2,7 +2,7 @@
 
 Which sessions does an imp have, also while it sleeps, and where does their output go?
 
-A named session lives in the guest, so it goes on when its client or impd goes.
+A named session lives in the guest, so it goes on when its client leaves or impd stops.
 [Programs](../services/programs.md) starts one and attaches to it. This feature lists sessions, ends
 them, and copies the output of those started with a log to the host, where it can be read while the
 imp sleeps or after it stopped.
@@ -61,8 +61,8 @@ export interface SessionTap extends Bytes {
 ```
 
 It declares `procedures`, `beforeStop`, `afterImps`, one loop, `impFields` and `open`. Guest
-activity gets its [`follow`](../services/guest-activity.md) from the feature list. The closing of
-`open` ends each tap and writes how far each log got.
+activity gets its [`follow`](../services/guest-activity.md) from the feature list. The closing that
+`open` returns ends each tap and writes how far each log got.
 
 ## Listing never wakes
 
@@ -77,22 +77,23 @@ interface Listed {
 }
 ```
 
-1. Open the guest with `countAs: null` and `mode: 'now'`, and ask it. Its answer is `now`, and is
-   noted as after each look at the guest. A refusal, a throw or no answer in time goes on to step 2.
+1. Open the guest with `countAs: null` and `mode: 'now'`, and ask it. Its answer is `now`, and the
+   feature notes it, as after each look at the guest. After a refusal, a throw or no answer in time,
+   go on to step 2.
 2. In one transaction, read the imp and run the caller's check. No imp, or one with
-   `claim.isHidden`, is `NOT_FOUND`. A check that refuses gives its own refusal.
-3. A running imp answers with the last list seen from its `vmID`, as `earlier`, or `unknown` without
-   one.
-4. A sleeping imp answers with its `saved_sessions` row when `run` still matches, as `earlier`, else
-   `unknown`. An imp in any other state has no sessions, and that is `now`.
+   `claim.isHidden`, is `NOT_FOUND`. When the check refuses, the caller gets that refusal.
+3. For a running imp, answer with the last list seen from its `vmID`, as `earlier`, or `unknown`
+   without one.
+4. For a sleeping imp, answer with its `saved_sessions` row, as `earlier`, when `run` still matches,
+   else `unknown`. An imp in any other state has no sessions, and that is `now`.
 
 On an imp's view, `impFields` gives `sessions`: how many this function would list without asking the
 guest. It is left out for `unknown`.
 
 ## Hard case: a sleep that saves the list
 
-The list has to be asked for while the guest runs, and must be stored only if the imp then sleeps.
-`beforeStop` does both.
+The feature has to ask for the list while the guest runs, and must store it only if the imp then
+sleeps. `beforeStop` does both.
 
 ```ts
 interface SessionTables {
@@ -146,12 +147,13 @@ const hooks: Hooks = {
 
 Another feature may still refuse the sleep. Then no row is written, and what `catchUp` copied is
 output that the log would have got anyway. A sleep that ends without this row leaves the old one,
-and `run` tells the two apart. `catchUp` stops when the signal aborts. The log then goes on after
+and `run` shows that it is old. `catchUp` stops when the signal aborts. The log then goes on after
 the next wake, with a gap if the guest's buffer has moved on.
 
 ## Logs
 
-A log belongs to one generation: a folder of segments, and one file that says how far they count.
+A log belongs to one generation. It is a folder of segments, and one file that says how far they
+count.
 
 ```ts
 export interface LogLimits {
@@ -185,20 +187,20 @@ export interface OpenLog {
 
 - A segment is on disk before the count includes it, so a cut leaves bytes to drop and never a gap
   that looks whole.
-- Only a session with `log: true` and a generation gets one. It starts in one of two ways.
-  `onSessionOpened` tells of a session at once: the feature asks that guest for its list, and finds
-  the session by the stream's generation. The look at each running guest every 2 seconds starts any
-  that is missing.
+- Only a session with `log: true` and a generation gets a log. `onSessionOpened` reports a session
+  at once: the feature asks that guest for its list, and finds the session by the stream's
+  generation. The look at each running guest every 2 seconds starts any log that is missing.
 - Copying opens the guest with `countAs: null` and `mode: 'now'`, taps the session from the log's
-  last byte, and ends the use. The tap goes on, and keeps no imp awake.
+  last byte, and ends the use. The tap goes on, and doesn't keep the imp awake.
 - A log ends when its session does, or when the imp is `stopped`, in `error` or gone. A sleep
   doesn't end it.
 - Each segment is written inside `files.withRoom`. When there is no room, that log ends with
   `stopped: 'disk_full'`, and is never started again.
-- At `impBytes`, the oldest ended log of the imp goes first. When all are open, the one that would
-  grow ends with `stopped: 'imp_limit'`. A session past `openLogs` gets no log, and impd's log says
-  so.
-- The name, generation and boot ID come from the guest, so each is checked before it names a file.
+- When an imp's logs reach `impBytes`, its oldest ended log is removed first. When all are open, the
+  one that would grow ends with `stopped: 'imp_limit'`. A session past `openLogs` gets no log, and
+  impd's log says so.
+- The name, generation and boot ID come from the guest, so each is checked before it is used in a
+  file name.
 
 ### An imp that comes back
 

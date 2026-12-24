@@ -2,10 +2,9 @@
 
 This page settles what a feature or a service declares, what it gets, and how one list joins them.
 
-A part that gets another part through a link filled in later compiles while the link is empty, and
-the empty link shows only when it runs. Here every part gets all it needs when it is made, in one
-function that reads from top to bottom. A part has no other way to reach the core, a driver or
-another part.
+When a part gets another part through a link that is filled in later, an empty link compiles and
+shows only at run time. Here every part gets all it needs when it is made, in one function that
+reads from top to bottom. A part has no other way to reach the core, a driver or another part.
 
 ## The list
 
@@ -126,12 +125,11 @@ export const buildParts = ({ core, drivers, host, settings, nowMs, log }: PartNe
   a function.
 - A feature that is switched off stays in the list with its tables. When it stores something, it
   keeps its loops, its recovery and the calls that end or remove what it has, so nothing is
-  stranded. One that stores nothing, such as HTTPS, runs nothing. It opens no listener, and it
-  refuses new work with `PRECONDITION_FAILED` and the setting that turns it on.
-- What must be opened with a wait, such as the library of
-  [sign-in](../features/sign-in.md#start-background-work-and-stop), the composition root opens first
-  and passes in.
-- The API server is no feature, so `showImp` is no link between two of them.
+  stranded. One that stores nothing, such as HTTPS, runs nothing. Neither kind opens a listener, and
+  both refuse new work with `PRECONDITION_FAILED` and the setting that turns it on.
+- The composition root first opens what needs a wait, such as the library of
+  [sign-in](../features/sign-in.md#start-background-work-and-stop), and passes it in.
+- The API server isn't a feature, so `showImp` isn't a link between two features.
 - Services stand in the list as features do, since they may have hooks, a part of the imp's copy and
   loops too.
 
@@ -144,8 +142,8 @@ Two features that are joined change together. Take the first of these that works
 2. **Let the core carry it.** Checkpoints travel with a move because they are a part of the copy,
    and moves learns only which saved files to send.
 3. **Make the shared job a service,** when two features do it today and it names no feature. SSH and
-   commands both run a program in a guest, so [programs](../services/programs.md) does. A service
-   that only passes calls on is no service.
+   commands both run a program in a guest, so [programs](../services/programs.md) is a service. A
+   service that only passes calls on is no service.
 4. **Pass one feature's function to another,** in the feature list. A test counts these, and the
    builder adds the reason beside the count.
 
@@ -335,9 +333,9 @@ const tables = needs.openTables<ParcelTables>({
 ## Constraints
 
 - A refusal's `message` is the whole text that a caller reads: what is wrong, and what to do about
-  it. The feature writes it, and every client prints it as it is. The refusal itself is for nobody
-  in particular, such as a log, so it leaves out what only some callers may see. `refusals` gives
-  the text and the data for one caller.
+  it. The feature writes it, and every client prints it as it is. The refusal itself isn't written
+  for one caller, and may go to a log, so it leaves out what only some callers may see. `refusals`
+  gives the text and the data for one caller.
 - A test outside a feature calls it through the API client.
 - Every part has a name of its own, which is also its folder's name and the `feature` of each
   `open…` call.
@@ -412,6 +410,9 @@ const tables = needs.openTables<ParcelTables>({
 
 - [ ] "it starts with an empty list": impd on a new database makes, sleeps and wakes an imp with no
       feature.
+- [ ] "it finds no name of a feature in the core": a search of the core's exports, fields and string
+      values, its copy paths too, against the folders in `features/`. It fails on a planted `move`,
+      and lets through the lease of a network slot and the grant of host memory.
 - [ ] "it refuses two owners of one table" and "it refuses a table without an owner" pass.
 - [ ] "it changes one feature with no shared page edited": an agent that knows only the repo changes
       a feature's behaviour and its page, and touches its folders and generated files alone.

@@ -1,11 +1,9 @@
 # What each guest may reach
 
-What may each guest reach, and how do the stored rules and the firewall stay equal?
-
 A guest's traffic is judged in four places: the host's firewall, the DNS answers it gets, the
 broker's tunnels and the private networks it is on. This service owns the rules and applies them in
-all four. One change is a commit and then a firewall write, and either can fail, so the design is
-mostly about what holds between the two.
+all four. A change is a commit and then a firewall write, and either can fail. Most of this page is
+about what holds between the two.
 
 ## The call
 
@@ -121,7 +119,7 @@ guest's `db` and `db.lab.internal` both give the peer's address, for 5 s.
 - The members table is a "right", so a leave and a removed network reach a moving imp too. A join is
   refused for one.
 - Two members with one label both get no name.
-- To remove a network takes its members off it in the same commit, and then ends the connections
+- Removing a network takes its members off it in the same commit, and then ends the connections
   between them.
 - A join answers with a warning when a stricter imp gets a peer that could relay for it. It names
   the peers for which `canSee` says yes, and counts the others.
@@ -155,10 +153,11 @@ today's.
 | move   | yes    | no: reported as left behind                           |
 | backup | yes    | yes, and a missing network is made in the same commit |
 
-One part carries both, because a feature has one. Its rule is `carry` on each path. Its `write`
-skips the networks for a fork, and returns them as `Left` for a move. A policy that this impd can't
-read becomes `none`, and is reported as `Left` as well. Its `narrow` takes away the memberships that
-a later copy lacks. A new imp that names a missing network is refused, and doesn't come to be.
+One part carries both, because a feature has only one part. Its rule is `carry` on each path. Its
+`write` skips the networks for a fork, and returns them as `Left` for a move. A policy that this
+impd can't read becomes `none`, and is reported as `Left` as well. Its `narrow` takes away the
+memberships that a later copy lacks. A new imp that names a missing network is refused, and isn't
+made.
 
 ## Constraints
 

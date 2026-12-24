@@ -22,8 +22,7 @@ flowchart LR
 
 ## For the owner: the first five pieces
 
-None of the five changes what somebody who uses impz sees, but for the first: it ships the fixes
-that are waiting.
+Only the first changes what a user of impz sees: it ships the fixes that are waiting.
 
 | Piece                            | What it changes for a user                                           |
 | -------------------------------- | -------------------------------------------------------------------- |
@@ -38,9 +37,11 @@ Decide these before the first piece starts:
 1. Is the design approved, as a whole or up to a step?
 2. Does the freeze start when 0.1 is finished?
 
-Two can wait. Which host tries each release first: no step ships before the answer. Whether a
-feature may have a second folder, in the API contract: 4.4 waits for it, and 4.4 and 4.5 build it
-that way.
+Two decisions can wait:
+
+- Which host tries each release first? No step ships before the answer.
+- May a feature have a second folder, in the API contract? 4.4 waits for the answer. Unless the
+  owner says no, 4.4 and 4.5 build with the second folder.
 
 ## Rules for a piece
 
@@ -53,24 +54,24 @@ that way.
   Two pieces whose files overlap never run at the same time: one waits for the other.
 - **Start when what you wait for is merged.** A release has rules of its own, under
   [Where work stops](#where-work-stops).
-- **Move first, change after.** Put them in separate commits, as
+- **Move first, change after,** in separate commits, as
   [the route](./route.md#new-code-beside-old-code) says.
-- **Finish the piece.** The old path that it replaces is deleted in the same change, and the list of
-  old paths gets shorter.
+- **Finish the piece.** In the same change, delete the old path that it replaces, and shorten the
+  list of old paths.
 - **Meet the page.** A piece is done when its test below passes, and each line that it covers in the
-  "Done when" list of its page.
+  "Done when" list of its page is true.
 - **Leave the lasting page in the folder.** The piece that gives a feature its folder writes the
-  `README.md` there, from the page of the design and in the present. A later change of that feature
+  `README.md` there, from its design page, in the present tense. A later change to that feature
   edits this one page.
 - **Take the contract with you.** When a type from [`contract/`](./contract/) exists in impd, delete
   its file there, and point the pages at the code.
-- **Fix the page first.** When the code shows a page to be wrong, change the page in a change of its
-  own, and check each piece that builds from it.
+- **Fix the page first.** When the code shows a page to be wrong, fix it in a change of its own, and
+  check each piece that builds from it.
 
 ### Shared files
 
-Many pieces touch these, so nobody owns them. Change only your own lines, and put them on `main`
-early and small.
+Many pieces touch these, so nobody owns them. Change only your own lines, and merge them to `main`
+early, in small changes.
 
 | File                                              | Rule                                                             |
 | ------------------------------------------------- | ---------------------------------------------------------------- |
@@ -81,16 +82,17 @@ early and small.
 
 ### Code to start from
 
-Two branches hold prototypes that passed their tests. Copy what the table names into the piece's own
-change, and never merge a branch.
+Three branches hold prototypes. Copy what the table names into the piece's own change, and never
+merge a branch.
 
-| Piece                 | Branch                    | Take                                                                                    | Still to build                                                       |
-| --------------------- | ------------------------- | --------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
-| 1.3                   | `proto/restore-operation` | `build-death-points.ts`, `run-restore-trial.ts`                                         | a trial that isn't about one kind of work                            |
-| 2.1                   | `proto/restore-operation` | `libs/durable`: the final step, the refused cancel, unknown work that stays open        | the other rules of the life page, and `parked`                       |
-| 2.2 and 2.3           | `proto/restore-operation` | the lock that lets a removal pass, and the start that keeps the stages of open work     | the same for work of any kind                                        |
-| 4.1, 4.4, 4.5 and 4.6 | `proto/sealed-leases`     | the leases folder, its folder in the API contract, refusals with a text for each caller | generated row types, and lists that are found and not written        |
-| 8.1 and 8.2           | `proto/restore-operation` | the stages of both disk drivers, and the four steps of a restore                        | the mark that proves a swap, and facts in place of writes to the row |
+| Piece                       | Branch                    | Take                                                                                    | Still to build                                                       |
+| --------------------------- | ------------------------- | --------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| 1.3                         | `proto/restore-operation` | `build-death-points.ts`, `run-restore-trial.ts`                                         | a trial that isn't about one kind of work                            |
+| 2.1                         | `proto/restore-operation` | `libs/durable`: the final step, the refused cancel, unknown work that stays open        | the other rules of the life page, and `parked`                       |
+| 2.2 and 2.3                 | `proto/restore-operation` | the lock that lets a removal pass, and the start that keeps the stages of open work     | the same for work of any kind                                        |
+| 4.1, 4.4, 4.5 and 4.6       | `proto/sealed-leases`     | the leases folder, its folder in the API contract, refusals with a text for each caller | generated row types, and lists that are found and not written        |
+| 8.1 and 8.2                 | `proto/restore-operation` | the stages of both disk drivers, and the four steps of a restore                        | the mark that proves a swap, and facts in place of writes to the row |
+| 12.1 to 12.5, 16.3 and 16.4 | `proto/move-through-core` | the claims, the kill trial for two hosts, and the sender and receiver of a cold move    | memory, networks, ZFS, and the names of the paths                    |
 
 ## The pieces
 
@@ -314,7 +316,7 @@ Each name links to the page it builds from.
 | 17.14 [SSH](./features/ssh.md)                                     | SSH in one folder                                                                              | `features/ssh`, `imps/ssh`, `surface/ssh`                                                                                   | 15.4, 15.1                                                                                                 | medium | The SSH suites                                                           |
 | 17.15 [Guest services](./features/guest-services.md)               | Programs a guest keeps running, in one folder                                                  | `features/guest-services`, `imps/imps/services`, `surface/create-service-routes.ts`                                         | 5.2, 11.1                                                                                                  | small  | The services suite                                                       |
 | 17.16 [Tunnels](./features/tunnels.md)                             | Ports forwarded either way, in one folder                                                      | `features/tunnels`, `surface/create-tunnel-socket-route.ts`                                                                 | 4.5                                                                                                        | small  | The tests of tunnels                                                     |
-| 17.17 [Idle sleep](./features/idle-sleep.md)                       | A loop that tries to sleep, and is refused by whoever minds                                    | `features/idle-sleep`, `imp-ops/idle`                                                                                       | 10.2                                                                                                       | small  | A lease, a use and a busy guest each keep an imp awake                   |
+| 17.17 [Idle sleep](./features/idle-sleep.md)                       | A loop that tries to sleep, and is refused by any part that objects                            | `features/idle-sleep`, `imp-ops/idle`                                                                                       | 10.2                                                                                                       | small  | A lease, a use and a busy guest each keep an imp awake                   |
 | 17.18 [The watchdog](./features/watchdog.md)                       | A silent guest is found, and its fault can be read                                             | `features/watchdog`, `imp-ops/watchdog`, `imps/imps/kernel-oops-watch.ts`                                                   | 11.2, 5.2                                                                                                  | small  | The chaos watchdog suite                                                 |
 | 17.19 [Sign-in](./features/sign-in.md)                             | Browser sessions, passkeys and OAuth clients, in one folder                                    | `features/sign-in`, `identity/oauth`, `surface/oauth`, `surface/auth`                                                       | 15.1, 11.1                                                                                                 | medium | An ended session stays ended after a restart                             |
 | 17.20 [Telemetry](./features/telemetry.md)                         | Metrics and traces, in one folder                                                              | `features/telemetry`, `platform/telemetry`                                                                                  | 10.2, 11.1                                                                                                 | small  | Each metric of today is still there under its name                       |
@@ -341,8 +343,8 @@ Build from [route](./route.md).
 
 ## What runs side by side
 
-At most 24 pieces have nothing to wait for in each other. No two of them own the same file. Reviews
-and test hosts will set a lower limit.
+At most 24 pieces can run at the same time: none waits for another, and no two own the same file.
+Reviews and test hosts will set a lower limit.
 
 | When this is merged | These can run at the same time                                        |
 | ------------------- | --------------------------------------------------------------------- |
@@ -357,9 +359,9 @@ and test hosts will set a lower limit.
 | 15.6                | the broker, moves and the imps API                                    |
 | 17.26               | 17.27, 17.28, 17.30 and 17.31, each with its own calls                |
 
-**The line that sets the pace** has 31 pieces: 0.1, 2.1, 2.2, 2.3, 3.1, 3.2, 3.3, 3.4, 7.1, 7.2,
-7.3, 8.2, 9.1, 9.2, 9.3, 12.1, 12.4, 12.5, 13.1, 13.4, 13.7, 14.3, 15.2, 15.6, 16.2, 16.3, 16.4,
-17.31, 17.29, 18.1, 18.2. Give a free agent the next piece on this line first.
+**The longest chain of pieces that wait for each other** has 31: 0.1, 2.1, 2.2, 2.3, 3.1, 3.2, 3.3,
+3.4, 7.1, 7.2, 7.3, 8.2, 9.1, 9.2, 9.3, 12.1, 12.4, 12.5, 13.1, 13.4, 13.7, 14.3, 15.2, 15.6, 16.2,
+16.3, 16.4, 17.31, 17.29, 18.1, 18.2. Give a free agent the next piece on this chain first.
 
 ### Folders that move early
 

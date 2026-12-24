@@ -105,7 +105,7 @@ const exportSource = (id: ImpID, by: Check | 'impd') =>
   needs.transact(async (trx) => {
     const imp = await needs.imps.writeImp(trx, { id, by }, {});
 
-    return isRefused(imp) ? imp : needs.imps.exportImp(trx, imp, 'fork');
+    return isRefused(imp) ? imp : needs.imps.exportImp(trx, imp, 'twin');
   });
 ```
 
@@ -162,7 +162,7 @@ export interface ForkRequest {
 }
 
 interface Source {
-  readonly copy: ImpCopy<'fork'>;
+  readonly copy: ImpCopy<'twin'>;
   readonly files: FilesID;
 }
 
@@ -188,7 +188,7 @@ export interface ForkNeeds {
 The feature has no table, hook, loop or part. It gives one flag, `memoryForks`, which is true when
 the host has them on.
 
-`imps.fork` is its one procedure. It wants `manage` on the source, with `isCopied`. It answers
+`imps.fork` is its one procedure. It needs `manage` on the source, with `isCopied`. It answers
 `Changed` after the copy, since its operation is that of the new imp. So it declares
 `answersWithin: { hours: 1 }`, and goes on when the caller leaves. It may not be repeated blindly: a
 second call finds the name taken. A caller that didn't wait for the end reads the fork with
@@ -208,11 +208,11 @@ second call finds the name taken. A caller that didn't wait for the end reads th
 
 ## Constraints
 
-- The fork is of the moment of the copy. A change to the source after that, such as a stricter
-  egress policy, is the source's alone.
+- The fork is the source as it was at the copy. A later change to the source, such as a stricter
+  egress policy, doesn't reach the fork.
 - The transaction that makes the fork decides whether the caller may still copy the source as it is
   now and create the fork, and which grants it may give. A caller with full rights gives every
-  secret. Any other that may copy gives none.
+  secret. Any other caller that may copy gives none.
 - [Grants](../services/secrets-and-grants.md) are there before the fork's first process runs. One
   that can't come is in `left`, and never fails the fork.
 - Checkpoints, leases, sessions, public exposure and network memberships stay with the source.
@@ -235,7 +235,7 @@ second call finds the name taken. A caller that didn't wait for the end reads th
 | the same request again      | a second copy, then `CONFLICT` on the name                     | `CONFLICT` on the name, before any copy              |
 
 `beforeImps` drops every hold of this feature: it lists the saved files of the kind `fork` and drops
-its own holds on them. No call is left that could use the files. The
+its own holds on them, because no call is left that could use the files. The
 [core](../core/start-and-stop.md) resumes a guest that a kill left paused.
 
 ## What stays and what changes
@@ -251,9 +251,9 @@ its own holds on them. No call is left that could use the files. The
 
 ## Designer's calls and assumptions
 
-- The copy is a silent part of the call, because the fork's operation is stored after it. Turned
-  down: stored work around both steps. It can't keep the caller's rights, so a cut fork could not
-  finish anyway.
+- The call has no operation to show while it copies, because the fork's operation is stored after
+  the copy. Turned down: stored work around both steps. It can't keep the caller's rights, so a cut
+  fork could not finish anyway.
 - Assumption: the core undoes a pause that a kill cut, before anything else starts. Check it with
   the real driver before the old memory fork goes.
 

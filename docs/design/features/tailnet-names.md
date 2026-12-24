@@ -1,6 +1,6 @@
 # A Tailscale name for each imp
 
-This page settles how each imp gets a name of its own on the tailnet, and who may take it away.
+How does each imp get a name of its own on the tailnet, and who may take it away?
 
 With this feature on, `https://<prefix><label>.<tailnet>.ts.net` reaches the imp, and Tailscale
 holds the certificate. The name is a Tailscale service, which any host of the tailnet could take. So
@@ -72,7 +72,7 @@ function openSocket(imp: Imp): ProxyListener {
     id: imp.id,
     service: null,
     by: 'impd',
-    isStill: (now) => formatService(now) === service, // 404 after a rename
+    isStill: (now) => formatService(now) === service, // 404 after a new project
     visitor: 'tailnet',
     dropsAuthorization: false,
     keepsForwardedHost: true, // tailscaled is the only caller, and sends the name as X-Forwarded-Host
@@ -88,7 +88,7 @@ function openSocket(imp: Imp): ProxyListener {
 ## One pass
 
 Passes run one at a time: at `open`, without holding up the start, every 10 minutes as a loop, and
-after a change that `followImps('shown')` tells of. A pass compares three lists: the imps, the
+after a change that `followImps('shown')` reports. A pass compares three lists: the imps, the
 services of the tailnet and what this host serves.
 
 For an imp whose name isn't live:
@@ -106,8 +106,8 @@ For a service of this host that no imp has:
 
 - Skip an imp that is claimed: write nothing for it and take nothing away. It is still this host's
   until its owner hides it.
-- When Tailscale's API gives no answer, take away nothing but an entry that points at a port of a
-  slot, since another imp may have that slot now.
+- When Tailscale's API gives no answer, remove only an entry that points at a port of a slot, since
+  another imp may have that slot now.
 - An outage never holds up a start, a create or a wake.
 - A name longer than Tailscale allows, or one that ends in a hyphen, gets no service. The reason is
   in `failed`.
@@ -117,7 +117,7 @@ For a service of this host that no imp has:
 ## Handing a name over
 
 Two hosts can't both have the name, and the new host asks for it as soon as it hears that the imp is
-its own. So the host that sends lets go first:
+its own. So the sending host lets go first:
 
 ```ts
 // moves takes it as "beforeHandover", through the feature list
@@ -136,26 +136,26 @@ const releaseName = (id: ImpID) =>
 - It ends within 20 seconds. When it fails, it logs a warning and returns: the hand-over has
   happened. The next pass removes the name.
 - It may run twice for one imp, since a repeated answer calls it again.
-- On the new host the imp stops being hidden, which `followImps` tells as a new imp, and a pass
+- On the new host the imp stops being hidden, which `followImps` reports as a new imp, and a pass
   begins.
 
 ## What happens when
 
-| In the middle of… | impd is killed                                    | the imp is destroyed                | a rename                               | Tailscale doesn't answer            |
+| In the middle of… | impd is killed                                    | the imp is destroyed                | a new project                          | Tailscale doesn't answer            |
 | ----------------- | ------------------------------------------------- | ----------------------------------- | -------------------------------------- | ----------------------------------- |
 | taking a name     | the owner is written, so the next pass goes on    | step 5 clears it, then it's removed | the next pass takes the new name first | `failed` has the error; tried again |
 | removing a name   | the next pass removes it                          | nothing more                        | nothing                                | tried again                         |
 | `releaseName`     | the repeated answer releases it, or the next pass | the same                            | can't happen: the imp is claimed       | a warning; the new host tries again |
 
-No table holds any of this. The owner in Tailscale's own record is what a restart reads. So a lost
-host ID means that this host leaves its old names alone, and the operator removes them.
+No table holds any of this. After a restart, impd reads the owner from Tailscale's own record. So
+when the host ID is lost, this host leaves its old names alone, and the operator removes them.
 
 ## What an agent reads
 
 The feature declares `readHostInfo`, which answers with `TailnetNamesInfo`, and `listAddresses`,
 which gives an imp its tailnet URL once that name is live. Each entry in `failed` names the imp, the
-service and what to do: rename the imp, remove the other owner's service, or replace the credential.
-The next pass takes it up.
+service and what to do: give the imp another project, remove the other owner's service, or replace
+the credential. The next pass takes it up.
 
 Turned off, the feature leaves its services on the tailnet as they are, serves no socket, and
 `releaseName` returns at once. It has no tables, hooks, stored operations or procedures.
@@ -174,8 +174,8 @@ Turned off, the feature leaves its services on the tailnet as they are, serves n
 
 ## Where it strains
 
-- Nothing stops a service that someone makes between step 2 and step 3 from being overwritten.
-  Tailscale's API has no conditional write. The read just before keeps that to one request's time.
+- A service that someone makes between step 2 and step 3 can be overwritten, because Tailscale's API
+  has no conditional write. The read just before keeps that gap to one request's time.
 
 ## Builder decides
 

@@ -123,13 +123,13 @@ const createTemplate = (request: TemplateRequest) =>
 - After a kill the operation ends as failed with the code `interrupted`, and the caller asks again.
 - `waitForImage` waits with `follow` and `list({ id })` until the operation has ended, and gives its
   result or its error.
-- The capture inside it is stored work of the core, as always.
+- The capture inside it is stored work of the core.
 
 The feature declares that operation, and one procedure, `templates.create`. It has no table, hook,
 loop, part, flag or field. The procedure wants `manage` on the source, with `isCopied`, and `manage`
 on the host, and answers `Changed<Image>`, with the image as `images.list` shows it. It goes on when
-the caller leaves, may be repeated, and is refused for a claimed source. Clients add an image with
-an `imp` field through `images.add` today. They call this one in its place, and the field goes.
+the caller leaves, may be repeated, and is refused for a claimed source. In place of `images.add`
+with an `imp` field, clients call this one, and the field goes.
 
 | Refusal                                                          | When                                                   |
 | ---------------------------------------------------------------- | ------------------------------------------------------ |
@@ -147,7 +147,7 @@ an `imp` field through `images.add` today. They call this one in its place, and 
 - Making a template again under its name replaces it. Imps made from the older one keep their disks.
 - A template never replaces an image of another kind, nor the reverse.
 - `sourceImp` is the imp's ID. A caller that creates an imp from the template needs `manage` on that
-  imp while it is there, and on the host after, or when there is no `sourceImp`. The
+  imp while it exists, and on the host once it is gone or when there is no `sourceImp`. The
   [imps API](./imps-api.md) asks for it, in the check that runs in the create's commit.
 - An imp made from a template gets a new identity at its first boot. The imps API sets
   `needsNewIdentity` for every create.
@@ -155,9 +155,9 @@ an `imp` field through `images.add` today. They call this one in its place, and 
 
 ## Stored source names
 
-Templates have their source by name until this feature lands. The migration looks for an imp of that
-name with no project that was made before the template, and stores its ID. When there is none, it
-stores no source, so only one who manages the host may use the template.
+Until this feature lands, templates store their source by name. The migration looks for an imp of
+that name, in no project, that was made before the template, and stores its ID. When there is none,
+it stores no source, so only one who manages the host may use the template.
 
 ## When something arrives in the middle
 

@@ -1,8 +1,8 @@
 # What two hosts say to each other, and whom a host trusts
 
-[Moves](./moves.md) is the only feature that calls other hosts. This page is a part of it, and
-settles what each call carries, how a host proves who it is, and how an operator says which hosts to
-trust. Both hosts keep to it in different releases, so a newer host reads every older form.
+[Moves](./moves.md) is the only feature that calls other hosts. This page is a part of it. It covers
+what each call carries, how a host proves who it is, and how an operator says which hosts to trust.
+The two hosts may run different releases, so a newer host reads every older form.
 
 ## Calls between hosts
 
@@ -97,12 +97,12 @@ export type CallPeer = <Name extends keyof PeerCalls>(
 - Trust is read again in that transaction, and the caller must be the peer on the ticket. The source
   serves a ticket's files to that peer alone, and only in `offered`.
 - A call goes to a literal tailnet address, checked at each dial, and follows no redirect. A call
-  has 10 minutes, a file read ends after 60 s without a byte. A body is 5 MiB at most, an answer 16
-  MiB.
+  has 10 minutes, and a file read ends after 60 s without a byte. A body is 5 MiB at most, and an
+  answer 16 MiB.
 - A `drop` in `preparing` or `offered` aborts the ticket. In `moved` it is refused with `CONFLICT`,
   and changes nothing.
-- A missing ticket is a signed `NO_TICKET`, and the target goes on waiting. A source that lost its
-  database would say the same, and then the target has the only copy.
+- For a missing ticket the source answers a signed `NO_TICKET`, and the target goes on waiting. A
+  source that lost its database would answer the same, and then the target has the only copy.
 - The target fetches from the URL that it pinned for the source. When it has none, `check` is
   refused with `PEER_UNREACHABLE`, and the message says to trust the source again with a URL.
 - A host that has no `check` answers 404, and the source refuses with `PEER_TOO_OLD`. An `open` with
@@ -149,8 +149,9 @@ interface Trust {
 | `hosts.untrust`     | manages the host | ends the trust, and every read that is open to that host                 |
 
 - The key is in `identity/host-key.pem` of the data folder. The composition root reads it, or makes
-  it, before it opens the database. It writes the file whole or not at all, and closes the file's
-  mode on every start. A file with another type of key stops the start, with its path.
+  it, before it opens the database. It writes the file whole or not at all, and lets only impd's
+  user read it, again on every start. A file with another type of key stops the start, with its
+  path.
 - The key isn't in the database, and no call gives the private half. It signs calls between hosts
   and nothing else.
 - A trusted name, key or URL never changes in place: the answer is `CONFLICT`. An operator removes
@@ -161,10 +162,10 @@ interface Trust {
 
 ## Behaviour kept and changed
 
-| Behaviour                                                                 |                                            | Held by the test                                        |
-| ------------------------------------------------------------------------- | ------------------------------------------ | ------------------------------------------------------- |
-| A trusted key never changes in place, and an unreadable row blocks a name | kept                                       | the `#trust` tests                                      |
-| A ticket has a secret besides the signatures                              | dropped: they prove the host that it names | "it refuses an accept that another trusted host signed" |
+| Behaviour                                                                 |                                                              | Held by the test                                        |
+| ------------------------------------------------------------------------- | ------------------------------------------------------------ | ------------------------------------------------------- |
+| A trusted key never changes in place, and an unreadable row blocks a name | kept                                                         | the `#trust` tests                                      |
+| A ticket has a secret besides the signatures                              | dropped: the signatures prove the host that the ticket names | "it refuses an accept that another trusted host signed" |
 
 ## Designer's calls
 

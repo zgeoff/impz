@@ -1,8 +1,8 @@
 # How today's impd becomes this design
 
 impd changes in place, in 18 steps. Each step ships on its own, to hosts with live imps, and leaves
-impd whole: you could stop after any of them and keep what you have. This page settles the rules
-that every step follows, and the steps. [The plan](./plan.md) says which work runs side by side.
+impd whole: you could stop after any of them and keep what you have. This page settles the steps,
+and the rules that every step follows. [The plan](./plan.md) says which work runs side by side.
 
 ```mermaid
 flowchart LR
@@ -25,7 +25,7 @@ flowchart LR
 - Move code first and change what it does after, in separate commits. A move changes no test but its
   imports.
 - Until step 17, a call of the API waits for its work and answers as it does now, also when the work
-  behind it is stored. A call that is new, such as `system.fits`, comes with its step.
+  behind it is stored. A new call, such as `system.fits`, comes with its step.
 - impd and its clients are released together, so a change of the API needs no older form beside it.
   The rules below protect stored imps, disks and backups, and an imp on its way between two hosts.
 
@@ -35,7 +35,7 @@ A release that writes a new form of anything ships after one that can read that 
 alone. This holds for stored work, names on disk and copies of an imp.
 
 - A reader of an old form goes in a release of its own, and only in step 18. That release looks for
-  the old form before it migrates anything. When it finds some, it refuses to start, and names the
+  the old form before it migrates anything. When it finds one, it refuses to start, and names the
   release to install first. So a host may skip releases.
 - The readers of older backups never go: a backup may be the last copy. Its copy of the database is
   optional, and no restore of an imp needs it.
@@ -49,8 +49,8 @@ alone. This holds for stored work, names on disk and copies of an imp.
 
 ### An upgrade, and the way back
 
-An upgrade puts running imps to sleep, copies the database and replaces the container. A VM never
-runs on under another release, since the upgrade script puts it to sleep first.
+An upgrade puts running imps to sleep, copies the database and replaces the container. So a VM never
+runs on under another release.
 
 | Before the upgrade the imp is  | After it                                                                        |
 | ------------------------------ | ------------------------------------------------------------------------------- |
@@ -71,13 +71,13 @@ Checkpoints, images and session logs stay where they are. There are three ways b
   written since is lost. An imp made since is a disk that no row names, and
   [clean-up](./core/files-and-checkpoints.md#what-removes-files) keeps it. What was removed since
   stays removed: the copy may list a checkpoint whose files are gone, or an imp with no disk.
-- **None:** what left the host. An imp that moved away after the copy was made is in the copy as if
-  it were still here. So make no move on a host until you have decided to keep its release. The
-  upgrade script refuses to put a copy back when a move that is open in the copy has handed its imp
-  over since. It names the imp, which would otherwise start on two hosts. Any other move that was
-  open in the copy has lost its open work, and its imp stays off limits until the move ends. Until
-  step 12 the ticket ends it, by `moves.abort` or its expiry. From then on `recover` does, from the
-  ticket.
+- **None:** what left the host has no way back. An imp that moved away after the copy was made is in
+  the copy as if it were still here. So make no move on a host until you have decided to keep its
+  release. `restore-db.sh` refuses to put a copy back when a move that is open in the copy has
+  handed its imp over since. It names the imp, which would otherwise start on two hosts. Any other
+  move that was open in the copy has lost its open work, and its imp stays off limits until the move
+  ends. Until step 12 the ticket ends it, by `moves.abort` or its expiry. From then on `recover`
+  does, from the ticket.
 
 After a copy is put back, the start compares the size of each disk with its row and writes the real
 one. A sleeping imp in the copy may have woken since. The file beside its memory says so, and
@@ -95,8 +95,7 @@ one. A sleeping imp in the copy may have woken since. The file beside its memory
 The proofs need two hosts with KVM on one tailnet, one with XFS and one with ZFS. One of them is the
 trial host. Before step 1 ships, make three imps on it: `keep-running`, `keep-sleeping` and
 `keep-stopped`. Give each a checkpoint and a file whose digest you write down. They stay there
-through every step, and each trial ends with a look at their state, their files and their
-checkpoints.
+through every step. At the end of each trial, check their state, their files and their checkpoints.
 
 Hosts on two releases still move imps between them, or refuse before the imp stops:
 
@@ -111,8 +110,9 @@ Hosts on two releases still move imps between them, or refuse before the imp sto
 
 - The upgrade test of step 1, from the release before, with open work and an open move.
 - The way back that the step promises, run and not read.
-- For steps 3, 7, 10, 14 and 15, the wake comparison on real Firecracker, wake about. Compare with
-  the release before, and with the last one before step 1, so small losses can't add up unseen.
+- For steps 3, 7, 10, 14 and 15, the wake comparison on real Firecracker, with the two builds waking
+  in turn. Compare with the release before, and with the last one before step 1, so small losses
+  can't add up unseen.
 - The step's own proof, below, and the "Done when" lines of its page that it makes true. A line that
   needs a move or a backup is ticked at the step that builds that.
 
@@ -197,7 +197,7 @@ of work may start earlier, as the plan says.
   [guest activity service](./services/guest-activity.md).
 - **Deletes:** the repair inside `findImp` and `listImps`, and the side effects of the idle check. A
   read of one imp through the API calls `repairImp` first. A list and a snapshot of events never do.
-- **You notice:** a list shows a VM that died up to one pass of the repair later.
+- **You notice:** when a VM dies, a list shows it up to one pass of the repair later.
 - **Proof:** a list of 100 imps writes no row.
 
 ### 6. One definition of an imp
@@ -368,8 +368,8 @@ kind was dropped.
 
 - **Deletes:** the kinds `imp.create`, `vm.fork-memory`, `move-start` and `move-receive`, the old
   stage names, the old header with its history, the replay of checkpoints and the read records, the
-  answer to `moveSets`, by which an older host learns before it stops an imp that it can't send, the
-  unread columns, the old import zones and the list of old paths.
+  unread columns, the old import zones, the list of old paths, and the answer to `moveSets`, which
+  tells an older host, before it stops an imp, that it can't send it.
 - **You notice:** a host that skipped a release is told which to install.
 - **Proof:** the list of old paths is gone, and the upgrade test passes from the first of the two.
 
@@ -396,8 +396,8 @@ Ship nothing more, and take it to the owner, when:
 - old and new ways to do one thing have lived together for three steps, but for what a step names
   under "Keeps" and the readers of old stored work
 
-The steps shipped so far stay. Steps 4, 9, 14 and 17 are the best places to rest, because no job has
-two ways to do it there but those that the next step names.
+The steps shipped so far stay. Steps 4, 9, 14 and 17 are the best places to rest, because there no
+job has two ways to do it, except those that the next step names.
 
 ## Designer's calls and assumptions
 

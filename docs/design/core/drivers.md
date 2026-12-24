@@ -7,8 +7,8 @@ must never decide. The types are in the contract: [`VmDriver`](../contract/core/
 [`NetworkDriver`](../contract/core/network-driver.ts) and
 [`HostDriver`](../contract/core/host-driver.ts).
 
-The core holds the order of the steps, the recovery and every rule about an imp. So a second kind of
-VM or disk brings its own calls and no second copy of an imp's life.
+The core holds the order of the steps, the recovery and every rule about an imp, so a second kind of
+VM or disk needs only calls of its own.
 
 | Driver          | On Linux                     | On macOS                                   |
 | --------------- | ---------------------------- | ------------------------------------------ |
@@ -51,9 +51,9 @@ and what happens after a kill.
 - It never takes a turn, asks for memory, checks a caller or calls a feature.
 - It never starts, retries or replaces a VM by itself. It may kill a VM that can't go on, such as
   one whose page handler died. The core finds it `gone` and decides what that means.
-- It never picks another way without saying so. When a disk can't be cloned, the call fails, and
-  never copies.
-- It writes `null` for what it can't do, and the caller must check: `elastic`, `templates`,
+- It never picks another way without saying so. When a disk can't be cloned, the call fails. It
+  never copies instead.
+- It gives `null` for what it can't do, and the caller must check. `elastic`, `templates`,
   `streams`, `measureUse`, `readPoolMib` and `capPoolMib` may be `null`.
 
 ## Every call may come twice
@@ -65,13 +65,13 @@ impd can die between a driver's work and the commit that records it. So for each
 - a second call with the same IDs finds the result of the first and succeeds;
 - an error says that the outcome is unknown, unless the interface has a value for it;
 - it ends. Each driver sets a limit for each call, and the core sets none on top. `waitForGuest` has
-  15 s, a graceful stop for 10 s, and a write of memory for 120 s.
+  15 s, a graceful stop 10 s, and a write of memory 120 s.
 
 ## The VM driver
 
 - `launch` writes a record that names the VM and its imp before it starts a process. The record is
   the last thing that `stop` removes, so a cut launch and a cut stop are both found again.
-- `listVMs` finds every VM of this impd from those records and from the processes that run, also
+- `listVMs` finds every VM of this impd from those records and from the processes that run, even
   when no row names them. It resumes nothing. When it can't tell whose a process is, it lists the
   VM, and `inspect` says `unresponsive`.
 - `inspect` tells `loaded` from `paused`: the first has never run since its memory was read.
@@ -179,7 +179,7 @@ core stops that VM and boots cold.
 
 `VmDriver`, `DiskDriver`, `NetworkDriver`, `HostDriver` and their values are declared in the core,
 which owns them, and each driver implements one. Only impd's composition root imports a driver. An
-import check holds both rules, with a test that plants a forbidden import.
+import check enforces both rules, and a test plants a forbidden import.
 
 This page owns the four interfaces. [The shared VM runtime](../vm-runtime.md) describes an earlier
 split of the same work. Merge them in the change that puts the boot templates behind `VmDriver`, in

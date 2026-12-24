@@ -3,7 +3,7 @@
 This page settles how impd gets a certificate for the operator's domain and serves imps and its API
 under it.
 
-With a domain and a DNS token set, `https://<label>.<domain>` reaches an imp on the tailnet and the
+With a domain and a DNS token set, `https://<label>.<domain>` reaches an imp on the tailnet, and the
 domain itself reaches the API and the dashboard. Plain HTTP gets a redirect and wakes nothing.
 
 ```ts
@@ -108,15 +108,15 @@ const openTailnetListeners = (settings: HttpsSettings) =>
 - A new certificate opens a second listener on the port, and then the old one ends when its
   connections do. An open WebSocket lives through a renewal.
 - Until there is a certificate, only plain HTTP is open, with its redirect.
-- An address that can't be bound is tried again every 30 seconds.
+- impd tries an address that it can't bind again every 30 seconds.
 
 ## The API's own label
 
 With `IMP_API_HOST=dash.imp.example.com`, an imp named `dash` would never be reached. The core
 refuses that name wherever an imp or a service gets one, in the check that keeps names unique. The
 composition root gives the core the label from this feature's settings, as one of its
-`reservedLabels`. `afterImps` looks once for an imp that had the name before the setting did, and
-ends the start with an error that names it.
+`reservedLabels`. `afterImps` looks once for an imp that had the name before the setting was made.
+When it finds one, the start ends with an error that names the imp.
 
 ## The certificate
 
@@ -125,18 +125,18 @@ One certificate covers the domain and its wildcard. A pass runs at start and eve
 1. Read the stored certificate. Serve it at once, even when it has expired.
 2. Ask for a new one when there is none, a name is missing, it can't be read, or two thirds of its
    life are over.
-3. Count the attempt as failed, with `writeAttempts`, before the first call. A crash then backs off
-   too. First remove the TXT values that a cut order left in `pendingTxt`.
+3. Remove the TXT values that a cut order left in `pendingTxt`. Then count the attempt as failed,
+   with `writeAttempts`, before the first call, so that a crash backs off too.
 4. Store both TXT values in `pendingTxt`, write them, wait until every name server of the zone has
    them, and tell the CA.
 5. Store key and chain in one file, so no crash leaves half a pair. Remove the TXT values, and then
    empty `pendingTxt`.
 
-- After a failure, wait 15 minutes, and then longer each time, up to 24 hours. The CA limits
-  failures, so the time is kept on disk.
+- After a failure, wait 15 minutes, and then longer each time, up to 24 hours. The time is kept on
+  disk, because the CA limits failures.
 - Passes that overlap share one attempt. The pass is a loop of the feature, and `open` runs the
   first one without holding up the start.
-- Files have mode 0600. They are not in the database, so a copy of it has no key.
+- Files have mode 0600. They aren't in the database, so a copy of the database has no key.
 
 ## DNS
 
@@ -166,7 +166,7 @@ The API's host and the wildcard point at the host's tailnet address, with the ow
 exposure has an owner of its own, so neither pass touches the other's records. The pass runs every
 30 seconds, writes a record only when it differs, and never lets the DNS service proxy it. With no
 tailnet address it writes nothing and leaves what is there. The token is read from its file at each
-call, so a replaced file works at once. No error or log line shows it.
+call, so a replaced file works at once. No error or log line shows the token.
 
 ## What an agent reads
 
@@ -190,7 +190,8 @@ export interface HttpsInfo {
 ```
 
 Each error says what to change, such as the token's file or the process that has the port. The next
-pass takes the change up, so no call asks for one. A failure that repeats is logged once.
+pass picks up the change, so there is no call to start a pass. A failure that repeats is logged
+once.
 
 ## What happens when
 
@@ -200,9 +201,10 @@ pass takes the change up, so no call asks for one. A failure that repeats is log
 | a renewal's swap  | the next start serves the stored certificate                      | both listeners close | the old certificate stays |
 | a pass over DNS   | the next pass compares again                                      | the pass ends        | `records` says so         |
 
-A full disk fails the store of a new certificate. The old one is served on, and the attempt waits
-like any other. The feature has no tables, hooks, stored operations or procedures. Turned off, it
-opens no listener, runs no pass, and leaves its files and its records as they are.
+When the disk is full, a new certificate can't be stored. The old one is still served, and the next
+attempt waits as after any failure. The feature has no tables, hooks, stored operations or
+procedures. When it is off, it opens no listener, runs no pass, and leaves its files and its records
+as they are.
 
 ## Behaviour kept and changed
 
@@ -226,8 +228,8 @@ opens no listener, runs no pass, and leaves its files and its records as they ar
 
 - [ ] "it shows a failed renewal and its next try in host info" passes.
 - [ ] "it removes the TXT values of an order that was cut" passes after a kill in the order.
-- [ ] "it refuses an imp and a service with the API's label" passes for a create, a rename, a fork,
-      a restore and a move.
+- [ ] "it refuses an imp and a service with the API's label" passes for a create, a new project, a
+      fork, a restore and a move.
 - [ ] "it gives a second set of listeners the new certificate" passes.
 - [ ] The listed tests that are kept pass against the new folder.
 - [ ] "it refuses to start when an imp has the API's label" passes.

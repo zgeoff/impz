@@ -30,22 +30,22 @@ const fork = await imps.createImp({
 holds on the files, the claim, the caller's rows from `also` and the work that finishes the imp.
 `ended` settles when that work does.
 
-| Path                       | Copy     | Starts as                                 | ID                                    |
-| -------------------------- | -------- | ----------------------------------------- | ------------------------------------- |
-| new                        | none     | running or stopped                        | new                                   |
-| disk fork, checkpoint fork | `fork`   | running, or stopped when asked            | new                                   |
-| memory fork                | `fork`   | sleeping                                  | new                                   |
-| received from another host | `move`   | stopped, or sleeping when its memory came | the sender's                          |
-| restored from a backup     | `backup` | stopped                                   | the old one when it is free, else new |
+| Path                       | Copy   | Starts as                                 | ID                                    |
+| -------------------------- | ------ | ----------------------------------------- | ------------------------------------- |
+| new                        | none   | running or stopped                        | new                                   |
+| disk fork, checkpoint fork | `twin` | running, or stopped when asked            | new                                   |
+| memory fork                | `twin` | sleeping                                  | new                                   |
+| received from another host | `same` | stopped, or sleeping when its memory came | the sender's                          |
+| restored from a backup     | `kept` | stopped                                   | the old one when it is free, else new |
 
 ## One rule for each field on each path
 
 ```ts
 // carry: the copy brings it. ask: the caller gives it. set: always this value.
 const someRules = {
-  name: { new: 'ask', fork: 'ask', move: 'carry', backup: 'ask' },
-  httpPort: { new: 'ask', fork: 'carry', move: 'carry', backup: 'carry' },
-  coldBoots: { new: { set: [] }, fork: { set: [] }, move: 'carry', backup: { set: [] } },
+  name: { new: 'ask', twin: 'ask', same: 'carry', kept: 'ask' },
+  httpPort: { new: 'ask', twin: 'carry', same: 'carry', kept: 'carry' },
+  coldBoots: { new: { set: [] }, twin: { set: [] }, same: 'carry', kept: { set: [] } },
 };
 ```
 
@@ -186,7 +186,7 @@ const checkpointsPart = definePart({
   files: (value) => value.list.map((one) => one.files), // the saved files that travel along, oldest first
   read: readTravelling,
   write: writeTravelling, // answers what it left behind, or refuses the whole create
-  rules: { fork: 'silent', move: 'carry', backup: 'carry' },
+  rules: { twin: 'silent', same: 'carry', kept: 'carry' },
 });
 ```
 
@@ -213,8 +213,7 @@ behind.
 
 - `parseCopy` reads every older version, and fills a field that the version lacks with the value
   named beside that version's reader.
-- It refuses a newer version, an unknown field and another path with `UNREADABLE_COPY`. Nothing is
-  lost in silence.
+- It refuses a newer version, an unknown field and another path with `UNREADABLE_COPY`.
 - A part that this impd doesn't have is reported in `left`.
 - `exportImp` reads the definition and every part in the caller's transaction, with the proof. For a
   move it throws unless the imp is claimed.
@@ -226,6 +225,9 @@ exports the imp again in the commit that hands it over, and sends that copy with
 target calls `narrowImp` with it in the commit that ends its own claim. Each part with a `narrow`
 removes the rights that the copy lacks, and adds nothing. A copy that can't be read leaves the claim
 in place. Start-up refuses a feature that has a `'right'` table and no `narrow`.
+
+This second export is for rights alone, on a cold move and on a warm one. It brings nothing else to
+the target. Without it, a grant that was revoked on the way would come back there.
 
 ## Hard case: the same create sent twice
 
@@ -243,6 +245,9 @@ const second = await imps.createImp({
 The key is looked up before anything else. The same key with another request is refused with
 `CONFLICT`. A key lasts until 24 hours after its create ended, as it does for all stored work. When
 two calls bring one key at once, the second waits for the first to store it.
+
+The key, the row and the stored work commit together. So a create that was cut goes on after a
+restart, and a repeat gets the same imp and the same operation.
 
 ## What can arrive in the middle
 
@@ -285,9 +290,10 @@ written, and whether labels and ports stay JSON columns.
 
 ## Designer's calls and assumptions
 
-- A copy with an unknown field is refused. Reading around it would lose the field, which is the
-  fault that this page ends. The cost: a newer host can't send to an older one after a field is
-  added, so upgrade the receiver first.
+- The paths say what a copy is, and not which feature makes it, so another feature can use one.
+  Turned down: `fork`, `move` and `backup`, which put the names of features into the core.
+- A copy with an unknown field is refused. Reading around it would lose the field. The cost: a newer
+  host can't send to an older one after a field is added, so upgrade the receiver first.
 - A copy brings `needsDiskGrow`, because a memory fork wakes with no boot to grow its filesystem.
 - Assumption: nothing outside impd reads the columns that leave the row. Check with a search of
   `deploy/` and `scripts/` first. If something does, it reads the API instead.

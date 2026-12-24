@@ -1,8 +1,5 @@
 # Running a program in a guest
 
-How does a program start in a guest, with all that it needs, and how long does it keep the imp
-awake?
-
 A shell over SSH, a command from the API, a console and a file copy are one path: count a use, get a
 running guest, open one stream, and let the use go when the stream ends. A program may also need the
 guest set up first, and somebody may want to hear of a new session. This service owns that path. It
@@ -94,8 +91,8 @@ Two programs in a running imp never wait for each other: `openPlain` takes no tu
 
 ## Hard case: a program that can't do without the set-up
 
-With `needsSetUp` a program or a session starts only if the set-up and the start land in one boot.
-So it takes the turn, and gives it back as soon as the stream is open.
+With `needsSetUp` a program or a session starts only if the set-up and the start land in the same
+boot. So it takes the turn, and gives it back as soon as the stream is open.
 
 ```ts
 const openPrepared = (ask: Ask, start: ProgramStart) =>
@@ -257,8 +254,8 @@ const tables = needs.openTables<ProgramTables>({
 
 ## Designer's calls
 
-- One set-up and not a list. A list needs an order and a rule for two that clash, and only the
-  broker has one today.
+- There is one set-up, because only the broker has one today. A list would need an order and a rule
+  for two that clash.
 - The rows about prepared sessions live here, because only this service knows that a session began
   with the set-up. The broker never reads them.
 

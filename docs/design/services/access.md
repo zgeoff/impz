@@ -1,12 +1,11 @@
 # Who is calling, and may they do this
 
 Every way into impd finds one caller, one pure function decides what that caller may do, and the
-same decision runs again in the transaction that writes. So a token that is removed while its call
-waits for an imp changes nothing. The service hands its decision to the core as a `Check`, and no
-other part learns the access rules.
+same decision runs again in the transaction that writes. So when a token is removed while its call
+waits for an imp, that call writes nothing. The service hands its decision to the core as a `Check`,
+and no other part learns the access rules.
 
-It has more than two users: the imps API, commands, SSH, tunnels, leases, moves and the MCP server
-all check a caller here.
+The imps API, commands, SSH, tunnels, leases, moves and the MCP server all check a caller here.
 
 ## A call, checked twice
 
@@ -79,10 +78,10 @@ that its callers still have.
 
 - `decide(principal, need, nowMs)` is pure. It reads no table and no clock, and every method above
   ends in it.
-- The decision covers a host, an imp, a new imp, an image and a grant of a secret. To join or leave
-  a private network is `manage` on the imp, at a create too, and to make or remove one is `manage`
-  on the host. A move's ticket has rules of its own, which [`features/moves`](../features/moves.md)
-  keeps.
+- The decision covers a host, an imp, a new imp, an image and a grant of a secret. Joining or
+  leaving a private network needs `manage` on the imp, at a create too. Making or removing one needs
+  `manage` on the host. A move's ticket has rules of its own, which
+  [`features/moves`](../features/moves.md) keeps.
 - A caller limited to some imps may add an image only under a name that its grant covers, from a ref
   that starts with its image prefix and is pinned by digest. It may pin a held image by the same
   name and prefix. A build, a template, an alias and a removal need `manage` on the host.
@@ -93,7 +92,7 @@ that its callers still have.
 - With `change`, the same single grant must reach the imp before and after, so nobody moves an imp
   out of or into their reach.
 - An imp that the caller can't see answers `NOT_FOUND`, with the words for an imp that doesn't
-  exist. One that it sees and may not change answers `FORBIDDEN` with the closest grant.
+  exist. One that the caller sees and may not change answers `FORBIDDEN` with the closest grant.
 - A removed credential answers `UNAUTHORIZED`, and an expired one `FORBIDDEN`.
 - A caller with a list of secrets that it may give can't copy or move an imp. So a copy brings every
   grant that fits, or none.
@@ -198,8 +197,8 @@ commit that stored it.
 
 ## Designer's calls
 
-- A relabelled imp is judged again and not refused. The rights decide, and the caller's work isn't
-  lost to a label that doesn't matter. Turned down: compare with the first look.
+- A relabelled imp is judged again, so the caller's work isn't lost to a label that doesn't matter.
+  Turned down: compare with the first look.
 - Dashboard sessions, OAuth and service clients belong to
   [`features/sign-in`](../features/sign-in.md), which adds them with `addWayIn`. Turned down: this
   service owning every credential.

@@ -1,11 +1,9 @@
 # What each running guest is doing
 
-What is each running guest doing, asked once for everyone who needs it?
-
 Idle sleep, the watchdog, the session list and the session logs all depend on one question to the
-guest agent: what are you doing? Asked from inside idle sleep, the answer feeds the others as a side
-effect, and a change to idle sleep changes them all. This service asks the question and gives the
-answer to each of them. It decides nothing.
+guest agent: what are you doing? When idle sleep asks it, the others get the answer as a side
+effect, and a change to idle sleep changes them all. This service asks once and gives the answer to
+each of them. It decides nothing.
 
 ## The call
 
@@ -74,16 +72,16 @@ An error becomes an answer at each step, so one bad guest can't stop the look at
   follower gets `silent`, and never a reading with zeros in it.
 - **Skipped isn't silent.** While somebody holds an imp, its guest may be frozen for a copy or on
   its way to sleep. Nobody asked it, so the watchdog starts its count again.
-- **A dead VM is no follower's business.** `repairImp` puts the row right, and each feature hears of
-  the stop from `followImps`, as it would for any other stop.
+- **No follower gets an answer for a dead VM.** `repairImp` puts the row right, and each feature
+  hears of the stop from `followImps`, as it would for any other stop.
 
 ## Constraints
 
 - The service looks at every shown, running imp every 2 s. The timer is named `idle`, because the
   tests of the followers fire it by that name.
 - It asks all guests at the same time. The next pass starts after the last one has ended.
-- A question has 1 s. The inner container is asked beside it, also with 1 s, and its silence alone
-  gives `inner: null` in an answer.
+- The guest has 1 s to answer. The inner container is asked beside it, also with 1 s. When only the
+  inner container is silent, the answer has `inner: null`.
 - A look counts as no use. It writes neither `lastActiveAtMs` nor `lastRequestAtMs`, and wakes
   nothing.
 - The followers of one imp run one after another, in the order of the list. When one throws, the log

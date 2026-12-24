@@ -1,7 +1,6 @@
 # Copies kept elsewhere, and restores
 
-This page settles how an imp gets into a backup while it runs, and how it comes back whole on this
-host or another.
+An imp goes into a backup while it runs, and comes back whole on this host or another.
 
 A backup reads imps through the core's own calls: [export](../core/the-imp.md) for what an imp is,
 and capture for its disk. So a new field of an imp, or a new feature with rows about one, is in the
@@ -128,7 +127,7 @@ const copyImp = (id: ImpID) =>
         return imp;
       }
 
-      const copy = await needs.imps.exportImp(trx, imp, 'backup');
+      const copy = await needs.imps.exportImp(trx, imp, 'kept');
 
       if (isRefused(copy)) {
         return copy;
@@ -159,23 +158,23 @@ const copyImp = (id: ImpID) =>
 ```
 
 1. Take every shown imp in turn. Leave out one with `isBackedUp: false`, and record it as excluded.
-   One that is busy, claimed or refused is skipped, with the reason. Nothing waits for an imp, and
-   nothing wakes one.
+   Skip one that is busy, claimed or refused, and record the reason. A run never waits for an imp,
+   and never wakes one.
 2. Read and hold the files of each host part.
 3. Open all the files under one folder that is the same in every run, and write the manifest there.
 4. Upload with no imp held. Then close the files.
 5. In one commit, store the run, move the kept copies and drop every hold of `RUN`.
 6. Forget old snapshots.
 
-**The kept copy.** For each imp that didn't run, step 5 drops `KEPT(id)` and takes it on the copy
-that went up. It also drops the kept copy of an imp that ran, is gone or is excluded: `listFiles`
-with the kind `backup` shows them, with the key of each hold. A skipped imp keeps the copy it had.
+**The kept copy.** For each imp that didn't run, step 5 moves the hold `KEPT(id)` to the copy that
+went up. It also drops the kept copy of an imp that ran, is gone or is excluded: `listFiles` with
+the kind `backup` shows them, with the key of each hold. A skipped imp keeps the copy it had.
 `findKept` answers with that copy, held for `RUN` too, when the imp isn't running and
 `diskChangedAtMs` isn't later than the copy. restic then finds the same path and reads nothing. The
 old blocks of an imp that sleeps take room until the next run. When an upload fails, every kept copy
 stays as it was.
 
-A run succeeds although imps are missing from it. Its report and the manifest name each one.
+A run succeeds even when imps are missing from it. Its report and the manifest name each one.
 
 ## The manifest
 
@@ -218,7 +217,7 @@ One adapter turns version 1 into this shape. Where version 1 has no `origin`, it
 `wasPending` comes from its `identityResetPending`. It turns version 1's `images` into the host part
 of images.
 
-Version 1 keeps tokens and the definitions of secrets in its copy of the database alone. When the
+Version 1 keeps tokens and the definitions of secrets only in its copy of the database. When the
 snapshot has that copy, a restore of the whole host reads the host parts of secrets and access from
 it, and skips the values of secrets as for any other snapshot. Without it, the report says that
 neither came back.
@@ -229,7 +228,7 @@ neither came back.
 const RESTORE = { holder: holds.buildHolder('restore') };
 
 const restoreImp = async (saved: SavedImp, as: string | null) => {
-  const copy = needs.imps.parseCopy('backup', saved.copy);
+  const copy = needs.imps.parseCopy('kept', saved.copy);
 
   if (isRefused(copy)) {
     return copy;
@@ -285,16 +284,16 @@ const restoreImp = async (saved: SavedImp, as: string | null) => {
 - A disk whose ID is still here is held and not downloaded: saved files never change.
 - The grants, the policy, the checkpoints and the imp land in one commit. What the copy could not
   bring is in `left`, and the report passes it on.
-- The newest snapshot that has the imp, at or before the time asked, is used. A snapshot that
-  skipped the imp is passed over. One that excluded it refuses the restore, which never falls back
-  to an older disk.
-- An imp comes back although its image can't. Its disk is whole without it.
+- A restore uses the newest snapshot that has the imp, at or before the time asked. It passes over a
+  snapshot that skipped the imp. When a snapshot excluded the imp, the restore is refused, and never
+  falls back to an older disk.
+- An imp comes back even when its image can't, because its disk is whole without the image.
 
 ## Restoring a whole host
 
 A host that has imps refuses it, unless the caller says `merge` or repeats an unfinished one.
 
-1. Store the snapshot in `open_restores`. Until its row goes, no snapshot is forgotten.
+1. Store the snapshot in `open_restores`. No snapshot is forgotten while its row is there.
 2. Bring back each host part, in order, so that a grant finds its secret.
 3. Restore each imp that isn't here, matched by ID, one after another. A failure is reported, and
    the next one goes on. An imp that is here is never changed.
@@ -320,7 +319,7 @@ the other six. impd never repeats it by itself.
 
 Each run, restore, check and prune is a stored operation of one step, so that a caller has something
 to follow. The step has the restart rule `fail`: cut work isn't resumed, and falls due again. The
-older kinds `artifact-publish` and `artifact-fetch` are no backups. They carry
+older kinds `artifact-publish` and `artifact-fetch` aren't backups. They carry
 [file sets between hosts](./moves.md#stored-work-of-older-releases).
 
 ## Refusals and warnings
@@ -332,7 +331,7 @@ the error of the last run.
 | ------------------------ | --------------------------------------------------------------------- | ------------------------------------------ |
 | `PRECONDITION_FAILED`    | backups are off; the host has imps; or the snapshot excluded this one | the message says which, and how to go on   |
 | `NOT_FOUND`              | no snapshot at or before that time has the imp                        | pick another time, from `backups.list`     |
-| `NAME_TAKEN`             | an imp here has the name, or a service's address                      | restore with `as`                          |
+| `CONFLICT`               | an imp here has the name, or a service's address                      | restore with `as`                          |
 | `REPOSITORY_LOCKED`      | another process has it; the message names the host                    | wait, or end that process                  |
 | `REPOSITORY_UNREACHABLE` | the storage or its credentials refuse                                 | fix the setting; the next look tries again |
 | `UNREADABLE_COPY`        | a newer impd wrote this backup                                        | upgrade this host                          |

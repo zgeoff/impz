@@ -75,13 +75,13 @@ that is missing puts its imp in `error`. A copy of the database also lists saved
 ### Ready
 
 `/health` answers as soon as the API listens. `ready` turns true when `core.start` has returned and
-the default image is there or has failed. The images service says the second with `isReady`, and the
-health route of [host upkeep](../features/host-upkeep.md) joins the two. API calls are served before
-that.
+the default image is there or has failed. The images service gives the second condition as
+`isReady`, and the health route of [host upkeep](../features/host-upkeep.md) joins the two. API
+calls are served before that.
 
 Work that this impd doesn't know is **parked**, as [life](./life.md) says. impd is ready all the
 same, as one imp must not keep a host down. The log names each parked imp at every start, and every
-change that needs a turn answers `PARKED`, but for a removal, so an agent can install a release that
+change that needs a turn answers `PARKED`, except a removal, so an agent can install a release that
 knows the work, or remove the imp. `warnings` in the health answer counts the parked operations.
 
 **Another version of impd** meets running VMs when somebody starts it by hand after a stop with
@@ -91,7 +91,7 @@ driver reads the records of the release before it, so such a start takes the VMs
 ### A start that fails
 
 impd closes what it opened, in reverse, leaves every VM running, and exits with an error. Its
-supervisor starts it again. Every step may run twice: none counts on having run once.
+supervisor starts it again. Every step is safe to run twice.
 
 ## Settings
 
@@ -109,12 +109,10 @@ part its own section and no more.
   never shows the value of a secret.
 - An empty value counts as unset.
 - A feature that is switched off [ends what it holds](./features-and-wiring.md#the-list), and
-  refuses new work.
+  refuses new work. A host that takes no more moves still ends those under way.
 - A setting is read once. A file that a setting names may be read again.
 - `impd --network-env` parses the guest network's section alone, since it runs before the rest is
   known.
-- A feature turned off by a setting finishes work that it holds: a host that takes no more moves
-  still ends those under way.
 
 ## Stop
 

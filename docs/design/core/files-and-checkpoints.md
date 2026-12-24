@@ -42,7 +42,7 @@ In the first, the core:
    on record before the wake, so its caller has an operation to watch from the start.
 3. Stores an `arriving` row that names the stage and the final folder. A kill between the rename and
    the commit is then found and finished.
-4. Freezes the guest's file system, clones the disk to the stage, and thaws the guest, also when the
+4. Freezes the guest's file system, clones the disk to the stage, and thaws the guest, even when the
    freeze or the clone failed. With `hasMemory`, it pauses the VM in place of the freeze, and writes
    both. With `'for-another-imp'` the capture is refused before the pause when no other imp could
    wake with the memory.
@@ -142,9 +142,9 @@ await to.receive?.(body, maxBytes);
   `FILES_REMOVING` when it comes too late.
 - A holder uses each label once. Another hold with the same label on other files answers
   `LABEL_TAKEN`. To move a label, drop it and take it in one transaction.
-- A swap records what the new disk needs in the commit that records the disk, so no moment exists in
-  which the disk's parent is unheld. ZFS says that a clone needs its parent. XFS never does.
-- While files are open through `openFiles`, the core keeps them, also after their last hold is
+- A swap records what the new disk needs in the commit that records the disk, so the disk's parent
+  is never unheld. ZFS says that a clone needs its parent. XFS never does.
+- While files are open through `openFiles`, the core keeps them, even after their last hold is
   dropped.
 - A checkpoint is held by the checkpoints feature
   ([`features/checkpoints`](../features/checkpoints.md)), and never by the imp. A pin is a second
@@ -152,9 +152,8 @@ await to.receive?.(body, maxBytes);
 
 **A hold whose owner died.** A holder is a feature's name and a key. The key names the row that is
 the reason, such as a ticket or a pin. At each start, a feature reads the holds that carry its name
-and drops those whose key names no row of its own. A hold that is kept on purpose has its row, and
-that is how the two are told apart. The core does the same for its own holds, with imps, files and
-open work.
+and drops those whose key names no row of its own. A hold that is kept on purpose has its row. The
+core does the same for its own holds, with imps, files and open work.
 
 ## What removes files
 
@@ -166,7 +165,8 @@ open work.
   `removesUnknown`: a lost or older database must not cost anybody a disk. A dry run removes
   nothing.
 
-Clean-up runs beside everything else, because each of its neighbours is named somewhere it looks:
+Clean-up runs beside all other work, because the work that it must not cut is named somewhere it
+looks:
 
 | Work that a clean-up must not cut         | What protects it                                           |
 | ----------------------------------------- | ---------------------------------------------------------- |

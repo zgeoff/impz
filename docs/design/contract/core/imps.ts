@@ -14,22 +14,22 @@ interface FromNothing {
   readonly parts: readonly PartValue[];
 }
 
-interface FromFork {
-  readonly copy: ImpCopy<'fork'>;
-  readonly given: Given<'fork'>;
+interface FromTwin {
+  readonly copy: ImpCopy<'twin'>;
+  readonly given: Given<'twin'>;
 }
 
-interface FromMove {
-  readonly copy: ImpCopy<'move'>;
+interface FromSame {
+  readonly copy: ImpCopy<'same'>;
   readonly given?: never;
 }
 
-interface FromBackup {
-  readonly copy: ImpCopy<'backup'>;
-  readonly given: Given<'backup'>;
+interface FromKept {
+  readonly copy: ImpCopy<'kept'>;
+  readonly given: Given<'kept'>;
 }
 
-export type NewImpSource = FromNothing | FromFork | FromMove | FromBackup;
+export type NewImpSource = FromNothing | FromTwin | FromSame | FromKept;
 
 export interface NewImp {
   // a create that may be repeated is a RetriedImp
@@ -196,7 +196,7 @@ export interface Imps {
     (trx: Trx, ask: ClaimAsk, change: ClaimChange): Promise<WritableImp | Refused>;
   };
 
-  // Everything that makes the imp what it is. Refused when a part can't take this path. For "move"
+  // Everything that makes the imp what it is. Refused when a part can't take this path. For "same"
   // it throws unless the imp is claimed.
   readonly exportImp: <P extends CopyPath>(
     trx: Trx,
@@ -205,7 +205,7 @@ export interface Imps {
   ) => Promise<ImpCopy<P> | Refused>;
 
   // takes away each right that the copy doesn't have, and adds nothing
-  readonly narrowImp: (trx: Trx, imp: WritableImp, to: ImpCopy<'move'>) => Promise<void>;
+  readonly narrowImp: (trx: Trx, imp: WritableImp, to: ImpCopy<'same'>) => Promise<void>;
 
   // for a copy that came from another host or a backup
   readonly parseCopy: <P extends CopyPath>(path: P, json: Json) => ImpCopy<P> | Refused;

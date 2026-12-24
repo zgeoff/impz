@@ -1,10 +1,10 @@
 # Sketch: a controller over several hosts
 
-This page settles whether a small controller can place, find and move imps on several hosts with the
-public API alone. It can. The sketch found [four answers](#what-the-sketch-asked-of-impd) that the
-API lacked, and each has its page now.
+A small controller can place, find and move imps on several hosts with the public API alone. The
+sketch found [four answers](#what-the-sketch-asked-of-impd) that the API lacked, and the design has
+them now.
 
-The sketch tests the API, and isn't the design of the controller. The owner designs that, and the
+The sketch only tests the API. The owner designs the controller, and the
 [last section](#left-to-the-owner) lists what this page leaves open.
 
 The example is a shop called `lanternfish`, with two hosts. Its controller is a client of each: it
@@ -18,7 +18,7 @@ The controller keeps a table of all imps, with the host that listed each one. It
 snapshot for each host, then the events after it. An imp needs no host field, because the controller
 knows which host it asked. The host's own ID comes from `system.info`.
 
-The table is for choosing and showing. Before the controller changes an imp, it asks the host.
+The controller uses the table to choose and to show. Before it changes an imp, it asks the host.
 
 ## Place an imp
 
@@ -121,15 +121,15 @@ interface ControllerNeeds {
 }
 ```
 
-- Only a host that says it is full sends the controller to the next one. After a lost answer the imp
-  may exist, so the controller asks the same host again with the same key.
+- The controller goes to the next host only when one says that it is full. After a lost answer the
+  imp may exist, so the controller asks the same host again with the same key.
 - A host forgets a key 24 hours after the create ended. So the controller never sends a placement
   that is older than that. It looks for the name on that host, compares the imp that it finds with
   the request, and ends the placement when they match. When no imp has the name, it reports the
   placement, because the imp may have been renamed.
 - A create that fails for another reason stays in the store. A repeat gives the same operation,
   whose error says why, and an agent decides whether to try again under a new key.
-- `fits` reserves nothing. Two placements at once may choose one host, and the second is then
+- `fits` reserves nothing. Two placements at once may choose the same host, and the second is then
   refused and goes on to the next.
 
 ## Move an imp, and find it again
@@ -179,7 +179,7 @@ moment lasts until it is back. The imp isn't lost, and the source's record says 
 - The controller never treats a missing row as a lost imp. It asks `findMovingImp` first.
 - An ID that two hosts list isn't a move, since the receiver hides its copy until it owns the imp.
   It is two imps, such as after a backup was restored on another host. The controller reports it.
-- A host that doesn't answer gives no answer, and never "it isn't here".
+- When a host doesn't answer, the controller never takes that as "it isn't here".
 - `nowhere` changes nothing by itself. The controller reports it with both hosts and the imp's ID.
 
 ## When something happens in the middle

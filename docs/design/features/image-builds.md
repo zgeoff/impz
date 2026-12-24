@@ -1,8 +1,7 @@
 # Images from a Dockerfile
 
-This page settles how a Dockerfile becomes an image, and what is left when a build is cut.
-
-A caller sends a folder with a Dockerfile, follows the build line by line, and gets an image that an
+This page settles how a Dockerfile becomes an image, and what is left when a build is cut short. A
+caller sends a folder with a Dockerfile, follows the build line by line, and gets an image that an
 imp can start from. The build runs in a helper imp, so nothing from the Dockerfile runs on the host.
 The [images service](../services/images.md) makes the helper and publishes the image. This feature
 knows uploads, Dockerfiles and progress, and never makes an imp itself.
@@ -155,13 +154,10 @@ builds are in memory.
 
 ## An upload that waits for its build
 
-The upload comes first and the build takes it, so something must keep the file and its disk room in
-between.
-
 - An upload holds one of the four slots and its room from its first byte until its build has ended.
-  A caller is therefore refused before it sends a gigabyte, and never after.
-- Its room is the `Content-Length`, or the limit for one upload when the header is missing. It is
-  one [`withRoom`](../contract/core/files.ts) call that returns when the upload is let go.
+  So a caller is refused before it sends a gigabyte, and never after.
+- Its room is the `Content-Length`, or the limit for one upload when the header is missing. One
+  [`withRoom`](../contract/core/files.ts) call holds it, and returns when the upload is let go.
 - An upload that no build takes within 5 minutes is removed. The refusal for a full host gives
   `retryAfterS`, and `images.builds` lists each waiting upload with its `expiresAt`.
 - Only the caller that sent an upload can take it, with the same credential, and only once. Everyone
@@ -173,17 +169,17 @@ between.
   has its `.dockerignore` applied; an upload is taken as it was sent.
 - Every image that a Dockerfile names is looked up once and pinned by digest. One without a registry
   digest is refused, and so is one with an `ONBUILD` trigger.
-- A command in the helper runs as root and gets no credential of any imp. Its start has 30 s, and
-  one whose start was never confirmed isn't sent again, since it might run twice.
-- Input goes to the guest beside the reading of its output, because Docker writes logs while it
+- A command in the helper runs as root and gets no credential of any imp. It has 30 s to start. When
+  its start was never confirmed, it isn't sent again, since it might run twice.
+- impd sends input to the guest while it reads the output, because Docker writes logs while it
   reads.
 - A progress event goes out every 15 s, so a quiet step doesn't look like a dead stream.
-- A client that reads slowly has 1 MiB of log kept for it. After that, lines are dropped and counted
-  in `droppedLines`. A slow reader never slows the build.
+- For a client that reads slowly, 1 MiB of log is kept. After that, lines are dropped and counted in
+  `droppedLines`. A slow reader never slows the build.
 - The export keeps room in steps as it grows, through `growRoom`. It ends when no byte comes for 120
   s.
 - The name is checked before the helper, before the first pull, and in the commit. Only the last
-  check counts. The others save a build that couldn't be kept.
+  check counts. The others avoid a build that couldn't be kept.
 
 ## What can arrive in the middle
 

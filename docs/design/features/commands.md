@@ -50,8 +50,8 @@ one is `start` or `attach`:
   names the run and the offset, which become `resumeFrom`.
 - `wake: false` on an `attach` becomes `wakes: false`. Everything else wakes the imp.
 - The name of the imp is turned into an ID once, before the audit row and the open. A name that no
-  imp has answers `NOT_FOUND` to every caller, in the words for an imp that the caller can't see. So
-  the answer never tells a stranger which imps exist.
+  imp has answers `NOT_FOUND` to every caller, in the same words as for an imp that the caller can't
+  see. So the answer never tells a stranger which imps exist.
 
 ```ts
 interface OpenHow {

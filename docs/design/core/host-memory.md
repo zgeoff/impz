@@ -91,8 +91,8 @@ async function makeRoom(needs: MemoryNeeds, ask: MemoryAsk, limit: Stop): Promis
   that was unused for longest, measure, and pick again.
 - Leave out an imp that somebody holds or uses, and one whose `awakeUntilMs` is still to come.
   `trySleep` runs in `Beginner.runApart`, so a victim's sleep is impd's own work and never the
-  operation that the caller gets. It checks that again in the imp's turn, where each feature's
-  `beforeStop` may refuse, such as for a lease.
+  operation that the caller gets. It checks these conditions again in the imp's turn, where each
+  feature's `beforeStop` may refuse, such as for a lease.
 - Leave out a priority imp when an ordinary one asks. Leave out an imp on huge pages when ordinary
   memory is short: its sleep frees none.
 - A refusal says which budget ran short. It names the imps in the way only to a caller who may see
@@ -111,8 +111,7 @@ sleep until the host fits, priority imps too.
 
 ## Why nothing here can wait in a circle
 
-A caller may hold one imp's turn when it enters the queue. The rest follows from what each part
-waits for:
+A caller may hold one imp's turn when it enters the queue. This is what each part may wait for:
 
 | Who                                  | May wait for                                                     | Never waits for         |
 | ------------------------------------ | ---------------------------------------------------------------- | ----------------------- |
@@ -134,8 +133,8 @@ waits for:
 
 ## When a charge begins and ends
 
-`decideImpChange` is the one place that knows whether an imp has a VM, so its facts end charges. The
-other facts change none:
+`decideImpChange` is the one place that knows whether an imp has a VM, so its facts end charges.
+Facts that aren't in this table change no charge:
 
 | Fact in the commit             | The charge                                                       |
 | ------------------------------ | ---------------------------------------------------------------- |
@@ -162,7 +161,7 @@ Charges live in memory. `rebuild` runs after the disks are mounted and before an
    is in error, count the most that it may use.
 3. Then let the cut work ask, with nobody else put to sleep for it.
 
-A guest that runs stays running, also when there is no room for it. A guest that hasn't run yet
+A guest that runs stays running, even when there is no room for it. A guest that hasn't run yet
 stays asleep with its memory. A paused one stays paused until the next pass finds room.
 
 ## "Would this fit?"

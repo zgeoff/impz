@@ -150,7 +150,7 @@ const exportEvents = async (from: EventPosition) => {
 ```
 
 - One pass runs at a time. `events.follow` asks for the next one, and `open` for the first, so a
-  long log delays no start. The sleeps of a shutdown are exported by the next start.
+  long log doesn't delay the start. The sleeps of a shutdown are exported by the next start.
 - When the export is first turned on, it starts at the end of the log. When it is off, `afterImps`
   removes the stored position.
 - A span ends at the event's `atMs`, and starts `durationMs` before it.
@@ -187,8 +187,8 @@ A body that doesn't parse is one that this release can't read.
   swap, and has the steps up to it. The boot after it has a span of its own.
 - Each metric that somebody may alert on has a fault behind it that an agent reads and ends through
   the API: `WORK_PARKED`, `DISK_LOW` and `HOST_NEEDS_REBOOT` are
-  [warnings](./host-upkeep.md#health-and-warnings). A line in impd's log alone tells of nothing that
-  waits for anyone.
+  [warnings](./host-upkeep.md#health-and-warnings). Nothing that waits for somebody is reported only
+  by a line in impd's log.
 
 ## What can arrive in the middle
 

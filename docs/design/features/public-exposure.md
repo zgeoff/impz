@@ -117,13 +117,13 @@ const setExposure = async (id: ImpID, by: Check, next: Exposure | null) => {
 
 - Neither call wakes the imp or takes its turn. Both answer with their result, since no VM, disk or
   saved file changes.
-- An imp without a row isn't public. A row that can't be read counts as none.
+- An imp without a row isn't public, and neither is one whose row can't be read.
 - `imps.expose` and `imps.unexpose` are declared in this feature's folder of the API contract, with
   the field of an imp, and join the `imps` group there.
 - `expose` answers with the URL, the credential and any warning. `unexpose` answers with the whole
   imp, from `call.showImp`. When its DNS record can't be removed, host info has the error.
-- Turned off, `expose` answers `PRECONDITION_FAILED` and names `IMP_DOMAIN` or `IMP_PUBLIC_IP`,
-  whichever is missing. `unexpose` still works.
+- When the feature is off, `expose` answers `PRECONDITION_FAILED` and names `IMP_DOMAIN` or
+  `IMP_PUBLIC_IP`, whichever is missing. `unexpose` still works.
 
 ### When the imp is copied
 
@@ -138,7 +138,7 @@ const part = definePart<Exposure | null>({
     return row === undefined ? null : { auth: row.auth, user: row.user, hash: row.hash };
   },
   write: async () => [], // no path carries it
-  rules: { fork: 'drop', move: 'refuse', backup: 'drop' },
+  rules: { twin: 'drop', same: 'refuse', kept: 'drop' },
 });
 ```
 
@@ -146,9 +146,9 @@ A fork and a restored backup aren't public, and their answers say what was left.
 refuses to move, in the transaction that claims it, so nobody can expose it between the check and
 the claim.
 
-The table is a `'part'` and no `'right'`, though a missing row allows less. A `'right'` can be
-revoked from a claimed imp, and that case doesn't come up: an imp that moves or is only staged is
-never public.
+The table is a `'part'` and not a `'right'`, though a missing row allows less. A `'right'` can be
+revoked from a claimed imp. That case doesn't come up here, because an imp that moves or is only
+staged is never public.
 
 ## One request from the internet
 
@@ -207,7 +207,7 @@ const pick = async (label: string | null, request: Request): Promise<ProxyRoute>
 
   return {
     kind: 'imp',
-    ...found, // by ID, so a rename can't send the visitor to another imp
+    ...found, // by ID, so a new project can't send the visitor to another imp
     by: async (trx) => ((await isSameExposure(imp.id, exposure, trx)) ? null : NOT_PUBLIC),
     visitor: 'public',
     dropsAuthorization: exposure.auth !== 'none',
@@ -218,9 +218,9 @@ const pick = async (label: string | null, request: Request): Promise<ProxyRoute>
 };
 ```
 
-The order is the rule: public, credential, open slot, wake. A stranger never wakes an imp that asks
-for a credential. `by` asks again after the wait for the imp, so an imp that was taken off meanwhile
-stays asleep.
+Keep this order: public, credential, open slot, wake. A stranger never wakes an imp that asks for a
+credential. `by` checks the exposure again after the wait for the imp, so an imp that was taken off
+meanwhile stays asleep.
 
 | Limit, for each imp | Number                 | What it guards                            |
 | ------------------- | ---------------------- | ----------------------------------------- |
@@ -231,10 +231,10 @@ stays asleep.
 - The numbers are inherited. They count by imp and not by address, since a container network may
   give every visitor one address.
 - A request with no credential gets the challenge and spends nothing. The right credential passes
-  even when wrong ones ran out.
+  even when the limit for wrong ones is used up.
 - User and secret are compared as digests.
 - Plain HTTP for a public imp gets a redirect to port 443. It spends no limit and wakes nothing. For
-  any other name it gets the 404.
+  any other name, it gets the 404.
 
 ## Public DNS
 
@@ -244,14 +244,14 @@ records that carry this feature's owner, writes what is missing and removes the 
 tells of a public imp that was removed or got another label. Passes run one at a time.
 
 With no `IMP_PUBLIC_IP`, the pass still removes what impd made before, and the feature opens no
-listener. Without `IMP_DOMAIN` it has no DNS to ask, so the records stay. The rows stay either way,
-and the imps are public again when the setting returns.
+listener. Without `IMP_DOMAIN` it has no DNS to ask, so the records stay. The rows stay in both
+cases, and the imps are public again when the setting returns.
 
 ## What an agent reads
 
 - `imps.expose` answers with the URL, the credential and a `warning` when the record isn't written
   yet.
-- After a rename, the public address in the view of the imp says when its record is late.
+- After a change of project, the public address in the view of the imp says when its record is late.
 - `readHostInfo` answers with the public address, how many imps are public, and for the records how
   many are live, the last error and the time of the next pass.
 - A claimed imp refuses in its claim's words.
@@ -280,8 +280,8 @@ one.
 | `unexpose` answers with the whole imp   | kept                             | the builder writes "it answers an unexpose with the imp"                         |
 | the exposure is four columns of the imp | changed: a table of this feature | the builder writes "it keeps an imp public across the migration"                 |
 
-A change of the exposure ends the requests that came in under the old one, because "take it off the
-internet" should mean that nobody from there is still connected.
+A change of the exposure ends the requests that came in under the old one, so that nobody on the
+internet stays connected to an imp that was taken off it.
 
 The migration takes the four columns out of the core's table, so it sits in the core's folder.
 

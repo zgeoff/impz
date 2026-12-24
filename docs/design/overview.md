@@ -4,8 +4,8 @@ impd keeps small computers, called imps, on one host. In this design one part, t
 everything that can happen to an imp. Each feature sits in a folder of its own and asks the core.
 You add a feature without reading the others, and a wrong change fails a check.
 
-Read [the target](./target.md) for what the redesign must achieve. Read this page for how the parts
-work together, and to find the page that settles a question.
+Read [the target](./target.md) for what the redesign must achieve. This page shows how the parts
+work together, and which page settles each question.
 
 ```mermaid
 flowchart TB
@@ -19,11 +19,12 @@ flowchart TB
 
 The core knows imps and saved files, and names no feature. It holds the mechanism of capture, saved
 files and restore. The calls that clients make for checkpoints and forks are features that use it.
-The words `new`, `fork`, `move` and `backup` in the core name the ways to copy an imp, each with a
-rule for every field, and no core file calls a feature or branches for one.
+It has a rule for every field of an imp on each of four paths: `new`, `twin`, `same` and `kept`. It
+runs the hooks that features hand it, and never knows whose they are. No core file imports a feature
+or branches for one.
 
-- **An imp** changes its life only while one caller holds it. The hold is a turn: one caller at a
-  time, for as long as one piece of work.
+- **An imp** changes its life only while one caller holds it. That hold is a turn, and it lasts for
+  one piece of work.
 - **A claim** is a stored mark that keeps everyone but its owner off an imp, for days if need be. A
   move claims the imp that it sends. Once the other host has the imp, all that is left to do here is
   remove it.
@@ -41,11 +42,11 @@ A browser asks for `http://web.imp.localhost/`, and the imp `web` is asleep.
    counts the request as a use before it waits for anything, so idle sleep can't slip in between.
 2. The core takes the imp's turn, reads the imp again, and runs the caller's check on it as it is
    now. A claimed imp is refused here, in its owner's words.
-3. The core asks for host memory. To make room it may put unused imps to sleep, but it only tries:
-   an imp that somebody holds is passed over. So two wakes never wait for each other.
+3. The core asks for host memory. To make room it may put unused imps to sleep. It passes over an
+   imp that somebody holds, so two wakes never wait for each other.
 4. The core records the network lease that the imp has or gets, still shut. Then each feature's
    `beforeStart` runs. Network policy refuses the wake when it can't enforce the imp's rules. Each
-   hook has 10 seconds, and one that gives no answer here refuses the wake.
+   hook has 10 seconds, and a `beforeStart` that gives no answer refuses the wake.
 5. The core stores an operation and runs its steps: launch the VM with its network, load the memory,
    resume. The commit that starts the resume marks the memory as used, so no crash wakes it again.
    When another imp wrote that memory, the network stays shut until the guest has a name, a machine
@@ -60,8 +61,8 @@ A browser asks for `http://web.imp.localhost/`, and the imp `web` is asleep.
 **When impd dies at step 5,** the operation is on record. The next start takes the imp's turn before
 anyone else can, and finishes the wake or undoes it. The browser has lost its connection. Its next
 request finds the imp awake, or wakes it. After an upgrade the new impd may find work that it
-doesn't know. It leaves that work open, starts everything else, and lets nobody do more to that imp
-than remove it.
+doesn't know. It leaves that work open, starts everything else, and allows only a removal of that
+imp.
 
 ## Writing a feature
 
@@ -151,17 +152,21 @@ interface LeaseNeeds {
 ```
 
 - `LeaseNeeds` lists all that the feature may reach: two calls on imps, a transaction, its tables
-  and the time. It can name nothing else.
+  and the time.
 - `writeImp` returns the imp only when the core lets the write through. `putFor` takes that imp as
   proof, so the row can't be written after a refusal, such as for an imp that is moving.
 - The transaction rolls back when its work returns a refusal.
 - With `imp_leases: 'stays'`, no fork, move or backup brings the leases. A feature whose rows do
   travel gives the core a part, with a rule for each of the three.
 
-To add the feature to impd, you edit its folder, which holds its migrations, one shared file, which
-is the feature list, and the folder of the same name in the API contract. Its lasting page is the
-`README.md` of its folder. The table types, the clients' types and the contract's lists of
-procedures and error codes are generated.
+To add the feature to impd, edit:
+
+- its folder, which holds its migrations
+- the feature list, which is the one shared file
+- the folder of the same name in the API contract
+
+Its lasting page is the `README.md` of its folder. The table types, the clients' types and the
+contract's lists of procedures and error codes are generated.
 [Features and wiring](./core/features-and-wiring.md#what-you-edit-to-add-a-feature) has the whole
 list.
 
@@ -210,20 +215,35 @@ fail when one compiles.
 
 No claim has passed its whole test yet. The last column says what has been proven, and by what.
 
-| Claim of the target           | What runs                                                                                                                                                                                                                                                     | Proven so far                                                                                                                                                                                                                                                                                                                                                                     |
-| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| The core knows no feature     | A move between two test daemons through the calls above. A daemon that starts with an empty feature list. A search of the core for feature names.                                                                                                             | By the type check: the contract compiles, and its examples use an invented feature. The move is on paper.                                                                                                                                                                                                                                                                         |
-| Changes survive a crash       | The restore's steps killed at each stored write and each driver call, once and twice, with a cancel at each point and with a boot that fails. Both hosts of a move, killed the same way. First on a model, then on the test daemon with both storage drivers. | By a prototype of the restore in impd: 11,057 trials on the test daemon with stand-ins for both storage drivers, and none ended wrong. On real Firecracker with real XFS, 19 kills with SIGKILL ended right. ZFS ran as a stand-in only, and no run cut the power. The mark that proves a swap came later, and has run on a model only, as have the move, the sleep and the wake. |
-| A feature stays in its folder | Three agents, each with one change to leases, and a list of the files that each touched.                                                                                                                                                                      | Failed twice by the letter. In each of two rounds, three agents changed a prototype of leases. In the second, none changed production code outside the feature's two folders. One of the two is the second folder that the target doesn't allow yet, two agents edited one shared docs page, and one agent a test of the core. The owner decides how to go on.                    |
-| The public API is enough      | The controller and plugin sketches, type-checked against the published client.                                                                                                                                                                                | By the type check: both sketches compile against the contract on these pages. The published client doesn't have these calls yet.                                                                                                                                                                                                                                                  |
-| A wake stays fast             | The old build and the new one, wake about, on one host with real Firecracker.                                                                                                                                                                                 | Nothing: the host of the prototype was too noisy to compare two builds.                                                                                                                                                                                                                                                                                                           |
-| Each step ships alone         | An upgrade from the release before, with a running, a sleeping and a stopped imp that have checkpoints.                                                                                                                                                       | Nothing yet.                                                                                                                                                                                                                                                                                                                                                                      |
+| Claim of the target           | What runs                                                                                                                                                                                                                                                     | Proven so far                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The core knows no feature     | A move between two test daemons through the calls above. A daemon that starts with an empty feature list. A search of the core for feature names, those of its copy paths too.                                                                                | By a prototype of a cold move between two test daemons, on stand-in VMs. The imp and its checkpoint arrived whole. 95 single kills and 1,824 pairs of kills, on either host, each ended with one usable imp or one that waits. Lint shows that no core file imports a feature. Not covered: a sleeping imp, a real VM, ZFS, and a kill in the middle of a file or an abort. The search for feature names failed: the prototype named its copy paths after features, and its core still asked today's leases before a stop. The design has since renamed the paths, and leases use `beforeStop`. No code has run with either. |
+| Changes survive a crash       | The restore's steps killed at each stored write and each driver call, once and twice, with a cancel at each point and with a boot that fails. Both hosts of a move, killed the same way. First on a model, then on the test daemon with both storage drivers. | By a prototype of the restore in impd: 11,057 trials on the test daemon with stand-ins for both storage drivers, and none ended wrong. On real Firecracker with real XFS, 19 kills with SIGKILL ended right. ZFS ran as a stand-in only, and no run cut the power. The mark that proves a swap came later, and has run on a model only, as have the sleep, the wake and a move that brings memory. The prototype of a cold move is in the row above.                                                                                                                                                                         |
+| A feature stays in its folder | Three agents, each with one change to leases, and a list of the files that each touched.                                                                                                                                                                      | Failed twice by the letter. In each of two rounds, three agents changed a prototype of leases. In the second, none changed production code outside the feature's two folders. One of the two is the second folder that the target doesn't allow yet, two agents edited one shared docs page, and one agent a test of the core. The owner decides how to go on.                                                                                                                                                                                                                                                               |
+| The public API is enough      | The controller and plugin sketches, type-checked against the published client.                                                                                                                                                                                | By the type check: both sketches compile against the contract on these pages. The published client doesn't have these calls yet.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| A wake stays fast             | The old build and the new one, waking in turn, on one host with real Firecracker.                                                                                                                                                                             | Nothing: the host of the prototype was too noisy to compare two builds.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| Each step ships alone         | An upgrade from the release before, with a running, a sleeping and a stopped imp that have checkpoints.                                                                                                                                                       | Nothing yet.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+
+## What the core has because of moves
+
+The prototype of a move needed these from the core, and nothing else in it did. Each is general in
+form: the core knows that an imp was handed over, and not that it moved. The owner judges whether
+that is too much for one feature.
+
+1. A claim that nothing ends, after which the imp can only be removed. Moves alone uses it.
+2. The change from one claim to another in the commit that hands the imp over. Moves alone uses it.
+3. The path `same`, with its column of field rules, an export that needs a claim, and `narrowImp`.
+   Moves alone uses it.
+4. A hidden imp, which isn't here yet or isn't here any more. The helper imps of images use it too.
+5. A create that brings a claim, so nobody can use the imp for a moment. The same helpers use it.
+6. Files made with an ID, a time and an origin that another host gives. Restored backups use the
+   time and the origin.
 
 ## Designer's calls and assumptions
 
 - A feature gets handles on its own tables, never SQL. The builder checks this first on network
-  policy, public exposure and the two commits of a move. When one of them needs a way round, the
-  design comes back here.
+  policy, public exposure and the two commits of a move. When one of them needs a way round, reopen
+  this design.
 - The core refuses a nested wait when it runs, since no type can see it. The alternative, one closed
   list of changes that the core knows, would bring each new kind of work back to the core.
 - Eight services pass the rule of two features. Find the users of each one on its page.
@@ -235,6 +255,9 @@ No claim has passed its whole test yet. The last column says what has been prove
 
 ## Open questions
 
+- The owner settles whether
+  [what the core has because of moves](#what-the-core-has-because-of-moves) may stay there. Until
+  then it does.
 - The owner settles whether a feature may have two folders. Clients import the API contract without
   impd, so a feature's procedures sit in the contract's package, under the feature's name. The
   target allows one folder. Until it is settled, a change with no new procedure must stay in the one

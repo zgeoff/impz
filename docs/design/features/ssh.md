@@ -3,8 +3,8 @@
 What does an SSH login hold, and what does each thing opened over it have to ask for again?
 
 `ssh web@host` logs in to the imp `web`, and wakes it. The user name is an imp's ID, its name or
-`project/name`. A login gives a shell, commands, `scp` and `sftp`, forwards both ways, and the
-caller's SSH agent inside the guest. The image needs no SSH server.
+`project/name`. A login gives a shell, commands, `scp` and `sftp`, forwards in both directions, and
+the caller's SSH agent inside the guest. The image needs no SSH server.
 
 ## Logging in
 
@@ -108,8 +108,8 @@ When the wake fails, the first channel prints the refusal, such as `MOVING`, and
 
 ## Opening something over a login
 
-Each channel asks the core again, with the login's check. So a caller whose rights went opens
-nothing more, and a program after a forced sleep wakes the imp again.
+Each channel asks the core again, with the login's check. So a caller who lost the rights opens
+nothing more, and a program started after a forced sleep wakes the imp again.
 
 | Channel                             | Call                                          | Counts as | Wakes |
 | ----------------------------------- | --------------------------------------------- | --------- | ----- |
@@ -129,8 +129,8 @@ guest is opened.
 ## Hard case: the agent's socket after a forced sleep
 
 With `-A` the guest has a socket that leads to the agent on the caller's machine. The listener dies
-with its VM, and impd may hear of that late. So before each program the feature compares the VM that
-runs with the VM that the socket was made in.
+with its VM, and impd may hear of that late. So before each program the feature compares the running
+VM with the VM that the socket was made in.
 
 ```ts
 interface AgentSocket {
@@ -177,8 +177,8 @@ opened.
 
 `open` starts the listener, when `settings.port` isn't null. When it can't start, `open` logs the
 port or the key file and returns, and impd runs on without SSH. `listWarnings` then gives `SSH_OFF`
-with the same reason, until a restart opens it. The closing ends every connection before any imp
-sleeps, so clients see an end and not a hang.
+with the same reason, until a restart opens it. The closing that `open` returns ends every
+connection before any imp sleeps, so no client hangs.
 
 Bound keys are added and removed through `tokens.*`, which the
 [access service](../services/access.md) serves. `uses.ssh` on the imp shows that a login keeps it
@@ -190,15 +190,15 @@ awake.
   same answer.
 - A key that is only offered, with no signature yet, never sets who logs in.
 - At most 32 connections wait to log in, for 30 seconds and 6 tries. One more is closed at once.
-- impd asks a client for a sign of life every 15 seconds and drops it after three misses. Without
-  that, a client that vanished would keep its imp awake for good.
-- Removing the token or its key ends the connection, and all it opened. A line that goes from
+- impd sends each client a keepalive every 15 seconds and drops it after three misses. Without that,
+  a vanished client would keep its imp awake for good.
+- Removing the token or its key ends the connection, and all it opened. Removing a line from
   `authorized_keys` stops only the next login.
 - `-L` reaches the guest's loopback and its sockets, and never `/run/imp`. `-R` listens on the
   guest's loopback, whatever address the client names.
 - A forward has at most 64 connections at once.
 - Each program writes an audit row, `ssh`, with the caller and the imp's ID. A refused one does too.
-- Of the client's variables only `LANG` and `LC_*` reach the program.
+- Of the client's environment variables, only `LANG` and `LC_*` reach the program.
 - A stream that ends with no exit code is reported as a hangup.
 
 ## What can arrive in the middle
@@ -226,7 +226,8 @@ awake.
 ## Builder decides
 
 - how `ssh2`'s events are turned into these calls, and the wording of errors on a terminal
-- where the host key is made, as long as an unreadable one is made again before it is stored
+- where the host key is made. The library sometimes makes one that it can't read back, so read each
+  new key and make another when that fails, before you store it
 
 ## Done when
 
