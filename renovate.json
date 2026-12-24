@@ -25,7 +25,7 @@
       "overridePackageName": "{{{replace '^mirror\\.gcr\\.io/(library/)?' '' packageName}}}"
     },
     {
-      "description": "Let an image update that changes only the digest pass renovate/stability-days once its tag was last pushed 7 days ago, the wait that the shared preset sets. Renovate checks that date when it looks the update up, but its later check of the branch finds no date on the update, and would hold the branch for good. This rule turns off the wait only for a tag whose date is old enough, so a newer tag, or one with no date, still waits. Drop it once https://github.com/renovatebot/renovate/issues/45236 is fixed.",
+      "description": "Let an image update that changes only the digest pass renovate/stability-days once its tag was last pushed at least 7 days ago. Renovate checks that date when it looks the update up, but its later check of the branch finds no date on the update, and would hold the branch for good. This rule turns off the wait only for a tag whose last push is old enough. A tag pushed less than 7 days ago waits, and a tag with no date never updates. Keep the 7 days here equal to minimumReleaseAge in the shared preset, github>zgeoff/tools: with a shorter wait there, an update between the two ages would hold the branch. Drop this rule once https://github.com/renovatebot/renovate/issues/45236 is fixed.",
       "matchDatasources": ["docker"],
       "matchUpdateTypes": ["digest"],
       "matchCurrentAge": ">= 7 days",
