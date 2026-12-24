@@ -50,7 +50,15 @@ test('it ignores a guest’s router advertisement, and still accepts its router 
 
   ctx.stack.defer(() => runDevScript('reboot'));
 
-  await runImp('new', rogue, '--image', resolveImageName('e2e-ra'), '--memory', '256');
+  await runImp(
+    'create',
+    rogue,
+    '--image',
+    resolveImageName('e2e-ra'),
+    '--memory',
+    '256',
+    '--human',
+  );
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, rogue));
 

@@ -1,4 +1,4 @@
-import { expect, mock, onTestFinished, test } from 'bun:test';
+import { expect, onTestFinished, test } from 'bun:test';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -116,9 +116,7 @@ test('it moves a stopped imp with the one send call', async () => {
     http.all('http://100.100.0.1:7070/*', (info) => ctx.receiveFromTarget(info.request)),
   );
 
-  const print = mock<(line: string) => void>();
-
-  await runMove({
+  const result = await runMove({
     name: 'dev',
     from: ctx.from,
     to: ctx.to,
@@ -127,12 +125,11 @@ test('it moves a stopped imp with the one send call', async () => {
     toHost: 'b',
     mode: 'move',
     stop: false,
-    print,
   });
 
   const moved = await ctx.to.imps.get({ name: 'dev' });
 
-  expect(print).toHaveBeenCalledExactlyOnceWith('dev: moved to b');
+  expect(result).toStrictEqual({ name: 'dev', movedTo: 'b' });
   expect(moved.state).toBe('stopped');
   expect(ctx.calls.filter((call) => call.startsWith('a moves/'))).toStrictEqual(['a moves/send']);
 });
@@ -151,9 +148,7 @@ test('it stops a running imp that holds leases for --stop, ending them, and move
     http.all('http://100.100.0.1:7070/*', (info) => ctx.receiveFromTarget(info.request)),
   );
 
-  const print = mock<(line: string) => void>();
-
-  await runMove({
+  const result = await runMove({
     name: 'dev',
     from: ctx.from,
     to: ctx.to,
@@ -162,13 +157,12 @@ test('it stops a running imp that holds leases for --stop, ending them, and move
     toHost: 'b',
     mode: 'move',
     stop: true,
-    print,
   });
 
   const moved = await ctx.to.imps.get({ name: 'dev' });
   const leases = await ctx.to.leases.list({ name: 'dev' });
 
-  expect(print).toHaveBeenCalledExactlyOnceWith('dev: moved to b');
+  expect(result).toStrictEqual({ name: 'dev', movedTo: 'b' });
   expect(moved.state).toBe('stopped');
   expect(leases).toBeEmpty();
 
@@ -212,7 +206,12 @@ test('it stops an imp that another owner leases for a typed impz move --stop, an
   const landed = await ctx.to.imps.list();
   const leases = await ctx.to.leases.list({});
 
-  expect(result).toStrictEqual({ stdout: 'dev: moved to laptop\n', stderr: '', code: 0 });
+  expect(result).toStrictEqual({
+    stdout: '{"name":"dev","movedTo":"laptop"}\n',
+    stderr: '',
+    code: 0,
+  });
+
   expect(landed.map((imp) => [imp.name, imp.state])).toStrictEqual([['dev', 'stopped']]);
   expect(leases).toStrictEqual([]);
 });
@@ -236,7 +235,6 @@ test('it refuses a move from a source whose impd takes no moves over sets, namin
     toHost: 'b',
     mode: 'move',
     stop: true,
-    print: () => {},
   });
 
   await expect(moving).rejects.toThrowWithMessage(
@@ -290,7 +288,6 @@ test('it moves only the imp that --stop stopped, when another imp takes its name
     toHost: 'b',
     mode: 'move',
     stop: true,
-    print: () => {},
   });
 
   await expect(moving).rejects.toMatchObject({ code: 'NOT_FOUND' });
@@ -338,7 +335,6 @@ test.each([
     toHost: 'b',
     mode: 'move',
     stop: true,
-    print: () => {},
   });
 
   await expect(moving).rejects.toThrowWithMessage(UsageError, row.message);
@@ -363,7 +359,6 @@ test('it refuses a move from a source that has IMP_MOVE_SETS off', async () => {
     toHost: 'b',
     mode: 'move',
     stop: false,
-    print: () => {},
   });
 
   await expect(moving).rejects.toThrowWithMessage(
@@ -372,16 +367,14 @@ test('it refuses a move from a source that has IMP_MOVE_SETS off', async () => {
   );
 });
 
-test('it says an abort leaves the imp here when no move is underway', async () => {
+test('it reports that an abort leaves the imp here when no move is underway', async () => {
   const ctx = await setupTest();
 
   await createUbuntuImage(ctx.sourceHost);
 
   await ctx.sourceHost.imps.createImp({ name: 'dev', diskMib: 1 });
 
-  const print = mock<(line: string) => void>();
-
-  await runMove({
+  const result = await runMove({
     name: 'dev',
     from: ctx.from,
     to: ctx.to,
@@ -390,15 +383,73 @@ test('it says an abort leaves the imp here when no move is underway', async () =
     toHost: 'b',
     mode: 'abort',
     stop: false,
-    print,
   });
 
-  expect(print).toHaveBeenCalledExactlyOnceWith('dev: move aborted; it stays here');
+  expect(result).toStrictEqual({ name: 'dev', movedTo: null });
+});
+
+test.each([
+  { form: 'one line of JSON', flags: [], stdout: '{"name":"dev","movedTo":null}\n' },
+  { form: 'a sentence', flags: ['--human'], stdout: 'dev: move aborted; it stays here\n' },
+])('it prints an abort as $form for the flags $flags', async (row) => {
+  const ctx = await setupTest();
+
+  await createUbuntuImage(ctx.sourceHost);
+
+  await ctx.sourceHost.imps.createImp({ name: 'dev', diskMib: 1 });
+
+  writeHostConfig(ctx.configEnv, {
+    current: 'box',
+    hosts: {
+      box: { url: ctx.sourceHost.url, token: 'root-token' },
+      laptop: { url: ctx.targetHost.url, token: 'root-token' },
+    },
+  });
+
+  const result = await runCLIInProcess({
+    args: ['move', 'dev', 'laptop', '--abort', ...row.flags],
+    env: ctx.configEnv,
+  });
+
+  expect(result).toStrictEqual({ stdout: row.stdout, stderr: '', code: 0 });
+});
+
+test.each([
+  { form: 'one line of JSON', flags: [], stdout: '{"name":"dev","movedTo":"laptop"}\n' },
+  { form: 'a sentence', flags: ['--human'], stdout: 'dev: moved to laptop\n' },
+])('it prints a move as $form for the flags $flags', async (row) => {
+  const ctx = await setupTest();
+
+  await createUbuntuImage(ctx.sourceHost);
+  await createUbuntuImage(ctx.targetHost);
+
+  await ctx.sourceHost.imps.createImp({ name: 'dev', diskMib: 1 });
+  await ctx.from.imps.stop({ name: 'dev' });
+
+  network.use(
+    http.all('http://100.100.0.2:7070/*', (info) => ctx.receiveFromSource(info.request)),
+    http.all('http://100.100.0.1:7070/*', (info) => ctx.receiveFromTarget(info.request)),
+  );
+
+  writeHostConfig(ctx.configEnv, {
+    current: 'box',
+    hosts: {
+      box: { url: ctx.sourceHost.url, token: 'root-token' },
+      laptop: { url: ctx.targetHost.url, token: 'root-token' },
+    },
+  });
+
+  const result = await runCLIInProcess({
+    args: ['move', 'dev', 'laptop', ...row.flags],
+    env: ctx.configEnv,
+  });
+
+  expect(result).toStrictEqual({ stdout: row.stdout, stderr: '', code: 0 });
 });
 
 test('it refuses --resume, which a move over a set has no use for', async () => {
   const result = await runCLIInProcess({
-    args: ['move', 'dev', 'b', '--resume'],
+    args: ['move', 'dev', 'b', '--resume', '--human'],
     env: { IMP_URL: 'http://127.0.0.1:1' },
   });
 
@@ -422,12 +473,15 @@ test('it prints a source command with no --host, and the saved current host as t
     },
   });
 
-  const result = await runCLIInProcess({ args: ['move', 'dev', 'laptop'], env: ctx.configEnv });
+  const result = await runCLIInProcess({
+    args: ['move', 'dev', 'laptop', '--human'],
+    env: ctx.configEnv,
+  });
 
   expect(result).toStrictEqual({
     stdout: '',
     stderr:
-      'impz: box and laptop must trust each other before a move; nothing was changed. Compare the thumbprints each command prints, then run:\n  impz host key | impz --host laptop host trust box --key -\n',
+      'impz: box and laptop must trust each other before a move; nothing was changed. Compare the thumbprints each command prints, then run:\n  impz hosts read-key | impz --host laptop hosts trust box --key -\n',
     code: 2,
   });
 });
@@ -443,14 +497,14 @@ test('it prints trust commands with no --host for a source reached through IMP_U
   });
 
   const result = await runCLIInProcess({
-    args: ['move', 'dev', 'laptop'],
+    args: ['move', 'dev', 'laptop', '--human'],
     env: { ...ctx.configEnv, IMP_URL: ctx.sourceHost.url, IMP_TOKEN: 'root-token' },
   });
 
   expect(result).toStrictEqual({
     stdout: '',
     stderr:
-      'impz: note: IMP_TOKEN is ignored; laptop uses its saved token\nimpz: this host and laptop must trust each other before a move; nothing was changed. Compare the thumbprints each command prints, then run:\n  impz host key | impz --host laptop host trust <a name for this host> --key -\n',
+      'impz: note: IMP_TOKEN is ignored; laptop uses its saved token\nimpz: this host and laptop must trust each other before a move; nothing was changed. Compare the thumbprints each command prints, then run:\n  impz hosts read-key | impz --host laptop hosts trust <a name for this host> --key -\n',
     code: 2,
   });
 });
@@ -478,13 +532,13 @@ test.each([
     });
 
     const result = await runCLIInProcess({
-      args: ['move', 'dev', 'laptop'],
+      args: ['move', 'dev', 'laptop', '--human'],
       env: { ...ctx.configEnv, ...row.env },
     });
 
     expect(result).toStrictEqual({
       stdout: '',
-      stderr: `${row.note}impz: box and laptop must trust each other before a move; nothing was changed. Compare the thumbprints each command prints, then run:\n  impz host key | impz --host laptop host trust box --key -\n`,
+      stderr: `${row.note}impz: box and laptop must trust each other before a move; nothing was changed. Compare the thumbprints each command prints, then run:\n  impz hosts read-key | impz --host laptop hosts trust box --key -\n`,
       code: 2,
     });
   },

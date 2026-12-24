@@ -1,0 +1,403 @@
+import { readFileSync } from 'node:fs';
+import {
+  ImageRefPrefixSchema,
+  ImpPatternSchema,
+  ScopeSchema,
+  SecretNameSchema,
+  isScopedManager,
+  parseGrantSpelling,
+} from '@impz/api';
+import type { AccessGrant, Scope } from '@impz/api';
+import { requireFeatures } from '@impz/client';
+import { choice } from 'gunshi/combinators';
+import { defineCommand, defineGroup } from '../cli/define-command';
+import { RefusedError } from '../cli/refused-error';
+import { runAction } from '../cli/run-action';
+import { UsageError } from '../cli/usage-error';
+import { formatIdentity, formatSshKey, formatTokens } from '../output/format-table';
+
+const tokenArg = { type: 'positional', description: 'token name', required: true } as const;
+
+const createCommand = defineCommand({
+  name: 'create',
+  description:
+    'Make a token; its secret prints this once, and impd keeps only a hash. --human prints the secret alone',
+  args: {
+    name: tokenArg,
+    scope: choice(ScopeSchema.options, {
+      description:
+        'read, exec (read and run things in imps) or manage (everything); give this or --grant',
+    }),
+    imps: {
+      type: 'string',
+      description: "limit it to these imps, such as 'dev-*' (comma-separated; default every imp)",
+    },
+    grant: {
+      type: 'string',
+      multiple: true,
+      description:
+        '<scope>:<selector>, once per grant, in place of --scope and --imps: the selector is all, or a comma list of project=<name> (project=- for no project), label=<key>=<value>, name=<glob> and owner=<iss>|<sub>, such as exec:project=shop,label=tier=web',
+    },
+    grantable: {
+      type: 'string',
+      description:
+        "secrets it may grant to its imps and revoke, such as 'gh,npm' (comma-separated; needs manage and imps, or a manage grant and none on all)",
+    },
+    'image-ref-prefix': {
+      type: 'string',
+      description:
+        "let it add images under its imps from refs that start with this and are pinned by digest, such as 'ghcr.io/org/app-' (needs manage and --imps)",
+    },
+    'ssh-key': {
+      type: 'string',
+      description: 'a public key file whose keys log in over ssh as this token',
+    },
+  },
+  run: (ctx) =>
+    runAction(ctx.extensions.impz, async (client) => {
+      const scope = ctx.values.scope;
+      const imps = parseImpPatterns(ctx.values.imps);
+      const grants = readGrantFlags(ctx.values.grant);
+      const grantable = parseGrantable(ctx.values.grantable);
+      const prefixArg = ctx.values['image-ref-prefix'];
+      const imageRefPrefix = prefixArg === undefined ? undefined : parseImageRefPrefix(prefixArg);
+
+      requireOneForm(grants, scope, imps);
+
+      if (imageRefPrefix !== undefined && !isDelegating(grants, scope, imps)) {
+        throw new UsageError(
+          '--image-ref-prefix needs --scope manage and --imps, or a manage grant and none on all',
+        );
+      }
+
+      if (grantable !== undefined && !isDelegating(grants, scope, imps)) {
+        throw new UsageError(
+          '--grantable needs --scope manage and --imps, or a manage grant and none on all',
+        );
+      }
+
+      await requireFeatures(client, {
+        ...(grants !== undefined && {
+          tokenGrants: 'drop --grant and make the token with --scope and --imps',
+        }),
+        ...(imageRefPrefix !== undefined && {
+          tokenImageAdd: 'drop --image-ref-prefix and make a token that adds no image',
+        }),
+        ...(grantable !== undefined && {
+          grantableTokens: 'drop --grantable and make the token without that limit',
+        }),
+      });
+
+      const keyFile = ctx.values['ssh-key'];
+      const sshKeys = keyFile === undefined ? undefined : readKeyFile(keyFile);
+
+      const made = await client.tokens.create({
+        name: ctx.values.name,
+        ...(grants !== undefined && { grants }),
+        ...(scope !== undefined && { scope }),
+        ...(imps !== undefined && { imps }),
+        ...(sshKeys !== undefined && { sshKeys }),
+        ...(grantable !== undefined && { grantable }),
+        ...(imageRefPrefix !== undefined && { imageRefPrefix }),
+      });
+
+      if (ctx.extensions.impz.isHuman) {
+        ctx.extensions.impz.io.printError(
+          `impz: token ${made.token.name} made; impd shows its secret only this once`,
+        );
+      }
+
+      ctx.extensions.impz.print(made, (shown) => shown.secret);
+    }),
+});
+
+const updateCommand = defineCommand({
+  name: 'update',
+  description:
+    "Change a token's grantable secrets or its image ref prefix; its secret stays, and a secret taken off loses its grants on the token's imps",
+  args: {
+    name: tokenArg,
+    grantable: {
+      type: 'string',
+      description:
+        "the whole new list, such as 'gh,npm' (comma-separated; '' for none; non-empty needs a manage token with imps)",
+    },
+    'image-ref-prefix': {
+      type: 'string',
+      description:
+        "the start of the pinned refs it may add images from, such as 'ghcr.io/org/app-' ('' for none; needs a manage token with imps)",
+    },
+  },
+  run: (ctx) =>
+    runAction(ctx.extensions.impz, async (client) => {
+      const grantableArg = ctx.values.grantable;
+      const prefixArg = ctx.values['image-ref-prefix'];
+
+      if (grantableArg === undefined && prefixArg === undefined) {
+        throw new UsageError('give --grantable, --image-ref-prefix or both');
+      }
+
+      const grantable = grantableArg === undefined ? undefined : parseGrantableUpdate(grantableArg);
+
+      const imageRefPrefix =
+        prefixArg === undefined ? undefined : parseImageRefPrefixUpdate(prefixArg);
+
+      // an older impd needs `grantable` on every update, and would drop the
+      // prefix unread
+      await (imageRefPrefix === undefined
+        ? requireFeatures(client, { tokenUpdate: 'not know tokens.update' })
+        : requireFeatures(client, { tokenImageAdd: 'not change the image ref prefix' }));
+
+      const token = await client.tokens.update({
+        name: ctx.values.name,
+        ...(grantable !== undefined && { grantable }),
+        ...(imageRefPrefix !== undefined && { imageRefPrefix }),
+      });
+
+      ctx.extensions.impz.print(token, (shown) => formatTokens([shown]));
+    }),
+});
+
+const listCommand = defineCommand({
+  name: 'list',
+  description:
+    'List tokens: their scopes, imps, grantable secrets and image ref prefixes, never their secrets',
+  args: {},
+  run: (ctx) =>
+    runAction(ctx.extensions.impz, async (client) => {
+      const tokens = await client.tokens.list();
+
+      ctx.extensions.impz.print(tokens, formatTokens);
+    }),
+});
+
+const removeCommand = defineCommand({
+  name: 'remove',
+  description:
+    'Delete a token; its dashboard sessions, streams, sockets and ssh logins end at once',
+  args: { name: tokenArg },
+  run: (ctx) =>
+    runAction(ctx.extensions.impz, async (client) => {
+      await client.tokens.delete({ name: ctx.values.name });
+
+      ctx.extensions.impz.print({}, null);
+    }),
+});
+
+const addKeyCommand = defineCommand({
+  name: 'add-key',
+  description: 'Bind the keys in a public key file to a token: an ssh login with one runs as it',
+  args: {
+    name: tokenArg,
+    file: {
+      type: 'positional',
+      description: 'public key file, such as ~/.ssh/id_ed25519.pub',
+      required: true,
+    },
+  },
+  run: (ctx) =>
+    runAction(ctx.extensions.impz, async (client) => {
+      const lines = readKeyFile(ctx.values.file);
+      const added = [];
+
+      for (const key of lines) {
+        const bound = await client.tokens.addKey({ name: ctx.values.name, key });
+
+        added.push(bound);
+      }
+
+      ctx.extensions.impz.print(added, (keys) => keys.map((key) => formatSshKey(key)).join('\n'));
+    }),
+});
+
+const removeKeyCommand = defineCommand({
+  name: 'remove-key',
+  description: 'Unbind a key from a token; the ssh logins made with it end at once',
+  args: {
+    name: tokenArg,
+    fingerprint: { type: 'positional', description: 'the key, as SHA256:...', required: true },
+  },
+  run: (ctx) =>
+    runAction(ctx.extensions.impz, async (client) => {
+      await client.tokens.removeKey({
+        name: ctx.values.name,
+        fingerprint: ctx.values.fingerprint,
+      });
+
+      ctx.extensions.impz.print({}, null);
+    }),
+});
+
+const listKeysCommand = defineCommand({
+  name: 'list-keys',
+  description: 'List the SSH keys bound to a token, by fingerprint',
+  args: { name: tokenArg },
+  run: (ctx) =>
+    runAction(ctx.extensions.impz, async (client) => {
+      const tokens = await client.tokens.list();
+
+      const token = tokens.find((each) => each.name === ctx.values.name);
+
+      if (token === undefined) {
+        throw new RefusedError('NOT_FOUND', `no token named ${ctx.values.name}`);
+      }
+
+      ctx.extensions.impz.print(token.sshKeys, (keys) =>
+        keys.map((key) => formatSshKey(key)).join('\n'),
+      );
+    }),
+});
+
+const whoamiCommand = defineCommand({
+  name: 'whoami',
+  description: 'Show who impd takes this CLI for, and what it may do',
+  args: {},
+  run: (ctx) =>
+    runAction(ctx.extensions.impz, async (client) => {
+      const identity = await client.tokens.whoami();
+
+      ctx.extensions.impz.print(identity, formatIdentity);
+    }),
+});
+
+export const tokensCommand = defineGroup({
+  name: 'tokens',
+  description: 'API tokens, their scopes and their SSH keys (needs manage)',
+  subCommands: {
+    list: listCommand,
+    create: createCommand,
+    update: updateCommand,
+    whoami: whoamiCommand,
+    remove: removeCommand,
+    'add-key': addKeyCommand,
+    'list-keys': listKeysCommand,
+    'remove-key': removeKeyCommand,
+  },
+});
+
+function parseImpPatterns(text: string | undefined): string[] | undefined {
+  if (text === undefined) {
+    return undefined;
+  }
+
+  const patterns = text
+    .split(',')
+    .map((pattern) => pattern.trim())
+    .filter((pattern) => pattern !== '');
+
+  const bad = patterns.find((pattern) => !ImpPatternSchema.safeParse(pattern).success);
+
+  if (patterns.length === 0 || bad !== undefined) {
+    throw new UsageError(
+      `--imps takes imp names with * for any run of characters, such as dev-*; not ${bad ?? text}`,
+    );
+  }
+
+  return patterns;
+}
+
+function readGrantFlags(texts: readonly string[] | undefined): AccessGrant[] | undefined {
+  if (texts === undefined) {
+    return undefined;
+  }
+
+  return texts.map((text) => {
+    const parsed = parseGrantSpelling(text);
+
+    if (parsed.grant === undefined) {
+      throw new UsageError(`--grant ${parsed.error}`);
+    }
+
+    return parsed.grant;
+  });
+}
+
+function parseGrantable(text: string | undefined): string[] | undefined {
+  if (text === undefined) {
+    return undefined;
+  }
+
+  const names = text
+    .split(',')
+    .map((name) => name.trim())
+    .filter((name) => name !== '');
+
+  const bad = names.find((name) => !SecretNameSchema.safeParse(name).success);
+
+  if (names.length === 0 || bad !== undefined) {
+    throw new UsageError(`--grantable takes secret names, such as gh,npm; not ${bad ?? text}`);
+  }
+
+  return names;
+}
+
+function parseImageRefPrefix(text: string): string {
+  const parsed = ImageRefPrefixSchema.safeParse(text);
+
+  if (!parsed.success) {
+    throw new UsageError(
+      `--image-ref-prefix takes a registry host and the start of a path, such as ghcr.io/org/app-; not ${text}`,
+    );
+  }
+
+  return parsed.data;
+}
+
+function requireOneForm(
+  grants: readonly AccessGrant[] | undefined,
+  scope: Scope | undefined,
+  imps: readonly string[] | undefined,
+): void {
+  if (grants !== undefined && (scope !== undefined || imps !== undefined)) {
+    throw new UsageError('--grant takes the place of --scope and --imps; give one form');
+  }
+
+  if (grants === undefined && scope === undefined) {
+    throw new UsageError('give --scope, or --grant once per grant');
+  }
+}
+
+// impd refuses a list on any other token, but an older impd would not see
+// the list at all
+function isDelegating(
+  grants: readonly AccessGrant[] | undefined,
+  scope: Scope | undefined,
+  imps: readonly string[] | undefined,
+): boolean {
+  return grants === undefined ? scope === 'manage' && imps !== undefined : isScopedManager(grants);
+}
+
+function readKeyFile(path: string): string[] {
+  let text: string;
+
+  try {
+    text = readFileSync(path, 'utf8');
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+
+    throw new UsageError(`cannot read ${path}: ${reason}`);
+  }
+
+  if (text.includes('PRIVATE KEY')) {
+    throw new UsageError(`${path} is a private key; give its .pub file`);
+  }
+
+  const lines = text
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => line !== '' && !line.startsWith('#'));
+
+  if (lines.length === 0) {
+    throw new UsageError(`${path} holds no key`);
+  }
+
+  return lines;
+}
+
+function parseGrantableUpdate(text: string): string[] {
+  return text.trim() === '' ? [] : (parseGrantable(text) ?? []);
+}
+
+function parseImageRefPrefixUpdate(text: string): string | null {
+  return text.trim() === '' ? null : parseImageRefPrefix(text);
+}

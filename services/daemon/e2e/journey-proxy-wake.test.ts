@@ -34,7 +34,15 @@ test('it wakes an imp on a proxied connection, and drops connections on a forced
 
   const name = `${ctx.prefix}a`;
 
-  await runImp('new', name, '--image', resolveImageName('e2e-tiny'), '--memory', '256');
+  await runImp(
+    'create',
+    name,
+    '--image',
+    resolveImageName('e2e-tiny'),
+    '--memory',
+    '256',
+    '--human',
+  );
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
 
@@ -71,7 +79,7 @@ test('it wakes an imp on a proxied connection, and drops connections on a forced
     dropped.socket.destroy();
   });
 
-  await runImp('sleep', name);
+  await runImp('sleep', name, '--human');
   await dropped.closed;
 
   await waitFor('the lost notice', () => {

@@ -1696,7 +1696,7 @@ test('it refuses a start to a host trusted with no URL, says to trust it again w
   const starting = ctx.startMove('dev');
 
   await expect(starting).rejects.toThrow(
-    `${ctx.targetIssuer} has no URL on record: run impz host untrust, then impz host trust with --url`,
+    `${ctx.targetIssuer} has no URL on record: run impz hosts untrust, then impz hosts trust with --url`,
   );
 
   const imp = await ctx.readImp('dev');

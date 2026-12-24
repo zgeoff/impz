@@ -169,7 +169,8 @@ test('it exits 1 with the imp’s own reason when the imp refuses a file of the 
 
   expect(result).toStrictEqual({
     stdout: '',
-    stderr: 'imp-agent tar: trap/planted: trap/: under a symlink\nimpz: the copy into box failed\n',
+    stderr:
+      'imp-agent tar: trap/planted: trap/: under a symlink\n{"error":{"kind":"refused","code":"COPY_FAILED","message":"the copy into box failed"}}\n',
     code: 1,
   });
 });
@@ -188,7 +189,7 @@ test('it exits 1 with the imp’s own reason, and no complaint of an empty archi
   expect(result).toStrictEqual({
     stdout: '',
     stderr:
-      'imp-agent tar: lstat /no/such: no such file or directory\nimpz: the copy out of box failed\n',
+      'imp-agent tar: lstat /no/such: no such file or directory\n{"error":{"kind":"refused","code":"COPY_FAILED","message":"the copy out of box failed"}}\n',
     code: 1,
   });
 });
@@ -256,7 +257,8 @@ test('it refuses --owner on a copy out of an imp', async () => {
 
   expect(result).toStrictEqual({
     stdout: '',
-    stderr: 'impz: --owner sets the owner in the imp: it goes with a copy into the imp\n',
+    stderr:
+      '{"error":{"kind":"usage","message":"--owner sets the owner in the imp: it goes with a copy into the imp"}}\n',
     code: 2,
   });
 });

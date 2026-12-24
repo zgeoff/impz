@@ -17,7 +17,7 @@ const IMP_SCRIPT = join(REPO_ROOT, 'scripts', 'impz');
 const ApiResourcesSchema = ImpSchema.shape.resources.unwrap();
 const ApiDiskUsageSchema = ImpSchema.shape.diskUsage.unwrap();
 
-// `impz --json` prints each Date as its ISO string, so the row takes the API's fields and gives
+// impz prints each Date as its ISO string, so the row takes the API's fields and gives
 // each date its JSON shape.
 const ImpRowSchema = ImpSchema.pick({
   id: true,
@@ -150,7 +150,7 @@ export async function runImpWith(
 
   if (result.exitCode !== 0) {
     throw new Error(
-      `imp ${args.join(' ')} exited ${String(result.exitCode)}: ${result.stderr.trim()}`,
+      `impz ${args.join(' ')} exited ${String(result.exitCode)}: ${result.stderr.trim()}`,
     );
   }
 
@@ -178,7 +178,7 @@ export interface ImpUrls {
 // Read by the shape of each line, not its place: the https suite's settings
 // stay for the whole run, so its line may come first.
 export async function readImpUrls(name: string): Promise<ImpUrls> {
-  const stdout = await runImp('url', name);
+  const stdout = await runImp('url', name, '--human');
 
   const lines = stdout.split('\n').filter((line) => line !== '');
   const local = lines.find((line) => /^http:\/\/\S+\.imp\.localhost:\d+$/v.test(line));
@@ -195,7 +195,7 @@ export async function readImpUrls(name: string): Promise<ImpUrls> {
 }
 
 export async function listImps(target: DevInstance = instance): Promise<readonly ImpRow[]> {
-  const stdout = await runImpWith({ target }, 'ls', '--json');
+  const stdout = await runImpWith({ target }, 'list');
 
   return z.array(ImpRowSchema).parse(JSON.parse(stdout));
 }
@@ -224,7 +224,7 @@ export async function requireImp(name: string, target: DevInstance = instance): 
   const row = await readImp(name, target);
 
   if (row === undefined) {
-    throw new Error(`${name} is not in impz ls on ${target.container}`);
+    throw new Error(`${name} is not in impz list on ${target.container}`);
   }
 
   return row;
@@ -249,7 +249,7 @@ export async function assertState(
 }
 
 export async function readInfo(target: DevInstance = instance): Promise<SystemInfo> {
-  const stdout = await runImpWith({ target }, 'info', '--json');
+  const stdout = await runImpWith({ target }, 'info');
 
   return parseSystemInfo(stdout);
 }
@@ -259,7 +259,7 @@ export function parseSystemInfo(stdout: string): SystemInfo {
 }
 
 export async function listCheckpoints(name: string): Promise<readonly CheckpointRow[]> {
-  const stdout = await runImp('checkpoints', name, '--json');
+  const stdout = await runImp('checkpoints', 'list', name);
 
   return z.array(CheckpointRowSchema).parse(JSON.parse(stdout));
 }
@@ -273,7 +273,7 @@ export function parseImages(stdout: string): ImageRow[] {
 }
 
 export async function listImages(target: DevInstance = instance): Promise<readonly ImageRow[]> {
-  const stdout = await runImpWith({ target }, 'image', 'ls', '--json');
+  const stdout = await runImpWith({ target }, 'images', 'list');
 
   return parseImages(stdout);
 }

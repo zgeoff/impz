@@ -59,7 +59,15 @@ test('it answers tailnet members by IP and by name, and wakes on a tailnet reque
 
   console.log(`    tailnet host ${String(info.tailscale.hostname)} at ${ip}`);
 
-  await runImp('new', name, '--image', resolveImageName('e2e-tiny'), '--memory', '512');
+  await runImp(
+    'create',
+    name,
+    '--image',
+    resolveImageName('e2e-tiny'),
+    '--memory',
+    '512',
+    '--human',
+  );
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
 
@@ -107,8 +115,8 @@ test('it answers tailnet members by IP and by name, and wakes on a tailnet reque
   expect(byShortPort).toBe('e2e-tiny-ok');
   expect(byShortProxy).toBe('e2e-tiny-ok');
 
-  await runImp('hold', name, '0');
-  await runImp('sleep', name);
+  await runImp('hold', name, '0', '--human');
+  await runImp('sleep', name, '--human');
   await waitFor(`${name} to sleep`, () => assertState(name, 'sleeping'));
 
   const woken = await readMemberBody(ctx.member, url);

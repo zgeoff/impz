@@ -46,7 +46,15 @@ test('it lets an open imp reach each private listener, before and after a public
 
   ctx.stack.defer(() => stopLanNetns());
 
-  await runImp('new', open, '--image', resolveImageName('e2e-tiny'), '--memory', '256');
+  await runImp(
+    'create',
+    open,
+    '--image',
+    resolveImageName('e2e-tiny'),
+    '--memory',
+    '256',
+    '--human',
+  );
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, open));
 
@@ -54,7 +62,7 @@ test('it lets an open imp reach each private listener, before and after a public
   await holdImp(open);
 
   await runImp(
-    'new',
+    'create',
     pub,
     '--image',
     resolveImageName('e2e-tiny'),
@@ -62,6 +70,7 @@ test('it lets an open imp reach each private listener, before and after a public
     '256',
     '--policy',
     'public',
+    '--human',
   );
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, pub));
@@ -116,7 +125,7 @@ test('it refuses a public imp impd at each of its addresses and a listed host ad
   const pub = `${ctx.prefix}tail-pub`;
 
   await runImp(
-    'new',
+    'create',
     pub,
     '--image',
     resolveImageName('e2e-tiny'),
@@ -124,6 +133,7 @@ test('it refuses a public imp impd at each of its addresses and a listed host ad
     '256',
     '--policy',
     'public',
+    '--human',
   );
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, pub));
@@ -157,7 +167,15 @@ test('it lets a public imp fetch from the internet, and removes a private addres
   const open = `${ctx.prefix}dns-open`;
   const pub = `${ctx.prefix}dns-pub`;
 
-  await runImp('new', open, '--image', resolveImageName('e2e-tiny'), '--memory', '256');
+  await runImp(
+    'create',
+    open,
+    '--image',
+    resolveImageName('e2e-tiny'),
+    '--memory',
+    '256',
+    '--human',
+  );
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, open));
 
@@ -165,7 +183,7 @@ test('it lets a public imp fetch from the internet, and removes a private addres
   await holdImp(open);
 
   await runImp(
-    'new',
+    'create',
     pub,
     '--image',
     resolveImageName('e2e-tiny'),
@@ -173,6 +191,7 @@ test('it lets a public imp fetch from the internet, and removes a private addres
     '256',
     '--policy',
     'public',
+    '--human',
   );
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, pub));

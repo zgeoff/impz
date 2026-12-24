@@ -191,7 +191,7 @@ async function measureArm(
   );
 
   const bench = await deps.runCommand(
-    [plan.impz, 'bench', ...plan.commands.benchArgs, '--label', plan.arm.name, '--json'],
+    [plan.impz, 'bench', ...plan.commands.benchArgs, '--label', plan.arm.name],
     cliEnv,
   );
 
@@ -221,7 +221,7 @@ async function waitForInfo(
   await waitFor(
     `bench arms: ${wait.what}`,
     async () => {
-      const shown = await deps.runCommand([wait.impz, 'info', '--json'], wait.env);
+      const shown = await deps.runCommand([wait.impz, 'info'], wait.env);
 
       if (shown.exitCode !== 0) {
         throw new Error(`impz info exited ${String(shown.exitCode)}: ${shown.stderr}`);

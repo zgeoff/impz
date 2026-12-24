@@ -51,22 +51,22 @@ test('it backs up a running imp mid-write, a stopped imp and a checkpoint, adds 
   await drill.resetState();
   await drill.startS3Server(ctx.secrets);
 
-  await runImp('new', source, '--image', image, '--memory', '256');
+  await runImp('create', source, '--image', image, '--memory', '256', '--human');
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, source));
 
   await waitForExec(source);
   await holdImp(source);
   await writeGuestFile(source, '/root/f', 'v1');
-  await runImp('checkpoint', source, 'cp1');
+  await runImp('checkpoints', 'create', source, 'cp1', '--human');
   await writeGuestFile(source, '/root/f', 'v2');
-  await runImp('new', idle, '--image', image, '--memory', '256');
+  await runImp('create', idle, '--image', image, '--memory', '256', '--human');
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, idle));
 
   await waitForExec(idle);
   await writeGuestFile(idle, '/root/f', 'idle');
-  await runImp('stop', idle);
+  await runImp('stop', idle, '--human');
 
   // rate: one line, then a 10 ms pause, so the backup runs while the imp is writing to its disk
   await runShellInImp(
@@ -100,7 +100,7 @@ test('it backs up a running imp mid-write, a stopped imp and a checkpoint, adds 
 
   const restoreStarted = Date.now();
 
-  await runImp('backup', 'restore', source, '--as', copy);
+  await runImp('backups', 'restore', source, '--as', copy, '--human');
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, copy));
   writeMetric('backupRestoreMs', Date.now() - restoreStarted);
@@ -109,7 +109,7 @@ test('it backs up a running imp mid-write, a stopped imp and a checkpoint, adds 
 
   expect(restoredState).toBe('stopped');
 
-  await runImp('start', copy);
+  await runImp('start', copy, '--human');
   await waitForExec(copy);
 
   const restoredFile = await readGuestFile(copy, '/root/f');
@@ -120,7 +120,7 @@ test('it backs up a running imp mid-write, a stopped imp and a checkpoint, adds 
   expect(last).toMatch(/^line \d+$/v);
   expect(checkpoints.map((checkpoint) => checkpoint.label)).toStrictEqual(['cp1']);
 
-  await runImp('restore', copy, 'cp1');
+  await runImp('checkpoints', 'restore', copy, 'cp1', '--human');
   await waitForExec(copy);
 
   const checkpointFile = await readGuestFile(copy, '/root/f');
@@ -140,13 +140,21 @@ test('it restores a point that survived the scheduled forget and prune, and find
   // prune follows holds the imp.
   await drill.reboot({ IMP_BACKUP_INTERVAL_S: '5' });
 
-  await runImp('new', idle, '--image', resolveImageName('e2e-tiny'), '--memory', '256');
+  await runImp(
+    'create',
+    idle,
+    '--image',
+    resolveImageName('e2e-tiny'),
+    '--memory',
+    '256',
+    '--human',
+  );
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, idle));
 
   await waitForExec(idle);
   await writeGuestFile(idle, '/root/f', 'idle');
-  await runImp('stop', idle);
+  await runImp('stop', idle, '--human');
 
   await drill.startS3Server(ctx.secrets);
   await drill.runBackup();
@@ -173,7 +181,7 @@ test('it restores a point that survived the scheduled forget and prune, and find
   writeMetric('backupPruneWaitMs', Date.now() - pruneWaitStarted);
   writeMetric('backupPointsAfterPrune', status.points.length);
 
-  await runImp('backup', 'restore', idle, '--as', survivor);
+  await runImp('backups', 'restore', idle, '--as', survivor, '--human');
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, survivor));
 
@@ -182,13 +190,14 @@ test('it restores a point that survived the scheduled forget and prune, and find
   const early = new Date(firstTime.getTime() - 1000).toISOString();
 
   const gone = await tryImp([
-    'backup',
+    'backups',
     'restore',
     idle,
     '--as',
     `${ctx.prefix}prune-early`,
     '--at',
     early,
+    '--human',
   ]);
 
   // Every run so far fell in one hour, so forget keeps only the newest.
@@ -218,29 +227,29 @@ test('it refuses to restore every imp of a point while one exists, restores only
   await drill.resetState();
   await drill.startS3Server(ctx.secrets);
 
-  await runImp('new', running, '--image', image, '--memory', '256');
+  await runImp('create', running, '--image', image, '--memory', '256', '--human');
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, running));
 
   await waitForExec(running);
   await holdImp(running);
   await writeGuestFile(running, '/root/f', 'running');
-  await runImp('new', idle, '--image', image, '--memory', '256');
+  await runImp('create', idle, '--image', image, '--memory', '256', '--human');
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, idle));
 
   await waitForExec(idle);
   await writeGuestFile(idle, '/root/f', 'idle');
-  await runImp('stop', idle);
+  await runImp('stop', idle, '--human');
 
   await drill.runBackup();
 
-  const all = await tryImp(['backup', 'restore', '--all']);
+  const all = await tryImp(['backups', 'restore', '--all', '--human']);
 
   await writeGuestFile(running, '/root/f', 'changed since');
-  await runImp('rm', idle);
+  await runImp('remove', idle, '--human');
 
-  const merged = await tryImp(['backup', 'restore', '--all', '--merge']);
+  const merged = await tryImp(['backups', 'restore', '--all', '--merge', '--human']);
   const mergedState = await readState(idle);
   const keptFile = await readGuestFile(running, '/root/f');
 
@@ -263,17 +272,18 @@ test('it refuses to restore every imp of a point while one exists, restores only
 
   const point = status.points.findLast((candidate) => candidate.imps.includes(running));
 
-  await runImp('rm', running);
-  await runImp('rm', idle);
+  await runImp('remove', running, '--human');
+  await runImp('remove', idle, '--human');
 
   const others = await listImps();
 
   const result = await tryImp([
-    'backup',
+    'backups',
     'restore',
     '--all',
     '--at',
     point?.time.toISOString() ?? '',
+    '--human',
   ]);
 
   const states = await Promise.all((point?.imps ?? []).map((name) => readState(name)));
@@ -291,7 +301,7 @@ test('it refuses to restore every imp of a point while one exists, restores only
   expect(restored.map((row) => row.name).toSorted()).toStrictEqual(point?.imps.toSorted() ?? []);
   expect(states).toSatisfyAll((state: string) => state === 'stopped');
 
-  await runImp('start', running);
+  await runImp('start', running, '--human');
   await waitForExec(running);
 
   const runningFile = await readGuestFile(running, '/root/f');

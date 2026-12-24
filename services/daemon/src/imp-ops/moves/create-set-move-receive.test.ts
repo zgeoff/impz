@@ -1227,13 +1227,13 @@ test('it keeps no grant, and logs each one with the fix, when the target trusts 
 
   expect(notKept).toStrictEqual([
     expect.stringContaining(
-      'WARNING impd.move imp=dev grant npm not kept: host source is trusted without --grants; run impz host trust source --key <file> --grants on this host, repeating its --url if it has one, or grant again',
+      'WARNING impd.move imp=dev grant npm not kept: host source is trusted without --grants; run impz hosts trust source --key <file> --grants on this host, repeating its --url if it has one, or grant again',
     ),
     expect.stringContaining(
-      'WARNING impd.move imp=dev grant claude not kept: host source is trusted without --grants; run impz host trust source --key <file> --grants on this host, repeating its --url if it has one, or grant again',
+      'WARNING impd.move imp=dev grant claude not kept: host source is trusted without --grants; run impz hosts trust source --key <file> --grants on this host, repeating its --url if it has one, or grant again',
     ),
     expect.stringContaining(
-      'WARNING impd.move imp=dev grant app not kept: host source is trusted without --grants; run impz host trust source --key <file> --grants on this host, repeating its --url if it has one, or grant again',
+      'WARNING impd.move imp=dev grant app not kept: host source is trusted without --grants; run impz hosts trust source --key <file> --grants on this host, repeating its --url if it has one, or grant again',
     ),
   ]);
 });
@@ -1531,10 +1531,10 @@ test('it keeps no grant, and logs each one once, when the target stops trusting 
 
   expect(notKept).toStrictEqual([
     expect.stringContaining(
-      'WARNING impd.move imp=dev grant app not kept: host source is trusted without --grants; run impz host trust source --key <file> --grants on this host, repeating its --url if it has one, or grant again',
+      'WARNING impd.move imp=dev grant app not kept: host source is trusted without --grants; run impz hosts trust source --key <file> --grants on this host, repeating its --url if it has one, or grant again',
     ),
     expect.stringContaining(
-      'WARNING impd.move imp=dev grant npm not kept: host source is trusted without --grants; run impz host trust source --key <file> --grants on this host, repeating its --url if it has one, or grant again',
+      'WARNING impd.move imp=dev grant npm not kept: host source is trusted without --grants; run impz hosts trust source --key <file> --grants on this host, repeating its --url if it has one, or grant again',
     ),
   ]);
 });

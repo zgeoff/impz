@@ -56,7 +56,7 @@ test.skipIf(tailnetNamesMissing)(
     const clientB = await createInstanceClient(hosts.hostB);
 
     await runImp(
-      'new',
+      'create',
       named,
       '--image',
       resolveImageName('e2e-tiny'),
@@ -64,6 +64,7 @@ test.skipIf(tailnetNamesMissing)(
       '256',
       '--disk',
       '4g',
+      '--human',
     );
 
     registerMoveRemoval(ctx.stack, config.keep, { source: ctx.client, target: clientB }, named);
@@ -84,19 +85,19 @@ test.skipIf(tailnetNamesMissing)(
       { timeoutMs: 120_000 },
     );
 
-    await runImp('stop', named);
-    await runImpWith({ env: hosts.cliEnv }, 'move', named, HOST_B);
+    await runImp('stop', named, '--human');
+    await runImpWith({ env: hosts.cliEnv }, 'move', named, HOST_B, '--human');
 
     const info = await readInfo();
 
     expect(info.tailscale.names?.live).toBe(0);
 
-    await runImpWith({ target: hosts.hostB }, 'start', named);
+    await runImpWith({ target: hosts.hostB }, 'start', named, '--human');
 
     const moved = await waitFor(
       `${named}'s tailnet name on B`,
       async () => {
-        const stdout = await runImpWith({ target: hosts.hostB }, 'url', named);
+        const stdout = await runImpWith({ target: hosts.hostB }, 'url', named, '--human');
 
         const url = findServiceUrl(stdout);
 

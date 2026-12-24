@@ -32,7 +32,15 @@ test('it stops a VM over its memory limit, says why, and leaves no jail mounted'
 
   const name = `${ctx.prefix}oom`;
 
-  await runImp('new', name, '--image', resolveImageName('e2e-bare'), '--memory', '512');
+  await runImp(
+    'create',
+    name,
+    '--image',
+    resolveImageName('e2e-bare'),
+    '--memory',
+    '512',
+    '--human',
+  );
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
 
@@ -49,8 +57,8 @@ test('it stops a VM over its memory limit, says why, and leaves no jail mounted'
 
   // A woken VM maps its memory from the snapshot file, which the host can drop;
   // a write makes each page the VM's own, and there is no room for it.
-  await runImp('sleep', name);
-  await runImp('wake', name);
+  await runImp('sleep', name, '--human');
+  await runImp('wake', name, '--human');
   await waitForExec(name);
 
   const row = await requireImp(name);

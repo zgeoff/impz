@@ -76,7 +76,7 @@ test('it names the command that makes the source trust the target when it does n
 
   await expect(checking).rejects.toThrowWithMessage(
     UsageError,
-    /^a and b must trust each other before a move; nothing was changed\. Compare the thumbprints each command prints, then run:\n {2}impz --host b host key \| impz --host a host trust b --key -$/u,
+    /^a and b must trust each other before a move; nothing was changed\. Compare the thumbprints each command prints, then run:\n {2}impz --host b hosts read-key \| impz --host a hosts trust b --key -$/u,
   );
 });
 
@@ -92,7 +92,7 @@ test('it names both commands when neither host trusts the other', async () => {
   });
 
   await expect(checking).rejects.toThrow(
-    /impz --host b host key \| impz --host a host trust b --key -\n {2}impz --host a host key \| impz --host b host trust a --key -/u,
+    /impz --host b hosts read-key \| impz --host a hosts trust b --key -\n {2}impz --host a hosts read-key \| impz --host b hosts trust a --key -/u,
   );
 });
 
@@ -125,6 +125,6 @@ test('it asks the source to drop the key it holds for the target when the issuer
   });
 
   await expect(checking).rejects.toThrow(
-    /impz --host a host untrust <the name that impz --host a host trusted lists for b's issuer>\n {2}impz --host b host key \| impz --host a host trust b --key -$/u,
+    /impz --host a hosts untrust <the name that impz --host a hosts list-trusted lists for b's issuer>\n {2}impz --host b hosts read-key \| impz --host a hosts trust b --key -$/u,
   );
 });

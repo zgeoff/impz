@@ -10,7 +10,7 @@ interface StubBootstrapPodman {
   readonly dataMount?: string;
   readonly ipv6Route?: string;
   readonly logs?: string;
-  readonly runningCLI?: 'imp' | 'impz';
+  readonly runningCLI?: 'imp' | 'impz' | 'impz-old-names';
 }
 
 const SECCOMP_IN_IMAGE = '/usr/local/share/imp/deploy/imp-host.seccomp.json';
@@ -24,7 +24,8 @@ export function buildStubBootstrapPodman(stub: StubBootstrapPodman): string {
   const containers = (stub.networkContainers ?? []).join('\n');
   const images = (stub.images ?? []).map((image) => formatShellWord(image));
   const seccompImages = (stub.seccompImages ?? []).map((image) => formatShellWord(image));
-  const cli = stub.runningCLI ?? 'impz';
+  const cli = stub.runningCLI === 'imp' ? 'imp' : 'impz';
+  const hasOldNames = stub.runningCLI === 'imp' || stub.runningCLI === 'impz-old-names';
   const cliVersion = cli === 'impz' ? 'echo 0.0.0' : 'exit 126';
 
   return `#!/bin/bash
@@ -38,7 +39,8 @@ ${images.map((image) => `  "image inspect "${image}) ;;`).join('\n')}
 ${seccompImages.map((image) => `  "run --rm "${image}" cat ${SECCOMP_IN_IMAGE}") echo '{}' ;;`).join('\n')}
   "run --rm "*" cat ${SECCOMP_IN_IMAGE}") echo "cat: ${SECCOMP_IN_IMAGE}: No such file or directory" >&2; exit 1 ;;
   "exec imp-host impz --version") ${cliVersion} ;;
-  "exec imp-host ${cli} info" | "exec imp-host ${cli} info --json") ${buildPrint(stub.impInfo)} ;;
+  "exec imp-host ${cli} ls --help") ${hasOldNames ? ':' : 'exit 2'} ;;
+  "exec imp-host ${cli} info${hasOldNames ? '' : ' --human'}" | "exec imp-host ${cli} info${hasOldNames ? ' --json' : ''}") ${buildPrint(stub.impInfo)} ;;
   "port imp-host") ${buildPrint(stub.published)} ;;
   "exec imp-host findmnt -n -r -o SOURCE,FSTYPE --mountpoint /var/lib/imp") ${buildPrint(stub.dataMount)} ;;
   "exec imp-host ip -6 route show default") ${buildPrint(stub.ipv6Route)} ;;

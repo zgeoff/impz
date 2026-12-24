@@ -20,7 +20,7 @@ export function parseSessionLogs(stdout: string): SessionLogRow[] {
 }
 
 export async function listSessionLogs(imp: string): Promise<SessionLogRow[]> {
-  const stdout = await runImp('sessions', 'logs', imp, '--json');
+  const stdout = await runImp('sessions', 'logs', imp);
 
   return parseSessionLogs(stdout);
 }

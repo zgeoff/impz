@@ -60,7 +60,7 @@ function loadSavedHost(env: CliEnv, name: string, warn: (line: string) => void):
 
   if (saved === undefined) {
     throw new UsageError(
-      `no saved host ${name} (see impz host ls, or impz login <url> --name ${name})`,
+      `no saved host ${name} (see impz hosts list, or impz login <url> --name ${name})`,
     );
   }
 

@@ -9,14 +9,12 @@ import type { ImpClient } from '../config/create-imp-client';
 import { requireMutualTrust } from './require-mutual-trust';
 
 /* @internal */
-export async function runMove(run: MoveRun): Promise<void> {
+export async function runMove(run: MoveRun): Promise<MoveResult> {
   if (run.mode === 'abort') {
     // impd refuses with CONFLICT the abort of a move that the target committed
     await run.from.moves.abort({ name: run.name });
 
-    run.print(`${run.name}: move aborted; it stays here`);
-
-    return;
+    return { name: run.name, movedTo: null };
   }
 
   const issuers = await requireMutualTrust(run);
@@ -27,7 +25,7 @@ export async function runMove(run: MoveRun): Promise<void> {
 
   await run.from.moves.send({ name: imp, to: issuers.target });
 
-  run.print(`${run.name}: moved to ${run.toHost}`);
+  return { name: run.name, movedTo: run.toHost };
 }
 
 export const moveCommand = defineCommand({
@@ -51,7 +49,7 @@ export const moveCommand = defineCommand({
         ctx.extensions.impz.io.printError,
       );
 
-      await runMove({
+      const result = await runMove({
         name: ctx.values.name,
         from: client,
         to: createImpClient(target),
@@ -60,13 +58,25 @@ export const moveCommand = defineCommand({
         toHost: ctx.values.to,
         mode: ctx.values.abort === true ? 'abort' : 'move',
         stop: ctx.values.stop === true,
-        print: (line) => {
-          ctx.extensions.impz.io.print(line);
-        },
       });
+
+      ctx.extensions.impz.print(result, formatMove);
     });
   },
 });
+
+interface MoveResult {
+  readonly name: string;
+
+  // null when the move ended early and the imp stayed
+  readonly movedTo: string | null;
+}
+
+function formatMove(result: MoveResult): string {
+  return result.movedTo === null
+    ? `${result.name}: move aborted; it stays here`
+    : `${result.name}: moved to ${result.movedTo}`;
+}
 
 type MoveClient = Pick<ImpClient, 'hosts' | 'imps' | 'moves' | 'system'>;
 
@@ -79,7 +89,6 @@ interface MoveRun {
   readonly toHost: string;
   readonly mode: 'move' | 'abort';
   readonly stop: boolean;
-  readonly print: (line: string) => void;
 }
 
 // A person typed --stop, so the imp's leases end rather than refuse it, as impz stop ends them. The

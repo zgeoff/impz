@@ -169,7 +169,7 @@ test('it removes an imp no row names when asked for orphans, and keeps a live im
   expect(readdirSync(join(ctx.dataDir, 'imps'))).toStrictEqual([dev.id]);
 });
 
-test('it keeps every orphan of a lost database through start, the hourly pass and impz gc', async () => {
+test('it keeps every orphan of a lost database through start, the hourly pass and impz system gc', async () => {
   const ctx = await setupTest();
 
   const logs = captureImpdLogs();
@@ -231,7 +231,7 @@ test('it keeps every orphan of a lost database through start, the hourly pass an
   expect(lines).toHaveLength(5);
 });
 
-test('it keeps what a lost database leaves on ZFS through the hourly pass and impz gc', async () => {
+test('it keeps what a lost database leaves on ZFS through the hourly pass and impz system gc', async () => {
   const dataDir = await mkdtemp(join(tmpdir(), 'storage-gc-zfs-'));
 
   onTestFinished(() => rm(dataDir, { recursive: true, force: true }));
@@ -434,7 +434,7 @@ test('it waits with orphans for a destroy that holds the gate', async () => {
   expect(readdirSync(join(ctx.dataDir, 'imps'))).toStrictEqual([]);
 });
 
-test('it refuses impz gc while operations keep storage busy', async () => {
+test('it refuses impz system gc while operations keep storage busy', async () => {
   const database = await createTestDatabase();
 
   const storageGate = createStorageGate();

@@ -24,19 +24,20 @@ export async function checkImpEgress6(run: BootstrapRun, target: BootstrapTarget
     'nodad',
   ]);
 
-  await readInContainer(run, ['podman', 'exec', 'imp-host', 'impz', 'rm', name]);
+  await readInContainer(run, ['podman', 'exec', 'imp-host', 'impz', 'remove', name, '--human']);
 
   await runInContainer(run, [
     'podman',
     'exec',
     'imp-host',
     'impz',
-    'new',
+    'create',
     name,
     '--image',
     'ubuntu',
     '--memory',
     '512m',
+    '--human',
   ]);
 
   const reach = await readInContainer(run, [
@@ -58,6 +59,6 @@ export async function checkImpEgress6(run: BootstrapRun, target: BootstrapTarget
     throw new BootstrapTestError(`[${target.distro}] the imp cannot reach ${address}:22 over IPv6`);
   }
 
-  await runInContainer(run, ['podman', 'exec', 'imp-host', 'impz', 'rm', name]);
+  await runInContainer(run, ['podman', 'exec', 'imp-host', 'impz', 'remove', name, '--human']);
   await runInContainer(run, ['ip', 'link', 'del', 'imptarget']);
 }

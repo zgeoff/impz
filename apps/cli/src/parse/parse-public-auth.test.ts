@@ -14,8 +14,11 @@ test('it takes token auth when --auth names token', () => {
   expect(parsePublicAuth('token', undefined)).toStrictEqual({ auth: 'token' });
 });
 
-test('it takes basic auth when only --user is given', () => {
-  expect(parsePublicAuth(undefined, 'ann')).toStrictEqual({ auth: 'basic', user: 'ann' });
+test('it rejects a user with no --auth as a usage error', () => {
+  expect(() => parsePublicAuth(undefined, 'ann')).toThrowWithMessage(
+    UsageError,
+    '--user needs --auth basic',
+  );
 });
 
 test('it takes basic auth for the user when --auth names basic', () => {
@@ -32,6 +35,6 @@ test('it rejects an unknown auth as a usage error', () => {
 test('it rejects a user for an auth other than basic as a usage error', () => {
   expect(() => parsePublicAuth('token', 'ann')).toThrowWithMessage(
     UsageError,
-    '--user is for basic auth, not token',
+    '--user needs --auth basic',
   );
 });

@@ -9,13 +9,13 @@ test('it covers the commands other programs read, each with the procedure it pri
     Object.entries(outputs).map(([command, output]) => [command, output.procedure]),
   ).toStrictEqual([
     ['info', 'system.info'],
-    ['info <name>', 'imps.get'],
-    ['ls', 'imps.list'],
-    ['db copy', 'system.copyDatabase'],
-    ['host key', 'hosts.readKey'],
-    ['host trust', 'hosts.trust'],
-    ['host untrust', 'hosts.untrust'],
-    ['host trusted', 'hosts.list'],
+    ['get', 'imps.get'],
+    ['list', 'imps.list'],
+    ['system copy-database', 'system.copyDatabase'],
+    ['hosts read-key', 'hosts.readKey'],
+    ['hosts trust', 'hosts.trust'],
+    ['hosts untrust', 'hosts.untrust'],
+    ['hosts list-trusted', 'hosts.list'],
   ]);
 });
 

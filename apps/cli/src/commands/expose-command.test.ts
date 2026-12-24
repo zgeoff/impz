@@ -43,6 +43,9 @@ async function setupTest() {
   const harness = await startTestImpd(stack, {
     dataDir,
     rootToken: 'root-token-for-expose',
+
+    // an imp's awake time reads the same on every call
+    frozenClockMs: Date.now(),
     env: {
       // the certificate order goes to a closed port
       IMP_ACME_DIRECTORY: 'http://127.0.0.1:1/directory',
@@ -69,6 +72,7 @@ async function setupTest() {
   };
 
   return {
+    stack,
     harness,
     send,
     readRecords: cloudflare.readRecords,
@@ -76,13 +80,13 @@ async function setupTest() {
   };
 }
 
-test('it prints the URL, the auth and the credential of an exposed imp with --json', async () => {
+test('it prints the URL, the auth and the credential of an exposed imp as JSON, with a token by default', async () => {
   const ctx = await setupTest();
 
   await createReadyImp(ctx.harness.client, { name: 'dev' });
 
   const exposed = await runCLIInProcess({
-    args: ['expose', 'dev', '--auth', 'token', '--json'],
+    args: ['expose', 'dev'],
     env: ctx.env,
   });
 
@@ -160,7 +164,7 @@ test('it wakes and serves a public imp for a request with its token', async () =
   await ctx.harness.client.imps.sleep({ name: 'dev' });
 
   const exposed = await runCLIInProcess({
-    args: ['expose', 'dev', '--auth', 'token', '--json'],
+    args: ['expose', 'dev', '--auth', 'token'],
     env: ctx.env,
   });
 
@@ -186,7 +190,7 @@ test('it answers 404 on the public listener for an imp that is not public, even 
   await createReadyImp(ctx.harness.client, { name: 'private' });
 
   const exposed = await runCLIInProcess({
-    args: ['expose', 'dev', '--auth', 'token', '--json'],
+    args: ['expose', 'dev', '--auth', 'token'],
     env: ctx.env,
   });
 
@@ -199,13 +203,13 @@ test('it answers 404 on the public listener for an imp that is not public, even 
   expect(refused.status).toBe(404);
 });
 
-test('it shows an exposed imp as public (token) in impz ls', async () => {
+test('it shows an exposed imp as public (token) in impz list', async () => {
   const ctx = await setupTest();
 
   await createReadyImp(ctx.harness.client, { name: 'dev' });
   await runCLIInProcess({ args: ['expose', 'dev', '--auth', 'token'], env: ctx.env });
 
-  const listed = await runCLIInProcess({ args: ['ls'], env: ctx.env });
+  const listed = await runCLIInProcess({ args: ['list', '--human'], env: ctx.env });
 
   expect(listed).toStrictEqual({
     stdout:
@@ -221,7 +225,7 @@ test('it answers 404 for the credential of an imp that unexpose took off the pub
   await createReadyImp(ctx.harness.client, { name: 'dev' });
 
   const exposed = await runCLIInProcess({
-    args: ['expose', 'dev', '--auth', 'token', '--json'],
+    args: ['expose', 'dev', '--auth', 'token'],
     env: ctx.env,
   });
 
@@ -233,4 +237,87 @@ test('it answers 404 for the credential of an imp that unexpose took off the pub
   const refused = await waitFor(() => ctx.send('dev', headers));
 
   expect(refused.status).toBe(404);
+});
+
+test('it says where the imp is public and how to sign in for --human', async () => {
+  const ctx = await setupTest();
+
+  await createReadyImp(ctx.harness.client, { name: 'dev' });
+
+  const result = await runCLIInProcess({
+    args: ['expose', 'dev', '--auth', 'basic', '--user', 'ada', '--human'],
+    env: ctx.env,
+  });
+
+  expect(result).toStrictEqual({
+    stdout: expect.stringMatching(
+      /^https:\/\/dev\.imp\.example\.com is public\nuser: ada\npassword: \S+\nimpd keeps only a hash; expose the imp again for a new one\.\n$/u,
+    ),
+    stderr: '',
+    code: 0,
+  });
+});
+
+test('it prints impd’s refusal as one line of JSON on a host with no public address', async () => {
+  const ctx = await setupTest();
+  const bare = await startTestImpd(ctx.stack, { rootToken: 'root-token-for-bare' });
+
+  await bare.createTestImage('ubuntu');
+
+  await createReadyImp(bare.client, { name: 'dev' });
+
+  const result = await runCLIInProcess({
+    args: ['expose', 'dev'],
+    env: { IMP_URL: bare.url, IMP_TOKEN: 'root-token-for-bare' },
+  });
+
+  expect(result).toStrictEqual({
+    stdout: '',
+    stderr:
+      '{"error":{"kind":"refused","code":"PRECONDITION_FAILED","message":"public imps need IMP_DOMAIN and IMP_PUBLIC_IP on the host"}}\n',
+    code: 1,
+  });
+});
+
+test('it prints the imp that unexpose took off the internet as JSON', async () => {
+  const ctx = await setupTest();
+
+  await createReadyImp(ctx.harness.client, { name: 'dev' });
+
+  await ctx.harness.client.imps.expose({ name: 'dev', auth: 'token' });
+
+  const result = await runCLIInProcess({ args: ['unexpose', 'dev'], env: ctx.env });
+  const imp = await ctx.harness.client.imps.get({ name: 'dev' });
+
+  // oxlint-disable-next-line unicorn/prefer-structured-clone -- the wire turns dates into strings, as JSON does
+  const sent: unknown = JSON.parse(JSON.stringify(imp));
+  const stdout: unknown = JSON.parse(result.stdout);
+
+  expect({ ...result, stdout }).toStrictEqual({ stdout: sent, stderr: '', code: 0 });
+  expect(imp.public).toBeUndefined();
+});
+
+test('it prints the imp that unexpose took off the internet as a table for --human', async () => {
+  const ctx = await setupTest();
+
+  await createReadyImp(ctx.harness.client, { name: 'dev' });
+
+  await ctx.harness.client.imps.expose({ name: 'dev', auth: 'token' });
+
+  const result = await runCLIInProcess({ args: ['unexpose', 'dev', '--human'], env: ctx.env });
+
+  const rows = result.stdout.trimEnd().split('\n');
+
+  expect({
+    rows: rows.map((line) => line.split(/\s+/u).slice(0, 3)),
+    stderr: result.stderr,
+    code: result.code,
+  }).toStrictEqual({
+    rows: [
+      ['NAME', 'STATE', 'IMAGE'],
+      ['dev', 'running', 'ubuntu'],
+    ],
+    stderr: '',
+    code: 0,
+  });
 });

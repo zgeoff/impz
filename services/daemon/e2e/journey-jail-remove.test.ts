@@ -35,20 +35,28 @@ test('it starts, stops and removes a jailed VM cleanly, and the boot template bu
   // in the background, unless one exists.
   const since = new Date();
 
-  await runImp('new', name, '--image', resolveImageName('e2e-bare'), '--memory', '512');
+  await runImp(
+    'create',
+    name,
+    '--image',
+    resolveImageName('e2e-bare'),
+    '--memory',
+    '512',
+    '--human',
+  );
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
 
   await waitForExec(name);
-  await runImp('stop', name);
-  await runImp('start', name);
+  await runImp('stop', name, '--human');
+  await runImp('start', name, '--human');
   await waitForExec(name);
 
   const started = await readJailState(name);
 
   expect(collectJailViolations(started)).toStrictEqual([]);
 
-  await runImp('stop', name);
+  await runImp('stop', name, '--human');
   await assertState(name, 'stopped');
 
   const row = await requireImp(name);
@@ -56,12 +64,12 @@ test('it starts, stops and removes a jailed VM cleanly, and the boot template bu
 
   expect(stoppedMounts).toStrictEqual([]);
 
-  await runImp('start', name);
+  await runImp('start', name, '--human');
   await waitForExec(name);
 
   const key = await readTemplateKey(name);
 
-  await runImp('rm', name);
+  await runImp('remove', name, '--human');
 
   const jail = await runInContainer(['ls', `/var/lib/imp/jail/firecracker/${row.id}`]);
   const cgroup = await runInContainer(['ls', `/sys/fs/cgroup/imps/${row.id}`]);

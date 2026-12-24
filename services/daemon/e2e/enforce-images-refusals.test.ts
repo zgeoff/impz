@@ -45,18 +45,18 @@ test('it refuses a RUN step that asks for the host network or insecure mode', as
 
   registerRemoval(ctx.stack, config.keep, () => removeImageIfPresent(ctx.client, name));
 
-  const netResult = await tryImp(['image', 'build', hostNet, '--name', name]);
-  const insecureResult = await tryImp(['image', 'build', insecure, '--name', name]);
+  const netResult = await tryImp(['images', 'build', hostNet, '--name', name, '--human']);
+  const insecureResult = await tryImp(['images', 'build', insecure, '--name', name, '--human']);
   const images = await listImageNames();
 
   expect(netResult).toStrictEqual({
-    exitCode: 1,
+    exitCode: 2,
     stdout: '',
     stderr: expect.toInclude('network.host is not allowed'),
   });
 
   expect(insecureResult).toStrictEqual({
-    exitCode: 1,
+    exitCode: 2,
     stdout: '',
     stderr: expect.toInclude('security.insecure is not allowed'),
   });
@@ -96,10 +96,10 @@ test('it fails the pull of a FROM image that only the host’s Docker has', asyn
 
   registerRemoval(ctx.stack, config.keep, () => removeImageIfPresent(ctx.client, name));
 
-  const result = await tryImp(['image', 'build', directory, '--name', name]);
+  const result = await tryImp(['images', 'build', directory, '--name', name, '--human']);
 
   expect(result).toStrictEqual({
-    exitCode: 1,
+    exitCode: 2,
     stdout: '',
     stderr: expect.toInclude(`FROM ${local}: the pull failed`),
   });
@@ -118,10 +118,10 @@ test('it fails a build in its builder whose FROM registry name resolves to a pri
 
   registerRemoval(ctx.stack, config.keep, () => removeImageIfPresent(ctx.client, name));
 
-  const result = await tryImp(['image', 'build', directory, '--name', name]);
+  const result = await tryImp(['images', 'build', directory, '--name', name, '--human']);
 
   expect(result).toStrictEqual({
-    exitCode: 1,
+    exitCode: 2,
     stdout: '',
     stderr: expect.toIncludeMultiple([
       'FROM 10-0-0-1.nip.io:5000/e2e/x:1: the pull failed',
@@ -137,11 +137,19 @@ test('it fails an add in its builder whose registry name resolves to a private a
 
   registerRemoval(ctx.stack, config.keep, () => removeImageIfPresent(ctx.client, name));
 
-  const result = await tryImp(['image', 'add', '10-0-0-1.nip.io:5000/e2e/x:1', '--name', name]);
+  const result = await tryImp([
+    'images',
+    'add',
+    '10-0-0-1.nip.io:5000/e2e/x:1',
+    '--name',
+    name,
+    '--human',
+  ]);
+
   const names = await listImageNames();
 
   expect(result).toStrictEqual({
-    exitCode: 1,
+    exitCode: 2,
     stdout: '',
     stderr: expect.toInclude('the pull of 10-0-0-1.nip.io:5000/e2e/x:1 in the builder failed'),
   });

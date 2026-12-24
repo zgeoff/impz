@@ -90,7 +90,15 @@ test('it keeps the imp awake while a detached session is busy, and lets it sleep
 
   const name = `${ctx.prefix}busy`;
 
-  await runImp('new', name, '--image', resolveImageName('e2e-bare'), '--memory', '256');
+  await runImp(
+    'create',
+    name,
+    '--image',
+    resolveImageName('e2e-bare'),
+    '--memory',
+    '256',
+    '--human',
+  );
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
 
@@ -125,7 +133,7 @@ test('it keeps the imp awake while a detached session is busy, and lets it sleep
   const detached = Date.now();
 
   await waitAwakePastIdle(name, detached);
-  await runImp('sessions', 'kill', name, 'busy');
+  await runImp('sessions', 'kill', name, 'busy', '--human');
 
   const sessions = await listSessions(name);
 

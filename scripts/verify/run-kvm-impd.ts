@@ -88,7 +88,7 @@ async function startInstance(
   const token = await $`${DEV_SH} token`.env(devEnv).quiet().text();
   const home = await createCLIHome(directory, web, token.trim());
 
-  await $`${join(home.bin, 'impz')} image build ${TINY_FIXTURE} --name ${IMAGE_NAME}`.env({
+  await $`${join(home.bin, 'impz')} images build ${TINY_FIXTURE} --name ${IMAGE_NAME}`.env({
     ...env,
     XDG_CONFIG_HOME: home.configHome,
   });

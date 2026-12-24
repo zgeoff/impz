@@ -1,6 +1,7 @@
 import { expect, mock, onTestFinished, test } from 'bun:test';
 import { faker } from '@faker-js/faker';
 import { CLIENT_VERSION, createImpClient } from '@impz/client';
+import type { ImpEvent } from '@impz/client';
 import { buildStubImpdError } from '@impz/client/test-utils/build-stub-impd-error';
 import {
   buildImagePaths,
@@ -11,8 +12,11 @@ import {
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { ignoreRejection } from '@zgeoff/std';
+import { waitFor } from '@zgeoff/testing';
+import { createFakeClock } from '@zgeoff/testing/clock';
 import invariant from 'tiny-invariant';
 import { buildStubBackoffClock } from '../test-utils/build-stub-backoff-clock';
+import { runCLIInProcess } from '../test-utils/run-cli-in-process';
 import { printEvents } from './events-command';
 
 async function setupTest() {
@@ -47,6 +51,7 @@ async function setupTest() {
     client: createImpClient({ url: 'http://impd.test', token: rootToken, fetch: sendRequest }),
     db: harness.db,
     dataDir: harness.dataDir,
+    createTestImage: harness.createTestImage,
     url: harness.url,
     stopListener: () => impd.api.app.stop(true),
     startListener,
@@ -74,7 +79,7 @@ test('it prints only the named imp’s events, and reconnects after impd’s con
     },
   });
 
-  const print = mock<(line: string) => void>(() => {
+  const print = mock<(event: ImpEvent) => void>(() => {
     ignoreRejection(ctx.stopListener(), 'the test awaits the end of the listener that this stops');
   });
 
@@ -96,7 +101,7 @@ test('it prints only the named imp’s events, and reconnects after impd’s con
     /^the event stream ended 5 times in a row: (?:ECONNREFUSED: )?Unable to connect\. Is the computer able to access the url\?$/v,
   );
 
-  expect(print.mock.calls.map(([line]): unknown => JSON.parse(line))).toStrictEqual([
+  expect(print.mock.calls.map(([event]) => event)).toStrictEqual([
     expect.objectContaining({
       ev: 'ImpAdded',
       reason: 'snapshot',
@@ -147,7 +152,7 @@ test('it prints every imp’s events when no imp is named', async () => {
   await createReadyImp(ctx.client, { name: 'web', image: 'base' });
 
   const live = createImpClient({ url: ctx.url, token: ctx.rootToken });
-  const lines: string[] = [];
+  const events: ImpEvent[] = [];
 
   const printing = printEvents(
     {
@@ -158,10 +163,10 @@ test('it prints every imp’s events when no imp is named', async () => {
       warn: () => {},
     },
     null,
-    (line) => {
-      lines.push(line);
+    (event) => {
+      events.push(event);
 
-      if (lines.length === 2) {
+      if (events.length === 2) {
         ignoreRejection(
           ctx.stopListener(),
           'the test awaits the end of the listener that this stops',
@@ -172,7 +177,7 @@ test('it prints every imp’s events when no imp is named', async () => {
 
   await expect(printing).rejects.toThrow();
 
-  expect(lines.map((line): unknown => JSON.parse(line))).toStrictEqual([
+  expect(events).toStrictEqual([
     expect.objectContaining({
       ev: 'ImpAdded',
       imp: expect.objectContaining({ name: 'dev' }),
@@ -182,6 +187,64 @@ test('it prints every imp’s events when no imp is named', async () => {
       imp: expect.objectContaining({ name: 'web' }),
     }),
   ]);
+});
+
+test('it prints each event as one line of JSON', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  await createReadyImp(ctx.client, { name: 'dev', image: 'base' });
+
+  const liveOutput = { stdout: '', stderr: '' };
+
+  const running = runCLIInProcess({
+    args: ['events', 'dev'],
+    env: { IMP_URL: ctx.url, IMP_TOKEN: ctx.rootToken },
+    clock: createFakeClock(),
+    liveOutput,
+  });
+
+  ignoreRejection(
+    running,
+    'the test reads the output of a command that follows impd until it ends',
+  );
+
+  await waitFor(() => {
+    expect(liveOutput.stdout).toEndWith('\n');
+  });
+
+  expect(JSON.parse(liveOutput.stdout)).toMatchObject({
+    ev: 'ImpAdded',
+    reason: 'snapshot',
+    imp: { name: 'dev', state: 'running' },
+  });
+});
+
+test('it prints each event as one line of text for --human', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  await createReadyImp(ctx.client, { name: 'dev', image: 'base' });
+
+  const liveOutput = { stdout: '', stderr: '' };
+
+  const running = runCLIInProcess({
+    args: ['events', 'dev', '--human'],
+    env: { IMP_URL: ctx.url, IMP_TOKEN: ctx.rootToken },
+    clock: createFakeClock(),
+    liveOutput,
+  });
+
+  ignoreRejection(
+    running,
+    'the test reads the output of a command that follows impd until it ends',
+  );
+
+  await waitFor(() => {
+    expect(liveOutput.stdout).toMatch(/^\d{4}-\d\d-\d\dT[\d:.]+Z ImpAdded dev running\n$/u);
+  });
 });
 
 test('it starts the count and the backoff again after a stream that lasted', async () => {

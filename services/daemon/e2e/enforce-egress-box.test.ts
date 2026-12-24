@@ -38,7 +38,15 @@ test('it lets an open imp reach the internet and the private gateway, and no imp
     listener.stop();
   });
 
-  await runImp('new', name, '--image', resolveImageName('e2e-tiny'), '--memory', '256');
+  await runImp(
+    'create',
+    name,
+    '--image',
+    resolveImageName('e2e-tiny'),
+    '--memory',
+    '256',
+    '--human',
+  );
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
 
@@ -67,7 +75,7 @@ test('it lets a box imp reach its list, and nothing else', async () => {
   });
 
   await runImp(
-    'new',
+    'create',
     name,
     '--image',
     resolveImageName('e2e-tiny'),
@@ -77,6 +85,7 @@ test('it lets a box imp reach its list, and nothing else', async () => {
     'box',
     '--allow',
     'example.com',
+    '--human',
   );
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
@@ -106,7 +115,7 @@ test('it answers a refused name with REFUSED and EDE 18, whichever resolver the 
   const name = `${ctx.prefix}dns`;
 
   await runImp(
-    'new',
+    'create',
     name,
     '--image',
     resolveImageName('e2e-tiny'),
@@ -116,6 +125,7 @@ test('it answers a refused name with REFUSED and EDE 18, whichever resolver the 
     'box',
     '--allow',
     'example.com',
+    '--human',
   );
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
@@ -146,7 +156,7 @@ test('it drops a guest that sends from another address of its /30', async () => 
   });
 
   await runImp(
-    'new',
+    'create',
     name,
     '--image',
     resolveImageName('e2e-tiny'),
@@ -156,6 +166,7 @@ test('it drops a guest that sends from another address of its /30', async () => 
     'box',
     '--allow',
     `example.com,${ctx.gateway}/32`,
+    '--human',
   );
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
@@ -187,7 +198,7 @@ test('it opens a private address only by an explicit CIDR, and cuts its flow und
   });
 
   await runImp(
-    'new',
+    'create',
     name,
     '--image',
     resolveImageName('e2e-tiny'),
@@ -197,6 +208,7 @@ test('it opens a private address only by an explicit CIDR, and cuts its flow und
     'box',
     '--allow',
     `example.com,${ctx.gateway}/32`,
+    '--human',
   );
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
@@ -215,7 +227,7 @@ test('it opens a private address only by an explicit CIDR, and cuts its flow und
     }
   });
 
-  await runImp('policy', name, 'box', '--allow', 'example.com');
+  await runImp('set-policy', name, 'box', '--allow', 'example.com', '--human');
 
   const ended = await waitFor('the guest to see its flow end', async () => {
     const done = await tryInImp(name, 'test -f /tmp/nc-done');
@@ -227,7 +239,7 @@ test('it opens a private address only by an explicit CIDR, and cuts its flow und
     return done;
   });
 
-  const policy = await runImp('policy', name);
+  const policy = await runImp('policy', name, '--human');
 
   expect(ended).toBeTrue();
   expect(policy.trim()).toBe('box: example.com');
@@ -239,7 +251,7 @@ test('it lets a none imp reach nothing, and open gives it all back', async () =>
   const name = `${ctx.prefix}none`;
 
   await runImp(
-    'new',
+    'create',
     name,
     '--image',
     resolveImageName('e2e-tiny'),
@@ -249,18 +261,19 @@ test('it lets a none imp reach nothing, and open gives it all back', async () =>
     'box',
     '--allow',
     'example.com',
+    '--human',
   );
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
 
   await waitForExec(name);
   await holdImp(name);
-  await runImp('policy', name, 'none');
+  await runImp('set-policy', name, 'none', '--human');
 
   const shutFetch = await tryGetFromImp(name, 'http://example.com/');
   const shutDial = await tryDialFromImp(name, '9.9.9.9', 443);
 
-  await runImp('policy', name, 'open');
+  await runImp('set-policy', name, 'open', '--human');
 
   const reopened = await tryGetFromImp(name, 'http://example.org/');
 
@@ -284,7 +297,7 @@ test('it refuses a none imp with a grant and a reverse forward every direct conn
   ctx.stack.defer(() => page.stop(true));
 
   await runImp(
-    'new',
+    'create',
     name,
     '--image',
     resolveImageName('e2e-tiny'),
@@ -292,6 +305,7 @@ test('it refuses a none imp with a grant and a reverse forward every direct conn
     '256',
     '--policy',
     'none',
+    '--human',
   );
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
@@ -303,7 +317,7 @@ test('it refuses a none imp with a grant and a reverse forward every direct conn
 
   registerRemoval(ctx.stack, config.keep, () => removeSecretIfPresent(ctx.client, secret));
 
-  await runImp('grant', name, secret);
+  await runImp('grants', 'add', name, secret, '--human');
 
   const reverse = await startReverse(name, `0:${String(page.port)}`);
 

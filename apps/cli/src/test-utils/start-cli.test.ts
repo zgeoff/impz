@@ -7,7 +7,7 @@ import { runCli, startCli } from './start-cli';
 
 test('#runCli returns the output and exit code of a usage error', async () => {
   const result = await runCli({
-    args: ['gc', '--secret-files'],
+    args: ['system', 'gc', '--secret-files', '--human'],
     env: { IMP_URL: 'http://127.0.0.1:1' },
   });
 
@@ -24,7 +24,7 @@ test('#runCli pipes stdin into the CLI', async () => {
   onTestFinished(() => rm(home, { recursive: true, force: true }));
 
   const result = await runCli({
-    args: ['login', 'http://127.0.0.1:1', '--name', 'home'],
+    args: ['login', 'http://127.0.0.1:1', '--name', 'home', '--human'],
     env: { HOME: home, XDG_CONFIG_HOME: home },
     stdin: 'a-token\n',
   });
@@ -34,7 +34,7 @@ test('#runCli pipes stdin into the CLI', async () => {
   expect(received).toStrictEqual({
     stdout: '',
     stderr: expect.stringMatching(/^impz: cannot check the token with http:\/\/127\.0\.0\.1:1: /u),
-    code: 1,
+    code: 3,
   });
 });
 
@@ -44,7 +44,7 @@ test('#runCli closes an empty stdin', async () => {
   onTestFinished(() => rm(home, { recursive: true, force: true }));
 
   const result = await runCli({
-    args: ['login', 'http://127.0.0.1:1', '--name', 'home'],
+    args: ['login', 'http://127.0.0.1:1', '--name', 'home', '--human'],
     env: { HOME: home, XDG_CONFIG_HOME: home },
     stdin: '',
   });
@@ -61,7 +61,7 @@ test('#runCli keeps the test run’s variables from the CLI', async () => {
   updateEnv('IMP_HOST', 'work');
 
   const result = await runCli({
-    args: ['ls'],
+    args: ['list', '--human'],
     env: { HOME: home, XDG_CONFIG_HOME: home, IMP_URL: 'http://127.0.0.1:1' },
   });
 
@@ -71,7 +71,7 @@ test('#runCli keeps the test run’s variables from the CLI', async () => {
     stderr: expect.stringMatching(
       /^impz: (?:ECONNREFUSED: )?Unable to connect\. Is the computer able to access the url\?\n$/v,
     ),
-    code: 1,
+    code: 3,
   });
 });
 

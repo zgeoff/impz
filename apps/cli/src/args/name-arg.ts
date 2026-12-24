@@ -17,8 +17,6 @@ export const operandsArg = {
   hidden: true,
 } as const;
 
-export const jsonArg = { type: 'boolean', description: 'print JSON' } as const;
-
 export const detachKeyArg = {
   type: 'string',
   description: 'key that detaches from the session: ctrl-<key>, or none',

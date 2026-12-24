@@ -1,11 +1,10 @@
 import type { ArgSchema, CommandContext, SubCommandable } from 'gunshi';
+import { COMMAND_SECTIONS } from './command-sections';
 import { listEntries } from './list-entries';
 
 export function renderUsage(ctx: Readonly<CommandContext<never>>): string {
   const path = ctx.commandPath;
-  const parent = path.length === 1 ? (ctx.env.name ?? '') : (path.at(-2) ?? '');
-  const own = path.at(-1) ?? ctx.env.name ?? '';
-  const commandName = path.length === 0 ? own : `${parent} ${own}`;
+  const commandName = [ctx.env.name ?? '', ...path].join(' ').trim();
   const version = path.length <= 1 ? ctx.env.version : undefined;
   const argLines: [string, string][] = [];
   const posLines: [string, string][] = [];
@@ -43,7 +42,10 @@ export function renderUsage(ctx: Readonly<CommandContext<never>>): string {
   const commandLines = listCommandLines(ctx);
 
   if (commandLines.length > 0) {
-    usageLine.push(commandLines.map(([name]) => name).join('|'));
+    const words = commandLines.map(([name]) => name).join('|');
+    const shown = path.length === 0 ? '<COMMAND>' : words;
+
+    usageLine.push(shown);
   }
 
   const hasOptions = argLines.length > 0 || posLines.length > 0;
@@ -66,10 +68,9 @@ export function renderUsage(ctx: Readonly<CommandContext<never>>): string {
 
   if (commandLines.length > 0) {
     lines.push(
-      'COMMANDS',
-      '',
-      formatColumns(commandLines),
-      '',
+      ...(path.length === 0
+        ? formatSections(commandLines)
+        : ['COMMANDS', '', formatColumns(commandLines), '']),
       `Use ${commandName} <command> --help for more information about a command.`,
     );
   }
@@ -164,4 +165,16 @@ function formatColumns(rows: readonly (readonly string[])[]): string {
         .trimEnd(),
     )
     .join('\n');
+}
+
+// a command in no section would vanish from the help, so a test compares the two lists
+function formatSections(commandLines: readonly (readonly [string, string])[]): string[] {
+  const descriptions = new Map(commandLines);
+
+  return COMMAND_SECTIONS.flatMap((section) => [
+    section.title,
+    '',
+    formatColumns(section.names.map((name) => [name, descriptions.get(name) ?? ''])),
+    '',
+  ]);
 }

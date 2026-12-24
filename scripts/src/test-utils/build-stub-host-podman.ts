@@ -11,10 +11,12 @@ interface StubHostPodman {
   readonly awakeImps?: readonly string[];
   readonly sleeplessImp?: string;
 
-  // what `db copy --json` prints; null fails it, and left unset, the copy is whole
+  // what a database copy prints; null fails it, and left unset, the copy is whole
   readonly databaseCopy?: string | null;
   readonly impInfo?: string | null;
-  readonly runningCLI?: 'imp' | 'impz';
+
+  // imp and impz-old-names have the command names from before 9.0.0
+  readonly runningCLI?: 'imp' | 'impz' | 'impz-old-names';
   readonly unreadableFile?: string;
 
   // The inspect that fails, as one does when its container or image is gone: imp-host's image id,
@@ -28,7 +30,13 @@ export function buildStubHostPodman(stub: StubHostPodman): string {
   const impInfo =
     stub.impInfo === null ? 'exit 1' : `printf '%s\\n' ${formatShellWord(stub.impInfo ?? '{}')}`;
 
-  const cli = stub.runningCLI ?? 'impz';
+  const cli = stub.runningCLI === 'imp' ? 'imp' : 'impz';
+  const hasOldNames = stub.runningCLI === 'imp' || stub.runningCLI === 'impz-old-names';
+  const list = hasOldNames ? 'ls --json' : 'list';
+  const copy = hasOldNames ? 'db copy --json' : 'system copy-database';
+  const info = hasOldNames ? 'info --json' : 'info';
+  const listText = hasOldNames ? 'ls' : 'list --human';
+  const oldNameHelp = hasOldNames ? ':' : 'exit 2';
 
   const databaseCopy =
     stub.databaseCopy === null
@@ -57,12 +65,13 @@ case "$*" in
   "run --rm "${formatShellWord(stub.image)}" cat "*.service) printf '%s' ${formatShellWord(stub.pulledUnit)} ;;
   "run --rm "${formatShellWord(stub.image)}" cat "*.json) echo '{}' ;;
   "exec imp-host impz --version") ${version} ;;
-  "exec imp-host ${cli} ls --json") echo ${formatShellWord(imps)} ;;
+  "exec imp-host ${cli} ls --help") ${oldNameHelp} ;;
+  "exec imp-host ${cli} ${list}") echo ${formatShellWord(imps)} ;;
   "exec imp-host ${cli} sleep "${formatShellWord(stub.sleeplessImp ?? '')}) exit 1 ;;
   "exec imp-host ${cli} sleep "*) ;;
-  "exec imp-host ${cli} db copy --json") ${databaseCopy} ;;
-  "exec imp-host ${cli} info --json") ${impInfo} ;;
-  "exec imp-host ${cli} ls") ;;
+  "exec imp-host ${cli} ${copy}") ${databaseCopy} ;;
+  "exec imp-host ${cli} ${info}") ${impInfo} ;;
+  "exec imp-host ${cli} ${listText}") ;;
   *) echo "unexpected: podman $*" >&2; exit 1 ;;
 esac`;
 }

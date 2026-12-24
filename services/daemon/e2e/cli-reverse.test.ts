@@ -44,7 +44,15 @@ test('it lets a process in the imp reach a unix socket and a port on this machin
 
   ctx.stack.defer(() => page.stop(true));
 
-  await runImp('new', name, '--image', resolveImageName('e2e-git'), '--memory', '256');
+  await runImp(
+    'create',
+    name,
+    '--image',
+    resolveImageName('e2e-git'),
+    '--memory',
+    '256',
+    '--human',
+  );
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
 
@@ -100,7 +108,15 @@ test('it reopens a port forward at the same port once the imp wakes, and a proce
 
   ctx.stack.defer(() => page.stop(true));
 
-  await runImp('new', name, '--image', resolveImageName('e2e-git'), '--memory', '256');
+  await runImp(
+    'create',
+    name,
+    '--image',
+    resolveImageName('e2e-git'),
+    '--memory',
+    '256',
+    '--human',
+  );
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
 
@@ -115,8 +131,8 @@ test('it reopens a port forward at the same port once the imp wakes, and a proce
 
   const before = await runShellInImp(name, 'wget -qO- http://127.0.0.1:4123/');
 
-  await runImp('sleep', name);
-  await runImp('wake', name);
+  await runImp('sleep', name, '--human');
+  await runImp('wake', name, '--human');
   await holdImp(name);
 
   await waitFor('the forward to listen again', () => {
@@ -145,7 +161,15 @@ test('it forwards a port and a unix socket in the imp to this machine with ssh -
 
   ctx.stack.defer(() => page.stop(true));
 
-  await runImp('new', name, '--image', resolveImageName('e2e-git'), '--memory', '256');
+  await runImp(
+    'create',
+    name,
+    '--image',
+    resolveImageName('e2e-git'),
+    '--memory',
+    '256',
+    '--human',
+  );
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
 

@@ -28,11 +28,27 @@ test('it lets an ssh key bound to a limited exec token log in to its imp and no 
   const sshDev = `${ctx.prefix}ssh-dev`;
   const keyHost = 'imp-e2e-dev-key';
 
-  await runImp('new', dev, '--image', resolveImageName('e2e-tiny'), '--memory', '256');
+  await runImp(
+    'create',
+    dev,
+    '--image',
+    resolveImageName('e2e-tiny'),
+    '--memory',
+    '256',
+    '--human',
+  );
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, dev));
 
-  await runImp('new', other, '--image', resolveImageName('e2e-tiny'), '--memory', '256');
+  await runImp(
+    'create',
+    other,
+    '--image',
+    resolveImageName('e2e-tiny'),
+    '--memory',
+    '256',
+    '--human',
+  );
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, other));
 
@@ -48,8 +64,8 @@ test('it lets an ssh key bound to a limited exec token log in to its imp and no 
   invariant(keyPath !== undefined);
 
   await runImp(
-    'token',
-    'new',
+    'tokens',
+    'create',
     sshDev,
     '--scope',
     'exec',
@@ -57,6 +73,7 @@ test('it lets an ssh key bound to a limited exec token log in to its imp and no 
     `${dev}*`,
     '--ssh-key',
     keyPath,
+    '--human',
   );
 
   registerRemoval(ctx.stack, config.keep, () => removeTokenIfPresent(ctx.client, sshDev));

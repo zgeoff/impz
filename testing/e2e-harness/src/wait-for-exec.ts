@@ -8,7 +8,7 @@ export async function waitForExec(name: string, timeoutMs = 60_000): Promise<voi
 }
 
 export async function holdImp(name: string): Promise<void> {
-  await runImp('hold', name, '30m');
+  await runImp('hold', name, '30m', '--human');
 }
 
 export async function removeImpsWithPrefix(
@@ -20,7 +20,7 @@ export async function removeImpsWithPrefix(
   const stale = rows.map((row) => row.name).filter((name) => name.startsWith(prefix));
 
   for (const name of stale) {
-    await tryImp(['rm', name], { target });
+    await tryImp(['remove', name, '--human'], { target });
   }
 }
 

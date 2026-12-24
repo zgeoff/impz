@@ -69,7 +69,7 @@ export function advanceExec(machine: Readonly<ExecMachine>, event: ExecEvent): E
 export function formatSession(machine: Readonly<Pick<ExecMachine, 'imp' | 'session'>>): string {
   const session = machine.session ?? '';
 
-  return `session ${session} (impz attach ${machine.imp} ${session})`;
+  return `session ${session} (impz sessions attach ${machine.imp} ${session})`;
 }
 
 function canReattach(machine: Readonly<ExecMachine>, outcome: ExecOutcome, now: number): boolean {
@@ -96,7 +96,7 @@ interface OutcomeResult {
 const IMP_FAILED_CODE = 255;
 
 const INNER_DOWN_HINT =
-  ' (the container in the imp starts again on its own; impz stop and impz start, or impz restore, bring it back)';
+  ' (the container in the imp starts again on its own; impz stop and impz start, or impz checkpoints restore, bring it back)';
 
 function buildOutcomeResult(
   outcome: ExecOutcome,

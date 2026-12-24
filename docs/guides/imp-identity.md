@@ -45,9 +45,9 @@ how the broker forwards requests and what the signed header covers in
    a separate origin, pass the token in `TASKS_TOKEN` and set `--upstream`.
 
    ```sh
-   printf '%s' "$TASKS_TOKEN" | impz secret add tasks --kind static \
+   printf '%s' "$TASKS_TOKEN" | impz secrets add tasks --kind static \
      --hosts tasks.imp.internal --upstream http://192.0.2.10:18090 --identity
-   impz grant dev-7f3a tasks
+   impz grants add dev-7f3a tasks
    ```
 
    Use `--upstream` only with a static secret. For an [OAuth secret](./connectors.md#oauth-secrets),
@@ -72,7 +72,7 @@ how the broker forwards requests and what the signed header covers in
    to update every service. Set `SWITCH_AT` in ISO 8601 format.
 
    ```sh
-   impz identity key stage --at "$SWITCH_AT" > imp-host-a.staged.jwks.json
+   impz identity stage-key --at "$SWITCH_AT" > imp-host-a.staged.jwks.json
    ```
 
    Check that the document contains both keys and a `retire` entry for the old key at the switch

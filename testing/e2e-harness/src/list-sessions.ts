@@ -18,7 +18,7 @@ export function parseSessions(stdout: string): SessionRow[] {
 }
 
 export async function listSessions(imp: string): Promise<SessionRow[]> {
-  const stdout = await runImp('sessions', imp, '--json');
+  const stdout = await runImp('sessions', 'list', imp);
 
   return parseSessions(stdout);
 }

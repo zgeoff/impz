@@ -33,7 +33,15 @@ test('it copies a running imp into a template whose copies each get their own id
   const second = `${ctx.prefix}b`;
   const sourceId = '0123456789abcdef0123456789abcdef';
 
-  await runImp('new', source, '--image', resolveImageName('e2e-git'), '--memory', '512');
+  await runImp(
+    'create',
+    source,
+    '--image',
+    resolveImageName('e2e-git'),
+    '--memory',
+    '512',
+    '--human',
+  );
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, source));
 
@@ -52,15 +60,15 @@ test('it copies a running imp into a template whose copies each get their own id
   expect(sourceIdentity.machineId).toBe(sourceId);
   expect(sourceIdentity.hostKey).toStartWith('SHA256:');
 
-  await runImp('template', 'create', source, template);
+  await runImp('templates', 'create', source, template, '--human');
 
   registerRemoval(ctx.stack, config.keep, () => removeImageIfPresent(ctx.client, template));
 
-  await runImp('new', first, '--image', template, '--memory', '512');
+  await runImp('create', first, '--image', template, '--memory', '512', '--human');
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, first));
 
-  await runImp('new', second, '--image', template, '--memory', '512');
+  await runImp('create', second, '--image', template, '--memory', '512', '--human');
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, second));
 
@@ -83,8 +91,8 @@ test('it copies a running imp into a template whose copies each get their own id
   expect(secondIdentity.hostKey).not.toBe(firstIdentity.hostKey);
   expect(marker).toBe('golden');
 
-  await runImp('stop', first);
-  await runImp('start', first);
+  await runImp('stop', first, '--human');
+  await runImp('start', first, '--human');
 
   const rebooted = await readGuestIdentity(first);
 

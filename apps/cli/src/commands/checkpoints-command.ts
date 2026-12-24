@@ -1,89 +1,49 @@
-import { jsonArg, nameArg, operandsArg } from '../args/name-arg';
-import { defineCommand } from '../cli/define-command';
-import { dispatchVerb, listOperands } from '../cli/dispatch-verb';
-import { requireDeclaredOperands } from '../cli/require-declared-operands';
+import { nameArg } from '../args/name-arg';
+import { defineCommand, defineGroup } from '../cli/define-command';
 import { runAction } from '../cli/run-action';
-import { UsageError } from '../cli/usage-error';
 import { formatImp } from '../output/format-imp';
-import { formatCheckpoints, formatOutput } from '../output/format-output';
+import { formatCheckpoints } from '../output/format-table';
 
-export const checkpointCommand = defineCommand({
-  name: 'checkpoint',
-  description:
-    "Checkpoint an imp's disk (impz checkpoint rm|pin|unpin <name> <checkpoint> deletes, pins or unpins one)",
-  args: {
-    name: nameArg,
-    label: { type: 'positional', description: 'label for the checkpoint', required: false },
-    operands: operandsArg,
-    json: jsonArg,
-  },
-  run: (ctx) =>
-    runAction(ctx.extensions.impz, (client) => {
-      // A create takes at most a name and a label, so `pin` or `unpin` with fewer than a verb, a
-      // name and a checkpoint names an imp.
-      const isPinForm = listOperands(ctx).length > 2;
+const checkpointArg = {
+  type: 'positional',
+  description: 'checkpoint id or label',
+  required: true,
+} as const;
 
-      return dispatchVerb(
-        listOperands(ctx),
-        {
-          ...(isPinForm && {
-            pin: async (operands: readonly string[]) => {
-              const [name, checkpoint] = readCheckpointOperands('pin', operands);
-
-              await client.checkpoints.pin({ name, checkpoint });
-            },
-            unpin: async (operands: readonly string[]) => {
-              const [name, checkpoint] = readCheckpointOperands('unpin', operands);
-
-              await client.checkpoints.unpin({ name, checkpoint });
-            },
-          }),
-          rm: async (operands) => {
-            const [name, checkpoint] = operands;
-
-            if (operands.length !== 2 || name === undefined || checkpoint === undefined) {
-              throw new UsageError('usage: impz checkpoint rm <name> <checkpoint>');
-            }
-
-            await client.checkpoints.delete({ name, checkpoint });
-          },
-        },
-        async () => {
-          requireDeclaredOperands(ctx);
-
-          const checkpoint = await client.checkpoints.create({
-            name: ctx.values.name,
-            ...(ctx.values.label !== undefined && { label: ctx.values.label }),
-          });
-
-          ctx.extensions.impz.io.print(
-            formatOutput(checkpoint, ctx.values.json, (one) => formatCheckpoints([one])),
-          );
-        },
-      );
-    }),
-});
-
-export const checkpointsCommand = defineCommand({
-  name: 'checkpoints',
+const listCommand = defineCommand({
+  name: 'list',
   description: "List an imp's checkpoints, newest first",
-  args: { name: nameArg, json: jsonArg },
+  args: { name: nameArg },
   run: (ctx) =>
     runAction(ctx.extensions.impz, async (client) => {
       const checkpoints = await client.checkpoints.list({ name: ctx.values.name });
 
-      ctx.extensions.impz.io.print(formatOutput(checkpoints, ctx.values.json, formatCheckpoints));
+      ctx.extensions.impz.print(checkpoints, formatCheckpoints);
     }),
 });
 
-export const restoreCommand = defineCommand({
-  name: 'restore',
-  description: "Roll an imp's disk back to a checkpoint; an awake imp reboots",
+const createCommand = defineCommand({
+  name: 'create',
+  description: "Checkpoint an imp's disk",
   args: {
     name: nameArg,
-    checkpoint: { type: 'positional', description: 'checkpoint id or label', required: true },
-    json: jsonArg,
+    label: { type: 'positional', description: 'label for the checkpoint', required: false },
   },
+  run: (ctx) =>
+    runAction(ctx.extensions.impz, async (client) => {
+      const checkpoint = await client.checkpoints.create({
+        name: ctx.values.name,
+        ...(ctx.values.label !== undefined && { label: ctx.values.label }),
+      });
+
+      ctx.extensions.impz.print(checkpoint, (one) => formatCheckpoints([one]));
+    }),
+});
+
+const restoreCommand = defineCommand({
+  name: 'restore',
+  description: "Roll an imp's disk back to a checkpoint; an awake imp reboots",
+  args: { name: nameArg, checkpoint: checkpointArg },
   run: (ctx) =>
     runAction(ctx.extensions.impz, async (client) => {
       const imp = await client.checkpoints.restore({
@@ -91,16 +51,64 @@ export const restoreCommand = defineCommand({
         checkpoint: ctx.values.checkpoint,
       });
 
-      ctx.extensions.impz.io.print(formatOutput(imp, ctx.values.json, formatImp));
+      ctx.extensions.impz.print(imp, formatImp);
     }),
 });
 
-function readCheckpointOperands(verb: string, operands: readonly string[]): [string, string] {
-  const [name, checkpoint] = operands;
+const pinCommand = defineCommand({
+  name: 'pin',
+  description: 'Keep a checkpoint when impd removes old ones',
+  args: { name: nameArg, checkpoint: checkpointArg },
+  run: (ctx) =>
+    runAction(ctx.extensions.impz, async (client) => {
+      await client.checkpoints.pin({
+        name: ctx.values.name,
+        checkpoint: ctx.values.checkpoint,
+      });
 
-  if (operands.length !== 2 || name === undefined || checkpoint === undefined) {
-    throw new UsageError(`usage: impz checkpoint ${verb} <name> <checkpoint>`);
-  }
+      ctx.extensions.impz.print({}, null);
+    }),
+});
 
-  return [name, checkpoint];
-}
+const unpinCommand = defineCommand({
+  name: 'unpin',
+  description: 'Let impd remove a pinned checkpoint again',
+  args: { name: nameArg, checkpoint: checkpointArg },
+  run: (ctx) =>
+    runAction(ctx.extensions.impz, async (client) => {
+      await client.checkpoints.unpin({
+        name: ctx.values.name,
+        checkpoint: ctx.values.checkpoint,
+      });
+
+      ctx.extensions.impz.print({}, null);
+    }),
+});
+
+const removeCommand = defineCommand({
+  name: 'remove',
+  description: 'Delete a checkpoint',
+  args: { name: nameArg, checkpoint: checkpointArg },
+  run: (ctx) =>
+    runAction(ctx.extensions.impz, async (client) => {
+      await client.checkpoints.delete({
+        name: ctx.values.name,
+        checkpoint: ctx.values.checkpoint,
+      });
+
+      ctx.extensions.impz.print({}, null);
+    }),
+});
+
+export const checkpointsCommand = defineGroup({
+  name: 'checkpoints',
+  description: "Copies of an imp's disk to roll it back to",
+  subCommands: {
+    list: listCommand,
+    create: createCommand,
+    restore: restoreCommand,
+    pin: pinCommand,
+    unpin: unpinCommand,
+    remove: removeCommand,
+  },
+});

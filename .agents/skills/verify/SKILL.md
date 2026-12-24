@@ -90,7 +90,8 @@ These hold for every feature, so keep them here and out of each map. The help ma
 - Drive the CLI as a user types it, in the terminal program `shell`: a bash shell with the prompt
   `$ `, whose `impz` is this checkout's CLI, signed in to the run's impd with its root token. Start
   it with `bun verify terminal start shell`, then `terminal type` a line, `terminal press enter` and
-  `terminal wait` for what the user sees next. `terminal wait` matches one screen row at a time.
+  `terminal wait` for what the user sees next. `terminal wait` matches one screen row at a time. Add
+  `--human` to read a table or a sentence, because `impz` prints one line of JSON without it.
 - `terminal press` returns once it sends the key, before the command ends. Before the next command,
   wait for its output, or for the next prompt with `terminal wait --regex '^\$ *$'`. Start the line
   with `clear; `, so the wait can't match what an earlier command left on the screen.
@@ -98,7 +99,7 @@ These hold for every feature, so keep them here and out of each map. The help ma
   `terminal list` shows it runs already, skip that line: with two sessions running, `terminal type`
   refuses until you pass `--session`.
 - The terminal keeps its screen as evidence, so run nothing in `shell` that prints a secret, such as
-  `impz token new`. The `try-token-grants` action makes and deletes a token for you.
+  `impz tokens create`. The `try-token-grants` action makes and deletes a token for you.
 - On a launch target, `mcp call` signs in as the run's service client, which reaches only imps named
   `wv-mcp-*`. `imps list`, `imps get` and the actions act as an operator with the root token.
 - Name each imp you make `wv-<name>`, or `wv-mcp-<name>` to reach it over MCP. Imps stay for the

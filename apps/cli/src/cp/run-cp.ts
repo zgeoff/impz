@@ -6,6 +6,7 @@ import {
   listLocalEntries,
   writeLocalEntries,
 } from '@impz/local-tar';
+import { RefusedError } from '../cli/refused-error';
 import { toCallError } from '../cli/run-action';
 import { UsageError } from '../cli/usage-error';
 import { loadCliConfig } from '../config/cli-config';
@@ -15,6 +16,7 @@ import { openBunWebSocket } from '../exec/open-bun-web-socket';
 import { buildTarArgs } from './build-tar-args';
 import { createCopyProgress } from './copy-progress';
 import type { CopyProgress, ProgressOutput } from './copy-progress';
+import { createGuestStderr } from './create-guest-stderr';
 import { parseCpArgs } from './parse-cp-args';
 import type { CpPlan } from './parse-cp-args';
 
@@ -60,6 +62,8 @@ async function runUpload(
 
   progress.setTotal(countFileBytes(entries));
 
+  const stderr = createGuestStderr(options.writeErr);
+
   const exec = await openToolExec({
     baseUrl: config.url,
     token: config.token,
@@ -68,7 +72,7 @@ async function runUpload(
     tool: 'tar',
     args: buildTarArgs({ op: 'extract', path: plan.guestPath, owner: options.owner }),
     onStdout: () => Promise.resolve(),
-    onStderr: options.writeErr,
+    onStderr: stderr.write,
   });
 
   try {
@@ -83,10 +87,11 @@ async function runUpload(
     progress.finish();
 
     if (code !== 0) {
-      throw new Error(`the copy into ${plan.name} failed`);
+      throw new RefusedError('COPY_FAILED', `the copy into ${plan.name} failed`);
     }
   } finally {
     exec.close();
+    stderr.end();
   }
 }
 
@@ -105,6 +110,8 @@ async function runDownload(
     TAR_TOTAL_RECORD,
   );
 
+  const stderr = createGuestStderr(options.writeErr);
+
   const exec = await openToolExec({
     baseUrl: config.url,
     token: config.token,
@@ -113,7 +120,7 @@ async function runDownload(
     tool: 'tar',
     args: buildTarArgs({ op: 'create', path: plan.guestPath }),
     onStdout: extractor.write,
-    onStderr: options.writeErr,
+    onStderr: stderr.write,
   });
 
   try {
@@ -131,13 +138,14 @@ async function runDownload(
     progress.finish();
 
     if (code !== 0) {
-      throw new Error(`the copy out of ${plan.name} failed`);
+      throw new RefusedError('COPY_FAILED', `the copy out of ${plan.name} failed`);
     }
 
     if (refused > 0) {
-      throw new Error(`${String(refused)} entries were not copied`);
+      throw new RefusedError('COPY_FAILED', `${String(refused)} entries were not copied`);
     }
   } finally {
     exec.close();
+    stderr.end();
   }
 }

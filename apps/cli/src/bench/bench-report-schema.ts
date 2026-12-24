@@ -20,5 +20,5 @@ const BenchResultSchema = z
 
 export type BenchResult = z.infer<typeof BenchResultSchema>;
 
-// the part of `impz bench --json` that programs which compare runs read
+// the part of `impz bench` that programs which compare runs read
 export const BenchReportSchema = z.looseObject({ results: z.array(BenchResultSchema).readonly() });

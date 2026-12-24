@@ -34,7 +34,7 @@ test('it moves a stopped imp cold with its disk and checkpoint, and boots it on 
   const cold = `${ctx.prefix}cold`;
 
   await runImp(
-    'new',
+    'create',
     cold,
     '--image',
     resolveImageName('e2e-tiny'),
@@ -42,18 +42,19 @@ test('it moves a stopped imp cold with its disk and checkpoint, and boots it on 
     '256',
     '--disk',
     '4g',
+    '--human',
   );
 
   registerMoveRemoval(ctx.stack, config.keep, { source: ctx.client, target: ctx.clientB }, cold);
 
   await waitForExec(cold);
   await writeGuestFile(cold, '/root/moved', 'cold-ok');
-  await runImp('checkpoint', cold, 'mv1');
-  await runImp('stop', cold);
+  await runImp('checkpoints', 'create', cold, 'mv1', '--human');
+  await runImp('stop', cold, '--human');
 
   const since = new Date();
 
-  const out = await runImpWith({ env: ctx.hosts.cliEnv }, 'move', cold, HOST_B);
+  const out = await runImpWith({ env: ctx.hosts.cliEnv }, 'move', cold, HOST_B, '--human');
   const left = await readImp(cold);
 
   expect(out).toContain(`${cold}: moved to ${HOST_B}`);
@@ -70,12 +71,12 @@ test('it moves a stopped imp cold with its disk and checkpoint, and boots it on 
   );
 
   const row = await requireImp(cold, ctx.hosts.hostB);
-  const checkpoints = await runImpWith({ target: ctx.hosts.hostB }, 'checkpoints', cold, '--json');
+  const checkpoints = await runImpWith({ target: ctx.hosts.hostB }, 'checkpoints', 'list', cold);
 
   expect(row.state).toBe('stopped');
   expect(checkpoints).toContain('"mv1"');
 
-  await runImpWith({ target: ctx.hosts.hostB }, 'start', cold);
+  await runImpWith({ target: ctx.hosts.hostB }, 'start', cold, '--human');
 
   const content = await waitFor(`${cold} to boot on B`, () =>
     runImpWith({ target: ctx.hosts.hostB }, 'exec', cold, '--', 'cat', '/root/moved'),

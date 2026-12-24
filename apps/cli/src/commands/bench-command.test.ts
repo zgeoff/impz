@@ -43,7 +43,6 @@ test('it times each scenario at each concurrency, with the figures impd recorded
       '2',
       '--image',
       'base',
-      '--json',
     ],
     env: { ...ctx.home, IMP_URL: ctx.box.url, IMP_TOKEN: ctx.box.rootToken },
   });
@@ -81,17 +80,7 @@ test('it removes every imp it made once the run ends', async () => {
   await createReadyImp(ctx.box.client, { name: 'keep', image: 'base' });
 
   const result = await runCLIInProcess({
-    args: [
-      'bench',
-      'create,restore',
-      '--concurrency',
-      '2',
-      '--samples',
-      '2',
-      '--image',
-      'base',
-      '--json',
-    ],
+    args: ['bench', 'create,restore', '--concurrency', '2', '--samples', '2', '--image', 'base'],
     env: { ...ctx.home, IMP_URL: ctx.box.url, IMP_TOKEN: ctx.box.rootToken },
   });
 
@@ -119,7 +108,7 @@ test('it creates each imp from the --image it is given', async () => {
   await createImage(ctx.box.db, image);
 
   const result = await runCLIInProcess({
-    args: ['bench', 'create', '--concurrency', '1', '--samples', '1', '--image', 'ghost', '--json'],
+    args: ['bench', 'create', '--concurrency', '1', '--samples', '1', '--image', 'ghost'],
     env: { ...ctx.home, IMP_URL: ctx.box.url, IMP_TOKEN: ctx.box.rootToken },
   });
 
@@ -127,7 +116,10 @@ test('it creates each imp from the --image it is given', async () => {
 
   expect(result.code).toBe(1);
   expect(report.results).toMatchObject([{ scenario: 'create', samples: 0, latencyMs: null }]);
-  expect(result.stderr).toEndWith('impz: bench: create at 1 took no sample\n');
+
+  expect(result.stderr).toEndWith(
+    '\n{"error":{"kind":"refused","code":"BENCH_FAILED","message":"bench: create at 1 took no sample"}}\n',
+  );
 });
 
 test('it keeps each imp awake for --awake before the timed sleep', async () => {
@@ -155,6 +147,7 @@ test('it keeps each imp awake for --awake before the timed sleep', async () => {
       'base',
       '--awake',
       '30s',
+      '--human',
     ],
     env: { ...ctx.home, IMP_URL: ctx.box.url, IMP_TOKEN: ctx.box.rootToken },
     sleep,
@@ -187,6 +180,7 @@ test('it keeps each imp asleep for --asleep before the timed wake', async () => 
       'base',
       '--asleep',
       '2s',
+      '--human',
     ],
     env: { ...ctx.home, IMP_URL: ctx.box.url, IMP_TOKEN: ctx.box.rootToken },
     sleep,
@@ -206,7 +200,7 @@ test('it reports the memory file of each sleep from impd', async () => {
   await createImage(ctx.box.db, image);
 
   const result = await runCLIInProcess({
-    args: ['bench', 'sleep', '--concurrency', '1', '--samples', '1', '--image', 'base', '--json'],
+    args: ['bench', 'sleep', '--concurrency', '1', '--samples', '1', '--image', 'base'],
     env: { ...ctx.home, IMP_URL: ctx.box.url, IMP_TOKEN: ctx.box.rootToken },
   });
 
@@ -227,7 +221,7 @@ test('it counts each refused step by its code, and fails a concurrency with no s
   await createImage(ctx.box.db, image);
 
   const result = await runCLIInProcess({
-    args: ['bench', 'create', '--concurrency', '2', '--samples', '2', '--memory', '1t', '--json'],
+    args: ['bench', 'create', '--concurrency', '2', '--samples', '2', '--memory', '1t'],
     env: { ...ctx.home, IMP_URL: ctx.box.url, IMP_TOKEN: ctx.box.rootToken },
   });
 
@@ -239,7 +233,9 @@ test('it counts each refused step by its code, and fails a concurrency with no s
     { scenario: 'create', samples: 0, failures: { RAM_BUDGET_EXCEEDED: 2 }, latencyMs: null },
   ]);
 
-  expect(result.stderr).toEndWith('impz: bench: create at 2 took no sample\n');
+  expect(result.stderr).toEndWith(
+    '\n{"error":{"kind":"refused","code":"BENCH_FAILED","message":"bench: create at 2 took no sample"}}\n',
+  );
 });
 
 test('it prints the report and fails a run whose median step took longer than --limit-p50-ms', async () => {
@@ -254,7 +250,17 @@ test('it prints the report and fails a run whose median step took longer than --
   const boot = ctx.box.fake.hold('boot');
 
   const running = runCLIInProcess({
-    args: ['bench', 'create', '--concurrency', '1', '--samples', '1', '--limit-p50-ms', '1'],
+    args: [
+      'bench',
+      'create',
+      '--concurrency',
+      '1',
+      '--samples',
+      '1',
+      '--limit-p50-ms',
+      '1',
+      '--human',
+    ],
     env: { ...ctx.home, IMP_URL: ctx.box.url, IMP_TOKEN: ctx.box.rootToken },
   });
 
@@ -280,17 +286,7 @@ test('it names the host its numbers came from, and the boot templates before and
   const ctx = await setupTest();
 
   const result = await runCLIInProcess({
-    args: [
-      'bench',
-      'create',
-      '--concurrency',
-      '1',
-      '--samples',
-      '1',
-      '--label',
-      'rack-7',
-      '--json',
-    ],
+    args: ['bench', 'create', '--concurrency', '1', '--samples', '1', '--label', 'rack-7'],
     env: { ...ctx.home, IMP_URL: ctx.box.url, IMP_TOKEN: ctx.box.rootToken },
   });
 
@@ -315,7 +311,7 @@ test('it names the host its numbers came from, and the boot templates before and
 
 test('it refuses a scenario it does not know, and names the ones it does', async () => {
   const result = await runCLIInProcess({
-    args: ['bench', 'boot'],
+    args: ['bench', 'boot', '--human'],
     env: { IMP_URL: 'http://127.0.0.1:1' },
   });
 
@@ -328,7 +324,15 @@ test('it refuses a scenario it does not know, and names the ones it does', async
 
 test('it refuses a --prefix whose imp names outgrow an imp name, before it calls impd', async () => {
   const result = await runCLIInProcess({
-    args: ['bench', 'wake', '--concurrency', '1', '--prefix', 'bench-wake-far-too-long-'],
+    args: [
+      'bench',
+      'wake',
+      '--concurrency',
+      '1',
+      '--prefix',
+      'bench-wake-far-too-long-',
+      '--human',
+    ],
     env: { IMP_URL: 'http://127.0.0.1:1' },
   });
 

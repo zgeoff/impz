@@ -10,8 +10,8 @@ import { pickBenchScenarios } from '../bench/pick-bench-scenarios';
 import { runBench } from '../bench/run-bench';
 import { withStopSignal } from '../bench/with-stop-signal';
 import { defineCommand } from '../cli/define-command';
+import { RefusedError } from '../cli/refused-error';
 import { runAction } from '../cli/run-action';
-import { formatJson } from '../output/format-output';
 import { parseDuration } from '../parse/parse-duration';
 import { parseCount, parseSize } from '../parse/parse-size';
 
@@ -81,14 +81,12 @@ export const benchCommand = defineCommand({
         results,
       });
 
-      const output = ctx.values.json === true ? formatJson(report) : formatBenchReport(report);
-
-      io.print(output);
+      ctx.extensions.impz.print(report, formatBenchReport);
 
       const failure = findBenchFailure(results, limitMs);
 
       if (failure !== null) {
-        throw new Error(failure);
+        throw new RefusedError('BENCH_FAILED', failure);
       }
     }),
 });

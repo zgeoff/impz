@@ -321,7 +321,7 @@ export async function createImageImp(
   client: ImpClient,
   name: string,
 ): Promise<void> {
-  await runImp('new', name, '--image', name, '--memory', '512');
+  await runImp('create', name, '--image', name, '--memory', '512', '--human');
 
   registerRemoval(stack, config.keep, () => removeImpIfPresent(client, name));
 
@@ -411,11 +411,12 @@ export async function runBuildAndListRequests(
   const before = await listManifestRequests(options.registry, options.repository);
 
   await runImp(
-    'image',
+    'images',
     'build',
     writeContext(options.directory, `build-${name}`, options.dockerfile, ''),
     '--name',
     name,
+    '--human',
   );
 
   const after = await listManifestRequests(options.registry, options.repository);

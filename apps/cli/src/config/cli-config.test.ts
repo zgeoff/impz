@@ -238,7 +238,7 @@ test('it rejects a current host that is no longer saved instead of calling the l
 
   expect(() => loadCliConfig({ XDG_CONFIG_HOME: ctx.directoryPath }, null)).toThrowWithMessage(
     UsageError,
-    'no saved host gone (see impz host ls, or impz login <url> --name gone)',
+    'no saved host gone (see impz hosts list, or impz login <url> --name gone)',
   );
 });
 
@@ -271,7 +271,7 @@ test('it rejects an unknown --host', () => {
 
   expect(() => loadCliConfig({ XDG_CONFIG_HOME: ctx.directoryPath }, 'nope')).toThrowWithMessage(
     UsageError,
-    'no saved host nope (see impz host ls, or impz login <url> --name nope)',
+    'no saved host nope (see impz hosts list, or impz login <url> --name nope)',
   );
 });
 
@@ -282,7 +282,7 @@ test('it rejects an unknown IMP_HOST', () => {
     loadCliConfig({ XDG_CONFIG_HOME: ctx.directoryPath, IMP_HOST: 'nope' }, null),
   ).toThrowWithMessage(
     UsageError,
-    'no saved host nope (see impz host ls, or impz login <url> --name nope)',
+    'no saved host nope (see impz hosts list, or impz login <url> --name nope)',
   );
 });
 

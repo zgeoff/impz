@@ -57,7 +57,16 @@ test('it copies a directory into a root-owned path as root with its modes, back 
   await writeFile(join(app, 'notes with spaces.txt'), 'hello', { mode: 0o600 });
   await symlink('bin/run', join(app, 'link'));
   await writeFile(join(app, 'big.bin'), big);
-  await runImp('new', name, '--image', resolveImageName('e2e-git'), '--memory', '256');
+
+  await runImp(
+    'create',
+    name,
+    '--image',
+    resolveImageName('e2e-git'),
+    '--memory',
+    '256',
+    '--human',
+  );
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
 

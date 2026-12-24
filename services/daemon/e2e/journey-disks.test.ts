@@ -35,7 +35,7 @@ test('it grows a disk past its image at the first boot, at once while running, o
   const info = await readInfo();
 
   await runImp(
-    'new',
+    'create',
     name,
     '--image',
     resolveImageName('e2e-tiny'),
@@ -43,6 +43,7 @@ test('it grows a disk past its image at the first boot, at once while running, o
     '512',
     '--disk',
     '100g',
+    '--human',
   );
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
@@ -59,49 +60,49 @@ test('it grows a disk past its image at the first boot, at once while running, o
 
   expect(parseDfSizeKib(firstBoot)).toBeGreaterThan(97 * 1024 * 1024);
 
-  await runImp('stop', name);
+  await runImp('stop', name, '--human');
 
   const afterFirstBoot = await runInContainer(['e2fsck', '-fn', disk]);
 
   expect(afterFirstBoot.exitCode, afterFirstBoot.stdout).toBe(0);
 
-  await runImp('start', name);
+  await runImp('start', name, '--human');
   await holdImp(name);
-  await runImp('disk', 'resize', name, '110g');
+  await runImp('update', name, '--disk', '110g', '--human');
 
   const whileRunning = await runInImp(name, 'df', '-k', '/');
 
   expect(parseDfSizeKib(whileRunning)).toBeGreaterThan(107 * 1024 * 1024);
 
-  await runImp('hold', name, '0');
-  await runImp('sleep', name);
-  await runImp('disk', 'resize', name, '120g');
-  await runImp('wake', name);
+  await runImp('hold', name, '0', '--human');
+  await runImp('sleep', name, '--human');
+  await runImp('update', name, '--disk', '120g', '--human');
+  await runImp('wake', name, '--human');
   await holdImp(name);
 
   const afterWake = await runInImp(name, 'df', '-k', '/');
 
   expect(parseDfSizeKib(afterWake)).toBeGreaterThan(117 * 1024 * 1024);
 
-  await runImp('stop', name);
-  await runImp('disk', 'resize', name, '130g');
-  await runImp('start', name);
+  await runImp('stop', name, '--human');
+  await runImp('update', name, '--disk', '130g', '--human');
+  await runImp('start', name, '--human');
   await holdImp(name);
 
   const afterBoot = await runInImp(name, 'df', '-k', '/');
 
   expect(parseDfSizeKib(afterBoot)).toBeGreaterThan(127 * 1024 * 1024);
 
-  const shrink = await tryImp(['disk', 'resize', name, '64g']);
+  const shrink = await tryImp(['update', name, '--disk', '64g', '--human']);
 
   expect(shrink).toStrictEqual({
-    exitCode: 1,
+    exitCode: 2,
     stdout: '',
     stderr:
       'impz: BAD_REQUEST: a disk of 64.0 GiB is smaller than the disk now; a disk only grows (130 GiB)\n',
   });
 
-  await runImp('stop', name);
+  await runImp('stop', name, '--human');
 
   // The stop wrote the grown filesystem out and asked for a usage pass that
   // starts 10 s or more after it, then measures the disk. A count from a pass

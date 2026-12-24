@@ -225,6 +225,7 @@ test('#readCompletionTree lists the subcommands, flags, short names and negation
     subcommands: ['ls'],
     flags: [
       '--host',
+      '--human',
       '--version',
       '--help',
       '--verbose',
@@ -250,7 +251,7 @@ test('#completionCommand refuses a shell it has no script for', async () => {
 
   expect(result).toStrictEqual({
     stdout: '',
-    stderr: 'impz: shell must be one of bash, zsh, fish\n',
+    stderr: '{"error":{"kind":"usage","message":"shell must be one of bash, zsh, fish"}}\n',
     code: 2,
   });
 });
@@ -276,28 +277,28 @@ test('#readCompletionTree reaches the nested commands of the CLI', async () => {
   expect(
     tree.children.flatMap((node) => node.children.map((child) => child.path)),
   ).toIncludeAllMembers([
-    'impz image build',
-    'impz host use',
-    'impz host key',
-    'impz host trust',
-    'impz host untrust',
-    'impz host trusted',
+    'impz images build',
+    'impz hosts use',
+    'impz hosts read-key',
+    'impz hosts trust',
+    'impz hosts untrust',
+    'impz hosts list-trusted',
   ]);
 });
 
-test('#readCompletionTree gives impz host trust its --key flag', async () => {
+test('#readCompletionTree gives impz hosts trust its --key flag', async () => {
   const tree = await readCompletionTree(mainCommand);
 
-  const host = tree.children.find((node) => node.path === 'impz host');
-  const trust = host?.children.find((node) => node.path === 'impz host trust');
+  const hosts = tree.children.find((node) => node.path === 'impz hosts');
+  const trust = hosts?.children.find((node) => node.path === 'impz hosts trust');
 
-  expect(trust?.flags).toIncludeAllMembers(['--key', '--json']);
+  expect(trust?.flags).toIncludeAllMembers(['--key', '--help']);
 });
 
 test('#readCompletionTree gives the CLI the flags main handles itself', async () => {
   const tree = await readCompletionTree(mainCommand);
 
-  expect(tree.flags).toIncludeAllMembers(['--host', '--version', '--help']);
+  expect(tree.flags).toIncludeAllMembers(['--host', '--human', '--version', '--help']);
 });
 
 test.each(['bash', 'zsh', 'fish'] as const)(
@@ -319,10 +320,10 @@ test.each(['bash', 'zsh', 'fish'] as const)(
 );
 
 test.each([
-  ['impz ch', ['checkpoint', 'checkpoints']],
+  ['impz st', ['start', 'stop']],
   [
-    'impz --host work image ',
-    ['add', 'alias', 'build', 'builds', 'ls', 'pin', 'rm', 'unalias', 'unpin'],
+    'impz --host work images ',
+    ['add', 'alias', 'build', 'builds', 'list', 'pin', 'remove', 'unalias', 'unpin'],
   ],
   ['impz login https://x --no', ['--no-verify']],
 ])('#renderCompletion completes %p in bash to %p', async (line, words) => {
@@ -369,10 +370,10 @@ test.skipIf(Bun.which('zsh') === null)(
 );
 
 test.skipIf(Bun.which('fish') === null).each([
-  ['impz ch', ['checkpoint', 'checkpoints']],
+  ['impz st', ['start', 'stop']],
   [
-    'impz --host work image ',
-    ['add', 'alias', 'build', 'builds', 'ls', 'pin', 'rm', 'unalias', 'unpin'],
+    'impz --host work images ',
+    ['add', 'alias', 'build', 'builds', 'list', 'pin', 'remove', 'unalias', 'unpin'],
   ],
   ['impz login https://x --no', ['--no-verify']],
 ])('#renderCompletion completes %p in fish to %p', async (line, words) => {

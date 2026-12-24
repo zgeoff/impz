@@ -39,7 +39,15 @@ test('it runs a new imp jailed under a memory cap, sleeps and wakes it full unde
 
   const name = `${ctx.prefix}box`;
 
-  await runImp('new', name, '--image', resolveImageName('e2e-bare'), '--memory', '512');
+  await runImp(
+    'create',
+    name,
+    '--image',
+    resolveImageName('e2e-bare'),
+    '--memory',
+    '512',
+    '--human',
+  );
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
 
@@ -76,7 +84,7 @@ test('it runs a new imp jailed under a memory cap, sleeps and wakes it full unde
     ].join('\n'),
   );
 
-  await runImp('sleep', name);
+  await runImp('sleep', name, '--human');
   await assertState(name, 'sleeping');
 
   const asleepMax = await readImpCgroupText(name, 'memory.max');
@@ -89,7 +97,7 @@ test('it runs a new imp jailed under a memory cap, sleeps and wakes it full unde
   expect(asleepEvents).toMatch(/^oom_kill 0$/mu);
   expect(asleepMounts).toStrictEqual([]);
 
-  await runImp('wake', name);
+  await runImp('wake', name, '--human');
   await waitForExec(name);
   await checkMemoryProof(proof);
 

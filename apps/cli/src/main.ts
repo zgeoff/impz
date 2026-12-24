@@ -8,7 +8,7 @@ import { readProcessIO } from './cli/command-io';
 import type { CommandIO } from './cli/command-io';
 import { formatValidationError } from './cli/format-validation-error';
 import { mainCommand, subCommands } from './cli/main-command';
-import { formatError } from './cli/run-action';
+import { printFailure } from './cli/print-failure';
 import { toSignalExitCode } from './cli/to-signal-exit-code';
 import { CommandExitError, CommandLineError, UsageError } from './cli/usage-error';
 import { PromptCancelledError } from './prompts/read-token';
@@ -38,11 +38,11 @@ export async function main(args: readonly string[], io: CommandIO): Promise<CliO
 
     return { code: 0, mustExit: false };
   } catch (error) {
-    return printFailure(error, io);
+    return endFailedRun(error, io, isHumanLine(args));
   }
 }
 
-function printFailure(error: unknown, io: CommandIO): CliOutcome {
+function endFailedRun(error: unknown, io: CommandIO, isHuman: boolean): CliOutcome {
   if (error instanceof CommandExitError) {
     return { code: error.code, mustExit: error.mustExit };
   }
@@ -51,24 +51,13 @@ function printFailure(error: unknown, io: CommandIO): CliOutcome {
     return { code: toSignalExitCode('SIGINT') ?? 1, mustExit: false };
   }
 
-  const usage = formatUsageError(error);
+  const refused = formatRefusedLine(error);
+  const failure = refused === null ? error : new UsageError(refused);
 
-  if (usage !== null) {
-    io.printError(`impz: ${usage}`);
-
-    return { code: 2, mustExit: false };
-  }
-
-  io.printError(`impz: ${formatError(error)}`);
-
-  return { code: 1, mustExit: false };
+  return { code: printFailure(failure, io, isHuman), mustExit: false };
 }
 
-function formatUsageError(error: unknown): string | null {
-  if (error instanceof UsageError) {
-    return error.message;
-  }
-
+function formatRefusedLine(error: unknown): string | null {
   if (error instanceof CommandLineError) {
     return formatRefusal(error.refusal, error.command);
   }
@@ -89,6 +78,17 @@ function formatRefusal(error: AggregateError, command: string): string | null {
   }
 
   return formatValidationError(error, command);
+}
+
+// gunshi hands over no flags with a command line it refuses, so the words before `--` tell
+function isHumanLine(args: readonly string[]): boolean {
+  const terminator = args.indexOf('--');
+  const own = terminator === -1 ? args : args.slice(0, terminator);
+
+  // the last one counts, as it does on a command line gunshi accepts
+  const flag = own.findLast((word) => word === '--human' || word.startsWith('--human='));
+
+  return flag !== undefined && flag !== '--human=false';
 }
 
 if (import.meta.main) {

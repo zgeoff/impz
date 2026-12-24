@@ -93,14 +93,22 @@ test.skipIf(!probePebbleRunning())(
     expect(leaf.subjectAltName).toContain(`DNS:*.${PEBBLE_DOMAIN}`);
     expect(mode.stdout.trim()).toBe('600');
 
-    await runImp('new', name, '--image', resolveImageName('e2e-tiny'), '--memory', '512');
+    await runImp(
+      'create',
+      name,
+      '--image',
+      resolveImageName('e2e-tiny'),
+      '--memory',
+      '512',
+      '--human',
+    );
 
     registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
 
     await waitForExec(name);
     await holdImp(name);
 
-    const urls = await runImp('url', name);
+    const urls = await runImp('url', name, '--human');
 
     const served = await waitFor(`https://${host}/`, async () => {
       const response = await readInContainer(`https://${host}/`);
@@ -115,15 +123,15 @@ test.skipIf(!probePebbleRunning())(
     expect(urls.split('\n')[0]).toBe(`https://${host}`);
     expect(served.body).toBe('e2e-tiny-ok');
 
-    await runImp('hold', name, '0');
-    await runImp('sleep', name);
+    await runImp('hold', name, '0', '--human');
+    await runImp('sleep', name, '--human');
     await waitFor(`${name} to sleep`, () => assertState(name, 'sleeping'));
 
     const wokenHttps = await readInContainer(`https://${host}/`);
 
     const httpsWakeMs = readWakeMs(wokenHttps.headers);
 
-    await runImp('sleep', name);
+    await runImp('sleep', name, '--human');
     await waitFor(`${name} to sleep again`, () => assertState(name, 'sleeping'));
 
     const wokenHttp = await readInContainer(`http://${name}.imp.localhost:7080/`);
@@ -184,7 +192,15 @@ test.skipIf(!probePebbleRunning())(
       { timeoutMs: 120_000, intervalMs: 1000 },
     );
 
-    await runImp('new', name, '--image', resolveImageName('e2e-tiny'), '--memory', '512');
+    await runImp(
+      'create',
+      name,
+      '--image',
+      resolveImageName('e2e-tiny'),
+      '--memory',
+      '512',
+      '--human',
+    );
 
     registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
 
@@ -198,7 +214,7 @@ test.skipIf(!probePebbleRunning())(
 
     const exposeStarted = new Date();
 
-    const exposedJson = await runImp('expose', name, '--auth', 'token', '--json');
+    const exposedJson = await runImp('expose', name, '--auth', 'token');
 
     const exposed = z
       .object({ url: z.string(), auth: z.string(), credential: z.string() })
@@ -214,7 +230,7 @@ test.skipIf(!probePebbleRunning())(
       }
     });
 
-    await runImp('sleep', name);
+    await runImp('sleep', name, '--human');
     await waitFor(`${name} to sleep`, () => assertState(name, 'sleeping'));
 
     const refused = await readInContainer(publicUrl);
@@ -227,14 +243,14 @@ test.skipIf(!probePebbleRunning())(
       authorization: `Bearer ${exposed.credential}`,
     });
 
-    const ls = await runImp('ls');
+    const ls = await runImp('list', '--human');
 
     expect(served).toMatchObject({ status: 200, body: 'e2e-tiny-ok' });
     expect(ls).toContain('public (token)');
 
     const unexposeStarted = new Date();
 
-    await runImp('unexpose', name);
+    await runImp('unexpose', name, '--human');
 
     const after = await readInContainer(publicUrl, {
       authorization: `Bearer ${exposed.credential}`,

@@ -242,7 +242,7 @@ test('it warns at start that no image has the default image name', async () => {
   const ctx = await setupTest();
 
   expect(ctx.logs).toContain(
-    'WARNING impd.image no image named base (IMP_DEFAULT_IMAGE); impz new uses ubuntu until `impz image add <ref> --name base` adds it',
+    'WARNING impd.image no image named base (IMP_DEFAULT_IMAGE); impz create uses ubuntu until `impz images add <ref> --name base` adds it',
   );
 });
 

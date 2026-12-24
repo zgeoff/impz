@@ -28,12 +28,20 @@ test('it wakes a sleeping imp on ssh but not on a refused login', async () => {
 
   const name = `${ctx.prefix}wake`;
 
-  await runImp('new', name, '--image', resolveImageName('e2e-tiny'), '--memory', '256');
+  await runImp(
+    'create',
+    name,
+    '--image',
+    resolveImageName('e2e-tiny'),
+    '--memory',
+    '256',
+    '--human',
+  );
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
 
   await waitForExec(name);
-  await runImp('sleep', name);
+  await runImp('sleep', name, '--human');
 
   const unknownUser = await runSsh(ctx.ssh, 'nobody', ['true']);
   const unknownKey = await runSsh(ctx.ssh, name, ['true'], { host: SSH_HOST_OTHER_KEY });

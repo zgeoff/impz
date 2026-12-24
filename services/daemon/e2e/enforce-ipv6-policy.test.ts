@@ -48,7 +48,7 @@ test('it holds box and none imps to their policies over IPv6, while an open imp 
 
   ctx.stack.defer(() => runDevScript('reboot'));
 
-  await runImp('new', open, '--image', image, '--memory', '256');
+  await runImp('create', open, '--image', image, '--memory', '256', '--human');
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, open));
 
@@ -56,7 +56,7 @@ test('it holds box and none imps to their policies over IPv6, while an open imp 
   await holdImp(open);
 
   await runImp(
-    'new',
+    'create',
     box,
     '--image',
     image,
@@ -66,13 +66,14 @@ test('it holds box and none imps to their policies over IPv6, while an open imp 
     'box',
     '--allow',
     server,
+    '--human',
   );
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, box));
 
   await waitForExec(box);
   await holdImp(box);
-  await runImp('new', none, '--image', image, '--memory', '256', '--policy', 'none');
+  await runImp('create', none, '--image', image, '--memory', '256', '--policy', 'none', '--human');
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, none));
 

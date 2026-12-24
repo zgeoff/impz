@@ -553,13 +553,13 @@ export function createSetMoveStart(deps: Readonly<SetMoveStartDeps>): SetMoveSta
 
       if (host === null) {
         throw new ImpdError('PRECONDITION_FAILED', {
-          message: `${request.to} is not a trusted host here: run impz host trust with its key`,
+          message: `${request.to} is not a trusted host here: run impz hosts trust with its key`,
         });
       }
 
       if (host.url === null) {
         throw new ImpdError('PRECONDITION_FAILED', {
-          message: `${request.to} has no URL on record: run impz host untrust, then impz host trust with --url`,
+          message: `${request.to} has no URL on record: run impz hosts untrust, then impz hosts trust with --url`,
         });
       }
 

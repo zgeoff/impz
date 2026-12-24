@@ -150,13 +150,21 @@ blank_env_key() { sed 's/^TAILSCALE_AUTHKEY=.*/TAILSCALE_AUTHKEY=/'; }
 
 # The CLI in the imp-host container: impz, or imp in an image from before the
 # CLI's rename that --image or an IMP_HOST_IMAGE pin chose. Asked on each call,
-# since the container may restart onto another image in between.
+# since the container may restart onto another image in between. Takes the
+# command names of 9.0.0, and gives an older CLI, which has `ls`, its own.
 host_cli() {
-  if podman exec imp-host impz --version > /dev/null 2>&1; then
-    podman exec imp-host impz "$@"
-  else
-    podman exec imp-host imp "$@"
+  local cli=impz
+  podman exec imp-host impz --version > /dev/null 2>&1 || cli=imp
+  if podman exec imp-host "$cli" ls --help > /dev/null 2>&1; then
+    case "$1 ${2:-}" in
+      "info --human") set -- info ;;
+      "info ") set -- info --json ;;
+      "images list") set -- image ls --json ;;
+      "create "*) set -- new "${@:2}" ;;
+      "remove "*) set -- rm "${@:2}" ;;
+    esac
   fi
+  podman exec imp-host "$cli" "$@"
 }
 
 # public_container_ports [ENV_FILE]: the container port of each -p or
@@ -206,7 +214,7 @@ health() {
   phase health
   local name=bootstrap-check
   wait_for "impd to answer" 120 host_cli info
-  host_cli info
+  host_cli info --human
 
   # Nothing may be published past loopback except the ports of
   # IMP_PUBLIC_PORTS; the tailnet reaches impd through the container's own
@@ -226,12 +234,12 @@ health() {
 
   # On a new host impd adds ubuntu:24.04 as `ubuntu` after it starts.
   wait_for "the ubuntu image" 600 has_ubuntu_image
-  trap 'host_cli rm '"$name"' >/dev/null 2>&1 || true' EXIT
-  host_cli rm "$name" > /dev/null 2>&1 || true
+  trap 'host_cli remove '"$name"' >/dev/null 2>&1 || true' EXIT
+  host_cli remove "$name" > /dev/null 2>&1 || true
   # uname needs little memory; the default would take 2 GiB of a small host
-  host_cli new "$name" --image ubuntu --memory 512m
+  host_cli create "$name" --image ubuntu --memory 512m > /dev/null
   host_cli exec "$name" -- uname -a
-  host_cli rm "$name"
+  host_cli remove "$name" > /dev/null
   trap - EXIT
   log "health: impd answered; created, ran and destroyed an imp"
 }
@@ -241,7 +249,7 @@ health() {
 # on /var/lib/imp.
 check_storage_live() {
   local backend
-  backend=$(host_cli info --json | jq -r '.storage.backend // empty')
+  backend=$(host_cli info | jq -r '.storage.backend // empty')
   [ "$backend" = "$storage" ] || die "impd reports storage backend '${backend:-none}', not $storage"
   if [ "$storage" = zfs ]; then
     [ "$(zpool list -H -o health "$zfs_pool")" = ONLINE ] || die "pool $zfs_pool is not ONLINE"
@@ -279,7 +287,7 @@ tailscale_backend() {
 
 tailscale_running() { [ "$(tailscale_backend)" = Running ]; }
 
-has_ubuntu_image() { host_cli image ls 2> /dev/null | grep -q '^ubuntu '; }
+has_ubuntu_image() { host_cli images list 2> /dev/null | jq -e 'any(.[]; .name == "ubuntu")' > /dev/null; }
 
 # wait_for WHAT SECONDS CMD...: retry CMD once a second until it succeeds.
 wait_for() {

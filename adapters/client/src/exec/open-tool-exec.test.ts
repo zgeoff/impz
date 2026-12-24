@@ -156,10 +156,40 @@ test('it rejects with impd’s code and message when impd refuses the exec', asy
     onStderr: () => {},
   });
 
-  await expect(opening).rejects.toThrowWithMessage(
-    Error,
-    "AGENT_OUTDATED: the imp's agent has no imp cp yet; stop and start the imp to update it",
-  );
+  await expect(opening).rejects.toMatchObject({
+    name: 'ExecError',
+    code: 'AGENT_OUTDATED',
+    message:
+      "AGENT_OUTDATED: the imp's agent has no imp cp yet; stop and start the imp to update it",
+  });
+});
+
+test('it rejects and names the detach when impd detaches the tool’s exec', async () => {
+  const peer = buildStubExecPeer((link, message) => {
+    if (message.type === 'start') {
+      link.send({ type: 'started', pid: 9 });
+      link.send({ type: 'detached', reason: 'taken_over' });
+    }
+  });
+
+  const exec = await openToolExec({
+    baseUrl: 'http://impd.test',
+    token: 'root-token',
+    name: 'box',
+    tool: 'tar',
+    args: ['create', 'x'],
+    onStdout: () => Promise.resolve(),
+    onStderr: () => {},
+    connect: peer.connect,
+  });
+
+  onTestFinished(exec.close);
+
+  await expect(exec.waitExit()).rejects.toMatchObject({
+    name: 'ExecError',
+    code: 'DETACHED',
+    message: 'impd detached a tool exec',
+  });
 });
 
 test('it holds stdin at the window when impd withholds its acks', async () => {
@@ -306,10 +336,11 @@ test('it rejects and closes the socket when impd faults with a message the proto
     connect: peer.connect,
   });
 
-  await expect(opening).rejects.toThrowWithMessage(
-    Error,
-    'impd sent a message the client does not know',
-  );
+  await expect(opening).rejects.toMatchObject({
+    name: 'ExecError',
+    code: 'BAD_MESSAGE',
+    message: 'impd sent a message the client does not know',
+  });
 
   await expect(peer.closed).toResolve();
 });
@@ -330,10 +361,11 @@ test('it rejects and names impd when impd faults by closing the connection unans
     connect: peer.connect,
   });
 
-  await expect(opening).rejects.toThrowWithMessage(
-    Error,
-    'the connection to impd at http://impd.test closed',
-  );
+  await expect(opening).rejects.toMatchObject({
+    name: 'ExecError',
+    code: 'CONNECTION_CLOSED',
+    message: 'the connection to impd at http://impd.test closed',
+  });
 });
 
 test('it rejects with impd’s message when the imp’s agent drops the exec after the start', async () => {
@@ -370,10 +402,11 @@ test('it rejects with impd’s message when the imp’s agent drops the exec aft
 
   exec.endStdin();
 
-  await expect(exec.waitExit()).rejects.toThrowWithMessage(
-    Error,
-    'error: the agent connection closed before the process exited',
-  );
+  await expect(exec.waitExit()).rejects.toMatchObject({
+    name: 'ExecError',
+    code: 'EXEC_FAILED',
+    message: 'error: the agent connection closed before the process exited',
+  });
 });
 
 test('it rejects and closes the socket when the caller fails to take the output of a tool still running', async () => {

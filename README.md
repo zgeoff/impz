@@ -31,11 +31,14 @@ Run `deploy/bootstrap.sh` from a release on a Linux host with `/dev/kvm`, or use
 curl -fsSL https://raw.githubusercontent.com/zgeoff/impz/main/install.sh | sh
 impz login https://imp.example.ts.net
 
-impz new box
+impz create box
 impz console box
-impz checkpoint box clean
-impz restore box clean
+impz checkpoints create box clean
+impz checkpoints restore box clean
 ```
+
+Most commands print JSON, so a script or an agent can read them. Add `--human` for tables and
+sentences.
 
 Read the [install guide](./docs/guides/install.md) for the host, Tailscale and the token.
 

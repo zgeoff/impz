@@ -37,8 +37,9 @@ COPY imp-host.service /usr/local/share/imp/deploy/imp-host.service
 COPY --chmod=755 <<'SH' /usr/local/bin/impz
 #!/bin/sh
 case "$*" in
-  "ls --json") echo '[]' ;;
-  "db copy --json") echo '{"path": "/var/lib/imp/db-copies/imp-stub.sqlite", "integrity": "ok"}' ;;
+  "ls --help") exit 2 ;;
+  "list") echo '[]' ;;
+  "system copy-database") echo '{"path": "/var/lib/imp/db-copies/imp-stub.sqlite", "integrity": "ok"}' ;;
 esac
 SH
 COPY <<'PL' /usr/local/lib/imp/serve-health.pl

@@ -35,7 +35,15 @@ test('it runs an added service through logs, a restart, a sleep, a reboot and a 
 
   const name = `${ctx.prefix}life`;
 
-  await runImp('new', name, '--image', resolveImageName('e2e-bare'), '--memory', '256');
+  await runImp(
+    'create',
+    name,
+    '--image',
+    resolveImageName('e2e-bare'),
+    '--memory',
+    '256',
+    '--human',
+  );
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
 
@@ -43,12 +51,13 @@ test('it runs an added service through logs, a restart, a sleep, a reboot and a 
   await runShellInImp(name, 'mkdir -p /srv/www && echo hello from a service > /srv/www/index.html');
 
   await runImp(
-    'service',
+    'services',
     'add',
     name,
     'web',
     '--env',
     'GREETING=hi',
+    '--human',
     '--',
     'busybox',
     'httpd',
@@ -83,8 +92,8 @@ test('it runs an added service through logs, a restart, a sleep, a reboot and a 
     },
   ]);
 
-  const logs = await runImp('logs', name, 'web');
-  const follow = await startImp(['logs', name, 'web', '-f', '-n', '0']);
+  const logs = await runImp('services', 'logs', name, 'web', '--human');
+  const follow = await startImp(['services', 'logs', name, 'web', '-f', '-n', '0', '--human']);
 
   const followed = readText(follow.stdout);
 
@@ -108,19 +117,19 @@ test('it runs an added service through logs, a restart, a sleep, a reboot and a 
     }
   });
 
-  const all = await runImp('logs', name);
+  const all = await runImp('services', 'logs', name, '--human');
 
   expect(logs).toContain(': GET /');
   expect(all).toMatch(/^web \| /mu);
 
-  await runImp('service', 'restart', name, 'web');
+  await runImp('services', 'restart', name, 'web', '--human');
 
   const restartedPid = await waitForServicePid(name, 'web', firstPid);
   const restarted = await readThroughProxy(name);
 
   expect(restarted).toBe('hello from a service');
 
-  await runImp('sleep', name);
+  await runImp('sleep', name, '--human');
 
   const asleep = await listServices(name);
   const asleepState = await readState(name);
@@ -154,21 +163,21 @@ test('it runs an added service through logs, a restart, a sleep, a reboot and a 
 
   expect(followed.read().split(`: GET ${afterWake}`)).toHaveLength(2);
 
-  await runImp('stop', name);
-  await runImp('start', name);
+  await runImp('stop', name, '--human');
+  await runImp('start', name, '--human');
   await waitForServicePid(name, 'web', null);
 
   const rebooted = await waitFor('the service after a reboot', () => readThroughProxy(name));
 
   expect(rebooted).toBe('hello from a service');
 
-  await runImp('service', 'rm', name, 'web');
+  await runImp('services', 'remove', name, 'web', '--human');
 
   const removed = await listServices(name);
   const files = await runInImp(name, 'ls', '/etc/imp/services.d');
   const response = await sendProxyRequest(name);
-  const kept = await runImp('logs', name, 'web');
-  const again = await tryImp(['service', 'rm', name, 'web']);
+  const kept = await runImp('services', 'logs', name, 'web', '--human');
+  const again = await tryImp(['services', 'remove', name, 'web', '--human']);
 
   expect(removed).toStrictEqual([]);
   expect(files).toBe('');

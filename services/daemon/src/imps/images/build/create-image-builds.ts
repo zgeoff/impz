@@ -247,7 +247,7 @@ export function createImageBuilds(deps: ImageBuildsDeps, writer: ImageWriter): I
     // filesystem, as in the dev container.
     if (!existsSync(contextDir)) {
       throw new ImpdError('BAD_REQUEST', {
-        message: `build context ${contextDir} does not exist on the impd host; build the image there and use \`impz image add\``,
+        message: `build context ${contextDir} does not exist on the impd host; build the image there and use \`impz images add\``,
       });
     }
 

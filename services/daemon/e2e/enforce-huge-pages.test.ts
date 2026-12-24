@@ -48,7 +48,15 @@ test.skipIf(!checkHostHasHugePagePool())(
 
     const name = `${ctx.prefix}wake`;
 
-    await runImp('new', name, '--image', resolveImageName('e2e-tiny'), '--memory', '256m');
+    await runImp(
+      'create',
+      name,
+      '--image',
+      resolveImageName('e2e-tiny'),
+      '--memory',
+      '256m',
+      '--human',
+    );
 
     registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
 
@@ -63,7 +71,7 @@ test.skipIf(!checkHostHasHugePagePool())(
       'dd if=/dev/urandom of=/dev/shm/sentinel bs=1M count=8 2>/dev/null && sha256sum /dev/shm/sentinel',
     );
 
-    await runImp('sleep', name);
+    await runImp('sleep', name, '--human');
 
     const wokenSum = await runShellInImp(name, 'sha256sum /dev/shm/sentinel');
     const wokenMib = await readVmHugetlbMib(name);
@@ -91,20 +99,20 @@ test.skipIf(!checkHostHasHugePagePool())(
     registerRemoval(ctx.stack, config.keep, () => removeShapeTemplates(258));
 
     await removeShapeTemplates(258);
-    await runImp('new', first, '--image', image, '--memory', '258', '--cpus', '1');
+    await runImp('create', first, '--image', image, '--memory', '258', '--cpus', '1', '--human');
 
     registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, first));
 
     await waitForExec(first);
-    await runImp('rm', first);
-    await runImp('new', spare, '--image', image, '--memory', '258', '--cpus', '1');
+    await runImp('remove', first, '--human');
+    await runImp('create', spare, '--image', image, '--memory', '258', '--cpus', '1', '--human');
 
     registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, spare));
 
     await waitForExec(spare);
-    await runImp('rm', spare);
+    await runImp('remove', spare, '--human');
     await waitForShapeTemplate(258);
-    await runImp('new', restored, '--image', image, '--memory', '258', '--cpus', '1');
+    await runImp('create', restored, '--image', image, '--memory', '258', '--cpus', '1', '--human');
 
     registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, restored));
 
@@ -129,12 +137,20 @@ test.skipIf(!checkHostHasHugePagePool())(
 
     const name = `${ctx.prefix}crash`;
 
-    await runImp('new', name, '--image', resolveImageName('e2e-tiny'), '--memory', '256m');
+    await runImp(
+      'create',
+      name,
+      '--image',
+      resolveImageName('e2e-tiny'),
+      '--memory',
+      '256m',
+      '--human',
+    );
 
     registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
 
     await waitForExec(name);
-    await runImp('sleep', name);
+    await runImp('sleep', name, '--human');
     await runInImp(name, 'true');
 
     const imp = await requireImp(name);
@@ -183,7 +199,7 @@ test.skipIf(!checkHostHasHugePagePool())(
     const freeBefore = readFreeHugePages();
 
     await runImp(
-      'new',
+      'create',
       name,
       '--image',
       resolveImageName('e2e-tiny'),
@@ -191,6 +207,7 @@ test.skipIf(!checkHostHasHugePagePool())(
       '256',
       '--max-memory',
       '768',
+      '--human',
     );
 
     registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
@@ -217,7 +234,7 @@ test.skipIf(!checkHostHasHugePagePool())(
 
     const freeGrown = readFreeHugePages();
 
-    await runImp('sleep', name);
+    await runImp('sleep', name, '--human');
 
     await waitFor(`${name}'s pool pages to come back once it sleeps`, () => {
       expect(readFreeHugePages()).toBeGreaterThanOrEqual(freeBefore);
@@ -250,7 +267,7 @@ test.skipIf(!checkHostHasHugePagePool())(
 
     const freeShrunk = readFreeHugePages();
 
-    await runImp('sleep', name);
+    await runImp('sleep', name, '--human');
 
     const sleptAgainSum = await runShellInImp(name, 'sha256sum /mnt/fill/keep');
 
@@ -293,11 +310,31 @@ test.skipIf(!checkHostHasHugePagePool())(
 
     const started = new Date();
 
-    await runImp('new', giver, '--image', image, '--memory', '256', '--max-memory', '768');
+    await runImp(
+      'create',
+      giver,
+      '--image',
+      image,
+      '--memory',
+      '256',
+      '--max-memory',
+      '768',
+      '--human',
+    );
 
     registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, giver));
 
-    await runImp('new', taker, '--image', image, '--memory', '256', '--max-memory', '1024');
+    await runImp(
+      'create',
+      taker,
+      '--image',
+      image,
+      '--memory',
+      '256',
+      '--max-memory',
+      '1024',
+      '--human',
+    );
 
     registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, taker));
 
@@ -377,7 +414,7 @@ test.skipIf(!checkHostHasHugePagePool())(
 
     for (const name of names) {
       await runImp(
-        'new',
+        'create',
         name,
         '--image',
         resolveImageName('e2e-tiny'),
@@ -385,6 +422,7 @@ test.skipIf(!checkHostHasHugePagePool())(
         '256',
         '--max-memory',
         '768',
+        '--human',
       );
 
       registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
@@ -409,11 +447,11 @@ test.skipIf(!checkHostHasHugePagePool())(
     const spentCaps = await Promise.all(imps.map((imp) => readPoolCap(imp)));
 
     for (const name of names) {
-      await runImp('sleep', name);
+      await runImp('sleep', name, '--human');
     }
 
     for (const name of names) {
-      await runImp('wake', name);
+      await runImp('wake', name, '--human');
     }
 
     const wokenCaps = await Promise.all(imps.map((imp) => readPoolCap(imp)));
@@ -434,7 +472,7 @@ test.skipIf(!checkHostHasHugePagePool())(
     ]);
 
     for (const name of names) {
-      await runImp('sleep', name);
+      await runImp('sleep', name, '--human');
     }
 
     const keptSums = await Promise.all(
@@ -475,7 +513,7 @@ test.skipIf(!checkHostHasHugePagePool())(
     const name = `${ctx.prefix}filled`;
 
     await runImp(
-      'new',
+      'create',
       name,
       '--image',
       resolveImageName('e2e-tiny'),
@@ -483,6 +521,7 @@ test.skipIf(!checkHostHasHugePagePool())(
       '256',
       '--max-memory',
       '768',
+      '--human',
     );
 
     registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));

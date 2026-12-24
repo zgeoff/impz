@@ -92,7 +92,9 @@ export async function readLocalWarmMismatches(
     .map((member) => member.network);
 
   if (networks.length > 0) {
-    mismatches.push(`it is on private networks (${networks.join(', ')}); impz net leave first`);
+    mismatches.push(
+      `it is on private networks (${networks.join(', ')}); impz networks leave first`,
+    );
   }
 
   return mismatches;

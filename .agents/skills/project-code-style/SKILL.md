@@ -37,7 +37,6 @@ meaning in the table.
 | `grow`                  | enlarges a disk, a filesystem or a guest's memory                                  | [`growDiskFile`](../../../services/daemon/src/imps/imps/grow-disk-file.ts), [`growFilesystem`](../../../services/daemon/src/imps/imps/grow-disk-file.ts)                    |
 | `shrink`                | gives a guest's memory back to the host; a disk never shrinks                      | [`shrinkGuest`](../../../services/daemon/src/vm/memory/shrink-guest.ts)                                                                                                     |
 | `watch`                 | reads impd's event stream, calls back on each event, and reconnects after a drop   | [`watchEvents`](../../../adapters/client/src/events/watch-events.ts)                                                                                                        |
-| `dispatch`              | picks a CLI subcommand's handler from the first operand and runs it                | [`dispatchVerb`](../../../apps/cli/src/cli/dispatch-verb.ts)                                                                                                                |
 | `wire`                  | builds a service from its real dependencies and passes them to its `create…`       | [`wireHttpsService`](../../../services/daemon/src/network/https/wire-https-service.ts), [`createHttpsService`](../../../services/daemon/src/network/https/https-service.ts) |
 
 - Give a `watch` function an `AbortSignal` that ends it.

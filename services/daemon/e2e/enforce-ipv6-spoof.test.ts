@@ -51,13 +51,13 @@ test('it drops an imp’s IPv6 packets from outside its prefix or from another i
 
   ctx.stack.defer(() => runDevScript('reboot'));
 
-  await runImp('new', spoofer, '--image', image, '--memory', '256');
+  await runImp('create', spoofer, '--image', image, '--memory', '256', '--human');
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, spoofer));
 
   await waitForExec(spoofer);
   await holdImp(spoofer);
-  await runImp('new', victim, '--image', image, '--memory', '256');
+  await runImp('create', victim, '--image', image, '--memory', '256', '--human');
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, victim));
 

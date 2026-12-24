@@ -1,4 +1,4 @@
-import { formatTable } from '../output/format-output';
+import { formatTable } from '../output/format-table';
 import type { LatencySummary } from './bench-report-schema';
 import type { BenchHostState, BenchReport } from './build-bench-report';
 

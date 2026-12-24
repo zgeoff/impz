@@ -50,7 +50,15 @@ test('it stops the command a grant runs when the grant is revoked, then answers 
   const box = `${ctx.prefix}stop-box`;
   const clientName = `${ctx.prefix}stop-conn`;
 
-  await runImp('new', box, '--image', resolveImageName('e2e-tiny'), '--memory', '256');
+  await runImp(
+    'create',
+    box,
+    '--image',
+    resolveImageName('e2e-tiny'),
+    '--memory',
+    '256',
+    '--human',
+  );
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, box));
 
@@ -107,7 +115,7 @@ test('it stops the command a grant runs when the grant is revoked, then answers 
 
   const started = Date.now();
 
-  await runImp('oauth', 'grant', 'rm', grant.id);
+  await runImp('auth', 'grant', 'remove', grant.id, '--human');
 
   const settled = await toSettledResult(call);
 

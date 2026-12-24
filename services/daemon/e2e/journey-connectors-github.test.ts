@@ -46,7 +46,7 @@ test('it tunnels hosts without a grant, and lets nothing inside be reached', asy
 
   ctx.stack.defer(() => removeBrokerUpstreams());
 
-  await runImp('new', name, '--image', resolveImageName('base'), '--memory', '1g');
+  await runImp('create', name, '--image', resolveImageName('base'), '--memory', '1g', '--human');
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
 
@@ -57,8 +57,17 @@ test('it tunnels hosts without a grant, and lets nothing inside be reached', asy
 
   registerRemoval(ctx.stack, config.keep, () => removeSecretIfPresent(ctx.client, secret));
 
-  await runImp('grant', name, secret);
-  await runImp('new', neighbour, '--image', resolveImageName('base'), '--memory', '512m');
+  await runImp('grants', 'add', name, secret, '--human');
+
+  await runImp(
+    'create',
+    neighbour,
+    '--image',
+    resolveImageName('base'),
+    '--memory',
+    '512m',
+    '--human',
+  );
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, neighbour));
 
@@ -107,7 +116,7 @@ test('it leaves no secret in the memory of a slept guest, which still gets the b
 
   ctx.stack.defer(() => removeBrokerUpstreams());
 
-  await runImp('new', name, '--image', resolveImageName('base'), '--memory', '1g');
+  await runImp('create', name, '--image', resolveImageName('base'), '--memory', '1g', '--human');
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
 
@@ -118,11 +127,11 @@ test('it leaves no secret in the memory of a slept guest, which still gets the b
 
   registerRemoval(ctx.stack, config.keep, () => removeSecretIfPresent(ctx.client, secret));
 
-  await runImp('grant', name, secret);
+  await runImp('grants', 'add', name, secret, '--human');
 
   const before = await runShellInImp(name, 'curl -sS --fail https://api.github.com/user');
 
-  await runImp('sleep', name);
+  await runImp('sleep', name, '--human');
 
   const memoryPath = await readSleepMemoryPath(name);
   const found = await runInContainer(['grep', '-c', '-a', token, memoryPath]);

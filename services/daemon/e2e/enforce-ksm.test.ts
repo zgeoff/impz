@@ -44,13 +44,13 @@ test.skipIf(!checkHostRunsKsm())(
     const secondName = `${ctx.prefix}b`;
     const cpuBefore = readKsmdCpuMs();
 
-    await runImp('new', firstName, '--image', image, '--memory', '512m');
+    await runImp('create', firstName, '--image', image, '--memory', '512m', '--human');
 
     registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, firstName));
 
     await waitForExec(firstName);
     await holdImp(firstName);
-    await runImp('new', secondName, '--image', image, '--memory', '512m');
+    await runImp('create', secondName, '--image', image, '--memory', '512m', '--human');
 
     registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, secondName));
 
@@ -104,8 +104,8 @@ test.skipIf(!checkHostRunsKsm())(
 
     expect(info.ksm?.headroomMib).toBeGreaterThan(0);
 
-    await runImp('hold', firstName, '0');
-    await runImp('hold', secondName, '0');
+    await runImp('hold', firstName, '0', '--human');
+    await runImp('hold', secondName, '0', '--human');
 
     // The fill goes first, so the merged pages split. /dev/shm grows past half
     // the guest's RAM, and busybox head takes no 'M'.
@@ -162,7 +162,7 @@ test.skipIf(!checkHostRunsKsm())(
     const name = `${ctx.prefix}grow`;
 
     await runImp(
-      'new',
+      'create',
       name,
       '--image',
       resolveImageName('e2e-tiny'),
@@ -170,6 +170,7 @@ test.skipIf(!checkHostRunsKsm())(
       '192m',
       '--max-memory',
       '448m',
+      '--human',
     );
 
     registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));

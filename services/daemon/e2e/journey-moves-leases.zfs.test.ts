@@ -27,7 +27,7 @@ test('it ends the leases and the hold of a stop move, and brings none of them to
   const leased = `${ctx.prefix}leased`;
 
   await runImp(
-    'new',
+    'create',
     leased,
     '--image',
     resolveImageName('e2e-tiny'),
@@ -35,6 +35,7 @@ test('it ends the leases and the hold of a stop move, and brings none of them to
     '256',
     '--disk',
     '4g',
+    '--human',
   );
 
   registerMoveRemoval(ctx.stack, config.keep, { source: ctx.client, target: ctx.clientB }, leased);
@@ -47,9 +48,17 @@ test('it ends the leases and the hold of a stop move, and brings none of them to
     ttlSeconds: 600,
   });
 
-  await runImp('hold', leased, '30m');
+  await runImp('hold', leased, '30m', '--human');
 
-  const out = await runImpWith({ env: ctx.hosts.cliEnv }, 'move', leased, HOST_B, '--stop');
+  const out = await runImpWith(
+    { env: ctx.hosts.cliEnv },
+    'move',
+    leased,
+    HOST_B,
+    '--stop',
+    '--human',
+  );
+
   const leases = await listLeasesOn(ctx.hosts.hostB, leased);
   const row = await requireImp(leased, ctx.hosts.hostB);
 

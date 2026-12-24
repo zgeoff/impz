@@ -40,7 +40,7 @@ run_impz() {
 }
 
 read_image_field() {
-  run_impz image ls --json | jq -r --arg name "$1" --arg field "$2" \
+  run_impz images list | jq -r --arg name "$1" --arg field "$2" \
     '.[] | select(.name == $name) | .[$field]'
 }
 
@@ -68,7 +68,7 @@ TOKEN=$(IMP_DEV_CONTAINER_CLI=docker "$DEV" token)
 wait_for_image imp-builder
 wait_for_image ubuntu
 builder_before="$(read_image_field imp-builder id) $(read_image_field imp-builder digest)"
-run_impz new "$KEEP" --image ubuntu > /dev/null
+run_impz create "$KEEP" --image ubuntu > /dev/null
 run_impz exec "$KEEP" -- sh -c "echo $MARKER_TEXT > $MARKER"
 echo "    $KEEP holds $MARKER; imp-builder is $builder_before"
 docker logs "$CONTAINER" > "$LOG_DIR/impd-docker.log" 2>&1 || true
@@ -110,7 +110,7 @@ podman exec "$CONTAINER" sh -c 'd=$(mktemp -d -p /var/lib/imp/images) &&
   mknod "$d/loop" b 7 0 && test -b "$d/loop" && rm -rf "$d"' ||
   fail "$CONTAINER cannot make device nodes under /var/lib/imp/images"
 pass "$CONTAINER makes character and block device nodes under /var/lib/imp/images"
-run_impz ls --json | jq -e --arg name "$KEEP" 'any(.[]; .name == $name)' > /dev/null ||
+run_impz list | jq -e --arg name "$KEEP" 'any(.[]; .name == $name)' > /dev/null ||
   fail "impd no longer lists $KEEP"
 pass "impd lists $KEEP, which it made under Docker"
 marker=$(run_impz exec "$KEEP" -- cat "$MARKER")
@@ -120,7 +120,7 @@ builder_after="$(read_image_field imp-builder id) $(read_image_field imp-builder
 [ "$builder_after" = "$builder_before" ] ||
   fail "imp-builder is $builder_after, not $builder_before: impd fetched it again"
 pass "imp-builder is the image impd fetched under Docker: $builder_after"
-run_impz rm "$KEEP" > /dev/null
+run_impz remove "$KEEP" > /dev/null
 "$DEV" down
 
 # A fresh data dir, so impd fetches its builder image on a host that never ran Docker for it.

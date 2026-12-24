@@ -257,7 +257,7 @@ async function removeLeftovers(
 
     for (const image of images) {
       if (image.startsWith(PREFIX)) {
-        await runImpWith({ target }, 'image', 'rm', image);
+        await runImpWith({ target }, 'images', 'remove', image, '--human');
       }
     }
   } catch (error) {

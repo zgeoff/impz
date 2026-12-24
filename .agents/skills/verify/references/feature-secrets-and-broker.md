@@ -6,11 +6,12 @@ VM.
 
 ## Sub-features
 
-- store: `impz secret add <name> --kind static --hosts <host>` reads the value from stdin, and
-  `impz secret ls` lists the secret with its hosts. `--upstream <origin>` sends a made-up host's
+- store: `impz secrets add <name> --kind static --hosts <host>` reads the value from stdin, and
+  `impz secrets list` lists the secret with its hosts. `--upstream <origin>` sends a made-up host's
   requests to that origin.
-- grant: `impz grant <imp> <secret>` lets the imp use it, and `impz grants <imp>` lists its grants.
-- scope: `impz grant <imp> <secret> --repos <owner>/<name>,<owner>/<name>` limits a GitHub App
+- grant: `impz grants add <imp> <secret>` lets the imp use it, and `impz grants list <imp>` lists
+  its grants.
+- scope: `impz grants add <imp> <secret> --repos <owner>/<name>,<owner>/<name>` limits a GitHub App
   secret's tokens to those repos of one owner, and `--repos <owner>:all` allows every repo the App's
   installation on that owner covers. impd refuses a GitHub App secret's grant without `--repos`, and
   a `--repos` on a secret of another kind. The CLI refuses a bare name, and repos of two owners,
@@ -34,22 +35,23 @@ VM.
 
 ```wringer
 bun verify terminal start shell
-bun verify terminal type --text 'printf wv-value | impz secret add wv-key --kind static --hosts api.wv.test'
+bun verify terminal type --text 'printf wv-value | impz secrets add wv-key --kind static --hosts api.wv.test'
 bun verify terminal press enter
-bun verify terminal type --text 'impz new wv-broker --image tiny && impz grant wv-broker wv-key'
+bun verify terminal type --text 'impz create wv-broker --image tiny && impz grants add wv-broker wv-key'
 bun verify terminal press enter
 bun verify terminal type --text 'impz exec wv-broker -- env'
 bun verify terminal press enter
 ```
 
-- See the secret in `impz secret ls`, the grant in `impz grants wv-broker`, and `HTTPS_PROXY` in the
-  guest's environment, with no secret value.
-- Then type `impz grant wv-broker wv-key --repos octo-org/widgets`, and see impd refuse it, because
-  the static secret `wv-key` takes no scope. Type `impz grant wv-broker wv-key --repos widgets`, and
-  see the CLI refuse it before it calls impd, with the fix: owner/name pairs. Type
-  `impz grant wv-broker wv-key --repos octo-org/widgets,gizmo-co/gadgets`, and see the CLI refuse
-  repos of two owners.
-- End with `impz rm wv-broker` and `impz secret rm wv-key`.
+- See the secret in `impz secrets list`, the grant in `impz grants list wv-broker`, and
+  `HTTPS_PROXY` in the guest's environment, with no secret value.
+- Then type `impz grants add wv-broker wv-key --repos octo-org/widgets`, and see impd refuse it,
+  because the static secret `wv-key` takes no scope. Type
+  `impz grants add wv-broker wv-key --repos widgets`, and see the CLI refuse it before it calls
+  impd, with the fix: owner/name pairs. Type
+  `impz grants add wv-broker wv-key --repos octo-org/widgets,gizmo-co/gadgets`, and see the CLI
+  refuse repos of two owners.
+- End with `impz remove wv-broker` and `impz secrets remove wv-key`.
 
 ## Gotchas
 

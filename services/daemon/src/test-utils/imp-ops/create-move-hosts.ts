@@ -241,7 +241,7 @@ export async function createMoveHosts(
 
   back.source = source;
 
-  // each host trusts the other's key, as an operator does with impz host trust
+  // each host trusts the other's key, as an operator does with impz hosts trust
   const sourceKey = await source.client.hosts.readKey();
   const targetKey = await target.client.hosts.readKey();
 

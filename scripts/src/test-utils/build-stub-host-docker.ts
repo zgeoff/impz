@@ -4,9 +4,11 @@ interface StubHostDocker {
   readonly awakeImps?: readonly string[];
   readonly sleeplessImp?: string;
 
-  // what `db copy --json` prints; null fails it, and left unset, the copy is whole
+  // what a database copy prints; null fails it, and left unset, the copy is whole
   readonly databaseCopy?: string | null;
-  readonly runningCLI?: 'imp' | 'impz';
+
+  // imp and impz-old-names have the command names from before 9.0.0
+  readonly runningCLI?: 'imp' | 'impz' | 'impz-old-names';
 
   // The containers on Docker's imp-host network, as a host with IPv6 has it; left unset, Docker
   // has no such network.
@@ -18,7 +20,11 @@ interface StubHostDocker {
 
 export function buildStubHostDocker(stub: StubHostDocker): string {
   const imps = JSON.stringify((stub.awakeImps ?? []).map((name) => ({ name, state: 'running' })));
-  const cli = stub.runningCLI ?? 'impz';
+  const cli = stub.runningCLI === 'imp' ? 'imp' : 'impz';
+  const hasOldNames = stub.runningCLI === 'imp' || stub.runningCLI === 'impz-old-names';
+  const list = hasOldNames ? 'ls --json' : 'list';
+  const copy = hasOldNames ? 'db copy --json' : 'system copy-database';
+  const oldNameHelp = hasOldNames ? ':' : 'exit 2';
 
   const databaseCopy =
     stub.databaseCopy === null
@@ -43,10 +49,11 @@ case "$*" in
   "container inspect imp-host") ;;
   "inspect -f {{.Image}} imp-host") echo sha256:old ;;
   "exec imp-host impz --version") ${version} ;;
-  "exec imp-host ${cli} ls --json") echo ${formatShellWord(imps)} ;;
+  "exec imp-host ${cli} ls --help") ${oldNameHelp} ;;
+  "exec imp-host ${cli} ${list}") echo ${formatShellWord(imps)} ;;
   "exec imp-host ${cli} sleep "${formatShellWord(stub.sleeplessImp ?? '')}) exit 1 ;;
   "exec imp-host ${cli} sleep "*) ;;
-  "exec imp-host ${cli} db copy --json") ${databaseCopy} ;;
+  "exec imp-host ${cli} ${copy}") ${databaseCopy} ;;
   "rm -f imp-host") echo imp-host ;;
   "network inspect -f "*" imp-host") ${network.inspect} ;;
   "network rm imp-host") ${network.remove} ;;

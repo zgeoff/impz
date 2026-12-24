@@ -46,19 +46,35 @@ test('it re-adopts running VMs across an impd restart, wakes a sleeper and resto
   const mem = `${ctx.prefix}mem`;
   const stopped = `${ctx.prefix}stopped`;
 
-  await runImp('new', disk, '--image', resolveImageName('e2e-tiny'), '--memory', '512');
+  await runImp(
+    'create',
+    disk,
+    '--image',
+    resolveImageName('e2e-tiny'),
+    '--memory',
+    '512',
+    '--human',
+  );
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, disk));
 
   await waitForExec(disk);
   await holdImp(disk);
   await writeGuestFile(disk, '/root/f', 'r1');
-  await runImp('checkpoint', disk, 'r1');
+  await runImp('checkpoints', 'create', disk, 'r1', '--human');
   await writeGuestFile(disk, '/root/f', 'r2');
 
   const diskBootId = await runShellInImp(disk, 'cat /proc/sys/kernel/random/boot_id');
 
-  await runImp('new', mem, '--image', resolveImageName('e2e-bare'), '--memory', '512');
+  await runImp(
+    'create',
+    mem,
+    '--image',
+    resolveImageName('e2e-bare'),
+    '--memory',
+    '512',
+    '--human',
+  );
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, mem));
 
@@ -67,14 +83,23 @@ test('it re-adopts running VMs across an impd restart, wakes a sleeper and resto
   const proof = await startMemoryProof(mem);
 
   // The idle sleeper may get there first.
-  await tryImp(['sleep', mem]);
+  await tryImp(['sleep', mem, '--human']);
   await waitFor(`${mem} to sleep`, () => assertState(mem, 'sleeping'));
-  await runImp('new', stopped, '--image', resolveImageName('e2e-tiny'), '--memory', '512');
+
+  await runImp(
+    'create',
+    stopped,
+    '--image',
+    resolveImageName('e2e-tiny'),
+    '--memory',
+    '512',
+    '--human',
+  );
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, stopped));
 
   await waitForExec(stopped);
-  await runImp('stop', stopped);
+  await runImp('stop', stopped, '--human');
 
   const beforeRestart = await readInventory();
   const oldPid = await readImpdPid();
@@ -138,7 +163,7 @@ test('it re-adopts running VMs across an impd restart, wakes a sleeper and resto
   expect(woken).toBe(proof.token);
 
   await checkMemoryProof(proof);
-  await runImp('restore', disk, 'r1');
+  await runImp('checkpoints', 'restore', disk, 'r1', '--human');
   await waitForExec(disk);
 
   const restored = await readGuestFile(disk, '/root/f');

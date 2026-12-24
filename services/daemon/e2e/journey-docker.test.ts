@@ -25,7 +25,7 @@ test('it runs and builds images with docker inside an imp', async () => {
 
   const name = `${ctx.prefix}build`;
 
-  await runImp('new', name, '--image', 'base');
+  await runImp('create', name, '--image', 'base', '--human');
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
 
@@ -56,7 +56,7 @@ test('it runs a container from scratch in the inner container, with no registry'
 
   const name = `${ctx.prefix}scratch`;
 
-  await runImp('new', name, '--image', 'base');
+  await runImp('create', name, '--image', 'base', '--human');
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
 
@@ -88,7 +88,7 @@ test('it lets a container resolve names and reach the internet', async () => {
 
   const name = `${ctx.prefix}net`;
 
-  await runImp('new', name, '--image', 'base');
+  await runImp('create', name, '--image', 'base', '--human');
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
 
@@ -119,7 +119,7 @@ test('it serves a container port published on 8080 through the wake proxy, again
 
   const name = `${ctx.prefix}web`;
 
-  await runImp('new', name, '--image', 'base');
+  await runImp('create', name, '--image', 'base', '--human');
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
 
@@ -144,8 +144,8 @@ test('it serves a container port published on 8080 through the wake proxy, again
 
   expect(page).toContain('<title>Welcome to nginx!</title>');
 
-  await runImp('stop', name);
-  await runImp('start', name);
+  await runImp('stop', name, '--human');
+  await runImp('start', name, '--human');
   await waitForExec(name);
   await holdImp(name);
 

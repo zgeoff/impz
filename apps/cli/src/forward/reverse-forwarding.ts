@@ -12,6 +12,7 @@ import type {
 import { ignoreRejection } from '@zgeoff/std';
 import pRetry from 'p-retry';
 import { P, match } from 'ts-pattern';
+import { RefusedError } from '../cli/refused-error';
 import type { CliConfig } from '../config/cli-config';
 import { createImpClient } from '../config/create-imp-client';
 import { openBunWebSocket } from '../exec/open-bun-web-socket';
@@ -80,7 +81,7 @@ function watchImpStates(
     },
     onEvent: (event) => {
       if (event.ev === 'ImpRemoved') {
-        throw new Error(`${name} was destroyed`);
+        throw new RefusedError('NOT_FOUND', `${name} was destroyed`);
       }
 
       if (event.ev === 'ImpAdded' || event.ev === 'ImpChanged') {
@@ -303,7 +304,9 @@ export async function startReverseForward(
       }
 
       if (end.kind === 'failed') {
-        failed.resolve(new Error(`reverse forward to ${local}: ${formatEnd(end)}`));
+        failed.resolve(
+          new RefusedError('FORWARD_FAILED', `reverse forward to ${local}: ${formatEnd(end)}`),
+        );
 
         return;
       }
@@ -339,7 +342,7 @@ export async function startReverseForward(
   } catch {
     const end = await first.ended;
 
-    throw new Error(`reverse forward to ${local}: ${formatEnd(end)}`);
+    throw new RefusedError('FORWARD_FAILED', `reverse forward to ${local}: ${formatEnd(end)}`);
   }
 
   ignoreRejection(runForward(first), 'a failure resolves the promise that the caller reads');

@@ -34,7 +34,7 @@ export async function readTrustedIssuer(
   return row === undefined ? null : readRecord(row);
 }
 
-// The host trusted under the name that `impz host trust` was given, or null when none is
+// The host trusted under the name that `impz hosts trust` was given, or null when none is
 export async function readTrustedIssuerByName(
   db: ImpQueries,
   name: string,

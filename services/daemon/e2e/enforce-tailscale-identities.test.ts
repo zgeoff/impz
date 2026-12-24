@@ -26,7 +26,15 @@ test('it lets a tailnet member a rule names reach the API without a token, with 
 
   const name = `${ctx.prefix}rule`;
 
-  await runImp('new', name, '--image', resolveImageName('e2e-tiny'), '--memory', '512');
+  await runImp(
+    'create',
+    name,
+    '--image',
+    resolveImageName('e2e-tiny'),
+    '--memory',
+    '512',
+    '--human',
+  );
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
 

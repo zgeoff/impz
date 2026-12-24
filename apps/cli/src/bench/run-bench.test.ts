@@ -12,6 +12,8 @@ import {
 } from '@impz/daemon/test-utils';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import invariant from 'tiny-invariant';
+import { RefusedError } from '../cli/refused-error';
+import { UnavailableError } from '../cli/unavailable-error';
 import { buildStubEventFeed } from '../test-utils/build-stub-event-feed';
 import { makeLostAnswerFetch } from '../test-utils/make-lost-answer-fetch';
 import { makeStubEventStream } from '../test-utils/make-stub-event-stream';
@@ -62,7 +64,7 @@ test('it refuses a run whose imp names are taken, and leaves those imps alone', 
   );
 
   await expect(run).rejects.toThrowWithMessage(
-    Error,
+    RefusedError,
     'bench: imps named bench-c0ffee15a7e1-* already exist, so this run would not own them',
   );
 
@@ -146,7 +148,7 @@ test('it stops at a signal, fails the run, and removes the imps it made', async 
   );
 
   await expect(run).rejects.toThrowWithMessage(
-    Error,
+    RefusedError,
     'bench: stopped by a signal, and removed the imps it made',
   );
 
@@ -288,7 +290,7 @@ test('it fails a run whose event stream broke, since its impd figures are incomp
   );
 
   await expect(run).rejects.toThrowWithMessage(
-    Error,
+    UnavailableError,
     "bench: impd's event stream failed, so its figures are incomplete",
   );
 });
@@ -398,7 +400,7 @@ test('it fails a run whose event stream impd ended cleanly', async () => {
   );
 
   await expect(run).rejects.toThrowWithMessage(
-    Error,
+    UnavailableError,
     "bench: impd's event stream failed, so its figures are incomplete",
   );
 });

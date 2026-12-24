@@ -8,9 +8,10 @@ need its output after the session ends or the imp cold boots. The examples use a
 ## Connect to the host
 
 - For the CLI, sign in to your impd with `impz login <impd_url>` and enter your token when prompted.
-  Run `impz ls` to check that you can see the imp. If you use several hosts, select one with
-  `impz host use <host>` or pass `--host <host>` for a single command. Run `impz --help` to find
-  other commands.
+  Run `impz list` to check that you can see the imp. If you use several hosts, select one with
+  `impz hosts use <host>` or pass `--host <host>` for a single command. Run `impz --help` to find
+  other commands. Most commands print [JSON](#json-output). Add `--human` to read a table or a
+  sentence instead.
 - For TypeScript, install `@impz/client` and create the client named `imp` as shown in the
   [package README](../../adapters/client/README.md). Call `await imp.checkServer()` to verify the
   connection and check API compatibility. If `compatible` is false, use a matching client release.
@@ -59,14 +60,54 @@ that accepts a memory fork can still refuse it if the host has memory forks disa
 | `254`  | Another terminal took over the session.                                 |
 | `255`  | Impz could not run or stay connected to the command.                    |
 
+These statuses also hold for `console` and `sessions attach`. All three share stderr with the
+program they run, so impz writes its own messages there as text that starts with `impz:`. A wrong
+command line, or an impd that can't log the session you asked for with `--log`, fails before the
+program starts, with the statuses and the JSON error of [any other command](#json-output).
+
 ### JSON output
 
-When your script needs data from impz, use a `--json` mode from the
-[CLI output schema](../../apps/cli/json-output-schema.json), such as `impz info --json`. Within a
-major release, rely on the schema for field names and types. Expect all required fields. Ignore
-extra fields from newer servers. Modes outside the schema can change in any release. Expect a
-different output format from `impz ls --all --json`. If only some hosts respond successfully, expect
-exit status 3.
+A command prints its answer as one line of JSON on stdout, and `{}` when it has nothing to report.
+`events` and `services logs` print one JSON object per line as each one arrives. These commands
+print no JSON answer: `exec`, `console`, `sessions attach`, `sessions read-log`, `cp`, `proxy`,
+`mcp` and `completion`.
+
+Rely on field names and types only for the commands in the
+[CLI output schema](../../apps/cli/json-output-schema.json), such as `impz info`. They stay the same
+within a major release. Expect all required fields, and ignore extra fields from newer servers.
+Other output can change in any release.
+
+When a command fails, read the last line of stderr as JSON. Any lines before it are notices, which
+start with `impz:`. With `--human`, the last line is text that starts with `impz:` as well.
+
+```json
+{ "error": { "kind": "refused", "code": "NOT_FOUND", "message": "imp kiln not found" } }
+```
+
+Use the exit status, or `kind`, to decide what to do next. Check `code` when you handle one refusal
+apart from the others. Only a refusal has a `code`, and some add details in `error.data`.
+
+| Status | `kind`        | What to do                                                         |
+| ------ | ------------- | ------------------------------------------------------------------ |
+| `0`    |               | Read the answer from stdout.                                       |
+| `1`    | `refused`     | Read the reason and fix it before you send the call again.         |
+| `2`    | `usage`       | Fix the command line, or the file you sent, such as a Dockerfile.  |
+| `3`    | `unavailable` | Check that you can reach impd. Before a retry, read the next part. |
+| `4`    | `bug`         | Report it. Impz or impd failed in a way neither expected.          |
+
+After status `3` on a command that changes something, check whether impd made the change before you
+send it again: the connection can drop after impd has started the work. If impz names an
+`operations wait` command on stderr, run that instead of a second `create`.
+
+These commands can print an answer on stdout and still fail. Read both streams.
+
+- `impz list --all` exits with status `3` when a host doesn't answer. It prints the imps of the
+  hosts that did, and names the others under `errors`.
+- `impz create --public` exits with status `1` when it made the imp but could not expose it. It
+  prints the imp. Fix the cause and run `impz expose`.
+- `impz secrets refresh` exits with status `1` when the secret still isn't ready, and prints it.
+- `impz bench` exits with status `1` when a scenario took no sample or a result misses the limit you
+  set, and prints the report.
 
 ## Stream a command
 
@@ -114,11 +155,11 @@ try {
    explicitly to keep the shell after a disconnect.
 2. Press Ctrl-] to detach and leave the shell running. The CLI exits with status 0. You can also
    leave the shell running by closing the terminal.
-3. Run `impz sessions kiln` to find the session without waking the imp. Run `impz attach kiln build`
-   to see recent output and continue live. When you attach from a new terminal, you take over from
-   any attached terminal. If the CLI loses its connection after attaching, it retries for up to 60
-   seconds. Press Ctrl-C while it retries to stop waiting with status 130. After a takeover, the
-   displaced CLI exits with status 254.
+3. Run `impz sessions list kiln` to find the session without waking the imp. Run
+   `impz sessions attach kiln build` to see recent output and continue live. When you attach from a
+   new terminal, you take over from any attached terminal. If the CLI loses its connection after
+   attaching, it retries for up to 60 seconds. Press Ctrl-C while it retries to stop waiting with
+   status 130. After a takeover, the displaced CLI exits with status 254.
 4. Exit the shell when you are done, or run `impz sessions kill kiln build` to end it from another
    terminal.
 
@@ -168,14 +209,14 @@ exit, look for the old generation in the host logs. See
 2. Run `impz sessions logs kiln build` and choose the generation for the run you want. With read
    access, you can list log metadata. You need exec access to read or delete logs. You can list,
    read and delete logs while the imp sleeps or after it stops.
-3. Run `impz sessions log kiln build <generation> --from 0` to read the retained bytes to stdout. If
-   you leave out the generation, impz picks the newest log for that session and prints its
-   generation to stderr. Check stderr for missing ranges before using the output as a complete
+3. Run `impz sessions read-log kiln build <generation> --from 0` to read the retained bytes to
+   stdout. If you leave out the generation, impz picks the newest log for that session and prints
+   its generation to stderr. Check stderr for missing ranges before using the output as a complete
    transcript.
-4. When you no longer need the retained output, run `impz sessions log-rm kiln build <generation>`
-   to delete that generation's log. From TypeScript, call `imp.sessions.deleteLog` with the imp
-   name, session name and generation. If you delete a live log, you stop recording output and the
-   shell stays running.
+4. When you no longer need the retained output, run
+   `impz sessions remove-log kiln build <generation>` to delete that generation's log. From
+   TypeScript, call `imp.sessions.deleteLog` with the imp name, session name and generation. If you
+   delete a live log, you stop recording output and the shell stays running.
 
 From TypeScript, get the generation with `imp.sessions.logs({ name: 'kiln', session: 'build' })`.
 Pass the chosen `executionGeneration` to each read. Supply `saveBytes` to store each page of

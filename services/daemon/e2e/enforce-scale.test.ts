@@ -82,12 +82,13 @@ test(`it keeps ${String(config.scaleCount)} imps inside the RAM budget, sleeps t
     const started = Date.now();
 
     await runImp(
-      'new',
+      'create',
       name,
       '--image',
       resolveImageName('e2e-tiny'),
       '--memory',
       String(config.scaleMemoryMib),
+      '--human',
     );
 
     createMs.push(Date.now() - started);
@@ -122,12 +123,13 @@ test(`it keeps ${String(config.scaleCount)} imps inside the RAM budget, sleeps t
     const started = Date.now();
 
     await runImp(
-      'new',
+      'create',
       name,
       '--image',
       resolveImageName('e2e-tiny'),
       '--memory',
       String(config.scaleMemoryMib),
+      '--human',
     );
 
     createMs.push(Date.now() - started);
@@ -204,12 +206,13 @@ test(`it keeps ${String(config.scaleCount)} imps inside the RAM budget, sleeps t
   const huge = `${ctx.prefix}huge`;
 
   const rejected = await tryImp([
-    'new',
+    'create',
     huge,
     '--image',
     resolveImageName('e2e-tiny'),
     '--memory',
     String(config.ramBudgetMib + 1024),
+    '--human',
   ]);
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, huge));
@@ -231,10 +234,10 @@ test(`it keeps ${String(config.scaleCount)} imps inside the RAM budget, sleeps t
     .map((row) => row.name);
 
   for (const name of held) {
-    await runImp('hold', name, '10m');
+    await runImp('hold', name, '10m', '--human');
 
     ctx.stack.defer(async () => {
-      await tryImp(['hold', name, '0']);
+      await tryImp(['hold', name, '0', '--human']);
     });
   }
 
@@ -247,18 +250,19 @@ test(`it keeps ${String(config.scaleCount)} imps inside the RAM budget, sleeps t
   const tight = `${ctx.prefix}tight`;
 
   const tightRejected = await tryImp([
-    'new',
+    'create',
     tight,
     '--image',
     resolveImageName('e2e-tiny'),
     '--memory',
     String(tightMemory),
+    '--human',
   ]);
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, tight));
 
   for (const name of held) {
-    await runImp('hold', name, '0');
+    await runImp('hold', name, '0', '--human');
   }
 
   console.log(`    a ${String(tightMemory)} MiB imp with ${String(inUse)} MiB in use: refused`);

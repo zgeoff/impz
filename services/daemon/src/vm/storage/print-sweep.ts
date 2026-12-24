@@ -23,7 +23,7 @@ export function printSweep(
   }
 
   logger.info(
-    'kept {length} orphans the database does not name; `impz gc --orphans --dry-run` lists what `impz gc --orphans` would retire',
+    'kept {length} orphans the database does not name; `impz system gc --orphans --dry-run` lists what `impz system gc --orphans` would retire',
     { length: String(result.kept.length) },
   );
 }

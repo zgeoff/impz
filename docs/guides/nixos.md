@@ -88,13 +88,13 @@ dataset.
 
    ```sh
    sudo podman exec imp-host impz info
-   sudo podman exec imp-host impz new nixos-smoke --image ubuntu
+   sudo podman exec imp-host impz create nixos-smoke --image ubuntu
    sudo podman exec imp-host impz exec nixos-smoke -- uname -a
    ```
 
    Expect Linux kernel information from inside the imp. If `ubuntu` is missing, check the host
    journal for a default image import failure. When you finish, delete the test imp and its disk
-   with `sudo podman exec imp-host impz rm nixos-smoke`. For access from another machine, see
+   with `sudo podman exec imp-host impz remove nixos-smoke`. For access from another machine, see
    [connect to the host](./client.md#connect-to-the-host).
 
 ## The env file
@@ -192,9 +192,9 @@ ranges can still pass.
 3. Reuse the recorded settings and restore the secret files before starting impz. The module imports
    the existing pool if it manages the import. Reuse the same dataset to keep the daemon database
    with the imps and preserve the default Tailscale state.
-4. Run `sudo podman exec imp-host impz ls` and check for your existing imps. If the pool imports but
-   your imps are missing, check the dataset before you create any new imps. If the database was lost
-   or restored from an older copy, see [storage cleanup](./operations.md#storage-cleanup).
+4. Run `sudo podman exec imp-host impz list` and check for your existing imps. If the pool imports
+   but your imps are missing, check the dataset before you create any new imps. If the database was
+   lost or restored from an older copy, see [storage cleanup](./operations.md#storage-cleanup).
 
 ## The Pulumi plugin
 

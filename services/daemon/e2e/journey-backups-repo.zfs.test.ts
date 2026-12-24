@@ -53,26 +53,35 @@ test('it lists no file of an imp created with backup off in the snapshot, and re
   await drill.resetState();
   await drill.startS3Server(ctx.secrets);
 
-  await runImp('new', kept, '--image', resolveImageName('e2e-tiny'), '--memory', '256');
+  await runImp(
+    'create',
+    kept,
+    '--image',
+    resolveImageName('e2e-tiny'),
+    '--memory',
+    '256',
+    '--human',
+  );
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, kept));
 
   await runImp(
-    'new',
+    'create',
     chat,
     '--image',
     resolveImageName('e2e-tiny'),
     '--memory',
     '256',
     '--no-backup',
+    '--human',
   );
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, chat));
 
   await waitForExec(chat);
   await writeGuestFile(chat, '/root/transcript', 'transcript-in-plain-text');
-  await runImp('checkpoint', chat, 'cp1');
-  await runImp('stop', chat);
+  await runImp('checkpoints', 'create', chat, 'cp1', '--human');
+  await runImp('stop', chat, '--human');
 
   const keptRow = await requireImp(kept);
   const chatRow = await requireImp(chat);
@@ -85,9 +94,9 @@ test('it lists no file of an imp created with backup off in the snapshot, and re
     .map((line) => z.object({ path: z.string().optional() }).parse(JSON.parse(line)).path ?? '')
     .filter((path) => path !== '');
 
-  await runImp('rm', chat);
+  await runImp('remove', chat, '--human');
 
-  const restore = await tryImp(['backup', 'restore', chat]);
+  const restore = await tryImp(['backups', 'restore', chat, '--human']);
 
   expect(chatRow.backup).toBe(false);
   expect(run.imps).toContain(kept);
@@ -114,13 +123,21 @@ test('it restores past a stale lock in the repository, and fails the check loudl
   await drill.resetState();
   await drill.startS3Server(ctx.secrets);
 
-  await runImp('new', idle, '--image', resolveImageName('e2e-tiny'), '--memory', '256');
+  await runImp(
+    'create',
+    idle,
+    '--image',
+    resolveImageName('e2e-tiny'),
+    '--memory',
+    '256',
+    '--human',
+  );
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, idle));
 
   await waitForExec(idle);
   await writeGuestFile(idle, '/root/f', 'idle');
-  await runImp('stop', idle);
+  await runImp('stop', idle, '--human');
 
   await drill.runBackup();
 
@@ -146,7 +163,7 @@ test('it restores past a stale lock in the repository, and fails the check loudl
 
   expect(lock.stdout).toContain('"exclusive": true');
 
-  await runImp('backup', 'restore', idle, '--as', unlocked);
+  await runImp('backups', 'restore', idle, '--as', unlocked, '--human');
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, unlocked));
 
@@ -180,11 +197,11 @@ test('it restores past a stale lock in the repository, and fails the check loudl
   expect(saved.exitCode).toBe(0);
   expect(put.exitCode).toBe(0);
 
-  const check = await tryImp(['backup', 'check', '--subset', '100%']);
+  const check = await tryImp(['backups', 'check', '--subset', '100%', '--human']);
   const status = await readBackupStatus();
   const restored = await runS3(ctx.secrets, 'PUT', `/${key}`, '--data-binary', `@${packDir}/pack`);
 
-  expect(check).toStrictEqual({ exitCode: 1, stdout: '', stderr: expect.toStartWith('impz: ') });
+  expect(check).toStrictEqual({ exitCode: 4, stdout: '', stderr: expect.toStartWith('impz: ') });
   expect(status.lastCheck?.error).toBeString();
   expect(restored.exitCode).toBe(0);
 });
@@ -200,24 +217,42 @@ test('it brings back a named token, its secret’s name and the grant from a bac
   await drill.reboot({ IMP_BACKUP_DATABASE: 'true' });
   await drill.startS3Server(ctx.secrets);
 
-  await runImp('new', name, '--image', resolveImageName('e2e-tiny'), '--memory', '256');
+  await runImp(
+    'create',
+    name,
+    '--image',
+    resolveImageName('e2e-tiny'),
+    '--memory',
+    '256',
+    '--human',
+  );
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
 
   await runImpWith(
     { stdin: 'ghp_e2e_never_backed_up\n' },
-    'secret',
+    'secrets',
     'add',
     secret,
     '--kind',
     'github',
+    '--human',
   );
 
   registerRemoval(ctx.stack, config.keep, () => removeSecretIfPresent(ctx.client, secret));
 
-  await runImp('grant', name, secret);
+  await runImp('grants', 'add', name, secret, '--human');
 
-  const made = await runImp('token', 'new', token, '--scope', 'exec', '--imps', `${name}*`);
+  const made = await runImp(
+    'tokens',
+    'create',
+    token,
+    '--scope',
+    'exec',
+    '--imps',
+    `${name}*`,
+    '--human',
+  );
 
   registerRemoval(ctx.stack, config.keep, () => removeTokenIfPresent(ctx.client, token));
 
@@ -232,15 +267,15 @@ test('it brings back a named token, its secret’s name and the grant from a bac
     .map((line) => z.object({ path: z.string().optional() }).parse(JSON.parse(line)).path ?? '')
     .filter((path) => path !== '');
 
-  await runImp('rm', name);
-  await runImp('token', 'rm', token);
-  await runImp('secret', 'rm', secret);
+  await runImp('remove', name, '--human');
+  await runImp('tokens', 'remove', token, '--human');
+  await runImp('secrets', 'remove', secret, '--human');
 
-  const lost = await tryImp(['ls'], { token: tokenSecret });
-  const result = await tryImp(['backup', 'restore', '--all']);
-  const listed = await tryImp(['ls', '--json'], { token: tokenSecret });
-  const grants = await runImp('grants', name, '--json');
-  const secrets = await runImp('secret', 'ls', '--json');
+  const lost = await tryImp(['list', '--human'], { token: tokenSecret });
+  const result = await tryImp(['backups', 'restore', '--all', '--human']);
+  const listed = await tryImp(['list'], { token: tokenSecret });
+  const grants = await runImp('grants', 'list', name);
+  const secrets = await runImp('secrets', 'list');
 
   expect(paths).toSatisfyAny((path: string) => path.endsWith('/database/impd.sqlite'));
   expect(lost.exitCode).not.toBe(0);

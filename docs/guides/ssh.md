@@ -12,11 +12,11 @@ remote forward when a program in the imp needs to reach a service on your machin
    [grant access to that project](./tokens.md).
 
    ```sh
-   impz token new workshop --scope exec --imps 'dev-*' --ssh-key ~/.ssh/id_ed25519.pub
+   impz tokens create workshop --scope exec --imps 'dev-*' --ssh-key ~/.ssh/id_ed25519.pub
    ```
 
    If you already have a token with the right access, use
-   `impz token key add workshop ~/.ssh/id_ed25519.pub`. Use an Ed25519, ECDSA, or RSA public key
+   `impz tokens add-key workshop ~/.ssh/id_ed25519.pub`. Use an Ed25519, ECDSA, or RSA public key
    with the key type first. If your key is in `authorized_keys` on the host, follow
    [the migration steps](#keys-bound-to-tokens). The CLI prints the token secret once when you
    create the token. Use your SSH key to log in.

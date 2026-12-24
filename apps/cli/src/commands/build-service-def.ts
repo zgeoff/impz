@@ -1,13 +1,15 @@
 import { ServiceRestartSchema } from '@impz/api';
-import type { ServiceDef, ServiceLog } from '@impz/api';
+import type { ServiceDef, ServiceList, ServiceLog } from '@impz/api';
 import { ORPCError } from '@impz/client';
 import { choice, integer } from 'gunshi/combinators';
 import { match } from 'ts-pattern';
-import { jsonArg, nameArg } from '../args/name-arg';
+import { nameArg } from '../args/name-arg';
 import { defineCommand, defineGroup } from '../cli/define-command';
+import { RefusedError } from '../cli/refused-error';
 import { formatError, runAction } from '../cli/run-action';
 import { UsageError } from '../cli/usage-error';
-import { formatOutput, formatServices } from '../output/format-output';
+import { formatJson } from '../output/format-json';
+import { formatServices } from '../output/format-table';
 
 const serviceArg = { type: 'positional', description: 'service name', required: true } as const;
 
@@ -53,7 +55,7 @@ function requireEnvEntries(entries: readonly string[]): readonly string[] {
 const addCommand = defineCommand({
   name: 'add',
   description:
-    'Add a service to an imp and start it (impz service add <name> <service> --cmd "…" or -- argv)',
+    'Add a service to an imp and start it (impz services add <name> <service> --cmd "…" or -- argv)',
   args: {
     name: nameArg,
     service: serviceArg,
@@ -74,7 +76,7 @@ const addCommand = defineCommand({
     'http-port': integer({
       min: 1,
       max: 65_535,
-      description: "then point the imp's URL at this port (impz set; needs manage)",
+      description: "then point the imp's URL at this port (impz update; needs manage)",
     }),
   },
   run: (ctx) =>
@@ -100,56 +102,73 @@ const addCommand = defineCommand({
       });
 
       if (httpPort === undefined) {
+        ctx.extensions.impz.print({}, null);
+
         return;
       }
 
       try {
         await client.imps.update({ name, httpPort });
       } catch (error) {
-        throw new Error(formatPortRefusal(name, def.name, httpPort, error), { cause: error });
+        throw new RefusedError(
+          'HTTP_PORT_NOT_SET',
+          formatPortRefusal(name, def.name, httpPort, error),
+          { cause: error },
+        );
       }
+
+      ctx.extensions.impz.print({}, null);
     }),
 });
 
 function formatPortRefusal(name: string, service: string, port: number, error: unknown): string {
   const forbidden = error instanceof ORPCError && error.code === 'FORBIDDEN';
-  const retry = `impz set ${name} --http-port ${String(port)}`;
+  const retry = `impz update ${name} --http-port ${String(port)}`;
   const reason = forbidden ? 'setting the HTTP port needs a token with manage' : formatError(error);
 
   return `service ${service} was added and runs, but the HTTP port was not set: ${reason}. Run \`${retry}\` to set it.`;
 }
 
-const lsCommand = defineCommand({
-  name: 'ls',
+const listCommand = defineCommand({
+  name: 'list',
   description: "List an imp's services; a sleeping imp's as its last sleep left them",
-  args: { name: nameArg, json: jsonArg },
+  args: { name: nameArg },
   run: (ctx) =>
     runAction(ctx.extensions.impz, async (client) => {
-      const io = ctx.extensions.impz.io;
+      const impz = ctx.extensions.impz;
       const name = ctx.values.name;
 
+      // only a table needs the imp: it can't show that its states are as old as the sleep
       const [listed, imp] = await Promise.all([
         client.services.list({ name }),
-        client.imps.get({ name }),
+        impz.isHuman ? client.imps.get({ name }) : null,
       ]);
 
-      if (!listed.recorded) {
-        io.printError(`${name} is sleeping, and its last sleep recorded no services list`);
-      } else if (imp.state === 'sleeping') {
-        io.printError(`${name} is sleeping: its services as they were when it went to sleep`);
+      if (listed.recorded && imp?.state === 'sleeping') {
+        impz.io.printError(
+          `impz: ${name} is sleeping: its services as they were when it went to sleep`,
+        );
       }
 
-      io.print(formatOutput(listed.services, ctx.values.json, formatServices));
+      impz.print(listed, formatServiceList);
     }),
 });
 
-const rmCommand = defineCommand({
-  name: 'rm',
+function formatServiceList(listed: ServiceList): string {
+  return listed.recorded
+    ? formatServices(listed.services)
+    : 'the imp is asleep, and its last sleep recorded no services list';
+}
+
+const removeCommand = defineCommand({
+  name: 'remove',
   description: 'Stop a service and delete its file; its logs stay',
   args: { name: nameArg, service: serviceArg },
   run: (ctx) =>
     runAction(ctx.extensions.impz, async (client) => {
       await client.services.remove({ name: ctx.values.name, service: ctx.values.service });
+
+      ctx.extensions.impz.print({}, null);
     }),
 });
 
@@ -160,13 +179,9 @@ const restartCommand = defineCommand({
   run: (ctx) =>
     runAction(ctx.extensions.impz, async (client) => {
       await client.services.restart({ name: ctx.values.name, service: ctx.values.service });
-    }),
-});
 
-export const serviceCommand = defineGroup({
-  name: 'service',
-  description: "Manage an imp's services: add, ls, rm, restart",
-  subCommands: { add: addCommand, ls: lsCommand, rm: rmCommand, restart: restartCommand },
+      ctx.extensions.impz.print({}, null);
+    }),
 });
 
 // a line with no end yet goes out in pieces of this many characters, each
@@ -214,9 +229,9 @@ export function createLogPrinter(prefix: boolean, write: (text: string) => void)
   };
 }
 
-export const logsCommand = defineCommand({
+const logsCommand = defineCommand({
   name: 'logs',
-  description: "Print an imp's service logs (impz logs <name> [service] [-f] [-n lines])",
+  description: "Print an imp's service logs (impz services logs <name> [service] [-f] [-n lines])",
   args: {
     name: nameArg,
     service: {
@@ -247,7 +262,9 @@ export const logsCommand = defineCommand({
       });
 
       for await (const event of stream) {
-        if (event.type === 'log') {
+        if (!ctx.extensions.impz.isHuman) {
+          io.print(formatJson(event));
+        } else if (event.type === 'log') {
           printer.print(event);
         } else {
           io.printError(`impz: ${formatLogEvent(ctx.values.name, event)}`);
@@ -256,6 +273,18 @@ export const logsCommand = defineCommand({
 
       printer.flush();
     }),
+});
+
+export const servicesCommand = defineGroup({
+  name: 'services',
+  description: "An imp's services: programs that start with it and stay up",
+  subCommands: {
+    list: listCommand,
+    add: addCommand,
+    restart: restartCommand,
+    logs: logsCommand,
+    remove: removeCommand,
+  },
 });
 
 /* @internal */

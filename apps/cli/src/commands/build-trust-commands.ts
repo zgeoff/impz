@@ -31,12 +31,12 @@ export function buildTrustCommands(selection: Readonly<TrustSelection>): TrustCo
 
   return {
     source: {
-      trust: `${targetImpz} host key | ${sourceImpz} host trust ${selection.targetName} --key -`,
-      untrust: `${sourceImpz} host untrust <the name that ${sourceImpz} host trusted lists for ${selection.targetName}'s issuer>`,
+      trust: `${targetImpz} hosts read-key | ${sourceImpz} hosts trust ${selection.targetName} --key -`,
+      untrust: `${sourceImpz} hosts untrust <the name that ${sourceImpz} hosts list-trusted lists for ${selection.targetName}'s issuer>`,
     },
     target: {
-      trust: `${sourceImpz} host key | ${targetImpz} host trust ${sourceTrustName} --key -`,
-      untrust: `${targetImpz} host untrust <the name that ${targetImpz} host trusted lists for ${sourceLabel}'s issuer>`,
+      trust: `${sourceImpz} hosts read-key | ${targetImpz} hosts trust ${sourceTrustName} --key -`,
+      untrust: `${targetImpz} hosts untrust <the name that ${targetImpz} hosts list-trusted lists for ${sourceLabel}'s issuer>`,
     },
   };
 }

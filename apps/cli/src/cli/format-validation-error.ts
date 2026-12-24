@@ -69,7 +69,7 @@ function formatArgError(error: Readonly<ArgsValidationError>): string {
     .with('err:arg:required-option', () => `${flag} is required (see --help)`)
     .with('err:arg:missing-value', () =>
       flag === '--host'
-        ? '--host needs a saved host name (see impz host ls)'
+        ? '--host needs a saved host name (see impz hosts list)'
         : `${flag} needs a value`,
     )
     .with(

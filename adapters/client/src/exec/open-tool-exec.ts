@@ -10,6 +10,7 @@ import {
 import type { ExecClientMessage, ExecServerMessage, ExecTool } from '@impz/api';
 import { match } from 'ts-pattern';
 import { resolveImpdWebSocketUrl } from '../connection/resolve-impd-web-socket-url';
+import { ExecError } from './exec-error';
 import type { ExecSocket } from './open-exec-session';
 
 export interface ToolExec {
@@ -30,10 +31,6 @@ export interface ToolExecOptions {
 
   // A tool exec needs the bearer header, which a browser WebSocket cannot send.
   readonly connect: (url: string, headers: Readonly<Record<string, string>>) => ExecSocket;
-}
-
-class ToolExecError extends Error {
-  override name = 'ToolExecError';
 }
 
 interface AckWaiter {
@@ -110,10 +107,15 @@ export async function openToolExec(options: ToolExecOptions): Promise<ToolExec> 
         waiter.wake?.();
       })
       .with({ type: 'error' }, (failure) => {
-        stopWithError(new ToolExecError(`${failure.code ?? 'error'}: ${failure.message}`));
+        stopWithError(
+          new ExecError(
+            failure.code ?? 'EXEC_FAILED',
+            `${failure.code ?? 'error'}: ${failure.message}`,
+          ),
+        );
       })
       .with({ type: 'detached' }, () => {
-        stopWithError(new ToolExecError('impd detached a tool exec'));
+        stopWithError(new ExecError('DETACHED', 'impd detached a tool exec'));
       })
       .exhaustive();
   };
@@ -146,7 +148,7 @@ export async function openToolExec(options: ToolExecOptions): Promise<ToolExec> 
     const message = parseServerMessage(String(event.data));
 
     if (message === null) {
-      stopWithError(new ToolExecError('impd sent a message the client does not know'));
+      stopWithError(new ExecError('BAD_MESSAGE', 'impd sent a message the client does not know'));
 
       ws.close();
     } else {
@@ -156,7 +158,9 @@ export async function openToolExec(options: ToolExecOptions): Promise<ToolExec> 
 
   ws.addEventListener('close', () => {
     if (!state.done) {
-      stopWithError(new ToolExecError(`the connection to impd at ${options.baseUrl} closed`));
+      stopWithError(
+        new ExecError('CONNECTION_CLOSED', `the connection to impd at ${options.baseUrl} closed`),
+      );
     }
   });
 

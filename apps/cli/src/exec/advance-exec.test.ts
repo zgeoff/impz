@@ -154,7 +154,7 @@ test('#advanceExec ends with 254 when another client holds the session', () => {
   expect(advanceExec(machine, { kind: 'taken_over' }).step).toStrictEqual({
     kind: 'stop',
     code: 254,
-    message: 'another client attached to session main (impz attach box main)',
+    message: 'another client attached to session main (impz sessions attach box main)',
   });
 });
 

@@ -1,5 +1,5 @@
 import type { BrokerRule, Secret } from '@impz/api';
-import { formatTable } from './format-output';
+import { formatTable } from './format-table';
 
 export function formatSecrets(secrets: readonly Secret[]): string {
   return formatTable(

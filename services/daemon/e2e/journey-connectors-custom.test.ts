@@ -47,7 +47,7 @@ test('it signs an oauth secret in, rotates its tokens on a forced refresh, and l
 
   ctx.stack.defer(() => removeBrokerUpstreams());
 
-  await runImp('new', name, '--image', resolveImageName('base'), '--memory', '1g');
+  await runImp('create', name, '--image', resolveImageName('base'), '--memory', '1g', '--human');
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
 
@@ -56,7 +56,7 @@ test('it signs an oauth secret in, rotates its tokens on a forced refresh, and l
 
   const added = await tryImp(
     [
-      'secret',
+      'secrets',
       'add',
       secret,
       '--kind',
@@ -69,13 +69,14 @@ test('it signs an oauth secret in, rotates its tokens on a forced refresh, and l
       upstream.oauth.clientId,
       '--token-format',
       'json',
+      '--human',
     ],
     { stdin: `${upstream.oauth.firstRefreshToken}\n` },
   );
 
   registerRemoval(ctx.stack, config.keep, () => removeSecretIfPresent(ctx.client, secret));
 
-  await runImp('grant', name, secret);
+  await runImp('grants', 'add', name, secret, '--human');
 
   const MeSchema = z.object({ generation: z.number(), authorized: z.boolean() });
 
@@ -84,7 +85,7 @@ test('it signs an oauth secret in, rotates its tokens on a forced refresh, and l
     'curl -sS --fail https://api.oauth-e2e.test/oauth-e2e/me',
   );
 
-  const listed = await runImp('secret', 'ls');
+  const listed = await runImp('secrets', 'list', '--human');
 
   expect(added).toStrictEqual({
     exitCode: 0,
@@ -98,7 +99,7 @@ test('it signs an oauth secret in, rotates its tokens on a forced refresh, and l
   expect(listed).not.toContain('e2e-refresh');
   expect(listed).not.toContain('e2e-access');
 
-  await runImp('secret', 'refresh', secret);
+  await runImp('secrets', 'refresh', secret, '--human');
 
   const rotated = await runShellInImp(
     name,
@@ -123,7 +124,7 @@ test('it signs an oauth secret in, rotates its tokens on a forced refresh, and l
     `grep -rIl -F -e e2e-access- -e e2e-refresh- / --exclude-dir=proc --exclude-dir=sys --exclude-dir=dev 2>/dev/null | head -5; true`,
   );
 
-  await runImp('sleep', name);
+  await runImp('sleep', name, '--human');
 
   const memoryPath = await readSleepMemoryPath(name);
 

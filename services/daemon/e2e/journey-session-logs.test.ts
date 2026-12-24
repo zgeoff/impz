@@ -30,7 +30,15 @@ test('it keeps all of a logged session past the ring, a sleep and a wake, to its
   const mib = 1_048_576;
   const tail = 1000;
 
-  await runImp('new', name, '--image', resolveImageName('e2e-bare'), '--memory', '256');
+  await runImp(
+    'create',
+    name,
+    '--image',
+    resolveImageName('e2e-bare'),
+    '--memory',
+    '256',
+    '--human',
+  );
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
 
@@ -77,13 +85,13 @@ test('it keeps all of a logged session past the ring, a sleep and a wake, to its
 
   writeMetric('session_log_mib_ms', Math.round(performance.now() - opening));
 
-  const read = await runImp('sessions', 'log', name, 'out');
+  const read = await runImp('sessions', 'read-log', name, 'out');
 
   expect(started.log).toStrictEqual({ enabled: true });
   expect(full).toMatchObject({ session: 'out', state: 'live', logStart: 0, bytes: mib });
   expect(read).toBe('x'.repeat(mib));
 
-  await runImp('sleep', name);
+  await runImp('sleep', name, '--human');
   await assertState(name, 'sleeping');
   await runInImp(name, 'touch', '/tmp/go');
 
@@ -97,7 +105,7 @@ test('it keeps all of a logged session past the ring, a sleep and a wake, to its
     return log;
   });
 
-  const tailRead = await runImp('sessions', 'log', name, 'out', '--from', String(mib));
+  const tailRead = await runImp('sessions', 'read-log', name, 'out', '--from', String(mib));
 
   expect(ended).toMatchObject({
     logStart: 0,

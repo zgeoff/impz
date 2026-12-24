@@ -27,7 +27,7 @@ test('it wakes a sleeping imp on a WebSocket upgrade, and relays the server’s 
 
   const name = `${ctx.prefix}upgrade`;
 
-  await runImp('new', name, '--image', resolveImageName('e2e-ws'), '--memory', '512');
+  await runImp('create', name, '--image', resolveImageName('e2e-ws'), '--memory', '512', '--human');
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
 
@@ -35,7 +35,7 @@ test('it wakes a sleeping imp on a WebSocket upgrade, and relays the server’s 
 
   const page = await waitFor(`${name} to serve HTTP`, () => readThroughProxy(name));
 
-  await runImp('sleep', name);
+  await runImp('sleep', name, '--human');
 
   const upgrading = Date.now();
 

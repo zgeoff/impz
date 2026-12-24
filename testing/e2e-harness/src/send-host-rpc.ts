@@ -73,8 +73,8 @@ export async function listAllHosts(
   env: Readonly<Record<string, string>>,
   name: string,
 ): Promise<HostListing> {
-  const table = await runImpWith({ env }, 'ls', '--all');
-  const json = await runImpWith({ env }, 'ls', '--all', '--json');
+  const table = await runImpWith({ env }, 'list', '--all', '--human');
+  const json = await runImpWith({ env }, 'list', '--all');
 
   return parseHostListing(table, json, name);
 }

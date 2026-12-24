@@ -32,7 +32,15 @@ test('it gives a pty the terminal size and follows a resize', async () => {
 
   const name = `${ctx.prefix}pty`;
 
-  await runImp('new', name, '--image', resolveImageName('e2e-tiny'), '--memory', '256');
+  await runImp(
+    'create',
+    name,
+    '--image',
+    resolveImageName('e2e-tiny'),
+    '--memory',
+    '256',
+    '--human',
+  );
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
 
@@ -71,7 +79,15 @@ test('it copies a file both ways with scp, and serves sftp without an sftp-serve
   const back = join(ctx.ssh.directory, 'blob.back');
   const blob = randomBytes(4 * 1024 * 1024);
 
-  await runImp('new', name, '--image', resolveImageName('e2e-tiny'), '--memory', '256');
+  await runImp(
+    'create',
+    name,
+    '--image',
+    resolveImageName('e2e-tiny'),
+    '--memory',
+    '256',
+    '--human',
+  );
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
 
@@ -123,7 +139,15 @@ test('it lets a guest reach no host port, over IPv4 or IPv6 link-local', async (
 
   const name = `${ctx.prefix}ports`;
 
-  await runImp('new', name, '--image', resolveImageName('e2e-tiny'), '--memory', '256');
+  await runImp(
+    'create',
+    name,
+    '--image',
+    resolveImageName('e2e-tiny'),
+    '--memory',
+    '256',
+    '--human',
+  );
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
 

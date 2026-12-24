@@ -1,8 +1,8 @@
 # Operate an impz host
 
 Before stopping the host, sleep the imps whose memory you need to keep. After the host comes back,
-run `impz info` to check the host and `impz ls` to see which imps will boot cold. Follow
-[Install impz](./install.md) to set up the host with systemd and Podman.
+run `impz info --human` to check the host and `impz list --human` to see which imps will boot cold.
+Follow [Install impz](./install.md) to set up the host with systemd and Podman.
 
 ## Restart the host
 
@@ -12,7 +12,7 @@ run `impz info` to check the host and `impz ls` to see which imps will boot cold
    Resolve sleep errors before proceeding. Run `systemctl restart imp-host`. During shutdown, impd
    tries to sleep the remaining awake imps before the shutdown deadline. If an imp's VM is gone and
    impd could not save its memory, the imp boots from disk.
-3. Run `impz ls` after the restart. Check that the imps you slept are still sleeping and that any
+3. Run `impz list` after the restart. Check that the imps you slept are still sleeping and that any
    VMs left running after a daemon restart were adopted. See
    [restart and adoption](../architecture/guests/lifecycle.md#restart-and-adoption) for crash
    recovery.
@@ -49,10 +49,10 @@ to replace the container.
    updates the deployment files without a restart.
 4. After an upgrade to a new major version, install the
    [CLI of the host's release](./install.md#connect-from-the-cli).
-5. Check the boot status in `impz info` and the notes in `impz ls` before waking imps. A cold boot
-   loses the processes and temporary files that lived in memory. To load a new guest kernel or agent
-   into an outdated imp, use `impz stop <name>` followed by `impz start <name>`. See
-   [sleep and wake](../architecture/guests/lifecycle.md#sleep-and-wake).
+5. Check the boot status in `impz info --human` and the notes in `impz list --human` before waking
+   imps. A cold boot loses the processes and temporary files that lived in memory. To load a new
+   guest kernel or agent into an outdated imp, use `impz stop <name>` followed by
+   `impz start <name>`. See [sleep and wake](../architecture/guests/lifecycle.md#sleep-and-wake).
 
 ### From Docker to Podman
 
@@ -72,15 +72,16 @@ nothing else on the host needs it.
    and lack the saved units, use that release’s `deploy/bootstrap.sh` on a host with Docker. Stop
    the Podman service first. If the Podman host used IPv6, remove its `imp-host` network before
    bootstrapping.
-3. Check readiness and run `impz ls`. If impd refuses the database that the newer release migrated,
-   run the command that `deploy/upgrade.sh` printed to put the database copy back, or start a
-   compatible impd again. Putting the copy back also rolls back access records and the changes to
-   imps since the upgrade, so follow the checks in [Restore SQLite](#restore-sqlite).
+3. Check readiness and run `impz list`. If impd refuses the database that the newer release
+   migrated, run the command that `deploy/upgrade.sh` printed to put the database copy back, or
+   start a compatible impd again. Putting the copy back also rolls back access records and the
+   changes to imps since the upgrade, so follow the checks in [Restore SQLite](#restore-sqlite).
 
 ## Database copy and restore
 
-1. With a host-wide `manage` token, run `impz db copy before-upgrade`. Copy through impd while it is
-   running. A filesystem copy of a live SQLite database and its journal files can be inconsistent.
+1. With a host-wide `manage` token, run `impz system copy-database before-upgrade`. Copy through
+   impd while it is running. A filesystem copy of a live SQLite database and its journal files can
+   be inconsistent.
 2. Check that the command reports `integrity: ok`. Store the reported file off the host. It contains
    token hashes and access records. Follow [Back up and restore imps](./backups.md) to protect the
    guest disks too. A scheduled run can omit excluded and busy imps, so verify that the restore
@@ -91,8 +92,8 @@ nothing else on the host needs it.
 
 Restore the SQLite copy to roll back metadata and access records. Keep separate copies of guest
 disks and secret values because the SQLite copy contains neither. Work as root on the host. In these
-steps, `<copy>` is the path that `impz db copy` reported, or a file on the host that you saved the
-copy to.
+steps, `<copy>` is the path that `impz system copy-database` reported, or a file on the host that
+you saved the copy to.
 
 1. Check the copy's integrity and choose an impd version that can open its schema. Sleep the awake
    imps whose memory you need.
@@ -103,26 +104,26 @@ copy to.
 3. Check `journalctl -u imp-host`. If impd refuses the schema, switch to the version that wrote the
    copy or a newer compatible version. To put the replaced database back, run the script again with
    the `imp.sqlite` in the directory it printed.
-4. Before resuming workloads, check tokens, their SSH keys, `impz host trusted`, and connector
+4. Before resuming workloads, check tokens, their SSH keys, `impz hosts list-trusted`, and connector
    grants. Revoke access that the copy brought back and recreate access you still need. Check
    [secret value files](./connectors.md#value-files) for values set aside at startup. Re-add
-   required secrets and use `impz secret add <name> --replace` for a restored secret whose value is
+   required secrets and use `impz secrets add <name> --replace` for a restored secret whose value is
    missing. Review [storage cleanup](#storage-cleanup) before deleting disks the restored database
    cannot see.
 
 If you restored an imp's database row but its disk is missing, you cannot start the imp. If you need
 the imp, recover it from a [guest backup](./backups.md#restore-one-imp).
 
-If `impz backup ls` reports a failed check, run `impz backup check --subset 100%` before relying on
-that repository. Review any reported damage before using the repository for recovery.
+If `impz backups list` reports a failed check, run `impz backups check --subset 100%` before relying
+on that repository. Review any reported damage before using the repository for recovery.
 
 ## Storage cleanup
 
-1. Run `impz gc --dry-run` to see what impd would remove and which orphans it would keep. After a
-   database restore, an orphan can be the disk of an imp you created after taking the copy. An entry
-   of kind `secrets` that impd keeps can hold the only copy of a value.
-2. Run `impz gc --orphans --dry-run` to preview removing orphans. To include secret files in the
-   preview, add `--secret-files`. See
+1. Run `impz system gc --dry-run` to see what impd would remove and which orphans it would keep.
+   After a database restore, an orphan can be the disk of an imp you created after taking the copy.
+   An entry of kind `secrets` that impd keeps can hold the only copy of a value.
+2. Run `impz system gc --orphans --dry-run` to preview removing orphans. To include secret files in
+   the preview, add `--secret-files`. See
    [reclaiming storage](../architecture/storage/artifacts.md#reclaiming-storage) for what impd can
    reclaim.
 3. Recover anything you need before repeating the command without `--dry-run`. Removing orphans or
@@ -131,20 +132,20 @@ that repository. Review any reported damage before using the repository for reco
 
 ## Limit CPU and check resource use
 
-1. Run `impz set box --cpu-limit 1.5 --cpu-weight 200` for an existing imp, or pass those flags to
-   `impz new`. The limit caps CPU time at one and a half cores. The weight sets the imp's relative
-   share when imps compete. impd applies the change immediately to a running imp and on wake to a
-   sleeping imp.
-2. Run `impz info`. If you see `limits OFF`, the host can record CPU settings without applying them.
-   Check `podman logs imp-host` for `setup-cgroups` errors. Fix the private cgroup v2 namespace or
-   writable CPU controller delegation, then restart the container and check again. Without working
-   cgroups, jailed imps cannot launch. See
+1. Run `impz update box --cpu-limit 1.5 --cpu-weight 200` for an existing imp, or pass those flags
+   to `impz create`. The limit caps CPU time at one and a half cores. The weight sets the imp's
+   relative share when imps compete. impd applies the change immediately to a running imp and on
+   wake to a sleeping imp.
+2. Run `impz info --human`. If you see `limits OFF`, the host can record CPU settings without
+   applying them. Check `podman logs imp-host` for `setup-cgroups` errors. Fix the private cgroup v2
+   namespace or writable CPU controller delegation, then restart the container and check again.
+   Without working cgroups, jailed imps cannot launch. See
    [host cgroups](../architecture/isolation.md#host-cgroups).
-3. Run `impz top` during sustained load. Read CPU use over the latest sample as a percentage of one
-   core. For example, `150%` means one and a half cores. If `THROTTLED` rises between samples, the
-   CPU quota limited the VM during that interval. A high total with no increase reflects earlier
-   throttling.
-4. When comparing readings, check `resources.sample.since` in `impz top --json`. Throttled time in
+3. Run `impz top --human` during sustained load. Read CPU use over the latest sample as a percentage
+   of one core. For example, `150%` means one and a half cores. If `THROTTLED` rises between
+   samples, the CPU quota limited the VM during that interval. A high total with no increase
+   reflects earlier throttling.
+4. When comparing readings, check `resources.sample.since` in `impz top`. Throttled time in
    milliseconds and guest network traffic in bytes accumulate from the latest boot, wake or
    adoption. Compare differences within that interval. The wake count and cumulative awake time
    survive impd restarts.
@@ -154,10 +155,10 @@ Firecracker log before restarting it. See [host cgroups](../architecture/isolati
 
 ## The RAM budget
 
-1. Run `impz info` for host usage and `impz top` for per-imp usage. For `RAM_BUDGET_EXCEEDED`, sleep
-   an imp you can take out of service or raise `IMP_RAM_BUDGET_MIB` in the
-   [host settings](./install.md#change-host-settings). If you can discard an imp's memory, stop the
-   imp to free RAM.
+1. Run `impz info --human` for host usage and `impz top --human` for per-imp usage. For
+   `RAM_BUDGET_EXCEEDED`, sleep an imp you can take out of service or raise `IMP_RAM_BUDGET_MIB` in
+   the [host settings](./install.md#change-host-settings). If you can discard an imp's memory, stop
+   the imp to free RAM.
 2. For `DISK_FULL`, free space on the data volume before retrying. A boot or wake can fail if impd
    cannot write a snapshot for an imp it needs to sleep. Use the
    [storage cleanup preview](#storage-cleanup) to check what you can reclaim.
@@ -197,8 +198,8 @@ Firecracker log before restarting it. See [host cgroups](../architecture/isolati
    missing, check that impd can reach the collector.
 2. Read `imp.cpu.usage` in cores across the host and `imp.cpu.utilization` in percent of one core
    per sampled imp. Read increases in `imp.cpu.throttled` in seconds and `imp.network.io` in bytes
-   by guest direction. Use `impz top` to check an individual imp's resource use because impd exports
-   these metrics without imp names.
+   by guest direction. Use `impz top --human` to check an individual imp's resource use because impd
+   exports these metrics without imp names.
 3. Use `imp.awake.time` for aggregate sampled running time. Use `awakeMs` in the API for an
    individual imp's recorded awake time. When checking free space, compare host storage readings
    with `imp.disk.used`, which reports reclaimable bytes from the last usage pass.

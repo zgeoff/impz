@@ -10,6 +10,7 @@ import type { CliConfig } from '../config/cli-config';
 import { createImpClient } from '../config/create-imp-client';
 import type { ImpClient } from '../config/create-imp-client';
 import type { ImpzExtension } from './build-impz-plugin';
+import { RefusedError } from './refused-error';
 
 const TOKEN_HINT =
   'unauthorized: set IMP_TOKEN to the token from <IMP_DATA_DIR>/token, or run impz login <url>';
@@ -29,7 +30,7 @@ export async function runAction(
 
 export function toCallError(error: unknown, config: CliConfig): unknown {
   if (error instanceof ORPCError && readErrorStatus(error) === 401) {
-    return new Error(formatUnauthorized(config), { cause: error });
+    return new RefusedError('UNAUTHORIZED', formatUnauthorized(config), { cause: error });
   }
 
   return error;

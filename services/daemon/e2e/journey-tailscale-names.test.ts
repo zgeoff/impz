@@ -68,7 +68,16 @@ test.skipIf(tailnetNamesMissing)(
     });
 
     await waitForTailnetIp();
-    await runImp('new', named, '--image', resolveImageName('e2e-tiny'), '--memory', '512');
+
+    await runImp(
+      'create',
+      named,
+      '--image',
+      resolveImageName('e2e-tiny'),
+      '--memory',
+      '512',
+      '--human',
+    );
 
     registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, named));
 
@@ -130,14 +139,14 @@ test.skipIf(tailnetNamesMissing)(
       /^(?:80|443) unix:\/.+\/tailnet-names\/sockets\/[0-9a-f]{32}\.sock$/v.test(entry),
     );
 
-    await runImp('sleep', named);
+    await runImp('sleep', named, '--human');
     await waitFor(`${named} to sleep`, () => assertState(named, 'sleeping'));
 
     const woken = await readMemberBody(member, live);
 
     expect(woken).toBe('e2e-tiny-ok');
 
-    await runImp('rm', named);
+    await runImp('remove', named, '--human');
 
     const names = await waitFor(`${named}'s name to go`, async () => {
       const info = await readInfo();

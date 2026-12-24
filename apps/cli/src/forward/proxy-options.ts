@@ -5,6 +5,7 @@ import { openForwardTunnel } from '@impz/client';
 import type { ForwardTunnelEnd, ForwardTunnelOptions } from '@impz/client';
 import { ignoreRejection } from '@zgeoff/std';
 import { match } from 'ts-pattern';
+import { RefusedError } from '../cli/refused-error';
 import { toCallError } from '../cli/run-action';
 import { UsageError } from '../cli/usage-error';
 import { loadCliConfig } from '../config/cli-config';
@@ -57,13 +58,15 @@ function buildBindError(error: unknown, name: string, forward: Forward): Error {
   if (code === 'EADDRINUSE') {
     const other = forward.local + 10_000 > 65_535 ? 0 : forward.local + 10_000;
 
-    return new Error(
+    return new RefusedError(
+      'PORT_IN_USE',
       `local port ${local} is in use; map another one: impz proxy ${name} ${String(other)}:${remote} (0:${remote} takes any free port)`,
     );
   }
 
   if (code === 'EACCES') {
-    return new Error(
+    return new RefusedError(
+      'PORT_NEEDS_PRIVILEGES',
       `local port ${local} needs privileges; map a port above 1023: impz proxy ${name} ${String(forward.local + 8000)}:${remote}`,
     );
   }

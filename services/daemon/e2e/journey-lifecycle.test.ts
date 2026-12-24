@@ -29,13 +29,13 @@ async function setupTest() {
   return { prefix: getSuitePrefix('lifecycle'), stack, client };
 }
 
-test('it boots the default image on impz new and answers the first exec within the limit', async () => {
+test('it boots the default image on impz create and answers the first exec within the limit', async () => {
   const ctx = await setupTest();
 
   const name = `${ctx.prefix}a`;
   const started = Date.now();
 
-  const out = await runImp('new', name, '--json');
+  const out = await runImp('create', name);
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
 
@@ -44,7 +44,7 @@ test('it boots the default image on impz new and answers the first exec within t
   const durationMs = Date.now() - started;
 
   writeMetric('newPlusExecMs', durationMs);
-  checkLimit('impz new + first exec', durationMs, config.maxNewMs);
+  checkLimit('impz create + first exec', durationMs, config.maxNewMs);
 
   const row = await requireImp(name);
   const urls = await readImpUrls(name);
@@ -67,7 +67,7 @@ test('it passes stdout, stdin, stderr and exit codes through exec', async () => 
 
   const name = `${ctx.prefix}io`;
 
-  await runImp('new', name);
+  await runImp('create', name, '--human');
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
 
@@ -96,7 +96,7 @@ test('it runs exec -t on a pseudo-terminal', async () => {
 
   const name = `${ctx.prefix}tty`;
 
-  await runImp('new', name);
+  await runImp('create', name, '--human');
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
 
@@ -114,7 +114,7 @@ test('it resolves names and reaches the internet from the guest', async () => {
 
   const name = `${ctx.prefix}net`;
 
-  await runImp('new', name);
+  await runImp('create', name, '--human');
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
 
@@ -139,13 +139,13 @@ test('it keeps the disk through a stop, boots a stopped imp on exec with an empt
 
   const name = `${ctx.prefix}stop`;
 
-  await runImp('new', name);
+  await runImp('create', name, '--human');
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
 
   await waitForExec(name);
   await runShellInImp(name, `echo ${name}-data > /root/persist && touch /run/stale && sync`);
-  await runImp('stop', name);
+  await runImp('stop', name, '--human');
 
   const stopped = await readState(name);
 
@@ -159,11 +159,11 @@ test('it keeps the disk through a stop, boots a stopped imp on exec with an empt
   expect(booted).toBe('running');
   expect(run).toBe('fresh');
 
-  await runImp('stop', name);
+  await runImp('stop', name, '--human');
 
   const started = Date.now();
 
-  await runImp('start', name);
+  await runImp('start', name, '--human');
 
   const restarted = await runInImp(name, 'cat', '/root/persist');
 

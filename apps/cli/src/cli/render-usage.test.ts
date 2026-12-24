@@ -6,118 +6,131 @@ import { collectNodes, readCompletionTree } from './read-completion-tree';
 
 test.each([
   ['impz'],
-  ['impz new'],
-  ['impz ls'],
-  ['impz rm'],
+  ['impz create'],
+  ['impz list'],
+  ['impz get'],
   ['impz start'],
   ['impz stop'],
-  ['impz exec'],
-  ['impz console'],
-  ['impz attach'],
-  ['impz sessions'],
-  ['impz service'],
-  ['impz service add'],
-  ['impz service ls'],
-  ['impz service rm'],
-  ['impz service restart'],
-  ['impz logs'],
   ['impz sleep'],
   ['impz wake'],
   ['impz hold'],
-  ['impz set'],
-  ['impz top'],
-  ['impz url'],
-  ['impz proxy'],
-  ['impz cp'],
-  ['impz policy'],
-  ['impz expose'],
-  ['impz unexpose'],
-  ['impz net'],
-  ['impz net create'],
-  ['impz net ls'],
-  ['impz net rm'],
-  ['impz net join'],
-  ['impz net leave'],
-  ['impz checkpoint'],
-  ['impz checkpoints'],
-  ['impz restore'],
+  ['impz update'],
   ['impz fork'],
   ['impz move'],
-  ['impz disk'],
-  ['impz disk resize'],
-  ['impz gc'],
-  ['impz db'],
-  ['impz db copy'],
-  ['impz backup'],
-  ['impz backup ls'],
-  ['impz backup run'],
-  ['impz backup restore'],
-  ['impz backup check'],
-  ['impz image'],
-  ['impz image add'],
-  ['impz image alias'],
-  ['impz image build'],
-  ['impz image builds'],
-  ['impz image ls'],
-  ['impz image pin'],
-  ['impz image rm'],
-  ['impz image unalias'],
-  ['impz image unpin'],
-  ['impz template'],
-  ['impz template create'],
-  ['impz template ls'],
-  ['impz template rm'],
-  ['impz secret'],
-  ['impz secret add'],
-  ['impz secret refresh'],
-  ['impz secret ls'],
-  ['impz secret rm'],
-  ['impz grant'],
-  ['impz revoke'],
+  ['impz remove'],
+  ['impz exec'],
+  ['impz console'],
+  ['impz cp'],
+  ['impz proxy'],
+  ['impz url'],
+  ['impz expose'],
+  ['impz unexpose'],
+  ['impz policy'],
+  ['impz set-policy'],
+  ['impz explain'],
+  ['impz top'],
+  ['impz sessions'],
+  ['impz sessions list'],
+  ['impz sessions attach'],
+  ['impz sessions kill'],
+  ['impz sessions logs'],
+  ['impz sessions read-log'],
+  ['impz sessions remove-log'],
+  ['impz services'],
+  ['impz services list'],
+  ['impz services add'],
+  ['impz services restart'],
+  ['impz services logs'],
+  ['impz services remove'],
+  ['impz checkpoints'],
+  ['impz checkpoints list'],
+  ['impz checkpoints create'],
+  ['impz checkpoints restore'],
+  ['impz checkpoints pin'],
+  ['impz checkpoints unpin'],
+  ['impz checkpoints remove'],
   ['impz grants'],
-  ['impz audit'],
-  ['impz token'],
-  ['impz token new'],
-  ['impz token set'],
-  ['impz token ls'],
-  ['impz token rm'],
-  ['impz token key'],
-  ['impz token key add'],
-  ['impz token key ls'],
-  ['impz token key rm'],
-  ['impz token whoami'],
-  ['impz events'],
+  ['impz grants list'],
+  ['impz grants add'],
+  ['impz grants remove'],
+  ['impz images'],
+  ['impz images add'],
+  ['impz images alias'],
+  ['impz images build'],
+  ['impz images builds'],
+  ['impz images list'],
+  ['impz images pin'],
+  ['impz images remove'],
+  ['impz images unalias'],
+  ['impz images unpin'],
+  ['impz templates'],
+  ['impz templates list'],
+  ['impz templates create'],
+  ['impz templates remove'],
+  ['impz networks'],
+  ['impz networks create'],
+  ['impz networks list'],
+  ['impz networks remove'],
+  ['impz networks join'],
+  ['impz networks leave'],
+  ['impz secrets'],
+  ['impz secrets list'],
+  ['impz secrets add'],
+  ['impz secrets refresh'],
+  ['impz secrets remove'],
+  ['impz tokens'],
+  ['impz tokens list'],
+  ['impz tokens create'],
+  ['impz tokens update'],
+  ['impz tokens whoami'],
+  ['impz tokens remove'],
+  ['impz tokens add-key'],
+  ['impz tokens list-keys'],
+  ['impz tokens remove-key'],
+  ['impz auth'],
+  ['impz auth client'],
+  ['impz auth client add'],
+  ['impz auth client update'],
+  ['impz auth client list'],
+  ['impz auth client remove'],
+  ['impz auth grant'],
+  ['impz auth grant list'],
+  ['impz auth grant remove'],
+  ['impz auth passkey'],
+  ['impz auth passkey enroll'],
+  ['impz auth passkey list'],
+  ['impz auth passkey remove'],
+  ['impz auth passkey reset'],
   ['impz identity'],
   ['impz identity jwks'],
-  ['impz identity key'],
-  ['impz identity key stage'],
-  ['impz explain'],
-  ['impz info'],
-  ['impz mcp'],
-  ['impz oauth'],
-  ['impz oauth client'],
-  ['impz oauth client add'],
-  ['impz oauth client set'],
-  ['impz oauth client ls'],
-  ['impz oauth client rm'],
-  ['impz oauth grant'],
-  ['impz oauth grant ls'],
-  ['impz oauth grant rm'],
-  ['impz oauth passkey'],
-  ['impz oauth passkey enroll'],
-  ['impz oauth passkey ls'],
-  ['impz oauth passkey rm'],
-  ['impz oauth passkey reset'],
+  ['impz identity stage-key'],
+  ['impz audit'],
   ['impz login'],
-  ['impz host'],
-  ['impz host ls'],
-  ['impz host use'],
-  ['impz host rm'],
-  ['impz host key'],
-  ['impz host trust'],
-  ['impz host untrust'],
-  ['impz host trusted'],
   ['impz hosts'],
+  ['impz hosts list'],
+  ['impz hosts use'],
+  ['impz hosts remove'],
+  ['impz hosts read-key'],
+  ['impz hosts trust'],
+  ['impz hosts untrust'],
+  ['impz hosts list-trusted'],
+  ['impz system'],
+  ['impz system gc'],
+  ['impz system copy-database'],
+  ['impz backups'],
+  ['impz backups list'],
+  ['impz backups run'],
+  ['impz backups restore'],
+  ['impz backups check'],
+  ['impz operations'],
+  ['impz operations list'],
+  ['impz operations get'],
+  ['impz operations wait'],
+  ['impz operations cancel'],
+  ['impz info'],
+  ['impz events'],
+  ['impz bench'],
+  ['impz mcp'],
   ['impz completion'],
 ])('it prints a usage line and no trailing spaces in the help of %s', async (path) => {
   const result = await runCLIInProcess({ args: [...path.split(' ').slice(1), '--help'] });
@@ -135,66 +148,72 @@ test('it prints the help of the root with every command and the global flags', a
     .toMatchInlineSnapshot(`
 "Persistent Linux microVMs that sleep when idle and wake on request (impz v<version>)
 
-USAGE impz [OPTIONS] new|ls|rm|start|stop|exec|console|attach|sessions|service|logs|sleep|wake|hold|set|top|url|proxy|cp|policy|expose|unexpose|net|checkpoint|checkpoints|restore|fork|move|disk|gc|db|backup|image|template|secret|grant|revoke|grants|audit|token|events|op|identity|explain|info|bench|mcp|oauth|login|host|hosts|completion
+USAGE impz [OPTIONS] <COMMAND>
 
 OPTIONS
 
-  --host=<host>    saved host to call (see impz host ls)
+  --host=<host>    saved host to call (see impz hosts list)
+        --human    print readable text in place of JSON
 
-COMMANDS
+ONE IMP
 
-          new    Create an imp and boot it
-           ls    List imps
-           rm    Destroy an imp and its disk and checkpoints
-        start    Boot a stopped imp
-         stop    Shut an imp down (its disk stays, its memory and leases do not)
-         exec    Run a command in an imp (impz exec [-t] <name> -- cmd args)
-      console    Open a shell in an imp, in a session that outlives the terminal (ctrl-] detaches)
-       attach    Attach to a session in an imp: its recent output, then live (ctrl-] detaches)
-     sessions    List an imp's sessions without waking it (impz sessions kill <name> <session> ends one; logs, log and log-rm read and delete session logs)
-      service    Manage an imp's services: add, ls, rm, restart
-         logs    Print an imp's service logs (impz logs <name> [service] [-f] [-n lines])
-        sleep    Snapshot an imp to disk and free its RAM, ending its leases
-         wake    Resume a sleeping or stopped imp
-         hold    Keep an imp awake for a while (0 releases)
-          set    Change an imp's CPU limit or weight (at once when running), its vCPUs (stopped only), its HTTP port, its project or its labels
-          top    Watch every imp's CPU, memory and traffic
-          url    Print an imp's URLs: https first when HTTPS is on, then its tailnet name, local and tailnet, then one per service that has a port
-        proxy    Forward local ports to ports in an imp, waking it on connect (impz proxy <name> 5432 3001:3000), or with --reverse, a socket or port in the imp to this machine
-           cp    Copy a file or directory into or out of an imp (impz cp ./dir box:/srv/dir, impz cp box:/var/log/x .)
-       policy    Show or set an imp's egress policy: open, public, box with --allow, or none
-       expose    Serve an imp to the internet at https://<name>.<domain>, with optional auth
-     unexpose    Take an imp off the internet: tailnet only again
-          net    Manage private networks between imps
-   checkpoint    Checkpoint an imp's disk (impz checkpoint rm|pin|unpin <name> <checkpoint> deletes, pins or unpins one)
-  checkpoints    List an imp's checkpoints, newest first
-      restore    Roll an imp's disk back to a checkpoint; an awake imp reboots
-         fork    Create an imp from another imp's disk or checkpoint, or its running memory (--memory)
-         move    Move an imp to another saved host: a running or stopped one cold, a sleeping one with its memory (see docs/guides/hosts.md)
-         disk    Manage imp disks
-           gc    Remove what a crash left that nothing names, and list the orphans it keeps
-           db    impd's database
-       backup    Off-host backups of every imp (restic)
-        image    Manage images
-     template    Manage templates: images made from an imp's disk
-       secret    Manage the secrets the credential broker adds
-        grant    Let an imp use a secret: the broker adds it to the imp's requests to its hosts
-       revoke    Take a secret away from an imp
-       grants    List the secrets granted to an imp
-        audit    Show requests the broker sent with a credential or refused, or calls to impd, newest first
-        token    Manage API tokens and their scopes (needs manage)
-       events    Follow impd: every imp, then each change, as one JSON object a line
-           op    Follow the work that impd does after a command returns
-     identity    The keys that sign the Imp-Identity token of the credential broker
-      explain    Show how an imp's last boot went: restored from memory, or cold and why
-         info    Show impd version, RAM budget and counts, or one imp with its container
-        bench    Time creates, wakes and restores on this host at rising concurrency
-          mcp    Serve imps to a coding agent as MCP tools over stdio. The guard limits which imps the tools touch; it stops mistakes. For a real limit, run it with a scoped token (impz token new).
-        oauth    Manage sign-ins to the public MCP route: clients, grants and passkeys
-        login    Save an impd and its token, and make it the current host
-         host    Manage saved impd hosts (see also impz login)
-        hosts    List saved hosts (impz host ls)
-   completion    Print the shell completion script (bash, zsh or fish)
+      create    Create an imp and boot it
+        list    List imps
+         get    Show one imp with its container
+       start    Boot a stopped imp
+        stop    Shut an imp down (its disk stays, its memory and leases do not)
+       sleep    Snapshot an imp to disk and free its RAM, ending its leases
+        wake    Resume a sleeping or stopped imp
+        hold    Keep an imp awake for a while (0 releases)
+      update    Change an imp's CPU limit or weight (at once when running), its vCPUs (stopped only), its HTTP port, its project, its labels or its disk size
+        fork    Create an imp from another imp's disk or checkpoint, or its running memory (--memory)
+        move    Move an imp to another saved host: a running or stopped one cold, a sleeping one with its memory (see docs/guides/hosts.md)
+      remove    Destroy an imp and its disk and checkpoints
+        exec    Run a command in an imp (impz exec [-t] <name> -- cmd args)
+     console    Open a shell in an imp, in a session that outlives the terminal (ctrl-] detaches)
+          cp    Copy a file or directory into or out of an imp (impz cp ./dir box:/srv/dir, impz cp box:/var/log/x .)
+       proxy    Forward local ports to ports in an imp, waking it on connect (impz proxy <name> 5432 3001:3000), or with --reverse, a socket or port in the imp to this machine
+         url    Print an imp's URLs: https first when HTTPS is on, then its tailnet name, local and tailnet, then one per service that has a port
+      expose    Serve an imp to the internet at https://<name>.<domain>, with optional auth
+    unexpose    Take an imp off the internet: tailnet only again
+      policy    Show what an imp may reach: its egress policy
+  set-policy    Set an imp's egress policy: open, public, box with --allow, or none
+     explain    Show how an imp's last boot went: restored from memory, or cold and why
+         top    Show every imp's CPU, memory and traffic; with --human, a screen that keeps itself current
+
+WHAT AN IMP HAS
+
+     sessions    An imp's sessions and their logs
+     services    An imp's services: programs that start with it and stay up
+  checkpoints    Copies of an imp's disk to roll it back to
+       grants    Which secrets an imp may use
+
+WHAT IMPS SHARE
+
+     images    Manage images
+  templates    Manage templates: images made from an imp's disk
+   networks    Manage private networks between imps
+    secrets    The secrets that the credential broker adds to requests
+
+ACCESS
+
+    tokens    API tokens, their scopes and their SSH keys (needs manage)
+      auth    Manage sign-ins to the public MCP route: clients, grants and passkeys
+  identity    The keys that sign the Imp-Identity token of the credential broker
+     audit    Show requests the broker sent with a credential or refused, or calls to impd, newest first
+
+HOSTS
+
+       login    Save an impd and its token, and make it the current host
+       hosts    The impd hosts you saved, and the hosts that a host trusts (see also impz login)
+      system    Look after impd itself: its disk and its database
+     backups    Off-host backups of every imp (restic)
+  operations    Follow the work that impd does after a command returns
+        info    Show impd: its version, RAM budget, storage and counts
+      events    Follow impd: every imp, then each change, as one JSON object a line, or with --human one line of text
+       bench    Time creates, wakes and restores on this host at rising concurrency
+         mcp    Serve imps to a coding agent as MCP tools over stdio. The guard limits which imps the tools touch; it stops mistakes. For a real limit, run it with a scoped token (impz tokens create).
+  completion    Print the shell completion script (bash, zsh or fish)
 
 Use impz <command> --help for more information about a command.
 
@@ -203,21 +222,17 @@ Use impz <command> --help for more information about a command.
 });
 
 test('it prints the help of a nested command with its arguments', async () => {
-  const result = await runCLIInProcess({ args: ['token', 'key', 'add', '--help'] });
+  const result = await runCLIInProcess({ args: ['tokens', 'add-key', '--help'] });
 
   expect(result.stdout).toMatchInlineSnapshot(`
-"Bind the keys in a public key file to a token: an ssh login with one runs as it (key add)
+"Bind the keys in a public key file to a token: an ssh login with one runs as it (impz tokens add-key)
 
-USAGE key add [OPTIONS] <NAME> <FILE>
+USAGE impz tokens add-key [OPTIONS] <NAME> <FILE>
 
 ARGUMENTS
 
   NAME    token name (Required)
   FILE    public key file, such as ~/.ssh/id_ed25519.pub (Required)
-
-OPTIONS
-
-  --json    print JSON
 
 
 "
@@ -225,12 +240,12 @@ OPTIONS
 });
 
 test('it prints the help of a command with options and their value hints', async () => {
-  const result = await runCLIInProcess({ args: ['service', 'add', '--help'] });
+  const result = await runCLIInProcess({ args: ['services', 'add', '--help'] });
 
   expect(result.stdout).toMatchInlineSnapshot(`
-"Add a service to an imp and start it (impz service add <name> <service> --cmd "…" or -- argv) (service add)
+"Add a service to an imp and start it (impz services add <name> <service> --cmd "…" or -- argv) (impz services add)
 
-USAGE service add [OPTIONS] <NAME> <SERVICE>
+USAGE impz services add [OPTIONS] <NAME> <SERVICE>
 
 ARGUMENTS
 
@@ -246,7 +261,7 @@ OPTIONS
       --restart=<restart>    always (default), on-failure or never
                 --replace    replace a service by that name
             --port=<port>    the port it listens on, which gives it a URL of its own, <service>--<name> (needs manage; impz url prints it)
-  --http-port=<http_port>    then point the imp's URL at this port (impz set; needs manage)
+  --http-port=<http_port>    then point the imp's URL at this port (impz update; needs manage)
 
 
 "
@@ -258,124 +273,131 @@ test('it pins the help of every command in the tree', async () => {
 
   expect(collectNodes(tree).map((node) => node.path)).toStrictEqual([
     'impz',
-    'impz new',
-    'impz ls',
-    'impz rm',
+    'impz create',
+    'impz list',
+    'impz get',
     'impz start',
     'impz stop',
-    'impz exec',
-    'impz console',
-    'impz attach',
-    'impz sessions',
-    'impz service',
-    'impz service add',
-    'impz service ls',
-    'impz service rm',
-    'impz service restart',
-    'impz logs',
     'impz sleep',
     'impz wake',
     'impz hold',
-    'impz set',
-    'impz top',
-    'impz url',
-    'impz proxy',
-    'impz cp',
-    'impz policy',
-    'impz expose',
-    'impz unexpose',
-    'impz net',
-    'impz net create',
-    'impz net ls',
-    'impz net rm',
-    'impz net join',
-    'impz net leave',
-    'impz checkpoint',
-    'impz checkpoints',
-    'impz restore',
+    'impz update',
     'impz fork',
     'impz move',
-    'impz disk',
-    'impz disk resize',
-    'impz gc',
-    'impz db',
-    'impz db copy',
-    'impz backup',
-    'impz backup ls',
-    'impz backup run',
-    'impz backup restore',
-    'impz backup check',
-    'impz image',
-    'impz image add',
-    'impz image alias',
-    'impz image build',
-    'impz image builds',
-    'impz image ls',
-    'impz image pin',
-    'impz image rm',
-    'impz image unalias',
-    'impz image unpin',
-    'impz template',
-    'impz template create',
-    'impz template ls',
-    'impz template rm',
-    'impz secret',
-    'impz secret add',
-    'impz secret refresh',
-    'impz secret ls',
-    'impz secret rm',
-    'impz grant',
-    'impz revoke',
+    'impz remove',
+    'impz exec',
+    'impz console',
+    'impz cp',
+    'impz proxy',
+    'impz url',
+    'impz expose',
+    'impz unexpose',
+    'impz policy',
+    'impz set-policy',
+    'impz explain',
+    'impz top',
+    'impz sessions',
+    'impz sessions list',
+    'impz sessions attach',
+    'impz sessions kill',
+    'impz sessions logs',
+    'impz sessions read-log',
+    'impz sessions remove-log',
+    'impz services',
+    'impz services list',
+    'impz services add',
+    'impz services restart',
+    'impz services logs',
+    'impz services remove',
+    'impz checkpoints',
+    'impz checkpoints list',
+    'impz checkpoints create',
+    'impz checkpoints restore',
+    'impz checkpoints pin',
+    'impz checkpoints unpin',
+    'impz checkpoints remove',
     'impz grants',
-    'impz audit',
-    'impz token',
-    'impz token new',
-    'impz token set',
-    'impz token ls',
-    'impz token rm',
-    'impz token key',
-    'impz token key add',
-    'impz token key ls',
-    'impz token key rm',
-    'impz token whoami',
-    'impz events',
-    'impz op',
-    'impz op list',
-    'impz op get',
-    'impz op wait',
-    'impz op cancel',
+    'impz grants list',
+    'impz grants add',
+    'impz grants remove',
+    'impz images',
+    'impz images add',
+    'impz images alias',
+    'impz images build',
+    'impz images builds',
+    'impz images list',
+    'impz images pin',
+    'impz images remove',
+    'impz images unalias',
+    'impz images unpin',
+    'impz templates',
+    'impz templates list',
+    'impz templates create',
+    'impz templates remove',
+    'impz networks',
+    'impz networks create',
+    'impz networks list',
+    'impz networks remove',
+    'impz networks join',
+    'impz networks leave',
+    'impz secrets',
+    'impz secrets list',
+    'impz secrets add',
+    'impz secrets refresh',
+    'impz secrets remove',
+    'impz tokens',
+    'impz tokens list',
+    'impz tokens create',
+    'impz tokens update',
+    'impz tokens whoami',
+    'impz tokens remove',
+    'impz tokens add-key',
+    'impz tokens list-keys',
+    'impz tokens remove-key',
+    'impz auth',
+    'impz auth client',
+    'impz auth client add',
+    'impz auth client update',
+    'impz auth client list',
+    'impz auth client remove',
+    'impz auth grant',
+    'impz auth grant list',
+    'impz auth grant remove',
+    'impz auth passkey',
+    'impz auth passkey enroll',
+    'impz auth passkey list',
+    'impz auth passkey remove',
+    'impz auth passkey reset',
     'impz identity',
     'impz identity jwks',
-    'impz identity key',
-    'impz identity key stage',
-    'impz explain',
+    'impz identity stage-key',
+    'impz audit',
+    'impz login',
+    'impz hosts',
+    'impz hosts list',
+    'impz hosts use',
+    'impz hosts remove',
+    'impz hosts read-key',
+    'impz hosts trust',
+    'impz hosts untrust',
+    'impz hosts list-trusted',
+    'impz system',
+    'impz system gc',
+    'impz system copy-database',
+    'impz backups',
+    'impz backups list',
+    'impz backups run',
+    'impz backups restore',
+    'impz backups check',
+    'impz operations',
+    'impz operations list',
+    'impz operations get',
+    'impz operations wait',
+    'impz operations cancel',
     'impz info',
+    'impz events',
     'impz bench',
     'impz mcp',
-    'impz oauth',
-    'impz oauth client',
-    'impz oauth client add',
-    'impz oauth client set',
-    'impz oauth client ls',
-    'impz oauth client rm',
-    'impz oauth grant',
-    'impz oauth grant ls',
-    'impz oauth grant rm',
-    'impz oauth passkey',
-    'impz oauth passkey enroll',
-    'impz oauth passkey ls',
-    'impz oauth passkey rm',
-    'impz oauth passkey reset',
-    'impz login',
-    'impz host',
-    'impz host ls',
-    'impz host use',
-    'impz host rm',
-    'impz host key',
-    'impz host trust',
-    'impz host untrust',
-    'impz host trusted',
-    'impz hosts',
     'impz completion',
   ]);
 });

@@ -20,7 +20,7 @@ export function parseServices(stdout: string): ServiceRow[] {
 }
 
 export async function listServices(imp: string): Promise<ServiceRow[]> {
-  const stdout = await runImp('service', 'ls', imp, '--json');
+  const stdout = await runImp('services', 'list', imp);
 
   return parseServices(stdout);
 }

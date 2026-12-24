@@ -1,8 +1,6 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { buildMockImp } from '@impz/api/test-utils/build-mock-imp';
-import { createStubCloudflareApi, startStubImpdRelease } from '@impz/daemon/test-utils';
 import { buildStubCpuCgroups } from '@impz/daemon/test-utils/vm/build-stub-cpu-cgroups';
-import { network } from '@impz/shared/test-utils/network';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { runCLIInProcess } from '../test-utils/run-cli-in-process';
 import { startImpdHost } from '../test-utils/start-impd-host';
@@ -14,11 +12,10 @@ function setupTest() {
   onTestFinished(() => stack.disposeAsync());
 
   return {
-    stack,
-    startBox: async (env: Readonly<Record<string, string>> = {}) => {
+    startBox: async () => {
       const cpu = buildStubCpuCgroups();
 
-      const box = await startImpdHost(stack, { env, cgroups: cpu.cgroups });
+      const box = await startImpdHost(stack, { env: {}, cgroups: cpu.cgroups });
 
       return { ...box, cpuStats: cpu.cpuStats };
     },
@@ -121,7 +118,7 @@ test('#topCommand prints an imp with the throttling and weight that impd’s own
   await box.tickers.fire('resources');
 
   const result = await runCLIInProcess({
-    args: ['top', '--once'],
+    args: ['top', '--once', '--human'],
     env: { IMP_URL: box.url, IMP_TOKEN: box.rootToken },
   });
 
@@ -134,149 +131,40 @@ test('#topCommand prints an imp with the throttling and weight that impd’s own
   });
 });
 
-test('#setCommand refuses a set with no change before any call', async () => {
-  const result = await runCLIInProcess({
-    args: ['set', 'box'],
-    env: { IMP_URL: 'http://127.0.0.1:1' },
-  });
-
-  expect(result).toStrictEqual({
-    stdout: '',
-    stderr:
-      'impz: impz set needs --cpu-limit, --cpu-weight, --cpus, --http-port, --project, --no-project or --label\n',
-    code: 2,
-  });
-});
-
-test('#setCommand points the imp’s URL at the port of --http-port', async () => {
+test('#topCommand prints the imps as one line of JSON by default', async () => {
   const ctx = setupTest();
 
   const box = await ctx.startBox();
 
   await box.createTestImage('base');
 
-  await createReadyImp(box.client, { name: 'pr-142' });
+  await createReadyImp(box.client, { name: 'dev' });
 
   const result = await runCLIInProcess({
-    args: ['set', 'pr-142', '--http-port', '3000'],
+    args: ['top'],
     env: { IMP_URL: box.url, IMP_TOKEN: box.rootToken },
   });
 
-  const read = await box.client.imps.get({ name: 'pr-142' });
-
-  expect(result.code).toBe(0);
-  expect(read.httpPort).toBe(3000);
+  expect(result.stdout.split('\n')).toStrictEqual([expect.any(String), '']);
+  expect(JSON.parse(result.stdout)).toMatchObject([{ name: 'dev' }]);
 });
 
-test('#setCommand takes an imp out of its project for --no-project', async () => {
+test('#topCommand prints the table once with --human --once', async () => {
   const ctx = setupTest();
 
   const box = await ctx.startBox();
 
   await box.createTestImage('base');
 
-  await createReadyImp(box.client, { name: 'pr-142', project: 'shop' });
+  await createReadyImp(box.client, { name: 'dev' });
 
   const result = await runCLIInProcess({
-    args: ['set', 'shop/pr-142', '--no-project', '--json'],
+    args: ['top', '--human', '--once'],
     env: { IMP_URL: box.url, IMP_TOKEN: box.rootToken },
   });
 
-  const read = await box.client.imps.get({ name: 'pr-142' });
+  const [header, row] = result.stdout.split('\n');
 
-  expect(result.code).toBe(0);
-  expect(JSON.parse(result.stdout)).toMatchObject({ id: read.id, name: 'pr-142' });
-  expect(read.project).toBeUndefined();
-});
-
-test('#setCommand moves an imp to a project and replaces its labels', async () => {
-  const ctx = setupTest();
-
-  const box = await ctx.startBox();
-
-  await box.createTestImage('base');
-
-  await createReadyImp(box.client, { name: 'pr-142', labels: { tier: 'web' } });
-
-  const result = await runCLIInProcess({
-    args: ['set', 'pr-142', '--project', 'shop', '--label', 'env=dev', '--label', 'team=a'],
-    env: { IMP_URL: box.url, IMP_TOKEN: box.rootToken },
-  });
-
-  const read = await box.client.imps.get({ name: 'shop/pr-142' });
-
-  expect(result.code).toBe(0);
-  expect(read.labels).toStrictEqual({ env: 'dev', team: 'a' });
-});
-
-test('#setCommand warns, and exits 0, when the public record of a moved imp is not written yet', async () => {
-  const ctx = setupTest();
-  const cloudflare = createStubCloudflareApi({ tokens: ['another-token'] });
-
-  await cloudflare.zones.create({ name: 'imp.example.com' });
-
-  network.use(...cloudflare.handlers);
-
-  // the DNS provider refuses impd's token; a closed ACME port keeps the certificate order on the host
-  const box = await ctx.startBox({
-    IMP_ACME_DIRECTORY: 'http://127.0.0.1:1/directory',
-    IMP_DOMAIN: 'imp.example.com',
-    IMP_DNS_PROVIDER: 'cloudflare',
-    IMP_DNS_API_TOKEN: 'refused-token',
-    IMP_PUBLIC_IP: '203.0.113.7',
-  });
-
-  await box.createTestImage('base');
-
-  await createReadyImp(box.client, { name: 'pr-142', project: 'shop' });
-
-  await box.client.imps.expose({ name: 'shop/pr-142', auth: 'none' });
-
-  const result = await runCLIInProcess({
-    args: ['set', 'shop/pr-142', '--no-project', '--json'],
-    env: { IMP_URL: box.url, IMP_TOKEN: box.rootToken },
-  });
-
-  expect({ code: result.code, stderr: result.stderr }).toStrictEqual({
-    code: 0,
-    stderr:
-      'impz: the DNS record for pr-142.imp.example.com is not written yet (Cloudflare GET /zones: 403 Invalid access token); impd tries again every 10 minutes\n',
-  });
-});
-
-test('#setCommand refuses --project with --no-project before any call', async () => {
-  const result = await runCLIInProcess({
-    args: ['set', 'pr-142', '--project', 'shop', '--no-project'],
-    env: { IMP_URL: 'http://127.0.0.1:1' },
-  });
-
-  expect(result.code).toBe(2);
-});
-
-test('#setCommand refuses --project on an impd from before projects, and changes nothing', async () => {
-  const ctx = setupTest();
-
-  const box = await ctx.startBox();
-
-  await box.createTestImage('base');
-
-  await createReadyImp(box.client, { name: 'pr-142' });
-
-  const older = startStubImpdRelease(ctx.stack, box.sendRequest, { withoutFeatures: ['projects'] });
-
-  const result = await runCLIInProcess({
-    args: ['set', 'pr-142', '--project', 'shop'],
-    env: { IMP_URL: older.url, IMP_TOKEN: box.rootToken },
-  });
-
-  const read = await box.client.imps.get({ name: 'pr-142' });
-
-  expect(result).toStrictEqual({
-    stdout: '',
-    stderr:
-      'impz: this impd has no projects or labels on an imp and would ignore the project and labels; nothing was changed. Upgrade impd, or use an older imp CLI\n',
-    code: 1,
-  });
-
-  expect(read.project).toBeUndefined();
+  expect(header).toStartWith('NAME');
+  expect(row).toStartWith('dev');
 });

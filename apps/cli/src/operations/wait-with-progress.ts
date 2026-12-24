@@ -10,6 +10,9 @@ interface WaitTarget {
 
   // the saved host that runs the operation, null for the default one
   readonly host: string | null;
+
+  // a command that the caller would still have run after the wait
+  readonly next?: string | undefined;
 }
 
 // Waits for an operation to end, and names each step on a terminal as it starts. Ctrl-C ends the
@@ -41,11 +44,12 @@ export async function waitWithProgress(
       throw error;
     }
 
-    const host = target.host === null ? '' : ` --host ${target.host}`;
+    const impz = target.host === null ? 'impz' : `impz --host ${target.host}`;
+    const next = target.next === undefined ? '' : `, then ${impz} ${target.next}`;
 
     // impd goes on with the work, whatever ended the wait
     io.printError(
-      `impz: the wait ended but the work goes on; run impz op wait ${target.id}${host}`,
+      `impz: the wait ended but the work goes on; run ${impz} operations wait ${target.id}${next}`,
     );
 
     if (interrupt.signal.aborted) {

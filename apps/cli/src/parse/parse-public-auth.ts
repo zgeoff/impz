@@ -11,14 +11,14 @@ export function parsePublicAuth(
   auth: string | undefined,
   user: string | undefined,
 ): PublicAuthRequest {
-  const parsed = PublicAuthSchema.safeParse(auth ?? (user === undefined ? 'token' : 'basic'));
+  const parsed = PublicAuthSchema.safeParse(auth ?? 'token');
 
   if (!parsed.success) {
     throw new UsageError(`--auth is none, token or basic, not ${auth ?? ''}`);
   }
 
   if (parsed.data !== 'basic' && user !== undefined) {
-    throw new UsageError(`--user is for basic auth, not ${parsed.data}`);
+    throw new UsageError('--user needs --auth basic');
   }
 
   return { auth: parsed.data, ...(user !== undefined && { user }) };

@@ -24,6 +24,6 @@ test('it names the host in the command that goes on with the wait', async () => 
   await expect(waiting).rejects.toThrow('socket closed');
 
   expect(errors).toStrictEqual([
-    'impz: the wait ended but the work goes on; run impz op wait op-1 --host attic',
+    'impz: the wait ended but the work goes on; run impz --host attic operations wait op-1',
   ]);
 });

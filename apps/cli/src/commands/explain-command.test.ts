@@ -111,7 +111,7 @@ async function setupTest() {
       hosts: { box: { url: host.url, token: 'test-token' } },
     });
 
-    return runCLIInProcess({ args: ['explain', 'dev'], env });
+    return runCLIInProcess({ args: ['explain', 'dev', '--human'], env });
   };
 
   return {
@@ -136,7 +136,7 @@ test('it shows a new imp’s first boot as cold, not restored', async () => {
   const ownerLine = `owner       ${imp.owner?.sub ?? ''} (${imp.owner?.iss ?? ''})\n`;
 
   const shown = await runCLIInProcess({
-    args: ['explain', 'web'],
+    args: ['explain', 'web', '--human'],
     env: ctx.env,
   });
 
@@ -160,7 +160,7 @@ test('it shows a woken imp’s last boot as restored from memory', async () => {
   const ownerLine = `owner       ${imp.owner?.sub ?? ''} (${imp.owner?.iss ?? ''})\n`;
 
   const shown = await runCLIInProcess({
-    args: ['explain', 'web'],
+    args: ['explain', 'web', '--human'],
     env: ctx.env,
   });
 
@@ -185,7 +185,7 @@ test('it shows the last boot of a sleeping imp', async () => {
   const ownerLine = `owner       ${imp.owner?.sub ?? ''} (${imp.owner?.iss ?? ''})\n`;
 
   const shown = await runCLIInProcess({
-    args: ['explain', 'web'],
+    args: ['explain', 'web', '--human'],
     env: ctx.env,
   });
 
@@ -208,7 +208,7 @@ test('it shows a failed memory load as a fallback, with its detail and time', as
   await ctx.box.client.imps.wake({ name: 'web' });
 
   const shown = await runCLIInProcess({
-    args: ['explain', 'web'],
+    args: ['explain', 'web', '--human'],
     env: ctx.env,
   });
 
@@ -221,7 +221,7 @@ test('it shows a failed memory load as a fallback, with its detail and time', as
   });
 });
 
-test('it prints --json with the fallback as the API sends it', async () => {
+test('it prints the fallback as JSON as the API sends it', async () => {
   const ctx = await setupTest();
 
   await createReadyImp(ctx.box.client, { name: 'web' });
@@ -233,7 +233,7 @@ test('it prints --json with the fallback as the API sends it', async () => {
   await ctx.box.client.imps.wake({ name: 'web' });
 
   const shown = await runCLIInProcess({
-    args: ['explain', 'web', '--json'],
+    args: ['explain', 'web'],
     env: ctx.env,
   });
 
@@ -264,7 +264,7 @@ test('it fails for an imp that does not exist', async () => {
   const ctx = await setupTest();
 
   const shown = await runCLIInProcess({
-    args: ['explain', 'ghost'],
+    args: ['explain', 'ghost', '--human'],
     env: ctx.env,
   });
 
@@ -289,7 +289,7 @@ test('it fails for an imp the token cannot see', async () => {
   ctx.useToken(made.secret);
 
   const shown = await runCLIInProcess({
-    args: ['explain', 'web'],
+    args: ['explain', 'web', '--human'],
     env: ctx.env,
   });
 
@@ -311,7 +311,7 @@ test('it lists a pinned and an unpinned checkpoint and what destroying the imp k
   await ctx.box.client.checkpoints.pin({ name: 'web', checkpoint: kept.id });
 
   const shown = await runCLIInProcess({
-    args: ['explain', 'web'],
+    args: ['explain', 'web', '--human'],
     env: ctx.env,
   });
 
@@ -341,7 +341,7 @@ test('it shows the owner, project and labels of an imp in a project', async () =
   const ownerLine = `owner       ${imp.owner?.sub ?? ''} (${imp.owner?.iss ?? ''})\n`;
 
   const shown = await runCLIInProcess({
-    args: ['explain', 'shop/pr-142'],
+    args: ['explain', 'shop/pr-142', '--human'],
     env: ctx.env,
   });
 
@@ -365,7 +365,7 @@ test('it explains the imp in the project, not the imp of that name with no proje
   const kept = await ctx.box.client.checkpoints.create({ name: 'shop/pr-142', label: 'in-shop' });
 
   const shown = await runCLIInProcess({
-    args: ['explain', 'shop/pr-142', '--json'],
+    args: ['explain', 'shop/pr-142'],
     env: ctx.env,
   });
 
@@ -387,7 +387,7 @@ test('it says a woken memory fork restored from a memory fork', async () => {
   await forkBox.client.imps.wake({ name: 'dev-b' });
 
   const shown = await runCLIInProcess({
-    args: ['explain', 'dev-b'],
+    args: ['explain', 'dev-b', '--human'],
     env: { ...ctx.env, IMP_URL: forkBox.url, IMP_TOKEN: forkBox.rootToken },
   });
 
@@ -400,7 +400,7 @@ test('it says a woken memory fork restored from a memory fork', async () => {
   });
 });
 
-test('it prints --json with restoredFrom fork for a woken memory fork', async () => {
+test('it prints restoredFrom fork as JSON for a woken memory fork', async () => {
   const ctx = await setupTest();
   const forkBox = await ctx.startMemoryForkHost();
 
@@ -410,7 +410,7 @@ test('it prints --json with restoredFrom fork for a woken memory fork', async ()
   await forkBox.client.imps.wake({ name: 'dev-b' });
 
   const shown = await runCLIInProcess({
-    args: ['explain', 'dev-b', '--json'],
+    args: ['explain', 'dev-b'],
     env: { ...ctx.env, IMP_URL: forkBox.url, IMP_TOKEN: forkBox.rootToken },
   });
 
@@ -438,7 +438,7 @@ test('it says an imp booted from a template restored from a boot template', asyn
   await createReadyImp(templateBox.client, { name: 'second', vcpus: 1, memoryMib: 256 });
 
   const shown = await runCLIInProcess({
-    args: ['explain', 'second'],
+    args: ['explain', 'second', '--human'],
     env: { ...ctx.env, IMP_URL: templateBox.url, IMP_TOKEN: templateBox.rootToken },
   });
 
@@ -449,7 +449,7 @@ test('it says an imp booted from a template restored from a boot template', asyn
   });
 });
 
-test('it prints --json with restoredFrom template for an imp booted from a template', async () => {
+test('it prints restoredFrom template as JSON for an imp booted from a template', async () => {
   const ctx = await setupTest();
   const templateBox = await ctx.startTemplateHost();
 
@@ -461,7 +461,7 @@ test('it prints --json with restoredFrom template for an imp booted from a templ
   await createReadyImp(templateBox.client, { name: 'second', vcpus: 1, memoryMib: 256 });
 
   const shown = await runCLIInProcess({
-    args: ['explain', 'second', '--json'],
+    args: ['explain', 'second'],
     env: { ...ctx.env, IMP_URL: templateBox.url, IMP_TOKEN: templateBox.rootToken },
   });
 

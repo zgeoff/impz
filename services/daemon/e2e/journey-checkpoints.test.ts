@@ -44,7 +44,15 @@ test('it restores the disk of a running imp from its checkpoint, within the limi
 
   const source = `${ctx.prefix}run`;
 
-  await runImp('new', source, '--image', resolveImageName('e2e-tiny'), '--memory', '512');
+  await runImp(
+    'create',
+    source,
+    '--image',
+    resolveImageName('e2e-tiny'),
+    '--memory',
+    '512',
+    '--human',
+  );
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, source));
 
@@ -54,7 +62,7 @@ test('it restores the disk of a running imp from its checkpoint, within the limi
 
   const checkpointStarted = Date.now();
 
-  await runImp('checkpoint', source, 'cp1');
+  await runImp('checkpoints', 'create', source, 'cp1', '--human');
 
   writeMetric('checkpointMs', Date.now() - checkpointStarted);
 
@@ -78,7 +86,7 @@ test('it restores the disk of a running imp from its checkpoint, within the limi
 
   const restoreStarted = Date.now();
 
-  await runImp('restore', source, 'cp1');
+  await runImp('checkpoints', 'restore', source, 'cp1', '--human');
   await waitForExec(source);
 
   writeMetric('restoreMs', Date.now() - restoreStarted);
@@ -100,7 +108,15 @@ test('it makes a fork from a checkpoint and a fork from the live disk independen
   const fromLive = `${ctx.prefix}fork-live`;
   const sourceId = 'fedcba9876543210fedcba9876543210';
 
-  await runImp('new', source, '--image', resolveImageName('e2e-git'), '--memory', '512');
+  await runImp(
+    'create',
+    source,
+    '--image',
+    resolveImageName('e2e-git'),
+    '--memory',
+    '512',
+    '--human',
+  );
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, source));
 
@@ -115,12 +131,12 @@ test('it makes a fork from a checkpoint and a fork from the live disk independen
   const sourceIdentity = await readGuestIdentity(source);
 
   await writeGuestFile(source, '/home/dev/f', 'v1');
-  await runImp('checkpoint', source, 'cp1');
+  await runImp('checkpoints', 'create', source, 'cp1', '--human');
   await writeGuestFile(source, '/home/dev/f', 'v2');
 
   const checkpointForkStarted = Date.now();
 
-  await runImp('fork', source, fromCheckpoint, '--from', 'cp1');
+  await runImp('fork', source, fromCheckpoint, '--from', 'cp1', '--human');
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, fromCheckpoint));
 
@@ -142,7 +158,7 @@ test('it makes a fork from a checkpoint and a fork from the live disk independen
 
   const liveForkStarted = Date.now();
 
-  await runImp('fork', source, fromLive);
+  await runImp('fork', source, fromLive, '--human');
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, fromLive));
 
@@ -195,15 +211,15 @@ test('it makes a fork from a checkpoint and a fork from the live disk independen
   expect(liveIdentity.machineId).not.toBe(checkpointIdentity.machineId);
   expect(liveIdentity.hostKey).not.toBe(checkpointIdentity.hostKey);
 
-  await runImp('stop', source);
-  await runImp('start', source);
+  await runImp('stop', source, '--human');
+  await runImp('start', source, '--human');
   await waitForExec(source);
 
   const restartedSource = await readGuestIdentity(source);
 
   expect(restartedSource).toStrictEqual(sourceIdentity);
 
-  await runImp('rm', source);
+  await runImp('remove', source, '--human');
 
   const outlived = await readGuestFile(fromCheckpoint, '/home/dev/f');
 
