@@ -18,7 +18,7 @@ const RestoreParamsSchema = z.object({
   stateBefore: z.enum(['running', 'sleeping', 'stopped', 'error']),
 });
 
-export type RestoreParams = z.infer<typeof RestoreParamsSchema>;
+type RestoreParams = z.infer<typeof RestoreParamsSchema>;
 
 type RestoreContext = Readonly<StepContext<RestoreParams>>;
 

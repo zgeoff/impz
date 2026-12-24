@@ -72,7 +72,7 @@ export type FinalStepOutput<TTrx> =
 
 // The step that an undo never crosses. A cancel is read in the transaction that starts it, and is
 // refused from then on. The step runs again after a throw or a restart, so its effect is idempotent.
-export interface FinalStepDefinition<TParams, TTrx> {
+interface FinalStepDefinition<TParams, TTrx> {
   readonly isFinal: true;
   readonly onRestart: 'rerun';
   readonly run: (ctx: StepContext<TParams>) => Promise<FinalStepOutput<TTrx>>;
