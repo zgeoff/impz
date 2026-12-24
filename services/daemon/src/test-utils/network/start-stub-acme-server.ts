@@ -6,9 +6,10 @@ const JwsSchema = z.object({ payload: z.string() });
 
 export function startStubAcmeServer(
   stack: Readonly<AsyncDisposableStack>,
-  options: Readonly<{ challengeTypes: readonly string[] }>,
+  options: Readonly<{ challengeTypes: readonly string[]; unanswered?: string }>,
 ) {
   const unexpected: string[] = [];
+  const held: string[] = [];
   const orders: { value: string }[][] = [];
   const nonces = { count: 0 };
 
@@ -23,6 +24,12 @@ export function startStubAcmeServer(
 
     const path = url.pathname;
     const call = `${request.method} ${path}`;
+
+    if (call === options.unanswered) {
+      held.push(call);
+
+      return Promise.withResolvers<Response>().promise;
+    }
 
     if (call === 'GET /dir') {
       return Response.json({
@@ -106,5 +113,5 @@ export function startStubAcmeServer(
 
   const port = server.port ?? 0;
 
-  return { directoryUrl: `http://127.0.0.1:${String(port)}/dir`, unexpected };
+  return { directoryUrl: `http://127.0.0.1:${String(port)}/dir`, unexpected, held };
 }

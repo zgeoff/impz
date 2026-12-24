@@ -23,6 +23,7 @@ export interface AcmeIssuerOptions {
   readonly fetch: typeof fetch;
 
   readonly poll?: AcmePollOptions;
+  readonly requestTimeoutMs?: number;
 }
 
 interface PendingChallenge {
@@ -34,10 +35,11 @@ interface PendingChallenge {
 export type IssueCertificate = (domain: string) => Promise<Certificate>;
 
 export function createAcmeIssuer(options: AcmeIssuerOptions): IssueCertificate {
+  const requestTimeoutMs = options.requestTimeoutMs ?? 30_000;
   const loading: { promise: Promise<typeof AcmeClient> | null } = { promise: null };
 
   const loadAcme = (): Promise<typeof AcmeClient> => {
-    loading.promise ??= readAcmeClient(options.caPem);
+    loading.promise ??= readAcmeClient(options.caPem, requestTimeoutMs);
 
     return loading.promise;
   };
@@ -82,7 +84,7 @@ export function createAcmeIssuer(options: AcmeIssuerOptions): IssueCertificate {
   };
 
   const runOrder = async (domain: string): Promise<Certificate> => {
-    await checkDirectory(options.fetch, options.directoryUrl, options.caPem);
+    await checkDirectory(options, requestTimeoutMs);
 
     const acme = await loadAcme();
     const client = await openClient(acme);
@@ -161,8 +163,14 @@ export function createAcmeIssuer(options: AcmeIssuerOptions): IssueCertificate {
 
 // acme-client loads on the first order, so an impd with HTTPS off never loads it, and
 // @impz/testing leaves it out of the dependencies of a consumer that boots impd without HTTPS
-async function readAcmeClient(caPem: string | null): Promise<typeof AcmeClient> {
+async function readAcmeClient(
+  caPem: string | null,
+  requestTimeoutMs: number,
+): Promise<typeof AcmeClient> {
   const acme = await import('acme-client');
+
+  // acme-client sets no time limit of its own, so an unanswered request would hang every renewal
+  acme.axios.defaults.timeout = requestTimeoutMs;
 
   if (caPem !== null) {
     acme.axios.defaults.httpsAgent = new Agent({ ca: caPem });
@@ -174,15 +182,13 @@ async function readAcmeClient(caPem: string | null): Promise<typeof AcmeClient> 
 // Under Bun a failed TLS handshake inside acme-client reads only `undefined
 // is not an object (evaluating 'response.config')`. Asking the directory
 // first, with fetch, gives the real reason.
-async function checkDirectory(
-  send: typeof fetch,
-  directoryUrl: string,
-  caPem: string | null,
-): Promise<void> {
+async function checkDirectory(options: AcmeIssuerOptions, requestTimeoutMs: number): Promise<void> {
+  const directoryUrl = options.directoryUrl;
+
   try {
-    const response = await send(directoryUrl, {
-      ...(caPem !== null && { tls: { ca: caPem } }),
-      signal: AbortSignal.timeout(30_000),
+    const response = await options.fetch(directoryUrl, {
+      ...(options.caPem !== null && { tls: { ca: options.caPem } }),
+      signal: AbortSignal.timeout(requestTimeoutMs),
     });
 
     if (!response.ok) {
