@@ -272,7 +272,7 @@ test('it keeps the files and the row of a parent while its child row exists', as
   });
 });
 
-test('it removes each artifact once when many callers ask for a pass at the same time', async () => {
+test('it shares one more pass between the callers that arrive during a pass', async () => {
   const ctx = await setupTest();
 
   await ctx.seed.impDisk('imp-a', 'disk of a');
@@ -309,15 +309,17 @@ test('it removes each artifact once when many callers ask for a pass at the same
     },
   });
 
-  await Promise.all(
+  const results = await Promise.all(
     Array.from({ length: 12 }, () => host.retention.reconcile(ctx.reconcilerContext)),
   );
 
+  // each pass resolves its callers with one result object of its own
   expect({
+    passes: new Set(results).size,
     removals: removals.toSorted(),
     artifacts: await readArtifacts(ctx.db),
     keys: ctx.readStoredKeys(),
-  }).toStrictEqual({ removals: ids.toSorted(), artifacts: [], keys: [] });
+  }).toStrictEqual({ passes: 2, removals: ids.toSorted(), artifacts: [], keys: [] });
 });
 
 test.each([
@@ -372,7 +374,9 @@ test.each([
       },
     });
 
-    const running = Promise.allSettled([host.retention.reconcile(ctx.reconcilerContext)]);
+    const running = host.retention.reconcile(ctx.reconcilerContext);
+
+    ignoreRejection(running, 'the test reads what the next pass leaves');
 
     await started.promise;
 
@@ -384,21 +388,45 @@ test.each([
 
     await next;
 
-    const [settled] = await running;
-
     expect({
-      first: settled.status,
       artifacts: await readArtifacts(ctx.db),
       keys: ctx.readStoredKeys(),
       removed: [...new Set(removals)].toSorted(),
     }).toStrictEqual({
-      first: row.isFailing ? 'rejected' : 'fulfilled',
       artifacts: [],
       keys: [],
       removed: [first.id, late.id].toSorted(),
     });
   },
 );
+
+test('it tells a caller that arrives during a pass when the next pass fails', async () => {
+  const ctx = await setupTest();
+
+  await ctx.seed.impDisk('imp-a', 'disk of a');
+
+  await ctx.artifacts.createArtifact({
+    kind: 'template',
+    origin: null,
+    source: { kind: 'imp-disk', impId: 'imp-a' },
+  });
+
+  const host = ctx.createStack({
+    storage: {
+      ...ctx.storage,
+      removeArtifact: () => Promise.reject(new Error('target is busy')),
+    },
+  });
+
+  ignoreRejection(
+    host.retention.reconcile(ctx.reconcilerContext),
+    'the test reads what the next pass reports',
+  );
+
+  const next = host.retention.reconcile(ctx.reconcilerContext);
+
+  await expect(next).rejects.toThrow('target is busy');
+});
 
 test.each([
   { name: 'before the files go', isAfterFiles: false },

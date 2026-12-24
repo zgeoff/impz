@@ -154,9 +154,7 @@ export function createArtifactRetention(
     try {
       return await pass;
     } finally {
-      if (passes.running === pass) {
-        passes.running = undefined;
-      }
+      passes.running = undefined;
     }
   };
 
