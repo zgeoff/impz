@@ -51,8 +51,6 @@ export const BackupRestoreSchema = z
 
     notRestorable: z.array(NotRestorableSchema).readonly().optional(),
 
-    // the restored imps whose CPU limit was above the host's cores, and the ones that were public,
-    // which a restore leaves off the internet
     loweredCpuLimits: z.array(LoweredCpuLimitSchema).readonly().optional(),
     wasPublic: z.array(z.string()).readonly().optional(),
 

@@ -11,6 +11,7 @@ import { replayCheckpoints } from '../imp-import/replay-checkpoints';
 import { resolveImportedPolicy } from '../imp-import/resolve-imported-policy';
 import { restoreGrants } from '../imp-import/restore-grants';
 import type { ManifestImp } from './backup-manifest';
+import { resolveRestoredCpuLimit } from './resolve-restored-cpu-limit';
 import type { ResticSnapshot } from './restic';
 import type { LoweredCpuLimit, RestoreDeps, SkippedGrant } from './types';
 
@@ -98,8 +99,7 @@ export async function createRestoredImp(
   const networks = await deps.networks.writeMissingNetworks(imp.networks);
   const idHolder = await readImpById(deps.db, imp.id);
 
-  const hostCpus = deps.imps.readCpuHost().hostCpus;
-  const isLimitLowered = imp.cpuLimit !== null && imp.cpuLimit > hostCpus;
+  const cpu = resolveRestoredCpuLimit(imp.cpuLimit, deps.imps.readCpuHost().hostCpus);
   const id = idHolder === undefined ? imp.id : Bun.randomUUIDv7();
   let restored: Imp;
 
@@ -142,7 +142,7 @@ export async function createRestoredImp(
       project: imp.project,
       labels: imp.labels,
       servicePorts: imp.servicePorts,
-      cpuLimit: isLimitLowered ? hostCpus : imp.cpuLimit,
+      cpuLimit: cpu.limit,
       cpuWeight: imp.cpuWeight,
       start: false,
       prepareDisk: writeRestoredDisk,
@@ -163,13 +163,9 @@ export async function createRestoredImp(
   removeRestoringMark(deps, id, target.name);
 
   const loweredCpuLimit =
-    imp.cpuLimit !== null && isLimitLowered
-      ? {
-          imp: formatImpRef({ project: imp.project, name: target.name }),
-          from: imp.cpuLimit,
-          to: hostCpus,
-        }
-      : null;
+    cpu.lowered === null
+      ? null
+      : { imp: formatImpRef({ project: imp.project, name: target.name }), ...cpu.lowered };
 
   return { imp: restored, skippedGrants, loweredCpuLimit };
 }
