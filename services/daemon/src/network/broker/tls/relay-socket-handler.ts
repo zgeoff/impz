@@ -1,14 +1,17 @@
 import type { ServerWebSocket, WebSocketHandler } from 'bun';
 import { sendOrClose } from '../../../platform/http/send-or-close';
+import { sendUpstreamOrClose } from '../../../platform/http/send-upstream-or-close';
 import { toSendableCloseCode } from '../../../platform/http/to-sendable-close-code';
+import type { UpstreamSocket } from '../../../platform/http/types';
 import type { ConnectionAudit } from './plan-upgrade';
 
 export interface RelayData {
-  readonly upstream: WebSocket;
+  readonly upstream: UpstreamSocket;
   readonly pending: (string | ArrayBuffer)[];
   readonly handleEarlyMessage: (event: MessageEvent<string | ArrayBuffer>) => void;
   readonly audit: ConnectionAudit;
   readonly untrack: () => void;
+  readonly maxQueueBytes: number | undefined;
 
   readonly guest: { socket: ServerWebSocket<RelayData> | null };
 }
@@ -42,8 +45,9 @@ export const RELAY_SOCKET_HANDLER: WebSocketHandler<RelayData> = {
     });
   },
   message: (ws, message) => {
-    ws.data.audit.addRequestBytes(measureMessage(message));
-    ws.data.upstream.send(message);
+    if (sendUpstreamOrClose(ws, ws.data.upstream, message, ws.data.maxQueueBytes)) {
+      ws.data.audit.addRequestBytes(measureMessage(message));
+    }
   },
   close: (ws, code, reason) => {
     ws.data.untrack();

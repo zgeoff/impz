@@ -1,5 +1,6 @@
 import type { Server } from 'bun';
 import type { openUpstreamSocket } from '../../../platform/http/open-upstream-socket';
+import type { UpstreamSocket } from '../../../platform/http/types';
 import { startRealTimer } from '../../../platform/process/start-real-timer';
 import { planUpgrade } from './plan-upgrade';
 import type { UpgradeDeps, UpgradePlan } from './plan-upgrade';
@@ -9,6 +10,7 @@ import type { LiveConnections } from './terminators';
 export interface RelayDeps extends UpgradeDeps {
   readonly connections: LiveConnections;
   readonly openUpstreamSocket: typeof openUpstreamSocket;
+  readonly maxQueueBytes?: number;
 }
 
 const OPEN_TIMEOUT_MS = 10_000;
@@ -23,7 +25,7 @@ export async function relayWebSocket(
 ): Promise<Response | undefined> {
   const guest: RelayData['guest'] = { socket: null };
 
-  const state: { upstream: WebSocket | null; isGrantGone: boolean } = {
+  const state: { upstream: UpstreamSocket | null; isGrantGone: boolean } = {
     upstream: null,
     isGrantGone: false,
   };
@@ -51,7 +53,7 @@ export async function relayWebSocket(
     return plan.response;
   }
 
-  let upstream: WebSocket;
+  let upstream: UpstreamSocket;
 
   try {
     upstream = await deps.openUpstreamSocket(plan.url, plan.protocols, plan.headers, {
@@ -89,7 +91,15 @@ export async function relayWebSocket(
   upstream.addEventListener('message', handleEarlyMessage);
 
   const upgraded = server.upgrade(request, {
-    data: { upstream, pending, handleEarlyMessage, audit: plan.audit, untrack, guest },
+    data: {
+      upstream,
+      pending,
+      handleEarlyMessage,
+      audit: plan.audit,
+      untrack,
+      guest,
+      maxQueueBytes: deps.maxQueueBytes,
+    },
     ...(upstream.protocol !== '' && { headers: { 'sec-websocket-protocol': upstream.protocol } }),
   });
 

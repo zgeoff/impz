@@ -1,5 +1,6 @@
 import invariant from 'tiny-invariant';
 import type { StartTimer } from '../process/start-timer';
+import type { UpstreamSocket } from './types';
 
 interface OpenOptions {
   readonly timeoutMs: number;
@@ -13,7 +14,7 @@ export function openUpstreamSocket(
   protocols: readonly string[],
   headers: Readonly<Headers>,
   options: Readonly<OpenOptions>,
-): Promise<WebSocket> {
+): Promise<UpstreamSocket> {
   return new Promise((resolve, reject) => {
     const socketOptions: Bun.WebSocketOptions = {
       protocols: [...protocols],
@@ -26,7 +27,7 @@ export function openUpstreamSocket(
     // in the dashboard's type check, which reads this module.
     const socket: unknown = Reflect.construct(WebSocket, [target, socketOptions]);
 
-    invariant(socket instanceof WebSocket);
+    invariant(isUpstreamSocket(socket));
 
     socket.binaryType = 'arraybuffer';
 
@@ -46,4 +47,8 @@ export function openUpstreamSocket(
       reject(new Error('connection failed'));
     });
   });
+}
+
+function isUpstreamSocket(socket: unknown): socket is UpstreamSocket {
+  return socket instanceof WebSocket && 'terminate' in socket;
 }

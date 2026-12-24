@@ -20,6 +20,7 @@ import { updateServicePort } from '../../platform/db/update-service-port';
 import { seedLoopbackImp } from '../../test-utils/imps/seed-loopback-imp';
 import { startStubCutStream } from '../../test-utils/network/start-stub-cut-stream';
 import { startStubHeaderEcho } from '../../test-utils/network/start-stub-header-echo';
+import { startStubStalledSocketApp } from '../../test-utils/network/start-stub-stalled-socket-app';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { PEER_HEADER, createForwardedPeers } from './forwarded-peers';
 import { startWakeProxy } from './wake-proxy';
@@ -282,6 +283,57 @@ test('it relays WebSocket messages both ways', async () => {
   const echoed = await reply;
 
   expect(echoed).toBe('hello');
+});
+
+test('it closes a WebSocket client that gets further ahead of its imp than the limit', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const app = await startStubStalledSocketApp(ctx.stack);
+
+  const proxy = startWakeProxy({
+    config: ctx.config,
+    db: ctx.db,
+    imps: ctx.impd.imps,
+    peers: createForwardedPeers(Date.now),
+    ports: { proxy: 0, slot: () => 0 },
+    maxUpstreamQueueBytes: 65_536,
+  });
+
+  ctx.stack.defer(() => proxy.stop());
+
+  const imp = await seedLoopbackImp(
+    { db: ctx.db, imps: ctx.impd.imps },
+    { name: 'web', httpPort: app.port },
+  );
+
+  await proxy.syncListeners();
+
+  const socket = new WebSocket(`ws://127.0.0.1:${String(proxy.readImpPort(imp.id))}/`);
+
+  const closes: { code: number; reason: string }[] = [];
+
+  socket.addEventListener('close', (event) => {
+    closes.push({ code: event.code, reason: event.reason });
+  });
+
+  await waitFor(() => {
+    expect(socket.readyState).toBe(WebSocket.OPEN);
+  });
+
+  const message = new Uint8Array(65_536);
+
+  // 8 MiB, which is more than the limit and what the kernel holds for a connection
+  for (let sent = 0; sent < 128; sent += 1) {
+    socket.send(message);
+  }
+
+  await waitFor(() => {
+    expect(closes).toHaveLength(1);
+  });
+
+  expect(closes).toStrictEqual([{ code: 1013, reason: 'the service fell behind' }]);
 });
 
 test('it relays an early greeting, then text and binary of each frame length, under the subprotocol the imp picks', async () => {
