@@ -1,5 +1,15 @@
 # Changelog
 
+## [9.0.0-rc.10](https://github.com/zgeoff/impz/compare/v9.0.0-rc.9...v9.0.0-rc.10) (2026-12-24)
+
+
+### Bug Fixes
+
+* **agent:** send all output of a finished exec to a slow host ([#1561](https://github.com/zgeoff/impz/issues/1561)) ([81817ef](https://github.com/zgeoff/impz/commit/81817ef0a97940d984866ac6d12f982df07c61e8))
+* **daemon:** boot a restored imp before removing unused artifacts ([#1567](https://github.com/zgeoff/impz/issues/1567)) ([67b9237](https://github.com/zgeoff/impz/commit/67b92372eff5396b5fe44ec4479fa5c8bbc8bd5d))
+* **daemon:** close removed names and ipv6 flows on tightening ([#1564](https://github.com/zgeoff/impz/issues/1564)) ([983c1d1](https://github.com/zgeoff/impz/commit/983c1d15aba04297e7045044840b80641bdc3c06))
+* **daemon:** stop zfs clean-up from slowing restores ([#1568](https://github.com/zgeoff/impz/issues/1568)) ([85cbb15](https://github.com/zgeoff/impz/commit/85cbb15a4c897f7b545305e810649376bfa234d2))
+
 ## [9.0.0-rc.9](https://github.com/zgeoff/impz/compare/v9.0.0-rc.8...v9.0.0-rc.9) (2026-12-24)
 
 ### ⚠ BREAKING CHANGES
