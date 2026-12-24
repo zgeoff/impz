@@ -7,12 +7,57 @@ import {
   lstatSync,
   openSync,
   readFileSync,
+  readSync,
   rmSync,
   writeSync,
 } from 'node:fs';
+import { isRecord } from '@zgeoff/std';
 
-export function setupLogFile(path: string): number {
+interface LogLimits {
+  readonly maxBytes: number;
+
+  // how much of the end a trim leaves, well under the maximum, so a guest that never stops writing
+  // costs a rewrite of the end only once per refill
+  readonly keptBytes: number;
+}
+
+const MIB = 1024 * 1024;
+const LOG_LIMITS: LogLimits = { maxBytes: 4 * MIB, keptBytes: MIB };
+
+export function setupLogFile(path: string, limits: LogLimits = LOG_LIMITS): number {
+  trimLogFile(path, limits);
+
   return openRegularFile(path, constants.O_WRONLY | constants.O_APPEND, 0o644);
+}
+
+// The writer holds the log open for as long as it runs, so the trim keeps the same file. The writer
+// appends, so its next write lands after what the trim kept. A line that it writes during the trim
+// can be lost.
+export function trimLogFile(path: string, limits: LogLimits = LOG_LIMITS): void {
+  let fd: number;
+
+  try {
+    fd = openSync(path, constants.O_RDWR | constants.O_APPEND | SAFE_FLAGS);
+  } catch (error) {
+    if (isMissing(error) || isNotRegular(error)) {
+      return;
+    }
+
+    throw error;
+  }
+
+  try {
+    const stat = fstatSync(fd);
+
+    if (stat.isFile() && stat.size > limits.maxBytes) {
+      const kept = readEnd(fd, stat.size, limits.keptBytes);
+
+      ftruncateSync(fd, 0);
+      writeSync(fd, kept);
+    }
+  } finally {
+    closeSync(fd);
+  }
 }
 
 export function writeRegularFile(path: string, text: string): void {
@@ -51,6 +96,18 @@ function openRegularFile(path: string, flags: number, mode: number): number {
   return openSync(path, flags | constants.O_CREAT | constants.O_EXCL | SAFE_FLAGS, mode);
 }
 
+function readEnd(fd: number, sizeBytes: number, maxBytes: number): Buffer {
+  const start = Math.max(0, sizeBytes - maxBytes);
+  const end = Buffer.alloc(sizeBytes - start);
+  const count = readSync(fd, end, 0, end.length, start);
+
+  return end.subarray(0, count);
+}
+
+function isMissing(error: unknown): boolean {
+  return isRecord(error) && error['code'] === 'ENOENT';
+}
+
 // ELOOP: a symlink; ENXIO: a FIFO with no reader
 function isNotRegular(error: unknown): boolean {
   if (typeof error !== 'object' || error === null || !('code' in error)) {
@@ -78,6 +135,22 @@ export function readRegularFile(path: string): string {
     }
 
     return readFileSync(fd, 'utf8');
+  } finally {
+    closeSync(fd);
+  }
+}
+
+export function readRegularFileEnd(path: string, maxBytes: number): string {
+  const fd = openSync(path, constants.O_RDONLY | SAFE_FLAGS);
+
+  try {
+    const stat = fstatSync(fd);
+
+    if (!stat.isFile()) {
+      throw new Error(`${path} is not a regular file`);
+    }
+
+    return readEnd(fd, stat.size, maxBytes).toString('utf8');
   } finally {
     closeSync(fd);
   }

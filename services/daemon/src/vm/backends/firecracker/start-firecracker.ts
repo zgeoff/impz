@@ -4,7 +4,12 @@ import type { Clock } from '@zgeoff/std';
 import { systemClock } from '@zgeoff/std';
 import { IMPD_USER } from '../../../platform/process/impd-user';
 import { listPids, readStatFields, stopPid } from '../../../platform/process/read-stat-fields';
-import { readRegularFile, setupLogFile, writeRegularFile } from '../../files/write-regular-file';
+import {
+  readRegularFile,
+  readRegularFileEnd,
+  setupLogFile,
+  writeRegularFile,
+} from '../../files/write-regular-file';
 import type { VmPaths } from '../../storage/vm-paths';
 import type { GroupLaunch } from './create-group-launch';
 import { readProcessCgroup, readProcessUid } from './read-process-uid';
@@ -191,9 +196,16 @@ export async function waitForExit(
   return true;
 }
 
+// A guest writes the log, and can fill it with one endless line.
+const LOG_TAIL_MAX_BYTES = 16 * 1024;
+
 export function readLogTail(logFile: string, lines = 20): string {
   try {
-    return readRegularFile(logFile).trimEnd().split('\n').slice(-lines).join('\n');
+    return readRegularFileEnd(logFile, LOG_TAIL_MAX_BYTES)
+      .trimEnd()
+      .split('\n')
+      .slice(-lines)
+      .join('\n');
   } catch {
     return '(no log)';
   }
