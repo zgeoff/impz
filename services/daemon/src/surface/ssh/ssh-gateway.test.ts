@@ -3823,7 +3823,7 @@ test('it names no caller when it closes a refused guest client, so an expired lo
   expect(ctx.ssh.acceptTargets).toStrictEqual([{ kind: 'resolved', imp }]);
 });
 
-test('it runs a command on an open connection once the imp is back in the token’s project', async () => {
+test('it runs a command after the imp left the token’s project during the login and came back', async () => {
   const ctx = await setupTest();
 
   const imp = buildMockImpRecord({ project: 'orchard' });
@@ -3844,20 +3844,38 @@ test('it runs a command on an open connection once the imp is back in the token�
     run.emit({ type: 'exit', code: 0, signal: 0 });
   };
 
+  const gateway = await startSshGateway(
+    {
+      ...ctx.deps,
+      backend: {
+        ...ctx.deps.backend,
+
+        // the imp moves as soon as the login has read it
+        readImp: async (reference) => {
+          const found = await ctx.deps.backend.readImp(reference);
+
+          ctx.ssh.putImp({ ...imp, project: 'vault' });
+
+          return found;
+        },
+      },
+    },
+    0,
+    '127.0.0.1',
+  );
+
+  onTestFinished(() => gateway.stop());
+
   const client = await openSshClient({
     host: '127.0.0.1',
-    port: ctx.gateway.port,
+    port: gateway.port,
     username: imp.id,
     privateKey: key.private,
   });
 
-  ctx.ssh.putImp({ ...imp, project: 'vault' });
-
-  const refused = await openSshChannel((done) => {
-    client.exec('true', done);
+  await waitFor(() => {
+    expect(ctx.ssh.activity).toHaveLength(1);
   });
-
-  await refused.result;
 
   ctx.ssh.putImp(imp);
 

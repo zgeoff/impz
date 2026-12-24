@@ -671,5 +671,7 @@ test('it accepts a guest client of an imp in a project', async () => {
 
   await ssh.backend.openAccept({ kind: 'resolved', imp }, 'stub1', 1, 'ssh');
 
-  expect(ssh.accepts).toStrictEqual([expect.objectContaining({ listener: 'stub1', id: 1 })]);
+  expect(ssh.accepts).toStrictEqual([
+    expect.objectContaining({ listener: 'stub1', id: 1, kind: 'ssh' }),
+  ]);
 });
