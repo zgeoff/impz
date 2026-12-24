@@ -9,9 +9,8 @@ interface StubGithubReleasesOptions {
   // a mirror redirects /latest to <mirror>/tag/<tag>, with no /releases in it
   readonly mirrorRedirect?: boolean;
 
-  // paths under /releases, such as /latest, whose first request answers 429,
-  // as GitHub does when it rate-limits a client
-  readonly rateLimitedOnce?: readonly string[];
+  readonly pathsToRateLimitOnce?: readonly string[];
+  readonly retryAfterSeconds?: number;
 }
 
 export interface StubGithubReleases {
@@ -31,8 +30,11 @@ export function startStubGithubReleases(options: StubGithubReleasesOptions): Stu
 
     requests.push(path);
 
-    if (firstRequest && options.rateLimitedOnce?.includes(path) === true) {
-      return new Response('Too Many Requests', { status: 429, headers: { 'retry-after': '0' } });
+    if (firstRequest && options.pathsToRateLimitOnce?.includes(path) === true) {
+      return new Response('Too Many Requests', {
+        status: 429,
+        headers: { 'retry-after': String(options.retryAfterSeconds ?? 0) },
+      });
     }
 
     if (path === '/latest') {

@@ -51,16 +51,30 @@ test('it answers 429 on the first request of a rate-limited path, then serves it
   const releases = startStubGithubReleases({
     latest: 'v1.2.3',
     assets: { 'v1.2.3/SHA256SUMS': 'the sums' },
-    rateLimitedOnce: ['/download/v1.2.3/SHA256SUMS'],
+    pathsToRateLimitOnce: ['/download/v1.2.3/SHA256SUMS'],
   });
 
   const first = await fetch(`${releases.url}/download/v1.2.3/SHA256SUMS`);
   const second = await fetch(`${releases.url}/download/v1.2.3/SHA256SUMS`);
 
-  expect({ first: first.status, second: await second.text() }).toStrictEqual({
-    first: 429,
-    second: 'the sums',
+  expect({
+    first: first.status,
+    retryAfter: first.headers.get('retry-after'),
+    second: await second.text(),
+  }).toStrictEqual({ first: 429, retryAfter: '0', second: 'the sums' });
+});
+
+test('it asks a rate-limited client to wait the seconds it is given', async () => {
+  const releases = startStubGithubReleases({
+    latest: 'v1.2.3',
+    assets: {},
+    pathsToRateLimitOnce: ['/latest'],
+    retryAfterSeconds: 86_400,
   });
+
+  const response = await fetch(`${releases.url}/latest`, { redirect: 'manual' });
+
+  expect(response.headers.get('retry-after')).toBe('86400');
 });
 
 test('it answers 404 for an asset it does not have', async () => {
