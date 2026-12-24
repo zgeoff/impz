@@ -1,5 +1,5 @@
 import * as z from 'zod';
-import { NameSchema } from './name-schema';
+import { NameSchema } from '../schemas/name-schema';
 
 export const LeaseLabelSchema = z
   .string()

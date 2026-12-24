@@ -2,8 +2,9 @@ export { ApiActorSchema } from './schemas/api-call-schema';
 export type { ApiActor, ApiCall } from './schemas/api-call-schema';
 export type { BackupRestore, BackupRun, BackupStatus } from './schemas/backup-status-schema';
 export { CheckpointSchema } from './schemas/checkpoint-schema';
-export { LeaseLabelSchema } from './schemas/lease-schema';
-export type { Lease, LeaseSummary } from './schemas/lease-schema';
+export { LeaseLabelSchema } from './leases/lease-schema';
+export type { Lease, LeaseSummary } from './leases/lease-schema';
+export { leasesContract } from './leases/leases-contract';
 
 export {
   BUILD_CONTEXT_PATH,

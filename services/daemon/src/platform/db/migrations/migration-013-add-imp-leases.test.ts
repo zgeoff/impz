@@ -1,6 +1,5 @@
 import { expect, test } from 'bun:test';
 import { createUnmigratedDatabase } from '../../../test-utils/platform/create-unmigrated-database';
-import { listLeases } from '../list-leases';
 import { runMigrations, runMigrationsTo } from '../run-migrations';
 
 test('it moves a live hold to a legacy lease', async () => {
@@ -40,16 +39,16 @@ test('it moves a live hold to a legacy lease', async () => {
 
   await runMigrations(db);
 
-  const leases = await listLeases(db, Date.now());
+  const leases = await db.selectFrom('imp_leases').selectAll().execute();
 
   expect(leases).toStrictEqual([
     {
-      impId: 'imp-0',
+      imp_id: 'imp-0',
       principal: 'legacy',
       label: 'hold',
       display: 'legacy',
-      until: new Date(live),
-      createdAt: expect.toBeValidDate(),
+      until: live,
+      created_at: expect.any(Number),
     },
   ]);
 });

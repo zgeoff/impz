@@ -17,11 +17,11 @@ import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { isRamBudgetError } from '../../vm/imps-contract/ram-budget-error';
 import { checkLiveness } from './check-liveness';
 import { createMemoryForkedImp } from './create-memory-forked-imp';
+import type { FeaturePoints } from './feature-points';
 import { MIB, buildDiskTooSmallError, growDiskFile } from './grow-disk-file';
 import { growNewDisk } from './grow-new-disk';
 import { growStoppedFilesystem } from './grow-stopped-filesystem';
 import type { ImpContext } from './imp-context';
-import type { ImpLeases } from './imp-leases';
 import { toLockedImp } from './imp-lock';
 import type { ImpLock } from './imp-lock';
 import type { ImpPresenter, ImpUrls } from './imp-presenter';
@@ -85,7 +85,7 @@ interface ImpCommandParts {
   readonly lock: ImpLock;
   readonly ops: ImpVmOps;
   readonly presenter: ImpPresenter;
-  readonly leases: Pick<ImpLeases, 'requireUnleased' | 'endForcedLeases'>;
+  readonly features: Pick<FeaturePoints, 'askStop'>;
 }
 
 export function createImpCommands(parts: ImpCommandParts): ImpCommands {
@@ -93,7 +93,7 @@ export function createImpCommands(parts: ImpCommandParts): ImpCommands {
   const lock = parts.lock;
   const ops = parts.ops;
   const presenter = parts.presenter;
-  const leases = parts.leases;
+  const features = parts.features;
 
   return {
     requireFreeName: (name, project, servicePorts) => {
@@ -297,12 +297,14 @@ export function createImpCommands(parts: ImpCommandParts): ImpCommands {
 
         requireTransition(imp.state, 'stopped', 'stop');
 
-        await leases.requireUnleased(imp, force);
+        const finish = await features.askStop(imp, {
+          to: 'stopped',
+          how: force ? 'forced' : 'asked',
+        });
 
         const stopped = await ops.stopImpVm(imp);
 
-        const after =
-          force && stopped.state === 'stopped' ? await leases.endForcedLeases(stopped) : stopped;
+        const after = stopped.state === 'stopped' ? await finish(stopped) : stopped;
 
         return presenter.readApi(after);
       }),
@@ -355,12 +357,14 @@ export function createImpCommands(parts: ImpCommandParts): ImpCommands {
 
         requireTransition(imp.state, 'sleeping', 'sleep');
 
-        await leases.requireUnleased(imp, force);
+        const finish = await features.askStop(imp, {
+          to: 'sleeping',
+          how: force ? 'forced' : 'asked',
+        });
 
         const asleep = await ops.sleepImpVm(imp, 'requested');
 
-        const after =
-          force && asleep.state === 'sleeping' ? await leases.endForcedLeases(asleep) : asleep;
+        const after = asleep.state === 'sleeping' ? await finish(asleep) : asleep;
 
         return presenter.readApi(after);
       }),

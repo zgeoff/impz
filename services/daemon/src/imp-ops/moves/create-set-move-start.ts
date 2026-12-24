@@ -75,7 +75,7 @@ type StartParams = z.infer<typeof StartParamsSchema>;
 
 // the parts that only the composition root can reach, which are attached once impd has built them
 export interface SetMoveStartParts {
-  readonly imps: Pick<Imps, 'lockImp' | 'haltImp' | 'requireUnleased'>;
+  readonly imps: Pick<Imps, 'lockImp' | 'haltImp' | 'askStop' | 'readLeftBehind'>;
   readonly signer: Pick<PeerSigner, 'readIssuer'>;
   readonly peer: PeerDeps;
   readonly ranges: Pick<PeerRanges, 'isAllowed'>;
@@ -457,7 +457,7 @@ export function createSetMoveStart(deps: Readonly<SetMoveStartDeps>): SetMoveSta
 
             const parts = deps.readParts();
 
-            await logSkipped({ db: deps.db }, imp, parts.now());
+            await logSkipped(parts.imps, imp);
 
             const header = await readSetMoveHeader(deps, parts, imp, progress);
 

@@ -1,13 +1,13 @@
 import type { Imp } from '@impz/api';
-import { toLeaseSummary } from '../identity/auth/require-lease-holder';
-import { readPresentedLeases } from '../imps/imps/imp-presenter';
+import { toCoreImpID } from '../core/to-core-imp-id';
+import { toCaller } from '../identity/auth/to-caller';
+import { findPresentedView } from '../imps/imps/imp-presenter';
 import type { ImpService } from '../imps/imps/imp-service';
 import { toImpAttributes } from '../platform/db/to-imp-attributes';
 import { isImpVisible } from '../platform/principal/is-imp-visible';
 import type { Principal } from '../platform/principal/types';
 
-// who a view is for, at the instant it decides: the principal owns its leases and says which imps
-// it may see
+// who a view is for, at the instant it decides
 interface Viewer {
   readonly principal: Readonly<Principal>;
   readonly nowMs: number;
@@ -22,7 +22,7 @@ export interface CallerImps {
 }
 
 export function buildCallerImps(
-  imps: Pick<ImpService, 'listImps' | 'listImpRecords' | 'readLeases'>,
+  imps: Pick<ImpService, 'listImps' | 'listImpRecords' | 'readViews'>,
 ): CallerImps {
   const listCallerImps = async (sight: Readonly<Sight>) => {
     const listed = await imps.listImps();
@@ -42,17 +42,20 @@ export function buildCallerImps(
   };
 
   const readCallerImps = async (viewer: Readonly<Viewer>, shown: readonly Imp[]) => {
-    const unread = shown.filter((imp) => readPresentedLeases(imp) === undefined);
+    const unread = shown.filter((imp) => findPresentedView(imp) === undefined);
 
-    const byImp = await imps.readLeases(unread.map((imp) => imp.id));
+    const showUnread =
+      unread.length === 0 ? null : await imps.readViews(unread.map((imp) => toCoreImpID(imp.id)));
 
-    const lease = { principal: viewer.principal, nowMs: viewer.nowMs };
+    const caller = toCaller(viewer.principal, viewer.nowMs);
 
-    return shown.map((imp) => {
-      const leases = readPresentedLeases(imp) ?? byImp.get(imp.id) ?? [];
-
-      return { ...imp, leases: toLeaseSummary(lease, imp.name, leases) };
-    });
+    return shown.map((imp) => ({
+      ...imp,
+      ...(findPresentedView(imp) ?? showUnread)?.(
+        { id: toCoreImpID(imp.id), name: imp.name },
+        caller,
+      ),
+    }));
   };
 
   const readCallerImp = async (viewer: Readonly<Viewer>, imp: Imp | Promise<Imp>) => {

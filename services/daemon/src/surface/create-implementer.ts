@@ -3,7 +3,7 @@ import type { ImpRef } from '@impz/api';
 import { wrapAsyncIteratorPreservingEventMeta } from '@orpc/client';
 import { implement } from '@orpc/server';
 import { toSettledResult } from '@zgeoff/std';
-import { toCallerError } from '../identity/auth/require-lease-holder';
+import { toCallerError } from '../identity/auth/to-caller-error';
 import { findImpName, toAuditedImp } from '../platform/audit/api-audit';
 import type { AuditedImp } from '../platform/audit/api-audit';
 import type { ImpRecord } from '../platform/db/list-imps';
@@ -13,6 +13,7 @@ import type { LiveGuard } from '../platform/db/types';
 import { buildBuilderError } from '../platform/errors/build-not-found-error';
 import { isImpdError } from '../platform/errors/impd-error';
 import type { Principal } from '../platform/principal/types';
+import { createCall } from './create-call';
 import type { RouterDeps } from './create-router';
 import { findDeclaredAccess, isAuditedAccess, isRefusalAuditedAccess } from './procedure-access';
 import { readChangedImps } from './read-changed-imps';
@@ -98,6 +99,23 @@ export function createImplementer(deps: ImplementerDeps) {
         requireLiveCredential(queries, principal, deps.now());
 
       const auditDetail: AuditDetail = { value: null };
+
+      const createContext = (resolved: ResolvedImps) => ({
+        auditDetail,
+        principal,
+        nowMs,
+        imps: resolved,
+        requireLive,
+        call: createCall({
+          principal,
+          nowMs,
+          resolved,
+          requireLive,
+          readImp: deps.imps.readImpRecordByRef,
+          now: deps.now,
+        }),
+      });
+
       const startedAt = deps.now();
 
       // read before the call, so a destroy still records the imp it removed
@@ -137,15 +155,7 @@ export function createImplementer(deps: ImplementerDeps) {
         });
 
         try {
-          const result = await options.next({
-            context: {
-              auditDetail,
-              principal,
-              nowMs,
-              imps: resolved,
-              requireLive,
-            },
-          });
+          const result = await options.next({ context: createContext(resolved) });
 
           return withStreamErrors(result, toApiError);
         } catch (error) {
@@ -163,16 +173,7 @@ export function createImplementer(deps: ImplementerDeps) {
 
       try {
         const resolved = await requireAccess();
-
-        const result = await options.next({
-          context: {
-            auditDetail,
-            principal,
-            nowMs,
-            imps: resolved,
-            requireLive,
-          },
-        });
+        const result = await options.next({ context: createContext(resolved) });
 
         deps.audit.record(buildCall(toMadeImp(procedure, imp, result.output)), null);
 

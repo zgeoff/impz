@@ -29,13 +29,13 @@ import { startRealTimer } from '../platform/process/start-real-timer';
 import { startOtlpExport } from '../platform/telemetry/start-otlp-export';
 import { setupSshDir } from '../surface/ssh/load-or-create-host-key';
 import { checkKsmHost } from '../vm/backends/firecracker/read-ksm-host-stats';
-import { createArtifactRetention } from '../vm/storage/artifacts/create-artifact-retention';
 import { removeStaleOperationHolders } from '../vm/storage/artifacts/remove-stale-operation-holders';
 import { writeDiskOriginHolds } from '../vm/storage/artifacts/write-disk-origin-holds';
 import { createDataDirs } from '../vm/storage/build-imp-paths';
 import { createStorageBackend } from '../vm/storage/create-storage-backend';
 import { readLiveStorage } from '../vm/storage/read-live-storage';
 import { setupSystemFiles } from '../vm/storage/setup-system-files';
+import { connectArtifactRetention } from './connect-artifact-retention';
 import { createImpdApp } from './create-impd-app';
 import { createImpdFirewall } from './create-impd-firewall';
 import type { LeaseView } from './create-impd-firewall';
@@ -233,19 +233,18 @@ async function startImpdParts(
     }),
   );
 
+  await runStep('feature-tables', governed.features.runMigrations);
+
   // before the recovery, which can resume a fetch from a peer
   const trust = createImpdTrust(config, deps, self, governed.peerRepositories);
   const imps = governed.imps;
-  const retention = createArtifactRetention({ db, storage });
 
   stored.setArtifacts(governed.artifacts);
 
-  stored.setRetention(async () => {
-    await retention.reconcile({
-      signal: new AbortController().signal,
-      log: getImpdLogger('events'),
-      startOperation: governed.operations.start,
-    });
+  const retention = connectArtifactRetention(stored, {
+    db,
+    storage,
+    startOperation: governed.operations.start,
   });
 
   const governor = governed.governor;
@@ -476,7 +475,7 @@ async function startImpdParts(
     access,
     services,
     imps: { ...imps, ...deps.agent },
-    governed,
+    governed: { ...governed, features: governed.features.list },
     artifacts: governed.artifacts,
     governor,
     broker,

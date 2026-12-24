@@ -14,7 +14,13 @@ import { createUnmigratedDatabase } from '../../test-utils/platform/create-unmig
 import { listGrantedRules } from './create-checked-grant';
 import { readImpByName } from './list-imps';
 import { readNames } from './read-names';
-import { MIGRATIONS, isEveryMigrationRun, runMigrations, runMigrationsTo } from './run-migrations';
+import {
+  MIGRATIONS,
+  isEveryMigrationRun,
+  runFeatureMigrations,
+  runMigrations,
+  runMigrationsTo,
+} from './run-migrations';
 
 test('#runMigrations migrates an empty database to the last migration', async () => {
   const db = createUnmigratedDatabase();
@@ -1371,4 +1377,33 @@ test('#runMigrations gives each existing imp no last request time in the last re
     lastActiveAt: new Date(500),
     lastRequestAt: null,
   });
+});
+
+test('#runFeatureMigrations runs each migration of a feature once, in the order of the names', async () => {
+  const db = createUnmigratedDatabase();
+
+  const kites = {
+    name: 'kites',
+    migrations: {
+      '002_add_colour': ['ALTER TABLE kites ADD COLUMN colour TEXT'],
+      '001_create': ['CREATE TABLE kites (id TEXT)'],
+    },
+  };
+
+  await runFeatureMigrations(db, [kites]);
+  await runFeatureMigrations(db, [kites]);
+
+  const columns = await sql`SELECT name FROM pragma_table_info('kites')`.execute(db);
+
+  expect(readNames(columns.rows)).toStrictEqual(['id', 'colour']);
+});
+
+test('#runFeatureMigrations leaves no table behind for a feature with no migrations', async () => {
+  const db = createUnmigratedDatabase();
+
+  await runFeatureMigrations(db, [{ name: 'kites', migrations: {} }]);
+
+  const tables = await sql`SELECT name FROM sqlite_master`.execute(db);
+
+  expect(readNames(tables.rows)).toStrictEqual([]);
 });

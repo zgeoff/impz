@@ -6,7 +6,6 @@ import type {
   PrincipalId,
   PublicAuth,
 } from '@impz/api';
-import { sql } from 'kysely';
 import { allocateSlot } from './allocate-slot';
 import { appendImpChange } from './append-imp-change';
 import { appendImpEvent } from './append-imp-event';
@@ -439,7 +438,7 @@ export async function writeImpMove(
   return appendImpChange(trx, at, toImpRecord(row), { reason: 'updated' });
 }
 
-export async function updateImpActivity(db: ImpDatabase, id: string, at: Date): Promise<void> {
+export async function updateImpActivity(db: ImpQueries, id: string, at: Date): Promise<void> {
   await db.updateTable('imps').set({ last_active_at: at.getTime() }).where('id', '=', id).execute();
 }
 
@@ -505,24 +504,12 @@ export function updateImpDisk(
   });
 }
 
-// A lease with no end counts as one that ends at the last time a Date holds.
-const NO_END_MS = 8_640_000_000_000_000;
-
-// Run it in the lease write's transaction.
-export async function updateImpHold(db: ImpQueries, id: string): Promise<ImpRecord> {
-  const row = await db
-    .updateTable('imps')
-    .set((eb) => ({
-      hold_until: eb
-        .selectFrom('imp_leases')
-        .select((inner) => inner.fn.max(inner.fn.coalesce('until', sql.lit(NO_END_MS))).as('end'))
-        .where('imp_id', '=', id),
-    }))
-    .where('id', '=', id)
-    .returningAll()
-    .executeTakeFirstOrThrow();
-
-  return toImpRecord(row);
+export async function updateImpAwakeUntil(
+  db: ImpQueries,
+  id: string,
+  untilMs: number | null,
+): Promise<void> {
+  await db.updateTable('imps').set({ hold_until: untilMs }).where('id', '=', id).execute();
 }
 
 export interface StoredPublicAuth {

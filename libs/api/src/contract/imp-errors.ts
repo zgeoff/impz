@@ -1,8 +1,8 @@
 import type { ErrorMap } from '@orpc/contract';
 import * as z from 'zod';
+import { LEASE_ERRORS } from '../leases/lease-errors';
 import { AccessGrantSchema } from '../schemas/access-grant-schema';
 import { ImpStateSchema } from '../schemas/imp-schema';
-import { LeaseSummarySchema } from '../schemas/lease-schema';
 import { NameSchema } from '../schemas/name-schema';
 import { ColdBootsSchema, InvalidResumeDataSchema } from '../schemas/session-output-schema';
 
@@ -114,12 +114,7 @@ export const IMP_ERRORS = {
     }),
   },
 
-  LEASED: {
-    message: 'The imp is leased',
-    data: LeaseSummarySchema,
-  },
-
-  LEASE_NOT_HELD: { message: 'The caller holds no such lease' },
+  ...LEASE_ERRORS,
 
   AGENT_OUTDATED: { message: "The imp's agent is too old for this" },
 

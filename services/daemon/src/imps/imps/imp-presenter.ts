@@ -1,10 +1,11 @@
 import { formatHostLabel, formatServiceLabel } from '@impz/api';
 import type { Imp } from '@impz/api';
+import { toCoreImpID } from '../../core/to-core-imp-id';
+import type { ShowImp } from '../../core/types';
 import type { ImpRecord } from '../../platform/db/list-imps';
-import { listLeases } from '../../platform/db/list-leases';
-import type { LeaseRecord } from '../../platform/db/list-leases';
 import type { ImpHttpsConfig } from '../imps-config';
 import { readBootStatus } from './boot-status';
+import type { FeaturePoints } from './feature-points';
 import { findImpHandle } from './find-imp-handle';
 import { MIB } from './grow-disk-file';
 import type { ImpContext } from './imp-context';
@@ -31,10 +32,11 @@ interface ServiceUrls {
   readonly https: string | null;
 }
 
-const presentedLeases = new WeakMap<Imp, readonly LeaseRecord[]>();
+// what each feature shows on an imp, as of the read that presented it
+const presentedViews = new WeakMap<Imp, ShowImp>();
 
-export function readPresentedLeases(imp: Imp): readonly LeaseRecord[] | undefined {
-  return presentedLeases.get(imp);
+export function findPresentedView(imp: Imp): ShowImp | undefined {
+  return presentedViews.get(imp);
 }
 
 export interface ImpPresenter {
@@ -46,6 +48,7 @@ export interface ImpPresenter {
 export function createImpPresenter(
   context: ImpContext,
   readSilentSince: (id: string) => Date | null,
+  features: Pick<FeaturePoints, 'readViews'>,
 ): ImpPresenter {
   const buildLocalUrl = (label: string): string =>
     `http://${label}.imp.localhost:${String(context.config.proxyPort)}`;
@@ -64,11 +67,7 @@ export function createImpPresenter(
         };
       });
 
-  const readApiImp = async (
-    imp: ImpRecord,
-    imageName: string,
-    leases: readonly LeaseRecord[],
-  ): Promise<Imp> => {
+  const readApiImp = async (imp: ImpRecord, imageName: string, show: ShowImp): Promise<Imp> => {
     const api: Imp = {
       id: imp.id,
       name: imp.name,
@@ -123,7 +122,7 @@ export function createImpPresenter(
       api.holdUntil = imp.holdUntil;
     }
 
-    api.leases = { leases: [], otherCount: leases.length };
+    Object.assign(api, show({ id: toCoreImpID(imp.id), name: imp.name }, null));
 
     if (imp.error !== null) {
       api.error = imp.error;
@@ -207,29 +206,21 @@ export function createImpPresenter(
     const sleptMeta = imp.state === 'sleeping' ? await context.sleepMemory.readMeta(imp.id) : null;
     const shown = { ...api, ...readBootStatus(imp, paths, context.identity, sleptMeta) };
 
-    presentedLeases.set(shown, leases);
+    presentedViews.set(shown, show);
 
     return shown;
   };
 
   return {
     readApi: async (imp) => {
-      const leases = await listLeases(context.db, context.now(), [imp.id]);
+      const show = await features.readViews([toCoreImpID(imp.id)]);
 
-      return readApiImp(imp, imp.imageName ?? 'unknown', leases);
+      return readApiImp(imp, imp.imageName ?? 'unknown', show);
     },
     readApiList: async (imps) => {
-      const leases = await listLeases(
-        context.db,
-        context.now(),
-        imps.map((imp) => imp.id),
-      );
+      const show = await features.readViews(imps.map((imp) => toCoreImpID(imp.id)));
 
-      const byImp = Map.groupBy(leases, (lease) => lease.impId);
-
-      return Promise.all(
-        imps.map((imp) => readApiImp(imp, imp.imageName ?? 'unknown', byImp.get(imp.id) ?? [])),
-      );
+      return Promise.all(imps.map((imp) => readApiImp(imp, imp.imageName ?? 'unknown', show)));
     },
     readUrls: async (imp) => {
       const local = buildLocalUrl(formatHostLabel(imp));

@@ -6,13 +6,15 @@ import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { TEST_TOKEN } from '@impz/testing/test-token';
 import { updateEnv, waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
+import { toCoreImpID } from '../../core/to-core-imp-id';
 import type { LoggedImpEvent } from '../../platform/db/imp-log-entry';
 import { readImpByName } from '../../platform/db/list-imps';
-import { listLeases, writeLease } from '../../platform/db/list-leases';
-import { buildMockLeaseRecord } from '../../test-utils/imps/build-mock-lease-record';
 import { buildQueryGate } from '../../test-utils/platform/build-query-gate';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
+import { readLoggedEvents } from '../../test-utils/platform/read-logged-events';
 import { seedProjectImp } from '../../test-utils/platform/seed-project-imp';
+import { buildMockLeaseHolder } from './test-utils/build-mock-lease-holder';
+import { seedLease } from './test-utils/seed-lease';
 
 async function setupTest() {
   const stack = new AsyncDisposableStack();
@@ -599,26 +601,22 @@ test('it releases the caller’s hold and a legacy one on hold 0, and keeps the 
 
   const at = ctx.now();
 
-  await writeLease(
-    ctx.db,
-    buildMockLeaseRecord({
-      impId: created.id,
-      principal: 'legacy',
-      label: 'hold',
-      until: new Date(at + 300_000),
-    }),
-    { at, reason: null },
-  );
+  await seedLease(ctx.db, {
+    impID: created.id,
+    principal: 'legacy',
+    label: 'hold',
+    until: at + 300_000,
+  });
 
   await first.imps.hold({ name: 'dev', seconds: 0 });
 
-  const left = await listLeases(ctx.db, ctx.now());
+  const left = await ctx.impd.governed.features.list.leases.listLeases();
 
   const callerB = ctx.impd.tokens.authenticate(madeB.secret);
 
   invariant(callerB);
 
-  expect(left.map((lease) => `${lease.principal}/${lease.label}`)).toStrictEqual([
+  expect(left.map((each) => `${each.lease.principal}/${each.lease.label}`)).toStrictEqual([
     `${callerB.id.sub}/hold`,
     `${callerB.id.sub}/job`,
   ]);
@@ -756,10 +754,10 @@ test('it sleeps a leased imp in the shutdown pass and keeps its lease', async ()
   await ctx.client.leases.acquire({ name: 'dev', label: 'job', ttlSeconds: 60 });
   await ctx.impd.imps.sleepAllImps();
 
-  const leases = await listLeases(ctx.db, ctx.now());
+  const leases = await ctx.impd.governed.features.list.leases.listLeases();
 
   expect(ctx.fake.alive.size).toBe(0);
-  expect(leases.map((lease) => lease.label)).toStrictEqual(['job']);
+  expect(leases.map((each) => each.lease.label)).toStrictEqual(['job']);
 });
 
 test('it names only the protected imps the caller may manage in a RAM refusal', async () => {
@@ -1078,22 +1076,18 @@ test('it answers a stop of a stopped imp another owner leases and keeps the leas
 
   const at = ctx.now();
 
-  await writeLease(
-    ctx.db,
-    buildMockLeaseRecord({
-      impId: created.id,
-      principal: 'token:other',
-      label: 'job',
-      until: new Date(at + 600_000),
-    }),
-    { at, reason: null },
-  );
+  await seedLease(ctx.db, {
+    impID: created.id,
+    principal: 'token:other',
+    label: 'job',
+    until: at + 600_000,
+  });
 
   const stopped = await ctx.client.imps.stop({ name: 'dev' });
-  const leases = await listLeases(ctx.db, ctx.now());
+  const leases = await ctx.impd.governed.features.list.leases.listLeases();
 
   expect(stopped.state).toBe('stopped');
-  expect(leases.map((lease) => lease.principal)).toStrictEqual(['token:other']);
+  expect(leases.map((each) => each.lease.principal)).toStrictEqual(['token:other']);
 });
 
 test('it emits held on hold 0 even when it releases nothing', async () => {
@@ -1226,24 +1220,20 @@ test('it lets an SSH key’s principal release a lease taken under the old key h
 
   const at = ctx.now();
 
-  await writeLease(
-    ctx.db,
-    buildMockLeaseRecord({
-      impId: created.id,
-      principal: 'key:SHA256:abc',
-      label: 'job',
-      until: new Date(at + 600_000),
-    }),
-    { at, reason: null },
-  );
+  await seedLease(ctx.db, {
+    impID: created.id,
+    principal: 'key:SHA256:abc',
+    label: 'job',
+    until: at + 600_000,
+  });
 
-  const released = await ctx.imps.releaseLease(
-    { kind: 'name', name: 'dev' },
-    { principal: 'ssh:SHA256:abc', display: 'me@desk' },
+  const released = await ctx.impd.governed.features.list.leases.releaseLease(
+    { id: toCoreImpID(created.id), by: 'impd' },
+    buildMockLeaseHolder('ssh:SHA256:abc', 'me@desk'),
     'job',
   );
 
-  const left = await listLeases(ctx.db, ctx.now());
+  const left = await ctx.impd.governed.features.list.leases.listLeases();
 
   expect(released).toBeTrue();
   expect(left).toStrictEqual([]);
@@ -1258,24 +1248,20 @@ test('it refuses another principal the release of a lease taken under the old ke
 
   const at = ctx.now();
 
-  await writeLease(
-    ctx.db,
-    buildMockLeaseRecord({
-      impId: created.id,
-      principal: 'key:SHA256:abc',
-      label: 'job',
-      until: new Date(at + 600_000),
-    }),
-    { at, reason: null },
-  );
+  await seedLease(ctx.db, {
+    impID: created.id,
+    principal: 'key:SHA256:abc',
+    label: 'job',
+    until: at + 600_000,
+  });
 
-  const released = await ctx.imps.releaseLease(
-    { kind: 'name', name: 'dev' },
-    { principal: 'ssh:SHA256:other', display: 'other' },
+  const released = await ctx.impd.governed.features.list.leases.releaseLease(
+    { id: toCoreImpID(created.id), by: 'impd' },
+    buildMockLeaseHolder('ssh:SHA256:other', 'other'),
     'job',
   );
 
-  const left = await listLeases(ctx.db, ctx.now());
+  const left = await ctx.impd.governed.features.list.leases.listLeases();
 
   expect(released).toBeFalse();
   expect(left).toHaveLength(1);
@@ -1290,27 +1276,23 @@ test('it renews a lease taken under the old key holder string for the same key w
 
   const at = ctx.now();
 
-  await writeLease(
-    ctx.db,
-    buildMockLeaseRecord({
-      impId: created.id,
-      principal: 'key:SHA256:abc',
-      label: 'job',
-      until: new Date(at + 60_000),
-    }),
-    { at, reason: null },
-  );
+  await seedLease(ctx.db, {
+    impID: created.id,
+    principal: 'key:SHA256:abc',
+    label: 'job',
+    until: at + 60_000,
+  });
 
-  await ctx.imps.acquireLease(
-    { kind: 'name', name: 'dev' },
-    { principal: 'ssh:SHA256:abc', display: 'me@desk' },
+  await ctx.impd.governed.features.list.leases.acquireLease(
+    { id: toCoreImpID(created.id), by: 'impd' },
+    buildMockLeaseHolder('ssh:SHA256:abc', 'me@desk'),
     'job',
     600,
   );
 
-  const left = await listLeases(ctx.db, ctx.now());
+  const left = await ctx.impd.governed.features.list.leases.listLeases();
 
-  expect(left.map((lease) => lease.principal)).toStrictEqual(['key:SHA256:abc']);
+  expect(left.map((each) => each.lease.principal)).toStrictEqual(['key:SHA256:abc']);
 });
 
 test.each([
@@ -1327,20 +1309,16 @@ test.each([
 
     const at = ctx.now();
 
-    await writeLease(
-      ctx.db,
-      buildMockLeaseRecord({
-        impId: created.id,
-        principal: 'tailnet:42',
-        label: 'job',
-        until: new Date(at + 600_000),
-      }),
-      { at, reason: null },
-    );
+    await seedLease(ctx.db, {
+      impID: created.id,
+      principal: 'tailnet:42',
+      label: 'job',
+      until: at + 600_000,
+    });
 
-    const released = await ctx.imps.releaseLease(
-      { kind: 'name', name: 'dev' },
-      { principal: row.sub, display: 'runner' },
+    const released = await ctx.impd.governed.features.list.leases.releaseLease(
+      { id: toCoreImpID(created.id), by: 'impd' },
+      buildMockLeaseHolder(row.sub, 'runner'),
       'job',
     );
 
@@ -1353,18 +1331,18 @@ test('it stores the lease of a tagged node whose stable ID is 42 under the strin
 
   await ctx.createTestImage('ubuntu');
 
-  await createReadyImp(ctx.client, { name: 'dev' });
+  const created = await createReadyImp(ctx.client, { name: 'dev' });
 
-  await ctx.imps.acquireLease(
-    { kind: 'name', name: 'dev' },
-    { principal: 'tailnet-node:42', display: 'runner' },
+  await ctx.impd.governed.features.list.leases.acquireLease(
+    { id: toCoreImpID(created.id), by: 'impd' },
+    buildMockLeaseHolder('tailnet-node:42', 'runner'),
     'job',
     600,
   );
 
-  const leases = await listLeases(ctx.db, ctx.now());
+  const leases = await ctx.impd.governed.features.list.leases.listLeases();
 
-  expect(leases.map((lease) => lease.principal)).toStrictEqual(['tailnet:42']);
+  expect(leases.map((each) => each.lease.principal)).toStrictEqual(['tailnet:42']);
 });
 
 test('it stamps the activity of a lease acquire with the clock', async () => {
@@ -1401,4 +1379,113 @@ test('it stamps the activity of a hold with the clock', async () => {
   const imp = await readImpByName(ctx.db, 'dev');
 
   expect(imp?.lastActiveAt).toStrictEqual(new Date(Date.UTC(2026, 9, 1, 12) + 20_000));
+});
+
+test('it keeps when a lease was taken when its holder takes it again', async () => {
+  const ctx = await setupTest();
+
+  ctx.setClock(Date.UTC(2026, 9, 1, 12));
+
+  await ctx.createTestImage('ubuntu');
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
+  await ctx.client.leases.acquire({ name: 'dev', label: 'job', ttlSeconds: 60 });
+
+  ctx.advance(30_000);
+
+  await ctx.client.leases.acquire({ name: 'dev', label: 'job', ttlSeconds: 60 });
+
+  const listed = await ctx.impd.governed.features.list.leases.listLeases();
+
+  expect(listed.map((each) => [each.lease.createdAt, each.lease.until])).toStrictEqual([
+    [Date.UTC(2026, 9, 1, 12), Date.UTC(2026, 9, 1, 12) + 90_000],
+  ]);
+});
+
+test('it takes an ended lease anew, with a new start', async () => {
+  const ctx = await setupTest();
+
+  ctx.setClock(Date.UTC(2026, 9, 1, 12));
+
+  await ctx.createTestImage('ubuntu');
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
+  await ctx.client.leases.acquire({ name: 'dev', label: 'job', ttlSeconds: 60 });
+
+  ctx.advance(61_000);
+
+  await ctx.client.leases.acquire({ name: 'dev', label: 'job', ttlSeconds: 10 });
+
+  const listed = await ctx.impd.governed.features.list.leases.listLeases();
+
+  expect(listed.map((each) => each.lease.createdAt)).toStrictEqual([
+    Date.UTC(2026, 9, 1, 12) + 61_000,
+  ]);
+});
+
+test('it holds the imp past every end for a lease with no end', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const created = await createReadyImp(ctx.client, { name: 'dev' });
+
+  await seedLease(ctx.db, { impID: created.id, principal: 'token:other', until: null });
+
+  await ctx.client.leases.acquire({ name: 'dev', label: 'job', ttlSeconds: 3600 });
+
+  const imp = await readImpByName(ctx.db, 'dev');
+
+  expect(imp?.holdUntil).toStrictEqual(new Date(8_640_000_000_000_000));
+});
+
+test('it emits nothing for a renew', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
+  await ctx.client.leases.acquire({ name: 'dev', label: 'job', ttlSeconds: 60 });
+
+  const head = await ctx.db.log.readHead();
+
+  await ctx.client.leases.renew({ name: 'dev', label: 'job', ttlSeconds: 120 });
+
+  const logged = await readLoggedEvents(ctx.db, head);
+
+  expect(logged).toStrictEqual([]);
+});
+
+test('it emits nothing for a release that releases nothing', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
+  const head = await ctx.db.log.readHead();
+
+  await ctx.client.leases.release({ name: 'dev', label: 'job' });
+
+  const logged = await readLoggedEvents(ctx.db, head);
+
+  expect(logged).toStrictEqual([]);
+});
+
+test('it takes an imp’s leases with the imp', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
+  await ctx.client.leases.acquire({ name: 'dev', label: 'job', ttlSeconds: 60 });
+  await ctx.client.imps.remove({ name: 'dev' });
+
+  const rows = await ctx.db.selectFrom('imp_leases').selectAll().execute();
+
+  expect(rows).toStrictEqual([]);
 });

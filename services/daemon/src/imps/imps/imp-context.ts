@@ -51,6 +51,7 @@ import { buildActivityTracker } from './activity-tracker';
 import type { ActivityTracker } from './activity-tracker';
 import { createMergeFlags } from './check-merge-flag';
 import type { MergeFlags } from './check-merge-flag';
+import type { FeaturePoints } from './feature-points';
 import { createInnerCache } from './inner-cache';
 import type { InnerCache } from './inner-cache';
 import type { KernelOopsWatch } from './kernel-oops-watch';
@@ -82,7 +83,8 @@ interface SleepTiming {
   readonly sleep: (durationMs: number) => Promise<void>;
 }
 
-export interface ImpServiceDeps {
+// what an imp context is built from
+export interface ImpContextDeps {
   readonly config: ImpsConfig;
   readonly db: ImpDatabase;
   readonly taps: TapDevices;
@@ -154,6 +156,10 @@ export interface ImpServiceDeps {
 
   // runs the page handler's warm of a memory file after a sleep
   readonly runCommand: CommandRunner;
+}
+
+export interface ImpServiceDeps extends ImpContextDeps {
+  readonly features: FeaturePoints;
 }
 
 export interface ImpHost {
@@ -236,7 +242,7 @@ export interface ImpNetwork {
 
 export type ImpContext = ImpHost & ImpClock & ImpVms & ImpMemory & ImpGuest & ImpDisk & ImpNetwork;
 
-export function createImpContext(deps: ImpServiceDeps): ImpContext {
+export function createImpContext(deps: ImpContextDeps): ImpContext {
   const slotPlan = {
     subnet: deps.config.subnet,
     portBase: deps.config.portBase,
@@ -359,7 +365,7 @@ export function createImpContext(deps: ImpServiceDeps): ImpContext {
 }
 
 function createGuestNetwork(
-  deps: Readonly<ImpServiceDeps>,
+  deps: Readonly<ImpContextDeps>,
   findAddress: (slot: number) => SlotAddress,
 ): HostTapGuestNetwork {
   const shared = {
@@ -386,7 +392,7 @@ function createGuestNetwork(
 }
 
 function createDefaultTemplates(
-  deps: Readonly<ImpServiceDeps>,
+  deps: Readonly<ImpContextDeps>,
   cgroups: CpuCgroups,
   storageGate: StorageGate,
 ): BootTemplates | null {

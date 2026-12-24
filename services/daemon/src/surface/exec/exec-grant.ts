@@ -1,5 +1,5 @@
 import { parseImpRef } from '@impz/api';
-import { toCallerError } from '../../identity/auth/require-lease-holder';
+import { toCallerError } from '../../identity/auth/to-caller-error';
 import type { ExecBackend } from '../../imps/exec/exec-session';
 import type { ImpService } from '../../imps/imps/imp-service';
 import type { ImpRecord } from '../../platform/db/list-imps';

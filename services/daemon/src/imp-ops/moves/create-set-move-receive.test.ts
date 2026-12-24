@@ -22,10 +22,10 @@ import { waitFor } from '@zgeoff/testing';
 import { createFakeGitHub } from '@zgeoff/testing/github';
 import invariant from 'tiny-invariant';
 import * as z from 'zod';
+import { seedLease } from '../../features/leases/test-utils/seed-lease';
 import { listCheckpoints } from '../../platform/db/checkpoint-record';
 import { listGrants, readSecret, removeCheckedGrant } from '../../platform/db/create-checked-grant';
 import { readImpById, readImpByName } from '../../platform/db/list-imps';
-import { listLeases, writeLease } from '../../platform/db/list-leases';
 import { listTakenSlots } from '../../platform/db/list-taken-slots';
 import {
   readTrustedIssuer,
@@ -46,7 +46,6 @@ import {
 } from '../../test-utils/imp-ops/create-move-hosts';
 import type { FetchHook } from '../../test-utils/imp-ops/create-move-hosts';
 import { requireOneMoveOwner } from '../../test-utils/imp-ops/require-one-move-owner';
-import { buildMockLeaseRecord } from '../../test-utils/imps/build-mock-lease-record';
 import { buildKillerChain } from '../../test-utils/platform/build-killer-chain';
 import { buildOperationKiller } from '../../test-utils/platform/build-operation-killer';
 import { buildTransactionFailure } from '../../test-utils/platform/build-transaction-failure';
@@ -1162,21 +1161,17 @@ test('it moves no lease, and logs it without a count of grants', async () => {
 
   const sourceNow = ctx.source.now();
 
-  await writeLease(
-    ctx.source.db,
-    buildMockLeaseRecord({
-      impId: created.id,
-      principal: 'tailnet:n1',
-      label: 'job',
-      display: 'laptop',
-      until: new Date(sourceNow + 600_000),
-      createdAt: new Date(sourceNow),
-    }),
-    { at: sourceNow, reason: null },
-  );
+  await seedLease(ctx.source.db, {
+    impID: created.id,
+    principal: 'tailnet:n1',
+    label: 'job',
+    display: 'laptop',
+    until: sourceNow + 600_000,
+    createdAt: sourceNow,
+  });
 
   const sent = await ctx.sourceApp.client.moves.send({ name: 'dev', to: ctx.targetIssuer });
-  const leases = await listLeases(ctx.target.db, ctx.target.now(), [created.id]);
+  const leases = await ctx.target.db.selectFrom('imp_leases').selectAll().execute();
 
   expect(sent).toStrictEqual({ ticketId: expect.any(String), phase: 'committed' });
   expect(leases).toStrictEqual([]);

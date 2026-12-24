@@ -1,4 +1,5 @@
 import type { COMMON_ERROR_STATUSES } from '@orpc/client';
+import { LEASE_ERROR_STATUS_MAP } from '../leases/lease-error-status-map';
 import type { IMP_ERRORS } from './imp-errors';
 
 type ImpOwnCode = Exclude<keyof typeof IMP_ERRORS, keyof typeof COMMON_ERROR_STATUSES>;
@@ -10,8 +11,7 @@ export const IMP_ERROR_STATUS_MAP: Readonly<Record<string, number>> = {
   INVALID_RESUME: 409,
   DISK_FULL: 507,
   CHECKPOINT_BUDGET_EXCEEDED: 409,
-  LEASED: 409,
-  LEASE_NOT_HELD: 409,
+  ...LEASE_ERROR_STATUS_MAP,
   AGENT_OUTDATED: 409,
   MOVING: 409,
   MINT_FAILED: 502,

@@ -1,7 +1,7 @@
 import { formatHostLabel } from '@impz/api';
 import { readOperation } from '@impz/durable';
 import invariant from 'tiny-invariant';
-import { requireLeaseHolder } from '../identity/auth/require-lease-holder';
+import { runHold } from '../features/create-features';
 import { toCreateParams } from '../imps/imps/to-create-params';
 import { readImpById } from '../platform/db/list-imps';
 import type { ImpTarget } from '../platform/db/read-imp-by-target';
@@ -27,7 +27,15 @@ import { toApiOperation } from './to-api-operation';
 
 type ImpRouteDeps = Pick<
   RouterDeps,
-  'broker' | 'checkpoints' | 'creates' | 'db' | 'egress' | 'images' | 'imps' | 'networks'
+  | 'broker'
+  | 'checkpoints'
+  | 'creates'
+  | 'db'
+  | 'egress'
+  | 'features'
+  | 'images'
+  | 'imps'
+  | 'networks'
 > & {
   readonly exposure: Pick<RouterDeps['exposure'], 'expose' | 'unexpose' | 'writeRecords'>;
 };
@@ -158,17 +166,12 @@ export function createImpRoutes(os: RpcImplementer, deps: ImpRouteDeps, views: C
         deps.imps.wakeImp(target, context.input.restartError),
       );
     }),
-    hold: os.imps.hold.handler((context) => {
+    hold: os.imps.hold.handler(async (context) => {
       const target = readWriteTarget(context);
 
-      return views.readCallerImp(
-        context.context,
-        deps.imps.holdImp(
-          target,
-          context.input.seconds,
-          requireLeaseHolder(context.context.principal),
-        ),
-      );
+      await runHold(deps.features.leases, context.context.call, context.input);
+
+      return views.readCallerImp(context.context, deps.imps.readImp(target));
     }),
     resizeDisk: os.imps.resizeDisk.handler((context) => {
       const target = readWriteTarget(context);

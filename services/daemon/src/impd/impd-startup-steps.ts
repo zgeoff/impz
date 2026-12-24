@@ -6,6 +6,7 @@ export const IMPD_STARTUP_STEPS = [
   'storage',
   'firewall',
   'imps',
+  'feature-tables',
   'reconcile',
   'builders',
   'boot-templates',

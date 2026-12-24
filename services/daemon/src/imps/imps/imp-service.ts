@@ -16,12 +16,11 @@ import { createImpCreates } from './create-imp-creates';
 import type { ImpCreateOperations, ImpCreates } from './create-imp-creates';
 import { createWakeDependencies } from './create-wake-dependencies';
 import { dialImpAgent } from './dial-imp-agent';
+import type { FeaturePoints } from './feature-points';
 import type { ImpCommands } from './imp-commands';
 import { createImpCommands } from './imp-commands';
 import { createImpContext } from './imp-context';
 import type { ImpClock, ImpDisk, ImpHost, ImpServiceDeps, ImpVms } from './imp-context';
-import { createImpLeases } from './imp-leases';
-import type { ImpLeases } from './imp-leases';
 import { createImpLock } from './imp-lock';
 import type { ImpLock, LockedImp } from './imp-lock';
 import { createImpPresenter } from './imp-presenter';
@@ -77,7 +76,7 @@ export interface ImpCheckpointHooks {
 }
 
 export type ImpService = ImpCommands &
-  ImpLeases &
+  FeaturePoints &
   SessionService &
   ServiceApi &
   FileApi &
@@ -130,13 +129,12 @@ export function createImpService(deps: ImpServiceDeps, createWatchdog: CreateImp
   const lock = createImpLock(context);
   const ops = createImpVmOps(context);
   const watchdog = createWatchdog(context, lock, ops);
-  const presenter = createImpPresenter(context, watchdog.readSilentSince);
+  const presenter = createImpPresenter(context, watchdog.readSilentSince, deps.features);
   const events = context.db.log;
 
   const resourceListeners = new Set<ResourceListener>();
 
-  const leases = createImpLeases({ context, lock, ops, presenter });
-  const commands = createImpCommands({ context, lock, ops, presenter, leases });
+  const commands = createImpCommands({ context, lock, ops, presenter, features: deps.features });
   const runtime = createImpRuntime({ context, lock, ops });
 
   const sessions = createSessionService({
@@ -147,7 +145,7 @@ export function createImpService(deps: ImpServiceDeps, createWatchdog: CreateImp
 
   return {
     ...commands,
-    ...leases,
+    ...deps.features,
     ...runtime,
     ...sessions,
     ...createServiceApi({

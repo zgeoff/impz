@@ -185,6 +185,11 @@
           "daemon-root": ["services/daemon/src/*.ts", "services/daemon/src/impd/**"],
           // the version that the system routes and the MCP endpoint report
           "daemon-manifest": ["services/daemon/package.json"],
+          // what a feature stands on, and the front that builds it over the layers below
+          "daemon-core": ["services/daemon/src/core/*.ts"],
+          "daemon-core-front": ["services/daemon/src/core/front/**"],
+          "daemon-feature-list": ["services/daemon/src/features/*.ts"],
+          "daemon-features": ["services/daemon/src/features/*/**"],
           "daemon-platform": ["services/daemon/src/platform/**"],
           "daemon-host-net": ["services/daemon/src/host-net/**"],
           "daemon-vm": ["services/daemon/src/vm/**"],
@@ -268,7 +273,7 @@
               "**/{test-utils,smoke,mocks}/**",
               "**/test-setup.ts"
             ],
-            "allow": ["daemon-platform"],
+            "allow": ["daemon-core", "daemon-platform"],
             "reason": "a daemon layer imports only itself and the layers below it: platform, host-net, vm, imps, network, identity, imp-ops, surface"
           },
           {
@@ -279,7 +284,7 @@
               "**/{test-utils,smoke,mocks}/**",
               "**/test-setup.ts"
             ],
-            "allow": ["daemon-platform", "daemon-host-net"],
+            "allow": ["daemon-core", "daemon-platform", "daemon-host-net"],
             "reason": "a daemon layer imports only itself and the layers below it: platform, host-net, vm, imps, network, identity, imp-ops, surface"
           },
           {
@@ -290,7 +295,7 @@
               "**/{test-utils,smoke,mocks}/**",
               "**/test-setup.ts"
             ],
-            "allow": ["daemon-platform", "daemon-host-net", "daemon-vm"],
+            "allow": ["daemon-core", "daemon-platform", "daemon-host-net", "daemon-vm"],
             "reason": "a daemon layer imports only itself and the layers below it: platform, host-net, vm, imps, network, identity, imp-ops, surface"
           },
           {
@@ -301,7 +306,13 @@
               "**/{test-utils,smoke,mocks}/**",
               "**/test-setup.ts"
             ],
-            "allow": ["daemon-platform", "daemon-host-net", "daemon-vm", "daemon-imps"],
+            "allow": [
+              "daemon-core",
+              "daemon-platform",
+              "daemon-host-net",
+              "daemon-vm",
+              "daemon-imps"
+            ],
             "reason": "a daemon layer imports only itself and the layers below it: platform, host-net, vm, imps, network, identity, imp-ops, surface"
           },
           {
@@ -313,6 +324,7 @@
               "**/test-setup.ts"
             ],
             "allow": [
+              "daemon-core",
               "daemon-platform",
               "daemon-host-net",
               "daemon-vm",
@@ -330,6 +342,7 @@
               "**/test-setup.ts"
             ],
             "allow": [
+              "daemon-core",
               "daemon-platform",
               "daemon-host-net",
               "daemon-vm",
@@ -348,6 +361,7 @@
               "**/test-setup.ts"
             ],
             "allow": [
+              "daemon-core",
               "daemon-platform",
               "daemon-host-net",
               "daemon-vm",
@@ -367,6 +381,9 @@
               "**/test-setup.ts"
             ],
             "allow": [
+              "daemon-core",
+              "daemon-core-front",
+              "daemon-feature-list",
               "daemon-platform",
               "daemon-host-net",
               "daemon-vm",
@@ -378,6 +395,52 @@
               "daemon-manifest"
             ],
             "reason": "a daemon layer imports only itself and the layers below it: platform, host-net, vm, imps, network, identity, imp-ops, surface"
+          },
+          {
+            "name": "daemon-core",
+            "from": ["daemon-core"],
+            "ignore": [
+              "**/*.{test,e2e}.{ts,tsx}",
+              "**/{test-utils,smoke,mocks}/**",
+              "**/test-setup.ts"
+            ],
+            "allow": ["daemon-core"],
+            "reason": "the core's types name no feature and no layer; build what stands behind them in core/front"
+          },
+          {
+            "name": "daemon-core-front",
+            "from": ["daemon-core-front"],
+            "ignore": [
+              "**/*.{test,e2e}.{ts,tsx}",
+              "**/{test-utils,smoke,mocks}/**",
+              "**/test-setup.ts"
+            ],
+            "allow": ["daemon-core", "daemon-core-front", "daemon-platform", "daemon-imps"],
+            "reason": "the core's front stands on the platform and imps layers, and never imports a feature"
+          },
+          {
+            "name": "daemon-feature-sealed",
+            "from": ["daemon-features"],
+            "ignore": [
+              "**/*.{test,e2e}.{ts,tsx}",
+              "**/{test-utils,smoke,mocks}/**",
+              "**/test-setup.ts"
+            ],
+            "to": ["packages"],
+            "allow": ["daemon-core"],
+            "allowWithin": "services/daemon/src/features/*",
+            "reason": "a feature imports only its own folder and the core's types; take anything else as a need from features/create-features.ts"
+          },
+          {
+            "name": "daemon-feature-list",
+            "from": ["daemon-feature-list"],
+            "ignore": [
+              "**/*.{test,e2e}.{ts,tsx}",
+              "**/{test-utils,smoke,mocks}/**",
+              "**/test-setup.ts"
+            ],
+            "allow": ["daemon-core", "daemon-features", "daemon-feature-list"],
+            "reason": "the feature list builds the features from the core alone"
           },
           {
             "name": "daemon-vm-folder-config",
@@ -740,6 +803,10 @@
             "from": ["daemon-src"],
             "zones": [
               "daemon-root",
+              "daemon-core",
+              "daemon-core-front",
+              "daemon-feature-list",
+              "daemon-features",
               "daemon-platform",
               "daemon-host-net",
               "daemon-vm",

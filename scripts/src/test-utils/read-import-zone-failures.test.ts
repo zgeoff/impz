@@ -1,7 +1,7 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { copyFileSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, relative } from 'node:path';
 import { readImportZoneFailures } from './read-import-zone-failures';
 
 // a checkout that holds the repo's lint config, one file in the backend, and the files a test adds
@@ -235,3 +235,92 @@ test('it lets vm/runtime import the vm steps', async () => {
 
   expect(failures).toStrictEqual([]);
 });
+
+test('it fails an import of one feature from another', async () => {
+  const ctx = setupTest();
+
+  ctx.writeSource(
+    'services/daemon/src/features/tides/create-tides.ts',
+    'export const createTides = () => 1;\n',
+  );
+
+  ctx.writeSource(
+    'services/daemon/src/features/kites/create-kites.ts',
+    "import { createTides } from '../tides/create-tides';\n\nexport const createKites = createTides;\n",
+  );
+
+  const failures = await ctx.readFailures();
+
+  expect(failures).toStrictEqual([
+    expect.stringMatching(
+      /^services\/daemon\/src\/features\/kites\/create-kites\.ts: daemon-feature-sealed: .*take anything else as a need/v,
+    ),
+  ]);
+});
+
+test.each([
+  { title: 'an older layer', target: 'services/daemon/src/platform/db/read-tide.ts' },
+  { title: 'the feature list', target: 'services/daemon/src/features/read-tide.ts' },
+  { title: 'the core’s front', target: 'services/daemon/src/core/front/read-tide.ts' },
+])('it fails an import of $title from a feature', async (row) => {
+  const ctx = setupTest();
+
+  ctx.writeSource(row.target, 'export const readTide = 1;\n');
+
+  ctx.writeSource(
+    'services/daemon/src/features/kites/create-kites.ts',
+    `import { readTide } from '${relative('services/daemon/src/features/kites', row.target).replace(/\.ts$/v, '')}';\n\nexport const createKites = readTide;\n`,
+  );
+
+  const failures = await ctx.readFailures();
+
+  expect(failures).toStrictEqual([
+    expect.stringMatching(
+      /^services\/daemon\/src\/features\/kites\/create-kites\.ts: daemon-feature-sealed/v,
+    ),
+  ]);
+});
+
+test('it lets a feature import its own folder and the core’s types', async () => {
+  const ctx = setupTest();
+
+  ctx.writeSource('services/daemon/src/core/read-tide.ts', 'export const readTide = 1;\n');
+
+  ctx.writeSource(
+    'services/daemon/src/features/kites/build-kite.ts',
+    "import { readTide } from '../../core/read-tide';\n\nexport const buildKite = readTide;\n",
+  );
+
+  ctx.writeSource(
+    'services/daemon/src/features/kites/create-kites.ts',
+    "import { buildKite } from './build-kite';\n\nexport const createKites = buildKite;\n",
+  );
+
+  const failures = await ctx.readFailures();
+
+  expect(failures).toStrictEqual([]);
+});
+
+test.each(['core', 'core/front', 'imps/imps'])(
+  'it fails an import of a feature from %s',
+  async (folder) => {
+    const ctx = setupTest();
+
+    ctx.writeSource(
+      'services/daemon/src/features/tides/create-tides.ts',
+      'export const createTides = 1;\n',
+    );
+
+    const file = `services/daemon/src/${folder}/read-tide.ts`;
+    const target = relative(dirname(file), 'services/daemon/src/features/tides/create-tides');
+
+    ctx.writeSource(
+      file,
+      `import { createTides } from '${target}';\n\nexport const readTide = createTides;\n`,
+    );
+
+    const failures = await ctx.readFailures();
+
+    expect(failures).toStrictEqual([expect.toStartWith(`${file}: daemon-`)]);
+  },
+);

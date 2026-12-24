@@ -93,6 +93,7 @@ async function setupTest() {
     os,
     {
       ...harness.impd,
+      features: harness.impd.governed.features.list,
       creates: harness.impd.governed.creates,
       db: harness.db,
       exposure: {

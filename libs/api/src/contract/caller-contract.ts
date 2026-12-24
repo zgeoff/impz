@@ -1,5 +1,6 @@
 import { asyncIteratorObject } from '@orpc/contract';
 import * as z from 'zod';
+import { leasesContract } from '../leases/leases-contract';
 import { DockerfilePathSchema } from '../protocols/build-context-query-schema';
 import { ApiCallSchema } from '../schemas/api-call-schema';
 import {
@@ -28,7 +29,6 @@ import { EventCursorSchema, EventPageSchema, ImpEventSchema } from '../schemas/i
 import { ImpRefInputSchema } from '../schemas/imp-ref-input-schema';
 import { ImpRefSchema } from '../schemas/imp-ref-schema';
 import { ImpSchema } from '../schemas/imp-schema';
-import { LeaseLabelSchema, LeaseSchema, LeaseTtlSchema } from '../schemas/lease-schema';
 import {
   MoveSendInputSchema,
   MoveSetSentSchema,
@@ -81,13 +81,6 @@ import { impsContract } from './imps-contract';
 import { operationsContract } from './operations-contract';
 import { tokensContract } from './tokens-contract';
 
-// A lease labelled `hold` never blocks a sleep, so it would hold nothing.
-const LeaseInputSchema = z.strictObject({
-  name: ImpRefSchema,
-  label: LeaseLabelSchema.refine((label) => label !== 'hold', 'hold is the label imps.hold writes'),
-  ttlSeconds: LeaseTtlSchema,
-});
-
 const ImageBuildInputSchema = z.strictObject({
   // Absolute, so docker build cannot read it as a flag.
   contextDir: z.string().startsWith('/'),
@@ -111,22 +104,7 @@ export const CheckpointCreateInputSchema = z.strictObject({
 export const callerContract = {
   imps: impsContract,
   operations: operationsContract,
-
-  leases: {
-    acquire: base.meta(ACCESS.execImp).input(LeaseInputSchema).output(LeaseSchema),
-
-    renew: base.meta(ACCESS.execImp).input(LeaseInputSchema).output(LeaseSchema),
-
-    release: base
-      .meta(ACCESS.execImp)
-      .input(z.strictObject({ name: ImpRefSchema, label: LeaseLabelSchema }))
-      .output(z.object({ released: z.boolean() })),
-
-    list: base
-      .meta(accessMeta({ access: { scope: 'exec', on: 'any', audit: false } }))
-      .input(z.strictObject({ name: ImpRefSchema.optional(), label: LeaseLabelSchema.optional() }))
-      .output(z.array(LeaseSchema)),
-  },
+  leases: leasesContract,
 
   // a move hands the whole imp, its disk, memory and checkpoints, to another host over a set
   moves: {

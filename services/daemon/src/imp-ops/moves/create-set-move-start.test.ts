@@ -2273,7 +2273,8 @@ test.each([
       imps: {
         lockImp: () => Promise.reject(new Error('the step locks no imp')),
         haltImp: () => Promise.reject(new Error('the step halts no imp')),
-        requireUnleased: () => Promise.reject(new Error('the step checks no lease')),
+        askStop: () => Promise.reject(new Error('the step asks no feature')),
+        readLeftBehind: () => Promise.resolve([]),
       },
       signer: { readIssuer: () => Promise.resolve(null) },
       peer: {

@@ -30,6 +30,8 @@ import { createFakeClock } from '@zgeoff/testing/clock';
 import { claimFreePorts } from '@zgeoff/testing/process';
 import invariant from 'tiny-invariant';
 import { loadConfig } from '../config';
+import { toCoreImpID } from '../core/to-core-imp-id';
+import { buildMockLeaseHolder } from '../features/leases/test-utils/build-mock-lease-holder';
 import { pickGuestNic } from '../host-net/leases/pick-guest-nic';
 import {
   ARTIFACT_FETCH_KIND,
@@ -959,18 +961,24 @@ test('it sets a lease end from the wall clock it was given', async () => {
     buildMockNewImage({ name: 'ubuntu', digest: 'sha256:ubuntu', sizeBytes: 6 }),
   );
 
-  await impd.imps.createImp({ name: 'dev', image: await impd.images.resolveImage() });
+  const imp = await impd.imps.createImp({
+    name: 'dev',
+    image: await impd.images.resolveImage(),
+  });
 
   const startedMs = Date.now();
 
-  const acquired = await impd.imps.acquireLease(
-    { kind: 'name', name: 'dev' },
-    { principal: 'root', display: 'root' },
+  const acquired = await impd.governed.features.list.leases.acquireLease(
+    { id: toCoreImpID(imp.id), by: 'impd' },
+    buildMockLeaseHolder('token:root', 'root'),
     'job',
     30,
   );
 
-  expect(acquired.lease.until?.getTime()).toBeWithin(startedMs + 30_000, Date.now() + 30_001);
+  expect(acquired).toHaveProperty(
+    'lease.until',
+    expect.toBeWithin(startedMs + 30_000, Date.now() + 30_001),
+  );
 });
 
 // The test harness waits for the default image's seed, so this test boots impd itself.

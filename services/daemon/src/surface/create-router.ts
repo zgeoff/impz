@@ -3,6 +3,8 @@ import type { SystemInfo } from '@impz/api';
 import type { OperationRunner } from '@impz/durable';
 import { implement } from '@orpc/server';
 import type { Clock } from '@zgeoff/std';
+import { createFeatureRoutes } from '../features/create-features';
+import type { Features } from '../features/create-features';
 import type { TailscaleStatus } from '../host-net/net/tailscale-status';
 import type { TokenStore } from '../identity/auth/token-store';
 import type { ImpdMcpAuth } from '../identity/oauth/create-impd-mcp-auth';
@@ -49,7 +51,6 @@ import { createImageRoutes } from './create-image-routes';
 import { createImpRoutes } from './create-imp-routes';
 import { createImplementer } from './create-implementer';
 import type { RpcContext } from './create-implementer';
-import { createLeaseRoutes } from './create-lease-routes';
 import { createMoveRoutes } from './create-move-routes';
 import { createNetworkRoutes } from './create-network-routes';
 import { createOperationRoutes } from './create-operation-routes';
@@ -68,6 +69,7 @@ export interface RouterDeps {
   readonly exposure: ExposureService;
   readonly writeDatabaseCopy: (name: string) => Promise<DatabaseCopyFile>;
   readonly imps: ImpService;
+  readonly features: Features;
   readonly creates: Pick<ImpCreates, 'startCreate'>;
   readonly operations: Pick<OperationRunner<ImpTransaction>, 'cancel'>;
   readonly clock: Pick<Clock, 'schedule'>;
@@ -107,14 +109,15 @@ export interface RouterDeps {
 export function createRouter(deps: RouterDeps) {
   const os = createImplementer(deps);
   const views = buildCallerImps(deps.imps);
+  const featureRoutes = createFeatureRoutes(deps.features);
 
   // the middleware is on each procedure already, and a router of `os` would add it again
   return implement(callerContract)
     .$context<RpcContext>()
     .router({
       imps: createImpRoutes(os, deps, views),
+      leases: os.leases.router(featureRoutes.leases),
       operations: createOperationRoutes(os, deps),
-      leases: createLeaseRoutes(os, deps),
       checkpoints: createCheckpointRoutes(os, deps, views),
       moves: createMoveRoutes(os, deps),
       backups: createBackupRoutes(os, deps),

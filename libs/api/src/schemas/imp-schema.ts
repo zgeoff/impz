@@ -1,8 +1,8 @@
 import * as z from 'zod';
+import { LeaseSummarySchema } from '../leases/lease-schema';
 import { PublicAuthSchema } from './exposure-schema';
 import { FallbackSchema } from './fallback-schema';
 import { LabelsSchema } from './labels-schema';
-import { LeaseSummarySchema } from './lease-schema';
 import { MoveStateSchema } from './move-status-schema';
 import { NameSchema } from './name-schema';
 import { PrincipalIdSchema } from './principal-id-schema';

@@ -1,4 +1,5 @@
 import * as z from 'zod';
+import { holdContract } from '../leases/hold-contract';
 import { CheckpointRefSchema } from '../schemas/checkpoint-ref-schema';
 import { CpuLimitSchema } from '../schemas/cpu-limit-schema';
 import { CpuWeightSchema } from '../schemas/cpu-weight-schema';
@@ -56,10 +57,7 @@ export const impsContract = {
     .input(z.strictObject({ name: ImpRefSchema, restartError: z.boolean().optional() }))
     .output(ImpSchema),
 
-  hold: base
-    .meta(ACCESS.execImp)
-    .input(z.strictObject({ name: ImpRefSchema, seconds: z.int().nonnegative() }))
-    .output(ImpSchema),
+  hold: holdContract,
 
   // a bigger disk spends the host's disk budget, as a create does
   resizeDisk: base

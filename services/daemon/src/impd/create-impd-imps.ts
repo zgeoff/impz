@@ -24,7 +24,6 @@ import { createImpWatchdog } from '../imp-ops/watchdog/create-imp-watchdog';
 import { writeTarRootfs } from '../imps/images/rootfs/write-tar-rootfs';
 import type { ImpCreates } from '../imps/imps/create-imp-creates';
 import { findImpHandle } from '../imps/imps/find-imp-handle';
-import { getPoolChargeMib } from '../imps/imps/get-pool-charge-mib';
 import { createImpService } from '../imps/imps/imp-service';
 import type { ImpServiceDeps, Imps } from '../imps/imps/imp-service';
 import type { BrokerService } from '../network/broker/broker-service';
@@ -32,7 +31,6 @@ import type { EgressService } from '../network/egress/egress-service';
 import { countImpsByState, listImps } from '../platform/db/list-imps';
 import type { ImpRecord } from '../platform/db/list-imps';
 import { readSlotLease } from '../platform/db/read-slot-lease';
-import { toImpAttributes } from '../platform/db/to-imp-attributes';
 import type { ImpTransaction } from '../platform/db/with-imp-transaction';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
 import { startImpTelemetry } from '../platform/telemetry/start-imp-telemetry';
@@ -61,11 +59,14 @@ import type { ArtifactService } from '../vm/storage/artifacts/types';
 import { buildImpPaths } from '../vm/storage/build-imp-paths';
 import { writeDiskPart } from '../vm/storage/write-disk-part';
 import { createCreatesLink } from './create-creates-link';
+import { createImpdFeatures } from './create-impd-features';
+import type { ConnectedFeatures } from './create-impd-features';
 import type { ImpdHost } from './create-impd-host';
 import type { ImpdStorage } from './create-impd-storage';
 import { createPeerRepositoryLink } from './create-peer-repository-link';
 import type { PeerRepositoryLink } from './create-peer-repository-link';
 import type { ImpdDeps } from './impd-deps';
+import { listAwakeImps } from './list-awake-imps';
 import { NO_HOTPLUG } from './no-hotplug';
 import { createImpdOperations } from './register-reconcilers';
 import { resolveImpBoundaries } from './resolve-imp-boundaries';
@@ -87,6 +88,7 @@ export interface GovernedParts {
 
 export interface GovernedImps {
   readonly imps: Imps;
+  readonly features: ConnectedFeatures;
   readonly creates: ImpCreates;
 
   // the VM runtime, for the composition root's tests: only impd's own layers call it
@@ -375,6 +377,7 @@ export function createImpdImps(
   const deferred = buildDeferredAdmission();
   const pluggedSizes = createPluggedSizes();
   const swapActivity = createSwapActivity(config.memoryShrinkAfterMs);
+  const impdFeatures = createImpdFeatures(deps.db, now);
 
   const serviceDeps: ImpServiceDeps = {
     config,
@@ -408,11 +411,13 @@ export function createImpdImps(
     clock: deps.clock,
     ...boundaries,
     admission: deferred.admission,
+    features: impdFeatures.points,
     pluggedSizes,
     swapActivity,
   };
 
   const imps = createImpService(serviceDeps, createImpWatchdog);
+  const features = impdFeatures.connect(imps);
 
   wakeHolder.dependencies = imps.wakeDependencies;
   networkHolder.network = imps.guestNetwork;
@@ -475,32 +480,7 @@ export function createImpdImps(
     budgetMib: config.ramBudgetMib,
     background: deps.background,
     priority: config.priorityRam,
-    listAwake: async () => {
-      const listed = await listImps(deps.db);
-
-      return listed.flatMap((imp) => {
-        const handle = findImpHandle(imp);
-
-        if (imp.state !== 'running' || handle === null) {
-          return [];
-        }
-
-        const paths = buildImpPaths(config.dataDir, imp.id);
-        const hugePages = readVmIdentity(paths)?.hugePages;
-
-        return [
-          {
-            id: imp.id,
-            name: imp.name,
-            attributes: toImpAttributes(imp),
-            handle,
-            lastActiveAt: imp.lastActiveAt.getTime(),
-            holdUntil: imp.holdUntil?.getTime() ?? null,
-            hugePagesMib: getPoolChargeMib(imp, hugePages),
-          },
-        ];
-      });
-    },
+    listAwake: () => listAwakeImps(deps.db, config.dataDir),
     host,
     readLockedMib: () => imps.bootTemplates?.readLockedMib() ?? 0,
     isBusy,
@@ -539,6 +519,7 @@ export function createImpdImps(
 
   return {
     imps,
+    features,
     creates: createsLink.connect(imps),
     vms,
     operations,
