@@ -313,13 +313,21 @@ test('it shares one more pass between the callers that arrive during a pass', as
     Array.from({ length: 12 }, () => host.retention.reconcile(ctx.reconcilerContext)),
   );
 
-  // each pass resolves its callers with one result object of its own
+  const [first] = results;
+
   expect({
     passes: new Set(results).size,
+    firstPassCallers: results.filter((result) => result === first).length,
     removals: removals.toSorted(),
     artifacts: await readArtifacts(ctx.db),
     keys: ctx.readStoredKeys(),
-  }).toStrictEqual({ passes: 2, removals: ids.toSorted(), artifacts: [], keys: [] });
+  }).toStrictEqual({
+    passes: 2,
+    firstPassCallers: 1,
+    removals: ids.toSorted(),
+    artifacts: [],
+    keys: [],
+  });
 });
 
 test.each([
@@ -411,10 +419,16 @@ test('it tells a caller that arrives during a pass when the next pass fails', as
     source: { kind: 'imp-disk', impId: 'imp-a' },
   });
 
+  const attempts = { count: 0 };
+
   const host = ctx.createStack({
     storage: {
       ...ctx.storage,
-      removeArtifact: () => Promise.reject(new Error('target is busy')),
+      removeArtifact: () => {
+        attempts.count += 1;
+
+        return Promise.reject(new Error(`attempt ${String(attempts.count)} is refused`));
+      },
     },
   });
 
@@ -425,7 +439,7 @@ test('it tells a caller that arrives during a pass when the next pass fails', as
 
   const next = host.retention.reconcile(ctx.reconcilerContext);
 
-  await expect(next).rejects.toThrow('target is busy');
+  await expect(next).rejects.toThrow('attempt 2 is refused');
 });
 
 test.each([
