@@ -160,6 +160,8 @@ test('#BackupRestoreSchema accepts restored imps with a skipped grant', () => {
       },
     ],
     skippedGrants: [{ imp: 'dev', secret: 'github', reason: 'no-secret' }],
+    loweredCpuLimits: [{ imp: 'dev', from: 16, to: 8 }],
+    wasPublic: ['dev'],
     skipped: ['web'],
     failed: [{ imp: 'api', reason: 'an imp named api exists' }],
     backup: { id: 'a1b2c3', time: new Date('2026-01-01T03:04:05.000Z') },

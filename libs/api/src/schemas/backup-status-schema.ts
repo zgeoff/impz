@@ -33,6 +33,7 @@ export const BackupRunSchema = z.object({
 });
 
 const SkippedGrantSchema = z.object({ imp: z.string(), secret: z.string(), reason: z.string() });
+const LoweredCpuLimitSchema = z.object({ imp: z.string(), from: z.number(), to: z.number() });
 const NotRestorableSchema = z.object({ imp: z.string(), reason: z.string() });
 
 const RestoredDatabaseSchema = z
@@ -49,6 +50,9 @@ export const BackupRestoreSchema = z
     skippedGrants: z.array(SkippedGrantSchema).readonly(),
 
     notRestorable: z.array(NotRestorableSchema).readonly().optional(),
+
+    loweredCpuLimits: z.array(LoweredCpuLimitSchema).readonly().optional(),
+    wasPublic: z.array(z.string()).readonly().optional(),
 
     // a restore of every imp: the ones here already, which it left as they are; the ones it could
     // not bring back; and the backup it read

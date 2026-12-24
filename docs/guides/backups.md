@@ -42,8 +42,11 @@ separately so you can put them back during recovery. See the
    grant the original secret cannot grant the new one.
 4. Run `impz backups restore --all --at <utc-time>` with the time of your chosen restore point. If
    the destination already has imps, add `--merge` to keep them as they are and restore the others.
-   Review the output for the imps that impd restored, left as they were, excluded or could not
-   restore, and for the grants that it skipped.
+   In the output, check which imps impd restored, left as they were, excluded or could not restore.
+   Check the grants that it skipped, and the CPU limits that it lowered to the new host's core
+   count. No restored imp is on the internet. For each imp that the output says was public and that
+   you want public again, [expose it](./https.md) with the `--auth` and `--user` options it had. The
+   backup holds no public credential, so give its clients any that the command prints.
 5. If impd restarts during the restore, or some imps were not restored, fix the causes in the output
    and run the same command again. impd restores only the imps that are missing, and doesn't change
    the ones already back. If a different imp has the name of a missing one, restore the missing imp
@@ -70,5 +73,7 @@ separately so you can put them back during recovery. See the
 2. Run `impz backups restore web` to bring back the latest copy of `web`. To keep the current imp,
    restore the backup under an unused name, for example
    `impz backups restore web --as web-recovered`. Review any grants that impd skipped before you
-   start the restored imp.
+   start the restored imp. If the output says that the imp was public, [expose it](./https.md) with
+   the `--auth` and `--user` options it had, and give its clients any credential that the command
+   prints.
 3. Run `impz start web`, or use the name you gave the restored imp.

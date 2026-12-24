@@ -10331,6 +10331,37 @@
               "additionalProperties": false
             }
           },
+          "loweredCpuLimits": {
+            "readOnly": true,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "imp": {
+                  "type": "string"
+                },
+                "from": {
+                  "type": "number"
+                },
+                "to": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "imp",
+                "from",
+                "to"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "wasPublic": {
+            "readOnly": true,
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "skipped": {
             "readOnly": true,
             "type": "array",

@@ -77,6 +77,12 @@ const ManifestImpSchema = z
     servicePorts: ServicePortsSchema.default({}),
     networks: z.array(z.string()).readonly().default([]),
 
+    // a manifest from before these restores an imp with no limit, the default weight and no report
+    // that it was public
+    cpuLimit: z.number().positive().nullable().default(null),
+    cpuWeight: z.int().positive().default(100),
+    isPublic: z.boolean().default(false),
+
     checkpoints: z.array(ManifestCheckpointSchema).readonly(),
   })
   .refine((imp) => imp.project === null || isProjectImpName(imp.name), {

@@ -1,5 +1,6 @@
 import { rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { formatImpRef } from '@impz/api';
 import type { Imp } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
 import { readHostGuestArch } from '../../platform/arch/read-host-guest-arch';
@@ -10,8 +11,9 @@ import { replayCheckpoints } from '../imp-import/replay-checkpoints';
 import { resolveImportedPolicy } from '../imp-import/resolve-imported-policy';
 import { restoreGrants } from '../imp-import/restore-grants';
 import type { ManifestImp } from './backup-manifest';
+import { resolveRestoredCpuLimit } from './resolve-restored-cpu-limit';
 import type { ResticSnapshot } from './restic';
-import type { RestoreDeps, SkippedGrant } from './types';
+import type { LoweredCpuLimit, RestoreDeps, SkippedGrant } from './types';
 
 interface RestoreTarget {
   readonly name: string;
@@ -26,6 +28,7 @@ interface RestoredSizes {
 interface RestoredImp {
   readonly imp: Imp;
   readonly skippedGrants: readonly SkippedGrant[];
+  readonly loweredCpuLimit: LoweredCpuLimit | null;
 }
 
 interface CreateRestoredImpOptions {
@@ -96,6 +99,7 @@ export async function createRestoredImp(
   const networks = await deps.networks.writeMissingNetworks(imp.networks);
   const idHolder = await readImpById(deps.db, imp.id);
 
+  const cpu = resolveRestoredCpuLimit(imp.cpuLimit, deps.imps.readCpuHost().hostCpus);
   const id = idHolder === undefined ? imp.id : Bun.randomUUIDv7();
   let restored: Imp;
 
@@ -138,6 +142,8 @@ export async function createRestoredImp(
       project: imp.project,
       labels: imp.labels,
       servicePorts: imp.servicePorts,
+      cpuLimit: cpu.limit,
+      cpuWeight: imp.cpuWeight,
       start: false,
       prepareDisk: writeRestoredDisk,
     });
@@ -156,7 +162,12 @@ export async function createRestoredImp(
 
   removeRestoringMark(deps, id, target.name);
 
-  return { imp: restored, skippedGrants };
+  const loweredCpuLimit =
+    cpu.lowered === null
+      ? null
+      : { imp: formatImpRef({ project: imp.project, name: target.name }), ...cpu.lowered };
+
+  return { imp: restored, skippedGrants, loweredCpuLimit };
 }
 
 async function removeFailedImp(
