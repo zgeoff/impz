@@ -10,7 +10,7 @@ export function readChangedImps(
   access: Readonly<Access> | null,
   input: unknown,
 ): string[] {
-  if (access === null || access.scope === 'read' || procedure === 'imps.destroy') {
+  if (access === null || access.scope === 'read' || procedure === 'imps.remove') {
     return [];
   }
 

@@ -58,7 +58,7 @@ test('#operations.get answers for an imp that is gone only to who started it and
 
   await waitForOperation(creator, created.id);
 
-  await ctx.client.imps.destroy({ name: 'dev' });
+  await ctx.client.imps.remove({ name: 'dev' });
 
   const started = await creator.operations.get({ id: created.id });
   const owned = await ctx.client.operations.get({ id: created.id });

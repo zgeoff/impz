@@ -223,7 +223,7 @@ test('it leaves the imp made under a name after a destroy whose answer was lost,
   const replace = () =>
     createReadyImp(ctx.box.client, { name: 'bench-0dd0bead0001-1-0', image: 'base' });
 
-  const lostFetch = makeLostAnswerFetch(ctx.box.sendRequest, '/rpc/imps/destroy', reset, replace);
+  const lostFetch = makeLostAnswerFetch(ctx.box.sendRequest, '/rpc/imps/remove', reset, replace);
 
   const client = createImpClient({
     url: 'http://impd.test',

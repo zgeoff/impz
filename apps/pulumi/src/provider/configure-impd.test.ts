@@ -56,6 +56,14 @@ test('it refuses an impd that does not report secret generations', async () => {
   );
 });
 
+test('it refuses an impd from before 9.0.0, which does not report grant scopes', async () => {
+  const ctx = await setupTest({ features: { grantScopes: false } });
+
+  await expect(configureImpd({ url: ctx.impd.url, token: ctx.token }, {})).rejects.toThrow(
+    'older than 9.0.0',
+  );
+});
+
 test('it refuses a token that reaches only some imps', async () => {
   const ctx = await setupTest();
 

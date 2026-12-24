@@ -216,7 +216,7 @@ const listTrustedCommand = defineCommand({
       await requireFeatures(client, { hostTrust: 'list no trusted host' });
 
       // an older impd omits a field the schema defaults, such as isGrantsKept
-      const listed = await client.hosts.list();
+      const listed = await client.hosts.listTrusted();
 
       const hosts = listed.map((host) => TrustedHostSchema.parse(host));
 

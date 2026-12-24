@@ -71,7 +71,7 @@ test('it runs the handler on while no client is attached, through a sleep and a 
   expect(ctx.runs[0]?.closed.aborted).toBeFalse();
 });
 
-test.each(['stop', 'destroy'] as const)(
+test.each(['stop', 'remove'] as const)(
   'it aborts the session’s closed signal on a %s of its imp',
   async (call) => {
     const ctx = await setupTest();

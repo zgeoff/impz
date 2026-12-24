@@ -409,7 +409,7 @@ test('it waits with orphans for a destroy that holds the gate', async () => {
     stop.release();
   });
 
-  const destroyed = ctx.client.imps.destroy({ name: 'dev' });
+  const destroyed = ctx.client.imps.remove({ name: 'dev' });
 
   await stop.reached;
 

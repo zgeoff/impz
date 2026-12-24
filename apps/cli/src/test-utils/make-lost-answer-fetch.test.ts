@@ -34,9 +34,9 @@ test('it runs the lost hook after the send and before it throws', async () => {
     return Promise.resolve();
   });
 
-  const lostFetch = makeLostAnswerFetch(send, '/rpc/imps/destroy', reset, onLost);
+  const lostFetch = makeLostAnswerFetch(send, '/rpc/imps/remove', reset, onLost);
 
-  const request = new Request('http://impd.test/rpc/imps/destroy', { method: 'POST' });
+  const request = new Request('http://impd.test/rpc/imps/remove', { method: 'POST' });
 
   await expect(lostFetch(request)).rejects.toBe(reset);
 
@@ -48,14 +48,14 @@ test('it answers a retry on the lost path as impd does', async () => {
 
   const send = mock<(request: Request) => Promise<Response>>(() => Promise.resolve(answer));
   const reset = Object.assign(new TypeError('socket closed'), { code: 'ECONNRESET' });
-  const lostFetch = makeLostAnswerFetch(send, '/rpc/imps/destroy', reset);
+  const lostFetch = makeLostAnswerFetch(send, '/rpc/imps/remove', reset);
 
-  await lostFetch(new Request('http://impd.test/rpc/imps/destroy', { method: 'POST' })).catch(
+  await lostFetch(new Request('http://impd.test/rpc/imps/remove', { method: 'POST' })).catch(
     () => null,
   );
 
   const retried = await lostFetch(
-    new Request('http://impd.test/rpc/imps/destroy', { method: 'POST' }),
+    new Request('http://impd.test/rpc/imps/remove', { method: 'POST' }),
   );
 
   expect(retried).toBe(answer);

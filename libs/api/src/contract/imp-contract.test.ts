@@ -28,14 +28,24 @@ test('it gives every procedure the imp errors', () => {
   expect(procedures.filter((entry) => entry.missingErrors.length > 0)).toStrictEqual([]);
 });
 
+test('it keeps the sign-in calls beside the calls that manage who signs in', () => {
+  expect(Object.keys(impContract.auth).toSorted()).toStrictEqual([
+    'client',
+    'grant',
+    'login',
+    'logout',
+    'passkey',
+  ]);
+});
+
 // An ssh login checks its token once, so no procedure may change a token's
 // scope or imps in place.
 test('it offers no token procedure beyond the known ones', () => {
   expect(Object.keys(impContract.tokens).toSorted()).toStrictEqual([
     'addKey',
     'create',
-    'delete',
     'list',
+    'remove',
     'removeKey',
     'update',
     'whoami',

@@ -2143,7 +2143,7 @@
       }
     },
     "hosts list-trusted": {
-      "procedure": "hosts.list",
+      "procedure": "hosts.listTrusted",
       "schema": {
         "type": "array",
         "items": {

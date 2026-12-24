@@ -77,7 +77,7 @@ test('it reports a member that left outside pulumi, or whose network is gone, as
     imp: 'worker',
   });
 
-  await ctx.impd.client.networks.delete({ name: 'backend' });
+  await ctx.impd.client.networks.remove({ name: 'backend' });
 
   const noNetwork = await ctx.provider.read('backend/worker', ctx.urn, {
     network: 'backend',

@@ -16,9 +16,9 @@ test('it runs the race hook before it sends the first call on the raced path', a
     return Promise.resolve();
   });
 
-  const racedFetch = makeRacedCallFetch(send, '/rpc/imps/destroy', onRace);
+  const racedFetch = makeRacedCallFetch(send, '/rpc/imps/remove', onRace);
 
-  await racedFetch(new Request('http://impd.test/rpc/imps/destroy', { method: 'POST' }));
+  await racedFetch(new Request('http://impd.test/rpc/imps/remove', { method: 'POST' }));
 
   expect(calls).toStrictEqual(['race', 'send']);
 });
@@ -29,10 +29,10 @@ test('it sends a later call on the raced path with no race', async () => {
   );
 
   const onRace = mock(() => Promise.resolve());
-  const racedFetch = makeRacedCallFetch(send, '/rpc/imps/destroy', onRace);
+  const racedFetch = makeRacedCallFetch(send, '/rpc/imps/remove', onRace);
 
-  await racedFetch(new Request('http://impd.test/rpc/imps/destroy', { method: 'POST' }));
-  await racedFetch(new Request('http://impd.test/rpc/imps/destroy', { method: 'POST' }));
+  await racedFetch(new Request('http://impd.test/rpc/imps/remove', { method: 'POST' }));
+  await racedFetch(new Request('http://impd.test/rpc/imps/remove', { method: 'POST' }));
 
   expect(onRace).toHaveBeenCalledTimes(1);
 });
@@ -45,7 +45,7 @@ test('it answers a call on any other path as impd does, with no race', async () 
 
   const response = await makeRacedCallFetch(
     send,
-    '/rpc/imps/destroy',
+    '/rpc/imps/remove',
     onRace,
   )(new Request('http://impd.test/rpc/imps/get', { method: 'POST' }));
 

@@ -11,7 +11,7 @@ export async function removeImp(
   const client = await createRunClient(endpoints);
 
   try {
-    await client.imps.destroy({ name });
+    await client.imps.remove({ name });
   } catch (error) {
     if (error instanceof ORPCError && error.code === 'NOT_FOUND') {
       return { removed: name, existed: false };

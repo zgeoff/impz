@@ -122,7 +122,7 @@ export function createImpRoutes(os: RpcImplementer, deps: ImpRouteDeps, views: C
 
       return views.readCallerImp(context.context, deps.imps.readImp(target));
     }),
-    destroy: os.imps.destroy.handler(async (context) => {
+    remove: os.imps.remove.handler(async (context) => {
       const target = readWriteTarget(context);
 
       await deps.imps.destroyImp(target, { id: context.input.id });

@@ -981,7 +981,7 @@ test('it refuses an exec in a builder', async () => {
 
   await expect(opening).rejects.toMatchObject({
     code: 'PRECONDITION_FAILED',
-    message: 'imp-build-x is an image builder that impd made for one build; only rm reaches it',
+    message: 'imp-build-x is an image builder that impd made for one build; only remove reaches it',
   });
 });
 

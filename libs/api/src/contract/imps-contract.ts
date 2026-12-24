@@ -40,7 +40,7 @@ export const impsContract = {
 
   get: base.meta(ACCESS.readImp).input(ImpRefInputSchema).output(ImpSchema),
 
-  destroy: base
+  remove: base
     .meta(ACCESS.manageImp)
     .input(z.strictObject({ name: ImpRefSchema, id: ImpIDSchema.optional() }))
     .output(EmptySchema),

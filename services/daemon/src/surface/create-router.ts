@@ -36,6 +36,7 @@ import type { StorageBackend } from '../vm/storage/storage-backend';
 import type { SystemFileInfo } from '../vm/storage/system-file-info';
 import { buildCallerImps } from './build-caller-imps';
 import { createAuditRoutes } from './create-audit-routes';
+import { createAuthRoutes } from './create-auth-routes';
 import { createBackupRoutes } from './create-backup-routes';
 import { createCheckpointRoutes } from './create-checkpoint-routes';
 import { createEventRoutes } from './create-event-routes';
@@ -51,7 +52,6 @@ import type { RpcContext } from './create-implementer';
 import { createLeaseRoutes } from './create-lease-routes';
 import { createMoveRoutes } from './create-move-routes';
 import { createNetworkRoutes } from './create-network-routes';
-import { createOAuthRoutes } from './create-oauth-routes';
 import { createOperationRoutes } from './create-operation-routes';
 import { createSecretRoutes } from './create-secret-routes';
 import { createServiceRoutes } from './create-service-routes';
@@ -130,7 +130,7 @@ export function createRouter(deps: RouterDeps) {
       events: createEventRoutes(os, deps, views),
       system: createSystemRoutes(os, deps),
       identity: createIdentityRoutes(os, deps),
-      oauth: createOAuthRoutes(os, deps),
+      auth: createAuthRoutes(os, deps),
       tokens: createTokenRoutes(os, deps),
       hosts: createHostRoutes(os, deps),
     });

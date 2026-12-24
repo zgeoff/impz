@@ -157,7 +157,7 @@ export const IMP_TOOLS: readonly Tool[] = [
     run: async (input, context) => {
       context.guard.require(input.imp);
 
-      await context.client.imps.destroy({ name: input.imp });
+      await context.client.imps.remove({ name: input.imp });
 
       return { text: `Destroyed ${input.imp}.` };
     },

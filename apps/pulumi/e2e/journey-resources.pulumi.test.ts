@@ -44,7 +44,7 @@ test.skipIf(isPulumiMissing)(
 
     const up = await ctx.project.run(['up', '--yes', '--skip-preview']);
     const secrets = await ctx.impd.client.secrets.list();
-    const grants = await ctx.impd.client.grants.details({ name: 'worker' });
+    const grants = await ctx.impd.client.grants.list({ name: 'worker' });
     const tokens = await ctx.impd.client.tokens.list();
 
     expect(up.exitCode).toBe(0);
@@ -62,7 +62,7 @@ test.skipIf(isPulumiMissing)('it keeps the grants of a secret whose value is rot
   await ctx.writeBody(buildRelayBody('dummy-second-value', 'github'));
 
   const up = await ctx.project.run(['up', '--yes', '--skip-preview']);
-  const grants = await ctx.impd.client.grants.details({ name: 'worker' });
+  const grants = await ctx.impd.client.grants.list({ name: 'worker' });
 
   expect(up.exitCode).toBe(0);
   expect(grants.map((grant) => grant.secret)).toStrictEqual(['relay-key']);
@@ -79,7 +79,7 @@ test.skipIf(isPulumiMissing)(
     await ctx.writeBody(buildRelayBody('dummy-relay-value', 'npm'));
 
     const up = await ctx.project.run(['up', '--yes']);
-    const grants = await ctx.impd.client.grants.details({ name: 'worker' });
+    const grants = await ctx.impd.client.grants.list({ name: 'worker' });
 
     expect(up.exitCode).toBe(0);
     expect(grants.map((grant) => grant.secret)).toStrictEqual(['relay-key']);
@@ -125,7 +125,7 @@ test.skipIf(isPulumiMissing)(
 
     await ctx.writeBody(buildRelayBody('dummy-relay-value', 'github'));
     await ctx.project.run(['up', '--yes', '--skip-preview']);
-    await ctx.impd.client.grants.delete({ name: 'worker', secret: 'relay-key' });
+    await ctx.impd.client.grants.remove({ name: 'worker', secret: 'relay-key' });
 
     const refresh = await ctx.project.run(['refresh', '--yes', '--skip-preview']);
     const preview = await ctx.project.run(['preview', '--diff']);
@@ -144,7 +144,7 @@ test.skipIf(isPulumiMissing)('it shows a grant whose imp is gone on refresh', as
 
   const worker = await ctx.impd.client.imps.get({ name: 'worker' });
 
-  await ctx.impd.client.imps.destroy({ name: 'worker', id: worker.id });
+  await ctx.impd.client.imps.remove({ name: 'worker', id: worker.id });
 
   const refresh = await ctx.project.run(['refresh', '--yes', '--skip-preview']);
   const exported = await ctx.project.run(['stack', 'export']);
@@ -209,8 +209,8 @@ test.skipIf(isPulumiMissing)(
 
     await ctx.writeBody(buildRelayBody('dummy-relay-value', 'github'));
     await ctx.project.run(['up', '--yes', '--skip-preview']);
-    await ctx.impd.client.grants.delete({ name: 'worker', secret: 'relay-key' });
-    await ctx.impd.client.tokens.delete({ name: 'dispatcher' });
+    await ctx.impd.client.grants.remove({ name: 'worker', secret: 'relay-key' });
+    await ctx.impd.client.tokens.remove({ name: 'dispatcher' });
 
     const destroy = await ctx.project.run(['destroy', '--yes', '--skip-preview']);
     const secrets = await ctx.impd.client.secrets.list();

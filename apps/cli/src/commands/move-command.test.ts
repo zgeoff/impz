@@ -271,7 +271,7 @@ test('it moves only the imp that --stop stopped, when another imp takes its name
       stop: async (input: Parameters<typeof ctx.from.imps.stop>[0]) => {
         const stopped = await ctx.from.imps.stop(input);
 
-        await ctx.from.imps.destroy({ name: original.id });
+        await ctx.from.imps.remove({ name: original.id });
         await ctx.sourceHost.imps.createImp({ name: 'dev', diskMib: 1 });
 
         return stopped;

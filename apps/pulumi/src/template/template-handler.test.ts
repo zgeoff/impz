@@ -113,7 +113,7 @@ test('it reads the digest of the template, and reports a deleted template as gon
 
   const present = await ctx.provider.read('toolchain', ctx.urn, created.outs);
 
-  await ctx.impd.client.images.delete({ name: 'toolchain' });
+  await ctx.impd.client.images.remove({ name: 'toolchain' });
 
   const gone = await ctx.provider.read('toolchain', ctx.urn, created.outs);
 

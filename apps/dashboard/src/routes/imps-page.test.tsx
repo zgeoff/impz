@@ -358,7 +358,7 @@ test('it drops an imp removed while its stream was down, before it had a cursor'
 
   ctx.dropEventStreams();
 
-  await ctx.client.imps.destroy({ name: 'web' });
+  await ctx.client.imps.remove({ name: 'web' });
 
   // the dashboard waits 2 s before it opens the stream again
   const empty = await rendered.findByText(/no imps yet/iu, {}, { timeout: 4000 });

@@ -1494,7 +1494,7 @@
       },
       "stream": false
     },
-    "imps.destroy": {
+    "imps.remove": {
       "input": {
         "type": "object",
         "properties": {
@@ -9306,7 +9306,7 @@
       },
       "stream": false
     },
-    "checkpoints.delete": {
+    "checkpoints.remove": {
       "input": {
         "type": "object",
         "properties": {
@@ -11160,7 +11160,7 @@
       },
       "stream": false
     },
-    "images.delete": {
+    "images.remove": {
       "input": {
         "type": "object",
         "properties": {
@@ -11919,7 +11919,7 @@
       },
       "stream": false
     },
-    "sessions.deleteLog": {
+    "sessions.removeLog": {
       "input": {
         "type": "object",
         "properties": {
@@ -13570,7 +13570,7 @@
       },
       "stream": false
     },
-    "secrets.delete": {
+    "secrets.remove": {
       "input": {
         "type": "object",
         "properties": {
@@ -13673,7 +13673,7 @@
       },
       "stream": false
     },
-    "networks.delete": {
+    "networks.remove": {
       "input": {
         "type": "object",
         "properties": {
@@ -13917,7 +13917,7 @@
       },
       "stream": false
     },
-    "grants.delete": {
+    "grants.remove": {
       "input": {
         "type": "object",
         "properties": {
@@ -13942,7 +13942,7 @@
       },
       "stream": false
     },
-    "grants.list": {
+    "grants.listNames": {
       "input": {
         "type": "object",
         "properties": {
@@ -13964,7 +13964,7 @@
       },
       "stream": false
     },
-    "grants.details": {
+    "grants.list": {
       "input": {
         "type": "object",
         "properties": {
@@ -20443,7 +20443,7 @@
       },
       "stream": false
     },
-    "oauth.clients.list": {
+    "auth.client.list": {
       "input": {
         "type": "object",
         "properties": {},
@@ -20484,7 +20484,7 @@
       },
       "stream": false
     },
-    "oauth.clients.add": {
+    "auth.client.add": {
       "input": {
         "type": "object",
         "properties": {
@@ -20539,7 +20539,7 @@
       },
       "stream": false
     },
-    "oauth.clients.update": {
+    "auth.client.update": {
       "input": {
         "type": "object",
         "properties": {
@@ -20595,7 +20595,7 @@
       },
       "stream": false
     },
-    "oauth.clients.delete": {
+    "auth.client.remove": {
       "input": {
         "type": "object",
         "properties": {
@@ -20617,7 +20617,7 @@
       },
       "stream": false
     },
-    "oauth.grants.list": {
+    "auth.grant.list": {
       "input": {
         "type": "object",
         "properties": {},
@@ -20675,7 +20675,7 @@
       },
       "stream": false
     },
-    "oauth.grants.delete": {
+    "auth.grant.remove": {
       "input": {
         "type": "object",
         "properties": {
@@ -20697,7 +20697,7 @@
       },
       "stream": false
     },
-    "oauth.passkeys.list": {
+    "auth.passkey.list": {
       "input": {
         "type": "object",
         "properties": {},
@@ -20738,7 +20738,7 @@
       },
       "stream": false
     },
-    "oauth.passkeys.enroll": {
+    "auth.passkey.enroll": {
       "input": {
         "type": "object",
         "properties": {},
@@ -20766,7 +20766,7 @@
       },
       "stream": false
     },
-    "oauth.passkeys.delete": {
+    "auth.passkey.remove": {
       "input": {
         "type": "object",
         "properties": {
@@ -20788,7 +20788,41 @@
       },
       "stream": false
     },
-    "oauth.passkeys.reset": {
+    "auth.passkey.reset": {
+      "input": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false,
+        "x-optional": true
+      },
+      "output": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "stream": false
+    },
+    "auth.login": {
+      "input": {
+        "type": "object",
+        "properties": {
+          "token": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "token"
+        ],
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "stream": false
+    },
+    "auth.logout": {
       "input": {
         "type": "object",
         "properties": {},
@@ -21607,7 +21641,7 @@
       },
       "stream": false
     },
-    "tokens.delete": {
+    "tokens.remove": {
       "input": {
         "type": "object",
         "properties": {
@@ -21980,7 +22014,7 @@
       },
       "stream": false
     },
-    "hosts.list": {
+    "hosts.listTrusted": {
       "input": {
         "type": "object",
         "properties": {},
@@ -22253,40 +22287,6 @@
           "name"
         ],
         "additionalProperties": false
-      },
-      "output": {
-        "type": "object",
-        "properties": {},
-        "additionalProperties": false
-      },
-      "stream": false
-    },
-    "auth.login": {
-      "input": {
-        "type": "object",
-        "properties": {
-          "token": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "token"
-        ],
-        "additionalProperties": false
-      },
-      "output": {
-        "type": "object",
-        "properties": {},
-        "additionalProperties": false
-      },
-      "stream": false
-    },
-    "auth.logout": {
-      "input": {
-        "type": "object",
-        "properties": {},
-        "additionalProperties": false,
-        "x-optional": true
       },
       "output": {
         "type": "object",

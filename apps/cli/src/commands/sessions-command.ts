@@ -125,7 +125,7 @@ const removeLogCommand = defineCommand({
 
       await requireFeatures(client, { sessionLog: 'delete no log' });
 
-      const result = await client.sessions.deleteLog({
+      const result = await client.sessions.removeLog({
         name,
         ...(session !== undefined && { session }),
         ...(executionGeneration !== undefined && { executionGeneration }),

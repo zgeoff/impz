@@ -150,7 +150,7 @@ test('it never shows a granted value through the API', async () => {
 
   const everything = JSON.stringify([
     await ctx.client.secrets.list(),
-    await ctx.client.grants.list({ name: 'dev' }),
+    await ctx.client.grants.listNames({ name: 'dev' }),
     await ctx.client.imps.list(),
     await ctx.client.imps.get({ name: 'dev' }),
     await ctx.client.system.info(),
@@ -406,7 +406,7 @@ test('it rejects a revoke of a grant that is not there', async () => {
 
   await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'ghp_SECRETVALUE0123456789' });
 
-  await expect(ctx.client.grants.delete({ name: 'dev', secret: 'gh' })).rejects.toMatchObject({
+  await expect(ctx.client.grants.remove({ name: 'dev', secret: 'gh' })).rejects.toMatchObject({
     code: 'NOT_FOUND',
     data: { kind: 'grant' },
   });
@@ -450,7 +450,7 @@ test('it copies the grants of the source to a fork', async () => {
   await ctx.client.grants.add({ name: 'dev', secret: 'claude' });
   await ctx.client.imps.fork({ source: 'dev', name: 'copy' });
 
-  const copied = await ctx.client.grants.list({ name: 'copy' });
+  const copied = await ctx.client.grants.listNames({ name: 'copy' });
 
   expect(copied).toStrictEqual(['claude', 'gh']);
 });
@@ -465,7 +465,7 @@ test('it refuses a grant of a github-app secret without a scope, and names the s
     message: expect.stringMatching(/scope.*--repos/u),
   });
 
-  const names = await ctx.client.grants.list({ name: 'dev' });
+  const names = await ctx.client.grants.listNames({ name: 'dev' });
 
   expect(names).toStrictEqual([]);
 });
@@ -563,8 +563,8 @@ test('it stores a grant’s scope, shows it in the details and names in the list
     scope: { kind: 'github-app', owner: 'octo-org', repositories: ['widgets', 'gadgets'] },
   });
 
-  const first = await ctx.client.grants.details({ name: 'dev' });
-  const names = await ctx.client.grants.list({ name: 'dev' });
+  const first = await ctx.client.grants.list({ name: 'dev' });
+  const names = await ctx.client.grants.listNames({ name: 'dev' });
 
   await ctx.client.grants.add({
     name: 'dev',
@@ -572,7 +572,7 @@ test('it stores a grant’s scope, shows it in the details and names in the list
     scope: { kind: 'github-app', owner: 'octo-org', repositories: 'all' },
   });
 
-  const second = await ctx.client.grants.details({ name: 'dev' });
+  const second = await ctx.client.grants.list({ name: 'dev' });
 
   expect(first).toStrictEqual([
     {
@@ -605,7 +605,7 @@ test('it keeps the path filter beside the scope', async () => {
     scope: { kind: 'github-app', owner: 'octo-org', repositories: ['widgets'] },
   });
 
-  const grants = await ctx.client.grants.details({ name: 'dev' });
+  const grants = await ctx.client.grants.list({ name: 'dev' });
 
   expect(grants).toStrictEqual([
     {
@@ -629,7 +629,7 @@ test('it copies each grant’s scope unchanged to a fork', async () => {
 
   await ctx.client.imps.fork({ source: 'dev', name: 'copy' });
 
-  const grants = await ctx.client.grants.details({ name: 'copy' });
+  const grants = await ctx.client.grants.list({ name: 'copy' });
 
   expect(grants).toStrictEqual([
     {
@@ -653,7 +653,7 @@ test('it copies each grant’s filter to a fork', async () => {
   await ctx.client.grants.add({ name: 'dev', secret: 'npm' });
   await ctx.client.imps.fork({ source: 'dev', name: 'copy' });
 
-  const copied = await ctx.client.grants.details({ name: 'copy' });
+  const copied = await ctx.client.grants.list({ name: 'copy' });
 
   expect(copied).toStrictEqual([
     { secret: 'gh', filter: { methods: ['GET'] }, scope: null },
@@ -679,7 +679,7 @@ test('it lists each grant with its filter, and null for a grant of the whole hos
 
   await ctx.client.grants.add({ name: 'dev', secret: 'npm' });
 
-  const grants = await ctx.client.grants.details({ name: 'dev' });
+  const grants = await ctx.client.grants.list({ name: 'dev' });
 
   expect(grants).toStrictEqual([
     {
@@ -701,7 +701,7 @@ test('it lists a filtered grant by name alone, as an older client reads grants',
   await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'ghp_SECRETVALUE0123456789' });
   await ctx.client.grants.add({ name: 'dev', secret: 'gh', filter: { methods: ['GET'] } });
 
-  const names = await ctx.client.grants.list({ name: 'dev' });
+  const names = await ctx.client.grants.listNames({ name: 'dev' });
 
   expect(names).toStrictEqual(['gh']);
 });
@@ -717,7 +717,7 @@ test('it keeps a grant’s filter when the grant is made again without one', asy
   await ctx.client.grants.add({ name: 'dev', secret: 'gh', filter: { methods: ['GET'] } });
   await ctx.client.grants.add({ name: 'dev', secret: 'gh' });
 
-  const grants = await ctx.client.grants.details({ name: 'dev' });
+  const grants = await ctx.client.grants.list({ name: 'dev' });
 
   expect(grants).toStrictEqual([{ secret: 'gh', filter: { methods: ['GET'] }, scope: null }]);
 });
@@ -733,7 +733,7 @@ test('it replaces a grant’s filter with the one a new grant call gives', async
   await ctx.client.grants.add({ name: 'dev', secret: 'gh', filter: { methods: ['GET'] } });
   await ctx.client.grants.add({ name: 'dev', secret: 'gh', filter: { paths: ['/user'] } });
 
-  const grants = await ctx.client.grants.details({ name: 'dev' });
+  const grants = await ctx.client.grants.list({ name: 'dev' });
 
   expect(grants).toStrictEqual([{ secret: 'gh', filter: { paths: ['/user'] }, scope: null }]);
 });
@@ -759,7 +759,7 @@ test('it clears a grant’s filter when the grant is made again with a null filt
 
   await ctx.client.grants.add({ name: 'dev', secret: 'gh', filter: null });
 
-  const grants = await ctx.client.grants.details({ name: 'dev' });
+  const grants = await ctx.client.grants.list({ name: 'dev' });
 
   expect(grants).toStrictEqual([{ secret: 'gh', filter: null, scope: null }]);
 });
@@ -797,9 +797,9 @@ test('it takes the grants and the value file of a deleted secret along', async (
 
   await ctx.client.grants.add({ name: 'dev', secret: 'gh' });
   await ctx.client.grants.add({ name: 'dev', secret: 'claude' });
-  await ctx.client.secrets.delete({ name: 'claude' });
+  await ctx.client.secrets.remove({ name: 'claude' });
 
-  const grants = await ctx.client.grants.list({ name: 'dev' });
+  const grants = await ctx.client.grants.listNames({ name: 'dev' });
   const files = await readdir(join(ctx.dataDir, 'secrets'));
 
   expect(grants).toStrictEqual(['gh']);
@@ -815,7 +815,7 @@ test('it takes the grants of a destroyed imp along', async () => {
 
   await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'ghp_SECRETVALUE0123456789' });
   await ctx.client.grants.add({ name: 'dev', secret: 'gh' });
-  await ctx.client.imps.destroy({ name: 'dev' });
+  await ctx.client.imps.remove({ name: 'dev' });
 
   const left = await ctx.db.selectFrom('grants').selectAll().execute();
 
@@ -1205,7 +1205,7 @@ test('it never shows a github-app secret’s key, JWT or token through the API',
     added,
     refreshed,
     await ctx.client.secrets.list(),
-    await ctx.client.grants.list({ name: 'dev' }),
+    await ctx.client.grants.listNames({ name: 'dev' }),
     await ctx.client.imps.list(),
     await ctx.client.imps.get({ name: 'dev' }),
     await ctx.client.system.info(),
@@ -1366,7 +1366,7 @@ test('it refuses a replace that changes a github-app secret’s permissions with
     data: { kind: 'secret', name: 'app', reason: 'binding_changed' },
   });
 
-  const granted = await ctx.client.grants.list({ name: 'dev' });
+  const granted = await ctx.client.grants.listNames({ name: 'dev' });
 
   expect(rebound.droppedGrants).toBe(1);
   expect(granted).toStrictEqual([]);
@@ -1799,7 +1799,7 @@ test('it keeps the audit rows of a destroyed imp under its name', async () => {
     null,
   );
 
-  await ctx.client.imps.destroy({ name: 'dev' });
+  await ctx.client.imps.remove({ name: 'dev' });
 
   const left = await listAuditEntries(ctx.db, null, 10, null);
 
@@ -1849,7 +1849,7 @@ test('it copies no grant to a fork whose token was removed, and says so', async 
     grantable: [{ name: 'gh', generation: secret.generation }],
   });
 
-  const grants = await ctx.client.grants.list({ name: 'copy' });
+  const grants = await ctx.client.grants.listNames({ name: 'copy' });
 
   expect(report).toStrictEqual({
     notCopied: [],

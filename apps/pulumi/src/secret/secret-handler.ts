@@ -13,6 +13,6 @@ export const secretHandler: ResourceHandler = {
   read: readSecret,
   update: updateSecret,
   remove: async (client, id) => {
-    await readIfPresent('secrets.delete', () => client.secrets.delete({ name: id }));
+    await readIfPresent('secrets.remove', () => client.secrets.remove({ name: id }));
   },
 };

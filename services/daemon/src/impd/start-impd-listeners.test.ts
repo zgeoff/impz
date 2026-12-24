@@ -352,8 +352,8 @@ test('it signs a client in with the owner’s passkey, sends it back to its call
 
   const redirect = 'https://client.example/callback';
 
-  const added = await ctx.client.oauth.clients.add({ name: 'orchard', redirectUris: [redirect] });
-  const enrollment = await ctx.client.oauth.passkeys.enroll();
+  const added = await ctx.client.auth.client.add({ name: 'orchard', redirectUris: [redirect] });
+  const enrollment = await ctx.client.auth.passkey.enroll();
   const asked = await sendForm(`${origin}/enroll`, { token: enrollment.token }, { origin });
   const askedPage = await asked.text();
 

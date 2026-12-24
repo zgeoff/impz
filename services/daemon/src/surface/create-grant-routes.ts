@@ -22,7 +22,7 @@ export function createGrantRoutes(os: RpcImplementer, deps: RouterDeps) {
 
       return {};
     }),
-    delete: os.grants.delete.handler(async (context) => {
+    remove: os.grants.remove.handler(async (context) => {
       const input = context.input;
 
       await deps.broker.removeGrant(
@@ -34,12 +34,12 @@ export function createGrantRoutes(os: RpcImplementer, deps: RouterDeps) {
 
       return {};
     }),
-    list: os.grants.list.handler((context) =>
+    listNames: os.grants.listNames.handler((context) =>
       deps.broker.listGrants(
         requireResolvedTarget(context.context.imps, 'name', context.input.name),
       ),
     ),
-    details: os.grants.details.handler((context) =>
+    list: os.grants.list.handler((context) =>
       deps.broker.listGrantDetails(
         requireResolvedTarget(context.context.imps, 'name', context.input.name),
       ),

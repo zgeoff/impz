@@ -156,7 +156,7 @@ export const callerContract = {
       .input(z.strictObject({ name: ImpRefSchema, checkpoint: CheckpointRefSchema }))
       .output(ImpSchema),
 
-    delete: base
+    remove: base
       .meta(ACCESS.manageImp)
       .input(z.strictObject({ name: ImpRefSchema, checkpoint: CheckpointRefSchema }))
       .output(EmptySchema),
@@ -237,7 +237,7 @@ export const callerContract = {
     // a running build's steps show its Dockerfile's commands: host-wide
     builds: base.meta(ACCESS.readHost).input(NoInputSchema).output(z.array(ImageBuildRunSchema)),
 
-    delete: base.meta(ACCESS.manageHost).input(NameInputSchema).output(EmptySchema),
+    remove: base.meta(ACCESS.manageHost).input(NameInputSchema).output(EmptySchema),
 
     pin: base.meta(ACCESS.manageHeldImage).input(NameInputSchema).output(ImageSchema),
     unpin: base.meta(ACCESS.manageHeldImage).input(NameInputSchema).output(ImageSchema),
@@ -286,7 +286,7 @@ export const callerContract = {
       .input(SessionLogReadInputSchema)
       .output(SessionLogReadSchema),
 
-    deleteLog: base
+    removeLog: base
       .meta(ACCESS.execImp)
       .input(SessionLogDeleteInputSchema)
       .output(z.object({ deleted: z.int().nonnegative() })),
@@ -362,7 +362,7 @@ export const callerContract = {
       .input(z.strictObject({ name: SecretNameSchema }))
       .output(SecretSchema),
 
-    delete: base
+    remove: base
       .meta(ACCESS.manageHost)
       .input(z.strictObject({ name: SecretNameSchema }))
       .output(EmptySchema),
@@ -374,7 +374,7 @@ export const callerContract = {
 
     create: base.meta(ACCESS.manageHost).input(NameInputSchema).output(NetworkSchema),
 
-    delete: base.meta(ACCESS.manageHost).input(NameInputSchema).output(EmptySchema),
+    remove: base.meta(ACCESS.manageHost).input(NameInputSchema).output(EmptySchema),
 
     join: base
       .meta(ACCESS.manageImp)
@@ -470,8 +470,9 @@ export const callerContract = {
       .output(IdentityTrustDocumentSchema),
   },
 
-  oauth: {
-    clients: {
+  // who signs in through impd's own OAuth server; impContract adds login and logout to the group
+  auth: {
+    client: {
       list: base.meta(ACCESS.manageHost).input(NoInputSchema).output(z.array(OAuthClientSchema)),
 
       add: base
@@ -487,28 +488,28 @@ export const callerContract = {
         )
         .output(OAuthClientSchema),
 
-      delete: base
+      remove: base
         .meta(ACCESS.manageHost)
         .input(z.strictObject({ client: OAuthClientReferenceSchema }))
         .output(EmptySchema),
     },
 
-    grants: {
+    grant: {
       list: base.meta(ACCESS.manageHost).input(NoInputSchema).output(z.array(OAuthGrantSchema)),
 
-      delete: base
+      remove: base
         .meta(ACCESS.manageHost)
         .input(z.strictObject({ id: z.string().min(1).max(64) }))
         .output(EmptySchema),
     },
 
     // The owner's passkeys, which approve each sign-in on the consent page.
-    passkeys: {
+    passkey: {
       list: base.meta(ACCESS.manageHost).input(NoInputSchema).output(z.array(OAuthPasskeySchema)),
 
       enroll: base.meta(ACCESS.manageHost).input(NoInputSchema).output(OAuthEnrollmentSchema),
 
-      delete: base
+      remove: base
         .meta(ACCESS.manageHost)
         .input(z.strictObject({ id: z.string().min(1).max(512) }))
         .output(EmptySchema),

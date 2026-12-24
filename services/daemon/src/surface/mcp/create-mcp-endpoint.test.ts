@@ -732,7 +732,7 @@ test('it ends the streamed call and running command of a token that is removed',
     invariant(guest.requests[0]);
   });
 
-  await ctx.client.tokens.delete({ name: 'agent' });
+  await ctx.client.tokens.remove({ name: 'agent' });
 
   const response = await call;
   const text = await response.text();
@@ -781,7 +781,7 @@ test('it refuses the session of a removed token with 401', async () => {
 
   invariant(session !== null);
 
-  await ctx.client.tokens.delete({ name: 'agent' });
+  await ctx.client.tokens.remove({ name: 'agent' });
 
   const response = await fetch(`${ctx.url}/mcp`, {
     method: 'POST',

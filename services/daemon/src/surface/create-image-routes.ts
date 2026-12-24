@@ -161,7 +161,7 @@ export function createImageRoutes(os: RpcImplementer, deps: RouterDeps) {
 
       return readApiImage(image);
     }),
-    delete: os.images.delete.handler(async (context) => {
+    remove: os.images.remove.handler(async (context) => {
       await deps.images.removeImage(context.input.name, context.context.requireLive);
 
       return {};

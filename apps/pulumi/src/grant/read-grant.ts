@@ -18,8 +18,8 @@ export async function readGrant(
     throw new Error(`a grant's ID is <imp>/<secret name>, and ${id} is not`);
   }
 
-  const grants = await readIfPresent('grants.details', () =>
-    client.grants.details({ name: parsedID.imp }),
+  const grants = await readIfPresent('grants.list', () =>
+    client.grants.list({ name: parsedID.imp }),
   );
 
   const found = grants?.find((grant) => grant.secret === parsedID.secret);

@@ -99,7 +99,7 @@ test('it records a failed destroy of a missing name by that name with no imp ID,
 
   ctx.readImpRecordByRef.mockImplementation(() => Promise.resolve(undefined));
 
-  const procedure = ctx.implementer.imps.destroy.handler((): never => {
+  const procedure = ctx.implementer.imps.remove.handler((): never => {
     throw new Error('the handler ran');
   });
 
@@ -108,7 +108,7 @@ test('it records a failed destroy of a missing name by that name with no imp ID,
     { name: 'dev-a' },
     {
       context: { principal: buildMockPrincipal(), ends: null },
-      path: ['imps', 'destroy'],
+      path: ['imps', 'remove'],
     },
   );
 
@@ -118,7 +118,7 @@ test('it records a failed destroy of a missing name by that name with no imp ID,
 
   expect(ctx.record).toHaveBeenCalledWith(
     expect.objectContaining({
-      procedure: 'imps.destroy',
+      procedure: 'imps.remove',
       imp: { id: null, project: null, name: 'dev-a' },
     }),
     expect.anything(),
@@ -130,14 +130,14 @@ test('it records a successful destroy of a name that was missing at the read wit
 
   ctx.readImpRecordByRef.mockImplementation(() => Promise.resolve(undefined));
 
-  const procedure = ctx.implementer.imps.destroy.handler(() => ({}));
+  const procedure = ctx.implementer.imps.remove.handler(() => ({}));
 
   await call(
     procedure,
     { name: 'dev-a' },
     {
       context: { principal: buildMockPrincipal(), ends: null },
-      path: ['imps', 'destroy'],
+      path: ['imps', 'remove'],
     },
   );
 
@@ -145,7 +145,7 @@ test('it records a successful destroy of a name that was missing at the read wit
 
   expect(ctx.record).toHaveBeenCalledWith(
     expect.objectContaining({
-      procedure: 'imps.destroy',
+      procedure: 'imps.remove',
       imp: { id: null, project: null, name: 'dev-a' },
     }),
     null,
@@ -283,14 +283,14 @@ test('it records a destroy whose read of the imp failed once, by the project and
   ctx.readImpRecordByRef.mockImplementation(() => Promise.reject(failure));
 
   const handler = mock(() => ({}));
-  const procedure = ctx.implementer.imps.destroy.handler(handler);
+  const procedure = ctx.implementer.imps.remove.handler(handler);
 
   const destroying = call(
     procedure,
     { name: 'orchard/plot-7' },
     {
       context: { principal: buildMockPrincipal(), ends: null },
-      path: ['imps', 'destroy'],
+      path: ['imps', 'remove'],
     },
   );
 
@@ -300,7 +300,7 @@ test('it records a destroy whose read of the imp failed once, by the project and
 
   expect(ctx.record).toHaveBeenCalledExactlyOnceWith(
     expect.objectContaining({
-      procedure: 'imps.destroy',
+      procedure: 'imps.remove',
       imp: { id: null, project: 'orchard', name: 'plot-7' },
     }),
     failure,

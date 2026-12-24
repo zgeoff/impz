@@ -379,7 +379,7 @@ test('it reports an image that was deleted outside pulumi as gone', async () => 
     source: { ref: 'busybox:1.37' },
   });
 
-  await ctx.harness.client.images.delete({ name: 'web' });
+  await ctx.harness.client.images.remove({ name: 'web' });
 
   const read = await ctx.provider.read('web', ctx.urn, created.outs);
 

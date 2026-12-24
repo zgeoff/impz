@@ -118,7 +118,7 @@ export function ImagesPage() {
           description="impd refuses while an imp uses it."
           confirmLabel="Delete"
           onConfirm={async () => {
-            await impd.client.images.delete({ name: removing.name });
+            await impd.client.images.remove({ name: removing.name });
 
             await refresh();
           }}

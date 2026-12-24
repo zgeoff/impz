@@ -826,7 +826,7 @@ test('it destroys an imp and its VM', async () => {
 
   await createReadyImp(ctx.client, { name: 'dev' });
 
-  await ctx.client.imps.destroy({ name: 'dev' });
+  await ctx.client.imps.remove({ name: 'dev' });
 
   const imps = await ctx.client.imps.list();
 
@@ -1388,7 +1388,7 @@ test('it refuses to remove an image an imp uses', async () => {
 
   await createReadyImp(ctx.client, { name: 'dev' });
 
-  await expect(ctx.client.images.delete({ name: 'ubuntu' })).rejects.toMatchObject({
+  await expect(ctx.client.images.remove({ name: 'ubuntu' })).rejects.toMatchObject({
     code: 'CONFLICT',
   });
 });
@@ -2013,7 +2013,7 @@ test('it audits an imp’s create, sleep, wake and destroy as the token, newest 
 
   await ctx.client.imps.sleep({ name: 'dev' });
   await ctx.client.imps.wake({ name: 'dev' });
-  await ctx.client.imps.destroy({ name: 'dev' });
+  await ctx.client.imps.remove({ name: 'dev' });
 
   const calls = await waitFor(async () => {
     const rows = await listApiCalls(ctx.db, { kind: 'name', project: null, name: 'dev' }, 10, null);
@@ -2024,7 +2024,7 @@ test('it audits an imp’s create, sleep, wake and destroy as the token, newest 
   });
 
   expect(calls).toStrictEqual([
-    ['imps.destroy', 'token'],
+    ['imps.remove', 'token'],
     ['imps.wake', 'token'],
     ['imps.sleep', 'token'],
     ['imps.create', 'token'],

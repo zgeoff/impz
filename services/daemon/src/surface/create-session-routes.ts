@@ -33,7 +33,7 @@ export function createSessionRoutes(os: RpcImplementer, deps: RouterDeps) {
         request,
       );
     }),
-    deleteLog: os.sessions.deleteLog.handler(async (context) => {
+    removeLog: os.sessions.removeLog.handler(async (context) => {
       const { name, ...logs } = context.input;
       const target = requireWriteTarget(context.context, 'name', name);
 

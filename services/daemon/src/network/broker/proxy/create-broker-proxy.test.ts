@@ -362,7 +362,7 @@ test('it records the audit row of a request that ends after its imp was destroye
 
   invariant(imp, 'the imp exists');
 
-  const destroy = ctx.client.imps.destroy({ name: 'dev' });
+  const destroy = ctx.client.imps.remove({ name: 'dev' });
 
   // the lease's drain cuts the guest's connection, so the response has no one to go to
   await destroy;

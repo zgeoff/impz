@@ -163,13 +163,13 @@ test('#images.unalias removes the alias from the list', async () => {
   expect(images.map((image) => image.aliases)).toStrictEqual([[]]);
 });
 
-test('#images.delete refuses an aliased image and names the alias, then removes it after unalias', async () => {
+test('#images.remove refuses an aliased image and names the alias, then removes it after unalias', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('base-1');
   await ctx.client.images.alias({ alias: 'agent', image: 'base-1' });
 
-  const refused = ctx.client.images.delete({ name: 'base-1' });
+  const refused = ctx.client.images.remove({ name: 'base-1' });
 
   await expect(refused).rejects.toMatchObject({
     code: 'CONFLICT',
@@ -178,7 +178,7 @@ test('#images.delete refuses an aliased image and names the alias, then removes 
 
   await ctx.client.images.unalias({ alias: 'agent' });
 
-  await expect(ctx.client.images.delete({ name: 'base-1' })).resolves.toStrictEqual({});
+  await expect(ctx.client.images.remove({ name: 'base-1' })).resolves.toStrictEqual({});
 });
 
 test('#images.alias answers FORBIDDEN to a token limited to some imps', async () => {

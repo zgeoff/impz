@@ -49,6 +49,14 @@ export async function configureImpd(inputs: unknown, env: ImpzEnv): Promise<ImpC
     );
   }
 
+  // An impd from before 9.0.0 answers grants.list with names, which reads as every grant deleted.
+  // It also drops a grant's scope and a secret's permissions unread, and grants everything.
+  if (features.grantScopes !== true) {
+    throw new Error(
+      'this impd is older than 9.0.0, which the provider needs to read grants and to limit them; upgrade impd to the release of this provider',
+    );
+  }
+
   const identity = await callImpd('tokens.whoami', () => client.tokens.whoami());
 
   if (!isManageOnAll(identity)) {

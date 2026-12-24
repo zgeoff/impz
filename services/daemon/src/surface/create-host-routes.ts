@@ -21,7 +21,7 @@ export function createHostRoutes(os: RpcImplementer, deps: RouterDeps) {
 
       return { trust: pickTrust(hosts, context.input) };
     }),
-    list: os.hosts.list.handler(async () => {
+    listTrusted: os.hosts.listTrusted.handler(async () => {
       const records = await deps.trust.listIssuers();
 
       return Promise.all(records.map((record) => readTrustedHost(record)));

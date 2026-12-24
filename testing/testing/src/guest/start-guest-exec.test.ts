@@ -238,7 +238,7 @@ test.each([
   {
     name: 'is destroyed',
     end: (ctx: Awaited<ReturnType<typeof setupTest>>) =>
-      ctx.impd.client.imps.destroy({ name: 'box' }),
+      ctx.impd.client.imps.remove({ name: 'box' }),
   },
 ])('it ends a running exec when its imp $name', async (row) => {
   const ctx = await setupTest();

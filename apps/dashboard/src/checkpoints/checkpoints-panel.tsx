@@ -141,7 +141,7 @@ export function CheckpointsPanel(props: CheckpointsPanelProps) {
           description={`${formatCheckpoint(pending.checkpoint)} is deleted for good.`}
           confirmLabel="Delete"
           onConfirm={async () => {
-            await impd.client.checkpoints.delete({
+            await impd.client.checkpoints.remove({
               name: props.imp.id,
               checkpoint: pending.checkpoint.id,
             });

@@ -93,7 +93,7 @@ test('#tryExecSocket returns closed when the server closes without a message', a
 
   await ctx.gate.reached;
 
-  await ctx.client.tokens.delete({ name: 'agent' });
+  await ctx.client.tokens.remove({ name: 'agent' });
 
   const reply = await trying;
 
@@ -165,7 +165,7 @@ test('#tryTunnelSocket returns closed when the server closes without a message',
 
   await ctx.gate.reached;
 
-  await ctx.client.tokens.delete({ name: 'agent' });
+  await ctx.client.tokens.remove({ name: 'agent' });
 
   const reply = await trying;
 

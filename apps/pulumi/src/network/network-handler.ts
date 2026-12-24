@@ -25,7 +25,7 @@ export const networkHandler: ResourceHandler = {
   read: readNetwork,
   update: (_client, change) => Promise.resolve({ outs: change.news }),
   remove: async (client, id) => {
-    await readIfPresent('networks.delete', () => client.networks.delete({ name: id }));
+    await readIfPresent('networks.remove', () => client.networks.remove({ name: id }));
   },
 };
 

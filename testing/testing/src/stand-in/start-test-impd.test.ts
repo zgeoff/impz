@@ -640,7 +640,7 @@ test('it hands the fetch that a test boundary gives to impd', async () => {
 
   await harness.createTestImage('ubuntu');
   await harness.imps.createImp({ name: 'dev' });
-  await harness.client.imps.destroy({ name: 'dev' }).catch(() => {});
+  await harness.client.imps.remove({ name: 'dev' }).catch(() => {});
 
   await waitFor(() => {
     expect(stubFetch).toHaveBeenCalled();

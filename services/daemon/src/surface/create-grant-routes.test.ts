@@ -78,7 +78,7 @@ test('it lets the dashboard session of a token grant a listed secret on its imps
 
   await browser.grants.add({ name: 'dev-a', secret: 'gh' });
 
-  const grants = await ctx.client.grants.list({ name: 'dev-a' });
+  const grants = await ctx.client.grants.listNames({ name: 'dev-a' });
 
   expect(grants).toStrictEqual(['gh']);
 });
@@ -180,7 +180,7 @@ test('it puts no secret value in an answer, error, log line or audit row', async
     agent.grants.add({ name: 'dev-a', secret: 'npm' }),
     agent.grants.add({ name: 'prod', secret: 'gh' }),
     agent.imps.fork({ source: 'dev-a', name: 'dev-b' }),
-    agent.grants.list({ name: 'dev-a' }),
+    agent.grants.listNames({ name: 'dev-a' }),
     agent.secrets.list(),
     agent.tokens.whoami(),
     ctx.client.tokens.list(),
@@ -193,7 +193,7 @@ test('it puts no secret value in an answer, error, log line or audit row', async
       value: 'sk-synthetic-201-3',
       replace: true,
     }),
-    agent.grants.delete({ name: 'dev-a', secret: 'gh' }),
+    agent.grants.remove({ name: 'dev-a', secret: 'gh' }),
   ]);
 
   const calls = await listApiCalls(ctx.db, null, 100, null);
@@ -253,7 +253,7 @@ test('#grants.add refuses a manage-on-all token that was removed after the acces
 
   await expect(refused).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
 
-  const left = await ctx.client.grants.list({ name: 'dev-a' });
+  const left = await ctx.client.grants.listNames({ name: 'dev-a' });
 
   expect(left).toStrictEqual([]);
 });
@@ -311,7 +311,7 @@ test('#grants.add refuses an SSH key removed after the handler began, and grants
 
   await expect(refused).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
 
-  const left = await ctx.client.grants.list({ name: 'dev-a' });
+  const left = await ctx.client.grants.listNames({ name: 'dev-a' });
 
   expect(left).toStrictEqual([]);
 });

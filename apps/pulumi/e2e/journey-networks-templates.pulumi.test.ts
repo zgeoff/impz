@@ -69,7 +69,7 @@ test.skipIf(isPulumiMissing)(
 
     const memberRefresh = await ctx.project.run(['refresh', '--yes', '--skip-preview']);
 
-    await ctx.impd.client.networks.delete({ name: 'backend' });
+    await ctx.impd.client.networks.remove({ name: 'backend' });
 
     const networkRefresh = await ctx.project.run(['refresh', '--yes', '--skip-preview']);
     const preview = await ctx.project.run(['preview', '--diff']);
@@ -180,7 +180,7 @@ test.skipIf(isPulumiMissing)(
 
     await ctx.writeBody(ctx.buildTemplateBody('v1'));
     await ctx.project.run(['up', '--yes', '--skip-preview']);
-    await ctx.impd.client.images.delete({ name: 'toolchain' });
+    await ctx.impd.client.images.remove({ name: 'toolchain' });
 
     const refresh = await ctx.project.run(['refresh', '--yes', '--skip-preview']);
     const preview = await ctx.project.run(['preview', '--diff']);

@@ -20,7 +20,7 @@ export async function tryTokenGrants(
 }> {
   const operator = await createRunClient(endpoints);
 
-  await operator.tokens.delete({ name: TOKEN_NAME }).catch(ignoreMissing);
+  await operator.tokens.remove({ name: TOKEN_NAME }).catch(ignoreMissing);
 
   const made = await operator.tokens.create({
     name: TOKEN_NAME,
@@ -32,7 +32,7 @@ export async function tryTokenGrants(
   const listed = await holder.imps.list();
   const reached = await toSettledResult(holder.imps.get({ name: outside }));
 
-  await operator.tokens.delete({ name: TOKEN_NAME });
+  await operator.tokens.remove({ name: TOKEN_NAME });
 
   return {
     grants: made.token.grants ?? [],

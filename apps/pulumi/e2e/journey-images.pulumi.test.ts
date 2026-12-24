@@ -127,7 +127,7 @@ new impz.Image('base', { name: 'base', source: { ref: 'busybox:1.37' } }, opts);
 `);
 
     await ctx.project.run(['up', '--yes', '--skip-preview']);
-    await ctx.harness.client.images.delete({ name: 'base' });
+    await ctx.harness.client.images.remove({ name: 'base' });
 
     const refresh = await ctx.project.run(['refresh', '--yes', '--skip-preview']);
     const preview = await ctx.project.run(['preview', '--diff']);

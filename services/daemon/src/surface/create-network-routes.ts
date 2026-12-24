@@ -17,7 +17,7 @@ export function createNetworkRoutes(os: RpcImplementer, deps: RouterDeps) {
     create: os.networks.create.handler((context) =>
       deps.networks.createNetwork(context.input.name, context.context.requireLive),
     ),
-    delete: os.networks.delete.handler(async (context) => {
+    remove: os.networks.remove.handler(async (context) => {
       await deps.networks.removeNetwork(context.input.name, context.context.requireLive);
 
       return {};

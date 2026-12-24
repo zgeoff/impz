@@ -9,7 +9,7 @@ import { ChangedPagesReportSchema } from './changed-pages-report-schema';
 
 interface TouchedPagesClient {
   readonly system: Pick<ImpClient['system'], 'info'>;
-  readonly imps: Pick<ImpClient['imps'], 'get' | 'create' | 'destroy'>;
+  readonly imps: Pick<ImpClient['imps'], 'get' | 'create' | 'remove'>;
   readonly operations: Pick<ImpClient['operations'], 'wait'>;
 }
 
@@ -259,7 +259,7 @@ async function readAllocatedMib(deps: TouchedPagesDeps, path: string): Promise<n
 // earlier failure stays the run's error.
 async function removeLeftovers(deps: TouchedPagesDeps): Promise<boolean> {
   const copyRemoval = await toSettledResult(deps.runInContainer(['rm', '-f', BASE_COPY]));
-  const impRemoval = await toSettledResult(deps.client.imps.destroy({ name: NAME }));
+  const impRemoval = await toSettledResult(deps.client.imps.remove({ name: NAME }));
 
   const copyFailure =
     copyRemoval.status === 'rejected'

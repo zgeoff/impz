@@ -64,7 +64,7 @@ export function createCheckpointRoutes(os: RpcImplementer, deps: RouterDeps, vie
 
       return {};
     }),
-    delete: os.checkpoints.delete.handler(async (context) => {
+    remove: os.checkpoints.remove.handler(async (context) => {
       await deps.checkpoints.removeCheckpoint(
         requireWriteTarget(context.context, 'name', context.input.name),
         context.input.checkpoint,

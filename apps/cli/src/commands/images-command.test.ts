@@ -607,8 +607,8 @@ test('#templatesCommand removes a template once the imps that booted from it are
   await createReadyImp(harness.client, { name: 'scratch', image: 'toolbox' });
   await createReadyImp(harness.client, { name: 'spare', image: 'toolbox' });
 
-  await harness.client.imps.destroy({ name: 'scratch' });
-  await harness.client.imps.destroy({ name: 'spare' });
+  await harness.client.imps.remove({ name: 'scratch' });
+  await harness.client.imps.remove({ name: 'spare' });
 
   const result = await runCLIInProcess({
     args: ['templates', 'remove', 'toolbox', '--human'],

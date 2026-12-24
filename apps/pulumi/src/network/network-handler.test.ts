@@ -73,7 +73,7 @@ test('it reports a network that was removed outside pulumi as gone', async () =>
   const created = await ctx.provider.create(ctx.urn, { name: 'backend' });
   const present = await ctx.provider.read('backend', ctx.urn, created.outs);
 
-  await ctx.impd.client.networks.delete({ name: 'backend' });
+  await ctx.impd.client.networks.remove({ name: 'backend' });
 
   const gone = await ctx.provider.read('backend', ctx.urn, created.outs);
 

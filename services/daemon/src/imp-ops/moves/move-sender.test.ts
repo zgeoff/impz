@@ -230,7 +230,7 @@ test('it refuses a destroy of a marked imp with MOVING and a retry after 30 s', 
 
   await ctx.markImp();
 
-  await expect(ctx.sourceApp.client.imps.destroy({ name: 'dev' })).rejects.toMatchObject({
+  await expect(ctx.sourceApp.client.imps.remove({ name: 'dev' })).rejects.toMatchObject({
     code: 'MOVING',
     cause: { response: { status: 409 } },
     data: { retryAfterS: 30 },

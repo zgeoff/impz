@@ -93,7 +93,7 @@ export function ImpActions(props: ImpActionsProps) {
         description="Its disk, memory and checkpoints are deleted. This cannot be undone."
         confirmLabel="Destroy"
         onConfirm={async () => {
-          await impd.client.imps.destroy({ name: id });
+          await impd.client.imps.remove({ name: id });
 
           // away first, so the page does not ask for the imp it just destroyed
           if (props.afterDestroy !== undefined) {

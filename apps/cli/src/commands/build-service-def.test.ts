@@ -645,7 +645,7 @@ test('#logsCommand follows a log across a sleep without a wake, and prints each 
     expect(output.stdout).toBe('before\nafter\n');
   });
 
-  await ctx.client.imps.destroy({ name: 'box' });
+  await ctx.client.imps.remove({ name: 'box' });
 
   agent.stopFollows();
 

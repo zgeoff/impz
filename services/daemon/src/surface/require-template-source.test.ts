@@ -36,7 +36,7 @@ test('#requireTemplateSource refuses a scoped caller the template of an imp that
   await createReadyImp(ctx.client, { name: 'dev-src', image: 'base-1' });
 
   await ctx.client.images.add({ imp: 'dev-src', name: 'tpl' });
-  await ctx.client.imps.destroy({ name: 'dev-src' });
+  await ctx.client.imps.remove({ name: 'dev-src' });
 
   await createReadyImp(ctx.client, { name: 'dev-src', image: 'base-1' });
 

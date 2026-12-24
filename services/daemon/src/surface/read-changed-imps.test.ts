@@ -12,22 +12,22 @@ test('it reports the imp of every call that changes an imp it names', () => {
     'leases.list',
     'images.build',
     'images.buildStream',
-    'images.delete',
+    'images.remove',
     'images.pin',
     'images.unpin',
     'secrets.add',
-    'secrets.delete',
+    'secrets.remove',
     'secrets.refresh',
     'networks.create',
-    'networks.delete',
+    'networks.remove',
     'tokens.create',
     'tokens.update',
-    'tokens.delete',
+    'tokens.remove',
     'tokens.addKey',
     'tokens.removeKey',
-    'oauth.clients.add',
-    'oauth.clients.update',
-    'oauth.clients.delete',
+    'auth.client.add',
+    'auth.client.update',
+    'auth.client.remove',
     'hosts.trust',
     'hosts.untrust',
     'system.copyDatabase',
@@ -46,7 +46,7 @@ test('it reports the imp of every call that changes an imp it names', () => {
 
   const missed = procedures
     .filter((entry) => ['exec', 'manage'].includes(findAccess(entry.procedure)?.scope ?? 'none'))
-    .filter((entry) => entry.procedure !== 'imps.destroy' && !notAnImp.has(entry.procedure))
+    .filter((entry) => entry.procedure !== 'imps.remove' && !notAnImp.has(entry.procedure))
     .filter(
       (entry): entry is { readonly procedure: string; readonly schema: z.ZodObject } =>
         entry.schema instanceof z.ZodObject,
@@ -67,7 +67,7 @@ test('it reports the imp of every call that changes an imp it names', () => {
   expect(missed).toStrictEqual([]);
 });
 
-test.each([['imps.get'], ['imps.policy'], ['imps.destroy'], ['sessions.list']])(
+test.each([['imps.get'], ['imps.policy'], ['imps.remove'], ['sessions.list']])(
   'it reports no imp changed by %s, which a builder may call',
   (procedure) => {
     expect(readChangedImps(procedure, findAccess(procedure), { name: 'b' })).toStrictEqual([]);
