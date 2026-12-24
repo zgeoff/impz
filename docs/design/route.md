@@ -74,7 +74,10 @@ Checkpoints, images and session logs stay where they are. There are three ways b
 - **None:** what left the host. An imp that moved away after the copy was made is in the copy as if
   it were still here. So make no move on a host until you have decided to keep its release. The
   upgrade script refuses to put a copy back when a move that is open in the copy has handed its imp
-  over since. It names the imp, which would otherwise start on two hosts.
+  over since. It names the imp, which would otherwise start on two hosts. Any other move that was
+  open in the copy has lost its open work, and its imp stays off limits until the move ends. Until
+  step 12 the ticket ends it, by `moves.abort` or its expiry. From then on `recover` does, from the
+  ticket.
 
 After a copy is put back, the start compares the size of each disk with its row and writes the real
 one. A sleeping imp in the copy may have woken since. The file beside its memory says so, and
@@ -108,8 +111,8 @@ Hosts on two releases still move imps between them, or refuse before the imp sto
 
 - The upgrade test of step 1, from the release before, with open work and an open move.
 - The way back that the step promises, run and not read.
-- For steps 3, 7, 10, 14 and 15, the wake comparison on real Firecracker, wake about. The old build
-  is always the last release before step 1, so small losses can't add up unseen.
+- For steps 3, 7, 10, 14 and 15, the wake comparison on real Firecracker, wake about. Compare with
+  the release before, and with the last one before step 1, so small losses can't add up unseen.
 - The step's own proof, below, and the "Done when" lines of its page that it makes true. A line that
   needs a move or a backup is ticked at the step that builds that.
 
@@ -316,8 +319,9 @@ of work may start earlier, as the plan says.
   [host identity](./services/host-identity.md), the
   [credential broker](./features/credential-broker.md), and the hooks `beforeStart`, `afterStart`
   and `afterSlotFreed` that they need.
-- **Migrates:** the policy columns, `trust_pending` and the grants, to the tables of their parts.
-  The firewall's rules are compared with the ones in force before the first imp starts.
+- **Migrates:** the policy columns and the grants, to the tables of their parts, and `trust_pending`
+  to `broker_trust`. A lease of a slot gains the state `leaving`. The firewall's rules are compared
+  with the ones in force before the first imp starts.
 - **Deletes:** the egress and exec fields of `ImpContext`, and the holders in `create-impd.ts` that
   serve them.
 - **You notice:** a policy change says which connections are still open.
