@@ -1,6 +1,7 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import type { ImpClient } from '@impz/client';
+import { match } from 'ts-pattern';
 import {
   checkHealthReady,
   instance,
@@ -10,6 +11,7 @@ import {
   runDevScript,
   runInContainer,
 } from './instance';
+import type { DevInstance } from './instance';
 import { listCheckpoints, listImps, tryImp } from './run-imp';
 import { waitFor } from './wait-for';
 
@@ -176,11 +178,11 @@ export function parseFirecrackerVms(stdout: string): Map<string, number[]> {
   const vms = new Map<string, number[]>();
 
   for (const line of stdout.split('\n')) {
-    const match = /^(?<pid>\d+) .*\/imps\/(?<id>[^\/]+)\/run\/api\.sock/v.exec(line);
-    const id = match?.groups?.['id'];
+    const found = /^(?<pid>\d+) .*\/imps\/(?<id>[^\/]+)\/run\/api\.sock/v.exec(line);
+    const id = found?.groups?.['id'];
 
     if (id !== undefined) {
-      vms.set(id, [...(vms.get(id) ?? []), Number(match?.groups?.['pid'])]);
+      vms.set(id, [...(vms.get(id) ?? []), Number(found?.groups?.['pid'])]);
     }
   }
 
@@ -280,30 +282,34 @@ export async function waitForImpd(): Promise<void> {
   );
 }
 
-export async function runChaosStep(step: Readonly<ChaosStep>): Promise<void> {
+export async function runChaosStep(
+  step: Readonly<ChaosStep>,
+  target: DevInstance = instance,
+): Promise<void> {
   if (step.op === 'stop-start') {
-    await tryImp(['stop', step.name, '--human']);
-    await tryImp(['start', step.name, '--human']);
+    await tryImp(['stop', step.name, '--human'], { target });
+    await tryImp(['start', step.name, '--human'], { target });
 
     return;
   }
 
   if (step.op === 'checkpoint-delete') {
-    const [newest] = await listCheckpoints(step.name).catch(() => []);
+    const [newest] = await listCheckpoints(step.name, target).catch(() => []);
 
     if (newest !== undefined) {
-      await tryImp(['checkpoints', 'remove', step.name, newest.id, '--human']);
+      await tryImp(['checkpoints', 'remove', step.name, newest.id, '--human'], { target });
     }
 
     return;
   }
 
-  const args =
-    step.op === 'exec'
-      ? ['exec', step.name, '--', 'sleep', String(CHAOS_EXEC_S)]
-      : [step.op, step.name];
+  const args = match(step.op)
+    .with('exec', () => ['exec', step.name, '--', 'sleep', String(CHAOS_EXEC_S)])
+    .with('checkpoint', () => ['checkpoints', 'create', step.name])
+    .with('sleep', 'wake', (op) => [op, step.name])
+    .exhaustive();
 
-  await tryImp(args);
+  await tryImp(args, { target });
 }
 
 async function runContainerKill(containerId: string): Promise<void> {

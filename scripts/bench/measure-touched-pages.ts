@@ -20,9 +20,7 @@ if (typeof options === 'string') {
   process.exit(2);
 }
 
-// IMP_HOST names a saved host and wins over IMP_URL, so an empty one keeps
-// every command on the dev instance
-const IMPZ_ENV = { IMP_HOST: '', ...(await readImpEnv(instance)) };
+const IMPZ_ENV = await readImpEnv(instance);
 
 const measured = await runTouchedPages(
   {

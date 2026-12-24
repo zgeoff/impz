@@ -74,7 +74,9 @@ export type ImageRow = z.infer<typeof ImageRowSchema>;
 export async function readImpEnv(target: DevInstance = instance): Promise<Record<string, string>> {
   const impToken = await readImpToken(target);
 
-  return { IMP_URL: target.apiUrl, IMP_TOKEN: impToken };
+  // The CLI takes IMP_HOST, a saved host, before IMP_URL, so an empty one keeps a host that the
+  // shell set from taking the target's place.
+  return { IMP_HOST: '', IMP_URL: target.apiUrl, IMP_TOKEN: impToken };
 }
 
 export async function createInstanceClient(target: DevInstance = instance): Promise<ImpClient> {
@@ -93,6 +95,12 @@ export interface ImpRunOptions {
   readonly env?: Readonly<Record<string, string>>;
 }
 
+// How the CLI refuses a command or a flag it does not have, with --human and as JSON.
+const UNKNOWN_COMMAND =
+  /^(?:impz: |\{"error":\{"kind":"usage","message":")unknown (?:command|flags?) /v;
+
+// Gives back a failed command's result, for a caller that expects a failure or allows one. It throws
+// when the CLI has no such command or flag, so a renamed one never passes for that failure.
 export async function tryImp(
   args: readonly string[],
   options: ImpRunOptions = {},
@@ -101,10 +109,16 @@ export async function tryImp(
 
   const runAs = options.token ?? env['IMP_TOKEN'] ?? '';
 
-  return runCommand([IMP_SCRIPT, ...args], {
+  const result = await runCommand([IMP_SCRIPT, ...args], {
     ...(options.stdin !== undefined && { stdin: options.stdin }),
     env: { ...env, ...options.env, IMP_TOKEN: runAs },
   });
+
+  if (result.exitCode === 2 && UNKNOWN_COMMAND.test(result.stderr)) {
+    throw new Error(`impz ${args.join(' ')}: ${result.stderr.trim()}`);
+  }
+
+  return result;
 }
 
 export async function startImp(args: readonly string[]) {
@@ -258,8 +272,11 @@ export function parseSystemInfo(stdout: string): SystemInfo {
   return SystemInfoSchema.parse(JSON.parse(stdout));
 }
 
-export async function listCheckpoints(name: string): Promise<readonly CheckpointRow[]> {
-  const stdout = await runImp('checkpoints', 'list', name);
+export async function listCheckpoints(
+  name: string,
+  target: DevInstance = instance,
+): Promise<readonly CheckpointRow[]> {
+  const stdout = await runImpWith({ target }, 'checkpoints', 'list', name);
 
   return z.array(CheckpointRowSchema).parse(JSON.parse(stdout));
 }

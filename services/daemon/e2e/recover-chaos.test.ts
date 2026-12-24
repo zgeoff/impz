@@ -215,8 +215,8 @@ test.each(buildChaosParts(config.chaosRounds, config.chaosSeed))(
       const inFlight = plan.steps.length - settledSteps;
 
       const fault = await runChaosFault(plan.fault, names, idsByName, random);
+      const stepResults = await running;
 
-      await running;
       await waitForImpd();
 
       const lost = findLostImps(plan, fault.taken);
@@ -227,6 +227,7 @@ test.each(buildChaosParts(config.chaosRounds, config.chaosSeed))(
       const everyImp = await listImps();
       const vms = await listContainerVms();
 
+      expect(stepResults.filter((result) => result.status === 'rejected')).toStrictEqual([]);
       expect(inFlight).toBeGreaterThan(0);
       expect(fault.killed).not.toBeEmpty();
       expect(listImpVmCounts(settled, vms)).toStrictEqual(listExpectedImpVmCounts(settled, vms));
