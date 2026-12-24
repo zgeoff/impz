@@ -132,10 +132,16 @@ invented name.
   `Bun.spawnSync` down too, to the code that starts a long-lived process or a one-off probe.
   `zgeoff/no-unported-call` fails a read of the clock, a call of `fetch`, or a call of `Bun.spawn`
   or `Bun.spawnSync` anywhere else in `apps/` and `services/`.
-- Put a feature of impd, such as leases, in its own folder in `services/daemon/src/features/`, with
-  its rules, tables, routes and tests. In that folder, import only the folder itself, the types and
-  helpers directly in `services/daemon/src/core/`, and packages. `daemon-feature-sealed` fails any
-  other import, including one of another feature. A test may import the daemon's test utils.
+- The vm layer's folders, in `services/daemon/src/vm/`, follow the same rule among themselves: the
+  `daemon-vm-folder-*` entries give their order, so no import cycle runs between two vm folders.
+  Give a new vm folder a place in that order.
+- The broker's folders in `services/daemon/src/network/broker/` follow the same rule: the
+  `daemon-broker-folder-*` entries give their order, and `broker-service.ts` sits above them all.
+- Two folders in `services/daemon/src/` are no layer: `core/` and `features/`. Put a feature of
+  impd, such as leases, in its own folder in `services/daemon/src/features/`, with its rules,
+  tables, routes and tests. In that folder, import only the folder itself, the types and helpers
+  directly in `services/daemon/src/core/`, and packages. `daemon-feature-sealed` fails any other
+  import, including one of another feature. A test may import the daemon's test utils.
 - To add a feature, write a `create…` function that takes the parts of `Core` it needs and returns a
   `Feature`, both from [`core/types.ts`](services/daemon/src/core/types.ts). Then add its lines in
   these places:
@@ -145,18 +151,15 @@ invented name.
     [`caller-contract.ts`](libs/api/src/contract/caller-contract.ts),
     [`imp-errors.ts`](libs/api/src/contract/imp-errors.ts) and
     [`imp-error-status-map.ts`](libs/api/src/contract/imp-error-status-map.ts);
-  - its group's router in [`create-router.ts`](services/daemon/src/surface/create-router.ts).
+  - its group's router in [`create-router.ts`](services/daemon/src/surface/create-router.ts);
+  - its group in `IMP_NAMESPACES` in
+    [`api-audit.ts`](services/daemon/src/platform/audit/api-audit.ts), when its calls take an imp in
+    `name`. No check fails without it, and the audit log then leaves the imp out.
 - Change a feature's tables in the `migrations` of its `Feature`, which run in the order of their
   names. Never edit a released one. Give each table an `imp_id` column that references `imps(id)`
   with `ON DELETE CASCADE`, because no check fails a table without one.
 - In a feature, refuse with a value from `buildRefused`, and check each result with `isRefused`: no
-  check fails a refusal that you drop. Write rows only with the imp that `writeImp` returned in the
-  same transaction.
-- The vm layer's folders, in `services/daemon/src/vm/`, follow the same rule among themselves: the
-  `daemon-vm-folder-*` entries give their order, so no import cycle runs between two vm folders.
-  Give a new vm folder a place in that order.
-- The broker's folders in `services/daemon/src/network/broker/` follow the same rule: the
-  `daemon-broker-folder-*` entries give their order, and `broker-service.ts` sits above them all.
+  check fails a refusal that you drop.
 - The agent's packages in `agent/internal/` sit in one folder per layer, and the `layer-*` depguard
   rules in [`agent/.golangci.yml`](agent/.golangci.yml) give the order and deny each upward import.
   Put a new package in its layer's folder, under that layer's rule. Two packages sit outside the
