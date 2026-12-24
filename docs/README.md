@@ -41,6 +41,7 @@
 
 ## Design
 
+- [What the impd redesign must achieve, and the tests that decide each of its claims](./design/target.md).
 - [How the same VM lifecycle code will run on Firecracker and Virtualization.framework](./design/vm-runtime.md).
 
 ### macOS
