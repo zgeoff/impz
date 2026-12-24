@@ -272,6 +272,134 @@ test('it keeps the files and the row of a parent while its child row exists', as
   });
 });
 
+test('it removes each artifact once when many callers ask for a pass at the same time', async () => {
+  const ctx = await setupTest();
+
+  await ctx.seed.impDisk('imp-a', 'disk of a');
+
+  const ids: string[] = [];
+
+  for (const label of ['one', 'two', 'three']) {
+    const tag = { scope: { imp: 'imp-a' }, name: label };
+
+    const result = await ctx.artifacts.createArtifact({
+      kind: 'checkpoint',
+      origin: { impId: 'imp-a' },
+      source: { kind: 'imp-disk', impId: 'imp-a' },
+      tag,
+    });
+
+    const artifact = ctx.requireCreated(result);
+
+    await ctx.artifacts.releaseArtifact(artifact.id, { tag });
+
+    ids.push(artifact.id);
+  }
+
+  const removals: string[] = [];
+
+  const host = ctx.createStack({
+    storage: {
+      ...ctx.storage,
+      removeArtifact: (key) => {
+        removals.push(key);
+
+        return ctx.storage.removeArtifact(key);
+      },
+    },
+  });
+
+  await Promise.all(
+    Array.from({ length: 12 }, () => host.retention.reconcile(ctx.reconcilerContext)),
+  );
+
+  expect({
+    removals: removals.toSorted(),
+    artifacts: await readArtifacts(ctx.db),
+    keys: ctx.readStoredKeys(),
+  }).toStrictEqual({ removals: ids.toSorted(), artifacts: [], keys: [] });
+});
+
+test.each([
+  { name: 'removes its files', isFailing: false },
+  { name: 'fails', isFailing: true },
+])(
+  'it removes an artifact released during a pass before that caller hears back, when the pass $name',
+  async (row) => {
+    const ctx = await setupTest();
+
+    await ctx.seed.impDisk('imp-a', 'disk of a');
+
+    const firstResult = await ctx.artifacts.createArtifact({
+      kind: 'template',
+      origin: null,
+      source: { kind: 'imp-disk', impId: 'imp-a' },
+    });
+
+    const first = ctx.requireCreated(firstResult);
+    const tag = { scope: { imp: 'imp-a' }, name: 'late' };
+
+    const lateResult = await ctx.artifacts.createArtifact({
+      kind: 'checkpoint',
+      origin: { impId: 'imp-a' },
+      source: { kind: 'imp-disk', impId: 'imp-a' },
+      tag,
+    });
+
+    const late = ctx.requireCreated(lateResult);
+    const started = Promise.withResolvers<void>();
+    const gate = Promise.withResolvers<void>();
+    const removals: string[] = [];
+
+    const host = ctx.createStack({
+      storage: {
+        ...ctx.storage,
+        removeArtifact: async (key) => {
+          removals.push(key);
+
+          if (removals.length === 1) {
+            started.resolve();
+
+            await gate.promise;
+
+            if (row.isFailing) {
+              throw new Error('target is busy');
+            }
+          }
+
+          await ctx.storage.removeArtifact(key);
+        },
+      },
+    });
+
+    const running = Promise.allSettled([host.retention.reconcile(ctx.reconcilerContext)]);
+
+    await started.promise;
+
+    await ctx.artifacts.releaseArtifact(late.id, { tag });
+
+    const next = host.retention.reconcile(ctx.reconcilerContext);
+
+    gate.resolve();
+
+    await next;
+
+    const [settled] = await running;
+
+    expect({
+      first: settled.status,
+      artifacts: await readArtifacts(ctx.db),
+      keys: ctx.readStoredKeys(),
+      removed: [...new Set(removals)].toSorted(),
+    }).toStrictEqual({
+      first: row.isFailing ? 'rejected' : 'fulfilled',
+      artifacts: [],
+      keys: [],
+      removed: [first.id, late.id].toSorted(),
+    });
+  },
+);
+
 test.each([
   { name: 'before the files go', isAfterFiles: false },
   { name: 'after the files go and before the row does', isAfterFiles: true },

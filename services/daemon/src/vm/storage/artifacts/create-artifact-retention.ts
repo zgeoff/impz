@@ -1,5 +1,5 @@
 import { defineReconciler } from '@impz/durable';
-import type { ReconcilerDefinition } from '@impz/durable';
+import type { ReconcileResult, ReconcilerDefinition } from '@impz/durable';
 import { getErrorMessage } from '@impz/shared';
 import type { ImpDatabase } from '../../../platform/db/open-database';
 import type { ImpTransaction } from '../../../platform/db/with-imp-transaction';
@@ -90,58 +90,103 @@ export function createArtifactRetention(
       }
     });
 
+  const runPass = async (): Promise<ReconcileResult> => {
+    const marked = await markOrphans();
+
+    logMarked(marked);
+
+    const removing = await deps.db
+      .selectFrom('artifacts')
+      .select(['id', 'storage_key', 'parent_id'])
+      .where('state', '=', 'removing')
+      .orderBy('created_at', 'desc')
+      .orderBy('id', 'desc')
+      .execute();
+
+    const failures: string[] = [];
+    let removed = 0;
+
+    for (const row of removing) {
+      try {
+        const isParent = await probeChild(row.id);
+
+        if (isParent) {
+          continue;
+        }
+
+        await deps.storage.removeArtifact(row.storage_key);
+
+        await removeRow(row);
+
+        removed += 1;
+
+        logger.info('removed artifact {artifactId}', { artifactId: row.id });
+      } catch (error) {
+        logger.warning('could not remove the files of artifact {artifactId}: {error}', {
+          artifactId: row.id,
+          error: getErrorMessage(error),
+        });
+
+        failures.push(`${row.id}: ${getErrorMessage(error)}`);
+      }
+    }
+
+    if (failures.length > 0) {
+      throw new Error(failures.join('; '));
+    }
+
+    return {
+      outcome: marked + removed > 0 ? 'changed' : 'unchanged',
+      summary: `marked ${String(marked)} and removed ${String(removed)} artifact(s)`,
+    };
+  };
+
+  const passes: {
+    running: Promise<ReconcileResult> | undefined;
+    queued: Promise<ReconcileResult> | undefined;
+  } = { running: undefined, queued: undefined };
+
+  const startPass = async (): Promise<ReconcileResult> => {
+    const pass = runPass();
+
+    passes.running = pass;
+
+    try {
+      return await pass;
+    } finally {
+      if (passes.running === pass) {
+        passes.running = undefined;
+      }
+    }
+  };
+
+  const queuePass = async (running: Promise<ReconcileResult>): Promise<ReconcileResult> => {
+    // the callers of the running pass hear of its failure
+    await Promise.allSettled([running]);
+
+    passes.queued = undefined;
+
+    return startPass();
+  };
+
   return defineReconciler<ImpTransaction>({
     name: 'artifact-retention',
     intervalMs: RETENTION_INTERVAL_MS,
-    reconcile: async () => {
-      const marked = await markOrphans();
 
-      logMarked(marked);
-
-      const removing = await deps.db
-        .selectFrom('artifacts')
-        .select(['id', 'storage_key', 'parent_id'])
-        .where('state', '=', 'removing')
-        .orderBy('created_at', 'desc')
-        .orderBy('id', 'desc')
-        .execute();
-
-      const failures: string[] = [];
-      let removed = 0;
-
-      for (const row of removing) {
-        try {
-          const isParent = await probeChild(row.id);
-
-          if (isParent) {
-            continue;
-          }
-
-          await deps.storage.removeArtifact(row.storage_key);
-
-          await removeRow(row);
-
-          removed += 1;
-
-          logger.info('removed artifact {artifactId}', { artifactId: row.id });
-        } catch (error) {
-          logger.warning('could not remove the files of artifact {artifactId}: {error}', {
-            artifactId: row.id,
-            error: getErrorMessage(error),
-          });
-
-          failures.push(`${row.id}: ${getErrorMessage(error)}`);
-        }
+    // A pass covers the whole host, so callers that arrive during one share the next. They never join
+    // the running pass, which can have read its rows before the caller released its artifact.
+    reconcile: () => {
+      if (passes.queued !== undefined) {
+        return passes.queued;
       }
 
-      if (failures.length > 0) {
-        throw new Error(failures.join('; '));
+      if (passes.running === undefined) {
+        return startPass();
       }
 
-      return {
-        outcome: marked + removed > 0 ? 'changed' : 'unchanged',
-        summary: `marked ${String(marked)} and removed ${String(removed)} artifact(s)`,
-      };
+      passes.queued = queuePass(passes.running);
+
+      return passes.queued;
     },
   });
 }
