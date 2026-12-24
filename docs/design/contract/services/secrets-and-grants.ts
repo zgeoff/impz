@@ -118,6 +118,9 @@ export interface SecretDefinition {
 export interface SecretRule {
   readonly host: string;
   readonly header: string;
+
+  // also send a token that names the imp; refused while the host has no issuer for one
+  readonly wantsIdentity?: true;
 }
 
 export interface NewSecret extends SecretDefinition {
@@ -192,4 +195,7 @@ export interface SecretsAndGrantsNeeds {
   readonly nowMs: () => number;
   readonly files: SecretFiles;
   readonly tokenHost: TokenHost;
+
+  // IMP_IDENTITY_ISSUER is set
+  readonly isIdentityOn: boolean;
 }

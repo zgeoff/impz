@@ -5,7 +5,7 @@ import type { Guest } from '../core/held';
 import type { Imps } from '../core/imps';
 import type { Refused } from '../core/refused';
 import type { OpenTables } from '../core/tables';
-import type { Bytes, ImpID, Log, Stop } from '../core/types';
+import type { Connection, ImpID, Log, Stop } from '../core/types';
 
 export interface GuestSetUp {
   // good for this VM only
@@ -39,11 +39,14 @@ export interface ProgramStart {
   readonly killAfterMs?: number;
   readonly droppedCapabilities?: readonly string[];
 
-  // for an attach: where in the session's output to begin
-  readonly outputOffset?: number;
+  // for a session: its output goes into a log
+  readonly isLogged?: boolean;
+
+  // for an attach: where in the output of which run to begin
+  readonly resumeFrom?: { readonly generation: string; readonly offset: number };
 }
 
-export interface ProgramStream extends Bytes {
+export interface ProgramStream extends Connection {
   // the run of the named session that this stream belongs to; null for a plain program
   readonly generation: string | null;
   readonly ended: Promise<void>;

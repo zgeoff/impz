@@ -22,10 +22,13 @@ interface Branch {
 }
 
 interface PreviewNeeds {
-  readonly client: HostClient; // @impz/client, with the plugin's own token
+  readonly client: ImpClient; // of @impz/client, with the plugin's own token
   readonly listBranches: () => Promise<readonly Branch[]>; // throws when the git server fails
   readonly buildKey: (branch: string) => string; // a hash, since a label can't hold "feature/new-menu"
-  readonly report: (branch: string, error: unknown) => void;
+  readonly report: (about: string, error: unknown) => void;
+
+  // NOT_FOUND or TOO_LATE: somebody else, or the work itself, was first
+  readonly isTooLate: (error: unknown) => boolean;
 }
 
 const MINE = { 'made-by': 'branch-preview', repo: 'quillpad' };
@@ -40,8 +43,7 @@ async function runPass(needs: PreviewNeeds): Promise<void> {
   const wanted = new Map(branches.map((branch) => [needs.buildKey(branch.name), branch]));
 
   for (const imp of mine.filter((each) => !wanted.has(each.labels?.['branch'] ?? ''))) {
-    // with the ID too, so an imp that took the name since is safe
-    await needs.client.imps.remove({ name: imp.id, id: imp.id });
+    await removePreview(needs, imp).catch((error: unknown) => needs.report(imp.name, error));
   }
 
   for (const [key, branch] of wanted) {
@@ -50,6 +52,26 @@ async function runPass(needs: PreviewNeeds): Promise<void> {
     await bringUp(needs, key, branch, imp).catch((error: unknown) =>
       needs.report(branch.name, error),
     );
+  }
+}
+
+async function removePreview(needs: PreviewNeeds, imp: Imp) {
+  const { client } = needs;
+
+  try {
+    // a removal waits for a create that still runs, so end that first
+    if (imp.state === 'creating') {
+      for (const work of await client.operations.list({ impID: imp.id, isOpen: true })) {
+        await client.operations.cancel({ id: work.id });
+      }
+    }
+
+    // with the ID too, so an imp that took the name since is safe
+    await client.imps.remove({ name: imp.id, id: imp.id });
+  } catch (error) {
+    if (!needs.isTooLate(error)) {
+      throw error; // else the next pass sees what is left
+    }
   }
 }
 ```
@@ -61,11 +83,17 @@ async function bringUp(needs: PreviewNeeds, key: string, branch: Branch, imp?: I
   const { client } = needs;
 
   if (imp === undefined) {
-    await client.imps.create({
+    const made = await client.imps.create({
       name: `preview-${key}`,
       image: 'quillpad-base',
       labels: { ...MINE, branch: key },
+      waitSeconds: 25,
     });
+
+    // throws when the create fails, such as for want of memory, so "report" gets that too
+    if (made.operationID !== null) {
+      await waitForOperation(client, made.operationID);
+    }
 
     return; // its event starts the next pass
   }
@@ -113,12 +141,12 @@ async function followImps(needs: PreviewNeeds, askForPass: () => void, signal: A
   askForPass(); // what happened before the position is in this pass
 
   for await (const event of needs.client.events.stream({ after: position }, { signal })) {
-    if (event.kind === 'Reset') {
+    if (event.ev === 'Reset') {
       return; // the log was cut, so the caller starts again
     }
 
     // the plugin's own label changes, a sleep and a wake need no pass
-    if (event.kind === 'ImpRemoved' || (event.kind === 'ImpChanged' && event.reason === 'booted')) {
+    if (event.ev === 'ImpRemoved' || (event.ev === 'ImpChanged' && event.reason === 'booted')) {
       askForPass();
     }
   }
@@ -146,15 +174,15 @@ Its token has one grant, so a fault in the plugin reaches its own imps only:
 
 ## When something happens in the middle
 
-| Event                               | What happens                                                         |
-| ----------------------------------- | -------------------------------------------------------------------- |
-| the plugin dies during a pass       | the next start runs a whole pass; an unfinished branch is done again |
-| impd restarts during the update     | the command ends with an error, and the next pass repeats it         |
-| the git server fails                | the pass ends, and no imp is removed                                 |
-| the branch goes while its imp boots | the next pass removes the imp, which ends the create                 |
-| somebody removes a preview          | the event starts a pass, which makes it again                        |
-| the host is out of memory or disk   | `report` gets the refusal with its code; the next pass tries again   |
-| the plugin is taken away            | its imps stay asleep, and anyone finds them by the label `made-by`   |
+| Event                               | What happens                                                           |
+| ----------------------------------- | ---------------------------------------------------------------------- |
+| the plugin dies during a pass       | the next start runs a whole pass; an unfinished branch is done again   |
+| impd restarts during the update     | the command ends with an error, and the next pass repeats it           |
+| the git server fails                | the pass ends, and no imp is removed                                   |
+| the branch goes while its imp boots | the next pass cancels the create if it still runs, and removes the imp |
+| somebody removes a preview          | the event starts a pass, which makes it again                          |
+| the host is out of memory or disk   | `report` gets the refusal with its code; the next pass tries again     |
+| the plugin is taken away            | its imps stay asleep, and anyone finds them by the label `made-by`     |
 
 ## What the sketch found missing
 

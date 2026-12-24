@@ -9,22 +9,27 @@ impd changes only the services that carry its own host ID.
 ```ts
 export interface TailnetNamesNeeds {
   readonly imps: Pick<Imps, 'listImps' | 'followImps'>;
-  readonly hostID: string; // from the host identity service
+  readonly hostID: HostIdentity['hostID'];
   readonly listen: WakeProxy['listen'];
   readonly services: TailscaleServices; // adapter: Tailscale's API
   readonly serve: TailscaleServe; // adapter: the serve settings of this host's tailscaled
-  readonly readSuffix: () => Promise<string | null>;
+  readonly readSuffix: () => Promise<string | null>; // the tailnet's own; null: unknown
+  readonly settings: TailnetNamesSettings | null; // null: IMP_TAILNET_NAMES isn't on
+  readonly log: Log;
 }
 
-export interface TailnetNames extends Feature {
-  // null until the imp's present name is live
-  readonly readUrl: (imp: Imp) => string | null;
+export interface TailnetNamesSettings {
+  readonly prefix: string; // IMP_TAILNET_NAME_PREFIX
+  readonly socketFolder: string;
+  readonly credentialFile: string; // IMP_TAILNET_OAUTH_FILE
+}
 
+export interface TailnetNames extends Feature, ApiPart {
   // For whoever hands an imp to another host: lets the name go, and never refuses.
   readonly releaseName: (id: ImpID) => Promise<void>;
-  readonly readInfo: () => Promise<TailnetNamesInfo>;
 }
 
+// what readHostInfo answers
 export interface TailnetNamesInfo {
   readonly live: number;
   readonly failed: readonly {
@@ -34,11 +39,22 @@ export interface TailnetNamesInfo {
   }[];
 }
 
+interface TailscaleService {
+  readonly name: string;
+  readonly owner: string | null; // the host ID that impd wrote; null: not made by impd
+}
+
 interface TailscaleServices {
   readonly list: () => Promise<readonly TailscaleService[]>;
   readonly read: (name: string) => Promise<TailscaleService | null>;
   readonly write: (service: TailscaleService) => Promise<void>;
   readonly remove: (name: string) => Promise<void>;
+}
+
+interface TailscaleServe {
+  readonly list: () => Promise<readonly { readonly name: string; readonly target: string }[]>;
+  readonly set: (name: string, socket: string) => Promise<void>; // both handlers in one change
+  readonly clear: (name: string) => Promise<void>;
 }
 ```
 
@@ -71,9 +87,9 @@ function openSocket(imp: Imp): ProxyListener {
 
 ## One pass
 
-Passes run one at a time: at `open`, without holding up the start, every 10 minutes, and after a
-change that `followImps('shown')` tells of. A pass compares three lists: the imps, the services of
-the tailnet and what this host serves.
+Passes run one at a time: at `open`, without holding up the start, every 10 minutes as a loop, and
+after a change that `followImps('shown')` tells of. A pass compares three lists: the imps, the
+services of the tailnet and what this host serves.
 
 For an imp whose name isn't live:
 
@@ -95,8 +111,8 @@ For a service of this host that no imp has:
 - An outage never holds up a start, a create or a wake.
 - A name longer than Tailscale allows, or one that ends in a hyphen, gets no service. The reason is
   in `failed`.
-- The file with the Tailscale credential must have mode 0600. A refused token is dropped and asked
-  for again.
+- With no answer from `readSuffix`, the pass takes no new name and removes none.
+- `credentialFile` must have mode 0600. A refused token is dropped and asked for again.
 
 ## Handing a name over
 
@@ -104,7 +120,7 @@ Two hosts can't both have the name, and the new host asks for it as soon as it h
 its own. So the host that sends lets go first:
 
 ```ts
-// the feature list gives this to the part that hands imps over, as "beforeHandover"
+// moves takes it as "beforeHandover", through the feature list
 const releaseName = (id: ImpID) =>
   runInPass(async () => {
     const name = states.get(id)?.service;
@@ -136,12 +152,13 @@ host ID means that this host leaves its old names alone, and the operator remove
 
 ## What an agent reads
 
-`TailnetNamesInfo` is a section of host info. Each entry in `failed` names the imp, the service and
-what to do: rename the imp, remove the other owner's service, or replace the credential. The next
-pass takes it up. The URL of an imp has no tailnet name until it is live.
+The feature declares `readHostInfo`, which answers with `TailnetNamesInfo`, and `listAddresses`,
+which gives an imp its tailnet URL once that name is live. Each entry in `failed` names the imp, the
+service and what to do: rename the imp, remove the other owner's service, or replace the credential.
+The next pass takes it up.
 
-Turned off, the feature leaves its services on the tailnet as they are, and serves no socket. The
-setting's page in the guides says how to remove them.
+Turned off, the feature leaves its services on the tailnet as they are, serves no socket, and
+`releaseName` returns at once. It has no tables, hooks, stored operations or procedures.
 
 ## Behaviour kept and changed
 
@@ -149,16 +166,14 @@ setting's page in the guides says how to remove them.
 | ----------------------------------------------- | -------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
 | a name of another owner is never taken          | kept                                                     | "it never writes over a service by that name that another owner holds"                             |
 | the service is written before it is served      | kept                                                     | "it writes the service before it serves it"                                                        |
-| a moving imp keeps its name until the hand-over | kept                                                     | "it keeps a moving imp's service while the move sends"                                             |
+| a moving imp keeps its name until the hand-over | kept                                                     | "it keeps a moving imp’s service while the move sends"                                             |
 | a name can be served again after an outage      | kept                                                     | "it brings a name back on the pass after an outage ends"                                           |
 | a busy imp counts as present                    | kept, with no lock: its row stays until the removal ends | "it finds an imp present while another job holds its lock, without waiting on it"                  |
-| the wake proxy serves the sockets               | changed: this folder does, with the proxy's `listen`     | "it serves an imp on the socket of its tailnet service, with the service's host as the imp's Host" |
+| the wake proxy serves the sockets               | changed: this folder does, with the proxy's `listen`     | "it serves an imp on the socket of its tailnet service, with the service’s host as the imp’s Host" |
 | a moving imp's name answers 404                 | changed: 503 with `Retry-After`, as every other way in   | the builder writes "it answers 503 for a moving imp on its tailnet name"                           |
 
 ## Where it strains
 
-- The part that moves imps needs `releaseName`. The feature list passes it, and neither folder names
-  the other. No hook can do this: the name must be free before another host hears of the imp.
 - Nothing stops a service that someone makes between step 2 and step 3 from being overwritten.
   Tailscale's API has no conditional write. The read just before keeps that to one request's time.
 
@@ -174,5 +189,7 @@ setting's page in the guides says how to remove them.
 - [ ] "it answers 503 for a moving imp on its tailnet name" passes.
 - [ ] "it goes on after a kill at each step of taking a name" passes against a fake Tailscale.
 - [ ] The listed tests that are kept pass against the new folder.
-- [ ] On a real tailnet, with the operator's credential: a new imp gets its name, and a destroyed
-      one loses it.
+- [ ] "it answers at its own tailnet name, which wakes it and goes with it" passes on the
+      [test tailnet](../../runbooks/e2e-tailnet.md#the-test-tailnet), with
+      `IMP_OP_VAULT=imp-e2e IMP_E2E_TAILNET_NAMES=1 scripts/test-e2e.sh --only tailnet-names`. The
+      builder runs it before the merge, on a host with KVM.

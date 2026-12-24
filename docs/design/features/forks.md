@@ -16,20 +16,32 @@ field.
 ## The call
 
 ```ts
-const fork = await forkImp({
-  callID: 'c-19',
-  caller,
-  source: id,
-  checkpoint: null,
-  hasMemory: false,
-  given: { name: 'web-2' },
-});
-// { impID: 'imp-52', operationID: 'op-88', left: [{ what: 'secret npm', why: 'not yours to give' }] }
+const fork = await client.imps.fork({ from: 'web', name: 'web-2', waitSeconds: 25 });
+// { operationID: 'op_88', state: 'succeeded', error: null, result: {
+//     id: 'imp-52', name: 'web-2', state: 'running', …
+//     left: [{ what: 'secret npm', why: 'not yours to give' }] } }
 ```
 
 ```ts
 // features/forks
+const fork = async (request: ForkRequest, call: Call) => {
+  const made = await forkImp(request);
+
+  return isRefused(made)
+    ? made
+    : call.answer(made, async ({ id }) => ({
+        ...(await call.showImp(id)), // the whole view, as for a create
+        left: made.left.map((each) => ({ ...each })),
+      }));
+};
+
 const forkImp = async (request: ForkRequest): Promise<Fork | Refused> => {
+  const clash = await findRefusal(request); // memory of a checkpoint, a setting, a taken name
+
+  if (clash !== null) {
+    return clash;
+  }
+
   const hold = { holder: holds.buildHolder(request.callID) };
 
   try {
@@ -51,43 +63,41 @@ const forkImp = async (request: ForkRequest): Promise<Fork | Refused> => {
 const captureSource = (request: ForkRequest, hold: Hold): Promise<Source | Refused> => {
   const by = needs.access.checkImp(request.caller, { scope: 'manage', isCopied: true });
 
-  return needs.imps.withImp(
-    { id: request.source, by, signal: request.caller.ended },
-    async (held) => {
-      if (request.hasMemory && held.imp.state !== 'running') {
-        return buildRefused(
-          'NOT_RUNNING',
-          'a fork with memory needs a running imp: start it first',
-        );
-      }
+  return needs.imps.withImp({ id: request.source, by, signal: request.signal }, async (held) => {
+    if (request.hasMemory && held.imp.state !== 'running') {
+      return buildRefused(
+        'INVALID_STATE',
+        'a fork with memory needs a running imp: start it first, or fork its disk',
+      );
+    }
 
-      const copy = await exportSource(request.source, 'impd');
+    const copy = await exportSource(request.source, 'impd');
 
-      if (isRefused(copy)) {
-        return copy;
-      }
+    if (isRefused(copy)) {
+      return copy;
+    }
 
-      // refused before the pause when another imp couldn't wake with this memory
-      const hasMemory = request.hasMemory && 'for-another-imp';
-      const saved = await held.capture({ kind: 'fork', hold, disk: 'synced', hasMemory });
+    // refused before the pause when another imp couldn't wake with this memory
+    const hasMemory = request.hasMemory && 'for-another-imp';
+    const saved = await held.capture({ kind: 'fork', hold, disk: 'synced', hasMemory });
 
-      return isRefused(saved) ? saved : { copy, files: saved.files.id };
-    },
-  );
+    return isRefused(saved) ? saved : { copy, files: saved.files.id };
+  });
 };
 
 // no turn, and no wait: the files are there, and createImp refuses when they have gone since
 const readCheckpoint = async (request: ForkRequest, ref: string): Promise<Source | Refused> => {
   const by = needs.access.checkImp(request.caller, { scope: 'manage', isCopied: true });
-  const files = await needs.findCheckpoint(request.source, ref);
-  const copy = await exportSource(request.source, by);
+  const copy = await exportSource(request.source, by); // the caller's rights first
 
   if (isRefused(copy)) {
     return copy;
   }
 
+  const files = await needs.findCheckpoint(request.source, ref);
+
   return files === null
-    ? buildRefused('NOT_FOUND', `no checkpoint ${ref} of this imp`)
+    ? buildRefused('NOT_FOUND', `no checkpoint ${ref} of this imp: list its checkpoints`)
     : { copy, files: files.id };
 };
 
@@ -105,17 +115,18 @@ The fork and its grants then land in one commit:
 const createFork = async (request: ForkRequest, source: Source): Promise<Fork | Refused> => {
   const { project, labels } = source.copy.definition;
   const { caller } = request;
+  const { principal } = caller;
   const grantsLeft: Left[] = [];
 
   const made = await needs.imps.createImp({
     from: {
       copy: source.copy,
-      given: { project, labels, ...request.given, owner: caller.principal.id },
+      given: { project, labels, ...request.given, owner: principal.canOwn ? principal.id : null },
     },
     by: needs.access.checkCreate(caller),
     files: source.files,
     start: request.hasMemory ? 'sleeping' : 'running',
-    startedBy: caller.principal.id,
+    startedBy: principal.id,
     also: async (trx, fork) => {
       const now = await needs.imps.readImp(request.source, trx);
       const refusal = await refuseChangedSource(trx, now, source.copy, caller);
@@ -131,9 +142,7 @@ const createFork = async (request: ForkRequest, source: Source): Promise<Fork | 
     },
   });
 
-  return isRefused(made)
-    ? made
-    : { impID: made.id, operationID: made.operationID, left: [...made.left, ...grantsLeft] };
+  return isRefused(made) ? made : { ...made, left: [...made.left, ...grantsLeft] };
 };
 ```
 
@@ -141,9 +150,10 @@ const createFork = async (request: ForkRequest, source: Source): Promise<Fork | 
 export interface ForkRequest {
   readonly callID: string; // new for each call
   readonly caller: Caller;
+  readonly signal: Stop; // ends the wait for the source's turn, and nothing after it
   readonly source: ImpID;
   readonly checkpoint: string | null; // an ID or a label
-  readonly hasMemory: boolean; // refused together with a checkpoint
+  readonly hasMemory: boolean;
   readonly given: {
     readonly name: string;
     readonly project?: string | null; // the source's when absent, none when null
@@ -156,11 +166,8 @@ interface Source {
   readonly files: FilesID;
 }
 
-export interface Fork {
-  readonly impID: ImpID;
-  readonly operationID: string;
-  readonly left: readonly Left[]; // what the fork doesn't have, such as a grant
-}
+// "left" is what the fork doesn't have, such as a grant
+export type Fork = Pick<CreatedImp, 'id' | 'operationID' | 'left' | 'ended'>;
 
 export interface ForkNeeds {
   readonly imps: Pick<
@@ -171,76 +178,80 @@ export interface ForkNeeds {
   readonly transact: Core['transact'];
   readonly openHolds: Core['openHolds'];
   readonly access: Pick<Access, 'checkImp' | 'checkCreate' | 'readGrantable'>;
-  readonly copyGrants: CopyGrants; // from secrets and grants
+  readonly copyGrants: Grants['copyGrants'];
   readonly findCheckpoint: (id: ImpID, ref: string) => Promise<SavedFiles | null>; // from checkpoints
+  readonly newID: () => string; // for callID
+  readonly settings: { readonly hasMemoryForks: boolean }; // IMP_MEMORY_FORKS
 }
 ```
 
-The feature has no table, hook, loop or part. It has one procedure, `imps.fork`, which answers with
-the operation of the create and the list of what was left. The feature list gives it
-`findCheckpoint` from [checkpoints](./checkpoints.md).
+The feature has no table, hook, loop or part. It gives one flag, `memoryForks`, which is true when
+the host has them on.
+
+`imps.fork` is its one procedure. It wants `manage` on the source, with `isCopied`. It answers
+`Changed` after the copy, since its operation is that of the new imp. So it declares
+`answersWithin: { hours: 1 }`, and goes on when the caller leaves. It may not be repeated blindly: a
+second call finds the name taken. A caller that didn't wait for the end reads the fork with
+`imps.get`, and its grants with `grants.list`.
+
+| Refusal                                                          | When                                                                                                             |
+| ---------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `BAD_REQUEST`                                                    | memory and a checkpoint are both asked for                                                                       |
+| `PRECONDITION_FAILED`                                            | memory is asked for, and the setting is off or no other imp could wake with it                                   |
+| `INVALID_STATE`                                                  | memory of an imp that doesn't run                                                                                |
+| `CONFLICT` on the new name                                       | an imp or a service has it; carries the ID of an imp that the caller may see                                     |
+| `CONFLICT` on the source                                         | it is gone, or has another project or other labels than its copy; nothing is left, and the caller reads it again |
+| `NOT_FOUND`                                                      | no such checkpoint                                                                                               |
+| `DISK_FULL`, `FREEZE_LOST`, `VM_ALIVE`, and those of host memory | as for any [capture](../core/files-and-checkpoints.md) and create                                                |
 
 ## Constraints
 
 - The fork is of the moment of the copy. A change to the source after that, such as a stricter
   egress policy, is the source's alone.
 - The transaction that makes the fork decides whether the caller may still copy the source as it is
-  now and create the fork, and which grants it may give.
-- When the source has gone, or has another project or other labels than its copy,
-  `refuseChangedSource` answers `SOURCE_CHANGED`, and nothing is left.
+  now and create the fork, and which grants it may give. A caller with full rights gives every
+  secret. Any other that may copy gives none.
 - [Grants](../services/secrets-and-grants.md) are there before the fork's first process runs. One
   that can't come is in `left`, and never fails the fork.
 - Checkpoints, leases, sessions, public exposure and network memberships stay with the source.
+- A fork makes a new identity before its network opens.
 - A capture of a sleeping source needs host memory for its wake, and may put idle imps to sleep.
 - A source in a claim, such as a move's, is refused in its owner's words.
-- The call asks `findNameClash` first, so a taken name costs no copy. The create checks again.
+- `findNameClash` comes first, so a taken name costs no copy. The create checks again.
 
 ## When something arrives in the middle
 
-| Event                       | Before the create commits                                      | After it                                               |
-| --------------------------- | -------------------------------------------------------------- | ------------------------------------------------------ |
-| impd is killed              | no fork; the next start resumes the source and drops the files | the fork is finished, with its grants                  |
-| the caller leaves           | the fork is still made                                         | the same                                               |
-| a cancel                    | there is no operation to cancel yet                            | undone, and no imp is left                             |
-| the name is taken meanwhile | refused after the copy, and the files go                       |                                                        |
-| the source is removed       | it waits for the capture; then `SOURCE_CHANGED`                | no effect: the core holds what the fork's disk needs   |
-| the disk is full            | `DISK_FULL` before the guest is touched                        | the core undoes the create                             |
-| the boot fails              |                                                                | the fork stays in `error`, with the reason on it       |
-| the same request again      | a second copy, then `NAME_TAKEN`                               | `NAME_TAKEN`, with the ID of the imp that has the name |
+| Event                       | Before the create commits                                      | After it                                             |
+| --------------------------- | -------------------------------------------------------------- | ---------------------------------------------------- |
+| impd is killed              | no fork; the next start resumes the source and drops the files | the fork is finished, with its grants                |
+| the caller leaves           | the fork is still made                                         | the same                                             |
+| a cancel                    | there is no operation to cancel yet                            | undone, and no imp is left                           |
+| the name is taken meanwhile | refused after the copy, and the files go                       |                                                      |
+| the source is removed       | it waits for the capture; then `CONFLICT` on the source        | no effect: the core holds what the fork's disk needs |
+| the disk is full            | `DISK_FULL` before the guest is touched                        | the core undoes the create                           |
+| the boot fails              |                                                                | the fork stays in `error`, with the reason on it     |
+| the same request again      | a second copy, then `CONFLICT` on the name                     | `CONFLICT` on the name, before any copy              |
 
-`beforeImps` drops every hold of this feature, because no call is left that could use the files.
-
-## Where it strains
-
-- **The operation comes late.** Its ID exists once the copy is made, not once the work is stored. So
-  the copy is a silent part of the call. A fork with memory writes all of it first, and declares
-  `answersWithin: { hours: 1 }`. Turned down: stored work around both steps. It can't keep the
-  caller's rights, so a cut fork could not finish anyway.
-- **A fork of several imps with their private network** gets this far today: capture each source in
-  its own turn, then create the forks with `start: 'stopped'`, and add each to the new network in
-  `also`. When one is refused, remove those that were made. Their disks are then from different
-  moments. One moment for all needs a call in the core that takes several turns without waiting, or
-  none. Nothing here has to change for it.
+`beforeImps` drops every hold of this feature: it lists the saved files of the kind `fork` and drops
+its own holds on them. No call is left that could use the files. The
+[core](../core/start-and-stop.md) resumes a guest that a kill left paused.
 
 ## What stays and what changes
 
-| Behaviour                                                    |                                      | Held by the test             |
-| ------------------------------------------------------------ | ------------------------------------ | ---------------------------- |
-| A source that changed project or labels refuses the fork     | kept                                 | `checkpoint-service.test.ts` |
-| The disk is copied while the source is paused for its memory | kept                                 | `make-memory-fork.test.ts`   |
-| Exec streams of the source end when its memory is copied     | kept                                 | `make-memory-fork.test.ts`   |
-| A fork reports the grants that it didn't get                 | kept                                 | `create-imp-routes.test.ts`  |
-| Grants are copied after the fork has booted                  | changed: in the commit that makes it | new                          |
-
-## Builder decides
-
-- the wording of refusals, and whether the three sources share a file
+| Behaviour                                                    |                                              | Held by the test            |
+| ------------------------------------------------------------ | -------------------------------------------- | --------------------------- |
+| A source that changed project or labels refuses the fork     | kept                                         | `create-imp-routes.test.ts` |
+| The disk is copied while the source is paused for its memory | kept                                         | `make-memory-fork.test.ts`  |
+| Exec streams of the source end when its memory is copied     | kept                                         | `make-memory-fork.test.ts`  |
+| A fork reports the grants that it didn't get                 | kept, in `left`                              | `create-imp-routes.test.ts` |
+| Grants are copied after the fork has booted                  | changed: in the commit that makes it         | new                         |
+| The answer is the whole view of the fork                     | kept, with `left` for all that stayed behind | `create-imp-routes.test.ts` |
 
 ## Designer's calls and assumptions
 
-- A fork from memory refuses a sleeping source, as today. The core could give the memory that it
-  sleeps with, and this feature would only drop a check.
-- `imps.fork` takes no retry key, as today: the name already stops a second fork.
+- The copy is a silent part of the call, because the fork's operation is stored after it. Turned
+  down: stored work around both steps. It can't keep the caller's rights, so a cut fork could not
+  finish anyway.
 - Assumption: the core undoes a pause that a kill cut, before anything else starts. Check it with
   the real driver before the old memory fork goes.
 
@@ -253,4 +264,4 @@ the operation of the create and the list of what was left. The feature list give
 - [ ] "it makes no fork when the caller loses its rights during the copy"
 - [ ] "it forks a checkpoint while the source is busy, and the source notices nothing"
 - [ ] "it gives a memory fork its own machine ID before its network opens", on real Firecracker
-- [ ] No saved file of this feature is left after any of these.
+- [ ] "it leaves no hold of its own", after each case above

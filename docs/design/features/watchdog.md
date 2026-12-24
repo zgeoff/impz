@@ -1,51 +1,52 @@
-# A guest that stopped answering, and a host kernel that broke
+# A guest that stopped answering
 
-What does impd do when a guest runs and no longer answers, and when the host's kernel has failed
-under one?
+What does impd do when a guest runs and no longer answers?
 
 A guest can hang with its VM still running. Nothing else notices, because the row says `running` and
 that is true. After 60 seconds of silence this feature reports the imp, and restarts it when the
-operator chose that. This page is a sketch.
+operator chose that. It also tells the operator when the host itself needs a reboot.
 
 ## What the operator chooses
 
-| Action     | After 60 s of silence that a longer ping confirms                            |
-| ---------- | ---------------------------------------------------------------------------- |
-| `report`   | one warning in the log, and `agentSilentSince` on the imp. The default       |
-| `restart`  | the same, and a cold start                                                   |
-| `snapshot` | the same, and the guest's memory is kept before the cold start, to look into |
+| `IMP_WATCHDOG_ACTION` | After 60 s of silence that a longer ping confirms                            |
+| --------------------- | ---------------------------------------------------------------------------- |
+| `report`              | one warning in the log, and `agentSilentSince` on the imp. The default       |
+| `restart`             | the same, and a cold start                                                   |
+| `snapshot`            | the same, and the guest's memory is kept before the cold start, to look into |
 
-At most three restarts in an hour for one imp: the second waits 60 seconds after the first, and the
-third 120 after the second. After that it only reports.
+`IMP_WATCHDOG_TIMEOUT_S` sets the 60 seconds. At most three restarts in an hour for one imp: the
+second waits 60 seconds after the first, and the third 120 after the second. After that it only
+reports, and says so once in the log.
 
 ## The code
 
-It follows [guest activity](../services/guest-activity.md), before idle sleep in the list.
+It follows [guest activity](../services/guest-activity.md), before idle sleep in the list. It has no
+table and no procedure.
 
 ```ts
 export interface WatchdogNeeds {
-  readonly imps: Pick<Imps, 'openGuest' | 'tryWithImp' | 'followImps' | 'readImp'>;
+  readonly imps: Pick<Imps, 'openGuest' | 'tryWithImp' | 'followImps' | 'listImps'>;
   readonly files: Pick<Files, 'listFiles' | 'dropFiles'>;
   readonly holds: { readonly buildHolder: (key: string) => Holder };
   readonly transact: Core['transact'];
   readonly nowMs: () => number;
+  readonly log: Log;
   readonly probe: (dial: Guest['dial'], limitMs: number) => Promise<boolean>; // the agent's ping
+  readonly hostBootID: string; // from the host driver, through the feature list
   readonly silentAfterMs: number;
   readonly action: 'report' | 'restart' | 'snapshot';
 }
 
-export interface Watchdog extends Feature {
+export interface Watchdog
+  extends Feature, Required<Pick<ApiPart, 'impFields' | 'listWarnings' | 'listGauges'>> {
   readonly follow: FollowGuest;
-
-  // for the imps API; null until the silence has been reported
-  readonly readSilentSince: (imp: Imp) => number | null;
 }
 ```
 
 ```ts
 const follow: FollowGuest = async (imp, seen) => {
   if (seen.kind !== 'silent') {
-    silences.delete(imp.id); // it answered, or somebody has it: start again
+    endSilence(imp.id); // it answered, or somebody has it: start again
 
     return;
   }
@@ -62,23 +63,31 @@ const check = async (imp: Imp, silence: Silence) => {
   const guest = await needs.imps.openGuest(ask, { countAs: null, mode: 'now' });
 
   if (isRefused(guest)) {
+    endSilence(imp.id); // such as BUSY: somebody has it
+
     return;
   }
 
   try {
     if (guest.vmID !== imp.vmID || (await needs.probe(guest.dial, 5000))) {
-      silences.delete(imp.id);
+      endSilence(imp.id);
 
       return;
     }
 
     reportOnce(imp, silence);
 
-    if (needs.action === 'report' || !mayRestart(imp.id)) {
+    if (needs.action === 'report') {
+      setChecked(imp.id); // nothing more to do for this silence
+
       return;
     }
 
-    await needs.imps.tryWithImp(ask, async (held) => {
+    if (!mayRestart(imp.id)) {
+      return; // the next look asks again
+    }
+
+    const done = await needs.imps.tryWithImp(ask, async (held) => {
       if (held.imp.vmID !== guest.vmID || (await needs.probe(guest.dial, 1000))) {
         return null; // another VM, or it answers again
       }
@@ -89,16 +98,24 @@ const check = async (imp: Imp, silence: Silence) => {
 
       return logStart(imp, await held.start({ cold: 'watchdog' }));
     });
+
+    if (isRefused(done) || done === null) {
+      endSilence(imp.id);
+    }
   } finally {
     guest.end();
   }
 };
 ```
 
+- A silence belongs to one VM. It ends when the guest answers, when a look is `skipped`, when the
+  imp has another VM, and when the check finds the imp `BUSY`. The next silence counts from 0.
+- A restart that has to wait its 60 or 120 seconds leaves the silence open, so a later look restarts
+  the imp as soon as the wait is over.
 - It opens the guest before it takes the turn, because `now` answers `BUSY` to whoever has it.
-- It ignores uses and leases: a guest that hangs serves neither. The cold start is a `restart`, so
-  the imp keeps its [leases](./leases.md).
-- `watchdog` is the cause in the imp's `coldBoots`, so a client whose session ended can say why.
+- It ignores uses and leases: a guest that hangs serves neither. The cold start is stored as
+  `imp.restart`, so the imp keeps its [leases](./leases.md). `watchdog` is the cause in the imp's
+  `coldBoots`, so a client whose session ended can say why.
 - A claimed imp is `skipped`, so no restart breaks a move or an image build.
 - A dead VM isn't silence. Guest activity repairs its row, and nobody is told.
 
@@ -129,46 +146,30 @@ const keepMemory = async (held: Held) => {
 };
 ```
 
-- One is kept for each imp, the newest. It goes when the imp goes: a follower of imps drops the
+- One is kept for each imp, the newest. It goes when the imp goes: a follower of all imps drops the
   hold, and a full pass in `afterImps` drops those whose imp is no longer there.
 - Nothing wakes from it. Only impd's own user can read the files, on the host.
-- Memory holds the guest's secrets, so no procedure sends it. The log and `imps.explain` give the ID
+- Memory holds the guest's secrets, so no procedure sends it. The log and the imp's view give the ID
   of the files.
+- A capture always takes the disk too. It is a clone that copies nothing, and it keeps its old
+  blocks until the next one replaces it.
 
-## When the host's kernel breaks
+## What it adds to shared answers
 
-A fault in the host's kernel can kill a VM's process and leave its disk in an unknown state of use.
-Starting a new VM on that disk could damage it. So an imp that lost its VM to such a fault doesn't
-start until the host has rebooted.
+| Member         | What it gives                                                                                                                                            |
+| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `impFields`    | `agentSilentSince`, once the silence has been reported. `keptMemory`, the ID of the kept files: one `listFiles({ kind: 'watchdog' })` for the whole list |
+| `listWarnings` | `HOST_NEEDS_REBOOT`, while an imp has the `hostFaultBootID` of the boot that the host is in                                                              |
+| `listGauges`   | `imp.host.reboot_needed`, 1 when it gives that warning and else 0, with no label                                                                         |
 
-```ts
-export interface KernelFaultNeeds {
-  // reads the kernel's flag and its log. null: no fault since impd first looked.
-  readonly readFault: () => {
-    readonly bootID: string; // of the host
-    readonly vmIDs: readonly string[] | 'unknown'; // whose threads it killed
-  } | null;
-}
-
-const beforeStart: Hooks['beforeStart'] = async (imp) => {
-  const held = await readHeldRow(imp.id); // stored when the VM was lost
-
-  return held !== null && held.bootID === readHostBootID()
-    ? buildRefused('HOST_NEEDS_REBOOT', 'the host kernel failed under this imp; reboot the host')
-    : null;
-};
-```
-
-- The follower of imps stores a row when a VM is lost, with no stop that was asked for, and the
-  fault names that VM. With `unknown`, each imp that loses its VM after the fault gets a row.
-- The table is `kernel_faults`, an `own` table marked `'outlives'`, so a claimed imp gets its row
-  too. It takes the place of the two `oops` columns of the imp. A row from another boot of the host
-  means nothing, and the start of impd removes it.
-- When the flag can't be read, the rows stay.
-- `readFault` looks every 5 seconds, because a thread's owner can be found only while the VM lives.
-- Host info and the health answer say `HOST_NEEDS_REBOOT`, through a section that this feature gives
-  to [host upkeep](./host-upkeep.md). Other imps run on, and an imp that was hit can still be
-  removed.
+- The core decides which imps a fault of the host's kernel holds back, and refuses their start: see
+  [life](../core/life.md). This feature only tells the operator.
+- Warnings are read from memory. Fill the set of held imps in `afterImps` from `listImps('all')`,
+  and keep it right with `followImps('all')`.
+- The warning says: "The host's kernel failed under 2 imps, which can't start until it reboots. Put
+  the other imps to sleep, and reboot the host." It names no imp.
+- The core's `hostFaultBootID` takes the values of the two `oops` columns, in the step that builds
+  it. This feature has no migration.
 
 ## What an agent can read and do
 
@@ -187,19 +188,11 @@ The warning in the log names the imp by ID, the seconds of silence and the actio
 | ----------------------------------- | ------------------------------------------------------------------------------------------- |
 | impd is killed during the restart   | the core finishes the stop. The boot that was cut ends in `error` or is run by the next use |
 | impd restarts                       | silences and the count of restarts begin again, so three more may follow                    |
-| the guest answers during the check  | nothing is restarted, and the log says so if it was reported                                |
-| somebody takes the imp              | `BUSY`; the next look tries again                                                           |
+| the guest answers during the check  | nothing is restarted, and the log says "the agent answers again" if it was reported         |
+| somebody takes the imp              | `BUSY`, and the silence counts from 0                                                       |
 | the memory for the start is refused | the imp is stopped, and the log has the refusal. The next use starts it                     |
 | the disk is full                    | no memory is kept, and the restart goes on                                                  |
 | a removal                           | it waits for the turn, and the kept files go after it                                       |
-
-## Where it strains
-
-- **A capture always takes the disk.** The memory is all that anyone reads here. The disk is a clone
-  that copies nothing, and it keeps its old blocks until the next one replaces it. A capture without
-  a disk would be a second shape of saved files for this one user, so the design does without.
-- **The rule about the kernel stands outside the core** although it guards a disk. `beforeStart` is
-  enough, since no VM boots without it.
 
 ## Today's behaviour
 
@@ -208,23 +201,22 @@ The warning in the log names the imp by ID, the seconds of silence and the actio
 | two pings, the second with the imp held           | kept                                           | "it keeps the VM under restart when the agent answers again under the lock"            |
 | it leaves a VM alone that replaced the silent one | kept                                           | "it leaves alone under restart a VM that a sleep and a wake replaced during the ping"  |
 | three restarts an hour, each after a longer wait  | kept                                           | "it backs off restarts, then stops at three an hour"                                   |
+| a restart that finds the imp busy tries again     | changed: the silence counts from 0 first       | "it tries a restart another operation held off again at the next look", changed        |
 | the memory goes with the imp                      | kept                                           | "it removes the watchdog slot with a destroyed imp"                                    |
 | the memory is in a folder beside the imp          | changed: saved files, with a clone of the disk | "it writes the memory to the owner-only watchdog slot under snapshot, then boots cold" |
-| leases outlast the restart                        | kept                                           | the [leases](./leases.md) page                                                         |
-| an imp hit by a kernel fault stays off its disk   | kept, in a hook                                | `kernel-oops-watch.test.ts`, `check-liveness.test.ts`                                  |
 
 ## Builder decides
 
 - how the background check is run and limited, and the wording of the log lines
-- whether the kernel's half is a folder of its own; it shares nothing with the other half
 
 ## Done when
 
 - [ ] "it reports a silent guest once, after a longer ping"
 - [ ] "it starts to count again for an imp that somebody held"
+- [ ] "it restarts a guest as soon as its wait is over"
 - [ ] "it restarts a guest cold and records why", with an open use and a lease on the imp
 - [ ] "it restarts though the memory could not be kept"
 - [ ] "it keeps one memory for each imp, and none for a removed one", also when impd was killed
       right after the removal
-- [ ] "it refuses to start an imp whose VM a kernel fault killed, until the host has rebooted"
+- [ ] "it warns while a kernel fault holds an imp back, and not after a reboot", with the gauge
 - [ ] End to end on real Firecracker: a guest whose agent was stopped comes back under `restart`.

@@ -28,9 +28,47 @@ export interface PublicExposureNeeds {
   readonly events: Pick<Core['events'], 'append'>;
   readonly findLabel: WakeProxy['findLabel']; // the wake proxy's
   readonly openListeners: OpenListeners; // of HTTPS, which has the certificate
-  readonly dns: DnsProvider;
-  readonly publicAddress: string | null; // null: expose answers PRECONDITION_FAILED
-  readonly now: () => number;
+  readonly dns: PublicRecords; // the DNS driver
+  readonly settings: ExposureSettings;
+  readonly nowMs: () => number;
+  readonly log: Log;
+}
+
+export interface ExposureSettings {
+  readonly domain: string | null; // IMP_DOMAIN; null: this feature is off, and so is HTTPS
+  readonly publicAddress: string | null; // IMP_PUBLIC_IP, for DNS; null: this feature is off
+
+  // IMP_PUBLIC_HTTPS_PORT and IMP_PUBLIC_HTTP_PORT, which the operator publishes as 443 and 80
+  readonly ports: { readonly https: number; readonly http: number };
+
+  // every address of the host, since the public one may belong to a router in front of it
+  readonly bindAddress: '0.0.0.0' | '127.0.0.1'; // loopback is for tests
+}
+
+type OpenListeners = (set: PublicListeners) => { readonly close: () => Promise<void> };
+
+interface PublicListeners {
+  readonly readAddresses: () => Promise<readonly string[]>;
+  readonly ports: ExposureSettings['ports'];
+  readonly redirectPort: number;
+  readonly pick: (label: string | null, request: Request) => Promise<ProxyRoute>;
+  readonly mayRedirect: (label: string | null) => Promise<boolean>;
+}
+
+interface PublicRecords {
+  readonly setA: (name: string, address: string, owner: string) => Promise<void>;
+  readonly listA: (domain: string, owner: string) => Promise<ReadonlyMap<string, string>>;
+  readonly removeA: (name: string, owner: string) => Promise<void>;
+}
+
+export interface PublicExposure extends Feature, ApiPart {
+  readonly part: StoredPart;
+
+  // the imp's `exposure`: tailnet or public, and how a visitor proves who they are
+  readonly impFields: ImpFields;
+
+  // the public URL, once the imp is public
+  readonly listAddresses: (imp: Imp) => Promise<readonly ImpAddress[]>;
 }
 ```
 
@@ -59,7 +97,7 @@ const setExposure = async (id: ImpID, by: Check, next: Exposure | null) => {
     }
 
     await needs.events.append(trx, {
-      kind: 'imp.exposed',
+      kind: 'exposed',
       impID: id,
       body: { auth: next?.auth ?? null },
     });
@@ -80,8 +118,12 @@ const setExposure = async (id: ImpID, by: Check, next: Exposure | null) => {
 - Neither call wakes the imp or takes its turn. Both answer with their result, since no VM, disk or
   saved file changes.
 - An imp without a row isn't public. A row that can't be read counts as none.
-- The view of an imp gets its `exposure` and its public URL from this feature's functions, through
-  the feature list.
+- `imps.expose` and `imps.unexpose` are declared in this feature's folder of the API contract, with
+  the field of an imp, and join the `imps` group there.
+- `expose` answers with the URL, the credential and any warning. `unexpose` answers with the whole
+  imp, from `call.showImp`. When its DNS record can't be removed, host info has the error.
+- Turned off, `expose` answers `PRECONDITION_FAILED` and names `IMP_DOMAIN` or `IMP_PUBLIC_IP`,
+  whichever is missing. `unexpose` still works.
 
 ### When the imp is copied
 
@@ -110,16 +152,45 @@ never public.
 
 ## One request from the internet
 
+The public imp listeners stand beside the API server's public listener and never serve its API:
+
 ```ts
-const pick = async (label: string | null, request: Request): Promise<ProxyRoute> => {
+// in open(), when the feature is on
+needs.openListeners({
+  readAddresses: async () => [needs.settings.bindAddress],
+  ports: needs.settings.ports,
+  redirectPort: 443, // what the operator publishes
+  mayRedirect: async (label) => (await findPublic(label)) !== null,
+  pick,
+});
+```
+
+```ts
+// Never leaves impd: the wake proxy gives a public visitor whose "by" is refused the 404 page.
+const NOT_PUBLIC = buildRefused('NOT_PUBLIC', 'this imp is not on the internet');
+
+// null: no such imp, a service, or an imp that isn't public
+const findPublic = async (label: string | null) => {
   const found = label === null ? null : await needs.findLabel(label);
-  const imp = found === null || found.service !== null ? null : await needs.imps.readImp(found.id);
+
+  if (found === null || found.service !== null) {
+    return null;
+  }
+
+  const imp = await needs.imps.readImp(found.id);
   const exposure = imp === null ? null : await readExposure(imp.id);
 
-  if (found === null || imp === null || exposure === null) {
+  return imp === null || exposure === null ? null : { found, imp, exposure };
+};
+
+const pick = async (label: string | null, request: Request): Promise<ProxyRoute> => {
+  const target = await findPublic(label);
+
+  if (target === null) {
     return { kind: 'answer', response: buildNoSitePage() }; // the same for "none" and "not public"
   }
 
+  const { found, imp, exposure } = target;
   const no = checkCredential(exposure, request, imp.id); // 401 with a challenge, or 429
 
   if (no !== null) {
@@ -169,21 +240,21 @@ stays asleep.
 
 Each public imp's name points at the host's public address. One pass compares the rows with the
 records that carry this feature's owner, writes what is missing and removes the rest. It runs at
-`open`, every 10 minutes, after each expose and unexpose, and when `followImps('shown')` tells of a
-public imp that was removed or got another label. Passes run one at a time.
+`open`, every 10 minutes as a loop, after each expose and unexpose, and when `followImps('shown')`
+tells of a public imp that was removed or got another label. Passes run one at a time.
 
-With no public address set, the pass still removes what impd made before. The rows stay, and the
-imps are public again when the setting returns.
+With no `IMP_PUBLIC_IP`, the pass still removes what impd made before, and the feature opens no
+listener. Without `IMP_DOMAIN` it has no DNS to ask, so the records stay. The rows stay either way,
+and the imps are public again when the setting returns.
 
 ## What an agent reads
 
 - `imps.expose` answers with the URL, the credential and a `warning` when the record isn't written
   yet.
 - After a rename, the public address in the view of the imp says when its record is late.
-- Host info has a `publicRecords` section: how many are live, the last error and the time of the
-  next pass.
-- Refusals: `PRECONDITION_FAILED` names the settings that are missing, and a claimed imp answers in
-  its claim's words.
+- `readHostInfo` answers with the public address, how many imps are public, and for the records how
+  many are live, the last error and the time of the next pass.
+- A claimed imp refuses in its claim's words.
 
 ## What happens when
 
@@ -206,16 +277,13 @@ one.
 | no wake without the token               | kept                             | "it wakes no token imp for a request without its token"                          |
 | the credential isn't passed to the imp  | kept, but for `none`             | "it serves a token imp given its token, without passing the token on"            |
 | "not public" looks like "no such imp"   | kept                             | "it answers an imp that does not exist on the public listener with the same 404" |
+| `unexpose` answers with the whole imp   | kept                             | the builder writes "it answers an unexpose with the imp"                         |
 | the exposure is four columns of the imp | changed: a table of this feature | the builder writes "it keeps an imp public across the migration"                 |
 
 A change of the exposure ends the requests that came in under the old one, because "take it off the
 internet" should mean that nobody from there is still connected.
 
-## Where it strains
-
-- It needs a function of another feature: listeners with a certificate, from HTTPS, through the
-  feature list. When HTTPS is off, `expose` refuses.
-- The migration takes columns from the core's table, so it sits in the core's folder.
+The migration takes the four columns out of the core's table, so it sits in the core's folder.
 
 ## Builder decides
 
@@ -229,5 +297,10 @@ internet" should mean that nobody from there is still connected.
 - [ ] "it leaves an imp asleep that was taken off during the wait" passes.
 - [ ] "it ends an open request when the imp is taken off" passes for HTTP and a WebSocket.
 - [ ] "it says that a fork is not public" reads the answer of a fork and of a restore.
-- [ ] "it never serves a service or the API" tries both names on the public listener.
+- [ ] "it never serves a service or the API" tries both names on the public imp listeners.
+- [ ] "it refuses to expose with no public address, and still takes an imp off" passes.
+- [ ] "it answers 404 to a visitor whose imp was taken off during the wait" passes.
 - [ ] The listed tests that are kept pass against the new folder.
+- [ ] On real Firecracker, `scripts/test-e2e.sh --only https` passes, with "it serves a public imp
+      on the public listener behind its token, wakes it only with the token, and no other imp
+      there".

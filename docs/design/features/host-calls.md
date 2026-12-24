@@ -1,0 +1,191 @@
+# What two hosts say to each other, and whom a host trusts
+
+[Moves](./moves.md) is the only feature that calls other hosts. This page is a part of it, and
+settles what each call carries, how a host proves who it is, and how an operator says which hosts to
+trust. Both hosts keep to it in different releases, so a newer host reads every older form.
+
+## Calls between hosts
+
+Each is a `POST` of JSON to `/move/<name>` at the peer's URL. The index and the files are `GET`
+reads of `/move/set/index` and `/move/set/blob/<digest>`, with a range.
+
+```ts
+export interface PeerCalls {
+  // asked before anything stops; stores nothing
+  readonly check: { readonly ask: MoveAsk; readonly answer: CheckAnswer };
+
+  // the same ticket again answers the same
+  readonly open: {
+    readonly ask: MoveAsk & { readonly ticket: string; readonly impID: ImpID };
+    readonly answer: Heard;
+  };
+  readonly accept: { readonly ask: TicketAsk; readonly answer: AcceptAnswer };
+  readonly done: {
+    readonly ask: TicketAsk & { readonly left: readonly Left[] };
+    readonly answer: Heard;
+  };
+
+  // the target gives up, which it may do until its first accept
+  readonly drop: {
+    readonly ask: TicketAsk & { readonly why: OperationError };
+    readonly answer: Heard;
+  };
+}
+
+interface TicketAsk {
+  readonly ticket: string;
+}
+
+interface Heard {
+  readonly kind: 'heard';
+}
+
+interface MoveAsk {
+  readonly wanted: WantedName;
+
+  // what the disks measure now; each fetch takes its own room later
+  readonly bytes: number;
+}
+
+interface CheckAnswer {
+  readonly facts: HostFacts;
+
+  // Files.streams.form of the target; null when it has none
+  readonly form: string | null;
+}
+
+export type AcceptAnswer =
+  // the second export, as ImpCopy.toJson() gave it
+  | { readonly kind: 'moved'; readonly rights: Json }
+  | { readonly kind: 'aborted'; readonly why: OperationError }
+  // nothing is decided: ask again
+  | { readonly kind: 'not-yet' };
+
+// the source's index, in an annotation of the OCI index that names the blobs
+export interface MoveIndex {
+  readonly copy: Json;
+  readonly start: 'stopped' | 'sleeping';
+
+  // oldest first, and the imp's own disk last
+  readonly files: readonly MovedFiles[];
+
+  // what the memory has open, sent only when it is asked for
+  readonly systemDrive: { readonly digest: string; readonly bytes: number } | null;
+}
+
+export type MovedFiles = Pick<
+  SavedFiles,
+  'id' | 'kind' | 'origin' | 'wasPending' | 'diskBytes' | 'createdAtMs' | 'digest' | 'memory'
+> & {
+  // blocks: over the file set before it. Any other value is the target's own stream form.
+  readonly form: string;
+  readonly blobs: readonly { readonly digest: string; readonly bytes: number }[];
+};
+
+export type CallPeer = <Name extends keyof PeerCalls>(
+  peer: TrustedHost,
+  call: Name,
+  ask: PeerCalls[Name]['ask'],
+  signal: Stop,
+) => Promise<PeerCalls[Name]['answer'] | Refused>;
+```
+
+- Each call and each answer is signed with the host's key. An answer counts only for the request
+  that it signs. A refusal is a signed answer too.
+- A call is refused when it is older than 60 s or more than 5 s ahead. Its nonce is stored in the
+  transaction of the write that it asks for, and kept for 70 s.
+- Trust is read again in that transaction, and the caller must be the peer on the ticket. The source
+  serves a ticket's files to that peer alone, and only in `offered`.
+- A call goes to a literal tailnet address, checked at each dial, and follows no redirect. A call
+  has 10 minutes, a file read ends after 60 s without a byte. A body is 5 MiB at most, an answer 16
+  MiB.
+- A `drop` in `preparing` or `offered` aborts the ticket. In `moved` it is refused with `CONFLICT`,
+  and changes nothing.
+- A missing ticket is a signed `NO_TICKET`, and the target goes on waiting. A source that lost its
+  database would say the same, and then the target has the only copy.
+- The target fetches from the URL that it pinned for the source. When it has none, `check` is
+  refused with `PEER_UNREACHABLE`, and the message says to trust the source again with a URL.
+- A host that has no `check` answers 404, and the source refuses with `PEER_TOO_OLD`. An `open` with
+  no `ticket` comes from an older host, and its move ends by the older rules. The
+  [last step of the route](../route.md#18-clear-out) ends this.
+
+## Trust
+
+Trust is a pinned key. An address, a name in DNS or a place on the tailnet gives none.
+
+```ts
+export interface TrustedHost {
+  readonly name: string;
+  readonly issuer: string; // host:<id>
+  readonly key: Json; // the public half, an Ed25519 JWK
+  readonly url: string | null; // where it is called; a move either way needs it
+
+  // whether imps that come from it keep their grants
+  readonly isGrantsKept: boolean;
+}
+
+export interface HostSigner {
+  readonly publicKey: Json;
+  readonly thumbprint: string;
+  readonly sign: (message: Uint8Array) => Uint8Array;
+}
+
+// for the calls above; no other part gets them
+interface Trust {
+  // reads the row each time, and nobody keeps the answer across a wait
+  readonly findTrusted: (issuer: string, trx?: Trx) => Promise<TrustedHost | null>;
+
+  // aborts when trust in this issuer ends
+  readonly readTrustEnd: (issuer: string) => Stop;
+}
+```
+
+| Procedure           | Who may          | Does                                                                     |
+| ------------------- | ---------------- | ------------------------------------------------------------------------ |
+| `hosts.readKey`     | any reader       | gives this host's issuer, public key and thumbprint                      |
+| `hosts.checkTrust`  | any reader       | says `trusted`, `unknown` or `other-key` for an issuer and a thumbprint  |
+| `hosts.listTrusted` | reads the host   | lists the trusted hosts                                                  |
+| `hosts.trust`       | manages the host | pins a key; the same name, key and URL again changes only `isGrantsKept` |
+| `hosts.untrust`     | manages the host | ends the trust, and every read that is open to that host                 |
+
+- The key is in `identity/host-key.pem` of the data folder. The composition root reads it, or makes
+  it, before it opens the database. It writes the file whole or not at all, and closes the file's
+  mode on every start. A file with another type of key stops the start, with its path.
+- The key isn't in the database, and no call gives the private half. It signs calls between hosts
+  and nothing else.
+- A trusted name, key or URL never changes in place: the answer is `CONFLICT`. An operator removes
+  the host and trusts it again.
+- A key belongs to one issuer. This host's own key and issuer are refused.
+- A stored row that can't be read trusts nobody. It still blocks its name and issuer, so nobody
+  takes its place by accident.
+
+## Behaviour kept and changed
+
+| Behaviour                                                                 |                                            | Held by the test                                        |
+| ------------------------------------------------------------------------- | ------------------------------------------ | ------------------------------------------------------- |
+| A trusted key never changes in place, and an unreadable row blocks a name | kept                                       | the `#trust` tests                                      |
+| A ticket has a secret besides the signatures                              | dropped: they prove the host that it names | "it refuses an accept that another trusted host signed" |
+
+## Designer's calls
+
+- The trusted hosts aren't in `readHostInfo`: any reader may ask for host info, and only a reader of
+  the host may list them.
+
+## Open questions
+
+- The owner settles what a peer may finish once trust in it ends. The design ends all of it at once:
+  each read of a file gets `readTrustEnd`.
+
+## Builder decides
+
+How a request is laid out for signing, which stays as it is, and how the abort signals are kept.
+
+## Done when
+
+- [ ] "it refuses a peer whose trust ended after its call began" passes.
+- [ ] "it makes the key once, whole or not at all, and reads it back" passes.
+- [ ] "it answers the same call twice with the same answer" passes for `open`, `accept`, `done` and
+      `drop`.
+- [ ] "it refuses a call that is old, repeated or signed for another request" passes.
+- [ ] "it reads each older form of a call from a stored sample" passes.
+- [ ] "it ends the open reads of a host that is no longer trusted" passes, and no other host's.

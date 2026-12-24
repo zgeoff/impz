@@ -49,6 +49,13 @@ try {
 - Uses are lost when impd stops, with the connections that they stand for.
 - `countAs` is `exec`, `proxy`, `ssh`, `tunnel` or `null`.
 
+### When an imp was last used
+
+The core writes `lastActiveAtMs` when an imp starts, and when a counted use opens and ends. A
+`proxy` use writes `lastRequestAtMs` at the same moments. Idle sleep also writes `lastActiveAtMs`
+while an imp is in use, and a lease does when somebody acquires it. Neither time goes back. An imp
+is unused since the later of the two.
+
 ## Take a turn
 
 ```ts

@@ -26,7 +26,8 @@ flowchart TB
 const settings = loadSettings(env); // refused: every problem at once, each with its variable
 const host = await readHostIdentity(settings.core.dataDir); // before the database
 const database = await openDatabase(settings.core.dataDir, MIGRATIONS); // the core's and the parts'
-const core = createCore({ database, drivers, clock, settings: settings.core });
+const reservedLabels = readReservedLabels(settings); // such as the API's own
+const core = createCore({ database, drivers, clock, settings: settings.core, reservedLabels });
 
 await core.start(buildParts({ core, drivers, host, settings, nowMs: clock.now, log }));
 ```
@@ -204,8 +205,8 @@ the sleep of one imp: its guest runs on until the container goes, and it boots c
 - 40 s for one close is inherited: a token exchange may take 30 s, and its new token must be stored.
   The 50 s for all of them is chosen, and leaves the sleeps at least 25 s.
 - The 30 s for `recover` is chosen. When a test on a host with many claims needs longer, raise it.
-- A part that fails to open ends the start. impd without its SSH or its broker looks healthy and
-  isn't.
+- A part that fails to open ends the start. [SSH](../features/ssh.md#what-it-keeps) is the
+  exception: impd runs on without it and gives a warning, since every other way in still works.
 
 ## Accepted risks
 

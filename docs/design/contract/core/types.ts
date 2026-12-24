@@ -18,9 +18,16 @@ export interface Trx {
 // a wait that gets one ends when it is aborted
 export type Stop = AbortSignal;
 
-// a stream in both directions, such as a connection into a guest
+// bytes to read, such as a file; the sender waits for a reader that is slow
 export interface Bytes {
+  readonly output: AsyncIterable<Uint8Array>;
   readonly close: () => void;
+}
+
+// a stream in both directions, such as a connection into a guest
+export interface Connection extends Bytes {
+  // waits while the other side is slow to read
+  readonly write: (bytes: Uint8Array) => Promise<void>;
 }
 
 export interface Log {

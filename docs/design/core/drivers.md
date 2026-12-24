@@ -230,10 +230,11 @@ change, then delete it.
 
 ## Build steps
 
-1. Declare the interfaces in the core, and wrap what exists, changing nothing.
-2. Name stages for their work in both disk drivers, and answer `Swap`. Keep the old stage name
-   readable until the [last step of the route](../route.md#18-clear-out).
-3. Move the writes of an imp's state out of the VM layer, and its callbacks with them.
+1. Move the writes of an imp's state out of the VM layer, and its callbacks with them.
+2. Declare the interfaces in the core, and wrap what exists, changing nothing. Both belong to
+   [step 7 of the route](../route.md#7-one-writer-of-an-imps-state).
+3. Name stages for their work in both disk drivers, and answer `Swap`. Keep the old stage name
+   readable until the [last step](../route.md#18-clear-out).
 4. Merge the older page, and put the templates behind `VmDriver.templates`.
 
 ## Done when

@@ -1,34 +1,37 @@
 # Images from a Dockerfile
 
-How does a Dockerfile become an image, and what is left when a build is cut?
+This page settles how a Dockerfile becomes an image, and what is left when a build is cut.
 
 A caller sends a folder with a Dockerfile, follows the build line by line, and gets an image that an
 imp can start from. The build runs in a helper imp, so nothing from the Dockerfile runs on the host.
 The [images service](../services/images.md) makes the helper and publishes the image. This feature
-knows uploads, Dockerfiles and progress, and never makes an imp itself. This page is a sketch.
+knows uploads, Dockerfiles and progress, and never makes an imp itself.
 
 ## The call
 
 ```ts
 const upload = await client.images.uploadContext({ name: 'shop-web', body: tar, sizeBytes });
-// { id: '0199…', expiresAt } or refused: TOO_MANY_REQUESTS { retryAfterS: 60 }, INSUFFICIENT_STORAGE
+// { id: '0199…', expiresAt } or refused: TOO_MANY_REQUESTS { retryAfterS: 60 }, DISK_FULL
 
 for await (const event of client.images.buildStream({ upload: upload.id, logs: true })) {
-  // { kind: 'progress', phase: 'build', step: '3/7 RUN bun install', elapsedMs: 8100 }
-  // { kind: 'log', text: '…', droppedLines: 0 }
-  // { kind: 'image', image: { name: 'shop-web', digest: 'sha256:…' } }   always the last
+  // { type: 'progress', phase: 'build', step: '3/7 RUN bun install', elapsedMs: 8100 }
+  // { type: 'log', text: '…', droppedLines: 0 }
+  // { type: 'image', image: { name: 'shop-web', digest: 'sha256:…' } }   always the last
 }
 ```
 
-| Procedure            | Answers with                                                 | When the caller leaves                |
-| -------------------- | ------------------------------------------------------------ | ------------------------------------- |
-| build-context upload | an upload ID, over plain HTTP because the body is a file     | the upload ends, and its room is free |
-| `images.buildStream` | the events above; a failed build ends the stream in error    | the build ends                        |
-| `images.build`       | the image, silent until then, so it declares `{ hours: 24 }` | the build ends                        |
-| `images.builds`      | the builds and the waiting uploads of this host              | nothing                               |
+| Procedure            | Who may          | Answers with                                                  | When the caller leaves                |
+| -------------------- | ---------------- | ------------------------------------------------------------- | ------------------------------------- |
+| build-context upload | manages the host | 201 with the upload's ID; a `Route`, since the body is a file | the upload ends, and its room is free |
+| `images.buildStream` | manages the host | the events above                                              | the build ends                        |
+| `images.build`       | manages the host | the image, silent until then, so it declares `{ hours: 24 }`  | the build ends                        |
+| `images.builds`      | reads the host   | the builds and the waiting uploads of this host               | nothing                               |
 
-A build takes an upload, or a folder on impd's own host. All four are declared as
-[the public API](../core/public-api.md) says.
+- A build takes `{ upload }`, or `{ contextDir, name, dockerfile? }` for a folder on impd's own
+  host. The server checks the right on the host before impd reads that folder. `checkImage` then
+  asks for the right on the image's name.
+- A failed build ends the stream in an error with the refusal, as any call would answer. A stream
+  that ends with neither an image nor an error was cut.
 
 ## What it asks for
 
@@ -37,7 +40,14 @@ A build takes an upload, or a folder on impd's own host. All four are declared a
 export interface ImageBuildNeeds {
   readonly images: Pick<Images, 'withHelper' | 'newHold' | 'publishImage' | 'checkImage'>;
   readonly files: Pick<Files, 'createFiles' | 'withRoom'>;
+  readonly access: Pick<Access, 'findCaller' | 'checkHost' | 'checkImage'>;
   readonly tools: BuildTools;
+  readonly stopping: Stop;
+  readonly nowMs: () => number;
+  readonly log: Log;
+
+  // where uploads wait, and the most that one may hold: IMP_BUILD_CONTEXT_MAX_MIB
+  readonly settings: { readonly uploadFolder: string; readonly maxUploadBytes: number };
 }
 
 // What the build does with a Dockerfile and with Docker in the guest. The feature list passes it in.
@@ -54,6 +64,33 @@ export interface BuildTools {
   ) => Promise<void>;
 }
 
+// what the image is, for publishImage
+export type Built = Pick<NewImage, 'ref' | 'digest' | 'arch'>;
+
+export type BuildPhase = 'upload' | 'pack' | 'build' | 'pull' | 'unpack' | 'copy';
+
+export type BuildEvent =
+  | {
+      readonly type: 'progress';
+      readonly phase: BuildPhase;
+      readonly elapsedMs: number;
+      readonly step?: string;
+    }
+  // 8192 characters at most; only when the caller asks for logs
+  | { readonly type: 'log'; readonly text: string; readonly droppedLines: number }
+  | { readonly type: 'image'; readonly image: Image };
+
+export interface BuildRequest {
+  readonly name: string;
+
+  // a folder on this host: the upload, unpacked, or the caller's own
+  readonly context: string;
+  readonly dockerfile: string;
+
+  // access.checkImage(caller, 'manage')
+  readonly by: ImageCheck;
+}
+
 export interface BuildRun {
   readonly signal: Stop; // the client left, its credential ended, or impd stops
   readonly tell: (event: BuildEvent) => void;
@@ -62,17 +99,17 @@ export interface BuildRun {
 
 ```ts
 async function buildImage(needs: ImageBuildNeeds, request: BuildRequest, run: BuildRun) {
-  const plan = await needs.tools.readPlan(request.context, request.dockerfile);
-
-  if (isRefused(plan)) {
-    return plan;
-  }
-
   const image = { kind: 'image', name: request.name, by: request.by } as const;
   const refused = await needs.images.checkImage(image);
 
   if (refused !== null) {
     return refused;
+  }
+
+  const plan = await needs.tools.readPlan(request.context, request.dockerfile);
+
+  if (isRefused(plan)) {
+    return plan;
   }
 
   return needs.images.withHelper({ image: image.name, signal: run.signal }, async (helper) => {
@@ -111,8 +148,9 @@ async function buildImage(needs: ImageBuildNeeds, request: BuildRequest, run: Bu
 }
 ```
 
-It has no table, hook, part, loop or stored work. Uploads are files in a folder of its own, and
-`beforeImps` empties that folder. The slots and the list of builds are in memory.
+It declares its `procedures`, the upload's `Route` with `answersWithin: { hours: 24 }`, and
+`beforeImps`. It has no table, hook, part, loop or stored work. Uploads are files in a folder of its
+own, and `beforeImps` empties that folder. The slots and the list of builds are in memory.
 
 ## An upload that waits for its build
 
@@ -122,15 +160,16 @@ between.
 - An upload holds one of the four slots and its room from its first byte until its build has ended.
   A caller is therefore refused before it sends a gigabyte, and never after.
 - Its room is the `Content-Length`, or the limit for one upload when the header is missing. It is
-  one `files.withRoom` call that returns when the upload is let go.
+  one [`withRoom`](../contract/core/files.ts) call that returns when the upload is let go.
 - An upload that no build takes within 5 minutes is removed. The refusal for a full host gives
   `retryAfterS`, and `images.builds` lists each waiting upload with its `expiresAt`.
-- Only the caller that sent an upload can take it, and only once. Everyone else gets `NOT_FOUND`.
+- Only the caller that sent an upload can take it, with the same credential, and only once. Everyone
+  else gets `NOT_FOUND`.
 
 ## Constraints
 
-- The Dockerfile path stays inside the context. A folder on the host has its `.dockerignore`
-  applied; an upload is taken as it was sent.
+- The Dockerfile path stays inside the context, and the file has 1 MiB at most. A folder on the host
+  has its `.dockerignore` applied; an upload is taken as it was sent.
 - Every image that a Dockerfile names is looked up once and pinned by digest. One without a registry
   digest is refused, and so is one with an `ONBUILD` trigger.
 - A command in the helper runs as root and gets no credential of any imp. Its start has 30 s, and
@@ -140,7 +179,10 @@ between.
 - A progress event goes out every 15 s, so a quiet step doesn't look like a dead stream.
 - A client that reads slowly has 1 MiB of log kept for it. After that, lines are dropped and counted
   in `droppedLines`. A slow reader never slows the build.
-- The export keeps room in steps as it grows, through `growRoom`.
+- The export keeps room in steps as it grows, through `growRoom`. It ends when no byte comes for 120
+  s.
+- The name is checked before the helper, before the first pull, and in the commit. Only the last
+  check counts. The others save a build that couldn't be kept.
 
 ## What can arrive in the middle
 
@@ -149,7 +191,7 @@ between.
 | impd is killed or restarts    | the next start empties the folder  | the build is lost; the images service removes what is left | the image is there    |
 | the client leaves             | the upload stays for its 5 minutes | the command is killed, and the helper goes                 | the image stays       |
 | the caller's token is removed | the take is refused                | `signal` ends the build                                    | the image stays       |
-| the disk is full              | nothing                            | `INSUFFICIENT_STORAGE`, and nothing is kept                | nothing               |
+| the disk is full              | nothing                            | `DISK_FULL`, and nothing is kept                           | nothing               |
 | the helper's VM dies          | nothing                            | `BUILD_FAILED`, and nothing is kept                        | nothing               |
 | impd stops                    | the upload is let go               | `signal` ends the build                                    | the image is there    |
 
@@ -159,12 +201,18 @@ A build isn't stored work. A caller whose stream ended without an image looks fo
 `BUILD_FAILED` has the step, its exit code and the last 20 lines, so an agent can correct the
 Dockerfile without a second call.
 
-## Where it strains
+## Refusals
 
-- It depends on one service for almost everything. The helper and the rules for names stay there
-  because adding an image from a registry needs both.
-- A name is judged three times: before the helper, right before the first pull, and in the commit.
-  Only the last one counts. The first two save a build that couldn't be kept.
+| Code                | When                                                                                         |
+| ------------------- | -------------------------------------------------------------------------------------------- |
+| `TOO_MANY_REQUESTS` | all four slots are taken; with `retryAfterS`                                                 |
+| `DISK_FULL`         | no room for the upload or the image                                                          |
+| `PAYLOAD_TOO_LARGE` | the upload is over the limit                                                                 |
+| `BAD_REQUEST`       | the upload is empty, or longer than its `Content-Length`; or the plan refuses the Dockerfile |
+| `NOT_FOUND`         | the upload has run out, was taken, or belongs to another caller                              |
+| `BUILD_FAILED`      | a step of the Dockerfile failed, or the helper died                                          |
+| `BAD_GATEWAY`       | the Dockerfile frontend can't be pulled                                                      |
+| from `checkImage`   | the caller may not write the name, or the name can't be used                                 |
 
 ## Behaviour kept and changed
 
@@ -182,10 +230,6 @@ Dockerfile without a second call.
 - the split of `BuildTools` into files, and how a step is read from Docker's output
 - the words of each refusal
 
-## Designer's calls
-
-- The four slots and 5 minutes are today's numbers.
-
 ## Done when
 
 - [ ] "it builds an image from an upload, and an imp starts from it"
@@ -195,3 +239,8 @@ Dockerfile without a second call.
 - [ ] "it ends the build and removes the helper when the client leaves", at each phase
 - [ ] "it keeps nothing of a build that a kill cut": no upload, helper or files after the next start
 - [ ] "it drops log lines for a slow client, and counts them"
+- [ ] "it reads no folder of the host for a caller who may not manage the host"
+- [ ] "it ends a failed stream with BUILD_FAILED, the step and its last lines"
+- [ ] "it answers DISK_FULL for an upload and for an export, and keeps nothing"
+- [ ] "it lists until when an upload waits"
+- [ ] "it cleans up while an image is written"

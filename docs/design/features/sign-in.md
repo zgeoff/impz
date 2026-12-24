@@ -3,52 +3,67 @@
 How does a person or a machine without an imp token prove who it is? This feature owns three kinds
 of credential: a browser session for the dashboard, an OAuth grant that the owner approves with a
 passkey, and a service client from the operator's files. Each is one more way in for
-[access](../services/access.md), which decides what the caller may do.
-
-It asks nothing of an imp's life.
+[access](../services/access.md), which decides what the caller may do. It asks nothing of an imp's
+life.
 
 ## Plugging in
 
 ```ts
 // features/sign-in
-export interface SignInNeeds {
-  // from access
-  readonly addWayIn: (way: WayIn) => void;
-  readonly endCredential: (id: string) => void;
-  readonly checkHost: (caller: Caller, scope: 'manage') => (trx: Trx) => Promise<Refused | null>;
-  readonly tokens: {
-    readonly findBySecret: (secret: string) => Principal | null;
-    readonly findByID: (id: string) => Principal | null;
-    readonly readLive: (trx: Trx, id: string) => Promise<Principal | Refused>;
-  };
-
+export interface SignInNeeds extends Pick<Access, 'addWayIn' | 'endCredential' | 'tokens'> {
   readonly transact: Core['transact'];
   readonly openTables: OpenTables;
-  readonly library: SignInLibrary; // adapter
+  readonly library: SignInLibrary; // adapter, opened before any part is made
   readonly sessionKey: string; // derived from the root token
-  readonly serviceClients: ServiceClients | null; // the operator's two files, read once
-  readonly issuer: string; // this host
-  readonly now: () => number;
+  readonly serviceClients: ServiceClients; // the operator's file, read once
+  readonly issuer: HostIdentity['issuer'];
+  readonly nowMs: () => number;
+  readonly log: Log;
 }
 
 // The adapter over the OAuth server library. Nothing else imports the library.
 export interface SignInLibrary {
-  readonly admin: OAuthAdmin; // clients, grants and passkeys
+  readonly admin: OAuthAdmin; // the library's own calls on clients, grants and passkeys, as today
 
-  // null when no public address is set: then only the admin calls work
+  // null when IMP_MCP_PUBLIC_URL isn't set: then only the admin calls work
   readonly server: {
     readonly answer: (request: Request) => Promise<Response | null>; // its own pages and routes
-    readonly verify: (bearer: string) => Promise<Verified | null>; // a grant or a service token
+    readonly verify: (bearer: string) => Promise<Verified | null>; // null: not a live one
   } | null;
+
+  // registered once, while the feature is made; called when a grant ends
+  readonly onRevoked: (listener: (grantID: string) => void) => void;
+
+  // the grant's own row, read in this transaction; null once it is gone
+  readonly readGrant: (trx: Trx, grantID: string) => Promise<GrantRow | null>;
   readonly removeExpired: () => Promise<void>;
   readonly close: () => Promise<void>;
 }
+
+export interface GrantRow {
+  readonly approvedBy: string; // 'passkey', or 'token:<ID>' for an older grant
+}
+
+export type Verified =
+  | {
+      readonly kind: 'grant';
+      readonly grantID: string;
+      readonly scope: Scope | null;
+      readonly imps: readonly string[] | null; // patterns
+      readonly expiresAtMs: number;
+    }
+  | { readonly kind: 'service'; readonly client: string };
+
+// which imps each service client may reach, by the client's name in the token file
+export type ServiceClients = Readonly<
+  Record<string, { readonly scope: Scope; readonly imps: readonly string[] }>
+>;
 ```
 
 The adapter gets the library's own tables, and is the only code that can open the answer:
 
 ```ts
-// in the feature list
+// in build-parts, before any part is made
 const tables = core.openLibraryTables({
   feature: 'sign-in',
   tables: [
@@ -89,7 +104,7 @@ const dashboard: WayIn = {
 
     // each one: an imp's page can plant a cookie that the browser sends first
     for (const value of request.sessionCookies) {
-      const session = readSession(value, needs.sessionKey, needs.now());
+      const session = readSession(value, needs.sessionKey, needs.nowMs());
       const token = session === null ? null : needs.tokens.findByID(session.tokenID);
 
       if (session !== null && token !== null && !endedSessions.has(session.id)) {
@@ -184,35 +199,28 @@ pages as routes on that listener, and `server.answer` serves them.
 - An OAuth caller can give no secret to an imp, so its `grantable` list is empty.
 - A service client is a fixed token with an entry that says which imps it may reach. A token whose
   client has no entry gives no caller. To change or end one, edit the files and restart impd.
-- **Both files or neither.** A missing or unreadable one ends the start, with its path.
+- **Both files or neither,** `IMP_MCP_SERVICE_CLIENTS_FILE` and `IMP_MCP_SERVICE_TOKEN_FILE`. A
+  missing or unreadable one ends the start, with its path.
 - **An older grant was approved by an imp token.** It has at most the rights that the token has now,
   and copies the token's `grantable` list, so it can't fork or move an imp. Its `endedBy` names the
   token too, so it gives no access from the moment the token goes. `auth.grant.list` leaves it out,
   and the hourly loop removes its row.
 
-### The library can't join a transaction
+### A grant that ends while a call waits
 
-This is where the feature strains against the design. Access asks `readLive` in the transaction of a
-write, and the library reads through a query builder of its own, which waits for that transaction.
-One read would hang both.
-
-So `readLive` reads no table for an OAuth grant:
+Access asks `readLive` in the transaction of a write. For an OAuth grant it reads the library's row
+there:
 
 ```ts
-const ended = new Set<string>(); // IDs of ended grants, until impd stops
-
-// the library calls it before its revoke answers
-function onGrantRevoked(grantID: string) {
-  ended.add(grantID);
-  needs.endCredential(grantID);
-}
-
+// a grant's credentialID is the grant ID, and its endedBy names it too
 const readGrantLive: WayIn['readLive'] = async (trx, principal) => {
-  if (ended.has(principal.credentialID)) {
-    return buildRefused('UNAUTHORIZED', 'this sign-in was ended');
+  const grant = await needs.library.readGrant(trx, principal.credentialID);
+
+  if (grant === null) {
+    return buildRefused('UNAUTHORIZED', 'this sign-in was ended; sign in again');
   }
 
-  const approver = readApprover(principal); // the token's ID, for an older grant
+  const approver = readApprover(grant); // the token's ID, for an older grant
 
   if (approver === null) {
     return principal;
@@ -222,14 +230,19 @@ const readGrantLive: WayIn['readLive'] = async (trx, principal) => {
 
   return isRefused(token) ? token : limitTo(principal, token);
 };
+
+needs.library.onRevoked(needs.endCredential); // closes what the grant has open
 ```
 
-- A write that commits before the revoke answers may still stand. One that begins after the answer
-  is refused.
-- After a restart the set is empty and the row is gone, so `verify` refuses the grant.
-- The admin calls check the caller right before the library's own write. The write can't be in that
-  transaction, so a caller whose token goes between the two still gets that one change. Its next
-  call is refused.
+- The row decides, and the callback only closes streams. So a write is refused after a grant ended
+  in a way that the library doesn't tell of.
+- `readGrant` is the one read of the library that runs in impd's transaction. The adapter makes it
+  itself, because the library's own reads wait for the transaction to end, and would hang it.
+- A service client's rights come from the operator's file. Its `readLive` answers with the
+  principal.
+- An admin call checks `call.by` in a transaction of its own, right before the library's write. The
+  write can't be in that transaction, so a caller whose token goes between the two still gets that
+  one change. Its next call is refused.
 
 ## Procedures
 
@@ -237,19 +250,25 @@ All but the first two need `manage` on the host, and work with no public address
 
 | Procedure                                     | Answers                                                                                    |
 | --------------------------------------------- | ------------------------------------------------------------------------------------------ |
-| `auth.login`, `auth.logout`                   | a cookie, or `UNAUTHORIZED` for a token that is unknown                                    |
+| `auth.login`, `auth.logout`                   | a cookie, or `UNAUTHORIZED` for a token that is unknown. `FORBIDDEN` for another origin    |
 | `auth.client.list`, `add`, `update`, `remove` | a client. `CONFLICT` with the client IDs when a name matches two. `remove` ends its grants |
 | `auth.grant.list`, `remove`                   | who approved it, its scope and its last use                                                |
 | `auth.passkey.list`, `remove`, `reset`        | `NOT_FOUND` for an unknown passkey, which the library doesn't report                       |
 | `auth.passkey.enroll`                         | a token to use once, and the page's address, `null` with no public address                 |
 
+The first two have the access rule `none`, so the server hands them an
+[`OpenCall`](../contract/api/call.ts): the origin and the cookies of the request, and a way to set a
+cookie on the answer.
+
 ## Start, background work and stop
 
-- The library opens before the feature list is built, so a bad file or address ends the start before
-  any imp is touched.
-- One loop runs each hour. It calls `removeExpired`, removes ended sessions that have expired, and
-  ends each older grant whose token is gone. A failed pass is logged, and access doesn't depend on
-  it.
+- `build-parts` opens the library and reads the two service files before it makes any part, so a bad
+  file or address ends the start before any imp is touched.
+- `beforeImps` reads the ended sessions into memory. The ways in are added while the feature is
+  made.
+- One loop runs each hour, also with no public address. It calls `removeExpired`, removes ended
+  sessions that have expired, and ends each older grant whose token is gone. A failed pass is
+  logged, and access doesn't depend on it.
 - The feature's `open` starts nothing. It returns the call that closes the library. The API server
   stands last in the list, so its listeners close first, and the library closes before the database
   does.
@@ -267,13 +286,14 @@ All but the first two need `manage` on the host, and work with no public address
 
 ## Today's behaviour
 
-| Behaviour                                             | Here                              | Held by                                                                                       |
-| ----------------------------------------------------- | --------------------------------- | --------------------------------------------------------------------------------------------- |
-| a real session is found behind a planted cookie       | kept                              | `#authenticate finds the real session behind a bad one an imp planted first`                  |
-| a session from another port is refused                | kept                              | `#authenticate refuses a session from another port of the same host`                          |
-| a revoke stands though an open transaction rolls back | kept                              | `it keeps a revoke made while an impd transaction is open, after that transaction rolls back` |
-| an older grant ends with its token                    | kept; its row goes within an hour | `it ends a grant an imp token approved once the token is removed`                             |
-| the admin calls work with no public route             | kept                              | `it opens the admin calls alone when impd serves no public route`                             |
+| Behaviour                                                                | Here                              | Held by                                                                                       |
+| ------------------------------------------------------------------------ | --------------------------------- | --------------------------------------------------------------------------------------------- |
+| a real session is found behind a planted cookie                          | kept                              | `#authenticate finds the real session behind a bad one an imp planted first`                  |
+| a session from another port is refused                                   | kept                              | `#authenticate refuses a session from another port of the same host`                          |
+| a revoke stands though an open transaction rolls back                    | kept                              | `it keeps a revoke made while an impd transaction is open, after that transaction rolls back` |
+| an older grant ends with its token                                       | kept; its row goes within an hour | `it ends a grant an imp token approved once the token is removed`                             |
+| a write is refused when its grant's row is gone, though no callback came | kept                              | the builder writes `it refuses a waiting write whose grant's row goes with no callback`       |
+| the admin calls work with no public route                                | kept                              | `it opens the admin calls alone when impd serves no public route`                             |
 
 ## Builder decides
 
@@ -283,21 +303,12 @@ All but the first two need `manage` on the host, and work with no public address
 
 ## Designer's calls and assumptions
 
-- A logout ends one session. Turned down: one signal for all dashboards, which ends the work of
-  people who didn't log out.
-- **Assumed:** the library calls `onGrantRevoked` for each way that a grant ends, a removed client
-  included, before that call answers. Check it first. When it doesn't, the adapter ends the grants
-  itself after each such call.
-- An ended session is one row until its expiry. Turned down: storing every live session, which would
-  write a row for each sign-in and read one for each call.
-
-## Build steps
-
-1. Move the session, the OAuth server and the service clients into
-   [`features/sign-in`](../features/sign-in.md), changing nothing.
-2. Put the library behind its adapter, on `openLibraryTables`.
-3. Register the three ways in with access, and delete the read of `user` in impd's write check.
-4. Replace the shared logout signal with the session's ID.
+- A logout ends one session, and not the work of people who didn't log out.
+- **Assumed:** the library tells `onRevoked` of each way that it ends a grant, a removed client
+  included, before that call answers. Check it first. When it doesn't, the adapter calls the
+  listener itself after each such call.
+- An ended session is one row until its expiry. Storing every live session would cost a row for each
+  sign-in and a read for each call.
 
 ## Done when
 
@@ -305,7 +316,7 @@ All but the first two need `manage` on the host, and work with no public address
 - [ ] `it refuses a copy of the cookie after a logout, and after a restart`
 - [ ] `it stays ended when impd is killed after the logout's commit`
 - [ ] `it refuses a write whose grant ended while the call waited for the imp`
-- [ ] `it reads no table of the library inside a transaction`
+- [ ] `it refuses a waiting write whose grant's row goes with no callback`
 - [ ] `it gives an older grant no more than its token has now`
 - [ ] `it removes an older grant within an hour of its token`
 - [ ] `it ends the grants of a removed client before the call answers`

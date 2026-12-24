@@ -50,6 +50,10 @@ export interface SavedFiles {
   readonly createdAtMs: number;
   readonly digest: string | null;
 
+  // The row is here and the files are gone, as after an older database was put back. The core looks
+  // at each start and before each use.
+  readonly isMissing: boolean;
+
   // to show, and not to drop
   readonly holds: readonly SavedHold[];
 }
@@ -167,6 +171,8 @@ export interface Files {
 
   // Held files are never removed. A hold taken twice changes nothing.
   readonly holdFiles: (trx: Trx, id: FilesID, hold: Hold) => Promise<Refused | null>;
+
+  // with no label, every hold of that holder; with no ID, on all files
   readonly dropFiles: (trx: Trx, hold: Hold, id?: FilesID) => Promise<void>;
 
   // read-only paths under a folder that the caller picks, or anywhere when it doesn't care

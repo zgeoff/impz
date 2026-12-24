@@ -95,8 +95,10 @@ that its callers still have.
 
 ## Finding the caller
 
-- The order is bearer token, dashboard session, tailnet address. A bad bearer refuses the request,
-  whatever else it carries.
+- A request with `inProcess` set is a call that impd makes for a caller, so that caller is the
+  answer. Only the API server sets it.
+- For any other, the order is bearer token, dashboard session, tailnet address. A bad bearer refuses
+  the request, whatever else it carries.
 - The root token has no row, so its rights are always live. Its name and ID, `root`, are reserved.
 - A bound SSH key wins over the same key in the host's `authorized_keys` file, so binding narrows
   it. A key that the file lists can't be unbound, because it would then reach every imp.

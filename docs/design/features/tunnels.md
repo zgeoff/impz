@@ -5,63 +5,77 @@ What keeps an imp awake when a port is forwarded, and what happens to the forwar
 A tunnel carries one connection from the caller's machine to a port in the guest. A reverse forward
 listens in the guest, and hands each client there to the caller's machine. A connection counts as a
 use. A listener that waits for clients doesn't, so an idle imp still sleeps, and its listener ends.
-It is a sketch that tests the core.
 
 ## The three calls
 
 ```ts
 export interface TunnelNeeds {
-  readonly imps: Pick<Imps, 'openGuest'>;
+  readonly imps: Pick<Imps, 'openGuest' | 'readImp'>;
+  readonly access: Pick<Access, 'findCaller' | 'checkImp' | 'recordCall'>;
+  readonly log: Log;
 
-  // the guest agent's protocol, from the drivers; 10 s to open, then it throws
-  readonly dialPort: (dial: Guest['dial'], port: number) => Promise<Bytes>;
+  // the guest agent's protocol, from the drivers; 10 s to answer, then it throws
+  readonly dialPort: (dial: Guest['dial'], port: number) => Promise<Connection>;
   readonly listenInGuest: (dial: Guest['dial'], where: ListenTarget) => Promise<GuestListener>;
   readonly acceptFromGuest: (
     dial: Guest['dial'],
     listenerID: string,
-    client: string,
-  ) => Promise<Bytes>;
-}
-
-export type ListenTarget = { readonly port: number } | { readonly socket: string };
-
-export interface GuestListener extends Bytes {
-  readonly id: string;
-  readonly ended: Promise<void>; // with its VM, or when it is closed
+    client: number,
+  ) => Promise<Connection>;
 }
 
 // kept in memory, under the listener's ID
 interface Forward {
   readonly impID: ImpID;
   readonly vmID: string;
-  readonly holder: string; // the caller that listened, by kind, name and credential
+  readonly holder: string; // the caller that listened: its principal's ID and credential
   readonly listener: GuestListener;
 }
 ```
 
+[`GuestListener` and `ListenTarget`](../contract/services/guest-listener.ts) are shared with
+[SSH](./ssh.md).
+
 ```ts
-// to a port in the guest: wakes the imp, and keeps it awake until the connection ends
-const open = async (ask: Ask, port: number): Promise<Bytes | Refused> => {
-  const place = takePlace(ask.id); // counted before the wake, so 257 callers can't all wait for one
+// one of the imp's 256; a refusal is TUNNEL_LIMIT
+type TakePlace = (id: ImpID) => Place | Refused;
+
+interface Place {
+  readonly giveBack: () => void; // once, however often it is called
+}
+
+type OpenStream = (guest: Guest) => Promise<Connection | Refused>;
+
+const openCounted = async (ask: Ask, mode: 'wake' | 'wait', openStream: OpenStream) => {
+  const place = takePlace(ask.id); // before the wake, so 257 callers can't all wait for one
 
   if (isRefused(place)) {
     return place;
   }
 
-  const guest = await needs.imps
-    .openGuest(ask, { countAs: 'tunnel', mode: 'wake' })
-    .catch(place.giveBackAndThrow);
-
-  if (isRefused(guest)) {
-    place.giveBack();
-
-    return guest;
-  }
-
   try {
-    const stream = await needs.dialPort(guest.dial, port);
+    const guest = await needs.imps.openGuest(ask, { countAs: 'tunnel', mode });
+
+    if (isRefused(guest)) {
+      place.giveBack();
+
+      return guest;
+    }
+
+    const stream = await openStream(guest).catch((error: unknown) => {
+      guest.end();
+      throw error;
+    });
+
+    if (isRefused(stream)) {
+      guest.end();
+      place.giveBack();
+
+      return stream;
+    }
 
     return {
+      ...stream,
       close: () => {
         stream.close();
         guest.end();
@@ -69,41 +83,55 @@ const open = async (ask: Ask, port: number): Promise<Bytes | Refused> => {
       },
     };
   } catch (error) {
-    guest.end();
     place.giveBack();
     throw error;
   }
 };
+
+// to a port in the guest: wakes the imp, and keeps it awake until the connection ends
+const open = (ask: Ask, port: number): Promise<Connection | Refused> =>
+  openCounted(ask, 'wake', (guest) => needs.dialPort(guest.dial, port));
 ```
 
 ```ts
-// wakes the imp, and then holds nothing
+// wakes the imp, and then holds only its place
 const listen = async (
   ask: Ask,
   holder: string,
   where: ListenTarget,
 ): Promise<Forward | Refused> => {
-  const guest = await needs.imps.openGuest(ask, { countAs: null, mode: 'wake' });
+  const place = takePlace(ask.id);
 
-  if (isRefused(guest)) {
-    return guest;
+  if (isRefused(place)) {
+    return place;
   }
 
   try {
-    const listener = await needs.listenInGuest(guest.dial, where);
-    const forward = { impID: ask.id, vmID: guest.vmID, holder, listener };
+    const guest = await needs.imps.openGuest(ask, { countAs: null, mode: 'wake' });
 
-    forwards.set(listener.id, forward);
-    void listener.ended.finally(() => forwards.delete(listener.id));
+    if (isRefused(guest)) {
+      place.giveBack();
 
-    return forward;
-  } finally {
-    guest.end();
+      return guest;
+    }
+
+    try {
+      const listener = await needs.listenInGuest(guest.dial, where);
+      const forward = { impID: ask.id, vmID: guest.vmID, holder, listener };
+
+      // its end, for whatever reason, forgets it and gives the place back
+      keepForward(forward, place);
+
+      return forward;
+    } finally {
+      guest.end();
+    }
+  } catch (error) {
+    place.giveBack();
+    throw error;
   }
 };
 ```
-
-A listener takes a place too, which the code above leaves out.
 
 ## Hard case: a client arrives as the imp goes to sleep
 
@@ -115,8 +143,8 @@ const accept = async (
   ask: Ask,
   holder: string,
   listenerID: string,
-  client: string,
-): Promise<Bytes | Refused> => {
+  client: number,
+): Promise<Connection | Refused> => {
   const forward = forwards.get(listenerID);
 
   if (forward?.impID !== ask.id || forward.holder !== holder) {
@@ -124,31 +152,11 @@ const accept = async (
   }
 
   // "wait" never wakes, and lets a checkpoint that is under way end first
-  const guest = await needs.imps.openGuest(ask, { countAs: 'tunnel', mode: 'wait' });
-
-  if (isRefused(guest)) {
-    return guest;
-  }
-
-  if (guest.vmID !== forward.vmID) {
-    guest.end();
-
-    return buildRefused('NOT_FOUND', 'the imp booted or woke again, so its listener ended');
-  }
-
-  try {
-    const stream = await needs.acceptFromGuest(guest.dial, listenerID, client);
-
-    return {
-      close: () => {
-        stream.close();
-        guest.end();
-      },
-    };
-  } catch (error) {
-    guest.end();
-    throw error;
-  }
+  return openCounted(ask, 'wait', (guest) =>
+    guest.vmID === forward.vmID
+      ? needs.acceptFromGuest(guest.dial, listenerID, client)
+      : Promise.resolve(buildRefused('NOT_FOUND', 'the imp slept or booted again; listen again')),
+  );
 };
 ```
 
@@ -158,19 +166,24 @@ listener that woke its imp would keep every imp with a reverse forward awake.
 
 ## What it keeps
 
-Nothing is stored. It has no table, hook, loop or stored work. In memory it has the open sockets,
-the places taken for each imp ID, and the forwards. The closing that its `open` returns ends every
-socket with code 1012, "restarting", [before any imp sleeps](../core/start-and-stop.md#stop).
+It declares one route and `open`. It has no procedure, table, hook, loop or stored work. In memory
+it has the open sockets, the places taken for each imp ID, and the forwards. The closing that its
+`open` returns ends every socket with code 1012, "restarting",
+[before any imp sleeps](../core/start-and-stop.md#stop).
 
 ## The way in
 
-`/tunnel` is a [route](../core/public-api.md#what-a-part-gives-the-server), a WebSocket for one
-connection. Its first message says `open`, `listen` or `accept`. It needs `exec` on the imp and a
-bearer token: a browser can't open one, and no ticket does.
+`/tunnel` is a [`SocketRoute`](../core/public-api.md#what-a-part-gives-the-server) for one
+connection, on the `api` listener and with hours to answer. Its messages stay as they are in the API
+contract, and the first one says `open`, `listen` or `accept`. The route finds the caller with
+`findCaller`, turns the name into an ID, and passes `checkImp(caller, { scope: 'exec' })` as the
+check of each call. No ticket opens one. A refusal is an `error` message, and then the socket closes
+with 1000.
 
 | Close code | Means                                                | What the caller does            |
 | ---------- | ---------------------------------------------------- | ------------------------------- |
 | 1000       | the connection ended on one side                     | nothing                         |
+| 1002       | a bad message, or a frame past the window            | nothing; it is a client's fault |
 | 1008       | the credential was removed                           | sign in again                   |
 | 1012       | impd is restarting                                   | open again                      |
 | 4000       | the guest is gone: it slept, stopped or booted again | wait for the imp, or open again |
@@ -190,7 +203,8 @@ limit is `TUNNEL_LIMIT`, with the limit and what counts against it.
   close.
 - Each side may send 1 MiB before the other has read it. A client that sends a frame past that is
   cut off.
-- Each `open` and `listen` writes an audit row. An accept writes none, since its listen has one.
+- Each `open` and `listen` writes an audit row, `tunnel:<port>` or `reverse:<where>`, a refused one
+  too. An accept writes none, since its listen has one.
 - A listener that opens after its client left is closed at once.
 
 ## What can arrive in the middle
@@ -217,11 +231,6 @@ limit is `TUNNEL_LIMIT`, with the limit and what counts against it.
 | a listener lets its imp sleep                  | kept, and now a rule        | the builder writes "it lets an imp with an idle listener sleep"                         |
 | an accept meets another VM than the listener's | refused by comparing `vmID` | the builder writes "it refuses an accept after the imp woke again"                      |
 
-## Where it strains
-
-Nowhere: this feature uses one call of the core. It shows that `countAs: null` with `mode: 'wake'`
-is a real case, and not only the polling of guests.
-
 ## Builder decides
 
 - how frames and windows are kept, and which part of that is shared with
@@ -242,3 +251,6 @@ is a real case, and not only the polling of guests.
 - [ ] "it accepts a client once a checkpoint has ended"
 - [ ] "it closes a lost listener with 4000 and one that its caller closed with 1000"
 - [ ] "it reaches only the guest's loopback"
+- [ ] "it counts an accepted connection against the 256 of its imp"
+- [ ] "it closes the sockets of a credential that goes, with 1008"
+- [ ] "it writes an audit row for each open and listen, a refused one too, and none for an accept"

@@ -20,7 +20,7 @@ interface CheckpointCall {
 const createCheckpoint = (call: CheckpointCall, label: string | null) =>
   needs.operations.begin(call.startedBy, () =>
     needs.imps.withImp(call, async (held) => {
-      const refusal = pickRefusal(await list(call.id), held.imp.diskBytes, label);
+      const refusal = pickRefusal(await listCheckpoints(call.id), held.imp.diskBytes, label);
 
       if (refusal !== null) {
         return refusal; // the guest is still untouched
@@ -32,12 +32,12 @@ const createCheckpoint = (call: CheckpointCall, label: string | null) =>
         disk: 'synced', // wakes a sleeping imp, and leaves it awake
       });
 
-      return isRefused(saved) ? saved : record(call.id, saved.files);
+      return isRefused(saved) ? saved : recordAdded(call.id, saved.files);
     }),
   );
 
 // The row says that the event was written. The checkpoint exists without it.
-const record = (id: ImpID, files: SavedFiles) =>
+const recordAdded = (id: ImpID, files: SavedFiles) =>
   needs.transact(async (trx) => {
     const imp = await needs.imps.writeImp(trx, { id, by: 'impd' }, {});
 
@@ -45,15 +45,20 @@ const record = (id: ImpID, files: SavedFiles) =>
       return imp;
     }
 
-    await tables.putFor(trx, imp, 'checkpoints', { filesID: files.id });
-    await needs.events.append(trx, {
-      kind: 'CheckpointAdded',
-      impID: id,
-      body: { checkpointID: files.id },
-    });
+    const checkpoint = toCheckpoint(id, files);
+    await markAdded(trx, imp, checkpoint);
 
-    return toCheckpoint(files);
+    return checkpoint;
   });
+
+const markAdded = async (trx: Trx, imp: WritableImp, checkpoint: Checkpoint) => {
+  await tables.putFor(trx, imp, 'checkpoints', { filesID: checkpoint.id });
+  await needs.events.append(trx, {
+    kind: 'CheckpointAdded',
+    impID: imp.id,
+    body: { checkpoint: { ...checkpoint } },
+  });
+};
 ```
 
 ```ts
@@ -63,25 +68,25 @@ export interface Checkpoint {
   readonly label: string | null;
   readonly diskBytes: number;
   readonly createdAtMs: number;
-  readonly digest: string | null; // null until the files are sealed
 }
 
 interface CheckpointTables {
-  readonly own: { readonly checkpoint_pins: Pin };
-  readonly perImp: { readonly checkpoints: { readonly impID: ImpID; readonly filesID: FilesID } };
+  readonly own: { readonly checkpoint_pins: Pin }; // 'outlives'
+  readonly perImp: {
+    // 'part'; primary key: filesID and impID
+    readonly checkpoints: { readonly impID: ImpID; readonly filesID: FilesID };
+  };
 }
 
-// outlives the imp, so it keeps what a list has to show after the imp has gone
+// primary key: caller and filesID; it stays when the imp goes
 interface Pin {
-  readonly key: string; // of its hold: one for each caller
+  readonly caller: string; // the kind and the name of whoever pinned it
   readonly filesID: FilesID;
-  readonly impID: ImpID;
-  readonly impName: string;
-  readonly pinnedBy: string;
+  readonly impID: ImpID; // to show whose disk it was
 }
 
 export interface CheckpointNeeds {
-  readonly imps: Pick<Imps, 'readImp' | 'withImp' | 'writeImp'>;
+  readonly imps: Pick<Imps, 'withImp' | 'writeImp' | 'listImps' | 'readImp'>;
   readonly files: Pick<Files, 'listFiles' | 'holdFiles' | 'dropFiles'>;
   readonly transact: Core['transact'];
   readonly openTables: OpenTables;
@@ -92,8 +97,9 @@ export interface CheckpointNeeds {
 }
 ```
 
-`list` is `listFiles({ holder: holds.buildHolder(id) })`. So a checkpoint that was deleted, but that
-a pin or a fork still keeps, is no longer in it.
+`listCheckpoints` reads `listFiles({ holder: holds.buildHolder(id) })`, newest first, and takes the
+label from this feature's own entry in `SavedFiles.holds`. So a checkpoint that was removed, but
+that a pin or a fork still keeps, is no longer in it.
 
 ## Going back
 
@@ -104,65 +110,73 @@ const restoreCheckpoint = (call: CheckpointCall, ref: string) =>
       const checkpoint = await findCheckpoint(call.id, ref); // an ID or a label
 
       return checkpoint === null
-        ? buildRefused('NOT_FOUND', `no checkpoint ${ref} of this imp`)
+        ? buildRefused('NOT_FOUND', `no checkpoint ${ref} of this imp: list its checkpoints`)
         : held.restore(checkpoint.id);
     }),
   );
 ```
 
 The core does the rest, and
-[survives a kill at any point](../core/life.md#a-restore-killed-anywhere). The imp keeps its ID,
-settings, grants, [leases](./leases.md) and every checkpoint, newer ones too. An imp that ran or
-slept boots, and a stopped one stays stopped.
+[survives a kill at any point](../core/life.md#a-restore-killed-anywhere). It also says when the
+guest [needs a new identity](../core/files-and-checkpoints.md#whose-identity-a-disk-holds). The imp
+keeps its ID, settings, grants, [leases](./leases.md) and every checkpoint, newer ones too. An imp
+that ran or slept boots, and a stopped one stays stopped. When the boot is refused for memory, the
+restore has happened and the imp is `stopped`. When the boot fails, the imp is in `error`.
 
-## Deleting and pinning
+## Removing and pinning
 
 ```ts
-const removeCheckpoint = (call: { id: ImpID; by: Check }, checkpoint: Checkpoint) =>
-  needs.transact(async (trx) => {
-    const imp = await needs.imps.writeImp(trx, call, {}); // the caller's check, and no claim
-
-    if (isRefused(imp)) {
-      return imp;
-    }
-
-    await needs.files.dropFiles(trx, { holder: holds.buildHolder(call.id) }, checkpoint.id);
-    await tables.removeFor(trx, imp, 'checkpoints', { filesID: checkpoint.id });
-    await needs.events.append(trx, {
-      kind: 'CheckpointRemoved',
-      impID: call.id,
-      body: { checkpointID: checkpoint.id },
-    });
-
-    return null;
-  });
-
-// when an imp goes, its checkpoints go in the same commit, and the pins stay
+// When an imp goes, its checkpoints go in the commit that deletes its row, and the pins stay. The
+// followers hear of the imp, and of no checkpoint.
 const beforeStop = async (imp: Imp, stop: StopNotice): Promise<Rows | null> =>
   stop.to === 'gone'
     ? (trx) => needs.files.dropFiles(trx, { holder: holds.buildHolder(imp.id) })
     : null;
 ```
 
-A pin is a second hold on the same files, with the key `pin:<caller>`, and a row in
-`checkpoint_pins`. The two commit together, after the same `writeImp` that checks the caller. A pin
-matters only once the checkpoint is deleted or its imp is gone, because impd never removes the
-checkpoint of a living imp by itself.
+- **A removal** is one transaction. `writeImp` checks the caller and refuses for a claim, and then
+  the hold, the row and a `CheckpointRemoved` event with the checkpoint go or come together. It
+  waits for no turn.
+- **A pin** is a second hold on the same files, with the key `pin:<caller>`, and a row in
+  `checkpoint_pins`. The two commit together, after the same `writeImp` that checks the caller. When
+  the files are on their way out, `holdFiles` refuses, and the answer is `NOT_FOUND`.
+- Pinning twice changes nothing. Unpinning what isn't pinned changes nothing.
+- A pinned checkpoint outlives its imp. One without a pin goes with its imp. impd never removes the
+  checkpoint of a living imp by itself, so a pin matters only once the checkpoint was removed or its
+  imp is gone.
+- **Kept** means pinned, with no hold for its imp any more. `listKept` finds these in
+  `checkpoint_pins`.
 
 ## Procedures
 
-| Procedure                           | Answers                              | Refuses with                                                   |
-| ----------------------------------- | ------------------------------------ | -------------------------------------------------------------- |
-| `checkpoints.create`                | an operation                         | `CHECKPOINT_BUDGET`, `LABEL_TAKEN`, `DISK_FULL`, `FREEZE_LOST` |
-| `checkpoints.restore`               | an operation                         | `NOT_FOUND`, `VM_ALIVE`, `DISK_FULL`                           |
-| `checkpoints.remove`                | done, with no operation              | `NOT_FOUND`                                                    |
-| `checkpoints.list`, `listDetails`   | the list; details add pin and digest |                                                                |
-| `checkpoints.pin`, `unpin`          | done                                 | `NOT_FOUND`                                                    |
-| `checkpoints.listKept`, `unpinKept` | pins whose checkpoint or imp is gone | `NOT_FOUND`                                                    |
+The input names the imp by `name`, and the checkpoint by its ID or its label.
 
-Each refusal says how to get past it. `CHECKPOINT_BUDGET` carries the count, the bytes, both limits
-and the oldest checkpoint. `LABEL_TAKEN` carries the ID that has the label, so a caller that lost
-its answer and asks again finds the checkpoint it made.
+| Procedure                  | Access               | Answers                                  | Refuses with                                                                                                     |
+| -------------------------- | -------------------- | ---------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `checkpoints.create`       | `manage` on the imp  | `Changed<Checkpoint>`                    | `BAD_REQUEST`, `CHECKPOINT_BUDGET_EXCEEDED`, `CONFLICT`, `DISK_FULL`, `FREEZE_LOST`, `VM_ALIVE`, those of a wake |
+| `checkpoints.restore`      | `manage` on the imp  | `Changed` of the whole imp               | `VM_ALIVE`, `DISK_FULL`, `FILES_MISSING`                                                                         |
+| `checkpoints.remove`       | `manage` on the imp  | `Changed`, done, with no operation       | none                                                                                                             |
+| `checkpoints.list`         | `read` on the imp    | each `Checkpoint`                        | none                                                                                                             |
+| `checkpoints.listDetails`  | `read` on the imp    | the same, with `pinned` and `digest`     | none                                                                                                             |
+| `checkpoints.pin`, `unpin` | `manage` on the imp  | `{}`                                     | none                                                                                                             |
+| `checkpoints.listKept`     | `read` on the host   | details, with `originImpID` and no label | none                                                                                                             |
+| `checkpoints.unpinKept`    | `manage` on the host | `{}`                                     | none                                                                                                             |
+
+- Each that names a checkpoint also refuses with `NOT_FOUND`. `digest` is null until the files are
+  sealed.
+- "Those of a wake" are the codes of [host memory](../core/host-memory.md), and what a `beforeStart`
+  refuses with.
+- `CHECKPOINT_BUDGET_EXCEEDED` says which limit is full, how much is used, the setting that changes
+  it, and the oldest checkpoint to remove. Its data is `{ budget: 'count' | 'bytes', used, limit }`.
+- `CONFLICT` is for a label that is taken, and carries the ID that has it. A caller that lost its
+  answer and asks again so finds the checkpoint it made.
+- `create` and `restore` go on when the caller leaves. `create` may not be repeated without a label.
+- Each call on the imp but the two lists is refused while the imp is claimed.
+
+Its other shares: `listWarnings` gives `FILES_MISSING` while a checkpoint or a pin has files with
+`isMissing`, such as after a copy of the database was put back. The message has the count, and says
+to remove each one that `system.info` names. A restore of one is refused with `FILES_MISSING`,
+before the guest is touched. The feature has no field on an imp and no gauge.
 
 ## How checkpoints travel
 
@@ -191,7 +205,11 @@ const part = definePart<Travelling>({
         return missing;
       }
 
-      await markAdded(trx, imp, files); // the row and the event, as record() writes them
+      const [saved] = await needs.files.listFiles({ id: files }, trx);
+
+      if (saved !== undefined) {
+        await markAdded(trx, imp, toCheckpoint(imp.id, saved));
+      }
     }
 
     return from.path === 'move' && value.pins > 0
@@ -202,19 +220,33 @@ const part = definePart<Travelling>({
 });
 ```
 
-- The files are on the host before the imp is made, under the same IDs. `write` holds them in the
-  commit that inserts the imp.
-- It passes over the budget: an imp must not lose a checkpoint because it moved.
-- [Forks](./forks.md) ask for one thing more, `findCheckpoint(id, ref)`, through the feature list.
+- The files are on the host before the imp is made, under the same IDs. Whoever sends them passes on
+  their `origin` and `wasPending`, so this part doesn't.
+- The part passes over the budget: an imp must not lose a checkpoint because it moved.
+- [Forks](./forks.md) gets `findCheckpoint(id, ref)` through the feature list. Nothing else of this
+  feature is exported.
+
+## Start-up
+
+`afterImps` reads all saved files once, and looks at the holds that carry this feature's name:
+
+1. For a checkpoint of a living imp with no row, it writes the row and the event.
+2. It drops the holds of an imp that no longer exists.
+3. It drops a pin's hold that has no row, and removes a pin's row whose files no longer exist.
+
+Then, and every 10 minutes in the loop `checkpoint-files`, it counts the checkpoints whose files are
+missing, for the warning.
 
 ## Constraints
 
-- The budget is 64 checkpoints and 1 TiB for each imp, unless the operator sets it. Bytes count each
-  checkpoint's full disk size. Nothing is removed to make room: the call is refused.
-- The budget is read inside the turn, so two calls at once can't both pass it.
-- A label is unique for its imp. One that starts with `cp-`, or has the form of an ID, is refused.
+- The budget is 64 checkpoints and 1 TiB for each imp. `IMP_CHECKPOINT_MAX_COUNT` and
+  `IMP_CHECKPOINT_MAX_BYTES` set it. Bytes count each checkpoint's full disk size. Nothing is
+  removed to make room: the call is refused.
+- The budget and the label are read inside the turn, so two calls at once can't both pass.
+- A label is unique for its imp. One that starts with `cp-`, or has the form of a files ID, is
+  refused with `BAD_REQUEST`.
 - A checkpoint holds the disk alone: no memory, settings or grants.
-- A caller drops only its own pin. One that manages the host drops any.
+- A caller drops only its own pin. One that manages the host drops every pin of the checkpoint.
 - A moved or restored imp has its checkpoints, and no pins.
 
 ## When something arrives in the middle
@@ -227,45 +259,22 @@ const part = definePart<Travelling>({
 | a cancel                       | undone while it copies                                           | undone before the swap, `TOO_LATE` after it |
 | the imp is claimed or parked   | refused with the claim's words, or `PARKED`                      | the same                                    |
 | the imp is removed             | the removal waits for the turn, and then drops the checkpoint    | the removal waits                           |
-
-`afterImps` reads the files that this feature holds. It writes the missing row and event of each
-checkpoint. It drops the hold of an imp that no longer exists, and of a pin with no row.
-
-## Where it strains
-
-- **The row can't commit with the capture,** because `held.capture` takes no rows. So the hold is
-  the truth, and the row is only the mark that the event was written. A repair at start closes the
-  gap.
-- **A disk that resets at each stop** fits in a feature of its own, for the root disk. Its
-  `beforeStop` gives a row that commits with the stop, `beforeStart` refuses while that row is
-  there, and `held.restore` puts the clean files in place. A start in that moment is refused, where
-  a user would want it to wait. A second drive needs the core and the drivers to change.
+| a program is started in it     | waits for the turn                                               | the same                                    |
 
 ## What stays and what changes
 
 | Behaviour                                              |                                                  | Held by the test             |
 | ------------------------------------------------------ | ------------------------------------------------ | ---------------------------- |
 | Labels, the budget, the pins and each caller's own pin | kept                                             | `checkpoint-service.test.ts` |
-| The label `sleep` is reserved                          | dropped: sleeping memory has a holder of its own | new                          |
 | Leases stay after a restore                            | kept                                             | new                          |
+| Taking and restoring one answer when done              | changed: with an operation                       | new                          |
+| The label `sleep` is reserved                          | dropped: sleeping memory has a holder of its own | new                          |
 | A checkpoint gets a new ID when its imp moves          | changed: it keeps the ID of its files            | new                          |
-
-## Builder decides
-
-- the wording of refusals, and how a pin's key is made from a caller
-- whether `listDetails` stays apart from `list`
-
-## Designer's calls and assumptions
-
-- A start writes the event of a checkpoint that a kill left without one. Turned down: a capture
-  under a passing hold that a second commit renames, which would let the operation succeed before
-  the checkpoint exists.
 
 ## Open questions
 
 - The owner settles when checkpoints that rotate come, with a budget of their own from which the
-  oldest goes first. The `checkpoints` row gets a column for the kind, and `pickRefusal` becomes the
-  place that picks what to remove. Until then every checkpoint is kept until somebody removes it.
+  oldest goes first. Until then every checkpoint is kept until somebody removes it.
 
 ## Done when
 
@@ -274,6 +283,9 @@ checkpoint. It drops the hold of an imp that no longer exists, and of a pin with
 - [ ] "it refuses the 65th checkpoint before it freezes the guest, and names the oldest"
 - [ ] "it answers a repeated label with the ID that has it"
 - [ ] "it keeps a pinned checkpoint after its imp is removed, and drops the others in that commit"
+- [ ] "it drops the checkpoints of a stopped imp that is removed"
 - [ ] "it restores by label, and keeps newer checkpoints"
+- [ ] "it leaves the imp stopped when the boot after a restore is refused for memory"
+- [ ] "it warns of a checkpoint whose files are gone, and refuses to restore it"
 - [ ] "it brings more checkpoints than the budget allows along in a move"
 - [ ] "it drops only the caller's own pin"

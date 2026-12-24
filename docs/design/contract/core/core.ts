@@ -18,6 +18,11 @@ export interface Parked {
   readonly why: string;
 }
 
+export interface OperationStepState {
+  readonly name: string;
+  readonly state: 'queued' | 'running' | 'succeeded' | 'failed';
+}
+
 export interface StoredOperation {
   readonly id: string;
   readonly kind: string;
@@ -30,6 +35,9 @@ export interface StoredOperation {
   readonly revision: number;
   readonly startedAtMs: number;
   readonly endedAtMs: number | null;
+
+  // in the order in which they run
+  readonly steps: readonly OperationStepState[];
 
   // what the last step gave; null until the work has succeeded
   readonly result: Json;
@@ -92,6 +100,37 @@ export interface Operations {
   readonly cancel: (id: string, by: HostCheck) => Promise<Refused | null>;
 }
 
+// what the core itself logs, each for a fact that a client hears of
+export type CoreEventKind =
+  | 'created'
+  | 'removed'
+  | 'booted'
+  | 'woke'
+  | 'slept'
+  | 'stopped'
+  | 'failed'
+  | 'repaired'
+  | 'adopted'
+  | 'restored'
+  | 'resized'
+  | 'updated'
+  | 'GovernorDecision';
+
+// The body of a change in an imp's life. A reader ignores a key that isn't here.
+export interface ImpChangeBody {
+  readonly durationMs?: number;
+
+  // the ms of each step, in the order in which they ran
+  readonly steps?: Readonly<Record<string, number>>;
+  readonly trigger?: string;
+  readonly coldBootReason?: string;
+}
+
+// the body of a decision about host memory
+export interface MemoryDecisionBody {
+  readonly decision: 'admitted' | 'refused' | 'slept';
+}
+
 // a place in the one log; another log, or one cut past it, has no such place
 export type EventPosition = string & { readonly eventPosition: true };
 
@@ -104,6 +143,8 @@ export interface NewEvent {
 export interface StoredEvent {
   readonly position: EventPosition;
   readonly atMs: number;
+
+  // one of the core's own kinds, or the word of the feature that wrote it
   readonly kind: string;
 
   // the imp as the event left it, for whoever decides who may see the event; null when it is gone
@@ -136,6 +177,12 @@ export interface Events {
 
 export interface Holds {
   readonly buildHolder: (key: string) => Holder;
+}
+
+// what the composition root gives the core from the settings of other parts
+export interface CoreNames {
+  // host labels that no imp and no service gets, such as the API's own: NAME_RESERVED
+  readonly reservedLabels: readonly string[];
 }
 
 export interface StopOptions {

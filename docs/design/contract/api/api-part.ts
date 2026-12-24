@@ -6,16 +6,35 @@ import type { Caller, RequestFacts } from '../services/access';
 import type { CheckFit } from './fit';
 import type { AnswerLimit } from './procedure-rules';
 
-// plain HTTP, for what no procedure can be: a WebSocket, a redirect, somebody else's protocol
-export interface Route {
+interface AnyRoute {
   // '/mcp', or '/auth/*' for all below it
   readonly path: string;
 
   // which of the server's two listeners answers it
   readonly on: readonly RequestFacts['listener'][];
   readonly answersWithin: AnswerLimit;
+}
+
+// plain HTTP, for what no procedure can be: a redirect, a file, somebody else's protocol
+export interface HttpRoute extends AnyRoute {
   readonly handle: (request: Request, from: RequestFacts) => Promise<Response>;
 }
+
+// One WebSocket. The server gives a real one, or one end of a pair for a call inside impd.
+export interface RouteSocket {
+  // in order; ends when the other side has closed
+  readonly messages: AsyncIterable<string | Uint8Array>;
+
+  // waits while the other side has more than 1 MiB unread
+  readonly send: (message: string | Uint8Array) => Promise<void>;
+  readonly close: (code: number, reason: string) => void;
+}
+
+export interface SocketRoute extends AnyRoute {
+  readonly accept: (socket: RouteSocket, request: Request, from: RequestFacts) => Promise<void>;
+}
+
+export type Route = HttpRoute | SocketRoute;
 
 // writes a refusal of its own again for one caller, such as with the names that this one may see
 export type ShowRefusal = (refused: Refused, caller: Caller) => Promise<Refused>;

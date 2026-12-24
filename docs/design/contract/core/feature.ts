@@ -3,7 +3,7 @@ import type { Guest, StopHow } from './held';
 import type { Imp } from './imp';
 import type { StoredPart } from './part';
 import type { Refused } from './refused';
-import type { SlotLease, Stop } from './types';
+import type { Json, SlotLease, Stop } from './types';
 
 export interface StopNotice {
   // gone: the imp is being removed. A refusal is ignored, and the rows commit with the delete of the
@@ -48,9 +48,30 @@ export interface Loop {
   readonly run: () => Promise<void>;
 }
 
-// stored work of a feature, as libs/durable defines it
+export interface WorkContext {
+  readonly params: Json;
+  readonly operationID: string;
+
+  // a cancel, or impd stops
+  readonly signal: Stop;
+}
+
+export interface WorkStep {
+  // what a start does with a step that a kill cut; "unknown" asks "resolve"
+  readonly onRestart: 'rerun' | 'fail' | 'unknown';
+
+  // a refusal ends the work as failed; the last step's result is the result of the work
+  readonly run: (context: WorkContext) => Promise<{ readonly result: Json } | Refused>;
+  readonly resolve?: (context: WorkContext) => Promise<'rerun' | 'fail'>;
+  readonly undo?: (context: WorkContext) => Promise<void>;
+}
+
+// stored work of a feature, made with "defineOperation" of libs/durable
 export interface OperationDefinition {
   readonly kind: string;
+
+  // by name, in order
+  readonly steps: Readonly<Record<string, WorkStep>>;
 }
 
 export interface Feature {

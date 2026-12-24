@@ -5,8 +5,81 @@ places?
 
 A service is a program that the guest agent starts and keeps up. Its definition lives in the guest.
 Its address, such as `api--web`, lives in the imp's row, so a request finds it while the imp sleeps
-and a guest can't take a name by itself. This feature keeps the two in step. It is a sketch that
-tests the core.
+and a guest can't take a name by itself. This feature keeps the two in step.
+
+```ts
+export interface GuestServiceNeeds {
+  readonly imps: Pick<Imps, 'openGuest' | 'readImp' | 'writeImp' | 'followImps'>;
+  readonly access: Pick<Access, 'checkImp' | 'decideImp'>;
+  readonly transact: Core['transact'];
+  readonly openTables: OpenTables;
+  readonly log: Log;
+
+  // ends each follow of a log when impd stops
+  readonly stopping: Stop;
+  readonly settings: ServiceSettings;
+  readonly guest: ServiceCalls;
+}
+
+// The guest agent's protocol, from the drivers. Each has 10 s to answer, and then throws.
+// NOT_FOUND: no such service. CONFLICT: there is one, and "replaces" is false.
+export interface ServiceCalls {
+  readonly list: (dial: Guest['dial']) => Promise<GuestServices>;
+  readonly add: (
+    dial: Guest['dial'],
+    service: NewService,
+    replaces: boolean,
+  ) => Promise<Refused | null>;
+  readonly remove: (dial: Guest['dial'], name: string) => Promise<Refused | null>;
+  readonly restart: (dial: Guest['dial'], name: string) => Promise<Refused | null>;
+  readonly logs: (dial: Guest['dial'], ask: LogAsk) => Promise<ServiceLogs | Refused>;
+}
+
+export interface GuestServices {
+  readonly services: readonly Service[];
+
+  // the user that a service without one runs as
+  readonly imageUser: string;
+}
+
+// as the guest lists it: the names of its variables, never their values
+export type Service = {
+  readonly name: string;
+  readonly argv: readonly string[];
+  readonly envKeys: readonly string[];
+  readonly cwd: string | null;
+  readonly user: string | null;
+  readonly restart: 'always' | 'on-failure' | 'never';
+
+  // true as well when the guest can't tell
+  readonly root: boolean;
+  // …existing fields: state, pid, restarts, lastExit, source
+};
+
+// null: from the start of what the guest still has, less all but "lines"
+export interface LogAsk {
+  readonly name: string;
+  readonly lines: number;
+  readonly cursor: string | null;
+  readonly follows: boolean;
+}
+
+export interface ServiceLogs {
+  readonly chunks: AsyncIterable<{ readonly cursor: string; readonly bytes: Uint8Array }>;
+  readonly close: () => void;
+}
+
+export interface ServiceSettings {
+  readonly proxyPort: number;
+
+  // the operator's own domain; null without HTTPS
+  readonly httpsDomain: string | null;
+}
+```
+
+It declares `procedures`, `afterStart`, `beforeStop`, `afterImps`, `listAddresses` and `open`. For
+each service with a port, `listAddresses` gives the same kinds of URL as the imp's own, with the
+service's label in place of the imp's.
 
 ## Adding a service with an address
 
@@ -15,36 +88,16 @@ in the guest may wake the imp, so the two can't share a turn or a transaction. A
 commit as the address says that the guest hasn't answered yet.
 
 ```ts
-export interface GuestServiceNeeds {
-  readonly imps: Pick<Imps, 'openGuest' | 'readImp' | 'writeImp' | 'followImps'>;
-  readonly transact: Core['transact'];
-  readonly openTables: OpenTables;
-
-  // the guest agent's protocol, from the drivers; 10 s each, then it throws
-  readonly guest: {
-    readonly list: (dial: Guest['dial']) => Promise<readonly Service[]>;
-    readonly add: (dial: Guest['dial'], service: NewService) => Promise<Refused | null>;
-    readonly remove: (dial: Guest['dial'], name: string) => Promise<Refused | null>;
-  };
-}
-
-// as the guest lists it: the names of its variables, never their values
-export type Service = {
-  readonly name: string;
-  readonly argv: readonly string[];
-  readonly user: string;
-  readonly envNames: readonly string[];
-  readonly state: string;
-};
-
 interface ServiceTables {
   readonly own: Record<never, never>;
   readonly perImp: {
+    // one row for each imp
     readonly saved_services: {
       readonly impID: ImpID;
       readonly run: string;
       readonly services: readonly Service[];
     };
+    // one row for each imp and service
     readonly unsettled_addresses: {
       readonly impID: ImpID;
       readonly service: string;
@@ -62,7 +115,8 @@ const tables = needs.openTables<ServiceTables>({
 ```
 
 ```ts
-const takeAddress = (ask: Ask, service: string, port: number | null, digest: string) =>
+// "ask" checks "manage" here: an address is more than running a program
+const takeAddress = (ask: Ask, service: string, port: number, digest: string) =>
   needs.transact(async (trx) => {
     const imp = await needs.imps.writeImp(trx, ask, {}); // the ports as they are in this transaction
 
@@ -83,9 +137,11 @@ const takeAddress = (ask: Ask, service: string, port: number | null, digest: str
     return null;
   });
 
-const addService = (ask: Ask, service: NewService, port: number | null) =>
+const addWithAddress = (ask: Ask, service: NewService, port: number, replaces: boolean) =>
   inOrder(ask.id, service.name, async (): Promise<Refused | null> => {
-    const refused = await takeAddress(ask, service.name, port, readDigest(service));
+    const refused =
+      (await settleBefore(ask, service.name)) ??
+      (await takeAddress(ask, service.name, port, readDigest(service)));
 
     if (refused !== null) {
       return refused;
@@ -100,7 +156,7 @@ const addService = (ask: Ask, service: NewService, port: number | null) =>
     }
 
     try {
-      const answer = await needs.guest.add(guest.dial, service);
+      const answer = await needs.guest.add(guest.dial, service, replaces);
       await settle(ask.id, service.name, answer === null ? 'keep' : 'put back');
 
       return answer;
@@ -110,38 +166,32 @@ const addService = (ask: Ask, service: NewService, port: number | null) =>
   });
 ```
 
-When the guest gives no answer, the add throws and the row stays, because nobody knows whether the
-service is there. `services.list` shows the address as unsettled, and the next section settles it.
-
-A removal goes the other way round: a row with `digest: null`, then the guest, then the address. A
-service that the guest no longer has still loses its address.
+- **An add without a port** changes no address, so it writes no row: it waits its turn in `inOrder`,
+  settles, and asks the guest. A service that is replaced this way keeps the port that it has.
+- **A removal** writes a row with `digest: null` and the port left as it is, then asks the guest,
+  then takes the address away. When the guest has no such service but there is an address, that
+  goes, and the call succeeds.
+- **When the guest gives no answer,** the call throws and the row stays, because nobody knows
+  whether the service is there.
+- **`settleBefore`** does nothing without an open row. With one, it wakes the imp and settles the
+  row first, so `formerPort` is always a port that was settled.
 
 ## Hard case: impd dies between the address and the guest
 
-The row is still there. The feature looks at it when the imp's guest next runs: in `afterImps` for
-an imp that runs already, and in `afterStart` for one that wakes.
+The row is still there. The feature looks at it whenever it hears from the guest: in `afterStart`,
+in `afterImps` for an imp that runs already, and at each `services.list`. So an add that threw on an
+imp that stays awake is settled by the next list.
 
 ```ts
-const hooks: Hooks = {
-  afterStart: async (guest) => {
-    const open = await tables
-      .select()
-      .from('unsettled_addresses')
-      .where('impID', '=', guest.imp.id)
-      .list();
-    const left = open.filter((row) => !isUnderWay(row.impID, row.service)); // its own add settles it
+const settleOpen = async (id: ImpID, services: readonly Service[]) => {
+  const open = await tables.select().from('unsettled_addresses').where('impID', '=', id).list();
 
-    if (left.length === 0) {
-      return;
-    }
-
-    const services = await needs.guest.list(guest.dial);
-
-    for (const row of left) {
+  for (const row of open) {
+    if (!isUnderWay(id, row.service)) {
       const found = services.find((each) => each.name === row.service);
-      await settle(row.impID, row.service, decideAddress(row, found));
+      await settle(id, row.service, decideAddress(row, found));
     }
-  },
+  }
 };
 
 const decideAddress = (row: { readonly digest: string | null }, found: Service | undefined) => {
@@ -153,46 +203,52 @@ const decideAddress = (row: { readonly digest: string | null }, found: Service |
 };
 ```
 
-`settle` removes the row and writes the port in one transaction. It does nothing when the row is
-gone, so it is safe to repeat. The core refuses it while the imp is claimed, and the row waits.
+- `afterStart` asks the guest for its list only when a row is open.
+- An add that is under way settles its own row. Its wake runs `afterStart`, which passes over that
+  row and waits for nothing, so the wake can end.
+- `settle` removes the row and writes the port in one transaction, as `impd`. It does nothing when
+  the row is gone, so it is safe to repeat. The core refuses it while the imp is claimed, and the
+  row waits.
 
-## Listing
+## Procedures
 
-`services.list` opens the guest with `countAs: null` and `mode: 'wait'`, and gives up its wait after
-10 seconds. It never wakes. For a sleeping imp it answers what the sleep saved, and for a stopped
-one `INVALID_STATE`.
+| Procedure          | Needs                                      | Opens the guest with                            |
+| ------------------ | ------------------------------------------ | ----------------------------------------------- |
+| `services.list`    | `read`                                     | `countAs: null`, `mode: 'wait'`                 |
+| `services.add`     | `exec`; `manage` with a port or for root   | `countAs: 'exec'`, `mode: 'wake'`               |
+| `services.remove`  | `exec`; `manage` for one that runs as root | the same                                        |
+| `services.restart` | `exec`; `manage` for one that runs as root | the same                                        |
+| `services.logs`    | `exec`                                     | the same; a follow, `countAs: null` and `'now'` |
+
+- For a caller without `manage`, the feature reads the guest's list before it asks for the change.
+  It answers `FORBIDDEN` when the service runs as root, or when the add names another user than
+  `imageUser`. A service that isn't there counts as root for a removal or a restart.
+- An add of a service that exists is `CONFLICT` without `replace: true`.
+
+### Listing
+
+`services.list` never wakes. It gives up its wait for a busy imp after 10 seconds, with
+`INVALID_STATE`. A stopped imp gets the same. For a sleeping imp it answers what the sleep saved,
+and `recorded: false` with no services when nothing was saved.
 
 `beforeStop` asks the guest for the list, and returns the row to store, as
 [sessions](./sessions.md#hard-case-a-sleep-that-saves-the-list) does. The same `run` tells an old
 list from a new one, and a silent guest never refuses a stop.
 
-Each service in the answer has its address, and `isUnsettled` when a row is open for it. An address
-with no service is listed too, so an agent can remove it.
+Each service in the answer keeps the fields that it has today. `isUnsettled` is new: a row is open
+for its address. An address with no service is listed too, under `addressesWithoutService`, so an
+agent can remove it.
 
-## Logs
+### Logs
 
-- A plain read wakes the imp and counts as `exec`.
-- A follow never wakes the imp and counts nothing. It opens the guest with `countAs: null` and
-  `mode: 'now'`, and sends each line with its cursor.
-- When the guest goes, the follow says `sleeping` and waits for `followImps`. Once the imp runs, it
-  says `awake` and goes on from its cursor. It registers before it reads the imp's state, so it
-  misses no wake, and also looks again every 5 seconds.
-- Each time it opens the guest, the core runs the caller's check again.
+- With no service named, the answer has the lines of each, with its name.
+- A follow never wakes the imp and counts nothing. When the guest goes, it says `sleeping` and waits
+  for `followImps`. Once the imp runs, it says `awake` and goes on from its cursor. It registers
+  before it reads the imp's state, so it misses no wake, and also looks again every 5 seconds.
+- Each time it opens the guest, the core runs the caller's check again. A refusal ends the follow.
 - A character that a sleep splits is still decoded whole.
 - A follow ends with `restarting` when impd stops, and with an error when the imp is removed or the
   log fails to open five times in a row.
-
-## Procedures
-
-| Procedure                           | Needs                                            |
-| ----------------------------------- | ------------------------------------------------ |
-| `services.list`                     | `read`                                           |
-| `services.add`, `remove`, `restart` | `exec`; `manage` for a service that runs as root |
-| `services.add` with a port          | `manage`                                         |
-| `services.logs`                     | `exec`                                           |
-
-A service whose user nobody can tell counts as root. An add of a service that exists replaces it. An
-add without a port takes the address away.
 
 ## Constraints
 
@@ -200,20 +256,19 @@ add without a port takes the address away.
   [imp's definition](../core/the-imp.md).
 - Two adds of one service run one after the other. The address belongs to the last that succeeded.
 - A service is never on the public internet, whatever the imp is.
-- The guest agent lists the names of a service's variables and never their values. No value is
-  stored on the host or logged.
+- No value of a service's variable is stored on the host, logged or listed.
 - The [wake proxy](../services/wake-proxy.md) reads the ports from the imp, and calls nothing here.
 
 ## What can arrive in the middle of an add
 
-| Event              | Before the address commits | Before the guest answers                               | After it answers                      |
-| ------------------ | -------------------------- | ------------------------------------------------------ | ------------------------------------- |
-| impd is killed     | nothing happened           | the row stays, and is settled when the guest next runs | the same, and `keep` is decided       |
-| the guest dies     | nothing                    | the add fails, and the row stays                       | the service starts with the next boot |
-| the imp is stopped | nothing                    | the add fails, and the row stays                       | nothing                               |
-| the imp is claimed | refused                    | the add may still land in the guest; the row waits     | the row waits                         |
-| the imp is removed | refused                    | the row goes with the imp                              | the same                              |
-| the same add twice | one after the other        | one after the other                                    | the second replaces the first         |
+| Event              | Before the address commits | Before the guest answers                                   | After it answers                      |
+| ------------------ | -------------------------- | ---------------------------------------------------------- | ------------------------------------- |
+| impd is killed     | nothing happened           | the row stays, and is settled when the guest is next heard | the same, and `keep` is decided       |
+| the guest dies     | nothing                    | the add fails, and the row stays                           | the service starts with the next boot |
+| the imp is stopped | nothing                    | the add fails, and the row stays                           | nothing                               |
+| the imp is claimed | refused                    | the add may still land in the guest; the row waits         | the row waits                         |
+| the imp is removed | refused                    | the row goes with the imp                                  | the same                              |
+| the same add twice | one after the other        | one after the other                                        | `CONFLICT`, unless it replaces        |
 
 ## Today's behaviour
 
@@ -224,16 +279,15 @@ add without a port takes the address away.
 | two adds race                                     | kept                           | "it keeps the port of the add that won when two adds of one service race"          |
 | a follow waits out a sleep                        | kept                           | "it waits out a sleep in a follow without a wake, and goes on from its cursor"     |
 | an exec caller can't touch a root service         | kept                           | "it refuses an exec-scope add of a service that runs as root as FORBIDDEN"         |
-| a cut add is put right                            | new                            | the builder writes "it settles an address that a kill left without a service"      |
 | a sleep saves the list                            | kept, in a row of this feature | "it lists a sleeping imp’s services as its sleep recorded them, and wakes nothing" |
+| a cut add is put right                            | new                            | the builder writes "it settles an address that a kill left without a service"      |
 
-## Where it strains
+## What holds each boundary
 
-- **A field of the core with one writer outside it.** The core holds the ports, because imps and
-  services share one space of names. No type says that only this feature writes them.
-- **A queue of its own.** `inOrder` waits while an add waits for a wake. No hook may enter it, or a
-  wake would wait for itself, so `afterStart` passes over an add that is under way. The core's guard
-  can't see that.
+| Boundary                             | Held by                                             | What that can't see                      |
+| ------------------------------------ | --------------------------------------------------- | ---------------------------------------- |
+| one writer of `servicePorts`         | a test that looks for the field in every `writeImp` | a change built under another name        |
+| no hook waits in the queue of an add | a test that wakes an imp by an add                  | the core's guard doesn't know this queue |
 
 ## Builder decides
 
@@ -253,7 +307,10 @@ add without a port takes the address away.
 - [ ] "it settles an address that a kill left without a service", killed after each commit
 - [ ] "it keeps the address of a service that the guest did add before the kill"
 - [ ] "it puts the old port back when a replace was cut before the guest heard of it"
+- [ ] "it settles an add that got no answer at the next list, with no wake"
+- [ ] "it settles an open row before it takes another address"
+- [ ] "it keeps the port of a service that is replaced without one"
 - [ ] "it wakes nothing for an address that is taken"
-- [ ] "it settles nothing for an add that is under way, although its own wake asks"
-- [ ] "it lists an address that has no service"
-- [ ] "it takes no wait of its own in a hook"
+- [ ] "it wakes an imp that has an add under way, and the wake ends"
+- [ ] "it lists an address that has no service, and removes it"
+- [ ] "it gives the URLs of each service that has a port"

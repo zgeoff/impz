@@ -2,13 +2,13 @@ import type { Claim } from './claim';
 import type { Hold, SavedFiles } from './files';
 import type { Imp, ImpChange, ImpSize, WritableImp } from './imp';
 import type { Refused } from './refused';
-import type { Bytes, FilesID, SlotLease, Trx } from './types';
+import type { Connection, FilesID, SlotLease, Trx } from './types';
 
 export interface Guest {
   readonly imp: Imp;
   readonly vmID: string;
   readonly lease: SlotLease;
-  readonly dial: () => Promise<Bytes>;
+  readonly dial: () => Promise<Connection>;
 }
 
 export interface OpenGuest extends Guest {
@@ -70,7 +70,8 @@ export interface Held {
   readonly capture: (request: CaptureRequest) => Promise<Captured | Refused>;
 
   // Puts the files in place of the disk, and leaves the imp running if it ran or slept. When the
-  // boot after it fails, the restore has still happened: the answer is the imp, in "error".
+  // boot after it fails, the restore has still happened: the answer is the imp, in "error". Files that
+  // are gone answer FILES_MISSING before the guest is touched.
   readonly restore: (files: FilesID) => Promise<Imp | Refused>;
 
   // What the VM is made of. The disk only grows, in any state. The rest needs a stopped imp. "also"

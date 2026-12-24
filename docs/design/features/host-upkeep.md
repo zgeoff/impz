@@ -2,13 +2,13 @@
 
 How does an agent learn that a host is healthy, give it room again, and move it to another release?
 
-This is a sketch. Most facts about a host belong to other parts, so this feature owns few of its
-own. It joins what they answer, and it owns the two calls that work on the host as a whole: clean-up
-and the copy of the database.
+Most facts about a host belong to other parts, so this feature owns few of its own. It joins what
+they answer, and it owns the two calls that work on the host as a whole: clean-up and the copy of
+the database.
 
 ```ts
 await client.system.fits({ name: 'web', memoryMib: 4096, maxMemoryMib: 4096 });
-// { fits: false, reasons: [{ code: 'RAM_BUDGET_EXCEEDED', message: '…' }], sleepsOthers: false }
+// { fits: false, reasons: [{ code: 'RAM_BUDGET_EXCEEDED', message: '…' }], sleepsOthers: false, … }
 
 await client.system.gc({ dryRun: true, waitSeconds: 25 });
 // { operationID: 'op_90', state: 'succeeded', result: { files: { removed: […], kept: […] } }, … }
@@ -22,47 +22,75 @@ export interface HostUpkeepNeeds {
   readonly imps: Pick<Imps, 'listImps' | 'readHostMemory' | 'readHostFacts'>;
   readonly files: Pick<Files, 'sweep' | 'readDiskUse' | 'withRoom'>;
   readonly transact: Core['transact'];
-  readonly operations: Pick<Core['operations'], 'start' | 'list'>;
+  readonly operations: Pick<Core['operations'], 'begin' | 'start' | 'list' | 'follow'>;
   readonly copyDatabase: Core['copyDatabase'];
-  readonly copyFolder: CopyFolder; // adapter: a folder that only impd reads
+  readonly copies: CopyFolder;
+  readonly newID: () => string;
+  readonly nowMs: () => number;
+  readonly log: Log;
+  readonly version: string; // of impd
+  readonly hostID: string;
 
   // every part of the list, this one left out
   readonly parts: readonly SharedAnswers[];
 }
+
+// adapter: a folder that only impd reads, with mode 0700
+export interface CopyFolder {
+  readonly databaseBytes: () => Promise<number>;
+  readonly pathOf: (name: string) => string; // with ".partial" until it is finished
+  readonly has: (name: string) => Promise<boolean>;
+
+  // opens the partial copy, checks it, and gives it its name
+  readonly finish: (name: string) => Promise<DatabaseCopy>;
+  readonly removePartial: () => Promise<void>;
+}
+
+export interface DatabaseCopy {
+  readonly path: string;
+  readonly sizeBytes: number;
+  readonly lastMigration: string;
+  readonly impVersion: string;
+  readonly createdAtMs: number;
+  readonly integrity: string; // "ok", or what SQLite's check says
+}
 ```
 
 Each part declares its share of these answers on itself:
-[`SharedAnswers`](../contract/api/api-part.ts) has `readHostInfo`, `listWarnings`, `flags`,
-`checkFit` and `cleanUp`. The input and the answer of `system.fits` are in
+[`SharedAnswers`](../contract/api/api-part.ts) has `readHostInfo`, `listWarnings`, `isReady`,
+`flags`, `checkFit` and `cleanUp`. The input and the answer of `system.fits` are in
 [`fit.ts`](../contract/api/fit.ts).
 
-| Procedure             | Who may call it            | Answers                                                       |
-| --------------------- | -------------------------- | ------------------------------------------------------------- |
-| `GET /health`         | anyone who reaches the API | `status`, `ready`, and the warnings with no name in them      |
-| `system.info`         | any reader                 | the facts of this page, and each section                      |
-| `system.features`     | any reader                 | `flags`, with nothing measured                                |
-| `system.fits`         | whoever may create an imp  | each reason why a create would be refused                     |
-| `system.gc`           | `manage` on the host       | an operation, and then what was removed and kept              |
-| `system.copyDatabase` | `manage` on the host       | the path, size, last migration, version, time and `integrity` |
+| Procedure or route    | Who may call it            | Answers                                                        | Refuses with                           |
+| --------------------- | -------------------------- | -------------------------------------------------------------- | -------------------------------------- |
+| `GET /health`         | anyone who reaches the API | `status`, `ready`, and the warnings with no name in them       | none                                   |
+| `system.info`         | `read` on anything         | the facts of this page, and each section                       | none                                   |
+| `system.features`     | `read` on anything         | impd's version and every part's `flags`, with nothing measured | none                                   |
+| `system.fits`         | `manage` on anything       | `Fit`: each reason why a create would be refused               | `BAD_REQUEST`                          |
+| `system.gc`           | `manage` on the host       | `Changed` of what was removed and kept                         | none                                   |
+| `system.copyDatabase` | `manage` on the host       | `DatabaseCopy`                                                 | `BAD_REQUEST`, `CONFLICT`, `DISK_FULL` |
 
-It has no table. The operation of a clean-up keeps its result, for as long as impd keeps ended
-operations.
+A clean-up and a copy go on when the caller leaves, and declare `answersWithin: { hours: 1 }`. The
+feature has one route, one stored operation, two loops and `beforeImps`. It has no table, hook, part
+or field. The operation of a clean-up keeps its result for as long as impd keeps ended operations.
 
 ## Reading the host
 
-- `system.info` asks all sections at once.
+- `system.info` asks every part's `readHostInfo` at once, and puts each answer under the part's
+  name.
   [Features and wiring](../core/features-and-wiring.md#when-one-answer-has-facts-from-many-parts)
   says what a late one does. So a DNS provider that hangs delays no login.
-- It has the host's ID, the figures of `readHostMemory` and `readDiskUse`, the count of imps by
-  state, and the versions in `readHostFacts`. It wakes nothing, asks no guest and repairs no row.
-- Any reader sees the host's totals. A list of imps in an answer has only those that the caller may
-  see.
-- A flag says that impd reads a field. Two say that the host has something on, `secretIdentity` and
-  `moveSets`, and their owners give them. Each feature lists its own flags, so a new field in the
-  schema advertises nothing by itself.
+- Its own facts are the host's ID, the version, the figures of `readHostMemory` and `readDiskUse`,
+  the count of imps by state, and the versions in `readHostFacts`. It also lists the saved files
+  with `isMissing`: the ID, the kind and who holds them, the oldest 50, and the count of all.
+- It wakes nothing, asks no guest and repairs no row.
+- Any reader sees the host's totals. No answer here names an imp, but for the operations and files
+  that a warning is about, and those only to a caller who may read the host.
+- `system.features` lists each part's flags. A flag is false when the part is switched off, so a
+  field in the schema advertises nothing by itself. Two parts that give one flag fail the start.
 
 ```ts
-const readFit = async (ask: FitAsk) => {
+const readFit = async (ask: FitAsk): Promise<Fit> => {
   const [memory, { room }, ...others] = await Promise.all([
     needs.imps.readHostMemory(ask.given),
     needs.files.readDiskUse(),
@@ -70,13 +98,19 @@ const readFit = async (ask: FitAsk) => {
   ]);
 
   const noRoom =
-    room.freeBytes < room.reservedBytes ? buildRefused('DISK_FULL', 'the reserve is in use') : null;
+    room.freeBytes < room.reservedBytes
+      ? buildRefused('DISK_FULL', 'the host keeps its last room free: clean up, or remove images')
+      : null;
 
   const reasons = [memory.fit, noRoom, ...others].filter((each) => isRefused(each));
 
   return {
     fits: reasons.length === 0,
-    reasons,
+    reasons: reasons.map(({ code, message, data }) => ({
+      code,
+      message,
+      ...(data !== undefined && { data }),
+    })),
     sleepsOthers: memory.fit === 'after-sleep',
     freeMemoryMib: memory.totalMib - memory.usedMib - memory.keptMib,
     freeDiskBytes: Math.max(0, room.freeBytes - room.reservedBytes),
@@ -84,81 +118,104 @@ const readFit = async (ask: FitAsk) => {
 };
 ```
 
-A new disk is a clone, so it needs no room of its own at first. It is refused only when the reserve
-is already in use, as a create is. A network rule or a missing image comes from the `checkFit` of
-the part that knows it.
+- The procedure fills `FitAsk` from its input with the function that a create uses, which the
+  [imps API](./imps-api.md) keeps as pure code in its folder of the API contract. So both have the
+  same defaults.
+- A new disk is a clone, so it needs no room of its own at first. It is refused only when the
+  reserve is already in use, as a create is. A network rule, a taken name or a missing image comes
+  from the `checkFit` of the part that knows it.
 
-## Warnings
+## Health and warnings
+
+`/health` answers from memory, so a monitor may ask each second. `ready` is true once `core.start`
+has returned and no part's `isReady` says false. A host with warnings is still `ready`.
 
 A warning is a fault that stays until somebody acts. Each has a code that never changes, so an agent
-can choose what to do without reading the log.
+can choose what to do without reading the log. Its message names no imp, file or operation. Those
+are in `system.info`.
 
-| Code                | Comes from                                 | What ends it                                             |
-| ------------------- | ------------------------------------------ | -------------------------------------------------------- |
-| `WORK_PARKED`       | `operations.list`, counted by this feature | install a release that knows the work, or remove the imp |
-| `DISK_LOW`          | `readDiskUse`, looked at every minute      | clean up, or remove checkpoints and images               |
-| `FILES_MISSING`     | the images and checkpoints features        | remove the named entry, or restore it                    |
-| `HOST_NEEDS_REBOOT` | the watchdog, after a fault in the kernel  | put the imps to sleep and reboot the host                |
-| `FIREWALL_OFF`      | network policy                             | fix the reason it gives                                  |
-| `BACKUP_OVERDUE`    | [backups](./backups.md)                    | the code of the last failure says                        |
+| Code                | Comes from                                                                   | What ends it                                             |
+| ------------------- | ---------------------------------------------------------------------------- | -------------------------------------------------------- |
+| `WORK_PARKED`       | this feature: open work with the state `parked`                              | install a release that knows the work, or remove the imp |
+| `DISK_LOW`          | this feature: less free than the reserve and 5% of the disk                  | clean up, or remove checkpoints and images               |
+| `FILES_MISSING`     | images, and [checkpoints](./checkpoints.md)                                  | remove the named entry, or bring its files back          |
+| `HOST_NEEDS_REBOOT` | the [watchdog](./watchdog.md): an imp's `hostFaultBootID` is the host's boot | put the imps to sleep and reboot the host                |
+| `FIREWALL_OFF`      | network policy                                                               | fix the reason it gives                                  |
+| `BACKUP_OVERDUE`    | [backups](./backups.md)                                                      | the code of the last failure says                        |
+| `MOVE_WAITS`        | [moves](./moves.md#a-wait-that-doesnt-end)                                   | bring back the host that `moves.list` names              |
+| `SSH_OFF`           | [SSH](./ssh.md#what-it-keeps)                                                | free the port or repair the key file, and restart impd   |
 
-`/health` answers from memory, so a monitor may ask each second. The names of imps, files and
-operations are in `system.info`, for a caller with a token. A host with warnings is still `ready`.
+This feature reads its own two in `afterImps`, in the loop `host-warnings` every minute, and for
+parked work also when `operations.follow` says that something changed.
 
 ## Cleaning up
 
 ```ts
-const cleanUp = (by: HostCheck, request: CleanUp, key: string, startedBy: Owner) =>
-  needs.transact(async (trx) => {
-    const refused = await by(trx); // the right counts in the commit that stores the work
+const cleanUp = (by: HostCheck, request: CleanUp, startedBy: Owner) =>
+  needs.operations.begin(startedBy, async () => {
+    const stored = await needs.transact(async (trx) => {
+      const refused = await by(trx); // the right counts in the commit that stores the work
+      const work = { input: { ...request }, key: needs.newID(), startedBy };
 
-    return (
-      refused ?? needs.operations.start(trx, CLEAN_UP, { input: { ...request }, key, startedBy })
-    );
+      return refused ?? needs.operations.start(trx, CLEAN_UP, work);
+    });
+
+    return isRefused(stored) ? stored : waitForResult(stored.operationID);
   });
 ```
 
-- The work runs each cleaner, and their answers are its result. The first is
-  [`files.sweep`](../core/files-and-checkpoints.md#what-removes-files). The secrets service gives
-  another, for value files that it has set aside.
-- Its step may run twice, so a kill repeats it at the next start. A dry run removes nothing.
-- It removes a file or a disk that no row names only with `orphans: true`, and a secret's file only
-  with `removeSecretFiles: true`.
+- `CLEAN_UP` has the kind `host.clean-up` and one step, `clean`, with the restart rule `rerun`. The
+  step runs `files.sweep` and then each part's `cleanUp`, one after another, and gives
+  `{ files, <part>: … }`, each a [`Swept`](../contract/core/files.ts). One that throws is named with
+  its error in the result, and the others run.
+- `waitForResult` waits with `follow` and `list({ id })` until the operation has ended.
+- A dry run removes nothing. The input `orphans` is `removesUnknown`: without it, a file or a disk
+  that no row names is only listed. `removeSecretFiles` is `removesSecretFiles`, for the value files
+  that the secrets service has set aside.
 - One clean-up runs at a time, and the next one waits. It waits for no backup, build or move.
-- Every hour a loop calls `files.sweep` itself, for what a cut left behind. It stores no operation,
-  and never removes what no row names.
+- Every hour the loop `gc` calls `files.sweep` itself, for what a cut left behind. It stores no
+  operation, and never removes what no row names.
 
 ## Copying the database
 
 `copyDatabase` gives one moment of every table while impd runs, without the columns that a feature
 called secret, and with its open operations ended.
 
-1. Refuse a name that a copy has, with `CONFLICT`.
-2. Reserve twice the size of the database, and write to a `.partial` file that only impd can read.
-3. Check the copy, rename it, and answer with the fields in a fixed order, because the restore
-   script reads them so.
+1. Take the name from the input, or `imp-<date>-<time>` in UTC. A name has letters, digits, `.`, `_`
+   and `-`, and doesn't start with a `.`: refuse another with `BAD_REQUEST`. Refuse a name that a
+   copy has with `CONFLICT`.
+2. Ask the caller's check in a transaction of its own.
+3. Take `withRoom` for twice the size of the database, and write to the `.partial` file.
+4. Finish the copy, and answer with the fields in the order of `DatabaseCopy`, because the restore
+   script reads them so. A copy whose `integrity` isn't `ok` stays, and the caller decides.
 
-`beforeImps` removes each `.partial` file. A copy has token hashes and access rows, so its folder
-has mode `0700`. Copies stay until the operator removes them.
+One copy is made at a time, and the next one waits. `beforeImps` removes each `.partial` file. A
+copy has token hashes and access rows. Copies stay until the operator removes them.
 
 ## Moving a host to another release
 
-The scripts in `deploy/` do this, and impd only answers them.
+The scripts in `deploy/` do this. They run the CLI inside the container that is running, so script,
+CLI and impd are of one release, and they wait on operations through the CLI.
 
-| Step of `upgrade.sh`                       | What impd owes it                                                                  |
-| ------------------------------------------ | ---------------------------------------------------------------------------------- |
-| pull the image, and check it fits the host | nothing                                                                            |
-| put each running imp to sleep, one by one  | `imps.sleep` answers when it's done or says why not; the script stops at a refusal |
-| copy the database                          | `integrity: ok`, or the script stops                                               |
-| restart, and wait for `ready`              | [start and stop](../core/start-and-stop.md#ready)                                  |
-| print how to go back                       | the old image's name, and the path of the copy                                     |
-| count the imps that will boot cold         | the reasons on each imp, by the rule that a wake uses                              |
+| Step of `upgrade.sh`                       | What impd owes it                                                                 |
+| ------------------------------------------ | --------------------------------------------------------------------------------- |
+| pull the image, and check it fits the host | nothing                                                                           |
+| refuse while a move is open, unless told   | `moves.list`                                                                      |
+| put each running imp to sleep, one by one  | the sleep's operation, or why not; the script stops at a refusal                  |
+| wait for open work that changes disks      | `operations.list` of open work: creates, restores, growths, removals and captures |
+| copy the database                          | `integrity: ok`, or the script stops                                              |
+| restart, and wait for `ready`              | [start and stop](../core/start-and-stop.md#ready)                                 |
+| print how to go back                       | the old image's name, and the path of the copy                                    |
+| count the imps that will boot cold         | the reasons on each imp, by the rule that a wake uses                             |
 
+- Parked work is no reason to wait: it says why, and the script prints it.
+- When a sleep fails, the imps that are already asleep stay asleep, and nothing was replaced.
 - An older impd refuses a database that a newer one has migrated. To go back, put the copy in place
   with `restore-db.sh` while impd is stopped. Imps and access return to that moment.
+- The script says before the restart what a return with the copy can't undo: what was removed since
+  stays removed. Such a checkpoint or image then shows `FILES_MISSING`, and such an imp is in
+  `error`.
 - A restored copy has a new event log, so each follower starts again. No open work goes on from it.
-- `list`, `sleep`, `info` and `system copy-database` keep their names, and the fields that the
-  scripts read, for one release after a change. The script of one release meets the impd of another.
 
 ## What can arrive in the middle
 
@@ -166,41 +223,33 @@ The scripts in `deploy/` do this, and impd only answers them.
 | ---------------------- | ------------------------------------------- | ----------------------------- | ------------------------------------------------ |
 | impd is killed         | runs again at the next start                | the `.partial` file goes      | before the restart, the old release starts again |
 | the caller leaves      | goes on                                     | goes on                       | the script's trap prints the way back            |
-| the same request again | with the same key, the same operation       | `CONFLICT` when it has a name | goes on; imps that sleep stay asleep             |
+| the same request again | runs after the first                        | `CONFLICT` when it has a name | goes on; imps that sleep stay asleep             |
 | the disk is full       | frees room                                  | `DISK_FULL`, and no copy      | stops before the restart                         |
 | new files appear       | they stay: names are read after the storage | in the copy, or not at all    | nothing                                          |
 | a cancel               | ends before the next cleaner                | none                          | none                                             |
 
 ## Behaviour kept and changed
 
-| Behaviour                                 | Here                             | Test                                                                         |
-| ----------------------------------------- | -------------------------------- | ---------------------------------------------------------------------------- |
-| the features measure nothing              | kept                             | "it answers the features without measuring an awake imp"                     |
-| `/health` answers while files are missing | kept, and now warns              | "it keeps /health answering while an artifact has no disk file"              |
-| the fields of a copy keep their order     | kept                             | "it answers a copy with its fields in the order a restore script reads them" |
-| a copy is for its owner's eyes            | kept                             | "it writes the copy owner-only in an owner-only directory"                   |
-| one slow source delays the whole answer   | changed: its section is left out | the builder writes "it answers without a section that hangs"                 |
-| clean-up answers when it has ended        | changed: with an operation       | the builder writes "it finds the result of a clean-up that a restart cut"    |
-| the info route sums up other parts' rows  | dropped: each owner answers      | the types of `sections`                                                      |
-
-## Where this strains
-
-- This feature knows the names of many facts through its records of functions. The feature list
-  holds that knowledge, and the folder has none of it. A section that nobody passes is absent from
-  the answer, and the output schema must allow that.
-
-## Builder decides
-
-- the names of the sections, and which figures stay at the top level of `system.info`
-- the words of each warning, and the threshold of `DISK_LOW`
+| Behaviour                                 | Here                                | Test                                                                         |
+| ----------------------------------------- | ----------------------------------- | ---------------------------------------------------------------------------- |
+| the features measure nothing              | kept                                | "it answers the features without measuring an awake imp"                     |
+| `/health` answers while files are missing | kept, and now warns                 | "it keeps /health answering while an artifact has no disk file"              |
+| the fields of a copy keep their order     | kept                                | "it answers a copy with its fields in the order a restore script reads them" |
+| a copy is for its owner's eyes            | kept                                | "it writes the copy owner-only in an owner-only directory"                   |
+| one slow source delays the whole answer   | changed: its section is left out    | the builder writes "it answers without a section that hangs"                 |
+| clean-up answers when it has ended        | changed: with an operation          | the builder writes "it finds the result of a clean-up that a restart cut"    |
+| the info route sums up other parts' facts | changed: each under its part's name | the builder writes "it puts each part's facts under its name"                |
 
 ## Done when
 
 - [ ] "it answers without a section that hangs", and names that section
 - [ ] "it gives every reason that a create would meet", with a full host and a missing image
+- [ ] "it fills a create's defaults" for `system.fits` with the values of a create
 - [ ] "it warns of parked work", and the warning goes when the imp is removed
 - [ ] "it puts no name of an imp into the health answer"
+- [ ] "it is not ready while one part says so"
 - [ ] "it finds the result of a clean-up that a restart cut"
 - [ ] "it stores no clean-up for a caller whose right has gone"
 - [ ] "it removes a half-written copy at the next start"
-- [ ] The upgrade and roll-back suites in `deploy/` pass against this release and the one before.
+- [ ] The upgrade test of [step 1 of the route](../route.md#1-tests-that-judge-the-rest) passes from
+      the release before, there and back, with `upgrade.sh` and `restore-db.sh`.

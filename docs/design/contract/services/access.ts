@@ -70,6 +70,10 @@ export interface RequestFacts {
   readonly takesCookies: boolean;
   readonly isSameOrigin: boolean;
   readonly peerAddress: string;
+
+  // Set for a call that impd makes for a caller, as the MCP server does. It then is the caller, and
+  // no way in is asked.
+  readonly inProcess: Caller | null;
 }
 
 // One kind of credential. The feature that owns another kind than a token, an SSH key or a tailnet

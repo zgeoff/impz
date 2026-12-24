@@ -119,7 +119,8 @@ export interface LibraryTables {
 declare const libraryDatabase: unique symbol;
 
 // Kysely over the tables of one library, which only that library's adapter can unwrap. A statement
-// on a table that the spec doesn't name throws.
+// on a table that the spec doesn't name throws. Unwrapped with a transaction, it reads inside that
+// transaction and writes nothing.
 export interface LibraryDatabase {
   readonly [libraryDatabase]: true;
 }

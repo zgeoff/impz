@@ -5,14 +5,14 @@ How does an agent use impz as a set of tools, and what limits it?
 An agent connects to `/mcp` and gets tools to make an imp, run commands in it, edit its files and
 save checkpoints. Each tool is one or more calls of the [public API](../core/public-api.md), made as
 the caller. So a tool can do nothing that the caller couldn't do without it, and no access rule is
-written twice. This page is a sketch.
+written twice.
 
 ## The call
 
 ```text
 imp_create { image: "ubuntu", name: "tidepool" }
   imp tidepool is running
-imp_exec { name: "tidepool", command: "make test", waitSeconds: 10 }
+imp_exec { imp: "tidepool", command: "make test", waitSeconds: 10 }
   still running after 10 s, command cmd_81; read it with imp_output
   <output-x7f2>…</output-x7f2>
 ```
@@ -30,19 +30,23 @@ There are three ways in, with the same tools:
 ```ts
 // features/mcp
 export interface McpNeeds {
-  // The whole API as this caller has it, without leaving the process. Each call is checked and
-  // audited like one from outside. The feature list builds it from the declared procedures.
-  readonly openClient: (caller: Caller) => ImpdClient;
+  // The published client as this caller, without leaving the process.
+  readonly openClient: (caller: Caller) => ImpClient;
   readonly findCaller: Access['findCaller'];
-}
-```
 
-```ts
+  // the public address of this impd, for the 401 that starts an OAuth sign-in; null when it has none
+  readonly publicOrigin: string | null;
+  readonly nowMs: () => number;
+
+  // aborts after that long
+  readonly after: (ms: number) => Stop;
+  readonly log: (message: string, error: unknown) => void;
+}
+
 export function createMcp(needs: McpNeeds) {
   // sessions, commands and their output, shared by both listeners
-  const transport: McpTransport = createHttpTransport({ openClient: needs.openClient });
+  const transport: McpTransport = createHttpTransport(needs);
 
-  // which kinds of caller count here is decided by the listener that the request came in on
   const handle = async (request: Request, from: RequestFacts) => {
     const caller = await needs.findCaller(from);
 
@@ -51,14 +55,31 @@ export function createMcp(needs: McpNeeds) {
 
   return {
     name: 'mcp',
-    routes: [{ path: '/mcp', on: ['api', 'public'], answersWithin: { hours: 24 }, handle }],
-    open: async () => () => transport.close(), // ends each call, then each command
+    routes: [{ path: '/mcp', on: ['api', 'public'], answersWithin: { hours: 1 }, handle }],
+    open: async () => () => transport.close(), // each waiting tool answers, then each command ends
   } satisfies Feature & ApiPart;
+}
+
+export interface McpTransport {
+  readonly respond: (request: Request, caller: Caller) => Promise<Response>;
+  readonly close: () => Promise<void>;
 }
 ```
 
-It asks nothing of the core, and has no table, hook, part, loop or stored work. The tools live in a
-library, so the CLI serves the same ones.
+- `openClient` serves the procedures and the routes of every part, through the API server's own
+  code. So `openExec` works too: the route gets one end of a pair of
+  [`RouteSocket`](../contract/api/api-part.ts) in memory, and the client the other.
+- The server checks and audits each call of this client like one from outside. It sets `inProcess`
+  in the `RequestFacts` to the caller that `openClient` was given, and no request can set it.
+- `build-parts.ts` makes this feature last, and builds `openClient` from the list of all other
+  parts, as it gives [the imps API](../core/features-and-wiring.md#the-list) its list. The feature
+  calls it only while it answers a request.
+- A refused caller gets 401. On the public listener the answer names `publicOrigin`, where an OAuth
+  client learns how to sign in.
+- The longest wait of a tool is 30 minutes, for a command, so the route declares one hour.
+
+The feature asks nothing of the core, and has no table, hook, loop, procedure or stored work. The
+tools live in `libs/mcp`, so the CLI serves the same ones.
 
 ## The tools
 
@@ -79,6 +100,8 @@ library, so the CLI serves the same ones.
   now exists. A fork's answer names the secrets that it didn't get.
 - **An edit** gives the exact text to replace, and fails when the file changed since it was read.
   The rename is the last step, so a cut leaves the old file whole.
+- Each failure is a tool result that starts with the refusal's code and then has its message as it
+  is.
 
 ## Commands and their output
 
@@ -86,6 +109,9 @@ library, so the CLI serves the same ones.
   the first and last 512 KiB, for 64 commands of a caller and 96 in all.
 - A command belongs to the caller that started it and to the ID of its imp. To read or stop it, the
   caller must still have `exec` on that imp: the tool asks `imps.get` and reads `allowedActions`.
+- An ID that names no command of this caller answers `COMMAND_LOST`: "impd has no such command. It
+  may have restarted; look in the imp before you run it again". Another caller's command answers the
+  same.
 - A stop sends SIGTERM to the process group, and SIGKILL after 2 s. Closing the connection alone
   wouldn't end a program that ignores SIGHUP.
 - What a guest prints stands between tags with an ending that the text doesn't contain, so a guest
@@ -99,12 +125,12 @@ library, so the CLI serves the same ones.
 - A caller has at most 16 sessions, and the host 256. The idle one used longest ago goes first, and
   a busy one never goes. When all are busy, the answer is 429.
 - A second call with the ID of a running one is refused.
-- A comment every 5 s keeps a silent call open, and `/mcp` declares its limit in hours.
-- When a credential ends, so do its sessions and its commands.
+- A comment every 5 s keeps a silent call open.
+- When `caller.ended` aborts, the caller's sessions and commands end.
 - On the public port a tool call keeps its
   [place](../core/public-api.md#what-a-part-gives-the-server) until the tool ends, though its client
-  left. A cancel is a small request, so it gets in when the rest is full.
-- An open stream on the public port has its token checked every 10 minutes.
+  left.
+- An open stream on the public port has its token checked every 10 minutes, through `findCaller`.
 - No tool takes a path on the host.
 
 ## What can arrive in the middle
@@ -113,22 +139,11 @@ library, so the CLI serves the same ones.
 | ---------------------------- | ---------------------------------------------------------------------------------------- |
 | impd is killed or restarts   | sessions, commands and output are lost; a stored change goes on                          |
 | an old session ID after that | 404, and the client starts a new session                                                 |
-| an old command after that    | `COMMAND_LOST`: "impd restarted; look in the imp before you run it again"                |
-| a lost answer to a create    | `operations.list` finds it; `imp_list` shows the imp                                     |
+| an old command after that    | `COMMAND_LOST`                                                                           |
+| a lost answer to a create    | `imp_list` shows the imp, made or still being made                                       |
 | the imp is removed or moves  | the command ends, and the tool says why                                                  |
 | the imp's work is parked     | `PARKED` with the operation, and what the agent can still do                             |
 | impd stops                   | each waiting tool answers with what it has, such as an operation's ID, then commands end |
-
-Each failure is a tool result that starts with the refusal's code, so an agent can act on it without
-reading a log.
-
-## Where it strains
-
-- It needs all procedures of all features, and yet it knows none: `openClient` hides them. The
-  feature list must therefore join the procedures before it makes this feature, and mount its route
-  after.
-- impd uses its own published client inside itself. In return, a tool behaves the same over stdio
-  and over HTTP, and the tests of one cover both.
 
 ## Behaviour kept and changed
 
@@ -148,10 +163,12 @@ reading a log.
 
 ## Done when
 
-- [ ] "it runs a command, reads the rest of its output and stops it", over HTTP and over stdio
-- [ ] "it refuses what the caller's token doesn't allow", for one tool of each scope
-- [ ] "it answers with an operation after 50 s, and operation_wait finishes it", on the test's clock
-- [ ] "it says that a command was lost after a restart"
-- [ ] "it lets a cancel in when every place is taken"
-- [ ] "it leaves the old file whole when a write is cut"
+- [ ] "it runs a command, reads the rest of its output and stops it" passes over HTTP and over stdio
+- [ ] "it refuses what the caller's token doesn't allow" passes for one tool of each scope
+- [ ] "it answers with an operation after 50 s, and operation_wait finishes it" passes on the test's
+      clock
+- [ ] "it answers COMMAND_LOST after a restart, and for another caller's command" passes
+- [ ] "it lets a cancel in when every place is taken" passes on the public listener
+- [ ] "it leaves the old file whole when a write is cut" passes
+- [ ] the six tests of the table above pass
 - [ ] import lint refuses a planted import of the core or of a feature from this folder

@@ -13,13 +13,12 @@ await client.templates.create({ imp: 'web', name: 'web-ready', waitSeconds: 25 }
 
 ```ts
 // features/templates
-const makeTemplate = async (request: TemplateRequest): Promise<Image | Refused> => {
-  const { source, by, name, signal } = request;
-  const taken = await needs.images.findImage(name);
+const makeTemplate = async (request: TemplateRequest, signal: Stop): Promise<Image | Refused> => {
+  const { source, by, name } = request;
+  const refusal = await needs.images.checkImage({ kind: 'template', name, by: request.mayPublish });
 
-  // answers before the guest is frozen; publishImage checks this and every other name again
-  if (!isRefused(taken) && taken.kind !== 'template') {
-    return buildRefused('CONFLICT', `an image has the name ${name}: pick another`);
+  if (refusal !== null) {
+    return refusal; // before the guest is frozen; publishImage asks all of it again
   }
 
   const saved = await needs.imps.withImp({ id: source, by, signal }, async (held) =>
@@ -27,7 +26,7 @@ const makeTemplate = async (request: TemplateRequest): Promise<Image | Refused> 
       ? held.capture({ kind: 'template', hold: needs.images.newHold, disk: 'synced' })
       : buildRefused(
           'NOT_BACKED_UP',
-          'every backup keeps every image: turn on backups for this imp',
+          'every backup keeps every image, and this imp is left out of backups: make the template from an imp that is created with backups on',
         ),
   );
 
@@ -36,6 +35,10 @@ const makeTemplate = async (request: TemplateRequest): Promise<Image | Refused> 
   }
 
   // the source is free again
+  if (signal.aborted) {
+    return dropCopy(saved.files.id);
+  }
+
   return needs.images.publishImage(saved.files.id, {
     kind: 'template',
     name,
@@ -46,56 +49,85 @@ const makeTemplate = async (request: TemplateRequest): Promise<Image | Refused> 
     by: request.mayPublish,
   });
 };
+
+const dropCopy = (files: FilesID) =>
+  needs.transact(async (trx) => {
+    await needs.files.dropFiles(trx, needs.images.newHold, files);
+
+    return buildRefused('CANCELLED', 'no template was made');
+  });
 ```
 
 ```ts
 export interface TemplateRequest {
   readonly source: ImpID;
-  readonly by: Check; // the caller may manage and copy the source
+  readonly by: Check; // "manage" on the source, with "isCopied"
   readonly name: string;
-  readonly mayPublish: ImageCheck; // the caller may make images, asked again in the commit
-  readonly signal: Stop; // impd stops, or the operation is cancelled
+  readonly mayPublish: ImageCheck; // access.checkImage(caller, 'manage')
   readonly startedBy: Owner;
 }
 
 export interface TemplateNeeds {
   readonly imps: Pick<Imps, 'withImp'>;
+  readonly files: Pick<Files, 'dropFiles'>;
   readonly transact: Core['transact'];
-  readonly operations: Pick<Core['operations'], 'start'>;
+  readonly operations: Pick<Core['operations'], 'begin' | 'start' | 'list' | 'follow'>;
+  readonly access: Pick<Access, 'checkImage'>;
+  readonly images: Pick<Images, 'checkImage' | 'newHold' | 'publishImage'>;
   readonly newID: () => string;
-  readonly images: Pick<Images, 'findImage' | 'newHold' | 'publishImage'>;
-  readonly buildDigest: () => string;
+  readonly buildDigest: () => string; // "imp-" and a new ID
   readonly arch: string;
 }
 ```
 
-### One operation for both steps
+## One operation for both steps
+
+The caller must not read "succeeded" before the image has its name. So one stored operation covers
+the capture and the name.
 
 ```ts
 // what a caller may do lives in memory, so a cut one is not taken up again
 const underWay = new Map<string, TemplateRequest>();
 
-const createTemplate = (request: TemplateRequest) => {
-  const key = needs.newID();
-  underWay.set(key, request);
+const createTemplate = (request: TemplateRequest) =>
+  needs.operations.begin(request.startedBy, async () => {
+    const key = needs.newID();
+    underWay.set(key, request);
 
-  return needs.transact((trx) =>
-    needs.operations.start(trx, MAKE_TEMPLATE, {
-      input: { key },
-      key,
-      startedBy: request.startedBy,
-    }),
-  );
-};
+    try {
+      const { source, startedBy } = request;
+      const work = { input: { key }, key, startedBy, impID: source };
+      const stored = await needs.transact((trx) =>
+        needs.operations.start(trx, MAKE_TEMPLATE, work),
+      );
+
+      return isRefused(stored) ? stored : await waitForImage(stored.operationID);
+    } finally {
+      underWay.delete(key);
+    }
+  });
 ```
 
-`MAKE_TEMPLATE` has one step, which runs `makeTemplate` and gives the image as its result. So the
-operation says "succeeded" only once the image has its name. The step has the restart rule `fail`:
-after a kill the operation ends as `INTERRUPTED`, and the caller asks again. The capture inside it
-is stored work of the core, as always.
+- `MAKE_TEMPLATE` has the kind `template.make` and one step, `make`, with the restart rule `fail`.
+  The step finds its request in `underWay`, runs `makeTemplate` with its own signal, and gives the
+  image as its result. A refusal ends it with the refusal's code and message.
+- After a kill the operation ends as failed with the code `interrupted`, and the caller asks again.
+- `waitForImage` waits with `follow` and `list({ id })` until the operation has ended, and gives its
+  result or its error.
+- The capture inside it is stored work of the core, as always.
 
-The feature has no table, hook, loop or part. Its one procedure is `templates.create`. The client
-calls that add an image with an `imp` field use it instead, in the same change.
+The feature declares that operation, and one procedure, `templates.create`. It has no table, hook,
+loop, part, flag or field. The procedure wants `manage` on the source, with `isCopied`, and answers
+`Changed<Image>`, with the image as `images.list` shows it. It goes on when the caller leaves, may
+be repeated, and is refused for a claimed source. Clients add an image with an `imp` field through
+`images.add` today. They call this one in its place, and the field goes.
+
+| Refusal                                                          | When                                                   |
+| ---------------------------------------------------------------- | ------------------------------------------------------ |
+| `CONFLICT`                                                       | the name is an alias, a reserved name, or an image's   |
+| `FORBIDDEN`                                                      | the caller may not make an image of this name          |
+| `NOT_BACKED_UP`                                                  | the source is left out of backups                      |
+| `DISK_FULL`, `FREEZE_LOST`, `VM_ALIVE`, and those of host memory | as for any [capture](../core/files-and-checkpoints.md) |
 
 ## Constraints
 
@@ -106,30 +138,32 @@ calls that add an image with an `imp` field use it instead, in the same change.
 - Making a template again under its name replaces it. Imps made from the older one keep their disks.
 - A template never replaces an image of another kind, nor the reverse.
 - `sourceImp` is the imp's ID. A caller that creates an imp from the template needs `manage` on that
-  imp while it is there, and on the host after. The [imps API](./imps-api.md) asks for it, in the
-  check that runs in the create's commit.
+  imp while it is there, and on the host after, or when there is no `sourceImp`. The
+  [imps API](./imps-api.md) asks for it, in the check that runs in the create's commit.
 - An imp made from a template gets a new identity at its first boot. The imps API sets
   `needsNewIdentity` for an image of this kind.
 - A template carries no settings, grants, checkpoints or memory of its source.
 
+## Stored source names
+
+Templates have their source by name until this feature lands. The migration looks for an imp of that
+name with no project that was made before the template, and stores its ID. When there is none, it
+stores no source, so only one who manages the host may use the template.
+
 ## When something arrives in the middle
 
-| Event                                | During the capture                                      | After it, before the name                     |
-| ------------------------------------ | ------------------------------------------------------- | --------------------------------------------- |
-| impd is killed                       | no files, and the guest thaws by itself                 | the images service drops the files at a start |
-| the caller leaves                    | the template is still made                              | the same                                      |
-| the freeze ends before the copy does | `FREEZE_LOST`: ask again                                |                                               |
-| the disk is full                     | `DISK_FULL`, and the guest was not touched              |                                               |
-| the source is removed                | waits for the turn                                      | the template is made, and outlives it         |
-| the name is taken by another image   |                                                         | `CONFLICT`, and the files go                  |
-| the same request again               | a second capture; the later one to publish has the name | the same                                      |
+| Event                                | During the capture                                        | After it, before the name                     |
+| ------------------------------------ | --------------------------------------------------------- | --------------------------------------------- |
+| impd is killed                       | no files, and the guest thaws by itself                   | the images service drops the files at a start |
+| the caller leaves                    | the template is still made                                | the same                                      |
+| a cancel                             | the wait for the turn ends; a copy that began is finished | the files go, and the operation is cancelled  |
+| the freeze ends before the copy does | `FREEZE_LOST`: ask again                                  |                                               |
+| the disk is full                     | `DISK_FULL`, and the guest was not touched                |                                               |
+| the source is removed                | waits for the turn                                        | the template is made, and outlives it         |
+| the name is taken by another image   |                                                           | `CONFLICT`, and the files go                  |
+| the same request again               | a second capture; the later one to publish has the name   | the same                                      |
 
 A caller that lost its answer finds the operation in `operations.list` for the source.
-
-## Where it strains
-
-- **A template has a procedure of its own.** Today `images.add` makes one when it gets an `imp`.
-  That procedure belongs to the images service, and a service can't call a feature.
 
 ## What stays and what changes
 
@@ -138,16 +172,15 @@ A caller that lost its answer finds the operation in `operations.list` for the s
 | A sleeping source is woken, then frozen          | kept                                         | `template-service.test.ts` |
 | An imp left out of backups is refused            | kept                                         | `template-service.test.ts` |
 | A template and an image never replace each other | kept                                         | `template-service.test.ts` |
+| Making a template may evict images               | kept, by the images service after a publish  | `template-service.test.ts` |
+| The source image's OCI config is copied along    | dropped: impd reads it nowhere               | none                       |
 | Storage work is joined before the imp is locked  | dropped: a hold keeps the files              | new                        |
 | The call answers when the image is there         | changed: with an operation                   | new                        |
 | The template stores its source by name           | changed: by ID, so it works in a project too | new                        |
 
-The flag `isBackedUp` can change later. A template that exists then stays, because it was allowed
-when it was made.
-
 ## Builder decides
 
-- the form of the digest, and the migration of the stored source names
+- the wording of refusals
 
 ## Done when
 
@@ -155,6 +188,8 @@ when it was made.
 - [ ] "it refuses a name that an image has, before it freezes the guest"
 - [ ] "it says succeeded only once the image has its name"
 - [ ] "it leaves no files when impd is killed between the capture and the name"
+- [ ] "it leaves no files after a cancel"
 - [ ] "it gives an imp made from a template an identity of its own"
 - [ ] "it lets a caller limited to a project use a template of an imp in that project"
+- [ ] "it gives a stored template with an unknown source to host managers only"
 - [ ] "it holds no turn while the image is published"

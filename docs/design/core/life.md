@@ -92,10 +92,10 @@ Each other kind keeps the steps that it has today:
 | `vm.sleep`            | checkMemory, copyMemoryBase, pause, writeMemory, stop, commitMemory, removeGroup | before the memory is whole, the guest resumes; after it, the sleep ends |
 | `vm.fork-memory`      | checkMemory, copyMemoryBase, pause, writeMemory, cloneDisk, resume, commit       | finishes or is undone; nothing starts a new one                         |
 | `artifact-create`     | capture, commit, release                                                         | finishes or is undone; nothing starts a new one                         |
-| `artifact-publish`    | hold, seal, upload, index, release                                               | [backups](../features/backups.md) says                                  |
-| `artifact-fetch`      | stage, commit, release                                                           | [backups](../features/backups.md) says                                  |
-| `move-start`          | mark, seal, open, capture, publish, record                                       | [moves](../features/moves.md) says                                      |
-| `move-receive`        | claim, fetch, check, create, replay, accept, settle, done                        | [moves](../features/moves.md) says                                      |
+| `artifact-publish`    | hold, seal, upload, index, release                                               | [moves](../features/moves.md#stored-work-of-older-releases) says        |
+| `artifact-fetch`      | stage, commit, release                                                           | [moves](../features/moves.md#stored-work-of-older-releases) says        |
+| `move-start`          | mark, seal, open, capture, publish, record                                       | [moves](../features/moves.md#stored-work-of-older-releases) says        |
+| `move-receive`        | claim, fetch, check, create, replay, accept, settle, done                        | [moves](../features/moves.md#stored-work-of-older-releases) says        |
 
 - The core takes the imp's turn for the work, and gives it back when the work ends or is parked.
 - A kind's list of steps never changes once it has shipped. A new list is a new kind, and impd still
@@ -149,6 +149,12 @@ fault that names no VM counts only for one that the core didn't stop. While the 
 the boot that the host is in, a start is refused with `HOST_NEEDS_REBOOT`. A reboot ends that by
 itself.
 
+### A young guest
+
+A guest that sleeps too soon after its boot can wake with a clock that stands still. So `held.sleep`
+waits until the guest has been up for `IMP_SLEEP_MIN_GUEST_UPTIME_MS`, 1.5 seconds unless set. A use
+that opens in that wait ends an `ifUnused` sleep, as an open use does.
+
 ## A restore, killed anywhere
 
 ```ts
@@ -184,6 +190,7 @@ memory is gone.
 | in `clear`                                 | the new disk, and perhaps the old one      | removes the old one                           |
 | in an undo                                 | the old disk                               | runs that undo again; the imp is as it was    |
 
+- Files that are gone refuse the restore with `FILES_MISSING` before anything is stored.
 - When `stage` fails, the guest has not been touched. When `swap` answers `unchanged`, an imp that
   ran boots again on its old disk, and one that slept still has its memory. When that boot is
   refused or fails, the undo has still ended: the imp is stopped or in `error` on its old disk, and
@@ -348,6 +355,7 @@ The row writes of a boot, a wake and a sleep go to the one writer before step 2,
 - [ ] "it boots cold from memory that was used, though the database says it wasn't" passes with a
       copy of the database from before the wake.
 - [ ] "it leaves an imp asleep when its guest was loaded and never ran" passes.
+- [ ] "it sleeps no guest before its 1.5 s, and gives way to a use that opens meanwhile" passes.
 - [ ] "it refuses a start until the host reboots, when its kernel had a fault" passes for a VM that
       died while impd was down.
 - [ ] "it finishes a removal that was cut" passes for a kill at each step.

@@ -2,7 +2,7 @@
 
 impd changes in place, in 18 steps. Each step ships on its own, to hosts with live imps, and leaves
 impd whole: you could stop after any of them and keep what you have. This page settles the rules
-that every step follows, and the steps. The `plan` page says which work runs side by side.
+that every step follows, and the steps. [The plan](./plan.md) says which work runs side by side.
 
 ```mermaid
 flowchart LR
@@ -25,7 +25,7 @@ flowchart LR
 - Move code first and change what it does after, in separate commits. A move changes no test but its
   imports.
 - Until step 17, a call of the API waits for its work and answers as it does now, also when the work
-  behind it is stored.
+  behind it is stored. A call that is new, such as `system.fits`, comes with its step.
 - impd and its clients are released together, so a change of the API needs no older form beside it.
   The rules below protect stored imps, disks and backups, and an imp on its way between two hosts.
 
@@ -81,15 +81,20 @@ one. A sleeping imp in the copy may have woken since. The file beside its memory
 ### Releases and hosts
 
 1. Ship each step as one or more pre-releases. Never put the migrations of two steps in one.
-2. Install it on one host that has a running, a sleeping and a stopped imp, with checkpoints. Keep
-   it there until that host has slept and woken imps, restored a checkpoint, ended a backup run and
+2. Install it on the trial host. A **trial** lasts 24 hours at least, and until that host has slept
+   and woken imps, forked one, restored a checkpoint, built an image, ended a backup run and
    restarted.
 3. Move an imp there and back, once you have decided to keep the release.
 4. Install it on the other hosts, one at a time.
 
+Before step 1 ships, make three imps on the trial host: `keep-running`, `keep-sleeping` and
+`keep-stopped`. Give each a checkpoint and a file whose digest you write down. They stay there
+through every step, and each trial ends with a look at their state, their files and their
+checkpoints.
+
 Hosts on two releases still move imps between them, or refuse before the imp stops:
 
-| Source and target                      | Up to step 15                               | From step 16                            |
+| Source and target                      | Until the second release of step 16         | From that release on                    |
 | -------------------------------------- | ------------------------------------------- | --------------------------------------- |
 | both on one release                    | as now                                      | the new way                             |
 | older to newer                         | as now: the header and its forms are frozen | as now, until step 18; then refused     |
@@ -145,13 +150,14 @@ Hosts on two releases still move imps between them, or refuse before the imp sto
 
 - **Builds:** the [seven rules](./core/life.md#what-stored-work-gains) in `libs/durable`, used by no
   kind yet. impd parks work that it doesn't know, and today's lock refuses all but a removal on its
-  imp. Both disk drivers leave a stage alone at start when its name holds the ID of open work.
+  imp. The start reads the open work before storage clears anything, and both disk drivers leave a
+  stage alone when its name holds the ID of such work.
 - **Deletes:** the end of unknown work as failed.
 - **You notice:** `parked` in the health answer and on an operation.
 - **Proof:** "it parks work of a kind it does not know, and starts everything else", with a stage of
   that work on XFS and on ZFS that is there after the start.
-- **Install it on every host before step 8.** An older release would destroy the stage of a restore
-  that was cut, and on ZFS that can be the only disk in reach.
+- **Install it on every host before step 8.** A release that doesn't know the work of step 8 has to
+  leave its stages alone, or going back would cost the disk.
 
 ### 3. Turns and uses
 
@@ -160,28 +166,30 @@ Hosts on two releases still move imps between them, or refuse before the imp sto
   in one release and throws in the next. The disk fork and the memory fork are its only exemptions.
 - **Deletes:** `imp-lock.ts`, `lock-free-sleep.ts`, and the copies of the "running and free" test.
 - **You notice:** nothing.
-- **Proof:** one host runs the logging release for the time of a trial, and logs no nested wait
-  outside the exemptions.
+- **Proof:** the logging release passes a trial, and logs no nested wait outside the exemptions.
 
 ### 4. The list of parts, with leases
 
 - **Builds:**
   [`transact`, `openTables`, the list, its checks and the import zones](./core/features-and-wiring.md).
   `writeImp`, which refuses what the move mark refuses now. The hook `beforeStop`, at the one place
-  where leases are read today. Three places in the start for parts. Leases in a folder of their own.
+  where leases are read today. Procedures, routes, refusals and the fields of an imp come from each
+  part. The start and the stop carry the [names of their steps](./core/start-and-stop.md#start),
+  with the signals first and three places for parts. Leases in a folder of their own.
 - **Trial:** network policy, public exposure and the two commits of a move, written with the proof
   on the fake guest and then thrown away.
 - **Deletes:** the leases in the imp service, and `register-lease-drains.ts` as far as it serves
   them.
 - **You notice:** nothing.
-- **Proof:** the trial needs no way round the proof. Three agents each change leases and stay in the
-  folder.
+- **Proof:** the three features of the trial compile against the types with no cast. Three agents
+  each change leases, and touch only its folders and generated files.
 
 ### 5. Reads that change nothing
 
 - **Builds:** [`repairImp`](./core/holding-an-imp.md) and the
   [guest activity service](./services/guest-activity.md).
-- **Deletes:** the repair inside `findImp` and `listImps`, and the side effects of the idle check.
+- **Deletes:** the repair inside `findImp` and `listImps`, and the side effects of the idle check. A
+  read of one imp through the API calls `repairImp` first. A list and a snapshot of events never do.
 - **You notice:** a list shows a VM that died up to one pass of the repair later.
 - **Proof:** a list of 100 imps writes no row.
 
@@ -198,16 +206,18 @@ Hosts on two releases still move imps between them, or refuse before the imp sto
 ### 7. One writer of an imp's state
 
 - **Builds:** [`decideImpChange`](./core/the-imp.md#the-status-of-an-imp). The VM layer and the
-  checkpoint code hand it facts, in the commit in which they write a state now.
+  checkpoint code hand it facts, in the commit in which they write a state now. Then the core
+  declares the [four driver interfaces](./core/drivers.md), and wraps the code that exists.
 - **Deletes:** the writes of a state in the VM layer and in `imp-ops`, and `require-transition.ts`.
 - **You notice:** nothing.
 - **Proof:** a search finds one file that updates the state. A late fact about an old VM changes
-  nothing.
+  nothing. One suite runs against each driver and its stand-in.
 
 ### 8. Checkpoint restore as stored work
 
 - **Builds:** [`imp.restore`](./core/life.md#a-restore-killed-anywhere). Stages carry the name of
-  their work. The start still finishes a stage with the old name by the old rule.
+  their work, and a swap proves that the disk in place is the one that was staged. The start still
+  finishes a stage with the old name by the old rule.
 - **Deletes:** `restoreImpDisk`, its halt callback and the restore branch of
   `checkpoint-service.ts`.
 - **You notice:** a restore that was cut goes on. One whose swap failed leaves the imp running on
@@ -227,9 +237,9 @@ Hosts on two releases still move imps between them, or refuse before the imp sto
 ### 10. Host memory in the core
 
 - **Builds:** [the governor behind `MemoryNeeds`](./core/host-memory.md), charged by VM from the one
-  writer of step 7.
+  writer of step 7. `system.fits` answers from the same sums.
 - **Deletes:** the releases of a reservation in the imp service, `RamAdmission` as a public type,
-  and the wake's callbacks into the imp service.
+  the wake's callbacks into the imp service, and the sums in the clients.
 - **You notice:** a start that finds no room in 60 seconds says so.
 - **Proof:** "it lets two boots make room by sleeping each other's imps". After a day on a host, the
   charges equal the VMs that run.
@@ -251,7 +261,8 @@ Hosts on two releases still move imps between them, or refuse before the imp sto
 
 - **Builds:** [claims](./core/holding-an-imp.md), hidden imps, and `recover` in the start. Policy,
   exposure and grants write with the proof, still to their old columns, and do so before moves use
-  claims: until then, those writes look at the old mark.
+  claims: until then, those writes look at the old mark. Each of the three declares its part of a
+  copy, which step 13 needs.
 - **Migrates:** the move mark, the open ticket and the open `move-start` to one claim with the
   ticket's ID. A staged imp to a hidden claim. The builder kind to a claim of images. The marks stay
   in their old columns, unread, until step 18.
@@ -278,7 +289,8 @@ Hosts on two releases still move imps between them, or refuse before the imp sto
 
 ### 14. Memory forks
 
-- **Builds:** a capture with memory, and a create from it.
+- **Builds:** a capture with memory, and a create from it. The templates of booted VMs go behind
+  `VmDriver.templates`, and the [older VM page](./vm-runtime.md) is merged and deleted.
 - **Keeps:** the kind `vm.fork-memory` and its column `memory_fork_pending`, until step 18. A fork
   that the release before began still needs both.
 - **Deletes:** `make-memory-fork.ts`, `create-memory-forked-imp.ts`, the second create in
@@ -320,7 +332,11 @@ only to a host that answers `check`.
 
 ### 17. The other folders, and the API
 
-- **Builds:** each part that is left, one at a time, with its page. Then the
+- **Builds:** each part that is left, one at a time, with its page. They are the services
+  [images](./services/images.md) and [wake proxy](./services/wake-proxy.md), and the features image
+  builds, templates, checkpoints, forks, backups, HTTPS, tailnet names, public exposure, commands,
+  sessions, SSH, guest services, tunnels, idle sleep, watchdog, sign-in, telemetry, host upkeep,
+  events and operations, dashboard, MCP and the imps API. Then the
   [answers with an operation](./core/public-api.md#which-calls-answer-when), one group of calls at a
   time, with every client in the same change.
 - **Migrates:** each part's columns to its own table.
@@ -332,8 +348,10 @@ only to a host that answers `check`.
 
 ### 18. Clear out
 
-It ships as two releases. The first finds old forms and reports them. The second refuses to start on
-one, as [read first, write later](#read-first-write-later) says.
+It ships as two releases. The first finds old forms and reports them, open work of a kind that goes
+among them. The second refuses to start on one, as
+[read first, write later](#read-first-write-later) says. So no work is parked for good because its
+kind was dropped.
 
 - **Deletes:** the kinds `imp.create`, `vm.fork-memory`, `move-start` and `move-receive`, the old
   stage names, the old header with its history, the replay of checkpoints and the read records, the
@@ -357,7 +375,7 @@ back knows nothing of a move that ended since. So:
 
 Ship nothing more, and take it to the owner, when:
 
-- the trial of step 4 needs a way round the proof
+- a feature of the trial in step 4 needs a cast or raw SQL
 - a step fails its proof twice
 - the median wake is more than 10% slower, or the added commits cost more than 5 ms each
 - the upgrade test, or a real host, shows an imp that no longer matches its record
@@ -399,5 +417,5 @@ two ways to do it there but those that the next step names.
 - [ ] A move between a host on each release and one on the next ends well or is refused before the
       imp stops.
 - [ ] The list of old paths is empty and deleted.
-- [ ] A running, a sleeping and a stopped imp that were there before step 1 are there after step 18,
-      with their checkpoints.
+- [ ] `keep-running`, `keep-sleeping` and `keep-stopped` are on the trial host after step 18, with
+      their checkpoints, and the digests of their files are the ones written down before step 1.

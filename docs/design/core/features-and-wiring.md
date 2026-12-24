@@ -15,7 +15,13 @@ export const buildParts = ({ core, drivers, settings, nowMs, log }: PartNeeds) =
   const { imps, transact, openTables } = core;
   const base = { imps, transact, openTables, nowMs, log };
 
-  const grants = createSecretsAndGrants({ ...base, ...drivers.secrets });
+  const grants = createSecretsAndGrants({
+    ...base,
+    ...drivers.secrets,
+    isIdentityOn: drivers.broker.identity !== null,
+  });
+
+  const access = createAccess({ ...base, ...drivers.access, ...pickAccessCalls(grants) });
 
   const policy = createNetworkPolicy({
     ...base,
@@ -36,6 +42,8 @@ export const buildParts = ({ core, drivers, settings, nowMs, log }: PartNeeds) =
     pickTunnelAddress: policy.pickTunnelAddress,
     keepsTunnel: policy.keepsTunnel,
     onNarrowed: policy.onNarrowed,
+    canSee: access.canSee,
+    canSeeRow: access.canSeeRow,
   });
 
   const programs = createPrograms({ ...base, now: nowMs, openStream: drivers.openStream });
@@ -43,15 +51,56 @@ export const buildParts = ({ core, drivers, settings, nowMs, log }: PartNeeds) =
   programs.addSetUp({ refusal: 'BROKER_NOT_READY', prepare: broker.prepareGuest });
 
   const commands = createCommands({ ...base, openProgram: programs.openProgram });
-  const leases = createLeases(base);
-  const access = createAccess({ ...base, ...drivers.access, ...pickAccessCalls(grants) });
-  const named = [grants, policy, broker, programs, commands, leases, access];
+  const leases = createLeases({ ...base, access, appendEvent: core.events.append });
+
+  const images = createImages({
+    ...base,
+    files: core.files,
+    openHolds: core.openHolds,
+    openClaims: core.openClaims,
+    adapters: drivers.images,
+    settings: settings.images,
+    helperNetwork: policy.toValue({ policy: settings.helperPolicy, networks: [] }),
+  });
+
+  const watchdog = createWatchdog({
+    ...base,
+    ...settings.watchdog,
+    files: core.files,
+    holds: core.openHolds('watchdog'),
+    probe: drivers.probe,
+    hostBootID: drivers.host.readBootID(),
+  });
+
+  // …every other part, made in the same way
+  const named = [grants, access, policy, broker, programs, commands, leases, images, watchdog];
 
   // the last ones read what every part declares, the other two of them included
-  const impsAPI = createImpsAPI({ ...base, access, parts: named });
-  const parts = [...named, impsAPI];
+  const impsAPI = createImpsAPI({
+    ...base,
+    access,
+    images,
+    toNetworkValue: policy.toValue,
+    operations: core.operations,
+    readDiskUse: core.files.readDiskUse,
+    settings: settings.imps,
+    parts: named,
+  });
 
-  return [...parts, createAPIServer({ ...drivers.http, imps, access, parts })];
+  // the server's own code over a list of parts: on a listener, and as a client inside impd
+  const server = { ...drivers.http, imps, access, showImp: impsAPI.showImp };
+  const inner = [...named, impsAPI];
+
+  const mcp = createMcp({
+    ...drivers.mcp,
+    nowMs,
+    findCaller: access.findCaller,
+    openClient: createInnerClient({ ...server, parts: inner }),
+  });
+
+  const parts = [...inner, mcp];
+
+  return [...parts, createAPIServer({ ...server, parts })];
 };
 ```
 
@@ -66,6 +115,7 @@ export const buildParts = ({ core, drivers, settings, nowMs, log }: PartNeeds) =
 - A feature that is switched off stays in the list with its tables. It keeps its loops, its recovery
   and the calls that end or remove what it has, so nothing is stranded. It opens no listener, and it
   refuses new work with `PRECONDITION_FAILED` and the setting that turns it on.
+- The API server is no feature, so `showImp` is no link between two of them.
 - Services stand in the list as features do, since they may have hooks, a part of the imp's copy and
   loops too.
 
@@ -147,9 +197,13 @@ read the list, and are made last:
 
 | Edit                                  | Why                                                           |
 | ------------------------------------- | ------------------------------------------------------------- |
-| the feature's folder in impd          | its code, its migrations and its settings                     |
+| the feature's folder in impd          | its code, its migrations, its settings and its lasting page   |
 | its folder in the API contract        | its procedures, its error codes, the fields it adds to an imp |
 | `build-parts.ts`, the one shared file | one call that makes it, and its name in the list              |
+
+A feature's lasting page is the `README.md` in its folder. A page in `docs/` about impd as a whole
+links to it, and holds no fact that only one feature sets. So a change to one feature edits no
+shared page.
 
 The contract's folder of one feature holds everything that a client reads of it: the input and
 output of each procedure, its error codes with the shape of their data, and the fields that it adds
@@ -216,7 +270,8 @@ const tables = needs.openTables<GrantTables>({
   `WritableImp`, and writes its own table with them.
 - A library that makes and writes tables of its own, such as the one for sign-in, gets
   `openLibraryTables({ feature, tables })`. Only that library's adapter can unwrap the answer, and a
-  statement on a table that isn't named throws. No table of a library names an imp.
+  statement on a table that isn't named throws. Unwrapped with a `trx`, it reads inside that
+  transaction and writes nothing. No table of a library names an imp.
 - A row about an imp has a foreign key to the imp that cascades, so removing an imp needs no
   feature.
 - A read inside `transact` takes its `trx`. One without it throws.
@@ -245,11 +300,13 @@ const tables = needs.openTables<GrantTables>({
 | must miss no event                                | `events.read` and `follow` | reads on from the position in its own table        |
 
 - **A loop** waits its interval after the last pass ends, so it never overlaps itself. A pass that
-  throws is logged, and the next one runs. Work that can't wait for the next pass also has a
-  function that the feature calls.
+  throws is logged, and the next one runs. Its name is public, because the published test package
+  fires a loop by name: today's `idle`, `gc` and the others keep theirs. Work that can't wait for
+  the next pass also has a function that the feature calls.
 - **Stored work** starts in the transaction that asks for it, with a key and whoever asked. The same
-  key gives the first operation again, so a repair loop may ask at every pass. Its kind and step
-  names are stored: a new release still reads the old ones, or the work is parked.
+  key gives the first operation again, so a repair loop may ask at every pass. Make it with
+  `defineOperation` of `libs/durable`, which gives each step a restart rule and a `run`. Its kind
+  and step names are stored: a new release still reads the old ones, or the work is parked.
 - **A follower** never reads the imp again to learn what changed: it gets `before` and `after`. Its
   full pass runs in `afterImps`, after it began to follow.
 - **An event** commits with the change it tells of, through `events.append(trx, …)`. The core adds
@@ -339,6 +396,8 @@ const tables = needs.openTables<GrantTables>({
 - [ ] "it starts with an empty list": impd on a new database makes, sleeps and wakes an imp with no
       feature.
 - [ ] "it refuses two owners of one table" and "it refuses a table without an owner" pass.
+- [ ] "it changes one feature with no shared page edited": an agent that knows only the repo changes
+      a feature's behaviour and its page, and touches its folders and generated files alone.
 - [ ] "it adds a feature with one shared file edited": a planted feature with a table, a procedure,
       an error code and a field on the imp works after the generator has run.
 - [ ] "it joins two features only where the page says so": a need of one feature that a named member

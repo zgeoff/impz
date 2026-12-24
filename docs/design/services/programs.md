@@ -59,10 +59,7 @@ const openProgram = async (
 
   request.signal.addEventListener('abort', stream.close);
 
-  void stream.ended.finally(async () => {
-    use.end();
-    await stampActivity(id);
-  });
+  void stream.ended.finally(use.end);
 
   return stream;
 };
@@ -86,12 +83,6 @@ const openPlain = async (guest: Guest, start: ProgramStart) => {
 
   return stream;
 };
-
-// a refusal is no error: a claimed imp has nobody to keep awake
-const stampActivity = (id: ImpID) =>
-  needs.transact((trx) =>
-    needs.imps.writeImp(trx, { id, by: 'impd' }, { lastActiveAtMs: needs.now() }),
-  );
 ```
 
 Two programs in a running imp never wait for each other: `openPlain` takes no turn.
@@ -214,7 +205,8 @@ const tables = needs.openTables<ProgramTables>({
 ## Constraints
 
 - A refused caller wakes nothing and counts nothing. The core runs `by` before the start.
-- The use lasts from the moment the imp is found until the stream ends, and is let go once.
+- The use lasts from the moment the imp is found until the stream ends, and is let go once. The core
+  [writes the times](../core/holding-an-imp.md#when-an-imp-was-last-used).
 - `openProgram` takes an imp ID. A name that changes hands in between reaches nobody else.
 - impd never starts a program a second time by itself. A start with no answer is an error.
 - A set-up that fails refuses only a program with `needsSetUp`. Any other starts without it, and the

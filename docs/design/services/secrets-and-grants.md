@@ -107,6 +107,8 @@ The database holds no value, so a copy of it has none to leave out.
 - Removing a secret drops its grants in that commit, also from a moving imp.
 - `removeGrant` works on a claimed imp: it reads the imp in its transaction with `readImp`, runs the
   caller's check on it, and takes the row away with `revokeFor`.
+- A rule with `wantsIdentity` is refused while `isIdentityOn` is false, and the refusal names
+  `IMP_IDENTITY_ISSUER`.
 - An OAuth or service caller gives and takes no secret.
 - The first token for a scope stores the ID of each repository. A name that later leads to another
   ID is refused.

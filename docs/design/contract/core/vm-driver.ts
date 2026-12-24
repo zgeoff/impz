@@ -1,4 +1,4 @@
-import type { Bytes, HostFacts, ImpID, SlotLease } from './types';
+import type { Connection, HostFacts, ImpID, SlotLease } from './types';
 
 export type VmPhase = 'gone' | 'launched' | 'loaded' | 'running' | 'paused' | 'unresponsive';
 
@@ -94,7 +94,7 @@ export interface VmDriver {
   readonly growDisk: (vmID: string, bytes: number) => Promise<void>;
   readonly elastic: ElasticMemory | null;
   readonly templates: VmTemplates | null;
-  readonly dial: (vmID: string) => Promise<Bytes>;
+  readonly dial: (vmID: string) => Promise<Connection>;
   readonly inspect: (vmID: string) => Promise<VmPhase>;
 
   // survived: the process won't die, so nothing may boot on its disk

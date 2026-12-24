@@ -55,7 +55,10 @@ const procedures = {
 
 The server hands each procedure a [`Call`](../contract/api/call.ts): the imp's ID, the caller's
 rights as a `Check`, a signal, and `answer`, which turns stored work into the answer below. A call
-on a grant also gets `byGrant`, and one that names no imp gets a check of the host.
+on a grant also gets `byGrant`, and one that names no imp gets a check of the host. A call whose
+access is `none`, such as a login, has no caller, and gets an `OpenCall`: what the request says of
+itself, and a way to set a cookie. A feature whose answer has an imp takes it from `call.showImp`,
+which gives the view that `imps.get` gives this caller.
 
 The API server does the rest for every procedure, in this order:
 
@@ -74,6 +77,9 @@ The server reads `procedures`, `routes` and `refusals` from each part of the fea
 types are in [`contract/api/api-part.ts`](../contract/api/api-part.ts). A refusal in `refusals` is
 written again for one caller: leases names the holders that this caller may see.
 
+- A route has either `handle`, which answers a request, or `accept`, which gets a WebSocket as a
+  `RouteSocket`. Its `send` waits while the client has 1 MiB unread, so a route keeps no output of
+  its own. For a call inside impd, the server joins two ends in memory.
 - The server owns both listeners. `public` is the one that the internet may reach, and is off until
   the operator sets its address. It answers the routes that name it and nothing else.
 - `RequestFacts` says which listener a request came in on, and a route can't change it. So the
@@ -180,7 +186,7 @@ const { imps, position } = await client.events.snapshot(); // the imps, and the 
 await store.replaceAll(hostID, imps, position);
 
 for await (const event of client.events.stream({ after: position })) {
-  if (event.kind === 'Reset') {
+  if (event.ev === 'Reset') {
     return startAgain(); // the log was cut past our position, or the database was put back
   }
 
@@ -264,7 +270,8 @@ for await (const event of client.events.stream({ after: position })) {
    them.
 3. Give the calls that change an imp or a checkpoint the `Changed` answer, one group at a time, and
    change every client with it.
-4. Add `system.fits` and `allowedActions`, and delete what clients worked out.
+4. Add `system.fits` in [step 10 of the route](../route.md#10-host-memory-in-the-core), and
+   `allowedActions` and `imps.explain` in step 17. Delete what clients worked out.
 
 ## Done when
 

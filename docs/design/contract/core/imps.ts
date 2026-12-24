@@ -168,8 +168,8 @@ export interface Imps {
   // the same turn, or BUSY at once
   readonly tryWithImp: <T>(ask: Ask, work: WithHeld<T>) => Promise<T | Refused>;
 
-  // Counts the use before it waits for anything. A proxy use also writes lastRequestAtMs, when it
-  // opens and when it ends.
+  // Counts the use before it waits for anything. A counted use writes lastActiveAtMs when it opens
+  // and when it ends, and a proxy use lastRequestAtMs too.
   readonly openGuest: (ask: Ask, how: UseRequest) => Promise<OpenGuest | Refused>;
 
   // From memory, at once. By address it is null unless the lease is open, and an address changes
@@ -184,9 +184,10 @@ export interface Imps {
   readonly readUsage: (vmID: string) => Promise<VmUsage | null>;
 
   // Changes what an imp is, in the caller's transaction, with no turn. An empty change only checks.
-  // Changing a claim takes the token of the claim that is there.
+  // Changing a claim takes the token of the claim that is there. The proof of this transaction, such
+  // as the one that rows of a stop get, needs no other check.
   readonly writeImp: {
-    (trx: Trx, ask: Ask, change: ImpChange): Promise<WritableImp | Refused>;
+    (trx: Trx, ask: Ask | WritableImp, change: ImpChange): Promise<WritableImp | Refused>;
     (trx: Trx, ask: ClaimAsk, change: ClaimChange): Promise<WritableImp | Refused>;
   };
 

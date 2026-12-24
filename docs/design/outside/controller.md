@@ -22,46 +22,55 @@ The table is for choosing and showing. Before the controller changes an imp, it 
 
 ## Place an imp
 
+`FitInput` and `Fit` come from the [API contract](../contract/api/fit.ts), and `ImpClient` from
+`@impz/client`.
+
 ```ts
 interface Host {
   readonly id: string; // hostID of system.info
-  readonly client: HostClient; // @impz/client, with a token for this host
+  readonly client: ImpClient; // with a token for this host
 }
 
-// the input of a create, with a name, so a lost answer can never leave two
-type ImpAsk = FitAsk & { readonly name: string };
+// with a name, so the controller can look for the imp after a lost answer
+type ImpAsk = FitInput & { readonly name: string };
 
 interface Placement {
   readonly key: string; // new for each try on a host
   readonly hostID: string;
   readonly ask: ImpAsk;
+  readonly addedAtMs: number;
 }
 
 async function placeImp(needs: ControllerNeeds, ask: ImpAsk): Promise<string | null> {
-  const answers = await Promise.all(
-    needs.hosts.map(async (host) => {
-      const fit = await host.client.system.fits(ask).catch(() => null); // a silent host is left out
-
-      return fit?.fits === true ? [{ host, fit }] : [];
-    }),
+  const fits = await Promise.all(
+    needs.hosts.map(async (host) => ({
+      host,
+      fit: await host.client.system.fits(ask).catch(() => null), // a silent host is left out
+    })),
   );
 
-  for (const host of needs.rankHosts(answers.flat())) {
-    const placement = { key: needs.buildKey(), hostID: host.id, ask };
+  for (const host of needs.rankHosts(fits)) {
+    const placement = { key: needs.buildKey(), hostID: host.id, ask, addedAtMs: needs.nowMs() };
     await needs.store.addPlacement(placement); // before the call, so a restart knows of it
 
-    const impID = await finishPlacement(needs, host, placement);
+    const outcome = await finishPlacement(needs, host, placement);
 
-    if (impID !== null) {
-      return impID;
+    if (outcome !== 'full') {
+      return outcome;
     }
   }
 
-  return null; // no host took it
+  return null; // every host that fits said that it is full
 }
 
-// also run at the start, for each placement still in the store
+const KEY_LIFE_MS = 24 * 60 * 60 * 1000;
+
+// Also run at the start, for each placement still in the store. Gives the ID of the imp.
 async function finishPlacement(needs: ControllerNeeds, host: Host, placement: Placement) {
+  if (needs.nowMs() - placement.addedAtMs > KEY_LIFE_MS) {
+    throw new Error('this placement is too old to send again'); // a person or an agent looks
+  }
+
   try {
     const made = await host.client.imps.create({
       ...placement.ask,
@@ -69,11 +78,19 @@ async function finishPlacement(needs: ControllerNeeds, host: Host, placement: Pl
       waitSeconds: 25,
     });
 
-    // a create always has an operation; this throws when it failed
-    const done = await waitForOperation(host.client, made.operationID ?? '');
-    await needs.store.endPlacement(placement.key, done.impId);
+    if (made.operationID === null) {
+      throw new Error('a create always stores an operation');
+    }
 
-    return done.impId;
+    const done = await waitForOperation(host.client, made.operationID); // throws when it failed
+
+    if (done.impID === null) {
+      throw new Error('the operation of a create names its imp');
+    }
+
+    await needs.store.endPlacement(placement.key, done.impID);
+
+    return done.impID;
   } catch (error) {
     if (!needs.isHostFull(error)) {
       throw error; // the placement stays in the store, on this host
@@ -81,7 +98,7 @@ async function finishPlacement(needs: ControllerNeeds, host: Host, placement: Pl
 
     await needs.store.endPlacement(placement.key, null);
 
-    return null;
+    return 'full' as const;
   }
 }
 
@@ -92,9 +109,13 @@ interface ControllerNeeds {
     readonly endPlacement: (key: string, impID: string | null) => Promise<void>;
   };
   readonly buildKey: () => string;
+  readonly nowMs: () => number;
+
+  // only hosts that answered and that fit, the best one first
   readonly rankHosts: (
-    answers: readonly { readonly host: Host; readonly fit: Fit }[],
+    fits: readonly { readonly host: Host; readonly fit: Fit | null }[],
   ) => readonly Host[];
+
   // a refusal for want of memory or disk, as an error of the call or of its operation
   readonly isHostFull: (error: unknown) => boolean;
 }
@@ -102,8 +123,10 @@ interface ControllerNeeds {
 
 - Only a host that says it is full sends the controller to the next one. After a lost answer the imp
   may exist, so the controller asks the same host again with the same key.
-- A host forgets a key 24 hours after the create ended. A later repeat is refused with `CONFLICT`,
-  because the name is taken. The controller then compares the imp with its request.
+- A host forgets a key 24 hours after the create ended. So the controller never sends a placement
+  that is older than that. It looks for the name on that host, compares the imp that it finds with
+  the request, and ends the placement when they match. When no imp has the name, it reports the
+  placement, because the imp may have been renamed.
 - A create that fails for another reason stays in the store. A repeat gives the same operation,
   whose error says why, and an agent decides whether to try again under a new key.
 - `fits` reserves nothing. Two placements at once may choose one host, and the second is then
@@ -144,8 +167,9 @@ async function findMovingImp(from: Host, to: Host, impID: string): Promise<Where
   return (await findImp(to, impID)) === null ? 'nowhere' : 'at the target';
 }
 
-declare function findImp(host: Host, impID: string): Promise<Imp | null>; // null for NOT_FOUND only
-declare function readMove(host: Host, impID: string): Promise<MoveStatus | null>;
+// null for NOT_FOUND, and any other error goes on to the caller
+const findImp = (host: Host, impID: string) => orNull(host.client.imps.get({ name: impID }));
+const readMove = (host: Host, impID: string) => orNull(host.client.moves.status({ id: impID }));
 ```
 
 **The hard case is the moment when no host lists the imp.** The source has handed it over and hides
@@ -160,15 +184,14 @@ moment lasts until it is back. The imp isn't lost, and the source's record says 
 
 ## When something happens in the middle
 
-| Event                                    | What the controller does                                                                |
-| ---------------------------------------- | --------------------------------------------------------------------------------------- |
-| it dies before a create is sent          | finds the placement in its store, and sends it                                          |
-| it dies after a create is sent           | sends it again with the same key, and gets the same operation                           |
-| a host is down during a placement        | keeps the placement for that host; the operator may give it up                          |
-| a host is put back from a backup         | gets `Reset`, and reads that host from a new snapshot                                   |
-| somebody removes an imp behind its back  | sees the event, and removes the row; it doesn't make the imp again                      |
-| two controllers run by mistake           | each may make the same name on another host, and no host can see that; only one may run |
-| a host runs an older impd without `fits` | reads `system.features`, and leaves that host out of placement                          |
+| Event                                   | What the controller does                                                                |
+| --------------------------------------- | --------------------------------------------------------------------------------------- |
+| it dies before a create is sent         | finds the placement in its store, and sends it                                          |
+| it dies after a create is sent          | sends it again with the same key, and gets the same operation                           |
+| a host is down during a placement       | keeps the placement for that host; the operator may give it up                          |
+| a host is put back from a backup        | gets `Reset`, and reads that host from a new snapshot                                   |
+| somebody removes an imp behind its back | sees the event, and removes the row; it doesn't make the imp again                      |
+| two controllers run by mistake          | each may make the same name on another host, and no host can see that; only one may run |
 
 ## What the sketch asked of impd
 
@@ -177,7 +200,7 @@ moment lasts until it is back. The imp isn't lost, and the source's record says 
 | check image and networks on each host       | `system.fits` takes the whole input of a create                                                           |
 | rank hosts by their room                    | `system.fits` answers with free memory and disk, also when the imp fits                                   |
 | ask after an imp that the source has hidden | `moves.status` takes the ID of an imp that was handed over, and answers for as long as the ticket is kept |
-| learn of a move that somebody else started  | an event for each change of a move's phase                                                                |
+| learn of a move that somebody else started  | the events `MoveStarted` and `MoveAborted`, then the imp's removal here and its arrival there             |
 
 None of these needs a call into the controller or a hook in impd.
 [The public API](../core/public-api.md) has the first two, and [moves](../features/moves.md) the
@@ -195,8 +218,9 @@ others.
 ## Done when
 
 - [ ] The code of this page type-checks against the published client, with no import from impd.
+- [ ] "it reports an old placement whose name is gone, and sends nothing" passes.
 - [ ] "it makes one imp when the answer to a create is lost" passes against two test daemons.
 - [ ] "it goes to the next host only when one is full" passes, and a dropped connection stays put.
 - [ ] "it finds a moving imp at each point where either impd is killed", and never answers `nowhere`
-      once the source keeps its answer.
+      for as long as the ticket is kept.
 - [ ] "it reads a host again after its database was put back" passes.

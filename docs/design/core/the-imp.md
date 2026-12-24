@@ -70,7 +70,8 @@ an edit in the core.
 ## The status of an imp
 
 The definition says what an imp is. The status says what it is doing. One function decides each
-change to it, and one private writer stores the answer with its event.
+change to it, and one private writer stores the answer with the event for it. `disk-made` and
+`memory-spent` log none, because they are steps on the way to another fact.
 
 ```ts
 decideImpChange(imp, { kind: 'running', vmID: 'vm-12', isDiskFitted: true });
@@ -130,7 +131,7 @@ const COLUMN_PLACES: Record<keyof ImpRow, Place> = {
 | `id`, `slot`, `created_at`, `last_active_at`, `last_request_at`, `slept_at`, `wake_count`, `awake_ms` | `Imp`, written by the core                                                                                                                |
 | `awake_since`, `next_boot_cause`, `host_fault_boot_id`                                                | the core only                                                                                                                             |
 | `firecracker_version`                                                                                 | `Imp.madeWith`                                                                                                                            |
-| the two `oops` columns                                                                                | [`features/watchdog`](../features/watchdog.md)                                                                                            |
+| the two `oops` columns                                                                                | `Imp.hostFaultBootID`, written by the core                                                                                                |
 | `identity_reset_pending`, `disk_grow_pending`                                                         | the definition, still columns                                                                                                             |
 | `move_state`, `move_ticket_id`, `kind`                                                                | a [claim](./holding-an-imp.md#claims)                                                                                                     |
 | `ip`, `guest_link`, `jail_uid`                                                                        | the slot lease, the notes of saved memory and the VM driver: see [drivers](./drivers.md)                                                  |
@@ -152,14 +153,16 @@ const COLUMN_PLACES: Record<keyof ImpRow, Place> = {
 - `held.resize(size, also)` takes what `writeImp` would change as well. One update of the vCPUs, the
   labels and the project is one commit, and all of it lands or none.
 - A name is free within its project. Host names are free across the host, for imps and services
-  together. Both are checked in the transaction that writes them. A name that the settings reserve
-  for the host itself answers `NAME_RESERVED`.
+  together. Both are checked in the transaction that writes them. A name in the core's
+  `reservedLabels`, such as the label of `IMP_API_HOST`, answers `NAME_RESERVED` on every path that
+  gives one.
 - `findNameClash` gives the same answer ahead of long work, for one imp or for a batch. It reserves
   nothing.
 - An absent project is its own scope: a bare name never matches an imp in a project.
 - A new CPU limit reaches a running VM after the commit. When that fails, the answer says so, and
   the next start applies it.
-- `lastActiveAtMs` and `lastRequestAtMs` never go back, and log no event.
+- `lastActiveAtMs` and `lastRequestAtMs` log no event.
+  [Holding an imp](./holding-an-imp.md#when-an-imp-was-last-used) says when each is written.
 
 ## Parts: what features add to a copy
 
@@ -295,7 +298,9 @@ written, and whether labels and ports stay JSON columns.
    reads the move header and backup manifest of the release before.
 4. Bring the internal create and the API's create to one `createImp`, and delete the other. This
    needs the stored create of [the life page](./life.md).
-5. Move each feature's columns to its table when that feature moves.
+5. Declare the parts of policy, exposure and grants over their old columns, in
+   [step 12 of the route](../route.md#12-claims).
+6. Move each feature's columns to its table when that feature moves.
 
 ## Done when
 
