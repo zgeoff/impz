@@ -74,7 +74,13 @@ export interface BackupServiceDeps {
   readonly openDatabase: OpenImpDatabase;
   readonly imps: Pick<
     Imps,
-    'createImp' | 'destroyImp' | 'destroyImpId' | 'tryLockImpId' | 'requireFreeName' | 'dialImp'
+    | 'createImp'
+    | 'destroyImp'
+    | 'destroyImpId'
+    | 'tryLockImpId'
+    | 'requireFreeName'
+    | 'dialImp'
+    | 'readCpuHost'
   >;
   readonly grants: Pick<ImpGrants, 'addGrant'>;
   readonly tokens: Pick<TokenStore, 'createRestored'>;
@@ -257,6 +263,9 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
           networks: copy.members
             .filter((member) => member.impId === imp.id)
             .map((member) => member.network),
+          cpuLimit: imp.cpuLimit,
+          cpuWeight: imp.cpuWeight,
+          isPublic: imp.exposure === 'public',
           disk: BACKUP_TREE.buildDisk(imp.id),
           diskBytes: imp.diskBytes,
           usedBytes: readTreeUsedBytes(BACKUP_TREE.buildDisk(imp.id)),

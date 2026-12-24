@@ -52,6 +52,7 @@ test('it copies the user imps and leaves out image builders', async () => {
     project: 'shop',
     labels: { tier: 'web' },
     servicePorts: { api: 3000 },
+    cpu: { limit: 0.5, weight: 20 },
   });
 
   const dev = await createImp(ctx.db, newDev);
@@ -91,6 +92,9 @@ test('it copies the user imps and leaves out image builders', async () => {
       project: 'shop',
       labels: { tier: 'web' },
       servicePorts: { api: 3000 },
+      cpuLimit: 0.5,
+      cpuWeight: 20,
+      exposure: 'tailnet',
     },
   ]);
 });

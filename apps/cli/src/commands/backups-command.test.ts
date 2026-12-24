@@ -55,6 +55,38 @@ impz: some imps were not restored; fix the causes above, then run it again
   });
 });
 
+test('it says which restored imps got a lower CPU limit and which were public', async () => {
+  const stack = new AsyncDisposableStack();
+
+  onTestFinished(() => stack.disposeAsync());
+
+  const impd = startStubImpdRelease(stack, () =>
+    Promise.resolve(
+      Response.json({
+        json: {
+          imps: [],
+          skippedGrants: [],
+          loweredCpuLimits: [{ imp: 'worker', from: 16, to: 8 }],
+          wasPublic: ['shop/web'],
+        },
+      }),
+    ),
+  );
+
+  const result = await runCLIInProcess({
+    args: ['backups', 'restore', 'web', '--human'],
+    env: { IMP_URL: impd.url, IMP_TOKEN: 'imp-token' },
+  });
+
+  expect(result).toStrictEqual({
+    code: 0,
+    stdout: expect.stringMatching(/^NAME[^\n]*\n$/v),
+    stderr: `impz: worker: CPU limit lowered from 16 to this host's 8 cores
+impz: shop/web: was public and isn't now; make it public again with impz expose shop/web
+`,
+  });
+});
+
 test('it names the tokens and secrets that a restore brought back from the database copy', async () => {
   const stack = new AsyncDisposableStack();
 

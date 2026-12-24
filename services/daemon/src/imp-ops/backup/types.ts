@@ -17,7 +17,10 @@ export interface RestoreDeps {
   readonly dataDir: string;
   readonly db: ImpDatabase;
   readonly openDatabase: OpenImpDatabase;
-  readonly imps: Pick<Imps, 'createImp' | 'destroyImp' | 'destroyImpId' | 'requireFreeName'>;
+  readonly imps: Pick<
+    Imps,
+    'createImp' | 'destroyImp' | 'destroyImpId' | 'requireFreeName' | 'readCpuHost'
+  >;
   readonly grants: Pick<ImpGrants, 'addGrant'>;
   readonly tokens: Pick<TokenStore, 'createRestored'>;
   readonly networks: Pick<NetworkService, 'writeMissingNetworks' | 'removeEmptyNetworks'>;
@@ -33,3 +36,5 @@ export interface RestoreDeps {
 }
 
 export type SkippedGrant = BackupRestore['skippedGrants'][number];
+
+export type LoweredCpuLimit = NonNullable<BackupRestore['loweredCpuLimits']>[number];

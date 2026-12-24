@@ -94,6 +94,18 @@ const restoreCommand = defineCommand({
         );
       }
 
+      for (const lowered of result.loweredCpuLimits ?? []) {
+        ctx.extensions.impz.io.printError(
+          `impz: ${lowered.imp}: CPU limit lowered from ${String(lowered.from)} to this host's ${String(lowered.to)} cores`,
+        );
+      }
+
+      for (const name of result.wasPublic ?? []) {
+        ctx.extensions.impz.io.printError(
+          `impz: ${name}: was public and isn't now; make it public again with impz expose ${name}`,
+        );
+      }
+
       for (const left of result.notRestorable ?? []) {
         ctx.extensions.impz.io.printError(
           `impz: ${left.imp}: not restorable, the backup holds none of its files: ${left.reason}`,

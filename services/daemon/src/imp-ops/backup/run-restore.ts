@@ -29,7 +29,7 @@ import type { FailedImp } from './pick-restore-work';
 import { removeCutOffRestore } from './remove-cut-off-restore';
 import { requireRestorableName } from './require-restorable-name';
 import type { ResticSnapshot } from './restic';
-import type { RestoreDeps, SkippedGrant } from './types';
+import type { LoweredCpuLimit, RestoreDeps, SkippedGrant } from './types';
 
 export interface RestoreInput {
   readonly name?: string | undefined;
@@ -129,6 +129,8 @@ export async function runRestore(deps: RestoreDeps, input: RestoreInput): Promis
   const workDir = join(deps.paths.restoreDir, Bun.randomUUIDv7());
   const restored: Imp[] = [];
   const skippedGrants: SkippedGrant[] = [];
+  const loweredCpuLimits: LoweredCpuLimit[] = [];
+  const wasPublic: string[] = [];
   const failed: FailedImp[] = [...work.failed];
 
   if (all === true) {
@@ -221,6 +223,14 @@ export async function runRestore(deps: RestoreDeps, input: RestoreInput): Promis
       restored.push(created.value.imp);
       skippedGrants.push(...created.value.skippedGrants);
 
+      if (created.value.loweredCpuLimit !== null) {
+        loweredCpuLimits.push(created.value.loweredCpuLimit);
+      }
+
+      if (imp.isPublic) {
+        wasPublic.push(formatImpRef({ project: imp.project, name: target.name }));
+      }
+
       getImpdLogger('backup')
         .with({ imp: target.name })
         .info('restored from {id} ({time})', { id: point.id, time: point.time.toISOString() });
@@ -234,6 +244,8 @@ export async function runRestore(deps: RestoreDeps, input: RestoreInput): Promis
       imps: restored,
       skippedGrants,
       notRestorable,
+      loweredCpuLimits,
+      wasPublic,
       ...(all === true && {
         skipped: work.skipped,
         failed,

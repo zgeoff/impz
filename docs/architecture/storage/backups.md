@@ -64,6 +64,11 @@ Check all the imp names and host labels before writing, because an imp in a proj
 label with an imp outside a project. Make the same checks when restoring onto a host with existing
 imps. impd keeps a restored imp's ID if the ID is free.
 
+Restore the CPU limit and weight from the manifest. When the limit is above the destination host's
+cores, impd lowers it to the core count and reports the change in the restore's result. Never make a
+restored imp public. The manifest records only that the imp was public, and the result lists those
+imps so the user can expose them again.
+
 On restore, require an image entry unless you find a record in the backup that the imp had no local
 image. impd can reuse a local image with the recorded digest. Replay checkpoints in manifest order
 onto one disk before writing the final captured disk so unchanged blocks can stay shared. When the

@@ -39,6 +39,9 @@ const CopyImpSchema = z.object({
   project: z.string().nullable(),
   labels: z.string().transform((json) => LabelsSchema.parse(JSON.parse(json))),
   servicePorts: z.string().transform((json) => parseServicePorts(json)),
+  cpuLimit: z.number().nullable(),
+  cpuWeight: z.int(),
+  exposure: z.string(),
 });
 
 const CopyGrantSchema = z.object({
@@ -133,7 +136,7 @@ export async function readDatabaseCopy(
            egress_allow AS egressAllow, disk_bytes AS diskBytes,
            identity_reset_pending AS identityResetPending, backup,
            owner_iss AS ownerIss, owner_sub AS ownerSub, project, labels,
-           service_ports AS servicePorts
+           service_ports AS servicePorts, cpu_limit AS cpuLimit, cpu_weight AS cpuWeight, exposure
            FROM imps WHERE kind = 'user' ORDER BY name`,
       )
       .all();

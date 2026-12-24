@@ -28,7 +28,7 @@ import { readHostGuestArch } from '../../platform/arch/read-host-guest-arch';
 import { listCheckpoints } from '../../platform/db/checkpoint-record';
 import { readSecret, removeCheckedGrant } from '../../platform/db/create-checked-grant';
 import { readImageByName } from '../../platform/db/create-image';
-import { createImp, listImps, readImpByName } from '../../platform/db/list-imps';
+import { createImp, listImps, readImpByName, updateImpExposure } from '../../platform/db/list-imps';
 import { readImpByRef } from '../../platform/db/read-imp-by-ref';
 import { writeGrant } from '../../platform/db/write-grant';
 import { buildCredentialGoneError } from '../../platform/errors/build-credential-gone-error';
@@ -514,6 +514,113 @@ test('#restoreBackup keeps the imp’s owner and labels', async () => {
     project: null,
     labels: { tier: 'web' },
   });
+});
+
+test('#restoreBackup keeps the imp’s CPU limit and weight', async () => {
+  const ctx = await setupTest();
+
+  const backups = createBackupService({ ...ctx.deps, backup: buildMockBackupConfig() });
+
+  await ctx.createTestImage('base');
+
+  writeFileSync(join(ctx.dataDir, 'images', 'base', 'config.json'), '{}');
+
+  await ctx.imps.createImp({ name: 'dev', cpuLimit: 0.5, cpuWeight: 20 });
+  await backups.runBackup();
+  await ctx.imps.destroyImp({ kind: 'name', name: 'dev' });
+
+  const restored = await backups.restoreBackup({ name: 'dev' });
+  const imp = await readImpByName(ctx.db, 'dev');
+
+  expect(imp?.cpu).toStrictEqual({ limit: 0.5, weight: 20 });
+  expect(restored.loweredCpuLimits).toStrictEqual([]);
+});
+
+test('#restoreBackup lowers a CPU limit above the host’s cores to them, and says so', async () => {
+  const ctx = await setupTest();
+
+  const backups = createBackupService({ ...ctx.deps, backup: buildMockBackupConfig() });
+
+  await ctx.createTestImage('base');
+
+  writeFileSync(join(ctx.dataDir, 'images', 'base', 'config.json'), '{}');
+
+  const dev = await ctx.imps.createImp({ name: 'dev' });
+
+  // the backup of a host with more cores than this one
+  await runSql(ctx.db, 'UPDATE imps SET cpu_limit = ? WHERE id = ?', [16, dev.id]);
+
+  await backups.runBackup();
+  await ctx.imps.destroyImp({ kind: 'name', name: 'dev' });
+
+  const restored = await backups.restoreBackup({ name: 'dev', as: 'back' });
+  const imp = await readImpByName(ctx.db, 'back');
+
+  expect(imp?.cpu).toStrictEqual({ limit: 8, weight: 100 });
+  expect(restored.loweredCpuLimits).toStrictEqual([{ imp: 'back', from: 16, to: 8 }]);
+});
+
+test('#restoreBackup says which imps were public, and leaves them off the internet', async () => {
+  const ctx = await setupTest();
+
+  const backups = createBackupService({ ...ctx.deps, backup: buildMockBackupConfig() });
+
+  await ctx.createTestImage('base');
+
+  writeFileSync(join(ctx.dataDir, 'images', 'base', 'config.json'), '{}');
+
+  const web = await ctx.imps.createImp({ name: 'web', project: 'shop' });
+
+  await ctx.imps.createImp({ name: 'dev' });
+
+  await updateImpExposure(ctx.db, web.id, { auth: 'none', user: null, hash: null });
+
+  await backups.runBackup();
+  await ctx.imps.destroyImpId(web.id);
+  await ctx.imps.destroyImp({ kind: 'name', name: 'dev' });
+
+  const restored = await backups.restoreBackup({ all: true });
+  const imps = await listImps(ctx.db);
+
+  expect(restored.wasPublic).toStrictEqual(['shop/web']);
+  expect(imps.map((imp) => imp.publicAuth)).toStrictEqual([null, null]);
+});
+
+test('#restoreBackup restores an imp from a manifest with no CPU settings with the defaults', async () => {
+  const ctx = await setupTest();
+
+  const backups = createBackupService({ ...ctx.deps, backup: buildMockBackupConfig() });
+
+  await ctx.createTestImage('base');
+
+  writeFileSync(join(ctx.dataDir, 'images', 'base', 'config.json'), '{}');
+
+  await ctx.imps.createImp({ name: 'dev', cpuLimit: 0.5, cpuWeight: 20 });
+
+  const run = await backups.runBackup();
+
+  const manifestPath = join(ctx.repoDir, run.snapshotId, 'manifest.json');
+  const manifest = BackupManifestSchema.parse(JSON.parse(readFileSync(manifestPath, 'utf8')));
+
+  writeFileSync(
+    manifestPath,
+    JSON.stringify({
+      ...manifest,
+      imps: manifest.imps.map((imp) => {
+        const { cpuLimit: _limit, cpuWeight: _weight, isPublic: _public, ...older } = imp;
+
+        return older;
+      }),
+    }),
+  );
+
+  await ctx.imps.destroyImp({ kind: 'name', name: 'dev' });
+
+  const restored = await backups.restoreBackup({ name: 'dev' });
+  const imp = await readImpByName(ctx.db, 'dev');
+
+  expect(imp?.cpu).toStrictEqual({ limit: null, weight: 100 });
+  expect(restored.wasPublic).toStrictEqual([]);
 });
 
 test('#runBackup records the digest an imp cloned from beside the image digest an older impd restores from', async () => {
