@@ -132,6 +132,26 @@ invented name.
   `Bun.spawnSync` down too, to the code that starts a long-lived process or a one-off probe.
   `zgeoff/no-unported-call` fails a read of the clock, a call of `fetch`, or a call of `Bun.spawn`
   or `Bun.spawnSync` anywhere else in `apps/` and `services/`.
+- Put a feature of impd, such as leases, in its own folder in `services/daemon/src/features/`, with
+  its rules, tables, routes and tests. In that folder, import only the folder itself, the types and
+  helpers directly in `services/daemon/src/core/`, and packages. `daemon-feature-sealed` fails any
+  other import, including one of another feature. A test may import the daemon's test utils.
+- To add a feature, write a `create…` function that takes the parts of `Core` it needs and returns a
+  `Feature`, both from [`core/types.ts`](services/daemon/src/core/types.ts). Then add its lines in
+  these places:
+  - its `create…` and its routes in
+    [`create-features.ts`](services/daemon/src/features/create-features.ts);
+  - its contract, errors and error statuses in `libs/api/src/<feature>/`, spread into
+    [`caller-contract.ts`](libs/api/src/contract/caller-contract.ts),
+    [`imp-errors.ts`](libs/api/src/contract/imp-errors.ts) and
+    [`imp-error-status-map.ts`](libs/api/src/contract/imp-error-status-map.ts);
+  - its group's router in [`create-router.ts`](services/daemon/src/surface/create-router.ts).
+- Change a feature's tables in the `migrations` of its `Feature`, which run in the order of their
+  names. Never edit a released one. Give each table an `imp_id` column that references `imps(id)`
+  with `ON DELETE CASCADE`, because no check fails a table without one.
+- In a feature, refuse with a value from `buildRefused`, and check each result with `isRefused`: no
+  check fails a refusal that you drop. Write rows only with the imp that `writeImp` returned in the
+  same transaction.
 - The vm layer's folders, in `services/daemon/src/vm/`, follow the same rule among themselves: the
   `daemon-vm-folder-*` entries give their order, so no import cycle runs between two vm folders.
   Give a new vm folder a place in that order.
