@@ -24,13 +24,12 @@ export function createZfsCheckpoints(
 ): Pick<StorageBackend, 'restoreImpDisk' | 'readDiskOrigins'> {
   const resolveFailedSwap = async (impId: string): Promise<void> => {
     try {
-      const entries = await ctx.listAll();
+      const disk = await ctx.zfs.listIfPresent(ctx.buildDiskName(impId));
+      const staged = await ctx.zfs.listIfPresent(ctx.buildRestoreName(impId));
 
-      const names = new Set(entries.map((entry) => entry.name));
-
-      if (!names.has(ctx.buildDiskName(impId))) {
+      if (disk.length === 0) {
         await ctx.zfs.rename(ctx.buildRestoreName(impId), ctx.buildDiskName(impId));
-      } else if (names.has(ctx.buildRestoreName(impId))) {
+      } else if (staged.length > 0) {
         await ctx.zfs.destroy(ctx.buildRestoreName(impId));
       }
 
@@ -66,9 +65,9 @@ export function createZfsCheckpoints(
 
       await ctx.runSerial(async () => {
         const snapshot = await ctx.readOrigin(key);
-        const entries = await ctx.listAll();
+        const leftover = await ctx.zfs.listIfPresent(staged);
 
-        if (entries.some((entry) => entry.name === staged)) {
+        if (leftover.length > 0) {
           await ctx.zfs.destroy(staged);
         }
 

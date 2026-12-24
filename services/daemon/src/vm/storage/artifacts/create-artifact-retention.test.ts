@@ -272,6 +272,176 @@ test('it keeps the files and the row of a parent while its child row exists', as
   });
 });
 
+test('it shares one more pass between the callers that arrive during a pass', async () => {
+  const ctx = await setupTest();
+
+  await ctx.seed.impDisk('imp-a', 'disk of a');
+
+  const ids: string[] = [];
+
+  for (const label of ['one', 'two', 'three']) {
+    const tag = { scope: { imp: 'imp-a' }, name: label };
+
+    const result = await ctx.artifacts.createArtifact({
+      kind: 'checkpoint',
+      origin: { impId: 'imp-a' },
+      source: { kind: 'imp-disk', impId: 'imp-a' },
+      tag,
+    });
+
+    const artifact = ctx.requireCreated(result);
+
+    await ctx.artifacts.releaseArtifact(artifact.id, { tag });
+
+    ids.push(artifact.id);
+  }
+
+  const removals: string[] = [];
+
+  const host = ctx.createStack({
+    storage: {
+      ...ctx.storage,
+      removeArtifact: (key) => {
+        removals.push(key);
+
+        return ctx.storage.removeArtifact(key);
+      },
+    },
+  });
+
+  const results = await Promise.all(
+    Array.from({ length: 12 }, () => host.retention.reconcile(ctx.reconcilerContext)),
+  );
+
+  const [first] = results;
+
+  expect({
+    passes: new Set(results).size,
+    firstPassCallers: results.filter((result) => result === first).length,
+    removals: removals.toSorted(),
+    artifacts: await readArtifacts(ctx.db),
+    keys: ctx.readStoredKeys(),
+  }).toStrictEqual({
+    passes: 2,
+    firstPassCallers: 1,
+    removals: ids.toSorted(),
+    artifacts: [],
+    keys: [],
+  });
+});
+
+test.each([
+  { name: 'removes its files', isFailing: false },
+  { name: 'fails', isFailing: true },
+])(
+  'it removes an artifact released during a pass before that caller hears back, when the pass $name',
+  async (row) => {
+    const ctx = await setupTest();
+
+    await ctx.seed.impDisk('imp-a', 'disk of a');
+
+    const firstResult = await ctx.artifacts.createArtifact({
+      kind: 'template',
+      origin: null,
+      source: { kind: 'imp-disk', impId: 'imp-a' },
+    });
+
+    const first = ctx.requireCreated(firstResult);
+    const tag = { scope: { imp: 'imp-a' }, name: 'late' };
+
+    const lateResult = await ctx.artifacts.createArtifact({
+      kind: 'checkpoint',
+      origin: { impId: 'imp-a' },
+      source: { kind: 'imp-disk', impId: 'imp-a' },
+      tag,
+    });
+
+    const late = ctx.requireCreated(lateResult);
+    const started = Promise.withResolvers<void>();
+    const gate = Promise.withResolvers<void>();
+    const removals: string[] = [];
+
+    const host = ctx.createStack({
+      storage: {
+        ...ctx.storage,
+        removeArtifact: async (key) => {
+          removals.push(key);
+
+          if (removals.length === 1) {
+            started.resolve();
+
+            await gate.promise;
+
+            if (row.isFailing) {
+              throw new Error('target is busy');
+            }
+          }
+
+          await ctx.storage.removeArtifact(key);
+        },
+      },
+    });
+
+    const running = host.retention.reconcile(ctx.reconcilerContext);
+
+    ignoreRejection(running, 'the test reads what the next pass leaves');
+
+    await started.promise;
+
+    await ctx.artifacts.releaseArtifact(late.id, { tag });
+
+    const next = host.retention.reconcile(ctx.reconcilerContext);
+
+    gate.resolve();
+
+    await next;
+
+    expect({
+      artifacts: await readArtifacts(ctx.db),
+      keys: ctx.readStoredKeys(),
+      removed: [...new Set(removals)].toSorted(),
+    }).toStrictEqual({
+      artifacts: [],
+      keys: [],
+      removed: [first.id, late.id].toSorted(),
+    });
+  },
+);
+
+test('it tells a caller that arrives during a pass when the next pass fails', async () => {
+  const ctx = await setupTest();
+
+  await ctx.seed.impDisk('imp-a', 'disk of a');
+
+  await ctx.artifacts.createArtifact({
+    kind: 'template',
+    origin: null,
+    source: { kind: 'imp-disk', impId: 'imp-a' },
+  });
+
+  const attempts = { count: 0 };
+
+  const host = ctx.createStack({
+    storage: {
+      ...ctx.storage,
+      removeArtifact: () => {
+        attempts.count += 1;
+
+        return Promise.reject(new Error(`attempt ${String(attempts.count)} is refused`));
+      },
+    },
+  });
+
+  ignoreRejection(
+    host.retention.reconcile(ctx.reconcilerContext),
+    'the test reads what the next pass reports',
+  );
+
+  const next = host.retention.reconcile(ctx.reconcilerContext);
+
+  await expect(next).rejects.toThrow('attempt 2 is refused');
+});
+
 test.each([
   { name: 'before the files go', isAfterFiles: false },
   { name: 'after the files go and before the row does', isAfterFiles: true },

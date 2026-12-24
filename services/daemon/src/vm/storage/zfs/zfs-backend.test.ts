@@ -1342,6 +1342,47 @@ test('#restoreImpDisk stages a clone before the halt and keeps every other check
   ]);
 });
 
+test('#restoreImpDisk lists only the datasets it needs, and so does the reclaim after it', async () => {
+  const ctx = setupTest();
+
+  await ctx.backend.start({
+    impIds: new Set(),
+    checkpointIds: new Set(),
+    imageDigests: new Set(),
+    artifactKeys: new Set(),
+    openOperationIds: new Set(),
+    templateKeys: new Set(),
+  });
+
+  await ctx.backend.createImpDisk('a', { kind: 'empty' });
+  await ctx.backend.captureArtifactDisk('cp-one', 'a');
+  await ctx.backend.restoreImpDisk('a', 'cp-one', () => Promise.resolve());
+  await ctx.backend.waitForReclaim();
+
+  const before = ctx.fake.commands.length;
+
+  await ctx.backend.restoreImpDisk('a', 'cp-one', () => Promise.resolve());
+  await ctx.backend.waitForReclaim();
+
+  const listed = ctx.fake.commands
+    .slice(before)
+    .filter((command) => command.startsWith('zfs list'))
+    .map((command) => command.split(' ').at(-1));
+
+  expect({
+    listed,
+    retired: ctx.fake.listDatasets().filter((name) => name.startsWith('tank/imp/retired/')),
+  }).toStrictEqual({
+    listed: [
+      'tank/imp/artifacts/cp-one',
+      'tank/imp/staging/restore-a',
+      'tank/imp/retired',
+      'tank/imp/retired',
+    ],
+    retired: [],
+  });
+});
+
 test('#restoreImpDisk restores a newer checkpoint that an earlier restore retired', async () => {
   const ctx = setupTest();
 

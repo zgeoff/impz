@@ -2603,10 +2603,13 @@ test('it drops the refusal count of a lease that refused a request when the leas
   const guests = createStubGuestNetwork({ subnet: '127.0.0.0/16' });
   const lease = guests.replaceLease(0, dev.id);
 
+  // the broker counts refusals per second, so a request that crosses into the next one has no count
+  const startedAt = Date.now();
+
   const broker = await createBroker({
     readRouteDevice: () => Promise.resolve('eth0'),
     sendWithCA: createSendWithCA(fetch),
-    now: Date.now,
+    now: () => startedAt,
     ...guests.deps,
     config: ctx.config,
     db: ctx.db,

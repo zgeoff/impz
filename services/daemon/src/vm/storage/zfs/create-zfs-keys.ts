@@ -108,15 +108,20 @@ export function createZfsKeys(ctx: ZfsKeysContext): ZfsKeys {
     readOrigin: async (key) => {
       const parsed = parseStorageKey(key);
 
-      const entries = await ctx.listAll();
-
+      // a restore or a promote moves a migrated checkpoint's snapshot to any dataset
       if (parsed.kind === 'legacy-checkpoint') {
+        const entries = await ctx.listAll();
+
         return getCheckpointSnapshot(entries, parsed.checkpointId);
       }
 
+      const base = buildBaseName(key);
+
+      const entries = await ctx.zfs.listIfPresent(base.slice(0, -`@${BASE_SNAPSHOT}`.length));
+
       await ensureBase(key, entries);
 
-      return buildBaseName(key);
+      return base;
     },
 
     resolveSnapshot: (entries, key) => {
