@@ -84,7 +84,7 @@ export function createZfsCommands(run: CommandRunner): ZfsCommands {
 
       if (
         result.exitCode !== 0 &&
-        result.stderr.includes(`cannot open '${root}': dataset does not exist`)
+        result.stderr.split('\n').includes(`cannot open '${root}': dataset does not exist`)
       ) {
         return [];
       }
