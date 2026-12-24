@@ -112,7 +112,9 @@ The broker applies filter changes on the next request. Apply the same admission 
 WebSocket handshake and require `GET` because that is what the broker sends upstream. After the
 upgrade, the broker relays messages without applying the HTTP filter to frames. When a lease retires
 or the hostname loses its grant, the broker retires the terminator, closes tracked WebSockets and
-blocks pending guest upgrades. After grant revocation, an admitted HTTP request can finish.
+blocks pending guest upgrades. After grant revocation, an admitted HTTP request can finish. A guest
+that sends more than an upstream reads meets the same
+[WebSocket limits](./guest-networking.md#wake-proxy) as a client of the wake proxy.
 
 ## Broker audit
 

@@ -120,3 +120,8 @@ imp's ID through the wake because a different imp can take the same host label. 
 the proxy counts streaming responses and open WebSockets as activity. If the runtime cannot wake the
 imp, the proxy reports a wake failure. If the guest runs but its HTTP server cannot be reached, the
 proxy reports an upstream failure.
+
+The proxy queues what a WebSocket client sends until the guest reads it, and limits that queue so
+one slow app can't fill impd's memory. A client that reaches the limit is closed with code `1013`,
+and the guest loses what it had not read. After a client leaves, the guest gets a short time to read
+the rest.

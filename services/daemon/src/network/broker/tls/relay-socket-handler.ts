@@ -1,14 +1,19 @@
 import type { ServerWebSocket, WebSocketHandler } from 'bun';
+import { closeUpstream } from '../../../platform/http/close-upstream';
 import { sendOrClose } from '../../../platform/http/send-or-close';
+import { sendUpstreamOrClose } from '../../../platform/http/send-upstream-or-close';
 import { toSendableCloseCode } from '../../../platform/http/to-sendable-close-code';
+import type { UpstreamSocket } from '../../../platform/http/types';
+import { startRealTimer } from '../../../platform/process/start-real-timer';
 import type { ConnectionAudit } from './plan-upgrade';
 
 export interface RelayData {
-  readonly upstream: WebSocket;
+  readonly upstream: UpstreamSocket;
   readonly pending: (string | ArrayBuffer)[];
   readonly handleEarlyMessage: (event: MessageEvent<string | ArrayBuffer>) => void;
   readonly audit: ConnectionAudit;
   readonly untrack: () => void;
+  readonly maxQueueBytes: number;
 
   readonly guest: { socket: ServerWebSocket<RelayData> | null };
 }
@@ -42,16 +47,15 @@ export const RELAY_SOCKET_HANDLER: WebSocketHandler<RelayData> = {
     });
   },
   message: (ws, message) => {
-    ws.data.audit.addRequestBytes(measureMessage(message));
-    ws.data.upstream.send(message);
+    if (sendUpstreamOrClose(ws, ws.data.upstream, message, ws.data.maxQueueBytes)) {
+      ws.data.audit.addRequestBytes(measureMessage(message));
+    }
   },
   close: (ws, code, reason) => {
     ws.data.untrack();
     ws.data.audit.recordClose();
 
-    if (ws.data.upstream.readyState <= WebSocket.OPEN) {
-      ws.data.upstream.close(toSendableCloseCode(code), reason);
-    }
+    closeUpstream(ws.data.upstream, code, reason, startRealTimer);
   },
 };
 

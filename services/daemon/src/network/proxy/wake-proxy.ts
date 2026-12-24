@@ -2,7 +2,7 @@ import { formatHostLabel, formatImpRef } from '@impz/api';
 import { readWithoutIdleLimit } from '@impz/client';
 import { getErrorMessage } from '@impz/shared';
 import type { Logger } from '@logtape/logtape';
-import type { Server, WebSocketHandler } from 'bun';
+import type { Server } from 'bun';
 import { deriveSlotAddress } from '../../host-net/net/derive-slot-address';
 import type { ImpRuntime } from '../../imps/imps/imp-runtime';
 import type { ImpRecord } from '../../platform/db/list-imps';
@@ -10,8 +10,8 @@ import { listImps } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { buildNotFoundError } from '../../platform/errors/build-not-found-error';
 import { openUpstreamSocket } from '../../platform/http/open-upstream-socket';
-import { sendOrClose } from '../../platform/http/send-or-close';
-import { toSendableCloseCode } from '../../platform/http/to-sendable-close-code';
+import { MAX_UPSTREAM_QUEUE_BYTES } from '../../platform/http/send-upstream-or-close';
+import type { UpstreamSocket } from '../../platform/http/types';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { createSemaphore } from '../../platform/process/semaphore';
 import { startRealTimer } from '../../platform/process/start-real-timer';
@@ -21,6 +21,8 @@ import type { NetworkConfig } from '../network-config';
 import { buildErrorPage } from './build-error-page';
 import { HOP_HEADERS, buildUpstreamHeaders } from './build-upstream-headers';
 import { buildWakeErrorPage } from './build-wake-error-page';
+import { createSocketHandler } from './create-socket-handler';
+import type { SocketData } from './create-socket-handler';
 import { PEER_HEADER, isCallerPath } from './forwarded-peers';
 import type { ForwardedPeers } from './forwarded-peers';
 import { parseHostName } from './parse-host-name';
@@ -31,14 +33,6 @@ import type { TailnetSocketSettings } from './serve-tailnet-sockets';
 import { waitForService } from './wait-for-service';
 
 const UPSTREAM_SOCKET_TIMEOUT_MS = 10_000;
-
-interface SocketData {
-  readonly upstream: WebSocket;
-  readonly release: () => void;
-
-  readonly pending: (string | ArrayBuffer)[];
-  readonly handleEarlyMessage: (event: MessageEvent<string | ArrayBuffer>) => void;
-}
 
 interface WakeProxyDeps {
   readonly config: Pick<NetworkConfig, 'apiPort' | 'proxyPort' | 'subnet' | 'portBase'>;
@@ -51,6 +45,9 @@ interface WakeProxyDeps {
   readonly ports?: { readonly proxy: number; readonly slot: (slot: number) => number };
 
   readonly upstreamSocketTimeoutMs?: number;
+
+  // how much a WebSocket client may send ahead of a service before it is cut off
+  readonly maxUpstreamQueueBytes?: number;
   readonly serviceStartTimeoutMs?: number;
 
   readonly startTimer?: StartTimer;
@@ -156,41 +153,11 @@ export function startWakeProxy(deps: WakeProxyDeps): WakeProxy {
   };
 
   const upstreamSocketTimeoutMs = deps.upstreamSocketTimeoutMs ?? UPSTREAM_SOCKET_TIMEOUT_MS;
+  const maxUpstreamQueueBytes = deps.maxUpstreamQueueBytes ?? MAX_UPSTREAM_QUEUE_BYTES;
   const startTimer = deps.startTimer ?? startRealTimer;
   const logger = deps.logger ?? getImpdLogger('proxy');
   const syncSlot = createSemaphore(1);
-
-  const websocket: WebSocketHandler<SocketData> = {
-    open: (ws) => {
-      const upstream = ws.data.upstream;
-
-      upstream.removeEventListener('message', ws.data.handleEarlyMessage);
-
-      for (const message of ws.data.pending.splice(0)) {
-        sendOrClose(ws, message);
-      }
-
-      upstream.addEventListener('message', (event: MessageEvent<string | ArrayBuffer>) => {
-        sendOrClose(ws, event.data);
-      });
-
-      // no close can come earlier: Bun runs `open` inside server.upgrade,
-      // in the same task as the upstream's open event
-      upstream.addEventListener('close', (event) => {
-        ws.close(toSendableCloseCode(event.code), event.reason);
-      });
-    },
-    message: (ws, message) => {
-      ws.data.upstream.send(message);
-    },
-    close: (ws, code, reason) => {
-      ws.data.release();
-
-      if (ws.data.upstream.readyState <= WebSocket.OPEN) {
-        ws.data.upstream.close(toSendableCloseCode(code), reason);
-      }
-    },
-  };
+  const websocket = createSocketHandler({ maxUpstreamQueueBytes, startTimer });
 
   const handleRequest = async (
     request: Request,
@@ -430,7 +397,7 @@ export function startWakeProxy(deps: WakeProxyDeps): WakeProxy {
       .map((protocol) => protocol.trim())
       .filter((protocol) => protocol !== '');
 
-    let upstream: WebSocket;
+    let upstream: UpstreamSocket;
     const pending: (string | ArrayBuffer)[] = [];
 
     try {
