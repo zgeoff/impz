@@ -18,7 +18,17 @@ function setupTest() {
   // their place.
   createStubBin(directory, 'sudo', { script: buildStubSudo(), recordStdin: true });
 
-  return { directoryPath: directory, scriptPath: join(import.meta.dir, 'set-up-runner.ts') };
+  // The probe runs host/Dockerfile's runtime base, so a digest bump there moves the probe with it.
+  const runtimeImage = readFileSync(join(import.meta.dir, '../../host/Dockerfile'), 'utf8')
+    .split('\n')
+    .find((line) => line.endsWith(' AS runtime'))
+    ?.split(' ')[1];
+
+  return {
+    directoryPath: directory,
+    scriptPath: join(import.meta.dir, 'set-up-runner.ts'),
+    runtimeImage,
+  };
 }
 
 test('it hands the cpu controller down to the containers, and shows what one gets', async () => {
@@ -42,10 +52,37 @@ test('it hands the cpu controller down to the containers, and shows what one get
       'grep -qw cpu /sys/fs/cgroup/system.slice/cgroup.subtree_control',
       'sudo tee /sys/fs/cgroup/system.slice/cgroup.subtree_control',
       '< +cpu',
-      'docker run --rm --cgroupns=private library/debian:13.7-slim@sha256:a99cfc517144bc59b1978475ec53b46ecabec7e43635402ee5b77cc54cd1b20a cat /sys/fs/cgroup/cgroup.controllers',
+      `docker pull --quiet ${String(ctx.runtimeImage)}`,
+      `docker run --rm --cgroupns=private ${String(ctx.runtimeImage)} cat /sys/fs/cgroup/cgroup.controllers`,
       '',
     ].join('\n'),
   );
+});
+
+test("it probes on host/Dockerfile's runtime base, pinned and pulled from mirror.gcr.io", () => {
+  const ctx = setupTest();
+
+  expect(ctx.runtimeImage).toMatch(/^mirror\.gcr\.io\/library\/debian:[^@]+@sha256:[0-9a-f]{64}$/u);
+});
+
+test('it fails, and runs no container, when the pull of the probe image is refused', async () => {
+  const ctx = setupTest();
+
+  createStubBin(ctx.directoryPath, 'grep');
+
+  createStubBin(ctx.directoryPath, 'docker', {
+    script:
+      '#!/bin/bash\nif [ "$1" = pull ]; then echo "toomanyrequests: You have reached your unauthenticated pull rate limit" >&2; exit 1; fi',
+  });
+
+  const result = await $`${process.execPath} ${ctx.scriptPath} share-cpu`
+    .env({ PATH: ctx.directoryPath })
+    .nothrow()
+    .quiet();
+
+  expect(result.exitCode).toBe(1);
+  expect(result.stderr.toString()).toInclude('toomanyrequests');
+  expect(formatStubCalls(readStubCalls(ctx.directoryPath))).not.toInclude('docker run');
 });
 
 test('it writes nothing to a cgroup that hands the cpu controller down already', async () => {
