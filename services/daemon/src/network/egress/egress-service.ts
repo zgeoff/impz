@@ -38,11 +38,13 @@ import { createQueryHandler, startResolverServer } from './create-query-handler'
 import type { LeaseQueryHandler, QueryVerdict, ResolverServer } from './create-query-handler';
 import { createEgressSets } from './egress-sets';
 import type { AddressAnswer, HeldAnswer } from './egress-sets';
+import { isForwardedFreely } from './is-forwarded-freely';
 import { isMissingHostAddresses } from './is-missing-host-addresses';
 import { listPeerGroups } from './list-peer-groups';
 import { makeChangeNetworks } from './make-change-networks';
 import type { NetworkChange } from './make-change-networks';
 import { makeSetPolicy } from './make-set-policy';
+import { pickRenamedMembers } from './pick-renamed-members';
 import { resolveNetworkName } from './resolve-network-name';
 
 const MIN_TTL_S = 300;
@@ -170,6 +172,7 @@ export function createEgressService(deps: EgressDeps): EgressService {
 
   const state: {
     slots: Map<number, SlotView>;
+    restrictions: Map<number, AllowRules>;
 
     members: readonly NetworkMember[];
     networkNames: ReadonlySet<string>;
@@ -187,6 +190,7 @@ export function createEgressService(deps: EgressDeps): EgressService {
     denyListMissing: boolean;
   } = {
     slots: new Map(),
+    restrictions: new Map(),
     members: [],
     networkNames: new Set(),
     peerAcceptMissing: false,
@@ -318,12 +322,24 @@ export function createEgressService(deps: EgressDeps): EgressService {
     }
   };
 
+  const isAdmitted = (slot: number, rules: AllowRules, name = ''): boolean =>
+    isNameAllowed(rules, name) || sets.isAlias(slot, name, now());
+
   const writeAnswers = async (
     slot: number,
     names: readonly string[],
     answers: readonly AddressAnswer[],
   ): Promise<void> => {
-    if (!hasAllowList(state.slots.get(slot))) {
+    const view = state.slots.get(slot);
+    const restriction = state.restrictions.get(slot);
+
+    // The lookup took time, and the policy may have changed since, so the name is checked again.
+    if (
+      view === undefined ||
+      !hasAllowList(view) ||
+      !isAdmitted(slot, view.rules, names[0]) ||
+      (restriction !== undefined && !isAdmitted(slot, restriction, names[0]))
+    ) {
       return;
     }
 
@@ -355,10 +371,7 @@ export function createEgressService(deps: EgressDeps): EgressService {
       return 'screen';
     }
 
-    if (
-      traits.hasAllowList &&
-      (isNameAllowed(view.rules, name) || sets.isAlias(slot, name, now()))
-    ) {
+    if (traits.hasAllowList && isAdmitted(slot, view.rules, name)) {
       return 'admit';
     }
 
@@ -450,6 +463,14 @@ export function createEgressService(deps: EgressDeps): EgressService {
     tryApplyTable,
     closeTunnels: deps.closeTunnels,
     flushConnections,
+    findGuestIp6,
+    restrictAnswers: (slot, rules) => {
+      state.restrictions.set(slot, rules);
+
+      return () => {
+        state.restrictions.delete(slot);
+      };
+    },
     resolveExactNames,
   });
 
@@ -488,7 +509,8 @@ export function createEgressService(deps: EgressDeps): EgressService {
         forward,
         isScreened: (address) => state.isScreened(address),
         maxTtlS: MIN_TTL_S,
-        readRate: (slot) => (isForwardedFreely(state.slots.get(slot)) ? OPEN_RATE : CLOSED_RATE),
+        readRate: (slot) =>
+          isForwardedFreely(state.slots.get(slot)?.entry.policy) ? OPEN_RATE : CLOSED_RATE,
         now,
       });
 
@@ -586,31 +608,6 @@ export function createEgressService(deps: EgressDeps): EgressService {
   };
 }
 
-// the members that stay in the same network at the same slot and address, with their names from
-// the rows; a member that joins or leaves is left out
-function pickRenamedMembers(
-  current: readonly NetworkMember[],
-  rows: readonly NetworkMember[],
-): NetworkMember[] {
-  const placements = new Set(current.map((member) => formatPlacement(member)));
-
-  return rows.filter((member) => placements.has(formatPlacement(member)));
-}
-
-function formatPlacement(member: Readonly<NetworkMember>): string {
-  return `${member.network} ${member.impId} ${String(member.slot)} ${member.guestIp}`;
-}
-
 function hasAllowList(view: SlotView | undefined): boolean {
   return view !== undefined && EGRESS_MODE_TRAITS[view.entry.policy.mode].hasAllowList;
-}
-
-function isForwardedFreely(view: SlotView | undefined): boolean {
-  if (view === undefined) {
-    return false;
-  }
-
-  const traits = EGRESS_MODE_TRAITS[view.entry.policy.mode];
-
-  return traits.isOpen || traits.isPublic;
 }

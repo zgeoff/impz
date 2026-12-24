@@ -79,8 +79,8 @@ private address rules. `none` denies ordinary forwarding. impd refuses to start 
 detects that it cannot enforce its restrictive policy. If the firewall update or policy check fails,
 impd restores the previous policy in the database and tries to rebuild the firewall. After the
 update and check succeed, impd updates which broker tunnels may stay open and tries to flush the
-imp's outbound IPv4 flows for restrictive modes. Clean up broker tunnels separately because they use
-host sockets.
+imp's outbound IPv4 and IPv6 flows for restrictive modes. Clean up broker tunnels separately because
+they use host sockets.
 
 The egress firewall permits IPv4 traffic between private network members before applying per-imp
 policy. Accept packets marked as peer traffic by the egress firewall in the base firewall. The
