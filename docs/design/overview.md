@@ -200,26 +200,26 @@ A type holds the first nine. The types' own tests try each wrong change and fail
 Each page settles one question and owns its contracts, and the others link to it. Read `route` for
 how today's code becomes this design, and `plan` for the order of the work.
 
-| Page in `core/`         | The question it settles                                         |
-| ----------------------- | --------------------------------------------------------------- |
-| `the-imp`               | What is an imp, and what does each kind of copy bring along?    |
-| `holding-an-imp`        | Who may touch an imp now, and who may touch it for days?        |
-| `life`                  | How does each change of an imp's life finish after a crash?     |
-| `files-and-checkpoints` | What keeps a saved disk or memory, and what may remove it?      |
-| `host-memory`           | May this imp start, and who sleeps to make room?                |
-| `features-and-wiring`   | What does a feature declare, and how is it joined to the rest?  |
-| `start-and-stop`        | In what order does impd start, recover and stop?                |
-| `drivers`               | What does the core ask of Firecracker, storage and the network? |
-| `public-api`            | What do clients, a controller and plugins see?                  |
+| Page in `core/`                                            | The question it settles                                         |
+| ---------------------------------------------------------- | --------------------------------------------------------------- |
+| [`the-imp`](./core/the-imp.md)                             | What is an imp, and what does each kind of copy bring along?    |
+| [`holding-an-imp`](./core/holding-an-imp.md)               | Who may touch an imp now, and who may touch it for days?        |
+| [`life`](./core/life.md)                                   | How does each change of an imp's life finish after a crash?     |
+| [`files-and-checkpoints`](./core/files-and-checkpoints.md) | What keeps a saved disk or memory, and what may remove it?      |
+| [`host-memory`](./core/host-memory.md)                     | May this imp start, and who sleeps to make room?                |
+| [`features-and-wiring`](./core/features-and-wiring.md)     | What does a feature declare, and how is it joined to the rest?  |
+| [`start-and-stop`](./core/start-and-stop.md)               | In what order does impd start, recover and stop?                |
+| [`drivers`](./core/drivers.md)                             | What does the core ask of Firecracker, storage and the network? |
+| [`public-api`](./core/public-api.md)                       | What do clients, a controller and plugins see?                  |
 
-| Page in `services/`  | The question it settles                                    |
-| -------------------- | ---------------------------------------------------------- |
-| `access`             | Who is calling, and may they do this?                      |
-| `guest-activity`     | What is each running guest doing, asked once for everyone? |
-| `host-identity`      | Which host is this, and which hosts does it trust?         |
-| `images`             | Which images are here, and what keeps each one?            |
-| `network-policy`     | What may each guest reach?                                 |
-| `secrets-and-grants` | Which imp may use which credential?                        |
+| Page in `services/`                                      | The question it settles                                    |
+| -------------------------------------------------------- | ---------------------------------------------------------- |
+| [`access`](./services/access.md)                         | Who is calling, and may they do this?                      |
+| [`guest-activity`](./services/guest-activity.md)         | What is each running guest doing, asked once for everyone? |
+| [`host-identity`](./services/host-identity.md)           | Which host is this, and which hosts does it trust?         |
+| [`images`](./services/images.md)                         | Which images are here, and what keeps each one?            |
+| [`network-policy`](./services/network-policy.md)         | What may each guest reach?                                 |
+| [`secrets-and-grants`](./services/secrets-and-grants.md) | Which imp may use which credential?                        |
 
 | Page in `features/`     | What it covers                                         |
 | ----------------------- | ------------------------------------------------------ |

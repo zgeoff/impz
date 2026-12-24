@@ -1,0 +1,279 @@
+# What clients, a controller and plugins see
+
+This page settles how each procedure gets its contract, its access rule and its clients, and what
+impd answers so that no client has to work it out.
+
+When a rule about a call lives in the server and again in a client, one of them is forgotten. Here a
+procedure is declared once, and the server, the clients and the tests read that declaration. A
+controller and a plugin get no second way in: they are clients.
+
+## Declaring a procedure
+
+```ts
+// libs/api, in the folder named for the feature that answers it
+export const leasesContract = {
+  leases: {
+    acquire: procedure({
+      access: { scope: 'exec', on: 'imp', fields: ['name'] },
+      refusals: ['RAM_BUDGET_EXCEEDED'],
+      answersWithin: 'seconds',
+      whenCallerLeaves: 'goes on',
+      canRepeat: true,
+      onClaimedImp: 'refused',
+    })
+      .input(LeaseInputSchema)
+      .output(LeaseSchema),
+  },
+};
+
+interface ProcedureRules {
+  // who may call it, and which input fields name the imp
+  readonly access: ProcedureAccess; // …existing
+
+  // the codes of its own; every call on an imp adds the shared ones below
+  readonly refusals: readonly RefusalCode[];
+
+  // A call that may be silent for longer than 25 seconds gives its limit in hours. The server then lifts
+  // its idle limit, and the client waits that long.
+  readonly answersWithin: 'seconds' | { readonly hours: number };
+
+  readonly whenCallerLeaves: 'goes on' | 'ends';
+
+  // whether the same call twice does no more than once: yes, no, or with a key in the input
+  readonly canRepeat: boolean | 'with a key';
+
+  // what a test expects of it for an imp that somebody claims
+  readonly onClaimedImp: 'refused' | 'answers' | 'names no imp';
+}
+```
+
+- A procedure belongs to one feature's folder. Several folders may add to one group, such as `imps`.
+  Two that declare the same name fail the build.
+- An input refuses a key that it doesn't know. An output may gain one.
+- The declaration has a tool's name and description. A client keeps its own flags and text.
+- The contract is a package that clients import without impd, so a feature's declarations are in a
+  folder of its own there, as the [overview](../overview.md#open-questions) says.
+
+## Answering it
+
+```ts
+// in the feature
+const procedures = {
+  leases: {
+    acquire: (input: LeaseInput, call: Call) =>
+      acquireLease(call.impID, call.by, call.holder, input.ttlSeconds * 1000),
+  },
+};
+
+interface Call {
+  // found once from the input, so a name that changes hands in between changes nothing
+  readonly impID: ImpID; // only when "access" names an imp
+
+  // the caller's rights, checked after each wait and inside the write; see services/access
+  readonly by: Check;
+  readonly holder: string;
+
+  // aborted when the caller leaves, and only for a call that ends then
+  readonly signal: Stop;
+}
+```
+
+The API server does the rest for every procedure, in this order:
+
+1. It parses the input.
+2. It finds the imp, and asks the [access service](../services/access.md). An imp that the caller
+   may not see answers as a missing one.
+3. It runs the feature's function.
+4. It turns a refusal into the wire's error.
+5. It answers, and then writes the audit row.
+
+The feature list passes each part's `procedures` to the server. impd doesn't start when a declared
+procedure has no answer, or the other way round.
+
+## Refusals on the wire
+
+One table in the contract maps each code to a status and the shape of its data. One function in the
+server reads it.
+
+| Code from                             | On the wire                                                                        |
+| ------------------------------------- | ---------------------------------------------------------------------------------- |
+| a feature or a service                | the same code, with its data                                                       |
+| a claim: whatever its owner gave      | the same code, such as `MOVING` with `retryAfterS`; the owner's folder declares it |
+| `NOT_FOUND`                           | the same                                                                           |
+| `BUSY`                                | the same, and the caller may try again                                             |
+| `PARKED`                              | the same, with the operation's ID and the message "only remove works on this imp"  |
+| `CLAIM_ENDED`, `CLAIM_CHANGED`        | never: only a claim's owner gets them, and answers from its own record             |
+| a wait that ends because impd stops   | `SERVICE_UNAVAILABLE`                                                              |
+| a code that the procedure didn't list | an internal error, logged with the code; in a test daemon it throws                |
+
+- Every call on an imp may answer `NOT_FOUND`, `BUSY`, `PARKED`, `SERVICE_UNAVAILABLE` and the codes
+  of claims. The builder of the contract adds them.
+- A refusal that names other imps leaves out those that the caller may not see, and counts them.
+- An internal error gives the client an ID to find in the log, and no detail.
+
+## Which calls answer when
+
+Every call that changes an imp, its disk or its saved files answers with an operation.
+
+| Kind                                                                                                                                             | Answers                   | When the caller leaves |
+| ------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------- | ---------------------- |
+| create, fork, start, wake, sleep, stop, resize or remove an imp; make, restore or remove a checkpoint; run a backup; clean up the host's storage | with an operation         | goes on                |
+| move an imp                                                                                                                                      | with its own ticket       | goes on                |
+| change settings, labels, a lease, a policy, a grant or a token                                                                                   | with the result           | goes on                |
+| run a command, build an image, follow events or output, wait for an operation                                                                    | as a stream or the result | ends                   |
+
+```ts
+// the answer of every call in the first row
+interface Changed<T> {
+  readonly operationID: string | null; // null when there was nothing left to do
+  readonly state: 'running' | 'succeeded' | 'failed' | 'cancelled';
+  readonly result: T | null; // the imp, the checkpoint…; null while it runs
+  readonly error: { readonly code: RefusalCode; readonly message: string } | null;
+}
+
+const { state, result } = await client.imps.stop({ name: 'web', waitSeconds: 10 });
+```
+
+- Without `waitSeconds` the call answers as soon as the work is stored. With it, the call waits up
+  to 25 seconds for the end, so a caller in a hurry needs no second request.
+- A refusal that comes before any work is stored, such as `LEASED`, is an error and no operation.
+- A stop of a stopped imp, and a removal of a checkpoint, are done when they answer: the ID is
+  `null`.
+- The feature makes this answer with `operations.begin(work)`, which gives the ID of the first
+  operation that the work stores.
+- The same retry key gives the same operation, for 24 hours after it ended.
+- Clean-up is stored work of `features/host-upkeep`, so one that runs for minutes is never silent.
+- One wait for an operation ends after 60 seconds at most, and the client asks again. Leaving the
+  wait never cancels the work. A cancel is its own call, and may answer `TOO_LATE`.
+- A client that lost its answer lists the operations of the imp. `parked` on an operation says why
+  nobody works on it.
+
+## What impd answers so that clients don't work it out
+
+| Question                                  | Where                                  | Answered by                                                |
+| ----------------------------------------- | -------------------------------------- | ---------------------------------------------------------- |
+| Which host is this?                       | `system.info`: `hostID`, name, version | [host identity](../services/host-identity.md)              |
+| Would this imp fit here, and if not, why? | `system.fits`                          | [host memory](./host-memory.md), and each part with a rule |
+| Could this sleeping imp move there awake? | the target host, before the move       | `features/moves`                                           |
+| What may I do with this imp?              | `allowedActions` on the imp            | [access](../services/access.md) and the imp's state        |
+| Why is it awake, or why did it boot cold? | `imps.explain`                         | `features/imps-api`                                        |
+| May I manage this whole host?             | the answer to "who am I"               | [access](../services/access.md)                            |
+| Does this impd know that field?           | `system.features`                      | each feature's folder in the contract                      |
+
+```ts
+await client.system.fits({ vcpus: 2, memoryMib: 4096, diskMib: 20_480, project: 'shop' });
+// { fits: false, reasons: [{ code: 'RAM_BUDGET_EXCEEDED', message: '…', freeMib: 1024 }] }
+```
+
+- `system.fits` runs the rules that a create runs, reserves nothing and changes nothing. It gives
+  every reason and not only the first. A create may still be refused a moment later.
+- Placement over several hosts stays with the client: it asks each host, and ranks those that fit.
+- `system.features` measures nothing. A flag means that impd reads the field, and not that the
+  feature is switched on.
+
+## A controller or a plugin that must miss nothing
+
+A small controller of the shop `lanternfish` keeps a table of all its imps on two hosts.
+
+```ts
+const { imps, position } = await client.events.snapshot(); // the imps, and the log's end at that moment
+await store.replaceAll(hostID, imps, position);
+
+for await (const event of client.events.stream({ after: position })) {
+  if (event.kind === 'Reset') {
+    return startAgain(); // the log was cut past our position, or the database was put back
+  }
+
+  await store.apply(hostID, event); // the event and its position in one transaction
+}
+```
+
+- The server reads the imps and the end of the log in one transaction, so nothing falls between
+  them. After any break the controller asks again from its stored position.
+- An event has the imp as it was then, and goes only to a caller who may have seen that imp.
+- impd never calls a controller, and works the same without one. A plugin acts with a token of its
+  own, and finds its imps by label.
+
+## Changing the contract
+
+- A break has a breaking-change title, and changes every client in this repo in the same pull
+  request. The old shape goes with it.
+- The generated schema of the whole contract is committed, and CI fails when it is stale. A line
+  that goes is a break.
+- Hosts of two versions may meet one client. A client asks `system.features` before it uses a field
+  that would grant too much if it were ignored.
+
+## What happens when
+
+| Event                                           | Outcome                                                            |
+| ----------------------------------------------- | ------------------------------------------------------------------ |
+| impd is killed before the commit                | nothing happened, and a repeat does it                             |
+| impd is killed after the commit                 | the work goes on at the next start; a repeat with the key finds it |
+| the caller leaves while it waits for an imp     | a call that ends then gives up its place; the others go on         |
+| the same create twice at once                   | one create, and the same operation for both                        |
+| the same key with another request               | refused with `CONFLICT`                                            |
+| the caller's token is revoked during a call     | the check inside the write refuses, and open streams end           |
+| the imp is removed during a call                | `NOT_FOUND`, never an imp that took its name                       |
+| an older impd gets a field that it doesn't know | the call is refused, and names the field                           |
+
+## What holds each rule
+
+| Rule                                      | Held by                                                             | It can't see                     |
+| ----------------------------------------- | ------------------------------------------------------------------- | -------------------------------- |
+| each procedure has all its rules          | a type                                                              | a rule that is wrong             |
+| each declared procedure is answered       | a type, and a check at the start                                    | nothing known                    |
+| a refusal is declared                     | the test daemon throws on another code                              | a refusal that no test meets     |
+| a claimed imp is refused where it says so | one test walks the whole table with a claimed imp                   | a write that skips the core      |
+| a long call isn't cut                     | one test keeps each such call silent for longer than the idle limit | a proxy between client and host  |
+| clients use the contract alone            | import lint: no client imports impd                                 | a client that reads the database |
+
+## Behaviour kept and changed
+
+| Behaviour                                                 | Here                                         | Test                                                               |
+| --------------------------------------------------------- | -------------------------------------------- | ------------------------------------------------------------------ |
+| every procedure has an access rule                        | kept, with four more rules beside it         | `collect-procedure-access.test.ts`                                 |
+| each error code has typed data                            | kept; `BUSY` and `PARKED` are new            | `imp-errors.test.ts`                                               |
+| a create answers with its operation                       | kept                                         | `create-imp-creates.test.ts`                                       |
+| other changes of an imp or a checkpoint answer when done  | changed: with an operation, as a create does | the builder writes "it answers a stop with its operation"          |
+| server and client each list the long calls                | changed: both read `answersWithin`           | the builder writes "it lets a silent call answer late"             |
+| the CLI works out whether a host can take an imp          | dropped, for `system.fits`                   | the builder writes "it gives every reason that an imp doesn't fit" |
+| the dashboard and the CLI each decide what a state allows | dropped, for `allowedActions`                | the builder writes "it lists the actions that a caller may take"   |
+
+## Builder decides
+
+- how the folders of the contract are joined, and what the generated files are called
+- the statuses of `BUSY` and `PARKED`, and the wording of each reason in `system.fits`
+
+## Designer's calls and assumptions
+
+- The names `system.fits`, `allowedActions` and `imps.explain` are new and public. The owner reads
+  the whole list of public names once, before the release.
+- `waitSeconds` saves the second request for work that mostly takes under a second. The CLI passes
+  25, and then waits on the operation.
+- 25 seconds is chosen, below the server's idle limit of 30.
+- An older client that meets a new code shows the message, which every refusal has.
+- **Assumed:** oRPC's metadata can hold these rules and reach the client's code. Today's access rule
+  does so. When it can't, generate one table from the declarations.
+
+## Build steps
+
+1. Move each group of the contract into its feature's folder. The generated schema stays the same.
+2. Add the four rules to every procedure, with today's behaviour, and let both sides read them.
+3. Give the calls that change an imp or a checkpoint the `Changed` answer, one group at a time, and
+   change every client with it.
+4. Add `system.fits` and `allowedActions`, and delete what clients worked out.
+
+## Done when
+
+- [ ] "it has all rules on every procedure" passes, and a procedure without one doesn't compile.
+- [ ] "it answers every declared procedure" passes, with a planted one that has no answer.
+- [ ] "it refuses each call on a claimed imp that says so" walks the whole contract.
+- [ ] "it lets a silent call answer late" passes for each call with a limit in hours.
+- [ ] "it answers with the operation before the work ends" and "it answers with the result when the
+      work ends within the wait" pass for each call in the first row.
+- [ ] "it goes on when the caller leaves" passes for a restore, and "it ends with its caller" for a
+      build.
+- [ ] "it gives every reason that an imp doesn't fit", and a create is then refused for the first of
+      them.
+- [ ] "it misses no change around a snapshot": an imp changes during one, and arrives as an event.
+- [ ] The controller and plugin sketches type-check against the published client.

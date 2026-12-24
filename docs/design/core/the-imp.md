@@ -1,0 +1,317 @@
+# What an imp is, and what each copy of it brings along
+
+impd makes an imp in five ways: from an image, by a disk fork, by a memory fork, from another host
+and from a backup. Each way lists the imp's fields by itself, so a field that one list leaves out
+takes its default, and nobody is told. In this design the core holds one definition of an imp, with
+a rule for each field on each path. A new field doesn't compile until every path has a rule for it.
+
+[Holding an imp](./holding-an-imp.md) says who may change an imp, and
+[the life of an imp](./life.md) says how each change runs.
+
+## Make an imp and copy one
+
+```ts
+// new: resolve() runs only for a key that the core hasn't seen
+const made = await imps.createImp({
+  retry: { caller, key, request },
+  resolve: async () => ({ from: { given, parts }, by, files: imageFiles, start: 'running' }),
+});
+// => { id, operationID, isRetry: false, left: [], ended }, or a refusal
+
+// a fork: the copy carries what the rules say, and the caller gives the rest
+const fork = await imps.createImp({
+  from: { copy, given: { name: 'web-2', project: null, labels: {}, owner: null } },
+  by,
+  files: captured.id,
+  start: 'running',
+});
+```
+
+`createImp` is the only way in. It answers once one transaction has stored the row, the parts, the
+holds on the files, the claim, the caller's rows from `also` and the work that finishes the imp.
+`ended` settles when that work does.
+
+| Path                       | Copy     | Starts as                                 | ID                                    |
+| -------------------------- | -------- | ----------------------------------------- | ------------------------------------- |
+| new                        | none     | running or stopped                        | new                                   |
+| disk fork, checkpoint fork | `fork`   | running                                   | new                                   |
+| memory fork                | `fork`   | sleeping                                  | new                                   |
+| received from another host | `move`   | stopped, or sleeping when its memory came | the sender's                          |
+| restored from a backup     | `backup` | stopped                                   | the old one when it is free, else new |
+
+## One rule for each field on each path
+
+```ts
+// core. carry: the copy brings it. ask: the caller gives it. set: always this value.
+const CARRIED = { new: 'ask', fork: 'carry', move: 'carry', backup: 'carry' } as const;
+const ASKED_OF_FORKS = { new: 'ask', fork: 'ask', move: 'carry', backup: 'carry' } as const;
+
+export const FIELD_RULES = {
+  name: { new: 'ask', fork: 'ask', move: 'carry', backup: 'ask' },
+  project: ASKED_OF_FORKS,
+  labels: ASKED_OF_FORKS,
+  owner: ASKED_OF_FORKS,
+  imageName: CARRIED,
+  imageDigest: CARRIED,
+  vcpus: CARRIED,
+  memoryMib: CARRIED,
+  maxMemoryMib: CARRIED,
+  cpuLimit: CARRIED,
+  cpuWeight: CARRIED,
+  diskBytes: CARRIED,
+  httpPort: CARRIED,
+  servicePorts: CARRIED,
+  isBackedUp: CARRIED,
+  needsNewIdentity: { new: 'ask', fork: { set: true }, move: 'carry', backup: 'ask' },
+  needsDiskGrow: CARRIED,
+  coldBoots: { new: { set: [] }, fork: { set: [] }, move: 'carry', backup: { set: [] } },
+} as const satisfies FieldRules;
+```
+
+- `Given<path>` is the set of fields that a path marks `ask`, so a caller that leaves one out
+  doesn't compile.
+- `imageName` and `imageDigest` are facts about where the disk came from. No copy looks the image
+  up, so a copy works after the image has gone from the host.
+- `needsNewIdentity` makes the next boot or wake give the guest its own machine ID and SSH host
+  keys. A restore asks for it, because only the caller knows whether the original still lives.
+- `diskBytes` is corrected to the size of the disk that the driver made, in the transaction that
+  ends the create.
+- `coldBoots` keeps the last four, for clients that ask why a session ended.
+
+Some fields look like a feature's, and stay in the core. Imps and their services share one space of
+host names, so the core holds each name with its port: `httpPort` and `servicePorts`. Backups and
+templates both obey `isBackedUp`, and neither may import the other. Clients see the `uses` of an imp
+counted by kind, and a `proxy` use also writes the time of the last request, so a new kind of use is
+an edit in the core.
+
+## The status of an imp
+
+The definition says what an imp is. The status says what it is doing. One function decides each
+change to it, and one private writer stores the answer with its event.
+
+```ts
+// inside the core; no feature can name it
+export interface ImpStatus {
+  readonly state: State; // 'creating' | 'running' | 'sleeping' | 'stopped' | 'error'
+  readonly error: string | null;
+  readonly vmID: string | null; // never used twice
+  readonly memory: FilesID | null; // what a sleeping imp wakes from
+  readonly diskBytes: number;
+  readonly diskNeeds: FilesID | null; // files that the disk can't do without
+  readonly claim: Claim | null;
+}
+
+export declare function decideImpChange(imp: ImpStatus, fact: ImpFact): ImpDecision;
+```
+
+A fact is something that has happened. `decideImpChange` is pure, and refuses a fact that doesn't
+fit:
+
+| Fact           | Accepted when                                                        | Writes                                                |
+| -------------- | -------------------------------------------------------------------- | ----------------------------------------------------- |
+| `running`      | the claim lets its owner run the imp, and no other VM is on the row  | the VM; the saved memory goes                         |
+| `sleeping`     | it names the VM on the row, or none when the imp is new              | the memory; the VM goes                               |
+| `disk-grown`   | the size isn't smaller                                               | the size                                              |
+| `stopped`      | it names the VM on the row                                           | no VM, no memory                                      |
+| `disk-swapped` | there is no VM                                                       | size, needed files; no memory; asleep becomes stopped |
+| `failed`       | it names the VM on the row                                           | the error; the VM stays named when it won't die       |
+| `claim`        | the token fits, as [the claim rules](./holding-an-imp.md#claims) say | the claim                                             |
+
+A fact about the end of a VM names that VM, so one that comes late never touches the VM that came
+after. A row is never put back to `creating`. The same writer keeps `awakeMs`, `wakes`, `sleptAtMs`
+and the cause of the next cold boot, since each follows from the fact.
+
+## Every column has one place
+
+A test maps each column of the generated row type to its place, so a column that nobody placed fails
+to compile.
+
+```ts
+type Place = keyof Definition | keyof ImpStatus | keyof Imp | 'core only';
+const COLUMN_PLACES: Record<keyof ImpRow, Place> = {
+  http_port: 'httpPort',
+  vm_id: 'vmID',
+  awake_since: 'core only',
+  // …
+};
+```
+
+| Column of the old row                                                                                 | Place                                                                                                                                     |
+| ----------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| the 18 fields above                                                                                   | the definition                                                                                                                            |
+| `state`, `error`, `vm_id`, claim columns                                                              | the status                                                                                                                                |
+| `id`, `slot`, `created_at`, `last_active_at`, `last_request_at`, `slept_at`, `wake_count`, `awake_ms` | `Imp`, written by the core                                                                                                                |
+| `awake_since`, `next_boot_cause`, `firecracker_version`, the two `oops` columns                       | the core only                                                                                                                             |
+| `identity_reset_pending`, `disk_grow_pending`                                                         | the definition, still columns                                                                                                             |
+| `move_state`, `move_ticket_id`, `kind`                                                                | a [claim](./holding-an-imp.md#claims)                                                                                                     |
+| `ip`, `guest_link`, `jail_uid`                                                                        | the slot lease, the notes of saved memory and the VM driver: see [drivers](./drivers.md)                                                  |
+| `hold_until`                                                                                          | `features/leases`                                                                                                                         |
+| `egress_policy`, `egress_allow`                                                                       | [network policy](../services/network-policy.md)                                                                                           |
+| `exposure`, the `public_*` columns                                                                    | `features/public-exposure`                                                                                                                |
+| `trust_pending`                                                                                       | a column of `features/credential-broker`                                                                                                  |
+| `image_artifact_id`, `image_id`, `memory_fork_pending`                                                | dropped: a hold on [saved files](./files-and-checkpoints.md) keeps the image, and a memory fork is a create from files that already exist |
+
+## Change an imp
+
+| To change                                                                             | Call                          | Imp must be                            |
+| ------------------------------------------------------------------------------------- | ----------------------------- | -------------------------------------- |
+| name, project, labels, owner, ports, CPU limit and weight, backup flag, last activity | `writeImp`, with no turn      | unclaimed, or the caller has the token |
+| the disk's size, upward only                                                          | `held.resize`                 | held                                   |
+| vCPUs, memory, maximum memory                                                         | `held.resize`                 | held and stopped                       |
+| image fields, the two `needs` flags, cold boots                                       | no call: the core writes them |                                        |
+
+- `held.resize(size, also)` takes what `writeImp` would change as well. One update of the vCPUs, the
+  labels and the project is one commit, and all of it lands or none.
+- A name is free within its project. Host names are free across the host, for imps and services
+  together. Both are checked in the transaction that writes them.
+- An absent project is its own scope: a bare name never matches an imp in a project.
+- A new CPU limit reaches a running VM after the commit. When that fails, the answer says so, and
+  the next start applies it.
+- `lastActiveAtMs` and `lastRequestAtMs` never go back, and log no event.
+
+## Parts: what features add to a copy
+
+A feature with something to carry gives the core one part, made with `definePart`. The core reads
+every part when it exports, and writes every part when it creates.
+
+```ts
+export interface Part<T extends Json> {
+  readonly name: string; // the name it is stored under
+  readonly initial: T;
+  readonly parse: (value: Json) => T | Refused; // also reads what an older host or backup wrote
+  readonly read: (trx: Trx, id: ImpID) => Promise<T>;
+  readonly write: (
+    trx: Trx,
+    imp: WritableImp,
+    value: T,
+    from: { readonly path: CopyPath | 'new'; readonly by: Check | 'impd' },
+  ) => Promise<readonly Left[] | Refused>;
+  readonly narrow?: (trx: Trx, id: ImpID, to: T) => Promise<void>; // see "Rights that go on the way"
+  readonly rules: Readonly<Record<CopyPath, 'carry' | 'drop' | 'refuse' | 'also'>>;
+}
+```
+
+- `drop` and `refuse` act only on a value other than `initial`. What is dropped comes back in
+  `CreatedImp.left`, and the caller passes it on.
+- With `also`, the caller of `createImp` brings the rows, with rights that only it knows. The core
+  writes and reports nothing. A fork brings [grants](../services/secrets-and-grants.md) in this way.
+- A new imp takes the values in `parts`, and `initial` for a part that isn't there.
+- When one part refuses, no imp exists.
+
+## A copy is a stored format
+
+`ImpCopy.toJson()` goes to other hosts and into backups. Only `exportImp` and `parseCopy` make an
+`ImpCopy`. It holds a version, the path, the definition and the parts by name.
+
+- `parseCopy` reads every older version, and fills a field that the version lacks with the value
+  named beside that version's reader.
+- It refuses a newer version, an unknown field and another path with `UNREADABLE_COPY`. Nothing is
+  lost in silence.
+- A part that this impd doesn't have is reported in `left`.
+- `exportImp` reads the definition and every part in the caller's transaction, with the proof. For a
+  move it throws unless the imp is claimed.
+
+### Rights that go on the way
+
+A move may take hours, and a grant can be revoked from the claimed imp at any time. So the source
+exports the imp again in the commit that hands it over, and sends that copy with its answer. The
+target calls `narrowImp` with it in the commit that ends its own claim. Each part with a `narrow`
+removes the rights that the copy lacks, and adds nothing. A copy that can't be read leaves the claim
+in place. Start-up refuses a feature that has a `'right'` table and no `narrow`.
+
+## Hard case: the same create sent twice
+
+A client asks for `web` from `tools:1`, loses the answer and asks again an hour later. `tools:1` has
+been removed since.
+
+```ts
+const second = await imps.createImp({
+  retry: { caller: 'token:ci', key: 'create-web', request: { name: 'web', image: 'tools:1' } },
+  resolve: () => prepareCreate({ name: 'web', image: 'tools:1' }), // never runs: the key is known
+});
+// => { id: <the first imp>, isRetry: true, ... }
+```
+
+The key is looked up before anything else. The same key with another request is refused with
+`CONFLICT`. A key lasts until 24 hours after its create ended, as it does for all stored work. When
+two calls bring one key at once, the second waits for the first to store it.
+
+## What can arrive in the middle
+
+| Event                        | While an imp is made                                                       | While one is exported                           |
+| ---------------------------- | -------------------------------------------------------------------------- | ----------------------------------------------- |
+| a kill, a reboot             | before the commit there is nothing; after it the work [goes on](./life.md) | the transaction ends, and nothing changed       |
+| the guest or its VM dies     | the imp ends in `error`, and stays to look into                            | no effect: an export reads rows                 |
+| the imp is destroyed         | waits for the create; a cancel ends it sooner                              | the export or the removal comes first           |
+| the same request comes twice | one imp                                                                    | a second, equal copy                            |
+| the source changes           | no effect: the copy is a value                                             | the change comes before or after, never between |
+| the disk is full             | refused, or undone, and no imp stays                                       | no effect                                       |
+| an upgrade                   | the new impd finishes the stored work                                      | an older copy is read, a newer one refused      |
+
+## What stays and what changes
+
+| Behaviour                                                     |         | Held by the test                                                                                         |
+| ------------------------------------------------------------- | ------- | -------------------------------------------------------------------------------------------------------- |
+| Name rules, one name in two projects, one space of host names | kept    | `list-imps.test.ts`: "createImp writes no row for an imp whose host label is taken"                      |
+| A retry key gives the first imp, after a restart too          | kept    | `create-imp-creates.test.ts`: "it answers a retry with the first operation after impd restarts"          |
+| A failed boot keeps a new imp in `error`                      | kept    | `create-imp-creates.test.ts`: "it keeps the imp in error when its boot fails, and gives the same reason" |
+| A fork carries the main port, as it does service ports        | changed | new                                                                                                      |
+| A fork or restore reports what it left behind                 | changed | new                                                                                                      |
+| One update of size, labels and project is one commit          | kept    | new                                                                                                      |
+| A fork works without its image's name                         | changed | new                                                                                                      |
+| The backup flag can change after the create                   | changed | new                                                                                                      |
+
+## What holds each rule
+
+| Rule                                | Held by                                        | A bad case that the check refuses | It can't see                 |
+| ----------------------------------- | ---------------------------------------------- | --------------------------------- | ---------------------------- |
+| Each field has a rule for each path | the type of `FIELD_RULES`                      | rules without `httpPort`          | whether the rule is right    |
+| One way to create                   | `ImpCopy` can't be written by hand             | an object that looks like a copy  | nothing known                |
+| Each column has a place             | the column test                                | a new column                      | what the column means        |
+| One place decides the status        | lint: one file updates the status columns      | an update in another core file    | a wrong rule in the function |
+| A stored copy stays readable        | a saved copy from each release, read in a test | a reader that drops a version     | a release with no saved copy |
+
+## Builder decides
+
+File names, the layout of the claim columns, the wording of refusals, how a version's reader is
+written, and whether labels and ports stay JSON columns.
+
+## Designer's calls and assumptions
+
+- A copy with an unknown field is refused. Reading around it would lose the field, which is the
+  fault that this page ends. The cost: a newer host can't send to an older one after a field is
+  added, so upgrade the receiver first.
+- A copy brings `needsDiskGrow`, because a memory fork wakes with no boot to grow its filesystem.
+- Assumption: nothing outside impd reads the columns that leave the row. Check with a search of
+  `deploy/` and `scripts/` first. If something does, it reads the API instead.
+
+## Open questions
+
+- The owner settles whether an imp keeps its creation time, wake count and awake time when it moves.
+  "Keep" is the pick, since it keeps its ID and its boot record, and needs one more carried field.
+  Until then a moved imp starts them again, as it does now.
+
+## Build it
+
+1. Collect the definition and the rules in the core, and make the five field lists read them. An old
+   imp with no image name gets its digest as the name. Change nothing else.
+2. Move the state table into `decideImpChange`, with today's callers. Add the column test.
+3. Give the fork, the move and the backup `exportImp` and `parseCopy`, one at a time. `parseCopy`
+   reads the move header and backup manifest of the release before.
+4. Bring the internal create and the API's create to one `createImp`, and delete the other. This
+   needs the stored create of [the life page](./life.md).
+5. Move each feature's columns to its table when that feature moves.
+
+## Done when
+
+- [ ] "it doesn't compile when an imp field has no rule for a path" passes.
+- [ ] "it doesn't compile when a column of the imp row has no place" passes.
+- [ ] "it forks an imp whose image has gone, and keeps its main port" passes.
+- [ ] "it carries every carried field through a move and a backup" passes on an imp whose every
+      field differs from its default.
+- [ ] "it answers a repeated create after its image was removed" passes.
+- [ ] "it refuses a copy with a field it doesn't know, and writes nothing" passes.
+- [ ] "it leaves no grant at the target that was revoked after the export" passes.
+- [ ] "it refuses a late sleep of a VM that another VM replaced" passes.
+- [ ] "it reads the copy that the release before wrote" passes for a move and for a backup.
+- [ ] A search finds one insert into `imps`.
