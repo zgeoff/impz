@@ -54,9 +54,9 @@ export function createZfsArtifacts(ctx: ZfsArtifactContext): ZfsArtifacts {
   const keys = ctx.keys;
 
   const removeDatasetOf = async (name: string, directory: string): Promise<void> => {
-    const entries = await ctx.listAll();
+    const entries = await ctx.zfs.listIfPresent(name);
 
-    if (!entries.some((entry) => entry.name === name)) {
+    if (entries.length === 0) {
       return;
     }
 

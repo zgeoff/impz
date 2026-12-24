@@ -1,6 +1,8 @@
 import { getErrorMessage } from '@impz/shared';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import { planReclaimStep } from './plan-reclaim-step';
+import type { ReclaimStep } from './plan-reclaim-step';
+import { listChildren } from './zfs-commands';
 import type { ZfsCommands, ZfsEntry } from './zfs-commands';
 
 interface ZfsReclaimContext {
@@ -24,10 +26,28 @@ export function createZfsReclaim(ctx: ZfsReclaimContext) {
     isWanted: false,
   };
 
-  const runReclaimStep = async (): Promise<boolean> => {
+  // Only a retired dataset whose snapshots are all marked can have clones to look for, and they can
+  // be anywhere in the pool. Every restore waits in this lane, so the whole pool is listed only then.
+  const readReclaimStep = async (): Promise<ReclaimStep | null> => {
+    const retired = await ctx.zfs.listIfPresent(ctx.datasets.retired);
+
+    const found = findSnapshotlessOrMarked(retired, ctx.datasets.retired);
+
+    if (found.snapshotless !== undefined) {
+      return { kind: 'destroy', name: found.snapshotless };
+    }
+
+    if (!found.hasMarked) {
+      return null;
+    }
+
     const entries = await ctx.listAll();
 
-    const next = planReclaimStep(entries, ctx.datasets);
+    return planReclaimStep(entries, ctx.datasets);
+  };
+
+  const runReclaimStep = async (): Promise<boolean> => {
+    const next = await readReclaimStep();
 
     if (next === null) {
       return true;
@@ -103,4 +123,20 @@ export function createZfsReclaim(ctx: ZfsReclaimContext) {
   };
 
   return { runReclaimStep, runReclaim, startReclaim, waitForReclaim };
+}
+
+function findSnapshotlessOrMarked(entries: readonly ZfsEntry[], retiredRoot: string) {
+  const found = listChildren(entries, retiredRoot).map((dataset) => ({
+    name: dataset.name,
+    snapshots: entries.filter(
+      (entry) => entry.type === 'snapshot' && entry.name.startsWith(`${dataset.name}@`),
+    ),
+  }));
+
+  return {
+    snapshotless: found.find((dataset) => dataset.snapshots.length === 0)?.name,
+    hasMarked: found.some((dataset) =>
+      dataset.snapshots.every((snapshot) => snapshot.deferDestroy),
+    ),
+  };
 }

@@ -66,9 +66,9 @@ export function createZfsCheckpoints(
 
       await ctx.runSerial(async () => {
         const snapshot = await ctx.readOrigin(key);
-        const entries = await ctx.listAll();
+        const leftover = await ctx.zfs.listIfPresent(staged);
 
-        if (entries.some((entry) => entry.name === staged)) {
+        if (leftover.length > 0) {
           await ctx.zfs.destroy(staged);
         }
 

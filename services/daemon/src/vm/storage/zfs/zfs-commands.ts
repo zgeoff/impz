@@ -16,7 +16,12 @@ interface MountOptions {
 }
 
 export interface ZfsCommands {
+  // The cost grows with each dataset and snapshot under `root`, so name the smallest tree that
+  // answers the question.
   readonly list: (root: string) => Promise<ZfsEntry[]>;
+
+  // the same rows, or none when no dataset has the name
+  readonly listIfPresent: (root: string) => Promise<ZfsEntry[]>;
   readonly create: (name: string, properties?: Readonly<Record<string, string>>) => Promise<void>;
   readonly snapshot: (name: string) => Promise<void>;
   readonly clone: (
@@ -70,19 +75,20 @@ export function createZfsCommands(run: CommandRunner): ZfsCommands {
 
   return {
     list: async (root) => {
-      const stdout = await readStdout([
-        'zfs',
-        'list',
-        '-Hp',
-        '-r',
-        '-t',
-        'filesystem,snapshot',
-        '-s',
-        'createtxg',
-        '-o',
-        LIST_COLUMNS,
-        root,
-      ]);
+      const stdout = await readStdout(buildListArgv(root));
+
+      return parseZfsList(stdout);
+    },
+    listIfPresent: async (root) => {
+      const argv = buildListArgv(root);
+
+      const result = await run(argv);
+
+      if (result.exitCode !== 0 && result.stderr.includes('dataset does not exist')) {
+        return [];
+      }
+
+      const stdout = await runChecked(argv, {}, () => Promise.resolve(result));
 
       return parseZfsList(stdout);
     },
@@ -149,6 +155,22 @@ export function createZfsCommands(run: CommandRunner): ZfsCommands {
       ]),
     unmount: (directory) => runQuiet(['umount', directory]),
   };
+}
+
+function buildListArgv(root: string): string[] {
+  return [
+    'zfs',
+    'list',
+    '-Hp',
+    '-r',
+    '-t',
+    'filesystem,snapshot',
+    '-s',
+    'createtxg',
+    '-o',
+    LIST_COLUMNS,
+    root,
+  ];
 }
 
 function buildSendArgs(snapshot: string, base: string | null): string[] {
