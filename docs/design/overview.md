@@ -22,7 +22,8 @@ The core knows imps and saved files, and names no feature.
 - **An imp** changes its life only while one caller holds it. The hold is a turn: one caller at a
   time, for as long as one piece of work.
 - **A claim** is a stored mark that keeps everyone but its owner off an imp, for days if need be. A
-  move claims the imp that it sends.
+  move claims the imp that it sends. Once the other host has the imp, all that is left to do here is
+  remove it.
 - **Saved files** are a disk that never changes, with or without the memory that goes with it. A
   checkpoint, an image and the memory of a sleeping imp are all saved files. They stay while
   somebody holds them, so a checkpoint outlives its imp.
@@ -40,7 +41,7 @@ A browser asks for `http://web.example.com/`, and the imp `web` is asleep.
 3. The core asks for host memory. To make room it may put unused imps to sleep, but it only tries:
    an imp that somebody holds is passed over. So two wakes never wait for each other.
 4. Each feature's `beforeStart` runs. Network policy refuses the wake when it can't enforce the
-   imp's rules.
+   imp's rules. Each hook has 10 seconds, and one that gives no answer here refuses the wake.
 5. The core stores an operation and runs its steps: launch the VM, load the memory, set up the
    network, resume. When another imp wrote that memory, the network stays shut until the guest has a
    name, a machine ID and SSH keys of its own.
@@ -53,7 +54,9 @@ A browser asks for `http://web.example.com/`, and the imp `web` is asleep.
 
 **When impd dies at step 5,** the operation is on record. The next start takes the imp's turn before
 anyone else can, and finishes the wake or undoes it. The browser has lost its connection. Its next
-request finds the imp awake, or wakes it.
+request finds the imp awake, or wakes it. After an upgrade the new impd may find work that it
+doesn't know. It leaves that work open, starts everything else, and lets nobody do more to that imp
+than remove it.
 
 ## Writing a feature
 
@@ -123,8 +126,6 @@ export function createLeases(needs: LeaseNeeds) {
         // a forced stop ends the leases in the commit that writes the new state
         return async (trx, stopped) => {
           await tables.removeFor(trx, stopped, 'imp_leases', {});
-
-          return null;
         };
       },
     },
@@ -146,7 +147,7 @@ types are generated.
 
 ## What holds each boundary
 
-A type holds the first six. The types' own tests try each wrong change and fail when one compiles.
+A type holds the first nine. The types' own tests try each wrong change and fail when one compiles.
 
 | Boundary                                                             | Held by                                                                                                        | What that can't see                                            |
 | -------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
@@ -156,22 +157,27 @@ A type holds the first six. The types' own tests try each wrong change and fail 
 | A new field of an imp has a rule for each copy                       | a type: `FIELD_RULES` has a row for each field                                                                 | whether the rule is the right one                              |
 | There is one way to create an imp                                    | a type: `createImp` is the only call, and a fork, move or restore must give it a copy that only the core makes | nothing known                                                  |
 | Every claim is settled after a crash                                 | a type: no claim without its `recover`                                                                         | whether `recover` settles it well                              |
+| Only its owner ends a claim, or drops the files that it keeps        | a type: a reader of an imp or of saved files never gets the token or the holder                                | a feature that opens another's name, which start-up refuses    |
+| Nothing changes what a VM is made of while it boots                  | a type: size changes on a held imp only                                                                        | nothing known                                                  |
+| A row that names an imp goes with the imp                            | a type: a table of the feature's own must say that such a row outlives the imp                                 | an imp ID under another name                                   |
 | Nobody waits for one imp while holding another                       | a type for host memory; elsewhere a check that throws on the first nested wait, even for a free imp            | a queue that a feature builds for itself                       |
 | Features never import each other, and the core imports none          | import lint, with a test that plants a forbidden import                                                        | two features joined in the feature list                        |
 | Two features never own one table                                     | a check at each start, which the tests of the feature list run                                                 | nothing known                                                  |
+| A hook can't hold impd up                                            | a limit of 10 seconds when it runs                                                                             | work that goes on after its signal                             |
+| A read inside a transaction uses that transaction                    | a check that throws when it runs                                                                               | nothing known                                                  |
 | A refusal is never dropped                                           | lint: an answer that may be a refusal must be used                                                             | an answer that is read and then ignored                        |
 | A turn is short, and a hook changes nothing that a refusal must undo | nothing but review                                                                                             | all of it                                                      |
 
 ## How each claim is tested
 
-| Claim of the target           | What runs                                                                                                                                                                               |
-| ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| The core knows no feature     | A move between two test daemons through the calls above. A daemon that starts with an empty feature list. A search of the core for feature names.                                       |
-| Changes survive a crash       | The restore's steps killed at each stored write and each driver call, once and twice, with a cancel at each point. First on a model, then on the test daemon with both storage drivers. |
-| A feature stays in its folder | Three agents, each with one change to leases, and a list of the files that each touched.                                                                                                |
-| The public API is enough      | The controller and plugin sketches, type-checked against the published client.                                                                                                          |
-| A wake stays fast             | The old build and the new one, wake about, on one host with real Firecracker.                                                                                                           |
-| Each step ships alone         | An upgrade from the release before, with a running, a sleeping and a stopped imp that have checkpoints.                                                                                 |
+| Claim of the target           | What runs                                                                                                                                                                                                                                                     |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The core knows no feature     | A move between two test daemons through the calls above. A daemon that starts with an empty feature list. A search of the core for feature names.                                                                                                             |
+| Changes survive a crash       | The restore's steps killed at each stored write and each driver call, once and twice, with a cancel at each point and with a boot that fails. Both hosts of a move, killed the same way. First on a model, then on the test daemon with both storage drivers. |
+| A feature stays in its folder | Three agents, each with one change to leases, and a list of the files that each touched.                                                                                                                                                                      |
+| The public API is enough      | The controller and plugin sketches, type-checked against the published client.                                                                                                                                                                                |
+| A wake stays fast             | The old build and the new one, wake about, on one host with real Firecracker.                                                                                                                                                                                 |
+| Each step ships alone         | An upgrade from the release before, with a running, a sleeping and a stopped imp that have checkpoints.                                                                                                                                                       |
 
 ## Designer's calls and assumptions
 
