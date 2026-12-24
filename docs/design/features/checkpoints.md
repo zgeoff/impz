@@ -14,7 +14,7 @@ interface CheckpointCall {
   readonly id: ImpID;
   readonly by: Check;
   readonly signal: Stop;
-  readonly startedBy: Json; // the caller's issuer and subject
+  readonly startedBy: Owner; // the caller's issuer and subject
 }
 
 const createCheckpoint = (call: CheckpointCall, label: string | null) =>

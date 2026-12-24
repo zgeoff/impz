@@ -55,7 +55,7 @@ export interface TemplateRequest {
   readonly name: string;
   readonly mayPublish: ImageCheck; // the caller may make images, asked again in the commit
   readonly signal: Stop; // impd stops, or the operation is cancelled
-  readonly startedBy: Json;
+  readonly startedBy: Owner;
 }
 
 export interface TemplateNeeds {
@@ -80,7 +80,11 @@ const createTemplate = (request: TemplateRequest) => {
   underWay.set(key, request);
 
   return needs.transact((trx) =>
-    needs.operations.start(trx, MAKE_TEMPLATE, { key }, key, request.startedBy),
+    needs.operations.start(trx, MAKE_TEMPLATE, {
+      input: { key },
+      key,
+      startedBy: request.startedBy,
+    }),
   );
 };
 ```

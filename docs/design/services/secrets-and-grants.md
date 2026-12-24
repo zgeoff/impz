@@ -12,29 +12,36 @@ Its users are the credential broker, forks, moves and backups. [Access](./access
 
 ```ts
 // in the procedure behind grants.add
-const refused = await needs.grants.addGrant({
-  impID: imp.id,
+const refused = await grants.addGrant({
+  impID: call.impID,
   secret: 'registry',
   filter: { methods: ['GET'], paths: ['/v2/*'] },
 
-  // the service reads the secret in its transaction, then asks about that generation
-  by: (secret) => needs.access.checkGrant(caller, secret),
+  // checks the caller on the imp, and then on the secret that the service read
+  by: call.byGrant,
 });
 ```
 
 ```ts
 // inside the service: one transaction, in this order
 const done = await needs.transact(async (trx) => {
+  // first the caller's rights on the imp, as both are now; refused for a claimed imp
+  const imp = await needs.imps.writeImp(trx, { id: ask.impID, by: ask.by.imp }, {});
+
+  if (isRefused(imp)) {
+    return imp;
+  }
+
   const secret = await readSecretRef(trx, ask.secret);
 
   if (secret === null) {
     return buildRefused('NOT_FOUND', `no secret ${ask.secret}`);
   }
 
-  // the caller's rights now, on the imp as it is now; refused for a claimed imp
-  const imp = await needs.imps.writeImp(trx, { id: ask.impID, by: ask.by(secret) }, {});
+  // then whether the caller may give this generation of it
+  const refused = await ask.by.secret(secret)(trx, imp);
 
-  return isRefused(imp) ? imp : writeGrant(trx, imp, secret, ask); // refuses a clash or a wrong scope
+  return refused ?? writeGrant(trx, imp, secret, ask); // refuses a clash or a wrong scope
 });
 
 if (!isRefused(done)) {
@@ -44,98 +51,20 @@ if (!isRefused(done)) {
 
 ## The contract
 
-```ts
-// services/secrets-and-grants
+The types are in
+[`contract/services/secrets-and-grants.ts`](../contract/services/secrets-and-grants.ts). One object
+is `Grants`, `Secrets` and a part of the feature list.
 
-// A new binding of a secret gets a new generation. A name alone never identifies one.
-export interface SecretRef {
-  readonly name: string;
-  readonly generation: string;
-}
+| Who uses it                                           | For what                                                                           |
+| ----------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| [credential broker](../features/credential-broker.md) | `listVariables`, `isGranted`, `readCredential`, `rejectCredential`, `followGrants` |
+| [forks](../features/forks.md)                         | `copyGrants`, which answers what it left as the core's `Left`                      |
+| [moves](../features/moves.md)                         | `dropGrants`, for a sender whose grants this host doesn't keep                     |
+| [backups](../features/backups.md)                     | `hostPart`: the definitions of secrets, with no value; a secret that is here wins  |
+| [access](./access.md)                                 | `readSecretRef`, `dropGrants`, `applyGrants`                                       |
 
-// Only the scope varies by kind: "github-app" needs one, and every other kind refuses one.
-export type GrantScope = {
-  readonly on: 'repositories';
-  readonly owner: string;
-  readonly repositories: readonly string[] | 'all';
-};
-
-export interface Grant {
-  readonly secret: SecretRef;
-  readonly filter: GrantFilter | null; // methods and paths; null allows the secret's whole host
-  readonly scope: GrantScope | null;
-}
-
-export interface NewGrant {
-  readonly impID: ImpID;
-  readonly secret: string;
-  readonly filter?: GrantFilter | null; // left out keeps the filter that is there
-  readonly scope?: GrantScope;
-  readonly by: (secret: SecretRef) => Check;
-}
-
-// A grant that a copy did not get.
-export interface GrantLeft {
-  readonly secret: string;
-  readonly why: 'not-grantable' | 'no-secret' | 'clash' | 'other-app' | 'unreadable-limit';
-}
-
-export interface Grants {
-  readonly part: StoredPart;
-  readonly addGrant: (grant: NewGrant) => Promise<Refused | null>;
-  readonly removeGrant: (ask: Pick<NewGrant, 'impID' | 'secret' | 'by'>) => Promise<Refused | null>;
-  // live ones only: the grant's generation is the secret's
-  readonly listGrants: (id: ImpID, trx?: Trx) => Promise<readonly Grant[]>;
-
-  // for network policy: does a live grant of this imp serve the host? Waits for no imp.
-  readonly isGranted: (id: ImpID, host: string) => Promise<boolean>;
-  // a fork calls it in createImp's "also"
-  readonly copyGrants: (
-    trx: Trx,
-    from: ImpID,
-    to: WritableImp,
-    mayGrant: (secret: SecretRef) => boolean,
-  ) => Promise<readonly GrantLeft[]>;
-  // with no proof, so also from a claimed imp; null takes every grant
-  readonly dropGrants: (
-    trx: Trx,
-    imps: readonly ImpID[],
-    secrets: readonly string[] | null,
-  ) => Promise<void>;
-  // Tells the followers, after the commit. The service calls it for its own writes.
-  readonly applyGrants: () => Promise<void>;
-  // The broker ends what no grant allows any more. Runs with no lock of this service held.
-  readonly followGrants: (listener: () => Promise<void>) => () => void;
-}
-
-export interface Secrets {
-  readonly addSecret: (secret: NewSecret, by: HostCheck) => Promise<SecretStatus | Refused>;
-  readonly listSecrets: () => Promise<readonly SecretStatus[]>; // never a value
-  readonly refreshSecret: (name: string, by: HostCheck) => Promise<SecretStatus | Refused>;
-  readonly removeSecret: (name: string, by: HostCheck) => Promise<Refused | null>;
-  readonly readSecretRef: (trx: Trx, name: string) => Promise<SecretRef | null>;
-  // definitions with no values; a secret that is here wins
-  readonly restoreSecrets: (secrets: readonly SecretDefinition[]) => Promise<readonly string[]>;
-  // For the broker, for one request. Reads the grant again each time.
-  readonly readCredential: (
-    id: ImpID,
-    request: OutgoingRequest,
-  ) => Promise<Credential | Refused | null>;
-  // The far side said 401: may the request go once more with a new credential?
-  readonly rejectCredential: (credential: Credential) => Promise<boolean>;
-}
-
-type HostCheck = (trx: Trx) => Promise<Refused | null>;
-
-export interface SecretsAndGrantsNeeds {
-  readonly imps: Pick<Imps, 'writeImp'>;
-  readonly transact: Core['transact'];
-  readonly openTables: OpenTables;
-  readonly nowMs: () => number;
-  readonly files: SecretFiles; // adapter: a folder that only impd reads
-  readonly tokenHost: TokenHost; // adapter: the OAuth and GitHub App calls
-}
-```
+This service answers `grants.*` and `secrets.*` itself. It needs nothing from the access service:
+the API server builds the caller's check, and hands it to each procedure with the call.
 
 ### Its tables and files
 
@@ -150,11 +79,11 @@ The database holds no value, so a copy of it has none to leave out.
 
 ## Copies of an imp
 
-| Copy   | Its grants                                                                                                                                 |
-| ------ | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| fork   | rule `also`. The fork calls `copyGrants` in `also` with what [access](./access.md) says its caller may give, and reports each `GrantLeft`. |
-| move   | rule `carry`. `write` tries each grant against this host's secret of the same name.                                                        |
-| backup | rule `carry`, the same way. Whole-host restores bring the secrets first.                                                                   |
+| Copy   | Its grants                                                                                                                              |
+| ------ | --------------------------------------------------------------------------------------------------------------------------------------- |
+| fork   | rule `silent`. The fork calls `copyGrants` in `also` with what [access](./access.md) says its caller may give, and reports each `Left`. |
+| move   | rule `carry`. `write` tries each grant against this host's secret of the same name.                                                     |
+| backup | rule `carry`, the same way. Whole-host restores bring the secrets first.                                                                |
 
 - Every grant lands in the transaction that inserts the imp, so it is there before the first process
   runs, and a kill leaves an imp with its grants or no imp.
@@ -163,7 +92,7 @@ The database holds no value, so a copy of it has none to leave out.
 - A scoped grant needs the same GitHub App and permissions on both hosts.
 - A host that keeps no grants from the sender takes them off in the same transaction: moves calls
   `dropGrants` with `null` in `also`, and again in the commit that ends its claim, because
-  [trust](./host-identity.md) may have changed since.
+  [trust](../features/moves.md) may have changed since.
 - A grant that is revoked while the imp moves goes at the target too. The part's `narrow` does it,
   for [rights that go on the way](../core/the-imp.md#rights-that-go-on-the-way).
 - A checkpoint restore, a template and an image touch no grant. A grant belongs to the imp, not to
@@ -176,8 +105,8 @@ The database holds no value, so a copy of it has none to leave out.
 - A replaced secret with the same rules keeps its generation and its grants. A new binding must say
   so, gets a new generation, and drops every grant in that commit.
 - Removing a secret drops its grants in that commit, also from a moving imp.
-- `removeGrant` works on a claimed imp: it reads the imp in its transaction, runs the caller's check
-  on it, and takes the row away with `revokeFor`.
+- `removeGrant` works on a claimed imp: it reads the imp in its transaction with `readImp`, runs the
+  caller's check on it, and takes the row away with `revokeFor`.
 - An OAuth or service caller gives and takes no secret.
 - The first token for a scope stores the ID of each repository. A name that later leads to another
   ID is refused.

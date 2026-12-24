@@ -15,49 +15,8 @@ and hand each request to this service:
 | [Tailscale names](../features/tailnet-names.md)   | `listen` on a socket                         |
 | [public exposure](../features/public-exposure.md) | `findLabel` for a public host name           |
 
-```ts
-// what a way in hands to the proxy for each request
-export type ProxyRoute =
-  | {
-      readonly kind: 'imp';
-      readonly id: ImpID;
-      readonly service: string | null; // null: the imp's own port
-      readonly by: Check | 'impd'; // 'impd' costs a running imp no transaction
-      readonly isStill: (imp: Imp) => boolean; // asked of the imp that answers; no gives a 404
-      readonly visitor: 'tailnet' | 'public'; // a public one learns neither the name nor the port
-      readonly dropsAuthorization: boolean;
-      readonly keepsForwardedHost: boolean; // only a way in that Tailscale alone reaches says yes
-      readonly until?: AbortSignal; // ends the request, however long it has run
-      readonly release?: () => void; // called once, when the request has ended or was refused
-    }
-  | { readonly kind: 'api' } // impd's own API, on loopback
-  | { readonly kind: 'answer'; readonly response: Response };
-
-export interface ProxyListener {
-  readonly port: number | null; // null for a Unix socket
-  readonly close: (how: 'now' | 'after-requests') => Promise<void>;
-}
-
-export interface WakeProxy extends Feature {
-  readonly listen: (at: ListenAt, pick: (request: Request) => Promise<ProxyRoute>) => ProxyListener;
-  readonly findLabel: (
-    label: string,
-  ) => Promise<Pick<ImpRoute, 'id' | 'service' | 'isStill'> | null>;
-
-  // the address of a caller that came through the proxy to the API; each handle works once
-  readonly redeemPeer: (handle: string) => string | null;
-}
-
-export type ImpRoute = Extract<ProxyRoute, { readonly kind: 'imp' }>;
-
-export type ListenAt =
-  | {
-      readonly hostname: string;
-      readonly port: number;
-      readonly tls?: { readonly key: string; readonly cert: string };
-    }
-  | { readonly unix: string };
-```
+The types are in [`contract/services/wake-proxy.ts`](../contract/services/wake-proxy.ts). A way in
+hands the proxy a `ProxyRoute` for each request: an imp, impd's own API, or an answer that is ready.
 
 `listen`, `findLabel` and `redeemPeer` go to other parts through the
 [feature list](../core/features-and-wiring.md#the-list). A route has no case for passwords or
@@ -66,32 +25,16 @@ limits: a way in that has them answers with `answer`.
 ## One request
 
 ```ts
-export interface WakeProxyNeeds {
-  readonly imps: Pick<Imps, 'readImp' | 'listImps' | 'openGuest' | 'followImps'>;
-  readonly forward: Forward; // adapter: HTTP and WebSockets to an address
-  readonly waitForPort: (address: string, port: number, signal: AbortSignal) => Promise<boolean>;
-}
-
-type Forward = (
-  request: Request,
-  to: {
-    readonly address: string;
-    readonly port: number;
-    readonly route: ImpRoute;
-    readonly wokeMs: number | null;
-  },
-) => {
-  readonly response: Promise<Response>;
-  readonly ended: Promise<void>;
-  readonly cut: () => void;
-};
-
-async function sendToImp(request: Request, route: ImpRoute): Promise<Response> {
+const sendToImp = async (request: Request, route: ImpRoute): Promise<Response> => {
   // counts the use before any wait, so the imp can't fall asleep between here and the send
-  const guest = await needs.imps.openGuest(
-    { id: route.id, by: route.by },
-    { countAs: 'proxy', mode: 'wake' },
-  );
+  const ask = { id: route.id, by: route.by };
+
+  const guest = await needs.imps
+    .openGuest(ask, { countAs: 'proxy', mode: 'wake' })
+    .catch((error: unknown) => {
+      route.release?.();
+      throw error;
+    });
 
   if (isRefused(guest)) {
     route.release?.();
@@ -104,47 +47,61 @@ async function sendToImp(request: Request, route: ImpRoute): Promise<Response> {
     route.release?.();
   };
 
-  const readPort = (imp: Imp | null) =>
-    route.service === null ? imp?.httpPort : imp?.servicePorts[route.service];
+  try {
+    const sent = await sendToGuest(request, route, guest);
 
-  const port = readPort(guest.imp);
+    if (sent instanceof Response) {
+      finish(); // a page of the proxy's own
+
+      return sent;
+    }
+
+    route.until?.addEventListener('abort', sent.cut);
+    connections.add(guest.lease.leaseID, sent); // for afterSlotFreed
+    void sent.ended.finally(finish);
+
+    return await sent.response;
+  } catch (error) {
+    finish(); // a second call does nothing
+    throw error;
+  }
+};
+
+const sendToGuest = async (request: Request, route: ImpRoute, guest: OpenGuest) => {
+  const port = readPort(guest.imp, route);
 
   if (port === undefined || !route.isStill(guest.imp)) {
-    finish();
-
     return buildNotFoundPage(route.visitor);
   }
 
   if (route.service !== null) {
-    const isListening = await needs.waitForPort(guest.lease.address, port, request.signal);
+    const isListening = await needs.adapters.waitForPort(guest.lease.address, port, request.signal);
+
+    if (!isListening) {
+      return buildServicePage('not-listening', route);
+    }
 
     // the address may have gone to another program during the wait
-    const now = isListening ? readPort(await needs.imps.readImp(route.id)) : undefined;
+    const now = await needs.imps.readImp(route.id);
 
-    if (now !== port) {
-      finish();
-
-      return buildServicePage(isListening ? 'moved' : 'not-listening', route);
+    if (now === null || readPort(now, route) !== port) {
+      return buildServicePage('moved', route);
     }
   }
 
-  const sent = needs.forward(request, {
-    address: guest.lease.address,
-    port,
-    route,
-    wokeMs: guest.wokeMs,
-  });
+  const to = { address: guest.lease.address, port, route, wokeMs: guest.wokeMs };
 
-  connections.add(guest.lease.leaseID, sent); // for afterSlotFreed
-  void sent.ended.finally(finish);
+  return needs.adapters.forward(request, to);
+};
 
-  return sent.response;
-}
+const readPort = (imp: Imp, route: ImpRoute) =>
+  route.service === null ? imp.httpPort : imp.servicePorts[route.service];
 ```
 
 - The core writes the time of the request, since the use is a `proxy` one.
 - The proxy dials the guest's address itself. The guest's agent takes no part.
 - A client that leaves ends its request to the imp, and never the wake.
+- `release` is called once, however the request ends, also when a step throws.
 
 ## Which imp a name reaches
 
@@ -199,6 +156,7 @@ starts the listeners, and its closing ends every connection.
 | ------------------------------------------ | ------ | ------------------------------------------ |
 | no such label, or the label moved          | 404    | how a name is written                      |
 | a claimed imp, such as one that is moving  | 503    | the claim's words, and `Retry-After: 30`   |
+| a public visitor whose `by` is refused     | 404    | the page for "no such imp"                 |
 | the imp can't start                        | 503    | the refusal's words                        |
 | a service doesn't listen within 30 s       | 503    | `Retry-After: 5`, and how to read its logs |
 | a service got another port during the wait | 503    | `Retry-After: 0`                           |
@@ -213,7 +171,7 @@ that couldn't be opened, the imp it belongs to and the error, so an agent can fr
 | In the middle of…  | impd is killed                                   | the imp is destroyed            | a requested sleep                | impd stops           |
 | ------------------ | ------------------------------------------------ | ------------------------------- | -------------------------------- | -------------------- |
 | a wait for a wake  | the client's connection drops; the wake finishes | 404                             | the request waits, then wakes it | the connection drops |
-| an open request    | it drops, and its use with it                    | `afterSlotFreed` ends it        | the connection is left as it is  | it is cut            |
+| an open request    | it drops, and its use with it                    | `afterSlotFreed` ends it        | the connection stays open        | it is cut            |
 | a change of a port | the next start builds all ports from the imps    | the queue runs the removal last | nothing                          | the queue ends first |
 
 An idle sleep never meets an open request, because the use is counted. The proxy stores nothing, so
@@ -260,5 +218,5 @@ a crash needs no repair.
 - [ ] "it keeps an imp's port open while its lease is replaced" passes.
 - [ ] "it names a taken port in host info" passes, and the port opens once it is free.
 - [ ] The listed tests that are kept pass against the new folder.
-- [ ] On real Firecracker: an open WebSocket goes on after a requested sleep and a wake, or is
-      ended.
+- [ ] "it releases a request whose wake throws"
+- [ ] On real Firecracker, an open WebSocket goes on after a requested sleep and a wake.

@@ -16,12 +16,19 @@ export interface DashboardNeeds {
   readonly readFile: (path: string) => Promise<Bytes | null>; // null when it isn't a file
 }
 
+const answersWithin = { seconds: 25 };
+
 export function createDashboard(needs: DashboardNeeds) {
   return {
     name: 'dashboard',
     routes: [
-      { path: '/', on: ['api'], handle: async () => redirectTo('/ui/') },
-      { path: '/ui/*', on: ['api'], handle: (request) => respondFile(needs, request) },
+      { path: '/', on: ['api'], answersWithin, handle: async () => redirectTo('/ui/') },
+      {
+        path: '/ui/*',
+        on: ['api'],
+        answersWithin,
+        handle: (request) => respondFile(needs, request),
+      },
     ],
   } satisfies Feature & ApiPart;
 }

@@ -20,41 +20,12 @@ const grant = await memory.ask(
   { impID, vmID, name: 'web', why: 'wake', nowMib: 410, mostMib: 2048, pages: 'host' },
   signal,
 );
-// a Grant, or { kind: 'refused', code: 'RAM_BUDGET_EXCEEDED', message: '…', data: { budget: 'whole', … } }
+// a MemoryGrant, or { kind: 'refused', code: 'RAM_BUDGET_EXCEEDED', message: '…', data: { budget: 'whole', … } }
 ```
 
-```ts
-// core, host memory. Nothing outside the core sees it.
-interface MemoryAsk {
-  readonly impID: ImpID | null; // null for a boot template
-  readonly vmID: string;
-  readonly name: string | null; // what the priority patterns are matched with
-  readonly why: 'boot' | 'wake' | 'recover' | 'grow' | 'template';
-  readonly nowMib: number; // counted until the host has measured the VM
-  readonly mostMib: number; // refused at once when this is over the budget
-  readonly pages: 'host' | 'huge';
-}
-
-interface Grant {
-  readonly end: () => void; // the VM never came to be, or the grow was not sent
-}
-
-interface HostMemory {
-  readonly ask: (ask: MemoryAsk, signal: Stop) => Promise<Grant | Refused>;
-
-  // The core's one writer of an imp's status calls this after each commit. It ends the charge of a VM
-  // that "before" names and "after" doesn't.
-  readonly follow: (before: ImpStatus | null, after: ImpStatus | null) => void;
-
-  // Before a snapshot that reads more than the VM holds, and after a plug or an unplug has settled.
-  // Neither enters the queue.
-  readonly raisePool: (vmID: string, mib: number) => Promise<Refused | null>;
-  readonly settlePool: (vmID: string, mib: number) => Promise<void>;
-
-  // From what runs on this host, before any cut work goes on.
-  readonly rebuild: (vms: readonly { readonly vmID: string; readonly imp: Imp }[]) => Promise<void>;
-}
-```
+The types are in [`host-memory.ts`](../contract/core/inside/host-memory.ts), and nothing outside the
+core sees them. A `MemoryGrant` is ended by hand only when the VM never came to be, or when a grow
+wasn't sent.
 
 | Asked for                         | `nowMib`                                                             | May others sleep?                 | Place in the queue |
 | --------------------------------- | -------------------------------------------------------------------- | --------------------------------- | ------------------ |
@@ -64,6 +35,7 @@ interface HostMemory {
 | a grow                            | one step, and what the kernel needs to manage it                     | yes, but never the one that grows | back               |
 | a boot template                   | half of its shape's memory, by default                               | no                                | back               |
 
+- An ask for a VM that has a charge already replaces that charge when it is granted.
 - Requests in front go first, each in the order it came. A grant is one step: the check and the
   charge happen together, so two requests never count the same free memory.
 - Refuse an imp whose `mostMib` is over the budget before anybody sleeps for it. Refuse a request
@@ -73,8 +45,9 @@ interface HostMemory {
 - When a wake is refused, the imp stays asleep and keeps its memory.
 - For a helper imp, `chargeAs` gives the name for the priority patterns, so an image built for a
   priority imp uses the memory kept for it. It isn't stored. A helper imp never outlives a restart.
-- For 25 s, count the larger of `nowMib` and what the host measures. A guest has 15 s to answer, and
-  a measurement lags behind it. After that, the measurement counts alone.
+- For 25 s, count the larger of `nowMib` and what the host measures. The guest has
+  [15 s to answer](./drivers.md#every-call-may-come-twice), and a measurement lags behind it. After
+  that, the measurement counts alone.
 
 ## Making room
 
@@ -130,9 +103,10 @@ of silence before it is passed over. The queue waits for that. No new victim is 
 and the request is refused. A caller who leaves ends its own wait through `signal`, also in the
 middle of making room.
 
-**Enforcement.** Every 5 s, a request with no imp of its own enters at the back. It compares what is
-measured with the budget, leaves reservations out, and lets idle imps sleep until the host fits,
-priority imps too.
+**Enforcement.** Every 5 s, a pass of the core's own enters the queue at the back. It isn't a
+`MemoryAsk`, since it asks for nothing. It has the same 60 s, and the log says when it couldn't make
+room. It compares what is measured with the budget, leaves reservations out, and lets idle imps
+sleep until the host fits, priority imps too.
 
 ## Why nothing here can wait in a circle
 
@@ -172,9 +146,10 @@ other facts change none:
 Until the row says `running`, the start holds the grant, and undoing it ends the grant. When the VM
 of an undone start won't die, the undo doesn't finish. Its work is parked and keeps the charge.
 
-A grow asks before it takes the turn, so nobody waits for the imp while the grow waits for memory.
-Then it tries for the turn. When somebody has the imp, it ends the grant and asks again at the next
-tick. When the answer to a plug is lost, the larger charge stays until the guest can be read.
+The core's own tick for elastic guests starts each grow. A grow asks before it takes the turn, so
+nobody waits for the imp while the grow waits for memory. Then it tries for the turn. When somebody
+has the imp, it ends the grant and asks again at the next tick. When the answer to a plug is lost,
+the larger charge stays until the guest can be read.
 
 ## After a restart
 
@@ -209,7 +184,7 @@ Without an argument, the call gives the figures for host info and telemetry, and
 | Event                                      | What happens                                                                       |
 | ------------------------------------------ | ---------------------------------------------------------------------------------- |
 | the caller leaves while it waits           | its place goes, and nothing was charged                                            |
-| the imp is destroyed while its start waits | the destroy waits for the turn, or cancels the start first                         |
+| the imp is destroyed while its start waits | the destroy waits for the turn                                                     |
 | impd stops                                 | `stopping` ends every wait with a refusal, and victims already on their way finish |
 | a VM dies                                  | repair records `stopped`, which ends the charge                                    |
 | a VM can't be measured                     | the VM counts at its last charge, or the most it may use                           |
@@ -251,7 +226,7 @@ Without an argument, the call gives the figures for host info and telemetry, and
 
 ## Done when
 
-- [ ] `it starts two imps that each need the other to sleep, and neither start hangs`
+- [ ] `it lets two boots make room by sleeping each other's imps`
 - [ ] `it throws when a beforeStop hook starts another imp under a grant`
 - [ ] `it ends a charge for each fact that ends a VM, and for no other`
 - [ ] `it keeps the charge of a VM that would not die, also after a restart`

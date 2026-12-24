@@ -25,32 +25,8 @@ const activity = createGuestActivity({
 activity.readLast(imp)?.inner; // { up: true, restarts: 0 }
 ```
 
-```ts
-// services/guest-activity
-export interface GuestReading {
-  readonly tcpConnections: number;
-  readonly sessions: readonly Json[]; // as the agent lists them; the agent protocol owns the type
-  readonly inner: Json | null; // the inner container, null from an agent that can't tell
-}
-
-export type Seen =
-  | { readonly kind: 'answered'; readonly reading: GuestReading; readonly cpuMs: number | null }
-  | { readonly kind: 'silent'; readonly cpuMs: number | null } // awake and free, and gave no answer
-  | { readonly kind: 'skipped' }; // busy or claimed: nobody asked it
-
-export type FollowGuest = (imp: Imp, seen: Seen) => Promise<void>;
-
-export interface GuestActivity extends Feature {
-  // the last answer from this run of the VM; null after a silence, a sleep or a cold boot
-  readonly readLast: (imp: Imp) => GuestReading | null;
-}
-
-export interface ActivityNeeds {
-  readonly imps: Pick<Imps, 'listImps' | 'openGuest' | 'repairImp' | 'readUsage'>;
-  readonly ask: (dial: OpenGuest['dial']) => Promise<GuestReading>; // 1 s, then it throws
-  readonly followers: readonly { readonly name: string; readonly follow: FollowGuest }[];
-}
-```
+The types are in [`contract/services/guest-activity.ts`](../contract/services/guest-activity.ts). A
+follower gets the imp and one of three answers: `answered` with the reading, `silent`, or `skipped`.
 
 Three features follow it: [`features/sessions`](../features/sessions.md),
 [`features/watchdog`](../features/watchdog.md) and
@@ -112,6 +88,7 @@ An error becomes an answer at each step, so one bad guest can't stop the look at
   nothing.
 - The followers of one imp run one after another, in the order of the list. When one throws, the log
   names it, and the next one runs.
+- A look that throws is logged with the imp's ID and tells no follower. The next pass asks again.
 - `idle-sleep` stands last, so a session that a guest reports is on record before that guest sleeps.
 - `readLast` answers for one run of a VM: it compares `imp.vmID` with the VM that gave the answer.
 - Everything here is in memory. The service has no table and makes no stored work.
@@ -185,6 +162,7 @@ pass that is under way ends within its 1 s for each guest, apart from a sleep th
 - [ ] "it says skipped when a turn began while the guest was asked"
 - [ ] "it repairs the row of a dead VM, and tells no follower of a silence"
 - [ ] "it runs the next follower when one throws, and names the one that threw"
+- [ ] "it looks at the other imps when the look at one throws"
 - [ ] "it changes no activity time and opens no use"
 - [ ] "it gives no last answer from before a sleep"
 - [ ] "the feature list puts idle sleep last among the followers"

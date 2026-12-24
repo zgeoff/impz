@@ -1,0 +1,101 @@
+import type { Parked } from '../core';
+import { buildRefused } from '../refused';
+import type { Refused } from '../refused';
+import type { Turns } from './create-turns';
+
+interface Ended {
+  readonly kind: 'ended';
+}
+
+interface Unsettled {
+  readonly kind: 'unsettled';
+  readonly why: string;
+}
+
+// One go at an operation, from where its record says. It throws, or says "unsettled", when a step or
+// an undo could not be settled.
+export type Attempt = () => Promise<Ended | Unsettled>;
+
+export interface LifeWork {
+  readonly operationID: string;
+  readonly impID: string;
+  readonly attempt: Attempt;
+}
+
+export interface Parking {
+  // For a call on a hold, inside its turn. A refusal means that the work is parked: the hold ends
+  // with its callback, so the turn is given back then.
+  readonly settle: (work: LifeWork) => Promise<Refused | null>;
+
+  // at a start: takes the turn, and gives it back when the work has ended or is parked
+  readonly recover: (work: LifeWork) => Promise<Refused | null>;
+
+  // every minute, for work that a step or an undo left open; never waits for the turn
+  readonly tryAgain: (work: LifeWork) => Promise<Refused | null | 'busy'>;
+
+  // what openGuest, and each call on a hold but "remove", ask first
+  readonly readRefusal: (impID: string) => Refused | null;
+}
+
+export interface ParkingNeeds {
+  readonly turns: Pick<Turns, 'runInTurn' | 'tryRunInTurn'>;
+
+  // stores "parked" on the operation, and null when it goes on
+  readonly writeParked: (operationID: string, parked: Parked | null) => Promise<void>;
+  readonly pause: () => Promise<void>;
+}
+
+const TRIES = 3;
+
+export function createParking(needs: ParkingNeeds): Parking {
+  const parked = new Map<string, Refused>();
+
+  const settle: Parking['settle'] = async (work) => {
+    let why = '';
+
+    for (let tries = 0; tries < TRIES; tries += 1) {
+      if (tries > 0) {
+        await needs.pause();
+      }
+
+      const said = await runAttempt(work.attempt);
+
+      if (said.kind === 'ended') {
+        if (parked.delete(work.impID)) {
+          await needs.writeParked(work.operationID, null);
+        }
+
+        return null;
+      }
+
+      why = said.why;
+    }
+
+    const refusal = buildRefused(
+      'PARKED',
+      `Work on this imp can't go on: ${why}. Only a removal works on it until then.`,
+      { operationID: work.operationID },
+    );
+
+    parked.set(work.impID, refusal);
+
+    await needs.writeParked(work.operationID, { why });
+
+    return refusal;
+  };
+
+  return {
+    settle,
+    recover: (work) => needs.turns.runInTurn(work.impID, () => settle(work)),
+    tryAgain: (work) => needs.turns.tryRunInTurn(work.impID, () => settle(work)),
+    readRefusal: (impID) => parked.get(impID) ?? null,
+  };
+}
+
+async function runAttempt(attempt: Attempt): Promise<Ended | Unsettled> {
+  try {
+    return await attempt();
+  } catch (error) {
+    return { kind: 'unsettled', why: String(error) };
+  }
+}

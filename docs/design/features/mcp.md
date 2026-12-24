@@ -51,7 +51,7 @@ export function createMcp(needs: McpNeeds) {
 
   return {
     name: 'mcp',
-    routes: [{ path: '/mcp', on: ['api', 'public'], handle }],
+    routes: [{ path: '/mcp', on: ['api', 'public'], answersWithin: { hours: 24 }, handle }],
     open: async () => () => transport.close(), // ends each call, then each command
   } satisfies Feature & ApiPart;
 }

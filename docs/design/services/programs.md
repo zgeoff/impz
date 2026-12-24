@@ -24,66 +24,9 @@ const stream = await programs.openProgram(imp.id, by, {
 // => { generation: null, ended, close, … }, or a refusal such as MOVING
 ```
 
-```ts
-// services/programs
-export interface Programs extends Feature {
-  readonly openProgram: (
-    id: ImpID,
-    by: Check,
-    request: ProgramRequest,
-  ) => Promise<ProgramStream | Refused>;
-
-  // What a guest needs before a program starts. One part adds it, while the parts are made: a second
-  // one throws, and so does one that comes after the start.
-  readonly addSetUp: (setUp: SetUp) => void;
-
-  // called in the same step as the open, while the guest still has the first output
-  readonly onSessionOpened: (listener: (guest: Guest, stream: ProgramStream) => void) => void;
-}
-
-export interface SetUp {
-  readonly refusal: string; // the code for a program that can't do without
-  readonly prepare: (guest: Guest) => Promise<GuestSetUp | Refused | null>; // null: nothing to give
-}
-
-export interface GuestSetUp {
-  readonly vmID: string; // good for this VM only
-  readonly env: readonly string[];
-}
-
-export interface ProgramStart {
-  readonly kind: 'program' | 'session' | 'attach' | 'copy' | 'agent';
-  readonly argv: readonly string[];
-  readonly env: readonly string[]; // the caller's, which win over those of the set-up
-  // …user, folder, terminal, session name, kill grace, dropped capability, output offset
-}
-
-export interface ProgramStream extends Bytes {
-  // the run of the named session that this stream belongs to; null for a plain program
-  readonly generation: string | null;
-  readonly ended: Promise<void>;
-}
-
-export interface ProgramRequest {
-  readonly start: ProgramStart;
-  readonly wakes: boolean; // only an attach may say false
-  readonly needsSetUp: boolean;
-  readonly signal: Stop;
-}
-
-export interface ProgramNeeds {
-  readonly imps: Pick<Imps, 'openGuest' | 'withImp' | 'writeImp'>;
-  readonly transact: Core['transact'];
-  readonly openTables: OpenTables;
-  readonly now: () => number;
-
-  // the guest agent's protocol, from the drivers; 10 s to open, then it throws
-  readonly openStream: (
-    dial: Guest['dial'],
-    start: ProgramStart,
-  ) => Promise<ProgramStream | Refused>;
-}
-```
+The types are in [`contract/services/programs.ts`](../contract/services/programs.ts). `addSetUp`
+takes the one thing that a guest needs before a program starts, and `onSessionOpened` a listener
+that hears of each new session.
 
 ## Opening one
 
@@ -103,9 +46,7 @@ const openProgram = async (
     return use;
   }
 
-  const stream = await (
-    request.needsSetUp ? openPrepared(ask, request.start) : openPlain(use, request.start)
-  ).catch((error: unknown) => {
+  const stream = await openStream(use, ask, request).catch((error: unknown) => {
     use.end();
     throw error;
   });
@@ -116,9 +57,7 @@ const openProgram = async (
     return stream;
   }
 
-  if (stream.generation !== null) {
-    tellSessionOpened(use, stream);
-  }
+  request.signal.addEventListener('abort', stream.close);
 
   void stream.ended.finally(async () => {
     use.end();
@@ -128,10 +67,24 @@ const openProgram = async (
   return stream;
 };
 
+const openStream = (use: Guest, ask: Ask, { start, needsSetUp }: ProgramRequest) => {
+  if (!needsSetUp) {
+    return openPlain(use, start);
+  }
+
+  return start.kind === 'attach' ? attachPrepared(use, start) : openPrepared(ask, start);
+};
+
 const openPlain = async (guest: Guest, start: ProgramStart) => {
   const setUp = await prepareOrLog(guest); // null when it fails: the program starts without
+  const env = [...(setUp?.env ?? []), ...start.env];
+  const stream = await needs.openStream(guest.dial, { ...start, env });
 
-  return needs.openStream(guest.dial, { ...start, env: [...(setUp?.env ?? []), ...start.env] });
+  if (!isRefused(stream) && start.kind === 'session') {
+    tellSessionOpened(guest, stream);
+  }
+
+  return stream;
 };
 
 // a refusal is no error: a claimed imp has nobody to keep awake
@@ -145,8 +98,8 @@ Two programs in a running imp never wait for each other: `openPlain` takes no tu
 
 ## Hard case: a program that can't do without the set-up
 
-With `needsSetUp` the program starts only if the set-up and the program land in one boot. So it
-takes the turn, and gives it back as soon as the stream is open.
+With `needsSetUp` a program or a session starts only if the set-up and the start land in one boot.
+So it takes the turn, and gives it back as soon as the stream is open.
 
 ```ts
 const openPrepared = (ask: Ask, start: ProgramStart) =>
@@ -158,7 +111,7 @@ const openPrepared = (ask: Ask, start: ProgramStart) =>
       return guest;
     }
 
-    const prepared = await setUp.prepare(guest);
+    const prepared = await setUp.prepare(guest, AbortSignal.timeout(10_000));
 
     if (isRefused(prepared)) {
       return prepared;
@@ -182,6 +135,8 @@ const openPrepared = (ask: Ask, start: ProgramStart) =>
     }
 
     const { generation } = stream;
+    tellSessionOpened(guest, stream); // at once, and with the guest that runs it
+
     const stored = await needs.transact(async (trx) => {
       const imp = await needs.imps.writeImp(trx, { id: ask.id, by: 'impd' }, {});
 
@@ -207,8 +162,35 @@ const openPrepared = (ask: Ask, start: ProgramStart) =>
 `prepare` dials the guest while this service holds the imp, and takes no turn. The set-up has 10
 seconds and the open has 10, so the turn ends within 20 after the boot.
 
-An attach with `needsSetUp` reads `prepared_sessions` before it opens and again after. A session
-whose generation isn't there was started without the set-up, and is refused.
+An attach starts nothing, wakes nothing and writes no row. It shows the session only when that very
+run of it began with the set-up:
+
+```ts
+const attachPrepared = async (guest: Guest, start: ProgramStart) => {
+  const stream = await needs.openStream(guest.dial, start);
+
+  if (isRefused(stream)) {
+    return stream;
+  }
+
+  const [row] = await tables
+    .select()
+    .from('prepared_sessions')
+    .where('impID', '=', guest.imp.id)
+    .where('generation', '=', stream.generation ?? '')
+    .list();
+
+  if (row === undefined) {
+    stream.close(); // nobody has read from it yet
+
+    return buildRefused(setUp.refusal, 'this session began without the set-up; start another');
+  }
+
+  return stream;
+};
+```
+
+A generation is never used twice, so one read after the open settles it.
 
 ```ts
 interface ProgramTables {
@@ -237,6 +219,7 @@ const tables = needs.openTables<ProgramTables>({
 - impd never starts a program a second time by itself. A start with no answer is an error.
 - A set-up that fails refuses only a program with `needsSetUp`. Any other starts without it, and the
   log says so.
+- The caller's `signal` ends the wait, and closes the stream once it is open.
 - A program without a session gets a hangup when its stream closes. A session goes on, and holds no
   use while nobody is attached.
 - A listener that throws is logged, and the program runs on.
@@ -267,7 +250,7 @@ const tables = needs.openTables<ProgramTables>({
 | Boundary                         | Held by                                        | What that can't see                 |
 | -------------------------------- | ---------------------------------------------- | ----------------------------------- |
 | the service knows no feature     | a type: it gets functions and a refusal's code | nothing known                       |
-| the turn stays short             | the two limits of 10 s                         | a `prepare` that ignores its limit  |
+| the turn stays short             | the two limits of 10 s                         | a `prepare` that ignores its signal |
 | nobody opens a program around it | review: `openStream` is in no feature's needs  | a feature that asks a driver for it |
 
 ## Builder decides
@@ -295,5 +278,7 @@ const tables = needs.openTables<ProgramTables>({
 - [ ] "it holds the imp from the set-up until the stream is open, and no longer"
 - [ ] "it refuses the set-up of an earlier boot"
 - [ ] "it lets the use go once, however the stream ends"
-- [ ] "it refuses an attach that needs the set-up when the row was never written"
+- [ ] "it refuses an attach that needs the set-up when the row was never written", and writes none
+- [ ] "it starts nothing for an attach whose guest slept in between"
+- [ ] "it tells of a session with the guest that runs it"
 - [ ] "it answers a claimed imp with its owner's refusal"

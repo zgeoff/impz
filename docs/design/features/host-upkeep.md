@@ -22,33 +22,19 @@ export interface HostUpkeepNeeds {
   readonly imps: Pick<Imps, 'listImps' | 'readHostMemory' | 'readHostFacts'>;
   readonly files: Pick<Files, 'sweep' | 'readDiskUse' | 'withRoom'>;
   readonly transact: Core['transact'];
-  readonly openTables: OpenTables;
   readonly operations: Pick<Core['operations'], 'start' | 'list'>;
   readonly copyDatabase: Core['copyDatabase'];
   readonly copyFolder: CopyFolder; // adapter: a folder that only impd reads
 
-  // all from the feature list, which knows who answers
-  readonly sections: Readonly<Record<string, () => Promise<Json>>>;
-  readonly fitRules: readonly ((ask: FitAsk) => Promise<Refused | null>)[];
-  readonly warnings: readonly (() => readonly Warning[])[];
-  readonly cleaners: Readonly<Record<string, (request: CleanUp) => Promise<Swept>>>;
-  readonly flags: Readonly<Record<string, boolean>>;
-}
-
-// the input of a create, with its defaults filled in
-export type FitAsk = Given<'new'> & { readonly image: string | null };
-
-export interface CleanUp {
-  readonly removesUnknown: boolean;
-  readonly isDryRun: boolean;
-}
-
-// Read from memory. The message says how to end it.
-export interface Warning {
-  readonly code: string;
-  readonly message: string;
+  // every part of the list, this one left out
+  readonly parts: readonly SharedAnswers[];
 }
 ```
+
+Each part declares its share of these answers on itself:
+[`SharedAnswers`](../contract/api/api-part.ts) has `readHostInfo`, `listWarnings`, `flags`,
+`checkFit` and `cleanUp`. The input and the answer of `system.fits` are in
+[`fit.ts`](../contract/api/fit.ts).
 
 | Procedure             | Who may call it            | Answers                                                       |
 | --------------------- | -------------------------- | ------------------------------------------------------------- |
@@ -78,9 +64,9 @@ operations.
 ```ts
 const readFit = async (ask: FitAsk) => {
   const [memory, { room }, ...others] = await Promise.all([
-    needs.imps.readHostMemory(ask),
+    needs.imps.readHostMemory(ask.given),
     needs.files.readDiskUse(),
-    ...needs.fitRules.map((rule) => rule(ask)),
+    ...needs.parts.map(async (part) => part.checkFit?.(ask) ?? null),
   ]);
 
   const noRoom =
@@ -99,7 +85,8 @@ const readFit = async (ask: FitAsk) => {
 ```
 
 A new disk is a clone, so it needs no room of its own at first. It is refused only when the reserve
-is already in use, as a create is. A network rule or a missing image comes from `fitRules`.
+is already in use, as a create is. A network rule or a missing image comes from the `checkFit` of
+the part that knows it.
 
 ## Warnings
 
@@ -121,11 +108,13 @@ operations are in `system.info`, for a caller with a token. A host with warnings
 ## Cleaning up
 
 ```ts
-const cleanUp = (by: HostCheck, request: CleanUp, key: string, startedBy: Json) =>
+const cleanUp = (by: HostCheck, request: CleanUp, key: string, startedBy: Owner) =>
   needs.transact(async (trx) => {
     const refused = await by(trx); // the right counts in the commit that stores the work
 
-    return refused ?? needs.operations.start(trx, CLEAN_UP, { ...request }, key, startedBy);
+    return (
+      refused ?? needs.operations.start(trx, CLEAN_UP, { input: { ...request }, key, startedBy })
+    );
   });
 ```
 

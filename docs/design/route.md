@@ -26,16 +26,19 @@ flowchart LR
   imports.
 - Until step 17, a call of the API waits for its work and answers as it does now, also when the work
   behind it is stored.
+- impd and its clients are released together, so a change of the API needs no older form beside it.
+  The rules below protect stored imps, disks and backups, and an imp on its way between two hosts.
 
 ### Read first, write later
 
 A release that writes a new form of anything ships after one that can read that form or leave it
-alone. This holds for stored work, names on disk, copies of an imp and calls between hosts.
+alone. This holds for stored work, names on disk and copies of an imp.
 
 - A reader of an old form goes in a release of its own, and only in step 18. That release looks for
   the old form before it migrates anything. When it finds some, it refuses to start, and names the
   release to install first. So a host may skip releases.
-- The readers of older backups never go: a backup may be the last copy.
+- The readers of older backups never go: a backup may be the last copy. Its copy of the database is
+  optional, and no restore of an imp needs it.
 
 ### Stored state
 
@@ -47,12 +50,12 @@ alone. This holds for stored work, names on disk, copies of an imp and calls bet
 ### An upgrade, and the way back
 
 An upgrade puts running imps to sleep, copies the database and replaces the container. A VM never
-runs on under another release.
+runs on under another release, since the upgrade script puts it to sleep first.
 
 | Before the upgrade the imp is  | After it                                                                        |
 | ------------------------------ | ------------------------------------------------------------------------------- |
 | running                        | asleep with its memory, and wakes at the next request                           |
-| running, when its sleep failed | the script stops and nothing was changed                                        |
+| running, when its sleep failed | the script stops before it replaces anything; imps that it put to sleep stay so |
 | running, when the host was cut | stopped, with the cause, and boots cold                                         |
 | sleeping                       | asleep; it boots cold only when Firecracker, the kernel or the CPU rule says so |
 | stopped                        | stopped                                                                         |
@@ -65,13 +68,15 @@ Checkpoints, images and session logs stay where they are. There are three ways b
   release doesn't know is parked there, from step 2 on, and goes on when the new release returns.
 - **Copy:** the database has moved on, and an older impd refuses it. Put the old image and the
   [copy of the database](./features/host-upkeep.md#moving-a-host-to-another-release) back. Every row
-  written since is lost. Disks are not: an imp made since is a disk that no row names, and
-  [clean-up](./core/files-and-checkpoints.md#what-removes-files) keeps it.
+  written since is lost. An imp made since is a disk that no row names, and
+  [clean-up](./core/files-and-checkpoints.md#what-removes-files) keeps it. What was removed since
+  stays removed: the copy may list a checkpoint whose files are gone, or an imp with no disk.
 - **None:** what left the host. An imp that moved away after the copy was made is in the copy as if
   it were still here. So make no move on a host until you have decided to keep its release.
 
 After a copy is put back, the start compares the size of each disk with its row and writes the real
-one.
+one. A sleeping imp in the copy may have woken since. The file beside its memory says so, and
+[it boots cold](./core/life.md#the-kinds-of-work).
 
 ### Releases and hosts
 
@@ -87,7 +92,7 @@ Hosts on two releases still move imps between them, or refuse before the imp sto
 | Source and target                      | Up to step 15                               | From step 16                            |
 | -------------------------------------- | ------------------------------------------- | --------------------------------------- |
 | both on one release                    | as now                                      | the new way                             |
-| older to newer                         | as now: the header and its forms are frozen | as now, until step 18                   |
+| older to newer                         | as now: the header and its forms are frozen | as now, until step 18; then refused     |
 | newer to older                         | as now                                      | refused, with "upgrade that host first" |
 | a sleeping imp whose facts don't match | refused with the reason; `--stop` moves it  | the same                                |
 
@@ -97,7 +102,8 @@ Hosts on two releases still move imps between them, or refuse before the imp sto
 - The way back that the step promises, run and not read.
 - For steps 3, 7, 10, 13 and 15, the wake comparison on real Firecracker: old build and new build,
   wake about.
-- The step's own proof, below, and the "Done when" lines that its page gives it.
+- The step's own proof, below, and the "Done when" lines of its page that it makes true. A line that
+  needs a move or a backup is ticked at the step that builds that.
 
 ## The steps
 
@@ -233,8 +239,9 @@ Hosts on two releases still move imps between them, or refuse before the imp sto
 - **Builds:** [`Files`](./core/files-and-checkpoints.md) over the artifact store, `held.capture` and
   `openHolds`. Images, checkpoints, templates, backups and moves take holds one at a time.
 - **Migrates:** each tag to a hold with a label. IDs, paths and digests stay, so no file moves.
-- **Deletes:** `create-consistent-disk.ts`, the backup's own freeze, and the storage gate with its
-  last user.
+- **Ends after step 12:** moves take holds only when they have claims. The storage gate goes with
+  them, since they are its last user.
+- **Deletes:** `create-consistent-disk.ts`, the backup's own freeze, and the storage gate.
 - **You notice:** clean-up no longer waits for a backup.
 - **Proof:** the files that clean-up would remove are the same before and after the migration, on a
   copy of a real host's database. In the first release, automatic clean-up logs what it would remove
@@ -243,7 +250,8 @@ Hosts on two releases still move imps between them, or refuse before the imp sto
 ### 12. Claims
 
 - **Builds:** [claims](./core/holding-an-imp.md), hidden imps, and `recover` in the start. Policy,
-  exposure and grants write with the proof, still to their old columns.
+  exposure and grants write with the proof, still to their old columns, and do so before moves use
+  claims: until then, those writes look at the old mark.
 - **Migrates:** the move mark, the open ticket and the open `move-start` to one claim with the
   ticket's ID. A staged imp to a hidden claim. The builder kind to a claim of images. The marks stay
   in their old columns, unread, until step 18.
@@ -259,31 +267,34 @@ Hosts on two releases still move imps between them, or refuse before the imp sto
 - **Builds:** [`imp.new` and `createImp`](./core/the-imp.md). The API comes first, then disk forks
   as capture and create, templates, builders, restored backups and staged moves, one at a time.
   Backups write the new copy.
-- **Deletes:** the second create in `imp-commands.ts`, `create-restored-imp.ts`,
-  `remove-cut-off-restore.ts`, `updateImpCommitted`, both replays of checkpoints, and the disk
-  fork's exemption.
+- **Keeps:** the second create in `imp-commands.ts` until step 14, because memory forks use it. The
+  replay of checkpoints in a receiving move until step 18, because an older host sends that form.
+- **Deletes:** `create-restored-imp.ts`, `remove-cut-off-restore.ts`, `updateImpCommitted`, a
+  restore's replay of checkpoints, and the disk fork's exemption.
 - **You notice:** a cut fork leaves no half-made imp. A release from before step 6 can't restore a
   backup that this one made.
-- **Proof:** a search finds one insert into `imps`. "It finishes a create that the release before
-  stored."
+- **Proof:** "it finishes a create that the release before stored", and a kill at each point of a
+  create.
 
 ### 14. Memory forks
 
 - **Builds:** a capture with memory, and a create from it.
 - **Keeps:** the kind `vm.fork-memory` and its column `memory_fork_pending`, until step 18. A fork
   that the release before began still needs both.
-- **Deletes:** `make-memory-fork.ts`, `create-memory-forked-imp.ts` and the last exemption, but for
-  what an open fork of the old kind runs.
+- **Deletes:** `make-memory-fork.ts`, `create-memory-forked-imp.ts`, the second create in
+  `imp-commands.ts` and the last exemption, but for what an open fork of the old kind runs.
 - **You notice:** a memory fork takes one more clone, and its files show in the disk use.
-- **Proof:** the memory fork suite on real Firecracker, with its time beside the old one's.
+- **Proof:** the memory fork suite on real Firecracker, with its time beside the old one's. A search
+  finds one insert into `imps`, but for the old kind's.
 
 ### 15. Access, grants and the network at a start
 
 - **Builds:** the services [access](./services/access.md),
   [secrets and grants](./services/secrets-and-grants.md),
-  [network policy](./services/network-policy.md) and [host identity](./services/host-identity.md),
-  the [credential broker](./features/credential-broker.md), and the hooks `beforeStart`,
-  `afterStart` and `afterSlotFreed` that they need.
+  [network policy](./services/network-policy.md), [programs](./services/programs.md) and
+  [host identity](./services/host-identity.md), the
+  [credential broker](./features/credential-broker.md), and the hooks `beforeStart`, `afterStart`
+  and `afterSlotFreed` that they need.
 - **Migrates:** the policy columns, `trust_pending` and the grants, to the tables of their parts.
   The firewall's rules are compared with the ones in force before the first imp starts.
 - **Deletes:** the egress and exec fields of `ImpContext`, and the holders in `create-impd.ts` that
@@ -300,9 +311,10 @@ only to a host that answers `check`.
 - **Builds:** [phases, the loop and the second export](./features/moves.md).
 - **Migrates:** tickets gain a phase. An open `move-start` or `move-receive` ends by its own rules.
   Only an offer from an older host still begins a `move-receive`.
-- **Deletes:** the start of a `move-start`, the history, and the read records.
-- **You notice:** a move to a full host is refused while the imp still runs. A send answers with its
-  ticket.
+- **Keeps:** the reader of the history, the replay of checkpoints and the read records, until
+  step 18. An offer from an older host needs the first two, and an open old send needs the records.
+- **Deletes:** the start of a `move-start`, and the writer of the history.
+- **You notice:** a move to a full host is refused while the imp still runs.
 - **Proof:** each kill point on either host, once and twice, between two real hosts. Each pair in
   the table of [releases and hosts](#releases-and-hosts).
 
@@ -314,9 +326,9 @@ only to a host that answers `check`.
 - **Migrates:** each part's columns to its own table.
 - **Deletes:** `create-impd-imps.ts`, `create-impd-services.ts`, `create-impd-moves.ts` and the
   table of tickers.
-- **You notice:** calls answer with an operation. The CLI waits for the end, as it does now, because
-  the upgrade script of one release runs the CLI of another and needs `sleep` to mean asleep.
-- **Proof:** the upgrade script of this release against the one before, and the other way round.
+- **You notice:** calls answer with an operation, and a send with its ticket. The CLI waits for the
+  end, as it does now.
+- **Proof:** the upgrade script of this release on a host with the one before.
 
 ### 18. Clear out
 
@@ -324,7 +336,9 @@ It ships as two releases. The first finds old forms and reports them. The second
 one, as [read first, write later](#read-first-write-later) says.
 
 - **Deletes:** the kinds `imp.create`, `vm.fork-memory`, `move-start` and `move-receive`, the old
-  stage names, the old header, the unread columns, the old import zones and the list of old paths.
+  stage names, the old header with its history, the replay of checkpoints and the read records, the
+  answer to `moveSets`, by which an older host learns before it stops an imp that it can't send, the
+  unread columns, the old import zones and the list of old paths.
 - **You notice:** a host that skipped a release is told which to install.
 - **Proof:** the list of old paths is gone, and the upgrade test passes from the first of the two.
 
@@ -348,7 +362,8 @@ Ship nothing more, and take it to the owner, when:
 - the median wake is more than 10% slower, or the added commits cost more than 5 ms each
 - the upgrade test, or a real host, shows an imp that no longer matches its record
 - a step needs an old path that an earlier step deleted
-- old and new ways to do one thing have lived together for three steps
+- old and new ways to do one thing have lived together for three steps, but for what a step names
+  under "Keeps" and the readers of old stored work
 
 The steps shipped so far stay. Steps 4, 9, 13 and 17 are the best places to rest, because no job has
 two ways to do it there but those that the next step names.
@@ -367,6 +382,12 @@ two ways to do it there but those that the next step names.
 
 - A host that goes back with its copy loses the rows written since. The operator reads this in the
   upgrade's own output, and the disks are there to adopt.
+- After such a return, the database lists each checkpoint, image or imp that was removed during the
+  trial, and its files are gone. A restore of it is refused with the reason, and an imp with no disk
+  is in `error`. The upgrade's output says so. Keeping every removed file until a release is
+  accepted would also keep the memory of each sleep, and could fill the disk.
+- After step 18, somebody who calls the API of an older host directly can stop an imp there before
+  the newer one refuses it. The imp is stopped at its source, and starts there again.
 - Between steps 16 and 18, a host that isn't upgraded can send imps and can't receive any. The
   refusal names the host to upgrade.
 

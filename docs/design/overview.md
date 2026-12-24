@@ -26,13 +26,13 @@ The core knows imps and saved files, and names no feature.
   remove it.
 - **Saved files** are a disk that never changes, with or without the memory that goes with it. A
   checkpoint, an image and the memory of a sleeping imp are all saved files. They stay while
-  somebody holds them, so a checkpoint outlives its imp.
+  somebody holds them, so a pinned checkpoint outlives its imp.
 - **A copy** of an imp is always the same two calls: capture the imp into files, then create an imp
   from files. A fork, a move and a restored backup differ in what happens between the two.
 
 ## One request that wakes an imp
 
-A browser asks for `http://web.example.com/`, and the imp `web` is asleep.
+A browser asks for `http://web.imp.localhost/`, and the imp `web` is asleep.
 
 1. The wake proxy finds the imp by its name and calls `openGuest` with `mode: 'wake'`. The core
    counts the request as a use before it waits for anything, so idle sleep can't slip in between.
@@ -40,11 +40,13 @@ A browser asks for `http://web.example.com/`, and the imp `web` is asleep.
    now. A claimed imp is refused here, in its owner's words.
 3. The core asks for host memory. To make room it may put unused imps to sleep, but it only tries:
    an imp that somebody holds is passed over. So two wakes never wait for each other.
-4. Each feature's `beforeStart` runs. Network policy refuses the wake when it can't enforce the
-   imp's rules. Each hook has 10 seconds, and one that gives no answer here refuses the wake.
-5. The core stores an operation and runs its steps: launch the VM, load the memory, set up the
-   network, resume. When another imp wrote that memory, the network stays shut until the guest has a
-   name, a machine ID and SSH keys of its own.
+4. The core records the network lease that the imp has or gets, still shut. Then each feature's
+   `beforeStart` runs. Network policy refuses the wake when it can't enforce the imp's rules. Each
+   hook has 10 seconds, and one that gives no answer here refuses the wake.
+5. The core stores an operation and runs its steps: launch the VM with its network, load the memory,
+   resume. The commit that starts the resume marks the memory as used, so no crash wakes it again.
+   When another imp wrote that memory, the network stays shut until the guest has a name, a machine
+   ID and SSH keys of its own.
 6. One transaction writes that the imp runs. The features that follow imps hear of it after the
    commit.
 7. Each feature's `afterStart` runs. The credential broker installs its certificate in the guest.
@@ -72,68 +74,76 @@ interface LeaseTables {
   };
 }
 
-export function createLeases(needs: LeaseNeeds) {
+export const createLeases = (needs: LeaseNeeds) => {
   const tables = needs.openTables<LeaseTables>({
     feature: 'leases',
     own: {},
     perImp: { imp_leases: 'stays' }, // no copy of an imp brings its leases
   });
 
-  return {
-    name: 'leases',
+  const acquireLease = (ask: Ask, holder: string, ttlMs: number) =>
+    needs.imps.withImp(ask, async (held) => {
+      const guest = await held.start(); // returns at once when the imp runs
 
-    acquireLease: (id: ImpID, by: Check, holder: string, ttlMs: number) =>
-      needs.imps.withImp({ id, by }, async (held) => {
-        const guest = await held.start(); // returns at once when the imp runs
+      if (isRefused(guest)) {
+        return guest;
+      }
 
-        if (isRefused(guest)) {
-          return guest;
+      return needs.transact(async (trx) => {
+        const imp = await needs.imps.writeImp(trx, ask, {}); // changes nothing, only asks
+
+        if (isRefused(imp)) {
+          return imp;
         }
 
-        return needs.transact(async (trx) => {
-          const imp = await needs.imps.writeImp(trx, { id, by }, {}); // changes nothing, only asks
+        const untilMs = needs.nowMs() + ttlMs;
+        await tables.putFor(trx, imp, 'imp_leases', { holder, untilMs });
 
-          if (isRefused(imp)) {
-            return imp;
-          }
+        return { untilMs };
+      });
+    });
 
-          const untilMs = needs.now() + ttlMs;
-          await tables.putFor(trx, imp, 'imp_leases', { holder, untilMs });
+  const beforeStop = async (imp: Imp, stop: StopNotice) => {
+    if (stop.how === 'shutdown' || stop.how === 'restart' || stop.to === 'gone') {
+      return null; // nobody may refuse these, and a lease goes on after a restart
+    }
 
-          return { untilMs };
-        });
-      }),
+    const live = await tables
+      .select()
+      .from('imp_leases')
+      .where('impID', '=', imp.id)
+      .where('untilMs', '>', needs.nowMs())
+      .list();
 
-    hooks: {
-      beforeStop: async (imp, stop) => {
-        if (stop.how === 'shutdown' || stop.how === 'restart' || stop.to === 'gone') {
-          return null; // nobody may refuse these, and a lease goes on after a restart
-        }
+    if (live.length === 0) {
+      return null;
+    }
 
-        const live = await tables
-          .select()
-          .from('imp_leases')
-          .where('impID', '=', imp.id)
-          .where('untilMs', '>', needs.now())
-          .list();
+    if (stop.how !== 'forced') {
+      const untilMs = Math.max(...live.map((lease) => lease.untilMs));
+      const until = new Date(untilMs).toISOString();
 
-        if (live.length === 0) {
-          return null;
-        }
+      // the whole text that a caller reads, whichever client it uses
+      const message = `${imp.name} is kept awake until ${until}; release the lease, or use force`;
 
-        if (stop.how !== 'forced') {
-          const untilMs = Math.max(...live.map((lease) => lease.untilMs));
+      return buildRefused('LEASED', message, { untilMs });
+    }
 
-          return buildRefused('LEASED', 'someone keeps this imp awake', { untilMs });
-        }
+    // a forced stop ends the leases in the commit that writes the new state
+    return async (trx: Trx, stopped: WritableImp) => {
+      await tables.removeFor(trx, stopped, 'imp_leases', {});
+    };
+  };
 
-        // a forced stop ends the leases in the commit that writes the new state
-        return async (trx, stopped) => {
-          await tables.removeFor(trx, stopped, 'imp_leases', {});
-        };
-      },
-    },
-  } satisfies Feature & Record<string, unknown>;
+  return { name: 'leases', acquireLease, hooks: { beforeStop } } satisfies Feature &
+    Record<string, unknown>;
+};
+
+interface LeaseNeeds {
+  readonly imps: Pick<Imps, 'withImp' | 'writeImp'>;
+  readonly transact: Core['transact'];
+  readonly openTables: OpenTables;
+  readonly nowMs: () => number;
 }
 ```
 
@@ -150,6 +160,23 @@ is the feature list, and the folder of the same name in the API contract. The ta
 clients' types and the contract's lists of procedures and error codes are generated.
 [Features and wiring](./core/features-and-wiring.md#what-you-edit-to-add-a-feature) has the whole
 list.
+
+## The contract, as code
+
+Every type that two parts share is declared once, in TypeScript files under
+[`contract/`](./contract/). They compile with the repo's own type check, and the code on every page
+uses them.
+
+| Folder                                             | Holds                                                                                     | Owned by the pages in |
+| -------------------------------------------------- | ----------------------------------------------------------------------------------------- | --------------------- |
+| [`contract/core/`](./contract/core/)               | what a feature or a service gets from the core, what it declares, and the four drivers    | `core/`               |
+| [`contract/core/inside/`](./contract/core/inside/) | the core's own rules: the facts, the steps of a restore, turns, parking, grants of memory | `core/`               |
+| [`contract/services/`](./contract/services/)       | each service's type and its needs                                                         | `services/`           |
+| [`contract/api/`](./contract/api/)                 | what the API server hands to a procedure, and what a part adds to a shared answer         | `public-api`          |
+
+Start with [`core.ts`](./contract/core/core.ts) and [`feature.ts`](./contract/core/feature.ts). The
+code moves into impd with the steps of the [plan](./plan.md), and each file goes from here when its
+type exists there.
 
 ## What holds each boundary
 
@@ -193,10 +220,11 @@ A type holds the first nine. The types' own tests try each wrong change and fail
 - The core refuses a nested wait when it runs, since no type can see it. The alternative, one closed
   list of changes that the core knows, would bring each new kind of work back to the core.
 - Eight services pass the rule of two features. Find the users of each one on its page.
-- The feature list joins two features in three places: forks finds a checkpoint by name, a move
-  gives a Tailscale name back before the other host takes it, and public exposure opens listeners
-  with the certificates of HTTPS. [Features and wiring](./core/features-and-wiring.md) says what
-  else may carry a link, and when to use which.
+- The feature list joins two features in three places. Forks finds a checkpoint by name
+  (`findCheckpoint`), a move gives a Tailscale name back before the other host takes it
+  (`releaseName`), and public exposure opens listeners with the certificates of HTTPS
+  (`openListeners`). [Features and wiring](./core/features-and-wiring.md) says what else may carry a
+  link, and when to use which.
 
 ## Open questions
 
@@ -226,7 +254,7 @@ how today's code becomes this design, and `plan` for the order of the work.
 | -------------------------------------------------------- | ---------------------------------------------------------- |
 | [`access`](./services/access.md)                         | Who is calling, and may they do this?                      |
 | [`guest-activity`](./services/guest-activity.md)         | What is each running guest doing, asked once for everyone? |
-| [`host-identity`](./services/host-identity.md)           | Which host is this, and which hosts does it trust?         |
+| [`host-identity`](./services/host-identity.md)           | Which host is this?                                        |
 | [`images`](./services/images.md)                         | Which images are here, and what keeps each one?            |
 | [`network-policy`](./services/network-policy.md)         | What may each guest reach?                                 |
 | [`programs`](./services/programs.md)                     | How does a program start in a guest, with all it needs?    |
@@ -250,7 +278,7 @@ how today's code becomes this design, and `plan` for the order of the work.
 | [`imps-api`](./features/imps-api.md)                           | creating, listing, changing and removing imps          |
 | [`leases`](./features/leases.md)                               | keeping an imp awake for a caller                      |
 | [`mcp`](./features/mcp.md)                                     | impz as tools for an agent                             |
-| [`moves`](./features/moves.md)                                 | an imp going to another host                           |
+| [`moves`](./features/moves.md)                                 | an imp going to another host, and which hosts to trust |
 | [`public-exposure`](./features/public-exposure.md)             | an imp on the public internet                          |
 | [`sessions`](./features/sessions.md)                           | terminals that outlive a connection, and their logs    |
 | [`sign-in`](./features/sign-in.md)                             | browser sessions, passkeys and OAuth clients           |

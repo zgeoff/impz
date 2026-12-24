@@ -10,8 +10,11 @@ all check a caller here.
 
 ## A call, checked twice
 
+The [API server](../core/public-api.md#answering-it) does this for each procedure, and hands the
+feature the finished `Check` as `call.by`. A plain route does it by hand:
+
 ```ts
-// in a feature that stops an imp for a caller
+// behind a route that stops an imp
 async function stopImp(needs: StopNeeds, request: RequestFacts, ref: ImpRef) {
   const caller = await needs.access.findCaller(request);
 
@@ -42,119 +45,22 @@ The first look gives a fast answer and picks the imp by ID. The second one count
 
 ## The contract
 
-```ts
-// services/access
+The types are in [`contract/services/access.ts`](../contract/services/access.ts). These are the
+calls that other parts use:
 
-// A caller is an issuer and a subject. A name is only for messages.
-export interface Principal {
-  readonly id: { readonly iss: string; readonly sub: string };
-  readonly kind: 'token' | 'dashboard' | 'ssh' | 'tailnet' | 'oauth' | 'service' | 'host' | 'imp';
-  readonly display: string;
-  readonly grants: readonly AccessGrant[];
-  readonly grantable: readonly SecretRef[]; // secrets it may give to imps
-  readonly credentialID: string;
-  readonly canOwn: boolean; // false for one that has no stable ID, such as the root token
-  readonly endedBy: readonly string[]; // each ID whose removal ends this caller
-  readonly expiresAtMs: number | null;
-  // …existing fields
-}
+| Call                                    | For                                                                                       |
+| --------------------------------------- | ----------------------------------------------------------------------------------------- |
+| `findCaller`, `findKeyCaller`           | who is behind a request, or behind an SSH key                                             |
+| `decideImp`                             | a quick answer on an imp that was read already                                            |
+| `checkImp`, `checkCreate`, `checkGrant` | the same decision as a `Check`, for the write                                             |
+| `checkHost`, `checkImage`               | the decision for a call that names no imp                                                 |
+| `readGrantable`                         | which secrets a copy may bring: all for a caller with full rights, none for anyone else   |
+| `canSee`, `canSeeRow`, `couldReach`     | lists, events, and errors that name other imps                                            |
+| `addWayIn`, `endCredential`, `tokens`   | the features that own other credentials                                                   |
+| `hostPart`                              | the hashes and rights of tokens, for a [backup of the whole host](../features/backups.md) |
 
-export interface Caller {
-  readonly principal: Principal;
-  // aborts when a credential in endedBy is removed, also for a call that was still opening
-  readonly ended: Stop;
-}
-
-// What a way in may read of a request. The API server fills it, and a client can set none of it.
-export interface RequestFacts {
-  readonly listener: 'api' | 'public'; // the one that the request came in on
-  readonly bearer: string | null;
-  readonly sessionCookies: readonly string[]; // each one of that name: a browser may send two
-  readonly takesCookies: boolean; // false for a path that no browser page calls
-  readonly isSameOrigin: boolean;
-  readonly peerAddress: string;
-}
-
-// One kind of credential. This service has tokens, SSH keys and tailnet identities. The feature that
-// owns another kind adds it.
-export interface WayIn {
-  readonly kinds: readonly Principal['kind'][];
-  readonly on: readonly RequestFacts['listener'][]; // the listeners where it counts
-  // null: the request tries no credential of this kind, so the next way in is asked.
-  // Refused: it tried one and failed. Nobody else is asked.
-  readonly findPrincipal: (request: RequestFacts) => Promise<Principal | Refused | null>;
-  // the principal with the rights that its rows hold in this transaction
-  readonly readLive: (trx: Trx, principal: Principal) => Promise<Principal | Refused>;
-}
-
-export interface ImpNeed {
-  readonly scope: 'read' | 'exec' | 'manage';
-  // the imp after the change: one grant must cover it before and after
-  readonly change?: Pick<ImpChange, 'name' | 'project' | 'labels'>;
-  // the call copies the imp or sends it away
-  readonly isCopied?: true;
-}
-
-export interface Access {
-  readonly findCaller: (request: RequestFacts) => Promise<Caller | Refused>;
-  readonly findKeyCaller: (publicKey: string) => Promise<Caller | Refused>;
-  // on the values it is given, with no read
-  readonly decideImp: (caller: Caller, imp: Imp | null, need: ImpNeed) => Refused | null;
-  // the same decision for the write, on the caller's rows and the imp of that transaction
-  readonly checkImp: (caller: Caller, need: ImpNeed) => Check;
-  readonly checkCreate: (caller: Caller) => Check;
-  readonly checkGrant: (caller: Caller, secret: SecretRef) => Check;
-  readonly checkHost: (
-    caller: Caller,
-    scope: 'read' | 'manage',
-  ) => (trx: Trx) => Promise<Refused | null>;
-  // which secrets a copy that this caller makes may bring
-  readonly readGrantable: (trx: Trx, caller: Caller) => Promise<(secret: SecretRef) => boolean>;
-  // the same for an image, by the prefix that a token may write
-  readonly checkImage: (caller: Caller, scope: 'read' | 'manage') => ImageCheck;
-  // for lists, events and errors that name other imps
-  readonly canSee: (caller: Caller, imp: Imp) => boolean;
-  // for a row that outlived its imp, such as a checkpoint: judged by the imp's last definition
-  readonly canSeeRow: (caller: Caller, was: Pick<Imp, 'name' | 'project' | 'labels'>) => boolean;
-  // whether a caller could reach an imp of this name, before anybody reads whether there is one
-  readonly couldReach: (
-    caller: Caller,
-    name: { readonly project: string | null; readonly name: string },
-  ) => boolean;
-  // for the features that own other credentials; throws once core.start has begun
-  readonly addWayIn: (way: WayIn) => void;
-  // for sign-in, which turns a token into a browser session
-  readonly tokens: {
-    readonly findBySecret: (secret: string) => Principal | null; // from memory
-    readonly findByID: (id: string) => Principal | null;
-    readonly readLive: (trx: Trx, id: string) => Promise<Principal | Refused>;
-  };
-  // for the feature that owns another kind of credential, after it removed one
-  readonly endCredential: (id: string) => void;
-  // never awaited and never fails the call
-  readonly recordCall: (call: ApiCall) => void;
-}
-
-export interface AccessNeeds {
-  readonly imps: Pick<Imps, 'listImps'>;
-  readonly transact: Core['transact'];
-  readonly openTables: OpenTables;
-  readonly issuer: string; // this host, from host-identity
-  readonly nowMs: () => number;
-  // three functions of secrets-and-grants, joined in the feature list
-  readonly readSecretRef: (trx: Trx, name: string) => Promise<SecretRef | null>;
-  readonly dropGrants: (
-    trx: Trx,
-    imps: readonly ImpID[],
-    secrets: readonly string[],
-  ) => Promise<void>;
-  readonly applyGrants: () => Promise<void>;
-}
-```
-
-`dropGrants` and its two neighbours are the only way this service reaches a grant. It also keeps the
-calls behind `tokens.*` and `audit.calls`: create, list, update and remove a token, bind and unbind
-a key, and bring tokens back from a backup.
+`dropGrants` and its two neighbours are the only way this service reaches a grant. It also answers
+`tokens.*` and `audit.calls`: create, list, update and remove a token, and bind and unbind a key.
 
 ### Its tables
 
@@ -171,8 +77,10 @@ that its callers still have.
 
 - `decide(principal, need, nowMs)` is pure. It reads no table and no clock, and every method above
   ends in it.
-- The decision covers a host, an imp, a new imp, an image and a grant of a secret. A move's ticket
-  has rules of its own, which [`features/moves`](../features/moves.md) keeps.
+- The decision covers a host, an imp, a new imp, an image and a grant of a secret. To join or leave
+  a private network is `manage` on the imp, at a create too, and to make or remove one is `manage`
+  on the host. A move's ticket has rules of its own, which [`features/moves`](../features/moves.md)
+  keeps.
 - The project, labels, owner and name are judged as they are in the write's transaction. An imp that
   was relabelled during the wait passes when the caller may touch it now, and is refused when not.
 - With `change`, the same single grant must reach the imp before and after, so nobody moves an imp
@@ -180,7 +88,8 @@ that its callers still have.
 - An imp that the caller can't see answers `NOT_FOUND`, with the words for an imp that doesn't
   exist. One that it sees and may not change answers `FORBIDDEN` with the closest grant.
 - A removed credential answers `UNAUTHORIZED`, and an expired one `FORBIDDEN`.
-- A caller with secrets that it may give can't copy or move an imp.
+- A caller with a list of secrets that it may give can't copy or move an imp. So a copy brings every
+  grant that fits, or none.
 - A stored grant that can't be read disables its token. It never falls back to a wider one.
 - Work by impd itself passes `'impd'` as `by`. A request never does.
 
@@ -195,14 +104,15 @@ that its callers still have.
   stores. A change to one serves the next caller.
 - A failed lookup of a tailnet address gives no identity.
 - A way in is asked only for a request on a listener that it names. The public listener takes the
-  tokens of OAuth clients and no other credential.
+  tokens of OAuth clients and of service clients, and no credential that this service has itself.
 
 ## Ending what a credential opened
 
-Removing a credential commits first. Then the service aborts `ended` for its ID, and keeps the ID
-until impd stops, so a connection that finishes opening a moment later ends at once. Every feature
-that keeps something open passes `caller.ended` on: a command, a tunnel, SSH, an event stream, an
-MCP call.
+Removing a credential, or taking a right from it, commits first. Then the service aborts `ended` for
+its ID. A client whose credential lost only a right connects again. For a removed one the service
+keeps the ID until impd stops, so a connection that finishes opening a moment later ends at once.
+Every feature that keeps something open passes `caller.ended` on: a command, a tunnel, SSH, an event
+stream, an MCP call.
 
 ## Hard case: a token loses a secret while an imp moves
 
@@ -242,7 +152,7 @@ that a new row needs. The other host drops what it already received when the mov
 
 | Event                                  | Before the write commits                  | After it                                                                              |
 | -------------------------------------- | ----------------------------------------- | ------------------------------------------------------------------------------------- |
-| the credential is removed              | the check refuses, and nothing is written | the write stands, and `ended` aborts what is open                                     |
+| the credential is removed or narrowed  | the check refuses, and nothing is written | the write stands, and `ended` aborts what is open                                     |
 | the credential expires                 | refused, on the clock of the write        | the write stands; an event stream ends at the expiry                                  |
 | the imp is relabelled or moves project | judged as it is now                       | nothing                                                                               |
 | impd is killed                         | nothing is written                        | the maps are read again from the tables; an audit row that wasn't written yet is lost |
@@ -269,7 +179,7 @@ commit that stored it.
 | no change to an imp without a caller or `'impd'` | a type: `Ask.by` is required                                | `'impd'` in a request's path; lint refuses it in a routes file |
 | one place decides                                | import lint: only this service imports `decide`             | a rule written again by hand                                   |
 | each procedure has an access rule                | a test that reads the [API contract](../core/public-api.md) | whether the rule is the right one                              |
-| no service imports another                       | import lint; the three functions arrive in `AccessNeeds`    | nothing known                                                  |
+| no service imports another                       | import lint; the three functions arrive in `AccessNeeds`    | a type from the shared file, which holds words and no code     |
 
 ## Builder decides
 
@@ -305,6 +215,7 @@ commit that stored it.
 - [ ] `it asks no other way in after a bad bearer`
 - [ ] `it takes no token of this host on the public listener`
 - [ ] `it ends a connection that opens after its token went`
+- [ ] `it ends an event stream whose token loses a right`
 - [ ] `it takes a lost secret from an imp that a move has claimed`
 - [ ] `it finds an access rule for every procedure of the contract`
 - [ ] lint refuses a planted import of `decide` from a feature, and a planted `'impd'` in a routes

@@ -1,0 +1,103 @@
+import type { Swept } from '../core/files';
+import type { Imp } from '../core/imp';
+import type { Refused } from '../core/refused';
+import type { ImpID, Json } from '../core/types';
+import type { Caller, RequestFacts } from '../services/access';
+import type { CheckFit } from './fit';
+import type { AnswerLimit } from './procedure-rules';
+
+// plain HTTP, for what no procedure can be: a WebSocket, a redirect, somebody else's protocol
+export interface Route {
+  // '/mcp', or '/auth/*' for all below it
+  readonly path: string;
+
+  // which of the server's two listeners answers it
+  readonly on: readonly RequestFacts['listener'][];
+  readonly answersWithin: AnswerLimit;
+  readonly handle: (request: Request, from: RequestFacts) => Promise<Response>;
+}
+
+// writes a refusal of its own again for one caller, such as with the names that this one may see
+export type ShowRefusal = (refused: Refused, caller: Caller) => Promise<Refused>;
+
+export interface ImpFields {
+  // the names that this part's folder of the API contract exports; start-up compares the two
+  readonly names: readonly string[];
+
+  // for many imps at once; one that isn't in the answer has none of the fields
+  readonly read: (
+    imps: readonly Imp[],
+    caller: Caller,
+  ) => Promise<ReadonlyMap<ImpID, Readonly<Record<string, Json>>>>;
+}
+
+export interface ImpAddress {
+  readonly kind: string;
+  readonly url: string;
+
+  // the service that it leads to; null for the imp's own port
+  readonly service: string | null;
+}
+
+export interface AwakeBecause {
+  readonly because: string;
+  readonly message: string;
+}
+
+// A fault that stays until somebody acts. The code never changes, and the message says how to end it.
+export interface Warning {
+  readonly code: string;
+  readonly message: string;
+}
+
+export interface CleanUp {
+  readonly removesUnknown: boolean;
+  readonly removesSecretFiles: boolean;
+  readonly isDryRun: boolean;
+}
+
+export interface Gauge {
+  readonly metric: string;
+  readonly value: number;
+  readonly labels: Readonly<Record<string, string>>;
+}
+
+// What one part adds to an answer that many parts give. The part that answers reads these from every
+// part of the list, so nobody joins them by hand, and neither side names the other.
+export interface SharedAnswers {
+  readonly name: string;
+
+  // on the view of an imp
+  readonly impFields?: ImpFields;
+
+  // in imps.url and imps.explain
+  readonly listAddresses?: (imp: Imp) => Promise<readonly ImpAddress[]>;
+  readonly explainAwake?: (imp: Imp) => Promise<AwakeBecause | null>;
+
+  // under the part's name in system.info; never the name of an imp
+  readonly readHostInfo?: () => Promise<Json>;
+
+  // from memory, at once, for the health answer
+  readonly listWarnings?: () => readonly Warning[];
+
+  // false while impd still makes what callers need at once; left out means yes
+  readonly isReady?: () => boolean;
+
+  // what is switched on or set, for system.features
+  readonly flags?: Readonly<Record<string, boolean>>;
+
+  // one more reason why a create would be refused
+  readonly checkFit?: CheckFit;
+
+  // the part's own leftovers, for system.gc
+  readonly cleanUp?: (request: CleanUp) => Promise<Swept>;
+  readonly listGauges?: () => readonly Gauge[];
+}
+
+// what the API server reads from each part of the list, beside the core's Feature
+export interface ApiPart extends SharedAnswers {
+  // its share of the contract
+  readonly procedures?: object;
+  readonly routes?: readonly Route[];
+  readonly refusals?: Readonly<Record<string, ShowRefusal>>;
+}

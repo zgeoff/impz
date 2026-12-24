@@ -16,7 +16,7 @@ export const leasesContract = {
     acquire: procedure({
       access: { scope: 'exec', on: 'imp', fields: ['name'] },
       refusals: ['RAM_BUDGET_EXCEEDED'],
-      answersWithin: 'seconds',
+      answersWithin: { seconds: 25 },
       whenCallerLeaves: 'goes on',
       canRepeat: true,
       onClaimedImp: 'refused',
@@ -25,27 +25,14 @@ export const leasesContract = {
       .output(LeaseSchema),
   },
 };
-
-interface ProcedureRules {
-  // who may call it, and which input fields name the imp
-  readonly access: ProcedureAccess; // …existing
-
-  // the codes of its own; every call on an imp adds the shared ones below
-  readonly refusals: readonly RefusalCode[];
-
-  // A call that may be silent for longer than 25 seconds gives its limit in hours. The server then lifts
-  // its idle limit, and the client waits that long.
-  readonly answersWithin: 'seconds' | { readonly hours: number };
-
-  readonly whenCallerLeaves: 'goes on' | 'ends';
-
-  // whether the same call twice does no more than once: yes, no, or with a key in the input
-  readonly canRepeat: boolean | 'with a key';
-
-  // what a test expects of it for an imp that somebody claims
-  readonly onClaimedImp: 'refused' | 'answers' | 'names no imp';
-}
 ```
+
+The type of these rules is in
+[`contract/api/procedure-rules.ts`](../contract/api/procedure-rules.ts).
+
+- `answersWithin` is the client's limit, in seconds or hours. It isn't the server's: the server
+  lifts its idle limit for each procedure with more than 25 seconds, and for each call that names an
+  imp or takes `waitSeconds`, because any of them may wait for a turn or a wake.
 
 - A procedure belongs to one feature's folder. Several folders may add to one group, such as `imps`.
   Two that declare the same name fail the build.
@@ -64,20 +51,11 @@ const procedures = {
       acquireLease(call.impID, call.by, call.holder, input.ttlSeconds * 1000),
   },
 };
-
-interface Call {
-  // found once from the input, so a name that changes hands in between changes nothing
-  readonly impID: ImpID; // only when "access" names an imp
-
-  // the caller's rights, checked after each wait and inside the write; see services/access
-  readonly by: Check;
-  readonly holder: string;
-  readonly caller: Caller; // for whoever filters a list, or checks a second imp
-
-  // aborted when the caller leaves, and only for a call that ends then
-  readonly signal: Stop;
-}
 ```
+
+The server hands each procedure a [`Call`](../contract/api/call.ts): the imp's ID, the caller's
+rights as a `Check`, a signal, and `answer`, which turns stored work into the answer below. A call
+on a grant also gets `byGrant`, and one that names no imp gets a check of the host.
 
 The API server does the rest for every procedure, in this order:
 
@@ -92,26 +70,9 @@ impd doesn't start when a declared procedure has no answer, or the other way rou
 
 ### What a part gives the server
 
-```ts
-// read from each part of the feature list, beside the core's Feature
-export interface ApiPart {
-  readonly procedures?: object; // its share of the contract
-  readonly routes?: readonly Route[];
-
-  // Writes a refusal of its own again for one caller, by code. Leases names the holders that this
-  // caller may see.
-  readonly refusals?: Readonly<
-    Record<string, (refused: Refused, caller: Caller) => Promise<Refused>>
-  >;
-}
-
-// Plain HTTP, for what no procedure can be: a WebSocket, a redirect, somebody else's protocol
-export interface Route {
-  readonly path: string; // '/mcp', or '/auth/*' for all below it
-  readonly on: readonly ('api' | 'public')[]; // which of the two listeners answers it
-  readonly handle: (request: Request, from: RequestFacts) => Promise<Response>;
-}
-```
+The server reads `procedures`, `routes` and `refusals` from each part of the feature list. Their
+types are in [`contract/api/api-part.ts`](../contract/api/api-part.ts). A refusal in `refusals` is
+written again for one caller: leases names the holders that this caller may see.
 
 - The server owns both listeners. `public` is the one that the internet may reach, and is off until
   the operator sets its address. It answers the routes that name it and nothing else.
@@ -144,6 +105,8 @@ server reads it.
   of claims. The builder of the contract adds them.
 - A refusal that names other imps leaves out those that the caller may not see, and counts them.
 - An internal error gives the client an ID to find in the log, and no detail.
+- The `message` on the wire is the whole text. It says what is wrong and what to do, so a client
+  prints it, and builds no text from the code or the data.
 
 ## Which calls answer when
 
@@ -154,28 +117,26 @@ Every call that changes an imp, its disk or its saved files answers with an oper
 | create, fork, start, wake, sleep, stop, resize or remove an imp; make, restore or remove a checkpoint; make a template; run a backup; clean up the host's storage | with an operation         | goes on                |
 | move an imp                                                                                                                                                       | with its own ticket       | goes on                |
 | change settings, labels, a lease, a policy, a grant or a token                                                                                                    | with the result           | goes on                |
-| run a command, build an image, follow events or output, wait for an operation                                                                                     | as a stream or the result | ends                   |
+| run a command, add or build an image, follow events or output, wait for an operation                                                                              | as a stream or the result | ends                   |
 
 ```ts
-// the answer of every call in the first row
-interface Changed<T> {
-  readonly operationID: string | null; // null when there was nothing left to do
-  readonly state: 'running' | 'succeeded' | 'failed' | 'cancelled';
-  readonly result: T | null; // the imp, the checkpoint…; null while it runs
-  readonly error: { readonly code: RefusalCode; readonly message: string } | null;
-}
-
-const { state, result } = await client.imps.stop({ name: 'web', waitSeconds: 10 });
+const stopped = await client.imps.stop({ name: 'web', waitSeconds: 10 });
+// { operationID: '…', state: 'succeeded', result: { name: 'web', state: 'stopped' }, error: null }
 ```
+
+The type is [`Changed`](../contract/api/changed.ts).
 
 - Without `waitSeconds` the call answers as soon as the work is stored. With it, the call waits up
   to 25 seconds for the end, so a caller in a hurry needs no second request.
 - A refusal that comes before any work is stored, such as `LEASED`, is an error and no operation.
-- A stop of a stopped imp, and a removal of a checkpoint, are done when they answer: the ID is
-  `null`.
-- The feature makes this answer with `operations.begin(startedBy, work)`, which gives the ID of the
-  first operation that the work stores. `startedBy` is the caller's issuer and subject. Whoever
-  started work may read how it ended, also after the imp has gone.
+- A stop of a stopped imp, a removal of a checkpoint and a change of settings alone are done when
+  they answer: the ID is `null`. `imps.update` always gives this answer, since it may start work or
+  not.
+- The feature runs its work through `operations.begin(startedBy, work)`, which gives the ID of the
+  first operation that the work stores, and hands the outcome to `call.answer`. `startedBy` is the
+  caller's issuer and subject. Whoever started work may read how it ended, also after the imp has
+  gone.
+- A fork answers after its copy, since its operation is that of the new imp.
 - The same retry key gives the same operation, for 24 hours after it ended.
 - Clean-up is stored work of [`features/host-upkeep`](../features/host-upkeep.md), so one that runs
   for minutes is never silent.
@@ -190,11 +151,11 @@ const { state, result } = await client.imps.stop({ name: 'web', waitSeconds: 10 
 | ----------------------------------------- | -------------------------------------- | ---------------------------------------------------------- |
 | Which host is this?                       | `system.info`: `hostID`, name, version | [host identity](../services/host-identity.md)              |
 | Would this imp fit here, and if not, why? | `system.fits`                          | [host memory](./host-memory.md), and each part with a rule |
-| Could this sleeping imp move there awake? | the target host, before the move       | [`features/moves`](../features/moves.md)                   |
+| Could this sleeping imp move there awake? | the refusal of `moves.send`            | [`features/moves`](../features/moves.md)                   |
 | What may I do with this imp?              | `allowedActions` on the imp            | [access](../services/access.md) and the imp's state        |
 | Why is it awake, or why did it boot cold? | `imps.explain`                         | [`features/imps-api`](../features/imps-api.md)             |
 | May I manage this whole host?             | the answer to "who am I"               | [access](../services/access.md)                            |
-| Does this impd know that field?           | `system.features`                      | each feature's folder in the contract                      |
+| What is switched on or set here?          | `system.features`                      | each part's `flags`                                        |
 
 ```ts
 await client.system.fits({ name: 'web', image: 'tools', memoryMib: 4096, project: 'shop' });
@@ -202,12 +163,11 @@ await client.system.fits({ name: 'web', image: 'tools', memoryMib: 4096, project
 // { fits: false, reasons: [{ code: 'RAM_BUDGET_EXCEEDED', message: '…', freeMib: 1024 }] }
 ```
 
-- `system.fits` takes the input of a create. It runs the rules that a create runs, reserves nothing
-  and changes nothing. It gives every reason and not only the first. A create may still be refused a
-  moment later.
+- `system.fits` takes the input of a create, but the retry key and the wait. It runs the rules that
+  a create runs, reserves nothing and changes nothing. It gives every reason and not only the first.
+  A create may still be refused a moment later.
 - Placement over several hosts stays with the client: it asks each host, and ranks those that fit.
-- `system.features` measures nothing. A flag means that impd reads the field, and not that the
-  feature is switched on.
+- `system.features` measures nothing, and lists each part's flags.
 
 ## A controller or a plugin that must miss nothing
 
@@ -239,21 +199,22 @@ for await (const event of client.events.stream({ after: position })) {
   request. The old shape goes with it.
 - The generated schema of the whole contract is committed, and CI fails when it is stale. A line
   that goes is a break.
-- Hosts of two versions may meet one client. A client asks `system.features` before it uses a field
-  that would grant too much if it were ignored.
+- impd and its clients are released together, so the contract carries no older form of a call.
+- Fields are spelled `impID`, `hostID` and `operationID` on the wire, as in the code. The client's
+  type is `ImpClient`.
 
 ## What happens when
 
-| Event                                           | Outcome                                                            |
-| ----------------------------------------------- | ------------------------------------------------------------------ |
-| impd is killed before the commit                | nothing happened, and a repeat does it                             |
-| impd is killed after the commit                 | the work goes on at the next start; a repeat with the key finds it |
-| the caller leaves while it waits for an imp     | a call that ends then gives up its place; the others go on         |
-| the same create twice at once                   | one create, and the same operation for both                        |
-| the same key with another request               | refused with `CONFLICT`                                            |
-| the caller's token is revoked during a call     | the check inside the write refuses, and open streams end           |
-| the imp is removed during a call                | `NOT_FOUND`, never an imp that took its name                       |
-| an older impd gets a field that it doesn't know | the call is refused, and names the field                           |
+| Event                                       | Outcome                                                            |
+| ------------------------------------------- | ------------------------------------------------------------------ |
+| impd is killed before the commit            | nothing happened, and a repeat does it                             |
+| impd is killed after the commit             | the work goes on at the next start; a repeat with the key finds it |
+| the caller leaves while it waits for an imp | a call that ends then gives up its place; the others go on         |
+| the same create twice at once               | one create, and the same operation for both                        |
+| the same key with another request           | refused with `CONFLICT`                                            |
+| the caller's token is revoked during a call | the check inside the write refuses, and open streams end           |
+| the imp is removed during a call            | `NOT_FOUND`, never an imp that took its name                       |
+| a call has a field that impd doesn't know   | it is refused, and names the field                                 |
 
 ## What holds each rule
 
@@ -271,7 +232,7 @@ for await (const event of client.events.stream({ after: position })) {
 
 | Behaviour                                                 | Here                                         | Test                                                               |
 | --------------------------------------------------------- | -------------------------------------------- | ------------------------------------------------------------------ |
-| every procedure has an access rule                        | kept, with four more rules beside it         | `collect-procedure-access.test.ts`                                 |
+| every procedure has an access rule                        | kept, with five more rules beside it         | `collect-procedure-access.test.ts`                                 |
 | each error code has typed data                            | kept; `BUSY` and `PARKED` are new            | `imp-errors.test.ts`                                               |
 | a create answers with its operation                       | kept                                         | `create-imp-creates.test.ts`                                       |
 | other changes of an imp or a checkpoint answer when done  | changed: with an operation, as a create does | the builder writes "it answers a stop with its operation"          |
@@ -291,14 +252,14 @@ for await (const event of client.events.stream({ after: position })) {
 - `waitSeconds` saves the second request for work that mostly takes under a second. The CLI passes
   25, and then waits on the operation.
 - 25 seconds is chosen, below the server's idle limit of 30.
-- An older client that meets a new code shows the message, which every refusal has.
 - **Assumed:** oRPC's metadata can hold these rules and reach the client's code. Today's access rule
   does so. When it can't, generate one table from the declarations.
 
 ## Build steps
 
 1. Move each group of the contract into its feature's folder. The generated schema stays the same.
-2. Add the four rules to every procedure, with today's behaviour, and let both sides read them.
+2. Add the five other rules to every procedure, with today's behaviour, and let both sides read
+   them.
 3. Give the calls that change an imp or a checkpoint the `Changed` answer, one group at a time, and
    change every client with it.
 4. Add `system.fits` and `allowedActions`, and delete what clients worked out.
@@ -310,7 +271,8 @@ for await (const event of client.events.stream({ after: position })) {
 - [ ] "it refuses each call on a claimed imp that says so" walks the whole contract.
 - [ ] "it lets a silent call answer late" passes for each call with a limit in hours.
 - [ ] "it answers with the operation before the work ends" and "it answers with the result when the
-      work ends within the wait" pass for each call in the first row.
+      work ends within the wait" pass for each call in the first row that stores work, but for a
+      fork.
 - [ ] "it goes on when the caller leaves" passes for a restore, and "it ends with its caller" for a
       build.
 - [ ] "it gives every reason that an imp doesn't fit", and a create is then refused for the first of

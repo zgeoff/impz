@@ -6,7 +6,7 @@ what keeps them, how impd makes them while a guest runs, and what may remove the
 
 One rule covers every kind: **files stay while somebody holds them.** The core removes files that
 nobody holds, and nothing else removes any. So clean-up waits for no other work, and a checkpoint
-outlives the imp it came from.
+that is pinned outlives the imp it came from. One that isn't pinned goes with its imp.
 
 ```mermaid
 flowchart LR
@@ -31,17 +31,24 @@ const saved = await imps.withImp({ id, by }, (held) =>
 // { files: { id: 'f-81', diskBytes: 8589934592, memory: null, digest: null, … }, isSynced: true }
 ```
 
-[Holding an imp](./holding-an-imp.md) owns `CaptureRequest`. This page owns what a capture does:
+[Holding an imp](./holding-an-imp.md) owns `CaptureRequest`. This page owns what a capture does.
 
-1. Check that the disk keeps its reserve, and for memory hold room for all that the guest may write.
-   Refuse with `DISK_FULL` while the guest is still untouched.
-2. For `synced`, wake a sleeping imp: its memory holds writes that its disk lacks. The capture is on
-   record before the wake, so its caller has an operation to watch from the start.
-3. Freeze the guest's file system, clone the disk to a stage, and thaw the guest, also when the
-   freeze or the clone failed. With `hasMemory`, pause the VM in place of the freeze, and write
+A capture is the stored work `files.capture`, with a step that stages and a final step that commits.
+In the first, the core:
+
+1. Checks that the disk keeps its reserve, and for memory holds room for all that the guest may
+   write. It refuses with `DISK_FULL` while the guest is still untouched.
+2. For `synced`, wakes a sleeping imp: its memory holds writes that its disk lacks. The capture is
+   on record before the wake, so its caller has an operation to watch from the start.
+3. Stores an `arriving` row that names the stage and the final folder. A kill between the rename and
+   the commit is then found and finished.
+4. Freezes the guest's file system, clones the disk to the stage, and thaws the guest, also when the
+   freeze or the clone failed. With `hasMemory`, it pauses the VM in place of the freeze, and writes
    both. With `'for-another-imp'` the capture is refused before the pause when no other imp could
    wake with the memory.
-4. Commit the stage: the files, their row and the caller's hold appear together.
+
+The final step commits the stage: the files, their row and the caller's hold appear together. An imp
+in `error` whose VM won't die answers `VM_ALIVE`, since that VM may still write.
 
 The caller may then read the copy for hours, without holding the imp. Files are flushed to disk
 before their row says `ready`.
@@ -49,8 +56,8 @@ before their row says `ready`.
 | The imp is           | `synced`                                                        | `best-effort`                                 | with `hasMemory`                                   |
 | -------------------- | --------------------------------------------------------------- | --------------------------------------------- | -------------------------------------------------- |
 | running              | freezes; refuses with `FREEZE_LOST` when the freeze ended first | freezes if it can, copies in any case         | pauses for both                                    |
-| sleeping             | wakes it and leaves it awake                                    | copies the disk as it is; `isSynced` is false | `best-effort` gives the memory that it sleeps with |
-| stopped, or in error | copies                                                          | copies                                        | refused                                            |
+| sleeping             | wakes it and leaves it awake, also for memory                   | copies the disk as it is; `isSynced` is false | `best-effort` gives the memory that it sleeps with |
+| stopped, or in error | copies; `VM_ALIVE` while a VM is still named                    | the same                                      | refused                                            |
 
 **Whether the freeze held.** The guest thaws itself 10 s after the freeze, and a thaw after that
 succeeds. `thaw` answers `held` when the file system was frozen until that call, and `expired` when
@@ -71,26 +78,12 @@ await files.createFiles(
 // SavedFiles, or a Refused such as DISK_FULL
 ```
 
-```ts
-// core, saved files
-export interface NewFiles {
-  readonly kind: string;
-  readonly hold: Hold;
+The types are in [`contract/core/files.ts`](../contract/core/files.ts).
 
-  // a fetch keeps the ID and proves the digest
-  readonly id?: FilesID;
-  readonly digest?: string;
-
-  // the folder starts as a clone of these, so unchanged blocks are shared
-  readonly base?: FilesID;
-  readonly origin?: ImpID;
-  readonly createdAtMs?: number;
-
-  // memory comes along, with the notes that its host sent
-  readonly memory?: MemoryNotes;
-  readonly roomBytes: number;
-}
-```
+- `id` and `digest` are for a fetch: it keeps the ID, and the core proves the digest.
+- `origin` and `wasPending` are for files that came from elsewhere. Pass on what their sender or the
+  backup's manifest says: see [whose identity a disk holds](#whose-identity-a-disk-holds).
+- With `base` the folder starts as a clone of those files, so unchanged blocks are shared.
 
 - `to.systemDrive` is where to write the drive that the memory's notes name. It is `null` when the
   files bring no memory, and when this host has the drive. `openFiles` gives the path to read it
@@ -200,17 +193,17 @@ files have equal digests on every host.
 ## The notes that go with memory
 
 ```ts
-// core, saved files. Outside the core this is Json, to pass on.
-interface MemoryNotesV1 {
-  readonly version: 1;
-  readonly host: HostFacts; // of the host that wrote it
-  readonly guestLink: Json | null; // for NetworkDriver.setUp; null on a host that needs none
-  readonly systemDrive: string; // digest of the drive that the guest has open
-  readonly diskPath: string; // the path that the memory knows its disk by
-  readonly pages: 'host' | 'huge'; // as recorded for the VM, never taken from a setting
-  readonly ramMib: number; // what the guest used, for the charge of its wake
-  readonly pluggedMib: number | null; // null when nobody could read it: charge the most
-}
+// Inside the core. Everywhere else the notes are Json, to pass on.
+const notes = {
+  version: 1,
+  host, // the HostFacts of the host that wrote the memory
+  guestLink: null, // for NetworkDriver.setUp; null on a host that needs none
+  systemDrive: 'sha256:9d1e…', // the drive that the guest has open
+  diskPath: '/imps/i-7/rootfs.ext4', // the path that the memory knows its disk by
+  pages: 'host', // or 'huge', as recorded for the VM and never taken from a setting
+  ramMib: 412, // what the guest used, for the charge of its wake
+  pluggedMib: null, // nobody could read it, so charge the most
+};
 ```
 
 - The core parses notes when they arrive. `createFiles` answers `NOTES_UNREADABLE` for a version or
@@ -228,12 +221,15 @@ bring those of another one.
 
 ```ts
 // the core, when a restore is stored
-const needsNewIdentity = saved.wasPending || saved.origin !== impID;
+const needsNewIdentity = shouldMakeIdentity(saved, impID); // wasPending, or another imp's disk
 ```
 
 - `origin` is the imp whose disk it was. A fetch and a restored backup keep the origin of the files.
-- `wasPending` is written at the capture: the imp was new, and its guest had not yet had an identity
-  of its own.
+- `wasPending` is written at the capture: the imp's `needsNewIdentity` was set, so its guest had not
+  yet had an identity of its own. The disk then has the machine ID of the image or of another imp.
+- A checkpoint that comes from another host or a backup brings both with it. Without them, a
+  rollback to a checkpoint from before the first boot would give two imps one machine ID.
+- Files with no known origin always get a new identity.
 - The commit of the swap writes the answer on the imp, and the next boot clears it. So a guest that
   is rolled back to its own checkpoint keeps its keys, and nobody is asked.
 
@@ -298,7 +294,9 @@ is dropped, the files stay for the fork. When the fork is removed too, the next 
 - [ ] `it uploads a backup for an hour while clean-up runs, and loses nothing`, with a test clock
 - [ ] `it makes an identity for a guest that is restored from another imp's disk`, and
       `it keeps the identity of a guest that is rolled back`
+- [ ] `it makes an identity for a guest that is rolled back to a checkpoint from before its first boot`,
+      also when a move or a backup brought that checkpoint
 - [ ] `it takes a system drive that it lacks, and refuses one with other bytes`
 - [ ] `it refuses memory notes of a version it does not know, and writes nothing`
 - [ ] `it drops the holds of a dead owner at start, and keeps one whose row is there`
-- [ ] No code outside the core removes a saved file, and the import check says so.
+- [ ] The import check refuses a disk driver or the store of saved files outside the core.

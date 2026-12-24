@@ -1,0 +1,104 @@
+import type { Bytes, HostFacts, ImpID, SlotLease } from './types';
+
+export type VmPhase = 'gone' | 'launched' | 'loaded' | 'running' | 'paused' | 'unresponsive';
+
+// what the core read in the notes of the saved memory
+export interface PlannedMemory {
+  readonly folder: string;
+  readonly systemDrive: string;
+  readonly diskPath: string;
+}
+
+export interface VmPlan {
+  readonly vmID: string;
+  readonly impID: ImpID;
+  readonly disk: string;
+  readonly lease: SlotLease;
+  readonly vcpus: number;
+  readonly memoryMib: number;
+  readonly maxMemoryMib: number;
+  readonly cpuLimit: number | null;
+  readonly cpuWeight: number;
+  readonly hostname: string;
+
+  // a cold boot then gives the guest an identity of its own; a wake uses setIdentity
+  readonly needsNewIdentity: boolean;
+  readonly pages: 'host' | 'huge';
+
+  // null for a cold boot
+  readonly memory: PlannedMemory | null;
+}
+
+export interface Identity {
+  readonly claimID: string;
+  readonly hostname: string;
+  readonly machineID: string;
+}
+
+export interface GuestFacts {
+  readonly bootID: string;
+  readonly agentVersion: string;
+}
+
+export interface GuestMemory {
+  readonly pluggedMib: number;
+  readonly requestedMib: number;
+  readonly availableMib: number;
+  readonly swapInMibPerS: number | null;
+}
+
+export interface ElasticMemory {
+  readonly setMemoryMib: (vmID: string, mib: number) => Promise<void>;
+  readonly readGuestMemory: (vmID: string) => Promise<GuestMemory>;
+}
+
+// Guests that wait, booted, for a disk. A claim that was cut isn't repeated: the core stops that VM
+// and boots cold.
+export interface VmTemplates {
+  readonly park: (vmID: string) => Promise<void>;
+  readonly claim: (vmID: string, disk: string, identity: Identity) => Promise<void>;
+}
+
+export interface VmStopOptions {
+  readonly isGraceful: boolean;
+}
+
+export interface FoundVm {
+  readonly vmID: string;
+  readonly impID: ImpID;
+}
+
+// Each call names its VM by an ID that is never used twice, and is safe to repeat.
+export interface VmDriver {
+  readonly launch: (plan: VmPlan) => Promise<void>;
+  readonly boot: (vmID: string) => Promise<void>;
+
+  // the memory that the plan names
+  readonly loadMemory: (vmID: string) => Promise<void>;
+  readonly resume: (vmID: string) => Promise<void>;
+  readonly pause: (vmID: string) => Promise<void>;
+  readonly writeMemory: (vmID: string, folder: string, base: string | null) => Promise<void>;
+
+  // gives up after 15 s
+  readonly waitForGuest: (vmID: string) => Promise<GuestFacts>;
+  readonly setIdentity: (vmID: string, identity: Identity) => Promise<void>;
+
+  // ends by itself after 10 s
+  readonly freeze: (vmID: string) => Promise<void>;
+
+  // Leaves the guest thawed in any case. held: it was frozen until this call. expired: it had thawed
+  // itself. unknown: an older agent, and the core's clock decides.
+  readonly thaw: (vmID: string) => Promise<'held' | 'expired' | 'unknown'>;
+
+  // makes the guest's file system fill its disk
+  readonly growDisk: (vmID: string, bytes: number) => Promise<void>;
+  readonly elastic: ElasticMemory | null;
+  readonly templates: VmTemplates | null;
+  readonly dial: (vmID: string) => Promise<Bytes>;
+  readonly inspect: (vmID: string) => Promise<VmPhase>;
+
+  // survived: the process won't die, so nothing may boot on its disk
+  readonly stop: (vmID: string, options: VmStopOptions) => Promise<'stopped' | 'survived'>;
+  readonly listVMs: () => Promise<readonly FoundVm[]>;
+  readonly readFacts: () => HostFacts;
+}

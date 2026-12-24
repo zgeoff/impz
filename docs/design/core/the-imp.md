@@ -33,7 +33,7 @@ holds on the files, the claim, the caller's rows from `also` and the work that f
 | Path                       | Copy     | Starts as                                 | ID                                    |
 | -------------------------- | -------- | ----------------------------------------- | ------------------------------------- |
 | new                        | none     | running or stopped                        | new                                   |
-| disk fork, checkpoint fork | `fork`   | running                                   | new                                   |
+| disk fork, checkpoint fork | `fork`   | running, or stopped when asked            | new                                   |
 | memory fork                | `fork`   | sleeping                                  | new                                   |
 | received from another host | `move`   | stopped, or sleeping when its memory came | the sender's                          |
 | restored from a backup     | `backup` | stopped                                   | the old one when it is free, else new |
@@ -41,31 +41,15 @@ holds on the files, the claim, the caller's rows from `also` and the work that f
 ## One rule for each field on each path
 
 ```ts
-// core. carry: the copy brings it. ask: the caller gives it. set: always this value.
-const CARRIED = { new: 'ask', fork: 'carry', move: 'carry', backup: 'carry' } as const;
-const ASKED_OF_FORKS = { new: 'ask', fork: 'ask', move: 'carry', backup: 'carry' } as const;
-
-export const FIELD_RULES = {
+// carry: the copy brings it. ask: the caller gives it. set: always this value.
+const someRules = {
   name: { new: 'ask', fork: 'ask', move: 'carry', backup: 'ask' },
-  project: ASKED_OF_FORKS,
-  labels: ASKED_OF_FORKS,
-  owner: ASKED_OF_FORKS,
-  imageName: CARRIED,
-  imageDigest: CARRIED,
-  vcpus: CARRIED,
-  memoryMib: CARRIED,
-  maxMemoryMib: CARRIED,
-  cpuLimit: CARRIED,
-  cpuWeight: CARRIED,
-  diskBytes: CARRIED,
-  httpPort: CARRIED,
-  servicePorts: CARRIED,
-  isBackedUp: CARRIED,
-  needsNewIdentity: { new: 'ask', fork: { set: true }, move: 'carry', backup: 'ask' },
-  needsDiskGrow: CARRIED,
+  httpPort: { new: 'ask', fork: 'carry', move: 'carry', backup: 'carry' },
   coldBoots: { new: { set: [] }, fork: { set: [] }, move: 'carry', backup: { set: [] } },
-} as const satisfies FieldRules;
+};
 ```
+
+[`FIELD_RULES`](../contract/core/field-rules.ts) has such a line for each of the 18 fields.
 
 - `Given<path>` is the set of fields that a path marks `ask`, so a caller that leaves one out
   doesn't compile.
@@ -89,37 +73,35 @@ The definition says what an imp is. The status says what it is doing. One functi
 change to it, and one private writer stores the answer with its event.
 
 ```ts
-// inside the core; no feature can name it
-export interface ImpStatus {
-  readonly state: State; // 'creating' | 'running' | 'sleeping' | 'stopped' | 'error'
-  readonly error: string | null;
-  readonly vmID: string | null; // never used twice
-  readonly memory: FilesID | null; // what a sleeping imp wakes from
-  readonly diskBytes: number;
-  readonly diskNeeds: FilesID | null; // files that the disk can't do without
-  readonly needsNewIdentity: boolean; // the next boot gives the guest its own
-  readonly claim: Claim | null;
-}
-
-export declare function decideImpChange(imp: ImpStatus, fact: ImpFact): ImpDecision;
+decideImpChange(imp, { kind: 'running', vmID: 'vm-12', isDiskFitted: true });
+// { kind: 'write', status: { …imp, state: 'running', vmID: 'vm-12', memory: null, … } }, or a refusal
 ```
+
+`ImpStatus`, the facts and the function are in
+[`decide-imp-change.ts`](../contract/core/inside/decide-imp-change.ts), and no feature can name
+them.
 
 A fact is something that has happened. `decideImpChange` is pure, and refuses a fact that doesn't
 fit:
 
 | Fact           | Accepted when                                                        | Writes                                                                             |
 | -------------- | -------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
-| `running`      | the claim lets its owner run the imp, and no other VM is on the row  | the VM; the saved memory goes                                                      |
-| `sleeping`     | it names the VM on the row, or none when the imp is new              | the memory; the VM goes                                                            |
-| `disk-grown`   | the size isn't smaller                                               | the size                                                                           |
-| `stopped`      | it names the VM on the row                                           | no VM, no memory                                                                   |
-| `disk-swapped` | there is no VM                                                       | size, needed files, whether to make an identity; no memory; asleep becomes stopped |
+| `disk-made`    | the imp is new                                                       | the size, and the files that the disk needs                                        |
+| `running`      | the claim lets its owner run the imp, and no other VM is on the row  | the VM; the memory, the need of an identity and the host's fault go                |
+| `memory-spent` | the imp sleeps with that memory                                      | no memory, and why the next boot is cold                                           |
+| `sleeping`     | the imp ran, is new, or was woken by a guest that never ran          | the memory; the VM goes                                                            |
+| `stopped`      | it names the VM on the row                                           | no VM, no memory, and the cause                                                    |
 | `failed`       | it names the VM on the row                                           | the error; the VM stays named when it won't die                                    |
+| `disk-swapped` | there is no VM                                                       | size, needed files, whether to make an identity; no memory; asleep becomes stopped |
+| `disk-grown`   | the size isn't smaller                                               | the size, and that the next start fits the file system to it                       |
 | `claim`        | the token fits, as [the claim rules](./holding-an-imp.md#claims) say | the claim                                                                          |
+| `removed`      | there is no VM                                                       | nothing: the row is deleted                                                        |
 
 A fact about the end of a VM names that VM, so one that comes late never touches the VM that came
-after. A row is never put back to `creating`. The same writer keeps `awakeMs`, `wakes`, `sleptAtMs`
-the cause of the next cold boot, `madeWith` and `diskChangedAtMs`, since each follows from the fact.
+after. It names `null` when the row names none: a first boot that failed is `failed`, an imp made
+stopped is `stopped` with no cause, and a missing disk is `failed`. A row is never put back to
+`creating`. The same writer keeps `awakeMs`, `wakes`, `sleptAtMs`, `madeWith` and `diskChangedAtMs`,
+since each follows from the fact.
 
 - `madeWith` has the versions that the VM or the sleeping memory was made with. Compare it with
   `readHostFacts` to learn that an imp needs a restart after an upgrade.
@@ -143,10 +125,10 @@ const COLUMN_PLACES: Record<keyof ImpRow, Place> = {
 
 | Column of the old row                                                                                 | Place                                                                                                                                     |
 | ----------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| the 18 fields above                                                                                   | the definition                                                                                                                            |
+| the 18 fields of the rules                                                                            | the definition                                                                                                                            |
 | `state`, `error`, `vm_id`, claim columns                                                              | the status                                                                                                                                |
 | `id`, `slot`, `created_at`, `last_active_at`, `last_request_at`, `slept_at`, `wake_count`, `awake_ms` | `Imp`, written by the core                                                                                                                |
-| `awake_since`, `next_boot_cause`                                                                      | the core only                                                                                                                             |
+| `awake_since`, `next_boot_cause`, `host_fault_boot_id`                                                | the core only                                                                                                                             |
 | `firecracker_version`                                                                                 | `Imp.madeWith`                                                                                                                            |
 | the two `oops` columns                                                                                | [`features/watchdog`](../features/watchdog.md)                                                                                            |
 | `identity_reset_pending`, `disk_grow_pending`                                                         | the definition, still columns                                                                                                             |
@@ -160,12 +142,12 @@ const COLUMN_PLACES: Record<keyof ImpRow, Place> = {
 
 ## Change an imp
 
-| To change                                                                                          | Call                          | Imp must be                            |
-| -------------------------------------------------------------------------------------------------- | ----------------------------- | -------------------------------------- |
-| name, project, labels, owner, ports, CPU limit and weight, backup flag, last activity, awake until | `writeImp`, with no turn      | unclaimed, or the caller has the token |
-| the disk's size, upward only                                                                       | `held.resize`                 | held                                   |
-| vCPUs, memory, maximum memory                                                                      | `held.resize`                 | held and stopped                       |
-| image fields, the two `needs` flags, cold boots                                                    | no call: the core writes them |                                        |
+| To change                                                                             | Call                          | Imp must be                            |
+| ------------------------------------------------------------------------------------- | ----------------------------- | -------------------------------------- |
+| name, project, labels, owner, ports, CPU limit and weight, last activity, awake until | `writeImp`, with no turn      | unclaimed, or the caller has the token |
+| the disk's size, upward only                                                          | `held.resize`                 | held                                   |
+| vCPUs, memory, maximum memory                                                         | `held.resize`                 | held and stopped                       |
+| image fields, backup flag, the two `needs` flags, cold boots                          | no call: the core writes them |                                        |
 
 - `held.resize(size, also)` takes what `writeImp` would change as well. One update of the vCPUs, the
   labels and the project is one commit, and all of it lands or none.
@@ -185,22 +167,18 @@ A feature with something to carry gives the core one part, made with `definePart
 every part when it exports, and writes every part when it creates.
 
 ```ts
-export interface Part<T extends Json> {
-  readonly name: string; // the name it is stored under
-  readonly initial: T;
-  readonly parse: (value: Json) => T | Refused; // also reads what an older host or backup wrote
-  readonly files?: (value: T) => readonly FilesID[]; // the saved files that a value names, oldest first
-  readonly read: (trx: Trx, id: ImpID) => Promise<T>;
-  readonly write: (
-    trx: Trx,
-    imp: WritableImp,
-    value: T,
-    from: { readonly path: CopyPath | 'new'; readonly by: Check | 'impd' },
-  ) => Promise<readonly Left[] | Refused>;
-  readonly narrow?: (trx: Trx, id: ImpID, to: T) => Promise<void>; // see "Rights that go on the way"
-  readonly rules: Readonly<Record<CopyPath, 'carry' | 'drop' | 'refuse' | 'silent'>>;
-}
+const checkpointsPart = definePart({
+  name: 'checkpoints', // the name it is stored under
+  initial: [],
+  parse: parseTravelling, // also reads what an older host or backup wrote
+  files: (value) => value.map((one) => one.files), // the saved files that travel along, oldest first
+  read: readTravelling,
+  write: writeTravelling, // answers what it left behind, or refuses the whole create
+  rules: { fork: 'silent', move: 'carry', backup: 'carry' },
+});
 ```
+
+The type is [`Part`](../contract/core/part.ts).
 
 - `drop` and `refuse` act only on a value other than `initial`. What is dropped comes back in
   `CreatedImp.left`, and the caller passes it on.
@@ -260,7 +238,7 @@ two calls bring one key at once, the second waits for the first to store it.
 | ---------------------------- | -------------------------------------------------------------------------- | ----------------------------------------------- |
 | a kill, a reboot             | before the commit there is nothing; after it the work [goes on](./life.md) | the transaction ends, and nothing changed       |
 | the guest or its VM dies     | the imp ends in `error`, and stays to look into                            | no effect: an export reads rows                 |
-| the imp is destroyed         | waits for the create; a cancel ends it sooner                              | the export or the removal comes first           |
+| the imp is destroyed         | waits for the create; cancel the create to end it sooner                   | the export or the removal comes first           |
 | the same request comes twice | one imp                                                                    | a second, equal copy                            |
 | the source changes           | no effect: the copy is a value                                             | the change comes before or after, never between |
 | the disk is full             | refused, or undone, and no imp stays                                       | no effect                                       |
@@ -277,7 +255,6 @@ two calls bring one key at once, the second waits for the first to store it.
 | A fork or restore reports what it left behind                 | changed | new                                                                                                      |
 | One update of size, labels and project is one commit          | kept    | new                                                                                                      |
 | A fork works without its image's name                         | changed | new                                                                                                      |
-| The backup flag can change after the create                   | changed | new                                                                                                      |
 
 ## What holds each rule
 

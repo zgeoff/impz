@@ -15,79 +15,23 @@ await policy.setPolicy(imp.id, by, { mode: 'box', allow: ['github.com', '*.npmjs
 // or refused: MOVING (the claim's own words), FIREWALL_REFUSED, POLICY_NOT_IN_FORCE
 ```
 
-```ts
-// services/network-policy
-export interface EgressPolicy {
-  readonly mode: 'open' | 'public' | 'box' | 'none';
-  readonly allow: readonly string[]; // only for "box": names, *.suffixes, addresses and CIDRs
-}
-
-export interface PolicyAnswer {
-  readonly policy: EgressPolicy; // stored, and in force for each new connection
-
-  // null when every connection that the policy forbids has ended; else why some may still be open
-  readonly stillOpen: string | null;
-}
-
-export interface NetworkPolicy extends Feature {
-  readonly setPolicy: (
-    id: ImpID,
-    by: Check,
-    policy: EgressPolicy,
-  ) => Promise<PolicyAnswer | Refused>;
-
-  // a stored value that can't be read gives mode "none"
-  readonly readPolicy: (id: ImpID, trx?: Trx) => Promise<EgressPolicy>;
-
-  readonly join: (id: ImpID, by: Check, network: string) => Promise<readonly string[] | Refused>; // warnings
-  readonly leave: (id: ImpID, by: Check, network: string) => Promise<Refused | null>;
-  readonly readNetworks: (id: ImpID, trx?: Trx) => Promise<readonly string[]>;
-
-  // for whoever creates an imp
-  readonly toValue: (value: {
-    readonly policy: EgressPolicy;
-    readonly networks: readonly string[];
-  }) => PartValue;
-
-  // For a tunnel that leaves from the host, where the firewall can't see whose it is. Looks the name
-  // up once: dial the address that comes back, and nothing else.
-  readonly pickTunnelAddress: (
-    id: ImpID,
-    host: string,
-  ) => Promise<{ readonly address: string } | Refused>;
-
-  // Whether an open tunnel may stay, by the name and the address it was opened with.
-  readonly keepsTunnel: (
-    id: ImpID,
-    tunnel: { readonly host: string; readonly address: string },
-  ) => Promise<boolean>;
-
-  // Told after a narrower policy is in force, and waited for.
-  readonly onNarrowed: (listener: (impID: ImpID) => Promise<void>) => void;
-}
-
-export interface PolicyNeeds {
-  // no withImp, no tryWithImp and no openGuest: see "The queue"
-  readonly imps: Pick<Imps, 'listImps' | 'writeImp' | 'findLease' | 'followImps'>;
-  readonly transact: Core['transact'];
-  readonly openTables: OpenTables;
-  readonly enforcement: EgressEnforcement; // nftables on Linux, imp-net on macOS
-  readonly isGranted: (id: ImpID, host: string) => Promise<boolean>; // from secrets and grants
-}
-```
+The types are in [`contract/services/network-policy.ts`](../contract/services/network-policy.ts),
+and the driver's in [`egress-enforcement.ts`](../contract/services/egress-enforcement.ts).
 
 - `networks` and `owed_flushes` are the service's `own` tables. The second lists connections to end.
+  Each row names a lease ID. It goes when its connections have ended, when the lease does, or when
+  the policy that asked for it is put back.
 - `egress_policies` is a "part" of the imp, and `network_members` a "right".
 
-`EgressEnforcement` is the contract in [the macOS network design](../macos/imp-net.md#contracts). On
-Linux its adapter writes an nftables table.
+On Linux, `EgressEnforcement` writes an nftables table. On macOS it is
+[`imp-net`](../macos/imp-net.md). The service answers `networks.*` and the policy calls itself.
 
 | Who uses it                                                      | For what                                          |
 | ---------------------------------------------------------------- | ------------------------------------------------- |
 | [`features/imps-api`](../features/imps-api.md)                   | the policy and networks of a new imp, and changes |
 | [`features/credential-broker`](../features/credential-broker.md) | `pickTunnelAddress`, `keepsTunnel`, `onNarrowed`  |
 | [images](./images.md), through the feature list                  | the policy `public` for helper imps               |
-| [`features/moves`](../features/moves.md)                         | `readNetworks`, to say what stays behind          |
+| [`features/moves`](../features/moves.md)                         | `readNetworks`, to refuse a sleeping member       |
 
 [`features/telemetry`](../features/telemetry.md) owns the byte counters.
 
@@ -107,14 +51,15 @@ const setPolicy: NetworkPolicy['setPolicy'] = (id, by, policy) =>
     const applied = await applyRows().finally(release);
 
     if (applied.kind === 'failed') {
-      const back = await store({ id, by: 'impd' }, stored.before);
-      await applyRows();
+      const back = await store({ id, by: 'impd' }, stored.before); // and drops its owed flushes
+      const again = await applyRows();
 
-      return isRefused(back)
-        ? buildRefused(
-            'POLICY_NOT_IN_FORCE',
-            `stored, and applied once the move ends: ${applied.why}`,
-          )
+      if (isRefused(back) && back.code === 'NOT_FOUND') {
+        return back; // the imp was removed meanwhile
+      }
+
+      return isRefused(back) || again.kind === 'failed'
+        ? buildRefused('POLICY_NOT_IN_FORCE', `stored, and tried again every 30 s: ${applied.why}`)
         : buildRefused('FIREWALL_REFUSED', `the old policy stays: ${applied.why}`);
     }
 
@@ -134,6 +79,8 @@ const setPolicy: NetworkPolicy['setPolicy'] = (id, by, policy) =>
   be given up, for example when a lease refuses its stop, and the guest then runs on. So the service
   follows all imps, hidden ones too, and applies the rows again when a claim ends. When that fails,
   the 30 s timer tries until it works.
+- **When the old rows can't be applied either,** the answer is POLICY_NOT_IN_FORCE as well: the old
+  policy is stored, and nobody knows which table is in force.
 - **`unknown` from the enforcement counts as a failure.** The old rows go back, and the whole table
   is applied again.
 - After a narrower policy, the broker asks `keepsTunnel` for each open tunnel, and ends those that
@@ -156,8 +103,10 @@ applied. For `public`, it also refuses while the host's own routes can't be read
 - An `open` imp starts without a firewall, and host info says that the firewall is off and why.
 - `imps.findLease` has the guest's addresses when `beforeStart` runs, so they are in the table
   before its device comes up.
-- `afterSlotFreed` takes the lease out of the table, ends its connections, drops its learned
-  addresses and waits for DNS queries of the old guest. The slot stays taken until that is done.
+- A sleeping or a stopped imp keeps its lease, and the table keeps it too. `afterSlotFreed` comes
+  after a removal, or after a start replaced the lease. It takes the old lease out of the table,
+  ends its connections, drops its learned addresses and waits for DNS queries of the old guest. The
+  slot stays taken until that is done.
 
 ## Private networks
 
@@ -169,8 +118,10 @@ guest's `db` and `db.lab.internal` both give the peer's address, for 5 s.
 - The members table is a "right", so a leave and a removed network reach a moving imp too. A join is
   refused for one.
 - Two members with one label both get no name.
-- A join answers with a warning when a stricter imp gets a peer that could relay for it. It counts
-  the peers that the caller can't see, and never names them.
+- To remove a network takes its members off it in the same commit, and then ends the connections
+  between them.
+- A join answers with a warning when a stricter imp gets a peer that could relay for it. It names
+  the peers for which `canSee` says yes, and counts the others.
 - Traffic between peers doesn't wake a peer.
 
 ## Guest DNS
@@ -237,7 +188,7 @@ a later copy lacks. A new imp that names a missing network is refused, and doesn
 | -------------------- | --------------------------------------------------------- | -------------------------------------------------------- |
 | impd is killed       | the start applies the new rows                            | the start ends them, from their rows                     |
 | the host reboots     | the same, and no connection is left                       | nothing is left                                          |
-| the guest stops      | the table is right for its next start                     | the flush goes on, by address                            |
+| the guest stops      | the table is right for its next start                     | the flush goes on, by lease ID                           |
 | the imp is destroyed | its rows go, and the freed slot takes it out of the table | the same                                                 |
 | a move claims it     | POLICY_NOT_IN_FORCE if the table fails                    | the flush goes on, since it needs no write about the imp |
 | an upgrade of impd   | the old table stays until the new impd replaces it whole  | the start ends them                                      |
@@ -257,8 +208,8 @@ a later copy lacks. A new imp that names a missing network is refused, and doesn
 
 ## Designer's calls and assumptions
 
-- Rules by domain, path or port get a field beside `mode` when they come, in this one type, so Linux
-  and macOS read one format. Nothing here blocks them. A path rule is the broker's to enforce.
+- The two adapters of DNS and the reading of the host's routes are functions in `PolicyNeeds`, so
+  the whole service runs in a test with no socket.
 
 ## Build steps
 
@@ -276,6 +227,9 @@ a later copy lacks. A new imp that names a missing network is refused, and doesn
 - [ ] "it ends old connections after a kill between the table and the flush"
 - [ ] "it answers with the policy and stillOpen when a flush fails, and the next pass ends them"
 - [ ] "it applies a table that failed at the start on the next pass of the timer"
+- [ ] "it ends no connection for a policy that was put back"
+- [ ] "it says POLICY_NOT_IN_FORCE when neither table can be applied"
+- [ ] "it takes every member off a removed network"
 - [ ] "it changes a policy while the imp boots"
 - [ ] "it starts an imp from the table in force, without writing it again"
 - [ ] "it takes a moving imp off a network, and refuses to put one on"

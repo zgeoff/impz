@@ -59,11 +59,11 @@ await client.moves.status({ ticket, waitSeconds: 25 });
 The two ticket tables are `own` and `'outlives'`, since a ticket stays when its imp goes. The
 ticket's ID is the key of the claim, of the hold on the files and of the create.
 
-| Table             | Phases                                                                                        |
-| ----------------- | --------------------------------------------------------------------------------------------- |
-| `send_tickets`    | `preparing`, `offered`, `moved`, `removing`, then `removed` or `aborted`                      |
-| `receive_tickets` | `fetching`, `asking`, `here`, then `done`; or from the first two `dropping`, then `dropped`   |
-| `peer_nonces`     | the used numbers of [signed calls](../services/host-identity.md#signed-calls-belong-to-moves) |
+| Table             | Phases                                                                                      |
+| ----------------- | ------------------------------------------------------------------------------------------- |
+| `send_tickets`    | `preparing`, `offered`, `moved`, `removing`, then `removed` or `aborted`                    |
+| `receive_tickets` | `fetching`, `asking`, `here`, then `done`; or from the first two `dropping`, then `dropped` |
+| `peer_nonces`     | the used numbers of signed calls                                                            |
 
 One loop runs every 5 s, and at once after a call. It takes each ticket one step on from its phase,
 and never works on one ticket twice at a time. So a move needs no operation of its own.
@@ -234,8 +234,8 @@ await client.moves.settle({ ticket, as: 'here', peerIsGone: 'attic' });
 
 ## Calls between hosts
 
-- Each call and each answer is signed with the [host's key](../services/host-identity.md), and trust
-  is read again for each one. An answer counts only for the request that it signs.
+- Each call and each answer is signed with the host's key, and trust is read again for each one. An
+  answer counts only for the request that it signs.
 - The nonce of a call is stored in the transaction of the write that it asks for.
 - A call goes to a literal tailnet address, checked at each dial, and follows no redirect.
 - The source serves a ticket's files only to the host on that ticket. `readTrustEnd` ends each read.

@@ -28,8 +28,8 @@ flowchart TB
 ```
 
 - **The core** alone changes an imp's state. It holds the one definition of an imp, every step of
-  its life, checkpoints and forks, and the host's memory. A checkpoint outlives the imp it came
-  from.
+  its life, checkpoints and forks, and the host's memory. A pinned checkpoint outlives the imp it
+  came from.
 - **A service** does one job that at least two features use today. It never imports another service,
   apart from exceptions that lint names.
 - **A feature** is one folder. It declares what it needs, and never imports another feature.

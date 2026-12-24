@@ -47,6 +47,7 @@ try {
 - With `countAs: null` nothing is counted, for a caller that only looks, such as the poll of running
   guests.
 - Uses are lost when impd stops, with the connections that they stand for.
+- `countAs` is `exec`, `proxy`, `ssh`, `tunnel` or `null`.
 
 ## Take a turn
 
@@ -70,6 +71,8 @@ const imp = await imps.withImp({ id, by, signal }, async (held) => {
   goes.
 - `tryWithImp` does the same but never waits. It answers `BUSY` when somebody has the turn or waits
   for it.
+- `repairImp` does step 2 alone, and for that only tries for the turn. While somebody has the imp it
+  answers with the row as it is. A VM that is gone is written as stopped, with the cause.
 
 ### Never wait for a second imp
 
@@ -109,21 +112,23 @@ await transact(async (trx) => {
 });
 ```
 
-It waits for no boot, so a tighter policy lands while a long one runs. It meets a claim inside one
-database, where one of the two commits first. If the claim does, the policy is refused. If the
-policy does, the export of the move carries it. The `WritableImp` that comes back is the proof that
-`putFor` needs, and it throws in another transaction.
+It waits for no boot and works while stored work of the imp is parked, so a tighter policy always
+lands. It meets a claim inside one database, where one of the two commits first. If the claim does,
+the policy is refused. If the policy does, the export of the move carries it. The `WritableImp` that
+comes back is the proof that `putFor` needs, and it throws in another transaction.
 
 ## Claims
 
 ```ts
-export interface Claim {
-  readonly token: ClaimToken; // made by the owner's Claims.buildToken(key)
-  readonly refusal: Refused; // what everyone else is told
-  readonly ownerMay: 'run' | 'keep' | 'remove';
-  readonly isHidden: boolean; // it is not, or not yet, one of this host's imps
-}
+await held.claim(trx, {
+  token: claims.buildToken('leaving/t1'),
+  refusal: buildRefused('MOVING', 'web is moving to another host', { retryAfterS: 30 }),
+  ownerMay: 'keep', // or 'run', or 'remove'
+  isHidden: false, // true: it is not, or not yet, one of this host's imps
+});
 ```
+
+The type is [`Claim`](../contract/core/claim.ts).
 
 | The imp is                    | Owner  | `ownerMay` | `isHidden` | It ends when                                   |
 | ----------------------------- | ------ | ---------- | ---------- | ---------------------------------------------- |
@@ -165,7 +170,7 @@ A move ends with one commit on the source, which holds the imp's claim and the t
 target asks for it, and asks again when an answer is lost.
 
 ```ts
-export const acceptMove = (ticket: string) =>
+const acceptMove = (ticket: string) =>
   core.transact(async (trx) => {
     const sent = await readTicket(trx, ticket);
 
@@ -173,17 +178,28 @@ export const acceptMove = (ticket: string) =>
       return null; // decided before: the caller reads the outcome from the ticket
     }
 
-    const moved = await core.imps.writeImp(
-      trx,
-      { id: sent.impID, by: 'impd', token: claims.buildToken(ticket) },
-      { claim: buildGoneClaim(claims.buildToken(`gone/${ticket}`)) },
-    );
+    const token = claims.buildToken(`leaving/${ticket}`);
+    const ask = { id: sent.impID, by: 'impd', token } as const;
+    const imp = await core.imps.writeImp(trx, ask, {});
 
-    if (isRefused(moved)) {
-      return moved; // rolls back: nothing was decided, and the target asks again
+    if (isRefused(imp)) {
+      return imp; // rolls back: nothing was decided, and the target asks again
     }
 
-    await writeOutcome(trx, sent, 'moved');
+    const left = await core.imps.exportImp(trx, imp, 'move'); // the rights that are left
+
+    if (isRefused(left)) {
+      return left;
+    }
+
+    const gone = buildGoneClaim(claims.buildToken(`gone/${ticket}`));
+    const moved = await core.imps.writeImp(trx, ask, { claim: gone });
+
+    if (isRefused(moved)) {
+      return moved;
+    }
+
+    await writeOutcome(trx, { ...sent, rights: left.toJson() }, 'moved');
 
     return null;
   });
@@ -268,9 +284,10 @@ claim.
 - [ ] "it throws for a second imp inside a turn, though that imp is free" passes.
 - [ ] "it lets two boots make room by sleeping each other's imps" passes.
 - [ ] "it refuses a policy change once the imp is claimed, and writes no row" passes.
-- [ ] "it answers a repeated accept from the ticket" passes with impd killed before and after each
-      commit on either host.
+- [ ] "it answers `CLAIM_CHANGED` to a second write with the old token" passes. The accept itself is
+      tested with [moves](../features/moves.md).
 - [ ] "it keeps a handed-over imp claimed, whoever asks" passes.
 - [ ] "it hands a claimed imp to its owner's recovery before anything listens" passes.
 - [ ] "it lists no hidden imp to a caller that asks for the shown ones" passes.
-- [ ] "it answers PARKED in every mode while work is parked" passes.
+- [ ] "it answers PARKED in every mode while work is parked" passes, and "it writes a setting of an
+      imp whose work is parked" does.
