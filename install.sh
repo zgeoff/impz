@@ -2,7 +2,7 @@
 # Install the impz CLI for this machine from a GitHub release into
 # ~/.local/bin (or IMP_INSTALL_DIR). No Bun or Node is needed.
 #
-#   curl -fsSL --retry 5 https://raw.githubusercontent.com/zgeoff/impz/main/install.sh | sh
+#   curl -fsSL https://raw.githubusercontent.com/zgeoff/impz/main/install.sh | sh
 #
 # Env: IMP_INSTALL_VERSION  a release such as 0.4.0 (default: the latest)
 #      IMP_INSTALL_DIR      where the binary goes (default: ~/.local/bin)

@@ -28,7 +28,7 @@ Run `deploy/bootstrap.sh` from a release on a Linux host with `/dev/kvm`, or use
 [NixOS module](./docs/guides/nixos.md). Then install the CLI on your own machine:
 
 ```sh
-curl -fsSL --retry 5 https://raw.githubusercontent.com/zgeoff/impz/main/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/zgeoff/impz/main/install.sh | sh
 impz login https://imp.example.ts.net
 
 impz create box
