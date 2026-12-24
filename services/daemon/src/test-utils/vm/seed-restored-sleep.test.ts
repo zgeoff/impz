@@ -1,4 +1,5 @@
 import { expect, onTestFinished, test } from 'bun:test';
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { readImpByName } from '../../platform/db/list-imps';
 import { readSleepMeta } from './read-sleep-meta';
@@ -17,7 +18,7 @@ test('#seedRestoredSleep puts a woken imp back to sleep on the memory it woke fr
 
   await ctx.createTestImage('ubuntu');
 
-  const created = await ctx.client.imps.create({ name: 'dev' });
+  const created = await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.client.imps.sleep({ name: 'dev' });
 

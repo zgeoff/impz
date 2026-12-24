@@ -6,6 +6,7 @@ import { createImpClient } from '@impz/client';
 import { generateEd25519Key, startStubImpdRelease } from '@impz/daemon/test-utils';
 import { openSshChannel } from '@impz/daemon/test-utils/surface/open-ssh-channel';
 import { openSshClient } from '@impz/daemon/test-utils/surface/open-ssh-client';
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { waitFor } from '@zgeoff/testing';
 import { claimFreePorts } from '@zgeoff/testing/process';
@@ -557,8 +558,9 @@ test('it lets a limited exec token run in its imp and touch no other, and nothin
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'dev-a' });
-  await ctx.client.imps.create({ name: 'other' });
+
+  await createReadyImp(ctx.client, { name: 'dev-a' });
+  await createReadyImp(ctx.client, { name: 'other' });
 
   const root = { IMP_URL: ctx.url, IMP_TOKEN: 'root-token' };
 
@@ -622,7 +624,8 @@ test('it lists the ssh key of a token, names the token in the audit of its login
   await writeFile(publicKey, `${key.public}\n`);
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'dev-a' });
+
+  await createReadyImp(ctx.client, { name: 'dev-a' });
 
   const env = { IMP_URL: ctx.url, IMP_TOKEN: 'root-token' };
 

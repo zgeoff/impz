@@ -191,6 +191,39 @@ test('it fails a call that upgrade.sh does not make', () => {
   });
 });
 
+test('it prints the database copy it is told to, and fails the copy for null', () => {
+  const whole = setupTest();
+  const failed = setupTest();
+
+  createStubBin(whole.directoryPath, 'podman', {
+    script: buildStubHostPodman({
+      image: 'imp-host:next',
+      pulledLabel: 'no-docker',
+      pulledUnit: 'unit',
+      databaseCopy: '{"integrity":"ok"}',
+    }),
+  });
+
+  createStubBin(failed.directoryPath, 'podman', {
+    script: buildStubHostPodman({
+      image: 'imp-host:next',
+      pulledLabel: 'no-docker',
+      pulledUnit: 'unit',
+      databaseCopy: null,
+    }),
+  });
+
+  const command = ['bash', '-c', 'podman exec imp-host impz db copy --json; echo "copy $?"'];
+
+  const outputs = [whole, failed].map((ctx) =>
+    Bun.spawnSync(command, {
+      env: { PATH: `${ctx.directoryPath}:${process.env['PATH'] ?? ''}` },
+    }).stdout.toString(),
+  );
+
+  expect(outputs).toStrictEqual(['{"integrity":"ok"}\ncopy 0\n', 'copy 1\n']);
+});
+
 test('it lists the awake imps as running, and sleeps each but the sleepless one', () => {
   const ctx = setupTest();
 

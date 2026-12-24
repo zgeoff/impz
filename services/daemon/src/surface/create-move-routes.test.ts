@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test';
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { TEST_TOKEN } from '@impz/testing/test-token';
 import { call as callProcedure } from '@orpc/server';
 import { readImpById } from '../platform/db/list-imps';
@@ -14,7 +15,7 @@ async function setupTest() {
   await createUbuntuImage(hosts.source);
   await createUbuntuImage(hosts.target);
 
-  const created = await hosts.source.client.imps.create({ name: 'dev', image: 'ubuntu' });
+  const created = await createReadyImp(hosts.source.client, { name: 'dev', image: 'ubuntu' });
 
   await hosts.source.client.tokens.create({ name: 'manager', scope: 'manage' });
 

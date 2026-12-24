@@ -34,6 +34,29 @@ test('it answers that Docker runs imp-host, on an image id with sha256: before i
   expect(result.stdout.toString()).toBe('inspect 0\nsha256:old\n');
 });
 
+test('it prints the database copy it is told to, and fails the copy for null', () => {
+  const whole = setupTest();
+  const failed = setupTest();
+
+  createStubBin(whole.directoryPath, 'docker', {
+    script: buildStubHostDocker({ databaseCopy: '{"integrity":"ok"}' }),
+  });
+
+  createStubBin(failed.directoryPath, 'docker', {
+    script: buildStubHostDocker({ databaseCopy: null }),
+  });
+
+  const command = ['bash', '-c', 'docker exec imp-host impz db copy --json; echo "copy $?"'];
+
+  const outputs = [whole, failed].map((ctx) =>
+    Bun.spawnSync(command, {
+      env: { PATH: `${ctx.directoryPath}:${process.env['PATH'] ?? ''}` },
+    }).stdout.toString(),
+  );
+
+  expect(outputs).toStrictEqual(['{"integrity":"ok"}\ncopy 0\n', 'copy 1\n']);
+});
+
 test('it lists the awake imps as running, and sleeps each but the sleepless one', () => {
   const ctx = setupTest();
 

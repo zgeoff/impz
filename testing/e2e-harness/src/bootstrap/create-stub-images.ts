@@ -30,13 +30,16 @@ JSON
 CMD ["sh", "-c", "mkdir -p /var/lib/imp/tailscale && echo stub >/var/lib/imp/tailscale/tailscaled.state && exec sleep infinity"]
 `;
 
-// upgrade.sh reads the unit from the image it moves to, lists the imps through the CLI, and waits
+// upgrade.sh reads the unit from the image it moves to, lists the imps and copies the database through the CLI, and waits
 // for impd's health to say ready.
 const MOVE_STUB_DOCKERFILE = String.raw`FROM ${STUB_IMAGE}
 COPY imp-host.service /usr/local/share/imp/deploy/imp-host.service
 COPY --chmod=755 <<'SH' /usr/local/bin/impz
 #!/bin/sh
-[ "$*" != "ls --json" ] || echo '[]'
+case "$*" in
+  "ls --json") echo '[]' ;;
+  "db copy --json") echo '{"path": "/var/lib/imp/db-copies/imp-stub.sqlite", "integrity": "ok"}' ;;
+esac
 SH
 COPY <<'PL' /usr/local/lib/imp/serve-health.pl
 use IO::Socket::INET;

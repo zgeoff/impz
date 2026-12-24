@@ -1,6 +1,7 @@
 import { expect, mock, test } from 'bun:test';
 import type { ImpRef } from '@impz/api';
 import { buildMockImp } from '@impz/api/test-utils/build-mock-imp';
+import { buildMockOperation } from '@impz/api/test-utils/build-mock-operation';
 import { Procedure, call } from '@orpc/server';
 import type { ImpRecord } from '../platform/db/list-imps';
 import { buildCredentialGoneError } from '../platform/errors/build-credential-gone-error';
@@ -151,16 +152,18 @@ test('it records a successful destroy of a name that was missing at the read wit
   );
 });
 
-test('it records a successful create against the ID in its output, not an imp that the new name reads as', async () => {
+test('it records a successful create against the imp its handler names, not an imp that the new name reads as', async () => {
   const ctx = await setupTest();
 
   ctx.readImpRecordByRef.mockImplementation(() =>
     Promise.resolve(buildMockImpRecord({ name: 'dev-a', id: 'imp-other' })),
   );
 
-  const procedure = ctx.implementer.imps.create.handler(() =>
-    buildMockImp({ name: 'dev-a', id: 'imp-made' }),
-  );
+  const procedure = ctx.implementer.imps.create.handler((context) => {
+    context.context.auditDetail.imp = { name: 'dev-a', id: 'imp-made', project: null };
+
+    return buildMockOperation();
+  });
 
   await call(
     procedure,
@@ -356,9 +359,11 @@ test('it records a failed create in the project its input names', async () => {
 test('it records a successful create in the project its input names, with a generated name', async () => {
   const ctx = await setupTest();
 
-  const procedure = ctx.implementer.imps.create.handler(() =>
-    buildMockImp({ name: 'imp-abcd', id: 'imp-made', project: 'shop' }),
-  );
+  const procedure = ctx.implementer.imps.create.handler((context) => {
+    context.context.auditDetail.imp = { name: 'imp-abcd', id: 'imp-made', project: 'shop' };
+
+    return buildMockOperation();
+  });
 
   await call(
     procedure,

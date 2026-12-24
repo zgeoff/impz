@@ -1,6 +1,7 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { createImpClient } from '@impz/client';
 import { buildImagePaths, buildMockNewImage, createImage } from '@impz/daemon/test-utils';
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { claimFreePorts } from '@zgeoff/testing/process';
 import invariant from 'tiny-invariant';
 import { makeRacedCallFetch } from '../test-utils/make-raced-call-fetch';
@@ -57,8 +58,7 @@ test('it never removes or claims an imp of that name that the run did not make',
   await Bun.write(buildImagePaths(ctx.box.dataDir, image.digest).rootfs, 'rootfs');
 
   await createImage(ctx.box.db, image);
-
-  await ctx.box.client.imps.create({ name: 'bench-taken', image: 'base' });
+  await createReadyImp(ctx.box.client, { name: 'bench-taken', image: 'base' });
 
   const create = BENCH_SCENARIOS.find((scenario) => scenario.name === 'create');
 
@@ -93,7 +93,7 @@ test('it gives up the name of an imp it removed, so it never claims the imp anot
 
   await createImage(ctx.box.db, image);
 
-  const first = await ctx.box.client.imps.create({ name: 'bench-reused', image: 'base' });
+  const first = await createReadyImp(ctx.box.client, { name: 'bench-reused', image: 'base' });
 
   const create = BENCH_SCENARIOS.find((scenario) => scenario.name === 'create');
 
@@ -112,7 +112,7 @@ test('it gives up the name of an imp it removed, so it never claims the imp anot
 
   const ownedAfterRemoval = [...owned];
 
-  await ctx.box.client.imps.create({ name: 'bench-reused', image: 'base' });
+  await createReadyImp(ctx.box.client, { name: 'bench-reused', image: 'base' });
 
   await expect(step()).rejects.toMatchObject({ code: 'CONFLICT' });
 
@@ -129,14 +129,14 @@ test('it keeps and reports the imp that replaced its own under the name just bef
 
   await createImage(ctx.box.db, image);
 
-  const first = await ctx.box.client.imps.create({ name: 'bench-swapped', image: 'base' });
+  const first = await createReadyImp(ctx.box.client, { name: 'bench-swapped', image: 'base' });
 
   const replaced: string[] = [];
 
   const racedFetch = makeRacedCallFetch(ctx.box.sendRequest, '/rpc/imps/destroy', async () => {
     await ctx.box.client.imps.destroy({ name: 'bench-swapped' });
 
-    const second = await ctx.box.client.imps.create({ name: 'bench-swapped', image: 'base' });
+    const second = await createReadyImp(ctx.box.client, { name: 'bench-swapped', image: 'base' });
 
     replaced.push(second.id);
   });
@@ -214,8 +214,7 @@ test('it refuses to arrange a wake on an imp of that name that the run did not c
   await Bun.write(buildImagePaths(ctx.box.dataDir, image.digest).rootfs, 'rootfs');
 
   await createImage(ctx.box.db, image);
-
-  await ctx.box.client.imps.create({ name: 'bench-other', image: 'base' });
+  await createReadyImp(ctx.box.client, { name: 'bench-other', image: 'base' });
 
   const wake = BENCH_SCENARIOS.find((scenario) => scenario.name === 'wake');
 
@@ -251,10 +250,11 @@ test('it refuses to arrange a wake on an imp made under a name after the imp the
 
   await createImage(ctx.box.db, image);
 
-  const ours = await ctx.box.client.imps.create({ name: 'bench-swapped', image: 'base' });
+  const ours = await createReadyImp(ctx.box.client, { name: 'bench-swapped', image: 'base' });
 
   await ctx.box.client.imps.destroy({ name: 'bench-swapped' });
-  await ctx.box.client.imps.create({ name: 'bench-swapped', image: 'base' });
+
+  await createReadyImp(ctx.box.client, { name: 'bench-swapped', image: 'base' });
 
   const wake = BENCH_SCENARIOS.find((scenario) => scenario.name === 'wake');
 
@@ -298,7 +298,8 @@ test.each(['sleep', 'wake'])(
 
     const replace = async (): Promise<void> => {
       await ctx.box.client.imps.destroy({ name: 'bench-waited' });
-      await ctx.box.client.imps.create({ name: 'bench-waited', image: 'base' });
+
+      await createReadyImp(ctx.box.client, { name: 'bench-waited', image: 'base' });
     };
 
     const owned = new Map<string, string>();
@@ -368,7 +369,7 @@ test('it refuses to arrange a wake for an imp whose boot left it in error', asyn
 
   ctx.box.fake.queue('boot', 'fail');
 
-  await ctx.box.client.imps.create({ name: 'bench-broken', image: 'base' }).catch(() => null);
+  await createReadyImp(ctx.box.client, { name: 'bench-broken', image: 'base' }).catch(() => null);
 
   const broken = await ctx.box.client.imps.get({ name: 'bench-broken' });
 
@@ -396,8 +397,7 @@ test("it claims no name when its create never reaches impd, so another run's imp
   await Bun.write(buildImagePaths(ctx.box.dataDir, image.digest).rootfs, 'rootfs');
 
   await createImage(ctx.box.db, image);
-
-  await ctx.box.client.imps.create({ name: 'bench-theirs', image: 'base' });
+  await createReadyImp(ctx.box.client, { name: 'bench-theirs', image: 'base' });
 
   const create = BENCH_SCENARIOS.find((scenario) => scenario.name === 'create');
 
@@ -456,7 +456,7 @@ test("it boots a young-wake imp cold before each round's sleep, and its timed st
 
   await createImage(ctx.box.db, image);
 
-  const created = await ctx.box.client.imps.create({ name: 'bench-young', image: 'base' });
+  const created = await createReadyImp(ctx.box.client, { name: 'bench-young', image: 'base' });
 
   await ctx.box.client.imps.sleep({ name: 'bench-young', force: true });
 

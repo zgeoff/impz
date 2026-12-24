@@ -1,4 +1,5 @@
 import { expect, onTestFinished, test } from 'bun:test';
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { renderApp } from './render-app';
 import { startDashboardImpd } from './start-dashboard-impd';
 
@@ -41,7 +42,9 @@ test('it answers queries from the impd at the origin of the page', async () => {
   const ctx = await setupTest();
 
   await ctx.harness.createTestImage('base');
-  await ctx.harness.client.imps.create({ name: 'web' });
+
+  await createReadyImp(ctx.harness.client, { name: 'web' });
+
   await ctx.logIn();
 
   const rendered = renderApp();

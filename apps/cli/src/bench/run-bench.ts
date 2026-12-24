@@ -1,5 +1,5 @@
 import type { Imp, ImpEvent, ImpEventDetail } from '@impz/api';
-import { ORPCError, requireFeatures } from '@impz/client';
+import { ORPCError, OperationError, requireFeatures } from '@impz/client';
 import type { watchEvents } from '@impz/client';
 import { ignoreRejection } from '@zgeoff/std';
 import type { ImpClient } from '../config/create-imp-client';
@@ -251,7 +251,9 @@ async function runLevel(deps: BenchDeps, run: Readonly<LevelRun>): Promise<Bench
 }
 
 function toFailureCode(error: unknown): string {
-  return error instanceof ORPCError ? String(error.code) : 'ERROR';
+  return error instanceof ORPCError || error instanceof OperationError
+    ? String(error.code)
+    : 'ERROR';
 }
 
 interface DetailWait {

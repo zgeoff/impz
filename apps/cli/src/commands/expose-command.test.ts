@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { createStubCloudflareApi } from '@impz/daemon/test-utils';
 import { createMockCertificate } from '@impz/daemon/test-utils/network/create-mock-certificate';
 import { network } from '@impz/shared/test-utils/network';
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { waitFor } from '@zgeoff/testing';
 import { claimFreePorts } from '@zgeoff/testing/process';
@@ -78,7 +79,7 @@ async function setupTest() {
 test('it prints the URL, the auth and the credential of an exposed imp with --json', async () => {
   const ctx = await setupTest();
 
-  await ctx.harness.client.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.harness.client, { name: 'dev' });
 
   const exposed = await runCLIInProcess({
     args: ['expose', 'dev', '--auth', 'token', '--json'],
@@ -102,8 +103,7 @@ test('it prints the URL, the auth and the credential of an exposed imp with --js
 test('it publishes a DNS record that points an exposed imp at the public address', async () => {
   const ctx = await setupTest();
 
-  await ctx.harness.client.imps.create({ name: 'dev' });
-
+  await createReadyImp(ctx.harness.client, { name: 'dev' });
   await runCLIInProcess({ args: ['expose', 'dev', '--auth', 'token'], env: ctx.env });
 
   expect(
@@ -114,8 +114,7 @@ test('it publishes a DNS record that points an exposed imp at the public address
 test('it removes the DNS record of an imp that unexpose took off the internet', async () => {
   const ctx = await setupTest();
 
-  await ctx.harness.client.imps.create({ name: 'dev' });
-
+  await createReadyImp(ctx.harness.client, { name: 'dev' });
   await runCLIInProcess({ args: ['expose', 'dev', '--auth', 'token'], env: ctx.env });
 
   const published = ctx.readRecords().map((record) => record.name);
@@ -133,7 +132,8 @@ test('it removes the DNS record of an imp that unexpose took off the internet', 
 test('it refuses a request with no token for a public imp with 401, and leaves the imp asleep', async () => {
   const ctx = await setupTest();
 
-  await ctx.harness.client.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.harness.client, { name: 'dev' });
+
   await ctx.harness.client.imps.sleep({ name: 'dev' });
 
   await runCLIInProcess({ args: ['expose', 'dev', '--auth', 'token'], env: ctx.env });
@@ -149,7 +149,7 @@ test('it refuses a request with no token for a public imp with 401, and leaves t
 
 test('it wakes and serves a public imp for a request with its token', async () => {
   const ctx = await setupTest();
-  const dev = await ctx.harness.client.imps.create({ name: 'dev' });
+  const dev = await createReadyImp(ctx.harness.client, { name: 'dev' });
 
   network.use(
     http.get(`http://${dev.ip}:${String(dev.httpPort)}/`, () =>
@@ -182,8 +182,8 @@ test('it wakes and serves a public imp for a request with its token', async () =
 test('it answers 404 on the public listener for an imp that is not public, even with the token of one that is', async () => {
   const ctx = await setupTest();
 
-  await ctx.harness.client.imps.create({ name: 'dev' });
-  await ctx.harness.client.imps.create({ name: 'private' });
+  await createReadyImp(ctx.harness.client, { name: 'dev' });
+  await createReadyImp(ctx.harness.client, { name: 'private' });
 
   const exposed = await runCLIInProcess({
     args: ['expose', 'dev', '--auth', 'token', '--json'],
@@ -202,8 +202,7 @@ test('it answers 404 on the public listener for an imp that is not public, even 
 test('it shows an exposed imp as public (token) in impz ls', async () => {
   const ctx = await setupTest();
 
-  await ctx.harness.client.imps.create({ name: 'dev' });
-
+  await createReadyImp(ctx.harness.client, { name: 'dev' });
   await runCLIInProcess({ args: ['expose', 'dev', '--auth', 'token'], env: ctx.env });
 
   const listed = await runCLIInProcess({ args: ['ls'], env: ctx.env });
@@ -219,7 +218,7 @@ test('it shows an exposed imp as public (token) in impz ls', async () => {
 test('it answers 404 for the credential of an imp that unexpose took off the public listener', async () => {
   const ctx = await setupTest();
 
-  await ctx.harness.client.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.harness.client, { name: 'dev' });
 
   const exposed = await runCLIInProcess({
     args: ['expose', 'dev', '--auth', 'token', '--json'],

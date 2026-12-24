@@ -1,5 +1,6 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { readImpEnv } from '@impz/shared/test-utils/read-imp-env';
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import { waitFor } from '@zgeoff/testing';
@@ -42,7 +43,7 @@ async function setupTest(options: Pick<TestImpdOptions, 'frozenClockMs'> = {}) {
 
 test('it keeps the memory of a sleep as a sleep artifact of the imp, with its identity and no parent', async () => {
   const ctx = await setupTest();
-  const created = await ctx.client.imps.create({ name: 'dev' });
+  const created = await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.client.imps.sleep({ name: 'dev' });
 
@@ -83,7 +84,7 @@ test('it keeps the memory of a sleep as a sleep artifact of the imp, with its id
 
 test('it keeps the sessions impd saw last, as detached, when the agent does not answer at the sleep', async () => {
   const ctx = await setupTest({ frozenClockMs: 1_760_000_000_000 });
-  const created = await ctx.client.imps.create({ name: 'dev' });
+  const created = await createReadyImp(ctx.client, { name: 'dev' });
 
   const vsockPath = buildTestVmPaths(ctx.dataDir, created.id).vsockSocket;
 
@@ -126,7 +127,8 @@ test('it keeps the sessions impd saw last, as detached, when the agent does not 
 test('it takes a full snapshot for a cold boot and a diff of the woken memory for the next sleep', async () => {
   const ctx = await setupTest();
 
-  await ctx.client.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.client, { name: 'dev' });
+
   await ctx.client.imps.sleep({ name: 'dev' });
   await ctx.client.imps.wake({ name: 'dev' });
   await ctx.client.imps.sleep({ name: 'dev' });
@@ -136,7 +138,7 @@ test('it takes a full snapshot for a cold boot and a diff of the woken memory fo
 
 test('it keeps at most two sleep artifacts and no staging once ten sleeps and wakes have run and retention has run', async () => {
   const ctx = await setupTest();
-  const created = await ctx.client.imps.create({ name: 'dev' });
+  const created = await createReadyImp(ctx.client, { name: 'dev' });
 
   for (let cycle = 0; cycle < 10; cycle += 1) {
     await ctx.client.imps.sleep({ name: 'dev' });
@@ -166,7 +168,7 @@ test('it keeps at most two sleep artifacts and no staging once ten sleeps and wa
 
 test('it never wakes from memory that a guest resumed from, and retention removes it', async () => {
   const ctx = await setupTest();
-  const created = await ctx.client.imps.create({ name: 'dev' });
+  const created = await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.client.imps.sleep({ name: 'dev' });
 

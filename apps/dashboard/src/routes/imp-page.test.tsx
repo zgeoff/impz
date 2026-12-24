@@ -1,6 +1,7 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { buildImpPaths, buildTestVmPaths, startStubServiceAgent } from '@impz/daemon/test-utils';
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { waitFor } from '@zgeoff/testing';
@@ -39,7 +40,7 @@ test('it shows the RAM and disk use of the imp', async () => {
 
   await harness.createTestImage('base');
 
-  const web = await harness.client.imps.create({ name: 'web', diskMib: 32_768 });
+  const web = await createReadyImp(harness.client, { name: 'web', diskMib: 32_768 });
 
   await harness.tickers.fire('disk-usage');
   await dashboardImpd.logIn();
@@ -57,7 +58,7 @@ test('it lists the checkpoints of the imp', async () => {
 
   await ctx.harness.createTestImage('base');
 
-  const web = await ctx.client.imps.create({ name: 'web' });
+  const web = await createReadyImp(ctx.client, { name: 'web' });
 
   await ctx.client.checkpoints.create({ name: 'web', label: 'before-upgrade' });
   await ctx.logIn();
@@ -76,7 +77,7 @@ test('it takes a checkpoint with a label', async () => {
 
   await ctx.harness.createTestImage('base');
 
-  const web = await ctx.client.imps.create({ name: 'web' });
+  const web = await createReadyImp(ctx.client, { name: 'web' });
 
   await ctx.logIn();
 
@@ -100,7 +101,7 @@ test('it restores the named checkpoint after a confirm', async () => {
 
   await ctx.harness.createTestImage('base');
 
-  const web = await ctx.client.imps.create({ name: 'web' });
+  const web = await createReadyImp(ctx.client, { name: 'web' });
 
   const disk = buildImpPaths(ctx.harness.dataDir, web.id).disk;
 
@@ -134,7 +135,7 @@ test('it opens the new imp after a fork from a checkpoint', async () => {
 
   await ctx.harness.createTestImage('base');
 
-  const web = await ctx.client.imps.create({ name: 'web' });
+  const web = await createReadyImp(ctx.client, { name: 'web' });
 
   const disk = buildImpPaths(ctx.harness.dataDir, web.id).disk;
 
@@ -181,7 +182,7 @@ test('it goes back to the list without asking for the imp it destroyed', async (
 
   await ctx.harness.createTestImage('base');
 
-  const web = await ctx.client.imps.create({ name: 'web' });
+  const web = await createReadyImp(ctx.client, { name: 'web' });
 
   await ctx.logIn();
 
@@ -221,7 +222,7 @@ test('it shows the network use and awake time of the running imp', async () => {
 
   await harness.createTestImage('base');
 
-  const web = await harness.client.imps.create({ name: 'web' });
+  const web = await createReadyImp(harness.client, { name: 'web' });
 
   counters.rxBytes = 2048;
   counters.txBytes = 512;
@@ -246,7 +247,7 @@ test('it sets a CPU limit on the running imp and keeps its weight', async () => 
 
   await ctx.harness.createTestImage('base');
 
-  const web = await ctx.client.imps.create({ name: 'web', cpuWeight: 200 });
+  const web = await createReadyImp(ctx.client, { name: 'web', cpuWeight: 200 });
 
   await ctx.logIn();
 
@@ -269,7 +270,7 @@ test('it names an imp in a project as project/name and lists its labels', async 
 
   await ctx.harness.createTestImage('base');
 
-  const shop = await ctx.client.imps.create({
+  const shop = await createReadyImp(ctx.client, {
     name: 'pr-142',
     project: 'shop',
     labels: { tier: 'web', env: 'dev' },
@@ -291,8 +292,8 @@ test('it sets the CPU limit of the imp in the project, not the imp that shares i
 
   await ctx.harness.createTestImage('base');
 
-  const plain = await ctx.client.imps.create({ name: 'pr-142' });
-  const shop = await ctx.client.imps.create({ name: 'pr-142', project: 'shop' });
+  const plain = await createReadyImp(ctx.client, { name: 'pr-142' });
+  const shop = await createReadyImp(ctx.client, { name: 'pr-142', project: 'shop' });
 
   await ctx.logIn();
 
@@ -318,9 +319,10 @@ test('it forks the imp in the project, not the imp that shares its name', async 
   const ctx = await setupTest();
 
   await ctx.harness.createTestImage('base');
-  await ctx.client.imps.create({ name: 'pr-142' });
 
-  const shop = await ctx.client.imps.create({ name: 'pr-142', project: 'shop' });
+  await createReadyImp(ctx.client, { name: 'pr-142' });
+
+  const shop = await createReadyImp(ctx.client, { name: 'pr-142', project: 'shop' });
 
   await ctx.client.checkpoints.create({ name: shop.id, label: 'start' });
   await ctx.logIn();
@@ -345,7 +347,7 @@ test('it links the URL of each service that has a port', async () => {
 
   ctx.harness.fake.agent.version = '0.10.0';
 
-  const web = await ctx.client.imps.create({ name: 'web' });
+  const web = await createReadyImp(ctx.client, { name: 'web' });
 
   await startStubServiceAgent(buildTestVmPaths(ctx.harness.dataDir, web.id).vsockSocket, {
     knowsServices: true,

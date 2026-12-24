@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { openToolExec } from '@impz/client';
 import { createLocalExtractor, listLocalEntries, writeLocalEntries } from '@impz/local-tar';
 import { TEST_TOKEN, startTestImpd } from '@impz/testing';
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { openBunWebSocket } from '../exec/open-bun-web-socket';
 import { makeStubTarTool } from './make-stub-tar-tool';
 
@@ -24,7 +25,8 @@ async function setupTest() {
   onTestFinished(() => impd.stop());
 
   await impd.seedImage('ubuntu');
-  await impd.client.imps.create({ name: 'box', image: 'ubuntu' });
+
+  await createReadyImp(impd.client, { name: 'box', image: 'ubuntu' });
 
   return { root, local, url: impd.url };
 }

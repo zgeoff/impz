@@ -3,6 +3,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createStreamRunner, runCommand } from '@impz/process-bun';
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import invariant from 'tiny-invariant';
 import { listCheckpoints } from '../../../platform/db/checkpoint-record';
@@ -266,7 +267,7 @@ test.skipIf(readZfsTestPool() === null)(
       buildMockNewImage({ name: 'ubuntu', digest: 'sha256:ubuntu', sizeBytes: 6 }),
     );
 
-    await ctx.sourceApp.client.imps.create({ name: 'first', image: 'ubuntu' });
+    await createReadyImp(ctx.sourceApp.client, { name: 'first', image: 'ubuntu' });
 
     const created = await ctx.source.imps.createImp({
       name: 'dev',

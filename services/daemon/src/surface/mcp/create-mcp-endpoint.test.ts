@@ -2,6 +2,7 @@ import { expect, onTestFinished, spyOn, test } from 'bun:test';
 import { createImpClient } from '@impz/client';
 import { readMcpAnswer } from '@impz/mcp/test-utils/read-mcp-answer';
 import { readImpEnv } from '@impz/shared/test-utils/read-imp-env';
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { TEST_TOKEN } from '@impz/testing/test-token';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
@@ -171,7 +172,7 @@ test('it runs a command in an imp its token may touch', async () => {
 
   const guest = buildStubExecGuest();
 
-  await ctx.client.imps.create({ name: 'agent-a' });
+  await createReadyImp(ctx.client, { name: 'agent-a' });
 
   const record = await readImpByName(ctx.db, 'agent-a');
 
@@ -345,6 +346,7 @@ test('it lists only the read tools to a read token', async () => {
         { name: 'imp_list' },
         { name: 'imp_inspect' },
         { name: 'imp_list_images' },
+        { name: 'operation_wait' },
         { name: 'imp_list_checkpoints' },
       ],
     },
@@ -355,7 +357,8 @@ test('it lists the imps to a read token', async () => {
   const ctx = await setupTest({ tailscale: buildStubTailscale() });
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'box' });
+
+  await createReadyImp(ctx.client, { name: 'box' });
 
   const made = await ctx.client.tokens.create({ name: 'reader', scope: 'read' });
 
@@ -417,7 +420,7 @@ test.each([
 
   const guest = buildStubExecGuest();
 
-  await ctx.client.imps.create({ name: 'box' });
+  await createReadyImp(ctx.client, { name: 'box' });
 
   const record = await readImpByName(ctx.db, 'box');
 
@@ -490,7 +493,9 @@ test('it refuses a fork to a token that may grant secrets', async () => {
   const ctx = await setupTest({ tailscale: buildStubTailscale() });
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'agent-a' });
+
+  await createReadyImp(ctx.client, { name: 'agent-a' });
+
   await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'sk-synthetic-126' });
 
   const made = await ctx.client.tokens.create({
@@ -667,7 +672,7 @@ test('it ends the streamed call and running command of a token that is removed',
 
   const guest = buildStubExecGuest();
 
-  await ctx.client.imps.create({ name: 'box' });
+  await createReadyImp(ctx.client, { name: 'box' });
 
   const record = await readImpByName(ctx.db, 'box');
 
@@ -835,8 +840,9 @@ test('it serves a tailnet identity the wake proxy hands over the imps its rule a
   });
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'dev-a' });
-  await ctx.client.imps.create({ name: 'prod' });
+
+  await createReadyImp(ctx.client, { name: 'dev-a' });
+  await createReadyImp(ctx.client, { name: 'prod' });
 
   const opened = await fetch(`${ctx.url}/mcp`, {
     method: 'POST',
@@ -924,7 +930,8 @@ test('it answers a tool call through the wake proxy’s API route', async () => 
   const ctx = await setupTest({ tailscale: buildStubTailscale() });
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'box' });
+
+  await createReadyImp(ctx.client, { name: 'box' });
 
   const proxy = startWakeProxy({
     config: {
@@ -1008,7 +1015,7 @@ test('it answers a long JSON tool call through the wake proxy', async () => {
     done.resolve();
   });
 
-  await ctx.client.imps.create({ name: 'box' });
+  await createReadyImp(ctx.client, { name: 'box' });
 
   const record = await readImpByName(ctx.db, 'box');
 
@@ -1103,7 +1110,7 @@ test('it lifts the server’s idle timeout from a call through the wake proxy be
     done.resolve();
   });
 
-  await ctx.client.imps.create({ name: 'box' });
+  await createReadyImp(ctx.client, { name: 'box' });
 
   const record = await readImpByName(ctx.db, 'box');
 

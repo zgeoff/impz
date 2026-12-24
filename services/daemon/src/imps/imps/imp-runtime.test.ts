@@ -14,6 +14,7 @@ import {
   encodeJsonFrame,
   encodeMessageFrame,
 } from '@impz/agent-protocol';
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import { startStubAgent } from '@impz/testing/stand-in/vm/start-stub-agent';
@@ -2141,7 +2142,8 @@ test('#readAgent refuses a caller whose credential is gone, as a follow does on 
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'dev' });
+
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   const caller = buildMockPrincipal({ credentialId: 'gone', revokedBy: ['gone'] });
   const reading = ctx.impd.imps.readAgent({ kind: 'name', name: 'dev', caller });

@@ -31,7 +31,7 @@ Save this as `imp.test.ts` and run it with `bun test imp.test.ts`.
 
 ```ts
 import { expect, onTestFinished, test } from 'bun:test';
-import { startTestImpd } from '@impz/testing';
+import { createReadyImp, startTestImpd } from '@impz/testing';
 
 test('it creates an imp from a test image', async () => {
   const impd = await startTestImpd();
@@ -39,7 +39,7 @@ test('it creates an imp from a test image', async () => {
   onTestFinished(impd.stop);
 
   await impd.seedImage('alpine');
-  await impd.client.imps.create({ name: 'worker', image: 'alpine' });
+  await createReadyImp(impd.client, { name: 'worker', image: 'alpine' });
 
   const imp = await impd.client.imps.get({ name: 'worker' });
 

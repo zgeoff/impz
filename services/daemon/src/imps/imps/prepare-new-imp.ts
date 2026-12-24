@@ -1,0 +1,148 @@
+import type { EgressPolicy, ImpAttributes, ImpKind, PrincipalId } from '@impz/api';
+import { requireGuestArch } from '../../platform/arch/require-guest-arch';
+import type { ImageRecord } from '../../platform/db/create-image';
+import type { AbsentImage } from '../../platform/db/image-record';
+import type { ImpRecord } from '../../platform/db/list-imps';
+import type { ImpQueries } from '../../platform/db/open-database';
+import type { ServicePorts } from '../../platform/db/service-ports-schema';
+import type { LiveCredential } from '../../platform/db/types';
+import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
+import type { Principal } from '../../platform/principal/types';
+import { resolveMaxMemoryMib } from '../../vm/runtime';
+import { createImpRecord } from './create-imp-record';
+import type { ImpContext } from './imp-context';
+import type { LockedImp } from './imp-lock';
+import { requireFreeName } from './require-free-name';
+import { requireProjectImpName } from './require-project-imp-name';
+import { resolveDiskBytes } from './resolve-disk-bytes';
+
+export interface CreateImpInput {
+  readonly name?: string | undefined;
+
+  // an absent image only with `prepareDisk`, which brings the whole disk
+  readonly image: ImageRecord | AbsentImage;
+  readonly vcpus?: number | undefined;
+  readonly memoryMib?: number | undefined;
+
+  readonly maxMemoryMib?: number | undefined;
+  readonly httpPort?: number | undefined;
+  readonly policy?: EgressPolicy | undefined;
+  readonly cpuLimit?: number | null | undefined;
+  readonly cpuWeight?: number | undefined;
+
+  readonly networkIds?: readonly string[] | undefined;
+
+  readonly diskMib?: number | undefined;
+
+  readonly prepareDisk?: (impId: string) => Promise<void>;
+  readonly isRoomHeld?: boolean;
+
+  // Makes the imp from a running imp's memory and disk instead of a disk copy and a boot, under the
+  // new imp's lock. The imp ends asleep, or the call removes it again.
+  readonly memoryFork?: (imp: LockedImp) => Promise<void>;
+
+  readonly imageDigest?: string;
+
+  // the artifact whose files the imp's disk is cloned from, when it is not the image's own
+  readonly imageArtifactId?: string | null;
+
+  // more artifacts the imp holds from its first moment, such as the checkpoint a fork reads
+  readonly holdArtifactIds?: readonly string[];
+
+  readonly start?: boolean;
+
+  readonly isIdentityResetPending?: boolean;
+
+  readonly isBackedUp?: boolean | undefined;
+
+  readonly id?: string;
+  readonly moveTicketId?: string;
+  readonly slot?: number;
+  readonly isDiskGrowPending?: boolean;
+
+  readonly kind?: ImpKind;
+  readonly priorityName?: string;
+
+  readonly owner?: PrincipalId | null;
+
+  // the principal behind a call that makes the imp; the transaction that writes the imp's row
+  // checks its credential first
+  readonly caller?: Readonly<Principal>;
+
+  // the imp a fork copies; that transaction also checks that the caller may still fork it
+  readonly forkedFrom?: Readonly<ImpAttributes>;
+  readonly project?: string | null | undefined;
+  readonly labels?: Readonly<Record<string, string>> | undefined;
+
+  // the ports of the services that a copied disk brings, each with an address of its own
+  readonly servicePorts?: ServicePorts | undefined;
+
+  // decides again, in that transaction, whether the caller may use what the imp is made from
+  readonly checkSources?: (queries: ImpQueries, live: LiveCredential) => Promise<void>;
+
+  // runs last in the transaction that writes the imp's row, so what it writes commits with the row
+  readonly onInserted?: (trx: ImpTransaction, imp: ImpRecord) => Promise<void>;
+}
+
+interface PreparedImp {
+  readonly id: string;
+
+  // the image that the disk is cloned from, null for an imp that brings its own disk
+  readonly image: ImageRecord | null;
+  readonly diskBytes: number | undefined;
+  readonly writeRecord: () => Promise<ImpRecord>;
+}
+
+// Refuses a create that can't work, before anything of the imp exists
+export async function prepareNewImp(
+  context: ImpContext,
+  input: CreateImpInput,
+): Promise<PreparedImp> {
+  const image = input.image;
+  const held = 'kind' in image ? null : image;
+
+  if (input.name !== undefined) {
+    requireProjectImpName(input.name, input.project ?? null);
+  }
+
+  requireFreeName(context.config.https, input.name, input.project ?? null, input.servicePorts);
+  requireGuestArch(`image ${image.name}`, image.arch, context.config.guestArch);
+
+  if (input.policy !== undefined) {
+    context.egress.requirePolicy(input.policy);
+  }
+
+  const diskBytes = await resolveDiskBytes(context, input, held);
+
+  const memoryMib = input.memoryMib ?? context.config.defaultMemoryMib;
+  const maxMemoryMib = resolveMaxMemoryMib(memoryMib, input.maxMemoryMib);
+  const id = input.id ?? Bun.randomUUIDv7();
+
+  // A template's disk holds its source's machine-id and SSH host keys.
+  const isIdentityResetPending =
+    input.isIdentityResetPending ?? (held?.source === 'imp' && input.prepareDisk === undefined);
+
+  const writeRecord = () =>
+    createImpRecord(
+      context,
+      id,
+      { ...input, memoryMib, maxMemoryMib, diskBytes, isIdentityResetPending },
+      image,
+    );
+
+  // A release that a failed drain left unfinished holds the slot. Finish it through the
+  // release path, so the drains run before the slot is reused; a failure refuses the create.
+  if (input.slot !== undefined) {
+    const retiring = await context.guestNetwork.listRetiringLeases();
+
+    const unfinished = retiring.find((lease) => lease.slot === input.slot);
+
+    if (unfinished !== undefined) {
+      await context.guestNetwork.releaseSlot(unfinished);
+    }
+  }
+
+  await (input.isRoomHeld === true ? undefined : context.diskBudget.requireRoom(0));
+
+  return { id, image: held, diskBytes, writeRecord };
+}

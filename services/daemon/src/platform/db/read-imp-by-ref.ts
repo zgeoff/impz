@@ -1,13 +1,13 @@
 import type { ImpRef } from '@impz/api';
 import { readImpById, readImpByName } from './list-imps';
 import type { ImpRecord } from './list-imps';
-import type { ImpDatabase } from './open-database';
+import type { ImpQueries } from './open-database';
 import { toImpRecord } from './to-imp-record';
 
 // An ID reads by ID. A plain name reads the imp with no project, and never an imp of that name in a
 // project. A project and a name read that pair.
 export async function readImpByRef(
-  db: ImpDatabase,
+  db: ImpQueries,
   ref: Readonly<ImpRef>,
 ): Promise<ImpRecord | undefined> {
   if (ref.kind === 'id') {

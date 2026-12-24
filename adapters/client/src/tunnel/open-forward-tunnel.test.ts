@@ -9,6 +9,7 @@ import {
 import { TUNNEL_MAX_FRAME_BYTES, TUNNEL_WINDOW_BYTES } from '@impz/api';
 import { readVmIdentity, startStubDialAgent, writeVmIdentity } from '@impz/daemon/test-utils';
 import { buildTestVmPaths } from '@impz/daemon/test-utils/vm/build-test-vm-paths';
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { startStubAgent } from '@impz/testing/stand-in/vm/start-stub-agent';
 import { waitFor } from '@zgeoff/testing';
@@ -43,7 +44,7 @@ test('it relays bytes and the eof both ways to the port in the imp', async () =>
 
   await ctx.createTestImage('ubuntu');
 
-  const imp = await ctx.client.imps.create({ name: 'box', image: 'ubuntu' });
+  const imp = await createReadyImp(ctx.client, { name: 'box', image: 'ubuntu' });
 
   const paths = buildTestVmPaths(ctx.dataDir, imp.id);
   const identity = readVmIdentity(paths);
@@ -94,7 +95,7 @@ test('it holds bytes past the window until impd acks them', async () => {
 
   await ctx.createTestImage('ubuntu');
 
-  const imp = await ctx.client.imps.create({ name: 'box', image: 'ubuntu' });
+  const imp = await createReadyImp(ctx.client, { name: 'box', image: 'ubuntu' });
 
   const paths = buildTestVmPaths(ctx.dataDir, imp.id);
   const identity = readVmIdentity(paths);
@@ -149,7 +150,7 @@ test('it ends as failed with impd’s code when the dial in the imp fails', asyn
 
   await ctx.createTestImage('ubuntu');
 
-  const imp = await ctx.client.imps.create({ name: 'box', image: 'ubuntu' });
+  const imp = await createReadyImp(ctx.client, { name: 'box', image: 'ubuntu' });
 
   const paths = buildTestVmPaths(ctx.dataDir, imp.id);
   const identity = readVmIdentity(paths);
@@ -261,7 +262,7 @@ test('it ends as failed when the caller fails to take the data', async () => {
 
   await ctx.createTestImage('ubuntu');
 
-  const imp = await ctx.client.imps.create({ name: 'box', image: 'ubuntu' });
+  const imp = await createReadyImp(ctx.client, { name: 'box', image: 'ubuntu' });
 
   const paths = buildTestVmPaths(ctx.dataDir, imp.id);
   const identity = readVmIdentity(paths);

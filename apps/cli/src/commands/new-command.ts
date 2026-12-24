@@ -17,6 +17,7 @@ import { buildRanking, createPlaced, readHostProbe } from '../hosts/create-place
 import type { PlaceRequest } from '../hosts/create-placed';
 import { listSavedTargets, runOnHosts } from '../hosts/run-on-hosts';
 import type { SavedTarget } from '../hosts/run-on-hosts';
+import { createImp } from '../operations/create-imp';
 import { formatExposeResult } from '../output/format-expose-result';
 import { formatImp } from '../output/format-imp';
 import { formatJson } from '../output/format-output';
@@ -73,7 +74,7 @@ export const newCommand = defineCommand({
   },
   run: async (ctx) => {
     const io = ctx.extensions.impz.io;
-    const request = readNewRequest(ctx.values);
+    const request = readNewRequest(ctx.values, ctx.extensions.impz.host);
 
     if (ctx.values.place !== true) {
       await runAction(ctx.extensions.impz, (client) => runNew(client, io, request, null));
@@ -101,6 +102,9 @@ type ExposeAuth = ReturnType<typeof parsePublicAuth>;
 
 interface NewRequest {
   readonly input: CreateInput;
+
+  // the saved host that --host names
+  readonly host: string | null;
   readonly auth: ExposeAuth | null;
   readonly json: boolean;
 }
@@ -127,7 +131,7 @@ interface NewArgs extends Readonly<Record<string, unknown>> {
   readonly json?: boolean | undefined;
 }
 
-function readNewRequest(args: NewArgs): NewRequest {
+function readNewRequest(args: NewArgs, host: string | null): NewRequest {
   const policy = parsePolicy(args.policy, args.allow);
   const networks = args.net?.split(',').map((network) => network.trim());
   const isPublic = args.public === true;
@@ -155,6 +159,7 @@ function readNewRequest(args: NewArgs): NewRequest {
 
   return {
     input,
+    host,
     auth: isPublic ? parsePublicAuth(args.auth, args.user) : null,
     json: args.json === true,
   };
@@ -193,9 +198,9 @@ async function runNew(
 
   const { networks, ...fields } = input;
 
-  const imp = await client.imps.create({
-    ...fields,
-    ...(networks !== undefined && { networks: [...networks] }),
+  const imp = await createImp(client, io, {
+    input: { ...fields, ...(networks !== undefined && { networks: [...networks] }) },
+    host: placed?.host ?? request.host,
   });
 
   let exposed: ExposeResult | null = null;

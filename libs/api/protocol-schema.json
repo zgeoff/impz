@@ -98,6 +98,11 @@
           },
           "backup": {
             "type": "boolean"
+          },
+          "retryKey": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
           }
         },
         "additionalProperties": false
@@ -108,556 +113,239 @@
           "id": {
             "type": "string"
           },
-          "name": {
-            "type": "string",
-            "pattern": "^[a-z][a-z0-9-]{0,30}$"
+          "kind": {
+            "type": "string"
           },
-          "project": {
-            "type": "string",
-            "pattern": "^(?!-)(?!.*--)(?!.*-$)[a-z0-9-]{3,30}$"
+          "impId": {
+            "type": [
+              "string",
+              "null"
+            ]
           },
-          "labels": {
-            "readOnly": true,
-            "type": "object",
-            "propertyNames": {
-              "type": "string",
-              "pattern": "^[a-z0-9._-]{1,63}$"
-            },
-            "additionalProperties": {
-              "type": "string",
-              "pattern": "^[a-z0-9._-]{1,63}$"
-            }
+          "parentId": {
+            "type": [
+              "string",
+              "null"
+            ]
           },
-          "owner": {
-            "type": "object",
-            "properties": {
-              "iss": {
-                "type": "string",
-                "minLength": 1
+          "principal": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "iss": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "sub": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "iss",
+                  "sub"
+                ],
+                "additionalProperties": false
               },
-              "sub": {
-                "type": "string",
-                "minLength": 1
+              {
+                "type": "null"
               }
-            },
-            "required": [
-              "iss",
-              "sub"
-            ],
-            "additionalProperties": false
+            ]
           },
-          "image": {
-            "type": "string",
-            "pattern": "^[a-z][a-z0-9-]{0,30}$"
+          "retryKey": {
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "state": {
             "type": "string",
             "enum": [
-              "creating",
+              "queued",
               "running",
-              "sleeping",
-              "stopped",
-              "error"
+              "succeeded",
+              "failed",
+              "cancelled",
+              "unknown"
             ]
           },
-          "kind": {
-            "type": "string",
-            "enum": [
-              "user",
-              "builder"
+          "currentStep": {
+            "type": [
+              "string",
+              "null"
             ]
           },
-          "vcpus": {
-            "type": "integer",
-            "exclusiveMinimum": 0,
-            "maximum": 9007199254740991
+          "steps": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "state": {
+                  "type": "string",
+                  "enum": [
+                    "queued",
+                    "running",
+                    "succeeded",
+                    "failed",
+                    "unknown"
+                  ]
+                },
+                "startedAt": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "endedAt": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "error": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "name",
+                "state"
+              ],
+              "additionalProperties": false
+            }
           },
-          "memoryMib": {
-            "type": "integer",
-            "exclusiveMinimum": 0,
-            "maximum": 9007199254740991
+          "result": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/__schema0"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
-          "maxMemoryMib": {
-            "type": "integer",
-            "exclusiveMinimum": 0,
-            "maximum": 9007199254740991
+          "error": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "code": {
+                    "type": "string"
+                  },
+                  "message": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "code",
+                  "message"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
-          "pluggedMib": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 9007199254740991
-          },
-          "backup": {
+          "cancelRequested": {
             "type": "boolean"
           },
-          "diskMib": {
-            "type": "integer",
-            "exclusiveMinimum": 0,
-            "maximum": 9007199254740991
-          },
-          "diskUsage": {
-            "type": "object",
-            "properties": {
-              "exclusiveBytes": {
-                "type": "integer",
-                "minimum": 0,
-                "maximum": 9007199254740991
-              },
-              "sharedBytes": {
-                "type": "integer",
-                "minimum": 0,
-                "maximum": 9007199254740991
-              },
-              "measuredAt": {
-                "type": "string",
-                "format": "date-time"
-              },
-              "isPartial": {
-                "type": "boolean"
-              },
-              "isUpperBound": {
-                "type": "boolean"
-              }
-            },
-            "required": [
-              "exclusiveBytes",
-              "sharedBytes",
-              "measuredAt",
-              "isPartial",
-              "isUpperBound"
-            ],
-            "additionalProperties": false
-          },
-          "ip": {
-            "type": "string",
-            "format": "ipv4",
-            "pattern": "^(?:(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9][0-9]|[0-9])\\.){3}(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9][0-9]|[0-9])$"
-          },
-          "slot": {
+          "revision": {
             "type": "integer",
             "minimum": 0,
             "maximum": 9007199254740991
-          },
-          "port": {
-            "type": "integer",
-            "exclusiveMinimum": 0,
-            "maximum": 9007199254740991
-          },
-          "httpPort": {
-            "type": "integer",
-            "exclusiveMinimum": 0,
-            "maximum": 9007199254740991
-          },
-          "url": {
-            "type": "string",
-            "format": "uri"
-          },
-          "public": {
-            "type": "object",
-            "properties": {
-              "auth": {
-                "type": "string",
-                "enum": [
-                  "none",
-                  "token",
-                  "basic"
-                ]
-              }
-            },
-            "required": [
-              "auth"
-            ],
-            "additionalProperties": false
           },
           "createdAt": {
             "type": "string",
             "format": "date-time"
           },
-          "lastActiveAt": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "lastRequestAt": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "ramMib": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 9007199254740991
-          },
-          "rssMib": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 9007199254740991
-          },
-          "sleptAt": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "holdUntil": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "leases": {
-            "type": "object",
-            "properties": {
-              "leases": {
-                "readOnly": true,
-                "type": "array",
-                "items": {
-                  "type": "object",
-                  "properties": {
-                    "name": {
-                      "type": "string",
-                      "pattern": "^[a-z][a-z0-9-]{0,30}$"
-                    },
-                    "owner": {
-                      "type": "object",
-                      "properties": {
-                        "principal": {
-                          "type": "string"
-                        },
-                        "display": {
-                          "type": "string"
-                        },
-                        "label": {
-                          "type": "string"
-                        }
-                      },
-                      "required": [
-                        "principal",
-                        "display",
-                        "label"
-                      ],
-                      "additionalProperties": false
-                    },
-                    "until": {
-                      "anyOf": [
-                        {
-                          "type": "string",
-                          "format": "date-time"
-                        },
-                        {
-                          "type": "null"
-                        }
-                      ]
-                    }
-                  },
-                  "required": [
-                    "name",
-                    "owner",
-                    "until"
-                  ],
-                  "additionalProperties": false
-                }
+          "startedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
               },
-              "otherCount": {
-                "type": "integer",
-                "minimum": 0,
-                "maximum": 9007199254740991
+              {
+                "type": "null"
               }
-            },
-            "required": [
-              "leases",
-              "otherCount"
-            ],
-            "additionalProperties": false
+            ]
           },
-          "error": {
-            "type": "string"
-          },
-          "sessions": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 9007199254740991
-          },
-          "coldBootReason": {
-            "type": "string"
-          },
-          "fallback": {
-            "type": "object",
-            "properties": {
-              "reason": {
-                "oneOf": [
-                  {
-                    "type": "object",
-                    "properties": {
-                      "code": {
-                        "type": "string",
-                        "const": "none"
-                      }
-                    },
-                    "required": [
-                      "code"
-                    ],
-                    "additionalProperties": false
-                  },
-                  {
-                    "type": "object",
-                    "properties": {
-                      "code": {
-                        "type": "string",
-                        "const": "incompatible"
-                      },
-                      "part": {
-                        "type": "string",
-                        "enum": [
-                          "vmm",
-                          "arch",
-                          "vmmVersion",
-                          "formatVersion",
-                          "hostBuild",
-                          "cpuTemplate",
-                          "cpu",
-                          "guestKernel",
-                          "systemDrive",
-                          "systemDrivePath",
-                          "agentVersion",
-                          "ipv6Prefix",
-                          "subnet",
-                          "pages"
-                        ]
-                      },
-                      "was": {
-                        "type": "string"
-                      },
-                      "now": {
-                        "type": "string"
-                      }
-                    },
-                    "required": [
-                      "code",
-                      "part",
-                      "was",
-                      "now"
-                    ],
-                    "additionalProperties": false
-                  },
-                  {
-                    "type": "object",
-                    "properties": {
-                      "code": {
-                        "type": "string",
-                        "const": "no-room"
-                      },
-                      "detail": {
-                        "type": "string"
-                      }
-                    },
-                    "required": [
-                      "code",
-                      "detail"
-                    ],
-                    "additionalProperties": false
-                  },
-                  {
-                    "type": "object",
-                    "properties": {
-                      "code": {
-                        "type": "string",
-                        "const": "load-failed"
-                      },
-                      "detail": {
-                        "type": "string"
-                      },
-                      "isOomKill": {
-                        "type": "boolean"
-                      }
-                    },
-                    "required": [
-                      "code",
-                      "detail",
-                      "isOomKill"
-                    ],
-                    "additionalProperties": false
-                  },
-                  {
-                    "type": "object",
-                    "properties": {
-                      "code": {
-                        "type": "string",
-                        "const": "wrong-guest"
-                      },
-                      "detail": {
-                        "type": "string"
-                      }
-                    },
-                    "required": [
-                      "code",
-                      "detail"
-                    ],
-                    "additionalProperties": false
-                  }
-                ]
+          "endedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
               },
-              "atMs": {
-                "type": "integer",
-                "minimum": 0,
-                "maximum": 9007199254740991
-              },
-              "isMemoryKept": {
-                "type": "boolean"
+              {
+                "type": "null"
               }
-            },
-            "required": [
-              "reason",
-              "atMs",
-              "isMemoryKept"
-            ],
-            "additionalProperties": false
-          },
-          "agentSilentSince": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "inner": {
-            "type": "object",
-            "properties": {
-              "up": {
-                "type": "boolean"
-              },
-              "restarts": {
-                "type": "integer",
-                "minimum": 0,
-                "maximum": 9007199254740991
-              },
-              "lastError": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "up",
-              "restarts"
-            ],
-            "additionalProperties": false
-          },
-          "outdated": {
-            "readOnly": true,
-            "type": "array",
-            "items": {
-              "type": "string",
-              "enum": [
-                "firecracker",
-                "kernel",
-                "agent",
-                "impd",
-                "ipv6"
-              ]
-            }
-          },
-          "cpu": {
-            "type": "object",
-            "properties": {
-              "limit": {
-                "anyOf": [
-                  {
-                    "type": "number",
-                    "exclusiveMinimum": 0
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "weight": {
-                "type": "integer",
-                "minimum": -9007199254740991,
-                "maximum": 9007199254740991
-              }
-            },
-            "required": [
-              "limit",
-              "weight"
-            ],
-            "additionalProperties": false
-          },
-          "resources": {
-            "type": "object",
-            "properties": {
-              "wakeCount": {
-                "type": "integer",
-                "minimum": 0,
-                "maximum": 9007199254740991
-              },
-              "awakeMs": {
-                "type": "integer",
-                "minimum": 0,
-                "maximum": 9007199254740991
-              },
-              "sample": {
-                "type": "object",
-                "properties": {
-                  "measuredAt": {
-                    "type": "string",
-                    "format": "date-time"
-                  },
-                  "since": {
-                    "type": "string",
-                    "format": "date-time"
-                  },
-                  "cpuPercent": {
-                    "type": "number",
-                    "minimum": 0
-                  },
-                  "cpuThrottledMs": {
-                    "type": "integer",
-                    "minimum": 0,
-                    "maximum": 9007199254740991
-                  },
-                  "netRxBytes": {
-                    "type": "integer",
-                    "minimum": 0,
-                    "maximum": 9007199254740991
-                  },
-                  "netTxBytes": {
-                    "type": "integer",
-                    "minimum": 0,
-                    "maximum": 9007199254740991
-                  }
-                },
-                "required": [
-                  "measuredAt",
-                  "since",
-                  "cpuThrottledMs",
-                  "netRxBytes",
-                  "netTxBytes"
-                ],
-                "additionalProperties": false
-              }
-            },
-            "required": [
-              "wakeCount",
-              "awakeMs"
-            ],
-            "additionalProperties": false
-          },
-          "move": {
-            "type": "string",
-            "enum": [
-              "sending",
-              "moved",
-              "receiving"
             ]
           }
         },
         "required": [
           "id",
-          "name",
-          "image",
+          "kind",
+          "impId",
+          "parentId",
+          "principal",
+          "retryKey",
           "state",
-          "vcpus",
-          "memoryMib",
-          "diskMib",
-          "ip",
-          "slot",
-          "port",
-          "httpPort",
-          "url",
+          "currentStep",
+          "steps",
+          "result",
+          "error",
+          "cancelRequested",
+          "revision",
           "createdAt",
-          "lastActiveAt"
+          "startedAt",
+          "endedAt"
         ],
-        "additionalProperties": false
+        "additionalProperties": false,
+        "$defs": {
+          "__schema0": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              },
+              {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/__schema0"
+                }
+              },
+              {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {
+                  "$ref": "#/$defs/__schema0"
+                }
+              }
+            ]
+          }
+        }
       },
       "stream": false
     },
@@ -7394,6 +7082,1040 @@
           "lastActiveAt"
         ],
         "additionalProperties": false
+      },
+      "stream": false
+    },
+    "operations.get": {
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "impId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "parentId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "principal": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "iss": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "sub": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "iss",
+                  "sub"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "retryKey": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "running",
+              "succeeded",
+              "failed",
+              "cancelled",
+              "unknown"
+            ]
+          },
+          "currentStep": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "steps": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "state": {
+                  "type": "string",
+                  "enum": [
+                    "queued",
+                    "running",
+                    "succeeded",
+                    "failed",
+                    "unknown"
+                  ]
+                },
+                "startedAt": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "endedAt": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "error": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "name",
+                "state"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "result": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/__schema0"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "code": {
+                    "type": "string"
+                  },
+                  "message": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "code",
+                  "message"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "cancelRequested": {
+            "type": "boolean"
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "startedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "endedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "impId",
+          "parentId",
+          "principal",
+          "retryKey",
+          "state",
+          "currentStep",
+          "steps",
+          "result",
+          "error",
+          "cancelRequested",
+          "revision",
+          "createdAt",
+          "startedAt",
+          "endedAt"
+        ],
+        "additionalProperties": false,
+        "$defs": {
+          "__schema0": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              },
+              {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/__schema0"
+                }
+              },
+              {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {
+                  "$ref": "#/$defs/__schema0"
+                }
+              }
+            ]
+          }
+        }
+      },
+      "stream": false
+    },
+    "operations.list": {
+      "input": {
+        "type": "object",
+        "properties": {
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000
+          }
+        },
+        "additionalProperties": false,
+        "x-optional": true
+      },
+      "output": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "kind": {
+              "type": "string"
+            },
+            "impId": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "parentId": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "principal": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "iss": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "sub": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "required": [
+                    "iss",
+                    "sub"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "retryKey": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "state": {
+              "type": "string",
+              "enum": [
+                "queued",
+                "running",
+                "succeeded",
+                "failed",
+                "cancelled",
+                "unknown"
+              ]
+            },
+            "currentStep": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "steps": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "state": {
+                    "type": "string",
+                    "enum": [
+                      "queued",
+                      "running",
+                      "succeeded",
+                      "failed",
+                      "unknown"
+                    ]
+                  },
+                  "startedAt": {
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  "endedAt": {
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  "error": {
+                    "type": "object",
+                    "properties": {
+                      "code": {
+                        "type": "string"
+                      },
+                      "message": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "code",
+                      "message"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "name",
+                  "state"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "result": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/__schema0"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "error": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "cancelRequested": {
+              "type": "boolean"
+            },
+            "revision": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "createdAt": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "startedAt": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "endedAt": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "id",
+            "kind",
+            "impId",
+            "parentId",
+            "principal",
+            "retryKey",
+            "state",
+            "currentStep",
+            "steps",
+            "result",
+            "error",
+            "cancelRequested",
+            "revision",
+            "createdAt",
+            "startedAt",
+            "endedAt"
+          ],
+          "additionalProperties": false
+        },
+        "$defs": {
+          "__schema0": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              },
+              {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/__schema0"
+                }
+              },
+              {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {
+                  "$ref": "#/$defs/__schema0"
+                }
+              }
+            ]
+          }
+        }
+      },
+      "stream": false
+    },
+    "operations.wait": {
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "impId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "parentId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "principal": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "iss": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "sub": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "iss",
+                  "sub"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "retryKey": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "running",
+              "succeeded",
+              "failed",
+              "cancelled",
+              "unknown"
+            ]
+          },
+          "currentStep": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "steps": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "state": {
+                  "type": "string",
+                  "enum": [
+                    "queued",
+                    "running",
+                    "succeeded",
+                    "failed",
+                    "unknown"
+                  ]
+                },
+                "startedAt": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "endedAt": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "error": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "name",
+                "state"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "result": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/__schema0"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "code": {
+                    "type": "string"
+                  },
+                  "message": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "code",
+                  "message"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "cancelRequested": {
+            "type": "boolean"
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "startedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "endedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "impId",
+          "parentId",
+          "principal",
+          "retryKey",
+          "state",
+          "currentStep",
+          "steps",
+          "result",
+          "error",
+          "cancelRequested",
+          "revision",
+          "createdAt",
+          "startedAt",
+          "endedAt"
+        ],
+        "additionalProperties": false,
+        "$defs": {
+          "__schema0": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              },
+              {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/__schema0"
+                }
+              },
+              {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {
+                  "$ref": "#/$defs/__schema0"
+                }
+              }
+            ]
+          }
+        }
+      },
+      "stream": false
+    },
+    "operations.cancel": {
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "impId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "parentId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "principal": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "iss": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "sub": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "iss",
+                  "sub"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "retryKey": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "running",
+              "succeeded",
+              "failed",
+              "cancelled",
+              "unknown"
+            ]
+          },
+          "currentStep": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "steps": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "state": {
+                  "type": "string",
+                  "enum": [
+                    "queued",
+                    "running",
+                    "succeeded",
+                    "failed",
+                    "unknown"
+                  ]
+                },
+                "startedAt": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "endedAt": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "error": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "name",
+                "state"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "result": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/__schema0"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "code": {
+                    "type": "string"
+                  },
+                  "message": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "code",
+                  "message"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "cancelRequested": {
+            "type": "boolean"
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "startedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "endedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "impId",
+          "parentId",
+          "principal",
+          "retryKey",
+          "state",
+          "currentStep",
+          "steps",
+          "result",
+          "error",
+          "cancelRequested",
+          "revision",
+          "createdAt",
+          "startedAt",
+          "endedAt"
+        ],
+        "additionalProperties": false,
+        "$defs": {
+          "__schema0": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              },
+              {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/__schema0"
+                }
+              },
+              {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {
+                  "$ref": "#/$defs/__schema0"
+                }
+              }
+            ]
+          }
+        }
       },
       "stream": false
     },
@@ -22480,7 +23202,8 @@
               "oauth-client",
               "oauth-grant",
               "oauth-passkey",
-              "database-copy"
+              "database-copy",
+              "operation"
             ]
           },
           "name": {
@@ -22523,7 +23246,8 @@
               "oauth-client",
               "oauth-grant",
               "oauth-passkey",
-              "database-copy"
+              "database-copy",
+              "operation"
             ]
           },
           "name": {

@@ -11,6 +11,7 @@ import {
   sendMcp,
 } from '@impz/e2e-harness/run-sign-in';
 import { network } from '@impz/shared/test-utils/network';
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import {
   Client,
@@ -307,8 +308,8 @@ test('it serves and wakes the named imp over https at its name under the domain,
 
   await ctx.createTestImage('ubuntu');
 
-  const web = await ctx.client.imps.create({ name: 'web' });
-  const docs = await ctx.client.imps.create({ name: 'docs' });
+  const web = await createReadyImp(ctx.client, { name: 'web' });
+  const docs = await createReadyImp(ctx.client, { name: 'docs' });
 
   // the server in each imp
   network.use(
@@ -458,6 +459,7 @@ test('it lists the tools that the scope of a grant allows', async () => {
     'imp_sleep',
     'imp_inspect',
     'imp_list_images',
+    'operation_wait',
     'imp_exec',
     'imp_output',
     'imp_stop',
@@ -477,7 +479,8 @@ test('it runs a command in an imp that the consent of a grant names', async () =
   });
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'dev-1' });
+
+  await createReadyImp(ctx.client, { name: 'dev-1' });
 
   const imp = await readImpByName(ctx.db, 'dev-1');
 
@@ -526,7 +529,8 @@ test('it refuses a command in an imp that the consent of a grant does not name',
   });
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'web' });
+
+  await createReadyImp(ctx.client, { name: 'web' });
 
   const server = ctx.impd.oauth.server;
 

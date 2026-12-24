@@ -1,5 +1,7 @@
-import type { Imp, ImpChangeReason } from '@impz/api';
+import type { Imp, ImpChangeReason, Operation } from '@impz/api';
+import { waitForOperation } from '@impz/client';
 import { toSettledResult } from '@zgeoff/std';
+import invariant from 'tiny-invariant';
 import { match } from 'ts-pattern';
 import type { ImpClient } from '../config/create-imp-client';
 import { pickCreatedName } from './pick-created-name';
@@ -134,18 +136,26 @@ async function removeImpIfPresent(subject: BenchSubject): Promise<void> {
   subject.owned.delete(subject.name);
 }
 
-// The run claims an imp only when its own create call returned it.
+// The run claims an imp once its own create call named it, whether or not the create then succeeds.
 async function createImp(subject: BenchSubject): Promise<Imp> {
+  const operation = await startCreate(subject);
+
+  invariant(operation.impId !== null, 'a create names its imp');
+
+  subject.owned.set(subject.name, operation.impId);
+
+  await waitForOperation(subject.client, operation.id);
+
+  return subject.client.imps.get({ name: operation.impId });
+}
+
+async function startCreate(subject: BenchSubject): Promise<Operation> {
   try {
-    const created = await subject.client.imps.create({
+    return await subject.client.imps.create({
       name: subject.name,
       ...(subject.settings.memoryMib !== null && { memoryMib: subject.settings.memoryMib }),
       ...(subject.settings.image !== null && { image: subject.settings.image }),
     });
-
-    subject.owned.set(subject.name, created.id);
-
-    return created;
   } catch (error) {
     const holder = await toSettledResult(readImp(subject.client, subject.name));
 

@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { readImpEnv } from '@impz/shared/test-utils/read-imp-env';
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import { updateEnv } from '@zgeoff/testing';
@@ -116,7 +117,7 @@ test('it refuses a max above 4 × the memory at create', async () => {
 
   await ctx.createTestImage('ubuntu');
 
-  const creating = ctx.client.imps.create({ name: 'big', memoryMib: 256, maxMemoryMib: 1025 });
+  const creating = createReadyImp(ctx.client, { name: 'big', memoryMib: 256, maxMemoryMib: 1025 });
 
   await expect(creating).rejects.toMatchObject({ code: 'BAD_REQUEST' });
   await expect(creating).rejects.toThrow('more than 4 × the memory (1024 MiB)');
@@ -128,7 +129,7 @@ test('it refuses a max below the memory at create', async () => {
   await ctx.createTestImage('ubuntu');
 
   await expect(
-    ctx.client.imps.create({ name: 'small', memoryMib: 512, maxMemoryMib: 256 }),
+    createReadyImp(ctx.client, { name: 'small', memoryMib: 512, maxMemoryMib: 256 }),
   ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
 });
 
@@ -137,7 +138,11 @@ test('it creates an imp with a max of 4 × its memory', async () => {
 
   await ctx.createTestImage('ubuntu');
 
-  const created = await ctx.client.imps.create({ name: 'dev', memoryMib: 256, maxMemoryMib: 1024 });
+  const created = await createReadyImp(ctx.client, {
+    name: 'dev',
+    memoryMib: 256,
+    maxMemoryMib: 1024,
+  });
 
   expect(created).toMatchObject({ memoryMib: 256, maxMemoryMib: 1024 });
 });
@@ -147,7 +152,7 @@ test('it creates an imp with no max when the create asks for none', async () => 
 
   await ctx.createTestImage('ubuntu');
 
-  const created = await ctx.client.imps.create({ name: 'plain', memoryMib: 256 });
+  const created = await createReadyImp(ctx.client, { name: 'plain', memoryMib: 256 });
 
   expect(created).not.toHaveProperty('maxMemoryMib');
 });
@@ -156,7 +161,8 @@ test('it forks an imp with the max of its source', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'dev', memoryMib: 256, maxMemoryMib: 1024 });
+
+  await createReadyImp(ctx.client, { name: 'dev', memoryMib: 256, maxMemoryMib: 1024 });
 
   const fork = await ctx.client.imps.fork({ source: 'dev', name: 'twin' });
 
@@ -181,7 +187,11 @@ test('it unplugs on a sleep what the guest can spare', async () => {
 
   await ctx.createTestImage('ubuntu');
 
-  const created = await ctx.client.imps.create({ name: 'dev', memoryMib: 256, maxMemoryMib: 1024 });
+  const created = await createReadyImp(ctx.client, {
+    name: 'dev',
+    memoryMib: 256,
+    maxMemoryMib: 1024,
+  });
 
   const paths = buildImpPaths(ctx.dataDir, created.id);
 
@@ -207,7 +217,11 @@ test('it allows on a wake what the guest kept plugged at its sleep', async () =>
 
   await ctx.createTestImage('ubuntu');
 
-  const created = await ctx.client.imps.create({ name: 'dev', memoryMib: 256, maxMemoryMib: 1024 });
+  const created = await createReadyImp(ctx.client, {
+    name: 'dev',
+    memoryMib: 256,
+    maxMemoryMib: 1024,
+  });
 
   const paths = buildImpPaths(ctx.dataDir, created.id);
 
@@ -232,7 +246,11 @@ test('it records what a plug under way asked for at a sleep', async () => {
 
   await ctx.createTestImage('ubuntu');
 
-  const created = await ctx.client.imps.create({ name: 'dev', memoryMib: 256, maxMemoryMib: 1024 });
+  const created = await createReadyImp(ctx.client, {
+    name: 'dev',
+    memoryMib: 256,
+    maxMemoryMib: 1024,
+  });
 
   const paths = buildImpPaths(ctx.dataDir, created.id);
 
@@ -256,7 +274,11 @@ test('it sleeps with the plugged memory, and logs why, when the shrink before th
 
   await ctx.createTestImage('ubuntu');
 
-  const created = await ctx.client.imps.create({ name: 'dev', memoryMib: 256, maxMemoryMib: 1024 });
+  const created = await createReadyImp(ctx.client, {
+    name: 'dev',
+    memoryMib: 256,
+    maxMemoryMib: 1024,
+  });
 
   const paths = buildImpPaths(ctx.dataDir, created.id);
 
@@ -287,7 +309,11 @@ test('it allows on a wake what a plug under way at the sleep asked for', async (
 
   await ctx.createTestImage('ubuntu');
 
-  const created = await ctx.client.imps.create({ name: 'dev', memoryMib: 256, maxMemoryMib: 1024 });
+  const created = await createReadyImp(ctx.client, {
+    name: 'dev',
+    memoryMib: 256,
+    maxMemoryMib: 1024,
+  });
 
   const paths = buildImpPaths(ctx.dataDir, created.id);
 
@@ -312,7 +338,7 @@ test('it sleeps an imp that does not grow without asking its guest', async () =>
 
   await ctx.createTestImage('ubuntu');
 
-  const created = await ctx.client.imps.create({ name: 'plain', memoryMib: 256 });
+  const created = await createReadyImp(ctx.client, { name: 'plain', memoryMib: 256 });
 
   const paths = buildImpPaths(ctx.dataDir, created.id);
 
@@ -393,7 +419,11 @@ test('it consumes the snapshot meta of an elastic imp on a wake', async () => {
 
   await ctx.createTestImage('ubuntu');
 
-  const created = await ctx.client.imps.create({ name: 'dev', memoryMib: 256, maxMemoryMib: 1024 });
+  const created = await createReadyImp(ctx.client, {
+    name: 'dev',
+    memoryMib: 256,
+    maxMemoryMib: 1024,
+  });
 
   const paths = buildImpPaths(ctx.dataDir, created.id);
 
@@ -573,7 +603,11 @@ test('it never grows an elastic imp whose agent predates elastic memory, and log
 
   await ctx.createTestImage('ubuntu');
 
-  const created = await ctx.client.imps.create({ name: 'dev', memoryMib: 256, maxMemoryMib: 1024 });
+  const created = await createReadyImp(ctx.client, {
+    name: 'dev',
+    memoryMib: 256,
+    maxMemoryMib: 1024,
+  });
 
   const paths = buildImpPaths(ctx.dataDir, created.id);
 

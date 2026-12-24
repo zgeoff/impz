@@ -3,6 +3,7 @@ import { createImpClient } from '@impz/client';
 import { buildStubExecGuest, readImpByName, startStubExecAgent } from '@impz/daemon/test-utils';
 import { buildTestVmPaths } from '@impz/daemon/test-utils/vm/build-test-vm-paths';
 import { awaitWhileAdvancing } from '@impz/shared/test-utils/await-while-advancing';
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
@@ -63,7 +64,7 @@ test('it runs a command line through /bin/sh -c and returns its output', async (
 
   const guest = buildStubExecGuest();
 
-  await ctx.rootClient.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.rootClient, { name: 'dev' });
 
   const record = await readImpByName(ctx.db, 'dev');
 
@@ -119,7 +120,7 @@ test('it runs argv as it is, with stdin', async () => {
 
   const guest = buildStubExecGuest();
 
-  await ctx.rootClient.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.rootClient, { name: 'dev' });
 
   const record = await readImpByName(ctx.db, 'dev');
 
@@ -170,7 +171,7 @@ test('it answers a non-zero exit as a result, not a tool error', async () => {
 
   const guest = buildStubExecGuest();
 
-  await ctx.rootClient.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.rootClient, { name: 'dev' });
 
   const record = await readImpByName(ctx.db, 'dev');
 
@@ -219,7 +220,7 @@ test("it passes a requirement to impd, whose refusal comes back as the tool's er
 
   const guest = buildStubExecGuest();
 
-  await ctx.rootClient.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.rootClient, { name: 'dev' });
 
   const record = await readImpByName(ctx.db, 'dev');
 
@@ -275,7 +276,8 @@ test('it runs a command whose broker requirement impd meets, with the broker var
 
   const guest = buildStubExecGuest();
 
-  await ctx.rootClient.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.rootClient, { name: 'dev' });
+
   await ctx.rootClient.secrets.add({ name: 'gh', kind: 'github', value: 'sk-synthetic-1' });
   await ctx.rootClient.grants.add({ name: 'dev', secret: 'gh' });
 
@@ -336,7 +338,7 @@ test('it refuses an unknown requirement before anything runs', async () => {
 
   const guest = buildStubExecGuest();
 
-  await ctx.rootClient.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.rootClient, { name: 'dev' });
 
   const record = await readImpByName(ctx.db, 'dev');
 
@@ -462,7 +464,7 @@ test('it refuses an outer exec in the agent, and nothing runs', async () => {
 
   const guest = buildStubExecGuest();
 
-  await ctx.rootClient.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.rootClient, { name: 'dev' });
 
   const record = await readImpByName(ctx.db, 'dev');
 
@@ -518,7 +520,7 @@ test('it keeps the head and the tail of a large output and counts what it droppe
 
   const guest = buildStubExecGuest();
 
-  await ctx.rootClient.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.rootClient, { name: 'dev' });
 
   const record = await readImpByName(ctx.db, 'dev');
 
@@ -576,7 +578,7 @@ test('it sends SIGTERM to a command at its timeout and reports timedOut', async 
 
   const guest = buildStubExecGuest();
 
-  await ctx.rootClient.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.rootClient, { name: 'dev' });
 
   const record = await readImpByName(ctx.db, 'dev');
 
@@ -644,7 +646,7 @@ test('it opens no second exec to stop a command on an agent from before the grou
 
   const guest = buildStubExecGuest({ oldAgent: true });
 
-  await ctx.rootClient.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.rootClient, { name: 'dev' });
 
   const record = await readImpByName(ctx.db, 'dev');
 
@@ -706,7 +708,7 @@ test('it sends SIGKILL after the grace to a command that ignores SIGTERM', async
 
   const guest = buildStubExecGuest();
 
-  await ctx.rootClient.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.rootClient, { name: 'dev' });
 
   const record = await readImpByName(ctx.db, 'dev');
 
@@ -776,7 +778,7 @@ test('it stops a cancelled exec and sends no response', async () => {
 
   const guest = buildStubExecGuest();
 
-  await ctx.rootClient.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.rootClient, { name: 'dev' });
 
   const record = await readImpByName(ctx.db, 'dev');
 
@@ -841,7 +843,7 @@ test('it never starts an exec whose cancel arrives while its arguments are check
 
   const guest = buildStubExecGuest();
 
-  await ctx.rootClient.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.rootClient, { name: 'dev' });
 
   const record = await readImpByName(ctx.db, 'dev');
 
@@ -900,7 +902,7 @@ test('it stops every call in flight on close, as when the client goes away', asy
 
   const guest = buildStubExecGuest();
 
-  await ctx.rootClient.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.rootClient, { name: 'dev' });
 
   const record = await readImpByName(ctx.db, 'dev');
 
@@ -949,7 +951,7 @@ test('it sends a progress notification on each tick while a call with a progress
 
   const guest = buildStubExecGuest();
 
-  await ctx.rootClient.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.rootClient, { name: 'dev' });
 
   const record = await readImpByName(ctx.db, 'dev');
 
@@ -1028,7 +1030,7 @@ test('it boots a stopped imp for an exec', async () => {
 
   const guest = buildStubExecGuest();
 
-  await ctx.rootClient.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.rootClient, { name: 'dev' });
 
   const record = await readImpByName(ctx.db, 'dev');
 
@@ -1079,7 +1081,7 @@ test('it leaves a stopped imp running after an exec', async () => {
 
   const guest = buildStubExecGuest();
 
-  await ctx.rootClient.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.rootClient, { name: 'dev' });
 
   const record = await readImpByName(ctx.db, 'dev');
 
@@ -1123,7 +1125,7 @@ test('it continues and stops a running command only for the owner and expires it
 
   const guest = buildStubExecGuest();
 
-  await ctx.rootClient.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.rootClient, { name: 'dev' });
 
   const record = await readImpByName(ctx.db, 'dev');
 

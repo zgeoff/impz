@@ -13,6 +13,7 @@ import {
   startStubImpdRelease,
 } from '@impz/daemon/test-utils';
 import type { TestExecHandler } from '@impz/testing';
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { waitFor } from '@zgeoff/testing';
 import { runCLIInProcess } from '../test-utils/run-cli-in-process';
@@ -66,7 +67,7 @@ test('it writes the newest log to stdout and the bytes the log lost to stderr', 
 
   await createImage(ctx.db, image);
 
-  const imp = await ctx.client.imps.create({ name: 'dev' });
+  const imp = await createReadyImp(ctx.client, { name: 'dev' });
 
   const generation = 'c'.repeat(32);
 
@@ -108,7 +109,7 @@ test('it reads a named generation from the --from offset', async () => {
 
   await createImage(ctx.db, image);
 
-  const imp = await ctx.client.imps.create({ name: 'dev' });
+  const imp = await createReadyImp(ctx.client, { name: 'dev' });
 
   const generation = 'c'.repeat(32);
 
@@ -194,8 +195,7 @@ test('it says the imp has no log of a session that never logged', async () => {
   await Bun.write(buildImagePaths(ctx.dataDir, image.digest).rootfs, 'rootfs');
 
   await createImage(ctx.db, image);
-
-  await ctx.client.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   const result = await runCLIInProcess({ args: ['sessions', 'log', 'dev', 'main'], env: ctx.env });
 
@@ -215,7 +215,7 @@ test('it lists the logs of an imp as JSON', async () => {
 
   await createImage(ctx.db, image);
 
-  const imp = await ctx.client.imps.create({ name: 'dev' });
+  const imp = await createReadyImp(ctx.client, { name: 'dev' });
 
   const generation = 'c'.repeat(32);
 
@@ -273,7 +273,7 @@ test('it deletes the logs of the session it names', async () => {
 
   await createImage(ctx.db, image);
 
-  const imp = await ctx.client.imps.create({ name: 'dev' });
+  const imp = await createReadyImp(ctx.client, { name: 'dev' });
 
   const generation = 'c'.repeat(32);
   const directory = join(buildImpPaths(ctx.dataDir, imp.id).sessionLogsDir, generation);
@@ -319,8 +319,8 @@ test('it never deletes the logs of another session or another imp', async () => 
 
   await createImage(ctx.db, image);
 
-  const dev = await ctx.client.imps.create({ name: 'dev' });
-  const web = await ctx.client.imps.create({ name: 'web' });
+  const dev = await createReadyImp(ctx.client, { name: 'dev' });
+  const web = await createReadyImp(ctx.client, { name: 'web' });
 
   const named = join(buildImpPaths(ctx.dataDir, dev.id).sessionLogsDir, 'c'.repeat(32));
 
@@ -438,7 +438,8 @@ test('it writes the whole log of a session that ran through a sleep of its imp',
   };
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'box' });
+
+  await createReadyImp(ctx.client, { name: 'box' });
 
   const exec = await ctx.execClient.openExec('box', ['harvest'], {
     tty: true,
@@ -495,7 +496,8 @@ test('it reads the log of a stopped imp from an offset without starting the imp'
   };
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'box' });
+
+  await createReadyImp(ctx.client, { name: 'box' });
 
   await ctx.execClient.openExec('box', ['harvest'], {
     tty: true,
@@ -550,7 +552,8 @@ test('it reads a log from before a restore of its imp', async () => {
   };
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'box' });
+
+  await createReadyImp(ctx.client, { name: 'box' });
 
   await ctx.execClient.openExec('box', ['harvest'], {
     tty: true,
@@ -599,7 +602,8 @@ test('it lists no log of a session started without one', async () => {
   };
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'box' });
+
+  await createReadyImp(ctx.client, { name: 'box' });
 
   const plain = await ctx.execClient.openExec('box', ['harvest'], { tty: true, session: 'plain' });
   const started = await plain.started;
@@ -642,7 +646,9 @@ test('it deletes every log of an imp when log-rm names no session', async () => 
   };
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'box' });
+
+  await createReadyImp(ctx.client, { name: 'box' });
+
   await ctx.execClient.openExec('box', ['harvest'], { tty: true, session: 'first', log: true });
   await ctx.execClient.openExec('box', ['harvest'], { tty: true, session: 'second', log: true });
 
@@ -681,7 +687,8 @@ test('it exits 1 for a log that log-rm deleted', async () => {
   };
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'box' });
+
+  await createReadyImp(ctx.client, { name: 'box' });
 
   await ctx.execClient.openExec('box', ['harvest'], {
     tty: true,

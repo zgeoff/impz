@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test';
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import invariant from 'tiny-invariant';
 import { readImpByName } from '../../platform/db/list-imps';
@@ -19,7 +20,7 @@ test('it records the sleep time of an imp from the clock impd was given', async 
 
   const ctx = await setupTest(stack);
 
-  await ctx.client.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   ctx.setClock(ctx.frozenMs + 90_000);
 
@@ -37,7 +38,7 @@ test('it stamps the memory a sleep commits with the clock impd was given', async
 
   const ctx = await setupTest(stack);
 
-  await ctx.client.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   ctx.setClock(ctx.frozenMs + 90_000);
 

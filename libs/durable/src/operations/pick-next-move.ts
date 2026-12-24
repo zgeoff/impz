@@ -13,7 +13,10 @@ export type NextMove =
 
 export function pickNextMove(operation: Operation, undoable: ReadonlySet<string>): NextMove {
   if (operation.state === 'queued') {
-    return operation.cancelRequested ? { kind: 'cancel-queued' } : { kind: 'start' };
+    // a cancelled operation that has something to undo starts, runs no step, and undoes it
+    const hasClaims = operation.steps.some((candidate) => shouldUndo(candidate, undoable));
+
+    return operation.cancelRequested && !hasClaims ? { kind: 'cancel-queued' } : { kind: 'start' };
   }
 
   if (operation.state !== 'running') {
@@ -51,5 +54,5 @@ function shouldUndo(step: OperationStep, undoable: ReadonlySet<string>): boolean
     return false;
   }
 
-  return step.state === 'succeeded' || (step.state !== 'queued' && step.hasUndoRecord);
+  return step.state === 'succeeded' || step.hasUndoRecord;
 }

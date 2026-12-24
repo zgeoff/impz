@@ -3,6 +3,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { network } from '@impz/shared/test-utils/network';
 import { readImpEnv } from '@impz/shared/test-utils/read-imp-env';
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { updateEnv, waitFor } from '@zgeoff/testing';
 import { createFakeClock } from '@zgeoff/testing/clock';
@@ -95,7 +96,8 @@ test('it claims a service of this host’s for each imp', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('base');
-  await ctx.client.imps.create({ name: 'box' });
+
+  await createReadyImp(ctx.client, { name: 'box' });
 
   const names = createTailnetNames({ ...ctx.namesDeps, hostId: 'host-a' });
 
@@ -117,7 +119,8 @@ test('it reads the service again before it writes it', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('base');
-  await ctx.client.imps.create({ name: 'box' });
+
+  await createReadyImp(ctx.client, { name: 'box' });
 
   const names = createTailnetNames({ ...ctx.namesDeps, hostId: 'host-a' });
 
@@ -137,7 +140,8 @@ test('it serves each imp’s service to the socket impd serves for that imp', as
   const ctx = await setupTest();
 
   await ctx.createTestImage('base');
-  await ctx.client.imps.create({ name: 'box' });
+
+  await createReadyImp(ctx.client, { name: 'box' });
 
   const imp = await readImpByName(ctx.db, 'box');
 
@@ -159,7 +163,8 @@ test('it rewrites a service that holds the port target of an earlier impd', asyn
   const ctx = await setupTest();
 
   await ctx.createTestImage('base');
-  await ctx.client.imps.create({ name: 'box' });
+
+  await createReadyImp(ctx.client, { name: 'box' });
 
   const imp = await readImpByName(ctx.db, 'box');
 
@@ -187,7 +192,8 @@ test('it resets a service that holds an extra mount beside its two / handlers', 
   const ctx = await setupTest();
 
   await ctx.createTestImage('base');
-  await ctx.client.imps.create({ name: 'box' });
+
+  await createReadyImp(ctx.client, { name: 'box' });
 
   const imp = await readImpByName(ctx.db, 'box');
 
@@ -223,7 +229,8 @@ test('it moves a service of an earlier impd to its imp’s socket in place, with
   const ctx = await setupTest();
 
   await ctx.createTestImage('base');
-  await ctx.client.imps.create({ name: 'box' });
+
+  await createReadyImp(ctx.client, { name: 'box' });
 
   const old = ctx.slotTarget;
 
@@ -301,7 +308,8 @@ test('it resets a service that holds a / handler on another port beside its two'
   const ctx = await setupTest();
 
   await ctx.createTestImage('base');
-  await ctx.client.imps.create({ name: 'box' });
+
+  await createReadyImp(ctx.client, { name: 'box' });
 
   const imp = await readImpByName(ctx.db, 'box');
 
@@ -328,7 +336,8 @@ test('it leaves no service with one handler when tailscaled refuses every write 
   const ctx = await setupTest();
 
   await ctx.createTestImage('base');
-  await ctx.client.imps.create({ name: 'box' });
+
+  await createReadyImp(ctx.client, { name: 'box' });
 
   const imp = await readImpByName(ctx.db, 'box');
 
@@ -353,7 +362,8 @@ test('it keeps a service as it was when tailscaled refuses its write', async () 
   const ctx = await setupTest();
 
   await ctx.createTestImage('base');
-  await ctx.client.imps.create({ name: 'box' });
+
+  await createReadyImp(ctx.client, { name: 'box' });
 
   ctx.tailscale.failWritesAfter(0, 'tailscaled refused the write');
 
@@ -374,7 +384,8 @@ test('it clears, and never writes, a mixed serve config for an imp’s service t
   const ctx = await setupTest();
 
   await ctx.createTestImage('base');
-  await ctx.client.imps.create({ name: 'box' });
+
+  await createReadyImp(ctx.client, { name: 'box' });
 
   await ctx.tailscaleApi.services.create({
     name: 'svc:box',
@@ -417,7 +428,8 @@ test('it rewrites a service whose HTTP and HTTPS listeners are swapped', async (
   const ctx = await setupTest();
 
   await ctx.createTestImage('base');
-  await ctx.client.imps.create({ name: 'box' });
+
+  await createReadyImp(ctx.client, { name: 'box' });
 
   const imp = await readImpByName(ctx.db, 'box');
 
@@ -443,7 +455,8 @@ test('it clears a service whose socket goes away while the service is written', 
   const ctx = await setupTest();
 
   await ctx.createTestImage('base');
-  await ctx.client.imps.create({ name: 'box' });
+
+  await createReadyImp(ctx.client, { name: 'box' });
 
   const real = createServiceServe(ctx.tailscale.runChecked);
   const gone = { value: false };
@@ -483,7 +496,8 @@ test('it writes no target for an imp whose socket impd does not serve', async ()
   const ctx = await setupTest();
 
   await ctx.createTestImage('base');
-  await ctx.client.imps.create({ name: 'box' });
+
+  await createReadyImp(ctx.client, { name: 'box' });
 
   const names = createTailnetNames({
     ...ctx.namesDeps,
@@ -504,7 +518,8 @@ test('it writes the service before it serves it', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('base');
-  await ctx.client.imps.create({ name: 'box' });
+
+  await createReadyImp(ctx.client, { name: 'box' });
 
   const servedAtWrite = mock<(calls: readonly (readonly string[])[]) => void>();
 
@@ -528,7 +543,7 @@ test('it gives a live name its https URL on the tailnet', async () => {
 
   await ctx.createTestImage('base');
 
-  const created = await ctx.client.imps.create({ name: 'box' });
+  const created = await createReadyImp(ctx.client, { name: 'box' });
 
   const box = { id: created.id, project: created.project ?? null, name: created.name };
 
@@ -548,7 +563,7 @@ test('it gives no URL while the tailnet suffix is unknown', async () => {
 
   await ctx.createTestImage('base');
 
-  const created = await ctx.client.imps.create({ name: 'box' });
+  const created = await createReadyImp(ctx.client, { name: 'box' });
 
   const box = { id: created.id, project: created.project ?? null, name: created.name };
 
@@ -567,7 +582,8 @@ test('it counts each live name in its status', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('base');
-  await ctx.client.imps.create({ name: 'box' });
+
+  await createReadyImp(ctx.client, { name: 'box' });
 
   const names = createTailnetNames({ ...ctx.namesDeps, hostId: 'host-a' });
 
@@ -580,7 +596,8 @@ test('it logs a name once when it goes live', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('base');
-  await ctx.client.imps.create({ name: 'box' });
+
+  await createReadyImp(ctx.client, { name: 'box' });
 
   const names = createTailnetNames({ ...ctx.namesDeps, hostId: 'host-a' });
 
@@ -596,7 +613,8 @@ test('it only lists the services on a pass that finds everything in place', asyn
   const ctx = await setupTest();
 
   await ctx.createTestImage('base');
-  await ctx.client.imps.create({ name: 'box' });
+
+  await createReadyImp(ctx.client, { name: 'box' });
 
   const names = createTailnetNames({ ...ctx.namesDeps, hostId: 'host-a' });
 
@@ -621,7 +639,8 @@ test('it never writes over a service by that name that another owner holds', asy
 
   await ctx.createTestImage('base');
   await ctx.tailscaleApi.services.create({ name: 'svc:box', comment: 'the web team', tags: [] });
-  await ctx.client.imps.create({ name: 'box' });
+
+  await createReadyImp(ctx.client, { name: 'box' });
 
   const names = createTailnetNames({ ...ctx.namesDeps, hostId: 'host-a' });
 
@@ -648,11 +667,11 @@ test('it fails a name another owner holds, and gives it no URL', async () => {
     tags: [SERVICE_TAG],
   });
 
-  const created = await ctx.client.imps.create({ name: 'box' });
+  const created = await createReadyImp(ctx.client, { name: 'box' });
 
   const box = { id: created.id, project: created.project ?? null, name: created.name };
 
-  await ctx.client.imps.create({ name: 'web' });
+  await createReadyImp(ctx.client, { name: 'web' });
 
   const names = createTailnetNames({ ...ctx.namesDeps, hostId: 'host-a' });
 
@@ -674,7 +693,8 @@ test('it fails a name whose service appears after the list, and never writes it'
 
   await ctx.createTestImage('base');
   await ctx.tailscaleApi.services.create({ name: 'svc:box', comment: 'someone else', tags: [] });
-  await ctx.client.imps.create({ name: 'box' });
+
+  await createReadyImp(ctx.client, { name: 'box' });
 
   network.use(
     http.get(
@@ -699,7 +719,8 @@ test('it clears a destroyed imp’s serve config, then deletes its service', asy
   const ctx = await setupTest();
 
   await ctx.createTestImage('base');
-  await ctx.client.imps.create({ name: 'box' });
+
+  await createReadyImp(ctx.client, { name: 'box' });
 
   const names = createTailnetNames({ ...ctx.namesDeps, hostId: 'host-a' });
 
@@ -730,7 +751,8 @@ test('it counts no live name once its imp is destroyed', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('base');
-  await ctx.client.imps.create({ name: 'box' });
+
+  await createReadyImp(ctx.client, { name: 'box' });
 
   const names = createTailnetNames({ ...ctx.namesDeps, hostId: 'host-a' });
 
@@ -745,7 +767,8 @@ test('it logs the removal of a service no imp has', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('base');
-  await ctx.client.imps.create({ name: 'box' });
+
+  await createReadyImp(ctx.client, { name: 'box' });
 
   const names = createTailnetNames({ ...ctx.namesDeps, hostId: 'host-a' });
 
@@ -790,7 +813,8 @@ test('it keeps a moving imp’s service while the move sends', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('base');
-  await ctx.client.imps.create({ name: 'box' });
+
+  await createReadyImp(ctx.client, { name: 'box' });
 
   const imp = await readImpByName(ctx.db, 'box');
 
@@ -811,7 +835,8 @@ test('it neither writes nor clears a moving imp’s service while the move sends
   const ctx = await setupTest();
 
   await ctx.createTestImage('base');
-  await ctx.client.imps.create({ name: 'box' });
+
+  await createReadyImp(ctx.client, { name: 'box' });
 
   const imp = await readImpByName(ctx.db, 'box');
 
@@ -843,7 +868,8 @@ test('it removes a moved imp’s service once the target holds a verified copy',
   const ctx = await setupTest();
 
   await ctx.createTestImage('base');
-  await ctx.client.imps.create({ name: 'box' });
+
+  await createReadyImp(ctx.client, { name: 'box' });
 
   const imp = await readImpByName(ctx.db, 'box');
 
@@ -865,7 +891,8 @@ test('it never removes a service another host claimed for an imp it no longer ha
   const ctx = await setupTest();
 
   await ctx.createTestImage('base');
-  await ctx.client.imps.create({ name: 'box' });
+
+  await createReadyImp(ctx.client, { name: 'box' });
 
   const first = createTailnetNames({ ...ctx.namesDeps, hostId: 'host-a' });
 
@@ -883,7 +910,8 @@ test('it fails every name with the error while the API is down', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('base');
-  await ctx.client.imps.create({ name: 'box' });
+
+  await createReadyImp(ctx.client, { name: 'box' });
 
   network.use(
     http.get('https://api.tailscale.com/api/v2/tailnet/-/services', () =>
@@ -910,7 +938,8 @@ test('it logs a pass that an imp change starts while tailscaled is down', async 
   ctx.tailscaleStatus.reject(new Error('tailscaled is down'));
 
   await ctx.createTestImage('base');
-  await ctx.client.imps.create({ name: 'box' });
+
+  await createReadyImp(ctx.client, { name: 'box' });
 
   const failure = await waitFor(() => {
     const line = ctx.logs.find((each) => each.includes('the pass failed'));
@@ -927,7 +956,8 @@ test('it logs a failure once while it stays the same', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('base');
-  await ctx.client.imps.create({ name: 'box' });
+
+  await createReadyImp(ctx.client, { name: 'box' });
 
   network.use(
     http.get('https://api.tailscale.com/api/v2/tailnet/-/services', () =>
@@ -949,7 +979,8 @@ test('it brings a name back on the pass after an outage ends', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('base');
-  await ctx.client.imps.create({ name: 'box' });
+
+  await createReadyImp(ctx.client, { name: 'box' });
 
   network.use(
     http.get(
@@ -982,8 +1013,8 @@ test('it fails only the imp whose name a device holds, and keeps that imp runnin
     ),
   );
 
-  await ctx.client.imps.create({ name: 'laptop' });
-  await ctx.client.imps.create({ name: 'box' });
+  await createReadyImp(ctx.client, { name: 'laptop' });
+  await createReadyImp(ctx.client, { name: 'box' });
 
   const names = createTailnetNames({ ...ctx.namesDeps, hostId: 'host-a' });
 
@@ -1026,7 +1057,8 @@ test('it logs a removal that fails, and goes on with the pass', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('base');
-  await ctx.client.imps.create({ name: 'box' });
+
+  await createReadyImp(ctx.client, { name: 'box' });
 
   const names = createTailnetNames({ ...ctx.namesDeps, hostId: 'host-a' });
 
@@ -1072,7 +1104,7 @@ test('it shows an imp’s service URL once its name is live', async () => {
     mode: 0o600,
   });
 
-  await ctx.client.imps.create({ name: 'box' });
+  await createReadyImp(ctx.client, { name: 'box' });
 
   const service = await waitFor(async () => {
     const urls = await ctx.client.imps.url({ name: 'box' });
@@ -1100,7 +1132,8 @@ test('it shows no service URL before the name is live', async () => {
   });
 
   await ctx.createTestImage('base');
-  await ctx.client.imps.create({ name: 'box' });
+
+  await createReadyImp(ctx.client, { name: 'box' });
 
   const failure = await waitFor(() => {
     const line = ctx.logs.find((each) =>

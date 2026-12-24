@@ -1,5 +1,6 @@
 import { expect, onTestFinished, spyOn, test } from 'bun:test';
 import { runEventPrune } from '@impz/daemon/test-utils';
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { waitFor } from '@zgeoff/testing';
@@ -26,7 +27,9 @@ test('it lists a running imp with its state, RAM, disk and a sleep button', asyn
   const ctx = await setupTest();
 
   await ctx.harness.createTestImage('base');
-  await ctx.client.imps.create({ name: 'web', diskMib: 32_768 });
+
+  await createReadyImp(ctx.client, { name: 'web', diskMib: 32_768 });
+
   await ctx.logIn();
 
   const rendered = renderApp();
@@ -43,7 +46,9 @@ test('it lists a sleeping imp with its notes and a wake button', async () => {
   const ctx = await setupTest();
 
   await ctx.harness.createTestImage('base');
-  await ctx.client.imps.create({ name: 'old' });
+
+  await createReadyImp(ctx.client, { name: 'old' });
+
   await ctx.client.imps.sleep({ name: 'old' });
 
   const before = ctx.harness.readIdentity();
@@ -71,7 +76,8 @@ test('it lists a failed imp with its error and a restart button', async () => {
 
   ctx.harness.fake.queue('boot', 'fail');
 
-  await ctx.client.imps.create({ name: 'bad' }).catch(() => null);
+  await createReadyImp(ctx.client, { name: 'bad' }).catch(() => null);
+
   await ctx.logIn();
 
   const failed = await ctx.client.imps.get({ name: 'bad' });
@@ -92,7 +98,9 @@ test('it shows the RAM in use against the budget of the host', async () => {
   const dashboardImpd = await startDashboardImpd(stack, { env: { IMP_RAM_BUDGET_MIB: '4096' } });
 
   await dashboardImpd.harness.createTestImage('base');
-  await dashboardImpd.harness.client.imps.create({ name: 'web' });
+
+  await createReadyImp(dashboardImpd.harness.client, { name: 'web' });
+
   await dashboardImpd.logIn();
 
   const rendered = renderApp();
@@ -121,7 +129,9 @@ test('it moves the row of an imp to the state its lifecycle button asks for', as
   const ctx = await setupTest();
 
   await ctx.harness.createTestImage('base');
-  await ctx.client.imps.create({ name: 'web' });
+
+  await createReadyImp(ctx.client, { name: 'web' });
+
   await ctx.logIn();
 
   const rendered = renderApp();
@@ -143,7 +153,9 @@ test('it asks before destroying an imp', async () => {
   const ctx = await setupTest();
 
   await ctx.harness.createTestImage('base');
-  await ctx.client.imps.create({ name: 'web' });
+
+  await createReadyImp(ctx.client, { name: 'web' });
+
   await ctx.logIn();
 
   const rendered = renderApp();
@@ -165,7 +177,9 @@ test('it destroys an imp once the destroy is confirmed', async () => {
   const ctx = await setupTest();
 
   await ctx.harness.createTestImage('base');
-  await ctx.client.imps.create({ name: 'web' });
+
+  await createReadyImp(ctx.client, { name: 'web' });
+
   await ctx.logIn();
 
   const rendered = renderApp();
@@ -223,7 +237,9 @@ test('it shows a change impd streams without waiting for the next poll', async (
   const ctx = await setupTest();
 
   await ctx.harness.createTestImage('base');
-  await ctx.client.imps.create({ name: 'web' });
+
+  await createReadyImp(ctx.client, { name: 'web' });
+
   await ctx.logIn();
 
   const rendered = renderApp();
@@ -242,7 +258,9 @@ test('it resumes its event stream after impd restarts, with no refetch of every 
   const ctx = await setupTest();
 
   await ctx.harness.createTestImage('base');
-  await ctx.client.imps.create({ name: 'web' });
+
+  await createReadyImp(ctx.client, { name: 'web' });
+
   await ctx.logIn();
 
   const rendered = renderApp();
@@ -272,7 +290,9 @@ test('it refetches every query when impd resets its stream', async () => {
   const ctx = await setupTest();
 
   await ctx.harness.createTestImage('base');
-  await ctx.client.imps.create({ name: 'web' });
+
+  await createReadyImp(ctx.client, { name: 'web' });
+
   await ctx.logIn();
 
   const rendered = renderApp();
@@ -314,7 +334,7 @@ test('it shows an imp made while its stream was down, before it had a cursor', a
 
   ctx.dropEventStreams();
 
-  await ctx.client.imps.create({ name: 'web' });
+  await createReadyImp(ctx.client, { name: 'web' });
 
   // the dashboard waits 2 s before it opens the stream again
   const row = await rendered.findByRole('row', { name: /web/u }, { timeout: 4000 });
@@ -326,7 +346,9 @@ test('it drops an imp removed while its stream was down, before it had a cursor'
   const ctx = await setupTest();
 
   await ctx.harness.createTestImage('base');
-  await ctx.client.imps.create({ name: 'web' });
+
+  await createReadyImp(ctx.client, { name: 'web' });
+
   await ctx.logIn();
 
   const rendered = renderApp();
@@ -349,7 +371,7 @@ test('it lists an imp in a project as project/name with its labels, linked by th
 
   await ctx.harness.createTestImage('base');
 
-  const shop = await ctx.client.imps.create({
+  const shop = await createReadyImp(ctx.client, {
     name: 'pr-142',
     project: 'shop',
     labels: { tier: 'web' },

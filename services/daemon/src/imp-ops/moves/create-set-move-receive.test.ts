@@ -15,6 +15,7 @@ import type { Grant } from '@impz/api';
 import { readOpenOperations, readOperationsOfKind } from '@impz/durable';
 import { runCommand } from '@impz/process-bun';
 import { network } from '@impz/shared/test-utils/network';
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import { ignoreRejection, toSettledResult } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
@@ -526,7 +527,7 @@ test('it carries the owner, project and labels of a running imp over a set, and 
   await createUbuntuImage(ctx.source);
   await createUbuntuImage(ctx.target);
 
-  const created = await ctx.sourceApp.client.imps.create({
+  const created = await createReadyImp(ctx.sourceApp.client, {
     name: 'dev',
     image: 'ubuntu',
     project: 'forge',

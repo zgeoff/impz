@@ -3,6 +3,7 @@ import { PassThrough } from 'node:stream';
 import { TUNNEL_CLOSE_LOST } from '@impz/api';
 import { openForwardTunnel } from '@impz/client';
 import type { ForwardTunnelEnd } from '@impz/client';
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { waitFor } from '@zgeoff/testing';
 import { startTestImpd } from '../start-test-impd';
 import { TEST_TOKEN } from '../test-token';
@@ -17,7 +18,8 @@ async function setupTest() {
   onTestFinished(impd.stop);
 
   await impd.seedImage('ubuntu');
-  await impd.client.imps.create({ name: 'box', image: 'ubuntu' });
+
+  await createReadyImp(impd.client, { name: 'box', image: 'ubuntu' });
 
   // opens a tunnel to the port, sends one byte, and gives how it ended
   const sendByte = (port: number): Promise<ForwardTunnelEnd> => {
@@ -146,7 +148,8 @@ test('it refuses a dial and says to pass guest.dial when the test gave no handle
   onTestFinished(impd.stop);
 
   await impd.seedImage('ubuntu');
-  await impd.client.imps.create({ name: 'box', image: 'ubuntu' });
+
+  await createReadyImp(impd.client, { name: 'box', image: 'ubuntu' });
 
   const ended = Promise.withResolvers<ForwardTunnelEnd>();
 

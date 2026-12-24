@@ -12,6 +12,7 @@ import { ImpRefSchema } from '../schemas/imp-ref-schema';
 import { ForkResultSchema, ImpSchema, UpdateResultSchema } from '../schemas/imp-schema';
 import { LabelsSchema } from '../schemas/labels-schema';
 import { NameSchema } from '../schemas/name-schema';
+import { OperationSchema } from '../schemas/operation-schema';
 import { PortSchema } from '../schemas/port-schema';
 import { ProjectNameSchema } from '../schemas/project-name-schema';
 import { VcpusSchema } from '../schemas/vcpus-schema';
@@ -29,7 +30,8 @@ const ServiceUrlsSchema = z.object({
 });
 
 export const impsContract = {
-  create: base.meta(ACCESS.manageImp).input(ImpCreateInputSchema).output(ImpSchema),
+  // returns once the imp is recorded, and impd goes on with the disk and the boot
+  create: base.meta(ACCESS.manageImp).input(ImpCreateInputSchema).output(OperationSchema),
 
   list: base
     .meta(ACCESS.readAny)

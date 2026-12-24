@@ -2,6 +2,7 @@ import { join } from 'node:path';
 import { readPoolProperties } from '../read-pool-properties';
 import { applyBootstrap } from './apply-bootstrap';
 import { BootstrapTestError } from './bootstrap-test-error';
+import { checkZfsDbRestore } from './check-zfs-db-restore';
 import { expectBootstrapExit } from './expect-bootstrap-exit';
 import { expectInContainer } from './expect-in-container';
 import { readInContainer } from './read-in-container';
@@ -73,6 +74,11 @@ export async function runZfsLeg(run: BootstrapRun): Promise<void> {
 
   if (!second.includes('bootstrap: 0 change(s) made')) {
     throw new BootstrapTestError(`[${distro}] the second zfs run changed something`);
+  }
+
+  // The real image mounts the dataset for a real impd, whose database is no text file.
+  if (run.args.stub) {
+    await checkZfsDbRestore(run, target);
   }
 
   await removeTestContainer(run);

@@ -70,6 +70,10 @@ interface ColdBootRecord {
   readonly fallback: Fallback | null;
 }
 
+interface NewBootOptions {
+  readonly isRefusalKept?: boolean;
+}
+
 export interface ImpVmOps {
   readonly updateState: (imp: LockedImp, change: Readonly<ImpStateChange>) => Promise<LockedImp>;
 
@@ -80,7 +84,13 @@ export interface ImpVmOps {
     cause: Extract<ColdBootCause, 'start' | 'restore'>,
   ) => Promise<LockedImp>;
 
-  readonly startNewImpVm: (imp: LockedImp, diskReady: Promise<unknown>) => Promise<LockedImp>;
+  // A boot that is refused before it starts writes `error` on the new imp, unless its caller takes
+  // the imp away again.
+  readonly startNewImpVm: (
+    imp: LockedImp,
+    diskReady: Promise<unknown>,
+    options?: NewBootOptions,
+  ) => Promise<LockedImp>;
 
   readonly stopImpVm: (imp: LockedImp, graceful?: boolean) => Promise<LockedImp>;
 
@@ -149,7 +159,10 @@ export function createImpVmOps(context: ImpContext): ImpVmOps {
   };
 
   // gates a cold boot and asks for its RAM, and takes nothing back when it is refused
-  const runColdBootAdmission = async (imp: LockedImp): Promise<AdmittedColdBoot> => {
+  const runColdBootAdmission = async (
+    imp: LockedImp,
+    isRefusalKept = true,
+  ): Promise<AdmittedColdBoot> => {
     try {
       if (isStopping) {
         throw buildStoppingError();
@@ -157,7 +170,7 @@ export function createImpVmOps(context: ImpContext): ImpVmOps {
 
       requireNoOopsHold(context, imp);
     } catch (error) {
-      if (imp.state === 'creating') {
+      if (imp.state === 'creating' && isRefusalKept) {
         await writeFailure(imp, error);
       }
 
@@ -356,9 +369,9 @@ export function createImpVmOps(context: ImpContext): ImpVmOps {
     imp: LockedImp,
     cause: Exclude<ColdBootCause, 'recovery' | 'unknown' | 'wake_fallback'>,
     reason: string | null,
-    options: Readonly<{ diskReady?: Promise<unknown> }> = {},
+    options: Readonly<{ diskReady?: Promise<unknown> } & NewBootOptions> = {},
   ): Promise<LockedImp> => {
-    const admitted = await runColdBootAdmission(imp);
+    const admitted = await runColdBootAdmission(imp, options.isRefusalKept);
 
     try {
       // A memory snapshot loads only with the disk it was taken with. It goes
@@ -413,8 +426,8 @@ export function createImpVmOps(context: ImpContext): ImpVmOps {
 
   const startImpVm: ImpVmOps['startImpVm'] = (imp, cause) => startColdImpVm(imp, cause, null);
 
-  const startNewImpVm = (imp: LockedImp, diskReady: Promise<unknown>): Promise<LockedImp> =>
-    startColdImpVm(imp, 'start', null, { diskReady });
+  const startNewImpVm: ImpVmOps['startNewImpVm'] = (imp, diskReady, options = {}) =>
+    startColdImpVm(imp, 'start', null, { ...options, diskReady });
 
   const stopImpGroup = async (imp: LockedImp, isGraceful: boolean): Promise<void> => {
     const handle = findImpHandle(imp);

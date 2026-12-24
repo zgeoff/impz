@@ -38,6 +38,7 @@ import { moveCommand } from '../commands/move-command';
 import { netCommand } from '../commands/net-command';
 import { newCommand } from '../commands/new-command';
 import { oauthCommand } from '../commands/oauth-command';
+import { opCommand } from '../commands/op-command';
 import { proxyCommand } from '../commands/proxy-command';
 import {
   auditCommand,
@@ -94,6 +95,7 @@ export const subCommands = {
   audit: auditCommand,
   token: tokenCommand,
   events: eventsCommand,
+  op: opCommand,
   identity: identityCommand,
   explain: explainCommand,
   info: infoCommand,

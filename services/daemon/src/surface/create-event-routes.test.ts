@@ -2,6 +2,7 @@ import { expect, jest, onTestFinished, test } from 'bun:test';
 import type { ImpContract, ImpEvent } from '@impz/api';
 import { createImpClient, watchEvents } from '@impz/client';
 import { appendEvent, pruneEvents } from '@impz/durable';
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { createORPCClient } from '@orpc/client';
 import { RPCLink } from '@orpc/client/fetch';
@@ -82,7 +83,8 @@ test('it sends a stream with no cursor the snapshot, then each change with its r
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'old', image: 'ubuntu' });
+
+  await createReadyImp(ctx.client, { name: 'old', image: 'ubuntu' });
 
   const controller = new AbortController();
 
@@ -94,7 +96,8 @@ test('it sends a stream with no cursor the snapshot, then each change with its r
 
   const stream = readInBackground(events);
 
-  await ctx.client.imps.create({ name: 'dev', image: 'ubuntu' });
+  await createReadyImp(ctx.client, { name: 'dev', image: 'ubuntu' });
+
   await ctx.client.imps.sleep({ name: 'dev' });
   await ctx.client.imps.wake({ name: 'dev' });
   await ctx.client.imps.destroy({ name: 'dev' });
@@ -138,7 +141,8 @@ test('it counts a young guest’s wait before a sleep in the slept event’s pre
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'dev', image: 'ubuntu' });
+
+  await createReadyImp(ctx.client, { name: 'dev', image: 'ubuntu' });
 
   const controller = new AbortController();
 
@@ -178,7 +182,8 @@ test('it sends a repaired event when a check finds an imp’s VM gone', async ()
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'dead', image: 'ubuntu' });
+
+  await createReadyImp(ctx.client, { name: 'dead', image: 'ubuntu' });
 
   const dead = await readImpByName(ctx.db, 'dead');
 
@@ -219,7 +224,8 @@ test('it logs an adopted change when a restarted impd adopts a running VM', asyn
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'alive', image: 'ubuntu' });
+
+  await createReadyImp(ctx.client, { name: 'alive', image: 'ubuntu' });
 
   const head = await ctx.db.log.readHead();
 
@@ -242,7 +248,8 @@ test('it puts a secret’s value in no event and no audit row', async () => {
   ctx.setClock(Date.UTC(2026, 4, 6, 7, 8, 9));
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'dev', image: 'ubuntu' });
+
+  await createReadyImp(ctx.client, { name: 'dev', image: 'ubuntu' });
 
   const controller = new AbortController();
 
@@ -394,7 +401,7 @@ test('it ends a dashboard stream at any logout, and leaves a token’s stream op
   const logout = await dashboard.auth.logout();
   const dashboardEnded = await dashboardStream.ended;
 
-  await ctx.client.imps.create({ name: 'dev', image: 'ubuntu' });
+  await createReadyImp(ctx.client, { name: 'dev', image: 'ubuntu' });
 
   await waitFor(() => {
     expect(tokenStream.items).toPartiallyContain({ ev: 'ImpAdded' });
@@ -487,9 +494,9 @@ test('it drops a snapshot imp that fails the schema and goes on', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'bad', image: 'ubuntu' });
-  await ctx.client.imps.create({ name: 'good', image: 'ubuntu' });
 
+  await createReadyImp(ctx.client, { name: 'bad', image: 'ubuntu' });
+  await createReadyImp(ctx.client, { name: 'good', image: 'ubuntu' });
   await seedImpName(ctx, { from: 'bad', to: 'Bad Name' });
 
   const controller = new AbortController();
@@ -535,7 +542,8 @@ test('it sends a stream that resumes across an impd restart every event it misse
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'dev' });
+
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   const seen = await ctx.client.events.list({});
 
@@ -578,7 +586,8 @@ test('it sends a watch that reconnects after its stream drops every event it mis
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'dev' });
+
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   const link = { drop: new AbortController(), held: Promise.resolve() };
 
@@ -705,7 +714,8 @@ test('it lists the snapshot at the head for a reader with no cursor', async () =
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'dev' });
+
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   const head = await ctx.readHead();
   const page = await ctx.client.events.list({});
@@ -724,8 +734,9 @@ test('it lists every imp in the snapshot whatever the limit', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'dev' });
-  await ctx.client.imps.create({ name: 'docs' });
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+  await createReadyImp(ctx.client, { name: 'docs' });
 
   const head = await ctx.readHead();
   const page = await ctx.client.events.list({ limit: 1 });
@@ -748,14 +759,18 @@ test('it lists the events after a cursor a page at a time', async () => {
 
   const seen = await ctx.client.events.list({});
 
-  await ctx.client.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.client, { name: 'dev' });
+
   await ctx.client.imps.sleep({ name: 'dev' });
 
-  const page = await ctx.client.events.list({ after: seen.after, logId: seen.logId, limit: 1 });
+  const page = await ctx.client.events.list({ after: seen.after, logId: seen.logId, limit: 2 });
 
+  // the create's operation takes one position, and shows as no event
   expect(page).toStrictEqual({
-    events: [expect.objectContaining({ ev: 'ImpAdded', reason: 'created', seq: seen.after + 1 })],
-    after: seen.after + 1,
+    events: [
+      expect.objectContaining({ ev: 'ImpAdded', reason: 'created', seq: expect.any(Number) }),
+    ],
+    after: seen.after + 2,
     logId: seen.logId,
     hasMore: true,
   });
@@ -765,7 +780,8 @@ test('it lists a reset, then the snapshot, for a cursor from another log', async
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'dev' });
+
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   const head = await ctx.readHead();
   const page = await ctx.client.events.list({ after: 1, logId: 'log-from-a-restored-copy' });
@@ -784,7 +800,8 @@ test('it lists a reset, then the snapshot, for a cursor older than the oldest ev
 
   const seen = await ctx.client.events.list({});
 
-  await ctx.client.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.client, { name: 'dev' });
+
   await ctx.pruneEvents(ctx.now() + 8 * 86_400_000);
 
   const head = await ctx.readHead();
@@ -806,8 +823,9 @@ test('it lists only the imps a limited token may see in a snapshot', async () =>
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'dev-a' });
-  await ctx.client.imps.create({ name: 'prod' });
+
+  await createReadyImp(ctx.client, { name: 'dev-a' });
+  await createReadyImp(ctx.client, { name: 'prod' });
 
   const made = await ctx.client.tokens.create({ name: 'dev', scope: 'read', imps: ['dev-*'] });
   const page = await ctx.buildClient(made.secret).events.list({});
@@ -828,8 +846,8 @@ test('it lists only the events of the imps a limited token may see after a curso
 
   const seen = await dev.events.list({});
 
-  await ctx.client.imps.create({ name: 'dev-a' });
-  await ctx.client.imps.create({ name: 'prod' });
+  await createReadyImp(ctx.client, { name: 'dev-a' });
+  await createReadyImp(ctx.client, { name: 'prod' });
 
   const page = await dev.events.list({ after: seen.after, logId: seen.logId });
 
@@ -865,7 +883,10 @@ test('it sends a limited token the position past the events it may not see', asy
 
   const stream = readInBackground(events);
 
-  await ctx.client.imps.create({ name: 'prod' });
+  await createReadyImp(ctx.client, { name: 'prod' });
+
+  // the last event is the imp's own, not its operation's, which no stream carries
+  await ctx.client.imps.hold({ name: 'prod', seconds: 30 });
 
   const head = await ctx.readHead();
 
@@ -1030,9 +1051,9 @@ test('it sends a limited token the snapshot of only the imps with no project tha
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'dev-a', image: 'ubuntu' });
-  await ctx.client.imps.create({ name: 'prod-a', image: 'ubuntu' });
 
+  await createReadyImp(ctx.client, { name: 'dev-a', image: 'ubuntu' });
+  await createReadyImp(ctx.client, { name: 'prod-a', image: 'ubuntu' });
   await seedProjectImp(ctx, { name: 'dev-b', project: 'shop' });
 
   const made = await ctx.client.tokens.create({ name: 'dev', scope: 'read', imps: ['dev-*'] });
@@ -1203,7 +1224,8 @@ test.each([
     );
 
     await ctx.impd.db.log.write({ ev: 'ImpRemoved', imp: hidden }, row.eventMs);
-    await ctx.client.imps.create({ name: 'dev-a', image: 'ubuntu' });
+
+    await createReadyImp(ctx.client, { name: 'dev-a', image: 'ubuntu' });
 
     const page = await ctx.buildClient(made.secret).events.list({ after, logId, limit: 1 });
 
@@ -1215,7 +1237,8 @@ test('it sends a host manager a name-only event logged with no imp ID', async ()
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'dev-a', image: 'ubuntu' });
+
+  await createReadyImp(ctx.client, { name: 'dev-a', image: 'ubuntu' });
 
   const after = await ctx.readHead();
   const logId = await ctx.readLogID();
@@ -1259,7 +1282,8 @@ test('it drops a name-only event logged with no imp ID for a limited token that 
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'dev-a', image: 'ubuntu' });
+
+  await createReadyImp(ctx.client, { name: 'dev-a', image: 'ubuntu' });
 
   const made = await ctx.client.tokens.create({ name: 'dev', scope: 'read', imps: ['dev-*'] });
   const after = await ctx.readHead();

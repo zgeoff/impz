@@ -15,6 +15,7 @@ import { join } from 'node:path';
 import { MoveOpenReplySchema } from '@impz/api';
 import { readOperationsOfKind } from '@impz/durable';
 import { runCommand } from '@impz/process-bun';
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { ignoreRejection } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import { claimFreePorts } from '@zgeoff/testing/process';
@@ -56,7 +57,7 @@ async function setupTest(options: Readonly<MoveHostsOptions> = {}) {
 
   return {
     ...hosts,
-    createImp: (name: string) => hosts.sourceApp.client.imps.create({ name, image: 'ubuntu' }),
+    createImp: (name: string) => createReadyImp(hosts.sourceApp.client, { name, image: 'ubuntu' }),
     startMove: (name: string, to?: string) =>
       hosts.source.moves.start({
         target: { kind: 'name', name },

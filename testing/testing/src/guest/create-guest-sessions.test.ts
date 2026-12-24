@@ -9,6 +9,7 @@ import {
   buildFrameDecoder,
   decodeMessageFrame,
 } from '@impz/agent-protocol';
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { startTestImpd } from '../start-test-impd';
@@ -34,7 +35,8 @@ async function setupTest() {
   onTestFinished(impd.stop);
 
   await impd.seedImage('ubuntu');
-  await impd.client.imps.create({ name: 'box', image: 'ubuntu' });
+
+  await createReadyImp(impd.client, { name: 'box', image: 'ubuntu' });
 
   return { impd, runs, handler };
 }
@@ -122,7 +124,8 @@ test('it fails a session with no handler, as it fails an exec', async () => {
   onTestFinished(impd.stop);
 
   await impd.seedImage('ubuntu');
-  await impd.client.imps.create({ name: 'box', image: 'ubuntu' });
+
+  await createReadyImp(impd.client, { name: 'box', image: 'ubuntu' });
 
   const exec = await impd.client.openExec('box', ['sh'], { tty: true, session: 'main' });
 
@@ -139,7 +142,8 @@ test('it ends the session with exit 1 when its handler throws, and fails impd.st
   });
 
   await impd.seedImage('ubuntu');
-  await impd.client.imps.create({ name: 'box', image: 'ubuntu' });
+
+  await createReadyImp(impd.client, { name: 'box', image: 'ubuntu' });
 
   const exec = await impd.client.openExec('box', ['bake'], { tty: true, session: 'main' });
   const exit = await exec.exit;

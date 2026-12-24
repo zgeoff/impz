@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { runCommand, runStreamed } from '@impz/process-bun';
 import { buildStubAnswerQueue } from '@impz/shared/test-utils/build-stub-answer-queue';
 import { readImpEnv } from '@impz/shared/test-utils/read-imp-env';
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import type { StubAnswer } from '@impz/testing/stand-in/images/build-stub-guest';
 import { buildStubImageBuilder } from '@impz/testing/stand-in/images/build-stub-image-builder';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
@@ -1017,8 +1018,10 @@ test('it adds an image whose name matches IMP_PRIORITY_IMPS from the RAM kept fo
   await createBuilderImage({ db: ctx.db, dataDir: ctx.dataDir, ref: config.build.image });
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'agent-a', memoryMib: 768 });
-  await ctx.client.imps.create({ name: 'agent-b', memoryMib: 768 });
+
+  await createReadyImp(ctx.client, { name: 'agent-a', memoryMib: 768 });
+  await createReadyImp(ctx.client, { name: 'agent-b', memoryMib: 768 });
+
   await ctx.client.leases.acquire({ name: 'agent-a', label: 'job', ttlSeconds: 600 });
   await ctx.client.leases.acquire({ name: 'agent-b', label: 'job', ttlSeconds: 600 });
 
@@ -1087,8 +1090,10 @@ test('it refuses with RAM_BUDGET_EXCEEDED the add of an image outside IMP_PRIORI
   await createBuilderImage({ db: ctx.db, dataDir: ctx.dataDir, ref: config.build.image });
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'agent-a', memoryMib: 768 });
-  await ctx.client.imps.create({ name: 'agent-b', memoryMib: 768 });
+
+  await createReadyImp(ctx.client, { name: 'agent-a', memoryMib: 768 });
+  await createReadyImp(ctx.client, { name: 'agent-b', memoryMib: 768 });
+
   await ctx.client.leases.acquire({ name: 'agent-a', label: 'job', ttlSeconds: 600 });
   await ctx.client.leases.acquire({ name: 'agent-b', label: 'job', ttlSeconds: 600 });
 

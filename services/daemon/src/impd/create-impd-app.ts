@@ -32,6 +32,7 @@ export interface ImpdAppParts {
   readonly peers: AppDeps['peers'];
   readonly tailnet: AppDeps['tailnet'];
   readonly backups: AppDeps['backups'];
+  readonly governed: Pick<AppDeps, 'creates' | 'operations'>;
   readonly moves: AppDeps['moves'];
   readonly publicRecords: AppDeps['publicRecords'];
   readonly checkDnsToken: AppDeps['checkDnsToken'];
@@ -75,6 +76,8 @@ export function createImpdApp(
     peers: parts.peers,
     tailnet: parts.tailnet,
     imps: parts.imps,
+    creates: parts.governed.creates,
+    operations: parts.governed.operations,
     images: parts.storage.images,
     artifacts: parts.artifacts,
     governor: parts.governor,

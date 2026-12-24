@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import type { ImpContract } from '@impz/api';
 import { network } from '@impz/shared/test-utils/network';
 import { readImpEnv } from '@impz/shared/test-utils/read-imp-env';
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { buildStubImageBuilder } from '@impz/testing/stand-in/images/build-stub-image-builder';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { createORPCClient } from '@orpc/client';
@@ -417,7 +418,8 @@ test('it refuses an open call for a name in use with a signed answer that names 
 
   await ctx.client.hosts.trust({ name: 'sender', key: sender.key });
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'web', image: 'ubuntu' });
+
+  await createReadyImp(ctx.client, { name: 'web', image: 'ubuntu' });
 
   const sent = await ctx.sendSigned(listener, sender, '/move/open', {
     body: { name: 'web', project: null, bytes: 4096, diskBytes: 8192, formats: ['disk'] },
@@ -509,8 +511,9 @@ test('it reports the RAM kept for priority imps less what an awake priority imp 
   const ctx = await setupTest({ cgroups: buildStubCpuCgroups().cgroups });
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'chat-a' });
-  await ctx.client.imps.create({ name: 'agent-a' });
+
+  await createReadyImp(ctx.client, { name: 'chat-a' });
+  await createReadyImp(ctx.client, { name: 'agent-a' });
 
   const info = await ctx.client.system.info();
 
@@ -525,8 +528,9 @@ test('it reports no RAM kept for priority imps once awake priority imps use all 
   const ctx = await setupTest({ cgroups: buildStubCpuCgroups().cgroups });
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'chat-a' });
-  await ctx.client.imps.create({ name: 'chat-b' });
+
+  await createReadyImp(ctx.client, { name: 'chat-a' });
+  await createReadyImp(ctx.client, { name: 'chat-b' });
 
   const info = await ctx.client.system.info();
 
@@ -541,8 +545,10 @@ test('it reports the memory of sleeping priority imps apart from every sleeper',
   const ctx = await setupTest({ cgroups: buildStubCpuCgroups().cgroups });
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'chat-a' });
-  await ctx.client.imps.create({ name: 'agent-a' });
+
+  await createReadyImp(ctx.client, { name: 'chat-a' });
+  await createReadyImp(ctx.client, { name: 'agent-a' });
+
   await ctx.client.imps.sleep({ name: 'chat-a' });
   await ctx.client.imps.sleep({ name: 'agent-a' });
 
@@ -560,8 +566,10 @@ test('it counts a waking imp in its reservation and not among the sleepers', asy
   const ctx = await setupTest({ cgroups: buildStubCpuCgroups().cgroups });
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'dev' });
-  await ctx.client.imps.create({ name: 'idle' });
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+  await createReadyImp(ctx.client, { name: 'idle' });
+
   await ctx.client.imps.sleep({ name: 'dev' });
   await ctx.client.imps.sleep({ name: 'idle' });
 
@@ -657,7 +665,7 @@ test('it answers a conflict that is not a move without Retry-After', async () =>
     buildMockNewImage({ name: 'ubuntu', digest: 'sha256:ubuntu', sizeBytes: 6 }),
   );
 
-  await ctx.client.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   const response = await ctx.impd.api.app.handle(
     new Request('http://impd.test/rpc/imps/create', {
@@ -744,7 +752,7 @@ test('it creates a running imp on the first slot with its own tap', async () => 
     buildMockNewImage({ name: 'ubuntu', digest: 'sha256:ubuntu', sizeBytes: 6 }),
   );
 
-  const created = await ctx.client.imps.create({ name: 'dev' });
+  const created = await createReadyImp(ctx.client, { name: 'dev' });
 
   expect(created).toMatchObject({
     name: 'dev',
@@ -771,7 +779,7 @@ test('it stops an imp gracefully', async () => {
     buildMockNewImage({ name: 'ubuntu', digest: 'sha256:ubuntu', sizeBytes: 6 }),
   );
 
-  await ctx.client.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   const stopped = await ctx.client.imps.stop({ name: 'dev' });
 
@@ -789,7 +797,8 @@ test('it starts a stopped imp and counts it as awake', async () => {
     buildMockNewImage({ name: 'ubuntu', digest: 'sha256:ubuntu', sizeBytes: 6 }),
   );
 
-  await ctx.client.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.client, { name: 'dev' });
+
   await ctx.client.imps.stop({ name: 'dev' });
 
   const started = await ctx.client.imps.start({ name: 'dev' });
@@ -815,7 +824,8 @@ test('it destroys an imp and its VM', async () => {
     buildMockNewImage({ name: 'ubuntu', digest: 'sha256:ubuntu', sizeBytes: 6 }),
   );
 
-  await ctx.client.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.client, { name: 'dev' });
+
   await ctx.client.imps.destroy({ name: 'dev' });
 
   const imps = await ctx.client.imps.list();
@@ -834,7 +844,7 @@ test('it reports only the local URL when impd has no domain', async () => {
     buildMockNewImage({ name: 'ubuntu', digest: 'sha256:ubuntu', sizeBytes: 6 }),
   );
 
-  await ctx.client.imps.create({ name: 'box' });
+  await createReadyImp(ctx.client, { name: 'box' });
 
   const urls = await ctx.client.imps.url({ name: 'box' });
 
@@ -864,7 +874,7 @@ test('it reports the https URL when impd has a domain', async () => {
     buildMockNewImage({ name: 'ubuntu', digest: 'sha256:ubuntu', sizeBytes: 6 }),
   );
 
-  await ctx.client.imps.create({ name: 'box' });
+  await createReadyImp(ctx.client, { name: 'box' });
 
   const urls = await ctx.client.imps.url({ name: 'box' });
 
@@ -914,7 +924,7 @@ test('it refuses an imp named like the API host’s first label', async () => {
     buildMockNewImage({ name: 'ubuntu', digest: 'sha256:ubuntu', sizeBytes: 6 }),
   );
 
-  await expect(ctx.client.imps.create({ name: 'dash' })).rejects.toMatchObject({
+  await expect(createReadyImp(ctx.client, { name: 'dash' })).rejects.toMatchObject({
     code: 'BAD_REQUEST',
     message: expect.toInclude("dash.imp.example.com serves impd's API and dashboard"),
   });
@@ -937,7 +947,7 @@ test('it reports the API host in system.info and keeps imp URLs on the domain', 
     buildMockNewImage({ name: 'ubuntu', digest: 'sha256:ubuntu', sizeBytes: 6 }),
   );
 
-  await ctx.client.imps.create({ name: 'box' });
+  await createReadyImp(ctx.client, { name: 'box' });
 
   const urls = await ctx.client.imps.url({ name: 'box' });
   const info = await ctx.client.system.info();
@@ -1019,7 +1029,7 @@ test('it exposes an imp with a basic credential shown once', async () => {
 
   network.use(...cloudflare.handlers);
 
-  await ctx.client.imps.create({ name: 'web' });
+  await createReadyImp(ctx.client, { name: 'web' });
 
   const exposed = await ctx.client.imps.expose({ name: 'web', auth: 'basic' });
 
@@ -1050,7 +1060,8 @@ test('it shows an exposed imp as public', async () => {
     buildMockNewImage({ name: 'ubuntu', digest: 'sha256:ubuntu', sizeBytes: 6 }),
   );
 
-  await ctx.client.imps.create({ name: 'web' });
+  await createReadyImp(ctx.client, { name: 'web' });
+
   await ctx.client.imps.expose({ name: 'web', auth: 'basic' });
 
   const imp = await ctx.client.imps.get({ name: 'web' });
@@ -1075,7 +1086,8 @@ test('it gives an exposed imp its public URL', async () => {
     buildMockNewImage({ name: 'ubuntu', digest: 'sha256:ubuntu', sizeBytes: 6 }),
   );
 
-  await ctx.client.imps.create({ name: 'web' });
+  await createReadyImp(ctx.client, { name: 'web' });
+
   await ctx.client.imps.expose({ name: 'web', auth: 'basic' });
 
   const urls = await ctx.client.imps.url({ name: 'web' });
@@ -1106,7 +1118,8 @@ test('it counts exposed imps in system.info, with no token check for a token fro
 
   network.use(...cloudflare.handlers);
 
-  await ctx.client.imps.create({ name: 'web' });
+  await createReadyImp(ctx.client, { name: 'web' });
+
   await ctx.client.imps.expose({ name: 'web', auth: 'basic' });
 
   const info = await ctx.client.system.info();
@@ -1141,7 +1154,7 @@ test('it keeps only a hash of an exposed imp’s credential', async () => {
     buildMockNewImage({ name: 'ubuntu', digest: 'sha256:ubuntu', sizeBytes: 6 }),
   );
 
-  await ctx.client.imps.create({ name: 'web' });
+  await createReadyImp(ctx.client, { name: 'web' });
 
   const exposed = await ctx.client.imps.expose({ name: 'web', auth: 'basic' });
 
@@ -1180,7 +1193,7 @@ test('it gives a new credential to a second expose', async () => {
 
   network.use(...cloudflare.handlers);
 
-  await ctx.client.imps.create({ name: 'web' });
+  await createReadyImp(ctx.client, { name: 'web' });
 
   const first = await ctx.client.imps.expose({ name: 'web', auth: 'basic' });
   const again = await ctx.client.imps.expose({ name: 'web', auth: 'token' });
@@ -1213,7 +1226,8 @@ test('it ends an exposure on unexpose', async () => {
     buildMockNewImage({ name: 'ubuntu', digest: 'sha256:ubuntu', sizeBytes: 6 }),
   );
 
-  await ctx.client.imps.create({ name: 'web' });
+  await createReadyImp(ctx.client, { name: 'web' });
+
   await ctx.client.imps.expose({ name: 'web', auth: 'basic' });
 
   const unexposed = await ctx.client.imps.unexpose({ name: 'web' });
@@ -1233,7 +1247,7 @@ test('it refuses an expose when impd has no public mode', async () => {
     buildMockNewImage({ name: 'ubuntu', digest: 'sha256:ubuntu', sizeBytes: 6 }),
   );
 
-  await ctx.client.imps.create({ name: 'web' });
+  await createReadyImp(ctx.client, { name: 'web' });
 
   await expect(ctx.client.imps.expose({ name: 'web', auth: 'none' })).rejects.toMatchObject({
     code: 'PRECONDITION_FAILED',
@@ -1289,7 +1303,7 @@ test('it boots ubuntu when the configured default image is missing', async () =>
     buildMockNewImage({ name: 'ubuntu', digest: 'sha256:ubuntu', sizeBytes: 6 }),
   );
 
-  const created = await ctx.client.imps.create({ name: 'a' });
+  const created = await createReadyImp(ctx.client, { name: 'a' });
 
   expect(created.image).toBe('ubuntu');
 });
@@ -1310,7 +1324,7 @@ test('it boots the configured default image, and names an imp made without a nam
 
   await createImage(ctx.db, baseImage);
 
-  const created = await ctx.client.imps.create({});
+  const created = await createReadyImp(ctx.client, {});
 
   expect(created.image).toBe('base');
   expect(created.name).toMatch(/^imp-[a-z0-9]{4}$/u);
@@ -1326,9 +1340,9 @@ test('it rejects a duplicate name', async () => {
     buildMockNewImage({ name: 'ubuntu', digest: 'sha256:ubuntu', sizeBytes: 6 }),
   );
 
-  await ctx.client.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.client, { name: 'dev' });
 
-  await expect(ctx.client.imps.create({ name: 'dev' })).rejects.toMatchObject({
+  await expect(createReadyImp(ctx.client, { name: 'dev' })).rejects.toMatchObject({
     code: 'CONFLICT',
     data: { kind: 'imp', name: 'dev' },
   });
@@ -1337,7 +1351,7 @@ test('it rejects a duplicate name', async () => {
 test('it rejects an unknown image', async () => {
   const ctx = await setupTest({ cgroups: buildStubCpuCgroups().cgroups });
 
-  await expect(ctx.client.imps.create({ name: 'other', image: 'nope' })).rejects.toMatchObject({
+  await expect(createReadyImp(ctx.client, { name: 'other', image: 'nope' })).rejects.toMatchObject({
     code: 'NOT_FOUND',
     data: { kind: 'image', name: 'nope' },
   });
@@ -1353,7 +1367,7 @@ test('it marks a running imp stopped when its VM died', async () => {
     buildMockNewImage({ name: 'ubuntu', digest: 'sha256:ubuntu', sizeBytes: 6 }),
   );
 
-  await ctx.client.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   ctx.fake.alive.clear();
 
@@ -1372,7 +1386,7 @@ test('it refuses to remove an image an imp uses', async () => {
     buildMockNewImage({ name: 'ubuntu', digest: 'sha256:ubuntu', sizeBytes: 6 }),
   );
 
-  await ctx.client.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   await expect(ctx.client.images.delete({ name: 'ubuntu' })).rejects.toMatchObject({
     code: 'CONFLICT',
@@ -1421,7 +1435,7 @@ test('it makes a template image from an imp', async () => {
     buildMockNewImage({ name: 'ubuntu', digest: 'sha256:ubuntu', sizeBytes: 6 }),
   );
 
-  await ctx.client.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   const template = await ctx.client.images.add({ imp: 'dev', name: 'tools' });
 
@@ -1438,10 +1452,11 @@ test('it creates an imp from a template image', async () => {
     buildMockNewImage({ name: 'ubuntu', digest: 'sha256:ubuntu', sizeBytes: 6 }),
   );
 
-  await ctx.client.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.client, { name: 'dev' });
+
   await ctx.client.images.add({ imp: 'dev', name: 'tools' });
 
-  const copy = await ctx.client.imps.create({ name: 'copy', image: 'tools' });
+  const copy = await createReadyImp(ctx.client, { name: 'copy', image: 'tools' });
 
   expect(copy.image).toBe('tools');
 });
@@ -1456,7 +1471,8 @@ test('it lists a template image beside the image it came from', async () => {
     buildMockNewImage({ name: 'ubuntu', digest: 'sha256:ubuntu', sizeBytes: 6 }),
   );
 
-  await ctx.client.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.client, { name: 'dev' });
+
   await ctx.client.images.add({ imp: 'dev', name: 'tools' });
 
   const images = await ctx.client.images.list();
@@ -1477,7 +1493,7 @@ test('it sleeps an imp and ends its VM', async () => {
     buildMockNewImage({ name: 'ubuntu', digest: 'sha256:ubuntu', sizeBytes: 6 }),
   );
 
-  await ctx.client.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   const asleep = await ctx.client.imps.sleep({ name: 'dev' });
 
@@ -1496,7 +1512,8 @@ test('it reports what the sleepers take back on a wake, and the default image, i
     buildMockNewImage({ name: 'ubuntu', digest: 'sha256:ubuntu', sizeBytes: 6 }),
   );
 
-  await ctx.client.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.client, { name: 'dev' });
+
   await ctx.client.imps.sleep({ name: 'dev' });
 
   const info = await ctx.client.system.info();
@@ -1518,7 +1535,8 @@ test('it wakes a sleeping imp from its snapshot', async () => {
     buildMockNewImage({ name: 'ubuntu', digest: 'sha256:ubuntu', sizeBytes: 6 }),
   );
 
-  await ctx.client.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.client, { name: 'dev' });
+
   await ctx.client.imps.sleep({ name: 'dev' });
 
   const awake = await ctx.client.imps.wake({ name: 'dev' });
@@ -1539,7 +1557,8 @@ test('it wakes a sleeping imp it holds, until the hold ends', async () => {
     buildMockNewImage({ name: 'ubuntu', digest: 'sha256:ubuntu', sizeBytes: 6 }),
   );
 
-  await ctx.client.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.client, { name: 'dev' });
+
   await ctx.client.imps.sleep({ name: 'dev' });
 
   const held = await ctx.client.imps.hold({ name: 'dev', seconds: 60 });
@@ -1558,7 +1577,8 @@ test('it releases a hold with seconds 0', async () => {
     buildMockNewImage({ name: 'ubuntu', digest: 'sha256:ubuntu', sizeBytes: 6 }),
   );
 
-  await ctx.client.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.client, { name: 'dev' });
+
   await ctx.client.imps.hold({ name: 'dev', seconds: 60 });
 
   const released = await ctx.client.imps.hold({ name: 'dev', seconds: 0 });
@@ -1576,7 +1596,7 @@ test('it boots cold when the snapshot belongs to another firecracker', async () 
     buildMockNewImage({ name: 'ubuntu', digest: 'sha256:ubuntu', sizeBytes: 6 }),
   );
 
-  const created = await ctx.client.imps.create({ name: 'dev' });
+  const created = await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.client.imps.sleep({ name: 'dev' });
 
@@ -1609,15 +1629,15 @@ test('it sleeps the least recently active imp to fit a new one in the budget', a
     buildMockNewImage({ name: 'ubuntu', digest: 'sha256:ubuntu', sizeBytes: 6 }),
   );
 
-  await ctx.client.imps.create({ name: 'a' });
+  await createReadyImp(ctx.client, { name: 'a' });
 
   ctx.advance(1000);
 
-  await ctx.client.imps.create({ name: 'b' });
+  await createReadyImp(ctx.client, { name: 'b' });
 
   ctx.advance(1000);
 
-  await ctx.client.imps.create({ name: 'c' });
+  await createReadyImp(ctx.client, { name: 'c' });
 
   const imps = await ctx.client.imps.list();
 
@@ -1643,10 +1663,13 @@ test('it refuses a wake that needs more RAM than the held imps leave', async () 
     buildMockNewImage({ name: 'ubuntu', digest: 'sha256:ubuntu', sizeBytes: 6 }),
   );
 
-  await ctx.client.imps.create({ name: 'a' });
+  await createReadyImp(ctx.client, { name: 'a' });
+
   await ctx.client.imps.sleep({ name: 'a' });
-  await ctx.client.imps.create({ name: 'b' });
-  await ctx.client.imps.create({ name: 'c' });
+
+  await createReadyImp(ctx.client, { name: 'b' });
+  await createReadyImp(ctx.client, { name: 'c' });
+
   await ctx.client.imps.hold({ name: 'b', seconds: 600 });
   await ctx.client.imps.hold({ name: 'c', seconds: 600 });
 
@@ -1671,11 +1694,13 @@ test('it keeps the sleeping imp and its snapshot when the budget turns away a co
     buildMockNewImage({ name: 'ubuntu', digest: 'sha256:ubuntu', sizeBytes: 6 }),
   );
 
-  const asleep = await ctx.client.imps.create({ name: 'a' });
+  const asleep = await createReadyImp(ctx.client, { name: 'a' });
 
   await ctx.client.imps.sleep({ name: 'a' });
-  await ctx.client.imps.create({ name: 'b' });
-  await ctx.client.imps.create({ name: 'c' });
+
+  await createReadyImp(ctx.client, { name: 'b' });
+  await createReadyImp(ctx.client, { name: 'c' });
+
   await ctx.client.imps.hold({ name: 'b', seconds: 600 });
   await ctx.client.imps.hold({ name: 'c', seconds: 600 });
 
@@ -1712,9 +1737,8 @@ test('it leaves nothing behind when an imp is larger than the RAM budget', async
     buildMockNewImage({ name: 'ubuntu', digest: 'sha256:ubuntu', sizeBytes: 6 }),
   );
 
-  await expect(ctx.client.imps.create({ name: 'huge', memoryMib: 900 })).rejects.toMatchObject({
+  await expect(createReadyImp(ctx.client, { name: 'huge', memoryMib: 900 })).rejects.toMatchObject({
     code: 'RAM_BUDGET_EXCEEDED',
-    data: { requestedMib: 900 },
   });
 
   const imps = await ctx.client.imps.list();
@@ -1738,9 +1762,9 @@ test('it frees the name and the slot of a create the RAM budget refused', async 
     buildMockNewImage({ name: 'ubuntu', digest: 'sha256:ubuntu', sizeBytes: 6 }),
   );
 
-  await Promise.allSettled([ctx.client.imps.create({ name: 'huge', memoryMib: 900 })]);
+  await Promise.allSettled([createReadyImp(ctx.client, { name: 'huge', memoryMib: 900 })]);
 
-  const created = await ctx.client.imps.create({ name: 'huge', memoryMib: 512 });
+  const created = await createReadyImp(ctx.client, { name: 'huge', memoryMib: 512 });
 
   expect(created).toMatchObject({ state: 'running', slot: 0 });
 });
@@ -1757,7 +1781,7 @@ test('it records a boot failure as the error state with its first line', async (
 
   ctx.fake.queue('boot', 'fail');
 
-  await expect(ctx.client.imps.create({ name: 'dev' })).rejects.toThrow();
+  await expect(createReadyImp(ctx.client, { name: 'dev' })).rejects.toThrow();
 
   const imp = await ctx.client.imps.get({ name: 'dev' });
 
@@ -1779,7 +1803,7 @@ test('it starts an imp in error', async () => {
 
   ctx.fake.queue('boot', 'fail');
 
-  await Promise.allSettled([ctx.client.imps.create({ name: 'dev' })]);
+  await Promise.allSettled([createReadyImp(ctx.client, { name: 'dev' })]);
 
   const started = await ctx.client.imps.start({ name: 'dev' });
 
@@ -1796,9 +1820,10 @@ test('it re-adopts live VMs on reconcile, even with a silent agent', async () =>
     buildMockNewImage({ name: 'ubuntu', digest: 'sha256:ubuntu', sizeBytes: 6 }),
   );
 
-  await ctx.client.imps.create({ name: 'alive' });
-  await ctx.client.imps.create({ name: 'dead' });
-  await ctx.client.imps.create({ name: 'asleep' });
+  await createReadyImp(ctx.client, { name: 'alive' });
+  await createReadyImp(ctx.client, { name: 'dead' });
+  await createReadyImp(ctx.client, { name: 'asleep' });
+
   await ctx.client.imps.sleep({ name: 'asleep' });
 
   const dead = await ctx.client.imps.get({ name: 'dead' });
@@ -1831,7 +1856,7 @@ test('it keeps an imp running for a read during a lifecycle operation', async ()
     buildMockNewImage({ name: 'ubuntu', digest: 'sha256:ubuntu', sizeBytes: 6 }),
   );
 
-  await ctx.client.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   const gate = ctx.fake.hold('sleep');
   const sleeping = ctx.client.imps.sleep({ name: 'dev' });
@@ -1889,7 +1914,7 @@ test('it refuses the socket of an exec ticket for another imp', async () => {
     buildMockNewImage({ name: 'ubuntu', digest: 'sha256:ubuntu', sizeBytes: 6 }),
   );
 
-  await ctx.client.imps.create({ name: 'other' });
+  await createReadyImp(ctx.client, { name: 'other' });
 
   const issued = await ctx.client.exec.ticket({ name: 'other' });
   const reply = await tryExecSocket(ctx.port, `ticket=${issued.ticket}`);
@@ -1907,7 +1932,7 @@ test('it refuses an exec ticket used once', async () => {
     buildMockNewImage({ name: 'ubuntu', digest: 'sha256:ubuntu', sizeBytes: 6 }),
   );
 
-  await ctx.client.imps.create({ name: 'other' });
+  await createReadyImp(ctx.client, { name: 'other' });
 
   const issued = await ctx.client.exec.ticket({ name: 'other' });
 
@@ -1960,7 +1985,7 @@ test('it audits an exec on a ticket the token asked for as the token', async () 
     buildMockNewImage({ name: 'ubuntu', digest: 'sha256:ubuntu', sizeBytes: 6 }),
   );
 
-  await ctx.client.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   const issued = await ctx.client.exec.ticket({ name: 'dev' });
 
@@ -1983,7 +2008,9 @@ test('it audits an imp’s create, sleep, wake and destroy as the token, newest 
   const ctx = await setupTest({ cgroups: buildStubCpuCgroups().cgroups });
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'dev', image: 'ubuntu' });
+
+  await createReadyImp(ctx.client, { name: 'dev', image: 'ubuntu' });
+
   await ctx.client.imps.sleep({ name: 'dev' });
   await ctx.client.imps.wake({ name: 'dev' });
   await ctx.client.imps.destroy({ name: 'dev' });
@@ -2026,7 +2053,7 @@ test('it refuses an expired exec ticket', async () => {
     buildMockNewImage({ name: 'ubuntu', digest: 'sha256:ubuntu', sizeBytes: 6 }),
   );
 
-  await ctx.client.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   const issued = await ctx.client.exec.ticket({ name: 'dev' });
 
@@ -2054,7 +2081,7 @@ test('it refuses a ticket on /tunnel', async () => {
     buildMockNewImage({ name: 'ubuntu', digest: 'sha256:ubuntu', sizeBytes: 6 }),
   );
 
-  await ctx.client.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   const issued = await ctx.client.exec.ticket({ name: 'dev' });
   const reply = await tryTunnelSocket(ctx.port, `ticket=${issued.ticket}`, {});
@@ -2097,8 +2124,7 @@ test('it audits a tunnel open as the token, with the imp and the port', async ()
     buildMockNewImage({ name: 'ubuntu', digest: 'sha256:ubuntu', sizeBytes: 6 }),
   );
 
-  await ctx.client.imps.create({ name: 'dev' });
-
+  await createReadyImp(ctx.client, { name: 'dev' });
   await tryTunnelSocket(ctx.port, '', { authorization: 'Bearer root-token' }, 'dev');
 
   const tunnels = await waitFor(async () => {
@@ -2163,7 +2189,7 @@ test('it refuses a wake of an imp in error when restartError is false', async ()
 
   ctx.fake.queue('boot', 'fail');
 
-  await Promise.allSettled([ctx.client.imps.create({ name: 'dev' })]);
+  await Promise.allSettled([createReadyImp(ctx.client, { name: 'dev' })]);
 
   await expect(ctx.client.imps.wake({ name: 'dev', restartError: false })).rejects.toMatchObject({
     code: 'INVALID_STATE',
@@ -2183,7 +2209,7 @@ test('it restarts an imp in error on a wake', async () => {
 
   ctx.fake.queue('boot', 'fail');
 
-  await Promise.allSettled([ctx.client.imps.create({ name: 'dev' })]);
+  await Promise.allSettled([createReadyImp(ctx.client, { name: 'dev' })]);
 
   const restarted = await ctx.client.imps.wake({ name: 'dev' });
 
@@ -2196,7 +2222,8 @@ test('it records a dashboard session’s calls in the audit log as the dashboard
   ctx.setClock(Date.UTC(2026, 4, 6, 7, 8, 9));
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'dev', image: 'ubuntu' });
+
+  await createReadyImp(ctx.client, { name: 'dev', image: 'ubuntu' });
 
   const expiresAt = ctx.now() + 60_000;
   const sendDashboardRequest = (request: Request) => ctx.impd.api.app.handle(request);

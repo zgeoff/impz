@@ -1,4 +1,5 @@
 import { expect, onTestFinished, test } from 'bun:test';
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import invariant from 'tiny-invariant';
 import { readSecret, upsertSecret } from '../../platform/db/create-checked-grant';
@@ -15,7 +16,7 @@ async function setupTest() {
 
   await harness.createTestImage('base');
 
-  const imp = await harness.client.imps.create({ name: 'dev' });
+  const imp = await createReadyImp(harness.client, { name: 'dev' });
 
   const githubApp = { clientId: 'Iv1.fakeclient' };
 

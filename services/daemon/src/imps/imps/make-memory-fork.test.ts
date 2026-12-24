@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test';
 import { copyFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { readOperationsOfKind } from '@impz/durable';
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { ignoreRejection } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
@@ -76,7 +77,7 @@ async function setupTest(stack: AsyncDisposableStack, options: Readonly<TestOpti
 
     // a running imp that has slept and woken once, so its dirty pages are tracked
     createWokenDev: async () => {
-      const created = await ctx.client.imps.create({ name: 'dev' });
+      const created = await createReadyImp(ctx.client, { name: 'dev' });
 
       await ctx.client.imps.sleep({ name: 'dev' });
       await ctx.client.imps.wake({ name: 'dev' });
@@ -91,7 +92,7 @@ test('it forks a running imp into a sleeping one that holds its memory', async (
 
   const ctx = await setupTest(stack);
 
-  await ctx.client.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   const forked = await ctx.client.imps.fork({ source: 'dev', name: 'copy', memory: true });
   const copy = await readImpByName(ctx.db, 'copy');
@@ -188,7 +189,8 @@ test.each([
 
   const ctx = await setupTest(stack, options);
 
-  await ctx.client.imps.create({ name: 'dev', memoryMib: 6144 });
+  await createReadyImp(ctx.client, { name: 'dev', memoryMib: 6144 });
+
   await row.arrange(ctx);
 
   await expect(
@@ -214,7 +216,7 @@ test.each([
 
   const ctx = await setupTest(stack, { env: row.env });
 
-  await ctx.client.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   await expect(
     ctx.client.imps.fork({ source: 'dev', name: 'copy', memory: true }),
@@ -230,7 +232,8 @@ test('it refuses a memory fork of a checkpoint', async () => {
 
   const ctx = await setupTest(stack);
 
-  await ctx.client.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.client, { name: 'dev' });
+
   await ctx.client.checkpoints.create({ name: 'dev', label: 'one' });
 
   await expect(
@@ -243,7 +246,7 @@ test('it ends the open agent connections of a source after a fork', async () => 
 
   const ctx = await setupTest(stack);
 
-  await ctx.client.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   const source = await readImpByName(ctx.db, 'dev');
 
@@ -275,7 +278,7 @@ test('it ends the open agent connections of a source when the disk clone fails a
     },
   });
 
-  await ctx.client.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   const source = await readImpByName(ctx.db, 'dev');
 
@@ -339,7 +342,7 @@ test('it ends the open agent connections of a source when the commit fails after
       }),
   });
 
-  await ctx.client.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   const source = await readImpByName(ctx.db, 'dev');
 
@@ -369,7 +372,7 @@ test('it keeps the open agent connections of a source when the fork fails before
 
   const ctx = await setupTest(stack);
 
-  await ctx.client.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   const source = await readImpByName(ctx.db, 'dev');
 
@@ -405,7 +408,7 @@ test('it stops a source that its VM refuses to resume twice after a fork, and le
 
   const ctx = await setupTest(stack);
 
-  await ctx.client.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   ctx.fake.queue('guestResume', 'fail', 'fail');
 
@@ -426,7 +429,7 @@ test('it keeps a source running when its VM resumes on the second try after a fo
 
   const ctx = await setupTest(stack);
 
-  await ctx.client.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   ctx.fake.queue('guestResume', 'fail');
 
@@ -446,7 +449,7 @@ test('it holds the room for the memory file until the fork has written it', asyn
 
   const ctx = await setupTest(stack);
 
-  await ctx.client.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   const source = await readImpByName(ctx.db, 'dev');
 
@@ -476,7 +479,8 @@ test('it charges the memory of a fork to the fork and none to its source', async
 
   const ctx = await setupTest(stack);
 
-  await ctx.client.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.client, { name: 'dev' });
+
   await ctx.client.imps.fork({ source: 'dev', name: 'copy', memory: true });
 
   const source = await readImpByName(ctx.db, 'dev');
@@ -557,7 +561,7 @@ test('it forks a source that never slept with a full snapshot and leaves no mark
   await using stack = new AsyncDisposableStack();
 
   const ctx = await setupTest(stack);
-  const created = await ctx.client.imps.create({ name: 'dev' });
+  const created = await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.client.imps.fork({ source: 'dev', name: 'copy', memory: true });
 
@@ -574,7 +578,8 @@ test('it wakes a fork as a claim wake on a claiming lease, and patches its drive
 
   const ctx = await setupTest(stack);
 
-  await ctx.client.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.client, { name: 'dev' });
+
   await ctx.client.imps.fork({ source: 'dev', name: 'copy', memory: true });
 
   const copy = await readImpByName(ctx.db, 'copy');
@@ -619,7 +624,8 @@ test('it wakes a fork a second time as a plain wake with no claim', async () => 
 
   const ctx = await setupTest(stack);
 
-  await ctx.client.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.client, { name: 'dev' });
+
   await ctx.client.imps.fork({ source: 'dev', name: 'copy', memory: true });
   await ctx.client.imps.wake({ name: 'copy' });
   await ctx.client.imps.sleep({ name: 'copy' });
@@ -650,7 +656,8 @@ test('it boots a fork fresh on its first wake once jails are off, and never load
 
   const ctx = await setupTest(stack);
 
-  await ctx.client.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.client, { name: 'dev' });
+
   await ctx.client.imps.fork({ source: 'dev', name: 'copy', memory: true });
 
   const loadsBefore = ctx.fake.loads.length;
@@ -671,7 +678,8 @@ test('it boots a fork fresh on its first wake once namespaces are off, and never
 
   const ctx = await setupTest(stack);
 
-  await ctx.client.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.client, { name: 'dev' });
+
   await ctx.client.imps.fork({ source: 'dev', name: 'copy', memory: true });
 
   // impd starts without namespaces only when no guest holds one
@@ -700,7 +708,8 @@ test('it never loads the memory of a fork when a restart with jails off resumes 
 
   const baselineCtx = await setupTest(baselineStack, { wrapDatabase: baseline.wrap });
 
-  await baselineCtx.client.imps.create({ name: 'dev' });
+  await createReadyImp(baselineCtx.client, { name: 'dev' });
+
   await baselineCtx.client.imps.fork({ source: 'dev', name: 'copy', memory: true });
 
   const setupWrites = baseline.countWrites();
@@ -712,7 +721,8 @@ test('it never loads the memory of a fork when a restart with jails off resumes 
 
   const ctx = await setupTest(stack, { wrapDatabase: killer.wrap });
 
-  await ctx.client.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.client, { name: 'dev' });
+
   await ctx.client.imps.fork({ source: 'dev', name: 'copy', memory: true });
 
   ignoreRejection(
@@ -745,7 +755,8 @@ test('it clears the pending identity reset of a fork whose claim committed befor
 
   const baselineCtx = await setupTest(baselineStack, { wrapDatabase: baseline.wrap });
 
-  await baselineCtx.client.imps.create({ name: 'dev' });
+  await createReadyImp(baselineCtx.client, { name: 'dev' });
+
   await baselineCtx.client.imps.fork({ source: 'dev', name: 'copy', memory: true });
 
   const setupWrites = baseline.countWrites();
@@ -764,7 +775,8 @@ test('it clears the pending identity reset of a fork whose claim committed befor
 
   const ctx = await setupTest(stack, { wrapDatabase: killer.wrap });
 
-  await ctx.client.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.client, { name: 'dev' });
+
   await ctx.client.imps.fork({ source: 'dev', name: 'copy', memory: true });
 
   ignoreRejection(
@@ -790,7 +802,8 @@ test('it wakes a fork made while the setting was on once the setting is off', as
 
   const ctx = await setupTest(stack);
 
-  await ctx.client.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.client, { name: 'dev' });
+
   await ctx.client.imps.fork({ source: 'dev', name: 'copy', memory: true });
   await ctx.restartImpd(undefined, { env: { IMP_MEMORY_FORKS: 'false' } });
 
@@ -812,7 +825,8 @@ test('it patches the drive of a fork before the guest resumes when a restart cut
 
   const baselineCtx = await setupTest(baselineStack, { wrapDatabase: baseline.wrap });
 
-  await baselineCtx.client.imps.create({ name: 'dev' });
+  await createReadyImp(baselineCtx.client, { name: 'dev' });
+
   await baselineCtx.client.imps.fork({ source: 'dev', name: 'copy', memory: true });
 
   const setupWrites = baseline.countWrites();
@@ -824,7 +838,8 @@ test('it patches the drive of a fork before the guest resumes when a restart cut
 
   const ctx = await setupTest(stack, { wrapDatabase: killer.wrap });
 
-  await ctx.client.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.client, { name: 'dev' });
+
   await ctx.client.imps.fork({ source: 'dev', name: 'copy', memory: true });
 
   ignoreRejection(
@@ -863,7 +878,8 @@ test('it writes restoredFrom fork on the first wake of a fork, and nothing on a 
 
   const ctx = await setupTest(stack);
 
-  await ctx.client.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.client, { name: 'dev' });
+
   await ctx.client.imps.fork({ source: 'dev', name: 'copy', memory: true });
   await ctx.client.imps.wake({ name: 'copy' });
   await ctx.client.imps.sleep({ name: 'copy' });
@@ -889,7 +905,7 @@ test('it fails the memory fork of an elastic pool imp whose full snapshot the po
     poolCap: { setMib: () => true, probeCapped: () => Promise.resolve(true) },
   });
 
-  const created = await ctx.client.imps.create({
+  const created = await createReadyImp(ctx.client, {
     name: 'dev',
     memoryMib: 256,
     maxMemoryMib: 768,

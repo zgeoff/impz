@@ -18,6 +18,7 @@ import { buildStubCpuCgroups } from '@impz/daemon/test-utils/vm/build-stub-cpu-c
 import { buildTestVmPaths } from '@impz/daemon/test-utils/vm/build-test-vm-paths';
 import { readSleepMeta } from '@impz/daemon/test-utils/vm/read-sleep-meta';
 import { fireNextTimer } from '@impz/shared/test-utils/fire-next-timer';
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { runLocalCommand } from '@impz/testing/stand-in/run-local-command';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { TEST_TOKEN } from '@impz/testing/test-token';
@@ -49,7 +50,8 @@ async function setupTest() {
     box.fake.agent.version = '0.22.0';
 
     await box.createTestImage('ubuntu');
-    await box.client.imps.create({ name: 'dev' });
+
+    await createReadyImp(box.client, { name: 'dev' });
 
     return box;
   };
@@ -181,9 +183,8 @@ test('#ls lists every saved host and exits 3 when one of them fails', async () =
   await Bun.write(buildImagePaths(box.dataDir, boxImage.digest).rootfs, 'rootfs');
 
   await createImage(box.db, boxImage);
-
-  await box.client.imps.create({ name: 'web' });
-  await box.client.imps.create({ name: 'db' });
+  await createReadyImp(box.client, { name: 'web' });
+  await createReadyImp(box.client, { name: 'db' });
 
   const db = await readImpByName(box.db, 'db');
 
@@ -196,10 +197,12 @@ test('#ls lists every saved host and exits 3 when one of them fails', async () =
   await Bun.write(buildImagePaths(laptop.dataDir, laptopImage.digest).rootfs, 'rootfs');
 
   await createImage(laptop.db, laptopImage);
+  await createReadyImp(laptop.client, { name: 'dev' });
 
-  await laptop.client.imps.create({ name: 'dev' });
   await laptop.client.imps.sleep({ name: 'dev' });
-  await laptop.client.imps.create({ name: 'old' });
+
+  await createReadyImp(laptop.client, { name: 'old' });
+
   await laptop.client.imps.stop({ name: 'old' });
 
   writeHostConfig(ctx.home, {
@@ -237,8 +240,7 @@ test('#listAllImps gives up on a host that never answers once its timer runs out
   await Bun.write(buildImagePaths(box.dataDir, image.digest).rootfs, 'rootfs');
 
   await createImage(box.db, image);
-
-  await box.client.imps.create({ name: 'web' });
+  await createReadyImp(box.client, { name: 'web' });
 
   // takes the connection and never answers, as a sleeping laptop's impd
   // does from behind a stalled tailnet path
@@ -304,8 +306,7 @@ test('#ls never prints a saved token under --all', async () => {
   await Bun.write(buildImagePaths(box.dataDir, image.digest).rootfs, 'rootfs');
 
   await createImage(box.db, image);
-
-  await box.client.imps.create({ name: 'web' });
+  await createReadyImp(box.client, { name: 'web' });
 
   writeHostConfig(ctx.home, {
     current: 'box',
@@ -333,17 +334,15 @@ test('#ls writes the imps and the errors of every host as JSON for --all --json'
   await Bun.write(buildImagePaths(box.dataDir, boxImage.digest).rootfs, 'rootfs');
 
   await createImage(box.db, boxImage);
-
-  await box.client.imps.create({ name: 'web' });
-  await box.client.imps.create({ name: 'db' });
+  await createReadyImp(box.client, { name: 'web' });
+  await createReadyImp(box.client, { name: 'db' });
 
   const laptopImage = buildMockNewImage({ name: 'base', sizeBytes: 6 });
 
   await Bun.write(buildImagePaths(laptop.dataDir, laptopImage.digest).rootfs, 'rootfs');
 
   await createImage(laptop.db, laptopImage);
-
-  await laptop.client.imps.create({ name: 'dev' });
+  await createReadyImp(laptop.client, { name: 'dev' });
 
   writeHostConfig(ctx.home, {
     current: 'box',
@@ -536,8 +535,7 @@ test('#ls lists the current host alone without --all', async () => {
   await Bun.write(buildImagePaths(box.dataDir, image.digest).rootfs, 'rootfs');
 
   await createImage(box.db, image);
-
-  await box.client.imps.create({ name: 'db' });
+  await createReadyImp(box.client, { name: 'db' });
 
   writeHostConfig(ctx.home, {
     current: 'box',
@@ -570,8 +568,7 @@ test('#ls prints --json output in the shape of the committed schema', async () =
   await Bun.write(buildImagePaths(box.dataDir, image.digest).rootfs, 'rootfs');
 
   await createImage(box.db, image);
-
-  await box.client.imps.create({ name: 'db' });
+  await createReadyImp(box.client, { name: 'db' });
 
   writeHostConfig(ctx.home, {
     current: 'box',
@@ -594,7 +591,7 @@ test('#ls marks an awake imp whose inner container is down', async () => {
 
   await createImage(box.db, image);
 
-  const imp = await box.client.imps.create({ name: 'web' });
+  const imp = await createReadyImp(box.client, { name: 'web' });
 
   await startStubInnerAgent(buildTestVmPaths(box.dataDir, imp.id).vsockSocket, {
     inner: { up: false, restarts: 3, lastError: 'start inner init: exit status 1' },
@@ -625,8 +622,7 @@ test('#ls passes through as sent a host field that a newer impd adds to its imps
   await Bun.write(buildImagePaths(box.dataDir, image.digest).rootfs, 'rootfs');
 
   await createImage(box.db, image);
-
-  await box.client.imps.create({ name: 'db' });
+  await createReadyImp(box.client, { name: 'db' });
 
   const newer = startStubImpdRelease(ctx.stack, box.sendRequest, {
     withFields: { 'imps/list': { host: 'peer' } },
@@ -663,8 +659,7 @@ test('#ls names the saved host under --all over a host field that a newer impd a
   await Bun.write(buildImagePaths(box.dataDir, image.digest).rootfs, 'rootfs');
 
   await createImage(box.db, image);
-
-  await box.client.imps.create({ name: 'db' });
+  await createReadyImp(box.client, { name: 'db' });
 
   const newer = startStubImpdRelease(ctx.stack, box.sendRequest, {
     withFields: { 'imps/list': { host: 'peer' } },
@@ -707,7 +702,8 @@ test('#url prints the https URL first when impd has a domain', async () => {
   });
 
   await box.createTestImage('ubuntu');
-  await box.client.imps.create({ name: 'box' });
+
+  await createReadyImp(box.client, { name: 'box' });
 
   const printed = await runCLIInProcess({
     args: ['url', 'box'],
@@ -726,7 +722,9 @@ test('#sleep sleeps an imp that holds a lease and ends the lease', async () => {
   const box = await startImpdHost(ctx.stack, { env: {} });
 
   await box.createTestImage('base');
-  await box.client.imps.create({ name: 'dev' });
+
+  await createReadyImp(box.client, { name: 'dev' });
+
   await box.client.leases.acquire({ name: 'dev', label: 'job', ttlSeconds: 600 });
 
   writeHostConfig(ctx.home, {
@@ -757,7 +755,8 @@ test('#sleep exits 1 with DISK_FULL on stderr when the disk has no room for the 
   const box = await startImpdHost(ctx.stack, { env: {} });
 
   await box.createTestImage('base');
-  await box.client.imps.create({ name: 'dev', memoryMib: 1024 });
+
+  await createReadyImp(box.client, { name: 'dev', memoryMib: 1024 });
 
   box.diskUsage.usedBytes = 94.5 * 1024 ** 3;
   box.diskUsage.availableBytes = 5.5 * 1024 ** 3;
@@ -789,8 +788,7 @@ test('#fork refuses --label on an impd from before projects, and makes no fork',
   await Bun.write(buildImagePaths(box.dataDir, image.digest).rootfs, 'rootfs');
 
   await createImage(box.db, image);
-
-  await box.client.imps.create({ name: 'dev' });
+  await createReadyImp(box.client, { name: 'dev' });
 
   const older = startStubImpdRelease(ctx.stack, box.sendRequest, {
     withoutFeatures: ['projects'],
@@ -915,7 +913,8 @@ test('#console exits with the exit code of its shell', async () => {
   });
 
   await box.createTestImage('ubuntu');
-  await box.client.imps.create({ name: 'dev' });
+
+  await createReadyImp(box.client, { name: 'dev' });
 
   const result = await runCLIInProcess({
     args: ['console', 'dev'],

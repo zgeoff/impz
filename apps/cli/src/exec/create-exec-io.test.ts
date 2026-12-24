@@ -27,6 +27,7 @@ import {
 } from '@impz/daemon/test-utils';
 import { buildTestVmPaths } from '@impz/daemon/test-utils/vm/build-test-vm-paths';
 import type { TestExecHandler } from '@impz/testing';
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { startStubAgent } from '@impz/testing/stand-in/vm/start-stub-agent';
 import { ignoreRejection, systemClock } from '@zgeoff/std';
@@ -109,7 +110,7 @@ test('it streams output and stdin and exits with the command’s code', async ()
 
   await createImage(ctx.db, image);
 
-  const imp = await ctx.client.imps.create({ name: 'box', image: 'ubuntu' });
+  const imp = await createReadyImp(ctx.client, { name: 'box', image: 'ubuntu' });
 
   const exec = buildStubExecReplies({
     started: [
@@ -153,7 +154,7 @@ test('it runs an exec in the agent, outside the container, when asked for outer'
 
   await createImage(ctx.db, image);
 
-  const imp = await ctx.client.imps.create({ name: 'box', image: 'ubuntu' });
+  const imp = await createReadyImp(ctx.client, { name: 'box', image: 'ubuntu' });
 
   const agent = await startStubAgent(
     buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket,
@@ -190,7 +191,7 @@ test('it names the cause and runs nothing when impd refuses a required broker', 
 
   await createImage(ctx.db, image);
 
-  const imp = await ctx.client.imps.create({ name: 'box', image: 'ubuntu' });
+  const imp = await createReadyImp(ctx.client, { name: 'box', image: 'ubuntu' });
 
   const agent = await startStubAgent(
     buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket,
@@ -224,7 +225,7 @@ test('it exits 1 from impz exec --require when impd cannot ensure the requiremen
 
   await createImage(ctx.db, image);
 
-  const imp = await ctx.client.imps.create({ name: 'box', image: 'ubuntu' });
+  const imp = await createReadyImp(ctx.client, { name: 'box', image: 'ubuntu' });
 
   const agent = await startStubAgent(
     buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket,
@@ -261,7 +262,7 @@ test.each([
 
   await createImage(ctx.db, image);
 
-  const imp = await ctx.client.imps.create({ name: 'box', image: 'ubuntu' });
+  const imp = await createReadyImp(ctx.client, { name: 'box', image: 'ubuntu' });
 
   await startStubAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, (socket) => {
     socket.write(encodeMessageFrame(FRAME_TYPES.started, StartedSchema, { pid: 7 }));
@@ -373,7 +374,7 @@ test('it exits 127 when the command cannot start', async () => {
 
   await createImage(ctx.db, image);
 
-  const imp = await ctx.client.imps.create({ name: 'box', image: 'ubuntu' });
+  const imp = await createReadyImp(ctx.client, { name: 'box', image: 'ubuntu' });
 
   await startStubAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, (socket) => {
     socket.end(
@@ -406,7 +407,7 @@ test('it explains INNER_DOWN and exits 255', async () => {
 
   await createImage(ctx.db, image);
 
-  const imp = await ctx.client.imps.create({ name: 'box', image: 'ubuntu' });
+  const imp = await createReadyImp(ctx.client, { name: 'box', image: 'ubuntu' });
 
   await startStubAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, (socket) => {
     socket.end(
@@ -527,7 +528,7 @@ test('it exits 255 when the agent connection drops after started without an exit
 
   await createImage(ctx.db, image);
 
-  const imp = await ctx.client.imps.create({ name: 'box', image: 'ubuntu' });
+  const imp = await createReadyImp(ctx.client, { name: 'box', image: 'ubuntu' });
 
   await startStubAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, (socket) => {
     socket.end(encodeMessageFrame(FRAME_TYPES.started, StartedSchema, { pid: 7 }));
@@ -612,7 +613,7 @@ test('it keeps the IMP_URL path prefix of an impd behind a proxy', async () => {
 
   await createImage(ctx.db, image);
 
-  const imp = await ctx.client.imps.create({ name: 'box', image: 'ubuntu' });
+  const imp = await createReadyImp(ctx.client, { name: 'box', image: 'ubuntu' });
 
   await startStubAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, (socket) => {
     socket.write(encodeMessageFrame(FRAME_TYPES.started, StartedSchema, { pid: 7 }));
@@ -639,7 +640,7 @@ test('it exits 141 quietly and stops the command when its output goes away', asy
 
   await createImage(ctx.db, image);
 
-  const imp = await ctx.client.imps.create({ name: 'box', image: 'ubuntu' });
+  const imp = await createReadyImp(ctx.client, { name: 'box', image: 'ubuntu' });
 
   const agentClosed = Promise.withResolvers<void>();
 
@@ -677,7 +678,7 @@ test('it exits 255 and names the failure when an output write fails other than b
 
   await createImage(ctx.db, image);
 
-  const imp = await ctx.client.imps.create({ name: 'box', image: 'ubuntu' });
+  const imp = await createReadyImp(ctx.client, { name: 'box', image: 'ubuntu' });
 
   await startStubAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, (socket) => {
     socket.write(encodeMessageFrame(FRAME_TYPES.started, StartedSchema, { pid: 7 }));
@@ -752,7 +753,7 @@ test('it pauses stdin while the socket buffers more than the high-water mark', a
 
   await createImage(ctx.db, image);
 
-  const imp = await ctx.client.imps.create({ name: 'box', image: 'ubuntu' });
+  const imp = await createReadyImp(ctx.client, { name: 'box', image: 'ubuntu' });
 
   const agent = await startStubAgent(
     buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket,
@@ -815,7 +816,7 @@ test('it resumes stdin once the socket buffer drains', async () => {
 
   await createImage(ctx.db, image);
 
-  const imp = await ctx.client.imps.create({ name: 'box', image: 'ubuntu' });
+  const imp = await createReadyImp(ctx.client, { name: 'box', image: 'ubuntu' });
 
   const agent = await startStubAgent(
     buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket,
@@ -888,7 +889,7 @@ test('it starts a named session and detaches on the detach key without a signal'
 
   await createImage(ctx.db, image);
 
-  const imp = await ctx.client.imps.create({ name: 'box', image: 'ubuntu' });
+  const imp = await createReadyImp(ctx.client, { name: 'box', image: 'ubuntu' });
 
   const agentClosed = Promise.withResolvers<void>();
 
@@ -962,7 +963,7 @@ test('it detaches on the detach key in its kitty form', async () => {
 
   await createImage(ctx.db, image);
 
-  const imp = await ctx.client.imps.create({ name: 'box', image: 'ubuntu' });
+  const imp = await createReadyImp(ctx.client, { name: 'box', image: 'ubuntu' });
 
   const agentClosed = Promise.withResolvers<void>();
 
@@ -1018,7 +1019,7 @@ test('it clears the screen before the replay of a session it attaches to', async
 
   await createImage(ctx.db, image);
 
-  const imp = await ctx.client.imps.create({ name: 'box', image: 'ubuntu' });
+  const imp = await createReadyImp(ctx.client, { name: 'box', image: 'ubuntu' });
 
   const agent = await startStubAgent(
     buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket,
@@ -1069,7 +1070,7 @@ test('it attaches again by itself when impd loses the agent connection of a sess
 
   await createImage(ctx.db, image);
 
-  const imp = await ctx.client.imps.create({ name: 'box', image: 'ubuntu' });
+  const imp = await createReadyImp(ctx.client, { name: 'box', image: 'ubuntu' });
 
   const agent = await startStubAgent(
     buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket,
@@ -1146,7 +1147,7 @@ test('it attaches again by itself when the terminal fell behind', async () => {
 
   await createImage(ctx.db, image);
 
-  const imp = await ctx.client.imps.create({ name: 'box', image: 'ubuntu' });
+  const imp = await createReadyImp(ctx.client, { name: 'box', image: 'ubuntu' });
 
   await startStubAgent(
     buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket,
@@ -1218,7 +1219,7 @@ test('it attaches again by itself when impd restarts under a session', async () 
 
   await createImage(ctx.db, image);
 
-  const imp = await ctx.client.imps.create({ name: 'box', image: 'ubuntu' });
+  const imp = await createReadyImp(ctx.client, { name: 'box', image: 'ubuntu' });
 
   const agent = await startStubAgent(
     buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket,
@@ -1309,7 +1310,7 @@ test('it sends keys typed while it attaches again to the new session', async () 
 
   await createImage(ctx.db, image);
 
-  const imp = await ctx.client.imps.create({ name: 'box', image: 'ubuntu' });
+  const imp = await createReadyImp(ctx.client, { name: 'box', image: 'ubuntu' });
 
   const agent = await startStubAgent(
     buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket,
@@ -1394,7 +1395,7 @@ test.each([['\u001D'], ['\u001B[93;5u'], ['\u001B[27;5;93~']])(
 
     await createImage(ctx.db, image);
 
-    const imp = await ctx.client.imps.create({ name: 'box', image: 'ubuntu' });
+    const imp = await createReadyImp(ctx.client, { name: 'box', image: 'ubuntu' });
 
     await startStubAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, (socket) => {
       socket.end(
@@ -1443,7 +1444,7 @@ test('it gives up with 130 on ctrl-c while it attaches again', async () => {
 
   await createImage(ctx.db, image);
 
-  const imp = await ctx.client.imps.create({ name: 'box', image: 'ubuntu' });
+  const imp = await createReadyImp(ctx.client, { name: 'box', image: 'ubuntu' });
 
   await startStubAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, (socket) => {
     socket.end(
@@ -1490,7 +1491,7 @@ test('it exits 254 without attaching again once another client attached', async 
 
   await createImage(ctx.db, image);
 
-  const imp = await ctx.client.imps.create({ name: 'box', image: 'ubuntu' });
+  const imp = await createReadyImp(ctx.client, { name: 'box', image: 'ubuntu' });
 
   const agent = await startStubAgent(
     buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket,
@@ -1566,7 +1567,7 @@ test('it exits 254 without attaching again when another client takes the session
 
   await createImage(ctx.db, image);
 
-  const imp = await ctx.client.imps.create({ name: 'box', image: 'ubuntu' });
+  const imp = await createReadyImp(ctx.client, { name: 'box', image: 'ubuntu' });
 
   const agent = await startStubAgent(
     buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket,
@@ -1617,7 +1618,7 @@ test('it doubles the pause before each try, up to 8 s, while impd stays down und
 
   await createImage(ctx.db, image);
 
-  const imp = await ctx.client.imps.create({ name: 'box', image: 'ubuntu' });
+  const imp = await createReadyImp(ctx.client, { name: 'box', image: 'ubuntu' });
 
   const agent = await startStubAgent(
     buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket,
@@ -1685,7 +1686,7 @@ test('it fails with the last reason once the window to attach again is over, whi
 
   await createImage(ctx.db, image);
 
-  const imp = await ctx.client.imps.create({ name: 'box', image: 'ubuntu' });
+  const imp = await createReadyImp(ctx.client, { name: 'box', image: 'ubuntu' });
 
   const agent = await startStubAgent(
     buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket,
@@ -1753,7 +1754,7 @@ test('it sends the detach key as input to a plain exec and never attaches it aga
 
   await createImage(ctx.db, image);
 
-  const imp = await ctx.client.imps.create({ name: 'box', image: 'ubuntu' });
+  const imp = await createReadyImp(ctx.client, { name: 'box', image: 'ubuntu' });
 
   const agent = await startStubAgent(
     buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket,
@@ -1794,7 +1795,7 @@ test('it ends the CLI at once on a signal before impd answers the start, without
 
   await createImage(ctx.db, image);
 
-  const imp = await ctx.client.imps.create({ name: 'box', image: 'ubuntu' });
+  const imp = await createReadyImp(ctx.client, { name: 'box', image: 'ubuntu' });
   const agent = await startStubAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, () => {});
 
   const cli = startCli({
@@ -1842,7 +1843,7 @@ test('it sends the first SIGINT to the command and ends the CLI on the second', 
 
   await createImage(ctx.db, image);
 
-  const imp = await ctx.client.imps.create({ name: 'box', image: 'ubuntu' });
+  const imp = await createReadyImp(ctx.client, { name: 'box', image: 'ubuntu' });
 
   const agent = await startStubAgent(
     buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket,
@@ -1899,7 +1900,7 @@ test('it takes the terminal out of raw mode when an output write calls process.e
 
   await createImage(ctx.db, image);
 
-  const imp = await ctx.client.imps.create({ name: 'box', image: 'ubuntu' });
+  const imp = await createReadyImp(ctx.client, { name: 'box', image: 'ubuntu' });
 
   await startStubAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, (socket) => {
     socket.write(encodeMessageFrame(FRAME_TYPES.started, StartedSchema, { pid: 7 }));
@@ -2041,7 +2042,8 @@ test('it leaves the session running, detached and 80 by 24, when the detach key 
   };
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'box' });
+
+  await createReadyImp(ctx.client, { name: 'box' });
 
   const terminal = buildStubTerminal();
 
@@ -2098,7 +2100,8 @@ test('it lets the imp sleep when idle once the terminal has detached from a runn
   };
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'box' });
+
+  await createReadyImp(ctx.client, { name: 'box' });
 
   const terminal = buildStubTerminal();
 
@@ -2143,7 +2146,8 @@ test('it wakes a sleeping imp to attach, and shows the output the session had', 
   };
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'box' });
+
+  await createReadyImp(ctx.client, { name: 'box' });
 
   const main = await ctx.client.openExec('box', ['sh'], { tty: true, session: 'main' });
 
@@ -2194,7 +2198,8 @@ test('it attaches again after the imp sleeps, and sends later keys to the same p
   };
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'box' });
+
+  await createReadyImp(ctx.client, { name: 'box' });
 
   const terminal = buildStubTerminal();
 

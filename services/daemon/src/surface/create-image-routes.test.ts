@@ -1,4 +1,5 @@
 import { expect, onTestFinished, test } from 'bun:test';
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { readHostGuestArch } from '../platform/arch/read-host-guest-arch';
 import { createImage } from '../platform/db/create-image';
@@ -128,7 +129,9 @@ test('#images.add of a template again returns the aliases of the image it replac
   const ctx = await setupTest();
 
   await ctx.createTestImage('base-1');
-  await ctx.client.imps.create({ name: 'dev', image: 'base-1' });
+
+  await createReadyImp(ctx.client, { name: 'dev', image: 'base-1' });
+
   await ctx.client.images.add({ imp: 'dev', name: 'tools' });
   await ctx.client.images.alias({ alias: 'agent', image: 'tools' });
 
@@ -292,7 +295,8 @@ test('#images.add of a template refuses a name an alias holds', async () => {
 
   await ctx.createTestImage('base-1');
   await ctx.client.images.alias({ alias: 'agent', image: 'base-1' });
-  await ctx.client.imps.create({ name: 'dev', image: 'base-1' });
+
+  await createReadyImp(ctx.client, { name: 'dev', image: 'base-1' });
 
   const adding = ctx.client.images.add({ imp: 'dev', name: 'agent' });
 

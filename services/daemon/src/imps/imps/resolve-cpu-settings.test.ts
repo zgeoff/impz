@@ -2,6 +2,7 @@ import { expect, onTestFinished, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import invariant from 'tiny-invariant';
@@ -30,7 +31,7 @@ test('it boots a new imp with the limit and weight it was given', async () => {
 
   await ctx.createTestImage('ubuntu');
 
-  const created = await ctx.client.imps.create({ name: 'dev', cpuLimit: 1.5, cpuWeight: 200 });
+  const created = await createReadyImp(ctx.client, { name: 'dev', cpuLimit: 1.5, cpuWeight: 200 });
 
   expect(created.cpu).toStrictEqual({ limit: 1.5, weight: 200 });
   expect(stub.calls).toStrictEqual([`memory ${created.id} 2048`, `setup ${created.id} 1.5/200`]);
@@ -42,7 +43,8 @@ test('it boots a fork with the limit and weight of its source', async () => {
   const ctx = await setupTest({ cgroups: stub.cgroups });
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'dev', cpuLimit: 1.5, cpuWeight: 200 });
+
+  await createReadyImp(ctx.client, { name: 'dev', cpuLimit: 1.5, cpuWeight: 200 });
 
   const forked = await ctx.client.imps.fork({ source: 'dev', name: 'copy' });
 
@@ -57,7 +59,7 @@ test('it applies a new limit to a running imp at once', async () => {
 
   await ctx.createTestImage('ubuntu');
 
-  const created = await ctx.client.imps.create({ name: 'dev' });
+  const created = await createReadyImp(ctx.client, { name: 'dev' });
   const running = await ctx.client.imps.update({ name: 'dev', cpuLimit: 0.5 });
 
   expect(running.cpu).toStrictEqual({ limit: 0.5, weight: 100 });
@@ -76,7 +78,7 @@ test('it applies new settings to a sleeping imp at its wake', async () => {
 
   await ctx.createTestImage('ubuntu');
 
-  const created = await ctx.client.imps.create({ name: 'dev', cpuLimit: 0.5 });
+  const created = await createReadyImp(ctx.client, { name: 'dev', cpuLimit: 0.5 });
 
   await ctx.client.imps.sleep({ name: 'dev' });
   await ctx.client.imps.update({ name: 'dev', cpuLimit: null, cpuWeight: 300 });
@@ -102,7 +104,7 @@ test('it removes the cgroup of an imp that stops', async () => {
 
   await ctx.createTestImage('ubuntu');
 
-  const created = await ctx.client.imps.create({ name: 'dev' });
+  const created = await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.client.imps.stop({ name: 'dev' });
 
@@ -113,7 +115,8 @@ test('it sets the HTTP port and leaves the CPU settings as they were', async () 
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'dev', cpuLimit: 1.5 });
+
+  await createReadyImp(ctx.client, { name: 'dev', cpuLimit: 1.5 });
 
   const updated = await ctx.client.imps.update({ name: 'dev', httpPort: 3000 });
   const read = await ctx.client.imps.get({ name: 'dev' });
@@ -127,7 +130,8 @@ test('it refuses a vCPU count change on a running imp', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'dev' });
+
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   await expect(ctx.client.imps.update({ name: 'dev', vcpus: 4 })).rejects.toMatchObject({
     code: 'INVALID_STATE',
@@ -138,7 +142,9 @@ test('it changes the vCPU count of a stopped imp', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'dev' });
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
   await ctx.client.imps.stop({ name: 'dev' });
 
   const stopped = await ctx.client.imps.update({ name: 'dev', vcpus: 4 });
@@ -150,7 +156,8 @@ test('it refuses a limit above the host cores', async () => {
   const ctx = await setupTest({ hostCpus: 4 });
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'dev' });
+
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   await expect(ctx.client.imps.update({ name: 'dev', cpuLimit: 5 })).rejects.toMatchObject({
     code: 'BAD_REQUEST',
@@ -161,7 +168,8 @@ test('it refuses a limit below a tenth of a core', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'dev' });
+
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   await expect(ctx.client.imps.update({ name: 'dev', cpuLimit: 0.05 })).rejects.toMatchObject({
     code: 'BAD_REQUEST',
@@ -172,7 +180,8 @@ test('it refuses a weight of zero', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'dev' });
+
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   await expect(ctx.client.imps.update({ name: 'dev', cpuWeight: 0 })).rejects.toMatchObject({
     code: 'BAD_REQUEST',
@@ -183,7 +192,9 @@ test('it counts a wake and opens an awake span', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'dev' });
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
   await ctx.client.imps.sleep({ name: 'dev' });
   await ctx.client.imps.wake({ name: 'dev' });
 
@@ -200,7 +211,7 @@ test('it ends the awake span of a VM found dead at its last activity', async () 
 
   await ctx.createTestImage('ubuntu');
 
-  const created = await ctx.client.imps.create({ name: 'dev' });
+  const created = await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.client.imps.sleep({ name: 'dev' });
   await ctx.client.imps.wake({ name: 'dev' });
@@ -228,7 +239,9 @@ test('it counts a cold boot for a wake as a wake', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'dev' });
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
   await ctx.client.imps.sleep({ name: 'dev' });
 
   ctx.fake.queue('wake', 'fail');
@@ -245,7 +258,8 @@ test('it shows RAM but no CPU share from the first sampler pass', async () => {
   const ctx = await setupTest({ cgroups: stub.cgroups });
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'dev' });
+
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   const first = await ctx.client.imps.get({ name: 'dev' });
 
@@ -265,7 +279,7 @@ test('it shows the CPU share and the throttled time after a second sampler pass'
 
   await ctx.createTestImage('ubuntu');
 
-  const created = await ctx.client.imps.create({ name: 'dev' });
+  const created = await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.client.imps.get({ name: 'dev' });
 

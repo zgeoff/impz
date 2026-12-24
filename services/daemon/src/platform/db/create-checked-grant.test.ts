@@ -1,5 +1,6 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { buildMockBrokerRule } from '@impz/api/test-utils/build-mock-broker-rule';
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import invariant from 'tiny-invariant';
 import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
@@ -33,7 +34,9 @@ test('it makes exactly one of two clashing grants made at once, and refuses the 
   const ctx = await setupTest();
 
   await ctx.createTestImage('base');
-  await ctx.client.imps.create({ name: 'dev' });
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
   await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'sk-synthetic-race' });
 
   await ctx.client.secrets.add({
@@ -71,7 +74,9 @@ test('it ends a grant and a revoke made at once as one of the two orders', async
   const ctx = await setupTest();
 
   await ctx.createTestImage('base');
-  await ctx.client.imps.create({ name: 'dev' });
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
   await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'sk-synthetic-race' });
 
   const results = await Promise.allSettled([
@@ -109,8 +114,8 @@ test('it skips the clashing copy when a fork gets a grant while its source’s a
 
   await ctx.createTestImage('base');
 
-  const dev = await ctx.client.imps.create({ name: 'dev' });
-  const copy = await ctx.client.imps.create({ name: 'copy' });
+  const dev = await createReadyImp(ctx.client, { name: 'dev' });
+  const copy = await createReadyImp(ctx.client, { name: 'copy' });
 
   await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'sk-synthetic-race' });
   await ctx.client.secrets.add({ name: 'npm', kind: 'npm', value: 'sk-synthetic-race' });
@@ -193,7 +198,9 @@ test('it drops the old grant of a rebind onto a host granted before it', async (
   const ctx = await setupTest();
 
   await ctx.createTestImage('base');
-  await ctx.client.imps.create({ name: 'dev' });
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
   await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'sk-synthetic-race' });
 
   await ctx.client.secrets.add({
@@ -224,7 +231,9 @@ test('it grants a host after a rebind onto it dropped the old grant', async () =
   const ctx = await setupTest();
 
   await ctx.createTestImage('base');
-  await ctx.client.imps.create({ name: 'dev' });
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
   await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'sk-synthetic-race' });
 
   await ctx.client.secrets.add({
@@ -256,7 +265,8 @@ test('it ends a rebind and a revoke made at once with no grant left', async () =
   const ctx = await setupTest();
 
   await ctx.createTestImage('base');
-  await ctx.client.imps.create({ name: 'dev' });
+
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.client.secrets.add({
     name: 'other',
@@ -325,7 +335,9 @@ test('it keeps the grant that was there when a clashing one is refused', async (
   const ctx = await setupTest();
 
   await ctx.createTestImage('base');
-  await ctx.client.imps.create({ name: 'dev' });
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
   await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'sk-synthetic-race' });
 
   await ctx.client.secrets.add({
@@ -351,7 +363,7 @@ test('it makes one row for the same grant made twice at once', async () => {
 
   await ctx.createTestImage('base');
 
-  const dev = await ctx.client.imps.create({ name: 'dev' });
+  const dev = await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.client.secrets.add({
     name: 'gh-api',
@@ -494,7 +506,9 @@ test('#createCheckedGrant refuses a caller whose token row is gone, and grants n
   const ctx = await setupTest();
 
   await ctx.createTestImage('base');
-  await ctx.client.imps.create({ name: 'dev' });
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
   await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'sk-synthetic-grant' });
 
   const dev = await readImpByName(ctx.db, 'dev');
@@ -521,7 +535,9 @@ test('#createCheckedGrant reads the caller first in the transaction that writes 
   const ctx = await setupTest();
 
   await ctx.createTestImage('base');
-  await ctx.client.imps.create({ name: 'dev' });
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
   await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'sk-synthetic-grant' });
 
   const dev = await readImpByName(ctx.db, 'dev');
@@ -552,7 +568,9 @@ test('#removeCheckedGrant refuses a caller whose token row is gone, and keeps th
   const ctx = await setupTest();
 
   await ctx.createTestImage('base');
-  await ctx.client.imps.create({ name: 'dev' });
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
   await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'sk-synthetic-grant' });
   await ctx.client.grants.add({ name: 'dev', secret: 'gh' });
 
@@ -578,7 +596,9 @@ test('#removeCheckedGrant reads the caller first in the transaction that removes
   const ctx = await setupTest();
 
   await ctx.createTestImage('base');
-  await ctx.client.imps.create({ name: 'dev' });
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
   await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'sk-synthetic-grant' });
   await ctx.client.grants.add({ name: 'dev', secret: 'gh' });
 

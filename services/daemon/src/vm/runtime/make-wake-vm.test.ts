@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test';
 import { readOperationsOfKind } from '@impz/durable';
 import { readImpEnv } from '@impz/shared/test-utils/read-imp-env';
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { ignoreRejection } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
@@ -120,7 +121,9 @@ async function setupTest(stack: AsyncDisposableStack, options: Readonly<TestOpti
     // an imp that sleeps on the agent version the test set
     sleepDev: async () => {
       await harness.createTestImage('ubuntu');
-      await harness.client.imps.create({ name: 'dev' });
+
+      await createReadyImp(harness.client, { name: 'dev' });
+
       await harness.client.imps.sleep({ name: 'dev' });
     },
     readImpState: async () => {

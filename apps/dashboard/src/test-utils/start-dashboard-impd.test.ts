@@ -1,6 +1,7 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { createImpClient } from '@impz/client';
 import { readInBackground } from '@impz/daemon/test-utils';
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { waitFor } from '@zgeoff/testing';
 import { IMPD_ORIGIN } from './impd-origin';
 import { startDashboardImpd } from './start-dashboard-impd';
@@ -61,7 +62,8 @@ test('it waits until an event stream has started, so an event published after re
   const stream = readInBackground(events);
 
   await ctx.dashboardImpd.waitForEventStream();
-  await ctx.dashboardImpd.harness.client.imps.create({ name: 'web' });
+
+  await createReadyImp(ctx.dashboardImpd.harness.client, { name: 'web' });
 
   await waitFor(() => {
     expect(stream.items).toPartiallyContain({ ev: 'ImpAdded', reason: 'created' });

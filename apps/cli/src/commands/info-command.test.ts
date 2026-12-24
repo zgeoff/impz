@@ -11,6 +11,7 @@ import {
   startStubInnerAgent,
 } from '@impz/daemon/test-utils';
 import { buildTestVmPaths } from '@impz/daemon/test-utils/vm/build-test-vm-paths';
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { writeHostConfig } from '../config/read-host-config';
 import { readJsonOutput } from '../test-utils/read-json-output';
 import { runCLIInProcess } from '../test-utils/run-cli-in-process';
@@ -38,7 +39,7 @@ test('it shows an awake imp’s inner container as down, with its restarts and l
 
   await createImage(box.db, image);
 
-  const imp = await box.client.imps.create({ name: 'web' });
+  const imp = await createReadyImp(box.client, { name: 'web' });
 
   await startStubInnerAgent(buildTestVmPaths(box.dataDir, imp.id).vsockSocket, {
     inner: { up: false, restarts: 3, lastError: 'start inner init: exit status 1' },
@@ -74,8 +75,7 @@ test('it shows an imp’s inner container as unknown before its agent answered',
   await Bun.write(buildImagePaths(box.dataDir, image.digest).rootfs, 'rootfs');
 
   await createImage(box.db, image);
-
-  await box.client.imps.create({ name: 'web' });
+  await createReadyImp(box.client, { name: 'web' });
 
   writeHostConfig(ctx.home, {
     current: 'box',
@@ -239,8 +239,7 @@ test('it prints an imp’s --json output in the shape of the committed schema', 
   await Bun.write(buildImagePaths(box.dataDir, image.digest).rootfs, 'rootfs');
 
   await createImage(box.db, image);
-
-  await box.client.imps.create({ name: 'web' });
+  await createReadyImp(box.client, { name: 'web' });
 
   writeHostConfig(ctx.home, {
     current: 'box',

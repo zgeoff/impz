@@ -2,6 +2,7 @@ import { expect, onTestFinished, test } from 'bun:test';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { startStubAgent } from '@impz/testing/stand-in/vm/start-stub-agent';
 import invariant from 'tiny-invariant';
@@ -113,7 +114,7 @@ test('it runs an exec through the dial that the runtime gives for the VM of the 
 
   await ctx.createTestImage('ubuntu');
 
-  const created = await ctx.client.imps.create({ name: 'dev' });
+  const created = await createReadyImp(ctx.client, { name: 'dev' });
   const imp = await readImpByName(ctx.db, 'dev');
 
   invariant(typeof imp?.vmId === 'string');
@@ -138,13 +139,14 @@ test('it fails an exec that requires the broker on an imp read before its name m
 
   await ctx.createTestImage('ubuntu');
 
-  const first = await ctx.client.imps.create({ name: 'dev' });
+  const first = await createReadyImp(ctx.client, { name: 'dev' });
   const read = await readImpByName(ctx.db, 'dev');
 
   invariant(read !== undefined, 'the read found the first imp');
 
   await ctx.client.imps.destroy({ name: 'dev' });
-  await ctx.client.imps.create({ name: 'dev' });
+
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   const opening = openImpExec(ctx.parts, {
     request: { argv: ['true'], tty: false, require: ['broker'] },

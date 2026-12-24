@@ -2,8 +2,9 @@ import { expect, onTestFinished, test } from 'bun:test';
 import { callerContract } from '@impz/api';
 import type { ApiCall, ImpEvent, Scope } from '@impz/api';
 import { buildMockHostKey } from '@impz/api/test-utils/build-mock-host-key';
-import { createImpClient } from '@impz/client';
+import { createImpClient, waitForOperation } from '@impz/client';
 import { readImpEnv } from '@impz/shared/test-utils/read-imp-env';
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { TEST_TOKEN } from '@impz/testing/test-token';
 import { Procedure, call as callProcedure, walkProcedureContractsSync } from '@orpc/server';
@@ -300,11 +301,11 @@ test('#imps.destroy refuses the id of an imp that a new imp under the name repla
     buildMockNewImage({ name: 'base', digest: 'sha256:base', sizeBytes: 6 }),
   );
 
-  const first = await ctx.client.imps.create({ name: 'scratch', image: 'base' });
+  const first = await createReadyImp(ctx.client, { name: 'scratch', image: 'base' });
 
   await ctx.client.imps.destroy({ name: 'scratch' });
 
-  const second = await ctx.client.imps.create({ name: 'scratch', image: 'base' });
+  const second = await createReadyImp(ctx.client, { name: 'scratch', image: 'base' });
 
   await expect(ctx.client.imps.destroy({ name: 'scratch', id: first.id })).rejects.toMatchObject({
     code: 'CONFLICT',
@@ -326,7 +327,7 @@ test('#imps.destroy removes the imp whose id the call names', async () => {
     buildMockNewImage({ name: 'base', digest: 'sha256:base', sizeBytes: 6 }),
   );
 
-  const created = await ctx.client.imps.create({ name: 'scratch', image: 'base' });
+  const created = await createReadyImp(ctx.client, { name: 'scratch', image: 'base' });
 
   await ctx.client.imps.destroy({ name: 'scratch', id: created.id });
 
@@ -345,7 +346,7 @@ test('#imps.create makes the caller the owner, with no project and no labels', a
     buildMockNewImage({ name: 'base', digest: 'sha256:base', sizeBytes: 6 }),
   );
 
-  await ctx.client.imps.create({ name: 'dev', image: 'base' });
+  await createReadyImp(ctx.client, { name: 'dev', image: 'base' });
 
   const imp = await readImpByName(ctx.db, 'dev');
 
@@ -375,7 +376,7 @@ test('#imps.create gives the imp of a tagged node with no stable ID no owner', a
     buildMockNewImage({ name: 'base', digest: 'sha256:base', sizeBytes: 6 }),
   );
 
-  await ctx.connectFrom('100.101.102.103').imps.create({ name: 'dev', image: 'base' });
+  await createReadyImp(ctx.connectFrom('100.101.102.103'), { name: 'dev', image: 'base' });
 
   const imp = await readImpByName(ctx.db, 'dev');
 
@@ -401,7 +402,7 @@ test('#imps.create makes a tagged node with a stable ID the owner by its node ID
     buildMockNewImage({ name: 'base', digest: 'sha256:base', sizeBytes: 6 }),
   );
 
-  await ctx.connectFrom('100.101.102.103').imps.create({ name: 'dev', image: 'base' });
+  await createReadyImp(ctx.connectFrom('100.101.102.103'), { name: 'dev', image: 'base' });
 
   const imp = await readImpByName(ctx.db, 'dev');
 
@@ -441,7 +442,7 @@ test('#imps.stop records the imp’s ID in the audit log', async () => {
     buildMockNewImage({ name: 'base', digest: 'sha256:base', sizeBytes: 6 }),
   );
 
-  const created = await ctx.client.imps.create({ name: 'dev', image: 'base' });
+  const created = await createReadyImp(ctx.client, { name: 'dev', image: 'base' });
 
   await ctx.client.imps.stop({ name: 'dev' });
 
@@ -657,8 +658,9 @@ test('it lists a token limited to dev-* only its imps', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'dev-a' });
-  await ctx.client.imps.create({ name: 'prod' });
+
+  await createReadyImp(ctx.client, { name: 'dev-a' });
+  await createReadyImp(ctx.client, { name: 'prod' });
 
   const made = await ctx.client.tokens.create({ name: 'dev', scope: 'manage', imps: ['dev-*'] });
 
@@ -677,8 +679,10 @@ test('it lists a token limited to dev-* a secret’s grants on its imps only', a
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'dev-a' });
-  await ctx.client.imps.create({ name: 'prod' });
+
+  await createReadyImp(ctx.client, { name: 'dev-a' });
+  await createReadyImp(ctx.client, { name: 'prod' });
+
   await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'ghp_value' });
   await ctx.client.grants.add({ name: 'dev-a', secret: 'gh' });
   await ctx.client.grants.add({ name: 'prod', secret: 'gh' });
@@ -700,7 +704,8 @@ test('it refuses a token limited to dev-* a stop of another imp', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'prod' });
+
+  await createReadyImp(ctx.client, { name: 'prod' });
 
   const made = await ctx.client.tokens.create({ name: 'dev', scope: 'manage', imps: ['dev-*'] });
 
@@ -723,7 +728,7 @@ test('it refuses a token limited to dev-* a create that leaves the name to impd'
     fetch: ctx.sendToImpd,
   });
 
-  await expect(dev.imps.create({})).rejects.toMatchObject({ code: 'FORBIDDEN' });
+  await expect(createReadyImp(dev, {})).rejects.toMatchObject({ code: 'FORBIDDEN' });
 });
 
 test('it refuses a token limited to dev-* a create of an imp outside its pattern', async () => {
@@ -736,7 +741,9 @@ test('it refuses a token limited to dev-* a create of an imp outside its pattern
     fetch: ctx.sendToImpd,
   });
 
-  await expect(dev.imps.create({ name: 'prod-2' })).rejects.toMatchObject({ code: 'FORBIDDEN' });
+  await expect(createReadyImp(dev, { name: 'prod-2' })).rejects.toMatchObject({
+    code: 'FORBIDDEN',
+  });
 });
 
 test('it refuses a token limited to dev-* a create that puts the imp on a network', async () => {
@@ -753,7 +760,7 @@ test('it refuses a token limited to dev-* a create that puts the imp on a networ
     fetch: ctx.sendToImpd,
   });
 
-  await expect(dev.imps.create({ name: 'dev-a', networks: ['lab'] })).rejects.toMatchObject({
+  await expect(createReadyImp(dev, { name: 'dev-a', networks: ['lab'] })).rejects.toMatchObject({
     code: 'FORBIDDEN',
     message: 'token dev is limited to some imps, so it cannot put an imp on a network',
   });
@@ -773,7 +780,7 @@ test('it lets a manage token with every imp create an imp on a network', async (
     fetch: ctx.sendToImpd,
   });
 
-  await ops.imps.create({ name: 'dev-a', networks: ['lab'] });
+  await createReadyImp(ops, { name: 'dev-a', networks: ['lab'] });
 
   const networks = await ctx.client.networks.list();
 
@@ -786,7 +793,9 @@ test('it refuses a token limited to dev-* a grant of a host secret', async () =>
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'dev-a' });
+
+  await createReadyImp(ctx.client, { name: 'dev-a' });
+
   await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'ghp_value' });
 
   const made = await ctx.client.tokens.create({ name: 'dev', scope: 'manage', imps: ['dev-*'] });
@@ -806,7 +815,8 @@ test('it fails a token limited to dev-* another imp’s audit events as NOT_FOUN
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'prod' });
+
+  await createReadyImp(ctx.client, { name: 'prod' });
 
   const made = await ctx.client.tokens.create({ name: 'dev', scope: 'manage', imps: ['dev-*'] });
 
@@ -823,7 +833,8 @@ test('it fails a token limited to dev-* another imp’s API calls as NOT_FOUND',
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'prod' });
+
+  await createReadyImp(ctx.client, { name: 'prod' });
 
   const made = await ctx.client.tokens.create({ name: 'dev', scope: 'manage', imps: ['dev-*'] });
 
@@ -840,7 +851,8 @@ test('it fails a token limited to dev-* another imp’s refused broker requests 
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'prod' });
+
+  await createReadyImp(ctx.client, { name: 'prod' });
 
   const made = await ctx.client.tokens.create({ name: 'dev', scope: 'manage', imps: ['dev-*'] });
 
@@ -857,7 +869,8 @@ test('it lists a token limited to dev-* the API calls of the imp it names and no
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'dev-a' });
+
+  await createReadyImp(ctx.client, { name: 'dev-a' });
 
   await writeApiCall(
     ctx.db,
@@ -882,8 +895,8 @@ test('it lists a token limited to dev-* only the refused broker requests of its 
 
   await ctx.createTestImage('ubuntu');
 
-  const devA = await ctx.client.imps.create({ name: 'dev-a' });
-  const prod = await ctx.client.imps.create({ name: 'prod' });
+  const devA = await createReadyImp(ctx.client, { name: 'dev-a' });
+  const prod = await createReadyImp(ctx.client, { name: 'prod' });
 
   await writeAuditEntry(
     ctx.db,
@@ -928,8 +941,10 @@ test('it lists a token limited to dev-* only the API calls on its imps', async (
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'dev-a' });
-  await ctx.client.imps.create({ name: 'prod' });
+
+  await createReadyImp(ctx.client, { name: 'dev-a' });
+  await createReadyImp(ctx.client, { name: 'prod' });
+
   await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'ghp_value' });
 
   const made = await ctx.client.tokens.create({ name: 'dev', scope: 'manage', imps: ['dev-*'] });
@@ -968,7 +983,9 @@ test('it refuses a token limited to dev-* an imp from another imp’s template',
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'prod' });
+
+  await createReadyImp(ctx.client, { name: 'prod' });
+
   await ctx.client.images.add({ imp: 'prod', name: 'prod-tpl' });
 
   const made = await ctx.client.tokens.create({ name: 'dev', scope: 'manage', imps: ['dev-*'] });
@@ -979,7 +996,7 @@ test('it refuses a token limited to dev-* an imp from another imp’s template',
     fetch: ctx.sendToImpd,
   });
 
-  await expect(dev.imps.create({ name: 'dev-copy', image: 'prod-tpl' })).rejects.toMatchObject({
+  await expect(createReadyImp(dev, { name: 'dev-copy', image: 'prod-tpl' })).rejects.toMatchObject({
     code: 'FORBIDDEN',
   });
 });
@@ -988,7 +1005,9 @@ test('it lets a token limited to dev-* make an imp from its own imp’s template
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'dev-src' });
+
+  await createReadyImp(ctx.client, { name: 'dev-src' });
+
   await ctx.client.images.add({ imp: 'dev-src', name: 'dev-tpl' });
 
   const made = await ctx.client.tokens.create({ name: 'dev', scope: 'manage', imps: ['dev-*'] });
@@ -999,7 +1018,7 @@ test('it lets a token limited to dev-* make an imp from its own imp’s template
     fetch: ctx.sendToImpd,
   });
 
-  const allowed = await dev.imps.create({ name: 'dev-copy', image: 'dev-tpl' });
+  const allowed = await createReadyImp(dev, { name: 'dev-copy', image: 'dev-tpl' });
 
   expect(allowed.image).toBe('dev-tpl');
 });
@@ -1008,8 +1027,10 @@ test('it names in each template’s audit row the imp whose disk it copied', asy
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'prod' });
-  await ctx.client.imps.create({ name: 'dev-src' });
+
+  await createReadyImp(ctx.client, { name: 'prod' });
+  await createReadyImp(ctx.client, { name: 'dev-src' });
+
   await ctx.client.images.add({ imp: 'prod', name: 'prod-tpl' });
   await ctx.client.images.add({ imp: 'dev-src', name: 'dev-tpl' });
 
@@ -1030,8 +1051,9 @@ test('it streams a limited token the events of its imps only', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'dev-a' });
-  await ctx.client.imps.create({ name: 'prod' });
+
+  await createReadyImp(ctx.client, { name: 'dev-a' });
+  await createReadyImp(ctx.client, { name: 'prod' });
 
   const made = await ctx.client.tokens.create({ name: 'dev', scope: 'read', imps: ['dev-*'] });
 
@@ -1082,7 +1104,8 @@ test('it refuses an exec socket to a read token', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'dev-a' });
+
+  await createReadyImp(ctx.client, { name: 'dev-a' });
 
   const made = await ctx.client.tokens.create({ name: 'reader', scope: 'read' });
 
@@ -1097,7 +1120,8 @@ test('it refuses an exec socket to an exec token for dev-* on another imp', asyn
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'prod' });
+
+  await createReadyImp(ctx.client, { name: 'prod' });
 
   const made = await ctx.client.tokens.create({ name: 'dev', scope: 'exec', imps: ['dev-*'] });
 
@@ -1112,7 +1136,8 @@ test('it refuses a tunnel to an exec token for dev-* on another imp', async () =
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'prod' });
+
+  await createReadyImp(ctx.client, { name: 'prod' });
 
   const made = await ctx.client.tokens.create({ name: 'dev', scope: 'exec', imps: ['dev-*'] });
 
@@ -1130,7 +1155,8 @@ test('it refuses an exec ticket to a read token', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'dev-a' });
+
+  await createReadyImp(ctx.client, { name: 'dev-a' });
 
   const made = await ctx.client.tokens.create({ name: 'reader', scope: 'read' });
 
@@ -1147,7 +1173,8 @@ test('it refuses an exec ticket to an exec token for dev-* on another imp', asyn
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'prod' });
+
+  await createReadyImp(ctx.client, { name: 'prod' });
 
   const made = await ctx.client.tokens.create({ name: 'dev', scope: 'exec', imps: ['dev-*'] });
 
@@ -1164,7 +1191,8 @@ test('it opens nothing for a ticket once its token is removed', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'dev' });
+
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   const made = await ctx.client.tokens.create({ name: 'ci', scope: 'exec' });
 
@@ -1309,7 +1337,8 @@ test('it refuses a tailnet identity an exec socket from a page on an imp’s por
   ctx.tailscale.registerPeer('100.101.102.103', { node: 'laptop', login: 'alice@example.com' });
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'dev-a' });
+
+  await createReadyImp(ctx.client, { name: 'dev-a' });
 
   const outcome = await tryExecSocket(ctx.port, '', 'dev-a', {
     [PEER_HEADER]: ctx.impd.peers.register('100.101.102.103'),
@@ -1330,7 +1359,8 @@ test('it refuses a tailnet identity a tunnel from a page on an imp’s port', as
   ctx.tailscale.registerPeer('100.101.102.103', { node: 'laptop', login: 'alice@example.com' });
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'dev-a' });
+
+  await createReadyImp(ctx.client, { name: 'dev-a' });
 
   const outcome = await tryTunnelSocket(
     ctx.port,
@@ -1357,7 +1387,7 @@ test('it opens an exec socket for a tailnet identity from impd’s own page', as
 
   await ctx.createTestImage('ubuntu');
 
-  const created = await ctx.client.imps.create({ name: 'dev-a' });
+  const created = await createReadyImp(ctx.client, { name: 'dev-a' });
 
   const agent = await startStubExecAgent(
     buildTestVmPaths(ctx.dataDir, created.id).vsockSocket,
@@ -1438,7 +1468,9 @@ test('it refuses every procedure above read scope for a token removed after the 
     sshKeys: [key],
   });
 
-  await ctx.client.imps.create({ name: 'plot-7', image: 'base' });
+  const creating = await ctx.client.imps.create({ name: 'plot-7', image: 'base' });
+
+  await waitForOperation(ctx.client, creating.id);
 
   const [keyed] = await ctx.client.tokens
     .list()
@@ -1459,6 +1491,7 @@ test('it refuses every procedure above read scope for a token removed after the 
     'imps.unexpose': { name: 'plot-7' },
     'imps.fork': { source: 'plot-7', name: 'plot-9', project: 'shop', labels: { tier: 'web' } },
     'imps.update': { name: 'plot-7', cpuWeight: 200, project: 'shop', labels: { tier: 'web' } },
+    'operations.cancel': { id: creating.id },
     'leases.acquire': { name: 'plot-7', label: 'ci', ttlSeconds: 60 },
     'leases.renew': { name: 'plot-7', label: 'ci', ttlSeconds: 60 },
     'leases.release': { name: 'plot-7', label: 'ci' },

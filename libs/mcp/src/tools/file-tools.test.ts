@@ -3,6 +3,7 @@ import { createImpClient } from '@impz/client';
 import { buildStubExecGuest, readImpByName, startStubExecAgent } from '@impz/daemon/test-utils';
 import { seedProjectImp } from '@impz/daemon/test-utils/platform/seed-project-imp';
 import { buildTestVmPaths } from '@impz/daemon/test-utils/vm/build-test-vm-paths';
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import invariant from 'tiny-invariant';
 import { buildImpGuard } from '../imp-guard';
@@ -47,7 +48,7 @@ test('it writes a file with the path as one argument of the write script', async
 
   const guest = buildStubExecGuest();
 
-  await ctx.rootClient.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.rootClient, { name: 'dev' });
 
   const record = await readImpByName(ctx.db, 'dev');
 
@@ -113,7 +114,7 @@ test('it reads a file with head, asking for one byte past maxBytes', async () =>
 
   const guest = buildStubExecGuest();
 
-  await ctx.rootClient.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.rootClient, { name: 'dev' });
 
   const record = await readImpByName(ctx.db, 'dev');
 
@@ -219,7 +220,7 @@ test('it writes bytes given as base64', async () => {
 
   const guest = buildStubExecGuest();
 
-  await ctx.rootClient.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.rootClient, { name: 'dev' });
 
   const record = await readImpByName(ctx.db, 'dev');
 
@@ -273,7 +274,7 @@ test('it refuses to read bytes that are not UTF-8 as utf8', async () => {
 
   const guest = buildStubExecGuest();
 
-  await ctx.rootClient.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.rootClient, { name: 'dev' });
 
   const record = await readImpByName(ctx.db, 'dev');
 
@@ -329,7 +330,7 @@ test('it reads bytes that are not UTF-8 as base64', async () => {
 
   const guest = buildStubExecGuest();
 
-  await ctx.rootClient.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.rootClient, { name: 'dev' });
 
   const record = await readImpByName(ctx.db, 'dev');
 
@@ -383,7 +384,7 @@ test('it refuses base64 content that does not decode, before anything runs', asy
 
   const guest = buildStubExecGuest();
 
-  await ctx.rootClient.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.rootClient, { name: 'dev' });
 
   const record = await readImpByName(ctx.db, 'dev');
 
@@ -437,7 +438,7 @@ test('it reads a file exactly maxBytes long', async () => {
 
   const guest = buildStubExecGuest();
 
-  await ctx.rootClient.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.rootClient, { name: 'dev' });
 
   const record = await readImpByName(ctx.db, 'dev');
 
@@ -488,7 +489,7 @@ test('it gives the next offset when a line exceeds maxBytes', async () => {
 
   const guest = buildStubExecGuest();
 
-  await ctx.rootClient.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.rootClient, { name: 'dev' });
 
   const record = await readImpByName(ctx.db, 'dev');
 
@@ -544,7 +545,7 @@ test("it answers a read that fails in the guest with an isError result holding t
 
   const guest = buildStubExecGuest();
 
-  await ctx.rootClient.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.rootClient, { name: 'dev' });
 
   const record = await readImpByName(ctx.db, 'dev');
 
@@ -598,7 +599,7 @@ test("it answers a write that fails in the guest with an isError result holding 
 
   const guest = buildStubExecGuest();
 
-  await ctx.rootClient.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.rootClient, { name: 'dev' });
 
   const record = await readImpByName(ctx.db, 'dev');
 
@@ -655,7 +656,7 @@ test('it refuses a relative path before anything runs', async () => {
 
   const guest = buildStubExecGuest();
 
-  await ctx.rootClient.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.rootClient, { name: 'dev' });
 
   const record = await readImpByName(ctx.db, 'dev');
 
@@ -714,7 +715,7 @@ test.each([
 
   const guest = buildStubExecGuest();
 
-  await ctx.rootClient.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.rootClient, { name: 'dev' });
 
   const record = await readImpByName(ctx.db, 'dev');
 
@@ -770,7 +771,7 @@ test.each([
 
   const guest = buildStubExecGuest();
 
-  await ctx.rootClient.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.rootClient, { name: 'dev' });
 
   const record = await readImpByName(ctx.db, 'dev');
 

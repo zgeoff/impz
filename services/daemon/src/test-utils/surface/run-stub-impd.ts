@@ -1,3 +1,4 @@
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { TEST_TOKEN } from '@impz/testing/test-token';
 import type { Server } from 'bun';
@@ -55,7 +56,8 @@ async function startStubImpd() {
   const closedUrl = await readClosedUrl();
 
   await harness.createTestImage('ubuntu');
-  await harness.client.imps.create({ name: 'smoke' });
+
+  await createReadyImp(harness.client, { name: 'smoke' });
 
   return { url, prefixedUrl: `${proxy.url.origin}${PREFIX}/`, closedUrl, token: TEST_TOKEN };
 }

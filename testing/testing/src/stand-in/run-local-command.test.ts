@@ -1,4 +1,5 @@
 import { expect, onTestFinished, test } from 'bun:test';
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '../start-test-impd';
 import { runLocalCommand } from './run-local-command';
 
@@ -8,7 +9,8 @@ async function setupTest() {
   onTestFinished(impd.stop);
 
   await impd.seedImage('ubuntu');
-  await impd.client.imps.create({ name: 'box', image: 'ubuntu' });
+
+  await createReadyImp(impd.client, { name: 'box', image: 'ubuntu' });
 
   return { client: impd.client };
 }

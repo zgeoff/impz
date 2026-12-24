@@ -1,6 +1,7 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { readImpByName } from '@impz/daemon/test-utils';
 import { getStubPid } from '@impz/daemon/test-utils/imps/get-stub-pid';
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { within } from '@testing-library/react';
 import invariant from 'tiny-invariant';
 import { renderApp } from '../test-utils/render-app';
@@ -29,10 +30,13 @@ test('it lists imps by the RAM they own, largest first', async () => {
   const harness = dashboardImpd.harness;
 
   await harness.createTestImage('base');
-  await harness.client.imps.create({ name: 'idle' });
+
+  await createReadyImp(harness.client, { name: 'idle' });
+
   await harness.client.imps.sleep({ name: 'idle' });
-  await harness.client.imps.create({ name: 'small' });
-  await harness.client.imps.create({ name: 'big' });
+
+  await createReadyImp(harness.client, { name: 'small' });
+  await createReadyImp(harness.client, { name: 'big' });
 
   const small = await readImpByName(harness.db, 'small');
   const big = await readImpByName(harness.db, 'big');
@@ -66,7 +70,9 @@ test('it shows the RAM an imp owns, its resident memory and its size', async () 
   const dashboardImpd = await startDashboardImpd(stack);
 
   await dashboardImpd.harness.createTestImage('base');
-  await dashboardImpd.harness.client.imps.create({ name: 'small', memoryMib: 2048 });
+
+  await createReadyImp(dashboardImpd.harness.client, { name: 'small', memoryMib: 2048 });
+
   await dashboardImpd.logIn();
 
   const rendered = renderApp('/ram');

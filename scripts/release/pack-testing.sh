@@ -46,7 +46,9 @@ for name in index start-test-impd test-token types; do
   cp "$declarations/testing/testing/src/$name.d.ts" "$stage/dist/"
 done
 
-mkdir "$stage/dist/identity"
+mkdir "$stage/dist/identity" "$stage/dist/stand-in"
+
+cp "$declarations/testing/testing/src/stand-in/create-ready-imp.d.ts" "$stage/dist/stand-in/"
 
 for name in index create-test-identity-issuer; do
   cp "$declarations/testing/testing/src/identity/$name.d.ts" "$stage/dist/identity/"

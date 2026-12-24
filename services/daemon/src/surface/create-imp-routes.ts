@@ -1,13 +1,20 @@
 import { formatHostLabel } from '@impz/api';
+import { readOperation } from '@impz/durable';
+import invariant from 'tiny-invariant';
 import { requireLeaseHolder } from '../identity/auth/require-lease-holder';
+import { toCreateParams } from '../imps/imps/to-create-params';
+import { readImpById } from '../platform/db/list-imps';
 import type { ImpTarget } from '../platform/db/read-imp-by-target';
 import { toImpAttributes } from '../platform/db/to-imp-attributes';
+import { buildRetryConflictError } from '../platform/errors/build-retry-conflict-error';
 import { findForkAuthority } from '../platform/principal/find-fork-authority';
+import { parseOperationPrincipal } from '../platform/principal/parse-operation-principal';
 import { toImpOwner } from '../platform/principal/to-imp-owner';
 import type { Principal } from '../platform/principal/types';
 import type { CallerImps } from './build-caller-imps';
 import type { RpcImplementer } from './create-implementer';
 import type { RouterDeps } from './create-router';
+import { isOperationVisible } from './is-operation-visible';
 import type { ResolvedImps } from './require-call-access';
 import { requireNetworkScope } from './require-network-scope';
 import {
@@ -16,10 +23,11 @@ import {
   requireWriteTarget,
 } from './require-resolved-imp';
 import { requireTemplateSource } from './require-template-source';
+import { toApiOperation } from './to-api-operation';
 
 type ImpRouteDeps = Pick<
   RouterDeps,
-  'broker' | 'checkpoints' | 'egress' | 'images' | 'imps' | 'networks'
+  'broker' | 'checkpoints' | 'creates' | 'db' | 'egress' | 'images' | 'imps' | 'networks'
 > & {
   readonly exposure: Pick<RouterDeps['exposure'], 'expose' | 'unexpose' | 'writeRecords'>;
 };
@@ -28,35 +36,76 @@ export function createImpRoutes(os: RpcImplementer, deps: ImpRouteDeps, views: C
   return {
     create: os.imps.create.handler(async (context) => {
       const principal = context.context.principal;
-      const { networks, backup, ...input } = context.input;
+      const { retryKey, ...params } = context.input;
+      const { networks, backup, ...input } = params;
 
       if (networks !== undefined) {
         requireNetworkScope(principal);
       }
 
-      // the check and the create share this record, so an alias that moves between them cannot
-      // bypass the check
-      const image = await deps.images.resolveCallerImage(input.image);
+      const started = await deps.creates.startCreate({
+        params: toCreateParams(params),
+        principal: principal.id,
+        retryKey: retryKey ?? null,
+        readInput: async () => {
+          // the check and the create share this record, so an alias that moves between them cannot
+          // bypass the check
+          const image = await deps.images.resolveCallerImage(input.image);
 
-      await requireTemplateSource(deps, {
-        principal,
-        nowMs: context.context.nowMs,
-        image,
+          await requireTemplateSource(deps.db, {
+            principal,
+            nowMs: context.context.nowMs,
+            image,
+          });
+
+          const networkIds = await deps.networks.resolveNetworkIds(networks ?? []);
+
+          return {
+            ...input,
+            image,
+            networkIds,
+            isBackedUp: backup,
+            owner: toImpOwner(principal),
+            caller: principal,
+            checkSources: async (queries, live) => {
+              if (networks !== undefined) {
+                requireNetworkScope(live.principal);
+              }
+
+              await requireTemplateSource(queries, { ...live, image });
+            },
+          };
+        },
       });
 
-      const networkIds = await deps.networks.resolveNetworkIds(networks ?? []);
+      const operation = await readOperation(deps.db, started.operationId);
 
-      return views.readCallerImp(
-        context.context,
-        deps.imps.createImp({
-          ...input,
-          image,
-          networkIds,
-          isBackedUp: backup,
-          owner: toImpOwner(principal),
-          caller: principal,
-        }),
+      invariant(
+        operation !== null,
+        `operation ${started.operationId} went as soon as it was queued`,
       );
+
+      // a retry may come after the caller lost its access, so its imp is read after this check
+      const live = started.isRetry ? await context.context.requireLive() : null;
+
+      const made =
+        operation.targetId === null ? undefined : await readImpById(deps.db, operation.targetId);
+
+      if (live !== null) {
+        const sight = {
+          imp: made === undefined ? null : toImpAttributes(made),
+          startedBy: parseOperationPrincipal(operation.principal),
+        };
+
+        // the imp may have moved to where the caller cannot see it
+        if (!isOperationVisible(live.principal, sight, live.nowMs)) {
+          throw buildRetryConflictError(retryKey ?? '');
+        }
+      }
+
+      context.context.auditDetail.imp = made ?? null;
+
+      return toApiOperation(operation);
     }),
     list: os.imps.list.handler(async (context) => {
       const builders = context.input?.builders === true;

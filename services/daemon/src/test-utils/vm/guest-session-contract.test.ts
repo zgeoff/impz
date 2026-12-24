@@ -1,5 +1,6 @@
 import { onTestFinished, test } from 'bun:test';
 import { createImpClient } from '@impz/client';
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { runLocalCommand } from '@impz/testing/stand-in/run-local-command';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { TEST_TOKEN } from '@impz/testing/test-token';
@@ -23,6 +24,7 @@ async function setupTest() {
 test.each(GUEST_SESSION_CONTRACT)('it $title', async (row) => {
   const ctx = await setupTest();
 
-  await ctx.client.imps.create({ name: 'box' });
+  await createReadyImp(ctx.client, { name: 'box' });
+
   await row.check({ client: ctx.client, name: 'box' });
 });

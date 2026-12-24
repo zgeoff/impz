@@ -1,5 +1,6 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { createImpClient } from '@impz/client';
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { TEST_TOKEN } from '@impz/testing/test-token';
 import { waitFor } from '@zgeoff/testing';
@@ -59,7 +60,8 @@ test('#tryExecSocket opens /exec with the query', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'dev' });
+
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   const issued = await ctx.client.exec.ticket({ name: 'dev' });
   const reply = await tryExecSocket(ctx.port, `ticket=${issued.ticket}`, 'other');
@@ -80,7 +82,8 @@ test('#tryExecSocket returns closed when the server closes without a message', a
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'dev' });
+
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   const made = await ctx.client.tokens.create({ name: 'agent', scope: 'exec', imps: ['dev'] });
 
@@ -114,8 +117,8 @@ test('#tryTunnelSocket opens the tunnel on port 5432', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'dev' });
 
+  await createReadyImp(ctx.client, { name: 'dev' });
   await tryTunnelSocket(ctx.port, '', { authorization: `Bearer ${TEST_TOKEN}` }, 'dev');
 
   // the audit row lands after the open settles
@@ -151,7 +154,8 @@ test('#tryTunnelSocket returns closed when the server closes without a message',
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'dev' });
+
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   const made = await ctx.client.tokens.create({ name: 'agent', scope: 'exec', imps: ['dev'] });
 
@@ -175,7 +179,7 @@ test('#tryExecSocket starts true without a terminal', async () => {
 
   const guest = buildStubExecGuest();
 
-  await ctx.client.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   const record = await readImpByName(ctx.db, 'dev');
 

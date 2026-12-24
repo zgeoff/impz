@@ -1,6 +1,7 @@
 import { expect, mock, onTestFinished, test } from 'bun:test';
 import { existsSync } from 'node:fs';
 import { buildStubAnswerQueue } from '@impz/shared/test-utils/build-stub-answer-queue';
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import type { TestImpd } from '@impz/testing/stand-in/start-test-impd';
 import invariant from 'tiny-invariant';
 import type { Impd } from '../../impd/create-impd';
@@ -35,8 +36,8 @@ test('it removes the imps that a case leaves before the next case', async () => 
   });
 
   await pool.withImpd(async (lease) => {
-    await lease.ctx.client.imps.create({ name: 'a' });
-    await lease.ctx.client.imps.create({ name: 'b' });
+    await createReadyImp(lease.ctx.client, { name: 'a' });
+    await createReadyImp(lease.ctx.client, { name: 'b' });
   });
 
   const imps = await pool.withImpd((lease) => listImps(lease.ctx.db));
@@ -54,11 +55,12 @@ test('it frees the names that a case used for the next case', async () => {
   });
 
   await pool.withImpd(async (lease) => {
-    await lease.ctx.client.imps.create({ name: 'a' });
+    await createReadyImp(lease.ctx.client, { name: 'a' });
+
     await lease.ctx.client.checkpoints.create({ name: 'a', label: 'base' });
   });
 
-  const imp = await pool.withImpd((lease) => lease.ctx.client.imps.create({ name: 'a' }));
+  const imp = await pool.withImpd((lease) => createReadyImp(lease.ctx.client, { name: 'a' }));
 
   expect(imp).toMatchObject({ name: 'a', state: 'running' });
 });
@@ -119,7 +121,7 @@ test('it fails the case and boots a fresh impd when the reset fails', async () =
     pool.withImpd(async (lease) => {
       seen.push(lease.ctx.impd);
 
-      await lease.ctx.client.imps.create({ name: 'a' });
+      await createReadyImp(lease.ctx.client, { name: 'a' });
     }),
   ).rejects.toMatchObject({ code: 'INTERNAL_SERVER_ERROR' });
 

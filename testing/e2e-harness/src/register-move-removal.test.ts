@@ -2,6 +2,7 @@ import { expect, onTestFinished, test } from 'bun:test';
 import { createImpClient } from '@impz/client';
 import { createMoveHosts, createUbuntuImage } from '@impz/daemon/test-utils';
 import type { MoveHostsOptions } from '@impz/daemon/test-utils';
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { TEST_TOKEN } from '@impz/testing/test-token';
 import { registerMoveRemoval } from './register-move-removal';
 
@@ -101,8 +102,7 @@ test('it keeps the imp with --keep', async () => {
   const ctx = await setupTest();
 
   await createUbuntuImage(ctx.hosts.source);
-
-  await ctx.clients.source.imps.create({ name: 'e2e-x-dev', image: 'ubuntu' });
+  await createReadyImp(ctx.clients.source, { name: 'e2e-x-dev', image: 'ubuntu' });
 
   const cleanup = new AsyncDisposableStack();
 

@@ -22,8 +22,8 @@ to replace the container.
 
 ## Upgrade
 
-1. Take a [database copy](#database-copy-and-restore). Check that the CLI and other clients support
-   the target release before switching the host. Run the host commands as root.
+1. Check that the CLI and other clients support the target release before switching the host. Run
+   the host commands as root.
 2. On the host, pull the target image and extract its deployment files into an empty directory. Keep
    the extracted files beside the upgrade script. If you pin the host image, set `IMP_HOST_IMAGE` in
    `/etc/imp/imp-host.env` to the intended image before running the script. Keep unit overrides in a
@@ -41,9 +41,12 @@ to replace the container.
 
 3. Wait for the script to report readiness and list the imps. If listing or sleeping an imp fails,
    the host stays on the old image. Check which imps slept before the error. Resolve the error and
-   retry. If the upgraded host fails to start or become ready, read `journalctl -u imp-host` and
-   `podman logs imp-host`. Save the rollback commands printed by the script. If the host is running
-   the target image under Podman, the script updates the deployment files without a restart.
+   retry. The script also stops when it cannot copy the database. To upgrade without a copy, set
+   `IMP_SKIP_DB_COPY=1` when you run it. If the upgraded host fails to start or become ready, read
+   `journalctl -u imp-host` and `podman logs imp-host`. Save the rollback commands and database copy
+   path that the script prints. Delete the copy from the host's `db-copies` directory once you no
+   longer need to roll back. If the host is running the target image under Podman, the script
+   updates the deployment files without a restart.
 4. After an upgrade to a new major version, install the
    [CLI of the host's release](./install.md#connect-from-the-cli).
 5. Check the boot status in `impz info` and the notes in `impz ls` before waking imps. A cold boot
@@ -69,9 +72,10 @@ nothing else on the host needs it.
    and lack the saved units, use that release’s `deploy/bootstrap.sh` on a host with Docker. Stop
    the Podman service first. If the Podman host used IPv6, remove its `imp-host` network before
    bootstrapping.
-3. Check readiness and run `impz ls`. If impd refuses a newer database schema, start a compatible
-   impd again or [restore](#restore-sqlite) a compatible copy. Restoring a copy also rolls back
-   access records.
+3. Check readiness and run `impz ls`. If impd refuses the database that the newer release migrated,
+   run the command that `deploy/upgrade.sh` printed to put the database copy back, or start a
+   compatible impd again. Putting the copy back also rolls back access records and the changes to
+   imps since the upgrade, so follow the checks in [Restore SQLite](#restore-sqlite).
 
 ## Database copy and restore
 
@@ -87,21 +91,19 @@ nothing else on the host needs it.
 
 Restore the SQLite copy to roll back metadata and access records. Keep separate copies of guest
 disks and secret values because the SQLite copy contains neither. Work as root on the host. In these
-steps, `<data>` is the host's data directory, normally `/var/lib/imp`.
+steps, `<copy>` is the path that `impz db copy` reported, or a file on the host that you saved the
+copy to.
 
 1. Check the copy's integrity and choose an impd version that can open its schema. Sleep the awake
-   imps whose memory you need and run `systemctl stop imp-host`. Wait for the service to stop before
-   touching the database. A daemon-only restart leaves VMs running.
-2. Copy `<data>/secrets` to a private recovery directory. Move `<data>/db/imp.sqlite` there too. If
-   `imp.sqlite-wal` or `imp.sqlite-shm` exists, move it alongside the original database. Keep these
-   files together so you can roll back.
-3. Install the copy as `<data>/db/imp.sqlite` with the original ownership and mode. Start with no
-   old `imp.sqlite-wal` or `imp.sqlite-shm` beside the restored file.
-4. Run `systemctl start imp-host` and check `journalctl -u imp-host`. If impd refuses the schema,
-   switch to the version that wrote the copy or a newer compatible version. To put the original
-   files back, stop the service, move the replacement database and its sidecars aside, and restore
-   the saved set together.
-5. Before resuming workloads, check tokens, their SSH keys, `impz host trusted`, and connector
+   imps whose memory you need.
+2. In the directory where you extracted the deployment files for [the upgrade](#upgrade), run
+   `bash deploy/restore-db.sh <copy>`. The script stops `imp-host`, saves the current database in a
+   new `db/before-restore-<time>` directory under impd's `/var/lib/imp`, puts the copy in the
+   database's place and starts `imp-host`. If it fails, fix the cause it prints and run it again.
+3. Check `journalctl -u imp-host`. If impd refuses the schema, switch to the version that wrote the
+   copy or a newer compatible version. To put the replaced database back, run the script again with
+   the `imp.sqlite` in the directory it printed.
+4. Before resuming workloads, check tokens, their SSH keys, `impz host trusted`, and connector
    grants. Revoke access that the copy brought back and recreate access you still need. Check
    [secret value files](./connectors.md#value-files) for values set aside at startup. Re-add
    required secrets and use `impz secret add <name> --replace` for a restored secret whose value is

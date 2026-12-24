@@ -11,6 +11,7 @@ import {
   startStubImpdRelease,
 } from '@impz/daemon/test-utils';
 import { network } from '@impz/shared/test-utils/network';
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { createFakeGitHub } from '@zgeoff/testing/github';
 import { HttpResponse, http } from 'msw';
@@ -1123,8 +1124,8 @@ test('it grants a secret for the methods and paths given', async () => {
   await Bun.write(buildImagePaths(ctx.dataDir, image.digest).rootfs, 'rootfs');
 
   await createImage(ctx.db, image);
+  await createReadyImp(ctx.client, { name: 'dev' });
 
-  await ctx.client.imps.create({ name: 'dev' });
   await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'ghp_value' });
 
   const result = await runCLIInProcess({
@@ -1153,8 +1154,8 @@ test('it grants a secret for the whole host without --methods or --paths', async
   await Bun.write(buildImagePaths(ctx.dataDir, image.digest).rootfs, 'rootfs');
 
   await createImage(ctx.db, image);
+  await createReadyImp(ctx.client, { name: 'dev' });
 
-  await ctx.client.imps.create({ name: 'dev' });
   await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'ghp_value' });
 
   const result = await runCLIInProcess({
@@ -1234,8 +1235,8 @@ test('it lists each grant with the methods and paths it covers', async () => {
   await Bun.write(buildImagePaths(ctx.dataDir, image.digest).rootfs, 'rootfs');
 
   await createImage(ctx.db, image);
+  await createReadyImp(ctx.client, { name: 'dev' });
 
-  await ctx.client.imps.create({ name: 'dev' });
   await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'ghp_value' });
   await ctx.client.secrets.add({ name: 'npm', kind: 'npm', value: 'npm_value' });
 
@@ -1405,8 +1406,8 @@ test('it grants a github-app secret for the repos given, and shows them in the g
   await Bun.write(buildImagePaths(ctx.dataDir, image.digest).rootfs, 'rootfs');
 
   await createImage(ctx.db, image);
+  await createReadyImp(ctx.client, { name: 'dev' });
 
-  await ctx.client.imps.create({ name: 'dev' });
   await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'ghp_value' });
 
   const app = ctx.github.apps.seed({ clientID: 'Iv1.fakeclient' });
@@ -1447,8 +1448,8 @@ test('it grants a github-app secret for every repo of an owner with --repos owne
   await Bun.write(buildImagePaths(ctx.dataDir, image.digest).rootfs, 'rootfs');
 
   await createImage(ctx.db, image);
+  await createReadyImp(ctx.client, { name: 'dev' });
 
-  await ctx.client.imps.create({ name: 'dev' });
   await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'ghp_value' });
 
   const app = ctx.github.apps.seed({ clientID: 'Iv1.fakeclient' });
@@ -1486,8 +1487,8 @@ test('it lists each grant with its repos', async () => {
   await Bun.write(buildImagePaths(ctx.dataDir, image.digest).rootfs, 'rootfs');
 
   await createImage(ctx.db, image);
+  await createReadyImp(ctx.client, { name: 'dev' });
 
-  await ctx.client.imps.create({ name: 'dev' });
   await ctx.client.secrets.add({ name: 'npm', kind: 'npm', value: 'npm_value' });
 
   const app = ctx.github.apps.seed({ clientID: 'Iv1.fakeclient' });
@@ -1529,8 +1530,8 @@ test('it lists each grant by name alone on an impd from before grant scopes', as
   await Bun.write(buildImagePaths(ctx.dataDir, image.digest).rootfs, 'rootfs');
 
   await createImage(ctx.db, image);
+  await createReadyImp(ctx.client, { name: 'dev' });
 
-  await ctx.client.imps.create({ name: 'dev' });
   await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'ghp_value' });
   await ctx.client.grants.add({ name: 'dev', secret: 'gh' });
 
@@ -1555,8 +1556,8 @@ test('it prints each grant with its filter and scope with --json', async () => {
   await Bun.write(buildImagePaths(ctx.dataDir, image.digest).rootfs, 'rootfs');
 
   await createImage(ctx.db, image);
+  await createReadyImp(ctx.client, { name: 'dev' });
 
-  await ctx.client.imps.create({ name: 'dev' });
   await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'ghp_value' });
   await ctx.client.grants.add({ name: 'dev', secret: 'gh' });
 
@@ -1583,8 +1584,8 @@ test('it refuses a github-app grant without --repos and says to pass it', async 
   await Bun.write(buildImagePaths(ctx.dataDir, image.digest).rootfs, 'rootfs');
 
   await createImage(ctx.db, image);
+  await createReadyImp(ctx.client, { name: 'dev' });
 
-  await ctx.client.imps.create({ name: 'dev' });
   await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'ghp_value' });
 
   const app = ctx.github.apps.seed({ clientID: 'Iv1.fakeclient' });
@@ -1629,8 +1630,8 @@ test('it refuses --repos on a secret of another kind', async () => {
   await Bun.write(buildImagePaths(ctx.dataDir, image.digest).rootfs, 'rootfs');
 
   await createImage(ctx.db, image);
+  await createReadyImp(ctx.client, { name: 'dev' });
 
-  await ctx.client.imps.create({ name: 'dev' });
   await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'ghp_value' });
 
   const app = ctx.github.apps.seed({ clientID: 'Iv1.fakeclient' });

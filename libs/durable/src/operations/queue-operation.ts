@@ -3,7 +3,7 @@ import { appendEvent } from '../events/append-event';
 import type { JsonValue } from '../json-value';
 import { toCanonicalJson } from '../to-canonical-json';
 import type { OperationDefinition } from './define-operation';
-import { pickRetryOutcome } from './pick-retry-outcome';
+import { readRetryOutcome } from './read-retry-outcome';
 import type { OperationIdSource } from './types';
 
 export interface OperationInput<TParams extends JsonValue> {
@@ -12,6 +12,10 @@ export interface OperationInput<TParams extends JsonValue> {
   readonly targetId: string | null;
   readonly parentId: string | null;
   readonly retryKey: string | null;
+
+  // What the caller's own transaction claims for the operation. The first step's undo gets it, even
+  // when the operation ends before that step starts.
+  readonly undoRecord?: JsonValue;
 }
 
 export interface QueueOutcome {
@@ -25,47 +29,36 @@ export async function queueOperation<TParams extends JsonValue, TTrx>(
   input: OperationInput<TParams> & { readonly now: number },
   ids: OperationIdSource,
 ): Promise<QueueOutcome> {
-  const params = toCanonicalJson(input.params);
-
   const holder =
     input.retryKey === null
-      ? undefined
-      : await trx
-          .selectFrom('operations')
-          .select(['id', 'kind', 'params', 'target_id', 'principal', 'ended_at'])
-          .where('retry_key', '=', input.retryKey)
-          .executeTakeFirst();
+      ? null
+      : await readRetryOutcome(trx, {
+          retryKey: input.retryKey,
+          kind: definition.kind,
+          params: input.params,
+          targetId: input.targetId,
+          principal: input.principal,
+          now: input.now,
+        });
 
-  if (holder !== undefined) {
-    const outcome = pickRetryOutcome(
-      {
-        kind: holder.kind,
-        params: holder.params,
-        targetId: holder.target_id,
-        principal: holder.principal,
-        endedAt: holder.ended_at,
-      },
-      {
-        kind: definition.kind,
-        params,
-        targetId: input.targetId,
-        principal: input.principal,
-        now: input.now,
-      },
-    );
-
-    if (outcome !== 'expired') {
-      return { kind: outcome, operationId: holder.id };
+  if (holder !== null) {
+    if (holder.kind !== 'expired') {
+      return { kind: holder.kind, operationId: holder.operationId };
     }
 
     await trx
       .updateTable('operations')
       .set({ retry_key: null })
-      .where('id', '=', holder.id)
+      .where('id', '=', holder.operationId)
       .execute();
   }
 
-  const operationId = await insertOperation(trx, definition, { ...input, params }, ids);
+  const operationId = await insertOperation(
+    trx,
+    definition,
+    { ...input, params: toCanonicalJson(input.params) },
+    ids,
+  );
 
   return { kind: 'queued', operationId };
 }
@@ -117,7 +110,10 @@ async function insertOperation<TParams extends JsonValue, TTrx>(
         ended_at: null,
         error_code: null,
         error_message: null,
-        undo_record: null,
+        undo_record:
+          position === 0 && input.undoRecord !== undefined
+            ? JSON.stringify(input.undoRecord)
+            : null,
         undone_at: null,
       })),
     )

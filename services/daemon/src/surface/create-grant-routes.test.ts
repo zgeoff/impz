@@ -1,5 +1,6 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import type { ImpContract } from '@impz/api';
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { createORPCClient } from '@orpc/client';
 import { RPCLink } from '@orpc/client/fetch';
@@ -61,7 +62,9 @@ test('it lets the dashboard session of a token grant a listed secret on its imps
   const ctx = await setupTest();
 
   await ctx.createTestImage('base');
-  await ctx.client.imps.create({ name: 'dev-a' });
+
+  await createReadyImp(ctx.client, { name: 'dev-a' });
+
   await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'sk-synthetic-201-0' });
 
   const made = await ctx.client.tokens.create({
@@ -99,8 +102,10 @@ test.each([
     const ctx = await setupTest();
 
     await ctx.createTestImage('base');
-    await ctx.client.imps.create({ name: 'dev-a' });
-    await ctx.client.imps.create({ name: 'prod' });
+
+    await createReadyImp(ctx.client, { name: 'dev-a' });
+    await createReadyImp(ctx.client, { name: 'prod' });
+
     await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'sk-synthetic-201-0' });
     await ctx.client.secrets.add({ name: 'npm', kind: 'npm', value: 'sk-synthetic-201-1' });
 
@@ -121,7 +126,9 @@ test('it refuses the dashboard session of a token that may grant a fork', async 
   const ctx = await setupTest();
 
   await ctx.createTestImage('base');
-  await ctx.client.imps.create({ name: 'dev-a' });
+
+  await createReadyImp(ctx.client, { name: 'dev-a' });
+
   await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'sk-synthetic-201-0' });
 
   const made = await ctx.client.tokens.create({
@@ -143,8 +150,10 @@ test('it puts no secret value in an answer, error, log line or audit row', async
   const ctx = await setupTest();
 
   await ctx.createTestImage('base');
-  await ctx.client.imps.create({ name: 'dev-a' });
-  await ctx.client.imps.create({ name: 'prod' });
+
+  await createReadyImp(ctx.client, { name: 'dev-a' });
+  await createReadyImp(ctx.client, { name: 'prod' });
+
   await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'sk-synthetic-201-0' });
   await ctx.client.secrets.add({ name: 'npm', kind: 'npm', value: 'sk-synthetic-201-1' });
 
@@ -210,7 +219,8 @@ test('#grants.add refuses a manage-on-all token that was removed after the acces
   const ctx = await setupTest();
 
   await ctx.createTestImage('base');
-  await ctx.client.imps.create({ name: 'dev-a' });
+
+  await createReadyImp(ctx.client, { name: 'dev-a' });
 
   await ctx.client.secrets.add({
     name: 'gh',
@@ -252,7 +262,8 @@ test('#grants.add refuses an SSH key removed after the handler began, and grants
   const ctx = await setupTest();
 
   await ctx.createTestImage('base');
-  await ctx.client.imps.create({ name: 'dev-a' });
+
+  await createReadyImp(ctx.client, { name: 'dev-a' });
 
   await ctx.client.secrets.add({
     name: 'gh',

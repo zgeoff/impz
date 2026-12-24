@@ -18,7 +18,8 @@ type ResourceKind =
   | 'oauth-grant'
   | 'oauth-passkey'
   | 'database-copy'
-  | 'trusted host';
+  | 'trusted host'
+  | 'operation';
 
 export function buildNotFoundError(kind: ResourceKind, name: string) {
   return new ImpdError('NOT_FOUND', {

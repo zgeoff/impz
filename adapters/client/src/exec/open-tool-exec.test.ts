@@ -15,6 +15,7 @@ import { EXEC_MAX_STDIN_FRAME_BYTES, EXEC_STDIN_WINDOW_BYTES } from '@impz/api';
 import { buildStubExecReplies, readVmIdentity, writeVmIdentity } from '@impz/daemon/test-utils';
 import { buildTestVmPaths } from '@impz/daemon/test-utils/vm/build-test-vm-paths';
 import { listLocalEntries, writeLocalEntries } from '@impz/local-tar';
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { startStubAgent } from '@impz/testing/stand-in/vm/start-stub-agent';
 import { waitFor } from '@zgeoff/testing';
@@ -49,7 +50,7 @@ test('it sends an archive whole through impd to the imp’s tool and returns its
 
   await ctx.createTestImage('ubuntu');
 
-  const imp = await ctx.client.imps.create({ name: 'box', image: 'ubuntu' });
+  const imp = await createReadyImp(ctx.client, { name: 'box', image: 'ubuntu' });
 
   const paths = buildTestVmPaths(ctx.dataDir, imp.id);
   const identity = readVmIdentity(paths);
@@ -141,7 +142,8 @@ test('it rejects with impd’s code and message when impd refuses the exec', asy
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'box', image: 'ubuntu' });
+
+  await createReadyImp(ctx.client, { name: 'box', image: 'ubuntu' });
 
   const opening = openToolExec({
     baseUrl: ctx.baseUrl,
@@ -243,7 +245,7 @@ test('it acks a tool’s stdout to impd so a download past the window completes'
 
   await ctx.createTestImage('ubuntu');
 
-  const imp = await ctx.client.imps.create({ name: 'box', image: 'ubuntu' });
+  const imp = await createReadyImp(ctx.client, { name: 'box', image: 'ubuntu' });
 
   const paths = buildTestVmPaths(ctx.dataDir, imp.id);
   const identity = readVmIdentity(paths);
@@ -339,7 +341,7 @@ test('it rejects with impd’s message when the imp’s agent drops the exec aft
 
   await ctx.createTestImage('ubuntu');
 
-  const imp = await ctx.client.imps.create({ name: 'box', image: 'ubuntu' });
+  const imp = await createReadyImp(ctx.client, { name: 'box', image: 'ubuntu' });
 
   const paths = buildTestVmPaths(ctx.dataDir, imp.id);
   const identity = readVmIdentity(paths);

@@ -1,6 +1,7 @@
 import { expect, mock, onTestFinished, test } from 'bun:test';
 import { randomUUID } from 'node:crypto';
 import { readMcpAnswer } from '@impz/mcp/test-utils/read-mcp-answer';
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { ignoreRejection } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
@@ -438,8 +439,7 @@ test('it ends a grant’s running command when the grant is revoked', async () =
   await Bun.write(buildImagePaths(ctx.dataDir, image.digest).rootfs, 'rootfs');
 
   await createImage(ctx.db, image);
-
-  await ctx.client.imps.create({ name: 'box' });
+  await createReadyImp(ctx.client, { name: 'box' });
 
   const boxImp = await readImpByName(ctx.db, 'box');
 
@@ -592,8 +592,7 @@ test.each([['Bearer'], ['bearer']])(
     await Bun.write(buildImagePaths(ctx.dataDir, image.digest).rootfs, 'rootfs');
 
     await createImage(ctx.db, image);
-
-    await ctx.client.imps.create({ name: 'box' });
+    await createReadyImp(ctx.client, { name: 'box' });
 
     const boxImp = await readImpByName(ctx.db, 'box');
 
@@ -680,8 +679,7 @@ test('it ends the grant a removed token approved, and its running command', asyn
   await Bun.write(buildImagePaths(ctx.dataDir, image.digest).rootfs, 'rootfs');
 
   await createImage(ctx.db, image);
-
-  await ctx.client.imps.create({ name: 'box' });
+  await createReadyImp(ctx.client, { name: 'box' });
 
   const boxImp = await readImpByName(ctx.db, 'box');
 
@@ -803,8 +801,7 @@ test('it ends the running command of a grant an imp token approved once only tha
   await Bun.write(buildImagePaths(ctx.dataDir, image.digest).rootfs, 'rootfs');
 
   await createImage(ctx.db, image);
-
-  await ctx.client.imps.create({ name: 'box' });
+  await createReadyImp(ctx.client, { name: 'box' });
 
   const boxImp = await readImpByName(ctx.db, 'box');
 
@@ -956,6 +953,7 @@ test('it lists only the read tools to a read grant', async () => {
     'imp_list',
     'imp_inspect',
     'imp_list_images',
+    'operation_wait',
     'imp_list_checkpoints',
   ]);
 });
@@ -1010,8 +1008,7 @@ test.each([
     await Bun.write(buildImagePaths(ctx.dataDir, image.digest).rootfs, 'rootfs');
 
     await createImage(ctx.db, image);
-
-    await ctx.client.imps.create({ name: 'box' });
+    await createReadyImp(ctx.client, { name: 'box' });
 
     const boxImp = await readImpByName(ctx.db, 'box');
 
@@ -1026,7 +1023,7 @@ test.each([
       boxAgent.close();
     });
 
-    await ctx.client.imps.create({ name: 'dev-a' });
+    await createReadyImp(ctx.client, { name: 'dev-a' });
 
     const devaImp = await readImpByName(ctx.db, 'dev-a');
 
@@ -1120,8 +1117,7 @@ test('it audits a grant’s change under its client and grant id', async () => {
   await Bun.write(buildImagePaths(ctx.dataDir, image.digest).rootfs, 'rootfs');
 
   await createImage(ctx.db, image);
-
-  await ctx.client.imps.create({ name: 'dev-a' });
+  await createReadyImp(ctx.client, { name: 'dev-a' });
 
   const devaImp = await readImpByName(ctx.db, 'dev-a');
 
@@ -1206,8 +1202,7 @@ test('it audits a grant’s change refused past its patterns as NOT_FOUND', asyn
   await Bun.write(buildImagePaths(ctx.dataDir, image.digest).rootfs, 'rootfs');
 
   await createImage(ctx.db, image);
-
-  await ctx.client.imps.create({ name: 'box' });
+  await createReadyImp(ctx.client, { name: 'box' });
 
   const boxImp = await readImpByName(ctx.db, 'box');
 
@@ -1621,8 +1616,7 @@ test('it lets a cancel through with every slot held, which stops its tool and fr
   await Bun.write(buildImagePaths(ctx.dataDir, image.digest).rootfs, 'rootfs');
 
   await createImage(ctx.db, image);
-
-  await ctx.client.imps.create({ name: 'box' });
+  await createReadyImp(ctx.client, { name: 'box' });
 
   const boxImp = await readImpByName(ctx.db, 'box');
 
@@ -1814,8 +1808,7 @@ test('it refuses a signed-in notification too large for the allowance with every
   await Bun.write(buildImagePaths(ctx.dataDir, image.digest).rootfs, 'rootfs');
 
   await createImage(ctx.db, image);
-
-  await ctx.client.imps.create({ name: 'box' });
+  await createReadyImp(ctx.client, { name: 'box' });
 
   const boxImp = await readImpByName(ctx.db, 'box');
 
@@ -1923,8 +1916,7 @@ test('it ends a signed-in session with its DELETE with every slot held', async (
   await Bun.write(buildImagePaths(ctx.dataDir, image.digest).rootfs, 'rootfs');
 
   await createImage(ctx.db, image);
-
-  await ctx.client.imps.create({ name: 'box' });
+  await createReadyImp(ctx.client, { name: 'box' });
 
   const boxImp = await readImpByName(ctx.db, 'box');
 
@@ -2021,9 +2013,8 @@ test('it lists only the imps that the entry of a service client names', async ()
   await Bun.write(buildImagePaths(ctx.dataDir, image.digest).rootfs, 'rootfs');
 
   await createImage(ctx.db, image);
-
-  await ctx.client.imps.create({ name: 'wringer-a' });
-  await ctx.client.imps.create({ name: 'dev-1' });
+  await createReadyImp(ctx.client, { name: 'wringer-a' });
+  await createReadyImp(ctx.client, { name: 'dev-1' });
 
   const token = await ctx.readServiceToken('wringer-ro');
 
@@ -2060,8 +2051,7 @@ test.each([
   await Bun.write(buildImagePaths(ctx.dataDir, image.digest).rootfs, 'rootfs');
 
   await createImage(ctx.db, image);
-
-  await ctx.client.imps.create({ name: imp });
+  await createReadyImp(ctx.client, { name: imp });
 
   const token = await ctx.readServiceToken(client);
 

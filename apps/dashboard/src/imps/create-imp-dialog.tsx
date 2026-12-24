@@ -1,3 +1,4 @@
+import { waitForOperation } from '@impz/client';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { Button } from '../button/button';
 import { ErrorText } from '../error-text/error-text';
@@ -18,7 +19,11 @@ export function CreateImpDialog(props: CreateImpDialogProps) {
   const images = useQuery({ ...impd.query.images.list.queryOptions(), enabled: props.open });
 
   const create = useMutation({
-    mutationFn: (form: FormData) => impd.client.imps.create(readCreateInput(form)),
+    mutationFn: async (form: FormData) => {
+      const operation = await impd.client.imps.create(readCreateInput(form));
+
+      await waitForOperation(impd.client, operation.id);
+    },
     onSuccess: async () => {
       await refresh();
 

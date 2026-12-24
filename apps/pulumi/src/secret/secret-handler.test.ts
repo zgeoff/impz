@@ -1,6 +1,7 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { buildMockGithubAppKey } from '@impz/daemon/test-utils';
 import { network } from '@impz/shared/test-utils/network';
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { createFakeGitHub } from '@zgeoff/testing/github';
 import { HttpResponse, http } from 'msw';
 import { BINDING_FIXTURES } from '../test-utils/binding-fixtures';
@@ -70,7 +71,8 @@ test('it rotates the value in place, and keeps the generation and the grants', a
   const binding = { kind: 'static', rules: BINDING_FIXTURES.staticRules };
 
   await ctx.impd.seedImage('base');
-  await ctx.impd.client.imps.create({ name: 'worker', image: 'base' });
+
+  await createReadyImp(ctx.impd.client, { name: 'worker', image: 'base' });
 
   const created = await ctx.provider.create(
     buildUrn('Secret', 'relay-key'),
@@ -100,7 +102,8 @@ test('it rebinds the secret with a new generation, which drops its grants', asyn
   const ctx = await setupTest();
 
   await ctx.impd.seedImage('base');
-  await ctx.impd.client.imps.create({ name: 'worker', image: 'base' });
+
+  await createReadyImp(ctx.impd.client, { name: 'worker', image: 'base' });
 
   const created = await ctx.provider.create(
     buildUrn('Secret', 'relay-key'),

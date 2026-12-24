@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test';
 import { buildStepWrites } from './build-step-writes';
 import type { StepOutcome, StepWrite } from './build-step-writes';
+import { OperationStepError } from './operation-step-error';
 
 test.each([
   {
@@ -64,6 +65,31 @@ test.each([
         kind: 'append-event',
         state: 'failed',
         error: { code: 'step_failed', message: 'the saw jammed' },
+      },
+    ],
+  },
+  {
+    label: 'an effect that throws an error with a code',
+    outcome: {
+      kind: 'effect-failed',
+      cause: new OperationStepError('NO_TIMBER', 'the rack is empty'),
+      isAborted: false,
+    },
+    writes: [
+      {
+        kind: 'end-step',
+        state: 'failed',
+        error: { code: 'NO_TIMBER', message: 'the rack is empty' },
+      },
+      {
+        kind: 'set-ending',
+        ending: 'failed',
+        error: { code: 'NO_TIMBER', message: 'the rack is empty' },
+      },
+      {
+        kind: 'append-event',
+        state: 'failed',
+        error: { code: 'NO_TIMBER', message: 'the rack is empty' },
       },
     ],
   },

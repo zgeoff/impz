@@ -4,6 +4,7 @@ import { rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { SYSTEM_FEATURES } from '@impz/api';
 import { createImpClient } from '@impz/client';
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { TEST_TOKEN } from '@impz/testing/test-token';
 import { waitFor } from '@zgeoff/testing';
@@ -151,7 +152,8 @@ test('it answers the features without measuring an awake imp', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'dev' });
+
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   ctx.ramReads.length = 0;
 
@@ -230,7 +232,9 @@ test('it copies the rows the database holds', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'dev' });
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
   await ctx.client.system.copyDatabase({ name: 'before-upgrade' });
 
   const opened = new Database(join(ctx.dataDir, 'db-copies', 'before-upgrade.sqlite'), {

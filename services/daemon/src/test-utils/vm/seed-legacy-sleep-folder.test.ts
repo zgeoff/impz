@@ -1,5 +1,6 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { existsSync } from 'node:fs';
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { readArtifacts } from './read-artifacts';
 import { seedLegacySleepFolder } from './seed-legacy-sleep-folder';
@@ -18,7 +19,7 @@ async function setupTest() {
 
 test('#seedLegacySleepFolder leaves the memory and its marker in the snapshot folder and no artifact', async () => {
   const ctx = await setupTest();
-  const created = await ctx.client.imps.create({ name: 'dev' });
+  const created = await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.client.imps.sleep({ name: 'dev' });
 
@@ -38,7 +39,7 @@ test('#seedLegacySleepFolder leaves the memory and its marker in the snapshot fo
 
 test('#seedLegacySleepFolder writes the marker that a wake of an older impd left when it is asked to', async () => {
   const ctx = await setupTest();
-  const created = await ctx.client.imps.create({ name: 'dev' });
+  const created = await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.client.imps.sleep({ name: 'dev' });
 

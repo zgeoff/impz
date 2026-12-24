@@ -14,6 +14,7 @@ import { openTerminal } from '@impz/e2e-harness/terminal';
 import { waitAwakePastIdle } from '@impz/e2e-harness/wait-awake-past-idle';
 import { waitFor } from '@impz/e2e-harness/wait-for';
 import { waitForExec } from '@impz/e2e-harness/wait-for-exec';
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { toSettledResult } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 
@@ -34,7 +35,7 @@ test.each(GUEST_SESSION_CONTRACT)('it $title', async (row) => {
 
   const name = `${ctx.prefix}${randomBytes(4).toString('hex')}`;
 
-  await ctx.client.imps.create({ name, image: resolveImageName('e2e-bare'), memoryMib: 256 });
+  await createReadyImp(ctx.client, { name, image: resolveImageName('e2e-bare'), memoryMib: 256 });
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
 
@@ -48,7 +49,7 @@ test('it tells a client that a killed VMM cost it its session, and names the rec
 
   const name = `${ctx.prefix}killed`;
 
-  const imp = await ctx.client.imps.create({
+  const imp = await createReadyImp(ctx.client, {
     name,
     image: resolveImageName('e2e-bare'),
     memoryMib: 256,

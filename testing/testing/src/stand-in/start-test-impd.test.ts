@@ -12,6 +12,7 @@ import { createXfsBackend } from '@impz/daemon/host/vm/storage/create-xfs-backen
 import { getStubPid } from '@impz/daemon/test-utils/imps/get-stub-pid';
 import { buildStubFetch } from '@impz/daemon/test-utils/network/build-stub-fetch';
 import { runCommand } from '@impz/process-bun';
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { ignoreRejection } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
@@ -88,9 +89,13 @@ test('it records an unexpected RPC failure in the harness', async () => {
 
   await ctx.createTestImage('ubuntu');
 
+  await createReadyImp(ctx.client, { name: 'dev' });
+
+  await ctx.client.imps.stop({ name: 'dev' });
+
   ctx.fake.queue('boot', 'fail');
 
-  await expect(ctx.client.imps.create({ name: 'dev' })).rejects.toMatchObject({
+  await expect(ctx.client.imps.start({ name: 'dev' })).rejects.toMatchObject({
     code: 'INTERNAL_SERVER_ERROR',
   });
 
@@ -102,9 +107,13 @@ test('it logs an unexpected RPC failure to the harness log', async () => {
 
   await ctx.createTestImage('ubuntu');
 
+  await createReadyImp(ctx.client, { name: 'dev' });
+
+  await ctx.client.imps.stop({ name: 'dev' });
+
   ctx.fake.queue('boot', 'fail');
 
-  await expect(ctx.client.imps.create({ name: 'dev' })).rejects.toMatchObject({
+  await expect(ctx.client.imps.start({ name: 'dev' })).rejects.toMatchObject({
     code: 'INTERNAL_SERVER_ERROR',
   });
 
@@ -500,7 +509,7 @@ test('it moves a frozen clock by the polls of an unplug that stalls at a sleep',
 
   await harness.createTestImage('ubuntu');
 
-  const created = await harness.client.imps.create({
+  const created = await createReadyImp(harness.client, {
     name: 'dev',
     memoryMib: 256,
     maxMemoryMib: 1024,
@@ -532,7 +541,9 @@ test('it reads the disk space a test boundary gives', async () => {
 
   await harness.createTestImage('ubuntu');
 
-  await expect(harness.client.imps.create({ name: 'dev', image: 'ubuntu' })).rejects.toMatchObject({
+  await expect(
+    createReadyImp(harness.client, { name: 'dev', image: 'ubuntu' }),
+  ).rejects.toMatchObject({
     code: 'DISK_FULL',
   });
 });

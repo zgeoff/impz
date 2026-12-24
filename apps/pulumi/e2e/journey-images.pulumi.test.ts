@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createImpClient } from '@impz/client';
 import { createFilesTar } from '@impz/daemon/test-utils';
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { TEST_TOKEN } from '@impz/testing/test-token';
 import { buildImpzProgram } from '../src/test-utils/build-impz-program';
 import { startBuilderProvider } from '../src/test-utils/start-builder-provider';
@@ -101,7 +102,7 @@ test.skipIf(isPulumiMissing)(
     await ctx.writeBody(ctx.buildBody('busybox:1.37'));
     await ctx.project.run(['up', '--yes', '--skip-preview']);
 
-    const created = await ctx.harness.client.imps.create({ name: 'worker', image: 'base' });
+    const created = await createReadyImp(ctx.harness.client, { name: 'worker', image: 'base' });
 
     await ctx.writeBody(ctx.buildBody('busybox:1.36'));
 

@@ -28,6 +28,9 @@ export interface RpcContext {
 
 export interface AuditDetail {
   value: string | null;
+
+  // the imp a call made or reached, when its input names none
+  imp?: AuditedImp | null;
 }
 
 export type RpcImplementer = ReturnType<typeof createImplementer>;
@@ -110,7 +113,7 @@ export function createImplementer(deps: ImplementerDeps) {
       const buildCall = (touched: Readonly<AuditedImp> | null) => ({
         procedure,
         actor: principal,
-        imp: touched,
+        imp: auditDetail.imp ?? touched,
         startedAt,
         detail: auditDetail.value,
       });
@@ -272,14 +275,14 @@ function isAsyncIterator(value: unknown): value is AsyncIterator<unknown> {
   return typeof value === 'object' && value !== null && Symbol.asyncIterator in value;
 }
 
-// The imp a create or a fork made takes its ID, name and project from the call's own result; any
-// other call keeps the imp it named.
+// The imp a fork made takes its ID, name and project from the call's own result; any other call
+// keeps the imp it named.
 function toMadeImp(
   procedure: string,
   named: Readonly<AuditedImp> | null,
   output: unknown,
 ): AuditedImp | null {
-  if (!NEW_NAME_PROCEDURES.has(procedure)) {
+  if (procedure !== 'imps.fork') {
     return named;
   }
 

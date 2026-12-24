@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { buildMockBrokerRule } from '@impz/api/test-utils/build-mock-broker-rule';
 import { buildMockOAuthConfig } from '@impz/api/test-utils/build-mock-oauth-config';
 import { network } from '@impz/shared/test-utils/network';
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { TEST_TOKEN } from '@impz/testing/test-token';
 import { waitFor } from '@zgeoff/testing';
@@ -409,7 +410,9 @@ test('it rotates an older preset kind name’s secret with a preset and keeps it
   const ctx = await setupTest();
 
   await ctx.createTestImage('base');
-  await ctx.client.imps.create({ name: 'dev' });
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
   await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'ghp_x' });
   await ctx.client.grants.add({ name: 'dev', secret: 'gh' });
 
@@ -565,7 +568,8 @@ test('it keeps the grant through a new refresh token for the same endpoint', asy
     oauth: config,
   });
 
-  await ctx.client.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.client, { name: 'dev' });
+
   await ctx.client.grants.add({ name: 'dev', secret: 'codex' });
 
   const rotated = await ctx.client.secrets.add({
@@ -649,7 +653,8 @@ test('it takes another client and drops the grants on a rebind', async () => {
     oauth: config,
   });
 
-  await ctx.client.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.client, { name: 'dev' });
+
   await ctx.client.grants.add({ name: 'dev', secret: 'codex' });
 
   const rebound = await ctx.client.secrets.add({
@@ -1068,7 +1073,8 @@ test('it keeps the generation and the grants through a rotation that reorders th
   const ruleA = buildMockBrokerRule({ host: 'a.example.com' });
   const ruleB = buildMockBrokerRule({ host: 'b.example.com' });
 
-  await ctx.client.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.client, { name: 'dev' });
+
   await ctx.client.secrets.add({ name: 'api', kind: 'custom', value: 'v1', rules: [ruleA, ruleB] });
   await ctx.client.grants.add({ name: 'dev', secret: 'api' });
 
@@ -1113,7 +1119,8 @@ test('it refuses a changed binding without rebind and changes nothing', async ()
     buildMockBrokerRule({ host: 'b.example.com' }),
   ];
 
-  await ctx.client.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.client, { name: 'dev' });
+
   await ctx.client.secrets.add({ name: 'api', kind: 'custom', value: 'v1', rules });
   await ctx.client.grants.add({ name: 'dev', secret: 'api' });
 
@@ -1147,7 +1154,8 @@ test('it takes an upstream written another way as the same binding', async () =>
   const ctx = await setupTest();
 
   await ctx.createTestImage('base');
-  await ctx.client.imps.create({ name: 'dev' });
+
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.client.secrets.add({
     name: 'api',
@@ -1228,7 +1236,8 @@ test('it moves the upstream and drops the grant on a rebind', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('base');
-  await ctx.client.imps.create({ name: 'dev' });
+
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.client.secrets.add({
     name: 'api',
@@ -1266,8 +1275,9 @@ test('it takes a new generation and drops every grant of the secret on a rebind'
   const ctx = await setupTest();
 
   await ctx.createTestImage('base');
-  await ctx.client.imps.create({ name: 'dev' });
-  await ctx.client.imps.create({ name: 'dev-2' });
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+  await createReadyImp(ctx.client, { name: 'dev-2' });
 
   await ctx.client.secrets.add({
     name: 'api',
@@ -1309,7 +1319,8 @@ test('it gives no credential for a grant of another generation', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('base');
-  await ctx.client.imps.create({ name: 'dev' });
+
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.client.secrets.add({
     name: 'api',
@@ -1691,7 +1702,8 @@ test('it turns identity on with a rebind, which drops the grants of the imps tha
   const ctx = await setupTest();
 
   await ctx.createTestImage('base');
-  await ctx.client.imps.create({ name: 'dev' });
+
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.client.secrets.add({
     name: 'tasks',
@@ -1722,7 +1734,8 @@ test('it keeps the grants on a replace that leaves identity as it was', async ()
   const ctx = await setupTest();
 
   await ctx.createTestImage('base');
-  await ctx.client.imps.create({ name: 'dev' });
+
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.client.secrets.add({
     name: 'tasks',

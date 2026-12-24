@@ -2,6 +2,7 @@ import { expect, onTestFinished, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import invariant from 'tiny-invariant';
@@ -124,7 +125,7 @@ async function setupTest(options: TestImpdOptions = {}) {
   const createSleepingImpWithoutMemory = async () => {
     await harness.createTestImage('ubuntu');
 
-    const created = await harness.client.imps.create({ name: 'dev' });
+    const created = await createReadyImp(harness.client, { name: 'dev' });
 
     await harness.client.imps.sleep({ name: 'dev' });
 
@@ -1065,9 +1066,12 @@ test('it lets go of the boot template that a lost VM restored from', async () =>
   });
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'first', vcpus: 1, memoryMib: 256 });
+
+  await createReadyImp(ctx.client, { name: 'first', vcpus: 1, memoryMib: 256 });
+
   await ctx.imps.bootTemplates?.buildTemplate({ vcpus: 1, memoryMib: 256 });
-  await ctx.client.imps.create({ name: 'second', vcpus: 1, memoryMib: 256 });
+
+  await createReadyImp(ctx.client, { name: 'second', vcpus: 1, memoryMib: 256 });
 
   const [template] = await readBootTemplates(ctx.db);
 

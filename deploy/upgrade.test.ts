@@ -442,6 +442,7 @@ test('it moves a Docker host with IPv6 and the proxy to Podman: stop on the old 
       'docker exec imp-host impz --version',
       'docker exec imp-host impz ls --json',
       'docker exec imp-host impz sleep web',
+      'docker exec imp-host impz db copy --json',
       'systemctl stop imp-host',
       'unit ExecStart=/usr/bin/docker run --name imp-host imp-host',
       'docker rm -f imp-host',
@@ -2042,11 +2043,152 @@ test('it sleeps each awake imp with imp in a host image from before the CLI was 
     'podman exec imp-host imp ls --json',
     'podman exec imp-host imp sleep web',
     'podman exec imp-host imp sleep db',
+    'podman exec imp-host imp db copy --json',
     'systemctl restart imp-host',
     'podman exec imp-host impz --version',
     'podman exec imp-host imp info --json',
     'podman exec imp-host imp ls',
   ]);
+});
+
+test('it copies the database once the imps sleep and before the restart, and tells how to put the copy back', () => {
+  const ctx = setupTest();
+
+  createStubBin(ctx.directoryPath, 'podman', {
+    script: buildStubHostPodman({
+      image: 'ghcr.io/zgeoff/imp-host:next',
+      pulledLabel: 'no-docker',
+      pulledUnit: 'ExecStart=/usr/bin/podman run --name imp-host imp-host\n',
+      awakeImps: ['web'],
+    }),
+  });
+
+  createStubBin(ctx.directoryPath, 'curl', { script: `#!/bin/bash\necho '{"ready":true}'` });
+
+  writeFileSync(
+    join(ctx.directoryPath, 'imp-host.service'),
+    'ExecStart=/usr/bin/podman run --cap-drop ALL imp-host\n',
+  );
+
+  const result = Bun.spawnSync(['bash', new URL('upgrade.sh', import.meta.url).pathname], {
+    env: {
+      PATH: `${ctx.directoryPath}:${process.env['PATH'] ?? ''}`,
+      IMP_HOST_IMAGE: 'ghcr.io/zgeoff/imp-host:next',
+      IMP_HOST_ENV_FILE: join(ctx.directoryPath, 'imp-host.env'),
+      IMP_HOST_UNIT_FILE: join(ctx.directoryPath, 'imp-host.service'),
+      IMP_DOCKER_PROXY_UNIT_FILE: join(ctx.directoryPath, 'imp-docker-proxy.service'),
+      IMP_HOST_SECCOMP_FILE: join(ctx.directoryPath, 'imp-host.seccomp.json'),
+    },
+  });
+
+  const calls = formatStubCalls(readStubCalls(ctx.directoryPath));
+
+  expect(result.exitCode).toBe(0);
+
+  expect(
+    calls.split('\n').filter((call) => /impz sleep|impz db|^systemctl restart/v.test(call)),
+  ).toStrictEqual([
+    'podman exec imp-host impz sleep web',
+    'podman exec imp-host impz db copy --json',
+    'systemctl restart imp-host',
+  ]);
+
+  expect(result.stdout.toString()).toInclude(
+    'upgrade: copied the database to /var/lib/imp/db-copies/imp-1.sqlite\n',
+  );
+
+  expect(result.stdout.toString()).toInclude(
+    `: bash ${new URL('restore-db.sh', import.meta.url).pathname} /var/lib/imp/db-copies/imp-1.sqlite\n`,
+  );
+});
+
+test.each([
+  { copy: 'fails', databaseCopy: null },
+  {
+    copy: 'is damaged',
+    databaseCopy: '{"path":"/var/lib/imp/db-copies/imp-1.sqlite","integrity":"row 3 missing"}',
+  },
+])('it stops before anything restarts when the database copy $copy', (row) => {
+  const ctx = setupTest();
+
+  createStubBin(ctx.directoryPath, 'podman', {
+    script: buildStubHostPodman({
+      image: 'ghcr.io/zgeoff/imp-host:next',
+      pulledLabel: 'no-docker',
+      pulledUnit: 'ExecStart=/usr/bin/podman run --name imp-host imp-host\n',
+      databaseCopy: row.databaseCopy,
+    }),
+  });
+
+  createStubBin(ctx.directoryPath, 'curl', { script: `#!/bin/bash\necho '{"ready":true}'` });
+
+  writeFileSync(
+    join(ctx.directoryPath, 'imp-host.service'),
+    'ExecStart=/usr/bin/podman run --cap-drop ALL imp-host\n',
+  );
+
+  const result = Bun.spawnSync(['bash', new URL('upgrade.sh', import.meta.url).pathname], {
+    env: {
+      PATH: `${ctx.directoryPath}:${process.env['PATH'] ?? ''}`,
+      IMP_HOST_IMAGE: 'ghcr.io/zgeoff/imp-host:next',
+      IMP_HOST_ENV_FILE: join(ctx.directoryPath, 'imp-host.env'),
+      IMP_HOST_UNIT_FILE: join(ctx.directoryPath, 'imp-host.service'),
+      IMP_DOCKER_PROXY_UNIT_FILE: join(ctx.directoryPath, 'imp-docker-proxy.service'),
+      IMP_HOST_SECCOMP_FILE: join(ctx.directoryPath, 'imp-host.seccomp.json'),
+    },
+  });
+
+  const calls = formatStubCalls(readStubCalls(ctx.directoryPath));
+
+  expect(result.exitCode).toBe(1);
+
+  expect(result.stderr.toString()).toInclude(
+    'upgrade: cannot copy the database; the host still runs old.',
+  );
+
+  expect(calls).not.toInclude('systemctl');
+
+  expect(readFileSync(join(ctx.directoryPath, 'imp-host.service'), 'utf8')).toBe(
+    'ExecStart=/usr/bin/podman run --cap-drop ALL imp-host\n',
+  );
+});
+
+test('it upgrades with no database copy when IMP_SKIP_DB_COPY is 1', () => {
+  const ctx = setupTest();
+
+  createStubBin(ctx.directoryPath, 'podman', {
+    script: buildStubHostPodman({
+      image: 'ghcr.io/zgeoff/imp-host:next',
+      pulledLabel: 'no-docker',
+      pulledUnit: 'ExecStart=/usr/bin/podman run --name imp-host imp-host\n',
+      databaseCopy: null,
+    }),
+  });
+
+  createStubBin(ctx.directoryPath, 'curl', { script: `#!/bin/bash\necho '{"ready":true}'` });
+
+  writeFileSync(
+    join(ctx.directoryPath, 'imp-host.service'),
+    'ExecStart=/usr/bin/podman run --cap-drop ALL imp-host\n',
+  );
+
+  const result = Bun.spawnSync(['bash', new URL('upgrade.sh', import.meta.url).pathname], {
+    env: {
+      PATH: `${ctx.directoryPath}:${process.env['PATH'] ?? ''}`,
+      IMP_HOST_IMAGE: 'ghcr.io/zgeoff/imp-host:next',
+      IMP_SKIP_DB_COPY: '1',
+      IMP_HOST_ENV_FILE: join(ctx.directoryPath, 'imp-host.env'),
+      IMP_HOST_UNIT_FILE: join(ctx.directoryPath, 'imp-host.service'),
+      IMP_DOCKER_PROXY_UNIT_FILE: join(ctx.directoryPath, 'imp-docker-proxy.service'),
+      IMP_HOST_SECCOMP_FILE: join(ctx.directoryPath, 'imp-host.seccomp.json'),
+    },
+  });
+
+  const calls = formatStubCalls(readStubCalls(ctx.directoryPath));
+
+  expect(result.exitCode).toBe(0);
+  expect(calls).not.toInclude('db copy');
+  expect(calls).toInclude('systemctl restart imp-host\n');
 });
 
 test('it stops before anything restarts when an imp does not sleep', () => {

@@ -8,6 +8,7 @@ import { SECRET_PRESETS } from '@impz/api';
 import { buildMockBrokerRule } from '@impz/api/test-utils/build-mock-broker-rule';
 import { buildMockOAuthConfig } from '@impz/api/test-utils/build-mock-oauth-config';
 import { network } from '@impz/shared/test-utils/network';
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { waitFor } from '@zgeoff/testing';
 import { createFakeGitHub } from '@zgeoff/testing/github';
@@ -72,7 +73,8 @@ async function setupTest() {
     const app = github.apps.seed({ clientID: 'Iv1.fakeclient' });
 
     await harness.createTestImage('base');
-    await harness.client.imps.create({ name: 'dev' });
+
+    await createReadyImp(harness.client, { name: 'dev' });
 
     await harness.client.secrets.add({
       name: 'app',
@@ -140,7 +142,9 @@ test('it never shows a granted value through the API', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('base');
-  await ctx.client.imps.create({ name: 'dev' });
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
   await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'ghp_SECRETVALUE0123456789' });
   await ctx.client.grants.add({ name: 'dev', secret: 'gh' });
 
@@ -159,7 +163,9 @@ test('it lists a secret with the imps it is granted to', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('base');
-  await ctx.client.imps.create({ name: 'dev' });
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
   await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'ghp_SECRETVALUE0123456789' });
   await ctx.client.grants.add({ name: 'dev', secret: 'gh' });
 
@@ -358,7 +364,8 @@ test('it rejects a grant of a secret that does not exist', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('base');
-  await ctx.client.imps.create({ name: 'dev' });
+
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   await expect(ctx.client.grants.add({ name: 'dev', secret: 'nope' })).rejects.toMatchObject({
     code: 'NOT_FOUND',
@@ -370,7 +377,9 @@ test('it rejects a second credential for a host the imp already has one for', as
   const ctx = await setupTest();
 
   await ctx.createTestImage('base');
-  await ctx.client.imps.create({ name: 'dev' });
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
   await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'ghp_SECRETVALUE0123456789' });
 
   await ctx.client.secrets.add({
@@ -392,7 +401,9 @@ test('it rejects a revoke of a grant that is not there', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('base');
-  await ctx.client.imps.create({ name: 'dev' });
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
   await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'ghp_SECRETVALUE0123456789' });
 
   await expect(ctx.client.grants.delete({ name: 'dev', secret: 'gh' })).rejects.toMatchObject({
@@ -406,7 +417,7 @@ test('it refuses a revoke on an imp that is moving', async () => {
 
   await ctx.createTestImage('base');
 
-  const dev = await ctx.client.imps.create({ name: 'dev' });
+  const dev = await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'ghp_SECRETVALUE0123456789' });
   await ctx.client.grants.add({ name: 'dev', secret: 'gh' });
@@ -424,7 +435,9 @@ test('it copies the grants of the source to a fork', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('base');
-  await ctx.client.imps.create({ name: 'dev' });
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
   await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'ghp_SECRETVALUE0123456789' });
 
   await ctx.client.secrets.add({
@@ -631,7 +644,9 @@ test('it copies each grant’s filter to a fork', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('base');
-  await ctx.client.imps.create({ name: 'dev' });
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
   await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'ghp_SECRETVALUE0123456789' });
   await ctx.client.secrets.add({ name: 'npm', kind: 'npm', value: 'npm_SECRETVALUE0123456789' });
   await ctx.client.grants.add({ name: 'dev', secret: 'gh', filter: { methods: ['GET'] } });
@@ -650,7 +665,9 @@ test('it lists each grant with its filter, and null for a grant of the whole hos
   const ctx = await setupTest();
 
   await ctx.createTestImage('base');
-  await ctx.client.imps.create({ name: 'dev' });
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
   await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'ghp_SECRETVALUE0123456789' });
   await ctx.client.secrets.add({ name: 'npm', kind: 'npm', value: 'npm_SECRETVALUE0123456789' });
 
@@ -678,7 +695,9 @@ test('it lists a filtered grant by name alone, as an older client reads grants',
   const ctx = await setupTest();
 
   await ctx.createTestImage('base');
-  await ctx.client.imps.create({ name: 'dev' });
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
   await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'ghp_SECRETVALUE0123456789' });
   await ctx.client.grants.add({ name: 'dev', secret: 'gh', filter: { methods: ['GET'] } });
 
@@ -691,7 +710,9 @@ test('it keeps a grant’s filter when the grant is made again without one', asy
   const ctx = await setupTest();
 
   await ctx.createTestImage('base');
-  await ctx.client.imps.create({ name: 'dev' });
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
   await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'ghp_SECRETVALUE0123456789' });
   await ctx.client.grants.add({ name: 'dev', secret: 'gh', filter: { methods: ['GET'] } });
   await ctx.client.grants.add({ name: 'dev', secret: 'gh' });
@@ -705,7 +726,9 @@ test('it replaces a grant’s filter with the one a new grant call gives', async
   const ctx = await setupTest();
 
   await ctx.createTestImage('base');
-  await ctx.client.imps.create({ name: 'dev' });
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
   await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'ghp_SECRETVALUE0123456789' });
   await ctx.client.grants.add({ name: 'dev', secret: 'gh', filter: { methods: ['GET'] } });
   await ctx.client.grants.add({ name: 'dev', secret: 'gh', filter: { paths: ['/user'] } });
@@ -719,7 +742,8 @@ test('it clears a grant’s filter when the grant is made again with a null filt
   const ctx = await setupTest();
 
   await ctx.createTestImage('base');
-  await ctx.client.imps.create({ name: 'dev' });
+
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.client.secrets.add({
     name: 'gh',
@@ -744,7 +768,9 @@ test('it refuses a grant whose filter names neither methods nor paths', async ()
   const ctx = await setupTest();
 
   await ctx.createTestImage('base');
-  await ctx.client.imps.create({ name: 'dev' });
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
   await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'ghp_SECRETVALUE0123456789' });
 
   await expect(
@@ -758,7 +784,9 @@ test('it takes the grants and the value file of a deleted secret along', async (
   const ctx = await setupTest();
 
   await ctx.createTestImage('base');
-  await ctx.client.imps.create({ name: 'dev' });
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
   await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'ghp_SECRETVALUE0123456789' });
 
   await ctx.client.secrets.add({
@@ -782,7 +810,9 @@ test('it takes the grants of a destroyed imp along', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('base');
-  await ctx.client.imps.create({ name: 'dev' });
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
   await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'ghp_SECRETVALUE0123456789' });
   await ctx.client.grants.add({ name: 'dev', secret: 'gh' });
   await ctx.client.imps.destroy({ name: 'dev' });
@@ -796,7 +826,8 @@ test('it gives an imp without a grant no broker variables and installs nothing',
   const ctx = await setupTest();
 
   await ctx.createTestImage('base');
-  await ctx.client.imps.create({ name: 'dev' });
+
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   const imp = await readImpByName(ctx.db, 'dev');
 
@@ -812,7 +843,9 @@ test('it gives a granted imp the broker variables once the CA is in its boot', a
   const ctx = await setupTest();
 
   await ctx.createTestImage('base');
-  await ctx.client.imps.create({ name: 'dev' });
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
   await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'ghp_SECRETVALUE0123456789' });
   await ctx.client.grants.add({ name: 'dev', secret: 'gh' });
 
@@ -955,7 +988,9 @@ test('it points a granted imp at the gateway that its lease holds', async () => 
   const ctx = await setupTest();
 
   await ctx.createTestImage('base');
-  await ctx.client.imps.create({ name: 'dev' });
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
   await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'ghp_SECRETVALUE0123456789' });
   await ctx.client.grants.add({ name: 'dev', secret: 'gh' });
 
@@ -1022,7 +1057,9 @@ test.each([
     const ctx = await setupTest();
 
     await ctx.createTestImage('base');
-    await ctx.client.imps.create({ name: 'dev' });
+
+    await createReadyImp(ctx.client, { name: 'dev' });
+
     await ctx.client.secrets.add({ name: 'cred', value: 'fake-value-1', ...binding });
     await ctx.client.grants.add({ name: 'dev', secret: 'cred' });
 
@@ -1055,7 +1092,8 @@ test('it gives an imp granted a static secret the variables the secret names', a
   const ctx = await setupTest();
 
   await ctx.createTestImage('base');
-  await ctx.client.imps.create({ name: 'dev' });
+
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.client.secrets.add({
     name: 'api',
@@ -1145,7 +1183,8 @@ test('it never shows a github-app secret’s key, JWT or token through the API',
   });
 
   await ctx.createTestImage('base');
-  await ctx.client.imps.create({ name: 'dev' });
+
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   const added = await ctx.client.secrets.add({
     name: 'app',
@@ -1288,7 +1327,8 @@ test('it refuses a replace that changes a github-app secret’s permissions with
   const app = ctx.github.apps.seed({ clientID: 'Iv1.fakeclient' });
 
   await ctx.createTestImage('base');
-  await ctx.client.imps.create({ name: 'dev' });
+
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   const add = (permissions: Record<string, 'read' | 'write'>, flags: object = {}) =>
     ctx.client.secrets.add({
@@ -1367,7 +1407,8 @@ test('it gives an imp granted an oauth secret the variables the secret names', a
   tokens.issue('fake-refresh-0', { access_token: 'fake-access-1', expires_in: 3600 });
 
   await ctx.createTestImage('base');
-  await ctx.client.imps.create({ name: 'dev' });
+
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.client.secrets.add({
     name: 'codex',
@@ -1408,7 +1449,9 @@ test('it sets the placeholders of a granted secret’s stored env list, not its 
   const ctx = await setupTest();
 
   await ctx.createTestImage('base');
-  await ctx.client.imps.create({ name: 'dev' });
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
   await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'ghp_SECRETVALUE0123456789' });
   await ctx.client.grants.add({ name: 'dev', secret: 'gh' });
 
@@ -1442,8 +1485,10 @@ test('it points an imp in another slot at that slot’s gateway', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('base');
-  await ctx.client.imps.create({ name: 'dev' });
-  await ctx.client.imps.create({ name: 'dev-2' });
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+  await createReadyImp(ctx.client, { name: 'dev-2' });
+
   await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'ghp_SECRETVALUE0123456789' });
   await ctx.client.grants.add({ name: 'dev-2', secret: 'gh' });
 
@@ -1476,7 +1521,9 @@ test('it installs the CA once per boot however many execs ask', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('base');
-  await ctx.client.imps.create({ name: 'dev' });
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
   await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'ghp_SECRETVALUE0123456789' });
   await ctx.client.grants.add({ name: 'dev', secret: 'gh' });
 
@@ -1500,7 +1547,9 @@ test('it gives a new boot whose install fails no broker variables, and logs why'
   const ctx = await setupTest();
 
   await ctx.createTestImage('base');
-  await ctx.client.imps.create({ name: 'dev' });
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
   await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'ghp_SECRETVALUE0123456789' });
   await ctx.client.grants.add({ name: 'dev', secret: 'gh' });
 
@@ -1534,7 +1583,9 @@ test('it installs again for the same VM ID after the imp stops', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('base');
-  await ctx.client.imps.create({ name: 'dev' });
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
   await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'ghp_SECRETVALUE0123456789' });
   await ctx.client.grants.add({ name: 'dev', secret: 'gh' });
 
@@ -1560,7 +1611,7 @@ test('it keeps the newest audit rows of each imp', async () => {
 
   await ctx.createTestImage('base');
 
-  const dev = await ctx.client.imps.create({ name: 'dev' });
+  const dev = await createReadyImp(ctx.client, { name: 'dev' });
 
   for (let index = 0; index < AUDIT_ROWS_PER_IMP + 5; index += 1) {
     await writeAuditEntry(
@@ -1581,7 +1632,7 @@ test('it keeps the sent rows of an imp whose refused rows pass the cap', async (
 
   await ctx.createTestImage('base');
 
-  const dev = await ctx.client.imps.create({ name: 'dev' });
+  const dev = await createReadyImp(ctx.client, { name: 'dev' });
 
   await writeAuditEntry(ctx.db, buildMockNewAuditEntry({ impId: dev.id, path: '/sent' }), null);
 
@@ -1610,7 +1661,7 @@ test('it keeps the newest refused rows of each imp', async () => {
 
   await ctx.createTestImage('base');
 
-  const dev = await ctx.client.imps.create({ name: 'dev' });
+  const dev = await createReadyImp(ctx.client, { name: 'dev' });
 
   for (let index = 0; index < AUDIT_ROWS_PER_IMP + 1; index += 1) {
     await writeAuditEntry(
@@ -1639,7 +1690,7 @@ test('it lists only the sent requests in the audit, and only the refused ones as
 
   await ctx.createTestImage('base');
 
-  const dev = await ctx.client.imps.create({ name: 'dev' });
+  const dev = await createReadyImp(ctx.client, { name: 'dev' });
 
   await writeAuditEntry(ctx.db, buildMockNewAuditEntry({ impId: dev.id, path: '/sent' }), null);
 
@@ -1684,7 +1735,7 @@ test('it lists the audit rows of an imp newest first, up to the limit', async ()
 
   await ctx.createTestImage('base');
 
-  const dev = await ctx.client.imps.create({ name: 'dev' });
+  const dev = await createReadyImp(ctx.client, { name: 'dev' });
 
   for (const path of ['/a', '/b', '/c']) {
     await writeAuditEntry(ctx.db, buildMockNewAuditEntry({ impId: dev.id, path }), null);
@@ -1700,8 +1751,8 @@ test('it caps an audit listing at 1000 rows whatever the limit asked', async () 
 
   await ctx.createTestImage('base');
 
-  const dev = await ctx.client.imps.create({ name: 'dev' });
-  const other = await ctx.client.imps.create({ name: 'other' });
+  const dev = await createReadyImp(ctx.client, { name: 'dev' });
+  const other = await createReadyImp(ctx.client, { name: 'other' });
 
   for (const impId of [dev.id, other.id]) {
     for (let index = 0; index < 550; index += 1) {
@@ -1719,8 +1770,8 @@ test('it lists only the audit rows of imps the filter accepts', async () => {
 
   await ctx.createTestImage('base');
 
-  const dev = await ctx.client.imps.create({ name: 'dev' });
-  const other = await ctx.client.imps.create({ name: 'other' });
+  const dev = await createReadyImp(ctx.client, { name: 'dev' });
+  const other = await createReadyImp(ctx.client, { name: 'other' });
 
   await writeAuditEntry(ctx.db, buildMockNewAuditEntry({ impId: dev.id, impName: 'dev' }), null);
 
@@ -1740,7 +1791,7 @@ test('it keeps the audit rows of a destroyed imp under its name', async () => {
 
   await ctx.createTestImage('base');
 
-  const dev = await ctx.client.imps.create({ name: 'dev' });
+  const dev = await createReadyImp(ctx.client, { name: 'dev' });
 
   await writeAuditEntry(
     ctx.db,
@@ -1760,7 +1811,7 @@ test('it reports a fork whose grants cannot be copied, and logs the cause', asyn
 
   await ctx.createTestImage('base');
 
-  const dev = await ctx.client.imps.create({ name: 'dev' });
+  const dev = await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'ghp_SECRETVALUE0123456789' });
   await ctx.client.grants.add({ name: 'dev', secret: 'gh' });
@@ -1783,8 +1834,8 @@ test('it copies no grant to a fork whose token was removed, and says so', async 
 
   await ctx.createTestImage('base');
 
-  const dev = await ctx.client.imps.create({ name: 'dev' });
-  const copy = await ctx.client.imps.create({ name: 'copy' });
+  const dev = await createReadyImp(ctx.client, { name: 'dev' });
+  const copy = await createReadyImp(ctx.client, { name: 'copy' });
 
   await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'ghp_SECRETVALUE0123456789' });
   await ctx.client.grants.add({ name: 'dev', secret: 'gh' });
@@ -1817,8 +1868,8 @@ test('it skips a grant the caller may not make on a fork, and logs why', async (
 
   await ctx.createTestImage('base');
 
-  const dev = await ctx.client.imps.create({ name: 'dev' });
-  const copy = await ctx.client.imps.create({ name: 'copy' });
+  const dev = await createReadyImp(ctx.client, { name: 'dev' });
+  const copy = await createReadyImp(ctx.client, { name: 'copy' });
 
   await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'ghp_SECRETVALUE0123456789' });
   await ctx.client.grants.add({ name: 'dev', secret: 'gh' });
@@ -1843,8 +1894,8 @@ test('it skips a grant that clashes on a fork, and logs why', async () => {
 
   await ctx.createTestImage('base');
 
-  const dev = await ctx.client.imps.create({ name: 'dev' });
-  const copy = await ctx.client.imps.create({ name: 'copy' });
+  const dev = await createReadyImp(ctx.client, { name: 'dev' });
+  const copy = await createReadyImp(ctx.client, { name: 'copy' });
 
   await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'ghp_SECRETVALUE0123456789' });
 
@@ -1871,7 +1922,9 @@ test('it keeps the old value and makes no new file when a replace clashes', asyn
   const ctx = await setupTest();
 
   await ctx.createTestImage('base');
-  await ctx.client.imps.create({ name: 'dev' });
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
   await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'ghp_SECRETVALUE0123456789' });
 
   await ctx.client.secrets.add({
@@ -1922,7 +1975,9 @@ test('it logs an audit row it could not write and still answers the request', as
   const ctx = await setupTest();
 
   await ctx.createTestImage('base');
-  await ctx.client.imps.create({ name: 'dev' });
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
   await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'ghp_SECRETVALUE0123456789' });
   await ctx.client.grants.add({ name: 'dev', secret: 'gh' });
 
@@ -1985,7 +2040,8 @@ test('it refuses a tunnel into the imps’ IPv6 prefix', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('base');
-  await ctx.client.imps.create({ name: 'dev' });
+
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   const prefix = parsePrefix64('fd12:3456:789a:1::/64');
 
@@ -2036,7 +2092,8 @@ test('it dials a public IPv6 address when impd has IPv6', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('base');
-  await ctx.client.imps.create({ name: 'dev' });
+
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   const prefix = parsePrefix64('fd12:3456:789a:1::/64');
 
@@ -2101,7 +2158,8 @@ test('it refuses every IPv6 tunnel when impd has no IPv6', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('base');
-  await ctx.client.imps.create({ name: 'dev' });
+
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   const guests = createStubGuestNetwork({ subnet: '127.0.0.0/16' });
 
@@ -2148,7 +2206,9 @@ test('it refuses a request on a granted host once the lease of its connection ha
   const ctx = await setupTest();
 
   await ctx.createTestImage('base');
-  await ctx.client.imps.create({ name: 'dev' });
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
   await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'ghp_SECRETVALUE0123456789' });
   await ctx.client.grants.add({ name: 'dev', secret: 'gh' });
 
@@ -2230,7 +2290,8 @@ test('it gives the next lease of a slot a refusal budget of its own', async () =
   const ctx = await setupTest();
 
   await ctx.createTestImage('base');
-  await ctx.client.imps.create({ name: 'dev' });
+
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   const imp = await readImpByName(ctx.db, 'dev');
 
@@ -2295,8 +2356,10 @@ test('it gives a different imp on a reused slot a plain tunnel, not the credenti
   const ctx = await setupTest();
 
   await ctx.createTestImage('base');
-  await ctx.client.imps.create({ name: 'dev' });
-  await ctx.client.imps.create({ name: 'other' });
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+  await createReadyImp(ctx.client, { name: 'other' });
+
   await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'ghp_SECRETVALUE0123456789' });
   await ctx.client.grants.add({ name: 'dev', secret: 'gh' });
 
@@ -2352,7 +2415,9 @@ test('it gives the next lease of the same imp on a slot the grant of that imp', 
   const ctx = await setupTest();
 
   await ctx.createTestImage('base');
-  await ctx.client.imps.create({ name: 'dev' });
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
   await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'ghp_SECRETVALUE0123456789' });
   await ctx.client.grants.add({ name: 'dev', secret: 'gh' });
 
@@ -2436,7 +2501,9 @@ test('it leaves no refusal count for a lease whose request is refused while the 
   const ctx = await setupTest();
 
   await ctx.createTestImage('base');
-  await ctx.client.imps.create({ name: 'dev' });
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
   await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'ghp_SECRETVALUE0123456789' });
   await ctx.client.grants.add({ name: 'dev', secret: 'gh', filter: { methods: ['GET'] } });
 
@@ -2523,7 +2590,9 @@ test('it drops the refusal count of a lease that refused a request when the leas
   const ctx = await setupTest();
 
   await ctx.createTestImage('base');
-  await ctx.client.imps.create({ name: 'dev' });
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
   await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'ghp_SECRETVALUE0123456789' });
   await ctx.client.grants.add({ name: 'dev', secret: 'gh', filter: { methods: ['GET'] } });
 
@@ -2601,7 +2670,9 @@ test('it counts no refusal for a lease that retired while its request was under 
   const ctx = await setupTest();
 
   await ctx.createTestImage('base');
-  await ctx.client.imps.create({ name: 'dev' });
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
   await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'ghp_SECRETVALUE0123456789' });
   await ctx.client.grants.add({ name: 'dev', secret: 'gh', filter: { methods: ['GET'] } });
 
@@ -2685,7 +2756,8 @@ test('it drops the refusal count of a lease that is no longer open when it appli
   const ctx = await setupTest();
 
   await ctx.createTestImage('base');
-  await ctx.client.imps.create({ name: 'dev' });
+
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   const imp = await readImpByName(ctx.db, 'dev');
 

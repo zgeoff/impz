@@ -2,6 +2,7 @@ import { expect, onTestFinished, test } from 'bun:test';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import type { Imp } from '@impz/api';
 import { readImpEnv } from '@impz/shared/test-utils/read-imp-env';
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import { STUB_AGENT_VERSION } from '@impz/testing/stand-in/vm/build-stub-vmm';
@@ -43,7 +44,7 @@ test('it keeps every imp through an agent upgrade, and asleep on the kept drive'
   await ctx.createTestImage('ubuntu');
 
   for (const name of ['awake', 'held', 'asleep', 'off']) {
-    await ctx.client.imps.create({ name });
+    await createReadyImp(ctx.client, { name });
   }
 
   await ctx.client.imps.hold({ name: 'held', seconds: 3600 });
@@ -52,7 +53,7 @@ test('it keeps every imp through an agent upgrade, and asleep on the kept drive'
 
   ctx.fake.queue('boot', 'fail');
 
-  const breaking = ctx.client.imps.create({ name: 'broken' });
+  const breaking = createReadyImp(ctx.client, { name: 'broken' });
 
   const broken = await waitForOutcome(breaking, 10_000);
   const image = await ctx.images.resolveImage('ubuntu');
@@ -86,9 +87,8 @@ test('it keeps every imp through an agent upgrade, and asleep on the kept drive'
   expect(broken).toBe('failed');
 
   await expect(breaking).rejects.toMatchObject({
-    code: 'INTERNAL_SERVER_ERROR',
-    cause: { response: { status: 500 } },
-    message: 'Internal server error',
+    code: 'CREATE_FAILED',
+    message: 'boot failed: no agent',
   });
 
   expect(pruned).toBeEmpty();
@@ -107,8 +107,8 @@ test('it wakes a kept imp on the old agent after an agent upgrade', async () => 
 
   await ctx.createTestImage('ubuntu');
 
-  const awake = await ctx.client.imps.create({ name: 'awake' });
-  const asleep = await ctx.client.imps.create({ name: 'asleep' });
+  const awake = await createReadyImp(ctx.client, { name: 'awake' });
+  const asleep = await createReadyImp(ctx.client, { name: 'asleep' });
 
   writeFileSync(buildImpPaths(ctx.dataDir, awake.id).disk, 'disk of awake');
   writeFileSync(buildImpPaths(ctx.dataDir, asleep.id).disk, 'disk of asleep');
@@ -138,7 +138,7 @@ test('it starts a stopped imp on the new agent after an agent upgrade', async ()
 
   await ctx.createTestImage('ubuntu');
 
-  const off = await ctx.client.imps.create({ name: 'off' });
+  const off = await createReadyImp(ctx.client, { name: 'off' });
 
   writeFileSync(buildImpPaths(ctx.dataDir, off.id).disk, 'disk of off');
 
@@ -163,7 +163,9 @@ test('it says why a sleeping imp whose drive is gone boots cold', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'dev' });
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
   await ctx.imps.sleepAllImps();
   await ctx.restartImpd(ctx.createSystemDrive('d2'.repeat(32)));
 
@@ -182,7 +184,7 @@ test('it boots cold a sleeping imp whose drive is gone, and keeps its disk', asy
 
   await ctx.createTestImage('ubuntu');
 
-  const created = await ctx.client.imps.create({ name: 'dev' });
+  const created = await createReadyImp(ctx.client, { name: 'dev' });
 
   const paths = buildImpPaths(ctx.dataDir, created.id);
 
@@ -213,7 +215,7 @@ test('it wakes a jailed imp with its memory on the old drive after an agent upgr
 
   await ctx.createTestImage('ubuntu');
 
-  const created = await ctx.client.imps.create({ name: 'dev' });
+  const created = await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.client.imps.sleep({ name: 'dev' });
   await ctx.restartImpd(ctx.createSystemDrive('d2'.repeat(32)));
@@ -231,7 +233,9 @@ test('it marks a VM re-adopted after a drive change as on the old agent', async 
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'dev' });
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
   await ctx.restartImpd(ctx.createSystemDrive('d2'.repeat(32)));
 
   const pruned = ctx.logs.filter((line) =>
@@ -249,7 +253,7 @@ test('it records in the snapshot the drive a re-adopted VM booted from', async (
 
   await ctx.createTestImage('ubuntu');
 
-  const created = await ctx.client.imps.create({ name: 'dev' });
+  const created = await createReadyImp(ctx.client, { name: 'dev' });
 
   const oldDrivePath = ctx.readIdentity().systemDrivePath;
 
@@ -268,7 +272,9 @@ test('it wakes a re-adopted VM from the old drive its snapshot names', async () 
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'dev' });
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
   await ctx.restartImpd(ctx.createSystemDrive('d2'.repeat(32)));
 
   const upgraded = ctx.client;
@@ -285,7 +291,9 @@ test('it keeps the newer drive on a downgrade while a snapshot names it', async 
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'dev' });
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
   await ctx.imps.sleepAllImps();
   await ctx.restartImpd(ctx.createSystemDrive('d2'.repeat(32)));
   await ctx.client.imps.stop({ name: 'dev' });
@@ -305,7 +313,7 @@ test('it wakes on a downgrade the snapshot the newer drive wrote', async () => {
 
   await ctx.createTestImage('ubuntu');
 
-  const created = await ctx.client.imps.create({ name: 'dev' });
+  const created = await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.imps.sleepAllImps();
   await ctx.restartImpd(ctx.createSystemDrive('d2'.repeat(32)));
@@ -326,7 +334,9 @@ test('it prunes the newer drive once nothing names it', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'dev' });
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
   await ctx.imps.sleepAllImps();
   await ctx.restartImpd(ctx.createSystemDrive('d2'.repeat(32)));
   await ctx.client.imps.stop({ name: 'dev' });
@@ -351,7 +361,7 @@ test('it says a snapshot from an older impd boots cold', async () => {
 
   await ctx.createTestImage('ubuntu');
 
-  const created = await ctx.client.imps.create({ name: 'dev' });
+  const created = await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.client.imps.sleep({ name: 'dev' });
 
@@ -380,7 +390,7 @@ test('it boots cold once a snapshot from an older impd, and keeps the disk', asy
 
   await ctx.createTestImage('ubuntu');
 
-  const created = await ctx.client.imps.create({ name: 'dev' });
+  const created = await createReadyImp(ctx.client, { name: 'dev' });
 
   const paths = buildImpPaths(ctx.dataDir, created.id);
 
@@ -416,7 +426,7 @@ test('it boots cold when the woken agent is not the one the snapshot recorded', 
 
   await ctx.createTestImage('ubuntu');
 
-  const created = await ctx.client.imps.create({ name: 'dev' });
+  const created = await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.client.imps.sleep({ name: 'dev' });
 
@@ -444,7 +454,7 @@ test('it keeps the disk to a woken VM with the wrong agent that will not stop', 
 
   await ctx.createTestImage('ubuntu');
 
-  const created = await ctx.client.imps.create({ name: 'dev' });
+  const created = await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.client.imps.sleep({ name: 'dev' });
 
@@ -504,7 +514,7 @@ test('it runs a boot whose vm.json cannot be written, and logs why', async () =>
 
   await ctx.createTestImage('ubuntu');
 
-  const created = await ctx.client.imps.create({ name: 'dev' });
+  const created = await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.client.imps.stop({ name: 'dev' });
 
@@ -529,7 +539,7 @@ test('it marks a VM booted by an impd that kept no identity as from an older imp
 
   await ctx.createTestImage('ubuntu');
 
-  const created = await ctx.client.imps.create({ name: 'dev' });
+  const created = await createReadyImp(ctx.client, { name: 'dev' });
 
   rmSync(buildImpPaths(ctx.dataDir, created.id).vmIdentity);
 
@@ -545,7 +555,7 @@ test('it says the next wake of a VM booted by an impd that kept no identity boot
 
   await ctx.createTestImage('ubuntu');
 
-  const created = await ctx.client.imps.create({ name: 'dev' });
+  const created = await createReadyImp(ctx.client, { name: 'dev' });
 
   rmSync(buildImpPaths(ctx.dataDir, created.id).vmIdentity);
 
@@ -564,7 +574,9 @@ test('it clears on a sleep the reason the last boot was cold', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'dev' });
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
   await ctx.imps.sleepAllImps();
   await ctx.restartImpd(ctx.createSystemDrive('d2'.repeat(32)));
 
@@ -586,7 +598,7 @@ test('it never removes a drive in use when the data dir moved, by its file name'
 
   await ctx.createTestImage('ubuntu');
 
-  const created = await ctx.client.imps.create({ name: 'dev' });
+  const created = await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.client.imps.sleep({ name: 'dev' });
 
@@ -615,11 +627,13 @@ test('it counts in system.info the imps an agent upgrade left outdated or withou
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'kept' });
 
-  const lost = await ctx.client.imps.create({ name: 'lost' });
+  await createReadyImp(ctx.client, { name: 'kept' });
 
-  await ctx.client.imps.create({ name: 'off' });
+  const lost = await createReadyImp(ctx.client, { name: 'lost' });
+
+  await createReadyImp(ctx.client, { name: 'off' });
+
   await ctx.client.imps.stop({ name: 'off' });
   await ctx.imps.sleepAllImps();
   await ctx.restartImpd(ctx.createSystemDrive('d2'.repeat(32)));
@@ -642,7 +656,7 @@ test('it boots cold a sleeping imp whose snapshot is gone after an agent upgrade
 
   await ctx.createTestImage('ubuntu');
 
-  const lost = await ctx.client.imps.create({ name: 'lost' });
+  const lost = await createReadyImp(ctx.client, { name: 'lost' });
 
   await ctx.imps.sleepAllImps();
   await ctx.restartImpd(ctx.createSystemDrive('d2'.repeat(32)));
@@ -664,7 +678,9 @@ test('it counts in system.info a running imp on an older firecracker as a cold b
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'dev' });
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
   await ctx.restartImpd({ ...ctx.readIdentity(), firecrackerVersion: 'v1.18.0' });
 
   const info = await ctx.client.system.info();
@@ -679,7 +695,9 @@ test('it says a running imp on an older firecracker boots cold after its sleep',
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'dev' });
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
   await ctx.restartImpd({ ...ctx.readIdentity(), firecrackerVersion: 'v1.18.0' });
 
   const client = ctx.client;

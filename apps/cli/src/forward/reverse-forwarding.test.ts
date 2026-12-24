@@ -8,6 +8,7 @@ import { faker } from '@faker-js/faker';
 import { FRAME_TYPES, decodeJsonPayload } from '@impz/agent-protocol';
 import type { ImpState } from '@impz/api';
 import { buildTestVmPaths } from '@impz/daemon/test-utils/vm/build-test-vm-paths';
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { startStubAgent } from '@impz/testing/stand-in/vm/start-stub-agent';
 import { waitFor } from '@zgeoff/testing';
@@ -49,7 +50,7 @@ test('it relays a client in the imp to the local unix socket, both ways', async 
 
   ctx.fake.agent.version = '0.18.0';
 
-  const imp = await ctx.client.imps.create({ name: 'box', image: 'ubuntu' });
+  const imp = await createReadyImp(ctx.client, { name: 'box', image: 'ubuntu' });
 
   const agent = buildStubListenAgent({
     listening: { path: '/run/imp/fwd1.sock' },
@@ -119,7 +120,7 @@ test('it rejects a listen the agent refuses, with the agent’s code', async () 
 
   ctx.fake.agent.version = '0.18.0';
 
-  const imp = await ctx.client.imps.create({ name: 'box', image: 'ubuntu' });
+  const imp = await createReadyImp(ctx.client, { name: 'box', image: 'ubuntu' });
 
   const agent = buildStubListenAgent({ listening: { port: 9000 } });
 
@@ -166,7 +167,7 @@ test('it fails the forward when the imp is destroyed while it waits for a wake',
 
   ctx.fake.agent.version = '0.18.0';
 
-  const imp = await ctx.client.imps.create({ name: 'box', image: 'ubuntu' });
+  const imp = await createReadyImp(ctx.client, { name: 'box', image: 'ubuntu' });
 
   const agent = buildStubListenAgent({ listening: { port: 9000 } });
 
@@ -216,7 +217,7 @@ test('it fails the forward with impd’s refusal of the state watch once its tok
 
   ctx.fake.agent.version = '0.18.0';
 
-  const imp = await ctx.client.imps.create({ name: 'box', image: 'ubuntu' });
+  const imp = await createReadyImp(ctx.client, { name: 'box', image: 'ubuntu' });
   const made = await ctx.client.tokens.create({ name: 'runner', scope: 'exec' });
 
   const agent = buildStubListenAgent({ listening: { port: 9000 } });
@@ -269,7 +270,7 @@ test('it waits for an imp that slept to wake before it listens again after a los
 
   ctx.fake.agent.version = '0.18.0';
 
-  const imp = await ctx.client.imps.create({ name: 'box', image: 'ubuntu' });
+  const imp = await createReadyImp(ctx.client, { name: 'box', image: 'ubuntu' });
 
   const agent = buildStubListenAgent({ listening: { port: 9000 } });
 
@@ -333,7 +334,7 @@ test('it listens again once the grace passes on an imp that stayed running', asy
 
   ctx.fake.agent.version = '0.18.0';
 
-  const imp = await ctx.client.imps.create({ name: 'box', image: 'ubuntu' });
+  const imp = await createReadyImp(ctx.client, { name: 'box', image: 'ubuntu' });
 
   const agent = buildStubListenAgent({ listening: { port: 9000 } });
 
@@ -389,7 +390,7 @@ test('it fails the forward for good when the agent refuses the listen after a lo
 
   ctx.fake.agent.version = '0.18.0';
 
-  const imp = await ctx.client.imps.create({ name: 'box', image: 'ubuntu' });
+  const imp = await createReadyImp(ctx.client, { name: 'box', image: 'ubuntu' });
 
   const agent = buildStubListenAgent({ listening: { port: 9000 } });
 
@@ -446,7 +447,7 @@ test('it ends the wait for a wake when the forward stops', async () => {
 
   ctx.fake.agent.version = '0.18.0';
 
-  const imp = await ctx.client.imps.create({ name: 'box', image: 'ubuntu' });
+  const imp = await createReadyImp(ctx.client, { name: 'box', image: 'ubuntu' });
 
   const agent = buildStubListenAgent({ listening: { port: 9000 } });
 
@@ -528,7 +529,7 @@ test('it fails the forward when the imp’s state watch ends while it waits', as
 
   ctx.fake.agent.version = '0.18.0';
 
-  const imp = await ctx.client.imps.create({ name: 'box', image: 'ubuntu' });
+  const imp = await createReadyImp(ctx.client, { name: 'box', image: 'ubuntu' });
 
   const agent = buildStubListenAgent({ listening: { port: 9000 } });
 
@@ -572,7 +573,7 @@ test('it listens again after the retry time when impd closes the tunnel to resta
 
   ctx.fake.agent.version = '0.18.0';
 
-  const imp = await ctx.client.imps.create({ name: 'box', image: 'ubuntu' });
+  const imp = await createReadyImp(ctx.client, { name: 'box', image: 'ubuntu' });
 
   const agent = buildStubListenAgent({ listening: { port: 9000 } });
 
@@ -625,7 +626,8 @@ test('it listens again at its socket path once a sleeping imp wakes, and wakes n
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'box', image: 'ubuntu' });
+
+  await createReadyImp(ctx.client, { name: 'box', image: 'ubuntu' });
 
   const laptop = createServer((socket) => {
     socket.end('from the laptop');

@@ -12,6 +12,7 @@ export const IMPD_STARTUP_STEPS = [
   'system-drives',
   'restores',
   'access',
+  'creates',
   'moves',
   'api',
   'public-mcp',

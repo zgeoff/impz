@@ -1,4 +1,5 @@
 import { expect, onTestFinished, test } from 'bun:test';
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { claimFreePorts } from '@zgeoff/testing/process';
 import { Elysia } from 'elysia';
@@ -49,8 +50,9 @@ test.each([
     const ctx = await setupTest();
 
     await ctx.createTestImage('ubuntu');
-    await ctx.client.imps.create({ name: 'prod' });
-    await ctx.client.imps.create({ name: 'dev-a' });
+
+    await createReadyImp(ctx.client, { name: 'prod' });
+    await createReadyImp(ctx.client, { name: 'dev-a' });
 
     const made = await ctx.client.tokens.create({ name: 'agent', scope, imps: ['dev-*'] });
 
@@ -73,7 +75,8 @@ test('it lets a tunnel socket into an imp the token’s grant covers', async () 
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'dev-a' });
+
+  await createReadyImp(ctx.client, { name: 'dev-a' });
 
   const made = await ctx.client.tokens.create({ name: 'agent', scope: 'exec', imps: ['dev-*'] });
 

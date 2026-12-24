@@ -1,17 +1,21 @@
-import { ExecError, createImpClient, isDefinedError, safe } from '@impz/client';
+import { ExecError, createImpClient, isDefinedError, safe, waitForOperation } from '@impz/client';
 import type { Imp } from '@impz/client';
 
 const imp = createImpClient({ url: 'http://localhost:7070', token: 'token' });
 
 export async function runReadmeExample(): Promise<Imp> {
+  const operation = await imp.imps.create({ name: 'dev', memoryMib: 2048 });
+
+  await waitForOperation(imp, operation.id);
+
   const checkpoint = await imp.checkpoints.create({ name: 'dev', label: 'clean' });
 
   await imp.imps.fork({ source: 'dev', name: 'dev-2', checkpoint: checkpoint.id });
 
-  const [createError, created] = await safe(imp.imps.create({ name: 'dev' }));
+  const [startError, started] = await safe(imp.imps.start({ name: 'dev' }));
 
-  if (isDefinedError(createError) && createError.code === 'RAM_BUDGET_EXCEEDED') {
-    throw new Error(`needs ${String(createError.data.requestedMib)} MiB`);
+  if (isDefinedError(startError) && startError.code === 'RAM_BUDGET_EXCEEDED') {
+    throw new Error(`needs ${String(startError.data.requestedMib)} MiB`);
   }
 
   const check = await imp.checkServer({ signal: AbortSignal.timeout(5000) });
@@ -34,5 +38,5 @@ export async function runReadmeExample(): Promise<Imp> {
     throw new Error('unexpected');
   }
 
-  return check.compatible && created !== undefined ? created : imp.requireAwake('dev');
+  return check.compatible && started !== undefined ? started : imp.requireAwake('dev');
 }

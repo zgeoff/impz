@@ -15,6 +15,7 @@ import { join } from 'node:path';
 import { EXEC_STDIN_WINDOW_BYTES } from '@impz/api';
 import { TEST_TOKEN, startTestImpd } from '@impz/testing';
 import type { TestExec, TestExecHandler } from '@impz/testing';
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { $ } from 'bun';
 import { makeStubTarTool } from '../test-utils/make-stub-tar-tool';
 import { runCLIInProcess } from '../test-utils/run-cli-in-process';
@@ -47,7 +48,8 @@ async function setupTest() {
   onTestFinished(() => impd.stop());
 
   await impd.seedImage('ubuntu');
-  await impd.client.imps.create({ name: 'box', image: 'ubuntu' });
+
+  await createReadyImp(impd.client, { name: 'box', image: 'ubuntu' });
 
   return { impd, guest, local, runs, tool, env: { IMP_URL: impd.url, IMP_TOKEN: TEST_TOKEN } };
 }

@@ -3,7 +3,7 @@ import { once } from 'node:events';
 import type { Duplex } from 'node:stream';
 import { openReverseForward, readErrorStatus } from '@impz/client';
 import { loadIdentityIssuers, verifyImpIdentity } from '@impz/client/identity';
-import { TEST_TOKEN, startTestImpd } from '@impz/testing';
+import { TEST_TOKEN, createReadyImp, startTestImpd } from '@impz/testing';
 import { createTestIdentityIssuer } from '@impz/testing/identity';
 
 // The installed package as a user's test runs it: impd starts, a reverse forward relays a process
@@ -14,7 +14,8 @@ test('it relays a process in an imp through a reverse forward across a sleep and
   onTestFinished(impd.stop);
 
   await impd.seedImage('ubuntu');
-  await impd.client.imps.create({ name: 'box', image: 'ubuntu' });
+
+  await createReadyImp(impd.client, { name: 'box', image: 'ubuntu' });
 
   const guest = await impd.startGuest('box');
 
@@ -93,7 +94,8 @@ test('it runs a command in an imp through the guest’s handler', async () => {
   onTestFinished(impd.stop);
 
   await impd.seedImage('ubuntu');
-  await impd.client.imps.create({ name: 'box', image: 'ubuntu' });
+
+  await createReadyImp(impd.client, { name: 'box', image: 'ubuntu' });
 
   const result = await impd.client.run('box', ['uname', '-a']);
 
@@ -117,7 +119,8 @@ test('it keeps a terminal session through a detach, a sleep and an attach', asyn
   onTestFinished(impd.stop);
 
   await impd.seedImage('ubuntu');
-  await impd.client.imps.create({ name: 'box', image: 'ubuntu' });
+
+  await createReadyImp(impd.client, { name: 'box', image: 'ubuntu' });
 
   const first = await impd.client.openExec('box', ['sh'], { tty: true, session: 'main' });
   const started = await first.started;
@@ -149,7 +152,7 @@ test('it adds a stubbed image and creates an imp from it', async () => {
 
   await impd.client.images.add({ name: 'tools', ref: 'registry.example/tools:1' });
 
-  const imp = await impd.client.imps.create({ name: 'box', image: 'tools' });
+  const imp = await createReadyImp(impd.client, { name: 'box', image: 'tools' });
 
   expect(imp.state).toBe('running');
 });

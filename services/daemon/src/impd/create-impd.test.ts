@@ -5,6 +5,7 @@ import { connect } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { BUILD_CONTEXT_PATH, BuildContextUploadSchema } from '@impz/api';
+import { waitForOperation } from '@impz/client';
 import {
   defineOperation,
   queueOperation,
@@ -15,6 +16,7 @@ import { buildStubRepeat } from '@impz/mcp/test-utils/build-stub-repeat';
 import { createStreamRunner, runCommand, runStreamed } from '@impz/process-bun';
 import { buildTimeSortedIds } from '@impz/shared/test-utils/build-time-sorted-ids';
 import { readImpEnv } from '@impz/shared/test-utils/read-imp-env';
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { buildStubImageBuilder } from '@impz/testing/stand-in/images/build-stub-image-builder';
 import { readNoTailscale } from '@impz/testing/stand-in/network/read-no-tailscale';
 import { buildStubTickerTimer } from '@impz/testing/stand-in/platform/build-stub-ticker-timer';
@@ -127,7 +129,7 @@ test('it creates a running imp through the API it serves', async () => {
     buildMockNewImage({ name: 'ubuntu', digest: 'sha256:ubuntu', sizeBytes: 6 }),
   );
 
-  const created = await ctx.client.imps.create({ name: 'dev' });
+  const created = await createReadyImp(ctx.client, { name: 'dev' });
 
   expect(created).toMatchObject({ name: 'dev', state: 'running' });
 });
@@ -142,7 +144,7 @@ test('it adopts a running VM through the new runner when it boots again', async 
     buildMockNewImage({ name: 'ubuntu', digest: 'sha256:ubuntu', sizeBytes: 6 }),
   );
 
-  await ctx.client.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   const [before] = await listImps(ctx.db);
 
@@ -314,7 +316,8 @@ test('it restores an imp from the template folder of an older impd after it boot
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'first', vcpus: 1, memoryMib: 256 });
+
+  await createReadyImp(ctx.client, { name: 'first', vcpus: 1, memoryMib: 256 });
 
   const built = await ctx.imps.bootTemplates?.buildTemplate({ vcpus: 1, memoryMib: 256 });
 
@@ -323,7 +326,8 @@ test('it restores an imp from the template folder of an older impd after it boot
   const folder = await seedLegacyTemplateFolder(ctx, built.key);
 
   await ctx.restartImpd();
-  await ctx.client.imps.create({ name: 'second', vcpus: 1, memoryMib: 256 });
+
+  await createReadyImp(ctx.client, { name: 'second', vcpus: 1, memoryMib: 256 });
 
   expect(ctx.fake.restores).toStrictEqual([
     { hostname: 'second', isIdentityReset: false, memFile: join(folder, 'mem') },
@@ -356,7 +360,9 @@ test('it warns when it boots with a boot template whose files it cannot open', a
   });
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'first', vcpus: 1, memoryMib: 256 });
+
+  await createReadyImp(ctx.client, { name: 'first', vcpus: 1, memoryMib: 256 });
+
   await ctx.imps.bootTemplates?.buildTemplate({ vcpus: 1, memoryMib: 256 });
 
   storageState.isBroken = true;
@@ -652,7 +658,8 @@ test('it ends a lease once its clock passes the lease end', async () => {
     buildMockNewImage({ name: 'ubuntu', digest: 'sha256:ubuntu', sizeBytes: 6 }),
   );
 
-  await ctx.client.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.client, { name: 'dev' });
+
   await ctx.client.leases.acquire({ name: 'dev', label: 'job', ttlSeconds: 30 });
 
   const held = await ctx.client.leases.list({});
@@ -675,7 +682,8 @@ test('it puts an imp to sleep once the clock passes its idle timeout', async () 
     buildMockNewImage({ name: 'ubuntu', digest: 'sha256:ubuntu', sizeBytes: 6 }),
   );
 
-  await ctx.client.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.client, { name: 'dev' });
+
   await ctx.impd.idle.runCheck();
 
   const before = await readImpByName(ctx.db, 'dev');
@@ -1232,7 +1240,8 @@ test('it recovers an open operation before the startup reconcile of imps', async
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'dev' });
+
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   const [dev] = await listImps(ctx.db);
 
@@ -1448,11 +1457,12 @@ test.each([
   { moment: 'before-commit', netns: 'true' },
   { moment: 'after-commit', netns: 'true' },
 ] as const)(
-  'it leaves every imp one VM or none, and no VM for a boot that never committed, wherever impd dies $moment with namespaces $netns',
+  'it finishes a create that a restart cut, or leaves nothing of it, wherever impd dies $moment with namespaces $netns',
   async (row) => {
     const outcomes: {
       stopAt: number;
       state: string;
+      operation: string;
       vms: number;
       broken: string[];
       nics: Awaited<ReturnType<typeof readAttachedNics>>;
@@ -1473,7 +1483,8 @@ test.each([
     });
 
     await baselineCtx.createTestImage('ubuntu');
-    await baselineCtx.client.imps.create({ name: 'other' });
+
+    await createReadyImp(baselineCtx.client, { name: 'other' });
 
     const setupWrites = baseline.countWrites();
 
@@ -1491,35 +1502,45 @@ test.each([
       });
 
       await ctx.createTestImage('ubuntu');
-      await ctx.client.imps.create({ name: 'other' });
 
-      const creating = ctx.client.imps.create({ name: 'dev' });
+      await createReadyImp(ctx.client, { name: 'other' });
 
-      const ended = await Promise.race([
+      const creating = createReadyImp(ctx.client, { name: 'dev' });
+
+      const race = await Promise.race([
         creating.then(() => 'created'),
         killer.stopped.then(() => 'killed'),
       ]);
 
-      if (ended === 'created') {
+      if (race === 'created') {
         break;
       }
 
       await ctx.restartImpd();
+
+      const operations = await ctx.client.operations.list();
+
+      const ended = await Promise.all(
+        operations.map((operation) => waitForOperation(ctx.client, operation.id)),
+      );
 
       const imp = await readImpByName(ctx.db, 'dev');
 
       outcomes.push({
         stopAt,
         state: imp?.state ?? 'missing',
+        operation: ended.find((operation) => operation.impId === imp?.id)?.state ?? 'missing',
         vms: ctx.fake.alive.size,
         broken: await readBrokenInvariants(ctx, true),
         nics: await readAttachedNics(ctx),
       });
     }
 
-    // the other imp keeps its VM, and the cut boot leaves one VM or none
+    // the other imp keeps its VM, and the cut create ends with an imp that runs or with none
     expect(outcomes).toSatisfyAll((outcome: (typeof outcomes)[number]) =>
-      outcome.state === 'running' ? outcome.vms === 2 : outcome.vms === 1,
+      outcome.state === 'running'
+        ? outcome.vms === 2 && outcome.operation === 'succeeded'
+        : outcome.vms === 1 && outcome.state === 'missing',
     );
 
     expect(outcomes.flatMap((outcome) => outcome.broken)).toBeEmpty();
@@ -1542,7 +1563,7 @@ test.each([
         outcome.nics.length,
     );
 
-    expect(outcomes.map((outcome) => outcome.state)).toIncludeAllMembers(['error']);
+    expect(outcomes.map((outcome) => outcome.state)).toContain('running');
   },
 );
 
@@ -1582,8 +1603,10 @@ test.each([
     });
 
     await baselineCtx.createTestImage('ubuntu');
-    await baselineCtx.client.imps.create({ name: 'other' });
-    await baselineCtx.client.imps.create({ name: 'dev' });
+
+    await createReadyImp(baselineCtx.client, { name: 'other' });
+    await createReadyImp(baselineCtx.client, { name: 'dev' });
+
     await baselineCtx.client.imps.sleep({ name: 'dev' });
 
     const setupWrites = baseline.countWrites();
@@ -1602,8 +1625,10 @@ test.each([
       });
 
       await ctx.createTestImage('ubuntu');
-      await ctx.client.imps.create({ name: 'other' });
-      await ctx.client.imps.create({ name: 'dev' });
+
+      await createReadyImp(ctx.client, { name: 'other' });
+      await createReadyImp(ctx.client, { name: 'dev' });
+
       await ctx.client.imps.sleep({ name: 'dev' });
 
       const waking = ctx.client.imps.wake({ name: 'dev' });
@@ -1805,8 +1830,10 @@ test.each([
   });
 
   await baselineCtx.createTestImage('ubuntu');
-  await baselineCtx.client.imps.create({ name: 'other' });
-  await baselineCtx.client.imps.create({ name: 'dev' });
+
+  await createReadyImp(baselineCtx.client, { name: 'other' });
+  await createReadyImp(baselineCtx.client, { name: 'dev' });
+
   await baselineCtx.client.imps.sleep({ name: 'dev' });
 
   const setupWrites = baseline.countWrites();
@@ -1825,8 +1852,10 @@ test.each([
     });
 
     await ctx.createTestImage('ubuntu');
-    await ctx.client.imps.create({ name: 'other' });
-    await ctx.client.imps.create({ name: 'dev' });
+
+    await createReadyImp(ctx.client, { name: 'other' });
+    await createReadyImp(ctx.client, { name: 'dev' });
+
     await ctx.client.imps.sleep({ name: 'dev' });
 
     const waking = ctx.client.imps.wake({ name: 'dev' });
@@ -1959,7 +1988,8 @@ test.each(['before-commit', 'after-commit'] as const)(
     });
 
     await baselineCtx.createTestImage('ubuntu');
-    await baselineCtx.client.imps.create({ name: 'dev' });
+
+    await createReadyImp(baselineCtx.client, { name: 'dev' });
 
     const setupWrites = baseline.countWrites();
 
@@ -1977,7 +2007,8 @@ test.each(['before-commit', 'after-commit'] as const)(
       });
 
       await ctx.createTestImage('ubuntu');
-      await ctx.client.imps.create({ name: 'dev' });
+
+      await createReadyImp(ctx.client, { name: 'dev' });
 
       const sleeping = ctx.client.imps.sleep({ name: 'dev' });
 
@@ -2058,7 +2089,8 @@ test('it serves a broker connection from the address of an open lease, with name
   onTestFinished(() => stack.disposeAsync());
 
   await ctx.createTestImage('base');
-  await ctx.client.imps.create({ name: 'dev' });
+
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   const guest = await startStubBrokerGuestSocket(stack, {
     port: ctx.config.brokerPort,
@@ -2078,7 +2110,8 @@ test('it closes a broker connection from the address of an imp whose lease is go
   onTestFinished(() => stack.disposeAsync());
 
   await ctx.createTestImage('base');
-  await ctx.client.imps.create({ name: 'dev' });
+
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   const imp = await readImpByName(ctx.db, 'dev');
 
@@ -2105,7 +2138,8 @@ test('it answers a resolver query from the address of an open lease, with namesp
   const ctx = await setupTest({ env: { ...readImpEnv(), IMP_SUBNET: '127.0.0.0/16' } });
 
   await ctx.createTestImage('base');
-  await ctx.client.imps.create({ name: 'dev' });
+
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   const query = buildMockDnsQuery({ name: 'github.com', type: 'A', id: 7 });
   const length = Buffer.alloc(2);
@@ -2138,7 +2172,8 @@ test('it answers no resolver query from the address of an imp whose lease is gon
   const ctx = await setupTest({ env: { ...readImpEnv(), IMP_SUBNET: '127.0.0.0/16' } });
 
   await ctx.createTestImage('base');
-  await ctx.client.imps.create({ name: 'dev' });
+
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   const imp = await readImpByName(ctx.db, 'dev');
 
@@ -2190,7 +2225,8 @@ test('it stamps the API audit entry of a call with the clock it was given', asyn
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'dev' });
+
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   const created = await waitFor(async () => {
     const calls = await listApiCalls(ctx.db, null, 10, null);
@@ -2223,7 +2259,8 @@ test('it times the audit entry of an SSH login on the clock it was given', async
   });
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'dev' });
+
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   const key = generateEd25519Key();
 

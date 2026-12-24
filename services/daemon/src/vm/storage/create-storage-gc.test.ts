@@ -4,6 +4,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createStreamRunner, runCommand } from '@impz/process-bun';
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { ignoreRejection } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
@@ -57,8 +58,7 @@ test('it lists what a sweep would drop and keep in a dry run, and removes nothin
   await Bun.write(buildImagePaths(ctx.dataDir, image.digest).rootfs, 'rootfs');
 
   await createImage(ctx.db, image);
-
-  await ctx.client.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   const lost = buildTestVmPaths(ctx.dataDir, 'lost');
 
@@ -109,7 +109,7 @@ test('it removes what a destroy left and keeps an imp no row names', async () =>
 
   await createImage(ctx.db, image);
 
-  const dev = await ctx.client.imps.create({ name: 'dev' });
+  const dev = await createReadyImp(ctx.client, { name: 'dev' });
 
   const lost = buildTestVmPaths(ctx.dataDir, 'lost');
 
@@ -151,7 +151,7 @@ test('it removes an imp no row names when asked for orphans, and keeps a live im
 
   await createImage(ctx.db, image);
 
-  const dev = await ctx.client.imps.create({ name: 'dev' });
+  const dev = await createReadyImp(ctx.client, { name: 'dev' });
 
   const lost = buildTestVmPaths(ctx.dataDir, 'lost');
 
@@ -317,8 +317,7 @@ test('it waits for a checkpoint whose clone exists before its row', async () => 
   await Bun.write(buildImagePaths(ctx.dataDir, image.digest).rootfs, 'rootfs');
 
   await createImage(ctx.db, image);
-
-  await ctx.client.imps.create({ name: 'dev' });
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   hold.reached = reached.resolve;
   hold.gate = gate.promise;
@@ -371,7 +370,7 @@ test('it waits with orphans for an imp whose disk exists before its row', async 
 
   await createImage(ctx.db, image);
 
-  const created = ctx.client.imps.create({ name: 'dev' });
+  const created = createReadyImp(ctx.client, { name: 'dev' });
 
   await reached.promise;
 
@@ -402,7 +401,7 @@ test('it waits with orphans for a destroy that holds the gate', async () => {
 
   await createImage(ctx.db, image);
 
-  const dev = await ctx.client.imps.create({ name: 'dev' });
+  const dev = await createReadyImp(ctx.client, { name: 'dev' });
 
   const stop = ctx.fake.hold('stop');
 

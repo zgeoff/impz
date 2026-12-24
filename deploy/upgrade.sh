@@ -26,6 +26,10 @@
 # 2. Sleeps every awake imp through the API, one at a time, and stops on the
 #    first that fails: the host keeps running the old image, untouched.
 #    Stopping the container would sleep them too, but within its 120 s.
+#    Then copies impd's database with `impz db copy` and prints where the copy
+#    is and how to go back to it with deploy/restore-db.sh: an older impd
+#    refuses a database that a newer one has migrated. A failed copy stops the
+#    upgrade too, unless IMP_SKIP_DB_COPY=1.
 # 3. On a Docker host: stops imp-host with the old unit, removes its container,
 #    stops and disables imp-docker-proxy, whose unit becomes .bak-<time>, and
 #    with IPv6 removes Docker's imp-host network, so the new unit's Podman
@@ -53,6 +57,7 @@
 #      IMP_DOCKER_PROXY_UNIT_FILE, the unit a Docker host may still have, to
 #      /etc/systemd/system/imp-docker-proxy.service, IMP_HOST_SECCOMP_FILE to
 #      /etc/imp/imp-host.seccomp.json.
+#      IMP_SKIP_DB_COPY=1 upgrades with no copy of the database.
 #      IMP_READY_TIMEOUT_S (default 120) is how long impd gets to answer ready.
 set -euo pipefail
 
@@ -231,6 +236,24 @@ list_awake() {
   local imps
   imps=$(impz ls --json) || return 1
   jq -r '.[] | select(.state == "running") | .name' <<< "$imps"
+}
+
+# Copies the old impd's database, and prints how to put the copy back: a
+# script, since a ZFS host sees neither the copy nor the database
+copy_database() {
+  local made copy restore
+  if [ "${IMP_SKIP_DB_COPY:-}" = 1 ]; then
+    echo "upgrade: made no copy of the database (IMP_SKIP_DB_COPY=1)"
+    return
+  fi
+  if ! made=$(impz db copy --json) ||
+    ! copy=$(jq -er 'select(.integrity == "ok") | .path' <<< "$made"); then
+    echo "upgrade: cannot copy the database; the host still runs $old. Fix the cause and run again, or upgrade with no copy: IMP_SKIP_DB_COPY=1" >&2
+    exit 1
+  fi
+  restore=$(cd "$here" && pwd)/restore-db.sh
+  echo "upgrade: copied the database to $copy"
+  echo "upgrade: if the older impd refuses the upgraded database after a rollback, put the copy back, which loses every change to imps and access since: $(printf 'bash %q %q' "$restore" "$copy")"
 }
 
 # the counts `impz info` reports; an older impd has none, and the NOTE column
@@ -482,6 +505,8 @@ for name in $awake; do
   fi
   echo "upgrade: $name asleep"
 done
+
+copy_database
 
 moved_from=$runtime
 # set -e skips the ERR trap only where it skips the exit, so a failed step

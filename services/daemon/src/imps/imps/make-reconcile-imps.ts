@@ -28,6 +28,7 @@ import type {
 } from './imp-context';
 import type { ImpLock, LockedImp } from './imp-lock';
 import type { ImpVmOps } from './imp-vm-ops';
+import { readOpenCreateImps } from './read-open-create-imps';
 import { startCounting } from './read-running-imp-usage';
 import { removeFailedFork } from './remove-failed-fork';
 import { resumeSlotLeases } from './resume-slot-leases';
@@ -118,6 +119,8 @@ export function makeReconcileImps(parts: ReconcileParts): () => Promise<void> {
     const forksByOperations = new Set(openForks.map((fork) => fork.forkId));
     const forkSourceVms = new Set(openForks.map((fork) => fork.vmId));
 
+    // a create that a restart cut goes on once impd can boot an imp
+    const createsByOperations = await readOpenCreateImps(context.db);
     const pendingForkIds = await readMemoryForkPendingIds(context.db);
 
     // The jail sweep kills every process of the uid, so the cgroups are empty
@@ -198,7 +201,11 @@ export function makeReconcileImps(parts: ReconcileParts): () => Promise<void> {
               return;
             }
 
-            if (imp.state !== 'creating' || forksByOperations.has(imp.id)) {
+            if (
+              imp.state !== 'creating' ||
+              forksByOperations.has(imp.id) ||
+              createsByOperations.has(imp.id)
+            ) {
               return;
             }
 

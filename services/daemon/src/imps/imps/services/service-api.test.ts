@@ -10,6 +10,7 @@ import {
 import { awaitWhileAdvancing } from '@impz/shared/test-utils/await-while-advancing';
 import { fireNextTimer } from '@impz/shared/test-utils/fire-next-timer';
 import { readNextDelayMs } from '@impz/shared/test-utils/read-next-delay-ms';
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import { TEST_TOKEN } from '@impz/testing/test-token';
@@ -49,7 +50,7 @@ test('it sends the agent the service an add names, its env values included', asy
 
   ctx.fake.agent.version = '0.10.0';
 
-  const imp = await ctx.client.imps.create({ name: 'dev' });
+  const imp = await createReadyImp(ctx.client, { name: 'dev' });
 
   const agent = await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
     knowsServices: true,
@@ -81,7 +82,7 @@ test('it lists an added service with its command, its source, and only its env k
 
   ctx.fake.agent.version = '0.10.0';
 
-  const imp = await ctx.client.imps.create({ name: 'dev' });
+  const imp = await createReadyImp(ctx.client, { name: 'dev' });
 
   const agent = await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
     knowsServices: true,
@@ -129,7 +130,7 @@ test('it refuses an add of a service that exists as CONFLICT', async () => {
 
   ctx.fake.agent.version = '0.10.0';
 
-  const imp = await ctx.client.imps.create({ name: 'dev' });
+  const imp = await createReadyImp(ctx.client, { name: 'dev' });
 
   await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
     knowsServices: true,
@@ -150,7 +151,7 @@ test('it replaces a service that exists when the add replaces', async () => {
 
   ctx.fake.agent.version = '0.10.0';
 
-  const imp = await ctx.client.imps.create({ name: 'dev' });
+  const imp = await createReadyImp(ctx.client, { name: 'dev' });
 
   const agent = await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
     knowsServices: true,
@@ -175,7 +176,7 @@ test('it returns the agent’s refusal of a command as BAD_REQUEST', async () =>
 
   ctx.fake.agent.version = '0.10.0';
 
-  const imp = await ctx.client.imps.create({ name: 'dev' });
+  const imp = await createReadyImp(ctx.client, { name: 'dev' });
 
   await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
     knowsServices: true,
@@ -194,7 +195,7 @@ test('it refuses a remove of a service the agent lacks as NOT_FOUND', async () =
 
   ctx.fake.agent.version = '0.10.0';
 
-  const imp = await ctx.client.imps.create({ name: 'dev' });
+  const imp = await createReadyImp(ctx.client, { name: 'dev' });
 
   await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
     knowsServices: true,
@@ -214,7 +215,7 @@ test('it refuses a restart of a service the agent lacks as NOT_FOUND', async () 
 
   ctx.fake.agent.version = '0.10.0';
 
-  const imp = await ctx.client.imps.create({ name: 'dev' });
+  const imp = await createReadyImp(ctx.client, { name: 'dev' });
 
   await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
     knowsServices: true,
@@ -240,7 +241,7 @@ test.each([
 
   ctx.fake.agent.version = '0.10.0';
 
-  const imp = await ctx.client.imps.create({ name: 'dev' });
+  const imp = await createReadyImp(ctx.client, { name: 'dev' });
 
   const agent = await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
     knowsServices: true,
@@ -261,7 +262,7 @@ test('it refuses a remove of a service name with a slash before the agent', asyn
 
   ctx.fake.agent.version = '0.10.0';
 
-  const imp = await ctx.client.imps.create({ name: 'dev' });
+  const imp = await createReadyImp(ctx.client, { name: 'dev' });
 
   const agent = await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
     knowsServices: true,
@@ -282,7 +283,7 @@ test('it refuses an exec-scope add of a service that runs as root as FORBIDDEN',
 
   ctx.fake.agent.version = '0.10.0';
 
-  const imp = await ctx.client.imps.create({ name: 'dev' });
+  const imp = await createReadyImp(ctx.client, { name: 'dev' });
 
   const agent = await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
     knowsServices: true,
@@ -307,7 +308,7 @@ test('it adds, restarts and removes an exec-scope service that runs as the image
 
   ctx.fake.agent.version = '0.10.0';
 
-  const imp = await ctx.client.imps.create({ name: 'dev' });
+  const imp = await createReadyImp(ctx.client, { name: 'dev' });
 
   const agent = await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
     knowsServices: true,
@@ -344,7 +345,7 @@ test('it refuses an exec-scope remove of a service that runs as root as FORBIDDE
 
   ctx.fake.agent.version = '0.10.0';
 
-  const imp = await ctx.client.imps.create({ name: 'dev' });
+  const imp = await createReadyImp(ctx.client, { name: 'dev' });
 
   const agent = await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
     knowsServices: true,
@@ -374,7 +375,7 @@ test('it refuses an exec-scope restart of a service that runs as root as FORBIDD
 
   ctx.fake.agent.version = '0.10.0';
 
-  const imp = await ctx.client.imps.create({ name: 'dev' });
+  const imp = await createReadyImp(ctx.client, { name: 'dev' });
 
   const agent = await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
     knowsServices: true,
@@ -404,7 +405,7 @@ test('it refuses an exec-scope replace of a service that runs as root as FORBIDD
 
   ctx.fake.agent.version = '0.10.0';
 
-  const imp = await ctx.client.imps.create({ name: 'dev' });
+  const imp = await createReadyImp(ctx.client, { name: 'dev' });
 
   const agent = await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
     knowsServices: true,
@@ -434,7 +435,7 @@ test('it refuses an exec-scope restart of a service not started yet as FORBIDDEN
 
   ctx.fake.agent.version = '0.10.0';
 
-  const imp = await ctx.client.imps.create({ name: 'dev' });
+  const imp = await createReadyImp(ctx.client, { name: 'dev' });
 
   await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
     knowsServices: true,
@@ -457,7 +458,7 @@ test('it refuses an add on an agent from before the services API as AGENT_OUTDAT
 
   ctx.fake.agent.version = '0.9.0';
 
-  const imp = await ctx.client.imps.create({ name: 'dev' });
+  const imp = await createReadyImp(ctx.client, { name: 'dev' });
 
   await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
     knowsServices: false,
@@ -476,7 +477,7 @@ test('it lists the image’s services as root on an agent from before the servic
 
   ctx.fake.agent.version = '0.9.0';
 
-  const imp = await ctx.client.imps.create({ name: 'dev' });
+  const imp = await createReadyImp(ctx.client, { name: 'dev' });
 
   const agent = await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
     knowsServices: false,
@@ -514,7 +515,7 @@ test('it sends one service’s log, 100 lines by default', async () => {
 
   ctx.fake.agent.version = '0.10.0';
 
-  const imp = await ctx.client.imps.create({ name: 'dev' });
+  const imp = await createReadyImp(ctx.client, { name: 'dev' });
 
   const agent = await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
     knowsServices: true,
@@ -544,7 +545,7 @@ test('it shares 10 000 lines among every service’s log', async () => {
 
   ctx.fake.agent.version = '0.10.0';
 
-  const imp = await ctx.client.imps.create({ name: 'dev' });
+  const imp = await createReadyImp(ctx.client, { name: 'dev' });
 
   const agent = await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
     knowsServices: true,
@@ -570,7 +571,7 @@ test('it merges a follow of every service, and closes each when the reader stops
 
   ctx.fake.agent.version = '0.10.0';
 
-  const imp = await ctx.client.imps.create({ name: 'dev' });
+  const imp = await createReadyImp(ctx.client, { name: 'dev' });
 
   const agent = await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
     knowsServices: true,
@@ -609,7 +610,7 @@ test('it waits out a sleep in a follow without a wake, and goes on from its curs
 
   ctx.fake.agent.version = '0.10.0';
 
-  const imp = await ctx.client.imps.create({ name: 'dev' });
+  const imp = await createReadyImp(ctx.client, { name: 'dev' });
 
   const agent = await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
     knowsServices: true,
@@ -675,7 +676,7 @@ test('it sends a keepalive comment every 5 s through a silent follow', async () 
 
   ctx.fake.agent.version = '0.10.0';
 
-  const imp = await ctx.client.imps.create({ name: 'dev' });
+  const imp = await createReadyImp(ctx.client, { name: 'dev' });
 
   await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
     knowsServices: true,
@@ -731,7 +732,7 @@ test('it leaves the imp asleep when a follow that a sleep cut looks again after 
 
   ctx.fake.agent.version = '0.10.0';
 
-  const imp = await ctx.client.imps.create({ name: 'dev' });
+  const imp = await createReadyImp(ctx.client, { name: 'dev' });
 
   const agent = await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
     knowsServices: true,
@@ -816,7 +817,7 @@ test('it leaves a sleeping imp asleep through a follow', async () => {
 
   ctx.fake.agent.version = '0.10.0';
 
-  const imp = await ctx.client.imps.create({ name: 'dev' });
+  const imp = await createReadyImp(ctx.client, { name: 'dev' });
 
   await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
     knowsServices: true,
@@ -848,7 +849,7 @@ test('it lists a sleeping imp’s services as its sleep recorded them, and wakes
 
   ctx.fake.agent.version = '0.10.0';
 
-  const imp = await ctx.client.imps.create({ name: 'dev' });
+  const imp = await createReadyImp(ctx.client, { name: 'dev' });
 
   await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
     knowsServices: true,
@@ -877,7 +878,7 @@ test('it refuses a list of a stopped imp’s services as INVALID_STATE', async (
 
   ctx.fake.agent.version = '0.10.0';
 
-  const imp = await ctx.client.imps.create({ name: 'dev' });
+  const imp = await createReadyImp(ctx.client, { name: 'dev' });
 
   await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
     knowsServices: true,
@@ -898,7 +899,7 @@ test('it lists no services, and says it recorded none, for a sleep the agent gav
 
   ctx.fake.agent.version = '0.10.0';
 
-  const imp = await ctx.client.imps.create({ name: 'dev' });
+  const imp = await createReadyImp(ctx.client, { name: 'dev' });
 
   const agent = await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
     knowsServices: true,
@@ -923,7 +924,7 @@ test('it keeps a character that a sleep splits whole in a follow', async () => {
 
   ctx.fake.agent.version = '0.10.0';
 
-  const imp = await ctx.client.imps.create({ name: 'dev' });
+  const imp = await createReadyImp(ctx.client, { name: 'dev' });
 
   const agent = await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
     knowsServices: true,
@@ -973,7 +974,7 @@ test('it looks again after the short retry, not the long recheck, while a lifecy
 
   ctx.fake.agent.version = '0.10.0';
 
-  const imp = await ctx.client.imps.create({ name: 'dev' });
+  const imp = await createReadyImp(ctx.client, { name: 'dev' });
 
   const agent = await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
     knowsServices: true,
@@ -1050,7 +1051,7 @@ test('it says the imp sleeps when it goes to sleep after a step held it running'
 
   ctx.fake.agent.version = '0.10.0';
 
-  const imp = await ctx.client.imps.create({ name: 'dev' });
+  const imp = await createReadyImp(ctx.client, { name: 'dev' });
 
   const agent = await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
     knowsServices: true,
@@ -1124,7 +1125,7 @@ test('it says the imp stopped when it stops after a step held it running', async
 
   ctx.fake.agent.version = '0.10.0';
 
-  const imp = await ctx.client.imps.create({ name: 'dev' });
+  const imp = await createReadyImp(ctx.client, { name: 'dev' });
 
   const agent = await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
     knowsServices: true,
@@ -1198,7 +1199,7 @@ test('it goes on with a follow when the wake’s event comes before the wake let
 
   ctx.fake.agent.version = '0.10.0';
 
-  const imp = await ctx.client.imps.create({ name: 'dev' });
+  const imp = await createReadyImp(ctx.client, { name: 'dev' });
 
   const agent = await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
     knowsServices: true,
@@ -1283,7 +1284,7 @@ test('it ends a follow with the error once its log fails to open five times in a
 
   ctx.fake.agent.version = '0.10.0';
 
-  const imp = await ctx.client.imps.create({ name: 'dev' });
+  const imp = await createReadyImp(ctx.client, { name: 'dev' });
 
   const agent = await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
     knowsServices: true,
@@ -1344,7 +1345,7 @@ test('it lets a list wait out a step that holds a running imp', async () => {
 
   ctx.fake.agent.version = '0.10.0';
 
-  const imp = await ctx.client.imps.create({ name: 'dev' });
+  const imp = await createReadyImp(ctx.client, { name: 'dev' });
 
   const agent = await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
     knowsServices: true,
@@ -1392,7 +1393,8 @@ test('it refuses a list as INVALID_STATE once a step holds a running imp past 10
   const ctx = await setupTest();
 
   await ctx.createTestImage('base');
-  await ctx.client.imps.create({ name: 'dev' });
+
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   const timers = createFakeClock();
 
@@ -1432,7 +1434,8 @@ test('it refuses a list as INVALID_STATE once the impd clock passes 10 s while a
   const ctx = await setupTest({ frozenClockMs: Date.UTC(2026, 0, 1) });
 
   await ctx.createTestImage('base');
-  await ctx.client.imps.create({ name: 'dev' });
+
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   const release = Promise.withResolvers<void>();
   const held = ctx.impd.imps.lockImp({ kind: 'name', name: 'dev' }, () => release.promise);
@@ -1465,7 +1468,7 @@ test('it ends a follow when the imp is destroyed', async () => {
 
   ctx.fake.agent.version = '0.10.0';
 
-  const imp = await ctx.client.imps.create({ name: 'dev' });
+  const imp = await createReadyImp(ctx.client, { name: 'dev' });
 
   await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
     knowsServices: true,
@@ -1498,7 +1501,7 @@ test('it ends a follow with restarting when impd restarts', async () => {
 
   ctx.fake.agent.version = '0.10.0';
 
-  const imp = await ctx.client.imps.create({ name: 'dev' });
+  const imp = await createReadyImp(ctx.client, { name: 'dev' });
 
   const agent = await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
     knowsServices: true,
@@ -1536,7 +1539,7 @@ test('it gives a service with a port a URL of its own, and leaves the imp’s as
 
   ctx.fake.agent.version = '0.10.0';
 
-  const imp = await ctx.client.imps.create({ name: 'dev', project: 'shop' });
+  const imp = await createReadyImp(ctx.client, { name: 'dev', project: 'shop' });
 
   await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
     knowsServices: true,
@@ -1573,9 +1576,9 @@ test('it refuses a port whose address an imp holds, and starts no service', asyn
 
   ctx.fake.agent.version = '0.10.0';
 
-  const imp = await ctx.client.imps.create({ name: 'dev' });
+  const imp = await createReadyImp(ctx.client, { name: 'dev' });
 
-  await ctx.client.imps.create({ name: 'web--dev' });
+  await createReadyImp(ctx.client, { name: 'web--dev' });
 
   const agent = await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
     knowsServices: true,
@@ -1604,7 +1607,7 @@ test('it refuses a new imp whose address a service holds', async () => {
 
   ctx.fake.agent.version = '0.10.0';
 
-  const imp = await ctx.client.imps.create({ name: 'dev' });
+  const imp = await createReadyImp(ctx.client, { name: 'dev' });
 
   await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
     knowsServices: true,
@@ -1617,7 +1620,7 @@ test('it refuses a new imp whose address a service holds', async () => {
     port: 3000,
   });
 
-  await expect(ctx.client.imps.create({ name: 'web--dev' })).rejects.toMatchObject({
+  await expect(createReadyImp(ctx.client, { name: 'web--dev' })).rejects.toMatchObject({
     code: 'CONFLICT',
     message:
       'imp web--dev would share the address web--dev with service web of imp dev; choose another imp name',
@@ -1631,7 +1634,7 @@ test('it refuses a move to a project whose name makes a service’s address too 
 
   ctx.fake.agent.version = '0.10.0';
 
-  const imp = await ctx.client.imps.create({ name: 'dev' });
+  const imp = await createReadyImp(ctx.client, { name: 'dev' });
 
   await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
     knowsServices: true,
@@ -1659,7 +1662,7 @@ test('it refuses a port to an exec token as FORBIDDEN', async () => {
 
   ctx.fake.agent.version = '0.10.0';
 
-  const imp = await ctx.client.imps.create({ name: 'dev' });
+  const imp = await createReadyImp(ctx.client, { name: 'dev' });
 
   const agent = await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
     knowsServices: true,
@@ -1684,7 +1687,7 @@ test('it keeps the old port when the agent refuses a replace that names another'
 
   ctx.fake.agent.version = '0.10.0';
 
-  const imp = await ctx.client.imps.create({ name: 'dev' });
+  const imp = await createReadyImp(ctx.client, { name: 'dev' });
 
   await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
     knowsServices: true,
@@ -1718,7 +1721,7 @@ test('it takes the address away with the service', async () => {
 
   ctx.fake.agent.version = '0.10.0';
 
-  const imp = await ctx.client.imps.create({ name: 'dev' });
+  const imp = await createReadyImp(ctx.client, { name: 'dev' });
 
   await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
     knowsServices: true,
@@ -1745,7 +1748,7 @@ test('it takes the address away of a service that the guest no longer has', asyn
 
   ctx.fake.agent.version = '0.10.0';
 
-  const imp = await ctx.client.imps.create({ name: 'dev' });
+  const imp = await createReadyImp(ctx.client, { name: 'dev' });
 
   const agent = await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
     knowsServices: true,
@@ -1774,7 +1777,7 @@ test('it keeps the port of the add that won when two adds of one service race', 
 
   ctx.fake.agent.version = '0.10.0';
 
-  const imp = await ctx.client.imps.create({ name: 'dev' });
+  const imp = await createReadyImp(ctx.client, { name: 'dev' });
 
   const agent = await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
     knowsServices: true,
@@ -1811,7 +1814,7 @@ test('it refuses a remove of a service named like an object’s own method as NO
 
   ctx.fake.agent.version = '0.10.0';
 
-  const imp = await ctx.client.imps.create({ name: 'dev' });
+  const imp = await createReadyImp(ctx.client, { name: 'dev' });
 
   await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
     knowsServices: true,

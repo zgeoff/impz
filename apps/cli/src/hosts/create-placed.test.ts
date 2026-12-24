@@ -2,8 +2,10 @@ import { expect, mock, onTestFinished, test } from 'bun:test';
 import { ORPCError } from '@impz/client';
 import { buildStubImpdError } from '@impz/client/test-utils/build-stub-impd-error';
 import { createImage } from '@impz/daemon/test-utils';
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { TEST_TOKEN } from '@impz/testing/test-token';
+import invariant from 'tiny-invariant';
 import { createImpClient } from '../config/create-imp-client';
 import { buildMockHostProbe } from '../test-utils/build-mock-host-probe';
 import { buildRanking, createPlaced, readHostProbe } from './create-placed';
@@ -1285,7 +1287,9 @@ test('#createPlaced creates on the host whose RAM no sleeping imp takes, over th
 
   await drowsy.createTestImage('base');
   await empty.createTestImage('base');
-  await drowsyClient.imps.create({ name: 'idle', memoryMib: 1024 });
+
+  await createReadyImp(drowsyClient, { name: 'idle', memoryMib: 1024 });
+
   await drowsyClient.imps.sleep({ name: 'idle' });
 
   const request: PlaceRequest = {
@@ -1318,9 +1322,13 @@ test('#createPlaced creates on the host whose RAM no sleeping imp takes, over th
   const placed = await createPlaced(
     ranking.ranked,
     async (host) => {
-      const imp = await clients.get(host)?.imps.create({ name: 'dev', memoryMib: 512 });
+      const client = clients.get(host);
 
-      return imp?.name;
+      invariant(client);
+
+      const imp = await createReadyImp(client, { name: 'dev', memoryMib: 512 });
+
+      return imp.name;
     },
     () => {},
   );

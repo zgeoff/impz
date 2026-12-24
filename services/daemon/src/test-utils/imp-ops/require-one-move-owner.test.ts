@@ -1,5 +1,6 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { rmSync } from 'node:fs';
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { ignoreRejection } from '@zgeoff/std';
 import { readImpByName } from '../../platform/db/list-imps';
 import { writeMoveTicket } from '../../platform/db/read-move-ticket';
@@ -88,7 +89,7 @@ async function setupTest() {
 test('#requireOneMoveOwner passes for an imp on one host with its files', async () => {
   const ctx = await setupTest();
 
-  await ctx.sourceApp.client.imps.create({ name: 'dev', image: 'ubuntu' });
+  await createReadyImp(ctx.sourceApp.client, { name: 'dev', image: 'ubuntu' });
 
   await expect(ctx.requireOwner()).resolves.toBeUndefined();
 });
@@ -107,15 +108,15 @@ test('#requireOneMoveOwner passes for an imp that a move over a set took to the 
 test('#requireOneMoveOwner refuses an imp that is runnable on both hosts', async () => {
   const ctx = await setupTest();
 
-  await ctx.sourceApp.client.imps.create({ name: 'dev', image: 'ubuntu' });
-  await ctx.targetApp.client.imps.create({ name: 'dev', image: 'ubuntu' });
+  await createReadyImp(ctx.sourceApp.client, { name: 'dev', image: 'ubuntu' });
+  await createReadyImp(ctx.targetApp.client, { name: 'dev', image: 'ubuntu' });
 
   await expect(ctx.requireOwner()).rejects.toThrow('dev is runnable on source and target');
 });
 
 test('#requireOneMoveOwner refuses an imp whose files no host has', async () => {
   const ctx = await setupTest();
-  const created = await ctx.sourceApp.client.imps.create({ name: 'dev', image: 'ubuntu' });
+  const created = await createReadyImp(ctx.sourceApp.client, { name: 'dev', image: 'ubuntu' });
 
   rmSync(ctx.source.storage.resolveImpPaths(created.id).disk);
 
@@ -125,7 +126,7 @@ test('#requireOneMoveOwner refuses an imp whose files no host has', async () => 
 test('#requireOneMoveOwner refuses a ticket that no live operation names', async () => {
   const ctx = await setupTest();
 
-  await ctx.sourceApp.client.imps.create({ name: 'dev', image: 'ubuntu' });
+  await createReadyImp(ctx.sourceApp.client, { name: 'dev', image: 'ubuntu' });
 
   await writeMoveTicket(
     ctx.target.db,
@@ -140,7 +141,7 @@ test('#requireOneMoveOwner refuses a ticket that no live operation names', async
 test('#requireOneMoveOwner refuses a set index that no live send ticket names', async () => {
   const ctx = await setupTest();
 
-  await ctx.sourceApp.client.imps.create({ name: 'dev', image: 'ubuntu' });
+  await createReadyImp(ctx.sourceApp.client, { name: 'dev', image: 'ubuntu' });
 
   await runSql(
     ctx.source.db,
@@ -154,7 +155,7 @@ test('#requireOneMoveOwner refuses a set index that no live send ticket names', 
 
 test('#requireOneMoveOwner refuses a hold that no set or ticket names', async () => {
   const ctx = await setupTest();
-  const created = await ctx.sourceApp.client.imps.create({ name: 'dev', image: 'ubuntu' });
+  const created = await createReadyImp(ctx.sourceApp.client, { name: 'dev', image: 'ubuntu' });
   const imp = await readImpByName(ctx.source.db, 'dev');
 
   await runSql(
@@ -172,7 +173,7 @@ test('#requireOneMoveOwner refuses a hold that no set or ticket names', async ()
 test('#requireOneMoveOwner refuses an operation hold that no open operation names', async () => {
   const ctx = await setupTest();
 
-  await ctx.sourceApp.client.imps.create({ name: 'dev', image: 'ubuntu' });
+  await createReadyImp(ctx.sourceApp.client, { name: 'dev', image: 'ubuntu' });
 
   await runSql(
     ctx.target.db,
@@ -193,7 +194,7 @@ test('#requireOneMoveOwner reads a host whose operation killer has already stopp
     table: 'move_tickets',
   });
 
-  await ctx.sourceApp.client.imps.create({ name: 'dev', image: 'ubuntu' });
+  await createReadyImp(ctx.sourceApp.client, { name: 'dev', image: 'ubuntu' });
 
   const killed = killer.wrap(ctx.source.db);
 
@@ -221,7 +222,7 @@ test('#requireOneMoveOwner reads a host whose operation killer has already stopp
 test('#requireOneMoveOwner passes for an operation hold while its operation runs', async () => {
   const ctx = await setupTest();
 
-  await ctx.sourceApp.client.imps.create({ name: 'dev', image: 'ubuntu' });
+  await createReadyImp(ctx.sourceApp.client, { name: 'dev', image: 'ubuntu' });
 
   await runSql(
     ctx.target.db,
@@ -244,7 +245,7 @@ test('#requireOneMoveOwner passes for an operation hold while its operation runs
 test('#requireOneMoveOwner passes for the set and hold of a running move-start that has not recorded its ticket', async () => {
   const ctx = await setupTest();
 
-  await ctx.sourceApp.client.imps.create({ name: 'dev', image: 'ubuntu' });
+  await createReadyImp(ctx.sourceApp.client, { name: 'dev', image: 'ubuntu' });
 
   await runSql(
     ctx.source.db,
@@ -292,7 +293,8 @@ test('#requireOneMoveOwner passes for room held on a host while a move runs ther
 test('#requireOneMoveOwner refuses room held on a host where no operation or ticket runs', async () => {
   const ctx = await setupTest();
 
-  await ctx.sourceApp.client.imps.create({ name: 'dev', image: 'ubuntu' });
+  await createReadyImp(ctx.sourceApp.client, { name: 'dev', image: 'ubuntu' });
+
   await ctx.holdRoom(ctx.target, 4096);
 
   await expect(ctx.requireOwner()).rejects.toThrow(

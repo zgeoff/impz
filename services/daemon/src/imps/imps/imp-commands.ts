@@ -1,17 +1,7 @@
-import { rmSync } from 'node:fs';
 import { formatImpRef, parseImpRef } from '@impz/api';
-import type { EgressPolicy, Imp, ImpAttributes, ImpKind, ImpRef, PrincipalId } from '@impz/api';
-import { getErrorMessage } from '@impz/shared';
+import type { Imp, ImpAttributes, ImpKind, ImpRef } from '@impz/api';
 import { ignoreRejection } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
-import { requireGuestArch } from '../../platform/arch/require-guest-arch';
-import {
-  listCheckpoints,
-  listKeptCheckpoints,
-  readCheckpointDetails,
-} from '../../platform/db/checkpoint-record';
-import type { ImageRecord } from '../../platform/db/create-image';
-import type { AbsentImage } from '../../platform/db/image-record';
 import { isStagedFor } from '../../platform/db/is-staged-for';
 import { listImps, removeImp, updateImpDisk } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
@@ -23,89 +13,27 @@ import {
   buildIdChangedError,
   buildInvalidStateError,
 } from '../../platform/errors/build-not-found-error';
-import type { Principal } from '../../platform/principal/types';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { isRamBudgetError } from '../../vm/imps-contract/ram-budget-error';
-import { resolveMaxMemoryMib } from '../../vm/runtime';
-import type { RemovedCheckpoint } from '../../vm/storage/storage-backend';
 import { checkLiveness } from './check-liveness';
-import { createImpRecord } from './create-imp-record';
 import { createMemoryForkedImp } from './create-memory-forked-imp';
-import { findImpHandle } from './find-imp-handle';
-import { MIB, buildDiskTooSmallError, growDiskFile, readFileBytes } from './grow-disk-file';
-import type { ImpContext, ImpGuest, ImpHost, ImpVms } from './imp-context';
+import { MIB, buildDiskTooSmallError, growDiskFile } from './grow-disk-file';
+import { growNewDisk } from './grow-new-disk';
+import { growStoppedFilesystem } from './grow-stopped-filesystem';
+import type { ImpContext } from './imp-context';
 import type { ImpLeases } from './imp-leases';
 import { toLockedImp } from './imp-lock';
-import type { ImpLock, LockedImp } from './imp-lock';
+import type { ImpLock } from './imp-lock';
 import type { ImpPresenter, ImpUrls } from './imp-presenter';
 import type { ImpVmOps } from './imp-vm-ops';
+import { prepareNewImp } from './prepare-new-imp';
+import type { CreateImpInput } from './prepare-new-imp';
+import { releaseImpSlot } from './release-imp-slot';
+import { removeImpFiles } from './remove-imp-files';
+import { removeLockedImp } from './remove-locked-imp';
 import { requireFreeName } from './require-free-name';
-import { requireProjectImpName } from './require-project-imp-name';
-import { resolveDiskBytes } from './resolve-disk-bytes';
 import { updateImp } from './update-imp';
 import type { ImpUpdate } from './update-imp';
-
-interface CreateImpInput {
-  readonly name?: string | undefined;
-
-  // an absent image only with `prepareDisk`, which brings the whole disk
-  readonly image: ImageRecord | AbsentImage;
-  readonly vcpus?: number | undefined;
-  readonly memoryMib?: number | undefined;
-
-  readonly maxMemoryMib?: number | undefined;
-  readonly httpPort?: number | undefined;
-  readonly policy?: EgressPolicy | undefined;
-  readonly cpuLimit?: number | null | undefined;
-  readonly cpuWeight?: number | undefined;
-
-  readonly networkIds?: readonly string[] | undefined;
-
-  readonly diskMib?: number | undefined;
-
-  readonly prepareDisk?: (impId: string) => Promise<void>;
-  readonly isRoomHeld?: boolean;
-
-  // Makes the imp from a running imp's memory and disk instead of a disk copy and a boot, under the
-  // new imp's lock. The imp ends asleep, or the call removes it again.
-  readonly memoryFork?: (imp: LockedImp) => Promise<void>;
-
-  readonly imageDigest?: string;
-
-  // the artifact whose files the imp's disk is cloned from, when it is not the image's own
-  readonly imageArtifactId?: string | null;
-
-  // more artifacts the imp holds from its first moment, such as the checkpoint a fork reads
-  readonly holdArtifactIds?: readonly string[];
-
-  readonly start?: boolean;
-
-  readonly isIdentityResetPending?: boolean;
-
-  readonly isBackedUp?: boolean | undefined;
-
-  readonly id?: string;
-  readonly moveTicketId?: string;
-  readonly slot?: number;
-  readonly isDiskGrowPending?: boolean;
-
-  readonly kind?: ImpKind;
-  readonly priorityName?: string;
-
-  readonly owner?: PrincipalId | null;
-
-  // the principal behind a call that makes the imp; the transaction that writes the imp's row
-  // checks its credential first
-  readonly caller?: Readonly<Principal>;
-
-  // the imp a fork copies; that transaction also checks that the caller may still fork it
-  readonly forkedFrom?: Readonly<ImpAttributes>;
-  readonly project?: string | null | undefined;
-  readonly labels?: Readonly<Record<string, string>> | undefined;
-
-  // the ports of the services that a copied disk brings, each with an address of its own
-  readonly servicePorts?: ServicePorts | undefined;
-}
 
 interface DestroyOptions {
   readonly isMove?: boolean;
@@ -167,117 +95,19 @@ export function createImpCommands(parts: ImpCommandParts): ImpCommands {
   const presenter = parts.presenter;
   const leases = parts.leases;
 
-  // The lease's drains clear the slot's per-slot state. An imp that never booted holds no lease,
-  // and only the egress state of its slot is left to clear.
-  const releaseImpSlot = async (imp: Pick<LockedImp, 'id' | 'slot'>): Promise<void> => {
-    const lease = await context.guestNetwork.readImpLease(imp.id);
-
-    if (lease === null) {
-      await context.egress.releaseSlot(imp.slot);
-
-      return;
-    }
-
-    await context.guestNetwork.releaseSlot(lease);
-  };
-
-  const removeLockedImp = async (imp: LockedImp): Promise<void> => {
-    await context.memoryWarm?.stop(imp.id, 'destroyed');
-
-    const handle = findImpHandle(imp);
-
-    if (handle !== null) {
-      await context.vms.stopVm(handle, { isGraceful: false });
-    }
-
-    // A jail mount would keep a ZFS disk busy, so the jail goes before the disk, whether or not the
-    // row held a VM: an earlier removal may have failed.
-    await context.vms.removeJail(imp.id);
-    await context.cgroups.remove(imp.id);
-
-    await releaseImpSlot(imp);
-
-    const checkpoints = await listCheckpoints(context.db, imp.id);
-    const held = await readCheckpointDetails(context.db, checkpoints);
-
-    // a pin may keep a checkpoint that the imp let go, which is still a folder under the imp
-    const kept = await listKeptCheckpoints(context.db, imp.id);
-
-    const details = [...held, ...kept];
-
-    // a checkpoint of a migrated key is a snapshot or a folder under the imp, and goes with it
-    // unless a pin keeps it
-    await removeImpFiles(
-      context,
-      imp.id,
-      details.map((detail) => ({
-        id: detail.checkpoint.id,
-        key: detail.checkpoint.storageKey,
-        isPinned: detail.isPinned,
-      })),
-    );
-
-    context.admission.release(imp.id);
-    context.priorityNames.delete(imp.id);
-
-    await removeImp(context.db, imp.id);
-  };
-
   return {
     requireFreeName: (name, project, servicePorts) => {
       requireFreeName(context.config.https, name, project, servicePorts);
     },
     createImp: async (input) => {
       const received = performance.now();
-      const image = input.image;
-      const held = 'kind' in image ? null : image;
 
-      if (input.name !== undefined) {
-        requireProjectImpName(input.name, input.project ?? null);
-      }
+      const prepared = await prepareNewImp(context, input);
 
-      requireFreeName(context.config.https, input.name, input.project ?? null, input.servicePorts);
-      requireGuestArch(`image ${image.name}`, image.arch, context.config.guestArch);
+      const held = prepared.image;
+      const diskBytes = prepared.diskBytes;
 
-      if (input.policy !== undefined) {
-        context.egress.requirePolicy(input.policy);
-      }
-
-      const diskBytes = await resolveDiskBytes(context, input, held);
-
-      const memoryMib = input.memoryMib ?? context.config.defaultMemoryMib;
-      const maxMemoryMib = resolveMaxMemoryMib(memoryMib, input.maxMemoryMib);
-      const id = input.id ?? Bun.randomUUIDv7();
-
-      // A template's disk holds its source's machine-id and SSH host keys.
-      const isIdentityResetPending =
-        input.isIdentityResetPending ?? (held?.source === 'imp' && input.prepareDisk === undefined);
-
-      const writeRecord = () =>
-        createImpRecord(
-          context,
-          id,
-          { ...input, memoryMib, maxMemoryMib, diskBytes, isIdentityResetPending },
-          image,
-        );
-
-      // A release that a failed drain left unfinished holds the slot. Finish it through the
-      // release path, so the drains run before the slot is reused; a failure refuses the create.
-      if (input.slot !== undefined) {
-        const retiring = await context.guestNetwork.listRetiringLeases();
-
-        const unfinished = retiring.find((lease) => lease.slot === input.slot);
-
-        if (unfinished !== undefined) {
-          await context.guestNetwork.releaseSlot(unfinished);
-        }
-      }
-
-      await (input.isRoomHeld === true ? undefined : context.diskBudget.requireRoom(0));
-
-      return lock.withNewImp(id, writeRecord, async (imp) => {
-        const paths = context.findPaths(imp.id);
-
+      return lock.withNewImp(prepared.id, prepared.writeRecord, async (imp) => {
         if (input.priorityName !== undefined) {
           context.priorityNames.set(imp.id, input.priorityName);
         }
@@ -308,7 +138,7 @@ export function createImpCommands(parts: ImpCommandParts): ImpCommands {
             presenter,
             imp,
             memoryFork: input.memoryFork,
-            releaseSlot: () => releaseImpSlot(imp),
+            releaseSlot: () => releaseImpSlot(context, imp),
             removeFiles: () => removeImpFiles(context, imp.id, []),
           });
         }
@@ -337,29 +167,20 @@ export function createImpCommands(parts: ImpCommandParts): ImpCommands {
             });
         };
 
-        const growNewDisk = async () => {
+        const sizeNewDisk = async () => {
           const sizeStarted = performance.now();
-          const cloneBytes = readFileBytes(paths.disk);
-          const sizedBytes = growDiskFile(paths.disk, diskBytes ?? 0);
 
-          if (sizedBytes > cloneBytes) {
-            await growStoppedFilesystem(context, imp.name, paths.disk);
-          }
-
-          const sized = await updateImpDisk(context.db, imp.id, {
-            diskBytes: sizedBytes,
+          await growNewDisk(context, imp, {
+            diskBytes,
             isGrowPending: input.isDiskGrowPending === true,
           });
 
           timing.sizeMs = Math.round(performance.now() - sizeStarted);
-
-          return sized;
         };
 
         const setupNewDisk = async () => {
           await createDiskCopy();
-
-          return growNewDisk();
+          await sizeNewDisk();
         };
 
         if (input.start === false) {
@@ -388,7 +209,7 @@ export function createImpCommands(parts: ImpCommandParts): ImpCommands {
           throw error;
         }
 
-        const sizing = growNewDisk();
+        const sizing = sizeNewDisk();
 
         ignoreRejection(sizing, 'the boot and the catch below read the same promise');
 
@@ -423,7 +244,7 @@ export function createImpCommands(parts: ImpCommandParts): ImpCommands {
           if (isRamBudgetError(error)) {
             context.priorityNames.delete(imp.id);
 
-            await releaseImpSlot(imp);
+            await releaseImpSlot(context, imp);
             await removeImpFiles(context, imp.id, []);
             await removeImp(context.db, imp.id);
           }
@@ -494,7 +315,7 @@ export function createImpCommands(parts: ImpCommandParts): ImpCommands {
             throw buildIdChangedError(formatImpRef(imp), options.id);
           }
 
-          await removeLockedImp(imp);
+          await removeLockedImp(context, imp);
         },
         options,
       );
@@ -503,7 +324,7 @@ export function createImpCommands(parts: ImpCommandParts): ImpCommands {
     destroyImpId: async (id, kind) => {
       await lock.withImpId(id, async (imp) => {
         if (imp !== undefined && (kind === undefined || imp.kind === kind)) {
-          await removeLockedImp(imp);
+          await removeLockedImp(context, imp);
         }
       });
     },
@@ -513,7 +334,7 @@ export function createImpCommands(parts: ImpCommandParts): ImpCommands {
         id,
         async (imp) => {
           if (isStagedFor(imp, moveTicketId)) {
-            await removeLockedImp(imp);
+            await removeLockedImp(context, imp);
           }
         },
         { isMove: true },
@@ -609,40 +430,4 @@ export function createImpCommands(parts: ImpCommandParts): ImpCommands {
     updateImp: (name, change, approved) =>
       updateImp({ context, lock, presenter }, name, change, approved),
   };
-}
-
-// On ZFS a dataset is mounted inside the imp's directory and rm -r fails on it,
-// so the storage backend removes the disk first.
-async function removeImpFiles(
-  context: ImpVms & ImpGuest,
-  impId: string,
-  checkpoints: readonly RemovedCheckpoint[],
-): Promise<void> {
-  const paths = context.findPaths(impId);
-
-  context.sessionLogs.forgetImp(impId);
-
-  await context.sessionLogs.waitForCloses(impId);
-  await context.storage.removeImpDisk(impId, checkpoints);
-
-  rmSync(paths.directory, { recursive: true, force: true });
-  rmSync(paths.snapshotDir, { recursive: true, force: true });
-}
-
-async function growStoppedFilesystem(context: ImpHost & ImpVms, name: string, disk: string) {
-  try {
-    const isGrown = await context.growFilesystem(disk);
-
-    if (!isGrown) {
-      getImpdLogger('imps')
-        .with({ imp: name })
-        .info('the filesystem was not unmounted cleanly; its boot grows it');
-    }
-  } catch (error) {
-    getImpdLogger('imps')
-      .with({ imp: name })
-      .warning('the host could not grow the filesystem: {error}', {
-        error: getErrorMessage(error),
-      });
-  }
 }

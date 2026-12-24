@@ -2,6 +2,7 @@ import { expect, onTestFinished, test } from 'bun:test';
 import { rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { createImpClient } from '@impz/client';
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import {
   CHAOS_EXEC_S,
@@ -291,7 +292,8 @@ async function setupTest() {
   });
 
   await harness.createTestImage('ubuntu');
-  await client.imps.create({ name: 'dev', image: 'ubuntu' });
+
+  await createReadyImp(client, { name: 'dev', image: 'ubuntu' });
 
   return { client, dataDir: harness.dataDir };
 }

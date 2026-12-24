@@ -1,4 +1,5 @@
 import { expect, mock, onTestFinished, test } from 'bun:test';
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import { waitFor } from '@zgeoff/testing';
@@ -27,7 +28,7 @@ test('it lists a running imp’s sessions from an agent from before output offse
 
   await ctx.createTestImage('base');
 
-  const imp = await ctx.client.imps.create({ name: 'dev' });
+  const imp = await createReadyImp(ctx.client, { name: 'dev' });
 
   const vsockPath = buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket;
 
@@ -98,7 +99,7 @@ test('it counts no sessions for an imp whose agent impd has not asked yet', asyn
 
   await ctx.createTestImage('base');
 
-  const imp = await ctx.client.imps.create({ name: 'dev' });
+  const imp = await createReadyImp(ctx.client, { name: 'dev' });
 
   const vsockPath = buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket;
 
@@ -124,7 +125,7 @@ test('it counts an imp’s sessions on the imp and the host once it lists them',
 
   await ctx.createTestImage('base');
 
-  const imp = await ctx.client.imps.create({ name: 'dev' });
+  const imp = await createReadyImp(ctx.client, { name: 'dev' });
 
   const vsockPath = buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket;
 
@@ -164,7 +165,7 @@ test('it records the sessions that the idle loop’s activity read finds', async
 
   await ctx.createTestImage('base');
 
-  const imp = await ctx.client.imps.create({ name: 'dev' });
+  const imp = await createReadyImp(ctx.client, { name: 'dev' });
 
   const vsockPath = buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket;
 
@@ -196,7 +197,7 @@ test('it records a sleeping imp’s sessions as detached in its snapshot', async
 
   await ctx.createTestImage('base');
 
-  const imp = await ctx.client.imps.create({ name: 'dev' });
+  const imp = await createReadyImp(ctx.client, { name: 'dev' });
 
   const vsockPath = buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket;
 
@@ -234,7 +235,7 @@ test('it lists a sleeping imp’s sessions without a wake', async () => {
 
   await ctx.createTestImage('base');
 
-  const imp = await ctx.client.imps.create({ name: 'dev' });
+  const imp = await createReadyImp(ctx.client, { name: 'dev' });
 
   const vsockPath = buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket;
 
@@ -269,7 +270,7 @@ test('it lists no sessions for a stopped imp', async () => {
 
   await ctx.createTestImage('base');
 
-  const imp = await ctx.client.imps.create({ name: 'dev' });
+  const imp = await createReadyImp(ctx.client, { name: 'dev' });
 
   const vsockPath = buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket;
 
@@ -300,7 +301,7 @@ test('it wakes a sleeping imp for a kill, and ends the session', async () => {
 
   await ctx.createTestImage('base');
 
-  const imp = await ctx.client.imps.create({ name: 'dev' });
+  const imp = await createReadyImp(ctx.client, { name: 'dev' });
 
   const vsockPath = buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket;
 
@@ -342,7 +343,7 @@ test('it drops a killed session from the sessions impd keeps', async () => {
 
   await ctx.createTestImage('base');
 
-  const imp = await ctx.client.imps.create({ name: 'dev' });
+  const imp = await createReadyImp(ctx.client, { name: 'dev' });
 
   const vsockPath = buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket;
 
@@ -381,7 +382,7 @@ test('it refuses a kill of a session the agent lacks as NOT_FOUND', async () => 
 
   await ctx.createTestImage('base');
 
-  const imp = await ctx.client.imps.create({ name: 'dev' });
+  const imp = await createReadyImp(ctx.client, { name: 'dev' });
 
   await startStubSessionAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
     stack: ctx.stack,
@@ -398,7 +399,7 @@ test('it refuses a kill on an agent from before sessions as AGENT_OUTDATED', asy
 
   await ctx.createTestImage('base');
 
-  const imp = await ctx.client.imps.create({ name: 'dev' });
+  const imp = await createReadyImp(ctx.client, { name: 'dev' });
 
   await startStubSessionAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
     release: 'before-sessions',
@@ -425,7 +426,7 @@ test('it lists a session’s generation, and its end as last seen, from an agent
 
   await ctx.createTestImage('base');
 
-  const imp = await ctx.client.imps.create({ name: 'dev' });
+  const imp = await createReadyImp(ctx.client, { name: 'dev' });
 
   const vsockPath = buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket;
 
@@ -474,7 +475,7 @@ test('it keeps a session’s generation and when impd saw its end across a sleep
 
   await ctx.createTestImage('base');
 
-  const imp = await ctx.client.imps.create({ name: 'dev' });
+  const imp = await createReadyImp(ctx.client, { name: 'dev' });
 
   const vsockPath = buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket;
 
@@ -527,7 +528,8 @@ test('#removeSessionLogs refuses a caller whose guard fails once the imp is read
   const ctx = await setupTest();
 
   await ctx.createTestImage('base');
-  await ctx.client.imps.create({ name: 'dev' });
+
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   const removing = ctx.impd.imps.removeSessionLogs({ kind: 'name', name: 'dev' }, {}, () =>
     Promise.reject(buildCredentialGoneError()),
@@ -552,7 +554,7 @@ test('it stamps the activity of a session kill with the clock', async () => {
 
   await ctx.createTestImage('base');
 
-  const imp = await ctx.client.imps.create({ name: 'dev' });
+  const imp = await createReadyImp(ctx.client, { name: 'dev' });
 
   const vsockPath = buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket;
 

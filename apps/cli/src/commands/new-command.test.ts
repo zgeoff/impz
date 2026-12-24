@@ -11,6 +11,7 @@ import {
   startStubImpdRelease,
 } from '@impz/daemon/test-utils';
 import { network } from '@impz/shared/test-utils/network';
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { writeHostConfig } from '../config/read-host-config';
 import { runCLIInProcess } from '../test-utils/run-cli-in-process';
 import { startImpdHost } from '../test-utils/start-impd-host';
@@ -269,8 +270,8 @@ test('#new skips a host without the image and moves past a RAM refusal under --p
   await Bun.write(buildImagePaths(big.dataDir, bigImage.digest).rootfs, 'rootfs');
 
   await createImage(big.db, bigImage);
+  await createReadyImp(big.client, { name: 'held' });
 
-  await big.client.imps.create({ name: 'held' });
   await big.client.leases.acquire({ name: 'held', label: 'work', ttlSeconds: 3600 });
 
   big.ksm.profitMib = 16_000;
@@ -280,9 +281,8 @@ test('#new skips a host without the image and moves past a RAM refusal under --p
   await Bun.write(buildImagePaths(small.dataDir, smallImage.digest).rootfs, 'rootfs');
 
   await createImage(small.db, smallImage);
-
-  await small.client.imps.create({ name: 'web' });
-  await small.client.imps.create({ name: 'db' });
+  await createReadyImp(small.client, { name: 'web' });
+  await createReadyImp(small.client, { name: 'db' });
 
   const bareImage = buildMockNewImage({ name: 'ubuntu', sizeBytes: 6 });
 
@@ -466,16 +466,14 @@ test('#new refuses --place for a name a saved host has already', async () => {
   await Bun.write(buildImagePaths(box.dataDir, boxImage.digest).rootfs, 'rootfs');
 
   await createImage(box.db, boxImage);
-
-  await box.client.imps.create({ name: 'web' });
+  await createReadyImp(box.client, { name: 'web' });
 
   const laptopImage = buildMockNewImage({ name: 'base', sizeBytes: 6 });
 
   await Bun.write(buildImagePaths(laptop.dataDir, laptopImage.digest).rootfs, 'rootfs');
 
   await createImage(laptop.db, laptopImage);
-
-  await laptop.client.imps.create({ name: 'dev' });
+  await createReadyImp(laptop.client, { name: 'dev' });
 
   writeHostConfig(ctx.home, {
     current: 'box',
@@ -716,8 +714,7 @@ test('#new places a project imp under --place on a host that holds the bare name
   await Bun.write(buildImagePaths(box.dataDir, image.digest).rootfs, 'rootfs');
 
   await createImage(box.db, image);
-
-  await box.client.imps.create({ name: 'web', image: 'base' });
+  await createReadyImp(box.client, { name: 'web', image: 'base' });
 
   writeHostConfig(ctx.home, {
     current: 'box',

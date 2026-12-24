@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createImpClient } from '@impz/client';
 import type { TestExecHandler } from '@impz/testing';
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { TEST_TOKEN } from '@impz/testing/test-token';
 import { waitFor } from '@zgeoff/testing';
@@ -61,7 +62,8 @@ test('it lists the detached session of a sleeping imp without waking it', async 
   };
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'box' });
+
+  await createReadyImp(ctx.client, { name: 'box' });
 
   const main = await ctx.client.openExec('box', ['sh'], { tty: true, session: 'main' });
   const started = await main.started;
@@ -111,7 +113,8 @@ test('it gives a session the size of the terminal that attaches', async () => {
   };
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'box' });
+
+  await createReadyImp(ctx.client, { name: 'box' });
 
   const main = await ctx.client.openExec('box', ['sh'], { tty: true, session: 'main' });
 
@@ -162,7 +165,8 @@ test('it kills the named session and leaves the others running', async () => {
   };
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'box' });
+
+  await createReadyImp(ctx.client, { name: 'box' });
 
   const main = await ctx.client.openExec('box', ['sh'], { tty: true, session: 'main' });
   const busy = await ctx.client.openExec('box', ['sh'], { tty: true, session: 'busy' });
@@ -193,7 +197,8 @@ test('it lets the imp sleep when idle after it kills a session', async () => {
   };
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'box' });
+
+  await createReadyImp(ctx.client, { name: 'box' });
 
   const busy = await ctx.client.openExec('box', ['sh'], { tty: true, session: 'busy' });
 

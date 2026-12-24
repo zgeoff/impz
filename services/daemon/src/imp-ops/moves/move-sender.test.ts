@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test';
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { TEST_TOKEN } from '@impz/testing/test-token';
 import { readImpByName, updateImpExposure, updateImpMove } from '../../platform/db/list-imps';
 import { buildCredentialGoneError } from '../../platform/errors/build-credential-gone-error';
@@ -16,7 +17,7 @@ async function setupTest() {
 
     // a stopped imp `dev` on the source that a start marked, with no ticket yet
     markImp: async () => {
-      const created = await ctx.sourceApp.client.imps.create({ name: 'dev', image: 'ubuntu' });
+      const created = await createReadyImp(ctx.sourceApp.client, { name: 'dev', image: 'ubuntu' });
 
       await ctx.sourceApp.client.imps.stop({ name: 'dev' });
 
@@ -348,7 +349,7 @@ test('it writes no exposure change to a marked imp', async () => {
 
 test('it refuses to move a public imp, and leaves it unmarked', async () => {
   const ctx = await setupTest();
-  const created = await ctx.sourceApp.client.imps.create({ name: 'dev', image: 'ubuntu' });
+  const created = await createReadyImp(ctx.sourceApp.client, { name: 'dev', image: 'ubuntu' });
 
   await ctx.sourceApp.client.imps.stop({ name: 'dev' });
 

@@ -10,6 +10,9 @@ interface StubHostPodman {
   readonly runsHost?: boolean;
   readonly awakeImps?: readonly string[];
   readonly sleeplessImp?: string;
+
+  // what `db copy --json` prints; null fails it, and left unset, the copy is whole
+  readonly databaseCopy?: string | null;
   readonly impInfo?: string | null;
   readonly runningCLI?: 'imp' | 'impz';
   readonly unreadableFile?: string;
@@ -26,6 +29,12 @@ export function buildStubHostPodman(stub: StubHostPodman): string {
     stub.impInfo === null ? 'exit 1' : `printf '%s\\n' ${formatShellWord(stub.impInfo ?? '{}')}`;
 
   const cli = stub.runningCLI ?? 'impz';
+
+  const databaseCopy =
+    stub.databaseCopy === null
+      ? 'exit 1'
+      : `echo ${formatShellWord(stub.databaseCopy ?? '{"path":"/var/lib/imp/db-copies/imp-1.sqlite","integrity":"ok"}')}`;
+
   const version = cli === 'impz' ? 'echo 0.0.0' : 'exit 126';
   const runsHost = stub.runsHost === false ? 'exit 1' : '';
   const noSuchObject = 'echo "Error: no such object" >&2; exit 125';
@@ -51,6 +60,7 @@ case "$*" in
   "exec imp-host ${cli} ls --json") echo ${formatShellWord(imps)} ;;
   "exec imp-host ${cli} sleep "${formatShellWord(stub.sleeplessImp ?? '')}) exit 1 ;;
   "exec imp-host ${cli} sleep "*) ;;
+  "exec imp-host ${cli} db copy --json") ${databaseCopy} ;;
   "exec imp-host ${cli} info --json") ${impInfo} ;;
   "exec imp-host ${cli} ls") ;;
   *) echo "unexpected: podman $*" >&2; exit 1 ;;

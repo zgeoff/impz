@@ -22,6 +22,7 @@ const ResourceKindSchema = z.enum([
   'oauth-grant',
   'oauth-passkey',
   'database-copy',
+  'operation',
 ]);
 
 const ResourceDataSchema = z.object({

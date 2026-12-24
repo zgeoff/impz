@@ -3,6 +3,7 @@ import { buildMockImp } from '@impz/api/test-utils/build-mock-imp';
 import { createStubCloudflareApi, startStubImpdRelease } from '@impz/daemon/test-utils';
 import { buildStubCpuCgroups } from '@impz/daemon/test-utils/vm/build-stub-cpu-cgroups';
 import { network } from '@impz/shared/test-utils/network';
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { runCLIInProcess } from '../test-utils/run-cli-in-process';
 import { startImpdHost } from '../test-utils/start-impd-host';
 import { formatTop } from './top-command';
@@ -110,7 +111,7 @@ test('#topCommand prints an imp with the throttling and weight that impd’s own
 
   await box.createTestImage('base');
 
-  const created = await box.client.imps.create({ name: 'pr-142', cpuWeight: 50 });
+  const created = await createReadyImp(box.client, { name: 'pr-142', cpuWeight: 50 });
 
   await box.tickers.fire('resources');
 
@@ -153,7 +154,8 @@ test('#setCommand points the imp’s URL at the port of --http-port', async () =
   const box = await ctx.startBox();
 
   await box.createTestImage('base');
-  await box.client.imps.create({ name: 'pr-142' });
+
+  await createReadyImp(box.client, { name: 'pr-142' });
 
   const result = await runCLIInProcess({
     args: ['set', 'pr-142', '--http-port', '3000'],
@@ -172,7 +174,8 @@ test('#setCommand takes an imp out of its project for --no-project', async () =>
   const box = await ctx.startBox();
 
   await box.createTestImage('base');
-  await box.client.imps.create({ name: 'pr-142', project: 'shop' });
+
+  await createReadyImp(box.client, { name: 'pr-142', project: 'shop' });
 
   const result = await runCLIInProcess({
     args: ['set', 'shop/pr-142', '--no-project', '--json'],
@@ -192,7 +195,8 @@ test('#setCommand moves an imp to a project and replaces its labels', async () =
   const box = await ctx.startBox();
 
   await box.createTestImage('base');
-  await box.client.imps.create({ name: 'pr-142', labels: { tier: 'web' } });
+
+  await createReadyImp(box.client, { name: 'pr-142', labels: { tier: 'web' } });
 
   const result = await runCLIInProcess({
     args: ['set', 'pr-142', '--project', 'shop', '--label', 'env=dev', '--label', 'team=a'],
@@ -223,7 +227,9 @@ test('#setCommand warns, and exits 0, when the public record of a moved imp is n
   });
 
   await box.createTestImage('base');
-  await box.client.imps.create({ name: 'pr-142', project: 'shop' });
+
+  await createReadyImp(box.client, { name: 'pr-142', project: 'shop' });
+
   await box.client.imps.expose({ name: 'shop/pr-142', auth: 'none' });
 
   const result = await runCLIInProcess({
@@ -253,7 +259,8 @@ test('#setCommand refuses --project on an impd from before projects, and changes
   const box = await ctx.startBox();
 
   await box.createTestImage('base');
-  await box.client.imps.create({ name: 'pr-142' });
+
+  await createReadyImp(box.client, { name: 'pr-142' });
 
   const older = startStubImpdRelease(ctx.stack, box.sendRequest, { withoutFeatures: ['projects'] });
 

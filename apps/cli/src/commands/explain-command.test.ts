@@ -10,6 +10,7 @@ import {
   createUbuntuImage,
 } from '@impz/daemon/test-utils';
 import { buildStubCpuCgroups } from '@impz/daemon/test-utils/vm/build-stub-cpu-cgroups';
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { ignoreRejection } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import { writeHostConfig } from '../config/read-host-config';
@@ -128,7 +129,7 @@ async function setupTest() {
 test('it shows a new imp’s first boot as cold, not restored', async () => {
   const ctx = await setupTest();
 
-  await ctx.box.client.imps.create({ name: 'web' });
+  await createReadyImp(ctx.box.client, { name: 'web' });
 
   const imp = await ctx.readImp('web');
 
@@ -149,7 +150,8 @@ test('it shows a new imp’s first boot as cold, not restored', async () => {
 test('it shows a woken imp’s last boot as restored from memory', async () => {
   const ctx = await setupTest();
 
-  await ctx.box.client.imps.create({ name: 'web' });
+  await createReadyImp(ctx.box.client, { name: 'web' });
+
   await ctx.box.client.imps.sleep({ name: 'web' });
   await ctx.box.client.imps.wake({ name: 'web' });
 
@@ -172,7 +174,8 @@ test('it shows a woken imp’s last boot as restored from memory', async () => {
 test('it shows the last boot of a sleeping imp', async () => {
   const ctx = await setupTest();
 
-  await ctx.box.client.imps.create({ name: 'web' });
+  await createReadyImp(ctx.box.client, { name: 'web' });
+
   await ctx.box.client.imps.sleep({ name: 'web' });
   await ctx.box.client.imps.wake({ name: 'web' });
   await ctx.box.client.imps.sleep({ name: 'web' });
@@ -196,7 +199,8 @@ test('it shows the last boot of a sleeping imp', async () => {
 test('it shows a failed memory load as a fallback, with its detail and time', async () => {
   const ctx = await setupTest();
 
-  await ctx.box.client.imps.create({ name: 'web' });
+  await createReadyImp(ctx.box.client, { name: 'web' });
+
   await ctx.box.client.imps.sleep({ name: 'web' });
 
   ctx.box.fake.queue('load', 'fail');
@@ -220,7 +224,8 @@ test('it shows a failed memory load as a fallback, with its detail and time', as
 test('it prints --json with the fallback as the API sends it', async () => {
   const ctx = await setupTest();
 
-  await ctx.box.client.imps.create({ name: 'web' });
+  await createReadyImp(ctx.box.client, { name: 'web' });
+
   await ctx.box.client.imps.sleep({ name: 'web' });
 
   ctx.box.fake.queue('load', 'fail');
@@ -273,7 +278,7 @@ test('it fails for an imp that does not exist', async () => {
 test('it fails for an imp the token cannot see', async () => {
   const ctx = await setupTest();
 
-  await ctx.box.client.imps.create({ name: 'web' });
+  await createReadyImp(ctx.box.client, { name: 'web' });
 
   const made = await ctx.box.client.tokens.create({
     name: 'reader',
@@ -298,7 +303,7 @@ test('it fails for an imp the token cannot see', async () => {
 test('it lists a pinned and an unpinned checkpoint and what destroying the imp keeps', async () => {
   const ctx = await setupTest();
 
-  await ctx.box.client.imps.create({ name: 'web' });
+  await createReadyImp(ctx.box.client, { name: 'web' });
 
   const kept = await ctx.box.client.checkpoints.create({ name: 'web', label: 'good' });
   const dropped = await ctx.box.client.checkpoints.create({ name: 'web', label: 'scratch' });
@@ -325,7 +330,7 @@ test('it lists a pinned and an unpinned checkpoint and what destroying the imp k
 test('it shows the owner, project and labels of an imp in a project', async () => {
   const ctx = await setupTest();
 
-  await ctx.box.client.imps.create({
+  await createReadyImp(ctx.box.client, {
     name: 'pr-142',
     project: 'shop',
     labels: { tier: 'web', env: 'dev' },
@@ -350,8 +355,9 @@ test('it shows the owner, project and labels of an imp in a project', async () =
 test('it explains the imp in the project, not the imp of that name with no project', async () => {
   const ctx = await setupTest();
 
-  await ctx.box.client.imps.create({ name: 'pr-142', project: 'shop' });
-  await ctx.box.client.imps.create({ name: 'pr-142' });
+  await createReadyImp(ctx.box.client, { name: 'pr-142', project: 'shop' });
+  await createReadyImp(ctx.box.client, { name: 'pr-142' });
+
   await ctx.box.client.imps.sleep({ name: 'pr-142' });
   await ctx.box.client.imps.wake({ name: 'pr-142' });
   await ctx.box.client.checkpoints.create({ name: 'pr-142', label: 'bare' });
@@ -375,7 +381,8 @@ test('it says a woken memory fork restored from a memory fork', async () => {
   const ctx = await setupTest();
   const forkBox = await ctx.startMemoryForkHost();
 
-  await forkBox.client.imps.create({ name: 'dev' });
+  await createReadyImp(forkBox.client, { name: 'dev' });
+
   await forkBox.client.imps.fork({ source: 'dev', name: 'dev-b', memory: true });
   await forkBox.client.imps.wake({ name: 'dev-b' });
 
@@ -397,7 +404,8 @@ test('it prints --json with restoredFrom fork for a woken memory fork', async ()
   const ctx = await setupTest();
   const forkBox = await ctx.startMemoryForkHost();
 
-  await forkBox.client.imps.create({ name: 'dev' });
+  await createReadyImp(forkBox.client, { name: 'dev' });
+
   await forkBox.client.imps.fork({ source: 'dev', name: 'dev-b', memory: true });
   await forkBox.client.imps.wake({ name: 'dev-b' });
 
@@ -422,10 +430,12 @@ test('it says an imp booted from a template restored from a boot template', asyn
   const ctx = await setupTest();
   const templateBox = await ctx.startTemplateHost();
 
-  await templateBox.client.imps.create({ name: 'once', vcpus: 1, memoryMib: 256 });
-  await templateBox.client.imps.create({ name: 'first', vcpus: 1, memoryMib: 256 });
+  await createReadyImp(templateBox.client, { name: 'once', vcpus: 1, memoryMib: 256 });
+  await createReadyImp(templateBox.client, { name: 'first', vcpus: 1, memoryMib: 256 });
+
   await templateBox.stopBootTemplates();
-  await templateBox.client.imps.create({ name: 'second', vcpus: 1, memoryMib: 256 });
+
+  await createReadyImp(templateBox.client, { name: 'second', vcpus: 1, memoryMib: 256 });
 
   const shown = await runCLIInProcess({
     args: ['explain', 'second'],
@@ -443,10 +453,12 @@ test('it prints --json with restoredFrom template for an imp booted from a templ
   const ctx = await setupTest();
   const templateBox = await ctx.startTemplateHost();
 
-  await templateBox.client.imps.create({ name: 'once', vcpus: 1, memoryMib: 256 });
-  await templateBox.client.imps.create({ name: 'first', vcpus: 1, memoryMib: 256 });
+  await createReadyImp(templateBox.client, { name: 'once', vcpus: 1, memoryMib: 256 });
+  await createReadyImp(templateBox.client, { name: 'first', vcpus: 1, memoryMib: 256 });
+
   await templateBox.stopBootTemplates();
-  await templateBox.client.imps.create({ name: 'second', vcpus: 1, memoryMib: 256 });
+
+  await createReadyImp(templateBox.client, { name: 'second', vcpus: 1, memoryMib: 256 });
 
   const shown = await runCLIInProcess({
     args: ['explain', 'second', '--json'],

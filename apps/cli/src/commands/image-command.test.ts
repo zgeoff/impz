@@ -14,6 +14,7 @@ import {
   startStubImpdRelease,
   updateImagePin,
 } from '@impz/daemon/test-utils';
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { waitFor } from '@zgeoff/testing';
 import { createFakeClock } from '@zgeoff/testing/clock';
@@ -506,10 +507,13 @@ test('#templateCommand refuses to remove a template that two imps boot from, and
   });
 
   await harness.createTestImage('ubuntu');
-  await harness.client.imps.create({ name: 'dev', image: 'ubuntu' });
+
+  await createReadyImp(harness.client, { name: 'dev', image: 'ubuntu' });
+
   await harness.client.images.add({ imp: 'dev', name: 'toolbox' });
-  await harness.client.imps.create({ name: 'scratch', image: 'toolbox' });
-  await harness.client.imps.create({ name: 'spare', image: 'toolbox' });
+
+  await createReadyImp(harness.client, { name: 'scratch', image: 'toolbox' });
+  await createReadyImp(harness.client, { name: 'spare', image: 'toolbox' });
 
   const result = await runCLIInProcess({
     args: ['template', 'rm', 'toolbox'],
@@ -536,10 +540,14 @@ test('#templateCommand removes a template once the imps that booted from it are 
   });
 
   await harness.createTestImage('ubuntu');
-  await harness.client.imps.create({ name: 'dev', image: 'ubuntu' });
+
+  await createReadyImp(harness.client, { name: 'dev', image: 'ubuntu' });
+
   await harness.client.images.add({ imp: 'dev', name: 'toolbox' });
-  await harness.client.imps.create({ name: 'scratch', image: 'toolbox' });
-  await harness.client.imps.create({ name: 'spare', image: 'toolbox' });
+
+  await createReadyImp(harness.client, { name: 'scratch', image: 'toolbox' });
+  await createReadyImp(harness.client, { name: 'spare', image: 'toolbox' });
+
   await harness.client.imps.destroy({ name: 'scratch' });
   await harness.client.imps.destroy({ name: 'spare' });
 
@@ -563,7 +571,9 @@ test('#templateCommand lists the templates with the imp each was made from, and 
   });
 
   await harness.createTestImage('ubuntu');
-  await harness.client.imps.create({ name: 'dev', image: 'ubuntu' });
+
+  await createReadyImp(harness.client, { name: 'dev', image: 'ubuntu' });
+
   await harness.client.images.add({ imp: 'dev', name: 'toolbox' });
 
   const result = await runCLIInProcess({
@@ -591,7 +601,9 @@ test('#templateCommand writes the whole entry of each template as JSON', async (
   });
 
   await harness.createTestImage('ubuntu');
-  await harness.client.imps.create({ name: 'dev', image: 'ubuntu' });
+
+  await createReadyImp(harness.client, { name: 'dev', image: 'ubuntu' });
+
   await harness.client.images.add({ imp: 'dev', name: 'toolbox' });
 
   const result = await runCLIInProcess({

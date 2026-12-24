@@ -13,6 +13,7 @@ import { createInstanceClient, readImpToken, runShellInImp } from '@impz/e2e-har
 import { getSuitePrefix } from '@impz/e2e-harness/suites';
 import { waitFor } from '@impz/e2e-harness/wait-for';
 import { waitForExec } from '@impz/e2e-harness/wait-for-exec';
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 
 async function setupTest() {
   const stack = new AsyncDisposableStack();
@@ -30,7 +31,7 @@ test.each(GUEST_FORWARD_CONTRACT)('it $title', async (row) => {
 
   const name = `${ctx.prefix}${randomBytes(4).toString('hex')}`;
 
-  await ctx.client.imps.create({ name, image: resolveImageName('e2e-git'), memoryMib: 256 });
+  await createReadyImp(ctx.client, { name, image: resolveImageName('e2e-git'), memoryMib: 256 });
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
 
