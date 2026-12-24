@@ -38,6 +38,7 @@ import { createQueryHandler, startResolverServer } from './create-query-handler'
 import type { LeaseQueryHandler, QueryVerdict, ResolverServer } from './create-query-handler';
 import { createEgressSets } from './egress-sets';
 import type { AddressAnswer, HeldAnswer } from './egress-sets';
+import { isForwardedFreely } from './is-forwarded-freely';
 import { isMissingHostAddresses } from './is-missing-host-addresses';
 import { listPeerGroups } from './list-peer-groups';
 import { makeChangeNetworks } from './make-change-networks';
@@ -171,6 +172,7 @@ export function createEgressService(deps: EgressDeps): EgressService {
 
   const state: {
     slots: Map<number, SlotView>;
+    restrictions: Map<number, AllowRules>;
 
     members: readonly NetworkMember[];
     networkNames: ReadonlySet<string>;
@@ -188,6 +190,7 @@ export function createEgressService(deps: EgressDeps): EgressService {
     denyListMissing: boolean;
   } = {
     slots: new Map(),
+    restrictions: new Map(),
     members: [],
     networkNames: new Set(),
     peerAcceptMissing: false,
@@ -319,8 +322,8 @@ export function createEgressService(deps: EgressDeps): EgressService {
     }
   };
 
-  const isAdmitted = (slot: number, view: SlotView, name: string): boolean =>
-    isNameAllowed(view.rules, name) || sets.isAlias(slot, name, now());
+  const isAdmitted = (slot: number, rules: AllowRules, name = ''): boolean =>
+    isNameAllowed(rules, name) || sets.isAlias(slot, name, now());
 
   const writeAnswers = async (
     slot: number,
@@ -328,14 +331,14 @@ export function createEgressService(deps: EgressDeps): EgressService {
     answers: readonly AddressAnswer[],
   ): Promise<void> => {
     const view = state.slots.get(slot);
-    const [name] = names;
+    const restriction = state.restrictions.get(slot);
 
     // The lookup took time, and the policy may have changed since, so the name is checked again.
     if (
       view === undefined ||
-      name === undefined ||
       !hasAllowList(view) ||
-      !isAdmitted(slot, view, name)
+      !isAdmitted(slot, view.rules, names[0]) ||
+      (restriction !== undefined && !isAdmitted(slot, restriction, names[0]))
     ) {
       return;
     }
@@ -368,7 +371,7 @@ export function createEgressService(deps: EgressDeps): EgressService {
       return 'screen';
     }
 
-    if (traits.hasAllowList && isAdmitted(slot, view, name)) {
+    if (traits.hasAllowList && isAdmitted(slot, view.rules, name)) {
       return 'admit';
     }
 
@@ -461,6 +464,13 @@ export function createEgressService(deps: EgressDeps): EgressService {
     closeTunnels: deps.closeTunnels,
     flushConnections,
     findGuestIp6,
+    restrictAnswers: (slot, rules) => {
+      state.restrictions.set(slot, rules);
+
+      return () => {
+        state.restrictions.delete(slot);
+      };
+    },
     resolveExactNames,
   });
 
@@ -499,7 +509,8 @@ export function createEgressService(deps: EgressDeps): EgressService {
         forward,
         isScreened: (address) => state.isScreened(address),
         maxTtlS: MIN_TTL_S,
-        readRate: (slot) => (isForwardedFreely(state.slots.get(slot)) ? OPEN_RATE : CLOSED_RATE),
+        readRate: (slot) =>
+          isForwardedFreely(state.slots.get(slot)?.entry.policy) ? OPEN_RATE : CLOSED_RATE,
         now,
       });
 
@@ -599,14 +610,4 @@ export function createEgressService(deps: EgressDeps): EgressService {
 
 function hasAllowList(view: SlotView | undefined): boolean {
   return view !== undefined && EGRESS_MODE_TRAITS[view.entry.policy.mode].hasAllowList;
-}
-
-function isForwardedFreely(view: SlotView | undefined): boolean {
-  if (view === undefined) {
-    return false;
-  }
-
-  const traits = EGRESS_MODE_TRAITS[view.entry.policy.mode];
-
-  return traits.isOpen || traits.isPublic;
 }

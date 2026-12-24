@@ -615,7 +615,7 @@ test('it keeps an address out of a tighter box when its lookup began under the o
   expect(ctx.nft.scripts.join('')).not.toContain('140.82.112.3');
 });
 
-test('it takes an address back out when its answer lands while the tighter box is written', async () => {
+test('it keeps only the names of the tighter box from the answers that land while it is written', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('base');
@@ -634,20 +634,26 @@ test('it takes an address back out when its answer lands while the tighter box i
 
   await table.reached;
 
-  const answer = ctx.impd.egress.writeAnswers(
-    0,
-    ['github.com'],
-    [{ address: '140.82.112.3', ttlS: 300 }],
-  );
+  const answers = [
+    ctx.impd.egress.writeAnswers(0, ['github.com'], [{ address: '140.82.112.3', ttlS: 300 }]),
+    ctx.impd.egress.writeAnswers(
+      0,
+      ['npmjs.org', 'npmjs.example.net'],
+      [{ address: '104.16.0.1', ttlS: 300 }],
+    ),
+  ];
 
   table.release();
 
-  await Promise.all([change, answer]);
+  await Promise.all([change, ...answers]);
 
-  expect(ctx.nft.scripts.slice(-2)).toStrictEqual([
-    'add element inet imp_egress allow0 { 140.82.112.3 }\n',
-    expect.not.stringContaining('140.82.112.3'),
+  expect(ctx.nft.scripts.join('')).not.toContain('140.82.112.3');
+
+  expect(ctx.impd.egress.readAnswers(0)).toStrictEqual([
+    { names: ['npmjs.org', 'npmjs.example.net'], address: '104.16.0.1', ttlS: 300 },
   ]);
+
+  await expect(ctx.impd.egress.checkName(0, 'npmjs.example.net')).resolves.toBe('admit');
 });
 
 test('it flushes the IPv6 flows of the guest too when its policy tightens', async () => {

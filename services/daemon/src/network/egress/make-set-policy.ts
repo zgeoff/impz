@@ -9,6 +9,7 @@ import { requireLiveCaller } from '../../platform/db/require-live-caller';
 import { buildMovingError, buildNotFoundError } from '../../platform/errors/build-not-found-error';
 import type { KeyedMutex } from '../../platform/process/keyed-mutex';
 import { buildAllowRules, isNameAllowed, isTunnelAllowed } from './build-allow-rules';
+import type { AllowRules } from './build-allow-rules';
 import type { EgressSets } from './egress-sets';
 
 interface SetPolicyDeps {
@@ -23,6 +24,10 @@ interface SetPolicyDeps {
   readonly closeTunnels: (impId: string, keep: (host: string) => boolean) => void;
   readonly flushConnections: (guestIp: string) => Promise<void>;
   readonly findGuestIp6: (guestIp: string) => string | null;
+
+  // Refuses each answer that the rules don't allow, on top of the policy in force, until the
+  // release it returns is called.
+  readonly restrictAnswers: (slot: number, rules: AllowRules) => () => void;
   readonly resolveExactNames: (slot: number) => Promise<void>;
 }
 
@@ -50,10 +55,13 @@ export function makeSetPolicy(
       );
 
       const rules = buildAllowRules(policy.allow);
-      const isKept = (name: string): boolean => isNameAllowed(rules, name);
+
+      // The old policy stays in force until the new table is in place, and an answer that it
+      // admits by then would put an address in the set that the prune just took out.
+      const releaseAnswers = deps.restrictAnswers(imp.slot, rules);
 
       if (EGRESS_MODE_TRAITS[policy.mode].hasAllowList) {
-        deps.sets.prune(imp.slot, isKept);
+        deps.sets.prune(imp.slot, (allowed) => isNameAllowed(rules, allowed));
       } else {
         deps.sets.clear(imp.slot);
       }
@@ -68,12 +76,8 @@ export function makeSetPolicy(
         await deps.tryApplyTable();
 
         throw error;
-      }
-
-      // The old policy admitted answers until the new table was in place, so a name it no longer
-      // allows can have an address in the set. The table is then built again without it.
-      if (deps.sets.prune(imp.slot, isKept).length > 0) {
-        await deps.applyTable();
+      } finally {
+        releaseAnswers();
       }
 
       const isNewlyPublic =
@@ -82,13 +86,10 @@ export function makeSetPolicy(
       deps.closeTunnels(imp.id, (host) => !isNewlyPublic && isTunnelAllowed(policy, host));
 
       if (EGRESS_MODE_TRAITS[policy.mode].needsRuleset) {
-        await deps.flushConnections(imp.ip);
-
         const guestIp6 = deps.findGuestIp6(imp.ip);
+        const guestIps = guestIp6 === null ? [imp.ip] : [imp.ip, guestIp6];
 
-        if (guestIp6 !== null) {
-          await deps.flushConnections(guestIp6);
-        }
+        await Promise.all(guestIps.map((guestIp) => deps.flushConnections(guestIp)));
       }
 
       ignoreRejection(deps.resolveExactNames(imp.slot), 'resolveExactNames logs each failure');
