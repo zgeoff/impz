@@ -9,6 +9,7 @@ export function startStubAcmeServer(
   options: Readonly<{ challengeTypes: readonly string[]; unanswered?: string }>,
 ) {
   const unexpected: string[] = [];
+  const held: string[] = [];
   const orders: { value: string }[][] = [];
   const nonces = { count: 0 };
 
@@ -25,6 +26,8 @@ export function startStubAcmeServer(
     const call = `${request.method} ${path}`;
 
     if (call === options.unanswered) {
+      held.push(call);
+
       return Promise.withResolvers<Response>().promise;
     }
 
@@ -110,5 +113,5 @@ export function startStubAcmeServer(
 
   const port = server.port ?? 0;
 
-  return { directoryUrl: `http://127.0.0.1:${String(port)}/dir`, unexpected };
+  return { directoryUrl: `http://127.0.0.1:${String(port)}/dir`, unexpected, held };
 }

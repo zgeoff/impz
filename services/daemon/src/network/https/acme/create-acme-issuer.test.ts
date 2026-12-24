@@ -102,6 +102,8 @@ test('it fails an order when the ACME server takes a request and never answers i
     Error,
     'the ACME server did not answer (a connection or TLS failure)',
   );
+
+  expect(acmeServer.held).toStrictEqual(['POST /new-order']);
 });
 
 test('it asks the ACME directory through the fetch it is given', async () => {
