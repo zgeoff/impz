@@ -15,7 +15,7 @@ export function listFeatureRows(
   table: string,
   conditions: readonly RowCondition[],
 ): Promise<FeatureRow[]> {
-  let query = db.withTables<Record<string, FeatureRow>>().selectFrom(table).selectAll();
+  let query = db.$extendTables<Record<string, FeatureRow>>().selectFrom(table).selectAll();
 
   for (const condition of conditions) {
     query = query.where(condition.column, getOperator(condition), condition.value);
@@ -31,7 +31,7 @@ export async function writeFeatureRow(
   row: Readonly<FeatureRow>,
 ): Promise<void> {
   await db
-    .withTables<Record<string, FeatureRow>>()
+    .$extendTables<Record<string, FeatureRow>>()
     .insertInto(table)
     .orReplace()
     .values(row)
@@ -43,7 +43,7 @@ export async function removeFeatureRows(
   table: string,
   conditions: readonly RowCondition[],
 ): Promise<void> {
-  let query = db.withTables<Record<string, FeatureRow>>().deleteFrom(table);
+  let query = db.$extendTables<Record<string, FeatureRow>>().deleteFrom(table);
 
   for (const condition of conditions) {
     query = query.where(condition.column, getOperator(condition), condition.value);

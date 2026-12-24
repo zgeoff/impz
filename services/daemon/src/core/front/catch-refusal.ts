@@ -13,7 +13,7 @@ export async function catchRefusal<T>(work: () => Promise<T>): Promise<T | Refus
 
     return {
       kind: 'refused',
-      code: error.code,
+      code: String(error.code),
       message: error.message,
       data: error.data,
       cause: error,

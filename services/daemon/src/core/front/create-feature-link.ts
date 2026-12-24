@@ -81,19 +81,27 @@ export function createFeatureLink(db: ImpDatabase): FeatureLink {
       },
       readViews: async (ids) => {
         const views = await Promise.all(
-          (holder.parts?.features ?? []).map((feature) => feature.readView?.(ids)),
+          (holder.parts?.features ?? []).map(
+            (feature) => feature.readView?.(ids) ?? Promise.resolve(undefined),
+          ),
         );
 
         const shows = views.filter((show): show is ShowImp => show !== undefined);
 
-        return (imp, caller) => Object.assign({}, ...shows.map((show) => show(imp, caller)));
+        return (imp, caller) =>
+          shows.reduce<ReturnType<ShowImp>>(
+            (shown, show) => Object.assign(shown, show(imp, caller)),
+            {},
+          );
       },
       readLeftBehind: async (id) => {
         const left = await Promise.all(
-          (holder.parts?.features ?? []).map((feature) => feature.readLeftBehind?.(id)),
+          (holder.parts?.features ?? []).map(
+            (feature) => feature.readLeftBehind?.(id) ?? Promise.resolve(null),
+          ),
         );
 
-        return left.filter((each) => each !== null && each !== undefined);
+        return left.filter((each) => each !== null);
       },
     },
   };
