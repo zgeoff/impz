@@ -1,5 +1,13 @@
 import { expect, onTestFinished, test } from 'bun:test';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  copyFileSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { formatStubCalls } from '@impz/shared/test-utils/format-stub-calls';
@@ -7,7 +15,16 @@ import { createStubBin, readStubCalls } from '@zgeoff/testing/bin';
 import { $ } from 'bun';
 import { buildStubSudo } from '../src/test-utils/build-stub-sudo';
 
-function setupTest() {
+// The script reads host/Dockerfile and deploy/zfs-pool.json in the tree around it, so each test
+// runs a copy of it in a tree of its own, whose Dockerfile pins a runtime base that no real
+// Dockerfile has. formatRuntimeLine writes the runtime stage's FROM line for that image.
+function setupTest(options: { formatRuntimeLine?: (image: string) => string } = {}) {
+  const runtimeImage = `mirror.gcr.io/library/debian:99.1-slim@sha256:${'a'.repeat(64)}`;
+
+  const runtimeLine = (options.formatRuntimeLine ?? ((image) => `FROM ${image} AS runtime`))(
+    runtimeImage,
+  );
+
   const directory = mkdtempSync(join(tmpdir(), 'imp-set-up-runner-'));
 
   onTestFinished(() => {
@@ -18,7 +35,28 @@ function setupTest() {
   // their place.
   createStubBin(directory, 'sudo', { script: buildStubSudo(), recordStdin: true });
 
-  return { directoryPath: directory, scriptPath: join(import.meta.dir, 'set-up-runner.ts') };
+  const tree = join(directory, 'tree');
+  const repo = join(import.meta.dir, '../..');
+
+  mkdirSync(join(tree, 'scripts', 'ci'), { recursive: true });
+  mkdirSync(join(tree, 'host'));
+
+  copyFileSync(
+    join(import.meta.dir, 'set-up-runner.ts'),
+    join(tree, 'scripts', 'ci', 'set-up-runner.ts'),
+  );
+
+  symlinkSync(join(repo, 'scripts', 'lib'), join(tree, 'scripts', 'lib'));
+  symlinkSync(join(repo, 'scripts', 'node_modules'), join(tree, 'scripts', 'node_modules'));
+  symlinkSync(join(repo, 'node_modules'), join(tree, 'node_modules'));
+  symlinkSync(join(repo, 'deploy'), join(tree, 'deploy'));
+  writeFileSync(join(tree, 'host', 'Dockerfile'), `FROM scratch AS bun\n\n${runtimeLine}\n`);
+
+  return {
+    directoryPath: directory,
+    scriptPath: join(tree, 'scripts', 'ci', 'set-up-runner.ts'),
+    runtimeImage,
+  };
 }
 
 test('it hands the cpu controller down to the containers, and shows what one gets', async () => {
@@ -42,10 +80,85 @@ test('it hands the cpu controller down to the containers, and shows what one get
       'grep -qw cpu /sys/fs/cgroup/system.slice/cgroup.subtree_control',
       'sudo tee /sys/fs/cgroup/system.slice/cgroup.subtree_control',
       '< +cpu',
-      'docker run --rm --cgroupns=private library/debian:13.7-slim@sha256:a99cfc517144bc59b1978475ec53b46ecabec7e43635402ee5b77cc54cd1b20a cat /sys/fs/cgroup/cgroup.controllers',
+      `docker pull --quiet ${ctx.runtimeImage}`,
+      `docker run --rm --cgroupns=private ${ctx.runtimeImage} cat /sys/fs/cgroup/cgroup.controllers`,
       '',
     ].join('\n'),
   );
+});
+
+test('it finds the runtime stage when its FROM line is indented or spaced out', async () => {
+  const ctx = setupTest({
+    formatRuntimeLine: (image) => `  FROM\t${image}   AS runtime `,
+  });
+
+  createStubBin(ctx.directoryPath, 'grep');
+  createStubBin(ctx.directoryPath, 'docker');
+
+  const result = await $`${process.execPath} ${ctx.scriptPath} share-cpu`
+    .env({ PATH: ctx.directoryPath })
+    .nothrow()
+    .quiet();
+
+  expect(result.exitCode).toBe(0);
+
+  expect(formatStubCalls(readStubCalls(ctx.directoryPath))).toEndWith(
+    [
+      `docker pull --quiet ${ctx.runtimeImage}`,
+      `docker run --rm --cgroupns=private ${ctx.runtimeImage} cat /sys/fs/cgroup/cgroup.controllers`,
+      '',
+    ].join('\n'),
+  );
+});
+
+test('it fails, and runs no container, when host/Dockerfile has no runtime stage', async () => {
+  const ctx = setupTest({ formatRuntimeLine: (image) => `FROM ${image} AS base` });
+
+  createStubBin(ctx.directoryPath, 'grep');
+  createStubBin(ctx.directoryPath, 'docker');
+
+  const result = await $`${process.execPath} ${ctx.scriptPath} share-cpu`
+    .env({ PATH: ctx.directoryPath })
+    .nothrow()
+    .quiet();
+
+  expect({ exitCode: result.exitCode, stderr: result.stderr.toString() }).toStrictEqual({
+    exitCode: 1,
+    stderr: expect.stringContaining('host/Dockerfile names its runtime stage'),
+  });
+
+  expect(formatStubCalls(readStubCalls(ctx.directoryPath))).not.toInclude('docker');
+});
+
+test("it probes on host/Dockerfile's runtime base, which is pinned on mirror.gcr.io", () => {
+  const dockerfile = readFileSync(join(import.meta.dir, '../../host/Dockerfile'), 'utf8');
+
+  expect(dockerfile).toMatch(
+    /^[ \t]*FROM[ \t]+mirror\.gcr\.io\/library\/debian:\S+@sha256:[0-9a-f]{64}[ \t]+AS[ \t]+runtime[ \t]*$/imu,
+  );
+});
+
+test('it fails, and runs no container, when the pull of the probe image is refused', async () => {
+  const ctx = setupTest();
+
+  createStubBin(ctx.directoryPath, 'grep');
+
+  createStubBin(ctx.directoryPath, 'docker', {
+    script:
+      '#!/bin/bash\nif [ "$1" = pull ]; then echo "toomanyrequests: You have reached your unauthenticated pull rate limit" >&2; exit 1; fi',
+  });
+
+  const result = await $`${process.execPath} ${ctx.scriptPath} share-cpu`
+    .env({ PATH: ctx.directoryPath })
+    .nothrow()
+    .quiet();
+
+  expect({ exitCode: result.exitCode, stderr: result.stderr.toString() }).toStrictEqual({
+    exitCode: 1,
+    stderr: expect.stringContaining('toomanyrequests'),
+  });
+
+  expect(formatStubCalls(readStubCalls(ctx.directoryPath))).not.toInclude('docker run');
 });
 
 test('it writes nothing to a cgroup that hands the cpu controller down already', async () => {

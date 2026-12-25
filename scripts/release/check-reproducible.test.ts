@@ -47,6 +47,10 @@ function setupTest() {
   });
 
   return {
+    readBuilderCreations: () =>
+      readStubCalls(stubs)
+        .filter((call) => call.argv[0] === 'buildx' && call.argv[1] === 'create')
+        .map((call) => call.argv.join(' ')),
     readBuildPlatforms: () =>
       readStubCalls(stubs)
         .filter((call) => call.argv[0] === 'buildx' && call.argv[1] === 'build')
@@ -102,4 +106,17 @@ test('it refuses an architecture it does not know and builds nothing', () => {
 
   expect(result.exitCode).toBe(2);
   expect(ctx.readBuildPlatforms()).toStrictEqual([]);
+});
+
+test('it creates its fresh builder with the image option set to a pinned mirror.gcr.io BuildKit', () => {
+  const ctx = setupTest();
+  const result = ctx.runScript([]);
+
+  expect(result.exitCode).toBe(0);
+
+  expect(ctx.readBuilderCreations()).toStrictEqual([
+    expect.stringMatching(
+      /^buildx create --name imp-reproducible-\d+ --driver docker-container --driver-opt image=mirror\.gcr\.io\/moby\/buildkit:v[^@]+@sha256:[0-9a-f]{64}$/u,
+    ),
+  ]);
 });

@@ -43,15 +43,15 @@ test('it pulls each image of the lane, then starts one container of each on a ne
   ctx.prepareLane('headscale');
 
   expect(formatStubCalls(readStubCalls(ctx.directoryPath)).split('\n')).toStrictEqual([
-    expect.stringMatching(/^docker pull --quiet headscale\/headscale:/v),
-    expect.stringMatching(/^docker pull --quiet tailscale\/tailscale:/v),
+    expect.stringMatching(/^docker pull --quiet mirror\.gcr\.io\/headscale\/headscale:/v),
+    expect.stringMatching(/^docker pull --quiet mirror\.gcr\.io\/tailscale\/tailscale:/v),
     'docker network create imp-headscale-lane-warm-up-4242',
     expect.stringMatching(
-      /^docker create --name imp-headscale-lane-warm-up-4242-headscale --network imp-headscale-lane-warm-up-4242 -p 127\.0\.0\.1::80 headscale\/headscale:/v,
+      /^docker create --name imp-headscale-lane-warm-up-4242-headscale --network imp-headscale-lane-warm-up-4242 -p 127\.0\.0\.1::80 mirror\.gcr\.io\/headscale\/headscale:/v,
     ),
     'docker start imp-headscale-lane-warm-up-4242-headscale',
     expect.stringMatching(
-      /^docker create --name imp-headscale-lane-warm-up-4242-tailscale --network imp-headscale-lane-warm-up-4242 -p 127\.0\.0\.1::80 tailscale\/tailscale:/v,
+      /^docker create --name imp-headscale-lane-warm-up-4242-tailscale --network imp-headscale-lane-warm-up-4242 -p 127\.0\.0\.1::80 mirror\.gcr\.io\/tailscale\/tailscale:/v,
     ),
     'docker start imp-headscale-lane-warm-up-4242-tailscale',
     'docker rm --force imp-headscale-lane-warm-up-4242-headscale imp-headscale-lane-warm-up-4242-tailscale',

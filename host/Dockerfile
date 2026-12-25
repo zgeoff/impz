@@ -14,12 +14,14 @@
 #
 # Every input is pinned by version and digest, so a rebuild gets the same
 # bits. To bump one, change the version and its digest together. Bun matches
-# packageManager in package.json.
-FROM oven/bun:1.5.0@sha256:01967713f1169462f5d7a800801b3371a1061262bb44b9425a9049cee5d8eed8 AS bun
+# packageManager in package.json. Each base comes from mirror.gcr.io, Google's
+# cache of Docker Hub, because Docker Hub answers CI's anonymous pulls from a
+# shared runner address with 429 Too Many Requests.
+FROM mirror.gcr.io/oven/bun:1.5.0@sha256:01967713f1169462f5d7a800801b3371a1061262bb44b9425a9049cee5d8eed8 AS bun
 
 # --- ksm-exec: starts Firecracker so KSM may merge its guest memory, when
 # IMP_KSM is on (docs/architecture/guests/memory.md#ram-charges) ---
-FROM library/golang:1.26.8-trixie@sha256:eae2aaa6add2936cbf350dd0d2628b363461542f0c4b3c0b558957e0f2997379 AS ksm-exec
+FROM mirror.gcr.io/library/golang:1.26.8-trixie@sha256:eae2aaa6add2936cbf350dd0d2628b363461542f0c4b3c0b558957e0f2997379 AS ksm-exec
 WORKDIR /src/ksm-exec
 COPY host/ksm-exec/go.mod host/ksm-exec/go.sum ./
 RUN --mount=type=cache,target=/go/pkg/mod go mod download
@@ -29,7 +31,7 @@ RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache
 
 # --- uffd-handler: serves a 2 MiB guest's memory on demand, when
 # IMP_HUGE_PAGES is 2M (docs/architecture/guests/memory.md#huge-pages-and-priority-ram) ---
-FROM library/golang:1.26.8-trixie@sha256:eae2aaa6add2936cbf350dd0d2628b363461542f0c4b3c0b558957e0f2997379 AS uffd-handler
+FROM mirror.gcr.io/library/golang:1.26.8-trixie@sha256:eae2aaa6add2936cbf350dd0d2628b363461542f0c4b3c0b558957e0f2997379 AS uffd-handler
 WORKDIR /src/uffd-handler
 COPY host/uffd-handler/go.mod host/uffd-handler/go.sum ./
 RUN --mount=type=cache,target=/go/pkg/mod go mod download
@@ -39,7 +41,7 @@ RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache
 
 # --- oci-fetch: reads impd's builder image from its registry, with no
 # Docker engine (docs/architecture/guests/boot.md#image-disks) ---
-FROM library/golang:1.26.8-trixie@sha256:eae2aaa6add2936cbf350dd0d2628b363461542f0c4b3c0b558957e0f2997379 AS oci-fetch
+FROM mirror.gcr.io/library/golang:1.26.8-trixie@sha256:eae2aaa6add2936cbf350dd0d2628b363461542f0c4b3c0b558957e0f2997379 AS oci-fetch
 WORKDIR /src/oci-fetch
 COPY host/oci-fetch/go.mod host/oci-fetch/go.sum ./
 RUN --mount=type=cache,target=/go/pkg/mod go mod download
@@ -50,7 +52,7 @@ RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache
 # --- runtime: what every host container needs, dev or release ---
 # Name the tag by its version, such as 13.7-slim. Renovate can't date a codename tag such as
 # trixie-slim, so it never updates one.
-FROM library/debian:13.7-slim@sha256:a99cfc517144bc59b1978475ec53b46ecabec7e43635402ee5b77cc54cd1b20a AS runtime
+FROM mirror.gcr.io/library/debian:13.7-slim@sha256:a99cfc517144bc59b1978475ec53b46ecabec7e43635402ee5b77cc54cd1b20a AS runtime
 
 ARG FIRECRACKER_VERSION=v1.17.0
 # sha256 of firecracker-${FIRECRACKER_VERSION}-x86_64.tgz, as in the release's .sha256.txt
@@ -83,7 +85,8 @@ RUN echo "deb [check-valid-until=no] https://snapshot.debian.org/archive/debian/
  && rm -rf /var/lib/apt/lists/*
 
 # Tailscale from its upstream apt repo, at a pinned version: 1.106.3 breaks the e2e tailnet, where a
-# member on 1.104 cannot reach the host (no relay, ping gets no answer).
+# member on 1.104 cannot reach the host (no relay, ping gets no answer). Renovate bumps it in one
+# pull request with the tailnet's test client in scripts/dev/headscale-images.ts.
 ARG TAILSCALE_VERSION=1.104.7
 RUN curl -fsSL --retry 5 https://pkgs.tailscale.com/stable/debian/trixie.noarmor.gpg -o /usr/share/keyrings/tailscale-archive-keyring.gpg \
  && curl -fsSL --retry 5 https://pkgs.tailscale.com/stable/debian/trixie.tailscale-keyring.list -o /etc/apt/sources.list.d/tailscale.list \
@@ -138,7 +141,7 @@ COPY --from=bun /usr/local/bin/bun /usr/local/bin/bun
 # stage: apt upgrades the image's packages to the snapshot's but never
 # downgrades them, so an image newer than the snapshot fails the install on
 # libc6. renovate.json turns off digest updates for this FROM for that reason.
-FROM library/ubuntu:22.04@sha256:076e7bf82319619f28dd0aa9c02ab34b055ad37100395b4f49a2ffba04fb5e11 AS kernel-builder
+FROM mirror.gcr.io/library/ubuntu:22.04@sha256:076e7bf82319619f28dd0aa9c02ab34b055ad37100395b4f49a2ffba04fb5e11 AS kernel-builder
 
 ARG UBUNTU_SNAPSHOT=20261001T000000Z
 ARG DEBIAN_FRONTEND=noninteractive
@@ -177,7 +180,7 @@ RUN if [ "$TARGETARCH" = arm64 ]; then arch=arm64 from=arm64/Image to=Image-arm6
 # --- agent: the static guest agent and the system drive that holds it.
 # scripts/release/build-system-drive.sh builds the same stage for the dev
 # instance. ---
-FROM library/golang:1.26.8-trixie@sha256:eae2aaa6add2936cbf350dd0d2628b363461542f0c4b3c0b558957e0f2997379 AS agent
+FROM mirror.gcr.io/library/golang:1.26.8-trixie@sha256:eae2aaa6add2936cbf350dd0d2628b363461542f0c4b3c0b558957e0f2997379 AS agent
 
 ARG DEBIAN_SNAPSHOT=20261001T000000Z
 ARG DEBIAN_FRONTEND=noninteractive

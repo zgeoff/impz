@@ -1,6 +1,38 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": ["github>zgeoff/tools"],
+  "customManagers": [
+    {
+      "description": "The BuildKit image that each docker/setup-buildx-action step names in driver-opts, and that scripts/release/check-reproducible.sh starts its fresh builder on. Renovate's github-actions manager doesn't read driver-opts, so without this manager the image never updates. Every place names the same image, so one update changes them all.",
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^\\.github/(workflows|actions)/.+\\.ya?ml$/",
+        "/^scripts/release/check-reproducible\\.sh$/"
+      ],
+      "matchStrings": [
+        "(?<depName>mirror\\.gcr\\.io/moby/buildkit):(?<currentValue>[^@\\s\"]+)@(?<currentDigest>sha256:[0-9a-f]{64})"
+      ],
+      "datasourceTemplate": "docker"
+    },
+    {
+      "description": "The headscale lane's images, which a TypeScript file pins and no built-in manager reads.",
+      "customType": "regex",
+      "managerFilePatterns": ["/^scripts/dev/headscale-images\\.ts$/"],
+      "matchStrings": [
+        "'(?<depName>mirror\\.gcr\\.io/[^:'\\s]+):(?<currentValue>[^@'\\s]+)@(?<currentDigest>sha256:[0-9a-f]{64})'"
+      ],
+      "datasourceTemplate": "docker"
+    },
+    {
+      "description": "The Tailscale version that host/Dockerfile installs from Tailscale's apt repo. It names the same releases as the tailscale/tailscale image, whose tags add a v.",
+      "customType": "regex",
+      "managerFilePatterns": ["/^host/Dockerfile$/"],
+      "matchStrings": ["ARG\\s+TAILSCALE_VERSION=(?<currentValue>\\S+)"],
+      "depNameTemplate": "tailscale/tailscale",
+      "datasourceTemplate": "docker",
+      "extractVersionTemplate": "^v(?<version>.+)$"
+    }
+  ],
   "packageRules": [
     {
       "description": "msw pins its own @mswjs/interceptors range, and the repo's FetchInterceptor must match that copy's types, so the two update together. A major msw update and a minor interceptors update share one branch only when the group does not separate majors.",
@@ -34,15 +66,26 @@
     {
       "description": "Hold the kernel-builder stage of host/Dockerfile on Ubuntu 22.04. Its gcc 11 is the compiler kernel/config-base records, its apt sources name jammy, and a new compiler changes the guest kernel's bytes.",
       "matchFileNames": ["host/Dockerfile"],
-      "matchDepNames": ["ubuntu"],
+      "matchDepNames": ["mirror.gcr.io/library/ubuntu"],
       "allowedVersions": "/^22\\.04$/"
     },
     {
       "description": "Leave the kernel-builder stage's Ubuntu digest to a person. The stage installs from the dated UBUNTU_SNAPSHOT, and apt never downgrades, so an image with newer packages than the snapshot fails the install on libc6. Bump the digest and the snapshot together.",
       "matchFileNames": ["host/Dockerfile"],
-      "matchDepNames": ["ubuntu"],
+      "matchDepNames": ["mirror.gcr.io/library/ubuntu"],
       "matchUpdateTypes": ["digest"],
       "enabled": false
+    },
+    {
+      "description": "headscale pushes each release under two tags, 0.29.8 and v0.29.8, and Renovate's docker versioning ranks them equal, so it could swap the pin to the v tag. Keep the unprefixed tag that scripts/dev/headscale-images.ts pins.",
+      "matchDepNames": ["mirror.gcr.io/headscale/headscale"],
+      "allowedVersions": "/^\\d/"
+    },
+    {
+      "description": "Bump the host's Tailscale and the tailnet's test client in one pull request, so the e2e tailnet never runs a mixed pair: a host on 1.106 and a member on 1.104 could not reach each other. The e2e tailnet runs only on main, so a person merges the bump once that run passes.",
+      "matchDepNames": ["tailscale/tailscale", "mirror.gcr.io/tailscale/tailscale"],
+      "groupName": "tailscale",
+      "automerge": false
     },
     {
       "description": "Every Go module here holds tool directives, and the go get -t ./... that Renovate runs loads none of their packages, so it leaves their module sums out of go.sum. go mod tidy adds them.",
