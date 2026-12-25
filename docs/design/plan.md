@@ -1,0 +1,440 @@
+# The order of the work
+
+The redesign is 105 pieces of work. Each is one change by one agent, and leaves impd whole. This
+page settles what waits for what, who owns which files meanwhile, and where work stops until
+something is measured. [The route](./route.md) owns the steps: what each one changes, migrates and
+deletes, and the way back. The tracking issue holds the status.
+
+```mermaid
+flowchart LR
+  tests["0 to 2: tests, work that waits"] --> frame["3 to 4: turns, the list, leases"]
+  frame --> state["5 to 7: reads, definition, one writer"]
+  frame --> early["folders that can move early"]
+  state --> life["8 to 9: stored restores, stops, removals"]
+  life --> cores["10, 11, 12: memory, files, claims"]
+  cores --> create["13 to 14: one create, memory forks"]
+  create --> net["15 to 16: network, moves"]
+  create --> rest["17: the other folders, the API"]
+  early --> rest
+  net --> rest
+  rest --> clear["18: clear out"]
+```
+
+## For the owner: the first five pieces
+
+Only the first changes what a user of impz sees: it ships the fixes that are waiting.
+
+| Piece                            | What it changes for a user                                           |
+| -------------------------------- | -------------------------------------------------------------------- |
+| 0.1 Empty the queue              | the fixes under way ship in one last release before the freeze       |
+| 1.1 The fake guest               | nothing                                                              |
+| 1.2 One contract for both guests | nothing; a guest agent that breaks its contract fails a check        |
+| 1.3 The kill test                | nothing; each later piece that stores work is tested by killing impd |
+| 1.6 The upgrade test             | nothing; no release ships that loses an imp of the release before    |
+
+Decide these before the first piece starts:
+
+1. Is the design approved, as a whole or up to a step?
+2. Does the freeze start when 0.1 is finished?
+
+Two decisions can wait:
+
+- Which host tries each release first? No step ships before the answer.
+- May a feature have a second folder, in the API contract? 4.4 waits for the answer. Unless the
+  owner says no, 4.4 and 4.5 build with the second folder.
+
+## Rules for a piece
+
+- **One agent, one pull request.** A small piece changes fewer than 10 production files, and a
+  medium one up to 40. When a piece grows past 40, split it and add the new piece here.
+- **Fill a need from today's code.** When a piece needs a function of a service that isn't built
+  yet, `build-parts.ts` adapts today's function to the contract's type, its `trx` and proof
+  included. The piece that builds the service replaces the adapter.
+- **Own your files.** Only the piece that owns a file changes it, apart from the shared ones below.
+  Two pieces whose files overlap never run at the same time: one waits for the other.
+- **Start when what you wait for is merged.** A release has rules of its own, under
+  [Where work stops](#where-work-stops).
+- **Move first, change after,** in separate commits, as
+  [the route](./route.md#new-code-beside-old-code) says.
+- **Finish the piece.** In the same change, delete the old path that it replaces, and shorten the
+  list of old paths.
+- **Meet the page.** A piece is done when its test below passes, and each line that it covers in the
+  "Done when" list of its page is true.
+- **Leave the lasting page in the folder.** The piece that gives a feature its folder writes the
+  `README.md` there, from its design page, in the present tense. A later change to that feature
+  edits this one page.
+- **Take the contract with you.** When a type from [`contract/`](./contract/) exists in impd, delete
+  its file there, and point the pages at the code.
+- **Fix the page first.** When the code shows a page to be wrong, fix it in a change of its own, and
+  check each piece that builds from it.
+
+### Shared files
+
+Many pieces touch these, so nobody owns them. Change only your own lines, and merge them to `main`
+early, in small changes.
+
+| File                                              | Rule                                                             |
+| ------------------------------------------------- | ---------------------------------------------------------------- |
+| `impd/create-impd*.ts` and `impd/build-parts.ts`  | one piece changes one call                                       |
+| `.oxlintrc.json`: zones and the list of old paths | delete your rows, and never add one for another piece            |
+| the generated lists and types                     | generate them again after a rebase, and never merge them by hand |
+| the numbers of migrations                         | take the next free number when you rebase, before the merge      |
+
+### Code to start from
+
+Three branches hold prototypes. Copy what the table names into the piece's own change, and never
+merge a branch.
+
+| Piece                       | Branch                    | Take                                                                                    | Still to build                                                       |
+| --------------------------- | ------------------------- | --------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| 1.3                         | `proto/restore-operation` | `build-death-points.ts`, `run-restore-trial.ts`                                         | a trial that isn't about one kind of work                            |
+| 2.1                         | `proto/restore-operation` | `libs/durable`: the final step, the refused cancel, unknown work that stays open        | the other rules of the life page, and `parked`                       |
+| 2.2 and 2.3                 | `proto/restore-operation` | the lock that lets a removal pass, and the start that keeps the stages of open work     | the same for work of any kind                                        |
+| 4.1, 4.4, 4.5 and 4.6       | `proto/sealed-leases`     | the leases folder, its folder in the API contract, refusals with a text for each caller | generated row types, and lists that are found and not written        |
+| 8.1 and 8.2                 | `proto/restore-operation` | the stages of both disk drivers, and the four steps of a restore                        | the mark that proves a swap, and facts in place of writes to the row |
+| 12.1 to 12.5, 16.3 and 16.4 | `proto/move-through-core` | the claims, the kill trial for two hosts, and the sender and receiver of a cold move    | memory, networks, ZFS, and the names of the paths                    |
+
+## The pieces
+
+Paths are under `services/daemon/src/`, unless they start with another top folder of the repo. A
+word in brackets names the part of a folder that a piece owns.
+
+### 0. Clear the way
+
+Work already under way ends first, so nothing old is moved onto new code.
+
+| Piece               | Outcome                                                                 | Files it owns | Waits for | Size  | Finished when                                                    |
+| ------------------- | ----------------------------------------------------------------------- | ------------- | --------- | ----- | ---------------------------------------------------------------- |
+| 0.1 Empty the queue | Each open change is merged or closed, and no branch holds unmerged work | any           | nothing   | small | No open pull request but the release one, and `main` is released |
+
+### 1. Tests that judge the rest
+
+Build from [the route](./route.md#1-tests-that-judge-the-rest).
+
+| Piece                                        | Outcome                                                                                                                   | Files it owns                                                   | Waits for | Size   | Finished when                                                           |
+| -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- | --------- | ------ | ----------------------------------------------------------------------- |
+| 1.1 The fake guest                           | One fake guest starts with each fake VM, keeps its state through a sleep, and answers every request of the agent protocol | `testing/testing/src/guest`                                     | 0.1       | medium | A test sends each request of the protocol, before and after a sleep     |
+| 1.2 One contract for both guests             | One set of cases runs against the fake guest and against the real agent                                                   | `agent/internal/contract`, `testing/testing/src/guest-contract` | 1.1       | medium | A planted difference in either guest fails a case                       |
+| 1.3 The kill test                            | A test can end impd before or after each stored write and driver call, and start it again on the same data                | `testing/testing/src/stand-in`, `test-utils/platform`           | 0.1       | medium | It finds a planted fault: a step that writes its row before its disk    |
+| 1.4 Guest tests on the fake guest            | The tests of commands, sessions, SSH, copies and services run in process; the stand-ins written by hand go                | `services/daemon/e2e` (guest use), `test-utils/vm`              | 1.2       | medium | Each moved test fails on the fault that its old copy caught             |
+| 1.5 Access and proxy tests on the fake guest | The tests of tokens, MCP, connectors and the wake proxy run in process                                                    | `services/daemon/e2e` (access, proxy)                           | 1.2       | medium | The same, for these tests                                               |
+| 1.6 The upgrade test                         | A test starts the last release on a data folder, starts this build on it, and goes back again                             | `testing/e2e-harness`, `services/daemon/e2e` (upgrade)          | 0.1       | medium | It fails on a dropped checkpoint row and on a renamed step              |
+| 1.7 The wake comparison                      | A script wakes an imp on two builds in turn, and reports the difference and the noise                                     | `scripts/bench`, `.github/workflows/bench.yml`                  | 0.1       | small  | One build against itself shows no difference; a planted 10% delay shows |
+| 1.8 The list of old paths                    | Lint refuses a new use of an old path, and CI fails when the list grows                                                   | `scripts/ci`, `.oxlintrc.json` (list of old paths)              | 0.1       | small  | A planted use and a planted row each fail                               |
+
+### 2. Stored work that can wait
+
+Build from [life](./core/life.md), [drivers](./core/drivers.md),
+[start-and-stop](./core/start-and-stop.md).
+
+| Piece                               | Outcome                                                                                              | Files it owns                                                                                                                                                        | Waits for | Size   | Finished when                                                            |
+| ----------------------------------- | ---------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------- | ------ | ------------------------------------------------------------------------ |
+| 2.1 Work that waits, in the library | `libs/durable` has the seven rules of the life page                                                  | `libs/durable`                                                                                                                                                       | 0.1       | medium | A test for each of the seven rules, with a kill at each commit           |
+| 2.2 Work that waits, in impd        | impd parks work it does not know, keeps everyone but a removal off its imp, and shows it as `parked` | `imps/imps/imp-lock.ts`, `imps/imps/make-reconcile-imps.ts`, `impd/register-reconcilers.ts`, `surface/create-system-routes.ts`, `surface/create-operation-routes.ts` | 2.1, 1.6  | medium | "It parks work of a kind it does not know, and starts everything else"   |
+| 2.3 Stages of open work             | Storage reads the open work before it clears anything, and leaves each stage that such work names    | `vm/storage/zfs`, `vm/storage/create-xfs-backend.ts`, `impd/create-impd-storage.ts`                                                                                  | 2.2       | small  | The stage of unknown work is there after a start, on XFS and on real ZFS |
+
+### 3. Turns and uses
+
+Build from [holding-an-imp](./core/holding-an-imp.md).
+
+| Piece                | Outcome                                                                         | Files it owns                                                                                                      | Waits for                    | Size   | Finished when                                                  |
+| -------------------- | ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ | ---------------------------- | ------ | -------------------------------------------------------------- |
+| 3.1 Turns            | `withImp` and `tryWithImp` stand over today's lock, and a nested wait is logged | `core/turns`, `imps/imps/imp-lock.ts`, `imps/imps/lock-free-sleep.ts`                                              | 2.3, 1.3, 1.4, 1.5, 1.7, 1.8 | medium | Two callers, a cancel and a nested wait, on the fake guest     |
+| 3.2 Uses             | `openGuest` counts a use before the wake, in one place                          | `core/uses`, `imps/imps/activity-tracker.ts`, `imps/imps/imp-runtime.ts`, `imps/exec`, `network/proxy`, `imps/ssh` | 3.1                          | medium | An idle sleep and a request that meet, in both orders          |
+| 3.3 Callers on turns | Each caller of the old lock takes a turn, and `imp-lock.ts` goes                | `imps/imps` (callers of the lock), `imp-ops/watchdog`, `imp-ops/moves`, `imp-ops/checkpoints`, `imp-ops/backup`    | 3.2                          | medium | No use of the old lock is left, and the wake comparison passes |
+| 3.4 The guard throws | A nested wait throws, outside the two named exemptions                          | `core/turns`                                                                                                       | 3.3                          | small  | The trial host logged no nested wait                           |
+
+### 4. The list of parts, with leases
+
+Build from [features-and-wiring](./core/features-and-wiring.md), [public-api](./core/public-api.md),
+[leases](./features/leases.md).
+
+| Piece                              | Outcome                                                                                                             | Files it owns                                                                                                                            | Waits for                                      | Size   | Finished when                                                                                                                                    |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 4.1 Tables and the proof           | `transact`, `openTables`, `writeImp` and `events` work, and the row types are generated                             | `core/tables`, `core/write-imp`, `core/events`, `platform/db/open-database.ts`, `scripts/generate`                                       | 3.1                                            | medium | The contract's wrong callers fail to compile                                                                                                     |
+| 4.2 The trial of the proof         | Network policy, public exposure and both commits of a move are written with the proof, then thrown away             | none kept                                                                                                                                | 4.1                                            | small  | A report says that none needed a way round                                                                                                       |
+| 4.3 The list of parts              | `buildParts` makes each part, and lint seals each folder                                                            | `impd/build-parts.ts`, `impd/create-impd.ts`, `.oxlintrc.json` (zones), `scripts/generate`                                               | 4.1                                            | medium | Planted imports fail; impd starts with an empty list                                                                                             |
+| 4.4 The server reads the parts     | Procedures, routes, limits, refusals with the codes of every hook, and the audit log come from each part            | `surface/create-router.ts`, `surface/create-implementer.ts`, `surface/require-call-access.ts`, `platform/audit`, `libs/api/src/contract` | 4.3, and the owner's answer on a second folder | medium | A procedure without an `access` rule fails to compile; one that hides its imp fails a test                                                       |
+| 4.6 Joined answers                 | Fields of an imp, its view, warnings, flags and host facts are joined from what each part declares                  | `imps/imps/imp-presenter.ts`, `surface/create-system-routes.ts`, `libs/api/src/schemas`                                                  | 4.4                                            | medium | An answer names the part that was late or failed, and holds the rest; the generated schemas are unchanged                                        |
+| 4.5 [Leases](./features/leases.md) | Leases sit in one folder, on the hook `beforeStop`                                                                  | `features/leases`, `libs/api/src/leases`, `imps/imps/imp-leases.ts`, `surface/create-lease-routes.ts`                                    | 4.6, 4.2, 3.4                                  | medium | Three agents each change leases, one of them a procedure, and touch only its folder in impd, its folder in the API contract, and generated files |
+| 4.7 A start and a stop with names  | The steps of a start and a stop carry the names on their page, parts get their three places, and signals come first | `impd/impd-startup-steps.ts`, `impd/stop-impd.ts`, `main.ts`, `start-impd.ts`                                                            | 4.3                                            | small  | The steps that ran are the list on the page, but for long work (8.2) and claims (12.1); a signal at each step ends the start as the page says    |
+
+### 5. Reads that change nothing
+
+Build from [holding-an-imp](./core/holding-an-imp.md),
+[guest-activity](./services/guest-activity.md).
+
+| Piece                                              | Outcome                                                             | Files it owns                                                                                                              | Waits for | Size   | Finished when                                                       |
+| -------------------------------------------------- | ------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- | --------- | ------ | ------------------------------------------------------------------- |
+| 5.1 Reads that repair nothing                      | `repairImp` repairs a dead VM, and no list or snapshot does         | `core/repair`, `imps/imps/check-liveness.ts`, `imps/imps` (find, list)                                                     | 4.3, 3.4  | small  | A list of 100 imps, and a snapshot of events, write no row          |
+| 5.2 [Guest activity](./services/guest-activity.md) | One service asks each guest, and gives the answer to all who follow | `services/guest-activity`, `imps/imps/imp-runtime.ts`, `imps/imps/resource-sampler.ts`, `imp-ops/idle`, `imp-ops/watchdog` | 5.1, 4.5  | medium | One reading of a guest serves idle sleep, sessions and the watchdog |
+
+### 6. One definition of an imp
+
+Build from [the-imp](./core/the-imp.md).
+
+| Piece                    | Outcome                                                           | Files it owns                                                                  | Waits for | Size   | Finished when                                                |
+| ------------------------ | ----------------------------------------------------------------- | ------------------------------------------------------------------------------ | --------- | ------ | ------------------------------------------------------------ |
+| 6.1 The definition       | One table gives each field of an imp its rule for each copy       | `core/definition`                                                              | 4.3       | medium | A field without a rule fails to compile                      |
+| 6.2 One reader of copies | `parseCopy` reads every old form, and the five lists of fields go | `imp-ops/imp-import`, `imp-ops/moves`, `imp-ops/backup`, `imp-ops/checkpoints` | 6.1, 3.3  | medium | The header and manifest of each release since 9.0.0 are read |
+
+### 7. One writer of an imp's state
+
+Build from [the-imp](./core/the-imp.md), [life](./core/life.md).
+
+| Piece                            | Outcome                                                                                                                                                                             | Files it owns                                                                                                               | Waits for     | Size   | Finished when                                                              |
+| -------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- | ------------- | ------ | -------------------------------------------------------------------------- |
+| 7.1 The decision                 | `decideImpChange` takes facts, and the VM runtime hands it its facts                                                                                                                | `core/state`, `platform/db/require-transition.ts`, `vm/runtime`                                                             | 3.4, 4.3      | medium | A late fact about an old VM changes nothing                                |
+| 7.2 The last writers             | The imp service and checkpoints hand over facts too, followers hear after the commit, and a fault of the host's kernel is stored in the commit that ends the VM, in today's columns | `imps/imps/imp-vm-ops.ts`, `imps/imps` (wake, sleep, boot, reconcile), `imps/imps/check-liveness.ts`, `imp-ops/checkpoints` | 7.1, 6.2, 5.1 | medium | A search finds one file that updates the state; the wake comparison passes |
+| 7.3 The disk and VM drivers      | The core declares `DiskDriver` and `VmDriver` as the [contract](./contract/core/) has them, and wraps what exists                                                                   | `core/drivers/disk`, `core/drivers/vm`, `drivers/disk`, `drivers/vm`                                                        | 7.2           | medium | One suite runs against each driver and its stand-in                        |
+| 7.4 The network and host drivers | The same for `NetworkDriver` and `HostDriver`                                                                                                                                       | `core/drivers/network`, `core/drivers/host`, `drivers/network`, `drivers/host`                                              | 7.2           | small  | The same suite form, for these two                                         |
+
+### 8. Checkpoint restore as stored work
+
+Build from [life](./core/life.md), [drivers](./core/drivers.md).
+
+| Piece                           | Outcome                                                                                                                                            | Files it owns                                                                         | Waits for          | Size   | Finished when                                                                                           |
+| ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- | ------------------ | ------ | ------------------------------------------------------------------------------------------------------- |
+| 8.1 Stages named for their work | Both disk drivers make, keep and swap a stage that carries the ID of its work, and a swap proves that the disk in place is the one that was staged | `vm/storage/zfs`, `vm/storage/create-xfs-backend.ts`, `vm/storage/storage-backend.ts` | 2.3                | small  | A swap whose stage is gone never answers that it is done; a stage with an old name ends by the old rule |
+| 8.2 Restore                     | A checkpoint restore is stored work, a cut one goes on in the background of a start, and the old path goes                                         | `core/life/restore`, `imp-ops/checkpoints`, `impd/impd-startup-steps.ts`              | 8.1, 7.3, 4.5, 4.7 | medium | The kill test at each point, on XFS and real ZFS, with a cancel and with a boot that fails              |
+
+### 9. Stops, growth and removals as stored work
+
+Build from [life](./core/life.md), [start-and-stop](./core/start-and-stop.md).
+
+| Piece                            | Outcome                                                                                    | Files it owns                                                                                                     | Waits for | Size   | Finished when                                                                          |
+| -------------------------------- | ------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------- | --------- | ------ | -------------------------------------------------------------------------------------- |
+| 9.1 Stops and restarts           | A stop and a cold restart are stored work, and a forced stop ends leases in its own commit | `core/life/stop`, `core/life/restart`, `imps/imps/imp-vm-ops.ts`, `imps/imps/imp-commands.ts`, `imp-ops/watchdog` | 8.2, 5.2  | medium | The kill test for a stop and for a restart; a restart by the watchdog keeps the leases |
+| 9.2 Growth, and disks that match | A grow is stored work, and each start compares every disk with its row                     | `core/life/grow`, `imps/imps/imp-commands.ts`, `imps/imps/update-imp.ts`, `vm/storage`                            | 9.1       | medium | The kill test for a grow; a row with a wrong size is put right                         |
+| 9.3 Removals                     | A removal is stored work, and goes on by itself                                            | `core/life/remove`, `imps/imps/imp-commands.ts`, `imps/imps/remove-locked-imp.ts`                                 | 9.2       | medium | The kill test for a removal                                                            |
+
+### 10. Host memory in the core
+
+Build from [host-memory](./core/host-memory.md).
+
+| Piece                     | Outcome                                                                                            | Files it owns                                                                      | Waits for     | Size   | Finished when                                                                           |
+| ------------------------- | -------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- | ------------- | ------ | --------------------------------------------------------------------------------------- |
+| 10.1 The queue for memory | The core grants memory in one queue that waits for no imp                                          | `core/host-memory`, `imp-ops/governor`, `vm/memory`                                | 9.3, 5.2, 7.4 | medium | "It lets two boots make room by sleeping each other's imps"                             |
+| 10.2 Charges by VM        | Each VM is charged from the one writer of the state, and the releases in the imp service go        | `core/host-memory`, `imps/imps` (releases of memory), `vm/runtime`                 | 10.1          | medium | After a day on a host, the charges equal the VMs that run                               |
+| 10.3 Would it fit         | `system.fits` answers from the core and from each part with a rule, and the sums in the clients go | `core/fits`, `libs/api/src/contract` (fits), `apps/cli/src/hosts/create-placed.ts` | 10.2          | small  | "It gives every reason that an imp doesn't fit"; its answer and a grant of memory agree |
+
+### 11. Saved files and holds
+
+Build from [files-and-checkpoints](./core/files-and-checkpoints.md).
+
+| Piece                               | Outcome                                                                                                                                                             | Files it owns                                                                              | Waits for | Size   | Finished when                                                                                                     |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ | --------- | ------ | ----------------------------------------------------------------------------------------------------------------- |
+| 11.1 Files and holds                | `Files` and `openHolds` stand over the artifact store, today's tags are holds, and the row of an imp gains `diskChangedAtMs` and the core's column for a host fault | `core/files`, `core/state`, `vm/storage/artifacts`                                         | 9.3       | medium | On a copy of a real database, clean-up picks the same files before and after; each write to a disk moves its time |
+| 11.2 Capture                        | A checkpoint is a capture                                                                                                                                           | `core/capture`, `imp-ops/checkpoints`                                                      | 11.1      | medium | The kill test for a capture; a freeze that ran out makes it fail                                                  |
+| 11.3 Holds of images                | Images keep their files with holds                                                                                                                                  | `imps/images` (rows, eviction)                                                             | 11.1      | medium | An image in use is never removed                                                                                  |
+| 11.4 Holds of backups and templates | Backups and templates keep their files with holds; the backup's own freeze and `create-consistent-disk.ts` go                                                       | `imp-ops/backup`, `imps/images/template-service.ts`, `imps/imps/create-consistent-disk.ts` | 11.2      | medium | A backup run and a clean-up at the same time both end well                                                        |
+
+### 12. Claims
+
+Build from [holding-an-imp](./core/holding-an-imp.md), [moves](./features/moves.md).
+
+| Piece                                | Outcome                                                                                                                   | Files it owns                                                                                                                    | Waits for        | Size   | Finished when                                                                            |
+| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- | ---------------- | ------ | ---------------------------------------------------------------------------------------- |
+| 12.6 Holds of moves                  | Moves and artifact sets keep their files with holds                                                                       | `imp-ops/moves`, `imp-ops/artifact-sets`                                                                                         | 11.2, 12.2       | small  | A cut move leaves no file that nobody holds                                              |
+| 12.7 Clean-up by holds               | Clean-up removes what nobody holds, and the storage gate goes                                                             | `core/files`, `vm/storage/create-storage-gc.ts`                                                                                  | 11.3, 11.4, 12.6 | small  | One release logs what it would remove; the list is right on a real host                  |
+| 12.1 Claims in the core              | A claim is stored, hides or refuses its imp, and is recovered in the start                                                | `core/claims`, `impd/impd-startup-steps.ts`                                                                                      | 9.3, 5.2         | medium | The kill test for a claim; a claim without `recover` fails to compile                    |
+| 12.2 Moves on claims                 | The mark of a move becomes a claim, also for open moves                                                                   | `imp-ops/moves`, `platform/db` (move marks), `network/tailnet-names` (check of the mark)                                         | 12.4             | medium | The upgrade test from each phase of a move, on either host, ends with one usable imp     |
+| 12.3 Builders on claims              | A builder is an imp that images claim                                                                                     | `imps/images/builders`                                                                                                           | 12.1, 11.3       | small  | A builder cut by a restart is found and removed                                          |
+| 12.4 Rights and rules with the proof | Policy, exposure and grants write with the proof, still to their old columns                                              | `network/egress`, `network/broker/broker-service.ts`, `platform/db` (grants, exposure)                                           | 12.1             | medium | Each write and the start of a move, in both orders                                       |
+| 12.5 Parts over today's columns      | Policy, exposure, grants, checkpoints and leases each declare what a copy of an imp carries, and still use today's tables | `network/egress`, `network/broker/broker-service.ts`, `platform/db` (grants, exposure), `imp-ops/checkpoints`, `features/leases` | 12.4, 11.2       | medium | Each part goes through each kind of copy; one without a rule for a copy fails to compile |
+
+### 13. One create
+
+Build from [the-imp](./core/the-imp.md), [forks](./features/forks.md),
+[backups](./features/backups.md).
+
+| Piece                        | Outcome                                                                                                                                                                                                                                                     | Files it owns                                             | Waits for        | Size   | Finished when                                                                                                     |
+| ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------- | ---------------- | ------ | ----------------------------------------------------------------------------------------------------------------- |
+| 13.1 Create, for the API     | `imp.new` makes each imp that the API asks for                                                                                                                                                                                                              | `core/create`, `imps/imps` (create)                       | 10.2, 11.2, 12.5 | medium | The kill test for a create; a create that the release before stored is finished                                   |
+| 13.2 Disk forks              | A disk fork is a capture and a create, and its exemption from the guard goes                                                                                                                                                                                | `imp-ops/checkpoints`, `core/turns`                       | 13.1, 12.5       | medium | A cut fork leaves no half-made imp                                                                                |
+| 13.3 Templates and builders  | Both make their imps with the one create                                                                                                                                                                                                                    | `imps/images/template-service.ts`, `imps/images/builders` | 13.1, 11.4, 12.3 | small  | The suites of builds and templates                                                                                |
+| 13.4 Restored backups        | A restored imp comes from the one create; a backup of version 1 brings its images too, and its tokens and secrets when it has a copy of the database                                                                                                        | `imp-ops/backup`                                          | 13.1, 11.4, 12.5 | medium | A restore cut at each imp; a backup of each release since 9.0.0 is restored                                       |
+| 13.7 Backups of the new form | A run writes the new copy with its parts, the imps that it skipped and why, and the part of images and templates. When the setting asks for them, it adds the parts of secrets and tokens and a copy of the database. All of it is read from today's tables | `imp-ops/backup`, `core/copy-database`                    | 13.4             | medium | A run is restored on an empty host with its templates, secrets and tokens, and the restore names each skipped imp |
+| 13.5 Staged moves            | A receiving host makes its imp with the one create                                                                                                                                                                                                          | `imp-ops/moves`                                           | 13.1, 12.6       | medium | The kill points of the receiving host                                                                             |
+
+### 14. Memory forks
+
+Build from [forks](./features/forks.md), [life](./core/life.md).
+
+| Piece                                 | Outcome                                                                                                                                                     | Files it owns                                                                             | Waits for              | Size   | Finished when                                                                                         |
+| ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- | ---------------------- | ------ | ----------------------------------------------------------------------------------------------------- |
+| 14.3 The second create goes           | `imp-commands.ts` creates nothing. What moves and image restores still use of `imp-ops/imp-import` goes to the folder that uses it, and the rest is deleted | `imps/imps/imp-commands.ts`, `imp-ops/imp-import`, `imp-ops/moves`, `imp-ops/backup`      | 13.3, 13.5, 13.7, 14.1 | small  | A search finds one insert into `imps` but for the old kind of memory fork; the wake comparison passes |
+| 14.1 Memory forks                     | A memory fork is a capture with memory and a create, and the last exemption goes                                                                            | `core/capture`, `core/turns`, `vm/runtime`, `imps/imps` (memory fork)                     | 13.2                   | medium | The memory fork suite on real Firecracker, with its time beside the old one                           |
+| 14.2 Boot templates behind the driver | `VmDriver.templates` builds and claims them, and the [older VM page](./vm-runtime.md) is merged and deleted                                                 | `vm/templates`, `core/life` (templates), `docs/design/vm-runtime.md`, `docs/design/macos` | 14.1                   | medium | The template suite; no page links to the older one                                                    |
+
+### 15. Access, grants and the network
+
+Each name links to the page it builds from.
+
+| Piece                                                                 | Outcome                                                                                                                                     | Files it owns                                                                                                  | Waits for  | Size   | Finished when                                                                                           |
+| --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- | ---------- | ------ | ------------------------------------------------------------------------------------------------------- |
+| 15.1 [Access](./services/access.md)                                   | One service says who calls and what they may do                                                                                             | `services/access`, `identity/auth`, `platform/principal`, `surface/create-token-routes.ts`                     | 4.5        | medium | Every row of the page's table of decisions                                                              |
+| 15.2 [Secrets and grants](./services/secrets-and-grants.md)           | Secrets and grants have one owner, and go with a copy by rule                                                                               | `services/secrets-and-grants`, `network/broker/secrets`, `platform/db` (grants)                                | 15.1, 14.3 | medium | A grant can be taken from a claimed imp, and each kind of copy brings or leaves grants as the page says |
+| 15.3 [Hooks of a start](./core/life.md)                               | `beforeStart`, `afterStart` and `afterSlotFreed` run at one place each, and the core keeps the lease of each slot, with its state `leaving` | `core/life/hooks`, `host-net/leases`, `imps/imps` (network at a start)                                         | 14.1       | medium | A hook that refuses, throws, hangs or is cancelled                                                      |
+| 15.4 [Programs](./services/programs.md)                               | One service runs a program in a guest, and lets others prepare it, over today's rows                                                        | `services/programs`, `imps/exec`                                                                               | 5.2        | medium | A set-up that refuses stops the program, and nothing else                                               |
+| 15.5 [Host identity](./services/host-identity.md)                     | One service holds this host's ID, and the key and the [trust list](./features/host-calls.md) are in the moves folder                        | `services/host-identity`, `identity/trust`, `features/moves/trust`                                             | 4.5        | small  | Trust that ends closes what the page says                                                               |
+| 15.6 [Network policy](./services/network-policy.md)                   | One service decides what a guest may reach, with the rules in a table of its own                                                            | `services/network-policy`, `network/egress`, `network/networks`                                                | 15.2, 15.3 | medium | On a copy of a real database, the firewall rules before and after are equal                             |
+| 15.9 [Firewall rules behind the driver](./services/network-policy.md) | `EgressEnforcement` holds all that knows nftables                                                                                           | `drivers/enforcement`, `network/egress`                                                                        | 15.6       | small  | The egress suites, and the same rules before and after                                                  |
+| 15.7 [The broker's proxy](./features/credential-broker.md)            | Credentials are added in a sealed folder                                                                                                    | `features/credential-broker`, `network/broker/proxy`, `network/broker/tls`, `network/broker/broker-service.ts` | 15.6       | medium | The broker suites; a narrower rule closes its tunnels                                                   |
+| 15.8 [The broker in the guest](./features/credential-broker.md)       | The certificate is installed after a start, and before a program that needs it; the rows of prepared sessions move to the programs service  | `features/credential-broker`, `network/broker/guest`, `network/broker/identity`, `services/programs` (rows)    | 15.7, 15.4 | small  | A program of a granted imp waits for the install; the wake comparison passes                            |
+
+### 16. Moves
+
+Build from [moves](./features/moves.md).
+
+| Piece                    | Outcome                                                                                               | Files it owns                                                             | Waits for        | Size   | Finished when                                                                                                                   |
+| ------------------------ | ----------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- | ---------------- | ------ | ------------------------------------------------------------------------------------------------------------------------------- |
+| 16.1 Artifact sets       | The sets live in the moves folder, and nothing else reads them                                        | `features/moves/sets`, `imp-ops/artifact-sets`                            | 13.5             | medium | The tests of the sets, unchanged but for imports                                                                                |
+| 16.2 Tickets with phases | Each ticket has a phase, and open moves end by the rules they began with                              | `features/moves/tickets`, `imp-ops/moves` (tickets), `libs/api/src/moves` | 16.1, 15.5, 15.6 | medium | The upgrade test from each phase                                                                                                |
+| 16.3 The receiving host  | It answers the [host calls](./features/host-calls.md) and `check`, and takes the new copy and the old | `features/moves/receive`, `imp-ops/moves` (receive), `surface/moves`      | 16.2             | medium | Each kill point of the receiving host, once and twice                                                                           |
+| 16.4 The sending host    | It sends the new copy, only to a host that answers `check`, and `moves.send` still waits              | `features/moves/send`, `imp-ops/moves` (send)                             | 16.3             | medium | Each kill point between two real hosts, and each pair of releases; a grant taken back while its imp moves is gone on both hosts |
+
+### 17. The other folders, and the API
+
+Each name links to the page it builds from.
+
+| Piece                                                              | Outcome                                                                                        | Files it owns                                                                                                               | Waits for                                                                                                  | Size   | Finished when                                                            |
+| ------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- | ------ | ------------------------------------------------------------------------ |
+| 17.1 [Image rows and names](./services/images.md)                  | One service owns images, their names and what keeps them                                       | `services/images`, `imps/images` (rows, eviction)                                                                           | 13.3                                                                                                       | medium | The images page's list                                                   |
+| 17.2 [Image pulls and disks](./services/images.md)                 | Pulls and disk building sit in the images service                                              | `services/images/pull`, `imps/images/pull`, `imps/images/rootfs`                                                            | 17.1                                                                                                       | medium | The image suites, for an add with its answer and as a stream             |
+| 17.3 [Image builds](./features/image-builds.md)                    | A build runs in a helper that the images service lends                                         | `features/image-builds`, `imps/images/build`, `imps/images/builders`, `imps/images/dockerfile`                              | 17.2, 15.4                                                                                                 | medium | The build suites, for a build with its answer and as a stream            |
+| 17.4 [Templates](./features/templates.md)                          | An image made from an imp                                                                      | `features/templates`, `imps/images/template-service.ts`, `surface/create-image-routes.ts`                                   | 17.1                                                                                                       | small  | The templates page's list                                                |
+| 17.5 [Checkpoints](./features/checkpoints.md)                      | Limits, pins and names of checkpoints in one folder                                            | `features/checkpoints`, `imp-ops/checkpoints`, `surface/create-checkpoint-routes.ts`                                        | 14.3                                                                                                       | medium | The checkpoints page's list                                              |
+| 17.6 [Forks](./features/forks.md)                                  | Both kinds of fork in one folder                                                               | `features/forks`, `imps/imps` (memory fork)                                                                                 | 17.5, 15.2                                                                                                 | small  | A fork carries what its page says, and names what stayed                 |
+| 17.7 [Backups](./features/backups.md)                              | Runs and restores in one folder; the services give the parts of the host, and those of 13.7 go | `features/backups`, `imp-ops/backup`                                                                                        | 14.3, 15.1, 15.2, 17.1                                                                                     | medium | The backups page's list                                                  |
+| 17.8 [The wake proxy](./services/wake-proxy.md)                    | One service serves a request that wakes an imp                                                 | `services/wake-proxy`, `network/proxy`                                                                                      | 7.2, 4.5                                                                                                   | medium | The proxy tests, and the time of a request to a running imp              |
+| 17.9 [HTTPS](./features/https.md)                                  | Names and certificates in one folder                                                           | `features/https`, `network/https`                                                                                           | 17.8                                                                                                       | medium | The HTTPS suite                                                          |
+| 17.10 [Tailnet names](./features/tailnet-names.md)                 | A Tailscale name for each imp, in one folder                                                   | `features/tailnet-names`, `network/tailnet-names`                                                                           | 17.8, 12.2                                                                                                 | small  | The tailnet suites                                                       |
+| 17.11 [Public exposure](./features/public-exposure.md)             | The exposure columns become a table of this feature                                            | `features/public-exposure`, `platform/db` (exposure)                                                                        | 17.9, 15.2                                                                                                 | small  | "It keeps an imp public across the migration"                            |
+| 17.12 [Commands](./features/commands.md)                           | Running a command and copying files, in one folder                                             | `features/commands`, `surface/exec`, `imps/files`                                                                           | 15.4, 15.1                                                                                                 | medium | The tests of commands                                                    |
+| 17.13 [Sessions](./features/sessions.md)                           | Terminals and their logs, in one folder                                                        | `features/sessions`, `imps/imps/sessions`, `imps/imps/session-logs`                                                         | 15.4, 11.1                                                                                                 | medium | The session suites                                                       |
+| 17.14 [SSH](./features/ssh.md)                                     | SSH in one folder                                                                              | `features/ssh`, `imps/ssh`, `surface/ssh`                                                                                   | 15.4, 15.1                                                                                                 | medium | The SSH suites                                                           |
+| 17.15 [Guest services](./features/guest-services.md)               | Programs a guest keeps running, in one folder                                                  | `features/guest-services`, `imps/imps/services`, `surface/create-service-routes.ts`                                         | 5.2, 11.1                                                                                                  | small  | The services suite                                                       |
+| 17.16 [Tunnels](./features/tunnels.md)                             | Ports forwarded either way, in one folder                                                      | `features/tunnels`, `surface/create-tunnel-socket-route.ts`                                                                 | 4.5                                                                                                        | small  | The tests of tunnels                                                     |
+| 17.17 [Idle sleep](./features/idle-sleep.md)                       | A loop that tries to sleep, and is refused by any part that objects                            | `features/idle-sleep`, `imp-ops/idle`                                                                                       | 10.2                                                                                                       | small  | A lease, a use and a busy guest each keep an imp awake                   |
+| 17.18 [The watchdog](./features/watchdog.md)                       | A silent guest is found, and its fault can be read                                             | `features/watchdog`, `imp-ops/watchdog`, `imps/imps/kernel-oops-watch.ts`                                                   | 11.2, 5.2                                                                                                  | small  | The chaos watchdog suite                                                 |
+| 17.19 [Sign-in](./features/sign-in.md)                             | Browser sessions, passkeys and OAuth clients, in one folder                                    | `features/sign-in`, `identity/oauth`, `surface/oauth`, `surface/auth`                                                       | 15.1, 11.1                                                                                                 | medium | An ended session stays ended after a restart                             |
+| 17.20 [Telemetry](./features/telemetry.md)                         | Metrics and traces, in one folder                                                              | `features/telemetry`, `platform/telemetry`                                                                                  | 10.2, 11.1                                                                                                 | small  | Each metric of today is still there under its name                       |
+| 17.21 [Host upkeep](./features/host-upkeep.md)                     | Host facts, clean-up and upgrades, in one folder                                               | `features/host-upkeep`, `surface/create-system-routes.ts`, `deploy`                                                         | 12.7, 15.1, 10.3, 13.7                                                                                     | medium | An agent finds and clears a planted fault through the API                |
+| 17.22 [Events and operations](./features/events-and-operations.md) | What clients follow, in one folder                                                             | `features/events-and-operations`, `platform/events`, `surface/create-event-routes.ts`, `surface/create-operation-routes.ts` | 15.1, 7.2                                                                                                  | medium | A client that reconnects misses nothing                                  |
+| 17.23 [The dashboard's pages](./features/dashboard.md)             | The dashboard is served by a part with routes                                                  | `features/dashboard`, `surface/dashboard`                                                                                   | 17.19                                                                                                      | small  | The dashboard suite                                                      |
+| 17.24 [MCP](./features/mcp.md)                                     | The MCP server is a part with routes                                                           | `features/mcp`, `surface/mcp`                                                                                               | 17.19                                                                                                      | small  | The MCP suites                                                           |
+| 17.25 [The imps API](./features/imps-api.md)                       | Create, list, change, remove and explain, with `allowedActions` and the fields of each feature | `features/imps-api`, `surface/create-imp-routes.ts`, `imps/imps/imp-presenter.ts`                                           | 15.6, 17.6, 17.11, 17.13, 17.15, 17.18, 10.3, 17.1, 17.10, 17.17, 17.20                                    | medium | An imp's view is the same before and after                               |
+| 17.26 [Answers for start, sleep and stop](./core/public-api.md)    | These calls answer with an operation, in every client                                          | `libs/api/src/contract`, `adapters/client`, `apps/cli` (life), `apps/dashboard` (life), `libs/mcp` (life)                   | 17.25, 17.22                                                                                               | medium | The upgrade script of this release on a host with the one before         |
+| 17.30 [Answers for changes and removals](./core/public-api.md)     | An update and a removal answer with an operation, in every client                              | `libs/api/src/imps`, `apps/cli` (changes), `apps/dashboard` (changes), `apps/pulumi`, `libs/mcp` (changes)                  | 17.26                                                                                                      | medium | An update of labels alone has no operation to wait for; the Pulumi suite |
+| 17.27 [Answers for copies](./core/public-api.md)                   | Checkpoints, restores, forks and templates answer with an operation                            | `libs/api` (checkpoints, forks, templates), `apps/cli` (copies), `libs/mcp` (copies)                                        | 17.26, 17.4                                                                                                | medium | Each call, with a short wait and with none                               |
+| 17.28 [Answers for the host](./core/public-api.md)                 | Backups and clean-up answer with an operation                                                  | `libs/api` (backups, system), `apps/cli` (host)                                                                             | 17.26, 17.7, 17.21                                                                                         | medium | The same, for these calls                                                |
+| 17.31 [A send answers with its ticket](./features/moves.md)        | `moves.send` answers at once, and the CLI follows the ticket to its end                        | `libs/api/src/moves`, `apps/cli/src/commands/move-command.ts`                                                               | 17.26, 16.4                                                                                                | small  | A move that is followed to its end, and one whose CLI is killed          |
+| 17.29 [The old wiring goes](./core/features-and-wiring.md)         | `buildParts` is the only wiring, and the old folders are empty                                 | `impd`, `imps`, `imp-ops`, `network`, `identity`, `surface`                                                                 | 15.8, 17.10, 17.12, 17.14, 17.16, 17.17, 17.20, 17.23, 17.24, 17.27, 17.28, 15.9, 17.30, 17.31, 14.2, 17.3 | medium | The list of old paths names only what step 18 deletes                    |
+
+### 18. Clear out
+
+Build from [route](./route.md).
+
+| Piece                     | Outcome                                                                                           | Files it owns                                                                                | Waits for | Size   | Finished when                                              |
+| ------------------------- | ------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- | --------- | ------ | ---------------------------------------------------------- |
+| 18.1 Find the old forms   | A release reports each old form that a host still holds, open work of a kind that goes among them | `core/old-forms`                                                                             | 17.29     | small  | It names a planted form of each kind                       |
+| 18.2 Delete the old forms | The next release refuses to start on one, and the readers and columns go                          | `core/old-forms`, `libs/api`, `platform/db/migrations`, `.oxlintrc.json` (list of old paths) | 18.1      | medium | The list of old paths is gone, and the upgrade test passes |
+
+## What runs side by side
+
+At most 24 pieces can run at the same time: none waits for another, and no two own the same file.
+Reviews and test hosts will set a lower limit.
+
+| When this is merged | These can run at the same time                                        |
+| ------------------- | --------------------------------------------------------------------- |
+| 0.1                 | 1.1, 1.3, 1.6, 1.7, 1.8 and 2.1                                       |
+| 3.1                 | turns (3.2 to 3.4) beside the list of parts (4.1 to 4.4, 4.6 and 4.7) |
+| 4.3 and 3.4         | 5.1, 6.1 with 6.2, and 7.1                                            |
+| 4.5                 | 5.2, access, host identity and tunnels, beside the core               |
+| 7.2                 | the wake proxy, HTTPS, and events, beside the core                    |
+| 9.3                 | memory (10), files (11) and claims (12), as three lines until 12.5    |
+| 13.1                | 13.2, 13.3, 13.4 and 13.5                                             |
+| 14.3                | 15.2, 16.1, images and checkpoints                                    |
+| 15.6                | the broker, moves and the imps API                                    |
+| 17.26               | 17.27, 17.28, 17.30 and 17.31, each with its own calls                |
+
+**The longest chain of pieces that wait for each other** has 31: 0.1, 2.1, 2.2, 2.3, 3.1, 3.2, 3.3,
+3.4, 7.1, 7.2, 7.3, 8.2, 9.1, 9.2, 9.3, 12.1, 12.4, 12.5, 13.1, 13.4, 13.7, 14.3, 15.2, 15.6, 16.2,
+16.3, 16.4, 17.31, 17.29, 18.1, 18.2. Give a free agent the next piece on this chain first.
+
+### Folders that move early
+
+Access (15.1), host identity (15.5), programs (15.4), the wake proxy (17.8), HTTPS (17.9), commands
+(17.12), SSH (17.14), tunnels (17.16), and events and operations (17.22) belong to steps 15 and 17,
+and need nothing from steps 8 to 14. They may ship before their step under these conditions:
+
+- The piece has no migration. Until 11.1 has shipped, the way back is the old image, and an older
+  impd refuses a database that has moved on. A piece that turns out to need a migration waits for
+  11.1.
+- Each answer of the API stays as it is. A change that a page marks as noticed by callers ships with
+  the folder's own step, in a later change.
+
+## Where work stops
+
+At each of these points, the pieces named wait until the measure is good. Other pieces go on.
+
+| After       | Measure                                                                                                                            | Until then, hold                 |
+| ----------- | ---------------------------------------------------------------------------------------------------------------------------------- | -------------------------------- |
+| step 1      | each test fails on its planted fault, and the noise of the wake comparison is known                                                | 3.1                              |
+| 2.3         | every host runs a release that has it                                                                                              | the release of 8.2               |
+| 3.3         | a trial host logs no nested wait, and wakes are within 10%                                                                         | 3.4                              |
+| 4.2 and 4.5 | the proof needs no way round; three agents, one of whom changes a procedure, touch only the two leases folders and generated files | 5.2, 8.2, and every early folder |
+| 7.2         | wakes are within 10%, and one file writes the state                                                                                | 8.2                              |
+| 9.3         | one host has run the stored restore, stop, restart and removal through restarts, and each imp matches its record                   | 10.1, 11.1, 12.1                 |
+| 12.7        | the list of files to remove is right on a real host                                                                                | the release that removes them    |
+| 12.2        | every host is upgraded with no open move, and claims equal the marks they came from                                                | 13.5 and later releases          |
+| 14.3        | wakes and creates are within 10%                                                                                                   | 15.2                             |
+| 15.8        | the firewall's rules are equal before and after, and wakes are within 10%                                                          | the release of 16.3              |
+| 16.3        | every host answers `check`                                                                                                         | the release of 16.4              |
+| 18.1        | no host reports an old form                                                                                                        | 18.2                             |
+
+A measure that fails twice goes to the owner, as [when to stop](./route.md#when-to-stop) says.
+
+## Fixes that arrive meanwhile
+
+- **Fix the code that runs.** A fix for something broken lands on `main` first, in the old code if
+  that is what runs, with a test through the public API. It never waits for a piece.
+- **The piece follows the fix.** The agent that owns the file rebases, and the fix's test passes on
+  the new code before the piece merges.
+- **When the file has moved,** fix it in its new folder, and never bring the old path back.
+- **When the fix is a piece,** such as a restore that a crash cuts short, move the piece forward if
+  what it waits for is merged. If not, fix the old code when somebody would lose data.
+- **Security fixes go first,** and may stop any piece.
+- **Anything else waits.** File a new feature or a nicer behaviour, and build it on the new
+  structure.
+
+## The freeze
+
+- It starts when 0.1 is finished. Until then, features go on as usual.
+- It lets in the pieces, fixes, security fixes and dependency updates. An update that changes how
+  impd behaves lands between two steps.
+- It ends when 17.29 has shipped. Step 18 only removes, so features can start beside it.
+
+## Designer's calls and assumptions
+
+- Pieces may be built ahead of a release that has to wait. Only the merge order and the holds above
+  are fixed.
+- Programs come before the broker, although their folder is one of the last. The broker prepares a
+  guest through them.
+- Sessions, guest services, sign-in and telemetry wait for 11.1, since each may add a table.
+- macOS support has no piece. It is a feature that impd lacks, so it waits for the end of the
+  freeze. 14.2 only brings its pages into line with the drivers.
+- Assumption: the early folders need no migration. Each agent checks its page's tables before it
+  starts.
+- Assumption: sizes come from today's line counts and imports. The first agent on a piece checks its
+  size, and splits it before building.
+
+## Done when
+
+- [ ] Every piece is merged, with its test.
+- [ ] Every hold was measured, and its numbers are in the tracking issue.
+- [ ] The list of old paths is empty and deleted.
+- [ ] An agent that knows only the repo adds a feature, and touches its two folders,
+      `build-parts.ts` and generated files.
+- [ ] `docs/design/contract/` is gone, since each of its types is in the code.

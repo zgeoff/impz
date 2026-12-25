@@ -57,10 +57,10 @@ interface VzGroup {
   use the host info reader's existing behavior for an unknown CPU model.
 - Return zero from `readHeadroomMib` on macOS. The governor adds the returned value to its RAM total
   to cover memory that KSM might stop sharing.
-- Reserve the full configured `memoryMib` in the governor before a boot or wake can allocate guest
-  memory. Reserve that RAM for recovery and fallback boots too. Once the boot or wake commits and
-  impd verifies a guest RAM reading, replace the reservation with the running guest's RAM charge.
-  Count each group once.
+- Reserve what [host memory](../core/host-memory.md) charges for a boot or a wake before it can
+  allocate guest memory. Do the same for recovery and fallback boots. Once the boot or wake commits
+  and impd verifies a guest RAM reading, replace the reservation with the running guest's RAM
+  charge. Count each group once.
 - After a restart, restore charges for every guest that may still be alive before admitting any
   guests. Read those charges from the group records, including unresolved groups. Keep each charge
   through teardown until the runner verifies that the guest has exited.
@@ -72,8 +72,8 @@ interface VzGroup {
 - If any CPU or memory field is missing, skip the sample and keep the last successful sample and
   counter baseline for that VM ID. Show the last successful sample with its original timestamp. Omit
   the sample and its RAM and RSS readings until the first successful sample.
-- If a CPU reading is missing, refresh the imp's last-active time. Require two valid CPU readings
-  for that VM ID after the gap before the idle loop can put the imp to sleep.
+- If a CPU reading is missing, answer `null`. [Idle sleep](../features/idle-sleep.md) doesn't count
+  CPU for that look or for the next one, which has nothing to compare with.
 
 ## Decisions
 
