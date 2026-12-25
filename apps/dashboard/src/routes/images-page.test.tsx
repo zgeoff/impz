@@ -1,35 +1,22 @@
 import { expect, onTestFinished, test } from 'bun:test';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import {
-  buildImagePaths,
-  buildMockNewImage,
-  buildStubImageBuilder,
-  createBuilderImage,
-  createFilesTar,
-  createImage,
-} from '@impz/daemon/test-utils';
+import { buildImagePaths, buildMockNewImage, createImage } from '@impz/daemon/test-utils';
 import { within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { waitFor } from '@zgeoff/testing';
 import { renderApp } from '../test-utils/render-app';
 import { startDashboardImpd } from '../test-utils/start-dashboard-impd';
 
-async function setupTest() {
+function setupTest() {
   const stack = new AsyncDisposableStack();
 
   onTestFinished(() => stack.disposeAsync());
 
-  const workDir = await mkdtemp(join(tmpdir(), 'dashboard-images-'));
-
-  onTestFinished(() => rm(workDir, { recursive: true, force: true }));
-
-  return { stack, workDir };
+  return { stack };
 }
 
 test('it lists each image with its size', async () => {
-  const ctx = await setupTest();
+  const ctx = setupTest();
+
   const dashboardImpd = await startDashboardImpd(ctx.stack);
 
   const image = buildMockNewImage({ name: 'base', sizeBytes: 512 * 1024 * 1024 });
@@ -49,24 +36,12 @@ test('it lists each image with its size', async () => {
 
 test('it adds an image from a ref, which impd names when the name is left blank', async () => {
   const user = userEvent.setup();
+  const ctx = setupTest();
 
-  const ctx = await setupTest();
+  const dashboardImpd = await startDashboardImpd(ctx.stack, { hasStubRegistry: true });
 
-  const builder = buildStubImageBuilder({
-    exported: [createFilesTar(ctx.workDir, { hello: 'from node\n' })],
-    repoDigest: `sha256:${'d'.repeat(64)}`,
-  });
-
-  const dashboardImpd = await startDashboardImpd(ctx.stack, {
-    boundaries: {
-      agent: { openBuilderExec: (_name, request) => builder.guest.open(request) },
-    },
-  });
-
-  await createBuilderImage({
-    db: dashboardImpd.harness.db,
-    dataDir: dashboardImpd.harness.dataDir,
-    ref: dashboardImpd.harness.config.build.image,
+  dashboardImpd.harness.stubImage('docker.io/library/node:22', {
+    digest: `sha256:${'d'.repeat(64)}`,
   });
 
   await dashboardImpd.logIn();
@@ -91,8 +66,8 @@ test('it adds an image from a ref, which impd names when the name is left blank'
 
 test('it deletes an image after a confirm', async () => {
   const user = userEvent.setup();
+  const ctx = setupTest();
 
-  const ctx = await setupTest();
   const dashboardImpd = await startDashboardImpd(ctx.stack);
 
   await dashboardImpd.harness.createTestImage('base');
