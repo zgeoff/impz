@@ -7,7 +7,7 @@ With a domain and a DNS token set, `https://<label>.<domain>` reaches an imp on 
 domain itself reaches the API and the dashboard. Plain HTTP gets a redirect and wakes nothing.
 
 ```ts
-export interface HttpsNeeds {
+export interface HttpsDeps {
   readonly imps: Pick<Imps, 'listImps'>; // who holds the API's own label
 
   // the wake proxy service
@@ -69,7 +69,7 @@ second set of listeners with it.
 const openTailnetListeners = (settings: HttpsSettings) =>
   openListeners({
     readAddresses: async () => {
-      const tailnet = await needs.readTailnet();
+      const tailnet = await deps.readTailnet();
 
       if (tailnet === null) {
         return null; // Tailscale gave no answer
@@ -85,7 +85,7 @@ const openTailnetListeners = (settings: HttpsSettings) =>
         return { kind: 'api' };
       }
 
-      const found = await needs.findLabel(label);
+      const found = await deps.findLabel(label);
 
       return found === null
         ? { kind: 'answer', response: buildNoImpPage(label) }
@@ -142,7 +142,7 @@ One certificate covers the domain and its wildcard. A pass runs at start and eve
 
 ```ts
 // The driver, made once from IMP_DNS_PROVIDER and the token's file. Public exposure is given the same
-// one, and names the three address calls in its own needs.
+// one, and names the three address calls in its own deps.
 export interface TxtRecord {
   readonly name: string;
   readonly value: string;

@@ -145,7 +145,7 @@ export interface AccessSettings {
   readonly tailnetRules: Readonly<Record<string, readonly AccessGrant[]>>;
 }
 
-export interface AccessNeeds {
+export interface AccessDeps {
   readonly imps: Pick<Imps, 'listImps'>;
   readonly transact: Core['transact'];
   readonly openTables: OpenTables;

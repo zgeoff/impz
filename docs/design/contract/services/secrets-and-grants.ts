@@ -192,7 +192,7 @@ export interface TokenHost {
   ) => Promise<FreshToken | Refused>;
 }
 
-export interface SecretsAndGrantsNeeds {
+export interface SecretsAndGrantsDeps {
   readonly imps: Pick<Imps, 'readImp' | 'writeImp'>;
   readonly transact: Core['transact'];
   readonly openTables: OpenTables;

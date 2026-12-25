@@ -36,7 +36,7 @@ export interface BrokerTables {
   };
 }
 
-export interface BrokerNeeds
+export interface BrokerDeps
   extends
     Pick<Grants, 'listVariables' | 'isGranted' | 'followGrants'>,
     Pick<Secrets, 'readCredential' | 'rejectCredential'>,
@@ -102,8 +102,8 @@ A guest needs this host's certificate among its roots, variables that point its 
 and a placeholder where a tool expects a credential.
 
 ```ts
-export function createCredentialBroker(needs: BrokerNeeds) {
-  const tables = needs.openTables<BrokerTables>({
+export function createCredentialBroker(deps: BrokerDeps) {
+  const tables = deps.openTables<BrokerTables>({
     feature: 'credential-broker',
     own: { broker_audit: 'outlives' },
     perImp: { broker_trust: 'stays' }, // so a guest from another host gets this host's certificate
@@ -112,14 +112,14 @@ export function createCredentialBroker(needs: BrokerNeeds) {
   // One install for each VM, whoever asks, and then the row through writeImp and putFor. It throws
   // when the install fails, and forgets it, so the next caller tries again. A claimed imp refuses
   // the row: its guest is ready all the same.
-  const ensure = createEnsure(needs, tables);
+  const ensure = createEnsure(deps, tables);
 
   return {
     name: 'credential-broker',
 
     // The programs service calls it, perhaps inside a turn. null: no grant.
     prepareGuest: async (guest: Guest, signal: Stop): Promise<GuestSetUp | Refused | null> => {
-      const variables = await needs.listVariables(guest.imp.id);
+      const variables = await deps.listVariables(guest.imp.id);
 
       if (variables === null) {
         return null;
@@ -134,7 +134,7 @@ export function createCredentialBroker(needs: BrokerNeeds) {
         );
       }
 
-      const proxy = `http://${guest.lease.gateway}:${String(needs.proxyPort)}`;
+      const proxy = `http://${guest.lease.gateway}:${String(deps.proxyPort)}`;
 
       return { vmID: guest.vmID, env: buildBrokerEnv(proxy, variables) };
     },
@@ -147,9 +147,9 @@ export function createCredentialBroker(needs: BrokerNeeds) {
           .from('broker_trust')
           .where('impID', '=', guest.imp.id)
           .list();
-        const isCurrent = rows[0]?.certificate === needs.certificate;
+        const isCurrent = rows[0]?.certificate === deps.certificate;
 
-        if (!isCurrent && (await needs.listVariables(guest.imp.id)) !== null) {
+        if (!isCurrent && (await deps.listVariables(guest.imp.id)) !== null) {
           await ensure(guest, signal).catch((error: unknown) => recordFailure(guest.imp.id, error));
         }
       },
@@ -185,15 +185,15 @@ the broker asks `findLease` before the first wait and after each one, and compar
 
 ```ts
 async function openTunnel(source: string, host: string, port: number, guest: Connection) {
-  const lease = needs.imps.findLease({ address: source });
+  const lease = deps.imps.findLease({ address: source });
 
   if (lease === null) {
     return guest.close(); // no answer, and no audit row: nobody knows whose it would be
   }
 
-  const picked = await needs.pickTunnelAddress(lease.impID, host);
+  const picked = await deps.pickTunnelAddress(lease.impID, host);
 
-  if (needs.imps.findLease({ address: source })?.leaseID !== lease.leaseID) {
+  if (deps.imps.findLease({ address: source })?.leaseID !== lease.leaseID) {
     return guest.close(); // another guest has the address by now
   }
 
@@ -206,10 +206,10 @@ async function openTunnel(source: string, host: string, port: number, guest: Con
   open.add(tunnel);
 
   try {
-    const far = await needs.dial(picked.address, port);
-    const mayStay = await needs.keepsTunnel(lease.impID, tunnel);
+    const far = await deps.dial(picked.address, port);
+    const mayStay = await deps.keepsTunnel(lease.impID, tunnel);
 
-    if (!mayStay || needs.imps.findLease({ address: source })?.leaseID !== lease.leaseID) {
+    if (!mayStay || deps.imps.findLease({ address: source })?.leaseID !== lease.leaseID) {
       far.close();
 
       return guest.close();
@@ -263,7 +263,7 @@ A sleep or a stop leaves the slot with its imp, and `afterSlotFreed` doesn't run
 begins to follow imps, and when a VM ends, the broker closes what that guest had open:
 
 ```ts
-needs.imps.followImps('all', ({ before, after }) => {
+deps.imps.followImps('all', ({ before, after }) => {
   if (before !== null && before.vmID !== null && after?.vmID !== before.vmID) {
     closeConnections(before.id); // at once, in this call, with no wait
   }

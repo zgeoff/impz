@@ -28,7 +28,7 @@ An operation of this feature is on no imp, so whoever cancels it must manage the
 
 ```ts
 // features/backups
-export interface BackupNeeds {
+export interface BackupDeps {
   readonly imps: Pick<
     Imps,
     | 'listImps'
@@ -119,15 +119,15 @@ const RUN = { holder: holds.buildHolder('run') };
 const KEPT = (id: ImpID) => ({ holder: holds.buildHolder(`kept/${id}`) });
 
 const copyImp = (id: ImpID) =>
-  needs.imps.tryWithImp({ id, by: 'impd' }, async (held) => {
-    const known = await needs.transact(async (trx) => {
-      const imp = await needs.imps.writeImp(trx, { id, by: 'impd' }, {});
+  deps.imps.tryWithImp({ id, by: 'impd' }, async (held) => {
+    const known = await deps.transact(async (trx) => {
+      const imp = await deps.imps.writeImp(trx, { id, by: 'impd' }, {});
 
       if (isRefused(imp)) {
         return imp;
       }
 
-      const copy = await needs.imps.exportImp(trx, imp, 'kept');
+      const copy = await deps.imps.exportImp(trx, imp, 'kept');
 
       if (isRefused(copy)) {
         return copy;
@@ -135,7 +135,7 @@ const copyImp = (id: ImpID) =>
 
       // such as its checkpoints; they stay until the upload has ended
       for (const each of copy.files) {
-        const missing = await needs.files.holdFiles(trx, each, RUN);
+        const missing = await deps.files.holdFiles(trx, each, RUN);
 
         if (missing !== null) {
           return missing;
@@ -228,7 +228,7 @@ neither came back.
 const RESTORE = { holder: holds.buildHolder('restore') };
 
 const restoreImp = async (saved: SavedImp, as: string | null) => {
-  const copy = needs.imps.parseCopy('kept', saved.copy);
+  const copy = deps.imps.parseCopy('kept', saved.copy);
 
   if (isRefused(copy)) {
     return copy;
@@ -237,7 +237,7 @@ const restoreImp = async (saved: SavedImp, as: string | null) => {
   const name = as ?? copy.definition.name;
 
   // before hours of download: its name, and the addresses of its services. The create checks again.
-  const clash = await needs.imps.findNameClash([{ ...copy.definition, name }]);
+  const clash = await deps.imps.findNameClash([{ ...copy.definition, name }]);
 
   if (clash !== null) {
     return clash;
@@ -245,11 +245,11 @@ const restoreImp = async (saved: SavedImp, as: string | null) => {
 
   const fetched = await fetchDisks(saved); // the files of the copy in order, then the disk, under RESTORE
 
-  const isOriginalHere = (await needs.imps.readImp(saved.id)) !== null;
+  const isOriginalHere = (await deps.imps.readImp(saved.id)) !== null;
 
   const made = isRefused(fetched)
     ? fetched
-    : await needs.imps.createImp({
+    : await deps.imps.createImp({
         from: {
           copy,
           given: {
@@ -264,14 +264,14 @@ const restoreImp = async (saved: SavedImp, as: string | null) => {
         files: fetched,
         start: 'stopped',
         also: async (trx) => {
-          await needs.files.dropFiles(trx, RESTORE);
+          await deps.files.dropFiles(trx, RESTORE);
 
           return null;
         },
       });
 
   if (isRefused(made)) {
-    await needs.transact((trx) => needs.files.dropFiles(trx, RESTORE)); // "also" didn't run
+    await deps.transact((trx) => deps.files.dropFiles(trx, RESTORE)); // "also" didn't run
   }
 
   return made;

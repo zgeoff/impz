@@ -304,7 +304,7 @@ ends and the turn goes to the next caller. At a start, the recovery gives the tu
 | A step after the final one has no undo | a type                                              | an `AfterStep` with an undo       | a step that harms on a second run     |
 | A shipped kind keeps its steps         | a saved list of kinds and steps, compared in a test | a renamed step                    | a step that changed what it does      |
 | Rows of a stop can't refuse it         | a type: they return nothing                         | rows that return a refusal        | rows that throw, which are lost alone |
-| Only the core works on an imp's life   | import lint, and no driver in a feature's needs     | a feature that imports a driver   | code inside the core                  |
+| Only the core works on an imp's life   | import lint, and no driver in a feature's deps      | a feature that imports a driver   | code inside the core                  |
 
 ## Builder decides
 

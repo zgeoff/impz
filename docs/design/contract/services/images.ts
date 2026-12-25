@@ -100,7 +100,7 @@ export interface ImageSettings {
   readonly eviction: EvictionMarks | null;
 }
 
-export interface ImagesNeeds {
+export interface ImagesDeps {
   readonly imps: Pick<Imps, 'listImps' | 'createImp' | 'openGuest' | 'withImp' | 'tryWithImp'>;
   readonly files: Files;
   readonly transact: Core['transact'];

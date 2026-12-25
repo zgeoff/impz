@@ -10,7 +10,7 @@ reads from top to bottom. A part has no other way to reach the core, a driver or
 
 ```ts
 // impd/build-parts.ts, the only file that imports more than one part
-export const buildParts = ({ core, drivers, host, settings, nowMs, log }: PartNeeds) => {
+export const buildParts = ({ core, drivers, host, settings, nowMs, log }: PartDeps) => {
   const { imps, transact, openTables } = core;
   const base = { imps, transact, openTables, nowMs, log };
 
@@ -164,7 +164,7 @@ broker's tunnels when a rule gets narrower, and the broker must ask whether a tu
 
 ```ts
 // in features/credential-broker, which is made second and gets the call from the list
-needs.onNarrowed(async (impID) => closeTunnels(impID));
+deps.onNarrowed(async (impID) => closeTunnels(impID));
 ```
 
 - Register while the part is made. `onNarrowed` throws once `core.start` has begun.
@@ -187,7 +187,7 @@ const impFields = {
 return { name: 'leases', hooks, procedures, impFields };
 
 // in the imps API, for a list of imps
-const shares = await Promise.all(needs.parts.map((part) => part.impFields?.read(imps, caller)));
+const shares = await Promise.all(deps.parts.map((part) => part.impFields?.read(imps, caller)));
 ```
 
 So neither side names the other, and a new part changes no list but the feature list. These parts
@@ -259,7 +259,7 @@ feature.
 ## Tables
 
 ```ts
-const tables = needs.openTables<ParcelTables>({
+const tables = deps.openTables<ParcelTables>({
   feature: 'parcels', // an invented feature
   own: { parcel_keys: true }, // stays when an imp goes
   perImp: { parcel_rights: 'right' }, // goes with the imp, copied by the part, and can be revoked at any time
@@ -339,8 +339,8 @@ const tables = needs.openTables<ParcelTables>({
 - A test outside a feature calls it through the API client.
 - Every part has a name of its own, which is also its folder's name and the `feature` of each
   `open…` call.
-- A part's needs name single calls, such as `Pick<Imps, 'openGuest'>`, never the whole `Core`.
-- A part reads no clock, environment or network by itself. Each is a function in its needs.
+- A part's deps name single calls, such as `Pick<Imps, 'openGuest'>`, never the whole `Core`.
+- A part reads no clock, environment or network by itself. Each is a function in its deps.
 - A hook takes no turn and starts no wake. The core calls it while the imp is held.
 - A part never waits for its own loop or its own stored work inside a hook.
 
@@ -371,14 +371,14 @@ const tables = needs.openTables<ParcelTables>({
 
 ## Behaviour kept and changed
 
-| Behaviour                                                       | Here    | Test                                                               |
-| --------------------------------------------------------------- | ------- | ------------------------------------------------------------------ |
-| listeners close when an imp's host label changes, before a sync | kept    | `follow-db-writes.test.ts`                                         |
-| a slot stays taken until every part has let it go               | kept    | `register-lease-drains.test.ts`                                    |
-| a loop never overlaps itself, and outlives a failed pass        | kept    | `ticker.test.ts`                                                   |
-| a database from a newer impd is refused                         | kept    | `run-migrations.test.ts`                                           |
-| a late link answers nothing, or throws, until it is filled      | dropped | the builder writes "it hands every part its needs when it is made" |
-| each migration decides whether it needs a transaction           | changed | the builder writes "it undoes a migration that stops halfway"      |
+| Behaviour                                                       | Here    | Test                                                              |
+| --------------------------------------------------------------- | ------- | ----------------------------------------------------------------- |
+| listeners close when an imp's host label changes, before a sync | kept    | `follow-db-writes.test.ts`                                        |
+| a slot stays taken until every part has let it go               | kept    | `register-lease-drains.test.ts`                                   |
+| a loop never overlaps itself, and outlives a failed pass        | kept    | `ticker.test.ts`                                                  |
+| a database from a newer impd is refused                         | kept    | `run-migrations.test.ts`                                          |
+| a late link answers nothing, or throws, until it is filled      | dropped | the builder writes "it hands every part its deps when it is made" |
+| each migration decides whether it needs a transaction           | changed | the builder writes "it undoes a migration that stops halfway"     |
 
 ## Builder decides
 
@@ -398,7 +398,7 @@ const tables = needs.openTables<ParcelTables>({
 
 ## Accepted risks
 
-- A part may ask for more calls than it uses. A reviewer sees it in its needs, and removes them.
+- A part may ask for more calls than it uses. A reviewer sees it in its deps, and removes them.
 
 ## Build steps
 
@@ -425,7 +425,7 @@ const tables = needs.openTables<ParcelTables>({
 - [ ] A test of a feature compares only the fields it is about, so a planted new field on an imp
       fails no other feature's test.
 - [ ] "it refuses an import of another feature" fails when the zones are loosened.
-- [ ] "it hands every part its needs when it is made": a test calls each function in each part's
+- [ ] "it hands every part its deps when it is made": a test calls each function in each part's
       needs before `core.start`, and none throws because it isn't set yet.
 - [ ] "it undoes a migration that stops halfway" passes, and the next start runs that migration
       again.

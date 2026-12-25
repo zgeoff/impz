@@ -37,7 +37,7 @@ const openProgram = async (
   const mode = request.wakes ? 'wake' : 'wait';
 
   // counted before any wait, and outside the turn below: inside it, a wake would throw
-  const use = await needs.imps.openGuest(ask, { countAs: 'exec', mode });
+  const use = await deps.imps.openGuest(ask, { countAs: 'exec', mode });
 
   if (isRefused(use)) {
     return use;
@@ -77,7 +77,7 @@ const openStream = (use: Guest, ask: Ask, { start, needsSetUp }: ProgramRequest)
 const openPlain = async (guest: Guest, start: ProgramStart) => {
   const setUp = await prepareOrLog(guest); // null when it fails: the program starts without
   const env = [...(setUp?.env ?? []), ...start.env];
-  const stream = await needs.openStream(guest.dial, { ...start, env });
+  const stream = await deps.openStream(guest.dial, { ...start, env });
 
   if (!isRefused(stream) && start.kind === 'session') {
     tellSessionOpened(guest, stream);
@@ -96,7 +96,7 @@ boot. So it takes the turn, and gives it back as soon as the stream is open.
 
 ```ts
 const openPrepared = (ask: Ask, start: ProgramStart) =>
-  needs.imps.withImp(ask, async (held): Promise<ProgramStream | Refused> => {
+  deps.imps.withImp(ask, async (held): Promise<ProgramStream | Refused> => {
     // a forced sleep may have come between the use and the turn
     const guest = await held.start();
 
@@ -121,7 +121,7 @@ const openPrepared = (ask: Ask, start: ProgramStart) =>
     }
 
     const env = [...prepared.env, ...start.env];
-    const stream = await needs.openStream(guest.dial, { ...start, env });
+    const stream = await deps.openStream(guest.dial, { ...start, env });
 
     if (isRefused(stream) || stream.generation === null) {
       return stream;
@@ -130,14 +130,14 @@ const openPrepared = (ask: Ask, start: ProgramStart) =>
     const { generation } = stream;
     tellSessionOpened(guest, stream); // at once, and with the guest that runs it
 
-    const stored = await needs.transact(async (trx) => {
-      const imp = await needs.imps.writeImp(trx, { id: ask.id, by: 'impd' }, {});
+    const stored = await deps.transact(async (trx) => {
+      const imp = await deps.imps.writeImp(trx, { id: ask.id, by: 'impd' }, {});
 
       if (isRefused(imp)) {
         return imp;
       }
 
-      await tables.putFor(trx, imp, 'prepared_sessions', { generation, atMs: needs.now() });
+      await tables.putFor(trx, imp, 'prepared_sessions', { generation, atMs: deps.now() });
 
       return null;
     });
@@ -160,7 +160,7 @@ run of it began with the set-up:
 
 ```ts
 const attachPrepared = async (guest: Guest, start: ProgramStart) => {
-  const stream = await needs.openStream(guest.dial, start);
+  const stream = await deps.openStream(guest.dial, start);
 
   if (isRefused(stream)) {
     return stream;
@@ -197,7 +197,7 @@ interface ProgramTables {
   };
 }
 
-const tables = needs.openTables<ProgramTables>({
+const tables = deps.openTables<ProgramTables>({
   feature: 'programs',
   own: {},
   perImp: { prepared_sessions: 'stays' }, // a copy's guest must prove its set-up again
@@ -245,7 +245,7 @@ const tables = needs.openTables<ProgramTables>({
 | -------------------------------- | ---------------------------------------------- | ----------------------------------- |
 | the service knows no feature     | a type: it gets functions and a refusal's code | nothing known                       |
 | the turn stays short             | the two limits of 10 s                         | a `prepare` that ignores its signal |
-| nobody opens a program around it | review: `openStream` is in no feature's needs  | a feature that asks a driver for it |
+| nobody opens a program around it | review: `openStream` is in no feature's deps   | a feature that asks a driver for it |
 
 ## Builder decides
 

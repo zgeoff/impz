@@ -21,7 +21,7 @@ interface ExposureTables {
 
 type Exposure = Omit<ExposureTables['perImp']['exposures'], 'impID'>;
 
-export interface PublicExposureNeeds {
+export interface PublicExposureDeps {
   readonly imps: Pick<Imps, 'readImp' | 'listImps' | 'writeImp' | 'followImps'>;
   readonly transact: Core['transact'];
   readonly openTables: OpenTables;
@@ -75,7 +75,7 @@ export interface PublicExposure extends Feature, ApiPart {
 ## Expose and unexpose
 
 ```ts
-const tables = needs.openTables<ExposureTables>({
+const tables = deps.openTables<ExposureTables>({
   feature: 'public-exposure',
   own: {},
   perImp: { exposures: 'part' }, // the part's rules keep them out of every copy
@@ -83,8 +83,8 @@ const tables = needs.openTables<ExposureTables>({
 
 // null takes the imp off the internet
 const setExposure = async (id: ImpID, by: Check, next: Exposure | null) => {
-  const done = await needs.transact(async (trx) => {
-    const imp = await needs.imps.writeImp(trx, { id, by }, {}); // refuses a claimed imp
+  const done = await deps.transact(async (trx) => {
+    const imp = await deps.imps.writeImp(trx, { id, by }, {}); // refuses a claimed imp
 
     if (isRefused(imp)) {
       return imp;
@@ -96,7 +96,7 @@ const setExposure = async (id: ImpID, by: Check, next: Exposure | null) => {
       await tables.putFor(trx, imp, 'exposures', next);
     }
 
-    await needs.events.append(trx, {
+    await deps.events.append(trx, {
       kind: 'exposed',
       impID: id,
       body: { auth: next?.auth ?? null },
@@ -156,9 +156,9 @@ The public imp listeners stand beside the API server's public listener and never
 
 ```ts
 // in open(), when the feature is on
-needs.openListeners({
-  readAddresses: async () => [needs.settings.bindAddress],
-  ports: needs.settings.ports,
+deps.openListeners({
+  readAddresses: async () => [deps.settings.bindAddress],
+  ports: deps.settings.ports,
   redirectPort: 443, // what the operator publishes
   mayRedirect: async (label) => (await findPublic(label)) !== null,
   pick,
@@ -171,13 +171,13 @@ const NOT_PUBLIC = buildRefused('NOT_PUBLIC', 'this imp is not on the internet')
 
 // null: no such imp, a service, or an imp that isn't public
 const findPublic = async (label: string | null) => {
-  const found = label === null ? null : await needs.findLabel(label);
+  const found = label === null ? null : await deps.findLabel(label);
 
   if (found === null || found.service !== null) {
     return null;
   }
 
-  const imp = await needs.imps.readImp(found.id);
+  const imp = await deps.imps.readImp(found.id);
   const exposure = imp === null ? null : await readExposure(imp.id);
 
   return imp === null || exposure === null ? null : { found, imp, exposure };

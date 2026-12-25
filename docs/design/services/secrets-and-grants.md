@@ -24,9 +24,9 @@ const refused = await grants.addGrant({
 
 ```ts
 // inside the service: one transaction, in this order
-const done = await needs.transact(async (trx) => {
+const done = await deps.transact(async (trx) => {
   // first the caller's rights on the imp, as both are now; refused for a claimed imp
-  const imp = await needs.imps.writeImp(trx, { id: ask.impID, by: ask.by.imp }, {});
+  const imp = await deps.imps.writeImp(trx, { id: ask.impID, by: ask.by.imp }, {});
 
   if (isRefused(imp)) {
     return imp;

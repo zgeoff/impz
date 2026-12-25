@@ -59,7 +59,7 @@ interface LeaseTables {
   readonly perImp: { readonly imp_leases: LeaseRow }; // 'stays'; key: impID, holder, label
 }
 
-export interface LeaseNeeds {
+export interface LeaseDeps {
   readonly imps: Pick<Imps, 'withImp' | 'writeImp' | 'listImps'>;
   readonly access: Pick<Access, 'decideImp' | 'checkHost'>;
   readonly transact: Core['transact'];
@@ -89,16 +89,16 @@ export type Leases = Feature &
 type WantedLease = Omit<LeaseRow, 'impID' | 'createdAtMs'>;
 
 const acquire = (id: ImpID, by: Check, wanted: WantedLease) =>
-  needs.imps.withImp({ id, by }, async (held) => {
+  deps.imps.withImp({ id, by }, async (held) => {
     const guest = await held.start(); // returns at once when the imp runs
 
     return isRefused(guest) ? guest : writeLease(id, by, wanted);
   });
 
 const writeLease = (id: ImpID, by: Check, wanted: WantedLease) =>
-  needs.transact(async (trx) => {
-    const nowMs = needs.nowMs();
-    const imp = await needs.imps.writeImp(trx, { id, by }, { lastActiveAtMs: nowMs });
+  deps.transact(async (trx) => {
+    const nowMs = deps.nowMs();
+    const imp = await deps.imps.writeImp(trx, { id, by }, { lastActiveAtMs: nowMs });
 
     if (isRefused(imp)) {
       return imp;
@@ -115,7 +115,7 @@ const writeLease = (id: ImpID, by: Check, wanted: WantedLease) =>
     await removeEnded(trx, imp);
     await tables.putFor(trx, imp, 'imp_leases', row);
     await writeAwakeUntil(trx, imp);
-    await needs.appendEvent(trx, { kind: 'held', impID: id, body: {} });
+    await deps.appendEvent(trx, { kind: 'held', impID: id, body: {} });
 
     return row;
   });
@@ -160,7 +160,7 @@ const beforeStop: Hooks['beforeStop'] = async (imp, stop) => {
 
     if (leases.length > 0) {
       const body = { released: leases.length };
-      await needs.appendEvent(trx, { kind: 'released', impID: imp.id, body });
+      await deps.appendEvent(trx, { kind: 'released', impID: imp.id, body });
       await writeAwakeUntil(trx, stopped); // what the holds still ask for
     }
   };

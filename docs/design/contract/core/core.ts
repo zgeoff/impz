@@ -194,7 +194,7 @@ export interface Stopped {
   readonly isDone: boolean;
 }
 
-// only the composition root holds this one; a part gets the calls that its needs name
+// only the composition root holds this one; a part gets the calls that its deps name
 export interface Core {
   readonly imps: Imps;
   readonly files: Files;

@@ -78,29 +78,29 @@ interface LeaseTables {
   };
 }
 
-export const createLeases = (needs: LeaseNeeds) => {
-  const tables = needs.openTables<LeaseTables>({
+export const createLeases = (deps: LeaseDeps) => {
+  const tables = deps.openTables<LeaseTables>({
     feature: 'leases',
     own: {},
     perImp: { imp_leases: 'stays' }, // no copy of an imp brings its leases
   });
 
   const acquireLease = (ask: Ask, holder: string, ttlMs: number) =>
-    needs.imps.withImp(ask, async (held) => {
+    deps.imps.withImp(ask, async (held) => {
       const guest = await held.start(); // returns at once when the imp runs
 
       if (isRefused(guest)) {
         return guest;
       }
 
-      return needs.transact(async (trx) => {
-        const imp = await needs.imps.writeImp(trx, ask, {}); // changes nothing, only asks
+      return deps.transact(async (trx) => {
+        const imp = await deps.imps.writeImp(trx, ask, {}); // changes nothing, only asks
 
         if (isRefused(imp)) {
           return imp;
         }
 
-        const untilMs = needs.nowMs() + ttlMs;
+        const untilMs = deps.nowMs() + ttlMs;
         await tables.putFor(trx, imp, 'imp_leases', { holder, untilMs });
 
         return { untilMs };
@@ -116,7 +116,7 @@ export const createLeases = (needs: LeaseNeeds) => {
       .select()
       .from('imp_leases')
       .where('impID', '=', imp.id)
-      .where('untilMs', '>', needs.nowMs())
+      .where('untilMs', '>', deps.nowMs())
       .list();
 
     if (live.length === 0) {
@@ -143,7 +143,7 @@ export const createLeases = (needs: LeaseNeeds) => {
     Record<string, unknown>;
 };
 
-interface LeaseNeeds {
+interface LeaseDeps {
   readonly imps: Pick<Imps, 'withImp' | 'writeImp'>;
   readonly transact: Core['transact'];
   readonly openTables: OpenTables;
@@ -151,8 +151,8 @@ interface LeaseNeeds {
 }
 ```
 
-- `LeaseNeeds` lists all that the feature may reach: two calls on imps, a transaction, its tables
-  and the time.
+- `LeaseDeps` lists all that the feature may reach: two calls on imps, a transaction, its tables and
+  the time.
 - `writeImp` returns the imp only when the core lets the write through. `putFor` takes that imp as
   proof, so the row can't be written after a refusal, such as for an imp that is moving.
 - The transaction rolls back when its work returns a refusal.
@@ -180,7 +180,7 @@ uses them.
 | -------------------------------------------------- | ----------------------------------------------------------------------------------------- | --------------------- |
 | [`contract/core/`](./contract/core/)               | what a feature or a service gets from the core, what it declares, and the four drivers    | `core/`               |
 | [`contract/core/inside/`](./contract/core/inside/) | the core's own rules: the facts, the steps of a restore, turns, parking, grants of memory | `core/`               |
-| [`contract/services/`](./contract/services/)       | each service's type and its needs                                                         | `services/`           |
+| [`contract/services/`](./contract/services/)       | each service's type and its deps                                                          | `services/`           |
 | [`contract/api/`](./contract/api/)                 | what the API server hands to a procedure or a route, and what a part adds to an answer    | `public-api`          |
 
 Start with [`core.ts`](./contract/core/core.ts) and [`feature.ts`](./contract/core/feature.ts). The
@@ -194,7 +194,7 @@ fail when one compiles.
 
 | Boundary                                                             | Held by                                                                                                        | What that can't see                                            |
 | -------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
-| A feature reaches only what it declares                              | the type of its needs                                                                                          | a needs type that asks for too much                            |
+| A feature reaches only what it declares                              | the type of its deps                                                                                           | a deps type that asks for too much                             |
 | Only the core writes an imp's state                                  | a type: a transaction runs no SQL, and a feature's handle has only its own tables                              | code inside the core                                           |
 | No row about an imp after a refusal                                  | a type: the write needs the proof                                                                              | a proof used in a later transaction, which throws when it runs |
 | A new field of an imp has a rule for each copy                       | a type: `FIELD_RULES` has a row for each field                                                                 | whether the rule is the right one                              |

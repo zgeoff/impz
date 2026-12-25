@@ -35,7 +35,7 @@ export interface FoundCharge {
 }
 
 // what grants memory can only try things on another imp, and never waits for a turn or for memory
-export interface MemoryNeeds {
+export interface MemoryDeps {
   // "ifUnused"; null when it sleeps. DISK_FULL when there is no room for its memory.
   readonly trySleep: (id: ImpID) => Promise<Refused | null>;
 

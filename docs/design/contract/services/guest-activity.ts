@@ -47,7 +47,7 @@ export interface GuestFollower {
   readonly follow: FollowGuest;
 }
 
-export interface ActivityNeeds {
+export interface ActivityDeps {
   readonly imps: Pick<Imps, 'listImps' | 'openGuest' | 'repairImp' | 'readUsage'>;
 
   // has 1 s, and then throws

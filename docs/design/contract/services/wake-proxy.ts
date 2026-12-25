@@ -123,7 +123,7 @@ export interface ProxySettings {
   readonly privateCookies: readonly string[];
 }
 
-export interface WakeProxyNeeds {
+export interface WakeProxyDeps {
   readonly imps: Pick<Imps, 'readImp' | 'listImps' | 'openGuest' | 'followImps'>;
   readonly adapters: ProxyAdapters;
   readonly settings: ProxySettings;

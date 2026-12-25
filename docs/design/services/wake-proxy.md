@@ -31,7 +31,7 @@ const sendToImp = async (
   // counts the use before any wait, so the imp can't fall asleep between here and the send
   const ask = { id: route.id, by: route.by };
 
-  const guest = await needs.imps
+  const guest = await deps.imps
     .openGuest(ask, { countAs: 'proxy', isRequest: true, mode: 'wake' })
     .catch((error: unknown) => {
       route.release?.();
@@ -94,14 +94,14 @@ const sendToGuest = async (
   }
 
   if (route.service !== null) {
-    const isListening = await needs.adapters.waitForPort(guest.lease.address, port, request.signal);
+    const isListening = await deps.adapters.waitForPort(guest.lease.address, port, request.signal);
 
     if (!isListening) {
       return buildServicePage('not-listening', route);
     }
 
     // the address may have gone to another program during the wait
-    const now = await needs.imps.readImp(route.id);
+    const now = await deps.imps.readImp(route.id);
 
     if (now === null || readPort(now, route) !== port) {
       return buildServicePage('moved', route);
@@ -117,7 +117,7 @@ const sendToGuest = async (
     wokeMs: guest.wokeMs,
   };
 
-  return needs.adapters.forward(request, to);
+  return deps.adapters.forward(request, to);
 };
 
 const hasEnded = (route: ImpRoute) => route.until?.aborted === true;

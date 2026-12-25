@@ -14,26 +14,26 @@ feature the finished `Check` as `call.by`. A plain route does it by hand:
 
 ```ts
 // behind a route that stops an imp
-async function stopImp(needs: StopNeeds, request: RequestFacts, ref: ImpRef) {
-  const caller = await needs.access.findCaller(request);
+async function stopImp(deps: StopDeps, request: RequestFacts, ref: ImpRef) {
+  const caller = await deps.access.findCaller(request);
 
   if (isRefused(caller)) {
     return caller;
   }
 
-  const seen = await needs.imps.readImp(ref);
+  const seen = await deps.imps.readImp(ref);
 
   // answers at once, before anything waits
-  const refused = needs.access.decideImp(caller, seen, { scope: 'exec' });
+  const refused = deps.access.decideImp(caller, seen, { scope: 'exec' });
 
   if (refused !== null || seen === null) {
     return refused;
   }
 
   // the same decision again, on the caller and the imp as they are after the wait
-  const by = needs.access.checkImp(caller, { scope: 'exec' });
+  const by = deps.access.checkImp(caller, { scope: 'exec' });
 
-  return needs.imps.withImp({ id: seen.id, by, signal: caller.ended }, (held) =>
+  return deps.imps.withImp({ id: seen.id, by, signal: caller.ended }, (held) =>
     held.stop({ how: 'asked', why: 'api', isGraceful: true }),
   );
 }
@@ -129,7 +129,7 @@ manages loses that grant in the same commit, whoever made the grant, also an imp
 claimed.
 
 ```ts
-const done = await needs.transact(async (trx) => {
+const done = await deps.transact(async (trx) => {
   const refused = await checkHost(caller, 'manage')(trx); // first, always
 
   if (refused !== null) {
@@ -139,16 +139,16 @@ const done = await needs.transact(async (trx) => {
   const next = await bindGrantable(trx, change); // each name with its generation now
   await tables.put(trx, 'tokens', next.row);
 
-  const imps = await needs.imps.listImps('all', trx); // hidden ones too
+  const imps = await deps.imps.listImps('all', trx); // hidden ones too
   const reached = imps.filter((imp) => isManagedBy(next.row, imp)).map((imp) => imp.id);
-  await needs.dropGrants(trx, reached, next.lost);
+  await deps.dropGrants(trx, reached, next.lost);
 
   return next;
 });
 
 if (!isRefused(done)) {
   replaceInMemory(done.row); // after the commit, so memory never holds what was rolled back
-  await needs.applyGrants(); // ends what the old grants still serve
+  await deps.applyGrants(); // ends what the old grants still serve
 }
 ```
 
@@ -187,7 +187,7 @@ commit that stored it.
 | no change to an imp without a caller or `'impd'` | a type: `Ask.by` is required                                | `'impd'` in a request's path; lint refuses it in a routes file |
 | one place decides                                | import lint: only this service imports `decide`             | a rule written again by hand                                   |
 | each procedure has an access rule                | a test that reads the [API contract](../core/public-api.md) | whether the rule is the right one                              |
-| no service imports another                       | import lint; the three functions arrive in `AccessNeeds`    | a type from the shared file, which holds words and no code     |
+| no service imports another                       | import lint; the three functions arrive in `AccessDeps`     | a type from the shared file, which holds words and no code     |
 
 ## Builder decides
 

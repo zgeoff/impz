@@ -10,14 +10,14 @@ the [public API](../core/public-api.md) from the browser. impd only gives it its
 
 ```ts
 // features/dashboard
-export interface DashboardNeeds {
+export interface DashboardDeps {
   readonly folder: string | null; // null: no pages were built into this impd
   readonly readFile: (path: string) => Promise<Bytes | null>; // null when it isn't a file
 }
 
 const answersWithin = { seconds: 25 };
 
-export function createDashboard(needs: DashboardNeeds) {
+export function createDashboard(deps: DashboardDeps) {
   return {
     name: 'dashboard',
     routes: [
@@ -26,7 +26,7 @@ export function createDashboard(needs: DashboardNeeds) {
         path: '/ui/*',
         on: ['api'],
         answersWithin,
-        handle: (request) => respondFile(needs, request),
+        handle: (request) => respondFile(deps, request),
       },
     ],
   } satisfies Feature & ApiPart;

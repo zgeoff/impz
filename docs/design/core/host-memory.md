@@ -52,15 +52,15 @@ wasn't sent.
 ## Making room
 
 ```ts
-async function makeRoom(needs: MemoryNeeds, ask: MemoryAsk, limit: Stop): Promise<Refused | null> {
+async function makeRoom(deps: MemoryDeps, ask: MemoryAsk, limit: Stop): Promise<Refused | null> {
   const passed = new Set<ImpID>(ask.impID === null ? [] : [ask.impID]);
   let isDiskFull = false;
 
   while (!limit.aborted) {
     const victim = pickVictim(
-      await listCandidates(needs, ask),
+      await listCandidates(deps, ask),
       passed,
-      await readShortfall(needs, ask),
+      await readShortfall(deps, ask),
     );
 
     if (victim === 'enough') {
@@ -72,7 +72,7 @@ async function makeRoom(needs: MemoryNeeds, ask: MemoryAsk, limit: Stop): Promis
     }
 
     // never waits for the imp, and asks for no memory
-    const refused = await needs.trySleep(victim);
+    const refused = await deps.trySleep(victim);
 
     if (refused !== null) {
       passed.add(victim);
@@ -120,7 +120,7 @@ A caller may hold one imp's turn when it enters the queue. This is what each par
 | the sleep of a victim                | hooks for 10 s, its VM, the disk, the database, the pool lock    | the queue, another turn |
 | a holder of the pool lock            | the host's readings and one limit in the kernel                  | anything above          |
 
-- `MemoryNeeds` has `trySleep` and no hold on another imp, so the queue can't start one.
+- `MemoryDeps` has `trySleep` and no hold on another imp, so the queue can't start one.
 - A sleep that fails wakes its guest again without asking. The charge ends only when `sleeping` is
   recorded, so the memory was never given away.
 - The pool lock is a second, short lock. A victim's snapshot may need more pages while the queue
@@ -220,7 +220,7 @@ Without an argument, the call gives the figures for host info and telemetry, and
 
 ## Build steps
 
-1. Move the governor into the core and give it `MemoryNeeds`, changing nothing.
+1. Move the governor into the core and give it `MemoryDeps`, changing nothing.
 2. Charge by VM, and call `follow` from the one writer. Delete each release that it replaces.
 3. Add the 60 s limit and the check for a grant inside a grant.
 4. Answer `readHostMemory`, and delete the sums in the clients.

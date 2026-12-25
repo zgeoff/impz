@@ -15,7 +15,7 @@ await client.templates.create({ imp: 'web', name: 'web-ready', waitSeconds: 25 }
 // features/templates
 const makeTemplate = async (request: TemplateRequest, signal: Stop): Promise<Image | Refused> => {
   const { source, by, name } = request;
-  const refusal = await needs.images.checkImage({
+  const refusal = await deps.images.checkImage({
     kind: 'template',
     name,
     ref: name,
@@ -26,9 +26,9 @@ const makeTemplate = async (request: TemplateRequest, signal: Stop): Promise<Ima
     return refusal; // before the guest is frozen; publishImage asks all of it again
   }
 
-  const saved = await needs.imps.withImp({ id: source, by, signal }, async (held) =>
+  const saved = await deps.imps.withImp({ id: source, by, signal }, async (held) =>
     held.imp.isBackedUp
-      ? held.capture({ kind: 'template', hold: needs.images.newHold, disk: 'synced' })
+      ? held.capture({ kind: 'template', hold: deps.images.newHold, disk: 'synced' })
       : buildRefused(
           'NOT_BACKED_UP',
           'every backup keeps every image, and this imp is left out of backups: make the template from an imp that is created with backups on',
@@ -44,12 +44,12 @@ const makeTemplate = async (request: TemplateRequest, signal: Stop): Promise<Ima
     return dropCopy(saved.files.id);
   }
 
-  return needs.images.publishImage(saved.files.id, {
+  return deps.images.publishImage(saved.files.id, {
     kind: 'template',
     name,
     ref: name,
-    digest: needs.buildDigest(), // names this template; no registry knows it
-    arch: needs.arch,
+    digest: deps.buildDigest(), // names this template; no registry knows it
+    arch: deps.arch,
     sourceImp: source,
     by: request.mayPublish,
   });
@@ -57,8 +57,8 @@ const makeTemplate = async (request: TemplateRequest, signal: Stop): Promise<Ima
 
 const dropCopy = async (files: FilesID) => {
   // a refusal inside would roll the drop back
-  await needs.transact(async (trx) => {
-    await needs.files.dropFiles(trx, needs.images.newHold, files);
+  await deps.transact(async (trx) => {
+    await deps.files.dropFiles(trx, deps.images.newHold, files);
 
     return null;
   });
@@ -76,7 +76,7 @@ export interface TemplateRequest {
   readonly startedBy: Owner;
 }
 
-export interface TemplateNeeds {
+export interface TemplateDeps {
   readonly imps: Pick<Imps, 'withImp'>;
   readonly files: Pick<Files, 'dropFiles'>;
   readonly transact: Core['transact'];
@@ -99,16 +99,14 @@ the capture and the name.
 const underWay = new Map<string, TemplateRequest>();
 
 const createTemplate = (request: TemplateRequest) =>
-  needs.operations.begin(request.startedBy, async () => {
-    const key = needs.newID();
+  deps.operations.begin(request.startedBy, async () => {
+    const key = deps.newID();
     underWay.set(key, request);
 
     try {
       const { source, startedBy } = request;
       const work = { input: { key }, key, startedBy, impID: source };
-      const stored = await needs.transact((trx) =>
-        needs.operations.start(trx, MAKE_TEMPLATE, work),
-      );
+      const stored = await deps.transact((trx) => deps.operations.start(trx, MAKE_TEMPLATE, work));
 
       return isRefused(stored) ? stored : await waitForImage(stored.operationID);
     } finally {

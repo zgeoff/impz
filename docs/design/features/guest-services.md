@@ -8,7 +8,7 @@ Its address, such as `api--web`, lives in the imp's row, so a request finds it w
 and a guest can't take a name by itself. This feature keeps the two in step.
 
 ```ts
-export interface GuestServiceNeeds {
+export interface GuestServiceDeps {
   readonly imps: Pick<Imps, 'openGuest' | 'readImp' | 'writeImp' | 'followImps'>;
   readonly access: Pick<Access, 'checkImp' | 'decideImp'>;
   readonly transact: Core['transact'];
@@ -100,7 +100,7 @@ interface ServiceTables {
   };
 }
 
-const tables = needs.openTables<ServiceTables>({
+const tables = deps.openTables<ServiceTables>({
   feature: 'guest-services',
   own: {},
   perImp: { saved_services: 'stays', unsettled_addresses: 'stays' },
@@ -110,8 +110,8 @@ const tables = needs.openTables<ServiceTables>({
 ```ts
 // "ask" checks "manage" here: an address is more than running a program
 const takeAddress = (ask: Ask, service: string, port: number, digest: string) =>
-  needs.transact(async (trx) => {
-    const imp = await needs.imps.writeImp(trx, ask, {}); // the ports as they are in this transaction
+  deps.transact(async (trx) => {
+    const imp = await deps.imps.writeImp(trx, ask, {}); // the ports as they are in this transaction
 
     if (isRefused(imp)) {
       return imp;
@@ -119,7 +119,7 @@ const takeAddress = (ask: Ask, service: string, port: number, digest: string) =>
 
     const formerPort = imp.servicePorts[service] ?? null;
     const servicePorts = withPort(imp.servicePorts, service, port);
-    const named = await needs.imps.writeImp(trx, ask, { servicePorts }); // refused when the name is taken
+    const named = await deps.imps.writeImp(trx, ask, { servicePorts }); // refused when the name is taken
 
     if (isRefused(named)) {
       return named;
@@ -140,7 +140,7 @@ const addWithAddress = (ask: Ask, service: NewService, port: number, replaces: b
       return refused;
     }
 
-    const guest = await needs.imps.openGuest(ask, { countAs: 'exec', mode: 'wake' });
+    const guest = await deps.imps.openGuest(ask, { countAs: 'exec', mode: 'wake' });
 
     if (isRefused(guest)) {
       await settle(ask.id, service.name, 'put back');
@@ -149,7 +149,7 @@ const addWithAddress = (ask: Ask, service: NewService, port: number, replaces: b
     }
 
     try {
-      const answer = await needs.guest.add(guest.dial, service, replaces);
+      const answer = await deps.guest.add(guest.dial, service, replaces);
       await settle(ask.id, service.name, answer === null ? 'keep' : 'put back');
 
       return answer;

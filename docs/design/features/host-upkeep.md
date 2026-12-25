@@ -17,7 +17,7 @@ await client.system.gc({ dryRun: true, waitSeconds: 25 });
 
 ```ts
 // features/host-upkeep
-export interface HostUpkeepNeeds {
+export interface HostUpkeepDeps {
   readonly imps: Pick<Imps, 'listImps' | 'readHostMemory' | 'readHostFacts'>;
   readonly files: Pick<Files, 'sweep' | 'readDiskUse' | 'withRoom' | 'listFiles'>;
   readonly access: Pick<Access, 'checkHost'>; // who may read which warning is about what
@@ -96,9 +96,9 @@ ended operations.
 ```ts
 const readFit = async (ask: FitAsk): Promise<Fit> => {
   const [memory, { room }, ...others] = await Promise.all([
-    needs.imps.readHostMemory(ask.given),
-    needs.files.readDiskUse(),
-    ...needs.parts.map(async (part) => part.checkFit?.(ask) ?? null),
+    deps.imps.readHostMemory(ask.given),
+    deps.files.readDiskUse(),
+    ...deps.parts.map(async (part) => part.checkFit?.(ask) ?? null),
   ]);
 
   const noRoom =
@@ -159,12 +159,12 @@ says that something changed.
 
 ```ts
 const cleanUp = (by: HostCheck, request: CleanUp, startedBy: Owner) =>
-  needs.operations.begin(startedBy, async () => {
-    const stored = await needs.transact(async (trx) => {
+  deps.operations.begin(startedBy, async () => {
+    const stored = await deps.transact(async (trx) => {
       const refused = await by(trx); // the right counts in the commit that stores the work
-      const work = { input: { ...request }, key: needs.newID(), startedBy };
+      const work = { input: { ...request }, key: deps.newID(), startedBy };
 
-      return refused ?? needs.operations.start(trx, CLEAN_UP, work);
+      return refused ?? deps.operations.start(trx, CLEAN_UP, work);
     });
 
     return isRefused(stored) ? stored : waitForResult(stored.operationID);

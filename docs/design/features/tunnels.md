@@ -10,7 +10,7 @@ ends.
 ## The three calls
 
 ```ts
-export interface TunnelNeeds {
+export interface TunnelDeps {
   readonly imps: Pick<Imps, 'openGuest' | 'readImp'>;
   readonly access: Pick<Access, 'findCaller' | 'checkImp' | 'recordCall'>;
   readonly log: Log;
@@ -55,7 +55,7 @@ const openCounted = async (ask: Ask, mode: 'wake' | 'wait', openStream: OpenStre
   }
 
   try {
-    const guest = await needs.imps.openGuest(ask, { countAs: 'tunnel', mode });
+    const guest = await deps.imps.openGuest(ask, { countAs: 'tunnel', mode });
 
     if (isRefused(guest)) {
       place.giveBack();
@@ -91,7 +91,7 @@ const openCounted = async (ask: Ask, mode: 'wake' | 'wait', openStream: OpenStre
 
 // to a port in the guest: wakes the imp, and keeps it awake until the connection ends
 const open = (ask: Ask, port: number): Promise<Connection | Refused> =>
-  openCounted(ask, 'wake', (guest) => needs.dialPort(guest.dial, port));
+  openCounted(ask, 'wake', (guest) => deps.dialPort(guest.dial, port));
 ```
 
 ```ts
@@ -108,7 +108,7 @@ const listen = async (
   }
 
   try {
-    const guest = await needs.imps.openGuest(ask, { countAs: null, mode: 'wake' });
+    const guest = await deps.imps.openGuest(ask, { countAs: null, mode: 'wake' });
 
     if (isRefused(guest)) {
       place.giveBack();
@@ -117,7 +117,7 @@ const listen = async (
     }
 
     try {
-      const listener = await needs.listenInGuest(guest.dial, where);
+      const listener = await deps.listenInGuest(guest.dial, where);
       const forward = { impID: ask.id, vmID: guest.vmID, holder, listener };
 
       // its end, for whatever reason, forgets it and gives the place back
@@ -155,7 +155,7 @@ const accept = async (
   // "wait" never wakes, and lets a checkpoint that is under way end first
   return openCounted(ask, 'wait', (guest) =>
     guest.vmID === forward.vmID
-      ? needs.acceptFromGuest(guest.dial, listenerID, client)
+      ? deps.acceptFromGuest(guest.dial, listenerID, client)
       : Promise.resolve(buildRefused('NOT_FOUND', 'the imp slept or booted again; listen again')),
   );
 };

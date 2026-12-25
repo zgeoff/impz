@@ -45,7 +45,7 @@ export interface Parking {
   readonly readRefusal: (impID: string) => Refused | null;
 }
 
-export interface ParkingNeeds {
+export interface ParkingDeps {
   readonly turns: Pick<Turns, 'runInTurn' | 'tryRunInTurn'>;
 
   // stores "parked" on the operation, and null when it goes on
@@ -55,7 +55,7 @@ export interface ParkingNeeds {
 
 const TRIES = 3;
 
-export function createParking(needs: ParkingNeeds): Parking {
+export function createParking(deps: ParkingDeps): Parking {
   const parked = new Map<string, Refused>();
 
   const settle: Parking['settle'] = async (work) => {
@@ -63,14 +63,14 @@ export function createParking(needs: ParkingNeeds): Parking {
 
     for (let tries = 0; tries < TRIES; tries += 1) {
       if (tries > 0) {
-        await needs.pause();
+        await deps.pause();
       }
 
       const said = await runAttempt(work.attempt);
 
       if (said.kind === 'ended') {
         if (parked.delete(work.impID)) {
-          await needs.writeParked(work.operationID, null);
+          await deps.writeParked(work.operationID, null);
         }
 
         return null;
@@ -94,7 +94,7 @@ export function createParking(needs: ParkingNeeds): Parking {
 
     parked.set(work.impID, refusal);
 
-    await needs.writeParked(work.operationID, { why });
+    await deps.writeParked(work.operationID, { why });
 
     return refusal;
   };
@@ -102,15 +102,15 @@ export function createParking(needs: ParkingNeeds): Parking {
   return {
     settle,
     recover: (work) =>
-      needs.turns.runInTurn(work.impID, async () => {
+      deps.turns.runInTurn(work.impID, async () => {
         // it goes on now, and its readers see that
         if (work.isParked) {
-          await needs.writeParked(work.operationID, null);
+          await deps.writeParked(work.operationID, null);
         }
 
         return settle(work);
       }),
-    tryAgain: (work) => needs.turns.tryRunInTurn(work.impID, () => settle(work)),
+    tryAgain: (work) => deps.turns.tryRunInTurn(work.impID, () => settle(work)),
     readRefusal: (impID) => parked.get(impID) ?? null,
   };
 }

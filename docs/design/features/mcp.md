@@ -27,7 +27,7 @@ Each way in has the same tools:
 
 ```ts
 // features/mcp
-export interface McpNeeds {
+export interface McpDeps {
   // The published client as this caller, without leaving the process.
   readonly openClient: (caller: Caller) => ImpClient;
   readonly findCaller: Access['findCaller'];
@@ -41,9 +41,9 @@ export interface McpNeeds {
   readonly log: (message: string, error: unknown) => void;
 }
 
-export function createMcp(needs: McpNeeds) {
+export function createMcp(deps: McpDeps) {
   // sessions, commands and their output, shared by both listeners
-  const transport: McpTransport = createHttpTransport(needs);
+  const transport: McpTransport = createHttpTransport(deps);
 
   const handle = async (request: Request, from: RequestFacts) => {
     // a browser's request whose origin isn't this one; a client that sends no origin passes
@@ -51,7 +51,7 @@ export function createMcp(needs: McpNeeds) {
       return new Response('a page on another origin may not call MCP', { status: 403 });
     }
 
-    const caller = await needs.findCaller(from);
+    const caller = await deps.findCaller(from);
 
     return isRefused(caller) ? respondRefused(caller) : transport.respond(request, caller);
   };

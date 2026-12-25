@@ -10,7 +10,7 @@ imp.
 
 ```ts
 // features/sign-in
-export interface SignInNeeds extends Pick<Access, 'addWayIn' | 'endCredential' | 'tokens'> {
+export interface SignInDeps extends Pick<Access, 'addWayIn' | 'endCredential' | 'tokens'> {
   readonly transact: Core['transact'];
   readonly openTables: OpenTables;
   readonly library: SignInLibrary; // adapter, opened before any part is made
@@ -104,8 +104,8 @@ const dashboard: WayIn = {
 
     // each one: an imp's page can plant a cookie that the browser sends first
     for (const value of request.sessionCookies) {
-      const session = readSession(value, needs.sessionKey, needs.nowMs());
-      const token = session === null ? null : needs.tokens.findByID(session.tokenID);
+      const session = readSession(value, deps.sessionKey, deps.nowMs());
+      const token = session === null ? null : deps.tokens.findByID(session.tokenID);
 
       if (session !== null && token !== null && !endedSessions.has(session.id)) {
         return {
@@ -126,7 +126,7 @@ const dashboard: WayIn = {
       return buildRefused('UNAUTHORIZED', 'this session was ended');
     }
 
-    const token = await needs.tokens.readLive(trx, principal.credentialID);
+    const token = await deps.tokens.readLive(trx, principal.credentialID);
 
     return isRefused(token)
       ? token
@@ -167,14 +167,14 @@ interface SignInTables {
 }
 
 const logOut = async (session: { readonly id: string; readonly expiresAtMs: number }) => {
-  const stored = await needs.transact(async (trx) => {
+  const stored = await deps.transact(async (trx) => {
     await tables.put(trx, 'ended_sessions', { id: session.id, expiresAtMs: session.expiresAtMs });
 
     return null;
   });
 
   endedSessions.add(session.id); // read from the table in beforeImps
-  needs.endCredential(session.id);
+  deps.endCredential(session.id);
 
   return stored;
 };
@@ -215,7 +215,7 @@ there:
 ```ts
 // a grant's credentialID is the grant ID, and its endedBy names it too
 const readGrantLive: WayIn['readLive'] = async (trx, principal) => {
-  const grant = await needs.library.readGrant(trx, principal.credentialID);
+  const grant = await deps.library.readGrant(trx, principal.credentialID);
 
   if (grant === null) {
     return buildRefused('UNAUTHORIZED', 'this sign-in was ended; sign in again');
@@ -227,12 +227,12 @@ const readGrantLive: WayIn['readLive'] = async (trx, principal) => {
     return principal;
   }
 
-  const token = await needs.tokens.readLive(trx, approver);
+  const token = await deps.tokens.readLive(trx, approver);
 
   return isRefused(token) ? token : limitTo(principal, token);
 };
 
-needs.library.onRevoked(needs.endCredential); // closes what the grant has open
+deps.library.onRevoked(deps.endCredential); // closes what the grant has open
 ```
 
 - The row decides, and the callback only closes streams. So a write is refused even when the library

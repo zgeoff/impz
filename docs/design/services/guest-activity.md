@@ -11,7 +11,7 @@ A feature gives a function, and the feature list hands it to the service.
 
 ```ts
 const activity = createGuestActivity({
-  ...needs,
+  ...deps,
   followers: [
     { name: 'sessions', follow: sessions.follow }, // the session list and the session logs
     { name: 'watchdog', follow: watchdog.follow },
@@ -37,14 +37,14 @@ name `inner`, read from the last answer, so the [imps API](../features/imps-api.
 ```ts
 const look = async (imp: Imp): Promise<Seen | null> => {
   const ask = { id: imp.id, by: 'impd' } as const;
-  const guest = await needs.imps.openGuest(ask, { countAs: null, mode: 'now' });
+  const guest = await deps.imps.openGuest(ask, { countAs: null, mode: 'now' });
 
   if (isRefused(guest)) {
     return { kind: 'skipped' }; // a turn or a claim is in the way
   }
 
-  const usage = await needs.imps.readUsage(guest.vmID).catch(() => null);
-  const reading = await needs.ask(guest.dial).catch(() => null);
+  const usage = await deps.imps.readUsage(guest.vmID).catch(() => null);
+  const reading = await deps.ask(guest.dial).catch(() => null);
 
   guest.end();
 
@@ -56,7 +56,7 @@ const look = async (imp: Imp): Promise<Seen | null> => {
 
   last.delete(imp.id);
 
-  const now = await needs.imps.repairImp(imp.id);
+  const now = await deps.imps.repairImp(imp.id);
 
   if (now?.vmID !== guest.vmID) {
     return null; // the VM was gone: the row says so now, and followImps has told everyone

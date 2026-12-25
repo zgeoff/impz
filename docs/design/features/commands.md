@@ -7,7 +7,7 @@ clients talk to: a WebSocket that carries the program's input and output, ticket
 browser opens one, and calls that write or remove a single file.
 
 ```ts
-export interface CommandNeeds {
+export interface CommandDeps {
   readonly imps: Pick<Imps, 'openGuest' | 'readImp'>;
   readonly access: Pick<Access, 'findCaller' | 'checkImp' | 'checkHost' | 'recordCall'>;
   readonly openProgram: Programs['openProgram'];
@@ -62,18 +62,18 @@ interface OpenHow {
 
 const openFor = async (caller: Caller, id: ImpID, start: ProgramStart, how: OpenHow) => {
   const isHostWide = start.kind === 'agent';
-  const onHost = needs.access.checkHost(caller, 'manage');
+  const onHost = deps.access.checkHost(caller, 'manage');
   const scope = start.kind === 'copy' ? 'manage' : 'exec';
-  const by: Check = isHostWide ? (trx) => onHost(trx) : needs.access.checkImp(caller, { scope });
+  const by: Check = isHostWide ? (trx) => onHost(trx) : deps.access.checkImp(caller, { scope });
 
-  const stream = await needs.openProgram(id, by, {
+  const stream = await deps.openProgram(id, by, {
     start,
     wakes: how.wakes,
     needsSetUp: how.needsSetUp,
     signal: AbortSignal.any([caller.ended, how.clientLeft]),
   });
 
-  needs.access.recordCall({
+  deps.access.recordCall({
     procedure: pickAuditName(start),
     caller: caller.principal.id,
     impID: id,

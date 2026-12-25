@@ -88,9 +88,8 @@ const setPolicy: NetworkPolicy['setPolicy'] = (id, by, policy) =>
 
 Changes of policies, networks and names run one at a time, for the whole host. `beforeStart` waits
 in the same queue while the core holds the imp's turn. If a change waited for a turn from inside the
-queue, both would wait for ever. So `PolicyNeeds` has no call that waits for an imp, and the
-compiler refuses one. A change takes no turn, which also lets a policy change work during a long
-boot.
+queue, both would wait for ever. So `PolicyDeps` has no call that waits for an imp, and the compiler
+refuses one. A change takes no turn, which also lets a policy change work during a long boot.
 
 ## Starting a guest
 
@@ -201,7 +200,7 @@ made.
 
 | Boundary                              | Held by                                              | What that can't see                                   |
 | ------------------------------------- | ---------------------------------------------------- | ----------------------------------------------------- |
-| The queue never waits for an imp      | a type: `PolicyNeeds`                                | a function passed in that waits; `isGranted` must not |
+| The queue never waits for an imp      | a type: `PolicyDeps`                                 | a function passed in that waits; `isGranted` must not |
 | No policy is written for a moving imp | a type: `putFor` wants the proof                     | nothing known                                         |
 | Rows and firewall agree               | the queue, the timer and a test that fails each step | somebody who edits the host's firewall by hand        |
 
@@ -212,8 +211,8 @@ made.
 
 ## Designer's calls and assumptions
 
-- The two adapters of DNS and the reading of the host's routes are functions in `PolicyNeeds`, so
-  the whole service runs in a test with no socket.
+- The two adapters of DNS and the reading of the host's routes are functions in `PolicyDeps`, so the
+  whole service runs in a test with no socket.
 
 ## Build steps
 
@@ -242,4 +241,4 @@ made.
 - [ ] "it reports the networks that a move left behind"
 - [ ] "it makes a restored imp's missing network, and leaves none when the restore is refused"
 - [ ] "it drops a DNS answer when the address changed hands during the lookup"
-- [ ] a type test in which `PolicyNeeds` with `withImp` doesn't compile
+- [ ] a type test in which `PolicyDeps` with `withImp` doesn't compile

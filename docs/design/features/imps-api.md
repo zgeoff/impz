@@ -47,7 +47,7 @@ await client.imps.explain({ name: 'web' }); // why it is awake, or why it will b
 ## What it needs
 
 ```ts
-export interface ImpsAPINeeds {
+export interface ImpsAPIDeps {
   readonly imps: Pick<
     Imps,
     | 'readImp'
@@ -91,11 +91,11 @@ export interface ImpDefaults {
 ```ts
 const update = async (call: Call, size: ImpSize, change: ImpChange) => {
   const { impID: id, caller } = call;
-  const by = needs.access.checkImp(caller, { scope: 'manage', change }); // where it is, and where it will be
-  const begun = await needs.operations.begin<Imp>(caller.principal.id, () =>
+  const by = deps.access.checkImp(caller, { scope: 'manage', change }); // where it is, and where it will be
+  const begun = await deps.operations.begin<Imp>(caller.principal.id, () =>
     Object.keys(size).length === 0
-      ? needs.transact((trx) => needs.imps.writeImp(trx, { id, by }, change))
-      : needs.imps.withImp({ id, by }, (held) => held.resize(size, change)),
+      ? deps.transact((trx) => deps.imps.writeImp(trx, { id, by }, change))
+      : deps.imps.withImp({ id, by }, (held) => held.resize(size, change)),
   );
 
   return call.answer(begun, (imp) => showOne(imp, caller));
@@ -124,7 +124,7 @@ const update = async (call: Call, size: ImpSize, change: ImpChange) => {
 const buildCreateCheck =
   (caller: Caller, image: Image): Check =>
   async (trx, imp) => {
-    const refused = await needs.access.checkCreate(caller)(trx, imp);
+    const refused = await deps.access.checkCreate(caller)(trx, imp);
 
     if (refused !== null || image.kind !== 'template') {
       return refused;
@@ -132,25 +132,25 @@ const buildCreateCheck =
 
     // a template holds the disk of the imp it came from
     const source =
-      image.sourceImp === null ? null : await needs.imps.readImp(toImpID(image.sourceImp), trx);
+      image.sourceImp === null ? null : await deps.imps.readImp(toImpID(image.sourceImp), trx);
 
     return source === null
-      ? needs.access.checkHost(caller, 'manage')(trx)
-      : needs.access.checkImp(caller, { scope: 'manage' })(trx, source);
+      ? deps.access.checkHost(caller, 'manage')(trx)
+      : deps.access.checkImp(caller, { scope: 'manage' })(trx, source);
   };
 
 const create = async (input: CreateInput, call: HostCall) => {
   const { caller, holder } = call;
 
   const resolve = async (): Promise<NewImp | Refused> => {
-    const image = await needs.images.findImage(input.image ?? null);
+    const image = await deps.images.findImage(input.image ?? null);
 
     if (isRefused(image)) {
       return image;
     }
 
-    const network = needs.toNetworkValue({
-      policy: input.policy ?? needs.settings.policy,
+    const network = deps.toNetworkValue({
+      policy: input.policy ?? deps.settings.policy,
       networks: input.networks ?? [],
     });
 
@@ -160,14 +160,14 @@ const create = async (input: CreateInput, call: HostCall) => {
       files: image.files,
       start: 'running',
       startedBy: caller.principal.id,
-      also: needs.images.recordUse,
+      also: deps.images.recordUse,
     };
   };
 
   const key = input.retryKey;
   const retry = key === undefined ? null : { caller: holder, key, request: toRequest(input) };
   const wanted = retry === null ? await resolve() : { retry, resolve };
-  const made = isRefused(wanted) ? wanted : await needs.imps.createImp(wanted);
+  const made = isRefused(wanted) ? wanted : await deps.imps.createImp(wanted);
 
   return call.answer(await hideFromStranger(made, caller), (imp) => showOne(imp, caller));
 };
@@ -198,7 +198,7 @@ const create = async (input: CreateInput, call: HostCall) => {
 ```ts
 const showAll = async (imps: readonly Imp[], caller: Caller) => {
   const shares = await Promise.all(
-    needs.parts.map(async (part) => ({
+    deps.parts.map(async (part) => ({
       part: part.name,
       fields:
         part.impFields === undefined

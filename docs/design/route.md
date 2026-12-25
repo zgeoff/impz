@@ -245,7 +245,7 @@ of work may start earlier, as the plan says.
 
 ### 10. Host memory in the core
 
-- **Builds:** [the governor behind `MemoryNeeds`](./core/host-memory.md), charged by VM from the one
+- **Builds:** [the governor behind `MemoryDeps`](./core/host-memory.md), charged by VM from the one
   writer of step 7. `system.fits` answers from the same sums.
 - **Deletes:** the releases of a reservation in the imp service, `RamAdmission` as a public type,
   the wake's callbacks into the imp service, and the sums in the clients.

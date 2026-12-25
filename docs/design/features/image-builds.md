@@ -36,7 +36,7 @@ for await (const event of client.images.buildStream({ upload: upload.id, logs: t
 
 ```ts
 // features/image-builds
-export interface ImageBuildNeeds {
+export interface ImageBuildDeps {
   readonly images: Pick<Images, 'withHelper' | 'newHold' | 'publishImage' | 'checkImage'>;
   readonly files: Pick<Files, 'createFiles' | 'withRoom'>;
   readonly access: Pick<Access, 'findCaller' | 'checkHost'>;
@@ -97,21 +97,21 @@ export interface BuildRun {
 ```
 
 ```ts
-async function buildImage(needs: ImageBuildNeeds, request: BuildRequest, run: BuildRun) {
+async function buildImage(deps: ImageBuildDeps, request: BuildRequest, run: BuildRun) {
   const image = { kind: 'image', name: request.name, ref: null, by: request.by } as const;
-  const refused = await needs.images.checkImage(image);
+  const refused = await deps.images.checkImage(image);
 
   if (refused !== null) {
     return refused;
   }
 
-  const plan = await needs.tools.readPlan(request.context, request.dockerfile);
+  const plan = await deps.tools.readPlan(request.context, request.dockerfile);
 
   if (isRefused(plan)) {
     return plan;
   }
 
-  return needs.images.withHelper({ image: image.name, signal: run.signal }, async (helper) => {
+  return deps.images.withHelper({ image: image.name, signal: run.signal }, async (helper) => {
     const guest = await helper.openGuest();
 
     if (isRefused(guest)) {
@@ -120,26 +120,26 @@ async function buildImage(needs: ImageBuildNeeds, request: BuildRequest, run: Bu
 
     try {
       // the helper took a while to boot, and the caller's token or the name may have gone since
-      const late = await needs.images.checkImage(image);
+      const late = await deps.images.checkImage(image);
 
       if (late !== null) {
         return late;
       }
 
-      const built = await needs.tools.runBuild(guest, plan, run);
+      const built = await deps.tools.runBuild(guest, plan, run);
 
       if (isRefused(built)) {
         return built;
       }
 
-      const made = await needs.files.createFiles(
-        { kind: 'image', hold: needs.images.newHold, roomBytes: 0 },
-        ({ disk }, growRoom) => needs.tools.exportDisk(guest, { disk, growRoom }, run.signal),
+      const made = await deps.files.createFiles(
+        { kind: 'image', hold: deps.images.newHold, roomBytes: 0 },
+        ({ disk }, growRoom) => deps.tools.exportDisk(guest, { disk, growRoom }, run.signal),
       );
 
       return isRefused(made)
         ? made
-        : await needs.images.publishImage(made.id, { ...image, ...built, sourceImp: null });
+        : await deps.images.publishImage(made.id, { ...image, ...built, sourceImp: null });
     } finally {
       guest.end();
     }

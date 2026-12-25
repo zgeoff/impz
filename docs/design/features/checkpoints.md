@@ -18,8 +18,8 @@ interface CheckpointCall {
 }
 
 const createCheckpoint = (call: CheckpointCall, label: string | null) =>
-  needs.operations.begin(call.startedBy, () =>
-    needs.imps.withImp(call, async (held) => {
+  deps.operations.begin(call.startedBy, () =>
+    deps.imps.withImp(call, async (held) => {
       const refusal = pickRefusal(await listCheckpoints(call.id), held.imp.diskBytes, label);
 
       if (refusal !== null) {
@@ -38,8 +38,8 @@ const createCheckpoint = (call: CheckpointCall, label: string | null) =>
 
 // The row says that the event was written. The checkpoint exists without it.
 const recordAdded = (id: ImpID, files: SavedFiles) =>
-  needs.transact(async (trx) => {
-    const imp = await needs.imps.writeImp(trx, { id, by: 'impd' }, {});
+  deps.transact(async (trx) => {
+    const imp = await deps.imps.writeImp(trx, { id, by: 'impd' }, {});
 
     if (isRefused(imp)) {
       return imp;
@@ -53,7 +53,7 @@ const recordAdded = (id: ImpID, files: SavedFiles) =>
 
 const markAdded = async (trx: Trx, imp: WritableImp, checkpoint: Checkpoint) => {
   await tables.putFor(trx, imp, 'checkpoints', { filesID: checkpoint.id });
-  await needs.events.append(trx, {
+  await deps.events.append(trx, {
     kind: 'CheckpointAdded',
     impID: imp.id,
     body: { checkpoint: { ...checkpoint } },
@@ -85,7 +85,7 @@ interface Pin {
   readonly impID: ImpID; // to show whose disk it was
 }
 
-export interface CheckpointNeeds {
+export interface CheckpointDeps {
   readonly imps: Pick<Imps, 'withImp' | 'writeImp' | 'listImps' | 'readImp'>;
   readonly files: Pick<Files, 'listFiles' | 'holdFiles' | 'dropFiles'>;
   readonly transact: Core['transact'];
@@ -106,8 +106,8 @@ checkpoint, even while a pin or a fork keeps its files.
 
 ```ts
 const restoreCheckpoint = (call: CheckpointCall, ref: string) =>
-  needs.operations.begin(call.startedBy, () =>
-    needs.imps.withImp(call, async (held) => {
+  deps.operations.begin(call.startedBy, () =>
+    deps.imps.withImp(call, async (held) => {
       const checkpoint = await findCheckpoint(call.id, ref); // an ID or a label
 
       return checkpoint === null
@@ -131,7 +131,7 @@ restore has happened and the imp is `stopped`. When the boot fails, the imp is i
 // followers hear of the imp, and of no checkpoint.
 const beforeStop = async (imp: Imp, stop: StopNotice): Promise<Rows | null> =>
   stop.to === 'gone'
-    ? (trx) => needs.files.dropFiles(trx, { holder: holds.buildHolder(imp.id) })
+    ? (trx) => deps.files.dropFiles(trx, { holder: holds.buildHolder(imp.id) })
     : null;
 ```
 
@@ -200,13 +200,13 @@ const part = definePart<Travelling>({
   write: async (trx, imp, value, from) => {
     for (const { files, label } of value.list) {
       const hold = { holder: holds.buildHolder(imp.id), ...(label !== null && { label }) };
-      const missing = await needs.files.holdFiles(trx, files, hold);
+      const missing = await deps.files.holdFiles(trx, files, hold);
 
       if (missing !== null) {
         return missing;
       }
 
-      const [saved] = await needs.files.listFiles({ id: files }, trx);
+      const [saved] = await deps.files.listFiles({ id: files }, trx);
 
       if (saved !== undefined) {
         await markAdded(trx, imp, toCheckpoint(imp.id, saved));

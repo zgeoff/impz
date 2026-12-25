@@ -21,7 +21,7 @@ interface Branch {
   readonly commit: string;
 }
 
-interface PreviewNeeds {
+interface PreviewDeps {
   readonly client: ImpClient; // of @impz/client, with the plugin's own token
   readonly listBranches: () => Promise<readonly Branch[]>; // throws when the git server fails
   readonly buildKey: (branch: string) => string; // a hash, since a label can't hold "feature/new-menu"
@@ -33,30 +33,30 @@ interface PreviewNeeds {
 
 const MINE = { 'made-by': 'branch-preview', repo: 'quillpad' };
 
-async function runPass(needs: PreviewNeeds): Promise<void> {
-  const branches = await needs.listBranches(); // an error ends the pass, so it never means "none"
-  const imps = await needs.client.imps.list();
+async function runPass(deps: PreviewDeps): Promise<void> {
+  const branches = await deps.listBranches(); // an error ends the pass, so it never means "none"
+  const imps = await deps.client.imps.list();
   const mine = imps.filter(
     (imp) => imp.labels?.['made-by'] === MINE['made-by'] && imp.labels['repo'] === MINE.repo,
   );
 
-  const wanted = new Map(branches.map((branch) => [needs.buildKey(branch.name), branch]));
+  const wanted = new Map(branches.map((branch) => [deps.buildKey(branch.name), branch]));
 
   for (const imp of mine.filter((each) => !wanted.has(each.labels?.['branch'] ?? ''))) {
-    await removePreview(needs, imp).catch((error: unknown) => needs.report(imp.name, error));
+    await removePreview(deps, imp).catch((error: unknown) => deps.report(imp.name, error));
   }
 
   for (const [key, branch] of wanted) {
     const imp = mine.find((each) => each.labels?.['branch'] === key);
     // one broken branch doesn't stop the others
-    await bringUp(needs, key, branch, imp).catch((error: unknown) =>
-      needs.report(branch.name, error),
+    await bringUp(deps, key, branch, imp).catch((error: unknown) =>
+      deps.report(branch.name, error),
     );
   }
 }
 
-async function removePreview(needs: PreviewNeeds, imp: Imp) {
-  const { client } = needs;
+async function removePreview(deps: PreviewDeps, imp: Imp) {
+  const { client } = deps;
 
   try {
     // a removal waits for a create that still runs, so end that first
@@ -69,7 +69,7 @@ async function removePreview(needs: PreviewNeeds, imp: Imp) {
     // with the ID too, so an imp that took the name since is safe
     await client.imps.remove({ name: imp.id, id: imp.id });
   } catch (error) {
-    if (!needs.isTooLate(error)) {
+    if (!deps.isTooLate(error)) {
       throw error; // else the next pass sees what is left
     }
   }
@@ -79,8 +79,8 @@ async function removePreview(needs: PreviewNeeds, imp: Imp) {
 ## One branch
 
 ```ts
-async function bringUp(needs: PreviewNeeds, key: string, branch: Branch, imp?: Imp) {
-  const { client } = needs;
+async function bringUp(deps: PreviewDeps, key: string, branch: Branch, imp?: Imp) {
+  const { client } = deps;
 
   if (imp === undefined) {
     const made = await client.imps.create({
@@ -137,11 +137,11 @@ async function bringUp(needs: PreviewNeeds, key: string, branch: Branch, imp?: I
 ## What starts a pass
 
 ```ts
-async function followImps(needs: PreviewNeeds, askForPass: () => void, signal: AbortSignal) {
-  const { position } = await needs.client.events.snapshot();
+async function followImps(deps: PreviewDeps, askForPass: () => void, signal: AbortSignal) {
+  const { position } = await deps.client.events.snapshot();
   askForPass(); // what happened before the position is in this pass
 
-  for await (const event of needs.client.events.stream({ after: position }, { signal })) {
+  for await (const event of deps.client.events.stream({ after: position }, { signal })) {
     if (event.ev === 'Reset') {
       return; // the log was cut, so the caller starts again
     }

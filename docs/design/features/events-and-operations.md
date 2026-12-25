@@ -124,7 +124,7 @@ as they were then. A client that shows one asks `imps.get` when an event names t
 
 ```ts
 // features/events-and-operations
-export interface EventNeeds {
+export interface EventDeps {
   readonly imps: Pick<Imps, 'listImps' | 'readImp'>;
   readonly events: Pick<Core['events'], 'read' | 'follow'>;
   readonly operations: Pick<Core['operations'], 'list' | 'follow' | 'cancel'>;
@@ -135,36 +135,35 @@ export interface EventNeeds {
   readonly nowMs: () => number;
 }
 
-const readSnapshot = (needs: EventNeeds, caller: Caller) =>
-  needs.transact(async (trx) => {
-    const end = await needs.events.read(null, 0, trx);
+const readSnapshot = (deps: EventDeps, caller: Caller) =>
+  deps.transact(async (trx) => {
+    const end = await deps.events.read(null, 0, trx);
 
     if (isRefused(end)) {
       return end;
     }
 
-    const imps = await needs.imps.listImps('shown', trx);
+    const imps = await deps.imps.listImps('shown', trx);
 
-    const seen = imps.filter((each) => needs.access.canSee(caller, each));
+    const seen = imps.filter((each) => deps.access.canSee(caller, each));
 
     return { position: end.next, imps: seen.map((each) => showCore(each)) };
   });
 ```
 
 ```ts
-async function* streamEvents(needs: EventNeeds, call: HostCall, after: EventPosition) {
+async function* streamEvents(deps: EventDeps, call: HostCall, after: EventPosition) {
   const { expiresAtMs } = call.caller.principal;
 
   // "ended" fires for a removal or a lost right, and not for an expiry
-  const expiry =
-    expiresAtMs === null ? [] : [needs.after(Math.max(0, expiresAtMs - needs.nowMs()))];
-  const signal = AbortSignal.any([call.signal, call.caller.ended, needs.stopping, ...expiry]);
-  const news = createNews(needs.events.follow); // remembers that something came, also before a wait
+  const expiry = expiresAtMs === null ? [] : [deps.after(Math.max(0, expiresAtMs - deps.nowMs()))];
+  const signal = AbortSignal.any([call.signal, call.caller.ended, deps.stopping, ...expiry]);
+  const news = createNews(deps.events.follow); // remembers that something came, also before a wait
   let position = after;
 
   try {
     while (!signal.aborted) {
-      const page = await needs.events.read(position, 500);
+      const page = await deps.events.read(position, 500);
 
       if (isRefused(page)) {
         yield { ev: 'Reset' as const };
@@ -172,7 +171,7 @@ async function* streamEvents(needs: EventNeeds, call: HostCall, after: EventPosi
         return;
       }
 
-      const seen = page.events.flatMap((each) => pickSeen(needs, call.caller, each) ?? []);
+      const seen = page.events.flatMap((each) => pickSeen(deps, call.caller, each) ?? []);
       yield* seen;
       position = page.next;
 
@@ -241,12 +240,12 @@ and the state of each step.
 
 ```ts
 // the caller sees the work when it sees the imp; without the imp, when it started the work
-async function checkSight(needs: EventNeeds, caller: Caller, row: StoredOperation, trx: Trx) {
-  const imp = row.impID === null ? null : await needs.imps.readImp(row.impID, trx);
+async function checkSight(deps: EventDeps, caller: Caller, row: StoredOperation, trx: Trx) {
+  const imp = row.impID === null ? null : await deps.imps.readImp(row.impID, trx);
   const hidden = buildRefused('NOT_FOUND', 'there is no operation with this ID');
 
   if (imp !== null && imp.claim?.isHidden !== true) {
-    return needs.access.canSee(caller, imp) ? null : hidden;
+    return deps.access.canSee(caller, imp) ? null : hidden;
   }
 
   const { id, canOwn } = caller.principal;
@@ -255,28 +254,28 @@ async function checkSight(needs: EventNeeds, caller: Caller, row: StoredOperatio
     return null;
   }
 
-  return (await needs.access.checkHost(caller, 'manage')(trx)) === null ? null : hidden;
+  return (await deps.access.checkHost(caller, 'manage')(trx)) === null ? null : hidden;
 }
 
-const cancelOperation = (needs: EventNeeds, caller: Caller, operationID: string) =>
-  needs.operations.cancel(operationID, async (trx) => {
-    const [row] = await needs.operations.list({ id: operationID }, trx);
+const cancelOperation = (deps: EventDeps, caller: Caller, operationID: string) =>
+  deps.operations.cancel(operationID, async (trx) => {
+    const [row] = await deps.operations.list({ id: operationID }, trx);
 
     if (row === undefined) {
       return buildRefused('NOT_FOUND', 'there is no operation with this ID');
     }
 
-    const unseen = await checkSight(needs, caller, row, trx);
+    const unseen = await checkSight(deps, caller, row, trx);
 
     if (unseen !== null) {
       return unseen;
     }
 
-    const imp = row.impID === null ? null : await needs.imps.readImp(row.impID, trx);
+    const imp = row.impID === null ? null : await deps.imps.readImp(row.impID, trx);
 
     return imp === null
-      ? needs.access.checkHost(caller, 'manage')(trx)
-      : needs.access.checkImp(caller, { scope: 'manage' })(trx, imp);
+      ? deps.access.checkHost(caller, 'manage')(trx)
+      : deps.access.checkImp(caller, { scope: 'manage' })(trx, imp);
   });
 ```
 

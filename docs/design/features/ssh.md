@@ -11,7 +11,7 @@ the caller's SSH agent inside the guest. The image needs no SSH server.
 The answer to the client comes before the wake, so a slow wake doesn't look like a failed login.
 
 ```ts
-export interface SshNeeds {
+export interface SshDeps {
   readonly imps: Pick<Imps, 'openGuest' | 'readImp'>;
   readonly access: Pick<
     Access,
@@ -63,7 +63,7 @@ interface Login {
 ```ts
 // null for every reason alike, so nobody can probe for names
 const logIn = async (user: string, publicKey: string): Promise<Login | null> => {
-  const caller = await needs.access.findKeyCaller(publicKey);
+  const caller = await deps.access.findKeyCaller(publicKey);
   const ref = parseImpRef(user);
 
   if (isRefused(caller) || ref === null) {
@@ -71,24 +71,24 @@ const logIn = async (user: string, publicKey: string): Promise<Login | null> => 
   }
 
   // the same step for a name that exists and one that doesn't
-  if (typeof ref !== 'string' && !needs.access.couldReach(caller, ref)) {
+  if (typeof ref !== 'string' && !deps.access.couldReach(caller, ref)) {
     return null;
   }
 
-  const imp = await needs.imps.readImp(ref);
+  const imp = await deps.imps.readImp(ref);
 
   if (imp === null || imp.claim?.isHidden === true) {
     return null;
   }
 
-  if (needs.access.decideImp(caller, imp, { scope: 'exec' }) !== null) {
+  if (deps.access.decideImp(caller, imp, { scope: 'exec' }) !== null) {
     return null; // before openGuest, so a refused login wakes nothing and counts nothing
   }
 
-  const by = needs.access.checkImp(caller, { scope: 'exec' });
+  const by = deps.access.checkImp(caller, { scope: 'exec' });
 
   // one use for as long as the client is connected, also when it opens no channel
-  const guest = needs.imps.openGuest({ id: imp.id, by }, { countAs: 'ssh', mode: 'wake' });
+  const guest = deps.imps.openGuest({ id: imp.id, by }, { countAs: 'ssh', mode: 'wake' });
 
   return { caller, impID: imp.id, by, guest };
 };
@@ -144,7 +144,7 @@ const ensureAgentSocket = async (
   login: Login,
   known: AgentSocket | null,
 ): Promise<AgentSocket | null> => {
-  const guest = await needs.imps.openGuest(
+  const guest = await deps.imps.openGuest(
     { id: login.impID, by: login.by },
     { countAs: null, mode: 'wake' },
   );
@@ -156,7 +156,7 @@ const ensureAgentSocket = async (
   try {
     return known?.vmID === guest.vmID
       ? known
-      : { vmID: guest.vmID, listener: await needs.listenInGuest(guest.dial, 'agent-socket') };
+      : { vmID: guest.vmID, listener: await deps.listenInGuest(guest.dial, 'agent-socket') };
   } catch {
     return null;
   } finally {

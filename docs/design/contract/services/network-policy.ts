@@ -119,7 +119,7 @@ export interface PolicySettings {
   readonly deniedRanges: readonly string[];
 }
 
-export interface PolicyNeeds {
+export interface PolicyDeps {
   // no withImp, no tryWithImp and no openGuest: its queue must never wait for an imp
   readonly imps: Pick<Imps, 'listImps' | 'readImp' | 'writeImp' | 'findLease' | 'followImps'>;
   readonly transact: Core['transact'];

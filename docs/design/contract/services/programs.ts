@@ -81,7 +81,7 @@ export interface Programs extends Feature {
   readonly onSessionOpened: (listener: SessionListener) => void;
 }
 
-export interface ProgramNeeds {
+export interface ProgramDeps {
   readonly imps: Pick<Imps, 'openGuest' | 'withImp' | 'writeImp'>;
   readonly transact: Core['transact'];
   readonly openTables: OpenTables;

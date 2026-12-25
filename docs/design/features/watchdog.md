@@ -24,7 +24,7 @@ It follows [guest activity](../services/guest-activity.md), before idle sleep in
 table and no procedure.
 
 ```ts
-export interface WatchdogNeeds {
+export interface WatchdogDeps {
   readonly imps: Pick<Imps, 'openGuest' | 'tryWithImp' | 'followImps' | 'listImps'>;
   readonly files: Pick<Files, 'listFiles' | 'dropFiles'>;
   readonly holds: { readonly buildHolder: (key: string) => Holder };
@@ -51,16 +51,16 @@ const follow: FollowGuest = async (imp, seen) => {
     return;
   }
 
-  const silence = keepSilence(imp, needs.nowMs()); // starts again for another VM
+  const silence = keepSilence(imp, deps.nowMs()); // starts again for another VM
 
-  if (needs.nowMs() - silence.sinceMs >= needs.silentAfterMs && !silence.isChecked) {
+  if (deps.nowMs() - silence.sinceMs >= deps.silentAfterMs && !silence.isChecked) {
     checkInBackground(imp, silence); // one at a time for each imp; the look goes on
   }
 };
 
 const check = async (imp: Imp, silence: Silence) => {
   const ask = { id: imp.id, by: 'impd' } as const;
-  const guest = await needs.imps.openGuest(ask, { countAs: null, mode: 'now' });
+  const guest = await deps.imps.openGuest(ask, { countAs: null, mode: 'now' });
 
   if (isRefused(guest)) {
     endSilence(imp.id); // such as BUSY: somebody has it
@@ -69,7 +69,7 @@ const check = async (imp: Imp, silence: Silence) => {
   }
 
   try {
-    if (guest.vmID !== imp.vmID || (await needs.probe(guest.dial, 5000))) {
+    if (guest.vmID !== imp.vmID || (await deps.probe(guest.dial, 5000))) {
       endSilence(imp.id);
 
       return;
@@ -77,7 +77,7 @@ const check = async (imp: Imp, silence: Silence) => {
 
     reportOnce(imp, silence);
 
-    if (needs.action === 'report') {
+    if (deps.action === 'report') {
       setChecked(imp.id); // nothing more to do for this silence
 
       return;
@@ -87,12 +87,12 @@ const check = async (imp: Imp, silence: Silence) => {
       return; // the next look asks again
     }
 
-    const done = await needs.imps.tryWithImp(ask, async (held) => {
-      if (held.imp.vmID !== guest.vmID || (await needs.probe(guest.dial, 1000))) {
+    const done = await deps.imps.tryWithImp(ask, async (held) => {
+      if (held.imp.vmID !== guest.vmID || (await deps.probe(guest.dial, 1000))) {
         return null; // another VM, or it answers again
       }
 
-      if (needs.action === 'snapshot') {
+      if (deps.action === 'snapshot') {
         await keepMemory(held); // a failure is logged, and the restart goes on
       }
 
@@ -123,8 +123,8 @@ const check = async (imp: Imp, silence: Silence) => {
 
 ```ts
 const keepMemory = async (held: Held) => {
-  const holder = needs.holds.buildHolder(held.imp.id);
-  const before = await needs.files.listFiles({ holder });
+  const holder = deps.holds.buildHolder(held.imp.id);
+  const before = await deps.files.listFiles({ holder });
   const kept = await held.capture({
     kind: 'watchdog',
     hold: { holder },
@@ -136,9 +136,9 @@ const keepMemory = async (held: Held) => {
     return logNotKept(held.imp, kept); // such as DISK_FULL
   }
 
-  await needs.transact(async (trx) => {
+  await deps.transact(async (trx) => {
     for (const old of before) {
-      await needs.files.dropFiles(trx, { holder }, old.id);
+      await deps.files.dropFiles(trx, { holder }, old.id);
     }
   });
 

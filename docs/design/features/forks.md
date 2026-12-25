@@ -51,8 +51,8 @@ const forkImp = async (request: ForkRequest): Promise<Fork | Refused> => {
 
     return isRefused(source) ? source : await createFork(request, source);
   } finally {
-    await needs.transact(async (trx) => {
-      await needs.files.dropFiles(trx, hold); // the fork has its own holds by now
+    await deps.transact(async (trx) => {
+      await deps.files.dropFiles(trx, hold); // the fork has its own holds by now
 
       return null;
     });
@@ -61,9 +61,9 @@ const forkImp = async (request: ForkRequest): Promise<Fork | Refused> => {
 
 // in the source's turn: what it is, and then its files
 const captureSource = (request: ForkRequest, hold: Hold): Promise<Source | Refused> => {
-  const by = needs.access.checkImp(request.caller, { scope: 'manage', isCopied: true });
+  const by = deps.access.checkImp(request.caller, { scope: 'manage', isCopied: true });
 
-  return needs.imps.withImp({ id: request.source, by, signal: request.signal }, async (held) => {
+  return deps.imps.withImp({ id: request.source, by, signal: request.signal }, async (held) => {
     if (request.hasMemory && held.imp.state !== 'running') {
       return buildRefused(
         'INVALID_STATE',
@@ -87,14 +87,14 @@ const captureSource = (request: ForkRequest, hold: Hold): Promise<Source | Refus
 
 // no turn, and no wait: the files are there, and createImp refuses when they have gone since
 const readCheckpoint = async (request: ForkRequest, ref: string): Promise<Source | Refused> => {
-  const by = needs.access.checkImp(request.caller, { scope: 'manage', isCopied: true });
+  const by = deps.access.checkImp(request.caller, { scope: 'manage', isCopied: true });
   const copy = await exportSource(request.source, by); // the caller's rights first
 
   if (isRefused(copy)) {
     return copy;
   }
 
-  const files = await needs.findCheckpoint(request.source, ref);
+  const files = await deps.findCheckpoint(request.source, ref);
 
   return files === null
     ? buildRefused('NOT_FOUND', `no checkpoint ${ref} of this imp: list its checkpoints`)
@@ -102,10 +102,10 @@ const readCheckpoint = async (request: ForkRequest, ref: string): Promise<Source
 };
 
 const exportSource = (id: ImpID, by: Check | 'impd') =>
-  needs.transact(async (trx) => {
-    const imp = await needs.imps.writeImp(trx, { id, by }, {});
+  deps.transact(async (trx) => {
+    const imp = await deps.imps.writeImp(trx, { id, by }, {});
 
-    return isRefused(imp) ? imp : needs.imps.exportImp(trx, imp, 'twin');
+    return isRefused(imp) ? imp : deps.imps.exportImp(trx, imp, 'twin');
   });
 ```
 
@@ -118,25 +118,25 @@ const createFork = async (request: ForkRequest, source: Source): Promise<Fork | 
   const { principal } = caller;
   const grantsLeft: Left[] = [];
 
-  const made = await needs.imps.createImp({
+  const made = await deps.imps.createImp({
     from: {
       copy: source.copy,
       given: { project, labels, ...request.given, owner: principal.canOwn ? principal.id : null },
     },
-    by: needs.access.checkCreate(caller),
+    by: deps.access.checkCreate(caller),
     files: source.files,
     start: request.hasMemory ? 'sleeping' : 'running',
     startedBy: principal.id,
     also: async (trx, fork) => {
-      const now = await needs.imps.readImp(request.source, trx);
+      const now = await deps.imps.readImp(request.source, trx);
       const refusal = await refuseChangedSource(trx, now, source.copy, caller);
 
       if (refusal !== null) {
         return refusal; // so there is no fork
       }
 
-      const mayGrant = await needs.access.readGrantable(trx, caller);
-      grantsLeft.push(...(await needs.copyGrants(trx, request.source, fork, mayGrant)));
+      const mayGrant = await deps.access.readGrantable(trx, caller);
+      grantsLeft.push(...(await deps.copyGrants(trx, request.source, fork, mayGrant)));
 
       return null;
     },
@@ -169,7 +169,7 @@ interface Source {
 // "left" is what the fork doesn't have, such as a grant
 export type Fork = Pick<CreatedImp, 'id' | 'operationID' | 'left' | 'ended'>;
 
-export interface ForkNeeds {
+export interface ForkDeps {
   readonly imps: Pick<
     Imps,
     'readImp' | 'findNameClash' | 'withImp' | 'writeImp' | 'exportImp' | 'createImp'

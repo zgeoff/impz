@@ -41,19 +41,19 @@ interface Placement {
   readonly addedAtMs: number;
 }
 
-async function placeImp(needs: ControllerNeeds, ask: ImpAsk): Promise<string | null> {
+async function placeImp(deps: ControllerDeps, ask: ImpAsk): Promise<string | null> {
   const fits = await Promise.all(
-    needs.hosts.map(async (host) => ({
+    deps.hosts.map(async (host) => ({
       host,
       fit: await host.client.system.fits(ask).catch(() => null), // a silent host is left out
     })),
   );
 
-  for (const host of needs.rankHosts(fits)) {
-    const placement = { key: needs.buildKey(), hostID: host.id, ask, addedAtMs: needs.nowMs() };
-    await needs.store.addPlacement(placement); // before the call, so a restart knows of it
+  for (const host of deps.rankHosts(fits)) {
+    const placement = { key: deps.buildKey(), hostID: host.id, ask, addedAtMs: deps.nowMs() };
+    await deps.store.addPlacement(placement); // before the call, so a restart knows of it
 
-    const outcome = await finishPlacement(needs, host, placement);
+    const outcome = await finishPlacement(deps, host, placement);
 
     if (outcome !== 'full') {
       return outcome;
@@ -66,8 +66,8 @@ async function placeImp(needs: ControllerNeeds, ask: ImpAsk): Promise<string | n
 const KEY_LIFE_MS = 24 * 60 * 60 * 1000;
 
 // Also run at the start, for each placement still in the store. Gives the ID of the imp.
-async function finishPlacement(needs: ControllerNeeds, host: Host, placement: Placement) {
-  if (needs.nowMs() - placement.addedAtMs > KEY_LIFE_MS) {
+async function finishPlacement(deps: ControllerDeps, host: Host, placement: Placement) {
+  if (deps.nowMs() - placement.addedAtMs > KEY_LIFE_MS) {
     throw new Error('this placement is too old to send again'); // a person or an agent looks
   }
 
@@ -88,21 +88,21 @@ async function finishPlacement(needs: ControllerNeeds, host: Host, placement: Pl
       throw new Error('the operation of a create names its imp');
     }
 
-    await needs.store.endPlacement(placement.key, done.impID);
+    await deps.store.endPlacement(placement.key, done.impID);
 
     return done.impID;
   } catch (error) {
-    if (!needs.isHostFull(error)) {
+    if (!deps.isHostFull(error)) {
       throw error; // the placement stays in the store, on this host
     }
 
-    await needs.store.endPlacement(placement.key, null);
+    await deps.store.endPlacement(placement.key, null);
 
     return 'full' as const;
   }
 }
 
-interface ControllerNeeds {
+interface ControllerDeps {
   readonly hosts: readonly Host[];
   readonly store: {
     readonly addPlacement: (placement: Placement) => Promise<void>;

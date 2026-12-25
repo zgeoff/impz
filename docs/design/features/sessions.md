@@ -8,7 +8,7 @@ them, and copies the output of those started with a log to the host, where it ca
 imp sleeps or after it stopped.
 
 ```ts
-export interface SessionNeeds {
+export interface SessionDeps {
   readonly imps: Pick<Imps, 'openGuest' | 'readImp' | 'writeImp' | 'followImps' | 'listImps'>;
   readonly files: Pick<Files, 'withRoom'>;
   readonly transact: Core['transact'];
@@ -110,7 +110,7 @@ interface SessionTables {
   };
 }
 
-const tables = needs.openTables<SessionTables>({
+const tables = deps.openTables<SessionTables>({
   feature: 'sessions',
   own: {},
   perImp: { saved_sessions: 'stays', session_log_folders: 'stays' },
@@ -125,7 +125,7 @@ const hooks: Hooks = {
       return null;
     }
 
-    const sessions = await needs.askSessions(stop.guest.dial).catch(() => null);
+    const sessions = await deps.askSessions(stop.guest.dial).catch(() => null);
 
     if (sessions === null) {
       return null; // a silent guest must not refuse a stop

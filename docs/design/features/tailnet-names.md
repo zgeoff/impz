@@ -7,7 +7,7 @@ holds the certificate. The name is a Tailscale service, which any host of the ta
 impd changes only the services that carry its own host ID.
 
 ```ts
-export interface TailnetNamesNeeds {
+export interface TailnetNamesDeps {
   readonly imps: Pick<Imps, 'listImps' | 'followImps'>;
   readonly hostID: HostIdentity['hostID'];
   readonly listen: WakeProxy['listen'];
@@ -67,7 +67,7 @@ So the socket stands for one imp, whatever `Host` a client sends.
 function openSocket(imp: Imp): ProxyListener {
   const service = formatService(imp);
 
-  return needs.listen({ unix: buildSocketPath(imp.id, service) }, async () => ({
+  return deps.listen({ unix: buildSocketPath(imp.id, service) }, async () => ({
     kind: 'imp',
     id: imp.id,
     service: null,

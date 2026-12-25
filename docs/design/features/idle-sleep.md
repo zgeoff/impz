@@ -27,7 +27,7 @@ The first line that fits wins, and `imps.explain` shows its word.
 ## The code
 
 ```ts
-export interface IdleSleepNeeds {
+export interface IdleSleepDeps {
   readonly imps: Pick<Imps, 'tryWithImp' | 'writeImp'>;
   readonly transact: Core['transact'];
   readonly nowMs: () => number;
@@ -53,25 +53,25 @@ const follow: FollowGuest = async (imp, seen) => {
     return; // somebody has the imp, so this look says nothing
   }
 
-  const nowMs = needs.nowMs();
+  const nowMs = deps.nowMs();
   const cpuPercent = compareCpu(imp, seen.cpuMs, nowMs); // null for the first look at this VM
   const word = findUse(imp, seen, cpuPercent, nowMs); // the first line of the table that fits
 
   remember(imp, word);
 
   if (word !== null) {
-    await needs.transact((trx) =>
-      needs.imps.writeImp(trx, { id: imp.id, by: 'impd' }, { lastActiveAtMs: nowMs }),
+    await deps.transact((trx) =>
+      deps.imps.writeImp(trx, { id: imp.id, by: 'impd' }, { lastActiveAtMs: nowMs }),
     );
 
     return;
   }
 
-  if (nowMs - readLastUseMs(imp) < needs.idleAfterMs) {
+  if (nowMs - readLastUseMs(imp) < deps.idleAfterMs) {
     return;
   }
 
-  const slept = await needs.imps.tryWithImp(
+  const slept = await deps.imps.tryWithImp(
     { id: imp.id, by: 'impd' },
     async (held) =>
       held.imp.vmID === imp.vmID && readLastUseMs(held.imp) === readLastUseMs(imp)
@@ -110,7 +110,7 @@ const explainAwake: ApiPart['explainAwake'] = async (imp) => {
   }
 
   return last === null
-    ? { because: 'recent', message: describeRecent(imp, needs.idleAfterMs) }
+    ? { because: 'recent', message: describeRecent(imp, deps.idleAfterMs) }
     : { because: last, message: describeUse(last, imp) };
 };
 ```

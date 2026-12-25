@@ -72,7 +72,7 @@ phase is an event: `moves.status` with a wait gives it.
 
 ```ts
 // features/moves
-export interface MoveNeeds {
+export interface MoveDeps {
   readonly imps: Pick<
     Imps,
     | 'readImp'
@@ -195,7 +195,7 @@ const claimed = await transact(async (trx) => {
     return imp;
   }
 
-  if (imp.state === 'sleeping' && (await needs.readNetworks(id, trx)).length > 0) {
+  if (imp.state === 'sleeping' && (await deps.readNetworks(id, trx)).length > 0) {
     return buildRefused(
       'ON_NETWORK',
       'web sleeps on a private network: stop it, or leave the network',
@@ -250,10 +250,10 @@ and 32 in all. Its commit is the ticket. The loop does the rest, and starts from
 
 ```ts
 const receive = async (row: ReceiveTicket, index: MoveIndex, disk: FilesID, signal: Stop) => {
-  const created = await needs.imps.createImp({
+  const created = await deps.imps.createImp({
     retry: { caller: 'moves', key: row.id, request: { ticket: row.id } },
     resolve: async () => {
-      const copy = needs.imps.parseCopy('same', index.copy);
+      const copy = deps.imps.parseCopy('same', index.copy);
 
       return isRefused(copy)
         ? copy
@@ -266,7 +266,7 @@ const receive = async (row: ReceiveTicket, index: MoveIndex, disk: FilesID, sign
             start: index.start,
             also: async (trx, imp) => {
               if (!(await isGrantsKept(row.peer, trx))) {
-                await needs.grants.dropGrants(trx, [imp.id], null);
+                await deps.grants.dropGrants(trx, [imp.id], null);
               }
 
               return null;
@@ -321,10 +321,10 @@ const activate = (row: ReceiveTicket, answer: Json) =>
     await imps.narrowImp(trx, imp, rights);
 
     if (!(await isGrantsKept(row.peer, trx))) {
-      await needs.grants.dropGrants(trx, [imp.id], null);
+      await deps.grants.dropGrants(trx, [imp.id], null);
     }
 
-    await needs.files.dropFiles(trx, holdOf(row.id)); // the imp and its parts hold what they need
+    await deps.files.dropFiles(trx, holdOf(row.id)); // the imp and its parts hold what they need
     await putReceived(trx, { ...row, phase: 'here' });
 
     return null;

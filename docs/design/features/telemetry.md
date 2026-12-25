@@ -16,7 +16,7 @@ const { resources } = await client.imps.get({ name: 'web' });
 
 ```ts
 // features/telemetry
-export interface TelemetryNeeds {
+export interface TelemetryDeps {
   readonly imps: Pick<Imps, 'listImps' | 'readUsage' | 'readHostMemory'>;
   readonly files: Pick<Files, 'readDiskUse'>;
   readonly events: Pick<Core['events'], 'read' | 'follow'>;
@@ -89,7 +89,7 @@ export interface ImpResources {
 
 ```ts
 const lookAt = async (imp: Imp) => {
-  const now = imp.vmID === null ? null : await needs.imps.readUsage(imp.vmID);
+  const now = imp.vmID === null ? null : await deps.imps.readUsage(imp.vmID);
 
   if (now === null || imp.vmID === null) {
     seen.delete(imp.id);
@@ -98,7 +98,7 @@ const lookAt = async (imp: Imp) => {
   }
 
   const last = seen.get(imp.id);
-  const atMs = needs.nowMs();
+  const atMs = deps.nowMs();
 
   // the first look at a VM only sets where to count from
   const delta = last?.vmID === imp.vmID ? readDelta(last.usage, now, atMs - last.atMs) : null;
@@ -129,7 +129,7 @@ const exportEvents = async (from: EventPosition) => {
   let after = from;
 
   for (;;) {
-    const page = await needs.events.read(after, 500);
+    const page = await deps.events.read(after, 500);
 
     if (isRefused(page)) {
       return startAtEnd(); // the log was cut past us, or the database was put back
