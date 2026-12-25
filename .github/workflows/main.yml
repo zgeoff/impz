@@ -757,7 +757,7 @@ jobs:
     needs: [pick-tests, checks]
     if: ${{ fromJSON(needs.pick-tests.outputs.runs)['arm64-guest'] }}
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 70
+    timeout-minutes: 75
     env:
       BASE_IMAGE: imp-base-arm64-ci
       USER_DISK_IMAGE: imp-base-arm64-ci:ci
@@ -786,8 +786,9 @@ jobs:
       - name: Install
         run: bun install --frozen-lockfile
 
+      # a cold build's 45 minutes, plus the 3.5 minutes of waits when the registry answers 429
       - name: Build the kernel, agent, busybox and system drive
-        timeout-minutes: 45
+        timeout-minutes: 50
         env:
           WRITE_CACHE: ${{ github.event_name == 'push' }}
         run: bun run --silent ci:build-arm64-guest

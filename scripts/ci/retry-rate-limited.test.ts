@@ -4,21 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createStubBin, readStubCalls } from '@zgeoff/testing/bin';
 
-interface Failures {
-  readonly count: number;
-  readonly status: number;
-
-  // a mirror.gcr.io 429 like the one that failed host-image, when left out
-  readonly message?: string;
-}
-
-// docker is a stand-in on PATH that fails the way its script says, counting its runs in a file,
-// so a test can refuse the first runs and let a later one through.
-function setupTest(failures: Failures) {
-  const message =
-    failures.message ??
-    'ERROR: failed to solve: unexpected status from HEAD request to https://mirror.gcr.io/v2/library/golang/manifests/sha256:eae2: 429 Too Many Requests';
-
+function setupTest() {
   const directory = mkdtempSync(join(tmpdir(), 'imp-retry-rate-limited-'));
 
   onTestFinished(() => {
@@ -26,23 +12,7 @@ function setupTest(failures: Failures) {
   });
 
   const stubs = join(directory, 'stubs');
-  const counter = join(directory, 'runs');
 
-  createStubBin(stubs, 'docker', {
-    script: [
-      '#!/bin/bash',
-      `runs=$(($(cat '${counter}' 2>/dev/null || echo 0) + 1))`,
-      `echo "$runs" > '${counter}'`,
-      `if [ "$runs" -le ${failures.count} ]; then`,
-      `  echo '${message}' >&2`,
-      `  exit ${failures.status}`,
-      'fi',
-      'echo built',
-      '',
-    ].join('\n'),
-  });
-
-  // sleep answers at once, and keeps each wait it was asked for
   createStubBin(stubs, 'sleep');
 
   const readCalls = (name: string) =>
@@ -51,63 +21,152 @@ function setupTest(failures: Failures) {
       .map((call) => call.argv.join(' '));
 
   return {
-    countRuns: () => readCalls('docker').length,
-    readWaits: () => readCalls('sleep'),
+    stubsPath: stubs,
     runScript: (env: Record<string, string> = {}) => {
       const result = Bun.spawnSync(
         [join(import.meta.dir, 'retry-rate-limited.sh'), 'docker', 'buildx', 'build', '.'],
-        {
-          env: {
-            PATH: `${stubs}:${process.env['PATH'] ?? ''}`,
-            ...env,
-          },
-        },
+        { env: { PATH: `${stubs}:${process.env['PATH'] ?? ''}`, ...env } },
       );
 
       return {
         exitCode: result.exitCode,
         stdout: result.stdout.toString(),
         stderr: result.stderr.toString(),
+        runs: readCalls('docker').length,
+        waits: readCalls('sleep'),
       };
     },
   };
 }
 
 test('it runs the command again after a 429 and passes its stdout through', () => {
-  const ctx = setupTest({ count: 2, status: 1 });
-  const result = ctx.runScript();
+  const ctx = setupTest();
 
-  expect(result).toMatchObject({ exitCode: 0, stdout: 'built\n' });
-  expect(result.stderr).toInclude('429 Too Many Requests');
-  expect(ctx.countRuns()).toBe(3);
-  expect(ctx.readWaits()).toStrictEqual(['30', '60']);
-});
+  const refusal = {
+    args: ['buildx', 'build'],
+    exitCode: 1,
+    stderr:
+      'ERROR: failed to solve: unexpected status from HEAD request to https://mirror.gcr.io/v2/library/golang/manifests/sha256:eae2: 429 Too Many Requests\n',
+  };
 
-test('it runs the command again after a Docker Hub toomanyrequests refusal', () => {
-  const ctx = setupTest({
-    count: 1,
-    status: 1,
-    message: 'toomanyrequests: You have reached your unauthenticated pull rate limit.',
+  createStubBin(ctx.stubsPath, 'docker', {
+    answers: [refusal, refusal, { args: ['buildx', 'build'], stdout: 'built\n' }],
   });
 
-  expect(ctx.runScript().exitCode).toBe(0);
-  expect(ctx.countRuns()).toBe(2);
+  expect(ctx.runScript()).toStrictEqual({
+    exitCode: 0,
+    stdout: 'built\n',
+    stderr: expect.stringContaining('429 Too Many Requests'),
+    runs: 3,
+    waits: ['30', '60'],
+  });
 });
 
-test('it exits with the command status at once on any other failure', () => {
-  const ctx = setupTest({ count: 1, status: 7, message: 'ERROR: failed to solve: no such file' });
+test.each([
+  'toomanyrequests: You have reached your unauthenticated pull rate limit.',
+  'failed to resolve source metadata: unexpected HTTP status: 429',
+])('it runs the command again after %p', (message) => {
+  const ctx = setupTest();
 
-  expect(ctx.runScript().exitCode).toBe(7);
-  expect(ctx.countRuns()).toBe(1);
+  createStubBin(ctx.stubsPath, 'docker', {
+    answers: [
+      { args: ['buildx', 'build'], exitCode: 1, stderr: `${message}\n` },
+      { args: ['buildx', 'build'] },
+    ],
+  });
+
+  expect(ctx.runScript()).toStrictEqual({
+    exitCode: 0,
+    stdout: '',
+    stderr: expect.stringContaining(message),
+    runs: 2,
+    waits: ['30'],
+  });
 });
 
-test('it gives up with the command status after RETRY_ATTEMPTS runs', () => {
-  const ctx = setupTest({ count: 99, status: 1 });
-  const result = ctx.runScript({ RETRY_ATTEMPTS: '3' });
+test('it runs the command four times by default, waiting 30, 60 and 120 seconds', () => {
+  const ctx = setupTest();
 
-  expect(result.exitCode).toBe(1);
-  expect(result.stderr).toInclude('still rate-limited after 3 attempts');
-  expect(ctx.countRuns()).toBe(3);
+  createStubBin(ctx.stubsPath, 'docker', {
+    answers: [{ args: ['buildx', 'build'], exitCode: 5, stderr: '429 Too Many Requests\n' }],
+  });
+
+  expect(ctx.runScript()).toStrictEqual({
+    exitCode: 5,
+    stdout: '',
+    stderr: expect.stringContaining('still rate-limited after 4 attempts'),
+    runs: 4,
+    waits: ['30', '60', '120'],
+  });
+});
+
+test('it starts the waits at RETRY_DELAY_S and gives up after RETRY_ATTEMPTS runs', () => {
+  const ctx = setupTest();
+
+  createStubBin(ctx.stubsPath, 'docker', {
+    answers: [{ args: ['buildx', 'build'], exitCode: 1, stderr: '429 Too Many Requests\n' }],
+  });
+
+  expect(ctx.runScript({ RETRY_ATTEMPTS: '3', RETRY_DELAY_S: '5' })).toStrictEqual({
+    exitCode: 1,
+    stdout: '',
+    stderr: expect.stringContaining('still rate-limited after 3 attempts'),
+    runs: 3,
+    waits: ['5', '10'],
+  });
+});
+
+test.each([
+  'ERROR: failed to solve: no such file',
+  'ERROR: mirror.gcr.io/library/golang@sha256:ab429cd: not found',
+])('it exits with the command status at once after %p', (message) => {
+  const ctx = setupTest();
+
+  createStubBin(ctx.stubsPath, 'docker', {
+    answers: [{ args: ['buildx', 'build'], exitCode: 7, stderr: `${message}\n` }],
+  });
+
+  expect(ctx.runScript()).toStrictEqual({
+    exitCode: 7,
+    stdout: '',
+    stderr: `${message}\n`,
+    runs: 1,
+    waits: [],
+  });
+});
+
+test('it reads the 429 from stderr alone, and leaves a failure that prints one on stdout', () => {
+  const ctx = setupTest();
+
+  createStubBin(ctx.stubsPath, 'docker', {
+    answers: [{ args: ['buildx', 'build'], exitCode: 7, stdout: '429 Too Many Requests\n' }],
+  });
+
+  expect(ctx.runScript()).toStrictEqual({
+    exitCode: 7,
+    stdout: '429 Too Many Requests\n',
+    stderr: '',
+    runs: 1,
+    waits: [],
+  });
+});
+
+test('it stops with the command status when the wait before a retry fails', () => {
+  const ctx = setupTest();
+
+  createStubBin(ctx.stubsPath, 'sleep', { answers: [{ args: [], exitCode: 130 }] });
+
+  createStubBin(ctx.stubsPath, 'docker', {
+    answers: [{ args: ['buildx', 'build'], exitCode: 1, stderr: '429 Too Many Requests\n' }],
+  });
+
+  expect(ctx.runScript()).toStrictEqual({
+    exitCode: 1,
+    stdout: '',
+    stderr: expect.stringContaining('the wait before attempt 2 failed'),
+    runs: 1,
+    waits: ['30'],
+  });
 });
 
 test.each([
@@ -117,10 +176,15 @@ test.each([
   { RETRY_DELAY_S: '1.5' },
   { RETRY_DELAY_S: '08' },
 ])('it refuses %p before it runs the command', (env) => {
-  const ctx = setupTest({ count: 0, status: 0 });
-  const result = ctx.runScript(env);
+  const ctx = setupTest();
 
-  expect(result.exitCode).toBe(2);
-  expect(result.stderr).toInclude('takes a whole number');
-  expect(ctx.countRuns()).toBe(0);
+  createStubBin(ctx.stubsPath, 'docker');
+
+  expect(ctx.runScript(env)).toStrictEqual({
+    exitCode: 2,
+    stdout: '',
+    stderr: expect.stringContaining('takes a whole number'),
+    runs: 0,
+    waits: [],
+  });
 });

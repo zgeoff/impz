@@ -178,6 +178,41 @@ test('it fails, and runs no container, when the pull of the probe image is refus
   expect(formatStubCalls(readStubCalls(ctx.directoryPath))).not.toInclude('docker run');
 });
 
+test('it pulls the probe image again after a rate-limited pull, then probes', async () => {
+  const ctx = setupTest();
+
+  createStubBin(ctx.directoryPath, 'grep');
+  createStubBin(ctx.directoryPath, 'sleep');
+
+  createStubBin(ctx.directoryPath, 'docker', {
+    answers: [
+      { args: ['pull'], exitCode: 1, stderr: 'toomanyrequests: rate limit\n' },
+      { args: ['pull'] },
+      { args: ['run'] },
+    ],
+  });
+
+  const result = await $`${process.execPath} ${ctx.scriptPath} share-cpu`
+    .env({ PATH: ctx.searchPath })
+    .nothrow()
+    .quiet();
+
+  expect({
+    exitCode: result.exitCode,
+    calls: readStubCalls(ctx.directoryPath)
+      .filter((call) => call.name !== 'grep')
+      .map((call) => `${call.name} ${call.argv.join(' ')}`),
+  }).toStrictEqual({
+    exitCode: 0,
+    calls: [
+      `docker pull --quiet ${ctx.runtimeImage}`,
+      'sleep 30',
+      `docker pull --quiet ${ctx.runtimeImage}`,
+      `docker run --rm --cgroupns=private ${ctx.runtimeImage} cat /sys/fs/cgroup/cgroup.controllers`,
+    ],
+  });
+});
+
 test('it writes nothing to a cgroup that hands the cpu controller down already', async () => {
   const ctx = setupTest();
 

@@ -1,6 +1,6 @@
 #!/bin/bash
 # Run a command that pulls from a registry, such as a docker build or pull, and
-# run it again when the registry refused it with 429 Too Many Requests. Docker
+# run it again when the registry refused it with HTTP 429. Docker
 # Hub and mirror.gcr.io both answer a burst from a shared runner address with a
 # 429 that clears in a minute or two, and one refused HEAD fails a whole build.
 #
@@ -29,7 +29,9 @@ for ((attempt = 1; ; attempt++)); do
   if [ "$status" -eq 0 ]; then
     exit 0
   fi
-  if ! grep -qiE '429 Too Many Requests|toomanyrequests' "$log"; then
+  # Docker Hub's error code, the reason phrase, or a status line without the phrase; a bare 429
+  # could be part of a digest
+  if ! grep -qiE 'toomanyrequests|too many requests|(status|code|http)[ :=/a-z]{0,20}429([^0-9]|$)' "$log"; then
     exit "$status"
   fi
   if [ "$attempt" -ge "$attempts" ]; then
@@ -37,6 +39,9 @@ for ((attempt = 1; ; attempt++)); do
     exit "$status"
   fi
   echo "retry-rate-limited: the registry refused with 429, running again in ${delay_s}s (attempt $((attempt + 1)) of $attempts)" >&2
-  sleep "$delay_s"
+  if ! sleep "$delay_s"; then
+    echo "retry-rate-limited: the wait before attempt $((attempt + 1)) failed, so it stops at attempt $attempt" >&2
+    exit "$status"
+  fi
   delay_s=$((delay_s * 2))
 done

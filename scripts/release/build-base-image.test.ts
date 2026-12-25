@@ -118,3 +118,53 @@ test('it refuses an architecture it does not know and builds nothing', async () 
   expect(result.stderr.toString()).toContain('the architecture is riscv64, want x86_64 or arm64');
   expect(formatStubCalls(readStubCalls(ctx.directoryPath))).toBe('');
 });
+
+test('it builds again from the checkout, with the same arguments, after a registry 429', async () => {
+  const ctx = setupTest();
+
+  await $`git init -q -b main ${ctx.tree}`.env(ctx.env).quiet();
+
+  writeFileSync(join(ctx.tree, 'README.md'), 'base\n');
+
+  await $`git -C ${ctx.tree} add README.md`.env(ctx.env).quiet();
+
+  await $`git -C ${ctx.tree} -c user.name=seed -c user.email=seed@example.test commit -q -m seed`
+    .env(ctx.env)
+    .quiet();
+
+  createStubBin(ctx.directoryPath, 'sleep');
+
+  createStubBin(ctx.directoryPath, 'docker', {
+    answers: [
+      { args: ['buildx', 'build'], exitCode: 1, stderr: 'ERROR: 429 Too Many Requests\n' },
+      { args: ['buildx', 'build'] },
+    ],
+  });
+
+  const result = await $`bun ${ctx.scriptPath}`
+    .env({
+      ...ctx.env,
+      PATH: `${ctx.directoryPath}:${process.env['PATH'] ?? ''}`,
+      BASE_IMAGE: 'ghcr.io/zgeoff/imp-base',
+      PUSH_TAG: '2.0.1',
+      VERSION: '2.0.1',
+      SOURCE: 'https://github.com/zgeoff/impz',
+      GITHUB_WORKSPACE: ctx.tree,
+    })
+    .nothrow()
+    .quiet();
+
+  const builds = readStubCalls(ctx.directoryPath).filter((call) => call.name === 'docker');
+
+  expect({
+    exitCode: result.exitCode,
+    buildCount: builds.length,
+    sameArguments: builds[0]?.argv.join(' ') === builds[1]?.argv.join(' '),
+    directories: builds.map((call) => call.cwd),
+  }).toStrictEqual({
+    exitCode: 0,
+    buildCount: 2,
+    sameArguments: true,
+    directories: [ctx.tree, ctx.tree],
+  });
+});
