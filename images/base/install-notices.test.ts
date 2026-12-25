@@ -96,6 +96,19 @@ sed -n "s/^ARG $arg=//p" "${join(base, 'Dockerfile')}"
     },
     installedOf: (packageName: string, file: string) => join(doc, packageName, file),
     readFetched: () => existsSync(fetches),
+
+    // Each RUN instruction of the Dockerfile on one line, as the builder reads it: comment lines
+    // dropped, continuations joined and runs of whitespace cut to one space.
+    readRunSteps: () => {
+      const text = readFileSync(join(base, 'Dockerfile'), 'utf8');
+      const lines = text.split('\n').filter((line) => !line.trimStart().startsWith('#'));
+      const joined = lines.join('\n').replaceAll('\\\n', ' ');
+
+      return joined
+        .split('\n')
+        .map((line) => line.replaceAll(/\s+/gv, ' ').trim())
+        .filter((line) => line.startsWith('RUN '));
+    },
     run: async () => {
       const path = `${bin}:${process.env['PATH'] ?? ''}`;
 
@@ -157,4 +170,22 @@ test('it fails on an empty notice', async () => {
     exitCode: 1,
     stderr: `install-notices: images/base/notices/docker-buildx-plugin/${version}/LICENSE is missing or empty: fetch it from https://raw.githubusercontent.com/docker/buildx/v${version}/LICENSE, read it, and drop the folder of the old version\n`,
   });
+});
+
+test('it is the only step of the Dockerfile that installs the notices, and it runs with no network', () => {
+  const ctx = setupTest();
+  const steps = ctx.readRunSteps();
+
+  expect(steps).toContain(
+    'RUN --network=none --mount=type=bind,source=notices,target=/tmp/notices --mount=type=bind,source=install-notices.sh,target=/tmp/install-notices.sh /tmp/install-notices.sh /tmp/notices /usr/share/doc',
+  );
+
+  expect(steps.filter((step) => step.includes('/usr/share/doc'))).toHaveLength(1);
+});
+
+test('it leaves no step of the Dockerfile that downloads from GitHub', () => {
+  const ctx = setupTest();
+  const steps = ctx.readRunSteps();
+
+  expect(steps.filter((step) => /github(?:usercontent)?\.com/v.test(step))).toStrictEqual([]);
 });
