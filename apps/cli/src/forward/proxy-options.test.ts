@@ -734,17 +734,18 @@ test('#proxyCommand exits 0 on SIGINT', async () => {
   // stdout closes, as when the command fails to start
   const forwarding = `forwarding localhost:${String(port)} -> box:80`;
 
-  const output = await readStreamUntil(child.stdout, forwarding);
+  const started = await readStreamUntil(child.stdout, forwarding);
 
-  expect(output).toContain(forwarding);
-
-  const reply = await sendLocalRequest('127.0.0.1', port, Buffer.from('ping'));
+  const reply = started.includes(forwarding)
+    ? await sendLocalRequest('127.0.0.1', port, Buffer.from('ping'))
+    : null;
 
   child.kill('SIGINT');
 
-  const [code, stderr] = await Promise.all([child.exited, new Response(child.stderr).text()]);
+  const [stderr, code] = await Promise.all([new Response(child.stderr).text(), child.exited]);
 
-  expect({ reply, code, stderr }).toStrictEqual({
+  expect({ stdout: started, reply, code, stderr }).toStrictEqual({
+    stdout: expect.stringContaining(forwarding),
     reply: 'ping',
     code: 0,
     stderr: '',
