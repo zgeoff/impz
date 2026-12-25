@@ -6,9 +6,10 @@ import { $ } from 'bun';
 
 function setupTest() {
   const dockerfile = join(import.meta.dir, '..', '..', 'images', 'base', 'Dockerfile');
+  const notices = join(import.meta.dir, '..', '..', 'images', 'base', 'notices');
 
-  // Make this docker answer as a clean base image would, except for what MISSING_FILE and NO_HTTPD
-  // take away.
+  // Make this docker answer as a clean base image would, except for what MISSING_FILE, NO_HTTPD,
+  // CHANGED_NOTICE and NOTICE_MODE take away.
   const fakeDocker = `#!/bin/sh
   if [ "$1" = image ]; then
     echo linux/amd64
@@ -18,6 +19,12 @@ function setupTest() {
   case "$last" in
     "test -f $MISSING_FILE") exit 1 ;;
     "busybox --list"*) [ -z "$NO_HTTPD" ] || exit 1 ;;
+    "cat /usr/share/doc/"*)
+      notice=\${last#cat /usr/share/doc/}
+      if [ "$notice" = "$CHANGED_NOTICE" ]; then echo changed; exit 0; fi
+      cat "${notices}/\${notice%%/*}"/*/"\${notice#*/}"
+      ;;
+    "stat -c %a "*) echo "\${NOTICE_MODE:-644}" ;;
     "dpkg-query"*)
       for package in docker-ce-cli docker-ce containerd.io docker-buildx-plugin; do
         case "$last" in *" $package") ;; *) continue ;; esac
@@ -58,6 +65,8 @@ function setupTest() {
           PATH: path,
           MISSING_FILE: '',
           NO_HTTPD: '',
+          CHANGED_NOTICE: '',
+          NOTICE_MODE: '',
           ...env,
         })
         .nothrow()
@@ -98,4 +107,29 @@ test('it fails an image whose busybox has no httpd applet', async () => {
     exitCode: 1,
     stderr: 'check-base-image: busybox has no httpd applet\n',
   });
+});
+
+test('it fails an image whose licence notice differs from the repo copy', async () => {
+  const ctx = setupTest();
+
+  const result = await ctx.runCheck({ CHANGED_NOTICE: 'docker-ce/NOTICE' });
+
+  expect(result).toStrictEqual({
+    exitCode: 1,
+    stderr: expect.stringMatching(
+      /^check-base-image: \/usr\/share\/doc\/docker-ce\/NOTICE differs from images\/base\/notices\/docker-ce\/[^\/]+\/NOTICE\n$/v,
+    ),
+  });
+});
+
+test('it fails an image whose licence notices only root can read', async () => {
+  const ctx = setupTest();
+
+  const result = await ctx.runCheck({ NOTICE_MODE: '600' });
+
+  expect(result.exitCode).toBe(1);
+
+  expect(result.stderr).toContain(
+    'check-base-image: /usr/share/doc/docker-buildx-plugin/LICENSE has mode 600, want 644\n',
+  );
 });

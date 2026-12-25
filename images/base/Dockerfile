@@ -42,30 +42,16 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/* /var/cache/apt/*.bin /var/log/apt /var/log/dpkg.log \
       /var/log/alternatives.log /var/cache/debconf/*-old /var/lib/dpkg/*-old
 
-# Docker's packages ship no copyright file, so copy the upstream LICENSE and
-# NOTICE of each installed version from notices/<package>/<version>/, which
-# holds the files from that version's source tag. They live in the repo, so the
-# build doesn't depend on raw.githubusercontent.com. A version bump without a
-# matching folder fails here and names the files to fetch: read their text in
-# the diff before you commit them.
-# a dpkg-query that fails leaves the version empty, and the folder check then
-# fails the step
-# hadolint ignore=DL4006
-RUN --mount=type=bind,source=notices,target=/tmp/notices set -eu; \
-    notice() { \
-      version=$(dpkg-query -W -f '${Version}' "$1" | sed 's/^[0-9]*://; s/-.*//'); \
-      from="/tmp/notices/$1/$version"; \
-      for file in $4; do \
-        if [ ! -f "$from/$file" ]; then \
-          echo "images/base/notices/$1/$version/$file is missing: fetch it from https://raw.githubusercontent.com/$2/$3$version/$file, read it, and drop the folder of the old version" >&2; \
-          exit 1; \
-        fi; \
-      done; \
-      mkdir -p "/usr/share/doc/$1"; \
-      for file in $4; do cp "$from/$file" "/usr/share/doc/$1/$file"; done; \
-    }; \
-    notice docker-ce moby/moby docker-v "LICENSE NOTICE"; \
-    notice docker-ce-cli docker/cli v "LICENSE NOTICE"; \
-    notice docker-buildx-plugin docker/buildx v LICENSE
+# Docker's packages ship no copyright file, so install-notices.sh copies the
+# upstream LICENSE and NOTICE of each installed version from
+# notices/<package>/<version>/, which holds the files from that version's
+# source tag. The step runs with no network, so the build never depends on
+# raw.githubusercontent.com. A version bump without a matching folder fails
+# here and names the files to fetch: read their text in the diff before you
+# commit them.
+RUN --network=none \
+    --mount=type=bind,source=notices,target=/tmp/notices \
+    --mount=type=bind,source=install-notices.sh,target=/tmp/install-notices.sh \
+    /tmp/install-notices.sh /tmp/notices /usr/share/doc
 
 COPY rootfs/ /
