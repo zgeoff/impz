@@ -164,8 +164,9 @@ test('it fails, and runs no container, when the pull of the probe image is refus
       '#!/bin/bash\nif [ "$1" = pull ]; then echo "toomanyrequests: You have reached your unauthenticated pull rate limit" >&2; exit 1; fi',
   });
 
+  // one run, so the refusal outlasts the retries without waiting them out
   const result = await $`${process.execPath} ${ctx.scriptPath} share-cpu`
-    .env({ PATH: ctx.searchPath })
+    .env({ PATH: ctx.searchPath, RETRY_ATTEMPTS: '1' })
     .nothrow()
     .quiet();
 

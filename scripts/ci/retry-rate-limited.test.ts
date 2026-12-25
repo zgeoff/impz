@@ -42,15 +42,23 @@ function setupTest(failures: Failures) {
     ].join('\n'),
   });
 
+  // sleep answers at once, and keeps each wait it was asked for
+  createStubBin(stubs, 'sleep');
+
+  const readCalls = (name: string) =>
+    readStubCalls(stubs)
+      .filter((call) => call.name === name)
+      .map((call) => call.argv.join(' '));
+
   return {
-    countRuns: () => readStubCalls(stubs).length,
+    countRuns: () => readCalls('docker').length,
+    readWaits: () => readCalls('sleep'),
     runScript: (env: Record<string, string> = {}) => {
       const result = Bun.spawnSync(
         [join(import.meta.dir, 'retry-rate-limited.sh'), 'docker', 'buildx', 'build', '.'],
         {
           env: {
             PATH: `${stubs}:${process.env['PATH'] ?? ''}`,
-            RETRY_DELAY: '0',
             ...env,
           },
         },
@@ -72,6 +80,7 @@ test('it runs the command again after a 429 and passes its stdout through', () =
   expect(result).toMatchObject({ exitCode: 0, stdout: 'built\n' });
   expect(result.stderr).toInclude('429 Too Many Requests');
   expect(ctx.countRuns()).toBe(3);
+  expect(ctx.readWaits()).toStrictEqual(['30', '60']);
 });
 
 test('it runs the command again after a Docker Hub toomanyrequests refusal', () => {
@@ -100,3 +109,15 @@ test('it gives up with the command status after RETRY_ATTEMPTS runs', () => {
   expect(result.stderr).toInclude('still rate-limited after 3 attempts');
   expect(ctx.countRuns()).toBe(3);
 });
+
+test.each([{ RETRY_ATTEMPTS: 'oops' }, { RETRY_DELAY_S: '1.5' }])(
+  'it refuses %p before it runs the command',
+  (env) => {
+    const ctx = setupTest({ count: 0, status: 0 });
+    const result = ctx.runScript(env);
+
+    expect(result.exitCode).toBe(2);
+    expect(result.stderr).toInclude('take a whole number');
+    expect(ctx.countRuns()).toBe(0);
+  },
+);

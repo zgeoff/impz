@@ -6,16 +6,22 @@
 #
 #   scripts/ci/retry-rate-limited.sh <command> [args...]
 #
-# Env: RETRY_ATTEMPTS (default 4) is how many times the command runs.
-#      RETRY_DELAY (default 30) is the seconds before the second run; each
+# Env: RETRY_ATTEMPTS (default 4) is how many times the command runs, at most.
+#      RETRY_DELAY_S (default 30) is the seconds before the second run; each
 #      later wait doubles it.
 # Any other failure exits at once with the command's status. The command's
 # stdout passes through untouched; its stderr is copied to read the 429.
-set -uo pipefail
+set -u
 
 attempts=${RETRY_ATTEMPTS:-4}
-delay=${RETRY_DELAY:-30}
-log=$(mktemp)
+delay_s=${RETRY_DELAY_S:-30}
+for setting in "$attempts" "$delay_s"; do
+  if ! [[ $setting =~ ^[0-9]+$ ]]; then
+    echo "retry-rate-limited: RETRY_ATTEMPTS and RETRY_DELAY_S take a whole number, not '$setting'" >&2
+    exit 2
+  fi
+done
+log=$(mktemp) || exit 1
 trap 'rm -f "$log"' EXIT
 
 for ((attempt = 1; ; attempt++)); do
@@ -31,7 +37,7 @@ for ((attempt = 1; ; attempt++)); do
     echo "retry-rate-limited: still rate-limited after $attempts attempts: $*" >&2
     exit "$status"
   fi
-  echo "retry-rate-limited: the registry refused with 429, running again in ${delay}s (attempt $((attempt + 1)) of $attempts)" >&2
-  sleep "$delay"
-  delay=$((delay * 2))
+  echo "retry-rate-limited: the registry refused with 429, running again in ${delay_s}s (attempt $((attempt + 1)) of $attempts)" >&2
+  sleep "$delay_s"
+  delay_s=$((delay_s * 2))
 done
