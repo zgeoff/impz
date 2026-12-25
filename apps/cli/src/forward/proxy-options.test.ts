@@ -32,7 +32,7 @@ import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { startStubAgent } from '@impz/testing/stand-in/vm/start-stub-agent';
 import { waitFor } from '@zgeoff/testing';
 import { createFakeClock } from '@zgeoff/testing/clock';
-import { claimFreePorts } from '@zgeoff/testing/process';
+import { claimFreePorts, readStreamUntil } from '@zgeoff/testing/process';
 import invariant from 'tiny-invariant';
 import { createImpClient } from '../config/create-imp-client';
 import { runCLIInProcess } from '../test-utils/run-cli-in-process';
@@ -729,15 +729,16 @@ test('#proxyCommand exits 0 on SIGINT', async () => {
     child.kill('SIGKILL');
   });
 
-  // an answered request shows that the command is past its start; until then
-  // the proxy closes each connection with no reply, and has no SIGINT handler
-  const reply = await waitFor(async () => {
-    const answer = await sendLocalRequest('127.0.0.1', port, Buffer.from('ping'));
+  // until it prints the forwarding line, the command closes each connection
+  // with no reply and has no SIGINT handler; readStreamUntil also returns when
+  // stdout closes, as when the command fails to start
+  const forwarding = `forwarding localhost:${String(port)} -> box:80`;
 
-    expect(answer).toBe('ping');
+  const output = await readStreamUntil(child.stdout, forwarding);
 
-    return answer;
-  });
+  expect(output).toContain(forwarding);
+
+  const reply = await sendLocalRequest('127.0.0.1', port, Buffer.from('ping'));
 
   child.kill('SIGINT');
 
