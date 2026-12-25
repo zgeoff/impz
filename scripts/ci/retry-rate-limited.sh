@@ -29,9 +29,10 @@ for ((attempt = 1; ; attempt++)); do
   if [ "$status" -eq 0 ]; then
     exit 0
   fi
-  # Docker Hub's error code, the reason phrase, or a status line without the phrase; a bare 429
-  # could be part of a digest
-  if ! grep -qiE 'toomanyrequests|too many requests|(status|code|http)[ :=/a-z]{0,20}429([^0-9]|$)' "$log"; then
+  # Docker Hub's error code, the reason phrase, or a status line that ends its URL or label with a
+  # bare 429, as BuildKit's "unexpected status from HEAD request to <url>: 429" does; a 429 run
+  # into other characters could be part of a digest
+  if ! grep -qiE 'toomanyrequests|too many requests|(status|code|http).*[ :]429( |$)' "$log"; then
     exit "$status"
   fi
   if [ "$attempt" -ge "$attempts" ]; then

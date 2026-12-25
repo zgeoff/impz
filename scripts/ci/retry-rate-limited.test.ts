@@ -65,6 +65,7 @@ test('it runs the command again after a 429 and passes its stdout through', () =
 test.each([
   'toomanyrequests: You have reached your unauthenticated pull rate limit.',
   'failed to resolve source metadata: unexpected HTTP status: 429',
+  'ERROR: failed to solve: unexpected status from HEAD request to https://mirror.gcr.io/v2/library/golang/manifests/sha256:eae2: 429',
 ])('it runs the command again after %p', (message) => {
   const ctx = setupTest();
 
@@ -119,6 +120,7 @@ test('it starts the waits at RETRY_DELAY_S and gives up after RETRY_ATTEMPTS run
 test.each([
   'ERROR: failed to solve: no such file',
   'ERROR: mirror.gcr.io/library/golang@sha256:ab429cd: not found',
+  'ERROR: unexpected status from HEAD request to https://mirror.gcr.io/v2/library/golang/manifests/sha256:429abc: 404 Not Found',
 ])('it exits with the command status at once after %p', (message) => {
   const ctx = setupTest();
 
