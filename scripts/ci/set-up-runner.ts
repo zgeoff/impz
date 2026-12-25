@@ -62,7 +62,7 @@ async function main(): Promise<void> {
 
 // The cpu suite fails in CI unless a private cgroup namespace gets the cpu controller, and Docker's
 // containers live under system.slice. A refused write is left for the cpu suite to report, after
-// the task shows what a container gets, on host/Dockerfile's runtime base, pinned the same.
+// the task shows what a container gets, on any pinned Debian image.
 async function shareCPUController(): Promise<void> {
   const controls = [
     '/sys/fs/cgroup/cgroup.subtree_control',
@@ -78,7 +78,7 @@ async function shareCPUController(): Promise<void> {
     }
   }
 
-  await $`docker run --rm --cgroupns=private library/debian:trixie-slim@sha256:a99cfc517144bc59b1978475ec53b46ecabec7e43635402ee5b77cc54cd1b20a cat /sys/fs/cgroup/cgroup.controllers`.nothrow();
+  await $`docker run --rm --cgroupns=private library/debian:13.7-slim@sha256:a99cfc517144bc59b1978475ec53b46ecabec7e43635402ee5b77cc54cd1b20a cat /sys/fs/cgroup/cgroup.controllers`.nothrow();
 }
 
 // KSM is global to the kernel, so only a runner's own VM turns it on. The scan rate is high so
