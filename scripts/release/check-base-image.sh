@@ -56,7 +56,7 @@ for file in "${files[@]}"; do
 done
 
 # The Docker packages must be the versions images/base/Dockerfile pins, so
-# the licence notices it fetched match them.
+# the licence notices it copied from images/base/notices match them.
 dockerfile=$(dirname "$0")/../../images/base/Dockerfile
 for pin in docker-ce=DOCKER_CE_VERSION docker-ce-cli=DOCKER_CE_CLI_VERSION \
   containerd.io=CONTAINERD_VERSION docker-buildx-plugin=BUILDX_VERSION; do
@@ -65,6 +65,23 @@ for pin in docker-ce=DOCKER_CE_VERSION docker-ce-cli=DOCKER_CE_CLI_VERSION \
   got=$(in_image "dpkg-query -W -f '\${Version}' $package" 2> /dev/null || true)
   if [ -z "$want" ] || [ "$got" != "$want" ]; then
     fail "$package is ${got:-not installed}, want ${want:-the ARG $arg in $dockerfile}"
+  fi
+done
+
+# Each licence notice must be the repo's copy for the installed version, readable by every user.
+notices=$(dirname "$0")/../../images/base/notices
+for notice in docker-ce/LICENSE docker-ce/NOTICE docker-ce-cli/LICENSE docker-ce-cli/NOTICE \
+  docker-buildx-plugin/LICENSE; do
+  package=${notice%%/*} file=${notice#*/} path=/usr/share/doc/$notice
+  version=$(in_image "dpkg-query -W -f '\${Version}' $package" 2> /dev/null |
+    sed 's/^[0-9]*://; s/-.*//' || true)
+  source=$notices/$package/$version/$file
+  if ! in_image "cat $path" 2> /dev/null | cmp -s - "$source"; then
+    fail "$path differs from images/base/notices/$package/$version/$file"
+  fi
+  mode=$(in_image "stat -c %a $path" 2> /dev/null || true)
+  if [ "$mode" != 644 ]; then
+    fail "$path has mode ${mode:-unknown}, want 644"
   fi
 done
 

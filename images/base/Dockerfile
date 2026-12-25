@@ -7,8 +7,8 @@
 FROM mirror.gcr.io/library/ubuntu:26.04@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd
 
 # Docker's packages, at apt's exact versions. A bump is a reviewed dependency
-# change: update these versions, the licence tags they imply and the licence
-# sums below together. scripts/release/check-base-image.sh checks the image against them.
+# change: update these versions and the licence notices in notices/ together.
+# scripts/release/check-base-image.sh checks the image against them.
 ARG DOCKER_CE_VERSION=5:29.8.2-1~ubuntu.26.04~resolute
 ARG DOCKER_CE_CLI_VERSION=5:29.8.2-1~ubuntu.26.04~resolute
 ARG CONTAINERD_VERSION=2.3.6-1~ubuntu.26.04~resolute
@@ -42,29 +42,16 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/* /var/cache/apt/*.bin /var/log/apt /var/log/dpkg.log \
       /var/log/alternatives.log /var/cache/debconf/*-old /var/lib/dpkg/*-old
 
-# Docker's packages ship no copyright file, so copy the upstream LICENSE and
-# NOTICE from the source tag of each installed version. The sums pin the
-# text: a version bump that changes a file fails here and names the new sum,
-# for the reviewer to read the text and update the sum.
-# a dpkg-query that fails leaves the version empty, and the curl of that
-# URL then fails the step
-# hadolint ignore=DL4006
-RUN set -eu; \
-    notice() { \
-      version=$(dpkg-query -W -f '${Version}' "$1" | sed 's/^[0-9]*://; s/-.*//'); \
-      url="https://raw.githubusercontent.com/$2/$3$version/$4"; \
-      dest="/usr/share/doc/$1/$4"; \
-      mkdir -p "/usr/share/doc/$1"; \
-      curl --retry 5 -fsSL "$url" -o "$dest"; \
-      if ! echo "$5  $dest" | sha256sum -c --status; then \
-        echo "$url changed upstream: review it, then pin $(sha256sum "$dest" | cut -d' ' -f1)" >&2; \
-        exit 1; \
-      fi; \
-    }; \
-    notice docker-ce moby/moby docker-v LICENSE 7c87873291f289713ac5df48b1f2010eb6963752bbd6b530416ab99fc37914a8; \
-    notice docker-ce moby/moby docker-v NOTICE a249c4197359eee43031d16cecb172326f92ee7b6701af99dfe5c3e5b3d5eca9; \
-    notice docker-ce-cli docker/cli v LICENSE 2d81ea060825006fc8f3fe28aa5dc0ffeb80faf325b612c955229157b8c10dc0; \
-    notice docker-ce-cli docker/cli v NOTICE a8c869fbda819afb8d80e0ac19bac52e766bc6c19cb38cf94f52d64c4be2aab6; \
-    notice docker-buildx-plugin docker/buildx v LICENSE cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
+# Docker's packages ship no copyright file, so install-notices.sh copies the
+# upstream LICENSE and NOTICE of each installed version from
+# notices/<package>/<version>/, which holds the files from that version's
+# source tag. The step runs with no network, so the build never depends on
+# raw.githubusercontent.com. A version bump without a matching folder fails
+# here and names the files to fetch: read their text in the diff before you
+# commit them.
+RUN --network=none \
+    --mount=type=bind,source=notices,target=/tmp/notices \
+    --mount=type=bind,source=install-notices.sh,target=/tmp/install-notices.sh \
+    /tmp/install-notices.sh /tmp/notices /usr/share/doc
 
 COPY rootfs/ /
