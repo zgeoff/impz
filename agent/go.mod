@@ -5,7 +5,7 @@ go 1.26.0
 toolchain go1.27.5
 
 require (
-	github.com/charmbracelet/x/ansi v0.12.0
+	github.com/charmbracelet/x/ansi v0.12.1
 	github.com/mdlayher/vsock v1.4.0
 	github.com/moby/sys/user v0.5.1
 	github.com/pkg/sftp v1.13.13
