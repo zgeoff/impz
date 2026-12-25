@@ -4,10 +4,6 @@ import { buildHugePoolError } from '../../vm/imps-contract/ram-budget-error';
 import type { VmHandle } from '../../vm/imps-contract/vm-handle';
 import type { PriorityRam } from '../../vm/vm-config';
 import { buildHugePoolAdmission } from './build-huge-pool-admission';
-import type { HugePoolAdmission } from './build-huge-pool-admission';
-
-// the readings of the pool that one admission takes after its first, while the guests' counts move
-const MAX_POOL_REREADS = 5;
 
 interface PoolGuest {
   readonly id: string;
@@ -20,18 +16,6 @@ export interface PoolSurvivor {
   readonly id: string;
   readonly handle: VmHandle | undefined;
   readonly hugePagesMib: number;
-}
-
-interface HugePoolReading {
-  readonly admission: HugePoolAdmission;
-  readonly ownHeldMib: number;
-
-  // whether a guest's count of its pages differed between the reads around the pool's
-  readonly hasMoved: boolean;
-
-  // what the reading saw: each guest's count before the pool, and the free pool
-  readonly heldMib: readonly number[];
-  readonly freeMib: number | null;
 }
 
 interface PoolRefusal {
@@ -111,73 +95,28 @@ export function makeCheckHugePool(
     // Guests fault pages in and give them back while these reads run, so the pool is read between
     // two reads of each guest's count, and the lower one holds: a page that moved shows as taken
     // or as not yet held, never as free pool that the guest's count also leaves out.
-    const readAdmission = async (): Promise<HugePoolReading> => {
-      const heldBefore = await readHeld();
+    const heldBefore = await readHeld();
 
-      const pool = deps.hugePages?.readPool() ?? null;
+    const pool = deps.hugePages?.readPool() ?? null;
 
-      const heldAfter = await readHeld();
+    const heldAfter = await readHeld();
 
-      const [ownHeldMib = 0, ...held] = heldBefore.map((mib, index) =>
-        Math.min(mib, heldAfter[index] ?? 0),
-      );
+    const [ownHeldMib = 0, ...held] = heldBefore.map((mib, index) =>
+      Math.min(mib, heldAfter[index] ?? 0),
+    );
 
-      const admission = buildHugePoolAdmission({
-        pool,
-        awake: onPages.map((imp, index) => ({
-          hugePagesMib: imp.hugePagesMib,
-          heldMib: held[index] ?? 0,
-        })),
-        pendingMib: [...pendingHugePages].filter(([id]) => !counted.has(id)).map(([, mib]) => mib),
-        requested: { hugePagesMib, heldMib: ownHeldMib },
-        keptMib: kept?.mib ?? 0,
-      });
+    const requestedMib = Math.max(0, hugePagesMib - ownHeldMib);
 
-      return {
-        admission,
-        ownHeldMib,
-        hasMoved: heldBefore.some((mib, index) => mib !== heldAfter[index]),
-        heldMib: heldBefore,
-        freeMib: pool?.freeMib ?? null,
-      };
-    };
-
-    // Two readings that saw no count move and agree on every count and on the free pool settle
-    // the admission. One alone can miss a page that a guest gave back and took again while the
-    // pool was read, and then count that page as free.
-    const readSettledAdmission = async (
-      first: HugePoolReading,
-      previous: HugePoolReading | null,
-      readsLeft: number,
-    ): Promise<HugePoolReading> => {
-      if (readsLeft === 0) {
-        return first;
-      }
-
-      const next = await readAdmission();
-
-      if (!next.hasMoved && previous !== null && checkSameReading(previous, next)) {
-        return next;
-      }
-
-      const settled = next.hasMoved ? null : next;
-
-      return readSettledAdmission(first, settled, readsLeft - 1);
-    };
-
-    // A page that moved counts twice, which refuses a guest that fits a pool spent to the page,
-    // such as beside a guest that faults its pages in as it wakes.
-    const firstReading = await readAdmission();
-
-    const reading =
-      !firstReading.admission.admitted &&
-      firstReading.admission.fitsWholePool &&
-      firstReading.hasMoved
-        ? await readSettledAdmission(firstReading, null, MAX_POOL_REREADS)
-        : firstReading;
-
-    const poolAdmission = reading.admission;
-    const requestedMib = Math.max(0, hugePagesMib - reading.ownHeldMib);
+    const poolAdmission = buildHugePoolAdmission({
+      pool,
+      awake: onPages.map((imp, index) => ({
+        hugePagesMib: imp.hugePagesMib,
+        heldMib: held[index] ?? 0,
+      })),
+      pendingMib: [...pendingHugePages].filter(([id]) => !counted.has(id)).map(([, mib]) => mib),
+      requested: { hugePagesMib, heldMib: ownHeldMib },
+      keptMib: kept?.mib ?? 0,
+    });
 
     if (poolAdmission.admitted) {
       return;
@@ -200,12 +139,4 @@ export function makeCheckHugePool(
       ...(kept !== null && { kept }),
     });
   };
-}
-
-function checkSameReading(left: Readonly<HugePoolReading>, right: Readonly<HugePoolReading>) {
-  return (
-    left.freeMib === right.freeMib &&
-    left.heldMib.length === right.heldMib.length &&
-    left.heldMib.every((mib, index) => mib === right.heldMib[index])
-  );
 }

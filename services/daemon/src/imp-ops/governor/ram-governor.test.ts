@@ -107,29 +107,12 @@ test("it publishes a refusal of a guest on 2 MiB pages that the pool cannot hold
   ]);
 });
 
-// The guest faults 512 MiB in at the first read of its count, then rests, which leaves the pool
-// exactly room for the new guest.
-test('it admits a guest on 2 MiB pages that fills the pool to the page once an awake guest that faulted pages in while its count was read rests', async () => {
+test('it refuses a guest on 2 MiB pages that fits only the pool an awake guest faulted from while its count was read', async () => {
   const host = createStubGovernedHost({
     budgetMib: 4000,
     ids: ['a', 'x'],
     awake: [{ id: 'a', rssMib: 300, hugePagesMib: 1024, hugetlbMib: 256, faultMibOnRead: 512 }],
     hugePool: { totalMib: 2048, freeMib: 1792 },
-  });
-
-  const governor = createRamGovernor({ ...host.deps });
-
-  await expect(
-    governor.admit({ id: 'x', name: 'x', reserveMib: 512, memoryMib: 1024, hugePagesMib: 1024 }),
-  ).resolves.toBeUndefined();
-});
-
-test('it refuses a guest on 2 MiB pages that does not fit the pool once an awake guest that faulted pages in while its count was read rests', async () => {
-  const host = createStubGovernedHost({
-    budgetMib: 4000,
-    ids: ['a', 'x'],
-    awake: [{ id: 'a', rssMib: 300, hugePagesMib: 1024, hugetlbMib: 256, faultMibOnRead: 512 }],
-    hugePool: { totalMib: 2048, freeMib: 1536 },
   });
 
   const governor = createRamGovernor({ ...host.deps });
@@ -2324,86 +2307,6 @@ test('it counts once the pages that an awake guest gives back while the pool is 
   await expect(
     governor.admit({ id: 'x', name: 'x', reserveMib: 64, memoryMib: 128, hugePagesMib: 128 }),
   ).rejects.toMatchObject({ code: 'RAM_BUDGET_EXCEEDED' });
-});
-
-test('it refuses a guest that fills the pool to the page while another guest never stops faulting pages in', async () => {
-  const host = createStubGovernedHost({
-    budgetMib: 4000,
-    ids: ['filling', 'x'],
-    awake: [{ id: 'filling', rssMib: 300, hugePagesMib: 512, hugetlbMib: 256 }],
-    hugePool: { totalMib: 1024, freeMib: 768 },
-  });
-
-  // each read of the guest's pages finds 2 MiB more than the last
-  const pool = { totalMib: 1024, freeMib: 768 };
-  const held = { mib: 256 };
-  const reads = { count: 0 };
-
-  const governor = createRamGovernor({
-    ...host.deps,
-    host: {
-      ...host.deps.host,
-      hugePages: {
-        readMappedMib: () => Promise.resolve(null),
-        readPool: () => ({ ...pool }),
-        readHugetlbMib: () => {
-          const mib = held.mib;
-
-          reads.count += 1;
-          held.mib += 2;
-          pool.freeMib -= 2;
-
-          return Promise.resolve(mib);
-        },
-      },
-    },
-  });
-
-  await expect(
-    governor.admit({ id: 'x', name: 'x', reserveMib: 64, memoryMib: 512, hugePagesMib: 512 }),
-  ).rejects.toMatchObject({ code: 'RAM_BUDGET_EXCEEDED' });
-
-  // two reads of the guest around each of the six reads of the pool
-  expect(reads.count).toBe(12);
-});
-
-test('it reads the pool once for a guest whose charge with the others does not fit the whole pool, while another guest faults pages in', async () => {
-  const host = createStubGovernedHost({
-    budgetMib: 4000,
-    ids: ['filling', 'x'],
-    awake: [{ id: 'filling', rssMib: 300, hugePagesMib: 512, hugetlbMib: 256 }],
-    hugePool: { totalMib: 1024, freeMib: 768 },
-  });
-
-  const pool = { totalMib: 1024, freeMib: 768 };
-  const held = { mib: 256 };
-  const reads = { count: 0 };
-
-  const governor = createRamGovernor({
-    ...host.deps,
-    host: {
-      ...host.deps.host,
-      hugePages: {
-        readMappedMib: () => Promise.resolve(null),
-        readPool: () => ({ ...pool }),
-        readHugetlbMib: () => {
-          const mib = held.mib;
-
-          reads.count += 1;
-          held.mib += 2;
-          pool.freeMib -= 2;
-
-          return Promise.resolve(mib);
-        },
-      },
-    },
-  });
-
-  await expect(
-    governor.admit({ id: 'x', name: 'x', reserveMib: 64, memoryMib: 514, hugePagesMib: 514 }),
-  ).rejects.toMatchObject({ code: 'RAM_BUDGET_EXCEEDED' });
-
-  expect(reads.count).toBe(2);
 });
 
 test('it keeps the pool charge of an awake guest whose page type was never recorded', async () => {
