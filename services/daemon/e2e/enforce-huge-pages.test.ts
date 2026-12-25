@@ -450,8 +450,23 @@ test.skipIf(!checkHostHasHugePagePool())(
       await runImp('sleep', name, '--human');
     }
 
+    // Admission counts twice a page that a woken guest faults in while impd reads the pool, which
+    // refuses the next wake on a pool spent to the page, so each wake waits for the last one's
+    // pages to stop moving.
     for (const name of names) {
       await runImp('wake', name, '--human');
+
+      const lastRead = { mib: -1 };
+
+      await waitFor(`${name}'s pool pages to stop moving after its wake`, async () => {
+        const heldMib = await readVmHugetlbMib(name);
+
+        const previousMib = lastRead.mib;
+
+        lastRead.mib = heldMib;
+
+        expect(heldMib).toBe(previousMib);
+      });
     }
 
     const wokenCaps = await Promise.all(imps.map((imp) => readPoolCap(imp)));
