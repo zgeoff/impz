@@ -27,7 +27,7 @@
       "description": "The Tailscale version that host/Dockerfile installs from Tailscale's apt repo. It names the same releases as the tailscale/tailscale image, whose tags add a v.",
       "customType": "regex",
       "managerFilePatterns": ["/^host/Dockerfile$/"],
-      "matchStrings": ["ARG TAILSCALE_VERSION=(?<currentValue>\\S+)"],
+      "matchStrings": ["ARG\\s+TAILSCALE_VERSION=(?<currentValue>\\S+)"],
       "depNameTemplate": "tailscale/tailscale",
       "datasourceTemplate": "docker",
       "extractVersionTemplate": "^v(?<version>.+)$"

@@ -6,7 +6,7 @@ cd "$(dirname "$0")/../.."
 
 file=$(tr -d '[:space:]' < .bun-version)
 manager=$(jq -r '.packageManager | sub("^bun@"; "")' package.json)
-image=$(sed -nE 's#^FROM mirror\.gcr\.io/oven/bun:([^@ ]+)@sha256:[0-9a-f]{64} .*#\1#p' host/Dockerfile)
+image=$(sed -nE 's#^[[:blank:]]*FROM[[:blank:]]+mirror\.gcr\.io/oven/bun:([^@[:blank:]]+)@sha256:[0-9a-f]{64}[[:blank:]].*#\1#Ip' host/Dockerfile)
 
 if [ -z "$image" ]; then
   echo "check-bun-pin: host/Dockerfile has no FROM mirror.gcr.io/oven/bun:<version>@sha256:<digest>" >&2

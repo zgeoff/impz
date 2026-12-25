@@ -134,7 +134,7 @@ test("it probes on host/Dockerfile's runtime base, which is pinned on mirror.gcr
   const dockerfile = readFileSync(join(import.meta.dir, '../../host/Dockerfile'), 'utf8');
 
   expect(dockerfile).toMatch(
-    /^FROM mirror\.gcr\.io\/library\/debian:\S+@sha256:[0-9a-f]{64} AS runtime$/mu,
+    /^[ \t]*FROM[ \t]+mirror\.gcr\.io\/library\/debian:\S+@sha256:[0-9a-f]{64}[ \t]+AS[ \t]+runtime[ \t]*$/imu,
   );
 });
 
