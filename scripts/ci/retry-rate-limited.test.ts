@@ -110,14 +110,17 @@ test('it gives up with the command status after RETRY_ATTEMPTS runs', () => {
   expect(ctx.countRuns()).toBe(3);
 });
 
-test.each([{ RETRY_ATTEMPTS: 'oops' }, { RETRY_DELAY_S: '1.5' }])(
-  'it refuses %p before it runs the command',
-  (env) => {
-    const ctx = setupTest({ count: 0, status: 0 });
-    const result = ctx.runScript(env);
+test.each([
+  { RETRY_ATTEMPTS: 'oops' },
+  { RETRY_ATTEMPTS: '0' },
+  { RETRY_ATTEMPTS: '9223372036854775808' },
+  { RETRY_DELAY_S: '1.5' },
+  { RETRY_DELAY_S: '08' },
+])('it refuses %p before it runs the command', (env) => {
+  const ctx = setupTest({ count: 0, status: 0 });
+  const result = ctx.runScript(env);
 
-    expect(result.exitCode).toBe(2);
-    expect(result.stderr).toInclude('take a whole number');
-    expect(ctx.countRuns()).toBe(0);
-  },
-);
+  expect(result.exitCode).toBe(2);
+  expect(result.stderr).toInclude('takes a whole number');
+  expect(ctx.countRuns()).toBe(0);
+});

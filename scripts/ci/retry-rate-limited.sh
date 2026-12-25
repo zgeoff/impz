@@ -15,12 +15,11 @@ set -u
 
 attempts=${RETRY_ATTEMPTS:-4}
 delay_s=${RETRY_DELAY_S:-30}
-for setting in "$attempts" "$delay_s"; do
-  if ! [[ $setting =~ ^[0-9]+$ ]]; then
-    echo "retry-rate-limited: RETRY_ATTEMPTS and RETRY_DELAY_S take a whole number, not '$setting'" >&2
-    exit 2
-  fi
-done
+# no leading zero, which bash would read as octal, and few enough digits to stay an integer
+if ! [[ $attempts =~ ^[1-9][0-9]{0,2}$ && $delay_s =~ ^(0|[1-9][0-9]{0,3})$ ]]; then
+  echo "retry-rate-limited: RETRY_ATTEMPTS takes a whole number from 1 to 999 and RETRY_DELAY_S one from 0 to 9999, not '$attempts' and '$delay_s'" >&2
+  exit 2
+fi
 log=$(mktemp) || exit 1
 trap 'rm -f "$log"' EXIT
 
