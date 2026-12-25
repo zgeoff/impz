@@ -18,6 +18,7 @@ function setupTest() {
   const stubs = join(directory, 'stubs');
 
   mkdirSync(join(tree, 'scripts', 'release'), { recursive: true });
+  mkdirSync(join(tree, 'scripts', 'ci'));
   mkdirSync(join(tree, 'services', 'daemon', 'src'), { recursive: true });
   mkdirSync(join(tree, 'host'));
   writeFileSync(join(tree, 'services', 'daemon', 'src', 'main.ts'), '// main\n');
@@ -28,6 +29,11 @@ function setupTest() {
   copyFileSync(
     join(import.meta.dir, 'check-reproducible.sh'),
     join(tree, 'scripts', 'release', 'check-reproducible.sh'),
+  );
+
+  copyFileSync(
+    join(import.meta.dir, '..', 'ci', 'retry-rate-limited.sh'),
+    join(tree, 'scripts', 'ci', 'retry-rate-limited.sh'),
   );
 
   createStubBin(stubs, 'docker', {

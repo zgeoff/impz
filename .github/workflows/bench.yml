@@ -149,14 +149,15 @@ jobs:
       - name: Build the baseline's kernel and system drive
         working-directory: .cache/baseline
         run: >-
-          docker buildx build -f host/Dockerfile --target system-files --platform linux/amd64
-          --output type=local,dest=.cache/ci --cache-from type=gha,scope=system-files .
+          ../../scripts/ci/retry-rate-limited.sh docker buildx build -f host/Dockerfile --target
+          system-files --platform linux/amd64 --output type=local,dest=.cache/ci --cache-from
+          type=gha,scope=system-files .
 
       - name: Build the baseline's host image
         working-directory: .cache/baseline
         run: >-
-          docker buildx build -f host/Dockerfile --target dev -t imp-host:bench-baseline --load
-          --cache-from type=gha,scope=imp-dev .
+          ../../scripts/ci/retry-rate-limited.sh docker buildx build -f host/Dockerfile --target dev
+          -t imp-host:bench-baseline --load --cache-from type=gha,scope=imp-dev .
 
       - name: Measure touched pages
         if: env.IS_HUGE_PAGES == 'true'

@@ -46,6 +46,21 @@ function setupTest(options: { formatRuntimeLine?: (image: string) => string } = 
     join(tree, 'scripts', 'ci', 'set-up-runner.ts'),
   );
 
+  copyFileSync(
+    join(import.meta.dir, 'retry-rate-limited.sh'),
+    join(tree, 'scripts', 'ci', 'retry-rate-limited.sh'),
+  );
+
+  // The registry retry wrapper runs these on every pull. They come after the stand-ins on PATH, so
+  // a stand-in still answers in their place.
+  const tools = join(directory, 'tools');
+
+  mkdirSync(tools);
+
+  for (const name of ['mktemp', 'tee', 'rm']) {
+    symlinkSync(Bun.which(name) ?? `/usr/bin/${name}`, join(tools, name));
+  }
+
   symlinkSync(join(repo, 'scripts', 'lib'), join(tree, 'scripts', 'lib'));
   symlinkSync(join(repo, 'scripts', 'node_modules'), join(tree, 'scripts', 'node_modules'));
   symlinkSync(join(repo, 'node_modules'), join(tree, 'node_modules'));
@@ -54,6 +69,7 @@ function setupTest(options: { formatRuntimeLine?: (image: string) => string } = 
 
   return {
     directoryPath: directory,
+    searchPath: `${directory}:${tools}`,
     scriptPath: join(tree, 'scripts', 'ci', 'set-up-runner.ts'),
     runtimeImage,
   };
@@ -66,7 +82,7 @@ test('it hands the cpu controller down to the containers, and shows what one get
   createStubBin(ctx.directoryPath, 'docker');
 
   const result = await $`${process.execPath} ${ctx.scriptPath} share-cpu`
-    .env({ PATH: ctx.directoryPath })
+    .env({ PATH: ctx.searchPath })
     .nothrow()
     .quiet();
 
@@ -96,7 +112,7 @@ test('it finds the runtime stage when its FROM line is indented or spaced out', 
   createStubBin(ctx.directoryPath, 'docker');
 
   const result = await $`${process.execPath} ${ctx.scriptPath} share-cpu`
-    .env({ PATH: ctx.directoryPath })
+    .env({ PATH: ctx.searchPath })
     .nothrow()
     .quiet();
 
@@ -118,7 +134,7 @@ test('it fails, and runs no container, when host/Dockerfile has no runtime stage
   createStubBin(ctx.directoryPath, 'docker');
 
   const result = await $`${process.execPath} ${ctx.scriptPath} share-cpu`
-    .env({ PATH: ctx.directoryPath })
+    .env({ PATH: ctx.searchPath })
     .nothrow()
     .quiet();
 
@@ -149,7 +165,7 @@ test('it fails, and runs no container, when the pull of the probe image is refus
   });
 
   const result = await $`${process.execPath} ${ctx.scriptPath} share-cpu`
-    .env({ PATH: ctx.directoryPath })
+    .env({ PATH: ctx.searchPath })
     .nothrow()
     .quiet();
 
@@ -168,7 +184,7 @@ test('it writes nothing to a cgroup that hands the cpu controller down already',
   createStubBin(ctx.directoryPath, 'docker');
 
   const result = await $`${process.execPath} ${ctx.scriptPath} share-cpu`
-    .env({ PATH: ctx.directoryPath })
+    .env({ PATH: ctx.searchPath })
     .nothrow()
     .quiet();
 
@@ -190,7 +206,7 @@ test('it logs the refused write and still shows what a container gets, when the 
   createStubBin(ctx.directoryPath, 'docker');
 
   const result = await $`${process.execPath} ${ctx.scriptPath} share-cpu`
-    .env({ PATH: ctx.directoryPath })
+    .env({ PATH: ctx.searchPath })
     .nothrow()
     .quiet();
 
@@ -214,7 +230,7 @@ test('it lets the error of a refused write reach the log', async () => {
   createStubBin(ctx.directoryPath, 'uname');
 
   const result = await $`${process.execPath} ${ctx.scriptPath} turn-on-ksm`
-    .env({ PATH: ctx.directoryPath })
+    .env({ PATH: ctx.searchPath })
     .nothrow()
     .quiet();
 
@@ -229,7 +245,7 @@ test('it turns KSM on with a high scan rate', async () => {
   createStubBin(ctx.directoryPath, 'grep');
 
   const result = await $`${process.execPath} ${ctx.scriptPath} turn-on-ksm`
-    .env({ PATH: ctx.directoryPath })
+    .env({ PATH: ctx.searchPath })
     .nothrow()
     .quiet();
 
@@ -262,7 +278,7 @@ test('it fails when the kernel refuses to turn KSM on', async () => {
   createStubBin(ctx.directoryPath, 'grep');
 
   const result = await $`${process.execPath} ${ctx.scriptPath} turn-on-ksm`
-    .env({ PATH: ctx.directoryPath })
+    .env({ PATH: ctx.searchPath })
     .nothrow()
     .quiet();
 
@@ -279,7 +295,7 @@ test('it reserves 1 GiB of huge pages, and shows the pool and the userfaultfd de
   createStubBin(ctx.directoryPath, 'stat');
 
   const result = await $`${process.execPath} ${ctx.scriptPath} reserve-huge-pages`
-    .env({ PATH: ctx.directoryPath })
+    .env({ PATH: ctx.searchPath })
     .nothrow()
     .quiet();
 
@@ -306,7 +322,7 @@ test('it reserves the number of huge pages it is given', async () => {
   createStubBin(ctx.directoryPath, 'stat');
 
   const result = await $`${process.execPath} ${ctx.scriptPath} reserve-huge-pages 3072`
-    .env({ PATH: ctx.directoryPath })
+    .env({ PATH: ctx.searchPath })
     .nothrow()
     .quiet();
 
@@ -321,7 +337,7 @@ test('it names the e2e registry in /etc/hosts, after the entries there', async (
   const ctx = setupTest();
 
   const result = await $`${process.execPath} ${ctx.scriptPath} name-e2e-registry`
-    .env({ PATH: ctx.directoryPath })
+    .env({ PATH: ctx.searchPath })
     .nothrow()
     .quiet();
 
@@ -338,7 +354,7 @@ test('it installs ZFS from the kernel modules that the runner has, with the ARC 
   createStubBin(ctx.directoryPath, 'modinfo');
 
   const result = await $`${process.execPath} ${ctx.scriptPath} install-zfs 1073741824`
-    .env({ PATH: ctx.directoryPath })
+    .env({ PATH: ctx.searchPath })
     .nothrow()
     .quiet();
 
@@ -365,7 +381,7 @@ test("it installs the kernel's extra modules when the runner lacks the zfs modul
   createStubBin(ctx.directoryPath, 'uname', { script: '#!/bin/bash\necho 6.17.0-1010-azure' });
 
   const result = await $`${process.execPath} ${ctx.scriptPath} install-zfs`
-    .env({ PATH: ctx.directoryPath })
+    .env({ PATH: ctx.searchPath })
     .nothrow()
     .quiet();
 
@@ -389,7 +405,7 @@ test('it installs Podman on a runner without it', async () => {
   const ctx = setupTest();
 
   const result = await $`${process.execPath} ${ctx.scriptPath} install-podman`
-    .env({ PATH: ctx.directoryPath })
+    .env({ PATH: ctx.searchPath })
     .nothrow()
     .quiet();
 
@@ -411,7 +427,7 @@ test('it keeps the Podman that the runner has', async () => {
   createStubBin(ctx.directoryPath, 'podman');
 
   const result = await $`${process.execPath} ${ctx.scriptPath} install-podman`
-    .env({ PATH: ctx.directoryPath })
+    .env({ PATH: ctx.searchPath })
     .nothrow()
     .quiet();
 
@@ -423,7 +439,7 @@ test('it opens KVM to the nix builders through a udev rule', async () => {
   const ctx = setupTest();
 
   const result = await $`${process.execPath} ${ctx.scriptPath} open-kvm-to-builders`
-    .env({ PATH: ctx.directoryPath })
+    .env({ PATH: ctx.searchPath })
     .nothrow()
     .quiet();
 
@@ -446,7 +462,7 @@ test('it removes the toolchains the e2e jobs never use, and shows the free disk 
   createStubBin(ctx.directoryPath, 'df');
 
   const result = await $`${process.execPath} ${ctx.scriptPath} free-disk`
-    .env({ PATH: ctx.directoryPath })
+    .env({ PATH: ctx.searchPath })
     .nothrow()
     .quiet();
 
@@ -466,7 +482,7 @@ test('it refuses a task it does not know, with its usage', async () => {
   const ctx = setupTest();
 
   const result = await $`${process.execPath} ${ctx.scriptPath} install-docker`
-    .env({ PATH: ctx.directoryPath })
+    .env({ PATH: ctx.searchPath })
     .nothrow()
     .quiet();
 
@@ -485,7 +501,7 @@ test("it creates a pool in a sparse file with deploy's properties, and points im
 
   const result =
     await $`${process.execPath} ${ctx.scriptPath} create-zfs-pool benchpool /mnt/bench.img 60`
-      .env({ PATH: ctx.directoryPath, GITHUB_ENV: githubEnv })
+      .env({ PATH: ctx.searchPath, GITHUB_ENV: githubEnv })
       .nothrow()
       .quiet();
 
@@ -509,7 +525,7 @@ test('it refuses an argument that its task does not take, and sets nothing up', 
   const ctx = setupTest();
 
   const result = await $`${process.execPath} ${ctx.scriptPath} turn-on-ksm 1000`
-    .env({ PATH: ctx.directoryPath })
+    .env({ PATH: ctx.searchPath })
     .nothrow()
     .quiet();
 
@@ -526,7 +542,7 @@ test('it refuses a second argument to install-zfs, and installs nothing', async 
   const ctx = setupTest();
 
   const result = await $`${process.execPath} ${ctx.scriptPath} install-zfs 1073741824 2147483648`
-    .env({ PATH: ctx.directoryPath })
+    .env({ PATH: ctx.searchPath })
     .nothrow()
     .quiet();
 

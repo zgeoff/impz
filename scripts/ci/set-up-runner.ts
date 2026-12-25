@@ -9,6 +9,8 @@ import type { StepArgument } from '../lib/parse-step-command.ts';
 import { readTextOrNull } from '../lib/read-text-or-null.ts';
 import { readZfsPoolProperties } from '../lib/read-zfs-pool-properties.ts';
 
+const RETRY_RATE_LIMITED = join(import.meta.dir, 'retry-rate-limited.sh');
+
 interface Task {
   readonly stepArguments: readonly StepArgument[];
   readonly run: (args: readonly string[]) => Promise<void>;
@@ -81,8 +83,8 @@ async function shareCPUController(): Promise<void> {
   const image = await readRuntimeBase();
 
   // The pull runs on its own and fails the task, so a refused pull never passes as a container
-  // that got no cpu controller.
-  await $`docker pull --quiet ${image}`;
+  // that got no cpu controller. A 429 from the registry runs it again.
+  await $`${RETRY_RATE_LIMITED} docker pull --quiet ${image}`;
 
   await $`docker run --rm --cgroupns=private ${image} cat /sys/fs/cgroup/cgroup.controllers`.nothrow();
 }

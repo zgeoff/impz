@@ -21,6 +21,8 @@ runs:
         # BuildKit from mirror.gcr.io, as the Docker Hub image would hit its anonymous pull limit
         driver-opts: image=mirror.gcr.io/moby/buildkit:v0.35.2@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c
 
+    # Each build runs through scripts/ci/retry-rate-limited.sh, which runs it again when a
+    # registry refuses a base image's metadata with 429 Too Many Requests.
     # type=gha cache needs the runtime token and URL in the environment,
     # which only actions get by default
     - name: Expose GitHub runtime
@@ -35,7 +37,7 @@ runs:
         if [ "$WRITE_CACHE" = true ]; then
           cache_to=(--cache-to "type=gha,scope=system-files,mode=max")
         fi
-        docker buildx build -f host/Dockerfile --target system-files --platform linux/amd64 \
+        scripts/ci/retry-rate-limited.sh docker buildx build -f host/Dockerfile --target system-files --platform linux/amd64 \
           --output type=local,dest=.cache/ci \
           --cache-from type=gha,scope=system-files "${cache_to[@]}" .
 
@@ -50,5 +52,5 @@ runs:
         if [ "$WRITE_CACHE" = true ]; then
           cache_to=(--cache-to "type=gha,scope=imp-dev,mode=max")
         fi
-        docker buildx build -f host/Dockerfile --target dev -t "${IMP_HOST_IMAGE:-imp-host:dev}" --load \
+        scripts/ci/retry-rate-limited.sh docker buildx build -f host/Dockerfile --target dev -t "${IMP_HOST_IMAGE:-imp-host:dev}" --load \
           --cache-from type=gha,scope=imp-dev "${cache_to[@]}" .

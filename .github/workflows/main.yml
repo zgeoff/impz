@@ -896,7 +896,7 @@ jobs:
       # its own install: build that stage too, so a dependency the stage
       # misses fails here and not first in a release.
       - name: Build the release compile stage
-        run: docker build --target compile -f host/Dockerfile .
+        run: scripts/ci/retry-rate-limited.sh docker build --target compile -f host/Dockerfile .
 
       - name: Pack the client
         run: bun run --silent ci:pack-client

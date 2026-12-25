@@ -1,8 +1,10 @@
+import { join } from 'node:path';
 import { $ } from 'bun';
 import { getStepEnv } from '../lib/get-step-env.ts';
 import { parseGuestArch } from './parse-guest-arch.ts';
 import type { GuestArch } from './types.ts';
 
+const RETRY_RATE_LIMITED = join(import.meta.dir, '../ci/retry-rate-limited.sh');
 const PLATFORMS: Record<GuestArch, string> = { x86_64: 'linux/amd64', arm64: 'linux/arm64' };
 
 // The one argument is the GuestArch, x86_64 when it is left out. Loads into the runner's docker, so the image checked is the image pushed. The revision is the
@@ -23,7 +25,7 @@ async function main(arch: GuestArch): Promise<void> {
     'org.opencontainers.image.description=imp base image: Ubuntu 26.04 with the Docker engine',
   ].flatMap((label) => ['--label', label]);
 
-  await $`docker buildx build images/base --platform ${PLATFORMS[arch]} --load --tag ${`${baseImage}:${pushTag}`} ${labels}`.cwd(
+  await $`${RETRY_RATE_LIMITED} docker buildx build images/base --platform ${PLATFORMS[arch]} --load --tag ${`${baseImage}:${pushTag}`} ${labels}`.cwd(
     tree,
   );
 }
