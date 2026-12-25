@@ -28,6 +28,10 @@ metadata:
   microVM suites, Docker, Go, root for the host networking lane, and a ZFS pool.
 - Put a job that runs in both workflows, such as `bun`, `lanes`, `go` and `eval`, in both files with
   the same steps. `ci-settings.test.ts` fails when the two copies differ.
+- Run the unit suite in the `bun` job as two shards, one step each, under the same `diet` cap. The
+  `ci-design` skill shards tests only for the test budget. imp shards them for memory: a bun test
+  worker keeps every module it loads, so one run of all the files on two workers went over the cap
+  near its end.
 - Keep the `lint` job in `pr.yml`, which runs zizmor over the workflows and hadolint over the
   Dockerfiles. The shared `checks.yml` runs neither.
 - Give each job of `main.yml` that is not a gate or a release job an entry under `slow-tests` in
