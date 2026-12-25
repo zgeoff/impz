@@ -58,7 +58,7 @@ test('it builds images/base for linux/amd64 alone, labelled with the commit chec
 
   expect(formatStubCalls(readStubCalls(ctx.directoryPath))).toBe(
     [
-      `docker buildx build images/base --platform linux/amd64 --load --tag ghcr.io/zgeoff/imp-base:2.0.1 --label org.opencontainers.image.source=https://github.com/zgeoff/impz --label org.opencontainers.image.revision=${revision} --label org.opencontainers.image.version=2.0.1 --label org.opencontainers.image.description=imp base image: Ubuntu 24.04 with the Docker engine`,
+      `docker buildx build images/base --platform linux/amd64 --load --tag ghcr.io/zgeoff/imp-base:2.0.1 --label org.opencontainers.image.source=https://github.com/zgeoff/impz --label org.opencontainers.image.revision=${revision} --label org.opencontainers.image.version=2.0.1 --label org.opencontainers.image.description=imp base image: Ubuntu 26.04 with the Docker engine`,
       '',
     ].join('\n'),
   );

@@ -56,7 +56,7 @@ for file in "${files[@]}"; do
 done
 
 # The Docker packages must be the versions images/base/Dockerfile pins, so
-# the licence notices it fetched match them.
+# the licence notices it copied from images/base/notices match them.
 dockerfile=$(dirname "$0")/../../images/base/Dockerfile
 for pin in docker-ce=DOCKER_CE_VERSION docker-ce-cli=DOCKER_CE_CLI_VERSION \
   containerd.io=CONTAINERD_VERSION docker-buildx-plugin=BUILDX_VERSION; do

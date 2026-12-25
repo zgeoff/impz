@@ -20,7 +20,7 @@ async function main(arch: GuestArch): Promise<void> {
     `org.opencontainers.image.source=${source}`,
     `org.opencontainers.image.revision=${head.trim()}`,
     `org.opencontainers.image.version=${version}`,
-    'org.opencontainers.image.description=imp base image: Ubuntu 24.04 with the Docker engine',
+    'org.opencontainers.image.description=imp base image: Ubuntu 26.04 with the Docker engine',
   ].flatMap((label) => ['--label', label]);
 
   await $`docker buildx build images/base --platform ${PLATFORMS[arch]} --load --tag ${`${baseImage}:${pushTag}`} ${labels}`.cwd(
