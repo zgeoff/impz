@@ -729,18 +729,22 @@ test('#proxyCommand exits 0 on SIGINT', async () => {
     child.kill('SIGKILL');
   });
 
-  // until it prints the forwarding line, the command closes each connection
-  // with no reply and has no SIGINT handler; readStreamUntil also returns when
-  // stdout closes, as when the command fails to start
+  // before the forwarding line the command drops connections and has no SIGINT
+  // handler; a command that fails to start closes stdout without the line, and
+  // gets no request or SIGINT, so its own exit code shows
   const forwarding = `forwarding localhost:${String(port)} -> box:80`;
+
+  const sendThenInterrupt = async (): Promise<string> => {
+    const answer = await sendLocalRequest('127.0.0.1', port, Buffer.from('ping'));
+
+    child.kill('SIGINT');
+
+    return answer;
+  };
 
   const started = await readStreamUntil(child.stdout, forwarding);
 
-  const reply = started.includes(forwarding)
-    ? await sendLocalRequest('127.0.0.1', port, Buffer.from('ping'))
-    : null;
-
-  child.kill('SIGINT');
+  const reply = started.includes(forwarding) ? await sendThenInterrupt() : null;
 
   const [stderr, code] = await Promise.all([new Response(child.stderr).text(), child.exited]);
 
