@@ -85,7 +85,8 @@ RUN echo "deb [check-valid-until=no] https://snapshot.debian.org/archive/debian/
  && rm -rf /var/lib/apt/lists/*
 
 # Tailscale from its upstream apt repo, at a pinned version: 1.106.3 breaks the e2e tailnet, where a
-# member on 1.104 cannot reach the host (no relay, ping gets no answer).
+# member on 1.104 cannot reach the host (no relay, ping gets no answer). Renovate bumps it in one
+# pull request with the tailnet's test client in scripts/dev/headscale-images.ts.
 ARG TAILSCALE_VERSION=1.104.7
 RUN curl -fsSL --retry 5 https://pkgs.tailscale.com/stable/debian/trixie.noarmor.gpg -o /usr/share/keyrings/tailscale-archive-keyring.gpg \
  && curl -fsSL --retry 5 https://pkgs.tailscale.com/stable/debian/trixie.tailscale-keyring.list -o /etc/apt/sources.list.d/tailscale.list \

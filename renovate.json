@@ -22,6 +22,15 @@
         "'(?<depName>mirror\\.gcr\\.io/[^:'\\s]+):(?<currentValue>[^@'\\s]+)@(?<currentDigest>sha256:[0-9a-f]{64})'"
       ],
       "datasourceTemplate": "docker"
+    },
+    {
+      "description": "The Tailscale version that host/Dockerfile installs from Tailscale's apt repo. It names the same releases as the tailscale/tailscale image, whose tags add a v.",
+      "customType": "regex",
+      "managerFilePatterns": ["/^host/Dockerfile$/"],
+      "matchStrings": ["ARG TAILSCALE_VERSION=(?<currentValue>\\S+)"],
+      "depNameTemplate": "tailscale/tailscale",
+      "datasourceTemplate": "docker",
+      "extractVersionTemplate": "^v(?<version>.+)$"
     }
   ],
   "packageRules": [
@@ -71,6 +80,12 @@
       "description": "headscale pushes each release under two tags, 0.29.8 and v0.29.8, and Renovate's docker versioning ranks them equal, so it could swap the pin to the v tag. Keep the unprefixed tag that scripts/dev/headscale-images.ts pins.",
       "matchDepNames": ["mirror.gcr.io/headscale/headscale"],
       "allowedVersions": "/^\\d/"
+    },
+    {
+      "description": "Bump the host's Tailscale and the tailnet's test client in one pull request, so the e2e tailnet never runs a mixed pair: a host on 1.106 and a member on 1.104 could not reach each other. The e2e tailnet runs only on main, so a person merges the bump once that run passes.",
+      "matchDepNames": ["tailscale/tailscale", "mirror.gcr.io/tailscale/tailscale"],
+      "groupName": "tailscale",
+      "automerge": false
     },
     {
       "description": "Every Go module here holds tool directives, and the go get -t ./... that Renovate runs loads none of their packages, so it leaves their module sums out of go.sum. go mod tidy adds them.",

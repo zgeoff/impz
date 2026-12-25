@@ -87,11 +87,12 @@ async function shareCPUController(): Promise<void> {
   await $`docker run --rm --cgroupns=private ${image} cat /sys/fs/cgroup/cgroup.controllers`.nothrow();
 }
 
-// host/Dockerfile's runtime stage, which Renovate keeps up to date, names the image the probe runs.
+// Read from the Dockerfile, so each Renovate bump of the pin moves the probe with it.
 async function readRuntimeBase(): Promise<string> {
   const dockerfile = await Bun.file(join(import.meta.dir, '../../host/Dockerfile')).text();
 
-  const image = /^FROM\s+(?<image>\S+)\s+AS\s+runtime\s*$/imu.exec(dockerfile)?.groups?.['image'];
+  const image = /^[ \t]*FROM[ \t]+(?<image>\S+)[ \t]+AS[ \t]+runtime[ \t]*$/imu.exec(dockerfile)
+    ?.groups?.['image'];
 
   invariant(image !== undefined, 'host/Dockerfile names its runtime stage');
 

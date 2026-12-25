@@ -108,7 +108,7 @@ test('it refuses an architecture it does not know and builds nothing', () => {
   expect(ctx.readBuildPlatforms()).toStrictEqual([]);
 });
 
-test('it starts its fresh builder on BuildKit pinned and pulled from mirror.gcr.io', () => {
+test('it creates its fresh builder with the image option set to a pinned mirror.gcr.io BuildKit', () => {
   const ctx = setupTest();
   const result = ctx.runScript([]);
 
