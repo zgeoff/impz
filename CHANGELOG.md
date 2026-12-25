@@ -2,10 +2,10 @@
 
 ## [9.0.0-rc.12](https://github.com/zgeoff/impz/compare/v9.0.0-rc.11...v9.0.0-rc.12) (2026-12-25)
 
-
 ### Bug Fixes
 
-* **deps:** update weekly updates ([#1494](https://github.com/zgeoff/impz/issues/1494)) ([6ae1cb7](https://github.com/zgeoff/impz/commit/6ae1cb73776b1af5afc7cb3cc08e9d08166fda2f))
+- **deps:** update weekly updates ([#1494](https://github.com/zgeoff/impz/issues/1494))
+  ([6ae1cb7](https://github.com/zgeoff/impz/commit/6ae1cb73776b1af5afc7cb3cc08e9d08166fda2f))
 
 ## [9.0.0-rc.11](https://github.com/zgeoff/impz/compare/v9.0.0-rc.10...v9.0.0-rc.11) (2026-12-25)
 
