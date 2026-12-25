@@ -24,6 +24,9 @@ export type HugePoolAdmission =
       readonly totalMib: number;
       readonly committedMib: number;
       readonly neededMib: number;
+
+      // whether every guest's whole memory fits the whole pool, so that only the free count refused
+      readonly fitsWholePool: boolean;
     };
 
 // The free pool must hold every block the guests have yet to take. A guest that gives pages back and
@@ -37,9 +40,12 @@ export function buildHugePoolAdmission(input: HugePoolInput): HugePoolAdmission 
   const freeMib = input.pool?.freeMib ?? 0;
   const promisedMib = growthMib + pendingMib;
 
+  const wholePoolNeededMib =
+    chargedMib + pendingMib + input.keptMib + input.requested.hugePagesMib - totalMib;
+
   const neededMib = Math.max(
     promisedMib + input.keptMib + getUntakenMib(input.requested) - freeMib,
-    chargedMib + pendingMib + input.keptMib + input.requested.hugePagesMib - totalMib,
+    wholePoolNeededMib,
   );
 
   if (neededMib <= 0) {
@@ -51,6 +57,7 @@ export function buildHugePoolAdmission(input: HugePoolInput): HugePoolAdmission 
     totalMib,
     committedMib: Math.max(totalMib - freeMib + promisedMib, chargedMib + pendingMib),
     neededMib,
+    fitsWholePool: wholePoolNeededMib <= 0,
   };
 }
 

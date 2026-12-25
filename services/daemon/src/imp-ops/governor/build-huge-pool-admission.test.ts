@@ -22,7 +22,13 @@ test('it refuses a guest one block larger than the free pool', () => {
       requested: { hugePagesMib: 514, heldMib: 0 },
       keptMib: 0,
     }),
-  ).toStrictEqual({ admitted: false, totalMib: 1024, committedMib: 512, neededMib: 2 });
+  ).toStrictEqual({
+    admitted: false,
+    totalMib: 1024,
+    committedMib: 512,
+    neededMib: 2,
+    fitsWholePool: true,
+  });
 });
 
 test('it counts the memory an awake guest has not touched yet as promised', () => {
@@ -34,7 +40,13 @@ test('it counts the memory an awake guest has not touched yet as promised', () =
       requested: { hugePagesMib: 514, heldMib: 0 },
       keptMib: 0,
     }),
-  ).toStrictEqual({ admitted: false, totalMib: 1024, committedMib: 512, neededMib: 2 });
+  ).toStrictEqual({
+    admitted: false,
+    totalMib: 1024,
+    committedMib: 512,
+    neededMib: 2,
+    fitsWholePool: false,
+  });
 });
 
 test('it counts no growth for an awake guest that holds all its memory', () => {
@@ -58,7 +70,13 @@ test('it counts the memory of each admission still under way as promised', () =>
       requested: { hugePagesMib: 512, heldMib: 0 },
       keptMib: 0,
     }),
-  ).toStrictEqual({ admitted: false, totalMib: 1024, committedMib: 768, neededMib: 256 });
+  ).toStrictEqual({
+    admitted: false,
+    totalMib: 1024,
+    committedMib: 768,
+    neededMib: 256,
+    fitsWholePool: false,
+  });
 });
 
 test('it refuses a guest that fits the free pool only by taking the RAM kept for priority imps', () => {
@@ -70,7 +88,13 @@ test('it refuses a guest that fits the free pool only by taking the RAM kept for
       requested: { hugePagesMib: 512, heldMib: 0 },
       keptMib: 512,
     }),
-  ).toStrictEqual({ admitted: false, totalMib: 1024, committedMib: 256, neededMib: 256 });
+  ).toStrictEqual({
+    admitted: false,
+    totalMib: 1024,
+    committedMib: 256,
+    neededMib: 256,
+    fitsWholePool: true,
+  });
 });
 
 test('it refuses every guest when the host has no pool', () => {
@@ -82,5 +106,11 @@ test('it refuses every guest when the host has no pool', () => {
       requested: { hugePagesMib: 2, heldMib: 0 },
       keptMib: 0,
     }),
-  ).toStrictEqual({ admitted: false, totalMib: 0, committedMib: 0, neededMib: 2 });
+  ).toStrictEqual({
+    admitted: false,
+    totalMib: 0,
+    committedMib: 0,
+    neededMib: 2,
+    fitsWholePool: false,
+  });
 });

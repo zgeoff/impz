@@ -2367,6 +2367,45 @@ test('it refuses a guest that fills the pool to the page while another guest nev
   expect(reads.count).toBe(10);
 });
 
+test('it reads the pool once for a guest whose charge with the others does not fit the whole pool, while another guest faults pages in', async () => {
+  const host = createStubGovernedHost({
+    budgetMib: 4000,
+    ids: ['filling', 'x'],
+    awake: [{ id: 'filling', rssMib: 300, hugePagesMib: 512, hugetlbMib: 256 }],
+    hugePool: { totalMib: 1024, freeMib: 768 },
+  });
+
+  const pool = { totalMib: 1024, freeMib: 768 };
+  const held = { mib: 256 };
+  const reads = { count: 0 };
+
+  const governor = createRamGovernor({
+    ...host.deps,
+    host: {
+      ...host.deps.host,
+      hugePages: {
+        readMappedMib: () => Promise.resolve(null),
+        readPool: () => ({ ...pool }),
+        readHugetlbMib: () => {
+          const mib = held.mib;
+
+          reads.count += 1;
+          held.mib += 2;
+          pool.freeMib -= 2;
+
+          return Promise.resolve(mib);
+        },
+      },
+    },
+  });
+
+  await expect(
+    governor.admit({ id: 'x', name: 'x', reserveMib: 64, memoryMib: 514, hugePagesMib: 514 }),
+  ).rejects.toMatchObject({ code: 'RAM_BUDGET_EXCEEDED' });
+
+  expect(reads.count).toBe(2);
+});
+
 test('it keeps the pool charge of an awake guest whose page type was never recorded', async () => {
   const host = createStubGovernedHost({
     budgetMib: 4000,

@@ -137,12 +137,19 @@ export function makeCheckHugePool(
     };
 
     // A page that moved counts twice, which refuses a guest that fits a pool spent to the page,
-    // such as beside a guest that faults its pages in as it wakes. Each reading may only count too
-    // much, so the pool is read again while the counts move, and the first reading that admits holds.
+    // such as beside a guest that faults its pages in as it wakes, so the pool is read again while
+    // the counts move and the guests' whole memory fits it.
     const readSettledAdmission = async (readsLeft: number): Promise<HugePoolReading> => {
       const admissionReading = await readAdmission();
 
-      if (readsLeft <= 1 || admissionReading.admission.admitted || !admissionReading.hasMoved) {
+      const admission = admissionReading.admission;
+
+      if (
+        readsLeft <= 1 ||
+        admission.admitted ||
+        !admission.fitsWholePool ||
+        !admissionReading.hasMoved
+      ) {
         return admissionReading;
       }
 
