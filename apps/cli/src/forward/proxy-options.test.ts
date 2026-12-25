@@ -729,8 +729,15 @@ test('#proxyCommand exits 0 on SIGINT', async () => {
     child.kill('SIGKILL');
   });
 
-  // an answered request shows that the command is past its start
-  const reply = await waitFor(() => sendLocalRequest('127.0.0.1', port, Buffer.from('ping')));
+  // an answered request shows that the command is past its start; until then
+  // the proxy closes each connection with no reply, and has no SIGINT handler
+  const reply = await waitFor(async () => {
+    const answer = await sendLocalRequest('127.0.0.1', port, Buffer.from('ping'));
+
+    expect(answer).toBe('ping');
+
+    return answer;
+  });
 
   child.kill('SIGINT');
 
