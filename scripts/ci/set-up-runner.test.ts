@@ -18,17 +18,7 @@ function setupTest() {
   // their place.
   createStubBin(directory, 'sudo', { script: buildStubSudo(), recordStdin: true });
 
-  // The probe runs host/Dockerfile's runtime base, so a digest bump there moves the probe with it.
-  const runtimeImage = readFileSync(join(import.meta.dir, '../../host/Dockerfile'), 'utf8')
-    .split('\n')
-    .find((line) => line.endsWith(' AS runtime'))
-    ?.split(' ')[1];
-
-  return {
-    directoryPath: directory,
-    scriptPath: join(import.meta.dir, 'set-up-runner.ts'),
-    runtimeImage,
-  };
+  return { directoryPath: directory, scriptPath: join(import.meta.dir, 'set-up-runner.ts') };
 }
 
 test('it hands the cpu controller down to the containers, and shows what one gets', async () => {
@@ -44,7 +34,10 @@ test('it hands the cpu controller down to the containers, and shows what one get
 
   expect(result.exitCode).toBe(0);
 
-  expect(formatStubCalls(readStubCalls(ctx.directoryPath))).toBe(
+  const calls = readStubCalls(ctx.directoryPath);
+  const image = calls.find((call) => call.argv[0] === 'pull')?.argv[2];
+
+  expect(formatStubCalls(calls)).toBe(
     [
       'grep -qw cpu /sys/fs/cgroup/cgroup.subtree_control',
       'sudo tee /sys/fs/cgroup/cgroup.subtree_control',
@@ -52,17 +45,32 @@ test('it hands the cpu controller down to the containers, and shows what one get
       'grep -qw cpu /sys/fs/cgroup/system.slice/cgroup.subtree_control',
       'sudo tee /sys/fs/cgroup/system.slice/cgroup.subtree_control',
       '< +cpu',
-      `docker pull --quiet ${String(ctx.runtimeImage)}`,
-      `docker run --rm --cgroupns=private ${String(ctx.runtimeImage)} cat /sys/fs/cgroup/cgroup.controllers`,
+      `docker pull --quiet ${String(image)}`,
+      `docker run --rm --cgroupns=private ${String(image)} cat /sys/fs/cgroup/cgroup.controllers`,
       '',
     ].join('\n'),
   );
 });
 
-test("it probes on host/Dockerfile's runtime base, pinned and pulled from mirror.gcr.io", () => {
+test("it probes on host/Dockerfile's runtime base, pinned and pulled from mirror.gcr.io", async () => {
   const ctx = setupTest();
 
-  expect(ctx.runtimeImage).toMatch(/^mirror\.gcr\.io\/library\/debian:[^@]+@sha256:[0-9a-f]{64}$/u);
+  createStubBin(ctx.directoryPath, 'grep');
+  createStubBin(ctx.directoryPath, 'docker');
+
+  await $`${process.execPath} ${ctx.scriptPath} share-cpu`
+    .env({ PATH: ctx.directoryPath })
+    .nothrow()
+    .quiet();
+
+  const image = readStubCalls(ctx.directoryPath).find((call) => call.argv[0] === 'pull')?.argv[2];
+  const dockerfile = readFileSync(join(import.meta.dir, '../../host/Dockerfile'), 'utf8');
+
+  expect(image).toMatch(/^mirror\.gcr\.io\/library\/debian:[^@]+@sha256:[0-9a-f]{64}$/u);
+
+  expect(dockerfile.split('\n').map((line) => line.trim().split(/\s+/u).join(' '))).toContain(
+    `FROM ${String(image)} AS runtime`,
+  );
 });
 
 test('it fails, and runs no container, when the pull of the probe image is refused', async () => {

@@ -3,11 +3,14 @@
   "extends": ["github>zgeoff/tools"],
   "customManagers": [
     {
-      "description": "The BuildKit image that each docker/setup-buildx-action step names in driver-opts. Renovate's github-actions manager reads only the action's own version, so without this manager the image never updates. Every step names the same image, so one update changes them all.",
+      "description": "The BuildKit image that each docker/setup-buildx-action step names in driver-opts, and that scripts/release/check-reproducible.sh starts its fresh builder on. Renovate's github-actions manager doesn't read driver-opts, so without this manager the image never updates. Every place names the same image, so one update changes them all.",
       "customType": "regex",
-      "managerFilePatterns": ["/^\\.github/(workflows|actions)/.+\\.ya?ml$/"],
+      "managerFilePatterns": [
+        "/^\\.github/(workflows|actions)/.+\\.ya?ml$/",
+        "/^scripts/release/check-reproducible\\.sh$/"
+      ],
       "matchStrings": [
-        "driver-opts: image=(?<depName>[^:\\s]+):(?<currentValue>[^@\\s]+)@(?<currentDigest>sha256:[0-9a-f]{64})"
+        "(?<depName>mirror\\.gcr\\.io/moby/buildkit):(?<currentValue>[^@\\s\"]+)@(?<currentDigest>sha256:[0-9a-f]{64})"
       ],
       "datasourceTemplate": "docker"
     },

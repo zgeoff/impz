@@ -51,7 +51,11 @@ build() {
 
 build first "$root" --no-cache
 
-docker buildx create --name "$builder" --driver docker-container > /dev/null
+# The same BuildKit as the workflows' setup-buildx steps, from mirror.gcr.io, because
+# the default moby/buildkit pull from Docker Hub hits its anonymous limit on CI runners.
+buildkit=mirror.gcr.io/moby/buildkit:v0.35.2@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c
+docker buildx create --name "$builder" --driver docker-container \
+  --driver-opt "image=$buildkit" > /dev/null
 jobs=$(($(nproc) / 2))
 build fresh-builder "$root" --builder "$builder" --build-arg JOBS=$((jobs > 0 ? jobs : 1))
 
