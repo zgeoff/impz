@@ -1150,6 +1150,9 @@ test.each([1, 2, 3])(
                         'RAM_BUDGET_EXCEEDED',
                         'INTERNAL_SERVER_ERROR',
                         'SERVICE_UNAVAILABLE',
+
+                        // a create's operation fails with it when the scripted boot fails
+                        'CREATE_FAILED',
                       ].includes(String(error.code))
                     ),
                 );

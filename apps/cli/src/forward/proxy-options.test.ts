@@ -32,7 +32,7 @@ import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { startStubAgent } from '@impz/testing/stand-in/vm/start-stub-agent';
 import { waitFor } from '@zgeoff/testing';
 import { createFakeClock } from '@zgeoff/testing/clock';
-import { claimFreePorts } from '@zgeoff/testing/process';
+import { claimFreePorts, readStreamUntil } from '@zgeoff/testing/process';
 import invariant from 'tiny-invariant';
 import { createImpClient } from '../config/create-imp-client';
 import { runCLIInProcess } from '../test-utils/run-cli-in-process';
@@ -729,14 +729,27 @@ test('#proxyCommand exits 0 on SIGINT', async () => {
     child.kill('SIGKILL');
   });
 
-  // an answered request shows that the command is past its start
-  const reply = await waitFor(() => sendLocalRequest('127.0.0.1', port, Buffer.from('ping')));
+  // before the forwarding line the command drops connections and has no SIGINT
+  // handler; a command that fails to start closes stdout without the line, and
+  // gets no request or SIGINT, so its own exit code shows
+  const forwarding = `forwarding localhost:${String(port)} -> box:80`;
 
-  child.kill('SIGINT');
+  const sendThenInterrupt = async (): Promise<string> => {
+    const answer = await sendLocalRequest('127.0.0.1', port, Buffer.from('ping'));
 
-  const [code, stderr] = await Promise.all([child.exited, new Response(child.stderr).text()]);
+    child.kill('SIGINT');
 
-  expect({ reply, code, stderr }).toStrictEqual({
+    return answer;
+  };
+
+  const started = await readStreamUntil(child.stdout, forwarding);
+
+  const reply = started.includes(forwarding) ? await sendThenInterrupt() : null;
+
+  const [stderr, code] = await Promise.all([new Response(child.stderr).text(), child.exited]);
+
+  expect({ stdout: started, reply, code, stderr }).toStrictEqual({
+    stdout: expect.stringContaining(forwarding),
     reply: 'ping',
     code: 0,
     stderr: '',
