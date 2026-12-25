@@ -35,7 +35,7 @@ runs:
         if [ "$WRITE_CACHE" = true ]; then
           cache_to=(--cache-to "type=gha,scope=system-files,mode=max")
         fi
-        docker buildx build -f host/Dockerfile --target system-files --platform linux/amd64 \
+        scripts/ci/retry-rate-limited.sh docker buildx build -f host/Dockerfile --target system-files --platform linux/amd64 \
           --output type=local,dest=.cache/ci \
           --cache-from type=gha,scope=system-files "${cache_to[@]}" .
 
@@ -50,5 +50,5 @@ runs:
         if [ "$WRITE_CACHE" = true ]; then
           cache_to=(--cache-to "type=gha,scope=imp-dev,mode=max")
         fi
-        docker buildx build -f host/Dockerfile --target dev -t "${IMP_HOST_IMAGE:-imp-host:dev}" --load \
+        scripts/ci/retry-rate-limited.sh docker buildx build -f host/Dockerfile --target dev -t "${IMP_HOST_IMAGE:-imp-host:dev}" --load \
           --cache-from type=gha,scope=imp-dev "${cache_to[@]}" .

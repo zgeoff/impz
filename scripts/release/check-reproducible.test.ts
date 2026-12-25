@@ -16,8 +16,10 @@ function setupTest() {
 
   const tree = join(directory, 'tree');
   const stubs = join(directory, 'stubs');
+  const refusal = join(directory, 'refuse-next-build');
 
   mkdirSync(join(tree, 'scripts', 'release'), { recursive: true });
+  mkdirSync(join(tree, 'scripts', 'ci'));
   mkdirSync(join(tree, 'services', 'daemon', 'src'), { recursive: true });
   mkdirSync(join(tree, 'host'));
   writeFileSync(join(tree, 'services', 'daemon', 'src', 'main.ts'), '// main\n');
@@ -30,9 +32,19 @@ function setupTest() {
     join(tree, 'scripts', 'release', 'check-reproducible.sh'),
   );
 
+  copyFileSync(
+    join(import.meta.dir, '..', 'ci', 'retry-rate-limited.sh'),
+    join(tree, 'scripts', 'ci', 'retry-rate-limited.sh'),
+  );
+
   createStubBin(stubs, 'docker', {
     script: [
       '#!/bin/bash',
+      `if [ "$1 $2" = "buildx build" ] && [ -e '${refusal}' ]; then`,
+      `  rm '${refusal}'`,
+      '  echo "ERROR: failed to solve: 429 Too Many Requests" >&2',
+      '  exit 1',
+      'fi',
       'if [ "$1 $2" = "buildx build" ]; then',
       '  for argument in "$@"; do',
       '    case "$argument" in type=local,dest=*) dest=$(echo "$argument" | cut -d= -f3) ;; esac',
@@ -46,7 +58,12 @@ function setupTest() {
     ].join('\n'),
   });
 
+  createStubBin(stubs, 'sleep');
+
   return {
+    refuseNextBuild: () => {
+      writeFileSync(refusal, '');
+    },
     readBuilderCreations: () =>
       readStubCalls(stubs)
         .filter((call) => call.argv[0] === 'buildx' && call.argv[1] === 'create')
@@ -99,6 +116,19 @@ test.each<{ arch: string[]; platform: string; files: string[] }>([
     expect(ctx.readBuildPlatforms()).toStrictEqual([row.platform, row.platform, row.platform]);
   },
 );
+
+test('it builds again after a registry 429 and still compares all three builds', () => {
+  const ctx = setupTest();
+
+  ctx.refuseNextBuild();
+
+  const result = ctx.runScript([]);
+
+  expect({ exitCode: result.exitCode, platforms: ctx.readBuildPlatforms() }).toStrictEqual({
+    exitCode: 0,
+    platforms: ['linux/amd64', 'linux/amd64', 'linux/amd64', 'linux/amd64'],
+  });
+});
 
 test('it refuses an architecture it does not know and builds nothing', () => {
   const ctx = setupTest();

@@ -20,7 +20,7 @@ if [ "${WRITE_CACHE:-}" = true ]; then
   cache_to=(--cache-to "type=gha,scope=$scope,mode=max")
 fi
 
-docker buildx build -f "$root/host/Dockerfile" --target system-files --platform linux/arm64 \
+"$root/scripts/ci/retry-rate-limited.sh" docker buildx build -f "$root/host/Dockerfile" --target system-files --platform linux/arm64 \
   --output "type=local,dest=$out" \
   --cache-from "type=gha,scope=$scope" "${cache_to[@]}" "$root"
 ls -l "$out"

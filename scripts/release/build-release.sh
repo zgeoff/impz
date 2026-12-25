@@ -25,7 +25,7 @@ for arg in "$@"; do
   esac
 done
 
-docker buildx build \
+"$root/scripts/ci/retry-rate-limited.sh" docker buildx build \
   -f "$root/host/Dockerfile" --target release --platform linux/amd64 \
   --build-arg IMP_VERSION="$version" \
   -t "$image:$version" \

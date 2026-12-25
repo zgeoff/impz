@@ -44,7 +44,7 @@ build() {
   local name=$1 context=$2
   shift 2
   echo "check-reproducible: building $name" >&2
-  docker buildx build -q -f "$context/host/Dockerfile" --target system-files "${platform[@]}" \
+  "$root/scripts/ci/retry-rate-limited.sh" docker buildx build -q -f "$context/host/Dockerfile" --target system-files "${platform[@]}" \
     --output "type=local,dest=$work/$name" "$@" "$context" > /dev/null
   (cd "$work/$name" && sha256sum "${files[@]}") > "$work/$name.sha256"
 }
