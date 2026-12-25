@@ -78,7 +78,14 @@ test('it adds an image from a ref, which impd names when the name is left blank'
   await user.type(field, 'docker.io/library/node:22');
   await user.click(rendered.getByRole('button', { name: 'Add image' }));
 
-  const row = await rendered.findByRole('row', { name: /docker\.io\/library\/node:22/u });
+  // impd writes the image's rootfs with a real mkfs.ext4, which can take over a second on a busy
+  // runner
+  const row = await rendered.findByRole(
+    'row',
+    { name: /docker\.io\/library\/node:22/u },
+    { timeout: 4000 },
+  );
+
   const images = await dashboardImpd.harness.client.images.list();
 
   expect(row).toBeInTheDocument();
