@@ -2363,8 +2363,8 @@ test('it refuses a guest that fills the pool to the page while another guest nev
     governor.admit({ id: 'x', name: 'x', reserveMib: 64, memoryMib: 512, hugePagesMib: 512 }),
   ).rejects.toMatchObject({ code: 'RAM_BUDGET_EXCEEDED' });
 
-  // two reads of the guest around each of the five reads of the pool
-  expect(reads.count).toBe(10);
+  // two reads of the guest around each of the six reads of the pool
+  expect(reads.count).toBe(12);
 });
 
 test('it reads the pool once for a guest whose charge with the others does not fit the whole pool, while another guest faults pages in', async () => {
