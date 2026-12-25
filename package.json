@@ -61,14 +61,14 @@
       "@zgeoff/bun-test-extended": "0.2.5",
       "@zgeoff/bun-test-react": "0.3.1",
       "@zgeoff/chex": "0.10.10",
-      "@zgeoff/diet": "0.3.21",
+      "@zgeoff/diet": "0.3.23",
       "@zgeoff/format-codemod": "0.4.2",
       "@zgeoff/kysely-bun-sqlite": "0.5.7",
-      "@zgeoff/mcp-auth": "0.5.9",
-      "@zgeoff/oxlint-config": "0.16.24",
+      "@zgeoff/mcp-auth": "0.5.10",
+      "@zgeoff/oxlint-config": "0.16.26",
       "@zgeoff/rig": "0.3.21",
       "@zgeoff/std": "0.8.5",
-      "@zgeoff/testing": "0.5.15",
+      "@zgeoff/testing": "0.5.17",
       "acme-client": "5.4.0",
       "dns-packet": "5.6.1",
       "elysia": "2.0.0-rc.9",
@@ -217,6 +217,6 @@
   "patchedDependencies": {
     "ssh2@1.17.0": "patches/ssh2@1.17.0.patch",
     "@types/ssh2@1.15.6": "patches/@types%2Fssh2@1.15.6.patch",
-    "@pulumi/pulumi@3.279.0": "patches/@pulumi%2Fpulumi@3.279.0.patch"
+    "@pulumi/pulumi@3.281.0": "patches/@pulumi%2Fpulumi@3.281.0.patch"
   }
 }
