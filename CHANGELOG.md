@@ -2,17 +2,31 @@
 
 ## [9.0.0-rc.11](https://github.com/zgeoff/impz/compare/v9.0.0-rc.10...v9.0.0-rc.11) (2026-12-25)
 
-
 ### Bug Fixes
 
-* **daemon:** close a websocket client that outruns its service ([#1572](https://github.com/zgeoff/impz/issues/1572)) ([13344eb](https://github.com/zgeoff/impz/commit/13344ebecf45d239b29502180927537617f78310))
-* **daemon:** give a fork its source's http port ([#1579](https://github.com/zgeoff/impz/issues/1579)) ([3724898](https://github.com/zgeoff/impz/commit/37248986b56b50ad821d68728dd1f37d423147e2))
-* **daemon:** keep an imp's cpu settings through a restore ([#1571](https://github.com/zgeoff/impz/issues/1571)) ([f73662d](https://github.com/zgeoff/impz/commit/f73662d959359f39e80e61a5aafa67fe8cca362c))
-* **daemon:** recheck an imp’s access on an open ssh connection ([#1573](https://github.com/zgeoff/impz/issues/1573)) ([a539602](https://github.com/zgeoff/impz/commit/a539602d5792726a682153619e976f0885c8691b))
-* **daemon:** time out a silent certificate authority ([#1569](https://github.com/zgeoff/impz/issues/1569)) ([2ebc58b](https://github.com/zgeoff/impz/commit/2ebc58b6dec022f3420b345c0db3af9ceaee4c53))
-* **daemon:** trim the console log of a running imp ([#1574](https://github.com/zgeoff/impz/issues/1574)) ([98fa5cc](https://github.com/zgeoff/impz/commit/98fa5cc2c1c1fc54a64d99381e7a867743f238b7))
-* **daemon:** wait for a checked secret refresh before impd stops ([#1570](https://github.com/zgeoff/impz/issues/1570)) ([95e4fbd](https://github.com/zgeoff/impz/commit/95e4fbdc9b2a69286542546d6370e9501b7c78fe))
-* **images:** retry the downloads of the image builds ([9d71546](https://github.com/zgeoff/impz/commit/9d7154693f8d6e45166bc69b78b224fd8e565b35))
+- **daemon:** close a websocket client that outruns its service
+  ([#1572](https://github.com/zgeoff/impz/issues/1572))
+  ([13344eb](https://github.com/zgeoff/impz/commit/13344ebecf45d239b29502180927537617f78310))
+- **daemon:** give a fork its source's http port
+  ([#1579](https://github.com/zgeoff/impz/issues/1579))
+  ([3724898](https://github.com/zgeoff/impz/commit/37248986b56b50ad821d68728dd1f37d423147e2))
+- **daemon:** keep an imp's cpu settings through a restore
+  ([#1571](https://github.com/zgeoff/impz/issues/1571))
+  ([f73662d](https://github.com/zgeoff/impz/commit/f73662d959359f39e80e61a5aafa67fe8cca362c))
+- **daemon:** recheck an imp’s access on an open ssh connection
+  ([#1573](https://github.com/zgeoff/impz/issues/1573))
+  ([a539602](https://github.com/zgeoff/impz/commit/a539602d5792726a682153619e976f0885c8691b))
+- **daemon:** time out a silent certificate authority
+  ([#1569](https://github.com/zgeoff/impz/issues/1569))
+  ([2ebc58b](https://github.com/zgeoff/impz/commit/2ebc58b6dec022f3420b345c0db3af9ceaee4c53))
+- **daemon:** trim the console log of a running imp
+  ([#1574](https://github.com/zgeoff/impz/issues/1574))
+  ([98fa5cc](https://github.com/zgeoff/impz/commit/98fa5cc2c1c1fc54a64d99381e7a867743f238b7))
+- **daemon:** wait for a checked secret refresh before impd stops
+  ([#1570](https://github.com/zgeoff/impz/issues/1570))
+  ([95e4fbd](https://github.com/zgeoff/impz/commit/95e4fbdc9b2a69286542546d6370e9501b7c78fe))
+- **images:** retry the downloads of the image builds
+  ([9d71546](https://github.com/zgeoff/impz/commit/9d7154693f8d6e45166bc69b78b224fd8e565b35))
 
 ## [9.0.0-rc.10](https://github.com/zgeoff/impz/compare/v9.0.0-rc.9...v9.0.0-rc.10) (2026-12-24)
 
