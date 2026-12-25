@@ -48,8 +48,8 @@ RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache
     CGO_ENABLED=0 go build -buildvcs=false -trimpath -ldflags='-s -w' -o /out/oci-fetch .
 
 # --- runtime: what every host container needs, dev or release ---
-# The tag names a version, because Renovate can't date a tag without one, such as trixie-slim, and
-# then never updates the image.
+# Name the tag by its version, such as 13.7-slim. Renovate can't date a codename tag such as
+# trixie-slim, so it never updates one.
 FROM library/debian:13.7-slim@sha256:a99cfc517144bc59b1978475ec53b46ecabec7e43635402ee5b77cc54cd1b20a AS runtime
 
 ARG FIRECRACKER_VERSION=v1.17.0
