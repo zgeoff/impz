@@ -241,6 +241,18 @@ test('it refuses a memory fork of a checkpoint', async () => {
   ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
 });
 
+test('it gives a memory fork the HTTP port of its source', async () => {
+  await using stack = new AsyncDisposableStack();
+
+  const ctx = await setupTest(stack);
+
+  await createReadyImp(ctx.client, { name: 'dev', httpPort: 3000 });
+
+  const forked = await ctx.client.imps.fork({ source: 'dev', name: 'copy', memory: true });
+
+  expect(forked.httpPort).toBe(3000);
+});
+
 test('it ends the open agent connections of a source after a fork', async () => {
   await using stack = new AsyncDisposableStack();
 

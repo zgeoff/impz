@@ -554,6 +554,7 @@ export function createCheckpointService(deps: CheckpointServiceDeps): Checkpoint
           vcpus: source.imp.vcpus,
           memoryMib: source.imp.memoryMib,
           maxMemoryMib: source.imp.maxMemoryMib,
+          httpPort: source.imp.httpPort,
           policy: source.policy,
           ...(source.imp.cpu !== undefined && {
             cpuLimit: source.imp.cpu.limit,
