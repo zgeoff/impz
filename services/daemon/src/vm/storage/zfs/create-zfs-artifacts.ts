@@ -31,7 +31,7 @@ interface ZfsArtifactContext {
 
   // the dataset that holds one child dataset per new artifact
   readonly artifactsDataset: string;
-  readonly writeToDisk: (paths: readonly string[]) => void;
+  readonly writeToDisk: (paths: readonly string[]) => Promise<void>;
 }
 
 type ZfsArtifacts = Pick<
@@ -109,11 +109,12 @@ export function createZfsArtifacts(ctx: ZfsArtifactContext): ZfsArtifacts {
 
     await writeArtifactTree(to, async (directory) => {
       for (const part of ['vmstate', 'mem'] as const) {
-        await cloneMemoryFile(join(stage, part), join(directory, part), ctx.run);
+        // With --sparse=always cp scans for zeros and skips copy_file_range across datasets.
+        await cloneMemoryFile(join(stage, part), join(directory, part), ctx.run, 'auto');
       }
 
       // The row that names the artifact follows, so the copies must reach the disk first.
-      ctx.writeToDisk([join(directory, 'vmstate'), join(directory, 'mem'), directory]);
+      await ctx.writeToDisk([join(directory, 'vmstate'), join(directory, 'mem'), directory]);
     });
 
     rmSync(stage, { recursive: true, force: true });
@@ -188,6 +189,7 @@ export function createZfsArtifacts(ctx: ZfsArtifactContext): ZfsArtifacts {
         resolveArtifactPartPath(keys.resolveKeyDirectory(from), 'mem'),
         resolveArtifactPartPath(keys.resolveKeyDirectory(to), 'mem'),
         ctx.run,
+        'auto',
       ),
 
     // the dataset is mounted at the key's folder, so a read needs neither lock

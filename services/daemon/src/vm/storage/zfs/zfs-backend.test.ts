@@ -21,7 +21,7 @@ import { ignoreRejection } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import type { CommandRunner } from '../../../platform/process/command-runner';
 import { runChecked } from '../../../platform/process/run-checked';
-import { writeToDisk } from '../../../platform/process/write-file-durably';
+import { writeToDiskAsync } from '../../../platform/process/write-to-disk-async';
 import { captureImpdLogs } from '../../../test-utils/platform/capture-impd-logs';
 import { writeSyncedFile } from '../../../test-utils/platform/write-synced-file';
 import { buildMockSendBegin } from '../../../test-utils/vm/build-mock-send-begin';
@@ -39,7 +39,7 @@ import { buildSleepStageKey } from '../build-sleep-stage-key';
 import { countTreeBytes } from '../count-tree-bytes';
 import { createZfsBackend } from './zfs-backend';
 
-function setupTest() {
+function setupTest(options: { readonly flush?: (paths: readonly string[]) => Promise<void> } = {}) {
   const stack = new AsyncDisposableStack();
 
   onTestFinished(() => stack.disposeAsync());
@@ -58,20 +58,29 @@ function setupTest() {
 
   // what each flush to the disk found in place when it ran
   const flushes: { path: string; isPresent: boolean }[] = [];
+  const copies: string[][] = [];
 
-  const flushToDisk = (paths: readonly string[]) => {
+  const flushToDisk = async (paths: readonly string[]) => {
     for (const path of paths) {
       flushes.push({ path, isPresent: existsSync(path) });
     }
 
-    writeToDisk(paths);
+    const flush = options.flush ?? writeToDiskAsync;
+
+    await flush(paths);
   };
 
   const startBackend = () => {
     const backend = createZfsBackend({
       dataDir,
       root: 'tank/imp',
-      run: fake.run,
+      run: (argv, settings) => {
+        if (argv[0] === 'cp') {
+          copies.push(argv.slice(1, -2));
+        }
+
+        return fake.run(argv, settings);
+      },
       streams: fake.streams,
       readMounts: fake.readMounts,
       readModuleVersion: () => '2.4.4',
@@ -132,6 +141,7 @@ function setupTest() {
     host: { run: fake.run, dataDir, root: 'tank/imp' },
     logs,
     flushes,
+    copies,
     backend: startBackend(),
     startBackend,
     peer: {
@@ -2722,7 +2732,7 @@ test('#dropUnnamed with orphans reads no mount table after its check and still r
       return ctx.fake.readMounts();
     },
     readModuleVersion: () => '2.4.4',
-    writeToDisk: () => {},
+    writeToDisk: () => Promise.resolve(),
   });
 
   const empty = {
@@ -5467,7 +5477,31 @@ test('#renameArtifact flushes the copied memory of a sleep stage to the disk bef
   ]);
 });
 
-test('#cloneMemory copies the memory of an artifact into a sleep stage', async () => {
+test('#renameArtifact keeps the sleep stage for retry when the final flush fails', async () => {
+  const ctx = setupTest({ flush: () => Promise.reject(new Error('flush failed')) });
+
+  await ctx.backend.start({
+    impIds: new Set(),
+    checkpointIds: new Set(),
+    imageDigests: new Set(),
+    artifactKeys: new Set(),
+    openOperationIds: new Set(),
+    templateKeys: new Set(),
+  });
+
+  const key = buildSleepStageKey('imp-a', 'op1');
+
+  const stage = await ctx.backend.openStage(key);
+
+  writeFileSync(join(stage, 'vmstate'), 'state');
+  writeFileSync(join(stage, 'mem'), 'memory');
+
+  await expect(ctx.backend.renameArtifact(key, 'sl-op1')).rejects.toThrow('flush failed');
+
+  expect(readFileSync(join(stage, 'mem'), 'utf8')).toBe('memory');
+});
+
+test('#cloneMemory permits copy offload into and out of the sleep stage', async () => {
   const ctx = setupTest();
 
   await ctx.backend.start({
@@ -5497,6 +5531,12 @@ test('#cloneMemory copies the memory of an artifact into a sleep stage', async (
   await ctx.backend.cloneMemory('sl-op1', secondKey);
 
   expect(readFileSync(join(second, 'mem'), 'utf8')).toBe('memory');
+
+  expect(ctx.copies).toStrictEqual([
+    ['--reflink=auto', '--sparse=auto'],
+    ['--reflink=auto', '--sparse=auto'],
+    ['--reflink=auto', '--sparse=auto'],
+  ]);
 });
 
 test('#measureUsage counts the dataset of the sleep artifact of an imp for that imp', async () => {

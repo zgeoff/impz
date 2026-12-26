@@ -4,7 +4,7 @@ import type { CommandRunner, StreamRunner } from '../../../platform/process/comm
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import { buildKeyedMutex } from '../../../platform/process/keyed-mutex';
 import { readMounts as readHostMounts } from '../../../platform/process/read-mounts';
-import { writeToDisk } from '../../../platform/process/write-file-durably';
+import { writeToDiskAsync } from '../../../platform/process/write-to-disk-async';
 import {
   buildArtifactsDir,
   buildImagePaths,
@@ -51,7 +51,7 @@ export interface ZfsBackendDeps {
   readonly isKernelOopsed?: () => boolean;
 
   // flushes files and folders to the disk
-  readonly writeToDisk?: (paths: readonly string[]) => void;
+  readonly writeToDisk?: (paths: readonly string[]) => Promise<void>;
 }
 
 export interface ZfsBackend extends StorageBackend {
@@ -247,7 +247,7 @@ export function createZfsBackend(deps: ZfsBackendDeps): ZfsBackend {
     startReclaim: reclaim.startReclaim,
     buildDiskName,
     artifactsDataset: datasets.artifacts,
-    writeToDisk: deps.writeToDisk ?? writeToDisk,
+    writeToDisk: deps.writeToDisk ?? writeToDiskAsync,
   });
 
   const sweep = createZfsSweep({
