@@ -404,7 +404,7 @@ export function buildKsmSettings(isKsmRunning: boolean): Readonly<Record<string,
 }
 
 // the e2e lane's limit on one journey test, as zgeoff/max-test-timeout declares it
-const JOURNEY_TIMEOUT_MS = 60_000;
+export const JOURNEY_TIMEOUT_MS = 60_000;
 
 // The root bunfig skips the e2e folder; a ./ path runs one file anyway, where a bare path is a name
 // filter.

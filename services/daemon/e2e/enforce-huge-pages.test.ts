@@ -23,9 +23,10 @@ import {
   runInImp,
   runShellInImp,
 } from '@impz/e2e-harness/run-imp';
-import { getSuitePrefix } from '@impz/e2e-harness/suites';
+import { JOURNEY_TIMEOUT_MS, getSuitePrefix } from '@impz/e2e-harness/suites';
 import { waitFor } from '@impz/e2e-harness/wait-for';
 import { holdImp, waitForExec } from '@impz/e2e-harness/wait-for-exec';
+import { waitForSteadyReading } from '@impz/e2e-harness/wait-for-steady-reading';
 import { writeMetric } from '@impz/e2e-harness/write-metric';
 
 // Each test boots a memory size of its own, so a template one test leaves
@@ -406,6 +407,10 @@ test.skipIf(!checkHostHasHugePagePool())(
 test.skipIf(!checkHostHasHugePagePool())(
   'it sleeps grown imps that have spent the pool, on their first sleep, after a snapshot that failed and with no memory to build on',
   async () => {
+    // a settle wait gives up by then, 5 s before Bun's own timeout, so it reports which imp's
+    // count kept moving and its last readings
+    const reportByMs = performance.now() + JOURNEY_TIMEOUT_MS - 5000;
+
     const ctx = await setupTest();
 
     const names = [`${ctx.prefix}full-a`, `${ctx.prefix}full-b`];
@@ -456,16 +461,10 @@ test.skipIf(!checkHostHasHugePagePool())(
     for (const name of names) {
       await runImp('wake', name, '--human');
 
-      const lastRead = { mib: -1 };
+      const settleMs = Math.max(0, reportByMs - performance.now());
 
-      await waitFor(`${name}'s pool pages to stop moving after its wake`, async () => {
-        const heldMib = await readVmHugetlbMib(name);
-
-        const previousMib = lastRead.mib;
-
-        lastRead.mib = heldMib;
-
-        expect(heldMib).toBe(previousMib);
+      await waitForSteadyReading(`${name}'s pool pages`, () => readVmHugetlbMib(name), {
+        timeoutMs: settleMs,
       });
     }
 
@@ -490,9 +489,18 @@ test.skipIf(!checkHostHasHugePagePool())(
       await runImp('sleep', name, '--human');
     }
 
-    const keptSums = await Promise.all(
-      names.map((name) => runShellInImp(name, 'cat /mnt/fill/* | sha256sum')),
-    );
+    // An exec wakes a sleeping imp, and a guest that still faults pages in when the next wake is
+    // admitted gets that wake refused, so each imp is read alone and put back to sleep before the
+    // next one wakes.
+    const keptSums: string[] = [];
+
+    for (const name of names) {
+      const keptSum = await runShellInImp(name, 'cat /mnt/fill/* | sha256sum');
+
+      keptSums.push(keptSum);
+
+      await runImp('sleep', name, '--human');
+    }
 
     const log = await readImpdLogSince(started);
 
@@ -509,10 +517,12 @@ test.skipIf(!checkHostHasHugePagePool())(
       removed: 0,
     });
 
-    expect(sleeps).toHaveLength(4);
+    // two sleeps each, then the sleeps after the reads
+    expect(sleeps).toHaveLength(6);
 
-    // of the two later sleeps, only the second imp's copied the memory it woke from
-    expect(sleeps.filter((line) => line.includes('copyBase'))).toStrictEqual([
+    // of the four sleeps before the reads, only the second imp's after the snapshot broke copied
+    // the memory it woke from
+    expect(sleeps.slice(0, 4).filter((line) => line.includes('copyBase'))).toStrictEqual([
       expect.toInclude(`${ctx.prefix}full-b`),
     ]);
   },
