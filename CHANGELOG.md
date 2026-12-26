@@ -1,5 +1,12 @@
 # Changelog
 
+## [9.0.0-rc.14](https://github.com/zgeoff/impz/compare/v9.0.0-rc.13...v9.0.0-rc.14) (2026-12-26)
+
+
+### Bug Fixes
+
+* **vm:** cut sleep writes and move sqlite off the http thread ([#1598](https://github.com/zgeoff/impz/issues/1598)) ([2dbfdbb](https://github.com/zgeoff/impz/commit/2dbfdbb7670f03e64ff408328cba13d345b038cc))
+
 ## [9.0.0-rc.13](https://github.com/zgeoff/impz/compare/v9.0.0-rc.12...v9.0.0-rc.13) (2026-12-26)
 
 ### Features
