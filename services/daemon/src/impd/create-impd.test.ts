@@ -84,6 +84,7 @@ import { buildSleepTag } from '../vm/sleep/build-sleep-tag';
 import { readTaggedArtifact } from '../vm/storage/artifacts/read-tagged-artifact';
 import { runPartHashes } from '../vm/storage/artifacts/run-part-hashes';
 import {
+  BACKUP_TREE,
   buildArtifactsDir,
   buildImpPaths,
   buildSystemDrivePath,
@@ -698,7 +699,7 @@ test('it puts an imp to sleep once the clock passes its idle timeout', async () 
 });
 
 // The test harness always passes impd a clock, so this test boots impd itself with no clock.
-test('it closes the database it opened itself when it stops', async () => {
+test('it opens the primary database with the host opener and closes it when it stops', async () => {
   const stack = new AsyncDisposableStack();
 
   onTestFinished(() => stack.disposeAsync());
@@ -732,6 +733,7 @@ test('it closes the database it opened itself when it stops', async () => {
   await writeFile(systemDrivePath, drive);
 
   const vmm = buildStubVmm();
+  const opened: string[] = [];
 
   const impd = await createImpd(config, {
     fetch,
@@ -740,7 +742,12 @@ test('it closes the database it opened itself when it stops', async () => {
     createStreamRunner,
     spawn: Bun.spawn,
     spawnSync: Bun.spawnSync,
-    openDatabase: (_path, now) => openMigratedCopy(now),
+    openDatabase: openDatabaseFile,
+    openHostDatabase: (path, now) => {
+      opened.push(path);
+
+      return openMigratedCopy(now);
+    },
     rootToken: TEST_TOKEN,
     clock: { ...createFakeClock(), now: Date.now },
     operationIds: buildTimeSortedIds(),
@@ -820,7 +827,50 @@ test('it closes the database it opened itself when it stops', async () => {
 
   await impd.stop({ sleepImps: false });
 
+  expect(opened).toStrictEqual([join(dataDir, 'db', 'imp.sqlite')]);
+
   await expect(impd.db.selectFrom('imps').select('id').execute()).rejects.toThrow();
+});
+
+test('it opens a restored database without the host worker failure handler', async () => {
+  await using stack = new AsyncDisposableStack();
+
+  const time = '2026-01-05T00:00:00Z';
+
+  const manifest = {
+    version: 1,
+    runId: 'orchard',
+    createdAt: time,
+    imps: [],
+    images: [],
+    database: { file: BACKUP_TREE.database, sizeBytes: 1024 },
+  };
+
+  const host = await startTestImpd(stack, {
+    frozenClockMs: Date.parse(time),
+    env: { IMP_BACKUP_REPOSITORY: 'store', IMP_BACKUP_PASSWORD_FILE: 'password-file' },
+    boundaries: {
+      openHostDatabase: () => Promise.reject(new Error('used the primary opener')),
+      openDatabase: () => Promise.reject(new Error('copy failed to open')),
+      runCommand: (argv, options) => {
+        if (!argv.includes('restic')) {
+          return runCommand(argv, options);
+        }
+
+        const stdout = argv.includes('snapshots')
+          ? JSON.stringify([{ id: 'orchard', time, paths: [] }])
+          : JSON.stringify(manifest);
+
+        return Promise.resolve({ exitCode: 0, stdout, stderr: '' });
+      },
+    },
+  });
+
+  invariant(host.impd.backups !== null);
+
+  await expect(host.impd.backups.restoreBackup({ all: true })).rejects.toThrow(
+    'copy failed to open',
+  );
 });
 
 test('it sets a lease end from the wall clock it was given', async () => {
