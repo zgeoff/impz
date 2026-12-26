@@ -8,16 +8,16 @@ export function waitForSteadyReading(
   read: () => Promise<number>,
   options: Readonly<Omit<WaitForOptions, 'label'>> = {},
 ): Promise<number> {
-  const readings: number[] = [];
+  const lastRead: { value: number | null } = { value: null };
 
   return waitFor(
     `${what} to stop moving`,
     async () => {
       const value = await read();
 
-      const previous = readings.at(-1);
+      const previous = lastRead.value;
 
-      readings.push(value);
+      lastRead.value = value;
 
       if (value !== previous) {
         throw new Error(`read ${String(value)}, after ${String(previous ?? 'no reading')}`);

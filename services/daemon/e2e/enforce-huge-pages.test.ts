@@ -480,16 +480,18 @@ test.skipIf(!checkHostHasHugePagePool())(
       await runImp('sleep', name, '--human');
     }
 
-    // an exec wakes a sleeping imp, so the imps wake one at a time first, as above, and the reads
-    // run on imps already awake
-    for (const name of names) {
-      await runImp('wake', name, '--human');
-      await waitForSteadyReading(`${name}'s pool pages`, () => readVmHugetlbMib(name));
-    }
+    // An exec wakes a sleeping imp, and a guest that still faults pages in when the next wake is
+    // admitted gets that wake refused, so each imp is read alone and put back to sleep before the
+    // next one wakes.
+    const keptSums: string[] = [];
 
-    const keptSums = await Promise.all(
-      names.map((name) => runShellInImp(name, 'cat /mnt/fill/* | sha256sum')),
-    );
+    for (const name of names) {
+      const keptSum = await runShellInImp(name, 'cat /mnt/fill/* | sha256sum');
+
+      keptSums.push(keptSum);
+
+      await runImp('sleep', name, '--human');
+    }
 
     const log = await readImpdLogSince(started);
 
@@ -506,10 +508,12 @@ test.skipIf(!checkHostHasHugePagePool())(
       removed: 0,
     });
 
-    expect(sleeps).toHaveLength(4);
+    // two sleeps each, then the sleeps after the reads
+    expect(sleeps).toHaveLength(6);
 
-    // of the two later sleeps, only the second imp's copied the memory it woke from
-    expect(sleeps.filter((line) => line.includes('copyBase'))).toStrictEqual([
+    // of the two sleeps after the snapshot broke, only the second imp's copied the memory it
+    // woke from
+    expect(sleeps.slice(2, 4).filter((line) => line.includes('copyBase'))).toStrictEqual([
       expect.toInclude(`${ctx.prefix}full-b`),
     ]);
   },
