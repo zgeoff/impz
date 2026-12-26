@@ -49,8 +49,13 @@ const runner = new Token(
 );
 ```
 
-When you change a token's scope or imp patterns, Pulumi deletes the old token before creating its
-replacement.
+To manage one project, replace `scope` and `imps` with
+`grants: [{ scope: 'manage', on: { projects: ['orchard'] } }]`. You can still pass `grantable`. When
+you read `token.scope`, allow for `undefined` on tokens with grants.
+
+When you change a token's grants, scope or imp patterns, Pulumi deletes the old token before
+creating its replacement. If you imported a token with grants before the provider supported them,
+declare its actual grants before you refresh and check the preview for a replacement.
 
 ## Images and aliases
 

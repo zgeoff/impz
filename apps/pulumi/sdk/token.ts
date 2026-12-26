@@ -47,10 +47,14 @@ export class Token extends pulumi.CustomResource {
     }
 
     declare public readonly grantable: pulumi.Output<(string | outputs.SecretRef)[] | undefined>;
+    /**
+     * Set grants instead of scope and imps. Changing grants replaces the token.
+     */
+    declare public readonly grants: pulumi.Output<outputs.TokenGrant[] | undefined>;
     declare public readonly imageRefPrefix: pulumi.Output<string | undefined>;
     declare public readonly imps: pulumi.Output<string[] | undefined>;
     declare public readonly name: pulumi.Output<string>;
-    declare public readonly scope: pulumi.Output<string>;
+    declare public readonly scope: pulumi.Output<string | undefined>;
     /**
      * The token's secret. Set on create and kept from state; absent on an imported token.
      */
@@ -75,10 +79,8 @@ export class Token extends pulumi.CustomResource {
             if (args?.name === undefined && !opts.urn) {
                 throw new Error("Missing required property 'name'");
             }
-            if (args?.scope === undefined && !opts.urn) {
-                throw new Error("Missing required property 'scope'");
-            }
             resourceInputs["grantable"] = args?.grantable;
+            resourceInputs["grants"] = args?.grants;
             resourceInputs["imageRefPrefix"] = args?.imageRefPrefix;
             resourceInputs["imps"] = args?.imps;
             resourceInputs["name"] = args?.name;
@@ -88,6 +90,7 @@ export class Token extends pulumi.CustomResource {
             resourceInputs["sshKeyFingerprints"] = undefined /*out*/;
         } else {
             resourceInputs["grantable"] = undefined /*out*/;
+            resourceInputs["grants"] = undefined /*out*/;
             resourceInputs["imageRefPrefix"] = undefined /*out*/;
             resourceInputs["imps"] = undefined /*out*/;
             resourceInputs["name"] = undefined /*out*/;
@@ -108,13 +111,17 @@ export class Token extends pulumi.CustomResource {
  */
 export interface TokenArgs {
     grantable?: pulumi.Input<pulumi.Input<string | inputs.SecretRefArgs>[] | undefined>;
+    /**
+     * Set grants instead of scope and imps. Changing grants replaces the token.
+     */
+    grants?: pulumi.Input<pulumi.Input<inputs.TokenGrantArgs>[] | undefined>;
     imageRefPrefix?: pulumi.Input<string | undefined>;
     /**
-     * Imp name patterns. Absent means every imp.
+     * Imp name patterns for scope. Omit to cover every imp with that scope.
      */
     imps?: pulumi.Input<pulumi.Input<string>[] | undefined>;
     name: pulumi.Input<string>;
-    scope: pulumi.Input<string>;
+    scope?: pulumi.Input<string | undefined>;
     /**
      * Full SSH public key lines.
      */

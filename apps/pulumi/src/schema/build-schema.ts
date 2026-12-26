@@ -88,6 +88,31 @@ export function buildSchema(version: string): Record<string, unknown> {
     config: { variables: providerInputs },
     provider: { description: 'The provider for impd.', inputProperties: providerInputs },
     types: {
+      'impz:index:TokenGrant': {
+        type: 'object',
+        properties: {
+          scope: STRING,
+          on: {
+            oneOf: [STRING, { $ref: '#/types/impz:index:TokenSelector' }],
+            description: 'Use "all" or a selector.',
+          },
+        },
+        required: ['scope', 'on'],
+      },
+      'impz:index:TokenSelector': {
+        type: 'object',
+        properties: {
+          projects: STRINGS,
+          names: STRINGS,
+          owners: { type: 'array', items: { $ref: '#/types/impz:index:TokenOwner' } },
+          labels: { type: 'object', additionalProperties: STRING },
+        },
+      },
+      'impz:index:TokenOwner': {
+        type: 'object',
+        properties: { iss: STRING, sub: STRING },
+        required: ['iss', 'sub'],
+      },
       'impz:index:SecretRef': {
         type: 'object',
         description: "A Secret's name and the generation that impd gave its binding.",
@@ -273,16 +298,31 @@ export function buildSchema(version: string): Record<string, unknown> {
         inputProperties: {
           name: STRING,
           scope: { type: 'string', enum: ScopeSchema.options.map((value) => ({ value })) },
-          imps: { ...STRINGS, description: 'Imp name patterns. Absent means every imp.' },
+          imps: {
+            ...STRINGS,
+            description: 'Imp name patterns for scope. Omit to cover every imp with that scope.',
+          },
+          grants: {
+            type: 'array',
+            items: { $ref: '#/types/impz:index:TokenGrant' },
+            description:
+              'Set grants instead of scope and imps. Changing grants replaces the token.',
+          },
           grantable: { type: 'array', items: SECRET_REF_PROPERTY },
           imageRefPrefix: STRING,
           sshKeys: { ...STRINGS, description: 'Full SSH public key lines.' },
         },
-        requiredInputs: ['name', 'scope'],
+        requiredInputs: ['name'],
         properties: {
           name: STRING,
           scope: { type: 'string', enum: ScopeSchema.options.map((value) => ({ value })) },
           imps: STRINGS,
+          grants: {
+            type: 'array',
+            items: { $ref: '#/types/impz:index:TokenGrant' },
+            description:
+              'Set grants instead of scope and imps. Changing grants replaces the token.',
+          },
           grantable: { type: 'array', items: SECRET_REF_PROPERTY },
           imageRefPrefix: STRING,
           sshKeys: STRINGS,
@@ -294,7 +334,7 @@ export function buildSchema(version: string): Record<string, unknown> {
           },
           sshKeyFingerprints: { ...STRINGS, description: "impd's fingerprint of each SSH key." },
         },
-        required: ['name', 'scope', 'sshKeyFingerprints'],
+        required: ['name', 'sshKeyFingerprints'],
       },
       'impz:index:Secret': {
         description: 'A secret that impd keeps and sends on behalf of an imp.',

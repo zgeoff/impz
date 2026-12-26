@@ -1,10 +1,4 @@
-import {
-  ImageRefPrefixSchema,
-  ImpPatternSchema,
-  MAX_SSH_KEYS,
-  NameSchema,
-  ScopeSchema,
-} from '@impz/api';
+import { ImageRefPrefixSchema, MAX_SSH_KEYS, NameSchema, NewTokenSchema } from '@impz/api';
 import * as z from 'zod';
 import { SecretRefSchema } from '../values';
 import { buildKeyFingerprint } from './build-key-fingerprint';
@@ -16,8 +10,12 @@ const SshKeyLineSchema = z
 
 export const TokenInputsSchema = z.strictObject({
   name: NameSchema,
-  scope: ScopeSchema,
-  imps: z.array(ImpPatternSchema).min(1).max(32).optional(),
+  scope: NewTokenSchema.shape.scope,
+  imps: NewTokenSchema.shape.imps,
+  grants: NewTokenSchema.shape.grants.refine(
+    (grants) => grants === undefined || !grants.some((grant) => grant.on === 'self'),
+    'a token may not hold a self grant',
+  ),
   grantable: z.array(SecretRefSchema).max(32).optional(),
   imageRefPrefix: ImageRefPrefixSchema.optional(),
   sshKeys: z.array(SshKeyLineSchema).max(MAX_SSH_KEYS).optional(),

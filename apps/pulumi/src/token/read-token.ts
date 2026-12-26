@@ -47,8 +47,9 @@ export async function readToken(
 
   const inputs: Props = {
     name: found.name,
-    scope: found.scope,
-    ...(found.imps !== null && { imps: [...found.imps] }),
+    ...(found.grants === undefined
+      ? { scope: found.scope, ...(found.imps !== null && { imps: [...found.imps] }) }
+      : { grants: found.grants }),
     ...((grantable.length > 0 || prior.grantable?.length === 0) && {
       grantable: grantable.map((ref) => writeSecretRef(ref)),
     }),

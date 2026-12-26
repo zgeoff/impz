@@ -160,3 +160,23 @@ export interface StaticBinding {
     rules: outputs.BrokerRule[];
 }
 
+export interface TokenGrant {
+    /**
+     * Use "all" or a selector.
+     */
+    on: string | outputs.TokenSelector;
+    scope: string;
+}
+
+export interface TokenOwner {
+    iss: string;
+    sub: string;
+}
+
+export interface TokenSelector {
+    labels?: {[key: string]: string};
+    names?: string[];
+    owners?: outputs.TokenOwner[];
+    projects?: string[];
+}
+

@@ -1,4 +1,6 @@
 import { expect, onTestFinished, test } from 'bun:test';
+import { createImpClient } from '@impz/client';
+import { createReadyImp } from '@impz/testing';
 import * as z from 'zod';
 import { buildSSHKey } from '../test-utils/build-ssh-key';
 import { buildUrn } from '../test-utils/build-urn';
@@ -615,4 +617,95 @@ test('it rotates one SSH key of a token that holds the most keys', async () => {
   expect(fingerprints).toIncludeAllMembers(kept);
   expect(fingerprints).not.toContain(dropped);
   expect(findOut(updated.outs, 'sshKeyFingerprints')).toIncludeAllMembers(kept);
+});
+
+test('it keeps project grants through refresh and replaces a token when its project changes', async () => {
+  const ctx = await setupTest();
+
+  const urn = buildUrn('Token', 'courier');
+  const inputs = { name: 'courier', grants: [{ scope: 'manage', on: { projects: ['orchard'] } }] };
+
+  const created = await ctx.provider.create(urn, inputs);
+  const read = await ctx.provider.read(created.id, urn, created.outs);
+
+  expect(read.inputs).toStrictEqual(inputs);
+
+  const unchanged = await ctx.provider.diff(created.id, urn, read.props, inputs);
+
+  expect(unchanged.changes).toBe(false);
+
+  const changed = await ctx.provider.diff(created.id, urn, read.props, {
+    name: 'courier',
+    grants: [{ scope: 'manage', on: { projects: ['harbor'] } }],
+  });
+
+  expect(changed).toStrictEqual({ changes: true, replaces: ['grants'], deleteBeforeReplace: true });
+});
+
+test('it waits for an unknown project during preview', async () => {
+  const ctx = await setupTest();
+
+  const inputs = { name: 'courier', grants: [{ scope: 'manage', on: { projects: [UNKNOWN] } }] };
+
+  const checked = await ctx.provider.check(buildUrn('Token', 'courier'), {}, inputs);
+
+  expect(checked.failures).toStrictEqual([]);
+});
+
+test.each([
+  { scope: 'read', grants: [{ scope: 'manage', on: 'all' }] },
+  { imps: ['shop-*'], grants: [{ scope: 'manage', on: 'all' }] },
+  { grants: [] },
+  { grants: [{ scope: 'manage', on: 'self' }] },
+  { grants: [{ scope: 'manage', on: { project: 'orchard' } }] },
+  {},
+])('it rejects invalid token access %j', async (access) => {
+  const ctx = await setupTest();
+
+  const checked = await ctx.provider.check(
+    buildUrn('Token', 'courier'),
+    {},
+    { name: 'courier', ...access },
+  );
+
+  expect(checked.failures?.length).toBeGreaterThan(0);
+});
+
+test('it lets a project token create an imp and see only its own project', async () => {
+  const ctx = await setupTest();
+
+  await ctx.impd.seedImage('base');
+
+  await createReadyImp(ctx.impd.client, { name: 'barge', project: 'harbor' });
+
+  const created = await ctx.provider.create(buildUrn('Token', 'courier'), {
+    name: 'courier',
+    grants: [{ scope: 'manage', on: { projects: ['orchard'] } }],
+  });
+
+  const token = z.string().parse(findOut(findOut(created.outs, 'secret'), 'value'));
+  const courier = createImpClient({ url: ctx.impd.url, token });
+
+  await createReadyImp(courier, { name: 'pear', project: 'orchard' });
+
+  const listed = await courier.imps.list();
+
+  expect(listed.map((imp) => imp.name)).toStrictEqual(['pear']);
+});
+
+test('it keeps the token when grants and selector entries change order', async () => {
+  const ctx = await setupTest();
+
+  const urn = buildUrn('Token', 'courier');
+  const read = { scope: 'read', on: 'all' };
+  const manage = { scope: 'manage', on: { projects: ['orchard', 'harbor'] } };
+
+  const created = await ctx.provider.create(urn, { name: 'courier', grants: [manage, read] });
+
+  const diff = await ctx.provider.diff(created.id, urn, created.outs, {
+    name: 'courier',
+    grants: [read, { scope: 'manage', on: { projects: ['harbor', 'orchard'] } }],
+  });
+
+  expect(diff.changes).toBe(false);
 });
