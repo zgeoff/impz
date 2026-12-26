@@ -26,6 +26,7 @@ import {
 import { getSuitePrefix } from '@impz/e2e-harness/suites';
 import { waitFor } from '@impz/e2e-harness/wait-for';
 import { holdImp, waitForExec } from '@impz/e2e-harness/wait-for-exec';
+import { waitForSteadyReading } from '@impz/e2e-harness/wait-for-steady-reading';
 import { writeMetric } from '@impz/e2e-harness/write-metric';
 
 // Each test boots a memory size of its own, so a template one test leaves
@@ -455,18 +456,7 @@ test.skipIf(!checkHostHasHugePagePool())(
     // pages to stop moving.
     for (const name of names) {
       await runImp('wake', name, '--human');
-
-      const lastRead = { mib: -1 };
-
-      await waitFor(`${name}'s pool pages to stop moving after its wake`, async () => {
-        const heldMib = await readVmHugetlbMib(name);
-
-        const previousMib = lastRead.mib;
-
-        lastRead.mib = heldMib;
-
-        expect(heldMib).toBe(previousMib);
-      });
+      await waitForSteadyReading(`${name}'s pool pages`, () => readVmHugetlbMib(name));
     }
 
     const wokenCaps = await Promise.all(imps.map((imp) => readPoolCap(imp)));
@@ -488,6 +478,13 @@ test.skipIf(!checkHostHasHugePagePool())(
 
     for (const name of names) {
       await runImp('sleep', name, '--human');
+    }
+
+    // an exec wakes a sleeping imp, so the imps wake one at a time first, as above, and the reads
+    // run on imps already awake
+    for (const name of names) {
+      await runImp('wake', name, '--human');
+      await waitForSteadyReading(`${name}'s pool pages`, () => readVmHugetlbMib(name));
     }
 
     const keptSums = await Promise.all(
