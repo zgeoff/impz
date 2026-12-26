@@ -107,7 +107,7 @@ test("it publishes a refusal of a guest on 2 MiB pages that the pool cannot hold
   ]);
 });
 
-test('it refuses a guest on 2 MiB pages that fits only the pool an awake guest faulted from while its count was read', async () => {
+test('it admits a guest on 2 MiB pages that fits the pool once an awake guest that faulted while its count was read settles', async () => {
   const host = createStubGovernedHost({
     budgetMib: 4000,
     ids: ['a', 'x'],
@@ -115,11 +115,74 @@ test('it refuses a guest on 2 MiB pages that fits only the pool an awake guest f
     hugePool: { totalMib: 2048, freeMib: 1792 },
   });
 
-  const governor = createRamGovernor({ ...host.deps });
+  const waits: number[] = [];
+
+  const governor = createRamGovernor({
+    ...host.deps,
+    wait: (delayMs) => {
+      waits.push(delayMs);
+
+      return Promise.resolve();
+    },
+  });
+
+  await expect(
+    governor.admit({ id: 'x', name: 'x', reserveMib: 512, memoryMib: 1024, hugePagesMib: 1024 }),
+  ).resolves.toBeUndefined();
+
+  expect(waits).toStrictEqual([50]);
+});
+
+test('it refuses a guest on 2 MiB pages after about a second of reads in which an awake guest faulted each time its count was read', async () => {
+  const host = createStubGovernedHost({
+    budgetMib: 4000,
+    ids: ['a', 'x'],
+    awake: [{ id: 'a', rssMib: 300, hugePagesMib: 1024, hugetlbMib: 256, faultMibOnEveryRead: 2 }],
+    hugePool: { totalMib: 2048, freeMib: 1792 },
+  });
+
+  const waits: number[] = [];
+
+  const governor = createRamGovernor({
+    ...host.deps,
+    wait: (delayMs) => {
+      waits.push(delayMs);
+
+      return Promise.resolve();
+    },
+  });
 
   await expect(
     governor.admit({ id: 'x', name: 'x', reserveMib: 512, memoryMib: 1024, hugePagesMib: 1024 }),
   ).rejects.toMatchObject({ code: 'RAM_BUDGET_EXCEEDED' });
+
+  expect(waits).toStrictEqual(Array.from({ length: 19 }, () => 50));
+});
+
+test('it refuses a guest on 2 MiB pages that the pool cannot hold at once, with no wait, when no count moved', async () => {
+  const host = createStubGovernedHost({
+    budgetMib: 4000,
+    ids: ['a', 'x'],
+    awake: [{ id: 'a', rssMib: 300, hugePagesMib: 1024, hugetlbMib: 256 }],
+    hugePool: { totalMib: 2048, freeMib: 1792 },
+  });
+
+  const waits: number[] = [];
+
+  const governor = createRamGovernor({
+    ...host.deps,
+    wait: (delayMs) => {
+      waits.push(delayMs);
+
+      return Promise.resolve();
+    },
+  });
+
+  await expect(
+    governor.admit({ id: 'x', name: 'x', reserveMib: 512, memoryMib: 1026, hugePagesMib: 1026 }),
+  ).rejects.toMatchObject({ code: 'RAM_BUDGET_EXCEEDED' });
+
+  expect(waits).toBeEmpty();
 });
 
 test('it counts a guest on 2 MiB pages it admitted against the next one until that guest is awake', async () => {

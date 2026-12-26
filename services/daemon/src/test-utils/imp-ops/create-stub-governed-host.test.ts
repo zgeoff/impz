@@ -71,6 +71,26 @@ test('it moves the pages a guest faults in during a read of its count from the p
   expect(host.deps.host.hugePages?.readPool()).toStrictEqual({ totalMib: 1024, freeMib: 924 });
 });
 
+test('it moves the pages a guest faults in during every read of its count from the pool to the guest', async () => {
+  const host = createStubGovernedHost({
+    budgetMib: 1000,
+    ids: ['a'],
+    awake: [{ id: 'a', rssMib: 100, hugePagesMib: 512, hugetlbMib: 70, faultMibOnEveryRead: 2 }],
+    hugePool: { totalMib: 1024, freeMib: 954 },
+  });
+
+  const handle = { vmm: 'firecracker', vmId: 'a' } as const;
+
+  const reads = [
+    await host.deps.host.hugePages?.readHugetlbMib(handle),
+    await host.deps.host.hugePages?.readHugetlbMib(handle),
+    await host.deps.host.hugePages?.readHugetlbMib(handle),
+  ];
+
+  expect(reads).toStrictEqual([70, 72, 74]);
+  expect(host.deps.host.hugePages?.readPool()).toStrictEqual({ totalMib: 1024, freeMib: 948 });
+});
+
 test('it reads no pool on a host given none', () => {
   const host = createStubGovernedHost({ budgetMib: 1000, ids: ['a'], awake: [] });
 
@@ -328,6 +348,7 @@ test('it marks an admitted imp awake, measuring nothing, active now', () => {
     hugePagesMib: 0,
     hugetlbMib: 0,
     faultMibOnRead: 0,
+    faultMibOnEveryRead: 0,
   });
 });
 
@@ -376,6 +397,7 @@ test('it reads what an asleep imp holds reserved from the governor usage', async
     hugePagesMib: 0,
     hugetlbMib: 0,
     faultMibOnRead: 0,
+    faultMibOnEveryRead: 0,
   });
 });
 
