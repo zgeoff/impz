@@ -23,7 +23,7 @@ import {
   runInImp,
   runShellInImp,
 } from '@impz/e2e-harness/run-imp';
-import { getSuitePrefix } from '@impz/e2e-harness/suites';
+import { JOURNEY_TIMEOUT_MS, getSuitePrefix } from '@impz/e2e-harness/suites';
 import { waitFor } from '@impz/e2e-harness/wait-for';
 import { holdImp, waitForExec } from '@impz/e2e-harness/wait-for-exec';
 import { waitForSteadyReading } from '@impz/e2e-harness/wait-for-steady-reading';
@@ -407,6 +407,10 @@ test.skipIf(!checkHostHasHugePagePool())(
 test.skipIf(!checkHostHasHugePagePool())(
   'it sleeps grown imps that have spent the pool, on their first sleep, after a snapshot that failed and with no memory to build on',
   async () => {
+    // a settle wait gives up by then, 5 s before Bun's own timeout, so it reports which imp's
+    // count kept moving and its last readings
+    const reportByMs = performance.now() + JOURNEY_TIMEOUT_MS - 5000;
+
     const ctx = await setupTest();
 
     const names = [`${ctx.prefix}full-a`, `${ctx.prefix}full-b`];
@@ -457,9 +461,10 @@ test.skipIf(!checkHostHasHugePagePool())(
     for (const name of names) {
       await runImp('wake', name, '--human');
 
-      // well inside the test's 60 s, so a count that never settles fails with its own message
+      const settleMs = Math.max(0, reportByMs - performance.now());
+
       await waitForSteadyReading(`${name}'s pool pages`, () => readVmHugetlbMib(name), {
-        timeoutMs: 15_000,
+        timeoutMs: settleMs,
       });
     }
 
@@ -515,9 +520,9 @@ test.skipIf(!checkHostHasHugePagePool())(
     // two sleeps each, then the sleeps after the reads
     expect(sleeps).toHaveLength(6);
 
-    // of the two sleeps after the snapshot broke, only the second imp's copied the memory it
-    // woke from
-    expect(sleeps.slice(2, 4).filter((line) => line.includes('copyBase'))).toStrictEqual([
+    // of the four sleeps before the reads, only the second imp's after the snapshot broke copied
+    // the memory it woke from
+    expect(sleeps.slice(0, 4).filter((line) => line.includes('copyBase'))).toStrictEqual([
       expect.toInclude(`${ctx.prefix}full-b`),
     ]);
   },
