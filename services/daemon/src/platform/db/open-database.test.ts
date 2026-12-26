@@ -3,6 +3,7 @@ import { expect, onTestFinished, test } from 'bun:test';
 import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { setImmediate } from 'node:timers/promises';
 import { pruneEvents } from '@impz/durable';
 import { buildSQLiteDialect } from '@zgeoff/kysely-bun-sqlite';
 import { waitFor } from '@zgeoff/testing';
@@ -524,5 +525,35 @@ test("it waits for another process's write lock instead of failing at once", asy
 
   ctx.stack.defer(() => db.destroy());
 
-  expect(db.sqlite.query('PRAGMA busy_timeout').get()).toStrictEqual({ timeout: 10_000 });
+  const result = await sql`PRAGMA busy_timeout`.execute(db);
+
+  expect(result.rows).toStrictEqual([{ timeout: 10_000 }]);
+});
+
+test('it lets the main thread release a write lock while the database waits for it', async () => {
+  const ctx = setupTest();
+  const path = join(ctx.directory, 'imp.sqlite');
+
+  const db = await openDatabase(path, Date.now);
+
+  ctx.stack.defer(() => db.destroy());
+
+  await sql`PRAGMA busy_timeout = 500`.execute(db);
+
+  const holder = new Database(path);
+
+  ctx.stack.defer(() => {
+    holder.close();
+  });
+
+  holder.run('BEGIN IMMEDIATE');
+
+  const writing = sql`CREATE TABLE probe (id INTEGER)`.execute(db);
+
+  // A direct SQLite call would wait out the busy timeout before this turn could run.
+  await setImmediate();
+
+  holder.run('ROLLBACK');
+
+  await expect(writing).resolves.toBeDefined();
 });

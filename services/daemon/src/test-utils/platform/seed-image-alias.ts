@@ -1,9 +1,9 @@
-import type { SeedDeps } from './types';
+import type { DirectSeedDeps } from './types';
 
 // An alias of an image written by a statement of its own, in the middle of another call: a hook
 // on the database runs synchronously, so this seed does too.
 export function seedImageAlias(
-  deps: SeedDeps,
+  deps: DirectSeedDeps,
   alias: string,
   image: Readonly<{ id: string; name: string }>,
 ): void {

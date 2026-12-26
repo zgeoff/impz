@@ -5,9 +5,14 @@ import { runChecked } from '../../platform/process/run-checked';
 const CLONE_TIMEOUT_MS = 120_000;
 
 // Copies a memory file into another, sharing blocks when the filesystem can and keeping its holes.
-export async function cloneMemoryFile(from: string, to: string, run: CommandRunner): Promise<void> {
+export async function cloneMemoryFile(
+  from: string,
+  to: string,
+  run: CommandRunner,
+  sparse: 'auto' | 'always' = 'always',
+): Promise<void> {
   await runChecked(
-    ['cp', '--reflink=auto', '--sparse=always', from, to],
+    ['cp', '--reflink=auto', `--sparse=${sparse}`, from, to],
     { signal: AbortSignal.timeout(CLONE_TIMEOUT_MS) },
     run,
   );

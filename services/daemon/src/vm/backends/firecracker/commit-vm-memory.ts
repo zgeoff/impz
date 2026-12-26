@@ -1,6 +1,6 @@
 import { lstatSync, rmSync } from 'node:fs';
 import type { CommandRunner } from '../../../platform/process/command-runner';
-import { writeToDisk } from '../../../platform/process/write-file-durably';
+import { writeToDiskAsync } from '../../../platform/process/write-to-disk-async';
 import type { SnapshotPaths } from '../../storage/build-imp-paths';
 import type { ImpVmPaths } from '../../storage/vm-paths';
 import { setupSnapshotFile } from './create-jails';
@@ -48,7 +48,7 @@ export async function finishVmMemory(
 
   // the snapshot metadata written after this vouches for these files, so
   // they reach the disk first
-  writeToDisk([target.vmstate, target.memFile, target.snapshotDir]);
+  await writeToDiskAsync([target.vmstate, target.memFile, target.snapshotDir]);
 
   timer.setMark('flush');
 

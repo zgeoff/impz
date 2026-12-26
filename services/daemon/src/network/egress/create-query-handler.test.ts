@@ -1,5 +1,7 @@
 import { expect, onTestFinished, test } from 'bun:test';
+import { once } from 'node:events';
 import { connect } from 'node:net';
+import { setImmediate } from 'node:timers/promises';
 import { ignoreRejection } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import { createFakeClock } from '@zgeoff/testing/clock';
@@ -828,6 +830,51 @@ test('#startResolverServer answers a TCP query that comes in two writes', async 
   expected.set(reply, 2);
 
   expect(received).toStrictEqual(expected);
+});
+
+test('#startResolverServer finishes pending replies after a TCP client ends its writes', async () => {
+  const query = buildMockDnsQuery({ name: 'peach.test', type: 'A', id: 17 });
+  const reply = buildMockDnsReply(query);
+
+  const server = await startResolverServer(
+    claimFreePorts(1).take(),
+    createStubGuestNetwork({ subnet: '127.0.0.0/16' }).attribution,
+    async () => {
+      // A database lookup can finish after the resolver receives the client's FIN.
+      await setImmediate();
+      await setImmediate();
+
+      return reply;
+    },
+    { now: Date.now },
+  );
+
+  onTestFinished(() => {
+    server.stop();
+  });
+
+  const client = connect({ host: '127.0.0.1', port: server.port, localAddress: '127.0.0.2' });
+
+  onTestFinished(() => {
+    client.destroy();
+  });
+
+  const chunks: Buffer[] = [];
+
+  client.on('data', (chunk: Buffer) => {
+    chunks.push(chunk);
+  });
+
+  const ended = once(client, 'end');
+  const frame = Buffer.concat([Buffer.from([0, query.byteLength]), query]);
+
+  client.end(Buffer.concat([frame, frame]));
+
+  await ended;
+
+  const expected = Buffer.concat([Buffer.from([0, reply.byteLength]), reply]);
+
+  expect(Buffer.concat(chunks)).toStrictEqual(Buffer.concat([expected, expected]));
 });
 
 test('#startResolverServer answers each of several TCP queries that share one write', async () => {

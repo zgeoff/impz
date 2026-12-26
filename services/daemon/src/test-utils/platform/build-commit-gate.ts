@@ -65,7 +65,11 @@ export function buildCommitGate(table: string) {
         });
       };
 
-      return Object.assign(gated, { log: db.log, sqlite: db.sqlite, transaction });
+      return Object.assign(gated, {
+        log: db.log,
+        ...('sqlite' in db ? { sqlite: db.sqlite } : {}),
+        transaction,
+      });
     },
     reached: reached.promise,
     release: () => {

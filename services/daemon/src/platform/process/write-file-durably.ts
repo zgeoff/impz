@@ -10,6 +10,7 @@ import {
 } from 'node:fs';
 import { open, rename, rm } from 'node:fs/promises';
 import { dirname } from 'node:path';
+import { writeToDiskAsync } from './write-to-disk-async';
 
 export interface DurableWriteOptions {
   readonly mode?: number;
@@ -79,13 +80,7 @@ export async function writeFileDurablyAsync(
     await rm(next, { force: true });
   }
 
-  const directory = await open(dirname(path), 'r');
-
-  try {
-    await directory.sync();
-  } finally {
-    await directory.close();
-  }
+  await writeToDiskAsync([dirname(path)]);
 }
 
 export function writeCopyDurably(from: string, to: string): void {
