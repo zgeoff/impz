@@ -146,10 +146,10 @@ async function startImpdParts(
 
   const self = await loadImpdHost(config.dataDir);
 
-  const db = await runStep(
-    'database',
-    () => boundaries.db ?? boundaries.openDatabase(join(config.dataDir, 'db', 'imp.sqlite'), now),
-  );
+  const openHostDatabase = boundaries.openHostDatabase ?? boundaries.openDatabase;
+  const dbPath = join(config.dataDir, 'db', 'imp.sqlite');
+
+  const db = await runStep('database', () => boundaries.db ?? openHostDatabase(dbPath, now));
 
   plan.db = boundaries.db === undefined ? db : null;
 

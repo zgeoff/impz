@@ -36,18 +36,29 @@ const PRAGMAS = [
 ];
 
 export function openDatabase(source: Database, now: () => number): Promise<DirectImpDatabase>;
-export function openDatabase(source: string, now: () => number): Promise<ImpDatabase>;
+
+export function openDatabase(
+  source: string,
+  now: () => number,
+  onWorkerError?: (error: Error) => void,
+): Promise<ImpDatabase>;
 
 export async function openDatabase(
   source: string | Database,
   now: () => number,
+  onWorkerError?: (error: Error) => void,
 ): Promise<ImpDatabase> {
   const connection = source === ':memory:' ? new Database(source) : source;
   const sqlite = typeof connection === 'string' ? undefined : connection;
 
   const dialect =
     typeof connection === 'string'
-      ? buildWorkerSQLiteDialect({ filename: connection, create: true, pragmas: PRAGMAS })
+      ? buildWorkerSQLiteDialect({
+          filename: connection,
+          create: true,
+          pragmas: PRAGMAS,
+          ...(onWorkerError === undefined ? {} : { onWorkerError }),
+        })
       : buildSQLiteDialect(connection);
 
   const builder = new Kysely<DB>({ dialect });

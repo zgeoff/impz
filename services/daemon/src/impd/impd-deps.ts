@@ -136,4 +136,6 @@ export type ImpdBoundaries = Omit<
   ImpdDeps,
   'db' | 'rootToken' | 'storage' | 'systemFiles' | 'background'
 > &
-  Partial<Pick<ImpdDeps, 'db' | 'rootToken' | 'storage' | 'systemFiles'>>;
+  Partial<Pick<ImpdDeps, 'db' | 'rootToken' | 'storage' | 'systemFiles'>> & {
+    readonly openHostDatabase?: OpenImpDatabase;
+  };
