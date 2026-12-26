@@ -1,6 +1,6 @@
 {
   "name": "@impz/daemon",
-  "version": "9.0.0-rc.12",
+  "version": "9.0.0-rc.13",
   "private": true,
   "description": "impd: the imp host daemon",
   "type": "module",
