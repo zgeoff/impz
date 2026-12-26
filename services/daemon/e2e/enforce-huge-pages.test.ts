@@ -456,7 +456,11 @@ test.skipIf(!checkHostHasHugePagePool())(
     // pages to stop moving.
     for (const name of names) {
       await runImp('wake', name, '--human');
-      await waitForSteadyReading(`${name}'s pool pages`, () => readVmHugetlbMib(name));
+
+      // well inside the test's 60 s, so a count that never settles fails with its own message
+      await waitForSteadyReading(`${name}'s pool pages`, () => readVmHugetlbMib(name), {
+        timeoutMs: 15_000,
+      });
     }
 
     const wokenCaps = await Promise.all(imps.map((imp) => readPoolCap(imp)));
