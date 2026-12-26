@@ -24,7 +24,8 @@ export async function createToken(
   const created = await callImpd('tokens.create', () =>
     client.tokens.create({
       name: inputs.name,
-      scope: inputs.scope,
+      ...(inputs.scope !== undefined && { scope: inputs.scope }),
+      ...(inputs.grants !== undefined && { grants: inputs.grants }),
       ...(inputs.imps !== undefined && { imps: inputs.imps }),
       ...(inputs.sshKeys !== undefined && inputs.sshKeys.length > 0 && { sshKeys: inputs.sshKeys }),
       ...(names.length > 0 && { grantable: names }),

@@ -129,3 +129,23 @@ export interface StaticBindingArgs {
     kind: pulumi.Input<string>;
     rules: pulumi.Input<pulumi.Input<inputs.BrokerRuleArgs>[]>;
 }
+
+export interface TokenGrantArgs {
+    /**
+     * Use "all" or a selector.
+     */
+    on: pulumi.Input<string | inputs.TokenSelectorArgs>;
+    scope: pulumi.Input<string>;
+}
+
+export interface TokenOwnerArgs {
+    iss: pulumi.Input<string>;
+    sub: pulumi.Input<string>;
+}
+
+export interface TokenSelectorArgs {
+    labels?: pulumi.Input<{[key: string]: pulumi.Input<string>} | undefined>;
+    names?: pulumi.Input<pulumi.Input<string>[] | undefined>;
+    owners?: pulumi.Input<pulumi.Input<inputs.TokenOwnerArgs>[] | undefined>;
+    projects?: pulumi.Input<pulumi.Input<string>[] | undefined>;
+}

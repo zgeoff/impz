@@ -47,6 +47,73 @@
     }
   },
   "types": {
+    "impz:index:TokenGrant": {
+      "type": "object",
+      "properties": {
+        "scope": {
+          "type": "string"
+        },
+        "on": {
+          "oneOf": [
+            {
+              "type": "string"
+            },
+            {
+              "$ref": "#/types/impz:index:TokenSelector"
+            }
+          ],
+          "description": "Use \"all\" or a selector."
+        }
+      },
+      "required": [
+        "scope",
+        "on"
+      ]
+    },
+    "impz:index:TokenSelector": {
+      "type": "object",
+      "properties": {
+        "projects": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "names": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "owners": {
+          "type": "array",
+          "items": {
+            "$ref": "#/types/impz:index:TokenOwner"
+          }
+        },
+        "labels": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "impz:index:TokenOwner": {
+      "type": "object",
+      "properties": {
+        "iss": {
+          "type": "string"
+        },
+        "sub": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "iss",
+        "sub"
+      ]
+    },
     "impz:index:SecretRef": {
       "type": "object",
       "description": "A Secret's name and the generation that impd gave its binding.",
@@ -455,7 +522,14 @@
           "items": {
             "type": "string"
           },
-          "description": "Imp name patterns. Absent means every imp."
+          "description": "Imp name patterns for scope. Omit to cover every imp with that scope."
+        },
+        "grants": {
+          "type": "array",
+          "items": {
+            "$ref": "#/types/impz:index:TokenGrant"
+          },
+          "description": "Set grants instead of scope and imps. Changing grants replaces the token."
         },
         "grantable": {
           "type": "array",
@@ -483,8 +557,7 @@
         }
       },
       "requiredInputs": [
-        "name",
-        "scope"
+        "name"
       ],
       "properties": {
         "name": {
@@ -509,6 +582,13 @@
           "items": {
             "type": "string"
           }
+        },
+        "grants": {
+          "type": "array",
+          "items": {
+            "$ref": "#/types/impz:index:TokenGrant"
+          },
+          "description": "Set grants instead of scope and imps. Changing grants replaces the token."
         },
         "grantable": {
           "type": "array",
@@ -548,7 +628,6 @@
       },
       "required": [
         "name",
-        "scope",
         "sshKeyFingerprints"
       ]
     },
