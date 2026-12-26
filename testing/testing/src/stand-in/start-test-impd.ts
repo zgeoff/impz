@@ -22,7 +22,7 @@ import type { OAuthFetch } from '@impz/daemon/host/network/broker/secrets/read-a
 import { createImage } from '@impz/daemon/host/platform/db/create-image';
 import type { ImageRecord } from '@impz/daemon/host/platform/db/create-image';
 import { readImpById } from '@impz/daemon/host/platform/db/list-imps';
-import type { ImpDatabase } from '@impz/daemon/host/platform/db/open-database';
+import type { DirectImpDatabase, ImpDatabase } from '@impz/daemon/host/platform/db/open-database';
 import { getImpdLogger } from '@impz/daemon/host/platform/process/get-impd-logger';
 import { readHostLoad } from '@impz/daemon/host/platform/process/read-host-load';
 import { readText } from '@impz/daemon/host/platform/process/read-text';
@@ -134,7 +134,7 @@ export interface TestImpdOptions {
 
   // opens the database in place of a copy of the migrated template, such as an older one that
   // opening migrates
-  readonly openDatabase?: (now: () => number) => Promise<ImpDatabase>;
+  readonly openDatabase?: (now: () => number) => Promise<DirectImpDatabase>;
   readonly boundaries?: Partial<ImpdBoundaries>;
 
   // answers the builders' Docker from a registry that `stubImage` fills, and impd's fetch of its

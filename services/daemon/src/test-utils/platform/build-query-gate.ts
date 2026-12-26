@@ -40,7 +40,10 @@ export function buildQueryGate(name: string) {
     plugin,
 
     wrap: (db: ImpDatabase): ImpDatabase =>
-      Object.assign(db.withPlugin(plugin), { log: db.log, sqlite: db.sqlite }),
+      Object.assign(db.withPlugin(plugin), {
+        log: db.log,
+        ...('sqlite' in db ? { sqlite: db.sqlite } : {}),
+      }),
     arm: (armedName: string = name) => {
       state.name = armedName;
       state.armed = true;

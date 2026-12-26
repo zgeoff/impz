@@ -15,7 +15,9 @@ import { OPERATION_HOLDER_PREFIX } from '../../vm/storage/artifacts/constants';
 import { toArtifact } from '../../vm/storage/artifacts/to-artifact';
 import { runSql } from '../platform/run-sql';
 
-type MoveHost = Pick<TestImpd, 'db' | 'storage' | 'diskBudget'>;
+interface MoveHost extends Pick<TestImpd, 'storage' | 'diskBudget'> {
+  readonly db: ImpQueries;
+}
 
 const PASS_THROUGH: KyselyPlugin = {
   transformQuery: (args) => args.node,

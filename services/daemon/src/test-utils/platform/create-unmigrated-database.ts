@@ -4,9 +4,9 @@ import { buildSQLiteDialect } from '@zgeoff/kysely-bun-sqlite';
 import { Kysely } from 'kysely';
 import { createImpEventLog } from '../../platform/db/create-imp-event-log';
 import type { DB } from '../../platform/db/db';
-import type { ImpDatabase } from '../../platform/db/open-database';
+import type { DirectImpDatabase } from '../../platform/db/open-database';
 
-export function createUnmigratedDatabase(path = ':memory:'): ImpDatabase {
+export function createUnmigratedDatabase(path = ':memory:'): DirectImpDatabase {
   const sqlite = new Database(path, { create: true });
 
   sqlite.run('PRAGMA journal_mode = WAL;');

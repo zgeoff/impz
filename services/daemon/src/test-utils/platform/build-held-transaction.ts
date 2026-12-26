@@ -2,12 +2,12 @@ import { onTestFinished } from 'bun:test';
 import { hookSQLiteStatements } from '@zgeoff/mcp-auth/testing';
 import { sql } from 'kysely';
 import type { KyselyPlugin } from 'kysely';
-import type { ImpDatabase } from '../../platform/db/open-database';
+import type { DirectImpDatabase } from '../../platform/db/open-database';
 
 // An impd transaction that begins, waits as one that awaits I/O does, then rolls back. The code
 // under test gets `db`. rollBack first waits until that code tries a statement on the connection:
 // a write that reaches sqlite, or a query that `db` compiles before it waits for the driver.
-export function buildHeldTransaction(source: ImpDatabase) {
+export function buildHeldTransaction(source: DirectImpDatabase) {
   const tried = Promise.withResolvers<void>();
   const released = Promise.withResolvers<void>();
   const state = { isOpen: false, ended: Promise.resolve<unknown>(null) };
