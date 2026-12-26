@@ -77,6 +77,7 @@ export interface RamGovernorDeps {
   // unplugs spare memory from idle guests on the pool, for a grow that the pool has no room for
   readonly reclaimPool?: (excludeId: string) => Promise<number>;
   readonly priority?: PriorityRam | null;
+  readonly wait?: (delayMs: number) => Promise<void>;
 }
 
 interface Reservation {
@@ -157,6 +158,7 @@ export function createRamGovernor(deps: RamGovernorDeps): RamGovernor {
     host: deps.host,
     pendingHugePages,
     reclaimPool: deps.reclaimPool,
+    wait: deps.wait,
     readKept: async (impId): Promise<PriorityRam | null> => {
       if (priority === null) {
         return null;

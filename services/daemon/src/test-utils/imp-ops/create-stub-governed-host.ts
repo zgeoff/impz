@@ -30,6 +30,9 @@ interface HostImp {
 
   // pool pages the guest faults in while a read of its count runs, taken once
   faultMibOnRead: number;
+
+  // pool pages the guest faults in while each read of its count runs, so its count never settles
+  faultMibOnEveryRead: number;
 }
 
 export type HostChange =
@@ -54,6 +57,7 @@ interface StubGovernedHostOptions {
     readonly hugePagesMib?: number;
     readonly hugetlbMib?: number;
     readonly faultMibOnRead?: number;
+    readonly faultMibOnEveryRead?: number;
   }[];
 
   readonly hugePool?: HugePagePool;
@@ -88,6 +92,7 @@ export function createStubGovernedHost(options: Readonly<StubGovernedHostOptions
         hugePagesMib: 0,
         hugetlbMib: 0,
         faultMibOnRead: 0,
+        faultMibOnEveryRead: 0,
       },
     ]),
   );
@@ -105,6 +110,7 @@ export function createStubGovernedHost(options: Readonly<StubGovernedHostOptions
       hugePagesMib: imp.hugePagesMib ?? 0,
       hugetlbMib: imp.hugetlbMib ?? 0,
       faultMibOnRead: imp.faultMibOnRead ?? 0,
+      faultMibOnEveryRead: imp.faultMibOnEveryRead ?? 0,
     });
   }
 
@@ -207,12 +213,13 @@ export function createStubGovernedHost(options: Readonly<StubGovernedHostOptions
           }
 
           const hugetlbMib = imp.hugetlbMib;
+          const faultedMib = imp.faultMibOnRead + imp.faultMibOnEveryRead;
 
           if (pool !== null) {
-            pool.freeMib -= imp.faultMibOnRead;
+            pool.freeMib -= faultedMib;
           }
 
-          imp.hugetlbMib += imp.faultMibOnRead;
+          imp.hugetlbMib += faultedMib;
           imp.faultMibOnRead = 0;
 
           return Promise.resolve(hugetlbMib);

@@ -450,9 +450,9 @@ test.skipIf(!checkHostHasHugePagePool())(
       await runImp('sleep', name, '--human');
     }
 
-    // Admission counts twice a page that a woken guest faults in while impd reads the pool, which
-    // refuses the next wake on a pool spent to the page, so each wake waits for the last one's
-    // pages to stop moving.
+    // Admission reads the pool again, for about a second, while a woken guest faults its pages in,
+    // so each wake waits for the last one's pages to stop moving and no wake here rests on that
+    // second; the two wakes of the exec below rest on it.
     for (const name of names) {
       await runImp('wake', name, '--human');
 
