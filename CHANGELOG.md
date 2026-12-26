@@ -2,15 +2,15 @@
 
 ## [9.0.0-rc.13](https://github.com/zgeoff/impz/compare/v9.0.0-rc.12...v9.0.0-rc.13) (2026-12-26)
 
-
 ### Features
 
-* **pulumi:** support access grants on tokens ([#1593](https://github.com/zgeoff/impz/issues/1593)) ([9370411](https://github.com/zgeoff/impz/commit/9370411030aa303014d21205df682cfd0181fb4f))
-
+- **pulumi:** support access grants on tokens ([#1593](https://github.com/zgeoff/impz/issues/1593))
+  ([9370411](https://github.com/zgeoff/impz/commit/9370411030aa303014d21205df682cfd0181fb4f))
 
 ### Bug Fixes
 
-* **images:** copy the base image's licence notices from the repo ([76d78f8](https://github.com/zgeoff/impz/commit/76d78f8ecd21ba01a14f4a292d678bb08df51a92))
+- **images:** copy the base image's licence notices from the repo
+  ([76d78f8](https://github.com/zgeoff/impz/commit/76d78f8ecd21ba01a14f4a292d678bb08df51a92))
 
 ## [9.0.0-rc.12](https://github.com/zgeoff/impz/compare/v9.0.0-rc.11...v9.0.0-rc.12) (2026-12-25)
 
