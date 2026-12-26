@@ -361,19 +361,29 @@ export async function startResolverServer(
 
   const tcp = Bun.listen<{
     buffered: Buffer;
+    pendingReplies: number;
+    inputEnded: boolean;
     release: (() => void) | null;
     untrack: () => void;
     stopOpenTimer: (() => void) | null;
   }>({
     hostname: '0.0.0.0',
     port: udp.port,
+    allowHalfOpen: true,
     socket: {
       open: (socket) => {
         const lease = attribution.attributeConnection(socket);
         const release = lease === null ? null : open.tryClaim(lease.leaseId);
         const untrack = drain.trackSocket(socket);
 
-        socket.data = { buffered: Buffer.alloc(0), release, untrack, stopOpenTimer: null };
+        socket.data = {
+          buffered: Buffer.alloc(0),
+          pendingReplies: 0,
+          inputEnded: false,
+          release,
+          untrack,
+          stopOpenTimer: null,
+        };
 
         // a connection from the host itself may be a drain's marker, which sends its text first
         const isHost = lease === null && isLoopback(socket.remoteAddress);
@@ -387,6 +397,13 @@ export async function startResolverServer(
         socket.data.stopOpenTimer = startTimer(() => {
           socket.end();
         }, limits.maxOpenS * 1000);
+      },
+      end: (socket) => {
+        socket.data.inputEnded = true;
+
+        if (socket.data.pendingReplies === 0) {
+          socket.end();
+        }
       },
       close: (socket) => {
         socket.data.stopOpenTimer?.();
@@ -487,10 +504,10 @@ async function sendUdpReply(
   }
 }
 
-interface TcpClient {
-  readonly remoteAddress: string;
-  readonly remotePort: number;
+interface TcpClient extends RemotePeer {
+  readonly data: { pendingReplies: number; inputEnded: boolean };
   readonly write: (data: Uint8Array) => number;
+  readonly end: () => void;
 }
 
 // RFC 1035 4.2.2: each message has a two-byte length in front
@@ -500,6 +517,10 @@ async function sendTcpReply(
   message: Uint8Array,
   hooks: ReplyHooks,
 ): Promise<void> {
+  const state = socket.data;
+
+  state.pendingReplies++;
+
   try {
     const reply = await handle(toSource(socket), message);
 
@@ -514,5 +535,11 @@ async function sendTcpReply(
     socket.write(framed);
   } catch (error) {
     hooks.reportError(error);
+  } finally {
+    state.pendingReplies--;
+
+    if (state.inputEnded && state.pendingReplies === 0) {
+      socket.end();
+    }
   }
 }
