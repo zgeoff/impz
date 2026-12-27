@@ -1,10 +1,14 @@
 import { expect, test } from 'bun:test';
 import { COMMON_ERROR_STATUSES } from '@orpc/client';
 import { IMP_ERROR_STATUS_MAP } from './imp-error-status-map';
-import { IMP_ERRORS } from './imp-errors';
+import { IMP_ERRORS, LEGACY_ERRORS } from './imp-errors';
 
 test('it gives each code of impz its HTTP status', () => {
-  expect(IMP_ERROR_STATUS_MAP).toStrictEqual({
+  const existing = Object.entries(IMP_ERROR_STATUS_MAP).filter(([code]) =>
+    Object.hasOwn(LEGACY_ERRORS, code),
+  );
+
+  expect(Object.fromEntries(existing)).toStrictEqual({
     RAM_BUDGET_EXCEEDED: 503,
     INVALID_STATE: 409,
     INVALID_RESUME: 409,

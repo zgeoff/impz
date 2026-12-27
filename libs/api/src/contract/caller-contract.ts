@@ -523,5 +523,3 @@ export const callerContract = {
 
   hosts: hostsContract,
 };
-
-export type CallerContract = typeof callerContract;

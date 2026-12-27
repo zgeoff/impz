@@ -35,6 +35,8 @@
   },
   "devDependencies": {
     "@impz/e2e-harness": "workspace:*",
-    "oxc-parser": "catalog:"
+    "@zgeoff/format-codemod": "catalog:",
+    "oxc-parser": "catalog:",
+    "oxfmt": "catalog:"
   }
 }

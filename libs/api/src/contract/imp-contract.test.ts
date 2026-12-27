@@ -3,19 +3,27 @@ import { ProcedureContract } from '@orpc/contract';
 import invariant from 'tiny-invariant';
 import * as z from 'zod';
 import { collectLenientInputs } from '../test-utils/collect-lenient-inputs';
+import { callerContract } from './caller-contract';
 import { findOnlySchema } from './find-only-schema';
 import { impContract } from './imp-contract';
-import { IMP_ERRORS } from './imp-errors';
+import { LEGACY_ERRORS } from './imp-errors';
+import { sessionContract } from './session-contract';
 
-test('it gives every procedure the imp errors', () => {
+test('it preserves the full imp error map on unmigrated procedures', () => {
   const procedures: { procedure: string; missingErrors: string[] }[] = [];
-  const pending: [string, unknown][] = Object.entries(impContract);
+
+  const pending: [string, unknown][] = [
+    ...Object.entries(callerContract),
+    ...Object.entries(sessionContract),
+  ];
 
   for (const [path, node] of pending) {
     if (node instanceof ProcedureContract) {
       procedures.push({
         procedure: path,
-        missingErrors: Object.keys(IMP_ERRORS).filter((code) => !(code in node['~orpc'].errorMap)),
+        missingErrors: Object.keys(LEGACY_ERRORS).filter(
+          (code) => !(code in node['~orpc'].errorMap),
+        ),
       });
     } else if (typeof node === 'object' && node !== null) {
       pending.push(

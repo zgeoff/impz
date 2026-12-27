@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import * as z from 'zod';
-import { IMP_ERRORS } from './imp-errors';
+import { IMP_ERRORS, LEGACY_ERRORS } from './imp-errors';
 
 test('#NOT_FOUND carries its message and a data schema', () => {
   const error: unknown = IMP_ERRORS.NOT_FOUND;
@@ -528,8 +528,8 @@ test('#MINT_FAILED carries GitHub’s status, or null, and a message', () => {
   expect(result.data).toStrictEqual({ status: null, message: 'no answer' });
 });
 
-test('#IMP_ERRORS declares exactly these error codes, in this order', () => {
-  expect(Object.keys(IMP_ERRORS)).toStrictEqual([
+test('#LEGACY_ERRORS preserves the original error codes in order', () => {
+  expect(Object.keys(LEGACY_ERRORS)).toStrictEqual([
     'NOT_FOUND',
     'CONFLICT',
     'FORBIDDEN',

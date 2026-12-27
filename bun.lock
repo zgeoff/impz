@@ -9,6 +9,7 @@
         "@bufbuild/protobuf": "catalog:",
         "@bufbuild/protoc-gen-es": "2.17.0",
         "@commitlint/cli": "catalog:",
+        "@impz/api": "workspace:*",
         "@impz/daemon": "workspace:*",
         "@impz/scripts": "workspace:*",
         "@impz/shared": "workspace:*",
@@ -269,7 +270,9 @@
       },
       "devDependencies": {
         "@impz/e2e-harness": "workspace:*",
+        "@zgeoff/format-codemod": "catalog:",
         "oxc-parser": "catalog:",
+        "oxfmt": "catalog:",
       },
     },
     "services/daemon": {

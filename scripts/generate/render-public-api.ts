@@ -1,0 +1,146 @@
+import type { PublicApi } from './resolve-public-api';
+
+interface Branch {
+  readonly children: Map<string, Branch | string>;
+}
+
+export function renderPublicApi(api: PublicApi): Map<string, string> {
+  const files = new Map<string, string>();
+
+  const imports: string[] = [];
+  const parts: string[] = [];
+  const errors: string[] = [];
+  const statuses: string[] = [];
+  const fields: string[] = [];
+  const owners: string[] = [];
+
+  for (const [index, part] of api.parts.entries()) {
+    const key = JSON.stringify(part.name);
+
+    imports.push(`import { PUBLIC as part${index} } from './${part.name}/public';`);
+    parts.push(`${key}:part${index}`);
+
+    for (const [file, source] of part.files) {
+      files.set(`${part.name}/${file}`, source);
+    }
+  }
+
+  for (const [code, owner] of api.errors) {
+    const ref = `${renderOwner(owner)}.errors.${code}`;
+
+    errors.push(`${code}:${ref}`);
+    statuses.push(`${code}:${ref}.status`);
+  }
+
+  for (const [code, status] of api.implicit) {
+    errors.push(`${code}:{message:${JSON.stringify(code)}}`);
+
+    if (code !== 'UNAUTHORIZED') {
+      statuses.push(`${code}:${status}`);
+    }
+  }
+
+  for (const [field, owner] of api.fields) {
+    fields.push(`${field}:${renderOwner(owner)}.impFields.${field}`);
+  }
+
+  const root: Branch = { children: new Map() };
+  let wholeImp = false;
+  let hasErrors = false;
+
+  for (const item of api.procedures) {
+    const path = item.path;
+    const owner = item.owner;
+    const declaration = item.declaration;
+    const codes = item.errors;
+
+    owners.push(`${JSON.stringify(path)}:${JSON.stringify(owner)}`);
+
+    const ref = `${renderOwner(owner)}.procedures.${path}`;
+    const output = declaration.output === 'imp' ? 'ImpSchema' : `${ref}.output`;
+
+    wholeImp ||= declaration.output === 'imp';
+    hasErrors ||= codes.length > 0;
+
+    const map = codes.map((code) => `${code}:IMP_ERRORS.${code}`);
+    let branch = root;
+    const segments = path.split('.');
+
+    for (const key of segments.slice(0, -1)) {
+      const child: Branch | string = branch.children.get(key) ?? { children: new Map() };
+
+      if (typeof child === 'string') {
+        throw new TypeError(`Duplicate procedure: ${path}`);
+      }
+
+      branch.children.set(key, child);
+
+      branch = child;
+    }
+
+    branch.children.set(
+      segments.at(-1) ?? '',
+      `bindProcedure(${ref},${output},{${map.join(',')}})`,
+    );
+  }
+
+  files.set(
+    'public-parts.ts',
+    [
+      ...imports,
+      ...(imports.length > 0 ? [''] : []),
+      `export const publicParts={${parts.join(',')}} as const;`,
+      `export const partFields={${fields.join(',')}};`,
+      `export const partErrors={${errors.join(',')}};`,
+      `export const partStatuses={${statuses.join(',')}};`,
+      `export const procedureOwners={${owners.join(',')}} as const;`,
+    ].join('\n'),
+  );
+
+  const renderBranch = (branch: Branch, prefix: string): string => {
+    const entries: string[] = [];
+
+    if (!prefix || api.branches.has(prefix)) {
+      const spread = prefix ? `...legacyCallerContract.${prefix}` : '...legacyCallerContract';
+
+      entries.push(spread);
+    }
+
+    for (const [key, value] of branch.children) {
+      const path = prefix ? `${prefix}.${key}` : key;
+
+      entries.push(`${key}:${typeof value === 'string' ? value : renderBranch(value, path)}`);
+    }
+
+    return `{${entries.join(',')}}`;
+  };
+
+  const bindings = [
+    ...(api.procedures.length > 0
+      ? ["import { bindProcedure } from '../contract/bind-procedure';"]
+      : []),
+    "import { callerContract as legacyCallerContract } from '../contract/caller-contract';",
+    ...(hasErrors ? ["import { IMP_ERRORS } from '../contract/imp-errors';"] : []),
+    ...(wholeImp ? ["import { ImpSchema } from '../schemas/imp-schema';"] : []),
+    ...(api.procedures.length > 0 ? ["import { publicParts } from './public-parts';"] : []),
+  ];
+
+  files.set(
+    'caller-contract.ts',
+    `${bindings.join('\n')}\n\nexport const callerContract = ${renderBranch(root, '')};`,
+  );
+
+  const keys = api.groups.map((key) => JSON.stringify(key)).join('|');
+  const groups = api.groups.map((group) => `${group}:rpc.${group}`).join(',');
+
+  files.set(
+    'collect-client-groups.ts',
+    `type Group = ${keys};\n\nexport function collectClientGroups<T extends Record<Group, unknown>>(rpc:T):Pick<T,Group>{return {${groups}};}`,
+  );
+
+  return files;
+}
+
+function renderOwner(owner: string): string {
+  return owner.includes('-') ? `publicParts[${JSON.stringify(owner)}]` : `publicParts.${owner}`;
+}

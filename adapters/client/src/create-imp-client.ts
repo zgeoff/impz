@@ -1,3 +1,4 @@
+import { collectClientGroups } from '@impz/api';
 import type { Image, Imp, ImpContract } from '@impz/api';
 import { createORPCClient } from '@orpc/client';
 import type { ClientContext } from '@orpc/client';
@@ -110,29 +111,7 @@ export function createImpClient(options: Readonly<ImpClientOptions>): ImpClient 
   const rpc: RpcClient = createORPCClient(link);
 
   // The oRPC client is a proxy that a spread cannot copy.
-  const namespaces = {
-    imps: rpc.imps,
-    operations: rpc.operations,
-    leases: rpc.leases,
-    checkpoints: rpc.checkpoints,
-    backups: rpc.backups,
-    images: rpc.images,
-    exec: rpc.exec,
-    sessions: rpc.sessions,
-    services: rpc.services,
-    files: rpc.files,
-    moves: rpc.moves,
-    secrets: rpc.secrets,
-    networks: rpc.networks,
-    grants: rpc.grants,
-    audit: rpc.audit,
-    events: rpc.events,
-    system: rpc.system,
-    identity: rpc.identity,
-    tokens: rpc.tokens,
-    hosts: rpc.hosts,
-    auth: rpc.auth,
-  } satisfies RpcClient;
+  const namespaces = collectClientGroups(rpc) satisfies RpcClient;
 
   const execDeps: ExecDeps = {
     rpc,

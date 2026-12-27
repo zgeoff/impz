@@ -1,4 +1,5 @@
 import type { COMMON_ERROR_STATUSES } from '@orpc/client';
+import { partStatuses } from '../generated/public-parts';
 import type { IMP_ERRORS } from './imp-errors';
 
 type ImpOwnCode = Exclude<keyof typeof IMP_ERRORS, keyof typeof COMMON_ERROR_STATUSES>;
@@ -16,4 +17,5 @@ export const IMP_ERROR_STATUS_MAP: Readonly<Record<string, number>> = {
   MOVING: 409,
   PARKED: 409,
   MINT_FAILED: 502,
+  ...partStatuses,
 } satisfies Record<ImpOwnCode, number>;

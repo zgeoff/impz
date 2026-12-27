@@ -14,6 +14,7 @@ const ImpAccessSchema = z.object({
   scope: ScopeSchema,
   on: z.literal('imp'),
   fields: FieldsSchema,
+  isCopied: z.literal(true).optional(),
   noGrantable: z.literal(true).optional(),
   audit: z.union([z.literal(false), z.literal('refusals')]).optional(),
 });
@@ -36,6 +37,7 @@ const ImageAccessSchema = z.object({
 const AnyAccessSchema = z.object({
   scope: ScopeSchema,
   on: z.literal('any'),
+  filter: z.literal('name').optional(),
   audit: z.literal(false).optional(),
 });
 

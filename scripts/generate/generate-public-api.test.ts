@@ -1,0 +1,304 @@
+import { expect, onTestFinished, test } from 'bun:test';
+import {
+  cpSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  symlinkSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, relative } from 'node:path';
+import invariant from 'tiny-invariant';
+import * as z from 'zod';
+import { checkPublicContract } from '../src/test-utils/check-public-contract';
+import { generatePublicApi } from './generate-public-api';
+
+function setupTest() {
+  const root = mkdtempSync(join(tmpdir(), 'api-parts-'));
+
+  onTestFinished(() => {
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  const source = join(root, 'daemon');
+  const output = join(root, 'api/src/generated');
+  const apiRoot = join(import.meta.dir, '../../libs/api');
+  const committed = join(apiRoot, 'src/generated');
+  const daemon = join(import.meta.dir, '../../services/daemon/src');
+
+  symlinkSync(join(import.meta.dir, '../node_modules'), join(root, 'node_modules'));
+  mkdirSync(join(root, 'api'), { recursive: true });
+
+  const install = () => {
+    cpSync(join(apiRoot, 'src'), join(root, 'api/src'), { recursive: true });
+    cpSync(join(apiRoot, 'package.json'), join(root, 'api/package.json'));
+    symlinkSync(join(apiRoot, 'node_modules'), join(root, 'api/node_modules'));
+  };
+
+  const setupGenerator = () => {
+    install();
+    rmSync(output, { recursive: true });
+    mkdirSync(join(root, 'libs'));
+    symlinkSync(join(root, 'api'), join(root, 'libs/api'));
+    cpSync(import.meta.dir, join(root, 'scripts/generate'), { recursive: true });
+    mkdirSync(join(root, 'scripts/node_modules/@impz'), { recursive: true });
+    symlinkSync(join(root, 'api'), join(root, 'scripts/node_modules/@impz/api'));
+  };
+
+  const runGenerator = () =>
+    Bun.spawnSync([process.execPath, 'scripts/generate/generate-parts.ts'], { cwd: root });
+
+  const tree = (directory: string = committed) =>
+    readdirSync(directory, { recursive: true, withFileTypes: true })
+      .filter((entry) => entry.isFile())
+      .map((entry) => join(entry.parentPath, entry.name))
+      .toSorted()
+      .map((path) => ({ file: relative(directory, path), bytes: readFileSync(path, 'utf8') }));
+
+  return { root, source, output, daemon, committed, tree, install, setupGenerator, runGenerator };
+}
+
+test('it regenerates from packages with no previous output', () => {
+  const ctx = setupTest();
+
+  ctx.setupGenerator();
+
+  const result = ctx.runGenerator();
+
+  expect({ exit: result.exitCode, error: result.stderr.toString() }).toStrictEqual({
+    exit: 0,
+    error: '',
+  });
+
+  expect(ctx.tree(ctx.output).map((entry) => entry.file)).toStrictEqual([
+    'caller-contract.ts',
+    'collect-client-groups.ts',
+    'public-parts.ts',
+  ]);
+});
+
+test('it regenerates when the previous declaration imports a removed sibling', async () => {
+  const ctx = setupTest();
+
+  ctx.setupGenerator();
+
+  await Bun.write(join(ctx.output, 'public-parts.ts'), "export {PUBLIC} from './removed/public';");
+
+  const result = ctx.runGenerator();
+
+  expect({ exit: result.exitCode, error: result.stderr.toString() }).toStrictEqual({
+    exit: 0,
+    error: '',
+  });
+
+  expect(readFileSync(join(ctx.output, 'public-parts.ts'), 'utf8')).not.toContain('removed');
+});
+
+test('it reproduces all committed modules from the full daemon in an empty directory', async () => {
+  const ctx = setupTest();
+
+  await generatePublicApi(ctx.daemon, ctx.output);
+
+  expect(ctx.tree(ctx.output)).toStrictEqual(ctx.tree());
+});
+
+test('it merges two owners in one group and preserves refinements across nested re-exports', async () => {
+  const ctx = setupTest();
+
+  ctx.install();
+
+  await Bun.write(
+    join(ctx.source, 'features/alerts/public.ts'),
+    `
+ import { procedure, ImpRefSchema } from '@impz/api/public';
+ import { Label } from './schemas';
+ import * as z from 'zod';
+ const access={ on:'imp',scope:'exec',fields:['name'] } as const;
+ const rules={access, refusals:['CONFLICT'],may:['stop'],answersWithin:{seconds:42},whenCallerLeaves:'ends',canRepeat:true,onClaimedImp:'refused'} as const;
+ export const PUBLIC={
+  procedures:{imps:{alert:procedure(rules).input(z.strictObject({name:ImpRefSchema,label:Label})).output('imp')}},
+  impFields:{alertLabel:Label.optional()},
+  errors:{ALERT_MISSING:{message:'No matching alert',status:409,data:Label,tailor:true}},
+  hookCodes:{stop:['ALERT_MISSING']},
+ };
+ `,
+  );
+
+  await Bun.write(
+    join(ctx.source, 'features/alerts/schemas.ts'),
+    "export { Label } from './values'; export type { Count } from './kinds';",
+  );
+
+  await Bun.write(
+    join(ctx.source, 'features/alerts/kinds.ts'),
+    "export type Count = import('./limits').Limit;",
+  );
+
+  await Bun.write(join(ctx.source, 'features/alerts/limits.ts'), 'export type Limit = number;');
+
+  await Bun.write(
+    join(ctx.source, 'features/alerts/values.ts'),
+    "import * as z from 'zod';export const Label=z.string().refine(label=>label!=='hidden');",
+  );
+
+  await Bun.write(
+    join(ctx.source, 'services/meter/public.ts'),
+    `
+ import { procedure } from '@impz/api/public';
+ import * as z from 'zod';
+ const read=procedure({access:{on:'host',scope:'read'},refusals:['ALERT_MISSING'],answersWithin:{hours:1},whenCallerLeaves:'ends',canRepeat:true,onClaimedImp:'answers'}).input(z.strictObject({})).output(z.number());
+ export const PUBLIC={procedures:{imps:{meter:{list:read}},meter:{list:read}}};
+ `,
+  );
+
+  await generatePublicApi(ctx.source, ctx.output);
+
+  const projection: unknown = await import(join(ctx.root, 'api/src/index.ts'));
+
+  const client = checkPublicContract(projection);
+  const paths = client.procedureOwners;
+
+  expect(paths).toStrictEqual({
+    'imps.alert': 'alerts',
+    'imps.meter.list': 'meter',
+    'meter.list': 'meter',
+  });
+
+  expect(readFileSync(join(ctx.output, 'alerts/limits.ts'), 'utf8')).toBe(
+    'export type Limit = number;',
+  );
+
+  expect(client.impContract).toHaveProperty('imps.get');
+  expect(client.impContract).toHaveProperty('imps.alert');
+  expect(client.impContract).toHaveProperty('imps.meter.list');
+
+  const label: unknown = client.ImpSchema.shape['alertLabel'];
+
+  invariant(label instanceof z.ZodType);
+
+  expect(label.safeParse('hidden').error?.issues).toPartiallyContain({ path: [] });
+  expect(client.ImpSchema.shape).toHaveProperty('alertLabel');
+});
+
+test.each([
+  ['re-export', "export * from '@impz/daemon';"],
+  ['type export', "export type { Entry } from '../../other/source';"],
+  ['import type', "type End = import('@impz/daemon').End;"],
+  ['dynamic', "export const late=import('./secret');"],
+  ['unresolved', "import './missing';"],
+  ['Bun at initialization', 'export const flag = Bun.env.TEST;'],
+  [
+    'Bun in refinement',
+    "import * as z from 'zod'; export const Label=z.string().refine(x=>Bun.hash(x)>0);",
+  ],
+  ['Bun through globalThis', "export const flag=globalThis['Bun'];"],
+  [
+    'Bun through global',
+    "import * as z from 'zod'; export const Label=z.string().refine(value=>global['Bun'].hash(value)>0);",
+  ],
+  ['require', "const db=require('node:fs');"],
+  ['cycle into generated API', "import '@impz/api';"],
+])('it rejects a transitive %s dependency', async (_name, dependency) => {
+  const ctx = setupTest();
+
+  await Bun.write(join(ctx.source, 'services/cache/public.ts'), "export {PUBLIC} from './next';");
+
+  await Bun.write(
+    join(ctx.source, 'services/cache/next.ts'),
+    `export const PUBLIC={};${dependency}`,
+  );
+
+  await Bun.write(join(ctx.source, 'other/source.ts'), 'export type Entry=string;');
+
+  await expect(generatePublicApi(ctx.source, ctx.output)).rejects.toThrow(
+    /Nonportable|Unresolved|Dynamic/u,
+  );
+});
+
+test.each([
+  ['missing access', "access:{on:'host',scope:'read'},", '', /access|Invalid input/u],
+  ['duplicate path', 'get:read', 'list:read', /Duplicate procedure/u],
+  ['unknown refusal', 'refusals:[]', "refusals:['UNLISTED']", /Unknown error/u],
+  ['unknown claim', 'procedures:', "claimCodes:['UNLISTED'],procedures:", /Unknown error/u],
+  ['unknown hook', 'procedures:', "hookCodes:{start:['UNLISTED']},procedures:", /Unknown error/u],
+  [
+    'duplicate field',
+    'procedures:',
+    'impFields:{rank:z.string().optional()},procedures:',
+    /Duplicate imp field/u,
+  ],
+  [
+    'duplicate code',
+    'procedures:',
+    "errors:{OLD_REPORT:{message:'expired',status:410}},procedures:",
+    /Duplicate error/u,
+  ],
+  [
+    'hidden target',
+    'z.strictObject({})',
+    'z.union([z.strictObject({}),z.strictObject({target:ImpRefSchema})])',
+    /Hidden imp/u,
+  ],
+  [
+    'unmarked list',
+    'z.strictObject({})',
+    'z.strictObject({name:ImpRefSchema.optional()})',
+    /Hidden imp/u,
+  ],
+  [
+    'common status',
+    'procedures:',
+    "errors:{BAD_REQUEST:{message:'oops',status:409}},procedures:",
+    /Duplicate error/u,
+  ],
+  [
+    'internal claim',
+    'procedures:',
+    "errors:{CLAIM_ENDED:{message:'oops',status:409}},procedures:",
+    /Duplicate error/u,
+  ],
+  [
+    'changed claim',
+    'procedures:',
+    "errors:{CLAIM_CHANGED:{message:'oops',status:409}},procedures:",
+    /Duplicate error/u,
+  ],
+  [
+    'update field',
+    'procedures:',
+    'impFields:{warning:z.number().optional()},procedures:',
+    /Duplicate imp field/u,
+  ],
+  [
+    'fork field',
+    'procedures:',
+    'impFields:{grantsError:z.string().optional()},procedures:',
+    /Duplicate imp field/u,
+  ],
+  [
+    'fork grant list',
+    'procedures:',
+    'impFields:{grantsNotCopied:z.string().optional()},procedures:',
+    /Duplicate imp field/u,
+  ],
+  ['lenient input', 'z.strictObject({})', 'z.object({})', /Lenient input/u],
+])('it rejects %s in the second declaration', async (_fault, original, revised, error) => {
+  const ctx = setupTest();
+
+  const first = `import * as z from 'zod';
+ import {procedure} from '@impz/api/public';
+ const read=procedure({access:{on:'none'},refusals:[],answersWithin:{seconds:1},whenCallerLeaves:'ends',canRepeat:true,onClaimedImp:'answers'}).input(z.strictObject({})).output(z.string());
+ export const PUBLIC={procedures:{reports:{list:read}},impFields:{rank:z.number().optional()},errors:{OLD_REPORT:{message:'expired',status:410}}};`;
+
+  const second = `import * as z from 'zod';import {procedure,ImpRefSchema} from '@impz/api/public';
+ const rules={access:{on:'host',scope:'read'},refusals:[],answersWithin:{seconds:1},whenCallerLeaves:'ends',canRepeat:true,onClaimedImp:'answers'};
+ const read=procedure(rules).input(z.strictObject({})).output(z.string());
+ export const PUBLIC={procedures:{reports:{get:read}}};`;
+
+  await Bun.write(join(ctx.source, 'features/alpha/public.ts'), first);
+  await Bun.write(join(ctx.source, 'services/beta/public.ts'), second.replace(original, revised));
+
+  await expect(generatePublicApi(ctx.source, ctx.output)).rejects.toThrow(error);
+});
