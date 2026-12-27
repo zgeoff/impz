@@ -1,5 +1,13 @@
 # Changelog
 
+## [9.0.0-rc.15](https://github.com/zgeoff/impz/compare/v9.0.0-rc.14...v9.0.0-rc.15) (2026-12-27)
+
+### Bug Fixes
+
+- **daemon:** reread the pool when a refusal's counts moved
+  ([#1597](https://github.com/zgeoff/impz/issues/1597))
+  ([17753f4](https://github.com/zgeoff/impz/commit/17753f47a40b4323b63aa8386cc41c42ab1d492f))
+
 ## [9.0.0-rc.14](https://github.com/zgeoff/impz/compare/v9.0.0-rc.13...v9.0.0-rc.14) (2026-12-26)
 
 ### Bug Fixes
