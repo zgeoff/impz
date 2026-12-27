@@ -235,6 +235,7 @@
           "daemon-vm": ["services/daemon/src/vm/**"],
           "daemon-core-data": ["services/daemon/src/core/{tables,write-imp,events}/**"],
           "daemon-core-turns": ["services/daemon/src/core/turns/**"],
+          "daemon-trx-guard": ["services/daemon/src/core/tables/require-outside-transaction.ts"],
           "daemon-turn-entry": ["services/daemon/src/core/turns/create-turns.ts"],
           "daemon-core-remove": ["services/daemon/src/core/life/remove/**"],
           "daemon-removal-dependencies": [
@@ -370,8 +371,8 @@
           {
             "name": "daemon-layer-core-turns",
             "from": ["daemon-core-turns"],
-            "allow": ["daemon-core-turns"],
-            "reason": "The turn queue has no dependencies on other daemon layers."
+            "allow": ["daemon-core-turns", "daemon-trx-guard"],
+            "reason": "A turn checks the transaction scope before acquiring a lock."
           },
           {
             "name": "daemon-layer-core-remove",

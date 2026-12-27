@@ -8,11 +8,25 @@ type ClaimAsk = Ask & { readonly token: ClaimToken };
 
 type ClaimChange = ImpChange & { readonly claim: Claim | null };
 
+type Keys<Input> = Input extends unknown ? keyof Input : never;
+
+type Only<Shape, Input> = Input &
+  Shape &
+  (Exclude<Keys<Input>, keyof Shape> extends never ? unknown : never);
+
 export interface ImpWriter {
   // An empty change only checks. A claim change needs its token and expires earlier proofs
   // in this transaction. The new proof permits no writes under a removal-only claim.
   readonly writeImp: {
-    (trx: Trx, ask: Ask | WritableImp, change: ImpChange): Promise<WritableImp | Refused>;
-    (trx: Trx, ask: ClaimAsk, change: ClaimChange): Promise<WritableImp | Refused>;
+    <Input extends object>(
+      trx: Trx,
+      ask: Ask | WritableImp,
+      change: Only<ImpChange, Input>,
+    ): Promise<WritableImp | Refused>;
+    <Input extends object>(
+      trx: Trx,
+      ask: ClaimAsk,
+      change: Only<ClaimChange, Input>,
+    ): Promise<WritableImp | Refused>;
   };
 }

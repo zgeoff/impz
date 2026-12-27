@@ -1,0 +1,182 @@
+import { expect, test } from 'bun:test';
+import { appendEvent, pruneEvents } from '@impz/durable';
+import { toTagged } from '@zgeoff/std';
+import invariant from 'tiny-invariant';
+import { createImp } from '../../platform/db/list-imps';
+import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
+import { createTestDatabase } from '../../test-utils/platform/create-test-database';
+import { openTableCore } from '../tables/open-table-core';
+import { isRefused } from '../tables/refused';
+import type { ImpID } from '../tables/types';
+import type { EventPosition } from './events';
+
+async function setupTest() {
+  const database = await createTestDatabase();
+
+  const core = await openTableCore(database.db, {
+    columns: {},
+    existing: [],
+    reservedLabels: ['held', 'bay-admin'],
+    activity: { isBusy: () => false, uses: () => ({}) },
+  });
+
+  return { ...database, core };
+}
+
+test('it stamps events with the same transaction time and the imp at each write', async () => {
+  const ctx = await setupTest();
+  const imp = await createImp(ctx.db, buildMockNewImp({ name: 'original' }));
+
+  const id = toTagged<ImpID>(imp.id);
+
+  const head = await ctx.core.events.read(null, 0);
+
+  invariant(!isRefused(head));
+
+  const timestamps: number[] = [];
+
+  const end = ctx.core.events.follow(() => {
+    timestamps.push(1);
+  });
+
+  const when = await ctx.core.transact(async (trx, atMs) => {
+    await ctx.core.events.append(trx, { kind: 'sample', body: { count: 4 }, impID: id });
+    await ctx.core.imps.writeImp(trx, { id, by: 'impd' }, { name: 'renamed' });
+
+    expect(timestamps).toStrictEqual([]);
+
+    return atMs;
+  });
+
+  end();
+  invariant(!isRefused(when));
+
+  const page = await ctx.core.events.read(head.next, 10);
+
+  invariant(!isRefused(page));
+
+  expect(
+    page.events.map((event) => ({
+      at: event.atMs,
+      kind: event.kind,
+      body: event.body,
+      imp: event.imp?.name,
+      was: event.was?.name,
+    })),
+  ).toStrictEqual([
+    { at: when, kind: 'sample', body: { count: 4 }, imp: 'original', was: undefined },
+    { at: when, kind: 'updated', body: {}, imp: 'renamed', was: 'original' },
+  ]);
+
+  expect(timestamps).toStrictEqual([1]);
+});
+
+test('it advances past legacy entries so a reader can reach its own events', async () => {
+  const ctx = await setupTest();
+  const start = await ctx.core.events.read(null, 0);
+
+  invariant(!isRefused(start));
+
+  await createImp(ctx.db, buildMockNewImp());
+
+  await ctx.core.transact((trx) =>
+    ctx.core.events.append(trx, { kind: 'note', body: 'ready', impID: null }),
+  );
+
+  const page = await ctx.core.events.read(start.next, 1);
+
+  invariant(!isRefused(page));
+
+  expect(page.events.map((item) => item.kind)).toStrictEqual(['note']);
+});
+
+test('it refuses a position from another log', async () => {
+  const ctx = await setupTest();
+
+  const other = toTagged<EventPosition>('another/0');
+
+  const result = await ctx.core.events.read(other, 8);
+
+  expect(result).toMatchObject({ kind: 'refused', code: 'POSITION_LOST' });
+});
+
+test('it refuses a reader behind the prune point', async () => {
+  const ctx = await setupTest();
+  const start = await ctx.core.events.read(null, 0);
+
+  invariant(!isRefused(start));
+
+  await ctx.core.transact((trx) =>
+    ctx.core.events.append(trx, { kind: 'note', body: null, impID: null }),
+  );
+
+  await ctx.db.transaction().execute((trx) => pruneEvents(trx, Number.MAX_SAFE_INTEGER));
+
+  const result = await ctx.core.events.read(start.next, 8);
+
+  expect(result).toMatchObject({ code: 'POSITION_LOST' });
+});
+
+test('it reports an unreadable event and reaches the next entry without waiting', async () => {
+  const ctx = await setupTest();
+  const head = await ctx.core.events.read(null, 0);
+
+  invariant(!isRefused(head));
+
+  await appendEvent(ctx.db, {
+    kind: 'core.event',
+    targetId: 'bay',
+    operationId: null,
+    payload: { invalid: true },
+    at: 1,
+  });
+
+  await ctx.core.transact((trx) =>
+    ctx.core.events.append(trx, { kind: 'valid', body: null, impID: null }),
+  );
+
+  const page = await ctx.core.events.read(head.next, 2);
+
+  invariant(!isRefused(page));
+
+  expect(page.events.map((item) => ({ kind: item.kind, body: item.body }))).toStrictEqual([
+    { kind: 'Unreadable', body: { impID: 'bay' } },
+    { kind: 'valid', body: null },
+  ]);
+});
+
+test('it resumes at the next page after one unreadable event', async () => {
+  const ctx = await setupTest();
+  const start = await ctx.core.events.read(null, 0);
+
+  invariant(!isRefused(start));
+
+  await appendEvent(ctx.db, {
+    kind: 'core.event',
+    targetId: 'bay',
+    operationId: null,
+    payload: { invalid: true },
+    at: 1,
+  });
+
+  await ctx.core.transact((trx) =>
+    ctx.core.events.append(trx, { kind: 'next', body: { delivered: true }, impID: null }),
+  );
+
+  const first = await ctx.core.events.read(start.next, 1);
+
+  invariant(!isRefused(first));
+
+  const second = await ctx.core.events.read(first.next, 1);
+
+  invariant(!isRefused(second));
+
+  expect(
+    [first.events, second.events].map((page) =>
+      page.map((entry) => ({ kind: entry.kind, body: entry.body })),
+    ),
+  ).toStrictEqual([
+    [{ kind: 'Unreadable', body: { impID: 'bay' } }],
+    [{ kind: 'next', body: { delivered: true } }],
+  ]);
+});

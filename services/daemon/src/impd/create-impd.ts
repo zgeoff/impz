@@ -13,7 +13,7 @@ import { importBootTemplates } from '../imps/imps/import-boot-templates';
 import { importSleepSnapshots } from '../imps/imps/import-sleep-snapshots';
 import { HOST_TAINT_PATH, createKernelOopsWatch } from '../imps/imps/kernel-oops-watch';
 import { removeUnusedDrives } from '../imps/imps/remove-unused-drives';
-import { requireNoImpNamedLikeApiHost } from '../imps/imps/require-free-name';
+import { readReservedName, requireNoImpNamedLikeApiHost } from '../imps/imps/require-free-name';
 import { warnSharedLabels } from '../imps/imps/warn-shared-labels';
 import { createAuthorizedKeys } from '../imps/ssh/authorized-keys';
 import { createSecretFiles } from '../network/broker/secrets/secret-files';
@@ -44,6 +44,7 @@ import { createImpdImps } from './create-impd-imps';
 import { createImpdMoves, createImpdTrust } from './create-impd-moves';
 import { createImpdServices } from './create-impd-services';
 import { createImpdStorage } from './create-impd-storage';
+import { createImpdTables } from './create-impd-tables';
 import { createTailnetAccess } from './create-tailnet-access';
 import {
   createImpdBackground,
@@ -248,13 +249,10 @@ async function startImpdParts(
     });
   });
 
-  const governor = governed.governor;
-
   plan.imps = imps;
+  plan.operations = { stop: () => stopOperations(governed.operations, background) };
 
-  plan.operations = {
-    stop: () => stopOperations(governed.operations, background),
-  };
+  const tableCore = await createImpdTables(db, imps, readReservedName(config.https));
 
   leaseView.network = imps.guestNetwork;
 
@@ -478,7 +476,7 @@ async function startImpdParts(
     imps: { ...imps, ...deps.agent },
     governed,
     artifacts: governed.artifacts,
-    governor,
+    governor: governed.governor,
     broker,
     egress,
     identity: governed.identity,
@@ -528,7 +526,7 @@ async function startImpdParts(
       {
         idle,
         oauth: access.oauth.admin,
-        governor,
+        governor: governed.governor,
         imps,
         memory: governed.memory,
         proxy: listeners.proxy,
@@ -574,11 +572,12 @@ async function startImpdParts(
     ...listeners,
     db,
     rootToken: deps.rootToken,
+    tableCore,
     storage,
     systemFiles,
     governed,
     imps,
-    governor,
+    governor: governed.governor,
     broker,
     egress,
     builders,

@@ -1,0 +1,109 @@
+import { expect, test } from 'bun:test';
+import { createTestDatabase } from '../../test-utils/platform/create-test-database';
+import { openTableCatalog } from './open-table-catalog';
+import { LEASE_COLUMNS } from './table-rows';
+
+async function setupTest() {
+  const ctx = await createTestDatabase();
+  const catalog = await openTableCatalog(ctx.db, LEASE_COLUMNS, []);
+
+  return { db: ctx.db, catalog };
+}
+
+test('it rejects a second owner of a table', async () => {
+  const ctx = await setupTest();
+
+  ctx.catalog.register('leases', {}, { imp_leases: 'stays' });
+
+  expect(() => ctx.catalog.register('other', {}, { imp_leases: 'right' })).toThrow('already owned');
+});
+
+test('it rejects duplicate registrations even for different tables', async () => {
+  const ctx = await setupTest();
+
+  ctx.catalog.register('leases', {}, {});
+
+  expect(() => ctx.catalog.register('leases', {}, { imp_leases: 'stays' })).toThrow(
+    'already opened',
+  );
+});
+
+test('it rejects a table assigned to both groups without claiming it', async () => {
+  const ctx = await setupTest();
+
+  expect(() =>
+    ctx.catalog.register('leases', { imp_leases: 'outlives' }, { imp_leases: 'right' }),
+  ).toThrow();
+
+  expect(ctx.catalog.register('leases', {}, { imp_leases: 'stays' }).size).toBe(1);
+});
+
+test('it rejects ownership of a core table', async () => {
+  const ctx = await setupTest();
+
+  expect(() => ctx.catalog.register('leases', { imps: true }, {})).toThrow('already owned');
+});
+
+test('it refuses an existing owner before registering a feature', async () => {
+  const ctx = await setupTest();
+
+  await expect(openTableCatalog(ctx.db, LEASE_COLUMNS, ['imp_leases'])).rejects.toThrow(
+    'already registered',
+  );
+});
+
+test('it requires every table to have a known owner', async () => {
+  const ctx = await setupTest();
+
+  expect(ctx.catalog.requireOwners).toThrow('No owner');
+});
+
+test('it rejects multiple fields mapped to one column', async () => {
+  const ctx = await setupTest();
+
+  const catalog = await openTableCatalog(
+    ctx.db,
+    { imp_leases: { ...LEASE_COLUMNS.imp_leases, alias: 'imp_id' } },
+    [],
+  );
+
+  expect(() => catalog.register('leases', {}, { imp_leases: 'stays' })).toThrow('Invalid columns');
+});
+
+test('it refuses to scope a per-imp table without the impID mapping', async () => {
+  const ctx = await setupTest();
+
+  const { impID, ...rest } = LEASE_COLUMNS.imp_leases;
+
+  const catalog = await openTableCatalog(ctx.db, { imp_leases: { ...rest, other: impID } }, []);
+
+  expect(() => catalog.register('leases', {}, { imp_leases: 'stays' })).toThrow('impID');
+});
+
+test('it checks the reference and cascade rather than accepting a field named impID', async () => {
+  const ctx = await setupTest();
+
+  const catalog = await openTableCatalog(
+    ctx.db,
+    { imp_leases: { ...LEASE_COLUMNS.imp_leases, impID: 'label', label: 'imp_id' } },
+    [],
+  );
+
+  expect(() => catalog.register('leases', {}, { imp_leases: 'stays' })).toThrow('impID');
+});
+
+test('it rejects undeclared secret columns', async () => {
+  const ctx = await setupTest();
+
+  expect(() =>
+    ctx.catalog.register('leases', {}, { imp_leases: 'stays' }, { imp_leases: ['missing'] }),
+  ).toThrow('secret');
+});
+
+test('it reserves cold boot history to the core', async () => {
+  const ctx = await setupTest();
+
+  expect(() => ctx.catalog.register('other', {}, { imp_cold_boots: 'right' })).toThrow(
+    'already owned',
+  );
+});

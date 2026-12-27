@@ -78,13 +78,9 @@ export interface Imp extends Definition {
   readonly uses: Readonly<Record<string, number>>;
 }
 
-declare const writable: unique symbol;
-
 // Proof that the core let a write about this imp through, in this transaction. A row about an imp
 // can't be written without it, and using it in another transaction throws.
-export interface WritableImp extends Imp {
-  readonly [writable]: true;
-}
+export type { WritableImp } from '../tables/create-transactions';
 
 type SizeField = 'vcpus' | 'memoryMib' | 'maxMemoryMib' | 'diskBytes';
 

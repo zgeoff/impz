@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { requireOutsideTransaction } from '../tables/require-outside-transaction';
 import { createTurnQueue } from './create-turn-queue';
 
 interface Scope {
@@ -28,6 +29,8 @@ export function createTurns(reportWait: (held: string, requested: string) => voi
     signal?: AbortSignal,
     together: readonly string[] = [],
   ): Promise<T> => {
+    requireOutsideTransaction();
+
     for (let scope = scopes.getStore(); scope !== undefined; scope = scope.outer) {
       if (!scope.isOver) {
         reportWait(scope.id, id);
@@ -54,10 +57,17 @@ export function createTurns(reportWait: (held: string, requested: string) => voi
 
   return {
     withImp,
-    tryWithImp: <T>(id: string, work: () => Promise<T>) =>
-      mutex.tryRunExclusive(id, () => runHeld(id, work)),
+    tryWithImp: <T>(id: string, work: () => Promise<T>) => {
+      requireOutsideTransaction();
+
+      return mutex.tryRunExclusive(id, () => runHeld(id, work));
+    },
     isTaken: mutex.isLocked,
     countQueued: mutex.countQueued,
-    waitForAll: mutex.waitForAll,
+    waitForAll: () => {
+      requireOutsideTransaction();
+
+      return mutex.waitForAll();
+    },
   };
 }

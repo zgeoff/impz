@@ -1,0 +1,87 @@
+import { openTableCore } from '../core/tables/open-table-core';
+import { LEASE_COLUMNS } from '../core/tables/table-rows';
+import type { LeaseTables } from '../core/tables/table-rows';
+import type { CoreTable, TableColumns } from '../core/tables/tables';
+import type { DB } from '../platform/db/db';
+import type { ImpDatabase } from '../platform/db/open-database';
+
+type ExistingTable = Exclude<keyof DB, CoreTable>;
+
+const EXISTING: Record<ExistingTable, true> = {
+  account: true,
+  api_audit: true,
+  artifact_holders: true,
+  artifact_tags: true,
+  artifacts: true,
+  broker_audit: true,
+  broker_sessions: true,
+  checkpoints: true,
+  grants: true,
+  image_aliases: true,
+  image_removals: true,
+  images: true,
+  imp_legacy_vms: true,
+  imp_leases: true,
+  move_handovers: true,
+  move_lineage: true,
+  move_send_outcomes: true,
+  move_send_reads: true,
+  move_send_tickets: true,
+  move_sends: true,
+  move_tickets: true,
+  network_members: true,
+  networks: true,
+  oauthAccessToken: true,
+  oauthClient: true,
+  oauthClientAssertion: true,
+  oauthClientResource: true,
+  oauthConsent: true,
+  oauthRefreshToken: true,
+  oauthResource: true,
+  peer_nonces: true,
+  secret_file_removals: true,
+  secrets: true,
+  session: true,
+  set_indexes: true,
+  token_ssh_keys: true,
+  tokens: true,
+  trusted_issuers: true,
+  user: true,
+  verification: true,
+};
+
+interface Counters {
+  readonly countLockQueue: (id: string) => number;
+  readonly tracker: {
+    readonly count: (id: string, kind: 'exec' | 'proxy' | 'ssh' | 'tunnel') => number;
+  };
+}
+
+export async function createImpdTables(db: ImpDatabase, imps: Counters, reserved: string | null) {
+  const reservedLabels = reserved === null ? [] : [reserved];
+
+  const core = await openTableCore(db, {
+    columns: {},
+    existingColumns: LEASE_COLUMNS satisfies TableColumns<LeaseTables>,
+    reservedLabels,
+    existing: [
+      ...Object.keys(EXISTING),
+      'upgrade_markers',
+      'oauth_passkeys',
+      'oauth_enrollment_tokens',
+    ],
+    activity: {
+      isBusy: (id) => imps.countLockQueue(id) > 0,
+      uses: (id) => ({
+        exec: imps.tracker.count(id, 'exec'),
+        proxy: imps.tracker.count(id, 'proxy'),
+        ssh: imps.tracker.count(id, 'ssh'),
+        tunnel: imps.tracker.count(id, 'tunnel'),
+      }),
+    },
+  });
+
+  core.requireOwners();
+
+  return core;
+}

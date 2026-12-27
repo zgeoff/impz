@@ -1,0 +1,415 @@
+import { expect, test } from 'bun:test';
+import { toTagged } from '@zgeoff/std';
+import invariant from 'tiny-invariant';
+import { createImp, readImpById } from '../../platform/db/list-imps';
+import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
+import { buildStatementLog } from '../../test-utils/platform/build-statement-log';
+import { createTestDatabase } from '../../test-utils/platform/create-test-database';
+import { openTableCore } from '../tables/open-table-core';
+import { buildRefused, isRefused } from '../tables/refused';
+import { LEASE_COLUMNS } from '../tables/table-rows';
+import type { LeaseTables, TableRows } from '../tables/table-rows';
+import type { ImpID } from '../tables/types';
+import { buildMoveClaim } from './build-move-claim';
+
+async function setupTest() {
+  const database = await createTestDatabase();
+
+  const columns = {
+    move_send_tickets: {
+      id: 'id',
+      issuedAt: 'issued_at',
+      expiresAt: 'expires_at',
+      digest: 'secret_sha256',
+      impID: 'imp_id',
+      name: 'imp_name',
+      project: 'imp_project',
+      set: 'set_name',
+      peer: 'peer_issuer',
+      phase: 'phase',
+      done: 'done_at',
+      requested: 'done_requested_at',
+    },
+  } as const;
+
+  const core = await openTableCore(database.db, {
+    columns: { ...columns, ...LEASE_COLUMNS },
+    existing: [],
+    reservedLabels: ['held', 'admin--bay'],
+    activity: { isBusy: () => true, uses: () => ({ proxy: 1 }) },
+  });
+
+  const leases = core.openTables<LeaseTables>({
+    feature: 'leases',
+    own: {},
+    perImp: { imp_leases: 'stays' },
+  });
+
+  const tickets = core.openTables<{ own: TableRows<typeof columns>; perImp: object }>({
+    feature: 'moves',
+    own: { move_send_tickets: 'outlives' },
+    perImp: {},
+  });
+
+  return { ...database, core, leases, tickets };
+}
+
+test('it checks the live imp without acquiring a turn or writing an event', async () => {
+  const ctx = await setupTest();
+  const record = await createImp(ctx.db, buildMockNewImp());
+
+  const id = toTagged<ImpID>(record.id);
+
+  const before = await ctx.db.log.readHead();
+
+  const proof = await ctx.core.transact((trx) =>
+    ctx.core.imps.writeImp(
+      trx,
+      {
+        id,
+        by: (_trx, imp) => {
+          const refusal =
+            imp.isBusy && imp.uses['proxy'] === 1 ? null : buildRefused('DENIED', 'Denied.');
+
+          return Promise.resolve(refusal);
+        },
+      },
+      {},
+    ),
+  );
+
+  invariant(!isRefused(proof));
+
+  const after = await ctx.db.log.readHead();
+
+  expect({ id: proof.id, after }).toStrictEqual({ id, after: before });
+});
+
+test('it honors a refusal from the current permission check', async () => {
+  const ctx = await setupTest();
+  const imp = await createImp(ctx.db, buildMockNewImp());
+
+  const id = toTagged<ImpID>(imp.id);
+  const refused = buildRefused('FORBIDDEN', 'Access ended.');
+
+  const result = await ctx.core.transact((trx) =>
+    ctx.core.imps.writeImp(trx, { id, by: () => Promise.resolve(refused) }, { httpPort: 8089 }),
+  );
+
+  expect(result).toBe(refused);
+
+  const after = await readImpById(ctx.db, id);
+
+  expect(after?.httpPort).toBe(imp.httpPort);
+});
+
+test('it refuses a policy change once the imp is claimed, and writes no row', async () => {
+  const ctx = await setupTest();
+  const imp = await createImp(ctx.db, buildMockNewImp({ moveState: 'sending' }));
+
+  const id = toTagged<ImpID>(imp.id);
+
+  const result = await ctx.core.transact((trx) =>
+    ctx.core.imps.writeImp(trx, { id, by: 'impd' }, { httpPort: 8089 }),
+  );
+
+  expect(result).toMatchObject({ kind: 'refused', code: 'MOVING' });
+
+  const after = await readImpById(ctx.db, id);
+
+  expect(after?.httpPort).toBe(imp.httpPort);
+});
+
+test('it refuses a host label another imp owns', async () => {
+  const ctx = await setupTest();
+  const holder = await createImp(ctx.db, buildMockNewImp({ name: 'reed' }));
+  const imp = await createImp(ctx.db, buildMockNewImp({ name: 'bay', slot: 1, ip: '10.66.0.6' }));
+
+  const id = toTagged<ImpID>(imp.id);
+
+  const result = await ctx.core.transact((trx) =>
+    ctx.core.imps.writeImp(trx, { id, by: 'impd' }, { name: 'reed' }),
+  );
+
+  expect(result).toStrictEqual({
+    kind: 'refused',
+    code: 'CONFLICT',
+    message: 'This address is already in use. Choose another imp or service name.',
+    data: { impIDs: [holder.id] },
+  });
+});
+
+test('it leaves activity monotonic and silently writes the latest compatible lease time', async () => {
+  const ctx = await setupTest();
+  const imp = await createImp(ctx.db, buildMockNewImp());
+
+  const id = toTagged<ImpID>(imp.id);
+
+  const before = await ctx.db.log.readHead();
+
+  const proof = await ctx.core.transact((trx) =>
+    ctx.core.imps.writeImp(
+      trx,
+      { id, by: 'impd' },
+      { lastActiveAtMs: 0, awakeUntilMs: Number.MAX_SAFE_INTEGER },
+    ),
+  );
+
+  invariant(!isRefused(proof));
+
+  const after = await ctx.db.log.readHead();
+
+  expect({ lastActive: proof.lastActiveAtMs, until: proof.awakeUntilMs, after }).toStrictEqual({
+    lastActive: imp.lastActiveAt.getTime(),
+    until: 8_640_000_000_000_000,
+    after: before,
+  });
+});
+
+test('it expires a receiving proof before a pending write can cross claim release', async () => {
+  const ctx = await setupTest();
+
+  const imp = await createImp(
+    ctx.db,
+    buildMockNewImp({ moveState: 'receiving', moveTicketId: 'incoming' }),
+  );
+
+  const id = toTagged<ImpID>(imp.id);
+  const ask = { id, by: 'impd', token: buildMoveClaim('receiving', 'incoming').token } as const;
+
+  const result = await ctx.core.transact(async (trx) => {
+    const proof = await ctx.core.imps.writeImp(trx, ask, {});
+
+    invariant(!isRefused(proof));
+
+    const release = ctx.core.imps.writeImp(trx, ask, { claim: null });
+    const stale = ctx.leases.removeFor(trx, proof, 'imp_leases', {});
+
+    const freed = await release;
+
+    invariant(!isRefused(freed));
+
+    await expect(stale).rejects.toThrow('proof');
+
+    await ctx.leases.putFor(trx, freed, 'imp_leases', {
+      holder: 's',
+      label: 'queue',
+      display: 'queue',
+      untilMs: 15,
+      createdAtMs: 5,
+    });
+
+    return ctx.core.imps.writeImp(trx, ask, {});
+  });
+
+  expect(result).toMatchObject({ code: 'CLAIM_ENDED' });
+
+  const rows = await ctx.leases.select().from('imp_leases').list();
+
+  expect(rows).toStrictEqual([]);
+});
+
+test('it expires both proofs after handing an imp over, before any further SQL', async () => {
+  const ctx = await setupTest();
+  const imp = await createImp(ctx.db, buildMockNewImp({ moveState: 'sending' }));
+
+  const id = toTagged<ImpID>(imp.id);
+  const ask = { id, by: 'impd', token: buildMoveClaim('sending', 'handover').token } as const;
+
+  await ctx.core.transact((trx) =>
+    ctx.tickets.put(trx, 'move_send_tickets', {
+      id: 'handover',
+      impID: id,
+      digest: 'abc',
+      name: imp.name,
+      project: null,
+      set: 'bundle',
+      peer: 'remote',
+      phase: 'fetched',
+      issuedAt: 1,
+      expiresAt: 20,
+      done: null,
+      requested: null,
+    }),
+  );
+
+  const result = await ctx.core.transact(async (trx) => {
+    const proof = await ctx.core.imps.writeImp(trx, ask, {});
+
+    invariant(!isRefused(proof));
+
+    const moved = await ctx.core.imps.writeImp(trx, ask, {
+      claim: buildMoveClaim('moved', 'handover'),
+    });
+
+    invariant(!isRefused(moved));
+
+    const row = { holder: 'b', label: 'one', display: 'once', untilMs: null, createdAtMs: 5 };
+    const log = buildStatementLog(ctx.db);
+
+    await expect(ctx.leases.putFor(trx, proof, 'imp_leases', row)).rejects.toThrow('proof');
+    await expect(ctx.leases.putFor(trx, moved, 'imp_leases', row)).rejects.toThrow('proof');
+    await expect(ctx.core.imps.writeImp(trx, proof, {})).rejects.toThrow('proof');
+    await expect(ctx.core.imps.writeImp(trx, moved, {})).rejects.toThrow('proof');
+
+    expect(log.statements).toStrictEqual([]);
+
+    const changed = await ctx.core.imps.writeImp(trx, ask, {});
+
+    return { changed };
+  });
+
+  expect(result).toMatchObject({ changed: { code: 'CLAIM_CHANGED' } });
+
+  const next = await ctx.core.transact((trx) =>
+    ctx.core.imps.writeImp(trx, { id, by: 'impd' }, {}),
+  );
+
+  expect(next).toMatchObject({ code: 'MOVED' });
+});
+
+test('it rejects an extra state field hidden behind an allowed setting', async () => {
+  const ctx = await setupTest();
+  const imp = await createImp(ctx.db, buildMockNewImp());
+
+  const id = toTagged<ImpID>(imp.id);
+  const change = { name: 'after', state: 'running' };
+  const hidden: { name: string } = change;
+
+  await expect(
+    ctx.core.transact((trx) => ctx.core.imps.writeImp(trx, { id, by: 'impd' }, hidden)),
+  ).rejects.toThrow('setting');
+});
+
+test('it checks the request as supplied even if its authorizer disappears', async () => {
+  const ctx = await setupTest();
+  const imp = await createImp(ctx.db, buildMockNewImp());
+
+  const id = toTagged<ImpID>(imp.id);
+  const denied = buildRefused('FORBIDDEN', 'Permission expired.');
+  const ask = { id, by: () => Promise.resolve(denied) };
+
+  const result = await ctx.core.transact((trx) => {
+    const pending = ctx.core.imps.writeImp(trx, ask, { httpPort: 8022 });
+
+    Reflect.deleteProperty(ask, 'by');
+
+    return pending;
+  });
+
+  expect(result).toBe(denied);
+});
+
+test('it binds the proof ID to the row even when a permission check edits its argument', async () => {
+  const ctx = await setupTest();
+  const imp = await createImp(ctx.db, buildMockNewImp());
+
+  const id = toTagged<ImpID>(imp.id);
+
+  const result = await ctx.core.transact((trx) =>
+    ctx.core.imps.writeImp(
+      trx,
+      {
+        id,
+        by: (_trx, view) => {
+          Reflect.set(view, 'id', 'unrelated');
+
+          return Promise.resolve(null);
+        },
+      },
+      {},
+    ),
+  );
+
+  invariant(!isRefused(result));
+
+  expect(result.id).toBe(id);
+});
+
+test.each([{ name: 'held' }, { servicePorts: { admin: 8080 } }])(
+  'it refuses the reserved host label for %j',
+  async (change) => {
+    const ctx = await setupTest();
+    const imp = await createImp(ctx.db, buildMockNewImp({ name: 'bay' }));
+
+    const id = toTagged<ImpID>(imp.id);
+
+    const result = await ctx.core.transact((trx) =>
+      ctx.core.imps.writeImp(trx, { id, by: 'impd' }, change),
+    );
+
+    expect(result).toMatchObject({ code: 'NAME_RESERVED' });
+  },
+);
+
+test('it rolls back the settings and both events even if a caller catches a failed event append', async () => {
+  const ctx = await setupTest();
+  const imp = await createImp(ctx.db, buildMockNewImp({ name: 'before' }));
+
+  const id = toTagged<ImpID>(imp.id);
+
+  const head = await ctx.db.log.readHead();
+
+  ctx.db.sqlite.run(
+    "CREATE TRIGGER break_event BEFORE INSERT ON events WHEN new.kind='core.event' BEGIN SELECT RAISE(ABORT,'event failed'); END",
+  );
+
+  await expect(
+    ctx.core.transact(async (trx) => {
+      await expect(
+        ctx.core.imps.writeImp(trx, { id, by: 'impd' }, { name: 'after' }),
+      ).rejects.toThrow('event failed');
+
+      return null;
+    }),
+  ).rejects.toThrow('event failed');
+
+  const saved = await readImpById(ctx.db, id);
+  const end = await ctx.db.log.readHead();
+
+  expect({ name: saved?.name, end }).toStrictEqual({ name: 'before', end: head });
+});
+
+test('it expires a sending proof when editing the ticket changes the owner', async () => {
+  const ctx = await setupTest();
+  const imp = await createImp(ctx.db, buildMockNewImp({ moveState: 'sending' }));
+
+  const id = toTagged<ImpID>(imp.id);
+
+  const original = {
+    id: 'first',
+    impID: id,
+    digest: 'abc',
+    name: imp.name,
+    project: null,
+    set: 'bundle',
+    peer: 'remote',
+    phase: 'fetched',
+    issuedAt: 1,
+    expiresAt: 20,
+    done: null,
+    requested: null,
+  } as const;
+
+  await ctx.core.transact((trx) => ctx.tickets.put(trx, 'move_send_tickets', original));
+
+  await ctx.core.transact(async (trx) => {
+    const proof = await ctx.core.imps.writeImp(
+      trx,
+      { id, by: 'impd', token: buildMoveClaim('sending', 'first').token },
+      {},
+    );
+
+    invariant(!isRefused(proof));
+
+    await ctx.tickets.remove(trx, 'move_send_tickets', { id: 'first' });
+    await ctx.tickets.put(trx, 'move_send_tickets', { ...original, id: 'second' });
+
+    const log = buildStatementLog(ctx.db);
+
+    await expect(ctx.leases.removeFor(trx, proof, 'imp_leases', {})).rejects.toThrow('proof');
+    await expect(ctx.core.imps.writeImp(trx, proof, {})).rejects.toThrow('proof');
+
+    expect(log.statements).toStrictEqual([]);
+  });
+});
