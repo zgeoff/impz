@@ -8,9 +8,9 @@ import invariant from 'tiny-invariant';
 import { listColdBoots } from '../../platform/db/list-cold-boots';
 import { readImpByName } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
-import { updateImpState } from '../../platform/db/update-imp-state';
 import { readBrokenInvariants } from '../../test-utils/imps/read-broken-invariants';
 import { buildOperationKiller } from '../../test-utils/platform/build-operation-killer';
+import { seedImpFact } from '../../test-utils/platform/seed-imp-fact';
 import { seedOperationParams } from '../../test-utils/platform/seed-operation-params';
 import { readSleepMeta } from '../../test-utils/vm/read-sleep-meta';
 import type { Fallback } from '../imps-contract/types';
@@ -46,6 +46,7 @@ async function setupTest(stack: AsyncDisposableStack, options: Readonly<TestOpti
   };
 
   const freshBoots: Fallback[] = [];
+  const failedVMs: (string | undefined)[] = [];
 
   // the wake request that restores the imp's memory, with the claim and a claiming lease. The
   // imp's open lease goes first, as the caller of a claim wake releases the lease that the guest's
@@ -89,7 +90,8 @@ async function setupTest(stack: AsyncDisposableStack, options: Readonly<TestOpti
       claim,
       expectedAgentVersion: meta.agentVersion,
       admit: () => Promise.resolve({ kind: 'admitted' }),
-      bootFresh: (fallback) => {
+      bootFresh: (fallback, vmID) => {
+        failedVMs.push(vmID);
         freshBoots.push(fallback);
 
         return Promise.resolve({
@@ -115,6 +117,7 @@ async function setupTest(stack: AsyncDisposableStack, options: Readonly<TestOpti
   return Object.assign(harness, {
     claim,
     freshBoots,
+    failedVMs,
     readClaimWake,
     readLease,
 
@@ -321,10 +324,12 @@ test('#wakeVm of a claim drops the memory, and boots fresh, when the lease is re
   expect({
     woken: woken.status,
     sent: ctx.fake.reidentifies,
+    failedVMs: ctx.failedVMs,
     freshBoots: ctx.freshBoots,
   }).toStrictEqual({
     woken: 'fulfilled',
     sent: [],
+    failedVMs: [ctx.fake.resumes.at(-1)?.vmId],
     freshBoots: [
       {
         atMs: fallbackAtMs,
@@ -419,10 +424,7 @@ test('#wakeVm of a claim shuts the lease again, and leaves the imp asleep, when 
   await hold.reached;
 
   // the imp leaves the state that the wake expects, so the commit of its row fails
-  await updateImpState(ctx.db, request.impId, {
-    reason: 'stopped',
-    state: 'stopped',
-  });
+  await seedImpFact(ctx.db, request.impId, { kind: 'stopped' });
 
   hold.release();
 
@@ -459,11 +461,7 @@ test('#wakeVm of a claim stops the VM when the commit of the imp fails after the
   const waking = ctx.vms.wakeVm(request);
 
   await hold.reached;
-
-  await updateImpState(ctx.db, request.impId, {
-    reason: 'stopped',
-    state: 'stopped',
-  });
+  await seedImpFact(ctx.db, request.impId, { kind: 'stopped' });
 
   ctx.db.sqlite.run(
     `CREATE TRIGGER refuse_close BEFORE UPDATE ON slot_leases

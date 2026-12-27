@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
-import { existsSync, mkdirSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { readOperationsOfKind } from '@impz/durable';
 import { readImpEnv } from '@impz/shared/test-utils/read-imp-env';
@@ -32,10 +33,26 @@ interface TestOptions {
 
 // An impd that forks memory, with the source of the fork on an agent that knows the new identity
 async function setupTest(stack: AsyncDisposableStack, options: Readonly<TestOptions> = {}) {
+  const kernelDir = mkdtempSync(join(tmpdir(), 'imp-source-'));
+
+  stack.defer(() => {
+    rmSync(kernelDir, { recursive: true, force: true });
+  });
+
+  const taint = join(kernelDir, 'taint');
+
+  writeFileSync(taint, '0');
+
   const cgroups = buildStubCpuCgroups();
 
   const ctx = await startTestImpd(stack, {
     cgroups: cgroups.cgroups,
+    kernelFiles: {
+      taintPath: join(kernelDir, 'taint'),
+      bootIdPath: join(kernelDir, 'boot'),
+      kmsgPath: join(kernelDir, 'log'),
+      pidNamespacePath: join(kernelDir, 'namespace'),
+    },
     env: { ...options.env, IMP_JAILER: 'true', IMP_GUEST_NETNS: 'true', IMP_MEMORY_FORKS: 'true' },
     ...(options.readHugePagePool !== undefined && { readHugePagePool: options.readHugePagePool }),
     ...(options.wrapDatabase !== undefined && { wrapDatabase: options.wrapDatabase }),
@@ -56,6 +73,7 @@ async function setupTest(stack: AsyncDisposableStack, options: Readonly<TestOpti
 
   return Object.assign(ctx, {
     cgroups,
+    taint,
     readSource,
     interruptFork: async () => {
       const held = ctx.fake.hold('sleep');
@@ -81,6 +99,10 @@ async function setupTest(stack: AsyncDisposableStack, options: Readonly<TestOpti
       await ctx.client.imps.wake({ name: 'dev' });
     },
     forkDev: () => ctx.client.imps.fork({ source: 'dev', name: 'copy', memory: true }),
+    snapshot: {
+      sleep: () => ctx.client.imps.sleep({ name: 'dev' }),
+      fork: () => ctx.client.imps.fork({ source: 'dev', name: 'copy', memory: true }),
+    },
     readOperationHolders: async () => {
       const rows = await ctx.db
         .selectFrom('artifact_holders')
@@ -105,6 +127,156 @@ async function setupTest(stack: AsyncDisposableStack, options: Readonly<TestOpti
       Bun.file(baseLostFile.buildPath(buildImpPaths(ctx.dataDir, impId).snapshotDir)).exists(),
   });
 }
+
+test('it remembers a deliberate stop across a restart before the sleep commits', async () => {
+  await using stack = new AsyncDisposableStack();
+
+  const ctx = await setupTest(stack);
+
+  await ctx.createWokenDev();
+
+  const commit = ctx.fake.holdCall('commitMemory', 'before');
+
+  ignoreRejection(
+    ctx.client.imps.sleep({ name: 'dev' }),
+    'impd restarts before committing the sleep',
+  );
+
+  await commit.reached;
+
+  writeFileSync(ctx.taint, '128');
+
+  const restarting = ctx.restartImpd();
+
+  commit.release();
+
+  await restarting;
+
+  const after = await ctx.readSource();
+
+  expect([after.state, after.vmId, after.hasOopsHold]).toStrictEqual(['sleeping', null, false]);
+});
+
+test('it remembers a VM lost after writing its memory across a restart before the sleep commits', async () => {
+  await using stack = new AsyncDisposableStack();
+
+  const ctx = await setupTest(stack);
+
+  await ctx.createWokenDev();
+
+  const memory = ctx.fake.holdCall('writeMemory', 'after');
+  const commit = ctx.fake.holdCall('commitMemory', 'before');
+
+  ignoreRejection(
+    ctx.client.imps.sleep({ name: 'dev' }),
+    'impd restarts before committing the sleep',
+  );
+
+  await memory.reached;
+
+  writeFileSync(ctx.taint, '128');
+
+  ctx.fake.alive.clear();
+  memory.release();
+
+  await commit.reached;
+
+  const restarting = ctx.restartImpd();
+
+  commit.release();
+
+  await restarting;
+
+  const after = await ctx.readSource();
+
+  expect([after.state, after.vmId, after.hasOopsHold]).toStrictEqual(['sleeping', null, true]);
+});
+
+test.each([
+  { operation: 'fork', failure: 'die', held: true },
+  { operation: 'fork', failure: 'fail', held: false },
+  { operation: 'sleep', failure: 'die', held: true },
+  { operation: 'sleep', failure: 'fail', held: false },
+] as const)('it records the source after a failed $operation ($failure)', async (row) => {
+  await using stack = new AsyncDisposableStack();
+
+  const ctx = await setupTest(stack);
+
+  await ctx.createWokenDev();
+
+  const memory = ctx.fake.hold('sleep');
+  const attempt = ctx.snapshot[row.operation]();
+
+  await memory.reached;
+
+  writeFileSync(ctx.taint, '128');
+
+  ctx.fake.queue('sleep', row.failure);
+  ctx.fake.queue('guestResume', 'fail');
+  memory.release();
+
+  await expect(attempt).rejects.toThrow();
+
+  const after = await ctx.readSource();
+
+  expect([after.state, after.vmId, after.hasOopsHold]).toStrictEqual(['stopped', null, row.held]);
+});
+
+test.each(['sleep', 'fork'] as const)(
+  'it holds a lost source when restarting during a %s',
+  async (operation) => {
+    await using stack = new AsyncDisposableStack();
+
+    const ctx = await setupTest(stack);
+
+    await ctx.createWokenDev();
+
+    const source = await ctx.readSource();
+
+    const memory = ctx.fake.hold('sleep');
+
+    ignoreRejection(ctx.snapshot[operation](), 'impd restarts during the snapshot');
+
+    await memory.reached;
+
+    writeFileSync(ctx.taint, '128');
+
+    ctx.fake.alive.delete(getStubPid(ctx.fake, source));
+
+    await ctx.restartImpd();
+
+    const after = await ctx.readSource();
+
+    expect([after.state, after.vmId, after.hasOopsHold]).toStrictEqual(['stopped', null, true]);
+  },
+);
+
+test.each(['sleep', 'fork'] as const)(
+  'it allows a source stopped by recovery during a %s to restart',
+  async (operation) => {
+    await using stack = new AsyncDisposableStack();
+
+    const ctx = await setupTest(stack);
+
+    await ctx.createWokenDev();
+
+    const memory = ctx.fake.hold('sleep');
+
+    ignoreRejection(ctx.snapshot[operation](), 'impd restarts during the snapshot');
+
+    await memory.reached;
+
+    writeFileSync(ctx.taint, '128');
+
+    ctx.fake.queue('guestResume', 'fail');
+
+    await ctx.restartImpd();
+
+    const after = await ctx.readSource();
+
+    expect([after.state, after.vmId, after.hasOopsHold]).toStrictEqual(['stopped', null, false]);
+  },
+);
 
 test('it runs every step of a fork and leaves no holder and an unpaused source', async () => {
   await using stack = new AsyncDisposableStack();

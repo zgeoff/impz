@@ -12,26 +12,22 @@ interface BootRecord {
   readonly at: Date;
 }
 
-export async function writeColdBoot(
-  db: ImpDatabase,
+export async function writeColdBootRow(
+  trx: Transaction<DB>,
   impId: string,
   boot: Readonly<BootRecord>,
 ): Promise<void> {
-  await commitImpWrites(db, async (trx) => {
-    const row = await trx
-      .selectFrom('imps')
-      .select('next_boot_cause')
-      .where('id', '=', impId)
-      .executeTakeFirst();
+  const row = await trx
+    .selectFrom('imps')
+    .select('next_boot_cause')
+    .where('id', '=', impId)
+    .executeTakeFirst();
 
-    const pending = row?.next_boot_cause ?? null;
+  const pending = row?.next_boot_cause ?? null;
 
-    await writeBootRow(trx, impId, {
-      ...boot,
-      cause: boot.cause === 'start' && pending !== null ? pending : boot.cause,
-    });
-
-    await trx.updateTable('imps').set({ next_boot_cause: null }).where('id', '=', impId).execute();
+  await writeBootRow(trx, impId, {
+    ...boot,
+    cause: boot.cause === 'start' && pending !== null ? pending : boot.cause,
   });
 }
 
@@ -77,10 +73,6 @@ export async function writeNextBootCause(
   cause: Extract<ColdBootCause, 'recovery' | 'restore'>,
 ): Promise<void> {
   await db.updateTable('imps').set({ next_boot_cause: cause }).where('id', '=', impId).execute();
-}
-
-export async function removeNextBootCause(db: ImpDatabase, impId: string): Promise<void> {
-  await db.updateTable('imps').set({ next_boot_cause: null }).where('id', '=', impId).execute();
 }
 
 /* @internal */

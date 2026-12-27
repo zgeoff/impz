@@ -1,10 +1,13 @@
 import { expect, test } from 'bun:test';
 import { createFakeClock } from '@zgeoff/testing/clock';
+import invariant from 'tiny-invariant';
 import { readImpById } from '../../platform/db/list-imps';
+import { withImpTransaction } from '../../platform/db/with-imp-transaction';
 import { buildSeeder } from '../../test-utils/build-seeder';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
 import { readLoggedEvents } from '../../test-utils/platform/read-logged-events';
-import { writeImpFact } from './write-imp-fact';
+import { seedImpFact } from '../../test-utils/platform/seed-imp-fact';
+import { commitImpFact, writeImpFact } from './write-imp-fact';
 
 async function setupTest() {
   const clock = createFakeClock();
@@ -29,6 +32,7 @@ test('it refuses a late sleep of a VM that another VM replaced', async () => {
       fact: {
         kind: 'sleeping',
         vmID: 'v_first',
+        fault: { bootID: 'boot-y', owners: new Set(['v_first']), seenAt: 1_800_000_000_000 },
         sleptAt: new Date(1_800_000_000_000),
         detail: { trigger: 'idle' },
       },
@@ -58,7 +62,7 @@ test('it logs a wake with the new VM and counts that wake once', async () => {
       fact: {
         kind: 'running',
         vmID: 'v_second',
-        firecrackerVersion: 'v1.17.0',
+        firecrackerVersion: 'v1.18.1',
         detail: { durationMs: 21 },
       },
     }),
@@ -75,7 +79,7 @@ test('it logs a wake with the new VM and counts that wake once', async () => {
     hasOopsHold: false,
     sleptAt: null,
     awakeSince: new Date(1_800_000_000_000),
-    firecrackerVersion: 'v1.17.0',
+    firecrackerVersion: 'v1.18.1',
     wakeCount: sleeping.wakeCount + 1,
   };
 
@@ -90,6 +94,502 @@ test('it logs a wake with the new VM and counts that wake once', async () => {
       detail: { durationMs: 21 },
       seq: head + 1,
       at: new Date(1_800_000_000_000),
+    },
+  ]);
+});
+
+test('#commitImpFact sets the state and the fields the change names', async () => {
+  const ctx = await setupTest();
+  const imp = await ctx.seed.imp();
+
+  const running = await commitImpFact(ctx.db, imp, {
+    kind: 'booted',
+    vmID: 'v_first',
+    bootID: null,
+    cause: 'start',
+    firecrackerVersion: 'v1.17.0',
+    identityReset: false,
+    detail: {},
+  });
+
+  expect(running).toMatchObject({
+    state: 'running',
+    vmId: 'v_first',
+    firecrackerVersion: 'v1.17.0',
+  });
+});
+
+test('#commitImpFact keeps the fields the change leaves out', async () => {
+  const ctx = await setupTest();
+  const imp = await ctx.seed.imp();
+
+  await seedImpFact(ctx.db, imp.id, {
+    kind: 'booted',
+    vmID: 'v_first',
+    bootID: null,
+    cause: 'start',
+    firecrackerVersion: 'v1.17.0',
+    identityReset: false,
+    detail: {},
+  });
+
+  const sleeping = await seedImpFact(ctx.db, imp.id, {
+    kind: 'sleeping',
+    vmID: 'v_first',
+    detail: {},
+    sleptAt: new Date('2026-10-02T00:00:00Z'),
+  });
+
+  const failed = await commitImpFact(ctx.db, sleeping, { kind: 'failed', error: 'boot timed out' });
+
+  expect(failed).toMatchObject({
+    state: 'error',
+    error: 'boot timed out',
+    sleptAt: new Date('2026-10-02T00:00:00Z'),
+    firecrackerVersion: 'v1.17.0',
+  });
+});
+
+test('#commitImpFact keeps the oops hold through a change that writes no error', async () => {
+  const ctx = await setupTest();
+  const imp = await ctx.seed.imp();
+
+  await seedImpFact(ctx.db, imp.id, {
+    kind: 'booted',
+    vmID: 'v_first',
+    bootID: null,
+    cause: 'start',
+    firecrackerVersion: 'v1.17.0',
+    identityReset: false,
+    detail: {},
+  });
+
+  const held = await seedImpFact(ctx.db, imp.id, {
+    kind: 'lost',
+    sleptAt: null,
+    awakeUntil: new Date(0),
+    oom: false,
+    fault: { owners: null, seenAt: Number.POSITIVE_INFINITY, bootID: null },
+  });
+
+  const restored = await commitImpFact(ctx.db, held, {
+    kind: 'restored',
+    detail: { trigger: 'checkpoint' },
+  });
+
+  expect(restored).toMatchObject({ hasOopsHold: true, error: 'a kernel oops killed firecracker' });
+});
+
+test('#commitImpFact retains the oops hold through a later error', async () => {
+  const ctx = await setupTest();
+  const imp = await ctx.seed.runningImp();
+
+  const held = await seedImpFact(ctx.db, imp.id, {
+    kind: 'lost',
+    sleptAt: null,
+    awakeUntil: new Date(0),
+    oom: false,
+    fault: { owners: null, seenAt: Number.POSITIVE_INFINITY, bootID: null },
+  });
+
+  const failed = await commitImpFact(ctx.db, held, { kind: 'failed', error: 'boot timed out' });
+
+  expect(failed).toMatchObject({ hasOopsHold: true, error: 'boot timed out' });
+});
+
+test('#commitImpFact logs the change with its reason', async () => {
+  const ctx = await setupTest();
+  const imp = await ctx.seed.imp();
+  const head = await ctx.db.log.readHead();
+
+  const running = await commitImpFact(ctx.db, imp, {
+    kind: 'booted',
+    vmID: 'v_first',
+    bootID: null,
+    cause: 'start',
+    firecrackerVersion: 'v1.17.0',
+    identityReset: false,
+    detail: {},
+  });
+
+  invariant(running);
+
+  const logged = await readLoggedEvents(ctx.db, head);
+
+  expect(logged).toStrictEqual([
+    {
+      ev: 'ImpChanged',
+      imp: running,
+      reason: 'booted',
+      detail: {},
+      seq: head + 1,
+      at: expect.any(Date),
+    },
+  ]);
+});
+
+test('#writeImpFact counts a wake', async () => {
+  const ctx = await setupTest();
+  const imp = await ctx.seed.imp();
+
+  await seedImpFact(ctx.db, imp.id, {
+    kind: 'sleeping',
+    vmID: null,
+    detail: {},
+    sleptAt: new Date(0),
+  });
+
+  const woken = await withImpTransaction(ctx.db, (trx, at) =>
+    writeImpFact(trx, {
+      id: imp.id,
+      at,
+      fact: { kind: 'running', vmID: 'v_second', detail: {}, firecrackerVersion: 'v1.18.1' },
+    }),
+  );
+
+  expect(woken?.wakeCount).toBe(1);
+});
+
+test('#commitImpFact adds the awake span to the awake time when the imp stops', async () => {
+  const ctx = await setupTest();
+  const imp = await ctx.seed.imp();
+
+  const running = await commitImpFact(ctx.db, imp, {
+    kind: 'booted',
+    vmID: 'v_first',
+    bootID: null,
+    cause: 'start',
+    firecrackerVersion: 'v1.17.0',
+    identityReset: false,
+    detail: {},
+  });
+
+  invariant(running?.awakeSince);
+
+  ctx.clock.advance(5000);
+
+  const stopped = await commitImpFact(ctx.db, running, { kind: 'stopped' });
+
+  expect(stopped?.awakeMs).toBe(5000);
+});
+
+test('#commitImpFact keeps the awake span of a running imp marked running again as adopted', async () => {
+  const ctx = await setupTest();
+  const imp = await ctx.seed.runningImp();
+
+  ctx.clock.advance(800);
+
+  const adopted = await commitImpFact(ctx.db, imp, { kind: 'adopted', vmID: imp.vmId });
+
+  expect(adopted?.awakeSince).toStrictEqual(imp.awakeSince);
+});
+
+test('#commitImpFact returns null for an imp that is not there', async () => {
+  const ctx = await setupTest();
+
+  await expect(
+    commitImpFact(
+      ctx.db,
+      { id: 'imp-missing', state: 'creating', vmId: null },
+      { kind: 'stopped' },
+    ),
+  ).resolves.toBeNull();
+});
+
+test('#commitImpFact adds no awake time when a repair ends the span before its start', async () => {
+  const ctx = await setupTest();
+  const imp = await ctx.seed.imp();
+
+  const running = await commitImpFact(ctx.db, imp, {
+    kind: 'booted',
+    vmID: 'v_first',
+    bootID: null,
+    cause: 'start',
+    firecrackerVersion: 'v1.17.0',
+    identityReset: false,
+    detail: {},
+  });
+
+  invariant(running?.awakeSince);
+
+  const repaired = await commitImpFact(
+    ctx.db,
+    { id: imp.id, state: 'running', vmId: 'v_first' },
+    {
+      kind: 'lost',
+      sleptAt: null,
+      awakeUntil: new Date(running.awakeSince.getTime() - 5000),
+      fault: null,
+      oom: false,
+    },
+  );
+
+  expect(repaired?.awakeMs).toBe(running.awakeMs);
+});
+
+test('#commitImpFact ignores a stale sleeping row with the same null VM ID', async () => {
+  const ctx = await setupTest();
+  const sleeping = await ctx.seed.sleepingImp();
+  const stopped = await seedImpFact(ctx.db, sleeping.id, { kind: 'stopped' });
+  const head = await ctx.db.log.readHead();
+  const stale = await commitImpFact(ctx.db, sleeping, { kind: 'failed', error: 'delayed fault' });
+  const after = await readImpById(ctx.db, sleeping.id);
+  const events = await readLoggedEvents(ctx.db, head);
+
+  expect({ stale, after, events }).toStrictEqual({ stale: null, after: stopped, events: [] });
+});
+
+test('#commitImpFact leaves an expected row that a new VM took over under the same state', async () => {
+  const ctx = await setupTest();
+  const imp = await ctx.seed.imp();
+
+  await seedImpFact(ctx.db, imp.id, {
+    kind: 'booted',
+    vmID: 'v_second',
+    bootID: null,
+    cause: 'start',
+    firecrackerVersion: 'v1.17.0',
+    identityReset: false,
+    detail: {},
+  });
+
+  const stale = await commitImpFact(
+    ctx.db,
+    { id: imp.id, state: 'running', vmId: 'v_first' },
+    { kind: 'stopped' },
+  );
+
+  expect(stale).toBeNull();
+});
+
+test('#commitImpFact clears the vmId when it stops the imp', async () => {
+  const ctx = await setupTest();
+  const running = await ctx.seed.runningImp();
+  const stopped = await commitImpFact(ctx.db, running, { kind: 'stopped' });
+
+  expect(stopped?.vmId).toBeNull();
+});
+
+test('#commitImpFact applies the change while the row matches what it expects', async () => {
+  const ctx = await setupTest();
+  const imp = await ctx.seed.imp();
+
+  await seedImpFact(ctx.db, imp.id, {
+    kind: 'booted',
+    vmID: 'v_first',
+    bootID: null,
+    cause: 'start',
+    firecrackerVersion: 'v1.17.0',
+    identityReset: false,
+    detail: {},
+  });
+
+  const fresh = await commitImpFact(
+    ctx.db,
+    { id: imp.id, state: 'running', vmId: 'v_first' },
+    { kind: 'stopped' },
+  );
+
+  expect(fresh).toMatchObject({ state: 'stopped', vmId: null });
+});
+
+test('#commitImpFact matches an expected row with no VM', async () => {
+  const ctx = await setupTest();
+  const imp = await ctx.seed.imp();
+
+  const stopped = await commitImpFact(
+    ctx.db,
+    { id: imp.id, state: 'creating', vmId: null },
+    { kind: 'stopped' },
+  );
+
+  expect(stopped?.state).toBe('stopped');
+});
+
+test('#commitImpFact keeps the firecracker version a compare-and-set write carries', async () => {
+  const ctx = await setupTest();
+  const imp = await ctx.seed.imp();
+
+  await seedImpFact(ctx.db, imp.id, { kind: 'stopped' });
+
+  const running = await commitImpFact(
+    ctx.db,
+    { id: imp.id, state: 'stopped', vmId: null },
+    {
+      kind: 'booted',
+      vmID: 'v_first',
+      bootID: null,
+      cause: 'start',
+      firecrackerVersion: 'v1.18.2',
+      identityReset: false,
+      detail: {},
+    },
+  );
+
+  expect(running?.firecrackerVersion).toBe('v1.18.2');
+});
+
+test('#commitImpFact refuses a move the lifecycle table does not list', async () => {
+  const ctx = await setupTest();
+  const imp = await ctx.seed.imp();
+  const stopped = await seedImpFact(ctx.db, imp.id, { kind: 'stopped' });
+
+  await expect(
+    commitImpFact(ctx.db, stopped, {
+      kind: 'lost',
+      sleptAt: new Date(1),
+      awakeUntil: new Date(1),
+      fault: null,
+      oom: false,
+    }),
+  ).rejects.toMatchObject({ code: 'INVALID_STATE' });
+});
+
+test('#commitImpFact refuses a compare-and-set move the lifecycle table does not list', async () => {
+  const ctx = await setupTest();
+  const imp = await ctx.seed.imp();
+
+  await seedImpFact(ctx.db, imp.id, { kind: 'stopped' });
+
+  await expect(
+    commitImpFact(
+      ctx.db,
+      { id: imp.id, state: 'stopped', vmId: null },
+      { kind: 'lost', sleptAt: new Date(1), awakeUntil: new Date(1), fault: null, oom: false },
+    ),
+  ).rejects.toMatchObject({ code: 'INVALID_STATE' });
+});
+
+test('#writeImpFact writes inside the transaction of the caller, and returns null for an imp that is not as expected', async () => {
+  const ctx = await setupTest();
+  const imp = await ctx.seed.imp();
+
+  await seedImpFact(ctx.db, imp.id, {
+    kind: 'booted',
+    vmID: 'v_first',
+    bootID: null,
+    cause: 'start',
+    firecrackerVersion: 'v1.17.0',
+    identityReset: false,
+    detail: {},
+  });
+
+  const written = await ctx.db.transaction().execute((trx) =>
+    writeImpFact(trx, {
+      id: imp.id,
+      at: 1_800_000_000_000,
+      fact: { kind: 'sleeping', vmID: 'v_old', sleptAt: new Date(1_800_000_000_000), detail: {} },
+    }),
+  );
+
+  const read = await readImpById(ctx.db, imp.id);
+
+  expect({ written, state: read?.state }).toStrictEqual({ written: null, state: 'running' });
+});
+
+test('#writeImpFact appends the event of the change in the same transaction', async () => {
+  const ctx = await setupTest();
+  const imp = await ctx.seed.imp();
+
+  await seedImpFact(ctx.db, imp.id, {
+    kind: 'booted',
+    vmID: 'v_first',
+    bootID: null,
+    cause: 'start',
+    firecrackerVersion: 'v1.17.0',
+    identityReset: false,
+    detail: {},
+  });
+
+  await seedImpFact(ctx.db, imp.id, {
+    kind: 'sleeping',
+    vmID: 'v_first',
+    detail: {},
+    sleptAt: new Date(0),
+  });
+
+  await ctx.db.transaction().execute((trx) =>
+    writeImpFact(trx, {
+      id: imp.id,
+      at: 1_800_000_000_000,
+      fact: { kind: 'running', vmID: 'v_second', firecrackerVersion: 'v1.17.0', detail: {} },
+    }),
+  );
+
+  const events = await readLoggedEvents(ctx.db, 0);
+
+  expect(events.at(-1)).toMatchObject({ ev: 'ImpChanged', reason: 'woke' });
+});
+
+test('#writeImpFact stamps a wake with the time of the database clock', async () => {
+  const ctx = await setupTest();
+
+  ctx.clock.advance(1_700_000_000_000);
+
+  const imp = await ctx.seed.imp();
+
+  await seedImpFact(ctx.db, imp.id, {
+    kind: 'sleeping',
+    vmID: null,
+    detail: {},
+    sleptAt: new Date(0),
+  });
+
+  const woken = await withImpTransaction(ctx.db, (trx, at) =>
+    writeImpFact(trx, {
+      id: imp.id,
+      at,
+      fact: { kind: 'running', vmID: 'v_second', detail: {}, firecrackerVersion: 'v1.18.1' },
+    }),
+  );
+
+  expect(woken?.awakeSince).toStrictEqual(new Date(1_700_000_000_000));
+});
+
+test('#commitImpFact records only one hold and event for a lost VM', async () => {
+  const ctx = await setupTest();
+
+  ctx.clock.advance(800);
+
+  const running = await ctx.seed.runningImp();
+  const head = await ctx.db.log.readHead();
+
+  ctx.clock.advance(200);
+
+  const changed = await commitImpFact(ctx.db, running, {
+    kind: 'lost',
+    awakeUntil: new Date(930),
+    sleptAt: null,
+    oom: false,
+    fault: { bootID: 'boot-lime', owners: null, seenAt: 900 },
+  });
+
+  const events = await readLoggedEvents(ctx.db, head);
+
+  const expected = {
+    ...running,
+    state: 'stopped' as const,
+    vmId: null,
+    error: 'a kernel oops killed firecracker',
+    hasOopsHold: true,
+    oopsBootId: 'boot-lime',
+    awakeMs: 130,
+    awakeSince: null,
+  };
+
+  const persisted = await readImpById(ctx.db, running.id);
+
+  expect(persisted).toStrictEqual(expected);
+  expect(changed).toStrictEqual(expected);
+
+  expect(events).toStrictEqual([
+    {
+      ev: 'ImpChanged',
+      at: new Date(1000),
+      seq: head + 1,
+      imp: expected,
+      reason: 'repaired',
+      detail: { trigger: 'a kernel oops killed firecracker' },
     },
   ]);
 });

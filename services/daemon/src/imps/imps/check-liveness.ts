@@ -1,18 +1,18 @@
 import { getErrorMessage } from '@impz/shared';
 import invariant from 'tiny-invariant';
+import { KERNEL_OOPS_TRIGGER, OOM_KILL_TRIGGER } from '../../core/state/constants';
+import { hasKernelFault } from '../../core/state/decide-imp-change';
+import type { ObservedImpFact } from '../../core/state/types';
+import { commitImpFact } from '../../core/state/write-imp-fact';
 import { isHeldRecord } from '../../core/turns/is-held-record';
 import type { HeldRecord } from '../../core/turns/types';
 import { readImpById } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
-import { updateImpState } from '../../platform/db/update-imp-state';
-import type { ImpStateChange } from '../../platform/db/update-imp-state';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { VmHandle } from '../../vm/imps-contract/vm-handle';
 import { probeOpenWake } from '../../vm/runtime/read-open-wakes';
 import { findImpHandle } from './find-imp-handle';
 import type { ImpDisk, ImpHost, ImpMemory, ImpVms } from './imp-context';
-import { KERNEL_OOPS_TRIGGER } from './kernel-oops-watch';
-import { OOM_KILL_TRIGGER } from './oom-kill-trigger';
 
 export async function checkLiveness(
   context: ImpHost & ImpVms & ImpMemory & Pick<ImpDisk, 'sleepMemory'>,
@@ -33,6 +33,36 @@ export async function checkLiveness(
 
   const handle = findImpHandle(imp) ?? context.adoptedHandles.get(imp.id) ?? null;
 
+  const survivor =
+    imp.state === 'error' && handle !== null ? context.faults.readVMFault(imp, imp.vmId) : null;
+
+  if (
+    survivor &&
+    hasKernelFault(survivor, imp.vmId, true, imp.awakeSince) &&
+    handle !== null &&
+    !(await context.vms.probeVm(handle))
+  ) {
+    const kept = await stopLostGroup(context, imp, handle);
+
+    if (kept !== null) {
+      return kept;
+    }
+
+    const failed = await commitImpFact(context.db, imp, {
+      kind: 'failed',
+      survivor: null,
+      unexpected: true,
+      error: KERNEL_OOPS_TRIGGER,
+      fault: survivor,
+    });
+
+    if (failed !== null) {
+      context.admission.release(imp.id);
+    }
+
+    return failed ?? imp;
+  }
+
   const lostVm =
     imp.state === 'running' && (handle === null || !(await context.vms.probeVm(handle)));
 
@@ -50,38 +80,21 @@ export async function checkLiveness(
     }
   }
 
-  const trigger = lostVm ? readLostVmTrigger(context, imp) : null;
-  const slept = lostVm ? await readSleptChange(context, imp) : null;
+  const oom = lostVm && context.host.cgroups?.probeOomKillSinceStart(imp.id) === true;
 
-  const oopsBootId =
-    trigger === KERNEL_OOPS_TRIGGER ? context.kernelOops.readCurrentBootId() : null;
+  const fact: ObservedImpFact = lostVm
+    ? {
+        kind: 'lost',
+        sleptAt: await readSleptAt(context, imp),
+        awakeUntil: readLastSeenAlive(context, imp),
+        oom,
+        fault: context.faults.readKernelFault(imp),
+      }
+    : { kind: 'fallback', vmID: null, fault: null };
 
-  const change =
-    slept !== null && trigger === KERNEL_OOPS_TRIGGER
-      ? { ...slept, detail: { trigger }, error: trigger, hasOopsHold: true, oopsBootId }
-      : slept;
+  const repaired = await commitImpFact(context.db, imp, fact);
 
-  const repaired = await updateImpState(
-    context.db,
-    imp.id,
-    change ?? {
-      reason: 'repaired',
-      state: 'stopped',
-      vmId: null,
-      awakeUntil: readLastSeenAlive(context, imp),
-
-      nextBootCause: lostVm ? 'recovery' : 'wake_fallback',
-      ...(trigger !== null && {
-        detail: { trigger },
-        error: trigger,
-        hasOopsHold: trigger === KERNEL_OOPS_TRIGGER,
-        oopsBootId,
-      }),
-    },
-    { state: imp.state, vmId: imp.vmId },
-  );
-
-  if (repaired === undefined) {
+  if (repaired === null) {
     const current = await readImpById(context.db, imp.id);
 
     return current ?? imp;
@@ -91,6 +104,8 @@ export async function checkLiveness(
     context.tracker.endVm(imp.id, imp.vmId);
   }
 
+  const other = oom ? OOM_KILL_TRIGGER : null;
+  const trigger = repaired.hasOopsHold ? KERNEL_OOPS_TRIGGER : other;
   const what = lostSnapshot ? 'the snapshot is gone' : (trigger ?? 'firecracker is gone');
 
   const hold =
@@ -127,19 +142,13 @@ async function stopLostGroup(
       .warning('could not stop its lost VM: {error}', { error: getErrorMessage(error) });
 
     // a process that survives may still hold the disk
-    const held = await updateImpState(
-      context.db,
-      imp.id,
-      {
-        reason: 'failed',
-        state: 'error',
-        vmId: handle.vmId,
-        error: `could not stop its VM: ${getErrorMessage(error)}`,
-      },
-      { state: imp.state, vmId: imp.vmId },
-    );
+    const held = await commitImpFact(context.db, imp, {
+      kind: 'failed',
+      survivor: handle.vmId,
+      error: `could not stop its VM: ${getErrorMessage(error)}`,
+    });
 
-    if (held !== undefined) {
+    if (held !== null) {
       return held;
     }
 
@@ -149,45 +158,17 @@ async function stopLostGroup(
   }
 }
 
-function readLostVmTrigger(
-  context: ImpHost & ImpVms & ImpMemory,
-  imp: Readonly<ImpRecord>,
-): string | null {
-  if (context.host.cgroups?.probeOomKillSinceStart(imp.id) === true) {
-    return OOM_KILL_TRIGGER;
-  }
-
-  const oopsSeenAt = context.kernelOops.readOopsSeenAt();
-  const ranSince = imp.awakeSince?.getTime() ?? 0;
-
-  if (oopsSeenAt === null || ranSince > oopsSeenAt) {
-    return null;
-  }
-
-  const owners = context.kernelOops.readOopsOwners(context.resources.listThreadOwners);
-
-  return owners === null || owners.has(imp.id) ? KERNEL_OOPS_TRIGGER : null;
-}
-
-async function readSleptChange(
+async function readSleptAt(
   context: Pick<ImpDisk, 'sleepMemory'>,
   imp: ImpRecord,
-): Promise<ImpStateChange | null> {
+): Promise<Date | null> {
   const meta = await context.sleepMemory.readMeta(imp.id);
 
   if (meta === null || meta.createdAt <= imp.lastActiveAt.getTime()) {
     return null;
   }
 
-  const sleptAt = new Date(meta.createdAt);
-
-  return {
-    reason: 'repaired',
-    state: 'sleeping',
-    vmId: null,
-    sleptAt,
-    awakeUntil: sleptAt,
-  };
+  return new Date(meta.createdAt);
 }
 
 function readLastSeenAlive(context: ImpMemory, imp: Readonly<ImpRecord>): Date {

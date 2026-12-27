@@ -1,6 +1,5 @@
 import { closeSync, constants, openSync, readFileSync, readSync, readlinkSync } from 'node:fs';
 
-export const KERNEL_OOPS_TRIGGER = 'a kernel oops killed firecracker';
 export const KERNEL_OOPS_REASON = 'a kernel oops';
 
 // Taint flag D: the kernel killed a task in an oops, and only a reboot clears it.
@@ -15,7 +14,7 @@ export interface KernelOopsWatch {
 
   readonly isOopsed: () => boolean;
 
-  readonly readOopsSeenAt: () => number | null;
+  readonly readOopsSeenAt: (includeBaseline?: boolean) => number | null;
 
   readonly readCurrentBootId: () => string | null;
 
@@ -84,7 +83,8 @@ export function createKernelOopsWatch(
   return {
     readFlag,
     isOopsed: probeOopsed,
-    readOopsSeenAt: () => (probeOopsed() && seen.clear ? seen.oopsedAt : null),
+    readOopsSeenAt: (includeBaseline = false) =>
+      probeOopsed() && (seen.clear || includeBaseline) ? seen.oopsedAt : null,
     readCurrentBootId: () => {
       boot.id ??= readBootId(bootIdPath);
 
@@ -114,8 +114,8 @@ export function createKernelOopsWatch(
           return null;
         }
 
-        for (const impId of owned) {
-          found.add(impId);
+        for (const vmID of owned) {
+          found.add(vmID);
         }
       }
 

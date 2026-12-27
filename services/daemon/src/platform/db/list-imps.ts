@@ -16,7 +16,6 @@ import type { ImpDatabase, ImpQueries } from './open-database';
 import { readImpMove } from './read-imp-move';
 import { readSlotReservation } from './read-move-ticket';
 import { requireFreeHostLabel } from './require-free-host-label';
-import { requireTransition } from './require-transition';
 import type { ServicePorts } from './service-ports-schema';
 import { SlotTakenError } from './slot-taken-error';
 import { toImpClash } from './to-imp-clash';
@@ -24,7 +23,6 @@ import { toImpRecord } from './to-imp-record';
 import type { LiveCheck } from './types';
 import { withImpTransaction } from './with-imp-transaction';
 import type { ImpTransaction } from './with-imp-transaction';
-import { writeTicketsCommitted } from './write-tickets-committed';
 
 export interface CpuSettings {
   readonly limit: number | null;
@@ -345,44 +343,6 @@ export async function countImpsByState(db: ImpDatabase): Promise<Map<ImpState, n
     .execute();
 
   return new Map(rows.map((row) => [row.state, row.count]));
-}
-
-// `check` runs first in the transaction, so a commit by a caller whose key was removed writes
-// nothing.
-export function updateImpCommitted(
-  db: ImpDatabase,
-  id: string,
-  committedAt: number,
-  options: Readonly<{ isWarm?: boolean; check?: LiveCheck }> = {},
-): Promise<ImpRecord> {
-  return withImpTransaction(db, async (trx, at) => {
-    await options.check?.(trx);
-
-    const staged = await readImpMove(trx, id);
-
-    const isWarm = options.isWarm === true;
-
-    if (isWarm) {
-      requireTransition(staged.state, 'sleeping', 'commit a warm move', 'warm move');
-    }
-
-    await captureImpBefore(trx, id);
-
-    const updated = await trx
-      .updateTable('imps')
-      .set({
-        move_state: null,
-        move_ticket_id: null,
-        ...(isWarm && { state: 'sleeping', slept_at: committedAt, trust_pending: 1 }),
-      })
-      .where('id', '=', id)
-      .returningAll()
-      .executeTakeFirstOrThrow();
-
-    await writeTicketsCommitted(trx, { impId: id, ticketId: staged.move_ticket_id, committedAt });
-
-    return appendImpChange(trx, at, toImpRecord(updated), { reason: 'updated' });
-  });
 }
 
 export async function removeTrustPending(db: ImpDatabase, id: string): Promise<ImpRecord> {

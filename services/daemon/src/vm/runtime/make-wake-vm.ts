@@ -99,6 +99,7 @@ function readUnusableMemory(deps: Readonly<WakeDeps>, request: WakeRequest): Unu
 
 // whether the load reached resume, after which the guest may have written its disk
 interface WakeProgress {
+  vmID?: string;
   isResumeStarted: boolean;
 
   // the step that failed, which a restore of a boot template maps to the template's fault
@@ -128,7 +129,7 @@ async function runFallback(
     throw new UnusableMemoryError(fallback, progress.failedStep ?? null);
   }
 
-  const vm = await request.bootFresh(fallback);
+  const vm = await request.bootFresh(fallback, progress.vmID);
 
   // the fresh boot may have taken the memory, so the outcome reads the disk again
   return {
@@ -407,6 +408,7 @@ async function settleWake(
   const failedStep = operation.steps.find((step) => step.state === 'failed')?.name ?? null;
 
   return runFallback(deps, request, buildLoadFailure(error, isOomKill), {
+    vmID: params.vmId,
     isResumeStarted,
     failedStep,
   });

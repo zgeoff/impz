@@ -74,12 +74,30 @@ export interface WakeRequest extends VmPlacement {
   // boots the guest fresh once the wake has given up on its memory, and the runtime has settled what
   // becomes of that memory; the caller holds the imp it boots, and a boot may start from a template,
   // whose folders sit above this one
-  readonly bootFresh: (fallback: Fallback) => Promise<RunningVm>;
+  readonly bootFresh: (fallback: Fallback, vmID?: string) => Promise<RunningVm>;
 }
 
 // What a wake's steps ask of impd, by imp ID, so a wake that a restart cut finishes without the
 // closures of the process that queued it.
 export interface WakeDependencies {
+  readonly probeBootTemplate: (impID: string, vmID: string) => Promise<boolean>;
+  readonly probeVmHeld: (impID: string) => Promise<boolean>;
+  readonly writeVmEnd: (
+    end: Readonly<{
+      impID: string;
+      vmID: string;
+      kind: 'boot' | 'wake' | 'sleep' | 'fork';
+      how: 'lost' | 'stopped';
+      recovered: boolean;
+      startedAtMs?: number;
+    }>,
+  ) => Promise<boolean>;
+  readonly readKernelFault: (recovered?: boolean) => {
+    readonly owners: ReadonlySet<string> | null;
+    readonly seenAt: number;
+    readonly bootID: string | null;
+  } | null;
+
   // asks admission for the RAM that the resume gives the guest; an imp that is admitted already
   // stays admitted. A refusal throws.
   readonly admitImp: (impId: string, options: AdmitImpOptions) => Promise<void>;

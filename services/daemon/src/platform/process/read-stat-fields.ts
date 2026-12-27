@@ -27,8 +27,10 @@ export function listPids(procRoot = '/proc'): number[] {
     .map(Number);
 }
 
-export function stopPid(pid: number, signal: NodeJS.Signals = 'SIGKILL'): void {
+export function stopPid(pid: number, signal: NodeJS.Signals = 'SIGKILL'): boolean {
   try {
-    process.kill(pid, signal);
-  } catch {}
+    return process.kill(pid, signal);
+  } catch {
+    return false;
+  }
 }

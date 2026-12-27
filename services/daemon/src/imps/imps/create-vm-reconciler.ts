@@ -75,9 +75,8 @@ export function createVmReconciler(
     }
 
     return ops.updateState(imp, {
-      reason: 'failed',
-      state: 'error',
-      vmId: vm.handle.vmId,
+      kind: 'failed',
+      survivor: vm.handle.vmId,
       error,
     });
   };
@@ -231,11 +230,9 @@ export function createVmReconciler(
       }
 
       return await ops.updateState(imp, {
-        reason: 'adopted',
-        state: 'running',
-        vmId: handle.vmId,
-        error: null,
-        sleptAt: null,
+        kind: 'adopted',
+        vmID: handle.vmId,
+
         firecrackerVersion: woken.firecrackerVersion,
       });
     } catch (error) {
@@ -259,10 +256,9 @@ export function createVmReconciler(
       await dropSleepMemory(context, imp.id);
 
       return ops.updateState(imp, {
-        reason: 'repaired',
-        state: 'stopped',
-        vmId: null,
-        nextBootCause: 'wake_fallback',
+        kind: 'fallback',
+        vmID: vm.handle.vmId,
+        fault: context.faults.readVMFault(imp, vm.handle.vmId),
       });
     }
   };
@@ -284,7 +280,7 @@ export function createVmReconciler(
         vm.handle.vmId === owned &&
         operationVms.sleeps.has(vm.handle.vmId)
       ) {
-        return holdSurvivor(imp, vm, 'could not stop a VM a sleep left');
+        return holdSurvivor(found, vm, 'could not stop a VM a sleep left');
       }
 
       // A fork that is open after recovery may have left its source's VM paused, and one that
@@ -297,7 +293,7 @@ export function createVmReconciler(
         vm.phase !== 'running' &&
         operationVms.forks.has(vm.handle.vmId)
       ) {
-        return holdSurvivor(imp, vm, 'could not stop a VM a fork left');
+        return holdSurvivor(found, vm, 'could not stop a VM a fork left');
       }
 
       // an operation that is undoing owns this VM, and the sweep after the settle agrees
@@ -329,10 +325,9 @@ export function createVmReconciler(
         await dropSleepMemory(context, imp.id);
 
         return ops.updateState(imp, {
-          reason: 'repaired',
-          state: 'stopped',
-          vmId: null,
-          nextBootCause: 'wake_fallback',
+          kind: 'fallback',
+          vmID: orphan.handle.vmId,
+          fault: context.faults.readVMFault(imp, orphan.handle.vmId),
         });
       }
 
@@ -350,10 +345,9 @@ export function createVmReconciler(
         await dropSleepMemory(context, imp.id);
 
         return ops.updateState(imp, {
-          reason: 'repaired',
-          state: 'stopped',
-          vmId: null,
-          nextBootCause: 'wake_fallback',
+          kind: 'fallback',
+          vmID: orphan.handle.vmId,
+          fault: context.faults.readVMFault(imp, orphan.handle.vmId),
         });
       }
 
@@ -368,7 +362,7 @@ export function createVmReconciler(
       // a second VM on the socket answers for the guest too, so its phase says nothing of the
       // guest's: while one lives, the imp goes to error with the group in its row
       if (orphan === undefined && vm?.hasLiveStrays === true && imp.state === 'running') {
-        return holdSurvivor(imp, vm, "impd could not stop the VMs that share this imp's socket");
+        return holdSurvivor(found, vm, "impd could not stop the VMs that share this imp's socket");
       }
 
       // a cut sleep leaves its VM paused, and only an imp that runs lets a guest run, once
@@ -390,13 +384,16 @@ export function createVmReconciler(
         // a recovered wake that was admitted for its RAM and then failed holds that admission
         context.admission.release(imp.id);
 
+        const vmID = orphan?.handle.vmId ?? null;
+        const fault = context.faults.readVMFault(imp, vmID);
+
         await dropSleepMemory(context, imp.id);
 
         return ops.updateState(imp, {
-          reason: 'repaired',
-          state: 'stopped',
-          vmId: null,
-          nextBootCause: 'wake_fallback',
+          kind: 'fallback',
+          vmID,
+          unexpected: orphan === undefined,
+          fault,
         });
       }
 

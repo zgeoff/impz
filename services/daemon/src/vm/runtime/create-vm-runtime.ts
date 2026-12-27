@@ -23,6 +23,7 @@ import { buildBootParams } from './build-boot-params';
 import { createBootOperation } from './create-boot-operation';
 import { createForkOperation } from './create-fork-operation';
 import { createGroupFinder } from './create-group-finder';
+import { createLaunchSteps } from './create-launch-steps';
 import { createSleepOperation } from './create-sleep-operation';
 import { createWakeOperation } from './create-wake-operation';
 import { makeForkVm } from './make-fork-vm';
@@ -168,48 +169,57 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
   // the sizes of the disks that a template restore's caller is still creating, by imp ID
   const templateDisks = new Map<string, Promise<number>>();
 
-  const boot = createBootOperation({
-    steps,
+  const isStopped = (vmID: string): boolean => deps.groups.read(vmID)?.stopped === true;
+  const launch = { clock: deps.clock, steps, findGroup, groups: deps.groups, wake: deps.wake };
+  const boots = createLaunchSteps({ ...launch, kind: 'boot' });
+  const wakes = createLaunchSteps({ ...launch, kind: 'wake' });
+
+  const launchDeps = {
     groups: deps.groups,
     firecrackerBin: deps.firecrackerBin,
     findVmPaths,
     findGroup,
-    findAddress: deps.findAddress,
     readLease: deps.readLease,
     describeFailure: runner.describeFailure,
     setupCgroup: takeCgroup,
     findJail,
+  };
+
+  const boot = createBootOperation({
+    ...launchDeps,
+    steps: boots.steps,
+    findAddress: deps.findAddress,
     awaitDisk: (impId) => pendingDisks.get(impId) ?? Promise.resolve(),
   });
 
   const wake = createWakeOperation({
-    steps,
-    groups: deps.groups,
-    firecrackerBin: deps.firecrackerBin,
-    findVmPaths,
-    findGroup,
-    describeFailure: runner.describeFailure,
+    ...launchDeps,
+    steps: wakes.steps,
     wake: deps.wake,
     now: deps.operations.now,
-    setupCgroup: takeCgroup,
     awaitDisk: (impId) => requirePendingDisk(templateDisks, impId),
     isDiskPending: (impId) => templateDisks.has(impId),
-    readLease: deps.readLease,
     openLease: deps.openLease,
     closeLease: deps.closeLease,
     readOperation: deps.operations.readOperation,
     applyCgroupLimit: (placement) =>
       deps.cgroups.setup(placement.impId, placement.cpu, placement.memoryMib)?.applyLimit(),
-    findJail,
   });
 
-  const sleep = createSleepOperation({
+  const snapshotDeps = {
+    isStopped,
     steps,
     storage: deps.storage,
     artifacts: deps.artifacts,
     findVmPaths,
     now: deps.operations.now,
     wake: deps.wake,
+    setupCgroup: (placement: VmPlacement) =>
+      deps.cgroups.setup(placement.impId, placement.cpu, placement.memoryMib),
+  };
+
+  const sleep = createSleepOperation({
+    ...snapshotDeps,
     removeGroup: async (handle) => {
       const group = findGroup(handle);
 
@@ -219,11 +229,10 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
 
       await removeDeadGroup({ runner, groups: deps.groups }, group.record.impId, group.paths);
     },
-    setupCgroup: (placement) =>
-      deps.cgroups.setup(placement.impId, placement.cpu, placement.memoryMib),
   });
 
   const fork = createForkOperation({
+    ...snapshotDeps,
     removeStoppedSource: async (params) => {
       const group = findGroup(buildFirecrackerHandle(params.vmId));
 
@@ -235,15 +244,7 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
 
       await deps.cgroups.remove(params.impId);
     },
-    steps,
-    storage: deps.storage,
-    artifacts: deps.artifacts,
-    findVmPaths,
     copyIdentity: deps.copyIdentity,
-    now: deps.operations.now,
-    wake: deps.wake,
-    setupCgroup: (placement) =>
-      deps.cgroups.setup(placement.impId, placement.cpu, placement.memoryMib),
   });
 
   const definitions = [
@@ -358,6 +359,17 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
     }
   };
 
+  const wakeVm = makeWakeVm({
+    backend: deps.backend,
+    findGroup,
+    wake: deps.wake,
+    clock: deps.clock,
+    operation: wake,
+    operations,
+    readOperation: deps.operations.readOperation,
+    pendingDisks: templateDisks,
+  });
+
   return {
     traits: {
       vmm: 'firecracker',
@@ -378,6 +390,8 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
       if (plan.diskReady !== undefined) {
         pendingDisks.set(plan.impId, plan.diskReady);
       }
+
+      boots.markLive(plan.impId);
 
       try {
         const queued = await operations.start(boot.definition, {
@@ -400,6 +414,7 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
           boot.removeRecords(queued.operationId);
         }
       } finally {
+        boots.forgetLive(plan.impId);
         pendingDisks.delete(plan.impId);
         preparedCgroups.delete(plan.impId);
       }
@@ -407,16 +422,15 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
     setupCgroup: (placement) => {
       preparedCgroups.set(placement.impId, setupCgroup(placement));
     },
-    wakeVm: makeWakeVm({
-      backend: deps.backend,
-      findGroup,
-      wake: deps.wake,
-      clock: deps.clock,
-      operation: wake,
-      operations,
-      readOperation: deps.operations.readOperation,
-      pendingDisks: templateDisks,
-    }),
+    wakeVm: async (request) => {
+      wakes.markLive(request.impId);
+
+      try {
+        return await wakeVm(request);
+      } finally {
+        wakes.forgetLive(request.impId);
+      }
+    },
     readHostIdentity: deps.backend.readHostIdentity,
     findIncompatibility: deps.backend.findIncompatibility,
     sleepVm: async (handle, plan) => {

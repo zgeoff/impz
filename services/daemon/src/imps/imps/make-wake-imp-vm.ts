@@ -1,10 +1,12 @@
 import { getErrorMessage } from '@impz/shared';
 import invariant from 'tiny-invariant';
+import { OOM_KILL_TRIGGER } from '../../core/state/constants';
+import { hasKernelFault } from '../../core/state/decide-imp-change';
+import type { ObservedImpFact } from '../../core/state/types';
 import { toHeldRecord } from '../../core/turns/to-held-record';
 import type { HeldRecord } from '../../core/turns/types';
 import { writeUnknownBoot } from '../../platform/db/list-cold-boots';
 import { readImpById, removeTrustPending, updateImpActivity } from '../../platform/db/list-imps';
-import type { ImpStateChange } from '../../platform/db/update-imp-state';
 import { buildStoppingError } from '../../platform/errors/build-not-found-error';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { buildUffdDeviceError } from '../../vm/imps-contract/build-uffd-device-error';
@@ -27,7 +29,6 @@ import { formatTimings } from './format-timings';
 import { findElasticPoolMib, getPoolChargeMib } from './get-pool-charge-mib';
 import { holdSurvivorPool } from './hold-survivor-pool';
 import type { ImpContext } from './imp-context';
-import { OOM_KILL_TRIGGER } from './oom-kill-trigger';
 import { pickHugePages } from './pick-huge-pages';
 import { pickWakeHugePages } from './pick-wake-huge-pages';
 import { startCounting } from './read-running-imp-usage';
@@ -39,7 +40,7 @@ interface WakeDeps {
   readonly context: ImpContext;
 
   readonly isStopping: () => boolean;
-  readonly updateState: (imp: HeldRecord, change: Readonly<ImpStateChange>) => Promise<HeldRecord>;
+  readonly updateState: (imp: HeldRecord, change: Readonly<ObservedImpFact>) => Promise<HeldRecord>;
   readonly writeIdentity: (imp: HeldRecord, paths: ImpPaths, identity: VmIdentity) => void;
   readonly runFallbackBoot: (imp: HeldRecord) => Promise<RunningVm>;
   readonly writeFallbackBootRecord: (
@@ -100,7 +101,7 @@ export function makeWakeImpVm(deps: WakeDeps): (imp: HeldRecord) => Promise<Held
     let isBooting = false;
     const started = performance.now();
 
-    const bootFresh = async (fallback: Fallback): Promise<RunningVm> => {
+    const bootFresh = async (fallback: Fallback, vmID?: string): Promise<RunningVm> => {
       const reason = formatFallbackReason(fallback);
 
       const isLoadFailure =
@@ -119,16 +120,39 @@ export function makeWakeImpVm(deps: WakeDeps): (imp: HeldRecord) => Promise<Held
       // A load that reached resume ran the guest, whose VM is gone, so the imp is stopped. A load
       // that never reached it leaves the imp asleep with its memory, for a boot that admission
       // refuses.
-      if (isLoadFailure && !fallback.isMemoryKept) {
+      const observed = context.faults.findEnd(imp.id);
+      const end = observed?.vmID === vmID ? observed : undefined;
+
+      if (end?.committed !== undefined) {
+        context.faults.forgetEnd(imp.id);
+
+        current = toHeldRecord(imp, end.committed);
+
+        requireNoOopsHold(context, current);
+      }
+
+      let fault = end?.fault ?? null;
+
+      if (end === undefined && vmID !== undefined) {
+        fault = context.faults.readVMFault(imp, vmID);
+      }
+
+      const unexpected = end?.unexpected ?? false;
+      const held = hasKernelFault(fault, vmID ?? null, unexpected);
+
+      if (isLoadFailure && (!fallback.isMemoryKept || held)) {
         current = await updateState(imp, {
-          reason: 'stopped',
-          detail: { trigger: reason },
-          state: 'stopped',
-          vmId: null,
-          nextBootCause: 'wake_fallback',
+          kind: 'fallback',
+          trigger: reason,
+          vmID: vmID ?? null,
+          fault,
+          unexpected,
+          keepMemory: fallback.isMemoryKept,
         });
 
-        await dropSleepMemory(context, imp.id);
+        if (!fallback.isMemoryKept) {
+          await dropSleepMemory(context, imp.id);
+        }
       }
 
       isBooting = true;
@@ -218,9 +242,8 @@ export function makeWakeImpVm(deps: WakeDeps): (imp: HeldRecord) => Promise<Held
             .warning('could not stop the woken VM: {message}', { message });
 
           await updateState(imp, {
-            reason: 'failed',
-            state: 'error',
-            vmId: error.vmId,
+            kind: 'failed',
+            survivor: error.vmId,
             error: `could not stop: ${error.message.split('\n')[0] ?? ''}`,
           });
 

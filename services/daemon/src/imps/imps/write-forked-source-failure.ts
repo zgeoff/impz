@@ -1,6 +1,6 @@
 import { getErrorMessage } from '@impz/shared';
+import type { ObservedImpFact } from '../../core/state/types';
 import type { HeldRecord } from '../../core/turns/types';
-import type { ImpStateChange } from '../../platform/db/update-imp-state';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { VmHandle } from '../../vm/imps-contract/vm-handle';
 import { VmSurvivedError } from '../../vm/imps-contract/vm-survived-error';
@@ -10,7 +10,7 @@ import type { ImpContext } from './imp-context';
 
 interface FailureParts {
   readonly context: ImpContext;
-  readonly updateState: (imp: HeldRecord, change: Readonly<ImpStateChange>) => Promise<HeldRecord>;
+  readonly updateState: (imp: HeldRecord, change: Readonly<ObservedImpFact>) => Promise<HeldRecord>;
 }
 
 // What a failed memory fork leaves of its source's row. A source that resumed keeps running. One
@@ -34,9 +34,8 @@ export async function writeForkedSourceFailure(
     holdSurvivorPool(context, source, handle);
 
     await parts.updateState(source, {
-      reason: 'failed',
-      state: 'error',
-      vmId: error.vmId,
+      kind: 'failed',
+      survivor: error.vmId,
       error: `could not stop: ${message}`,
     });
 
@@ -58,9 +57,8 @@ export async function writeForkedSourceFailure(
   context.admission.release(source.id);
 
   await parts.updateState(source, {
-    reason: 'stopped',
-    detail: { trigger: 'memory fork' },
-    state: 'stopped',
-    vmId: null,
+    kind: 'stopped',
+    unexpected: true,
+    trigger: 'memory fork',
   });
 }

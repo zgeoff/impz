@@ -1,7 +1,7 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { readImpById } from '../../platform/db/list-imps';
-import { updateImpState } from '../../platform/db/update-imp-state';
+import { seedImpFact } from '../../test-utils/platform/seed-imp-fact';
 import { buildBackupPaths } from '../../vm/storage/build-imp-paths';
 import { createBackupState } from './create-backup-state';
 import { removeCutOffRestore } from './remove-cut-off-restore';
@@ -22,7 +22,7 @@ test('it removes the imp a restore was creating when it never ran', async () => 
   const ctx = await setupTest();
   const imp = await ctx.host.imps.createImp({ name: 'dev', start: false });
 
-  await updateImpState(ctx.host.db, imp.id, { reason: 'failed', state: 'error', error: 'no room' });
+  await seedImpFact(ctx.host.db, imp.id, { kind: 'failed', error: 'no room' });
 
   ctx.state.writeState({ restoringImpIDs: [imp.id] });
 
@@ -37,7 +37,7 @@ test('it tries again to remove an imp that it could not remove before', async ()
   const ctx = await setupTest();
   const imp = await ctx.host.imps.createImp({ name: 'dev', start: false });
 
-  await updateImpState(ctx.host.db, imp.id, { reason: 'failed', state: 'error', error: 'no room' });
+  await seedImpFact(ctx.host.db, imp.id, { kind: 'failed', error: 'no room' });
 
   ctx.state.writeState({ restoringImpIDs: [imp.id] });
 
@@ -60,7 +60,7 @@ test('it keeps an imp that has run, even when its restore never finished', async
 
   ctx.host.advance(1000);
 
-  await updateImpState(ctx.host.db, imp.id, { reason: 'failed', state: 'error', error: 'it died' });
+  await seedImpFact(ctx.host.db, imp.id, { kind: 'failed', error: 'it died' });
 
   ctx.state.writeState({ restoringImpIDs: [imp.id] });
 

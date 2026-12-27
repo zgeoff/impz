@@ -319,7 +319,7 @@ test('#readLastSeenAt answers null for an imp keepOnly dropped', async () => {
   expect(ctx.sampler.readLastSeenAt('a')).toBeNull();
 });
 
-test('#listThreadOwners lists the imp whose VM had the thread at an earlier look', async () => {
+test('#listThreadOwners lists the VM that had the thread at an earlier look', async () => {
   const ctx = setupTest();
   const vm = { impId: 'a', handle: buildFirecrackerHandle('v_10'), tap: 'imp0' };
 
@@ -335,7 +335,7 @@ test('#listThreadOwners lists the imp whose VM had the thread at an earlier look
 
   await ctx.sampler.readVmUsage(vm);
 
-  expect(ctx.sampler.listThreadOwners(4242)).toStrictEqual(['a']);
+  expect(ctx.sampler.listThreadOwners(4242)).toStrictEqual(['v_10']);
 });
 
 test('#listThreadOwners lists no imp for a thread no VM had', async () => {
@@ -442,7 +442,7 @@ test('#readVmUsage leaves a later boot alone when a look at an earlier boot star
       netRxBytes: 0,
       netTxBytes: 0,
     },
-    owners: ['a'],
+    owners: ['v_11'],
   });
 
   expect(ctx.sampler.listThreadOwners(9999)).toStrictEqual([]);

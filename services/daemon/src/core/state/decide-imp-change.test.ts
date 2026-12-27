@@ -85,3 +85,77 @@ test.each([
 
   expect(change).toBeNull();
 });
+
+test.each([
+  { current: 'v_oak', observed: 'v_beech', owner: 'v_beech' },
+  { current: 'v_beech', observed: 'v_oak', owner: 'v_beech' },
+])('it ignores a late failure for $observed when $current is now running', (row) => {
+  const change = decideImpChange(
+    { state: 'running', vmId: row.current },
+    {
+      kind: 'failed',
+      expected: { state: 'running', vmId: row.observed },
+      survivor: null,
+      error: 'gone',
+      fault: { owners: new Set([row.owner]), seenAt: 42, bootID: 'host-1' },
+    },
+  );
+
+  expect(change).toBeNull();
+});
+
+test('it leaves a new VM of the same imp free of a previous VM’s fault', () => {
+  const current = { state: 'running', vmId: 'v_new' } as const;
+
+  const change = decideImpChange(current, {
+    kind: 'lost',
+    expected: current,
+    sleptAt: null,
+    awakeUntil: new Date(300),
+    oom: false,
+    fault: { bootID: 'host-2', seenAt: 300, owners: new Set(['v_old']) },
+  });
+
+  expect(change).toStrictEqual({
+    state: 'stopped',
+    reason: 'repaired',
+    vmId: null,
+    nextBootCause: 'recovery',
+    awakeUntil: new Date(300),
+  });
+});
+
+test('it holds the disk of a resumed VM that died before a fallback boot', () => {
+  const current = { state: 'sleeping', vmId: null } as const;
+
+  const change = decideImpChange(current, {
+    kind: 'fallback',
+    vmID: 'v_resume',
+    trigger: 'resume failed',
+    expected: current,
+    fault: { bootID: 'host-3', seenAt: 410, owners: new Set(['v_resume']) },
+  });
+
+  expect(change).toStrictEqual({
+    state: 'stopped',
+    reason: 'stopped',
+    detail: { trigger: 'resume failed' },
+    vmId: null,
+    nextBootCause: 'wake_fallback',
+    hasOopsHold: true,
+    oopsBootId: 'host-3',
+    error: 'a kernel oops killed firecracker',
+  });
+});
+
+test('it ignores a reused thread ID when the VM started after the host fault', () => {
+  const current = { state: 'running', vmId: 'v_fern', awakeSince: new Date(500) } as const;
+
+  const changed = decideImpChange(current, {
+    kind: 'stopped',
+    expected: current,
+    fault: { owners: new Set(['v_fern']), seenAt: 499, bootID: 'old' },
+  });
+
+  expect(changed).toStrictEqual({ state: 'stopped', reason: 'stopped', vmId: null });
+});

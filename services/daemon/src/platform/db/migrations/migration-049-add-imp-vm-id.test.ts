@@ -3,10 +3,10 @@ import { sql } from 'kysely';
 import { buildMockNewImage } from '../../../test-utils/imps/build-mock-new-image';
 import { buildMockNewImp } from '../../../test-utils/imps/build-mock-new-imp';
 import { createUnmigratedDatabase } from '../../../test-utils/platform/create-unmigrated-database';
+import { seedImpFact } from '../../../test-utils/platform/seed-imp-fact';
 import { createImage } from '../create-image';
 import { createImp, readImpById } from '../list-imps';
 import { runMigrations, runMigrationsTo } from '../run-migrations';
-import { updateImpState } from '../update-imp-state';
 
 test('it reads an imp stored before VM IDs with no vmId', async () => {
   const db = createUnmigratedDatabase();
@@ -42,10 +42,14 @@ test('it stores the vmId that a state change writes', async () => {
     buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }),
   );
 
-  await updateImpState(db, imp.id, {
-    reason: 'booted',
-    state: 'running',
-    vmId: 'v_0123',
+  await seedImpFact(db, imp.id, {
+    kind: 'booted',
+    vmID: 'v_0123',
+    bootID: null,
+    cause: 'start',
+    firecrackerVersion: 'v1.17.0',
+    identityReset: false,
+    detail: {},
   });
 
   const read = await readImpById(db, imp.id);

@@ -46,9 +46,7 @@ test('#listPids lists only the numeric entries', () => {
 
 test('#stopPid passes over a process that is gone', () => {
   // past the kernel's largest pid_max, 2^22, so no process holds it
-  expect(() => {
-    stopPid(2 ** 31 - 1);
-  }).not.toThrow();
+  expect(stopPid(2 ** 31 - 1)).toBe(false);
 });
 
 test('#stopPid kills a running process', async () => {
@@ -58,7 +56,7 @@ test('#stopPid kills a running process', async () => {
     child.kill();
   });
 
-  stopPid(child.pid);
+  expect(stopPid(child.pid)).toBe(true);
 
   await child.exited;
 

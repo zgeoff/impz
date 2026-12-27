@@ -9,10 +9,10 @@ import {
 } from '../../../platform/db/list-imps';
 import type { ImpRecord } from '../../../platform/db/list-imps';
 import type { ImpDatabase } from '../../../platform/db/open-database';
-import { writeImpStateChange } from '../../../platform/db/update-imp-state';
 import type { ImpTransaction } from '../../../platform/db/with-imp-transaction';
 import { ImpdError } from '../../../platform/errors/impd-error';
 import { FORK_KIND, ForkParamsSchema } from '../../../vm/runtime/fork-params';
+import { writeImpFact } from '../../state/write-imp-fact';
 
 interface RemovalSteps {
   readonly now: () => number;
@@ -190,14 +190,13 @@ export function createParkedRemovals(deps: RemovalDeps) {
       parked.map((entry) => entry.id),
       async (trx, at) => {
         for (const source of survivors) {
-          await writeImpStateChange(trx, {
+          await writeImpFact(trx, {
             id: source.id,
             at,
-            expected: { state: 'running', vmId: source.vmId },
-            change: {
-              reason: 'failed',
-              state: 'error',
-              vmId: source.vmId,
+            fact: {
+              expected: { state: 'running', vmId: source.vmId },
+              kind: 'failed',
+              survivor: source.vmId,
               error: 'the fork destination was removed before the source resumed',
             },
           });

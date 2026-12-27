@@ -192,8 +192,7 @@ export function createCreateSteps(deps: Readonly<CreateStepDeps>): CreateSteps {
 
         // the imp stays where a person can see it and remove it
         await deps.ops.updateState(imp, {
-          reason: 'failed',
-          state: 'error',
+          kind: 'failed',
           error: getFirstLine(message),
         });
       }

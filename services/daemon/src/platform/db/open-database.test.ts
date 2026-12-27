@@ -14,6 +14,7 @@ import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { createMigratedDatabaseFile } from '../../test-utils/platform/create-migrated-database-file';
 import { createUnmigratedDatabase } from '../../test-utils/platform/create-unmigrated-database';
+import { seedImpFact } from '../../test-utils/platform/seed-imp-fact';
 import { appendImpEvent } from './append-imp-event';
 import { adoptCheckpoint } from './checkpoint-record';
 import { createImage } from './create-image';
@@ -22,7 +23,6 @@ import { createImp, removeImp, updateImpActivity } from './list-imps';
 import { openDatabase } from './open-database';
 import type { ImpDatabase } from './open-database';
 import { MIGRATIONS } from './run-migrations';
-import { updateImpState } from './update-imp-state';
 import { withImpTransaction } from './with-imp-transaction';
 
 function setupTest() {
@@ -129,7 +129,7 @@ test('it tells the other followers when one of them throws', async () => {
     buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }),
   );
 
-  const stopped = await updateImpState(db, imp.id, { reason: 'stopped', state: 'stopped' });
+  const stopped = await seedImpFact(db, imp.id, { kind: 'stopped' });
 
   await waitFor(() => {
     expect(seen).toHaveLength(2);
@@ -249,7 +249,7 @@ test('it gives the log one new ID after another impd wrote, and keeps it after i
 
   ctx.stack.defer(() => second.destroy());
 
-  await updateImpState(second, imp.id, { reason: 'stopped', state: 'stopped' });
+  await seedImpFact(second, imp.id, { kind: 'stopped' });
 
   const secondLogID = await second.log.readLogID();
 
@@ -349,7 +349,7 @@ test('it keeps the log ID that an impd which logs events but makes no triggers r
 
   ctx.stack.defer(() => older.destroy());
 
-  await updateImpState(older, imp.id, { reason: 'stopped', state: 'stopped' });
+  await seedImpFact(older, imp.id, { kind: 'stopped' });
 
   const seenLogID = await older.log.readLogID();
 

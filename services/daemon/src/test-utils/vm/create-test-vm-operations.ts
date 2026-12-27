@@ -6,11 +6,11 @@ import { createImage } from '../../platform/db/create-image';
 import { createImp, readImpById } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
-import { updateImpState } from '../../platform/db/update-imp-state';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import type { VmOperations } from '../../vm/runtime/vm-operations';
 import { buildMockNewImage } from '../imps/build-mock-new-image';
 import { buildMockNewImp } from '../imps/build-mock-new-imp';
+import { seedImpFact } from '../platform/seed-imp-fact';
 
 // The durable work of a runtime under test, on a database of its own that opens when a first
 // operation needs it and closes with the test.
@@ -61,8 +61,22 @@ export function createTestVmOperations(): TestVmOperations {
         buildMockNewImp({ id: impId, imageName: image.name, imageArtifactId: image.id }),
       );
 
-      await updateImpState(db, impId, { reason: 'booted', state: 'running', vmId: 'v_slept' });
-      await updateImpState(db, impId, { reason: 'slept', state: 'sleeping', vmId: null });
+      await seedImpFact(db, impId, {
+        kind: 'booted',
+        vmID: 'v_slept',
+        bootID: null,
+        cause: 'start',
+        firecrackerVersion: 'v1.17.0',
+        identityReset: false,
+        detail: {},
+      });
+
+      await seedImpFact(db, impId, {
+        kind: 'sleeping',
+        vmID: 'v_slept',
+        detail: {},
+        sleptAt: new Date(db.log.now()),
+      });
     },
     createRunner: (definitions) =>
       createOperationRunner({

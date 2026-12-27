@@ -1,6 +1,8 @@
 import { expect, test } from 'bun:test';
 import { createFakeClock } from '@zgeoff/testing/clock';
 import { sql } from 'kysely';
+import { updateImpCommitted } from '../../core/state/update-imp-committed';
+import { commitImpFact } from '../../core/state/write-imp-fact';
 import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
 import { buildMockTokenRecord } from '../../test-utils/identity/build-mock-token-record';
 import { buildMockMoveTicketRow } from '../../test-utils/imp-ops/build-mock-move-ticket-row';
@@ -9,7 +11,10 @@ import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
 import { buildStatementLog } from '../../test-utils/platform/build-statement-log';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
 import { readLoggedEvents } from '../../test-utils/platform/read-logged-events';
+import { seedImpFact } from '../../test-utils/platform/seed-imp-fact';
+import { seedRunningImp } from '../../test-utils/platform/seed-running-imp';
 import { countImpsUsingImage, createImage } from './create-image';
+import { listColdBoots, readNextBootCause, writeNextBootCause } from './list-cold-boots';
 import {
   JAIL_UIDS,
   countImpsByState,
@@ -23,7 +28,6 @@ import {
   removeTrustPending,
   updateImpActivity,
   updateImpAddress,
-  updateImpCommitted,
   updateImpDisk,
   updateImpMove,
   updateImpRequest,
@@ -32,7 +36,6 @@ import { writeTokenRecord } from './list-token-records';
 import { writeMoveTicket } from './read-move-ticket';
 import { requireLiveCredential } from './require-live-credential';
 import { SlotTakenError } from './slot-taken-error';
-import { updateImpState } from './update-imp-state';
 
 async function setupTest() {
   const clock = createFakeClock();
@@ -470,7 +473,15 @@ test('#countImpsByState counts the imps in each state that has one', async () =>
     buildMockNewImp({ imageName: image.name, imageArtifactId: image.id, slot: 2, ip: '10.66.0.4' }),
   );
 
-  await updateImpState(ctx.db, running.id, { reason: 'booted', state: 'running' });
+  await seedImpFact(ctx.db, running.id, {
+    kind: 'booted',
+    vmID: 'v_first',
+    bootID: null,
+    cause: 'start',
+    firecrackerVersion: 'v1.17.0',
+    identityReset: false,
+    detail: {},
+  });
 
   const counts = await countImpsByState(ctx.db);
 
@@ -929,7 +940,7 @@ test('#updateImpCommitted leaves a warm move’s imp asleep on its memory, trust
     buildMockNewImp({ imageName: image.name, imageArtifactId: image.id, moveState: 'receiving' }),
   );
 
-  await updateImpState(ctx.db, imp.id, { reason: 'stopped', state: 'stopped' });
+  await seedImpFact(ctx.db, imp.id, { kind: 'stopped' });
 
   const committed = await updateImpCommitted(ctx.db, imp.id, 1_800_000_000_000, { isWarm: true });
 
@@ -950,7 +961,7 @@ test('#updateImpCommitted refuses a warm commit the lifecycle table does not lis
     buildMockNewImp({ imageName: image.name, imageArtifactId: image.id, moveState: 'receiving' }),
   );
 
-  await updateImpState(ctx.db, imp.id, { reason: 'failed', state: 'error' });
+  await seedImpFact(ctx.db, imp.id, { kind: 'failed', error: 'boot failed' });
 
   await expect(
     updateImpCommitted(ctx.db, imp.id, 1_800_000_000_000, { isWarm: true }),
@@ -968,7 +979,7 @@ test('#updateImpCommitted leaves the move mark on a warm commit it refuses', asy
     buildMockNewImp({ imageName: image.name, imageArtifactId: image.id, moveState: 'receiving' }),
   );
 
-  await updateImpState(ctx.db, imp.id, { reason: 'failed', state: 'error' });
+  await seedImpFact(ctx.db, imp.id, { kind: 'failed', error: 'boot failed' });
   await updateImpCommitted(ctx.db, imp.id, 1_800_000_000_000, { isWarm: true }).catch(() => {});
 
   const after = await readImpById(ctx.db, imp.id);
@@ -999,7 +1010,7 @@ test('#removeTrustPending clears a pending trust install', async () => {
     buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }),
   );
 
-  await updateImpState(ctx.db, imp.id, { reason: 'stopped', state: 'stopped' });
+  await seedImpFact(ctx.db, imp.id, { kind: 'stopped' });
   await updateImpCommitted(ctx.db, imp.id, 1_800_000_000_000, { isWarm: true });
 
   const removed = await removeTrustPending(ctx.db, imp.id);
@@ -1229,4 +1240,76 @@ test('#createImpInFreeSlot refuses a named slot that a ticket live on the databa
       { count: 4, findIp: (slot) => `10.66.0.${String(slot * 4 + 2)}`, slot: 1 },
     ),
   ).rejects.toThrowWithMessage(SlotTakenError, 'slot 1 is taken on this host');
+});
+
+test('#commitImpFact leaves the imp as it was when its event fails to write', async () => {
+  const ctx = await setupTest();
+  const image = await createImage(ctx.db, buildMockNewImage());
+
+  const imp = await createImp(
+    ctx.db,
+    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }),
+  );
+
+  await writeNextBootCause(ctx.db, imp.id, 'restore');
+
+  await sql`
+    CREATE TRIGGER fail_point BEFORE INSERT ON events
+    BEGIN SELECT RAISE(ABORT, 'fail point'); END
+  `.execute(ctx.db);
+
+  const update = commitImpFact(ctx.db, imp, {
+    kind: 'booted',
+    vmID: 'v_first',
+    bootID: 'cut-boot',
+    cause: 'start',
+    firecrackerVersion: 'v1.17.0',
+    identityReset: false,
+    detail: {},
+  });
+
+  await expect(update).rejects.toThrow('fail point');
+
+  const after = await readImpById(ctx.db, imp.id);
+
+  expect(after).toStrictEqual(imp);
+
+  const boots = await listColdBoots(ctx.db, imp.id);
+  const pending = await readNextBootCause(ctx.db, imp.id);
+
+  expect(boots).toBeEmpty();
+  expect(pending).toBe('restore');
+});
+
+test('#commitImpFact rolls back the kernel hold and VM end when its event fails', async () => {
+  const ctx = await setupTest();
+  const running = await seedRunningImp(ctx);
+
+  await writeNextBootCause(ctx.db, running.id, 'restore');
+
+  const head = await ctx.db.log.readHead();
+
+  await sql`CREATE TRIGGER fail_lost BEFORE INSERT ON events BEGIN SELECT RAISE(ABORT, 'lost event'); END`.execute(
+    ctx.db,
+  );
+
+  const change = commitImpFact(ctx.db, running, {
+    kind: 'lost',
+    fault: { bootID: 'fault-1', owners: null, seenAt: 50 },
+    oom: false,
+    awakeUntil: new Date(50),
+    sleptAt: null,
+  });
+
+  await expect(change).rejects.toThrow('lost event');
+
+  const after = await readImpById(ctx.db, running.id);
+  const pending = await readNextBootCause(ctx.db, running.id);
+  const events = await ctx.db.log.readHead();
+
+  expect({ after, pending, events }).toStrictEqual({
+    after: running,
+    pending: 'restore',
+    events: head,
+  });
 });

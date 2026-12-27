@@ -23,7 +23,6 @@ import {
 } from '../../platform/db/list-imps';
 import { listSlotLeases } from '../../platform/db/list-slot-leases';
 import type { ImpDatabase } from '../../platform/db/open-database';
-import { updateImpState } from '../../platform/db/update-imp-state';
 import { withImpTransaction } from '../../platform/db/with-imp-transaction';
 import { stopPid } from '../../platform/process/read-stat-fields';
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
@@ -34,7 +33,9 @@ import { waitForOutcome } from '../../test-utils/imps/wait-for-outcome';
 import { buildOperationKiller } from '../../test-utils/platform/build-operation-killer';
 import { buildTransactionFailure } from '../../test-utils/platform/build-transaction-failure';
 import { probeProcessRunning } from '../../test-utils/platform/probe-process-running';
+import { readLoggedEvents } from '../../test-utils/platform/read-logged-events';
 import { runWithStack } from '../../test-utils/platform/run-with-stack';
+import { seedCreatingVM } from '../../test-utils/platform/seed-creating-vm';
 import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
 import { readSleepFiles } from '../../test-utils/vm/read-sleep-files';
 import { readSleepMeta } from '../../test-utils/vm/read-sleep-meta';
@@ -615,17 +616,8 @@ test('it settles imps a restarted impd finds in every state', async () => {
     }),
   );
 
-  await updateImpState(ctx.db, creatingLive.id, {
-    reason: 'failed',
-    state: 'creating',
-    vmId: 'v_orphan',
-  });
-
-  await updateImpState(ctx.db, creatingDead.id, {
-    reason: 'failed',
-    state: 'creating',
-    vmId: 'v_gone',
-  });
+  await seedCreatingVM(ctx.db, creatingLive.id, 'v_orphan');
+  await seedCreatingVM(ctx.db, creatingDead.id, 'v_gone');
 
   await ctx.client.imps.sleep({ name: 'asleep' });
   await ctx.client.imps.sleep({ name: 'asleep-lost-snapshot' });
@@ -715,11 +707,7 @@ test('it starts the next impd past a creating imp whose VM will not stop', async
     vmId: 'v_orphan',
   });
 
-  await updateImpState(ctx.db, creating.id, {
-    reason: 'failed',
-    state: 'creating',
-    vmId: 'v_orphan',
-  });
+  await seedCreatingVM(ctx.db, creating.id, 'v_orphan');
 
   ctx.fake.queue('stop', 'fail');
 
@@ -756,11 +744,7 @@ test('it kills the VM of a creating imp that would not stop once a destroy lets 
     vmId: 'v_orphan',
   });
 
-  await updateImpState(ctx.db, creating.id, {
-    reason: 'failed',
-    state: 'creating',
-    vmId: 'v_orphan',
-  });
+  await seedCreatingVM(ctx.db, creating.id, 'v_orphan');
 
   ctx.fake.queue('stop', 'fail');
 
@@ -3374,4 +3358,135 @@ test('it frees uses when the committed sleep cannot reread its artifact', async 
 
   expect(slept?.state).toBe('sleeping');
   expect(ctx.imps.tracker.count(imp.id)).toBe(0);
+});
+
+test('it emits only the boot after stopping a survivor during restart', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const created = await createReadyImp(ctx.client, { name: 'spruce' });
+
+  ctx.fake.queue('stop', 'fail');
+
+  await toSettledResult(ctx.client.imps.stop({ name: 'spruce' }));
+
+  const previous = await readImpByName(ctx.db, 'spruce');
+
+  invariant(typeof previous?.vmId === 'string' && previous.state === 'error');
+
+  const pid = getStubPid(ctx.fake, previous);
+
+  const head = await ctx.db.log.readHead();
+
+  await ctx.client.imps.start({ name: 'spruce' });
+
+  const events = await readLoggedEvents(ctx.db, head);
+
+  const changes = events.flatMap((event) =>
+    event.ev === 'ImpChanged' && event.imp.id === created.id ? [event.reason] : [],
+  );
+
+  expect({ alive: ctx.fake.alive.has(pid), changes }).toStrictEqual({
+    alive: false,
+    changes: ['booted'],
+  });
+});
+
+test('it leaves the error row alone when admission refuses a restart after stopping its survivor', async () => {
+  updateEnv('IMP_RAM_BUDGET_MIB', '1800');
+  updateEnv('IMP_DEFAULT_MEMORY_MIB', '512');
+  updateEnv('IMP_BOOT_RESERVE_PERCENT', '100');
+
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  await createReadyImp(ctx.client, { name: 'spruce' });
+
+  ctx.fake.queue('stop', 'fail');
+
+  await toSettledResult(ctx.client.imps.stop({ name: 'spruce' }));
+
+  const previous = await readImpByName(ctx.db, 'spruce');
+
+  invariant(typeof previous?.vmId === 'string' && previous.state === 'error');
+
+  const pid = getStubPid(ctx.fake, previous);
+
+  await createReadyImp(ctx.client, { name: 'reed' });
+  await createReadyImp(ctx.client, { name: 'pine' });
+
+  await ctx.client.imps.hold({ name: 'reed', seconds: 600 });
+  await ctx.client.imps.hold({ name: 'pine', seconds: 600 });
+  await ctx.restartImpd(undefined, { env: { IMP_RAM_BUDGET_MIB: '900' } });
+
+  ctx.advance(30_000);
+
+  const start = ctx.client.imps.start({ name: 'spruce' });
+
+  await expect(start).rejects.toMatchObject({ code: 'RAM_BUDGET_EXCEEDED' });
+
+  const after = await readImpByName(ctx.db, 'spruce');
+
+  expect(after).toStrictEqual(previous);
+  expect(ctx.fake.alive.has(pid)).toBeFalse();
+});
+
+test('it leaves the replacement VM and its memory untouched on a stale OOM recovery', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const created = await createReadyImp(ctx.client, { name: 'violet' });
+  const before = await readImpByName(ctx.db, 'violet');
+  const memory = await seedSleepMemory(ctx, created.id, 600, ctx.readIdentity());
+
+  await ctx.imps.wakeDependencies.stopOomKilledImp(created.id, 'v_earlier');
+
+  const after = await readImpByName(ctx.db, 'violet');
+  const kept = await readTaggedArtifact(ctx.db, buildSleepTag(created.id));
+
+  expect(after).toStrictEqual(before);
+  expect(kept?.id).toBe(memory.id);
+});
+
+test('it retries OOM cleanup after the first attempt fails to read the sleep memory', async () => {
+  const failure = buildTransactionFailure();
+
+  const ctx = await setupTest({ wrapDatabase: failure.wrap });
+
+  await ctx.createTestImage('ubuntu');
+
+  const created = await createReadyImp(ctx.client, { name: 'daisy' });
+  const running = await readImpByName(ctx.db, 'daisy');
+
+  invariant(typeof running?.vmId === 'string');
+
+  await seedSleepMemory(ctx, created.id, 600, ctx.readIdentity());
+
+  ctx.fake.alive.clear();
+  failure.armRead('artifact_tags');
+
+  const first = await toSettledResult(
+    ctx.imps.wakeDependencies.stopOomKilledImp(created.id, running.vmId),
+  );
+
+  const pending = await readImpByName(ctx.db, 'daisy');
+
+  await ctx.imps.wakeDependencies.stopOomKilledImp(created.id, running.vmId);
+
+  const after = await readImpByName(ctx.db, 'daisy');
+  const kept = await readTaggedArtifact(ctx.db, buildSleepTag(created.id));
+
+  expect(first.status).toBe('rejected');
+  expect(pending).toStrictEqual(running);
+
+  expect(after).toMatchObject({
+    state: 'stopped',
+    vmId: null,
+    error: 'its memory limit killed firecracker',
+  });
+
+  expect(kept).toBeUndefined();
 });

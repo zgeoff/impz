@@ -1,6 +1,6 @@
 import invariant from 'tiny-invariant';
+import { updateImpCommitted } from '../../core/state/update-imp-committed';
 import { isStagedFor } from '../../platform/db/is-staged-for';
-import { updateImpCommitted } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { updateMoveTicket } from '../../platform/db/read-move-ticket';
 import type { MoveTicketRow } from '../../platform/db/read-move-ticket';

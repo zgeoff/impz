@@ -411,9 +411,8 @@ export function createCheckpointService(deps: CheckpointServiceDeps): Checkpoint
         const durationMs = Math.round(performance.now() - started);
 
         const restored = await updateLockedImpState(deps.db, booted, {
-          reason: 'restored',
+          kind: 'restored',
           detail: { durationMs, trigger: checkpoint.id },
-          state: booted.state,
         });
 
         getImpdLogger('imps')

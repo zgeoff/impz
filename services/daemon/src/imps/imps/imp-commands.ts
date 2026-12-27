@@ -2,6 +2,7 @@ import { formatImpRef, parseImpRef } from '@impz/api';
 import type { Imp, ImpAttributes, ImpKind, ImpRef } from '@impz/api';
 import { ignoreRejection } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
+import { requireTransition } from '../../core/state/require-transition';
 import { createImpTurns } from '../../core/turns/create-imp-turns';
 import type { ImpTurns } from '../../core/turns/create-imp-turns';
 import { isHeldRecord } from '../../core/turns/is-held-record';
@@ -12,7 +13,6 @@ import { listImps, removeImp, updateImpDisk } from '../../platform/db/list-imps'
 import type { ImpRecord } from '../../platform/db/list-imps';
 import { readImpByRef } from '../../platform/db/read-imp-by-ref';
 import type { ImpTarget } from '../../platform/db/read-imp-by-target';
-import { requireTransition } from '../../platform/db/require-transition';
 import type { ServicePorts } from '../../platform/db/service-ports-schema';
 import {
   buildIdChangedError,
@@ -197,8 +197,7 @@ export function createImpCommands(parts: ImpCommandParts): ImpCommands {
           }
 
           const stopped = await ops.updateState(imp, {
-            reason: 'stopped',
-            state: 'stopped',
+            kind: 'stopped',
           });
 
           return presenter.readApi(stopped);

@@ -23,7 +23,7 @@ import invariant from 'tiny-invariant';
 import { MOVE_HEADER_ANNOTATION, MoveHeaderSchema } from '../../features/moves/move-header';
 import { readSendIndex } from '../../features/moves/read-send-index';
 import { OciIndexSchema } from '../../features/moves/sets/oci-index-schema';
-import { listColdBoots, writeColdBoot } from '../../platform/db/list-cold-boots';
+import { listColdBoots, writeColdBootRow } from '../../platform/db/list-cold-boots';
 import { readImpById, readImpByName, writeImpMove } from '../../platform/db/list-imps';
 import { listMoveTickets } from '../../platform/db/read-move-ticket';
 import { readOpenSendTicket } from '../../platform/db/read-send-ticket';
@@ -355,11 +355,13 @@ test('it keeps the original move header keys, ports and boot timestamps for a pr
 
   await ctx.sourceApp.client.imps.stop({ name: 'kiln/clay' });
 
-  await writeColdBoot(ctx.source.db, created.id, {
-    bootId: 'd2397da2-559b-43f3-8d2f-1bfa46746e9b',
-    cause: 'recovery',
-    at: new Date('2025-01-03T06:07:08.123Z'),
-  });
+  await ctx.source.db.transaction().execute((trx) =>
+    writeColdBootRow(trx, created.id, {
+      bootId: 'd2397da2-559b-43f3-8d2f-1bfa46746e9b',
+      cause: 'recovery',
+      at: new Date('2025-01-03T06:07:08.123Z'),
+    }),
+  );
 
   const boots = await listColdBoots(ctx.source.db, created.id);
   const imp = await readImpById(ctx.source.db, created.id);

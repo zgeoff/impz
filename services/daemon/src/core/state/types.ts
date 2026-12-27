@@ -1,7 +1,11 @@
-import type { ImpEventDetail } from '@impz/api';
+import type { ColdBootCause, ImpChangeReason, ImpEventDetail, ImpState } from '@impz/api';
+import type { ImpRecord } from '../../platform/db/list-imps';
+import type { TransitionVia } from './require-transition';
 
 interface Sleeping {
   readonly kind: 'sleeping';
+  readonly fault?: KernelFault | null;
+  readonly unexpected?: boolean;
 
   // A memory fork puts a new imp to sleep before it has had a VM.
   readonly vmID: string | null;
@@ -16,4 +20,80 @@ interface Running {
   readonly detail: ImpEventDetail;
 }
 
-export type ImpFact = Sleeping | Running;
+export interface KernelFault {
+  readonly bootID: string | null;
+  readonly owners: ReadonlySet<string> | null;
+  readonly seenAt: number;
+}
+
+export type ObservedImpFact =
+  | {
+      readonly kind: 'booted';
+      readonly vmID: string;
+      readonly bootID: string | null;
+      readonly cause: ColdBootCause;
+      readonly identityReset: boolean;
+      readonly firecrackerVersion: string;
+      readonly detail: ImpEventDetail;
+    }
+  | { readonly kind: 'adopted'; readonly vmID: string | null; readonly firecrackerVersion?: string }
+  | {
+      readonly kind: 'failed';
+      readonly error: string;
+      readonly survivor?: string | null;
+      readonly endedVM?: string;
+      readonly fault?: KernelFault | null;
+      readonly unexpected?: boolean;
+    }
+  | {
+      readonly kind: 'stopped';
+      readonly trigger?: string;
+      readonly oom?: boolean;
+      readonly fault?: KernelFault | null;
+      readonly unexpected?: boolean;
+    }
+  | {
+      readonly kind: 'lost';
+      readonly sleptAt: Date | null;
+      readonly awakeUntil: Date;
+      readonly oom: boolean;
+      readonly fault: KernelFault | null;
+    }
+  | {
+      readonly kind: 'fallback';
+      readonly unexpected?: boolean;
+      readonly keepMemory?: boolean;
+      readonly vmID: string | null;
+      readonly trigger?: string;
+      readonly fault: KernelFault | null;
+    }
+  | { readonly kind: 'restored'; readonly detail: ImpEventDetail }
+  | { readonly kind: 'rebooted'; readonly bootID: string | null };
+
+export type ImpFact =
+  | Sleeping
+  | Running
+  | { readonly kind: 'received'; readonly isWarm: boolean; readonly committedAt: number }
+  | (ObservedImpFact & { readonly expected: Pick<ImpRecord, 'state' | 'vmId'> });
+
+export interface ImpStateChange {
+  readonly vmId?: string | null;
+  readonly reason: ImpChangeReason;
+  readonly detail?: ImpEventDetail;
+  readonly state: ImpState;
+  readonly error?: string | null;
+
+  readonly hasOopsHold?: boolean;
+  readonly oopsBootId?: string | null;
+  readonly sleptAt?: Date | null;
+  readonly firecrackerVersion?: string | null;
+
+  readonly countsWake?: boolean;
+
+  readonly awakeUntil?: Date;
+
+  readonly nextBootCause?: Extract<ColdBootCause, 'recovery' | 'wake_fallback'>;
+
+  // the kind of action that makes an edge legal, when the state change is not an ordinary one
+  readonly via?: TransitionVia;
+}

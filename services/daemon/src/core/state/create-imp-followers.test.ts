@@ -6,17 +6,16 @@ import {
   removeIdentityReset,
   removeImp,
   updateImpActivity,
-  updateImpCommitted,
   updateImpMove,
   updateImpRequest,
   writeImpMove,
 } from '../../platform/db/list-imps';
 import { commitImpWrites } from '../../platform/db/observe-imp-writes';
-import { updateImpState } from '../../platform/db/update-imp-state';
 import { withImpTransaction } from '../../platform/db/with-imp-transaction';
 import { buildSeeder } from '../../test-utils/build-seeder';
 import { buildStatementLog } from '../../test-utils/platform/build-statement-log';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
+import { seedImpFact } from '../../test-utils/platform/seed-imp-fact';
 import { buildMockWakeParams } from '../../test-utils/vm/build-mock-wake-params';
 import { writeClaimedGuest } from '../../vm/runtime/write-claimed-guest';
 import { buildRefused } from '../tables/refused';
@@ -24,6 +23,7 @@ import type { ImpID } from '../tables/types';
 import { createTurns } from '../turns/create-turns';
 import { isHeldRecord } from '../turns/is-held-record';
 import { buildMoveClaim } from '../write-imp/build-move-claim';
+import { updateImpCommitted } from './update-imp-committed';
 import { writeImpFact } from './write-imp-fact';
 
 async function setupTest() {
@@ -199,11 +199,19 @@ test('it closes the old VM before a same-turn restart and queues a fresh listene
         visits.push(visit);
       });
 
-      await updateImpState(ctx.db, imp.id, { state: 'stopped', reason: 'stopped', vmId: null });
+      await seedImpFact(ctx.db, imp.id, { kind: 'stopped' });
 
       calls.push('restart');
 
-      await updateImpState(ctx.db, imp.id, { state: 'running', reason: 'booted', vmId: 'v_new' });
+      await seedImpFact(ctx.db, imp.id, {
+        kind: 'booted',
+        vmID: 'v_new',
+        bootID: null,
+        cause: 'start',
+        firecrackerVersion: 'v1.17.0',
+        identityReset: false,
+        detail: {},
+      });
 
       calls.push('leave');
     }),

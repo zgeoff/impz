@@ -1,18 +1,24 @@
 import { expect, onTestFinished, test } from 'bun:test';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { runCommand } from '@impz/process-bun';
 import { systemClock } from '@zgeoff/std';
 import { IMPD_USER } from '../../platform/process/impd-user';
+import { readStartTicks, stopPid } from '../../platform/process/read-stat-fields';
 import { buildStubJails } from '../../test-utils/vm/build-stub-jails';
 import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
+import {
+  buildStubFirecrackerArgv,
+  startStubFirecracker,
+} from '../../test-utils/vm/start-stub-firecracker';
 import { startStubFirecrackerApi } from '../../test-utils/vm/start-stub-firecracker-api';
 import { createGroupIndex } from '../backends/firecracker/create-group-index';
 import { createFirecrackerClient } from '../backends/firecracker/firecracker-client';
-import { writeGroupRecord } from '../backends/firecracker/group-record';
+import { readGroupRecord, writeGroupRecord } from '../backends/firecracker/group-record';
 import type { GroupRecord } from '../backends/firecracker/group-record';
 import type { LaunchPlan } from '../backends/firecracker/types';
+import type { VmRunnerOptions } from '../backends/firecracker/vm-runner';
 import { createVmRunner } from '../backends/firecracker/vm-runner';
 import { buildFirecrackerHandle } from '../imps-contract/vm-handle';
 import { createVmSteps } from './vm-steps';
@@ -92,10 +98,10 @@ function setupTest() {
     return { steps, plans, paths: findPaths('vm') };
   };
 
-  const writeGroup = (stage: GroupRecord['stage']) => {
+  const writeGroup = (stage: GroupRecord['stage'], vmId = 'v_phase') => {
     writeGroupRecord(paths, {
       impId: 'vm',
-      vmId: 'v_phase',
+      vmId,
       jailUid: null,
       vmm: { pid: 4242, startTicks: 0 },
       jailer: null,
@@ -104,7 +110,7 @@ function setupTest() {
       ...(stage !== undefined && { stage }),
     });
 
-    return buildFirecrackerHandle('v_phase');
+    return buildFirecrackerHandle(vmId);
   };
 
   const startApi = (state: string) =>
@@ -117,8 +123,231 @@ function setupTest() {
       answers: { 'GET /': { status: 500, body: { fault_message: 'not ready' } } },
     });
 
-  return { createSteps, createLaunchSteps, writeGroup, startApi, startFailingApi };
+  const createStopSteps = (
+    jails = buildStubJails().jails,
+    options: Pick<VmRunnerOptions, 'clock' | 'procRoot'> = {},
+  ) => {
+    const groups = createGroupIndex(dataDir);
+
+    return createVmSteps({
+      runner: createVmRunner(jails, {
+        run: runCommand,
+        spawn: Bun.spawn,
+        readFile: readFileSync,
+        fetch,
+        groups,
+        ...options,
+      }),
+      groups,
+      findVmPaths: findPaths,
+      prepareLaunchPaths: findPaths,
+      clock: systemClock,
+    });
+  };
+
+  const launchVm = async (onRelease?: () => void) => {
+    const stub = buildStubJails({
+      argv: buildStubFirecrackerArgv({
+        apiSocket: paths.apiSocket,
+        logPath: join(dataDir, 'tracked.log'),
+      }),
+      onNote: (note) => {
+        if (note.startsWith('release ')) {
+          onRelease?.();
+        }
+      },
+    });
+
+    const steps = createStopSteps(stub.jails);
+    const handle = buildFirecrackerHandle('v_tracked');
+
+    await steps.launch({
+      vmId: handle.vmId,
+      impId: 'vm',
+      purpose: 'boot',
+      firecrackerBin: 'firecracker',
+      jail: { uid: 900_000, gid: 900_000 },
+      cgroup: null,
+      readOnlyFiles: [],
+      hasPageHandler: false,
+    });
+
+    const vm = readGroupRecord(paths)?.vmm;
+
+    onTestFinished(() => {
+      if (vm && readStartTicks(vm.pid) === vm.startTicks) {
+        stopPid(vm.pid);
+      }
+    });
+
+    return { steps, handle };
+  };
+
+  const startVm = async () => {
+    const child = await startStubFirecracker({
+      apiSocket: paths.apiSocket,
+      logPath: join(dataDir, 'vm.log'),
+    });
+
+    writeGroupRecord(paths, {
+      impId: 'vm',
+      vmId: 'v_live',
+      jailUid: null,
+      vmm: { pid: child.pid, startTicks: readStartTicks(child.pid) ?? 0 },
+      jailer: null,
+      pageHandler: null,
+      apiSocket: paths.apiSocket,
+    });
+
+    return { ...child, handle: buildFirecrackerHandle('v_live') };
+  };
+
+  const createAdoptedSteps = (pid: number, status: number | null) => {
+    const procRoot = join(dataDir, 'proc');
+    const directory = join(procRoot, String(pid));
+
+    mkdirSync(directory, { recursive: true });
+
+    for (const file of ['stat', 'cmdline', 'status', 'cgroup']) {
+      const contents = readFileSync(join('/proc', String(pid), file));
+
+      writeFileSync(join(directory, file), contents);
+    }
+
+    const stat = join(directory, 'stat');
+    const fields = readFileSync(stat, 'utf8').split(' ');
+
+    return createStopSteps(buildStubJails().jails, {
+      procRoot,
+      clock: {
+        now: () => {
+          if (status === null) {
+            rmSync(stat, { force: true });
+          } else {
+            fields[2] = 'Z';
+            fields[51] = String(status);
+
+            writeFileSync(stat, fields.join(' '));
+          }
+
+          return systemClock.now();
+        },
+        sleep: systemClock.sleep,
+      },
+    });
+  };
+
+  return {
+    createAdoptedSteps,
+    launchVm,
+    createSteps,
+    createLaunchSteps,
+    writeGroup,
+    startApi,
+    startFailingApi,
+    paths,
+    createStopSteps,
+    startVm,
+    stopOptions: { isGraceful: false, keepOutcome: true },
+  };
 }
+
+test('it keeps evidence of a confirmed stop when a new runner repeats it', async () => {
+  const ctx = setupTest();
+
+  const vm = await ctx.launchVm();
+
+  await vm.steps.stop(vm.handle, ctx.stopOptions);
+  await ctx.createStopSteps().stop(vm.handle, ctx.stopOptions);
+
+  expect(readGroupRecord(ctx.paths)).toMatchObject({ vmId: vm.handle.vmId, stopped: true });
+});
+
+test.each([
+  { status: 9, stopped: true },
+  { status: 27 * 256, stopped: undefined },
+  { status: 137 * 256, stopped: undefined },
+  { status: null, stopped: undefined },
+])(
+  'it checks the exit status of an adopted VM after accepting the signal ($status)',
+  async (row) => {
+    const ctx = setupTest();
+
+    const vm = await ctx.startVm();
+
+    const steps = ctx.createAdoptedSteps(vm.pid, row.status);
+
+    await steps.stop(vm.handle, ctx.stopOptions);
+
+    await vm.exited;
+
+    const record = readGroupRecord(ctx.paths);
+
+    expect([record?.vmId, record?.stopped]).toStrictEqual([vm.handle.vmId, row.stopped]);
+  },
+);
+
+test('it keeps a graceful shutdown out of the forced stop record even when the guest cannot answer', async () => {
+  const ctx = setupTest();
+
+  const vm = await ctx.launchVm();
+
+  await vm.steps.stop(vm.handle, { isGraceful: true, keepOutcome: true });
+
+  const record = readGroupRecord(ctx.paths);
+
+  expect([record?.vmId, record?.stopped]).toStrictEqual([vm.handle.vmId, undefined]);
+});
+
+test('it records no deliberate stop for a VM already gone', async () => {
+  const ctx = setupTest();
+
+  const vm = await ctx.startVm();
+
+  stopPid(vm.pid);
+
+  await vm.exited;
+
+  await ctx.createStopSteps().stop(vm.handle, ctx.stopOptions);
+
+  expect(readGroupRecord(ctx.paths)).toMatchObject({ vmId: vm.handle.vmId });
+  expect(readGroupRecord(ctx.paths)?.stopped).toBeUndefined();
+});
+
+test('it leaves the replacement group untouched when the old jail finishes releasing', async () => {
+  const ctx = setupTest();
+
+  const vm = await ctx.launchVm(() => {
+    ctx.writeGroup('started', 'v_replacement');
+  });
+
+  await vm.steps.stop(vm.handle, ctx.stopOptions);
+  await ctx.createStopSteps().stop(vm.handle, ctx.stopOptions);
+
+  const record = readGroupRecord(ctx.paths);
+
+  expect([record?.vmId, record?.stopped]).toStrictEqual(['v_replacement', undefined]);
+});
+
+test('it records no deliberate stop on a refused jail release', async () => {
+  const ctx = setupTest();
+
+  const vm = await ctx.startVm();
+
+  const stub = buildStubJails();
+
+  stub.refuseRelease(new Error('the jail is busy'));
+
+  await expect(ctx.createStopSteps(stub.jails).stop(vm.handle, ctx.stopOptions)).rejects.toThrow(
+    'the jail is busy',
+  );
+
+  await vm.exited;
+
+  const record = readGroupRecord(ctx.paths);
+
+  expect([record?.vmId, record?.stopped]).toStrictEqual([vm.handle.vmId, undefined]);
+});
 
 test('#launch of a boot template restore passes the jail its files only as read-only files', async () => {
   const ctx = setupTest();

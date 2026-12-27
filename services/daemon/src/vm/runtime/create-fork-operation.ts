@@ -31,6 +31,7 @@ import type { VmSteps } from './vm-steps';
 
 export interface ForkOperationDeps {
   readonly steps: VmSteps;
+  readonly isStopped: (vmID: string) => boolean;
   readonly removeStoppedSource: (params: ForkParams) => Promise<void>;
   readonly storage: Pick<
     StorageBackend,
@@ -218,7 +219,7 @@ export function createForkOperation(deps: Readonly<ForkOperationDeps>): ForkOper
     const handle = buildFirecrackerHandle(params.vmId);
 
     try {
-      await deps.steps.stop(handle, { isGraceful: false });
+      await deps.steps.stop(handle, { isGraceful: false, keepOutcome: true });
 
       // a retry that stops the VM ends the survivor that an earlier stop left
       survivors.delete(operationId);
@@ -318,6 +319,14 @@ export function createForkOperation(deps: Readonly<ForkOperationDeps>): ForkOper
 
           if (phase === 'gone') {
             await stopKilledSource(ctx.operationId, ctx.params, ctx.undoRecord);
+
+            await deps.wake.writeVmEnd({
+              impID: ctx.params.impId,
+              vmID: ctx.params.vmId,
+              kind: 'fork',
+              how: deps.isStopped(ctx.params.vmId) ? 'stopped' : 'lost',
+              recovered: !live.has(ctx.params.impId),
+            });
 
             await deps.removeStoppedSource(ctx.params);
 

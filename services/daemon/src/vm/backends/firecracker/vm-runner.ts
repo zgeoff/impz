@@ -33,7 +33,7 @@ import type {
   HugePages,
   InstanceState,
 } from './firecracker-client';
-import { readGroupRecord } from './group-record';
+import { readGroupRecord, requireVmmPid } from './group-record';
 import type { GroupRecord } from './group-record';
 import { makeMemoryCheck } from './make-memory-check';
 import { pickResumeAction } from './pick-resume-action';
@@ -179,7 +179,7 @@ export interface VmRunner {
     paths: ImpVmPaths,
     graceful: boolean,
     isStray?: boolean,
-  ) => Promise<void>;
+  ) => Promise<void | 'gone'>;
   readonly releaseVm: (paths: ImpVmPaths) => Promise<void>;
   readonly removeJail: (paths: ImpVmPaths) => Promise<void>;
   readonly removeOrphanJails: (impIds: ReadonlySet<string>) => Promise<string[]>;
@@ -248,7 +248,9 @@ export function createVmRunner(jails: Jails, options: Readonly<VmRunnerOptions>)
   const uffdWatch = createUffdWatch({
     probeVmAlive: (pid, paths) => probeProcessAlive(pid, paths.apiSocket, procRoot),
     readHandlerState: (paths) => readHandlerState(paths, procRoot),
-    stopPid,
+    stopPid: (pid) => {
+      stopPid(pid);
+    },
     startTimer: startWatchInterval,
   });
 
@@ -283,8 +285,6 @@ export function createVmRunner(jails: Jails, options: Readonly<VmRunnerOptions>)
     }
   };
 
-  const vmProcess = { jails, mergeWrapper, spawn, clock, removeVmMounts };
-
   const requireRecord = (vmId: string): GroupRecord => {
     const record = groups.read(vmId);
 
@@ -305,24 +305,58 @@ export function createVmRunner(jails: Jails, options: Readonly<VmRunnerOptions>)
 
   const bootVersions = new Map<string, string>();
 
-  const stopper = createVmStopper({ procRoot, removeVmMounts });
-  const stopVmNow = stopper.stopVmNow;
-  const stopVm = stopper.stopVm;
+  const stopper = createVmStopper({ procRoot, removeVmMounts, clock });
 
   return {
     launch: async (plan) => {
       const timer = createMarks();
-      const setMark = timer.setMark;
+      const launchedAtMs = clock.now();
 
-      const group = createGroupLaunch(groups, plan.paths, {
-        vmId: plan.vmId,
-        jailUid: plan.jail?.uid ?? null,
-        isJailed: plan.jail !== null,
-      });
+      const group = createGroupLaunch(
+        {
+          ...groups,
+          write: (paths, record) => {
+            groups.write(paths, { ...record, launchedAtMs });
+          },
+        },
+        plan.paths,
+        {
+          vmId: plan.vmId,
+          jailUid: plan.jail?.uid ?? null,
+          isJailed: plan.jail !== null,
+        },
+      );
 
-      const pid = await startVmProcess(vmProcess, plan, group);
+      let spawned = false;
 
-      setMark('spawn');
+      const pid = await startVmProcess(
+        {
+          jails,
+          mergeWrapper,
+          clock,
+          spawn: (argv, spawnOptions) => {
+            const vmID = plan.vmId;
+
+            const child = spawn(argv, {
+              ...spawnOptions,
+              onExit: (exited) => {
+                stopper.forgetChild(vmID, exited);
+              },
+            });
+
+            stopper.trackChild(vmID, child);
+
+            spawned = true;
+
+            return child;
+          },
+          removeVmMounts: (paths) => removeVmMounts(paths, undefined, spawned),
+        },
+        plan,
+        group,
+      );
+
+      timer.setMark('spawn');
 
       if (plan.hasPageHandler) {
         const handlerPid = await startUffdHandler({
@@ -337,8 +371,7 @@ export function createVmRunner(jails: Jails, options: Readonly<VmRunnerOptions>)
 
         group.setPageHandler(handlerPid);
         uffdWatch.watch(pid, plan.paths);
-
-        setMark('handler');
+        timer.setMark('handler');
       }
 
       setStage(plan.vmId, plan.paths, 'launched');
@@ -445,7 +478,7 @@ export function createVmRunner(jails: Jails, options: Readonly<VmRunnerOptions>)
             reason: explainUffdFailure(paths, procRoot, getErrorMessage(error)),
             logTail: readLogTail(paths.logFile, 5),
           },
-    stopVm,
+    stopVm: stopper.stopVm,
     releaseVm: async (paths) => {
       const failures: unknown[] = [];
 
@@ -513,7 +546,7 @@ export function createVmRunner(jails: Jails, options: Readonly<VmRunnerOptions>)
         jails.removeUffdDevice(paths.impId);
         jails.seal(paths, pid);
       } catch (error) {
-        await stopVmNow(pid, paths);
+        await stopper.stopVmNow(pid, paths);
 
         throw error;
       }
@@ -537,12 +570,4 @@ export function createVmRunner(jails: Jails, options: Readonly<VmRunnerOptions>)
     adoptVm: (paths, pid, jailUid) => adoptGroup(groups, paths, { pid, jailUid }, procRoot),
     watchUffdHandler: uffdWatch.watch,
   };
-}
-
-function requireVmmPid(record: GroupRecord): number {
-  if (record.vmm === null) {
-    throw new Error(`group ${record.vmId} has no firecracker process`);
-  }
-
-  return record.vmm.pid;
 }

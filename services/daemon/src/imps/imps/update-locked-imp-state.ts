@@ -1,24 +1,28 @@
 import invariant from 'tiny-invariant';
+import type { ObservedImpFact } from '../../core/state/types';
+import { writeImpFact } from '../../core/state/write-imp-fact';
 import { commitHeldRecord } from '../../core/turns/commit-held-record';
 import { isHeldRecord } from '../../core/turns/is-held-record';
 import type { HeldRecord } from '../../core/turns/types';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
-import { writeImpStateChange } from '../../platform/db/update-imp-state';
-import type { ImpStateChange } from '../../platform/db/update-imp-state';
 import { withImpTransaction } from '../../platform/db/with-imp-transaction';
 import { buildNotFoundError } from '../../platform/errors/build-not-found-error';
 
 export function updateLockedImpState(
   db: ImpDatabase,
   imp: HeldRecord,
-  change: Readonly<ImpStateChange>,
+  change: Readonly<ObservedImpFact>,
 ): Promise<HeldRecord> {
   return commitHeldRecord(imp, (finish) =>
     withImpTransaction(db, async (trx, at) => {
       requireTurn(imp);
 
-      const updated = await writeImpStateChange(trx, { id: imp.id, at, change });
+      const updated = await writeImpFact(trx, {
+        id: imp.id,
+        at,
+        fact: { ...change, expected: imp },
+      });
 
       if (updated === null) {
         throw buildNotFoundError('imp', imp.id);
