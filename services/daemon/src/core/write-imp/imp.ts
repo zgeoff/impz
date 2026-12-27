@@ -1,5 +1,5 @@
+import type { HostFacts, ImpID } from '../tables/types';
 import type { Claim } from './claim';
-import type { HostFacts, ImpID } from './types';
 
 export type State = 'creating' | 'running' | 'sleeping' | 'stopped' | 'error';
 

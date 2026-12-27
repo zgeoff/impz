@@ -1,4 +1,4 @@
-import type { WritableImp } from './imp';
+import type { WritableImp } from '../write-imp/imp';
 import type { ImpID, Trx } from './types';
 
 // the core's own tables; no feature can open one

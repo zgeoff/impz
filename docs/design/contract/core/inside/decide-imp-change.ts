@@ -1,8 +1,8 @@
-import type { Claim, ClaimAnswer, ClaimToken } from '../claim';
-import type { State } from '../imp';
-import { buildRefused } from '../refused';
-import type { Refused } from '../refused';
-import type { FilesID, HostFacts } from '../types';
+import type { Claim, ClaimAnswer, ClaimToken } from '@impz/daemon/host/core/claim';
+import type { State } from '@impz/daemon/host/core/imp';
+import { buildRefused } from '@impz/daemon/host/core/refused';
+import type { Refused } from '@impz/daemon/host/core/refused';
+import type { FilesID, HostFacts } from '@impz/daemon/host/core/types';
 
 // The columns that say what an imp is doing. One private writer sets them, from decideImpChange.
 export interface ImpStatus {

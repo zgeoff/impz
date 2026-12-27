@@ -1,5 +1,5 @@
+import type { Refused } from '../tables/refused';
 import type { Imp } from './imp';
-import type { Refused } from './refused';
 
 declare const claimToken: unique symbol;
 

@@ -1,4 +1,4 @@
-import type { Connection, HostFacts, ImpID, SlotLease } from './types';
+import type { Connection, HostFacts, ImpID, SlotLease } from '@impz/daemon/host/core/types';
 
 export type VmPhase = 'gone' | 'launched' | 'loaded' | 'running' | 'paused' | 'unresponsive';
 

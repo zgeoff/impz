@@ -1,7 +1,7 @@
-import type { Check, HostCheck } from '../core/ask';
+import type { Check, HostCheck } from '@impz/daemon/host/core/ask';
+import type { Refused } from '@impz/daemon/host/core/refused';
+import type { ImpID, Stop } from '@impz/daemon/host/core/types';
 import type { Begun } from '../core/core';
-import type { Refused } from '../core/refused';
-import type { ImpID, Stop } from '../core/types';
 import type { RequestFacts } from '../services/access';
 import type { GrantCheck } from '../services/secrets-and-grants';
 import type { Caller, ImageCheck } from '../services/types';

@@ -1,13 +1,14 @@
-import type { Also, Ask, Check } from './ask';
-import type { Claim, ClaimToken } from './claim';
+import type { Also, Ask, Check } from '@impz/daemon/host/core/ask';
+import type { Claim } from '@impz/daemon/host/core/claim';
+import type { Definition, Imp, Owner, WritableImp } from '@impz/daemon/host/core/imp';
+import type { ImpWriter } from '@impz/daemon/host/core/imp-writer';
+import type { Refused } from '@impz/daemon/host/core/refused';
+import type { FilesID, HostFacts, ImpID, Json, SlotLease, Trx } from '@impz/daemon/host/core/types';
 import type { CopyPath, Given } from './field-rules';
 import type { MemoryNotes } from './files';
 import type { Held, OpenGuest } from './held';
-import type { Definition, Imp, ImpChange, Owner, WritableImp } from './imp';
 import type { ImpCopy } from './imp-copy';
 import type { Left, PartValue } from './part';
-import type { Refused } from './refused';
-import type { FilesID, HostFacts, ImpID, Json, SlotLease, Trx } from './types';
 
 interface FromNothing {
   readonly given: Given<'new'>;
@@ -152,11 +153,7 @@ export type MemoryQuestion = Pick<Definition, 'name' | 'memoryMib' | 'maxMemoryM
 
 type WithHeld<T> = (held: Held) => Promise<T>;
 
-type ClaimAsk = Ask & { readonly token: ClaimToken };
-
-type ClaimChange = ImpChange & { readonly claim: Claim | null };
-
-export interface Imps {
+export interface Imps extends ImpWriter {
   // Two plain reads. They wait for nothing, wake nothing and change nothing. readImp also finds a
   // hidden imp.
   readonly readImp: (ref: ImpID | ImpName, trx?: Trx) => Promise<Imp | null>;
@@ -187,13 +184,6 @@ export interface Imps {
 
   // null when that VM is gone
   readonly readUsage: (vmID: string) => Promise<VmUsage | null>;
-
-  // An empty change only checks. A claim change needs its token and expires earlier proofs
-  // in this transaction. The new proof permits no writes under a removal-only claim.
-  readonly writeImp: {
-    (trx: Trx, ask: Ask | WritableImp, change: ImpChange): Promise<WritableImp | Refused>;
-    (trx: Trx, ask: ClaimAsk, change: ClaimChange): Promise<WritableImp | Refused>;
-  };
 
   // Everything that makes the imp what it is. Refused when a part can't take this path. For "same"
   // it throws unless the imp is claimed.

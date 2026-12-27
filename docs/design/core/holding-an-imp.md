@@ -139,11 +139,11 @@ first, the core refuses the policy change. If the policy commits first, the move
   throws on it. The owner uses the token and a turn to remove the imp.
 - `putFor` and `removeFor` take the imp ID from the private record. `revokeFor` takes it from its
   separate `id` argument. All three reserve the physical ID column for that value.
-- Generate the [column map](../contract/core/tables.ts) and row types from the same definition. At
-  open, reject duplicate physical columns or a missing `impID` mapping on a per-imp table. Build SQL
-  assignments and predicates only from the declared logical keys and their mappings. Throw before
-  SQL on any unknown key, or on `impID` or its physical name in a per-imp row or filter, even if the
-  caller's type hides it.
+- Generate the [column map](../../../services/daemon/src/core/tables/tables.ts) and row types from
+  the same definition. At open, reject duplicate physical columns or a missing `impID` mapping on a
+  per-imp table. Build SQL assignments and predicates only from the declared logical keys and their
+  mappings. Throw before SQL on any unknown key, or on `impID` or its physical name in a per-imp row
+  or filter, even if the caller's type hides it.
 - At open, the core rejects a table listed in both `own` and `perImp` and keeps its own copy of the
   [table rules](./features-and-wiring.md#tables). Each write checks the table against those rules.
   `put` and `remove` accept only `own` tables. `putFor` and `removeFor` accept only `perImp` tables.
@@ -161,7 +161,7 @@ await held.claim(trx, {
 });
 ```
 
-The type is [`Claim`](../contract/core/claim.ts).
+The type is [`Claim`](../../../services/daemon/src/core/write-imp/claim.ts).
 
 | The imp is                    | Owner  | `ownerMay` | `isHidden` | It ends when                                   |
 | ----------------------------- | ------ | ---------- | ---------- | ---------------------------------------------- |

@@ -1,6 +1,6 @@
+import type { Refused } from '@impz/daemon/host/core/refused';
+import type { Json } from '@impz/daemon/host/core/types';
 import type { Given } from '../core/field-rules';
-import type { Refused } from '../core/refused';
-import type { Json } from '../core/types';
 import type { EgressPolicy } from '../services/network-policy';
 import type { Waits } from './changed';
 

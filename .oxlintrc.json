@@ -233,6 +233,7 @@
           "daemon-platform": ["services/daemon/src/platform/**"],
           "daemon-host-net": ["services/daemon/src/host-net/**"],
           "daemon-vm": ["services/daemon/src/vm/**"],
+          "daemon-core-data": ["services/daemon/src/core/{tables,write-imp,events}/**"],
           "daemon-core-turns": ["services/daemon/src/core/turns/**"],
           "daemon-turn-entry": ["services/daemon/src/core/turns/create-turns.ts"],
           "daemon-core-remove": ["services/daemon/src/core/life/remove/**"],
@@ -284,6 +285,7 @@
           "daemon-below-surface": [
             "services/daemon/src/features/moves/**",
             "services/daemon/src/{platform,host-net,vm,imps,network,identity,imp-ops}/**",
+            "services/daemon/src/core/{tables,write-imp,events}/**",
             "services/daemon/src/core/life/remove/**",
             "services/daemon/src/core/turns/**"
           ]
@@ -357,6 +359,13 @@
             ],
             "allow": ["daemon-platform", "daemon-host-net", "daemon-vm"],
             "reason": "a daemon layer imports only itself and the layers below it: platform, host-net, vm, imps, network, identity, imp-ops, surface"
+          },
+          {
+            "name": "daemon-layer-core-data",
+            "from": ["daemon-core-data"],
+            "ignore": ["**/*.test.ts"],
+            "allow": ["daemon-core-data", "daemon-platform"],
+            "reason": "The core reads the database through the platform. Pass other dependencies in."
           },
           {
             "name": "daemon-layer-core-turns",
@@ -841,6 +850,7 @@
               "daemon-grant-formats",
               "daemon-core-remove",
               "daemon-core-turns",
+              "daemon-core-data",
               "daemon-platform",
               "daemon-host-net",
               "daemon-vm",

@@ -1,13 +1,13 @@
+import type { Check, HostCheck } from '@impz/daemon/host/core/ask';
+import type { Imp } from '@impz/daemon/host/core/imp';
+import type { Refused } from '@impz/daemon/host/core/refused';
+import type { OpenTables } from '@impz/daemon/host/core/tables';
+import type { ImpID, Log, Stop, Trx } from '@impz/daemon/host/core/types';
 import type { ApiPart } from '../api/api-part';
-import type { Check, HostCheck } from '../core/ask';
 import type { Core } from '../core/core';
 import type { Feature } from '../core/feature';
-import type { Imp } from '../core/imp';
 import type { Imps } from '../core/imps';
 import type { PartValue } from '../core/part';
-import type { Refused } from '../core/refused';
-import type { OpenTables } from '../core/tables';
-import type { ImpID, Log, Stop, Trx } from '../core/types';
 import type { EgressEnforcement, GatewayPorts } from './egress-enforcement';
 import type { Caller } from './types';
 

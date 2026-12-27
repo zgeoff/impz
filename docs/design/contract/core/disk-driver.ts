@@ -1,5 +1,5 @@
+import type { Bytes, FilesID, ImpID } from '@impz/daemon/host/core/types';
 import type { DiskUse, SweepRequest, Swept } from './files';
-import type { Bytes, FilesID, ImpID } from './types';
 
 // the operation that a stage is named for
 export type WorkID = string & { readonly workID: true };

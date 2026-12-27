@@ -1,11 +1,11 @@
-import type { Check } from '../core/ask';
+import type { Check } from '@impz/daemon/host/core/ask';
+import type { Refused } from '@impz/daemon/host/core/refused';
+import type { OpenTables } from '@impz/daemon/host/core/tables';
+import type { Connection, ImpID, Log, Stop } from '@impz/daemon/host/core/types';
 import type { Core } from '../core/core';
 import type { Feature } from '../core/feature';
 import type { Guest } from '../core/held';
 import type { Imps } from '../core/imps';
-import type { Refused } from '../core/refused';
-import type { OpenTables } from '../core/tables';
-import type { Connection, ImpID, Log, Stop } from '../core/types';
 
 export interface GuestSetUp {
   // good for this VM only

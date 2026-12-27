@@ -1,9 +1,9 @@
+import type { Imp } from '@impz/daemon/host/core/imp';
+import type { Json, Log } from '@impz/daemon/host/core/types';
 import type { ApiPart } from '../api/api-part';
 import type { Feature } from '../core/feature';
 import type { OpenGuest } from '../core/held';
-import type { Imp } from '../core/imp';
 import type { Imps } from '../core/imps';
-import type { Json, Log } from '../core/types';
 
 export interface GuestReading {
   readonly tcpConnections: number;
