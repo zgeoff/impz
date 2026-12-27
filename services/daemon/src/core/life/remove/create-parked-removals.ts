@@ -2,18 +2,40 @@ import { defineOperation, queueOperation } from '@impz/durable';
 import type { OperationIdSource, OperationRunner } from '@impz/durable';
 import invariant from 'tiny-invariant';
 import * as z from 'zod';
-import { readImpById, readMemoryForkPendingIds, removeImpRow } from '../../platform/db/list-imps';
-import type { ImpRecord } from '../../platform/db/list-imps';
-import { writeImpStateChange } from '../../platform/db/update-imp-state';
-import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
-import { ImpdError } from '../../platform/errors/impd-error';
-import { FORK_KIND, ForkParamsSchema } from '../../vm/runtime/fork-params';
-import { findImpHandle } from './find-imp-handle';
-import { holdSurvivorPool } from './hold-survivor-pool';
-import type { ImpContext } from './imp-context';
-import type { LockedImp } from './imp-lock';
-import { releaseImpSlot } from './release-imp-slot';
-import { removeImpDisk, removeLockedImp, stopRemovedImp } from './remove-locked-imp';
+import {
+  readImpById,
+  readMemoryForkPendingIds,
+  removeImpRow,
+} from '../../../platform/db/list-imps';
+import type { ImpRecord } from '../../../platform/db/list-imps';
+import type { ImpDatabase } from '../../../platform/db/open-database';
+import { writeImpStateChange } from '../../../platform/db/update-imp-state';
+import type { ImpTransaction } from '../../../platform/db/with-imp-transaction';
+import { ImpdError } from '../../../platform/errors/impd-error';
+import { FORK_KIND, ForkParamsSchema } from '../../../vm/runtime/fork-params';
+
+interface RemovalSteps {
+  readonly now: () => number;
+  readonly db: ImpDatabase;
+  readonly listParked: () => readonly {
+    readonly id: string;
+    readonly kind: string;
+    readonly params: unknown;
+    readonly targetId: string | null;
+    readonly canRetry: boolean;
+    readonly impIds: readonly string[];
+  }[];
+  readonly stop: (id: string, vmIds: readonly string[]) => Promise<void>;
+  readonly releaseSlot: (id: string, slot: number) => Promise<void>;
+  readonly removeDisk: (id: string) => Promise<void>;
+  readonly findAdoptedVmId: (id: string) => string | undefined;
+  readonly probeSurvivor: (source: ImpRecord) => Promise<boolean>;
+}
+
+interface LockedRemovalSteps<TLocked extends ImpRecord> extends RemovalSteps {
+  readonly isLockedImp: (imp: ImpRecord) => imp is TLocked;
+  readonly removeOrdinary: (imp: TLocked) => Promise<void>;
+}
 
 const RemovalSchema = z.object({ slot: z.number(), vmIds: z.array(z.string()) });
 
@@ -23,7 +45,7 @@ interface RemovalDeps {
 }
 
 export function createParkedRemovals(deps: RemovalDeps) {
-  const holder: { context: ImpContext | null } = { context: null };
+  const holder: { context: RemovalSteps | null } = { context: null };
 
   const getContext = () => {
     invariant(holder.context);
@@ -41,7 +63,7 @@ export function createParkedRemovals(deps: RemovalDeps) {
         run: async (ctx) => {
           invariant(ctx.targetId !== null);
 
-          await stopRemovedImp(getContext(), ctx.targetId, ctx.params.vmIds);
+          await getContext().stop(ctx.targetId, ctx.params.vmIds);
 
           return { kind: 'done' };
         },
@@ -52,7 +74,7 @@ export function createParkedRemovals(deps: RemovalDeps) {
         run: async (ctx) => {
           invariant(ctx.targetId !== null);
 
-          await releaseImpSlot(getContext(), { id: ctx.targetId, slot: ctx.params.slot });
+          await getContext().releaseSlot(ctx.targetId, ctx.params.slot);
 
           return {};
         },
@@ -63,7 +85,7 @@ export function createParkedRemovals(deps: RemovalDeps) {
         run: async (ctx) => {
           invariant(ctx.targetId !== null);
 
-          await removeImpDisk(getContext(), ctx.targetId);
+          await getContext().removeDisk(ctx.targetId);
 
           return {};
         },
@@ -86,12 +108,17 @@ export function createParkedRemovals(deps: RemovalDeps) {
     },
   });
 
-  const remove = async (imp: LockedImp, isFailedFork = false) => {
-    const context = getContext();
+  const remove = async <TLocked extends ImpRecord>(
+    context: LockedRemovalSteps<TLocked>,
+    imp: TLocked,
+    isFailedFork: boolean,
+  ) => {
+    invariant(context.isLockedImp(imp), 'removal requires a live imp lock');
+
     const parked = context.listParked().filter((entry) => entry.impIds.includes(imp.id));
 
     if (parked.length === 0 && !isFailedFork) {
-      await removeLockedImp(context, imp);
+      await context.removeOrdinary(imp);
 
       return;
     }
@@ -150,17 +177,9 @@ export function createParkedRemovals(deps: RemovalDeps) {
         continue;
       }
 
-      const handle = findImpHandle(source);
+      const survived = await context.probeSurvivor(source);
 
-      invariant(handle !== null);
-
-      context.cgroups.apply(source.id, source.cpu);
-
-      const phase = await context.vms.readVmPhase(handle);
-
-      if (phase !== 'running') {
-        holdSurvivorPool(context, source, handle);
-
+      if (survived) {
         survivors.push(source);
       }
     }
@@ -187,10 +206,10 @@ export function createParkedRemovals(deps: RemovalDeps) {
         for (const target of targets.values()) {
           const vmIds = new Set<string>();
 
-          const adopted = context.adoptedHandles.get(target.id);
+          const adopted = context.findAdoptedVmId(target.id);
 
           if (adopted !== undefined) {
-            vmIds.add(adopted.vmId);
+            vmIds.add(adopted);
           }
 
           if (target.vmId !== null) {
@@ -227,10 +246,13 @@ export function createParkedRemovals(deps: RemovalDeps) {
 
   return {
     definition,
-    connect: (context: ImpContext) => {
+    connect: <TLocked extends ImpRecord>(context: LockedRemovalSteps<TLocked>) => {
       holder.context = context;
 
-      return { remove, removeFailedFork: (imp: LockedImp) => remove(imp, true) };
+      return {
+        remove: (imp: TLocked) => remove(context, imp, false),
+        removeFailedFork: (imp: TLocked) => remove(context, imp, true),
+      };
     },
   };
 }

@@ -37,7 +37,7 @@ export interface MemoryFork {
 export function makeMemoryFork(
   context: ImpContext,
   ops: Pick<ImpVmOps, 'withSleepSlot' | 'updateState'>,
-): MemoryFork {
+): MemoryFork & { readonly writeFailure: (source: LockedImp, error: unknown) => Promise<void> } {
   const requireForkable = async (source: LockedImp): Promise<SlotLease> => {
     if (source.state !== 'running') {
       throw buildInvalidStateError(source.state, ['running'], 'fork the memory of');
@@ -70,6 +70,18 @@ export function makeMemoryFork(
   };
 
   return {
+    writeFailure: async (source, error) => {
+      const handle = findImpHandle(source);
+
+      if (handle !== null) {
+        await writeForkedSourceFailure(
+          { context, updateState: ops.updateState },
+          source,
+          handle,
+          error,
+        );
+      }
+    },
     require: async (source) => {
       await requireForkable(source);
 

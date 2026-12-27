@@ -5,25 +5,24 @@ import { getErrorMessage } from '@impz/shared';
 import { ignoreRejection } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import { readImpById, readMemoryForkPendingIds } from '../../platform/db/list-imps';
+import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import { buildRetryConflictError } from '../../platform/errors/build-retry-conflict-error';
 import { formatOperationPrincipal } from '../../platform/principal/format-operation-principal';
 import { formatRetryKey } from '../../platform/principal/format-retry-key';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { buildKeyedMutex } from '../../platform/process/keyed-mutex';
+import { buildFirecrackerHandle } from '../../vm/imps-contract/vm-handle';
 import { FORK_KIND, ForkParamsSchema } from '../../vm/runtime/fork-params';
 import { createCreateSteps } from './create-create-steps';
 import type { HeldCreate } from './create-create-steps';
 import { CREATE_KIND } from './create-operation';
 import type { CreateOperation, CreateParams, CreateSteps } from './create-operation';
-import { findImpHandle } from './find-imp-handle';
 import type { ImpContext } from './imp-context';
 import type { ImpLock, LockedImp } from './imp-lock';
-import { toLockedImp } from './imp-lock';
 import type { ImpVmOps } from './imp-vm-ops';
 import { prepareNewImp } from './prepare-new-imp';
 import type { CreateImpInput } from './prepare-new-imp';
-import { writeForkedSourceFailure } from './write-forked-source-failure';
 
 interface CreateRequest {
   // the create as the caller asked for it, which a retry must match
@@ -59,6 +58,8 @@ export interface ImpCreateOperations {
 }
 
 interface ImpCreateParts {
+  readonly toLockedImp: (held: LockedImp, imp: ImpRecord) => LockedImp;
+  readonly writeForkFailure: (source: LockedImp, error: unknown) => Promise<void>;
   readonly removeFailedFork: (imp: LockedImp) => Promise<void>;
   readonly context: ImpContext;
   readonly lock: ImpLock;
@@ -163,7 +164,7 @@ export function createImpCreates(parts: Readonly<ImpCreateParts>): ImpCreates {
               return;
             }
 
-            const current = toLockedImp(imp, fresh);
+            const current = parts.toLockedImp(imp, fresh);
 
             if (id === entry.targetId && current.state === 'creating') {
               await parts.removeFailedFork(current);
@@ -171,27 +172,21 @@ export function createImpCreates(parts: Readonly<ImpCreateParts>): ImpCreates {
               return;
             }
 
-            const source = findImpHandle(current);
             const params = ForkParamsSchema.parse(entry.params);
 
             if (
               id === params.impId &&
-              source?.vmId === params.vmId &&
+              current.vmId === params.vmId &&
               current.state === 'running'
             ) {
-              await writeForkedSourceFailure(
-                { context, updateState: parts.ops.updateState },
-                current,
-                source,
-                ended.error?.message ?? 'the fork failed',
-              );
+              await parts.writeForkFailure(current, ended.error?.message ?? 'the fork failed');
             }
           }
 
-          if (imp.state === 'error') {
-            const handle = findImpHandle(imp);
+          if (imp.state === 'error' && imp.vmId !== null) {
+            const handle = buildFirecrackerHandle(imp.vmId);
 
-            if (handle !== null && !(await context.vms.probeVm(handle))) {
+            if (!(await context.vms.probeVm(handle))) {
               context.admission.release(id);
             }
           }

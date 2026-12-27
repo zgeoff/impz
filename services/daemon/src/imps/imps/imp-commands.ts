@@ -15,6 +15,7 @@ import {
 } from '../../platform/errors/build-not-found-error';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { isRamBudgetError } from '../../vm/imps-contract/ram-budget-error';
+import { buildFirecrackerHandle } from '../../vm/imps-contract/vm-handle';
 import { checkLiveness } from './check-liveness';
 import { createMemoryForkedImp } from './create-memory-forked-imp';
 import { MIB, buildDiskTooSmallError, growDiskFile } from './grow-disk-file';
@@ -22,7 +23,7 @@ import { growNewDisk } from './grow-new-disk';
 import { growStoppedFilesystem } from './grow-stopped-filesystem';
 import type { ImpContext } from './imp-context';
 import type { ImpLeases } from './imp-leases';
-import { toLockedImp } from './imp-lock';
+import { isLockedImp, toLockedImp } from './imp-lock';
 import type { ImpLock, LockedImp } from './imp-lock';
 import type { ImpPresenter, ImpUrls } from './imp-presenter';
 import type { ImpVmOps } from './imp-vm-ops';
@@ -30,7 +31,7 @@ import { prepareNewImp } from './prepare-new-imp';
 import type { CreateImpInput } from './prepare-new-imp';
 import { releaseImpSlot } from './release-imp-slot';
 import { removeImpFiles } from './remove-imp-files';
-import { removeLockedImp } from './remove-locked-imp';
+import { removeImpDisk, removeLockedImp, stopRemovedImp } from './remove-locked-imp';
 import { requireFreeName } from './require-free-name';
 import { updateImp } from './update-imp';
 import type { ImpUpdate } from './update-imp';
@@ -311,12 +312,12 @@ export function createImpCommands(parts: ImpCommandParts): ImpCommands {
     destroyImp: async (name, options = {}) => {
       await lock.withImp(
         name,
-        async (imp) => {
+        (imp) => {
           if (options.id !== undefined && imp.id !== options.id) {
             throw buildIdChangedError(formatImpRef(imp), options.id);
           }
 
-          await parts.removeParked(imp);
+          return parts.removeParked(imp);
         },
         { ...options, isRemoval: true },
       );
@@ -430,5 +431,34 @@ export function createImpCommands(parts: ImpCommandParts): ImpCommands {
 
     updateImp: (name, change, approved) =>
       updateImp({ context, lock, presenter }, name, change, approved),
+  };
+}
+
+export function buildRemovalSteps(context: ImpContext, ops: Pick<ImpVmOps, 'holdSurvivor'>) {
+  return {
+    db: context.db,
+    now: context.now,
+    listParked: context.listParked,
+    isLockedImp,
+    removeOrdinary: (imp: LockedImp) => removeLockedImp(context, imp),
+    stop: (id: string, vmIds: readonly string[]) => stopRemovedImp(context, id, vmIds),
+    releaseSlot: (id: string, slot: number) => releaseImpSlot(context, { id, slot }),
+    removeDisk: (id: string) => removeImpDisk(context, id),
+    probeSurvivor: async (source: ImpRecord) => {
+      invariant(source.vmId !== null);
+
+      context.cgroups.apply(source.id, source.cpu);
+
+      const phase = await context.vms.readVmPhase(buildFirecrackerHandle(source.vmId));
+
+      if (phase === 'running') {
+        return false;
+      }
+
+      ops.holdSurvivor(source);
+
+      return true;
+    },
+    findAdoptedVmId: (id: string) => context.adoptedHandles.get(id)?.vmId,
   };
 }

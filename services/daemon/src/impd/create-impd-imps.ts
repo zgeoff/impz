@@ -415,7 +415,7 @@ export function createImpdImps(
     swapActivity,
   };
 
-  const imps = createImpService(serviceDeps, createImpWatchdog, createsLink.removals);
+  const imps = createImpService(serviceDeps, createImpWatchdog, createsLink.removals.connect);
 
   wakeHolder.dependencies = imps.wakeDependencies;
   networkHolder.network = imps.guestNetwork;

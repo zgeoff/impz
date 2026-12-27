@@ -64,7 +64,11 @@ export function createOperationRoutes(os: RpcImplementer, deps: OperationRouteDe
   };
 
   const readPublic = (operation: Operation) =>
-    toApiOperation(operation, deps.operations.readParked(operation.id));
+    toApiOperation(
+      operation,
+      deps.operations.readParked(operation.id),
+      operation.kind === CREATE_KIND,
+    );
 
   // Returns the operation once the check passes, or as it is when the time is up
   const waitUntil = async (

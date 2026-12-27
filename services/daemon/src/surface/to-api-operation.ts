@@ -1,16 +1,14 @@
 import type { Operation as ApiOperation } from '@impz/api';
 import type { Operation } from '@impz/durable';
 import * as z from 'zod';
-import { CREATE_KIND } from '../imps/imps/create-operation';
 import { parseOperationPrincipal } from '../platform/principal/parse-operation-principal';
 import { parseRetryKey } from '../platform/principal/parse-retry-key';
 
 export function toApiOperation(
   operation: Readonly<Operation>,
-  parked: { readonly why: string } | null = null,
+  parked: { readonly why: string } | null,
+  isCreate: boolean,
 ): ApiOperation {
-  const isCreate = operation.kind === CREATE_KIND;
-
   return {
     id: operation.id,
     kind: operation.kind,
