@@ -1,0 +1,158 @@
+import type { Imp as ImpView, publicParts } from '@impz/api';
+import type { ProcedureAccess, PublicPart, PublicProcedure } from '@impz/api/public';
+import type * as z from 'zod';
+import type { Refused } from '../core/tables/refused';
+import type { ImpID, Trx, Wire } from '../core/tables/types';
+import type { Check, HostCheck } from '../core/write-imp/ask';
+import type { Imp } from '../core/write-imp/imp';
+import type { LiveCredential } from '../platform/db/types';
+
+export interface PartAccess {
+  readonly parts: readonly ApiPart[];
+  readonly selection: 'all' | 'inner';
+  readonly readCredential: (
+    trx: Trx,
+    principal: LiveCredential['principal'],
+    nowMs: number,
+  ) => Promise<LiveCredential>;
+}
+
+export interface Caller {
+  readonly principal: LiveCredential['principal'];
+  readonly ended: AbortSignal;
+}
+
+export interface OpenCall {
+  readonly from: {
+    readonly listener: 'api' | 'public';
+    readonly bearer: string | null;
+    readonly sessionCookies: readonly string[];
+    readonly takesCookies: boolean;
+    readonly isSameOrigin: boolean;
+    readonly peerAddress: string;
+    readonly inProcess: Caller | null;
+  };
+  readonly signal: AbortSignal;
+  readonly setCookie: (cookie: string) => void;
+}
+
+export interface Begun<T> {
+  readonly operationID: string | null;
+  readonly ended: Promise<T | Refused>;
+}
+
+export interface Changed<T> {
+  readonly operationID: string | null;
+  readonly state: 'running' | 'parked' | 'succeeded' | 'failed' | 'cancelled';
+  readonly result: T | null;
+  readonly error: Pick<Refused, 'code' | 'message'> | null;
+}
+
+export interface AnyCall {
+  readonly caller: Caller;
+  readonly holder: string;
+  readonly signal: AbortSignal;
+  readonly showImp: (id: ImpID) => Promise<ImpView>;
+  readonly answer: <T, Result>(
+    begun: Begun<T> | Refused,
+    show: (value: T) => Promise<Result>,
+  ) => Promise<Changed<Result> | Refused>;
+}
+
+export interface Call extends AnyCall {
+  readonly impID: ImpID;
+  readonly by: Check;
+}
+
+export interface SecretRef {
+  readonly name: string;
+  readonly generation: string;
+}
+
+interface ImageAsk {
+  readonly does: 'add' | 'pin';
+  readonly name: string;
+  readonly ref: string | null;
+}
+
+export interface GrantCall extends Call {
+  readonly byGrant: {
+    readonly imp: Check;
+    readonly secret: (secret: SecretRef) => Check;
+  };
+}
+
+export interface HostCall extends AnyCall {
+  readonly by: HostCheck;
+}
+
+export interface ImageCall extends AnyCall {
+  readonly by: (
+    trx: Trx,
+    ask: ImageAsk,
+    held: { readonly ref: string } | null,
+  ) => Promise<Refused | null>;
+}
+
+type CallFor<Access extends ProcedureAccess> = Access['on'] extends 'none'
+  ? OpenCall
+  : Access['on'] extends 'imp'
+    ? Call
+    : Access['on'] extends 'grant'
+      ? GrantCall
+      : Access['on'] extends 'image'
+        ? ImageCall
+        : HostCall;
+
+type AnswerFor<Node extends PublicProcedure> = Node['output'] extends z.ZodType
+  ? z.output<Node['output']>
+  : ImpView;
+
+type HandlerTree<Tree> = {
+  readonly [Name in keyof Tree]: Tree[Name] extends PublicProcedure
+    ? (
+        input: z.output<Tree[Name]['input']>,
+        call: CallFor<Tree[Name]['rules']['access']>,
+      ) => Promise<AnswerFor<Tree[Name]> | Refused>
+    : HandlerTree<Tree[Name]>;
+};
+
+export type Handlers<
+  Name extends keyof Declarations,
+  Declarations extends Readonly<Record<string, PublicPart>> = typeof publicParts,
+> = Declarations[Name] extends { readonly procedures: infer Tree } ? HandlerTree<Tree> : never;
+
+export type ShowRefusal = (
+  refused: Refused,
+  caller: Caller,
+) => Promise<Omit<Refused, 'data'> & { readonly data?: Wire }>;
+
+export interface ApiPart {
+  readonly name: string;
+  readonly procedures?: object;
+  readonly hookCodes?: PublicPart['hookCodes'];
+  readonly claimCodes?: readonly string[];
+  readonly refusals?: Readonly<Record<string, ShowRefusal>>;
+  readonly impFields?: {
+    readonly names: readonly string[];
+    readonly read: (
+      imps: readonly Imp[],
+      caller: Caller,
+    ) => Promise<ReadonlyMap<ImpID, Readonly<Record<string, Wire>>>>;
+  };
+}
+
+export interface PairedProcedure {
+  readonly path: string;
+  readonly declaration: PublicProcedure;
+  readonly handle: (
+    input: unknown,
+    call: OpenCall | HostCall | Call | ImageCall | GrantCall,
+  ) => Promise<unknown>;
+}
+
+export interface ProcedureRegistry {
+  readonly tailored: ReadonlySet<string>;
+  readonly procedures: readonly PairedProcedure[];
+  readonly refusals: ReadonlyMap<string, ShowRefusal>;
+}

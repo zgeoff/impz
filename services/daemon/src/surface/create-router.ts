@@ -1,8 +1,10 @@
-import { callerContract } from '@impz/api';
+import { callerContract, legacyCallerContract, procedureOwners, publicParts } from '@impz/api';
 import type { SystemInfo } from '@impz/api';
 import type { OperationRunner } from '@impz/durable';
 import { implement } from '@orpc/server';
 import type { Clock } from '@zgeoff/std';
+import { createProcedureRegistry } from '../api/create-procedure-registry';
+import type { PartAccess } from '../api/types';
 import type { TailscaleStatus } from '../host-net/net/tailscale-status';
 import type { TokenStore } from '../identity/auth/token-store';
 import type { ImpdMcpAuth } from '../identity/oauth/create-impd-mcp-auth';
@@ -47,7 +49,7 @@ import { createHostRoutes } from './create-host-routes';
 import { createIdentityRoutes } from './create-identity-routes';
 import { createImageRoutes } from './create-image-routes';
 import { createImpRoutes } from './create-imp-routes';
-import { createImplementer } from './create-implementer';
+import { bindProcedures, createImplementer } from './create-implementer';
 import type { RpcContext } from './create-implementer';
 import { createLeaseRoutes } from './create-lease-routes';
 import { createMoveRoutes } from './create-move-routes';
@@ -63,6 +65,7 @@ import type { BuildContextRoute } from './images/build-context-route';
 import type { SurfaceConfig } from './surface-config';
 
 export interface RouterDeps {
+  readonly apiParts: PartAccess;
   readonly db: ImpDatabase;
   readonly config: SurfaceConfig;
   readonly exposure: ExposureService;
@@ -112,7 +115,7 @@ export function createRouter(deps: RouterDeps) {
   const views = buildCallerImps(deps.imps);
 
   // the middleware is on each procedure already, and a router of `os` would add it again
-  return implement(callerContract)
+  const legacy = implement(legacyCallerContract)
     .$context<RpcContext>()
     .router({
       imps: createImpRoutes(os, deps, views),
@@ -137,4 +140,13 @@ export function createRouter(deps: RouterDeps) {
       tokens: createTokenRoutes(os, deps),
       hosts: createHostRoutes(os, deps),
     });
+
+  const registry = createProcedureRegistry(
+    publicParts,
+    deps.apiParts.parts,
+    procedureOwners,
+    deps.apiParts.selection,
+  );
+
+  return bindProcedures(legacy, registry, callerContract, { deps, readView: views.readCallerImp });
 }

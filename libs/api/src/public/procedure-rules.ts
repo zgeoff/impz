@@ -8,7 +8,13 @@ interface AuditedAccess {
 }
 
 interface HostAccess extends AuditedAccess {
-  readonly on: 'host' | 'image';
+  readonly on: 'host';
+  readonly scope: 'read' | 'exec' | 'manage';
+}
+
+interface ImageAccess extends AuditedAccess {
+  readonly on: 'image';
+  readonly held?: true;
   readonly scope: 'read' | 'exec' | 'manage';
 }
 
@@ -46,6 +52,7 @@ interface GrantAccess {
 export type ProcedureAccess =
   | NoAccess
   | HostAccess
+  | ImageAccess
   | AnyAccess
   | FilteredListAccess
   | ImpAccess

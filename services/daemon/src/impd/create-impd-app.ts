@@ -1,3 +1,4 @@
+import type { PartAccess } from '../api/types';
 import type { Config } from '../config';
 import type { TailscaleStatus } from '../host-net/net/tailscale-status';
 import { BUILD_KEEPALIVE_MS } from '../imps/images/build/run-image-op';
@@ -20,6 +21,7 @@ import type { ImpdDeps } from './impd-deps';
 import type { ImpdAccess } from './load-impd-access';
 
 export interface ImpdAppParts {
+  readonly apiParts: PartAccess;
   readonly storage: Pick<ImpdStorage, 'images' | 'diskBudget'>;
   readonly access: ImpdAccess;
   readonly services: ImpdServices;
@@ -53,6 +55,7 @@ export function createImpdApp(
   const keepaliveMs = parts.keepaliveMs ?? BUILD_KEEPALIVE_MS;
 
   return createApp({
+    apiParts: parts.apiParts,
     config,
     db: deps.db,
     exposure: createExposureService({

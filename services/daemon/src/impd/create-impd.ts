@@ -256,12 +256,7 @@ async function startImpdParts(
 
   leaseView.network = imps.guestNetwork;
 
-  registerLeaseDrains({
-    network: imps.guestNetwork,
-    egress,
-    broker,
-    proxyHolder,
-  });
+  registerLeaseDrains({ network: imps.guestNetwork, egress, broker, proxyHolder });
 
   const writeWork = createWriteWork();
 
@@ -470,6 +465,7 @@ async function startImpdParts(
   await runStep('moves', () => moves.recover());
 
   const api = createImpdApp(config, deps, {
+    apiParts: parts.apiParts,
     storage: stored,
     access,
     services,

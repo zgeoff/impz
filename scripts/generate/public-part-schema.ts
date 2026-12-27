@@ -17,7 +17,8 @@ const copied = z.literal(true).exactOptional();
 
 const access = z.union([
   z.strictObject({ on: z.literal('none') }),
-  z.strictObject({ on: z.enum(['host', 'image']), scope, audit }),
+  z.strictObject({ on: z.literal('host'), scope, audit }),
+  z.strictObject({ on: z.literal('image'), scope, audit, held: z.literal(true).exactOptional() }),
   z.strictObject({ on: z.literal('any'), scope, audit: unaudited }),
   z.strictObject({
     on: z.literal('any'),

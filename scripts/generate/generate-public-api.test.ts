@@ -302,3 +302,27 @@ test.each([
 
   await expect(generatePublicApi(ctx.source, ctx.output)).rejects.toThrow(error);
 });
+
+test('it preserves held image access for a pin procedure', async () => {
+  const ctx = setupTest();
+
+  ctx.install();
+
+  await Bun.write(
+    join(ctx.source, 'features/catalog/public.ts'),
+    `
+ import { procedure } from '@impz/api/public';
+ import * as z from 'zod';
+ const pin=procedure({access:{on:'image',scope:'manage',held:true},refusals:[],answersWithin:{seconds:5},whenCallerLeaves:'ends',canRepeat:true,onClaimedImp:'names no imp'}).input(z.strictObject({name:z.string()})).output(z.string());
+ export const PUBLIC={procedures:{catalog:{pin}}};
+ `,
+  );
+
+  await generatePublicApi(ctx.source, ctx.output);
+
+  const projection: unknown = await import(join(ctx.root, 'api/src/index.ts'));
+
+  const client = checkPublicContract(projection);
+
+  expect(client.impContract).toHaveProperty('catalog.pin.~orpc.meta.access.held', true);
+});
