@@ -1,6 +1,5 @@
 import { expect, test } from 'bun:test';
-import { callerContract } from '@impz/api';
-import { walkProcedureContractsSync } from '@orpc/server';
+import { callerContract, collectProcedureAccess } from '@impz/api';
 import {
   PROCEDURE_ACCESS,
   findDeclaredAccess,
@@ -10,11 +9,9 @@ import {
 } from './procedure-access';
 
 test('#PROCEDURE_ACCESS has a rule for every procedure a caller reaches, and no stale rule', () => {
-  const paths: string[] = [];
-
-  walkProcedureContractsSync(callerContract, (_contract, path) => {
-    paths.push(path.join('.'));
-  });
+  const paths = collectProcedureAccess(callerContract)
+    .filter((item) => item.access?.on !== 'none')
+    .map((item) => item.path);
 
   expect(Object.keys(PROCEDURE_ACCESS)).toIncludeSameMembers(paths);
 });

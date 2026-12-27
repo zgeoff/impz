@@ -1,5 +1,5 @@
-import { parseImpRef } from '@impz/api';
-import type { ApiCall, ImpRef } from '@impz/api';
+import { callerContract, collectProcedureAccess, parseImpRef } from '@impz/api';
+import type { ApiCall, CallerAccess, ImpRef } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
 import type { BackgroundWork } from '@zgeoff/std';
 import { match } from 'ts-pattern';
@@ -11,25 +11,25 @@ import { toApiActor } from '../principal/to-api-actor';
 import type { AuditActor } from '../principal/types';
 import { getImpdLogger } from '../process/get-impd-logger';
 
-const IMP_NAMESPACES: ReadonlySet<string> = new Set([
-  'imps',
-  'checkpoints',
-  'backups',
-  'sessions',
-  'grants',
-  'files',
-  'moves',
-  'services',
-  'leases',
-]);
+const AUDIT_TARGETS = new Map(
+  collectProcedureAccess(callerContract).map((item) => {
+    const path = item.path;
+    const access = item.access;
 
-// a network procedure names the network in `network` or `name`, and its imp in `name` only when it
-// joins or leaves one
-const NETWORK_IMP_PROCEDURES: ReadonlySet<string> = new Set([
-  'networks.join',
-  'networks.leave',
-  'networks.warnings',
-]);
+    if (path === 'imps.create' || path === 'imps.fork' || path === 'backups.restore') {
+      return [path, 'name'] as const;
+    }
+
+    if (access?.on === 'image' && access.held !== true) {
+      return [path, 'imp'] as const;
+    }
+
+    return [
+      path,
+      access?.on === 'imp' || access?.on === 'grant' ? access.fields[0] : undefined,
+    ] as const;
+  }),
+);
 
 // The imp a call touched, as the caller resolved it before the call ran, so a destroy still records
 // the imp it removed. A reference to no imp has no ID.
@@ -73,18 +73,19 @@ export function createApiAudit(deps: ApiAuditDeps): ApiAudit {
   };
 }
 
-export function findImpName(procedure: string, input: unknown): string | null {
-  const namespace = procedure.split('.')[0] ?? '';
+export function findImpName(
+  procedure: string,
+  input: unknown,
+  access?: CallerAccess | null,
+): string | null {
+  const field =
+    (access?.on === 'imp' || access?.on === 'grant') &&
+    procedure !== 'imps.fork' &&
+    procedure !== 'imps.create'
+      ? access.fields[0]
+      : AUDIT_TARGETS.get(procedure);
 
-  if (procedure === 'images.add' || procedure === 'images.addStream') {
-    return findField(input, 'imp');
-  }
-
-  if (!IMP_NAMESPACES.has(namespace) && !NETWORK_IMP_PROCEDURES.has(procedure)) {
-    return null;
-  }
-
-  return findField(input, 'name');
+  return field === undefined ? null : findField(input, field);
 }
 
 // The imp a reference names: the record it resolved to before the call, or else the project and

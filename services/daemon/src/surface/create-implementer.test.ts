@@ -1,16 +1,46 @@
 import { expect, mock, test } from 'bun:test';
 import type { ImpRef } from '@impz/api';
+import { procedure as declareProcedure } from '@impz/api/public';
+import type { ProcedureAccess } from '@impz/api/public';
 import { buildMockImp } from '@impz/api/test-utils/build-mock-imp';
 import { buildMockOperation } from '@impz/api/test-utils/build-mock-operation';
+import { oc } from '@orpc/contract';
 import { Procedure, call } from '@orpc/server';
+import { createFakeClock } from '@zgeoff/testing/clock';
+import invariant from 'tiny-invariant';
+import * as z from 'zod';
+import { createProcedureRegistry } from '../api/create-procedure-registry';
+import type { ApiPart, Call, ShowRefusal } from '../api/types';
+import { buildRefused } from '../core/tables/refused';
+import { createImpdTables } from '../impd/create-impd-tables';
+import { createImp, readImpById } from '../platform/db/list-imps';
 import type { ImpRecord } from '../platform/db/list-imps';
+import { removeTokenRecord, writeTokenRecord } from '../platform/db/list-token-records';
 import { buildCredentialGoneError } from '../platform/errors/build-credential-gone-error';
 import { buildMockPrincipal } from '../test-utils/identity/build-mock-principal';
+import { buildMockTokenRecord } from '../test-utils/identity/build-mock-token-record';
 import { buildMockImpRecord } from '../test-utils/imps/build-mock-imp-record';
+import { buildMockNewImp } from '../test-utils/imps/build-mock-new-imp';
 import { createTestDatabase } from '../test-utils/platform/create-test-database';
-import { createImplementer } from './create-implementer';
+import { bindProcedures, createImplementer } from './create-implementer';
 
-async function setupTest() {
+interface TargetInput {
+  readonly target: string;
+}
+
+interface Example {
+  readonly otherParts?: readonly ApiPart[];
+  readonly audit?: 'refusals';
+  readonly onClaimedImp?: 'refused' | 'answers';
+  readonly scope?: 'exec' | 'read';
+  readonly run?: (input: TargetInput, request: Call) => Promise<unknown>;
+  readonly tailor?: ShowRefusal;
+}
+
+async function setupTest(example: Example = {}) {
+  const RefusalDataSchema = z.strictObject({ blocked: z.number() });
+  const InputSchema = z.strictObject({ target: z.string().transform((text) => text.trim()) });
+
   const database = await createTestDatabase();
 
   const db = database.db;
@@ -30,7 +60,129 @@ async function setupTest() {
     now: () => 0,
   });
 
-  return { implementer, readImpRecordByRef, record };
+  const clock = createFakeClock({ startMs: 1 });
+
+  const core = await createImpdTables(
+    db,
+    { countTurnQueue: () => 0, tracker: { count: () => 0 } },
+    null,
+  );
+
+  const original = buildMockImpRecord({ name: 'orchard' });
+  const audit = mock(() => {});
+
+  const read = mock<(ref: ImpRef) => Promise<ImpRecord | undefined>>(() =>
+    Promise.resolve(original),
+  );
+
+  const access = {
+    on: 'imp',
+    scope: example.scope ?? 'exec',
+    fields: ['target'],
+    ...(example.audit && { audit: example.audit }),
+  } as const satisfies ProcedureAccess;
+
+  const leaf = declareProcedure({
+    access,
+    refusals: ['DEFERRED'],
+    answersWithin: { seconds: 2 },
+    whenCallerLeaves: 'ends',
+    canRepeat: false,
+    onClaimedImp: example.onClaimedImp ?? 'refused',
+  })
+    .input(InputSchema)
+    .output(z.string());
+
+  const contract = oc
+    .errors({
+      DEFERRED: { message: 'Deferred', data: RefusalDataSchema },
+      NOT_FOUND: { message: 'missing', data: z.object({ kind: z.string(), name: z.string() }) },
+      UNAUTHORIZED: { message: 'Unauthorized' },
+      FORBIDDEN: { message: 'Forbidden', data: z.unknown() },
+      MOVING: { message: 'Moving', data: z.object({ retryAfterS: z.number() }) },
+    })
+    .meta({ name: 'policy', init: (meta) => ({ ...meta, ...leaf.rules }) })
+    .input(leaf.input)
+    .output(leaf.output);
+
+  const run = mock(
+    example.run ??
+      ((_input: z.output<typeof InputSchema>, request: Call) => Promise.resolve(request.impID)),
+  );
+
+  const tailor: ShowRefusal =
+    example.tailor ?? ((refusal) => Promise.resolve({ ...refusal, data: { blocked: 1 } }));
+
+  const registry = createProcedureRegistry(
+    {
+      cider: { procedures: { press: { list: leaf } } },
+      orchard: {
+        errors: {
+          DEFERRED: { status: 409, tailor: true, message: 'Deferred', data: RefusalDataSchema },
+        },
+      },
+    },
+    [
+      { name: 'cider', procedures: { press: { list: run } } },
+      ...(example.otherParts ?? [{ name: 'orchard', refusals: { DEFERRED: tailor } }]),
+    ],
+    { 'press.list': 'cider' },
+    'inner',
+  );
+
+  const readImp = mock(() => Promise.resolve(buildMockImp({ id: original.id })));
+
+  const bound = bindProcedures(
+    {},
+    registry,
+    { press: { list: contract } },
+    {
+      deps: {
+        db,
+        clock,
+        apiParts: core.apiParts,
+        broker: { readSecretGeneration: () => Promise.resolve(null) },
+        imps: { readImpRecordByRef: read, readImp },
+        images: { readImage: () => Promise.resolve(undefined) },
+        audit: { record: audit },
+        now: clock.now,
+      },
+      readView: (_viewer, imp) => imp,
+    },
+  );
+
+  const group: unknown = Reflect.get(bound.router, 'press');
+
+  invariant(group !== null && typeof group === 'object');
+
+  const leafHandler: unknown = Reflect.get(group, 'list');
+
+  invariant(leafHandler instanceof Procedure);
+
+  const invoke = (
+    principal = buildMockPrincipal({ revokedBy: [] }),
+    input?: unknown,
+    signal?: AbortSignal,
+  ): Promise<unknown> =>
+    call(leafHandler, input ?? { target: ' orchard ' }, {
+      context: { principal, ends: null },
+      path: ['press', 'list'],
+      signal,
+    });
+
+  return {
+    implementer,
+    readImpRecordByRef,
+    record,
+    audit,
+    run,
+    read,
+    invoke,
+    original,
+    db,
+    tableCore: core.tableCore,
+    readImp,
+  };
 }
 
 test('it runs a procedure whose metadata lets the caller in', async () => {
@@ -381,4 +533,370 @@ test('it records a successful create in the project its input names, with a gene
     }),
     null,
   );
+});
+
+test('it parses a part input before resolving the audited target once', async () => {
+  const ctx = await setupTest();
+  const result = await ctx.invoke();
+
+  expect(result).toBe(ctx.original.id);
+
+  expect(ctx.read).toHaveBeenCalledExactlyOnceWith({
+    kind: 'name',
+    project: null,
+    name: 'orchard',
+  });
+
+  expect(ctx.audit).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({
+      procedure: 'press.list',
+      imp: { id: ctx.original.id, name: 'orchard', project: null },
+    }),
+    null,
+  );
+});
+
+test('it rejects undeclared keys before touching a target or auditing the call', async () => {
+  const ctx = await setupTest();
+
+  await expect(
+    ctx.invoke(undefined, { target: 'orchard', extra: 'discard' }),
+  ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+
+  expect(ctx.read).not.toHaveBeenCalled();
+  expect(ctx.audit).not.toHaveBeenCalled();
+});
+
+test('it hides an out-of-scope imp without running the part', async () => {
+  const ctx = await setupTest({ audit: 'refusals' });
+
+  await expect(
+    ctx.invoke(
+      buildMockPrincipal({ revokedBy: [], grants: [{ scope: 'manage', on: { names: ['west'] } }] }),
+    ),
+  ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+
+  expect(ctx.run).not.toHaveBeenCalled();
+  expect(ctx.audit).toHaveBeenCalledOnce();
+});
+
+test('it hides a missing target on a part owned by another group', async () => {
+  const ctx = await setupTest();
+
+  ctx.read.mockResolvedValue(undefined);
+
+  await expect(ctx.invoke()).rejects.toMatchObject({ code: 'NOT_FOUND' });
+
+  expect(ctx.run).not.toHaveBeenCalled();
+});
+
+test('it refuses a call on an imp being sent without entering the handler', async () => {
+  const ctx = await setupTest();
+
+  ctx.read.mockResolvedValue({ ...ctx.original, moveState: 'sending' });
+
+  await expect(ctx.invoke()).rejects.toMatchObject({ code: 'MOVING', data: { retryAfterS: 30 } });
+
+  expect(ctx.run).not.toHaveBeenCalled();
+});
+
+test('it keeps the signal from the caller when the procedure ends on departure', async () => {
+  const ctx = await setupTest({
+    run: (_input, request) => Promise.resolve(String(request.signal.aborted)),
+  });
+
+  await expect(ctx.invoke(undefined, undefined, AbortSignal.abort())).resolves.toBe('true');
+});
+
+test('it audits a handler refusal after a credential expires', async () => {
+  const ctx = await setupTest({
+    audit: 'refusals',
+    run: () => Promise.resolve(buildRefused('UNAUTHORIZED', 'Expired')),
+  });
+
+  await expect(ctx.invoke()).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+
+  expect(ctx.audit).toHaveBeenCalledOnce();
+});
+
+test.each([{ scope: 'read' as const }, { audit: 'refusals' as const }])(
+  'it skips audit on success for %j',
+  async (options) => {
+    const ctx = await setupTest(options);
+
+    await ctx.invoke();
+
+    expect(ctx.audit).not.toHaveBeenCalled();
+  },
+);
+
+test('it validates a part output before recording success', async () => {
+  const ctx = await setupTest({ run: () => Promise.resolve(42) });
+
+  await expect(ctx.invoke()).rejects.toMatchObject({ code: 'INTERNAL_SERVER_ERROR' });
+
+  expect(ctx.audit).toHaveBeenCalledWith(
+    expect.anything(),
+    expect.objectContaining({ code: 'INTERNAL_SERVER_ERROR' }),
+  );
+});
+
+test('it tailors a hook refusal using another part before checking data', async () => {
+  const ctx = await setupTest({
+    run: () => Promise.resolve(buildRefused('DEFERRED', 'Try later', { count: 4 })),
+  });
+
+  await expect(ctx.invoke()).rejects.toMatchObject({ code: 'DEFERRED', data: { blocked: 1 } });
+});
+
+test.each([
+  {
+    title: 'an undeclared code',
+    code: 'OTHER',
+    answer: buildRefused('OTHER', 'Unavailable'),
+    reason: 'undeclared refusal OTHER',
+  },
+  {
+    title: 'a replaced code',
+    code: 'DEFERRED',
+    answer: buildRefused('NOT_FOUND', 'Missing'),
+    reason: 'invalid refusal for DEFERRED',
+  },
+  {
+    title: 'malformed data',
+    code: 'DEFERRED',
+    answer: buildRefused('DEFERRED', 'Later', { blocked: true }),
+    reason: 'invalid data for DEFERRED',
+  },
+])('it fails internally on $title', async (row) => {
+  const ctx = await setupTest({
+    run: () => Promise.resolve(buildRefused(row.code, 'Failure')),
+    tailor: () => Promise.resolve(row.answer),
+  });
+
+  await expect(ctx.invoke()).rejects.toThrow(row.reason);
+});
+
+test('it audits a refusal when a ticket target is missing even for a wide grant', async () => {
+  const ctx = await setupTest({ audit: 'refusals' });
+
+  ctx.read.mockResolvedValue(undefined);
+
+  await expect(ctx.invoke()).rejects.toMatchObject({ code: 'NOT_FOUND' });
+
+  expect(ctx.audit).toHaveBeenCalledOnce();
+});
+
+test('it rechecks a credential removed in the handler before writing', async () => {
+  const token = buildMockTokenRecord();
+
+  const ctx = await setupTest({
+    run: async (_input, request) => {
+      await removeTokenRecord(ctx.db, token.id);
+
+      return ctx.tableCore.transact(async (trx) => {
+        const proof = await ctx.tableCore.imps.writeImp(
+          trx,
+          { id: request.impID, by: request.by },
+          { name: 'renamed' },
+        );
+
+        return 'kind' in proof ? proof : proof.name;
+      });
+    },
+  });
+
+  await writeTokenRecord(ctx.db, token, []);
+
+  const record = await createImp(ctx.db, buildMockNewImp({ name: 'orchard' }));
+
+  ctx.read.mockResolvedValue(record);
+
+  await expect(
+    ctx.invoke(buildMockPrincipal({ credentialId: token.id, revokedBy: [token.id] })),
+  ).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+
+  expect(ctx.run).toHaveBeenCalledOnce();
+
+  const original = await readImpById(ctx.db, record.id);
+
+  expect(original?.name).toBe('orchard');
+});
+
+test('it never switches a resolved target to another imp that took the name', async () => {
+  const ctx = await setupTest({
+    run: (_input, request) =>
+      ctx.tableCore.transact(async (trx) => {
+        const proof = await ctx.tableCore.imps.writeImp(
+          trx,
+          { id: request.impID, by: request.by },
+          { name: 'renamed' },
+        );
+
+        return 'kind' in proof ? proof : proof.name;
+      }),
+  });
+
+  await createImp(ctx.db, buildMockNewImp({ name: 'orchard' }));
+
+  await expect(ctx.invoke()).rejects.toMatchObject({
+    code: 'NOT_FOUND',
+    data: { kind: 'imp', name: 'orchard' },
+  });
+});
+
+test('it validates the identity and schema returned by showImp', async () => {
+  const ctx = await setupTest({
+    run: async (_input, request) => {
+      const view = await request.showImp(request.impID);
+
+      return view.id;
+    },
+  });
+
+  ctx.readImp.mockResolvedValue(buildMockImp({ name: 'orchard' }));
+
+  await expect(ctx.invoke()).rejects.toThrow('A different imp took this name');
+});
+
+test('it refuses to bind an inner procedure missing its refusal handler', async () => {
+  await expect(setupTest({ otherParts: [] })).rejects.toThrow(/press.list.*DEFERRED/u);
+});
+
+test('it supplies retry information for a move claimed during the call', async () => {
+  const ctx = await setupTest({
+    run: () => Promise.resolve(buildRefused('MOVING', 'This imp is moving.')),
+  });
+
+  await expect(ctx.invoke()).rejects.toMatchObject({ code: 'MOVING', data: { retryAfterS: 30 } });
+});
+
+test('it rejects malformed retry information from a part', async () => {
+  const ctx = await setupTest({
+    run: () => Promise.resolve(buildRefused('MOVING', 'Moving', { retryAfterS: false })),
+  });
+
+  await expect(ctx.invoke()).rejects.toThrow('invalid data for MOVING');
+});
+
+test.each(['receiving', 'moved'] as const)(
+  'it hides an imp marked %s before checking scope',
+  async (moveState) => {
+    const ctx = await setupTest();
+
+    ctx.read.mockResolvedValue({ ...ctx.original, moveState });
+
+    const reader = buildMockPrincipal({ grants: [{ scope: 'read', on: 'all' }], revokedBy: [] });
+
+    await expect(ctx.invoke(reader)).rejects.toMatchObject({
+      code: 'NOT_FOUND',
+      message: 'imp orchard not found',
+      data: { kind: 'imp', name: 'orchard' },
+    });
+
+    expect(ctx.run).not.toHaveBeenCalled();
+  },
+);
+
+test('it uses the current token grants when checking access', async () => {
+  const ctx = await setupTest();
+
+  const token = buildMockTokenRecord({ scope: 'read' });
+
+  await writeTokenRecord(ctx.db, token, []);
+
+  await expect(ctx.invoke(buildMockPrincipal({ credentialId: token.id }))).rejects.toMatchObject({
+    code: 'FORBIDDEN',
+    data: { reason: 'scope' },
+  });
+
+  expect(ctx.run).not.toHaveBeenCalled();
+});
+
+test('it hides a moving imp when the live grant no longer reaches it', async () => {
+  const ctx = await setupTest();
+
+  ctx.read.mockResolvedValue({ ...ctx.original, moveState: 'sending' });
+
+  const token = buildMockTokenRecord({ imps: ['west'] });
+
+  await writeTokenRecord(ctx.db, token, []);
+
+  await expect(ctx.invoke(buildMockPrincipal({ credentialId: token.id }))).rejects.toMatchObject({
+    code: 'NOT_FOUND',
+  });
+
+  expect(ctx.run).not.toHaveBeenCalled();
+});
+
+test('it passes current grants to the part and refusal handler', async () => {
+  const ctx = await setupTest({
+    run: (_input, request) =>
+      Promise.resolve(buildRefused('DEFERRED', String(request.caller.principal.grants[0]?.scope))),
+    tailor: (failure, caller) =>
+      Promise.resolve({
+        ...failure,
+        message: `${failure.message} ${String(caller.principal.grants[0]?.scope)}`,
+        data: { blocked: 1 },
+      }),
+  });
+
+  const token = buildMockTokenRecord({ scope: 'exec' });
+
+  await writeTokenRecord(ctx.db, token, []);
+
+  await expect(ctx.invoke(buildMockPrincipal({ credentialId: token.id }))).rejects.toMatchObject({
+    code: 'DEFERRED',
+    message: 'exec exec',
+  });
+});
+
+test.each([
+  {
+    title: 'an imp outside every grant',
+    grants: [{ scope: 'exec', on: { names: ['orchard'] } }],
+    error: {
+      code: 'NOT_FOUND',
+      message: 'imp orchard not found',
+      data: { kind: 'imp', name: 'orchard' },
+    },
+  },
+  {
+    title: 'a visible imp without write access',
+    grants: [
+      { scope: 'exec', on: { names: ['orchard'] } },
+      { scope: 'read', on: 'all' },
+    ],
+    error: {
+      code: 'FORBIDDEN',
+      data: { reason: 'imp_out_of_scope', closest: { scope: 'read', on: 'all' } },
+    },
+  },
+] as const)('it checks visibility again at the write for $title', async (row) => {
+  const ctx = await setupTest({
+    run: (_input, request) =>
+      ctx.tableCore.transact(async (trx) => {
+        const proof = await ctx.tableCore.imps.writeImp(
+          trx,
+          { id: request.impID, by: request.by },
+          { name: 'renamed' },
+        );
+
+        return 'kind' in proof ? proof : proof.name;
+      }),
+  });
+
+  const record = await createImp(ctx.db, buildMockNewImp({ name: 'closed' }));
+
+  ctx.read.mockResolvedValue({ ...record, name: 'orchard' });
+
+  const caller = buildMockPrincipal({ grants: row.grants, revokedBy: [] });
+
+  await expect(ctx.invoke(caller)).rejects.toMatchObject(row.error);
+
+  expect(ctx.run).toHaveBeenCalledOnce();
+
+  const unchanged = await readImpById(ctx.db, record.id);
+
+  expect(unchanged?.name).toBe('closed');
 });

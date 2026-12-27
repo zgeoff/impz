@@ -115,6 +115,7 @@ export type { GuestArch } from './schemas/guest-arch-schema';
 export { ImageSchema, ImageSourceSchema } from './schemas/image-schema';
 export type { Image, ImageSource } from './schemas/image-schema';
 export { CheckpointCreateInputSchema } from './contract/caller-contract';
+export { callerContract as legacyCallerContract } from './contract/caller-contract';
 export { callerContract } from './generated/caller-contract';
 export { collectClientGroups } from './generated/collect-client-groups';
 export { publicParts, procedureOwners } from './generated/public-parts';

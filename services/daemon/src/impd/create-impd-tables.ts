@@ -87,5 +87,15 @@ export async function createImpdTables(
     },
   });
 
-  return { tableCore, parts: buildParts(tableCore, parts) };
+  const registered = buildParts(tableCore, parts);
+
+  return {
+    tableCore,
+    parts: registered,
+    apiParts: {
+      parts: registered,
+      selection: parts === 'none' ? ('inner' as const) : ('all' as const),
+      readCredential: tableCore.readCredential,
+    },
+  };
 }

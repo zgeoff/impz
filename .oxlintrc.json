@@ -232,6 +232,7 @@
           "daemon-platform": ["services/daemon/src/platform/**"],
           "daemon-host-net": ["services/daemon/src/host-net/**"],
           "daemon-vm": ["services/daemon/src/vm/**"],
+          "daemon-api": ["services/daemon/src/api/**"],
           "daemon-core-data": ["services/daemon/src/core/{tables,write-imp,events,definition}/**"],
           "daemon-core-uses": ["services/daemon/src/core/uses/**"],
           "daemon-core-turns": ["services/daemon/src/core/turns/**"],
@@ -265,6 +266,7 @@
           "daemon-identity": ["services/daemon/src/identity/**"],
           "daemon-parts": ["services/daemon/src/{features,services}/*/**"],
           "daemon-part-contracts": [
+            "services/daemon/src/api/types.ts",
             "services/daemon/src/core/tables/{refused,tables,types}.ts",
             "services/daemon/src/core/write-imp/{ask,claim,imp,imp-writer}.ts",
             "services/daemon/src/core/events/events.ts"
@@ -322,6 +324,7 @@
           "daemon-broker-secrets": ["services/daemon/src/network/broker/secrets/**"],
           "daemon-broker-proxy": ["services/daemon/src/network/broker/proxy/**"],
           "daemon-below-surface": [
+            "services/daemon/src/api/**",
             "services/daemon/src/{features,services}/*/**",
             "services/daemon/src/{platform,host-net,vm,imps,network,identity,imp-ops}/**",
             "services/daemon/src/core/{tables,write-imp,events,definition}/**",
@@ -575,6 +578,13 @@
             "reason": "a daemon layer imports only itself and the layers below it: platform, host-net, vm, imps, network, identity, imp-ops, surface"
           },
           {
+            "name": "daemon-layer-api",
+            "from": ["daemon-api"],
+            "ignore": ["**/*.test.ts"],
+            "allow": ["daemon-api", "daemon-part-contracts", "daemon-platform"],
+            "reason": "An API handler contract shares only the core interfaces and platform primitives."
+          },
+          {
             "name": "daemon-layer-surface",
             "from": ["daemon-surface"],
             "ignore": [
@@ -591,6 +601,8 @@
               "daemon-identity",
               "daemon-imp-ops",
               "daemon-surface",
+              "daemon-api",
+              "daemon-part-contracts",
               "daemon-manifest"
             ],
             "reason": "a daemon layer imports only itself and the layers below it: platform, host-net, vm, imps, network, identity, imp-ops, surface"
@@ -970,6 +982,7 @@
               "daemon-identity",
               "daemon-imp-ops",
               "daemon-surface",
+              "daemon-api",
               "daemon-test-utils"
             ],
             "reason": "a daemon file sits in a layer folder, in src/test-utils as a test helper, or at the top of src as part of the composition root"

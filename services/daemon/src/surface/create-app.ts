@@ -78,9 +78,12 @@ export function createApp(deps: AppDeps) {
     request: Request,
     server: Pick<PeerServer, 'requestIP'> | null,
     cookie: boolean,
+    knownPeer?: string | null,
   ): Promise<Principal | null> => {
     const socket = server?.requestIP(request)?.address ?? null;
-    const peer = redeemPeerAddress(request, socket, deps.peers);
+
+    const peer =
+      knownPeer === undefined ? redeemPeerAddress(request, socket, deps.peers) : knownPeer;
 
     const answer = await authenticate(request, sources, { peer, cookie });
 
@@ -93,7 +96,8 @@ export function createApp(deps: AppDeps) {
       getImpdLogger('api').error('rpc failed: {failure}', { failure });
     });
 
-  const router = createRouter({ ...deps, execTickets });
+  const routers = createRouter({ ...deps, execTickets });
+  const router = routers.router;
 
   const handler = new RPCHandler(router, {
     errorStatuses: { ...ERROR_STATUS_MAP },
@@ -217,6 +221,7 @@ export function createApp(deps: AppDeps) {
   };
 
   const sessionCalls = createSessionHandler({
+    open: routers.open,
     tokens: deps.tokens,
     rootToken: deps.rootToken,
     now: deps.now,
@@ -247,13 +252,19 @@ export function createApp(deps: AppDeps) {
         context.server?.timeout(context.request, 0);
       }
 
-      const answered = await sessionCalls.respond(context.request);
+      const peer = redeemPeerAddress(
+        context.request,
+        context.server?.requestIP(context.request)?.address ?? null,
+        deps.peers,
+      );
+
+      const answered = await sessionCalls.respond(context.request, peer);
 
       if (answered !== null) {
         return answered;
       }
 
-      const principal = await readCaller(context.request, context.server, true);
+      const principal = await readCaller(context.request, context.server, true, peer);
 
       if (principal === null) {
         return Response.json({ error: 'unauthorized' }, { status: 401 });
@@ -320,6 +331,7 @@ export function createApp(deps: AppDeps) {
   return {
     app,
     router,
+    openRouter: routers.open,
     publicMcp,
 
     closeExecSessions: () => {

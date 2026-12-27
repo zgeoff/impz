@@ -1,5 +1,5 @@
 import { expect, onTestFinished, test } from 'bun:test';
-import { callerContract } from '@impz/api';
+import { callerContract, collectProcedureAccess } from '@impz/api';
 import type { ApiCall, ImpEvent, Scope } from '@impz/api';
 import { buildMockHostKey } from '@impz/api/test-utils/build-mock-host-key';
 import { createImpClient, waitForOperation } from '@impz/client';
@@ -48,7 +48,97 @@ async function setupTest() {
 
   const sendToImpd = (request: Request) => harness.impd.api.app.handle(request);
 
+  const nextKeyAt = new Date(Date.now() + 3_600_000);
+
+  const buildInputs = (
+    operationID: string,
+    fingerprint: string,
+  ): Readonly<Record<string, unknown>> => ({
+    'imps.create': { name: 'plot-8', image: 'base', project: 'shop', labels: { tier: 'web' } },
+    'imps.remove': { name: 'plot-7' },
+    'imps.start': { name: 'plot-7' },
+    'imps.stop': { name: 'plot-7' },
+    'imps.sleep': { name: 'plot-7' },
+    'imps.wake': { name: 'plot-7' },
+    'imps.hold': { name: 'plot-7', seconds: 30 },
+    'imps.resizeDisk': { name: 'plot-7', diskMib: 4096 },
+    'imps.setPolicy': { name: 'plot-7', policy: { mode: 'open', allow: [] } },
+    'imps.unexpose': { name: 'plot-7' },
+    'imps.fork': { source: 'plot-7', name: 'plot-9', project: 'shop', labels: { tier: 'web' } },
+    'imps.update': { name: 'plot-7', cpuWeight: 200, project: 'shop', labels: { tier: 'web' } },
+    'operations.cancel': { id: operationID },
+    'leases.acquire': { name: 'plot-7', label: 'ci', ttlSeconds: 60 },
+    'leases.renew': { name: 'plot-7', label: 'ci', ttlSeconds: 60 },
+    'leases.release': { name: 'plot-7', label: 'ci' },
+    'leases.list': {},
+    'moves.abort': { name: 'plot-7' },
+    'checkpoints.create': { name: 'plot-7', label: 'before' },
+    'checkpoints.restore': { name: 'plot-7', checkpoint: 'before' },
+    'checkpoints.remove': { name: 'plot-7', checkpoint: 'before' },
+    'checkpoints.pin': { name: 'plot-7', checkpoint: 'before' },
+    'checkpoints.unpin': { name: 'plot-7', checkpoint: 'before' },
+    'images.remove': { name: 'spare' },
+    'images.pin': { name: 'spare' },
+    'images.unpin': { name: 'spare' },
+    'images.alias': { alias: 'agent', image: 'spare' },
+    'images.unalias': { alias: 'agent' },
+    'exec.ticket': { name: 'plot-7' },
+    'sessions.kill': { name: 'plot-7', session: 'main' },
+    'sessions.readLog': {
+      name: 'plot-7',
+      session: 'main',
+      executionGeneration: '0'.repeat(32),
+      from: 0,
+    },
+    'sessions.removeLog': { name: 'plot-7' },
+    'services.add': {
+      name: 'plot-7',
+      service: { name: 'db', argv: ['postgres'] },
+    },
+    'services.remove': { name: 'plot-7', service: 'db' },
+    'services.restart': { name: 'plot-7', service: 'db' },
+    'services.logs': { name: 'plot-7', service: 'db' },
+    'files.write': { name: 'plot-7', path: 'notes.txt', content: 'x' },
+    'files.remove': { name: 'plot-7', path: 'notes.txt' },
+    'secrets.add': { name: 'npm', kind: 'npm', value: 'sk-synthetic-9h-1' },
+    'secrets.remove': { name: 'gh' },
+    'networks.create': { name: 'lab-2' },
+    'networks.remove': { name: 'lab' },
+    'networks.join': { network: 'lab', name: 'plot-7' },
+    'networks.leave': { network: 'lab', name: 'plot-7' },
+    'grants.add': { name: 'plot-7', secret: 'gh' },
+    'grants.remove': { name: 'plot-7', secret: 'gh' },
+    'system.gc': { dryRun: true },
+    'system.copyDatabase': { name: 'copy-1' },
+    'identity.stageKey': { at: nextKeyAt },
+    'auth.client.list': undefined,
+    'auth.client.add': {
+      name: 'agent-app',
+      redirectUris: ['https://app.example.test/cb'],
+    },
+    'auth.client.update': {
+      client: 'seed-app',
+      redirectUris: ['https://app.example.test/cb'],
+    },
+    'auth.client.remove': { client: 'seed-app' },
+    'auth.grant.list': undefined,
+    'auth.grant.remove': { id: 'grant-1' },
+    'auth.passkey.list': undefined,
+    'auth.passkey.enroll': undefined,
+    'auth.passkey.remove': { id: 'passkey-1' },
+    'auth.passkey.reset': undefined,
+    'tokens.list': undefined,
+    'tokens.create': { name: 'fresh', scope: 'read' },
+    'tokens.update': { name: 'victim', grantable: ['gh'] },
+    'tokens.remove': { name: 'victim' },
+    'tokens.addKey': { name: 'victim', key: generateEd25519Key().public },
+    'tokens.removeKey': { name: 'keyed', fingerprint },
+    'hosts.trust': { name: 'cobalt', key: buildMockHostKey() },
+    'hosts.untrust': { name: 'cobalt' },
+  });
+
   return {
+    buildInputs,
     createTestImage: harness.createTestImage,
     db: harness.db,
     dataDir: harness.dataDir,
@@ -464,6 +554,11 @@ test('#imps.stop records the imp’s ID in the audit log', async () => {
 test('it refuses every procedure to a token whose scope is below what it needs', async () => {
   const ctx = await setupTest();
 
+  await ctx.createTestImage('base');
+
+  const target = await createReadyImp(ctx.client, { name: 'plot-7' });
+
+  const inputs = ctx.buildInputs(target.id, 'example');
   const scopes: readonly Scope[] = ['read', 'exec', 'manage'];
 
   const clients = await Promise.all(
@@ -495,7 +590,9 @@ test('it refuses every procedure to a token whose scope is below what it needs',
             ),
         );
 
-      const answer: unknown = await Reflect.apply(procedure, undefined, [{}]);
+      const answer: unknown = await Reflect.apply(procedure, undefined, [
+        Object.hasOwn(inputs, entry.path) ? inputs[entry.path] : {},
+      ]);
 
       return answer;
     }),
@@ -527,6 +624,8 @@ test('it refuses every host-wide procedure to a manage token limited to some imp
     fetch: ctx.sendToImpd,
   });
 
+  const inputs = ctx.buildInputs('none', 'example');
+
   const hostPaths = Object.entries(PROCEDURE_ACCESS)
     .filter(([, access]) => access.on === 'host')
     .map(([path]) => path);
@@ -541,7 +640,9 @@ test('it refuses every host-wide procedure to a manage token limited to some imp
             .reduce<unknown>((node, key) => Reflect.get(new Object(node), key), limited),
         );
 
-      const answer: unknown = await Reflect.apply(procedure, undefined, [{}]);
+      const answer: unknown = await Reflect.apply(procedure, undefined, [
+        Object.hasOwn(inputs, path) ? inputs[path] : {},
+      ]);
 
       return answer;
     }),
@@ -1477,90 +1578,7 @@ test('it refuses every procedure above read scope for a token removed after the 
     .then((tokens) => tokens.filter((token) => token.name === 'keyed'));
 
   const fingerprint = keyed?.sshKeys[0]?.fingerprint ?? '';
-
-  const inputs: Readonly<Record<string, unknown>> = {
-    'imps.create': { name: 'plot-8', image: 'base', project: 'shop', labels: { tier: 'web' } },
-    'imps.remove': { name: 'plot-7' },
-    'imps.start': { name: 'plot-7' },
-    'imps.stop': { name: 'plot-7' },
-    'imps.sleep': { name: 'plot-7' },
-    'imps.wake': { name: 'plot-7' },
-    'imps.hold': { name: 'plot-7', seconds: 30 },
-    'imps.resizeDisk': { name: 'plot-7', diskMib: 4096 },
-    'imps.setPolicy': { name: 'plot-7', policy: { mode: 'open', allow: [] } },
-    'imps.unexpose': { name: 'plot-7' },
-    'imps.fork': { source: 'plot-7', name: 'plot-9', project: 'shop', labels: { tier: 'web' } },
-    'imps.update': { name: 'plot-7', cpuWeight: 200, project: 'shop', labels: { tier: 'web' } },
-    'operations.cancel': { id: creating.id },
-    'leases.acquire': { name: 'plot-7', label: 'ci', ttlSeconds: 60 },
-    'leases.renew': { name: 'plot-7', label: 'ci', ttlSeconds: 60 },
-    'leases.release': { name: 'plot-7', label: 'ci' },
-    'leases.list': {},
-    'moves.abort': { name: 'plot-7' },
-    'checkpoints.create': { name: 'plot-7', label: 'before' },
-    'checkpoints.restore': { name: 'plot-7', checkpoint: 'before' },
-    'checkpoints.remove': { name: 'plot-7', checkpoint: 'before' },
-    'checkpoints.pin': { name: 'plot-7', checkpoint: 'before' },
-    'checkpoints.unpin': { name: 'plot-7', checkpoint: 'before' },
-    'images.remove': { name: 'spare' },
-    'images.pin': { name: 'spare' },
-    'images.unpin': { name: 'spare' },
-    'images.alias': { alias: 'agent', image: 'spare' },
-    'images.unalias': { alias: 'agent' },
-    'exec.ticket': { name: 'plot-7' },
-    'sessions.kill': { name: 'plot-7', session: 'main' },
-    'sessions.readLog': {
-      name: 'plot-7',
-      session: 'main',
-      executionGeneration: '0'.repeat(32),
-      from: 0,
-    },
-    'sessions.removeLog': { name: 'plot-7' },
-    'services.add': {
-      name: 'plot-7',
-      service: { name: 'db', argv: ['postgres'] },
-    },
-    'services.remove': { name: 'plot-7', service: 'db' },
-    'services.restart': { name: 'plot-7', service: 'db' },
-    'services.logs': { name: 'plot-7', service: 'db' },
-    'files.write': { name: 'plot-7', path: 'notes.txt', content: 'x' },
-    'files.remove': { name: 'plot-7', path: 'notes.txt' },
-    'secrets.add': { name: 'npm', kind: 'npm', value: 'sk-synthetic-9h-1' },
-    'secrets.remove': { name: 'gh' },
-    'networks.create': { name: 'lab-2' },
-    'networks.remove': { name: 'lab' },
-    'networks.join': { network: 'lab', name: 'plot-7' },
-    'networks.leave': { network: 'lab', name: 'plot-7' },
-    'grants.add': { name: 'plot-7', secret: 'gh' },
-    'grants.remove': { name: 'plot-7', secret: 'gh' },
-    'system.gc': { dryRun: true },
-    'system.copyDatabase': { name: 'copy-1' },
-    'identity.stageKey': { at: new Date(Date.now() + 3_600_000) },
-    'auth.client.list': undefined,
-    'auth.client.add': {
-      name: 'agent-app',
-      redirectUris: ['https://app.example.test/cb'],
-    },
-    'auth.client.update': {
-      client: 'seed-app',
-      redirectUris: ['https://app.example.test/cb'],
-    },
-    'auth.client.remove': { client: 'seed-app' },
-    'auth.grant.list': undefined,
-    'auth.grant.remove': { id: 'grant-1' },
-    'auth.passkey.list': undefined,
-    'auth.passkey.enroll': undefined,
-    'auth.passkey.remove': { id: 'passkey-1' },
-    'auth.passkey.reset': undefined,
-    'tokens.list': undefined,
-    'tokens.create': { name: 'fresh', scope: 'read' },
-    'tokens.update': { name: 'victim', grantable: ['gh'] },
-    'tokens.remove': { name: 'victim' },
-    'tokens.addKey': { name: 'victim', key: generateEd25519Key().public },
-    'tokens.removeKey': { name: 'keyed', fingerprint },
-    'hosts.trust': { name: 'cobalt', key: buildMockHostKey() },
-    'hosts.untrust': { name: 'cobalt' },
-  };
+  const inputs = ctx.buildInputs(creating.id, fingerprint);
 
   const aboveRead = Object.entries(PROCEDURE_ACCESS)
     .filter(([, access]) => access.scope !== 'read')
@@ -1664,22 +1682,35 @@ test('it refuses every procedure above read scope for a token removed after the 
 test('it puts the access check on every procedure of the router', async () => {
   const ctx = await setupTest();
 
-  const procedures: { path: string; checks: number }[] = [];
+  const procedures: { path: string; checks: number; expected: number }[] = [];
+
+  const open = new Set(
+    collectProcedureAccess(callerContract)
+      .filter((entry) => entry.access?.on === 'none')
+      .map((item) => item.path),
+  );
 
   walkProcedureContractsSync(callerContract, (_contract, path) => {
+    const isOpen = open.has(path.join('.'));
+    const router = isOpen ? ctx.impd.api.openRouter : ctx.impd.api.router;
+
     const node = path.reduce<unknown>(
       (parent, segment) => (isRecord(parent) ? parent[segment] : undefined),
-      ctx.impd.api.router,
+      router,
     );
 
     procedures.push({
       path: path.join('.'),
-      checks: node instanceof Procedure ? node['~orpc'].orderedMiddlewares.length : 0,
+      checks: node instanceof Procedure ? node['~orpc'].orderedMiddlewares.length : -1,
+      expected: isOpen ? 0 : 1,
     });
   });
 
   expect(procedures).not.toBeEmpty();
-  expect(procedures.filter((procedure) => procedure.checks !== 1)).toStrictEqual([]);
+
+  expect(procedures.filter((procedure) => procedure.checks !== procedure.expected)).toStrictEqual(
+    [],
+  );
 });
 
 test("#auth.passkey.remove refuses a passkey that impd doesn't hold", async () => {

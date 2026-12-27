@@ -1,9 +1,11 @@
 import { sessionContract } from '@impz/api';
 import { ORPCError, implement, onError } from '@orpc/server';
+import type { Router } from '@orpc/server';
 import { RPCHandler } from '@orpc/server/fetch';
 import { setCookie } from '@orpc/server/helpers';
 import { ResponseHeadersHandlerPlugin } from '@orpc/server/plugins';
 import invariant from 'tiny-invariant';
+import type { OpenCall } from '../../api/types';
 import type { TokenStore } from '../../identity/auth/token-store';
 import { buildForbiddenError } from '../../platform/errors/build-not-found-error';
 import { isAllowedOrigin } from '../../platform/http/is-allowed-origin';
@@ -12,6 +14,7 @@ import {
   buildClearedSessionCookies,
   buildSessionCookie,
   buildSessionValue,
+  readSessionCookies,
 } from '../../platform/http/session-cookie';
 import type { SessionCookie } from '../../platform/http/session-cookie';
 import { findTokenID } from '../../platform/principal/find-token-id';
@@ -20,6 +23,7 @@ import { toORPCError } from '../to-orpc-error';
 import { withInternalErrors } from '../with-internal-errors';
 
 export interface SessionHandlerDeps {
+  readonly open?: Readonly<Record<string, Router<OpenCall>>>;
   readonly tokens: TokenStore;
   readonly rootToken: string;
   readonly now: () => number;
@@ -98,11 +102,77 @@ export function createSessionHandler(deps: Readonly<SessionHandlerDeps>) {
     ],
   });
 
+  const publicHandler =
+    deps.open && Object.keys(deps.open).length > 0
+      ? new RPCHandler(deps.open, {
+          errorStatuses: { ...ERROR_STATUS_MAP },
+          clientInterceptors: [
+            (call) =>
+              withInternalErrors(
+                async () => {
+                  try {
+                    return await call.next();
+                  } catch (error) {
+                    throw toORPCError(error);
+                  }
+                },
+                (failure) => deps.logFailure?.(failure),
+              ),
+          ],
+        })
+      : null;
+
   return {
-    respond: async (request: Request): Promise<Response | null> => {
+    respond: async (
+      request: Request,
+      peerAddress: string | null = null,
+    ): Promise<Response | null> => {
       const handled = await handler.handle(request, { prefix: '/rpc', context: { request } });
 
-      return handled.matched ? handled.response : null;
+      if (handled.matched) {
+        return handled.response;
+      }
+
+      if (publicHandler === null) {
+        return null;
+      }
+
+      const authorization = request.headers.get('authorization');
+      const cookies: string[] = [];
+      const isSameOrigin = isAllowedOrigin(request, { kind: 'same-origin' });
+
+      const answer = await publicHandler.handle(request, {
+        prefix: '/rpc',
+        context: {
+          signal: request.signal,
+          setCookie: (cookie: string) => {
+            if (!isSameOrigin) {
+              throw buildForbiddenError('cross-origin');
+            }
+
+            cookies.push(cookie);
+          },
+          from: {
+            bearer: authorization?.match(/^Bearer (?<token>.+)$/iu)?.groups?.['token'] ?? null,
+            listener: 'api',
+            sessionCookies: readSessionCookies(request.headers.get('cookie')),
+            takesCookies: true,
+            isSameOrigin,
+            peerAddress: peerAddress ?? '',
+            inProcess: null,
+          },
+        },
+      });
+
+      if (!answer.matched) {
+        return null;
+      }
+
+      for (const cookie of cookies) {
+        answer.response.headers.append('set-cookie', cookie);
+      }
+
+      return answer.response;
     },
   };
 }
