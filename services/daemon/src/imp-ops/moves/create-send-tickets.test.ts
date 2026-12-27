@@ -2,11 +2,18 @@ import { expect, mock, test } from 'bun:test';
 import fc from 'fast-check';
 import invariant from 'tiny-invariant';
 import { match } from 'ts-pattern';
+import { ARTIFACT_PUBLISH_KIND } from '../../features/moves/sets/constants';
+import {
+  createCheckedGrant,
+  createSecret,
+  removeCheckedGrant,
+} from '../../platform/db/create-checked-grant';
 import { readImpById, updateImpMove } from '../../platform/db/list-imps';
 import { readSendTicket } from '../../platform/db/read-send-ticket';
 import { writeSendOutcome } from '../../platform/db/write-send-outcome';
 import { createSetPeer } from '../../test-utils/imp-ops/create-set-peer';
 import { runSql } from '../../test-utils/platform/run-sql';
+import { seedOperation } from '../../test-utils/platform/seed-operation';
 import { readPartDigest } from '../../test-utils/vm/read-part-digest';
 import { buildTicketHeader } from './build-ticket-header';
 import { MoveRequestError } from './move-request-error';
@@ -25,6 +32,7 @@ async function setupTest() {
     peer,
     memDigest: `sha256:${published.memHex}`,
     sleep: published.sleep,
+    annotations: published.annotations,
     requireChecked,
     readTicket: () => readSendTicket(peer.source.db, 't1'),
     readImp: () => readImpById(peer.source.db, peer.impId),
@@ -64,6 +72,386 @@ async function setupTest() {
     },
   };
 }
+
+test.each([
+  { name: 'removed', filter: undefined, outcome: 'aborted' },
+  { name: 'narrowed', filter: { methods: ['GET'] }, outcome: 'aborted' },
+  { name: 'equivalent', filter: { methods: ['HEAD', 'GET'] }, outcome: 'moved' },
+  { name: 'widened', filter: null, outcome: 'moved' },
+])('it rechecks a prior-format offer whose grant was $name before accept', async (row) => {
+  const peer = await createSetPeer();
+
+  const filter = { methods: ['GET', 'HEAD'] };
+
+  await peer.publishSleep({ filteredGrants: [{ secret: 'registry', filter }] });
+
+  await createSecret(
+    peer.source.db,
+    { name: 'registry', kind: 'static', rules: [], valueFile: 'registry-value' },
+    peer.source.clock.now(),
+  );
+
+  const grant = { impId: peer.impId, secretName: 'registry', authority: null };
+
+  await createCheckedGrant(peer.source.db, { ...grant, filter });
+
+  await peer.readSet();
+
+  const change =
+    row.filter === undefined
+      ? removeCheckedGrant(peer.source.db, peer.impId, 'registry', { authority: null })
+      : createCheckedGrant(peer.source.db, { ...grant, filter: row.filter });
+
+  await change;
+
+  const answer = await peer.post('accept');
+  const ticket = await readSendTicket(peer.source.db, 't1');
+  const imp = await readImpById(peer.source.db, peer.impId);
+
+  const expectedMark = row.outcome === 'moved' ? 'moved' : null;
+
+  expect(answer).toMatchObject({ status: 200, body: { outcome: row.outcome } });
+  expect(ticket?.outcome).toBe(row.outcome);
+  expect(imp?.moveState).toBe(expectedMark);
+});
+
+test('it repeats a signed abort on a second accept after revocation', async () => {
+  const peer = await createSetPeer();
+
+  await peer.publishSleep({
+    filteredGrants: [{ secret: 'registry', filter: { methods: ['GET'] } }],
+  });
+
+  await createSecret(
+    peer.source.db,
+    { name: 'registry', kind: 'static', rules: [], valueFile: 'registry-value' },
+    peer.source.clock.now(),
+  );
+
+  await createCheckedGrant(peer.source.db, {
+    impId: peer.impId,
+    secretName: 'registry',
+    authority: null,
+  });
+
+  await peer.readSet();
+
+  await removeCheckedGrant(peer.source.db, peer.impId, 'registry', { authority: null });
+
+  const first = await peer.post('accept');
+  const second = await peer.post('accept');
+  const decisions = await runSql(peer.source.db, 'SELECT outcome FROM move_send_outcomes');
+
+  expect(first).toStrictEqual({ status: 200, body: { outcome: 'aborted', phase: 'fetched' } });
+  expect(second).toStrictEqual(first);
+  expect(decisions).toStrictEqual([{ outcome: 'aborted' }]);
+});
+
+test('it removes the wrong-holder index without releasing the other holder', async () => {
+  const ctx = await setupTest();
+
+  await ctx.peer.readSet();
+  await ctx.peer.source.artifacts.holdArtifact(ctx.sleep.id, { holder: 'pin:other' });
+
+  await runSql(ctx.peer.source.db, "UPDATE set_indexes SET holder='pin:other'");
+
+  const answer = await ctx.peer.post('accept');
+  const sets = await ctx.readSets();
+
+  const holds = await runSql(
+    ctx.peer.source.db,
+    "SELECT holder FROM artifact_holders WHERE artifact_id=? AND holder IN ('pin:other','set:move/t1')",
+    [ctx.sleep.id],
+  );
+
+  expect(answer).toMatchObject({ status: 200, body: { outcome: 'aborted' } });
+  expect(sets).toStrictEqual([]);
+  expect(holds).toStrictEqual([{ holder: 'pin:other' }]);
+});
+
+test.each(['abort', 'prune'])('it protects an unfinished publication during %s', async (stage) => {
+  const ctx = await setupTest();
+
+  const db = ctx.peer.source.db;
+  const holder = 'set:move/t1' as const;
+
+  const shared = await ctx.peer.source.createSleep('imp-a', {
+    vmstate: 'pending',
+    mem: 'other bytes',
+  });
+
+  if (stage === 'prune') {
+    await ctx.peer.post('abort');
+  }
+
+  await seedOperation(db, {
+    kind: ARTIFACT_PUBLISH_KIND,
+    params: { name: 'pending', holder, artifactIds: [shared.id] },
+    targetId: null,
+    state: 'queued',
+    nowMs: ctx.peer.source.clock.now(),
+  });
+
+  await ctx.peer.source.artifacts.holdArtifact(shared.id, { holder });
+
+  if (stage === 'prune') {
+    ctx.peer.source.clock.advance(8 * 24 * 60 * 60 * 1000 + 1);
+
+    await ctx.peer.tickets.removeFinished();
+  } else {
+    await ctx.peer.post('abort');
+  }
+
+  const ticket = await ctx.readTicket();
+
+  const holds = await runSql(
+    db,
+    'SELECT holder FROM artifact_holders WHERE artifact_id=? AND holder=?',
+    [shared.id, holder],
+  );
+
+  expect(ticket?.outcome).toBe('aborted');
+  expect(holds).toStrictEqual([{ holder }]);
+});
+
+test.each([
+  { name: 'missing set', change: 'DELETE FROM set_indexes' },
+  { name: 'invalid index', change: "UPDATE set_indexes SET index_json='{}'" },
+  { name: 'wrong holder', change: "UPDATE set_indexes SET holder='pin:other'" },
+  { name: 'unknown digest', change: 'DELETE FROM move_send_reads' },
+])('it records one abort for a fetched offer with $name', async (row) => {
+  const ctx = await setupTest();
+
+  await ctx.peer.readSet();
+
+  await runSql(ctx.peer.source.db, row.change);
+
+  const answer = await ctx.peer.post('accept');
+
+  expect(answer).toStrictEqual({ status: 200, body: { outcome: 'aborted', phase: 'fetched' } });
+
+  const outcomes = await ctx.readOutcomes();
+  const imp = await ctx.readImp();
+
+  expect(outcomes).toStrictEqual([{ outcome: 'aborted' }]);
+  expect(imp?.moveState).toBeNull();
+});
+
+test.each([
+  { name: 'missing', header: undefined },
+  { name: 'invalid', header: '{' },
+])('it aborts a fetched set with a $name move header', async (row) => {
+  const ctx = await setupTest();
+
+  const annotations: Record<string, string> = {};
+
+  if (row.header !== undefined) {
+    annotations['dev.impz.move.header'] = row.header;
+  }
+
+  await ctx.peer.source.sets.publishSet({
+    name: 'move/t1',
+    repository: 'peer',
+    artifactIds: [ctx.sleep.id],
+    holder: 'set:move/t1',
+    annotations,
+  });
+
+  await ctx.peer.readSet();
+
+  const answer = await ctx.peer.post('accept');
+  const outcomes = await ctx.readOutcomes();
+
+  expect(answer).toStrictEqual({ status: 200, body: { outcome: 'aborted', phase: 'fetched' } });
+  expect(outcomes).toStrictEqual([{ outcome: 'aborted' }]);
+});
+
+test('it aborts when the sender served two different offers for one ticket', async () => {
+  const ctx = await setupTest();
+
+  await ctx.peer.readSet();
+
+  await ctx.peer.source.sets.publishSet({
+    name: 'move/t1',
+    repository: 'peer',
+    artifactIds: [ctx.sleep.id],
+    holder: 'set:move/t1',
+    annotations: { ...ctx.annotations, 'test.revision': 'second' },
+  });
+
+  await ctx.peer.readSet();
+
+  const answer = await ctx.peer.post('accept');
+  const outcomes = await ctx.readOutcomes();
+
+  expect(answer).toStrictEqual({ status: 200, body: { outcome: 'aborted', phase: 'fetched' } });
+  expect(outcomes).toStrictEqual([{ outcome: 'aborted' }]);
+});
+
+test.each([
+  {
+    name: 'missing index read',
+    change: 'DELETE FROM move_send_reads WHERE digest IN (SELECT digest FROM set_indexes)',
+  },
+  { name: 'unreadable part metadata', change: "UPDATE artifacts SET part_digests='{}'" },
+])('it aborts an open ticket after a fetch with skipped parts and $name', async (row) => {
+  const ctx = await setupTest();
+
+  await ctx.peer.readSet();
+
+  await runSql(ctx.peer.source.db, 'DELETE FROM move_send_reads');
+  await runSql(ctx.peer.source.db, "UPDATE move_send_tickets SET phase='open'");
+
+  await ctx.peer.readSet();
+
+  const ticket = await ctx.readTicket();
+
+  await runSql(ctx.peer.source.db, row.change);
+
+  const answer = await ctx.peer.post('accept');
+  const outcomes = await ctx.readOutcomes();
+  const imp = await ctx.readImp();
+
+  expect(ticket?.phase).toBe('open');
+  expect(answer).toStrictEqual({ status: 200, body: { outcome: 'aborted', phase: 'open' } });
+  expect(outcomes).toStrictEqual([{ outcome: 'aborted' }]);
+  expect(imp?.moveState).toBeNull();
+});
+
+test.each([
+  { name: 'missing', change: 'DELETE FROM set_indexes' },
+  { name: 'damaged', change: "UPDATE set_indexes SET index_json='{}'" },
+  {
+    name: 'wrong digest',
+    change: "UPDATE set_indexes SET digest='sha256:'||lower(hex(zeroblob(32)))",
+  },
+])('it releases only the ticket holder after aborting a $name index', async (row) => {
+  const ctx = await setupTest();
+
+  await ctx.peer.readSet();
+  await ctx.peer.source.artifacts.holdArtifact(ctx.sleep.id, { holder: 'pin:keep' });
+
+  await runSql(ctx.peer.source.db, row.change);
+
+  const answer = await ctx.peer.post('accept');
+
+  const holds = await runSql(
+    ctx.peer.source.db,
+    "SELECT holder FROM artifact_holders WHERE artifact_id=? AND holder IN ('set:move/t1','pin:keep')",
+    [ctx.sleep.id],
+  );
+
+  expect(answer).toMatchObject({ status: 200, body: { outcome: 'aborted' } });
+  expect(holds).toStrictEqual([{ holder: 'pin:keep' }]);
+});
+
+test('it preserves an artifact held by another index sharing the ticket holder', async () => {
+  const ctx = await setupTest();
+
+  await ctx.peer.readSet();
+
+  await ctx.peer.source.sets.publishSet({
+    name: 'shared',
+    repository: 'peer',
+    artifactIds: [ctx.sleep.id],
+    holder: 'set:move/t1',
+    annotations: {},
+  });
+
+  await runSql(ctx.peer.source.db, "DELETE FROM set_indexes WHERE name='move/t1'");
+
+  const answer = await ctx.peer.post('accept');
+
+  const holds = await runSql(
+    ctx.peer.source.db,
+    "SELECT holder FROM artifact_holders WHERE artifact_id=? AND holder='set:move/t1'",
+    [ctx.sleep.id],
+  );
+
+  expect(answer).toMatchObject({ status: 200, body: { outcome: 'aborted' } });
+  expect(holds).toStrictEqual([{ holder: 'set:move/t1' }]);
+});
+
+test.each([
+  {
+    name: 'unreadable schema',
+    damage: "UPDATE set_indexes SET index_json='{}' WHERE name='shared'",
+  },
+  {
+    name: 'unverified digest',
+    damage: "UPDATE set_indexes SET digest='sha256:'||lower(hex(zeroblob(32))) WHERE name='shared'",
+  },
+])('it reconciles an aborted holder after repairing a sibling with $name', async (row) => {
+  const ctx = await setupTest();
+
+  await ctx.peer.readSet();
+
+  const db = ctx.peer.source.db;
+
+  const shared = await ctx.peer.source.createSleep('imp-a', { vmstate: 'shared', mem: 'other' });
+
+  await ctx.peer.source.sets.publishSet({
+    name: 'shared',
+    repository: 'peer',
+    artifactIds: [shared.id],
+    holder: 'set:move/t1',
+    annotations: {},
+  });
+
+  const saved = await db
+    .selectFrom('set_indexes')
+    .select(['index_json', 'digest'])
+    .where('name', '=', 'shared')
+    .executeTakeFirstOrThrow();
+
+  await runSql(db, row.damage);
+  await runSql(db, "DELETE FROM set_indexes WHERE name='move/t1'");
+
+  await ctx.peer.post('accept');
+
+  ctx.peer.source.clock.advance(8 * 24 * 60 * 60 * 1000 + 1);
+
+  const first = await ctx.peer.tickets.removeFinished();
+  const pending = await ctx.readTicket();
+
+  const held = await runSql(
+    db,
+    "SELECT artifact_id FROM artifact_holders WHERE holder='set:move/t1'",
+  );
+
+  await db.updateTable('set_indexes').set(saved).where('name', '=', 'shared').execute();
+
+  const removed = await ctx.peer.tickets.removeFinished();
+
+  const left = await runSql(
+    db,
+    "SELECT artifact_id FROM artifact_holders WHERE holder='set:move/t1'",
+  );
+
+  expect(first).toBe(0);
+  expect(pending?.outcome).toBe('aborted');
+  expect(held).toHaveLength(2);
+  expect(held).toContainEqual({ artifact_id: ctx.sleep.id });
+  expect(held).toContainEqual({ artifact_id: shared.id });
+  expect(removed).toBe(1);
+  expect(left).toStrictEqual([{ artifact_id: shared.id }]);
+});
+
+test('it records an abort when the index disappears while a fetch is still open', async () => {
+  const ctx = await setupTest();
+
+  await runSql(ctx.peer.source.db, 'DELETE FROM set_indexes');
+
+  const answer = await ctx.peer.post('accept');
+
+  expect(answer).toStrictEqual({ status: 200, body: { outcome: 'aborted', phase: 'open' } });
+
+  const outcomes = await ctx.readOutcomes();
+  const imp = await ctx.readImp();
+
+  expect(outcomes).toStrictEqual([{ outcome: 'aborted' }]);
+  expect(imp?.moveState).toBeNull();
+});
 
 test('it writes one outcome when two accepts arrive at once', async () => {
   const ctx = await setupTest();
@@ -167,7 +555,7 @@ test.each([
       repository: 'peer',
       artifactIds: [first.id, second.id],
       holder: 'set:move/t1',
-      annotations: {},
+      annotations: ctx.annotations,
     });
 
     const mems = [

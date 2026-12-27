@@ -3,6 +3,13 @@ import type { OperationDefinition } from '@impz/durable';
 import invariant from 'tiny-invariant';
 import { match } from 'ts-pattern';
 import * as z from 'zod';
+import {
+  ANNOTATION_ARTIFACT_ID,
+  ANNOTATION_ARTIFACT_KIND,
+  ANNOTATION_ARTIFACT_TAGS,
+  ARTIFACT_PUBLISH_KIND,
+} from '../../features/moves/sets/constants';
+import { toSha256Digest } from '../../features/moves/sets/to-sha256-digest';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
@@ -27,14 +34,7 @@ import { buildArtifactIndex } from './build-artifact-index';
 import { buildIndexText } from './build-index-text';
 import { buildServedBlobs } from './build-served-blobs';
 import { collectParentsFirst } from './collect-parents-first';
-import {
-  ANNOTATION_ARTIFACT_ID,
-  ANNOTATION_ARTIFACT_KIND,
-  ANNOTATION_ARTIFACT_TAGS,
-  ARTIFACT_PUBLISH_KIND,
-} from './constants';
 import { putBlobIfMissing } from './put-blob-if-missing';
-import { toSha256Digest } from './to-sha256-digest';
 import { toStreamForm } from './to-stream-form';
 import { toTextStream } from './to-text-stream';
 import type { ArtifactRepository, ArtifactRepositoryKind } from './types';

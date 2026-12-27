@@ -1,6 +1,6 @@
 import * as z from 'zod';
+import { DigestSchema } from '../../features/moves/sets/digest-schema';
 import { CONFIG_MEDIA_TYPE, MANIFEST_MEDIA_TYPE } from '../../vm/storage/artifacts/constants';
-import { DigestSchema } from './digest-schema';
 
 const LayerSchema = z.object({
   mediaType: z.string(),

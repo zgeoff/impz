@@ -2,6 +2,7 @@ import type { TestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { signPeerRequest } from '../../imp-ops/moves/sign-peer-request';
 
 interface SignedPeerRequestInit {
+  readonly method?: 'GET' | 'POST';
   readonly headers?: Readonly<Record<string, string>>;
   readonly body?: Uint8Array | string;
 
@@ -16,6 +17,7 @@ export function buildSignedPeerRequest(
   init: Readonly<SignedPeerRequestInit> = {},
 ): Request {
   const bytes = typeof init.body === 'string' ? new TextEncoder().encode(init.body) : init.body;
+  const method = init.method ?? 'POST';
 
   const headers = signPeerRequest(
     {
@@ -23,8 +25,8 @@ export function buildSignedPeerRequest(
       sign: host.impd.trust.sign,
       now: init.now ?? host.now,
     },
-    { url, headers: init.headers ?? {}, bytes },
+    { method, url, headers: init.headers ?? {}, bytes },
   );
 
-  return new Request(url, { method: 'POST', headers, ...(bytes !== undefined && { body: bytes }) });
+  return new Request(url, { method, headers, ...(bytes !== undefined && { body: bytes }) });
 }

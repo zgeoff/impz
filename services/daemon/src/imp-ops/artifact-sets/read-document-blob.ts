@@ -1,6 +1,6 @@
+import { MAX_DOCUMENT_BYTES } from '../../features/moves/sets/constants';
+import { toSha256Digest } from '../../features/moves/sets/to-sha256-digest';
 import { ArtifactSetError } from './artifact-set-error';
-import { MAX_DOCUMENT_BYTES } from './constants';
-import { toSha256Digest } from './to-sha256-digest';
 import type { ArtifactRepository, BlobDescriptor } from './types';
 
 // Reads a manifest or a config whole and checks its size and its digest.

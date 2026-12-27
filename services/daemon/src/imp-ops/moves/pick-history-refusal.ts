@@ -1,4 +1,4 @@
-import type { MoveHeader } from './move-header';
+import type { MoveHeader } from '../../features/moves/move-header';
 
 // Why the checkpoints a header lists are not the ones the ticket was opened for, or null when they
 // agree: the header lists as many as the ticket counts, and none has a disk longer than the

@@ -2,7 +2,7 @@ import { expect, onTestFinished, test } from 'bun:test';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { open } from 'node:fs/promises';
 import { join } from 'node:path';
-import { toSha256Digest } from './to-sha256-digest';
+import { toSha256Digest } from '../../features/moves/sets/to-sha256-digest';
 import { writeBlobFile } from './write-blob-file';
 
 function setupTest() {

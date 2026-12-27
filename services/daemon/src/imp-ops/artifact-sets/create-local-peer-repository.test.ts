@@ -1,10 +1,10 @@
 import { expect, test } from 'bun:test';
+import { OciIndexSchema } from '../../features/moves/sets/oci-index-schema';
 import { createTestArtifactSets } from '../../test-utils/imp-ops/create-test-artifact-sets';
 import { readArtifactHolders } from '../../test-utils/vm/read-artifact-holders';
 import { readPartDigest } from '../../test-utils/vm/read-part-digest';
 import { seedMissingPartDigests } from '../../test-utils/vm/seed-missing-part-digests';
 import { createLocalPeerRepository } from './create-local-peer-repository';
-import { OciIndexSchema } from './oci-index-schema';
 
 async function setupTest() {
   const host = await createTestArtifactSets();

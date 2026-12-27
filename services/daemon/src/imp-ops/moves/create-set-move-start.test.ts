@@ -20,6 +20,8 @@ import { ignoreRejection } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import { claimFreePorts } from '@zgeoff/testing/process';
 import invariant from 'tiny-invariant';
+import { MOVE_HEADER_ANNOTATION, MoveHeaderSchema } from '../../features/moves/move-header';
+import { OciIndexSchema } from '../../features/moves/sets/oci-index-schema';
 import { readImpByName, writeImpMove } from '../../platform/db/list-imps';
 import { listMoveTickets } from '../../platform/db/read-move-ticket';
 import { readOpenSendTicket } from '../../platform/db/read-send-ticket';
@@ -41,9 +43,7 @@ import { readSleepMeta } from '../../test-utils/vm/read-sleep-meta';
 import { runArtifactRetention } from '../../test-utils/vm/run-artifact-retention';
 import { buildArtifactsDir, buildSystemDrivePath } from '../../vm/storage/build-imp-paths';
 import { createXfsBackend } from '../../vm/storage/create-xfs-backend';
-import { OciIndexSchema } from '../artifact-sets/oci-index-schema';
 import { createSetMoveStart } from './create-set-move-start';
-import { MOVE_HEADER_ANNOTATION, MoveHeaderSchema } from './move-header';
 import { createMoveSender } from './move-sender';
 
 async function setupTest(options: Readonly<MoveHostsOptions> = {}) {

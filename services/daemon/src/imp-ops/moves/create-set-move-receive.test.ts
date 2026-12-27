@@ -22,6 +22,11 @@ import { waitFor } from '@zgeoff/testing';
 import { createFakeGitHub } from '@zgeoff/testing/github';
 import invariant from 'tiny-invariant';
 import * as z from 'zod';
+import { MOVE_HEADER_ANNOTATION } from '../../features/moves/move-header';
+import { parseSetHeader } from '../../features/moves/parse-set-header';
+import { ARTIFACT_FETCH_KIND } from '../../features/moves/sets/constants';
+import { OciIndexSchema } from '../../features/moves/sets/oci-index-schema';
+import { toSha256Digest } from '../../features/moves/sets/to-sha256-digest';
 import { listCheckpoints } from '../../platform/db/checkpoint-record';
 import { listGrants, readSecret, removeCheckedGrant } from '../../platform/db/create-checked-grant';
 import { readImpById, readImpByName } from '../../platform/db/list-imps';
@@ -60,14 +65,9 @@ import { runArtifactRetention } from '../../test-utils/vm/run-artifact-retention
 import { readVmIdentity } from '../../vm/sleep/vm-identity';
 import { buildSystemDrivePath, buildSystemDrivesDir } from '../../vm/storage/build-imp-paths';
 import { createXfsBackend } from '../../vm/storage/create-xfs-backend';
-import { ARTIFACT_FETCH_KIND } from '../artifact-sets/constants';
-import { OciIndexSchema } from '../artifact-sets/oci-index-schema';
 import { SET_READ_PATHS } from '../artifact-sets/set-read-paths';
-import { toSha256Digest } from '../artifact-sets/to-sha256-digest';
-import { MOVE_HEADER_ANNOTATION } from './move-header';
 import { MOVE_RECEIVE_KIND } from './move-receive-progress';
 import { MOVE_START_KIND } from './move-start-kind';
-import { parseSetHeader } from './parse-set-header';
 
 type CallHook = (call: string, forward: () => Promise<Response>) => Promise<Response>;
 
@@ -1081,6 +1081,52 @@ test('it drops the received imp and its holds on an aborted answer, and the send
   expect(ctx.commits).toStrictEqual([]);
 });
 
+test('it drops a staged copy after losing the reply to an accept that found a revoked grant', async () => {
+  const ctx = await setupTest({ isGrantsKept: true });
+
+  await ctx.stockImages();
+
+  const created = await ctx.createStopped('dev');
+
+  for (const side of [ctx.source, ctx.target]) {
+    await side.broker.addSecret({ name: 'registry', kind: 'npm', value: 'npm_test_registry' });
+  }
+
+  await ctx.source.broker.addGrant({ kind: 'name', name: 'dev' }, 'registry');
+
+  const seen: { written: Grant[] } = { written: [] };
+
+  ctx.setOnCall(async (call, forward) => {
+    if (call === 'accept' && seen.written.length === 0) {
+      seen.written = await listGrants(ctx.target.db, created.id);
+
+      await removeCheckedGrant(ctx.source.db, created.id, 'registry', { authority: null });
+      await forward();
+
+      throw new Error('the reply was lost');
+    }
+
+    return forward();
+  });
+
+  await ctx.sendMove('dev');
+  await ctx.waitForAborted(created.id);
+
+  expect(seen.written).toStrictEqual([{ secret: 'registry', filter: null, scope: null }]);
+
+  const outcomes = await ctx.readOutcomes();
+
+  expect(outcomes).toStrictEqual([{ outcome: 'aborted' }]);
+  expect(ctx.readSenderCalls()).toContain('ask');
+
+  const holds = await ctx.countFetchHolds();
+  const left = await listGrants(ctx.target.db, created.id);
+
+  expect(holds).toBe(0);
+  expect(left).toStrictEqual([]);
+  expect(ctx.commits).toStrictEqual([]);
+});
+
 test('it takes a ninth move from one host after eight finished ones', async () => {
   const ctx = await setupTest();
 
@@ -1589,7 +1635,11 @@ test('it removes its ticket and keeps the imp when the sender no longer has the 
       await forward();
 
       // the finished ticket is pruned, so the next done meets a sender that has none
-      state.pruned = await removeFinishedSendTickets(ctx.source.db, () => Number.MAX_SAFE_INTEGER);
+      state.pruned = await removeFinishedSendTickets(
+        ctx.source.db,
+        () => Number.MAX_SAFE_INTEGER,
+        () => Promise.resolve(false),
+      );
 
       throw new Error('the answer to the done was lost');
     }

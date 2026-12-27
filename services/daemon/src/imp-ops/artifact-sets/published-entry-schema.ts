@@ -1,5 +1,5 @@
 import * as z from 'zod';
-import { AnnotationsSchema } from './annotations-schema';
+import { AnnotationsSchema } from '../../features/moves/sets/annotations-schema';
 
 export const PublishedEntrySchema = z.object({
   id: z.string(),

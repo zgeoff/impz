@@ -1,3 +1,5 @@
+import type { MoveHeader } from '../../features/moves/move-header';
+import { parseSetHeader } from '../../features/moves/parse-set-header';
 import type { ImageRecord } from '../../platform/db/create-image';
 import type { AbsentImage } from '../../platform/db/image-record';
 import type { ImpDatabase } from '../../platform/db/open-database';
@@ -6,10 +8,8 @@ import type { GuestLink } from '../../platform/db/slot-lease';
 import type { Artifact } from '../../vm/storage/artifacts/types';
 import { readImageInUse } from '../imp-import/read-image-in-use';
 import { buildOfferedDigests } from './build-offered-digests';
-import type { MoveHeader } from './move-header';
 import { MoveHeaderRefusedError } from './move-header-refused-error';
 import type { MoveReceiveProgress } from './move-receive-progress';
-import { parseSetHeader } from './parse-set-header';
 import { pickDiskRefusal } from './pick-disk-refusal';
 import { pickHistoryRefusal } from './pick-history-refusal';
 import { pickSetWarmRefusal } from './pick-set-warm-refusal';

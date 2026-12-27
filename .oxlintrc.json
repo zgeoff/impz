@@ -244,6 +244,15 @@
           "daemon-imps": ["services/daemon/src/imps/**"],
           "daemon-network": ["services/daemon/src/network/**"],
           "daemon-identity": ["services/daemon/src/identity/**"],
+          "daemon-move-readers": ["services/daemon/src/features/moves/**"],
+          "daemon-grant-formats": [
+            "services/daemon/src/platform/secrets/{collect-grant-lists,scoped-grant-schema}.ts"
+          ],
+          "daemon-move-inputs": [
+            "services/daemon/src/platform/db/{create-checked-grant,guest-link-schema,list-scoped-grants,open-database,pick-scope-for-grant,read-send-ticket,service-ports-schema,with-imp-transaction}.ts",
+            "services/daemon/src/vm/sleep/{snapshot-meta,vm-identity}.ts",
+            "services/daemon/src/vm/storage/artifacts/constants.ts"
+          ],
           "daemon-imp-ops": ["services/daemon/src/imp-ops/**"],
           "daemon-surface": ["services/daemon/src/surface/**"],
           "daemon-test-utils": ["services/daemon/src/test-utils/**"],
@@ -273,6 +282,7 @@
           "daemon-broker-secrets": ["services/daemon/src/network/broker/secrets/**"],
           "daemon-broker-proxy": ["services/daemon/src/network/broker/proxy/**"],
           "daemon-below-surface": [
+            "services/daemon/src/features/moves/**",
             "services/daemon/src/{platform,host-net,vm,imps,network,identity,imp-ops}/**",
             "services/daemon/src/core/life/remove/**",
             "services/daemon/src/core/turns/**"
@@ -413,6 +423,18 @@
             "reason": "a daemon layer imports only itself and the layers below it: platform, host-net, vm, imps, network, identity, imp-ops, surface"
           },
           {
+            "name": "daemon-layer-move-readers",
+            "from": ["daemon-move-readers"],
+            "allow": ["daemon-move-readers", "daemon-grant-formats", "daemon-move-inputs"],
+            "reason": "Read only the stored move formats, grant records and VM metadata."
+          },
+          {
+            "name": "daemon-layer-grant-formats",
+            "from": ["daemon-grant-formats"],
+            "allow": ["daemon-grant-formats"],
+            "reason": "Keep the grant formats independent of move, backup and broker operations."
+          },
+          {
             "name": "daemon-layer-imp-ops",
             "from": ["daemon-imp-ops"],
             "ignore": [
@@ -427,6 +449,8 @@
               "daemon-imps",
               "daemon-network",
               "daemon-identity",
+              "daemon-move-readers",
+              "daemon-grant-formats",
               "daemon-imp-ops"
             ],
             "reason": "a daemon layer imports only itself and the layers below it: platform, host-net, vm, imps, network, identity, imp-ops, surface"
@@ -813,6 +837,8 @@
             "from": ["daemon-src"],
             "zones": [
               "daemon-root",
+              "daemon-move-readers",
+              "daemon-grant-formats",
               "daemon-core-remove",
               "daemon-core-turns",
               "daemon-platform",

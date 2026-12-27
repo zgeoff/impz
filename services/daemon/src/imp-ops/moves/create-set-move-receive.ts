@@ -2,6 +2,8 @@ import { defineOperation } from '@impz/durable';
 import type { OperationDefinition, OperationRunner, ReconcilerDefinition } from '@impz/durable';
 import { getErrorMessage } from '@impz/shared';
 import invariant from 'tiny-invariant';
+import type { MoveHeader } from '../../features/moves/move-header';
+import { parseSetHeader } from '../../features/moves/parse-set-header';
 import { isStagedFor } from '../../platform/db/is-staged-for';
 import { writeMovedBoots } from '../../platform/db/list-cold-boots';
 import { readImpById } from '../../platform/db/list-imps';
@@ -30,7 +32,6 @@ import type { RoomHolds } from './create-room-holds';
 import { createSetGrants } from './create-set-grants';
 import { createStagedImp } from './create-staged-imp';
 import { dropReceivedImp } from './drop-received-imp';
-import type { MoveHeader } from './move-header';
 import {
   MOVE_RECEIVE_KIND,
   MoveReceiveParamsSchema,
@@ -38,7 +39,6 @@ import {
   readMoveReceiveProgress,
 } from './move-receive-progress';
 import type { MoveReceiveParams, MoveReceiveProgress } from './move-receive-progress';
-import { parseSetHeader } from './parse-set-header';
 import { releaseFetchedSet } from './release-fetched-set';
 import { removeReplayDisk } from './remove-replay-disk';
 import { removeStagedImp } from './remove-staged-imp';

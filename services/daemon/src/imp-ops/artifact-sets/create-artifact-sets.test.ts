@@ -5,6 +5,7 @@ import { ignoreRejection } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import * as z from 'zod';
+import { ARTIFACT_FETCH_KIND, ARTIFACT_PUBLISH_KIND } from '../../features/moves/sets/constants';
 import { listCheckpoints } from '../../platform/db/checkpoint-record';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import { createMemoryArtifactRepository } from '../../test-utils/imp-ops/create-memory-artifact-repository';
@@ -21,7 +22,6 @@ import { removeStaleOperationHolders } from '../../vm/storage/artifacts/remove-s
 import { runPartHashes } from '../../vm/storage/artifacts/run-part-hashes';
 import type { RunPartHashes } from '../../vm/storage/artifacts/run-part-hashes';
 import { ArtifactConfigSchema } from './artifact-config-schema';
-import { ARTIFACT_FETCH_KIND, ARTIFACT_PUBLISH_KIND } from './constants';
 
 async function setupTest() {
   const memory = createMemoryArtifactRepository();

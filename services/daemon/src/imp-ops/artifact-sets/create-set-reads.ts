@@ -1,7 +1,7 @@
+import { OciIndexSchema } from '../../features/moves/sets/oci-index-schema';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { toCheckedStream } from '../../platform/process/to-checked-stream';
 import type { StorageBackend } from '../../vm/storage/storage-backend';
-import { OciIndexSchema } from './oci-index-schema';
 import { readSetBlobs } from './read-set-blobs';
 
 // A blob of a set, ready to stream: its body, which a read opens only once the request has passed

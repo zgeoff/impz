@@ -1,8 +1,8 @@
 import * as z from 'zod';
+import { AnnotationsSchema } from '../../features/moves/sets/annotations-schema';
+import { DigestSchema } from '../../features/moves/sets/digest-schema';
 import { PartNameSchema } from '../../vm/storage/artifacts/part-name-schema';
-import { AnnotationsSchema } from './annotations-schema';
 import { ArtifactKindSchema } from './artifact-kind-schema';
-import { DigestSchema } from './digest-schema';
 import { TagsAnnotationSchema } from './tags-annotation-schema';
 
 const PlannedArtifactSchema = z.object({

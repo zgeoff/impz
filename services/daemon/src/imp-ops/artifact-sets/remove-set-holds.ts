@@ -1,6 +1,6 @@
+import { collectIndexArtifactIDs } from '../../features/moves/sets/collect-index-artifact-ids';
+import { OciIndexSchema } from '../../features/moves/sets/oci-index-schema';
 import type { ImpQueries } from '../../platform/db/open-database';
-import { collectIndexArtifactIDs } from './collect-index-artifact-ids';
-import { OciIndexSchema } from './oci-index-schema';
 
 // Drops the holder's hold on each artifact that the set's index names, and on no other artifact:
 // an ordinary holder such as `pin:keep` can hold artifacts that no set names, and another set that

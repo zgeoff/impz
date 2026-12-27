@@ -3,13 +3,13 @@ import { readOperationsOfKind } from '@impz/durable';
 import { ignoreRejection } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
+import { ARTIFACT_FETCH_KIND } from '../../features/moves/sets/constants';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import { createSetPeer } from '../../test-utils/imp-ops/create-set-peer';
 import { createStubStartTimer } from '../../test-utils/imp-ops/create-stub-start-timer';
 import { runSql } from '../../test-utils/platform/run-sql';
 import { readArtifactInvariantBreaks } from '../../test-utils/vm/read-artifact-invariant-breaks';
 import { readArtifacts } from '../../test-utils/vm/read-artifacts';
-import { ARTIFACT_FETCH_KIND } from './constants';
 import type { PeerTarget } from './create-peer-repository';
 import type { FetchRepository } from './types';
 

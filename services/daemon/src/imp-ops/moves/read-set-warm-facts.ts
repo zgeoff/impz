@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs';
 import type { WarmHost } from '@impz/api';
 import * as z from 'zod';
+import type { MoveHeader } from '../../features/moves/move-header';
 import { buildHostTapLink } from '../../host-net/leases/build-host-tap-link';
 import { deriveSlotAddress } from '../../host-net/net/derive-slot-address';
 import type { ImpDatabase } from '../../platform/db/open-database';
@@ -14,7 +15,6 @@ import { toArtifact } from '../../vm/storage/artifacts/to-artifact';
 import type { Artifact } from '../../vm/storage/artifacts/types';
 import { buildSystemDrivePath } from '../../vm/storage/build-imp-paths';
 import type { ImpOpsConfig } from '../imp-ops-config';
-import type { MoveHeader } from './move-header';
 import { readTicketWarm } from './move-ticket-warm';
 import { pickDerivedWarmLink } from './pick-derived-warm-link';
 import type { SetWarmFacts } from './pick-set-warm-refusal';

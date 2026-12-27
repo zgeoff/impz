@@ -76,7 +76,12 @@ test('it removes every finished ticket of a backlog larger than one batch', asyn
   // each batch reads the cutoff once: five full batches of 50 and one of 1
   const readCutoffMs = mock(() => 100);
 
-  const removed = await removeFinishedSendTickets(ctx.db, readCutoffMs, 50);
+  const removed = await removeFinishedSendTickets(
+    ctx.db,
+    readCutoffMs,
+    () => Promise.resolve(true),
+    50,
+  );
 
   expect({
     removed,
@@ -95,7 +100,11 @@ test.each([
   await ctx.insertAbortedTickets(3);
   await ctx.skipDeletesOf(row.table);
 
-  const removing = removeFinishedSendTickets(ctx.db, () => 100);
+  const removing = removeFinishedSendTickets(
+    ctx.db,
+    () => 100,
+    () => Promise.resolve(true),
+  );
 
   await expect(removing).rejects.toThrow(row.message);
 
@@ -104,4 +113,21 @@ test.each([
     outcomes: await ctx.countOutcomes(),
     reads: await ctx.countReads(),
   }).toStrictEqual({ tickets: 3, outcomes: 3, reads: 3 });
+});
+
+test('it skips an unresolved holder and prunes later batches', async () => {
+  const ctx = await setupTest();
+
+  await ctx.insertAbortedTickets(3);
+
+  const removed = await removeFinishedSendTickets(
+    ctx.db,
+    () => 100,
+    (_trx, id) => Promise.resolve(id !== 't0'),
+    1,
+  );
+
+  const left = await ctx.db.selectFrom('move_send_tickets').select('id').execute();
+
+  expect({ removed, left }).toStrictEqual({ removed: 2, left: [{ id: 't0' }] });
 });

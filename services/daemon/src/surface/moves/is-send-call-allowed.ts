@@ -10,15 +10,15 @@ const PHASE_CALLS: Readonly<Record<SendPhase, readonly SendCall[]>> = {
   committed: ['ask', 'done'],
 };
 
-// Whether the sender's phase lets the call through. A ticket whose outcome is `aborted` lets only
-// `ask` through, so the receiver learns that it must drop its copy.
+// Whether the sender's phase lets the call through. After an abort, the receiver can ask for the outcome or
+// repeat the accept whose reply it lost.
 export function isSendCallAllowed(
   phase: SendPhase,
   outcome: SendOutcome | null,
   call: SendCall,
 ): boolean {
   if (outcome === 'aborted') {
-    return call === 'ask';
+    return call === 'ask' || call === 'accept';
   }
 
   return PHASE_CALLS[phase].includes(call);

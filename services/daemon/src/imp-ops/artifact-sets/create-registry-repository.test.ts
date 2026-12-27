@@ -1,9 +1,9 @@
 import { expect, test } from 'bun:test';
 import { waitFor } from '@zgeoff/testing';
+import type { OciIndex } from '../../features/moves/sets/types';
 import { createStubRegistry } from '../../test-utils/imp-ops/create-stub-registry';
 import { createRegistryRepository } from './create-registry-repository';
 import type { SpawnRegistryStandIn } from './create-registry-repository';
-import type { OciIndex } from './types';
 
 function setupTest() {
   const registry = createStubRegistry();

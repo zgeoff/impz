@@ -3,6 +3,7 @@ import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { TEST_TOKEN } from '@impz/testing/test-token';
 import { readImpByName, updateImpExposure, updateImpMove } from '../../platform/db/list-imps';
 import { buildCredentialGoneError } from '../../platform/errors/build-credential-gone-error';
+import { buildMoveAnnotations } from '../../test-utils/imp-ops/build-move-annotations';
 import { buildSignedPeerRequest } from '../../test-utils/imp-ops/build-signed-peer-request';
 import { createUbuntuImage, setupMoveHosts } from '../../test-utils/imp-ops/create-move-hosts';
 import { buildTicketHeader } from './build-ticket-header';
@@ -33,7 +34,7 @@ async function setupTest() {
         repository: 'peer',
         artifactIds: [],
         holder: 'set:move/t1',
-        annotations: {},
+        annotations: buildMoveAnnotations(impId, 'dev'),
       });
 
       await ctx.source.moves.recordSendTicket({
@@ -41,6 +42,17 @@ async function setupTest() {
         peerIssuer: ctx.targetIssuer,
         ticket: 't1.secret',
       });
+    },
+
+    readIndex: async () => {
+      const request = buildSignedPeerRequest(ctx.target, 'http://100.100.0.1:7070/move/set/index', {
+        method: 'GET',
+        headers: buildTicketHeader('t1.secret'),
+      });
+
+      const answer = await ctx.source.moves.respond(request, '100.100.0.2');
+
+      await answer.arrayBuffer();
     },
 
     // a call that the target signs, answered by the source's peer routes
@@ -88,6 +100,7 @@ test('it keeps a moved imp and its copy after a restart, and answers ask with mo
   const created = await ctx.markImp();
 
   await ctx.recordTicket(created.id);
+  await ctx.readIndex();
   await ctx.callAsTarget('accept');
   await ctx.source.restartImpd();
   await ctx.source.moves.waitForRecovery();
@@ -117,7 +130,7 @@ test('it writes aborted for a ticketed imp on abort, which frees the imp, and th
   });
 });
 
-test('it refuses an accept after the sender aborted, and keeps the imp on the sender only', async () => {
+test('it answers an accept after the sender aborted, and keeps the imp on the sender only', async () => {
   const ctx = await setupTest();
   const created = await ctx.markImp();
 
@@ -127,8 +140,8 @@ test('it refuses an accept after the sender aborted, and keeps the imp on the se
   const accepted = await ctx.callAsTarget('accept');
   const imp = await readImpByName(ctx.source.db, 'dev');
 
-  expect({ status: accepted.status, moveState: imp?.moveState }).toStrictEqual({
-    status: 403,
+  expect({ accepted, moveState: imp?.moveState }).toStrictEqual({
+    accepted: { status: 200, body: { outcome: 'aborted', phase: 'open' } },
     moveState: null,
   });
 });
@@ -138,6 +151,7 @@ test('it refuses an abort of an imp whose ticket has moved, and keeps the copy m
   const created = await ctx.markImp();
 
   await ctx.recordTicket(created.id);
+  await ctx.readIndex();
   await ctx.callAsTarget('accept');
 
   const aborting = ctx.sourceApp.client.moves.abort({ name: 'dev' });

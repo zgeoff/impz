@@ -1,8 +1,8 @@
 import type { GrantFilter } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
 import type { ImpTarget } from '../../platform/db/read-imp-by-target';
+import type { ScopedGrant } from '../../platform/secrets/scoped-grant-schema';
 import type { ImpGrants } from '../imp-grants';
-import type { ScopedGrant } from './scoped-grant-schema';
 
 interface ImportedGrants {
   readonly grants: readonly string[];

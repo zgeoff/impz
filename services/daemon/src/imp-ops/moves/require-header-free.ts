@@ -1,11 +1,11 @@
 import { formatImpRef } from '@impz/api';
+import type { MoveHeader } from '../../features/moves/move-header';
 import type { Imps } from '../../imps/imps/imp-service';
 import { formatAddressRefusal } from '../../platform/db/find-address-refusal';
 import { readImpById } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { readAddressRefusal } from '../../platform/db/read-address-refusal';
 import type { MoveTicketRow } from '../../platform/db/read-move-ticket';
-import type { MoveHeader } from './move-header';
 import { MoveHeaderRefusedError } from './move-header-refused-error';
 import { requireTicketedName } from './require-ticketed-name';
 import { requireTicketedProject } from './require-ticketed-project';
