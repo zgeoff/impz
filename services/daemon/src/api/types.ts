@@ -166,6 +166,9 @@ export interface ApiPart {
   readonly refusals?: Readonly<Record<string, ShowRefusal>>;
   readonly impFields?: {
     readonly names: readonly string[];
+    readonly readEvent?: (
+      ids: readonly ImpID[],
+    ) => Promise<ReadonlyMap<ImpID, Readonly<Record<string, Wire>>>>;
     readonly read: (
       imps: readonly Imp[],
       caller: Caller,

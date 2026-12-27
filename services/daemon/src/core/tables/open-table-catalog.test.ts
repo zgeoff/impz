@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test';
+import { readTableLayout } from '../../platform/db/read-table-layout';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
 import { openTableCatalog } from './open-table-catalog';
 import { LEASE_COLUMNS } from './table-rows';
@@ -118,4 +119,54 @@ test('it refuses an owner that is not in the part list', async () => {
   expect(() => {
     ctx.catalog.requireOwners(new Set(['awards']));
   }).toThrow('Unregistered table owner: scores');
+});
+
+test('it refuses a claim by a different part even if the declared owner has yet to start', async () => {
+  const ctx = await setupTest();
+
+  const catalog = await openTableCatalog(ctx.db, LEASE_COLUMNS, [], {
+    declaredOwners: { imp_leases: { feature: 'leases', rule: 'stays' } },
+  });
+
+  expect(() => catalog.register('costs', {}, { imp_leases: 'stays' })).toThrow(
+    'Wrong table owner: imp_leases',
+  );
+});
+
+test('it refuses revocation rights when a part declares that its rows stay', async () => {
+  const ctx = await setupTest();
+
+  const catalog = await openTableCatalog(ctx.db, LEASE_COLUMNS, [], {
+    declaredOwners: { imp_leases: { feature: 'leases', rule: 'stays' } },
+  });
+
+  expect(() => catalog.register('leases', {}, { imp_leases: 'right' })).toThrow(
+    'Wrong table rule: imp_leases',
+  );
+});
+
+test('it opens with no parts when the physical tables of omitted parts are absent', async () => {
+  const ctx = await setupTest();
+  const layout = await readTableLayout(ctx.db);
+
+  const catalog = await openTableCatalog(ctx.db, { parcels: { id: 'id' } }, [...layout.keys()], {
+    parts: 'none',
+  });
+
+  expect(() => {
+    catalog.requireOwners(new Set());
+  }).not.toThrow();
+});
+
+test('it refuses an unowned physical table even when running with no parts', async () => {
+  const ctx = await setupTest();
+  const layout = await readTableLayout(ctx.db);
+
+  const existing = [...layout.keys()].filter((name) => name !== 'imp_leases');
+
+  const catalog = await openTableCatalog(ctx.db, LEASE_COLUMNS, existing, { parts: 'none' });
+
+  expect(() => {
+    catalog.requireOwners(new Set());
+  }).toThrow('No owner for imp_leases');
 });

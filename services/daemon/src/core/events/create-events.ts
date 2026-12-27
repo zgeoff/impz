@@ -1,12 +1,14 @@
+import type { ImpChangeReason, ImpEventDetail } from '@impz/api';
 import { ImpStateSchema } from '@impz/api';
 import { appendEvent, readEventHead, readEventsAfter, readLogID } from '@impz/durable';
 import { toTagged } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import * as z from 'zod';
+import { appendImpChange } from '../../platform/db/append-imp-change';
 import { DefinitionSchema } from '../definition/definition-schema';
 import type { Transaction, Transactions } from '../tables/create-transactions';
 import { buildRefused } from '../tables/refused';
-import type { ImpID } from '../tables/types';
+import type { ImpID, Trx } from '../tables/types';
 import type { Imp } from '../write-imp/imp';
 import { readCoreImp } from '../write-imp/read-core-imp';
 import type { Activity } from '../write-imp/read-core-imp';
@@ -120,6 +122,23 @@ export function createEvents(transactions: Transactions, activity: Activity) {
 
   return {
     events,
+    appendChange: (trx: Trx, id: ImpID, reason: ImpChangeReason, detail?: ImpEventDetail) =>
+      transactions.write(trx, async (current) => {
+        const value = await readCoreImp(current.db, id, activity);
+
+        invariant(value, 'Cannot append an event for a missing imp.');
+
+        current.markMutation();
+
+        await appendImpChange(current.db, current.atMs, value.row, { reason, detail });
+
+        await append(
+          current,
+          { kind: reason, impID: id, body: z.json().parse(detail ?? {}) },
+          value.imp,
+          null,
+        );
+      }),
     record: (current: Transaction, was: Imp, imp: Imp) =>
       append(current, { kind: 'updated', impID: imp.id, body: {} }, imp, was),
   };

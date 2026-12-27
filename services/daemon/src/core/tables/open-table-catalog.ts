@@ -5,6 +5,10 @@ import type { CoreTable } from './tables';
 
 type Rule = 'right' | 'part' | 'stays' | 'outlives' | true;
 
+export type DeclaredOwners = Readonly<
+  Record<string, { readonly feature: string; readonly rule: Rule }>
+>;
+
 export interface Table {
   readonly name: string;
   readonly columns: ReadonlyMap<string, string>;
@@ -39,12 +43,20 @@ export async function openTableCatalog(
   db: ImpQueries,
   columns: ColumnMaps,
   existing: readonly string[],
-  existingColumns: ColumnMaps = {},
+  options: {
+    readonly existingColumns?: ColumnMaps;
+    readonly declaredOwners?: DeclaredOwners;
+    readonly parts?: 'none' | undefined;
+  } = {},
 ) {
   const layout = await readTableLayout(db);
 
+  const existingColumns = options.existingColumns ?? {};
+  const declaredOwners = options.declaredOwners;
+  const selected: ColumnMaps = options.parts === 'none' ? {} : columns;
+
   const definitions = new Map(
-    Object.entries(columns).map(([name, map]) => [name, new Map(Object.entries(map))]),
+    Object.entries(selected).map(([name, map]) => [name, new Map(Object.entries(map))]),
   );
 
   const owners = new Map<string, string>();
@@ -75,6 +87,13 @@ export async function openTableCatalog(
             !MIGRATION_TABLES.has(name),
           `Table already owned: ${name}`,
         );
+
+        if (declaredOwners) {
+          const declaration = declaredOwners[name];
+
+          invariant(declaration?.feature === feature, `Wrong table owner: ${name}`);
+          invariant(declaration.rule === rule, `Wrong table rule: ${name}`);
+        }
 
         const map = definitions.get(name);
 

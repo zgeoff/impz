@@ -112,7 +112,14 @@ export interface RouterDeps {
 }
 
 export function createRouter(deps: RouterDeps) {
-  const os = createImplementer(deps);
+  const registry = createProcedureRegistry(
+    publicParts,
+    deps.apiParts.parts,
+    procedureOwners,
+    deps.apiParts.selection,
+  );
+
+  const os = createImplementer(deps, registry);
   const leases = createLeaseRoutes(os, deps);
 
   const readFields = makeImpFieldReader(
@@ -142,20 +149,13 @@ export function createRouter(deps: RouterDeps) {
       networks: createNetworkRoutes(os, deps),
       grants: createGrantRoutes(os, deps),
       audit: createAuditRoutes(os, deps),
-      events: createEventRoutes(os, deps, views),
+      events: createEventRoutes(os, deps, views, readFields),
       system: createSystemRoutes(os, deps),
       identity: createIdentityRoutes(os, deps),
       auth: createAuthRoutes(os, deps),
       tokens: createTokenRoutes(os, deps),
       hosts: createHostRoutes(os, deps),
     });
-
-  const registry = createProcedureRegistry(
-    publicParts,
-    deps.apiParts.parts,
-    procedureOwners,
-    deps.apiParts.selection,
-  );
 
   return bindProcedures(legacy, registry, callerContract, { deps, readView: views.readCallerImp });
 }

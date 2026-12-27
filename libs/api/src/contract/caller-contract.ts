@@ -74,7 +74,7 @@ import { DatabaseCopySchema, StorageGcSchema } from '../schemas/storage-gc-schem
 import { SystemFeaturesInfoSchema, SystemInfoSchema } from '../schemas/system-info-schema';
 import { ACCESS } from './access';
 import { accessMeta } from './access-meta';
-import { contractBase as base } from './contract-base';
+import { contractBase as base, stopContractBase } from './contract-base';
 import { grantsContract } from './grants-contract';
 import { hostsContract } from './hosts-contract';
 import { impsContract } from './imps-contract';
@@ -130,7 +130,7 @@ export const callerContract = {
 
   // a move hands the whole imp, its disk, memory and checkpoints, to another host over a set
   moves: {
-    send: base
+    send: stopContractBase
       .meta(ACCESS.manageImpNoGrantable)
       .input(MoveSendInputSchema)
       .output(MoveSetSentSchema),

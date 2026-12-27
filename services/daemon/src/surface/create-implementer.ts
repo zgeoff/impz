@@ -5,7 +5,9 @@ import { Procedure, implement, walkProcedureContractsSync } from '@orpc/server';
 import type { ErrorMap, Middleware, ProcedureContract, Router, Schema } from '@orpc/server';
 import { isRecord, toSettledResult } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
+import * as z from 'zod';
 import { answerChange } from '../api/answer-change';
+import { resolveRefusal } from '../api/resolve-refusal';
 import { runPartProcedure } from '../api/run-part-procedure';
 import type {
   AnyCall,
@@ -14,7 +16,9 @@ import type {
   PartAccess,
   ProcedureRegistry,
 } from '../api/types';
-import { toCallerError } from '../identity/auth/require-lease-holder';
+import { StopRefusalError } from '../core/life/stop/stop-refusal-error';
+import { toLeaseError } from '../identity/auth/require-lease-holder';
+import { toCallerError } from '../identity/auth/to-caller-error';
 import { findImpName, toAuditedImp } from '../platform/audit/api-audit';
 import type { AuditedImp } from '../platform/audit/api-audit';
 import type { ImpRecord } from '../platform/db/list-imps';
@@ -48,8 +52,10 @@ interface ImplementerDeps {
   readonly now: () => number;
 }
 
-export function createImplementer(deps: ImplementerDeps) {
-  return implement(legacyCallerContract).$context<RpcContext>().use(createAccessMiddleware(deps));
+export function createImplementer(deps: ImplementerDeps, registry?: ProcedureRegistry) {
+  return implement(legacyCallerContract)
+    .$context<RpcContext>()
+    .use(createAccessMiddleware(deps, registry));
 }
 
 export interface AuditDetail {
@@ -67,8 +73,11 @@ interface CheckedContext {
   readonly requireLive: LiveGuard;
 }
 
+const ErrorMapSchema = z.record(z.string(), z.object({ data: z.unknown().optional() }));
+
 function createAccessMiddleware(
   deps: ImplementerDeps,
+  registry: ProcedureRegistry | undefined,
   part?: PairedProcedure,
 ): Middleware<RpcContext, CheckedContext, unknown, unknown, ErrorMap> {
   return async (options, input) => {
@@ -156,7 +165,37 @@ function createAccessMiddleware(
       detail: auditDetail.value,
     });
 
-    const toApiError = (error: unknown) => toORPCError(toCallerError(error, { principal, nowMs }));
+    const toApiError = (error: unknown) => {
+      const viewer = { principal, nowMs };
+
+      return toORPCError(toCallerError(toLeaseError(error, viewer), viewer));
+    };
+
+    const resolveError = async (error: unknown) => {
+      if (!(error instanceof StopRefusalError)) {
+        return toApiError(error);
+      }
+
+      invariant(registry, 'A stop refusal needs registered handlers.');
+
+      const live = await toSettledResult(requireLive());
+
+      if (live.status === 'rejected') {
+        return toApiError(live.reason);
+      }
+
+      const shown = await resolveRefusal(error.refusal, {
+        path: procedure,
+        errors: ErrorMapSchema.parse(options.procedure['~orpc'].errorMap),
+        refusals: registry.refusals,
+        caller: {
+          principal: live.value.principal,
+          ended: options.context.ends ?? new AbortController().signal,
+        },
+      });
+
+      return toORPCError(shown);
+    };
 
     // the read failed, so the call never ran; it still leaves its row, by the name it was given
     if (read?.status === 'rejected') {
@@ -165,12 +204,12 @@ function createAccessMiddleware(
     }
 
     if (!isAuditedAccess(access)) {
-      const context = await requireAccess().catch((error: unknown) => {
+      const context = await requireAccess().catch(async (error: unknown) => {
         if (isRefusalAuditedAccess(access)) {
           deps.audit.record(buildCall(imp), error);
         }
 
-        throw toApiError(error);
+        throw await resolveError(error);
       });
 
       try {
@@ -186,7 +225,7 @@ function createAccessMiddleware(
           deps.audit.record(buildCall(imp), error);
         }
 
-        throw toApiError(error);
+        throw await resolveError(error);
       }
     }
 
@@ -199,7 +238,7 @@ function createAccessMiddleware(
       return withStreamErrors(result, toApiError);
     } catch (error) {
       deps.audit.record(buildCall(imp), error);
-      throw toApiError(error);
+      throw await resolveError(error);
     }
   };
 }
@@ -469,7 +508,7 @@ export function bindProcedures<Legacy extends Readonly<Record<string, Router<Rpc
     } else {
       const handler = implement({ entry })
         .$context<RpcContext>()
-        .entry.use(createAccessMiddleware(deps, procedure))
+        .entry.use(createAccessMiddleware(deps, registry, procedure))
         .handler((options) => {
           const call = createProcedureCall(
             deps,

@@ -121,7 +121,10 @@ test('it merges two owners in one group and preserves refinements across nested 
  export const PUBLIC={
   procedures:{imps:{alert:procedure(rules).input(z.strictObject({name:ImpRefSchema,label:Label})).output('imp')}},
   impFields:{alertLabel:Label.optional()},
-  errors:{ALERT_MISSING:{message:'No matching alert',status:409,data:Label,tailor:true}},
+  errors:{
+    ALERT_MISSING:{message:'No matching alert',status:409,data:Label,tailor:true},
+    ALERT_EXPIRED:{message:'The alert has expired',status:409},
+  },
   hookCodes:{stop:['ALERT_MISSING']},
  };
  `,
@@ -170,6 +173,29 @@ test('it merges two owners in one group and preserves refinements across nested 
   expect(readFileSync(join(ctx.output, 'alerts/limits.ts'), 'utf8')).toBe(
     'export type Limit = number;',
   );
+
+  const AlertErrorsSchema = z.object({
+    ALERT_MISSING: z.unknown().optional(),
+    ALERT_EXPIRED: z.unknown().optional(),
+  });
+
+  const ProcedureSchema = z
+    .object({ '~orpc': z.object({ errorMap: AlertErrorsSchema }) })
+    .transform((entry) => entry['~orpc'].errorMap);
+
+  const errors = z
+    .object({
+      imps: z.object({ stop: ProcedureSchema, sleep: ProcedureSchema, get: ProcedureSchema }),
+      moves: z.object({ send: ProcedureSchema }),
+    })
+    .parse(client.impContract);
+
+  const stopErrors = { ALERT_MISSING: client.IMP_ERRORS['ALERT_MISSING'] };
+
+  expect(errors).toStrictEqual({
+    imps: { stop: stopErrors, sleep: stopErrors, get: {} },
+    moves: { send: stopErrors },
+  });
 
   expect(client.impContract).toHaveProperty('imps.get');
   expect(client.impContract).toHaveProperty('imps.alert');

@@ -18,7 +18,7 @@ import { ProjectNameSchema } from '../schemas/project-name-schema';
 import { VcpusSchema } from '../schemas/vcpus-schema';
 import { ACCESS } from './access';
 import { accessMeta } from './access-meta';
-import { contractBase as base } from './contract-base';
+import { contractBase as base, stopContractBase } from './contract-base';
 
 const ForceInputSchema = z.strictObject({ name: ImpRefSchema, force: z.boolean().optional() });
 
@@ -47,9 +47,9 @@ export const impsContract = {
 
   start: base.meta(ACCESS.execImp).input(ImpRefInputSchema).output(ImpSchema),
 
-  stop: base.meta(ACCESS.execImp).input(ForceInputSchema).output(ImpSchema),
+  stop: stopContractBase.meta(ACCESS.execImp).input(ForceInputSchema).output(ImpSchema),
 
-  sleep: base.meta(ACCESS.execImp).input(ForceInputSchema).output(ImpSchema),
+  sleep: stopContractBase.meta(ACCESS.execImp).input(ForceInputSchema).output(ImpSchema),
 
   wake: base
     .meta(ACCESS.execImp)

@@ -5,10 +5,11 @@ import type { CoreTable, TableColumns } from '../core/tables/tables';
 import type { DB } from '../platform/db/db';
 import type { ImpDatabase } from '../platform/db/open-database';
 import { buildParts } from './build-parts';
+import { PART_COLUMNS, TABLE_OWNERS } from './generated-parts/part-columns';
 
-type ExistingTable = Exclude<keyof DB, CoreTable>;
+type ExistingTable = Exclude<Exclude<keyof DB, CoreTable>, keyof typeof PART_COLUMNS>;
 
-const EXISTING: Record<ExistingTable, true> = {
+const EXISTING: Partial<Record<ExistingTable, true>> = {
   account: true,
   api_audit: true,
   artifact_holders: true,
@@ -73,7 +74,9 @@ export async function createImpdTables(
   const reservedLabels = reserved === null ? [] : [reserved];
 
   const tableCore = await openTableCore(db, {
-    columns: {},
+    columns: PART_COLUMNS,
+    declaredOwners: TABLE_OWNERS,
+    parts: options?.parts,
     existingColumns: LEASE_COLUMNS satisfies TableColumns<LeaseTables>,
     reservedLabels,
     existing: [

@@ -227,6 +227,7 @@
           // impd's layers from the bottom up, and the composition root's files above them all
           "daemon-src": ["services/daemon/src/**"],
           "daemon-root": ["services/daemon/src/*.ts", "services/daemon/src/impd/**"],
+          "daemon-stop-refusal": ["services/daemon/src/core/life/stop/stop-refusal-error.ts"],
           // the version that the system routes and the MCP endpoint report
           "daemon-manifest": ["services/daemon/package.json"],
           "daemon-platform": ["services/daemon/src/platform/**"],
@@ -261,6 +262,8 @@
             "services/daemon/src/platform/process/{get-impd-logger,keyed-mutex,with-imp-log-context}.ts"
           ],
           "daemon-stop-input": [
+            "services/daemon/src/core/tables/refused.ts",
+            "services/daemon/src/platform/errors/impd-error.ts",
             "services/daemon/src/platform/db/{list-imps,open-database}.ts",
             "services/daemon/src/platform/process/get-impd-logger.ts"
           ],
@@ -648,6 +651,7 @@
               "daemon-surface",
               "daemon-api",
               "daemon-part-contracts",
+              "daemon-stop-refusal",
               "daemon-manifest"
             ],
             "reason": "a daemon layer imports only itself and the layers below it: platform, host-net, vm, imps, network, identity, imp-ops, surface"

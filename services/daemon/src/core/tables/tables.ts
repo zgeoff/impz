@@ -1,6 +1,8 @@
 import type { WritableImp } from '../write-imp/imp';
 import type { ImpID, Trx } from './types';
 
+export type { TableRows } from './table-rows';
+
 // the core's own tables; no feature can open one
 export type CoreTable =
   | 'imps'

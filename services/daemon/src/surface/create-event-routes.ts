@@ -1,8 +1,11 @@
 import { EVENT_VERSION } from '@impz/api';
-import type { ImpAttributes, ImpEvent } from '@impz/api';
+import type { Imp, ImpAttributes, ImpEvent } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
+import invariant from 'tiny-invariant';
 import { P, match } from 'ts-pattern';
+import type { makeImpFieldReader } from '../api/make-imp-field-reader';
 import type { LoggedImpEvent } from '../platform/db/imp-log-entry';
+import type { ImpRecord } from '../platform/db/list-imps';
 import { toImpAttributes } from '../platform/db/to-imp-attributes';
 import { createEventCheck } from '../platform/events/create-event-check';
 import { openEventStream } from '../platform/events/open-event-stream';
@@ -21,7 +24,24 @@ import { readLoggedImps } from './read-logged-imps';
 
 const LIST_LIMIT = 100;
 
-export function createEventRoutes(os: RpcImplementer, deps: RouterDeps, views: CallerImps) {
+export function createEventRoutes(
+  os: RpcImplementer,
+  deps: RouterDeps,
+  views: CallerImps,
+  readFields: ReturnType<typeof makeImpFieldReader>,
+) {
+  const readEventViews = (listed: Imp[]) =>
+    readFields === null ? Promise.resolve(listed) : readFields(listed, [], null);
+
+  const readEventView = async (imp: ImpRecord) => {
+    const view = await deps.imps.toApi(imp);
+    const [shown] = await readEventViews([view]);
+
+    invariant(shown);
+
+    return shown;
+  };
+
   const isEventValid = createEventCheck({ now: deps.now });
 
   // A page decides at its call's instant. A stream outlives that instant, so it decides at each
@@ -116,7 +136,7 @@ export function createEventRoutes(os: RpcImplementer, deps: RouterDeps, views: C
         state.hasReadLog = false;
 
         const listed = await views.listCallerImps({ principal, nowMs: readDecisionMs() });
-        const imps = await deps.imps.readEventViews(listed);
+        const imps = await readEventViews(listed);
 
         const at = new Date(deps.now());
 
@@ -135,7 +155,7 @@ export function createEventRoutes(os: RpcImplementer, deps: RouterDeps, views: C
       },
       present: async (event, logID) => {
         try {
-          return await readApiEvent(event, deps.imps.readEventView, logID);
+          return await readApiEvent(event, readEventView, logID);
         } catch (error) {
           getImpdLogger('events').warning('left out event {seq}: {error}', {
             seq: event.seq,

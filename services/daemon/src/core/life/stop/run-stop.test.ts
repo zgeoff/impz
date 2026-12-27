@@ -142,3 +142,46 @@ test('it runs no writes when a sleep gives way to new activity', async () => {
 
   expect({ calls, state: result.state }).toStrictEqual({ calls: [], state: 'running' });
 });
+
+test('it preserves the original stop refusal for the caller’s view', async () => {
+  const refusal = { kind: 'refused', code: 'DEFERRED', message: 'Still busy' } as const;
+  const imp = { id: 'fig', name: 'grove', state: 'running' };
+
+  const outcome = runStop({
+    imp,
+    notice: { to: 'stopped', how: 'asked' },
+    parts: [
+      {
+        name: 'jobs',
+        hookCodes: { stop: ['DEFERRED'] },
+        hooks: { beforeStop: () => Promise.resolve(refusal) },
+      },
+    ],
+    transition: () => Promise.resolve({ ...imp, state: 'stopped' }),
+    refresh: () => Promise.resolve(imp),
+  });
+
+  await expect(outcome).rejects.toMatchObject({ code: 'DEFERRED', refusal });
+});
+
+test('it refuses a stop code the part did not declare', async () => {
+  const imp = { id: 'fig', name: 'grove', state: 'running' };
+
+  const outcome = runStop({
+    imp,
+    notice: { to: 'stopped', how: 'asked' },
+    parts: [
+      {
+        name: 'jobs',
+        hooks: {
+          beforeStop: () =>
+            Promise.resolve({ kind: 'refused' as const, code: 'DEFERRED', message: 'Still busy' }),
+        },
+      },
+    ],
+    transition: () => Promise.resolve({ ...imp, state: 'stopped' }),
+    refresh: () => Promise.resolve(imp),
+  });
+
+  await expect(outcome).rejects.toThrow('undeclared stop refusal DEFERRED');
+});

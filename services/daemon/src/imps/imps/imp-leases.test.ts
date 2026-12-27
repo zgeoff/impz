@@ -330,19 +330,17 @@ test('it emits held with the lease counts but no owners on an acquire', async ()
 
   await createReadyImp(ctx.client, { name: 'dev' });
 
+  const seen = await ctx.client.events.list({});
+
   await ctx.client.leases.acquire({ name: 'dev', label: 'job', ttlSeconds: 60 });
 
-  const held = await waitFor(() => {
-    const found = ctx.events.find((event) => event.ev === 'ImpChanged' && event.reason === 'held');
+  const page = await ctx.client.events.list({ after: seen.after, logId: seen.logId });
 
-    invariant(found?.ev === 'ImpChanged');
+  const held = page.events.find((event) => event.ev === 'ImpChanged' && event.reason === 'held');
 
-    return found;
-  });
+  invariant(held?.ev === 'ImpChanged');
 
-  const presented = await ctx.imps.readEventView(held.imp);
-
-  expect(presented).toMatchObject({ leases: { leases: [], otherCount: 1 } });
+  expect(held.imp.leases).toStrictEqual({ leases: [], otherCount: 1 });
 });
 
 test('it returns the restored imp without a lease summary when the joined read times out', async () => {

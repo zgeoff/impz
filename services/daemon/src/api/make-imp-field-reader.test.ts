@@ -184,3 +184,73 @@ test('it gives readers and callers only the IDs still visible after a claim or r
 
   expect({ views, seen }).toStrictEqual({ views: [first], seen: ['amber'] });
 });
+
+test('it keeps historical imp IDs and replaces caller fields with the public event view', async () => {
+  const ctx = await setupTest();
+
+  const first = buildMockImp({ id: 'removed' });
+  const second = buildMockImp({ id: 'current' });
+  const batches: string[][] = [];
+
+  const read = makeImpFieldReader(
+    { fruit: { impFields: { count: z.int().optional(), buyer: z.string().optional() } } },
+    [
+      {
+        name: 'fruit',
+        impFields: {
+          names: ['count', 'buyer'],
+          read: () => Promise.reject(new Error('Events have no caller')),
+          readEvent: (ids) => {
+            batches.push([...ids]);
+
+            return Promise.resolve(new Map(ids.map((id) => [id, { count: 1 }])));
+          },
+        },
+      },
+    ],
+    ctx.clock,
+  );
+
+  invariant(read);
+
+  const withOwner = { ...first, buyer: 'vendor' };
+
+  const views: unknown = await read([withOwner, second], [], null);
+
+  expect({ batches, views }).toStrictEqual({
+    batches: [['removed', 'current']],
+    views: [
+      { ...first, count: 1 },
+      { ...second, count: 1 },
+    ],
+  });
+});
+
+test('it omits private fields even when an event reader returns malformed data', async () => {
+  const ctx = await setupTest();
+
+  const imp = buildMockImp({ id: 'removed' });
+
+  const read = makeImpFieldReader(
+    { fruit: { impFields: { count: z.int().optional(), buyer: z.string().optional() } } },
+    [
+      {
+        name: 'fruit',
+        impFields: {
+          names: ['count', 'buyer'],
+          read: () => Promise.reject(new Error('Events have no caller')),
+          readEvent: (ids) => Promise.resolve(new Map(ids.map((id) => [id, { count: 'one' }]))),
+        },
+      },
+    ],
+    ctx.clock,
+  );
+
+  invariant(read);
+
+  const withOwner = { ...imp, buyer: 'vendor' };
+
+  const views = await read([withOwner], [], null);
+
+  expect(views).toStrictEqual([{ ...imp, missing: ['fruit'] }]);
+});

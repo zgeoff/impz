@@ -8,9 +8,9 @@ import type { Activity } from '../write-imp/read-core-imp';
 import { createOpenTables } from './create-open-tables';
 import { createTransactions } from './create-transactions';
 import { openTableCatalog } from './open-table-catalog';
-import type { ColumnMaps } from './open-table-catalog';
-import type { TableMaps, TableRows } from './table-rows';
-import type { OpenTables } from './tables';
+import type { ColumnMaps, DeclaredOwners } from './open-table-catalog';
+import type { TableMaps } from './table-rows';
+import type { OpenTables, TableRows } from './tables';
 import type { ImpID, Trx } from './types';
 
 interface TableCoreOptions<Columns extends ColumnMaps> {
@@ -18,6 +18,8 @@ interface TableCoreOptions<Columns extends ColumnMaps> {
   readonly columns: Columns;
   readonly existing: readonly string[];
   readonly existingColumns?: ColumnMaps;
+  readonly declaredOwners?: DeclaredOwners;
+  readonly parts?: 'none' | undefined;
   readonly activity: Activity;
 }
 
@@ -25,12 +27,7 @@ export async function openTableCore<const Columns extends ColumnMaps & TableMaps
   db: ImpDatabase,
   options: TableCoreOptions<Columns>,
 ) {
-  const catalog = await openTableCatalog(
-    db,
-    options.columns,
-    options.existing,
-    options.existingColumns,
-  );
+  const catalog = await openTableCatalog(db, options.columns, options.existing, options);
 
   const transactions = createTransactions(db);
   const stream = createEvents(transactions, options.activity);
@@ -58,5 +55,6 @@ export async function openTableCore<const Columns extends ColumnMaps & TableMaps
     requireOwners: catalog.requireOwners,
     transact: transactions.transact,
     events: stream.events,
+    appendChange: stream.appendChange,
   };
 }

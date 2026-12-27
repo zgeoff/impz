@@ -39,7 +39,7 @@ export async function readLegacyApi(): Promise<LegacyApi> {
 
     writeFileSync(
       join(root, 'src/generated/public-parts.ts'),
-      'export const partFlagSchemas = {}; export const partFields = {}; export const partErrors = {};',
+      'export const partFlagSchemas = {}; export const partFields = {}; export const partErrors = {}; export const partStopErrors = {};',
     );
 
     const modulePath = join(root, 'src', relative(source, entry));

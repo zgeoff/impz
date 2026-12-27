@@ -1,15 +1,13 @@
 import { expect, test } from 'bun:test';
 import { ImpdError } from '../../platform/errors/impd-error';
 import { LeasedError } from '../../platform/errors/leased-error';
-import { buildMockImpAttributes } from '../../test-utils/identity/build-mock-imp-attributes';
 import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
 import { buildMockLeaseRecord } from '../../test-utils/imps/build-mock-lease-record';
-import { buildRamBudgetError } from '../../vm/imps-contract/ram-budget-error';
 import {
   isLeaseVisible,
   requireLeaseHolder,
   toApiLease,
-  toCallerError,
+  toLeaseError,
   toLeaseSummary,
 } from './require-lease-holder';
 
@@ -264,7 +262,7 @@ test('#toLeaseSummary shows every owner’s lease to a host-wide manage caller',
   });
 });
 
-test('#toCallerError gives an event’s reader a LEASED error with counts only', () => {
+test('#toLeaseError gives an event’s reader a LEASED error with counts only', () => {
   const error = new LeasedError('dev', [
     buildMockLeaseRecord({
       principal: 'token:a',
@@ -273,13 +271,13 @@ test('#toCallerError gives an event’s reader a LEASED error with counts only',
     }),
   ]);
 
-  expect(toCallerError(error, null)).toMatchObject({
+  expect(toLeaseError(error, null)).toMatchObject({
     code: 'LEASED',
     data: { leases: [], otherCount: 1 },
   });
 });
 
-test('#toCallerError adds the caller’s own leases to a LEASED error that left impd as counts', () => {
+test('#toLeaseError adds the caller’s own leases to a LEASED error that left impd as counts', () => {
   const ctx = setupTest();
   const caller = buildMockPrincipal({ grants: [{ scope: 'exec', on: 'all' }] });
 
@@ -296,7 +294,7 @@ test('#toCallerError adds the caller’s own leases to a LEASED error that left 
     }),
   ]);
 
-  const shown = toCallerError(error, ctx.viewAs(caller));
+  const shown = toLeaseError(error, ctx.viewAs(caller));
 
   expect(error.data).toStrictEqual({ leases: [], otherCount: 2 });
   expect(shown).toBeInstanceOf(ImpdError);
@@ -315,95 +313,4 @@ test('#toCallerError adds the caller’s own leases to a LEASED error that left 
       otherCount: 1,
     },
   });
-});
-
-test('#toCallerError shows a caller the protected imps it may manage, and counts the rest', () => {
-  const ctx = setupTest();
-  const caller = buildMockPrincipal({ grants: [{ scope: 'manage', on: { names: ['dev-*'] } }] });
-
-  const error = buildRamBudgetError({
-    budgetMib: 4096,
-    usedMib: 4000,
-    requestedMib: 512,
-    protected: [
-      {
-        name: 'dev-a',
-        ramMib: 1024,
-        leased: true,
-        busy: false,
-        attributes: buildMockImpAttributes({ name: 'dev-a' }),
-      },
-      {
-        name: 'prod',
-        ramMib: 2048,
-        leased: false,
-        busy: true,
-        attributes: buildMockImpAttributes({ name: 'prod' }),
-      },
-    ],
-  });
-
-  expect(toCallerError(error, ctx.viewAs(caller))).toMatchObject({
-    code: 'RAM_BUDGET_EXCEEDED',
-    data: {
-      neededMib: 416,
-      protected: [{ name: 'dev-a', ramMib: 1024, leased: true, busy: false }],
-      protectedHidden: 1,
-    },
-  });
-});
-
-test('#toCallerError hides every protected imp from a caller that may only read them', () => {
-  const ctx = setupTest();
-  const caller = buildMockPrincipal({ grants: [{ scope: 'read', on: { names: ['dev-*'] } }] });
-
-  const error = buildRamBudgetError({
-    budgetMib: 4096,
-    usedMib: 4000,
-    requestedMib: 512,
-    protected: [
-      {
-        name: 'dev-a',
-        ramMib: 1024,
-        leased: true,
-        busy: false,
-        attributes: buildMockImpAttributes({ name: 'dev-a' }),
-      },
-    ],
-  });
-
-  expect(toCallerError(error, ctx.viewAs(caller))).toMatchObject({
-    data: { protected: [], protectedHidden: 1 },
-  });
-});
-
-test('#toCallerError hides every protected imp from an event’s reader', () => {
-  const error = buildRamBudgetError({
-    budgetMib: 4096,
-    usedMib: 4000,
-    requestedMib: 512,
-    protected: [
-      {
-        name: 'dev-a',
-        ramMib: 1024,
-        leased: true,
-        busy: false,
-        attributes: buildMockImpAttributes({ name: 'dev-a' }),
-      },
-    ],
-  });
-
-  expect(toCallerError(error, null)).toMatchObject({
-    data: { protected: [], protectedHidden: 1 },
-  });
-});
-
-test('#toCallerError passes an error with nothing to hide as it is', () => {
-  const ctx = setupTest();
-
-  const error = new Error('boom');
-
-  const viewer = ctx.viewAs(buildMockPrincipal());
-
-  expect(toCallerError(error, viewer)).toBe(error);
 });

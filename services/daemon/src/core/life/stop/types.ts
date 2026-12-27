@@ -1,3 +1,6 @@
+import type { PublicPart } from '@impz/api/public';
+import type { Refused } from '../../tables/refused';
+
 export interface StopNotice {
   readonly to: 'sleeping' | 'stopped';
   readonly how: 'asked' | 'forced' | 'ifUnused' | 'shutdown' | 'restart';
@@ -16,7 +19,7 @@ export interface StopHooks {
     imp: StopTarget,
     notice: StopNotice,
     signal: AbortSignal,
-  ) => Promise<Error | StopWrite | null>;
+  ) => Promise<Error | Refused | StopWrite | null>;
 }
 
 export interface MoveOmission {
@@ -27,5 +30,6 @@ export interface MoveOmission {
 export interface StopPart {
   readonly name: string;
   readonly hooks?: StopHooks;
+  readonly hookCodes?: PublicPart['hookCodes'];
   readonly readMoveOmission?: (id: string) => Promise<MoveOmission | null>;
 }
