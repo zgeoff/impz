@@ -31,6 +31,7 @@ import { startGuestExec } from './start-guest-exec';
 import type { GuestExec } from './start-guest-exec';
 
 export interface TestGuestsOptions {
+  readonly onRequest?: ((request: Request) => void) | undefined;
   readonly clock: Pick<Clock, 'now' | 'schedule'>;
 
   // the name of the imp that takes a guest; null for a VM that takes none, such as a builder
@@ -224,6 +225,8 @@ export function createTestGuests(
       });
 
       const request = decodeMessageFrame(RequestSchema, first);
+
+      options.onRequest?.(request);
 
       if (!isOneOf(request.op, GUEST_OPERATIONS)) {
         sendRefusal(socket, 'UNKNOWN_OP', `the test guest has no op ${request.op}`);

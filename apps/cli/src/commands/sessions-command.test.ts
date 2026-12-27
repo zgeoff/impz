@@ -669,18 +669,20 @@ test('it lets the imp sleep when idle after it kills a session', async () => {
 });
 
 test('it writes the whole log of a session that ran through a sleep of its imp', async () => {
+  const prefix = 'x'.repeat(1_048_576);
+  const tail = 'y'.repeat(1000);
   const picked = Promise.withResolvers<void>();
 
   const ctx = await setupTest();
 
   ctx.guest.exec = async (run) => {
-    run.stdout.write('plums ');
+    run.stdout.write(prefix);
 
     await picked.promise;
 
-    run.stdout.write('quinces');
+    run.stdout.write(tail);
 
-    return { code: 0 };
+    return { code: 7 };
   };
 
   await ctx.createTestImage('ubuntu');
@@ -700,7 +702,7 @@ test('it writes the whole log of a session that ran through a sleep of its imp',
   await waitFor(async () => {
     const logs = await ctx.client.sessions.logs({ name: 'box' });
 
-    expect(logs.map((log) => log.logEnd)).toStrictEqual([6]);
+    expect(logs.map((log) => log.logEnd)).toStrictEqual([prefix.length]);
   });
 
   await ctx.client.imps.sleep({ name: 'box' });
@@ -724,8 +726,23 @@ test('it writes the whole log of a session that ran through a sleep of its imp',
     env: ctx.env,
   });
 
+  const suffix = await runCLIInProcess({
+    args: ['sessions', 'read-log', 'box', 'out', '--from', String(prefix.length)],
+    env: ctx.env,
+  });
+
+  expect(log).toMatchObject({
+    logStart: 0,
+    logEnd: prefix.length + tail.length,
+    end: prefix.length + tail.length,
+    exitCode: 7,
+    complete: true,
+  });
+
+  expect(suffix).toStrictEqual({ stdout: tail, stderr: result.stderr, code: 0 });
+
   expect(result).toStrictEqual({
-    stdout: 'plums quinces',
+    stdout: prefix + tail,
     stderr: `impz: generation ${String(log?.executionGeneration)}\n`,
     code: 0,
   });

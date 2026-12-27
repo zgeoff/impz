@@ -67,7 +67,7 @@ async function setupTest() {
     return { client, socket: result.stdout };
   };
 
-  return { guest, openForwarding };
+  return { guest, openForwarding, client: harness.client };
 }
 
 test('it carries a list and a signature between a program in the imp and the client’s agent', async () => {
@@ -137,4 +137,42 @@ test('it removes the socket when the ssh connection ends', async () => {
       'no reverse forward listens',
     );
   });
+});
+
+test('it replaces the forwarded agent socket on the same ssh connection after sleep', async () => {
+  const ctx = await setupTest();
+
+  const key = utils.parseKey(generateEd25519Key().private);
+
+  invariant(!(key instanceof Error));
+
+  const agent = await startStubKeyAgent(key);
+  const before = await ctx.openForwarding(agent.path);
+
+  await ctx.client.imps.sleep({ name: 'dev' });
+
+  const opened = await openSshChannel((done) => {
+    before.client.exec('echo "$SSH_AUTH_SOCK"', done);
+  });
+
+  const after = await opened.result;
+
+  await expect(ctx.guest.connect(before.socket)).rejects.toThrow('no reverse forward listens');
+
+  const stream = await ctx.guest.connect(after.stdout);
+
+  const protocol = new AgentProtocol(true);
+
+  stream.pipe(protocol).pipe(stream);
+
+  const listed = Promise.withResolvers<ParsedKey[]>();
+
+  protocol.getIdentities((_failure, keys) => {
+    listed.resolve(keys ?? []);
+  });
+
+  const keys = await listed.promise;
+
+  expect(after.stdout).not.toBe(before.socket);
+  expect(keys.map((each) => each.getPublicSSH())).toStrictEqual([key.getPublicSSH()]);
 });

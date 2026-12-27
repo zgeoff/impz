@@ -1,4 +1,6 @@
 import { expect, mock, onTestFinished, test } from 'bun:test';
+import { once } from 'node:events';
+import type { TestExec } from '@impz/testing';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
@@ -13,18 +15,43 @@ import { startStubSessionAgent } from '../../../test-utils/vm/start-stub-session
 import { openExecStream } from '../../../vm/agent-client/exec-stream';
 import { sendActivity } from '../../../vm/agent-client/send-agent-request';
 
-async function setupTest(options: Pick<TestImpdOptions, 'frozenClockMs'> = {}) {
+async function setupTest(
+  options: Pick<TestImpdOptions, 'frozenClockMs'> & { customAgent?: boolean } = {},
+) {
   const stack = new AsyncDisposableStack();
 
   onTestFinished(() => stack.disposeAsync());
 
-  const harness = await startTestImpd(stack, options);
+  const runs: TestExec[] = [];
 
-  return Object.assign(harness, { stack });
+  const guest = {
+    exec: async (run: TestExec) => {
+      runs.push(run);
+
+      await once(run.closed, 'abort');
+
+      return { code: 0 };
+    },
+  };
+
+  const harness = await startTestImpd(stack, {
+    ...options,
+    ...(options.customAgent !== true && { guest }),
+  });
+
+  const writeOutput = (chunk: string | Uint8Array) => {
+    const [run] = runs;
+
+    invariant(run);
+
+    run.stdout.write(chunk);
+  };
+
+  return Object.assign(harness, { writeOutput, stack });
 }
 
 test('it lists a running imp’s sessions from an agent from before output offsets', async () => {
-  const ctx = await setupTest();
+  const ctx = await setupTest({ customAgent: true });
 
   await ctx.createTestImage('base');
 
@@ -103,8 +130,6 @@ test('it counts no sessions for an imp whose agent impd has not asked yet', asyn
 
   const vsockPath = buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket;
 
-  await startStubSessionAgent(vsockPath, { stack: ctx.stack });
-
   const main = await openExecStream(dialStubAgent(vsockPath), {
     argv: ['sh'],
     tty: true,
@@ -128,8 +153,6 @@ test('it counts an imp’s sessions on the imp and the host once it lists them',
   const imp = await createReadyImp(ctx.client, { name: 'dev' });
 
   const vsockPath = buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket;
-
-  await startStubSessionAgent(vsockPath, { stack: ctx.stack });
 
   const main = await openExecStream(dialStubAgent(vsockPath), {
     argv: ['sh'],
@@ -169,8 +192,6 @@ test('it records the sessions that the idle loop’s activity read finds', async
 
   const vsockPath = buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket;
 
-  await startStubSessionAgent(vsockPath, { stack: ctx.stack });
-
   const main = await openExecStream(dialStubAgent(vsockPath), {
     argv: ['sh'],
     tty: true,
@@ -200,8 +221,6 @@ test('it records a sleeping imp’s sessions as detached in its snapshot', async
   const imp = await createReadyImp(ctx.client, { name: 'dev' });
 
   const vsockPath = buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket;
-
-  await startStubSessionAgent(vsockPath, { stack: ctx.stack });
 
   const main = await openExecStream(dialStubAgent(vsockPath), {
     argv: ['sh'],
@@ -239,8 +258,6 @@ test('it lists a sleeping imp’s sessions without a wake', async () => {
 
   const vsockPath = buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket;
 
-  await startStubSessionAgent(vsockPath, { stack: ctx.stack });
-
   const main = await openExecStream(dialStubAgent(vsockPath), {
     argv: ['sh'],
     tty: true,
@@ -274,8 +291,6 @@ test('it lists no sessions for a stopped imp', async () => {
 
   const vsockPath = buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket;
 
-  await startStubSessionAgent(vsockPath, { stack: ctx.stack });
-
   const main = await openExecStream(dialStubAgent(vsockPath), {
     argv: ['sh'],
     tty: true,
@@ -305,8 +320,6 @@ test('it wakes a sleeping imp for a kill, and ends the session', async () => {
 
   const vsockPath = buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket;
 
-  const agent = await startStubSessionAgent(vsockPath, { stack: ctx.stack });
-
   const main = await openExecStream(dialStubAgent(vsockPath), {
     argv: ['sh'],
     tty: true,
@@ -333,8 +346,13 @@ test('it wakes a sleeping imp for a kill, and ends the session', async () => {
   const got = await ctx.client.imps.get({ name: 'dev' });
 
   expect(ctx.fake.wakes).toHaveLength(1);
-  expect(agent.readRun('main')).toBeUndefined();
-  expect(agent.readRun('other')?.state).toBe('running');
+
+  const sessions = await ctx.client.sessions.list({ name: 'dev' });
+
+  expect(sessions.map((session) => [session.name, session.state])).toStrictEqual([
+    ['other', 'running'],
+  ]);
+
   expect(got.state).toBe('running');
 });
 
@@ -346,8 +364,6 @@ test('it drops a killed session from the sessions impd keeps', async () => {
   const imp = await createReadyImp(ctx.client, { name: 'dev' });
 
   const vsockPath = buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket;
-
-  await startStubSessionAgent(vsockPath, { stack: ctx.stack });
 
   const main = await openExecStream(dialStubAgent(vsockPath), {
     argv: ['sh'],
@@ -382,11 +398,7 @@ test('it refuses a kill of a session the agent lacks as NOT_FOUND', async () => 
 
   await ctx.createTestImage('base');
 
-  const imp = await createReadyImp(ctx.client, { name: 'dev' });
-
-  await startStubSessionAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
-    stack: ctx.stack,
-  });
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   await expect(ctx.client.sessions.kill({ name: 'dev', session: 'main' })).rejects.toMatchObject({
     code: 'NOT_FOUND',
@@ -395,7 +407,7 @@ test('it refuses a kill of a session the agent lacks as NOT_FOUND', async () => 
 });
 
 test('it refuses a kill on an agent from before sessions as AGENT_OUTDATED', async () => {
-  const ctx = await setupTest();
+  const ctx = await setupTest({ customAgent: true });
 
   await ctx.createTestImage('base');
 
@@ -430,11 +442,6 @@ test('it lists a session’s generation, and its end as last seen, from an agent
 
   const vsockPath = buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket;
 
-  const agent = await startStubSessionAgent(vsockPath, {
-    bootId: '22222222-2222-4222-8222-222222222222',
-    stack: ctx.stack,
-  });
-
   const main = await openExecStream(dialStubAgent(vsockPath), {
     argv: ['sh'],
     tty: true,
@@ -445,17 +452,17 @@ test('it lists a session’s generation, and its end as last seen, from an agent
     main.close();
   });
 
-  agent.writeOutput('main', Buffer.alloc(4096));
+  ctx.writeOutput(Buffer.alloc(4096));
 
-  const run = agent.readRun('main');
+  const output = main.output;
 
-  invariant(run);
+  invariant(output?.continuity === 'offsets');
 
   const [session] = await ctx.client.sessions.list({ name: 'dev' });
 
   expect(session).toStrictEqual({
     name: 'main',
-    pid: 9,
+    pid: main.pid,
     argv: ['sh'],
     state: 'running',
     attached: true,
@@ -463,8 +470,8 @@ test('it lists a session’s generation, and its end as last seen, from an agent
     rows: 24,
     startedAt: expect.toBeValidDate(),
     continuity: 'offsets',
-    executionGeneration: run.generation,
-    bootId: '22222222-2222-4222-8222-222222222222',
+    executionGeneration: output.executionGeneration,
+    bootId: output.bootId,
     end: 4096,
     endObservedAt: new Date(ctx.now()),
   });
@@ -479,8 +486,6 @@ test('it keeps a session’s generation and when impd saw its end across a sleep
 
   const vsockPath = buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket;
 
-  const agent = await startStubSessionAgent(vsockPath, { stack: ctx.stack });
-
   const main = await openExecStream(dialStubAgent(vsockPath), {
     argv: ['sh'],
     tty: true,
@@ -491,11 +496,11 @@ test('it keeps a session’s generation and when impd saw its end across a sleep
     main.close();
   });
 
-  agent.writeOutput('main', Buffer.alloc(4096));
+  ctx.writeOutput(Buffer.alloc(4096));
 
-  const run = agent.readRun('main');
+  const output = main.output;
 
-  invariant(run);
+  invariant(output?.continuity === 'offsets');
 
   await ctx.client.sessions.list({ name: 'dev' });
 
@@ -509,7 +514,7 @@ test('it keeps a session’s generation and when impd saw its end across a sleep
 
   expect(slept).toStrictEqual({
     name: 'main',
-    pid: 9,
+    pid: main.pid,
     argv: ['sh'],
     state: 'running',
     attached: false,
@@ -517,8 +522,8 @@ test('it keeps a session’s generation and when impd saw its end across a sleep
     rows: 24,
     startedAt: expect.toBeValidDate(),
     continuity: 'offsets',
-    executionGeneration: run.generation,
-    bootId: '6f1c2d3e-4b5a-4c6d-8e7f-0a1b2c3d4e5f',
+    executionGeneration: output.executionGeneration,
+    bootId: output.bootId,
     end: 4096,
     endObservedAt: new Date(Date.UTC(2026, 0, 1) + 60_000),
   });
@@ -557,8 +562,6 @@ test('it stamps the activity of a session kill with the clock', async () => {
   const imp = await createReadyImp(ctx.client, { name: 'dev' });
 
   const vsockPath = buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket;
-
-  await startStubSessionAgent(vsockPath, { stack: ctx.stack });
 
   const main = await openExecStream(dialStubAgent(vsockPath), {
     argv: ['sh'],
