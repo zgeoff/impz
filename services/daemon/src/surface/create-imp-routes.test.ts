@@ -1663,3 +1663,31 @@ test('#imps.fork refuses a fork whose source moved after the first lock, and mak
     [{ name: 'pr-142', project: 'blog' }],
   ]);
 });
+
+test('#imps.fork tells the caller about each secret it could not copy', async () => {
+  const ctx = await setupTest();
+  const source = await seedProjectImp(ctx, { name: 'marble', project: 'shop', isRunning: true });
+
+  await ctx.client.secrets.add({
+    name: 'archive',
+    kind: 'github',
+    value: 'ghp_testmaterial000001',
+  });
+
+  await ctx.client.secrets.add({ name: 'publish', kind: 'npm', value: 'npm_testmaterial000002' });
+  await ctx.client.grants.add({ name: source.id, secret: 'archive' });
+  await ctx.client.grants.add({ name: source.id, secret: 'publish' });
+
+  const principal = buildMockPrincipal({
+    revokedBy: [],
+    grants: [{ scope: 'manage', on: { projects: ['shop'] } }],
+    grantable: [],
+  });
+
+  const fork = await ctx.callFork(principal, { source: source.id, name: 'granite' });
+
+  expect(fork.grantsNotCopied).toStrictEqual([
+    { secret: 'archive', reason: 'not-grantable' },
+    { secret: 'publish', reason: 'not-grantable' },
+  ]);
+});

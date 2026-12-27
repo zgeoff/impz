@@ -1,0 +1,116 @@
+import { DefinitionSchema } from './definition-schema';
+import type { CopyParts } from './types';
+
+interface Common extends NonNullable<CopyParts['grants']> {
+  readonly clonedDigest?: string | undefined;
+  readonly memoryMib: number;
+  readonly maxMemoryMib?: number | null | undefined;
+}
+
+interface Header {
+  readonly version: 1 | 2;
+  readonly imp: Common & {
+    readonly isIdentityResetPending: boolean;
+    readonly isDiskGrowPending: boolean;
+    readonly cpu: { readonly limit: number | null; readonly weight: number };
+    readonly coldBoots: readonly {
+      readonly bootId: string;
+      readonly at: string;
+      readonly cause: string;
+    }[];
+    readonly egress: { readonly mode: string; readonly allow: readonly string[] };
+    readonly leases?: readonly unknown[] | undefined;
+  };
+  readonly image: { readonly name: string; readonly digest: string };
+  readonly checkpoints: readonly { readonly label: string | null }[];
+}
+
+interface StoredImp extends Common {
+  readonly imageDigest: string;
+  readonly absentImageName?: string | undefined;
+  readonly identityResetPending: boolean;
+  readonly isPublic: boolean;
+  readonly networks: readonly string[];
+  readonly egressPolicy: string;
+  readonly egressAllow: readonly string[];
+  readonly checkpoints: readonly { readonly id: string; readonly label: string | null }[];
+}
+
+export type LegacyCopy =
+  | { readonly header: Header }
+  | { readonly imp: StoredImp; readonly imageName: string };
+
+export function toLegacyCopy(source: LegacyCopy) {
+  const header = 'header' in source ? source.header : null;
+  const imp = 'header' in source ? source.header.imp : source.imp;
+
+  const definition = DefinitionSchema.safeParse({
+    owner: null,
+    project: null,
+    labels: {},
+    servicePorts: {},
+    ...imp,
+    maxMemoryMib: imp.maxMemoryMib ?? imp.memoryMib,
+    ...('header' in source
+      ? {
+          imageName: source.header.image.name,
+          imageDigest: imp.clonedDigest ?? source.header.image.digest,
+          cpuLimit: source.header.imp.cpu.limit,
+          cpuWeight: source.header.imp.cpu.weight,
+          needsNewIdentity: source.header.imp.isIdentityResetPending,
+          needsDiskGrow: source.header.imp.isDiskGrowPending,
+          coldBoots: source.header.imp.coldBoots.map((boot) => ({
+            bootID: boot.bootId,
+            atMs: Date.parse(boot.at),
+            cause: boot.cause,
+          })),
+        }
+      : {
+          imageName: source.imp.absentImageName ?? source.imageName,
+          imageDigest: imp.clonedDigest ?? source.imp.imageDigest,
+          needsNewIdentity: source.imp.identityResetPending,
+          needsDiskGrow: false,
+          isBackedUp: true,
+          coldBoots: [],
+        }),
+  });
+
+  const grants = {
+    grants: imp.grants,
+    filteredGrants: imp.filteredGrants,
+    scopedGrants: imp.scopedGrants,
+  };
+
+  const policy =
+    'header' in source
+      ? { ...source.header.imp.egress, networks: [] }
+      : {
+          mode: source.imp.egressPolicy,
+          allow: source.imp.egressAllow,
+          networks: source.imp.networks,
+        };
+
+  const list =
+    'header' in source
+      ? source.header.checkpoints.map((checkpoint) => ({ files: null, label: checkpoint.label }))
+      : source.imp.checkpoints.map((checkpoint) => ({
+          files: checkpoint.id,
+          label: checkpoint.label,
+        }));
+
+  return {
+    version: 1,
+    path: header === null ? 'kept' : 'same',
+    definition: definition.data,
+    parts: {
+      grants,
+      'network-policy': policy,
+      checkpoints: { list, pins: 0 },
+      leases: header?.imp.leases?.length ?? 0,
+    },
+    left:
+      'imp' in source && source.imp.isPublic
+        ? [{ what: 'exposure', why: 'A restored imp starts private.' }]
+        : [],
+  };
+}

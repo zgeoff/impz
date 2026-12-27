@@ -466,7 +466,7 @@ test('#restoreBackup restores an imp stopped, with its disk and its checkpoints 
   expect(readdirSync(join(ctx.dataDir, 'backup', 'restore'))).toStrictEqual([]);
 });
 
-test('#restoreBackup keeps the imp’s id when no imp on the host holds it', async () => {
+test('#restoreBackup keeps the imp’s ID and guest identity when the original is gone', async () => {
   const ctx = await setupTest();
 
   const backups = createBackupService({ ...ctx.deps, backup: buildMockBackupConfig() });
@@ -484,6 +484,7 @@ test('#restoreBackup keeps the imp’s id when no imp on the host holds it', asy
   const restored = await readImpByName(ctx.db, 'dev');
 
   expect(restored?.id).toBe(dev.id);
+  expect(restored?.isIdentityResetPending).toBeFalse();
 });
 
 test('#restoreBackup keeps the imp’s owner and labels', async () => {
@@ -754,7 +755,7 @@ test('#restoreBackup gives an imp from a manifest with no cloned digest its imag
   expect(restored?.imageDigest).toBe('sha256:base');
 });
 
-test('#restoreBackup gives a copy restored beside its imp an id of its own', async () => {
+test('#restoreBackup gives a copy restored beside its imp a new ID and guest identity', async () => {
   const ctx = await setupTest();
 
   const backups = createBackupService({ ...ctx.deps, backup: buildMockBackupConfig() });
@@ -773,6 +774,7 @@ test('#restoreBackup gives a copy restored beside its imp an id of its own', asy
   invariant(copy);
 
   expect(copy.id).not.toBe(dev.id);
+  expect(copy.isIdentityResetPending).toBeTrue();
 });
 
 test('#restoreBackup keeps an old image it reuses when an eviction reaches the restore as it picks the image', async () => {

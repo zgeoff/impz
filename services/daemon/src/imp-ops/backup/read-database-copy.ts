@@ -10,6 +10,9 @@ import {
   LabelsSchema,
 } from '@impz/api';
 import * as z from 'zod';
+import { exportImp } from '../../core/definition/export-imp';
+import { toCopyFields } from '../../core/definition/to-copy-fields';
+import type { CopyParts } from '../../core/definition/types';
 import { readHostGuestArch } from '../../platform/arch/read-host-guest-arch';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { parseRepoPins } from '../../platform/db/parse-repo-pins';
@@ -227,4 +230,49 @@ export async function readDatabaseCopy(
   } finally {
     copy.close();
   }
+}
+
+export function toBackupFields(
+  imp: CopyImp,
+  parts: {
+    readonly [Key in 'network-policy' | 'grants']: NonNullable<CopyParts[Key]>;
+  },
+) {
+  const left =
+    imp.exposure === 'public' ? [{ what: 'exposure', why: 'A restored imp starts private.' }] : [];
+
+  const saved = exportImp(
+    'kept',
+    {
+      ...imp,
+      maxMemoryMib: imp.maxMemoryMib ?? imp.memoryMib,
+      imageName: imp.imageName ?? imp.imageDigest,
+      owner:
+        imp.ownerIss === null || imp.ownerSub === null
+          ? null
+          : { iss: imp.ownerIss, sub: imp.ownerSub },
+      needsNewIdentity: imp.identityResetPending === 1,
+      needsDiskGrow: false,
+      isBackedUp: imp.backup === 1,
+      coldBoots: [],
+    },
+    parts,
+    left,
+  );
+
+  const definition = saved.definition;
+  const policy = saved.parts['network-policy'];
+
+  return {
+    ...toCopyFields(definition),
+    ...saved.parts.grants,
+    egressPolicy: policy.mode,
+    egressAllow: policy.allow,
+    networks: policy.networks,
+    maxMemoryMib: imp.maxMemoryMib,
+    identityResetPending: definition.needsNewIdentity,
+    cpuLimit: definition.cpuLimit,
+    cpuWeight: definition.cpuWeight,
+    isPublic: imp.exposure === 'public',
+  };
 }

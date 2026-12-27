@@ -3,6 +3,9 @@ import { dirname, join } from 'node:path';
 import { formatImpRef } from '@impz/api';
 import type { Imp } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
+import invariant from 'tiny-invariant';
+import { buildCopyInput } from '../../core/definition/build-copy-input';
+import { parseCopy } from '../../core/definition/parse-copy';
 import { readHostGuestArch } from '../../platform/arch/read-host-guest-arch';
 import { readImpById } from '../../platform/db/list-imps';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
@@ -47,6 +50,17 @@ export async function createRestoredImp(
   const base = options.base;
   const imp = options.imp;
   const target = options.target;
+  const copy = parseCopy('kept', { imp, imageName: target.image });
+
+  if ('kind' in copy) {
+    throw new Error(copy.message);
+  }
+
+  const policy = copy.parts['network-policy'];
+  const grants = copy.parts.grants;
+
+  invariant(policy && grants);
+
   const workDir = options.workDir;
   const created: { id: string | null } = { id: null };
   const skippedGrants: SkippedGrant[] = [];
@@ -84,7 +98,7 @@ export async function createRestoredImp(
     const skipped = await restoreGrants(
       deps,
       { kind: 'resolved', imp: { id: impId, project: imp.project, name: target.name } },
-      imp,
+      grants,
     );
 
     skippedGrants.push(
@@ -96,10 +110,19 @@ export async function createRestoredImp(
     );
   };
 
-  const networks = await deps.networks.writeMissingNetworks(imp.networks);
+  const networks = await deps.networks.writeMissingNetworks(policy.networks);
   const idHolder = await readImpById(deps.db, imp.id);
 
-  const cpu = resolveRestoredCpuLimit(imp.cpuLimit, deps.imps.readCpuHost().hostCpus);
+  const fields = buildCopyInput({
+    path: 'kept',
+    copy,
+    given: {
+      name: target.name,
+      needsNewIdentity: idHolder !== undefined || copy.definition.needsNewIdentity,
+    },
+  });
+
+  const cpu = resolveRestoredCpuLimit(fields.cpuLimit, deps.imps.readCpuHost().hostCpus);
   const id = idHolder === undefined ? imp.id : Bun.randomUUIDv7();
   let restored: Imp;
 
@@ -110,8 +133,7 @@ export async function createRestoredImp(
 
     restored = await deps.imps.createImp({
       id,
-      ...(imp.clonedDigest !== undefined && { imageDigest: imp.clonedDigest }),
-      name: target.name,
+      ...fields,
       networkIds: networks.ids,
       image:
         imp.absentImageName === undefined
@@ -119,16 +141,12 @@ export async function createRestoredImp(
           : {
               kind: 'absent',
               name: imp.absentImageName,
-              digest: imp.clonedDigest ?? imp.imageDigest,
+              digest: fields.imageDigest,
               arch: readHostGuestArch(),
             },
-      vcpus: imp.vcpus,
-      memoryMib: imp.memoryMib,
-      maxMemoryMib: imp.maxMemoryMib ?? undefined,
-      httpPort: imp.httpPort,
       policy: resolveImportedPolicy({
-        mode: imp.egressPolicy,
-        allow: imp.egressAllow,
+        mode: policy.mode,
+        allow: policy.allow,
         onUnknown: (mode) => {
           getImpdLogger('backup')
             .with({ imp: target.name })
@@ -137,13 +155,7 @@ export async function createRestoredImp(
             });
         },
       }),
-      isIdentityResetPending: imp.identityResetPending,
-      owner: imp.owner,
-      project: imp.project,
-      labels: imp.labels,
-      servicePorts: imp.servicePorts,
       cpuLimit: cpu.limit,
-      cpuWeight: imp.cpuWeight,
       start: false,
       prepareDisk: writeRestoredDisk,
     });

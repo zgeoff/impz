@@ -1,4 +1,7 @@
 import { expect, test } from 'bun:test';
+import invariant from 'tiny-invariant';
+import { parseCopy } from '../../core/definition/parse-copy';
+import released from '../../test-utils/imps/released-copies.json' with { type: 'json' };
 import { BackupManifestSchema } from './backup-manifest';
 
 test('it reads an image of a manifest from before guest architectures as x86_64', () => {
@@ -164,4 +167,64 @@ test.each([
   });
 
   expect(result.success).toBeFalse();
+});
+
+test.each(released.releases)('it reads the backup written by $tag', (row) => {
+  const parsed = BackupManifestSchema.safeParse(released.manifests[row.manifest]);
+
+  invariant(parsed.success);
+
+  const [imp] = parsed.data.imps;
+  const [image] = parsed.data.images;
+
+  invariant(imp && image);
+
+  const copy = parseCopy('kept', { imp, imageName: image.name });
+
+  invariant(!('kind' in copy));
+
+  expect(copy.toJson()).toStrictEqual({
+    version: 1,
+    path: 'kept',
+    definition: {
+      name: 'marble',
+      imageDigest: `sha256:${'a'.repeat(64)}`,
+      imageName: 'isotope',
+      project: 'lab',
+      labels: { role: 'render' },
+      owner: { iss: 'https://issuer.invalid', sub: 'subject-7' },
+      vcpus: 3,
+      memoryMib: 768,
+      maxMemoryMib: 1536,
+      cpuLimit: row.cpuLimit,
+      cpuWeight: row.cpuWeight,
+      diskBytes: 4_294_967_296,
+      httpPort: 8765,
+      servicePorts: row.ports,
+      needsNewIdentity: true,
+      needsDiskGrow: false,
+      isBackedUp: true,
+      coldBoots: [],
+    },
+    parts: {
+      grants: {
+        grants: [],
+        filteredGrants: [],
+        scopedGrants: [
+          {
+            secret: 'app',
+            filter: null,
+            scope: row.scope,
+            clientId: 'Iv1.fake',
+            permissions: { contents: 'read' },
+            repoPins: null,
+          },
+        ],
+      },
+      checkpoints: { list: [{ label: 'seed', files: 'cp-a' }], pins: 0 },
+      'network-policy': { mode: 'none', allow: [], networks: ['shale'] },
+      leases: 0,
+    },
+    left: row.left,
+  });
 });

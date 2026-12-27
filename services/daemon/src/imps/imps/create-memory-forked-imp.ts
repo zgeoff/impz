@@ -11,6 +11,7 @@ interface MemoryForkedImpParts {
   readonly context: ImpContext;
   readonly presenter: ImpPresenter;
   readonly imp: HeldRecord;
+  readonly isDiskGrowPending: boolean;
 
   // forks the source's memory and disk into the imp, which sleeps after
   readonly memoryFork: (imp: HeldRecord) => Promise<void>;
@@ -31,7 +32,7 @@ export async function createMemoryForkedImp(parts: Readonly<MemoryForkedImpParts
 
     await updateImpDisk(context.db, imp.id, {
       diskBytes: readFileBytes(context.findPaths(imp.id).disk),
-      isGrowPending: false,
+      isGrowPending: parts.isDiskGrowPending,
     });
   } catch (error) {
     context.priorityNames.delete(imp.id);

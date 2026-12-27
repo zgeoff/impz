@@ -1,12 +1,15 @@
 import * as z from 'zod';
+import { HasNoProtoKey } from './has-no-proto-key';
 
-const ColdBootSchema = z.object({ bootID: z.string(), atMs: z.number(), cause: z.string() });
+const LabelsSchema = HasNoProtoKey.pipe(z.record(z.string(), z.string()));
+const PortsSchema = HasNoProtoKey.pipe(z.record(z.string(), z.number()));
+const ColdBootSchema = z.strictObject({ bootID: z.string(), atMs: z.number(), cause: z.string() });
 
 export const DefinitionSchema = z.object({
   name: z.string(),
   project: z.string().nullable(),
-  owner: z.object({ iss: z.string(), sub: z.string() }).nullable(),
-  labels: z.record(z.string(), z.string()),
+  owner: z.strictObject({ iss: z.string(), sub: z.string() }).nullable(),
+  labels: LabelsSchema,
   imageName: z.string(),
   imageDigest: z.string(),
   vcpus: z.number(),
@@ -16,7 +19,7 @@ export const DefinitionSchema = z.object({
   cpuWeight: z.number(),
   diskBytes: z.number(),
   httpPort: z.number(),
-  servicePorts: z.record(z.string(), z.number()),
+  servicePorts: PortsSchema,
   isBackedUp: z.boolean(),
   needsNewIdentity: z.boolean(),
   needsDiskGrow: z.boolean(),

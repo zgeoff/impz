@@ -7,6 +7,7 @@ import { runCommand } from '@impz/process-bun';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { peek } from 'bun';
 import invariant from 'tiny-invariant';
+import { readHostGuestArch } from '../../platform/arch/read-host-guest-arch';
 import { adoptCheckpoint, listCheckpoints } from '../../platform/db/checkpoint-record';
 import { createImage } from '../../platform/db/create-image';
 import { createImp, readImpById, readImpByName } from '../../platform/db/list-imps';
@@ -19,7 +20,6 @@ import { buildMockNewCheckpoint } from '../../test-utils/imp-ops/build-mock-new-
 import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
 import { getStubPid } from '../../test-utils/imps/get-stub-pid';
-import { buildQueryGate } from '../../test-utils/platform/build-query-gate';
 import { buildStatementLog } from '../../test-utils/platform/build-statement-log';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { runSql } from '../../test-utils/platform/run-sql';
@@ -88,17 +88,52 @@ async function setupTest(options: SetupOptions) {
     },
   };
 
-  const gate = buildQueryGate('base');
-
   const harness = await startTestImpd(stack, {
     dataDir,
-    wrapDatabase: gate.wrap,
     createStorage: storages[options.storage],
     ...(options.env !== undefined && { env: options.env }),
     boundaries: { freezer },
   });
 
-  return Object.assign(harness, { events, gate, zfs });
+  const reached = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+
+  onTestFinished(() => {
+    release.resolve();
+  });
+
+  const imps = {
+    ...harness.impd.imps,
+    createImp: async (input: Parameters<typeof harness.impd.imps.createImp>[0]) => {
+      reached.resolve();
+
+      await release.promise;
+
+      return harness.impd.imps.createImp(input);
+    },
+  };
+
+  const checkpoints = createCheckpointService({
+    config: harness.config,
+    db: harness.db,
+    artifacts: harness.artifacts,
+    readRetention: () => () => Promise.resolve(),
+    imps,
+    storage: harness.storage,
+    diskBudget: harness.impd.diskBudget,
+    freezer,
+  });
+
+  return Object.assign(harness, {
+    events,
+    zfs,
+    gatedCheckpoints: checkpoints,
+    gatedImps: imps,
+    reached: reached.promise,
+    release: () => {
+      release.resolve();
+    },
+  });
 }
 
 test.each([
@@ -990,18 +1025,16 @@ test('it refuses a fork whose source is destroyed before the disk copy and leave
 
   await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
 
-  ctx.gate.arm();
-
-  const fork = ctx.impd.checkpoints.forkImp({
+  const fork = ctx.gatedCheckpoints.forkImp({
     source: { kind: 'name', name: 'dev' },
     name: 'copy',
   });
 
-  await ctx.gate.reached;
+  await ctx.reached;
 
   await ctx.impd.imps.destroyImp({ kind: 'name', name: 'dev' });
 
-  ctx.gate.release();
+  ctx.release();
 
   await expect(fork).rejects.toMatchObject({
     code: 'CONFLICT',
@@ -1023,14 +1056,12 @@ test('it logs a refused fork that its cleanup cannot remove', async () => {
 
   await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
 
-  ctx.gate.arm();
-
-  const fork = ctx.impd.checkpoints.forkImp({
+  const fork = ctx.gatedCheckpoints.forkImp({
     source: { kind: 'name', name: 'dev' },
     name: 'copy',
   });
 
-  await ctx.gate.reached;
+  await ctx.reached;
 
   await ctx.impd.imps.destroyImp({ kind: 'name', name: 'dev' });
 
@@ -1042,7 +1073,7 @@ test('it logs a refused fork that its cleanup cannot remove', async () => {
 
   const lines = captureImpdLogs();
 
-  ctx.gate.release();
+  ctx.release();
 
   await expect(fork).rejects.toMatchObject({ code: 'CONFLICT' });
 
@@ -1058,20 +1089,18 @@ test('it refuses a fork whose source is made again under its name before the dis
 
   await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
 
-  ctx.gate.arm();
-
-  const fork = ctx.impd.checkpoints.forkImp({
+  const fork = ctx.gatedCheckpoints.forkImp({
     source: { kind: 'name', name: 'dev' },
     name: 'copy',
   });
 
-  await ctx.gate.reached;
+  await ctx.reached;
 
   await ctx.impd.imps.destroyImp({ kind: 'name', name: 'dev' });
 
   const remade = await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
 
-  ctx.gate.release();
+  ctx.release();
 
   await expect(fork).rejects.toMatchObject({
     code: 'CONFLICT',
@@ -1109,7 +1138,6 @@ test('it leaves an imp that took a refused fork’s name before the fork’s cle
   const checkpoints = createCheckpointService({
     config: ctx.config,
     db: ctx.db,
-    images: ctx.impd.images,
     artifacts: ctx.artifacts,
     readRetention: () => () => Promise.resolve(),
 
@@ -1117,7 +1145,7 @@ test('it leaves an imp that took a refused fork’s name before the fork’s cle
       ...ctx.impd.imps,
       createImp: async (input) => {
         try {
-          return await ctx.impd.imps.createImp({
+          return await ctx.gatedImps.createImp({
             ...input,
             prepareDisk: async (forkID) => {
               inserted.resolve(forkID);
@@ -1138,16 +1166,14 @@ test('it leaves an imp that took a refused fork’s name before the fork’s cle
     freezer: { freeze: () => Promise.resolve(), thaw: () => Promise.resolve() },
   });
 
-  ctx.gate.arm();
-
   const fork = checkpoints.forkImp({ source: { kind: 'name', name: 'dev' }, name: 'copy' });
 
-  await ctx.gate.reached;
+  await ctx.reached;
 
   await ctx.impd.imps.destroyImp({ kind: 'name', name: 'dev' });
   await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
 
-  ctx.gate.release();
+  ctx.release();
 
   const forkID = await inserted.promise;
   const row = await readImpById(ctx.db, forkID);
@@ -1752,4 +1778,58 @@ test('#unpinKeptCheckpoint refuses a caller whose guard fails, and keeps the pin
   const kept = await ctx.impd.checkpoints.listKeptCheckpoints();
 
   expect(kept.map((detail) => detail.id)).toStrictEqual([pinned.id]);
+});
+
+test('it forks an imp whose image has gone and keeps its main port', async () => {
+  const ctx = await setupTest({ storage: 'xfs' });
+
+  await ctx.impd.imps.createImp({
+    name: 'opal',
+    httpPort: 8462,
+    image: {
+      kind: 'absent',
+      name: 'removed',
+      digest: 'sha256:vanished',
+      arch: readHostGuestArch(),
+    },
+    diskMib: 1,
+    prepareDisk: (impID) => ctx.storage.createImpDisk(impID, { kind: 'empty' }),
+  });
+
+  const forked = await ctx.impd.checkpoints.forkImp({
+    source: { kind: 'name', name: 'opal' },
+    name: 'agate',
+  });
+
+  expect([forked.imp.httpPort, forked.imp.image, forked.left]).toStrictEqual([8462, 'removed', []]);
+});
+
+test('it refuses a fork whose retained artifact belongs to another architecture', async () => {
+  const ctx = await setupTest({ storage: 'xfs' });
+
+  const host = readHostGuestArch();
+  const other = host === 'x86_64' ? 'arm64' : 'x86_64';
+
+  await ctx.createTestImage('local');
+
+  const foreign = await ctx.createTestImage('foreign', other);
+
+  await ctx.impd.imps.createImp({
+    name: 'source',
+    image: 'local',
+    imageArtifactId: foreign.id,
+    imageDigest: foreign.digest,
+    start: false,
+  });
+
+  const fork = ctx.impd.checkpoints.forkImp({
+    source: { kind: 'name', name: 'source' },
+    name: 'copy',
+  });
+
+  await expect(fork).rejects.toThrow(`is for ${other}, and this host boots ${host} guests`);
+
+  const copy = await readImpByName(ctx.db, 'copy');
+
+  expect(copy).toBeUndefined();
 });
