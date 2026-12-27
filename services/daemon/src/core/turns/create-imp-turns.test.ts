@@ -1,9 +1,9 @@
 import { expect, mock, onTestFinished, test } from 'bun:test';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { createImp, readImpById, updateImpMove } from '../../platform/db/list-imps';
-import { updateImpState } from '../../platform/db/update-imp-state';
 import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
+import { updateImpState } from '../state/update-imp-state';
 
 async function setupTest() {
   const stack = new AsyncDisposableStack();

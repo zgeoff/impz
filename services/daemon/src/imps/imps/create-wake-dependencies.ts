@@ -1,5 +1,5 @@
+import { updateImpState } from '../../core/state/update-imp-state';
 import { readImpById } from '../../platform/db/list-imps';
-import { updateImpState } from '../../platform/db/update-imp-state';
 import type { WakeDependencies } from '../../vm/runtime/types';
 import { usedMemoryFile } from '../../vm/sleep/used-memory-file';
 import { readVmIdentity } from '../../vm/sleep/vm-identity';

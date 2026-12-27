@@ -1,11 +1,11 @@
 import { getErrorMessage } from '@impz/shared';
 import invariant from 'tiny-invariant';
+import { updateImpState } from '../../core/state/update-imp-state';
+import type { ImpStateChange } from '../../core/state/update-imp-state';
 import { isHeldRecord } from '../../core/turns/is-held-record';
 import type { HeldRecord } from '../../core/turns/types';
 import { readImpById } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
-import { updateImpState } from '../../platform/db/update-imp-state';
-import type { ImpStateChange } from '../../platform/db/update-imp-state';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { VmHandle } from '../../vm/imps-contract/vm-handle';
 import { probeOpenWake } from '../../vm/runtime/read-open-wakes';

@@ -1,4 +1,6 @@
+import type { ExpressionBuilder, Updateable } from 'kysely';
 import type { Principal } from '../principal/types';
+import type { DB } from './db';
 import type { ImpQueries } from './open-database';
 
 // A principal whose credential was found live, as its rows hold it at `nowMs`.
@@ -34,3 +36,7 @@ export interface RepoPin {
   readonly name: string;
   readonly id: number;
 }
+
+export type ImpUpdate = Updateable<DB['imps']>;
+
+export type ImpExpression = ExpressionBuilder<DB, 'imps'>;

@@ -1,6 +1,6 @@
 import { getErrorMessage } from '@impz/shared';
+import type { ImpStateChange } from '../../core/state/update-imp-state';
 import type { HeldRecord } from '../../core/turns/types';
-import type { ImpStateChange } from '../../platform/db/update-imp-state';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { VmHandle } from '../../vm/imps-contract/vm-handle';
 import { VmSurvivedError } from '../../vm/imps-contract/vm-survived-error';

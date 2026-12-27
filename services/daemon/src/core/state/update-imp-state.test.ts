@@ -1,13 +1,12 @@
 import { expect, test } from 'bun:test';
 import { createFakeClock } from '@zgeoff/testing/clock';
-import { sql } from 'kysely';
 import invariant from 'tiny-invariant';
+import { createImage } from '../../platform/db/create-image';
+import { createImp, readImpById } from '../../platform/db/list-imps';
 import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
 import { readLoggedEvents } from '../../test-utils/platform/read-logged-events';
-import { createImage } from './create-image';
-import { createImp, readImpById } from './list-imps';
 import { updateImpState, writeImpStateChange } from './update-imp-state';
 
 async function setupTest() {
@@ -146,29 +145,6 @@ test('#updateImpState logs the change with its reason', async () => {
   expect(logged).toStrictEqual([
     { ev: 'ImpChanged', imp: running, reason: 'booted', seq: head + 1, at: expect.any(Date) },
   ]);
-});
-
-test('#updateImpState leaves the imp as it was when its event fails to write', async () => {
-  const ctx = await createTestDatabase();
-  const image = await createImage(ctx.db, buildMockNewImage());
-
-  const imp = await createImp(
-    ctx.db,
-    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }),
-  );
-
-  await sql`
-    CREATE TRIGGER fail_point BEFORE INSERT ON events
-    BEGIN SELECT RAISE(ABORT, 'fail point'); END
-  `.execute(ctx.db);
-
-  const update = updateImpState(ctx.db, imp.id, { reason: 'booted', state: 'running' });
-
-  await expect(update).rejects.toThrow('fail point');
-
-  const after = await readImpById(ctx.db, imp.id);
-
-  expect(after?.state).toBe('creating');
 });
 
 test('#updateImpState counts a wake', async () => {

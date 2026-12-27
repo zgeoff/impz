@@ -9,6 +9,7 @@ import { buildSQLiteDialect } from '@zgeoff/kysely-bun-sqlite';
 import { waitFor } from '@zgeoff/testing';
 import { Kysely, sql } from 'kysely';
 import invariant from 'tiny-invariant';
+import { updateImpState } from '../../core/state/update-imp-state';
 import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
@@ -22,7 +23,6 @@ import { createImp, removeImp, updateImpActivity } from './list-imps';
 import { openDatabase } from './open-database';
 import type { ImpDatabase } from './open-database';
 import { MIGRATIONS } from './run-migrations';
-import { updateImpState } from './update-imp-state';
 import { withImpTransaction } from './with-imp-transaction';
 
 function setupTest() {

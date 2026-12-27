@@ -1,10 +1,10 @@
 import { getErrorMessage } from '@impz/shared';
 import invariant from 'tiny-invariant';
+import type { ImpStateChange } from '../../core/state/update-imp-state';
 import { toHeldRecord } from '../../core/turns/to-held-record';
 import type { HeldRecord } from '../../core/turns/types';
 import { writeUnknownBoot } from '../../platform/db/list-cold-boots';
 import { readImpById, removeTrustPending, updateImpActivity } from '../../platform/db/list-imps';
-import type { ImpStateChange } from '../../platform/db/update-imp-state';
 import { buildStoppingError } from '../../platform/errors/build-not-found-error';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { buildUffdDeviceError } from '../../vm/imps-contract/build-uffd-device-error';

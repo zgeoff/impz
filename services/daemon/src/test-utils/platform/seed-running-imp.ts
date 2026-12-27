@@ -1,6 +1,6 @@
 import invariant from 'tiny-invariant';
+import { updateImpState } from '../../core/state/update-imp-state';
 import type { NewImp } from '../../platform/db/list-imps';
-import { updateImpState } from '../../platform/db/update-imp-state';
 import { seedImp } from './seed-imp';
 import type { SeedDeps } from './types';
 

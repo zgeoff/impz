@@ -5,6 +5,8 @@ import { ignoreRejection } from '@zgeoff/std';
 import { buildStopOperations } from '../../core/life/stop/build-stop-operations';
 import type { StopOperations } from '../../core/life/stop/build-stop-operations';
 import type { StopPart } from '../../core/life/stop/types';
+import { requireTransition } from '../../core/state/require-transition';
+import type { ImpStateChange } from '../../core/state/update-imp-state';
 import { toHeldRecord } from '../../core/turns/to-held-record';
 import type { HeldRecord } from '../../core/turns/types';
 import { pickColdBootLink } from '../../host-net/leases/pick-cold-boot-link';
@@ -12,8 +14,6 @@ import type { SlotAddress } from '../../host-net/net/derive-slot-address';
 import { removeNextBootCause, writeColdBoot } from '../../platform/db/list-cold-boots';
 import { removeIdentityReset, updateImpActivity, updateImpDisk } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
-import { requireTransition } from '../../platform/db/require-transition';
-import type { ImpStateChange } from '../../platform/db/update-imp-state';
 import {
   buildAgentOutdatedApiError,
   buildStoppingError,

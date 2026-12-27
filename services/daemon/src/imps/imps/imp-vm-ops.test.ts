@@ -12,6 +12,7 @@ import { updateEnv, waitFor } from '@zgeoff/testing';
 import fc from 'fast-check';
 import invariant from 'tiny-invariant';
 import { match } from 'ts-pattern';
+import { updateImpState } from '../../core/state/update-imp-state';
 import { buildNetnsRuleset } from '../../host-net/net/build-netns-ruleset';
 import { parsePrefix64 } from '../../host-net/net/derive-guest-ip6';
 import {
@@ -23,7 +24,6 @@ import {
 } from '../../platform/db/list-imps';
 import { listSlotLeases } from '../../platform/db/list-slot-leases';
 import type { ImpDatabase } from '../../platform/db/open-database';
-import { updateImpState } from '../../platform/db/update-imp-state';
 import { withImpTransaction } from '../../platform/db/with-imp-transaction';
 import { stopPid } from '../../platform/process/read-stat-fields';
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';

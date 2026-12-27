@@ -6,13 +6,11 @@ import {
   removeIdentityReset,
   removeImp,
   updateImpActivity,
-  updateImpCommitted,
   updateImpMove,
   updateImpRequest,
   writeImpMove,
 } from '../../platform/db/list-imps';
 import { commitImpWrites } from '../../platform/db/observe-imp-writes';
-import { updateImpState } from '../../platform/db/update-imp-state';
 import { withImpTransaction } from '../../platform/db/with-imp-transaction';
 import { buildSeeder } from '../../test-utils/build-seeder';
 import { buildStatementLog } from '../../test-utils/platform/build-statement-log';
@@ -24,6 +22,8 @@ import type { ImpID } from '../tables/types';
 import { createTurns } from '../turns/create-turns';
 import { isHeldRecord } from '../turns/is-held-record';
 import { buildMoveClaim } from '../write-imp/build-move-claim';
+import { updateImpCommitted } from './update-imp-committed';
+import { updateImpState } from './update-imp-state';
 import { writeImpFact } from './write-imp-fact';
 
 async function setupTest() {

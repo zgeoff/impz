@@ -11,7 +11,6 @@
         "surface/create-lease-routes.ts"
       ],
       "oldPaths": {
-        "platform/db/require-transition.ts": 7,
         "imp-ops/governor/": 10,
         "imps/imps/create-consistent-disk.ts": 11,
         "platform/db/is-staged-for.ts": 12,
@@ -240,7 +239,10 @@
           "daemon-core-data": [
             "services/daemon/src/core/{tables,write-imp,events,definition,state}/**"
           ],
-          "daemon-state-update": ["services/daemon/src/platform/db/update-imp-state.ts"],
+          "daemon-state-input": [
+            "services/daemon/src/core/state/{types,write-imp-fact,require-transition,update-imp-state}.ts"
+          ],
+          "daemon-state-move": ["services/daemon/src/core/state/update-imp-committed.ts"],
           "daemon-state-writer": ["services/daemon/src/core/state/write-imp-fact.ts"],
           "daemon-core-uses": ["services/daemon/src/core/uses/**"],
           "daemon-core-repair": ["services/daemon/src/core/repair/**"],
@@ -273,7 +275,7 @@
           "daemon-core-stop": ["services/daemon/src/core/life/stop/**"],
           "daemon-core-remove": ["services/daemon/src/core/life/remove/**"],
           "daemon-removal-dependencies": [
-            "services/daemon/src/platform/db/{list-imps,open-database,update-imp-state,with-imp-transaction}.ts",
+            "services/daemon/src/platform/db/{list-imps,open-database,with-imp-transaction}.ts",
             "services/daemon/src/platform/errors/impd-error.ts",
             "services/daemon/src/vm/runtime/fork-params.ts"
           ],
@@ -422,14 +424,6 @@
             "reason": "a daemon layer imports only itself and the layers below it: platform, host-net, vm, imps, network, identity, imp-ops, surface"
           },
           {
-            "name": "daemon-vm-state-facts",
-            "from": ["daemon-vm"],
-            "ignore": ["**/*.test.ts"],
-            "to": ["daemon-state-update"],
-            "allow": [],
-            "reason": "Hand the core a fact about the VM. The core decides how the imp changes."
-          },
-          {
             "name": "daemon-vm-state-writer",
             "from": ["daemon-vm"],
             "ignore": ["services/daemon/src/vm/runtime/**"],
@@ -491,7 +485,7 @@
           {
             "name": "daemon-layer-core-remove",
             "from": ["daemon-core-remove"],
-            "allow": ["daemon-core-remove", "daemon-removal-dependencies"],
+            "allow": ["daemon-core-remove", "daemon-removal-dependencies", "daemon-state-input"],
             "reason": "Inject the host operations for removal at the composition root."
           },
           {
@@ -503,6 +497,7 @@
               "**/test-setup.ts"
             ],
             "allow": [
+              "daemon-state-input",
               "daemon-platform",
               "daemon-host-net",
               "daemon-vm",
@@ -613,6 +608,7 @@
               "**/test-setup.ts"
             ],
             "allow": [
+              "daemon-state-move",
               "daemon-platform",
               "daemon-host-net",
               "daemon-vm",

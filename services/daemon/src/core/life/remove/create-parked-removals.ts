@@ -9,10 +9,10 @@ import {
 } from '../../../platform/db/list-imps';
 import type { ImpRecord } from '../../../platform/db/list-imps';
 import type { ImpDatabase } from '../../../platform/db/open-database';
-import { writeImpStateChange } from '../../../platform/db/update-imp-state';
 import type { ImpTransaction } from '../../../platform/db/with-imp-transaction';
 import { ImpdError } from '../../../platform/errors/impd-error';
 import { FORK_KIND, ForkParamsSchema } from '../../../vm/runtime/fork-params';
+import { writeImpStateChange } from '../../state/update-imp-state';
 
 interface RemovalSteps {
   readonly now: () => number;

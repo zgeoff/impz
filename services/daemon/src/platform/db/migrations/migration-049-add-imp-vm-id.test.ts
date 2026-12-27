@@ -1,12 +1,12 @@
 import { expect, test } from 'bun:test';
 import { sql } from 'kysely';
+import { updateImpState } from '../../../core/state/update-imp-state';
 import { buildMockNewImage } from '../../../test-utils/imps/build-mock-new-image';
 import { buildMockNewImp } from '../../../test-utils/imps/build-mock-new-imp';
 import { createUnmigratedDatabase } from '../../../test-utils/platform/create-unmigrated-database';
 import { createImage } from '../create-image';
 import { createImp, readImpById } from '../list-imps';
 import { runMigrations, runMigrationsTo } from '../run-migrations';
-import { updateImpState } from '../update-imp-state';
 
 test('it reads an imp stored before VM IDs with no vmId', async () => {
   const db = createUnmigratedDatabase();

@@ -1,11 +1,11 @@
 import invariant from 'tiny-invariant';
+import { writeImpStateChange } from '../../core/state/update-imp-state';
+import type { ImpStateChange } from '../../core/state/update-imp-state';
 import { commitHeldRecord } from '../../core/turns/commit-held-record';
 import { isHeldRecord } from '../../core/turns/is-held-record';
 import type { HeldRecord } from '../../core/turns/types';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
-import { writeImpStateChange } from '../../platform/db/update-imp-state';
-import type { ImpStateChange } from '../../platform/db/update-imp-state';
 import { withImpTransaction } from '../../platform/db/with-imp-transaction';
 import { buildNotFoundError } from '../../platform/errors/build-not-found-error';
 

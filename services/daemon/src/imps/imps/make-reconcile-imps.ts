@@ -1,11 +1,11 @@
 import { getErrorMessage } from '@impz/shared';
 import { toSettledResult } from '@zgeoff/std';
+import { updateImpState } from '../../core/state/update-imp-state';
 import type { ImpTurns } from '../../core/turns/create-imp-turns';
 import type { HeldRecord } from '../../core/turns/types';
 import { writeUnknownBoot } from '../../platform/db/list-cold-boots';
 import { listImps, readMemoryForkPendingIds } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
-import { updateImpState } from '../../platform/db/update-imp-state';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { sendPing } from '../../vm/agent-client/send-agent-request';
 import type { VmHandle } from '../../vm/imps-contract/vm-handle';

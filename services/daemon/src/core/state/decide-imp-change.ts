@@ -1,7 +1,7 @@
 import { match } from 'ts-pattern';
 import type { ImpRecord } from '../../platform/db/list-imps';
-import type { ImpStateChange } from '../../platform/db/update-imp-state';
 import type { ImpFact } from './types';
+import type { ImpStateChange } from './update-imp-state';
 
 export function decideImpChange(
   imp: Pick<ImpRecord, 'state' | 'vmId'>,

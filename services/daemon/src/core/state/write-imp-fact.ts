@@ -1,8 +1,8 @@
 import type { ImpRecord } from '../../platform/db/list-imps';
-import { writeImpStateChange } from '../../platform/db/update-imp-state';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import { decideImpChange } from './decide-imp-change';
 import type { ImpFact } from './types';
+import { writeImpStateChange } from './update-imp-state';
 
 interface ImpFactWrite {
   readonly id: string;

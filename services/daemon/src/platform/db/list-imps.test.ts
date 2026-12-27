@@ -1,6 +1,8 @@
 import { expect, test } from 'bun:test';
 import { createFakeClock } from '@zgeoff/testing/clock';
 import { sql } from 'kysely';
+import { updateImpCommitted } from '../../core/state/update-imp-committed';
+import { updateImpState } from '../../core/state/update-imp-state';
 import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
 import { buildMockTokenRecord } from '../../test-utils/identity/build-mock-token-record';
 import { buildMockMoveTicketRow } from '../../test-utils/imp-ops/build-mock-move-ticket-row';
@@ -23,7 +25,6 @@ import {
   removeTrustPending,
   updateImpActivity,
   updateImpAddress,
-  updateImpCommitted,
   updateImpDisk,
   updateImpMove,
   updateImpRequest,
@@ -32,7 +33,6 @@ import { writeTokenRecord } from './list-token-records';
 import { writeMoveTicket } from './read-move-ticket';
 import { requireLiveCredential } from './require-live-credential';
 import { SlotTakenError } from './slot-taken-error';
-import { updateImpState } from './update-imp-state';
 
 async function setupTest() {
   const clock = createFakeClock();
@@ -1229,4 +1229,27 @@ test('#createImpInFreeSlot refuses a named slot that a ticket live on the databa
       { count: 4, findIp: (slot) => `10.66.0.${String(slot * 4 + 2)}`, slot: 1 },
     ),
   ).rejects.toThrowWithMessage(SlotTakenError, 'slot 1 is taken on this host');
+});
+
+test('#updateImpState leaves the imp as it was when its event fails to write', async () => {
+  const ctx = await createTestDatabase();
+  const image = await createImage(ctx.db, buildMockNewImage());
+
+  const imp = await createImp(
+    ctx.db,
+    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }),
+  );
+
+  await sql`
+    CREATE TRIGGER fail_point BEFORE INSERT ON events
+    BEGIN SELECT RAISE(ABORT, 'fail point'); END
+  `.execute(ctx.db);
+
+  const update = updateImpState(ctx.db, imp.id, { reason: 'booted', state: 'running' });
+
+  await expect(update).rejects.toThrow('fail point');
+
+  const after = await readImpById(ctx.db, imp.id);
+
+  expect(after?.state).toBe('creating');
 });

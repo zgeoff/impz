@@ -1,16 +1,15 @@
 import type { ColdBootCause, ImpChangeReason, ImpEventDetail, ImpState } from '@impz/api';
-import type { ExpressionBuilder, Updateable } from 'kysely';
-import { buildNotFoundError } from '../errors/build-not-found-error';
-import { appendImpChange } from './append-imp-change';
-import type { DB } from './db';
-import type { ImpRecord } from './list-imps';
-import { captureImpBefore } from './observe-imp-writes';
-import type { ImpDatabase } from './open-database';
+import { appendImpChange } from '../../platform/db/append-imp-change';
+import type { ImpRecord } from '../../platform/db/list-imps';
+import { captureImpBefore } from '../../platform/db/observe-imp-writes';
+import type { ImpDatabase } from '../../platform/db/open-database';
+import { toImpRecord } from '../../platform/db/to-imp-record';
+import type { ImpExpression, ImpUpdate } from '../../platform/db/types';
+import { withImpTransaction } from '../../platform/db/with-imp-transaction';
+import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
+import { buildNotFoundError } from '../../platform/errors/build-not-found-error';
 import { requireTransition } from './require-transition';
 import type { TransitionVia } from './require-transition';
-import { toImpRecord } from './to-imp-record';
-import { withImpTransaction } from './with-imp-transaction';
-import type { ImpTransaction } from './with-imp-transaction';
 
 export interface ImpStateChange {
   readonly vmId?: string | null;
@@ -118,7 +117,7 @@ export async function writeImpStateChange(
     return null;
   }
 
-  const values: Updateable<DB['imps']> = { state: change.state };
+  const values: ImpUpdate = { state: change.state };
 
   if (change.error !== undefined) {
     values.error = change.error;
@@ -164,11 +163,7 @@ export async function writeImpStateChange(
   return appendImpChange(trx, at, toImpRecord(row), change);
 }
 
-function buildAwakeValues(
-  eb: ExpressionBuilder<DB, 'imps'>,
-  change: Readonly<ImpStateChange>,
-  now: number,
-) {
+function buildAwakeValues(eb: ImpExpression, change: Readonly<ImpStateChange>, now: number) {
   if (change.state === 'running') {
     const isWake = change.reason === 'woke' || change.countsWake === true;
 

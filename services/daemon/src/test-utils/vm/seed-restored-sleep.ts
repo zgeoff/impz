@@ -1,5 +1,5 @@
+import { updateImpState } from '../../core/state/update-imp-state';
 import type { ImpDatabase } from '../../platform/db/open-database';
-import { updateImpState } from '../../platform/db/update-imp-state';
 import { buildSleepTag } from '../../vm/sleep/build-sleep-tag';
 import { readHeldArtifacts } from '../../vm/storage/artifacts/read-held-artifacts';
 import type { ArtifactService } from '../../vm/storage/artifacts/types';

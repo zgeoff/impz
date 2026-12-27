@@ -1,5 +1,5 @@
 import type { ImpState } from '@impz/api';
-import { buildInvalidStateError } from '../errors/build-not-found-error';
+import { buildInvalidStateError } from '../../platform/errors/build-not-found-error';
 
 export type TransitionVia = 'any' | 'warm move' | 'memory fork';
 
