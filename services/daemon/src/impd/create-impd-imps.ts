@@ -510,6 +510,7 @@ export function createImpdImps(
     reclaimPool: memory.reclaimIdlePool,
     events: imps.events,
     now: deps.clock.now,
+    wait: deps.clock.sleep,
   });
 
   deferred.attach(governor);

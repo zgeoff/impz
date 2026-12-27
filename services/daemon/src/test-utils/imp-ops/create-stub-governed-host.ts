@@ -257,6 +257,11 @@ export function createStubGovernedHost(options: Readonly<StubGovernedHostOptions
       }, 0);
     },
     now: (): number => clock.now,
+    wait: (delayMs: number) => {
+      clock.now += delayMs;
+
+      return Promise.resolve();
+    },
     background: createTestBackground(),
   } satisfies Omit<RamGovernorDeps, 'log'>;
 

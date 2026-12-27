@@ -35,7 +35,7 @@ interface PoolClaimsDeps<Imp extends PoolImp> {
   readonly readKept: (impId: string) => Promise<PriorityRam | null>;
   readonly onRefused: Parameters<typeof makeCheckHugePool>[0]['onRefused'];
   readonly reclaimPool?: ((excludeId: string) => Promise<number>) | undefined;
-  readonly wait?: ((delayMs: number) => Promise<void>) | undefined;
+  readonly wait: (delayMs: number) => Promise<void>;
 }
 
 export interface PoolClaims<Imp extends PoolImp> {

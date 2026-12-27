@@ -77,7 +77,7 @@ export interface RamGovernorDeps {
   // unplugs spare memory from idle guests on the pool, for a grow that the pool has no room for
   readonly reclaimPool?: (excludeId: string) => Promise<number>;
   readonly priority?: PriorityRam | null;
-  readonly wait?: (delayMs: number) => Promise<void>;
+  readonly wait: (delayMs: number) => Promise<void>;
 }
 
 interface Reservation {
@@ -153,21 +153,23 @@ export function createRamGovernor(deps: RamGovernorDeps): RamGovernor {
     return reservation.mib;
   };
 
+  const readKept = async (impId: string): Promise<PriorityRam | null> => {
+    if (priority === null) {
+      return null;
+    }
+
+    const usage = await readEffectiveUsage(impId, deps.host.readResidentRam);
+
+    return buildKept(usage.kept.poolMib);
+  };
+
   const claims: PoolClaims<AwakeImp> = createPoolClaims<AwakeImp>({
     listAwake: deps.listAwake,
     host: deps.host,
     pendingHugePages,
     reclaimPool: deps.reclaimPool,
     wait: deps.wait,
-    readKept: async (impId): Promise<PriorityRam | null> => {
-      if (priority === null) {
-        return null;
-      }
-
-      const usage = await readEffectiveUsage(impId, deps.host.readResidentRam);
-
-      return buildKept(usage.kept.poolMib);
-    },
+    readKept,
     onRefused: (refusal) => {
       governorEvents.emitDecision({
         decision: 'refused',
@@ -489,22 +491,13 @@ export function createRamGovernor(deps: RamGovernorDeps): RamGovernor {
             if (!isClaimed) {
               return false;
             }
-          } else if (grown.hugePagesMib > 0) {
-            const pool = await readEffectiveUsage(request.id, deps.host.readResidentRam);
-
-            const kept = isPriorityGrow ? null : buildKept(pool.kept.poolMib);
-            const readKept = (): Promise<PriorityRam | null> => Promise.resolve(kept);
-
-            if (
-              !(await probeHugePoolRoom(
-                claims.checkHugePool,
-                request,
-                grown.hugePagesMib,
-                readKept,
-              ))
-            ) {
-              return false;
-            }
+          } else if (
+            grown.hugePagesMib > 0 &&
+            !(await probeHugePoolRoom(claims.checkHugePool, request, grown.hugePagesMib, () =>
+              isPriorityGrow ? Promise.resolve(null) : readKept(request.id),
+            ))
+          ) {
+            return false;
           }
 
           const findGrowShortfall = (usage: UsageTotals) =>
