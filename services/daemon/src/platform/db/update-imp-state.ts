@@ -4,6 +4,7 @@ import { buildNotFoundError } from '../errors/build-not-found-error';
 import { appendImpChange } from './append-imp-change';
 import type { DB } from './db';
 import type { ImpRecord } from './list-imps';
+import { captureImpBefore } from './observe-imp-writes';
 import type { ImpDatabase } from './open-database';
 import { requireTransition } from './require-transition';
 import type { TransitionVia } from './require-transition';
@@ -146,6 +147,8 @@ export async function writeImpStateChange(
   if (change.state !== current.state) {
     requireTransition(current.state, change.state, `move to ${change.state}`, change.via);
   }
+
+  await captureImpBefore(trx, id);
 
   const row = await trx
     .updateTable('imps')

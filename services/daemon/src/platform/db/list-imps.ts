@@ -12,7 +12,9 @@ import { appendImpChange } from './append-imp-change';
 import { appendImpEvent } from './append-imp-event';
 import { buildImpDiskHolder } from './build-imp-disk-holder';
 import { MOVE_TRANSITIONS } from './move-transitions';
+import { captureImpBefore, writeObservedImp } from './observe-imp-writes';
 import type { ImpDatabase, ImpQueries } from './open-database';
+import { readImpMove } from './read-imp-move';
 import { readSlotReservation } from './read-move-ticket';
 import { requireFreeHostLabel } from './require-free-host-label';
 import { requireTransition } from './require-transition';
@@ -187,10 +189,14 @@ async function writeImpRow(
 
   const jailUid = await allocateJailUid(db);
 
+  const id = imp.id ?? Bun.randomUUIDv7();
+
+  await captureImpBefore(db, id);
+
   const row = await db
     .insertInto('imps')
     .values({
-      id: imp.id ?? Bun.randomUUIDv7(),
+      id,
       name: imp.name,
       image_name: imp.imageName,
       image_artifact_id: imp.imageArtifactId,
@@ -350,26 +356,18 @@ export function updateImpCommitted(
   committedAt: number,
   options: Readonly<{ isWarm?: boolean; check?: LiveCheck }> = {},
 ): Promise<ImpRecord> {
-  const isWarm = options.isWarm ?? false;
-
   return withImpTransaction(db, async (trx, at) => {
     await options.check?.(trx);
 
-    if (isWarm) {
-      const received = await trx
-        .selectFrom('imps')
-        .select('state')
-        .where('id', '=', id)
-        .executeTakeFirstOrThrow();
+    const staged = await readImpMove(trx, id);
 
-      requireTransition(received.state, 'sleeping', 'commit a warm move', 'warm move');
+    const isWarm = options.isWarm === true;
+
+    if (isWarm) {
+      requireTransition(staged.state, 'sleeping', 'commit a warm move', 'warm move');
     }
 
-    const staged = await trx
-      .selectFrom('imps')
-      .select('move_ticket_id')
-      .where('id', '=', id)
-      .executeTakeFirstOrThrow();
+    await captureImpBefore(trx, id);
 
     const updated = await trx
       .updateTable('imps')
@@ -414,11 +412,7 @@ export async function writeImpMove(
   id: string,
   moveState: MoveState | null,
 ): Promise<ImpRecord> {
-  const current = await trx
-    .selectFrom('imps')
-    .select('move_state')
-    .where('id', '=', id)
-    .executeTakeFirstOrThrow();
+  const current = await readImpMove(trx, id);
 
   const from = current.move_state;
   const isListed = MOVE_TRANSITIONS.some(([each, next]) => each === from && next === moveState);
@@ -428,6 +422,8 @@ export async function writeImpMove(
       `imp ${id}: the move mark cannot go from ${String(from)} to ${String(moveState)}`,
     );
   }
+
+  await captureImpBefore(trx, id);
 
   const row = await trx
     .updateTable('imps')
@@ -439,11 +435,13 @@ export async function writeImpMove(
   return appendImpChange(trx, at, toImpRecord(row), { reason: 'updated' });
 }
 
-export async function updateImpActivity(db: ImpDatabase, id: string, at: Date): Promise<void> {
-  const row = db.updateTable('imps').where('id', '=', id);
-  const time = at.getTime();
+export function updateImpActivity(db: ImpDatabase, id: string, at: Date): Promise<void> {
+  return writeObservedImp(db, id, async (trx) => {
+    const time = at.getTime();
+    const row = trx.updateTable('imps').where('id', '=', id);
 
-  await row.where('last_active_at', '<', time).set({ last_active_at: time }).execute();
+    await row.where('last_active_at', '<', time).set({ last_active_at: time }).execute();
+  });
 }
 
 export function updateImpAddress(db: ImpDatabase, id: string, ip: string): Promise<ImpRecord> {
@@ -459,28 +457,23 @@ export function updateImpAddress(db: ImpDatabase, id: string, ip: string): Promi
   });
 }
 
-export async function updateImpRequest(db: ImpDatabase, id: string, at: Date): Promise<void> {
-  const atMs = at.getTime();
+export function updateImpRequest(db: ImpDatabase, id: string, at: Date): Promise<void> {
+  return writeObservedImp(db, id, async (trx) => {
+    const time = at.getTime();
 
-  // the proxy and the idle loop write at once, and the idle loop reads its time before it awaits
-  // the guest, so an older time can land after a newer one
-  await db
-    .updateTable('imps')
-    .set((eb) => {
-      const requestedAt = eb.fn.coalesce('last_request_at', eb.val(0));
-
-      return {
-        last_active_at: eb
-          .case()
-          .when('last_active_at', '>=', atMs)
-          .then(eb.ref('last_active_at'))
-          .else(atMs)
-          .end(),
-        last_request_at: eb.case().when(requestedAt, '>=', atMs).then(requestedAt).else(atMs).end(),
-      };
-    })
-    .where('id', '=', id)
-    .execute();
+    // An idle pass may arrive after a newer request through the proxy.
+    await trx
+      .updateTable('imps')
+      .set((eb) => ({
+        last_active_at: eb.fn<number>('max', ['last_active_at', eb.val(time)]),
+        last_request_at: eb.fn<number>('max', [
+          eb.fn.coalesce('last_request_at', eb.val(0)),
+          eb.val(time),
+        ]),
+      }))
+      .where('id', '=', id)
+      .execute();
+  });
 }
 
 export function updateImpDisk(
@@ -489,6 +482,8 @@ export function updateImpDisk(
   disk: Readonly<{ diskBytes: number; isGrowPending: boolean }>,
 ): Promise<ImpRecord> {
   return withImpTransaction(db, async (trx, at) => {
+    await captureImpBefore(trx, id);
+
     const before = await readImpById(trx, id);
 
     const row = await trx
@@ -513,6 +508,8 @@ const NO_END_MS = 8_640_000_000_000_000;
 
 // Run it in the lease write's transaction.
 export async function updateImpHold(db: ImpQueries, id: string): Promise<ImpRecord> {
+  await captureImpBefore(db, id);
+
   const row = await db
     .updateTable('imps')
     .set((eb) => ({
@@ -567,6 +564,8 @@ export function removeImp(db: ImpDatabase, id: string): Promise<boolean> {
 }
 
 export async function removeImpRow(trx: ImpTransaction, id: string, at: number): Promise<boolean> {
+  await captureImpBefore(trx, id);
+
   const row = await trx.deleteFrom('imps').where('id', '=', id).returningAll().executeTakeFirst();
 
   if (row === undefined) {
@@ -587,15 +586,20 @@ export async function removeImpRow(trx: ImpTransaction, id: string, at: number):
   return true;
 }
 
-export async function removeIdentityReset(db: ImpQueries, id: string): Promise<ImpRecord> {
-  const row = await db
-    .updateTable('imps')
-    .set({ identity_reset_pending: 0 })
-    .where('id', '=', id)
-    .returningAll()
-    .executeTakeFirstOrThrow();
+export function removeIdentityReset(
+  db: ImpDatabase | ImpTransaction,
+  id: string,
+): Promise<ImpRecord> {
+  return writeObservedImp(db, id, async (trx) => {
+    const row = await trx
+      .updateTable('imps')
+      .set({ identity_reset_pending: 0 })
+      .where('id', '=', id)
+      .returningAll()
+      .executeTakeFirstOrThrow();
 
-  return toImpRecord(row);
+    return toImpRecord(row);
+  });
 }
 
 // The IDs of the `creating` imps that a memory fork's operation is to turn into sleeping ones.
