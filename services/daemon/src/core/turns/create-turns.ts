@@ -52,28 +52,29 @@ export function createTurns(reportWait: (held: string, requested: string) => voi
         continue;
       }
 
-      if (
+      const isForkSource =
         (fork?.kind === 'disk' || fork?.kind === 'memory') &&
         id === fork.sourceID &&
         scope.creating &&
         scope.id === fork.destinationID &&
-        scope.id !== id
-      ) {
-        continue;
+        scope.id !== id;
+
+      if (!isForkSource) {
+        reportWait(scope.id, id);
       }
 
-      reportWait(scope.id, id);
-
-      return;
+      invariant(isForkSource, `nested wait for imp ${id} while holding ${scope.id}`);
     }
   };
 
   const withImp = <T>(id: string, work: () => Promise<T>, options: TakeTurn = {}): Promise<T> => {
     requireOutsideTransaction();
-    checkWait(id, options.fork);
 
     const signal = options.signal;
     const together = options.together ?? [];
+    const fork = together.length === 0 && options.creating !== true ? options.fork : undefined;
+
+    checkWait(id, fork);
 
     if (together.length === 0) {
       return mutex.runExclusive(id, () => runHeld(id, work, options.creating), signal);
@@ -128,6 +129,7 @@ export function createTurns(reportWait: (held: string, requested: string) => voi
     countQueued: mutex.countQueued,
     waitForAll: () => {
       requireOutsideTransaction();
+      checkWait('all imps');
 
       return mutex.waitForAll();
     },
