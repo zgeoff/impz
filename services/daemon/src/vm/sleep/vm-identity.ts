@@ -1,4 +1,5 @@
 import { existsSync, readFileSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
 import { release } from 'node:os';
 import { FallbackSchema, GuestArchSchema } from '@impz/api';
 import type { OutdatedPart } from '@impz/api';
@@ -87,6 +88,16 @@ export function readVmIdentity(paths: Readonly<ImpPaths>): VmIdentity | null {
 
   try {
     return VmIdentitySchema.parse(JSON.parse(readFileSync(paths.vmIdentity, 'utf8')));
+  } catch {
+    return null;
+  }
+}
+
+export async function readBootIdentity(paths: Readonly<ImpPaths>): Promise<VmIdentity | null> {
+  try {
+    const text = await readFile(paths.vmIdentity, 'utf8');
+
+    return VmIdentitySchema.parse(JSON.parse(text));
   } catch {
     return null;
   }

@@ -3,7 +3,7 @@ import type { ImpRecord } from '../../platform/db/list-imps';
 import type { Fallback } from '../../vm/imps-contract/types';
 import { readColdBootReason } from '../../vm/runtime';
 import type { SnapshotMeta } from '../../vm/sleep/snapshot-meta';
-import { collectOutdatedParts, readVmIdentity } from '../../vm/sleep/vm-identity';
+import { collectOutdatedParts, readBootIdentity } from '../../vm/sleep/vm-identity';
 import type { HostIdentity } from '../../vm/sleep/vm-identity';
 import type { ImpPaths } from '../../vm/storage/build-imp-paths';
 
@@ -13,14 +13,14 @@ export interface BootStatus {
   readonly outdated?: readonly OutdatedPart[];
 }
 
-export function readBootStatus(
+export async function readBootStatus(
   imp: Readonly<Pick<ImpRecord, 'state'>>,
   paths: Readonly<ImpPaths>,
   host: Readonly<HostIdentity>,
 
   // the meta of the memory that the imp sleeps on, which only a sleeping imp reads
   meta: Readonly<SnapshotMeta> | null,
-): BootStatus {
+): Promise<BootStatus> {
   if (imp.state === 'sleeping') {
     if (meta === null) {
       return { coldBootReason: 'no snapshot it can load' };
@@ -37,7 +37,7 @@ export function readBootStatus(
     return {};
   }
 
-  const vm = readVmIdentity(paths);
+  const vm = await readBootIdentity(paths);
 
   if (vm === null) {
     return { outdated: ['impd'] };
@@ -62,14 +62,13 @@ export async function countBootStatuses<T extends Pick<ImpRecord, 'state'>>(
   const outdated = { firecracker: 0, kernel: 0, agent: 0 };
   let noIpv6 = 0;
   let coldBoots = 0;
+  const active = imps.filter((imp) => imp.state === 'running' || imp.state === 'sleeping');
 
-  for (const imp of imps) {
-    if (imp.state !== 'running' && imp.state !== 'sleeping') {
-      continue;
-    }
+  const results = await Promise.all(active.map(async (imp) => ({ imp, status: await read(imp) })));
 
-    const status = await read(imp);
-
+  for (const result of results) {
+    const imp = result.imp;
+    const status = result.status;
     const parts = status.outdated ?? [];
 
     // A running imp's next sleep records what it runs, and the host cannot load

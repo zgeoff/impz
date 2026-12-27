@@ -1,8 +1,13 @@
+import { publicParts } from '@impz/api';
 import type { Imp } from '@impz/api';
+import type { Clock } from '@zgeoff/std';
+import { makeImpFieldReader } from '../api/make-imp-field-reader';
+import type { PartAccess } from '../api/types';
 import { toLeaseSummary } from '../identity/auth/require-lease-holder';
 import { readPresentedLeases } from '../imps/imps/imp-presenter';
 import type { ImpService } from '../imps/imps/imp-service';
 import { toImpAttributes } from '../platform/db/to-imp-attributes';
+import { buildNotFoundError } from '../platform/errors/build-not-found-error';
 import { isImpVisible } from '../platform/principal/is-imp-visible';
 import type { Principal } from '../platform/principal/types';
 
@@ -11,21 +16,34 @@ import type { Principal } from '../platform/principal/types';
 interface Viewer {
   readonly principal: Readonly<Principal>;
   readonly nowMs: number;
+  readonly ends?: AbortSignal | null;
 }
 
 type Sight = Pick<Viewer, 'principal' | 'nowMs'>;
 
 export interface CallerImps {
-  readonly listCallerImps: (sight: Readonly<Sight>) => Promise<Imp[]>;
+  readonly listCallerImps: (sight: Readonly<Sight>, builders?: boolean) => Promise<Imp[]>;
   readonly readCallerImps: (viewer: Readonly<Viewer>, imps: readonly Imp[]) => Promise<Imp[]>;
   readonly readCallerImp: (viewer: Readonly<Viewer>, imp: Imp | Promise<Imp>) => Promise<Imp>;
 }
 
+interface FieldSources {
+  readonly apiParts: PartAccess;
+  readonly clock: Pick<Clock, 'now' | 'schedule'>;
+}
+
 export function buildCallerImps(
   imps: Pick<ImpService, 'listImps' | 'listImpRecords' | 'readLeases'>,
+  deps?: FieldSources,
 ): CallerImps {
-  const listCallerImps = async (sight: Readonly<Sight>) => {
-    const listed = await imps.listImps();
+  const readFields = deps && makeImpFieldReader(publicParts, deps.apiParts.parts, deps.clock);
+
+  const listCallerImps = async (sight: Readonly<Sight>, builders = true) => {
+    const listed = await imps.listImps(
+      (imp) =>
+        (builders || imp.kind !== 'builder') &&
+        isImpVisible(sight.principal, toImpAttributes(imp), 'read', sight.nowMs),
+    );
 
     // read after the list, so an imp that was destroyed since has no record and drops out
     const records = await imps.listImpRecords();
@@ -48,18 +66,34 @@ export function buildCallerImps(
 
     const lease = { principal: viewer.principal, nowMs: viewer.nowMs };
 
-    return shown.map((imp) => {
+    const views = shown.map((imp) => {
       const leases = readPresentedLeases(imp) ?? byImp.get(imp.id) ?? [];
 
       return { ...imp, leases: toLeaseSummary(lease, imp.name, leases) };
     });
+
+    if (!readFields || views.length === 0) {
+      return views;
+    }
+
+    const records = await deps.apiParts.readViewImps(views.map((imp) => imp.id));
+
+    const visible = records.filter((imp) =>
+      isImpVisible(viewer.principal, toImpAttributes(imp), 'read', viewer.nowMs),
+    );
+
+    return readFields(views, visible, {
+      principal: viewer.principal,
+      ended: viewer.ends ?? new AbortController().signal,
+    });
   };
 
   const readCallerImp = async (viewer: Readonly<Viewer>, imp: Imp | Promise<Imp>) => {
-    const [shown] = await readCallerImps(viewer, [await imp]);
+    const original = await imp;
+    const [shown] = await readCallerImps(viewer, [original]);
 
     if (shown === undefined) {
-      throw new Error('an imp went missing on its way out');
+      throw buildNotFoundError('imp', original.id);
     }
 
     return shown;

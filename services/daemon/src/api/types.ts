@@ -10,6 +10,7 @@ import type { LiveCredential } from '../platform/db/types';
 export interface PartAccess {
   readonly parts: readonly ApiPart[];
   readonly selection: 'all' | 'inner';
+  readonly readViewImps: (ids: readonly string[]) => Promise<readonly Imp[]>;
   readonly readCredential: (
     trx: Trx,
     principal: LiveCredential['principal'],
@@ -153,6 +154,10 @@ export type ShowRefusal = (
 ) => Promise<Omit<Refused, 'data'> & { readonly data?: Wire }>;
 
 export interface ApiPart {
+  readonly readHostInfo?: () => Promise<Wire | undefined>;
+  readonly flags?: Readonly<Record<string, boolean>>;
+  readonly listWarnings?: () => readonly { readonly code: string; readonly message: string }[];
+  readonly isReady?: () => boolean;
   readonly routes?: readonly Route[];
   readonly name: string;
   readonly procedures?: object;

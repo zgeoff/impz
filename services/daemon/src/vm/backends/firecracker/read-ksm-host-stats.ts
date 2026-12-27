@@ -1,4 +1,3 @@
-import { readFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 
 const KSM_DIR = '/sys/kernel/mm/ksm';
@@ -48,23 +47,30 @@ export function checkKsmHost(release: string, stats: KsmHostStats | null): strin
   return stats === null ? `IMP_KSM needs a kernel built with CONFIG_KSM (no ${KSM_DIR})` : null;
 }
 
-export function readKsmHostStats(directory = KSM_DIR): KsmHostStats | null {
+export async function readKsmHostStats(directory = KSM_DIR): Promise<KsmHostStats | null> {
   try {
-    const readCount = (name: string): number => {
+    const readCount = async (name: string): Promise<number> => {
       try {
-        return Number(readFileSync(`${directory}/${name}`, 'utf8').trim());
+        const text = await readFile(`${directory}/${name}`, 'utf8');
+
+        return Number(text.trim());
       } catch {
         return 0;
       }
     };
 
-    const run = readFileSync(`${directory}/run`, 'utf8').trim();
+    const [run, sharing, profit, zero] = await Promise.all([
+      readFile(`${directory}/run`, 'utf8'),
+      readCount('pages_sharing'),
+      readCount('general_profit'),
+      readCount('ksm_zero_pages'),
+    ]);
 
     return {
-      running: run === '1',
-      sharedMib: Math.round((readCount('pages_sharing') * PAGE_BYTES) / MIB),
-      profitMib: Math.round(readCount('general_profit') / MIB),
-      zeroMib: Math.round((readCount('ksm_zero_pages') * PAGE_BYTES) / MIB),
+      running: run.trim() === '1',
+      sharedMib: Math.round((sharing * PAGE_BYTES) / MIB),
+      profitMib: Math.round(profit / MIB),
+      zeroMib: Math.round((zero * PAGE_BYTES) / MIB),
     };
   } catch {
     return null;

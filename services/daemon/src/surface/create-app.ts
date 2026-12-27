@@ -5,6 +5,7 @@ import type { Clock } from '@zgeoff/std';
 import { Elysia } from 'elysia';
 import { autoHead } from 'elysia/auto-head';
 import { websocket } from 'elysia/websocket';
+import { buildHealth } from '../api/build-health';
 import { createPartRoutes } from '../api/create-part-routes';
 import { authenticate } from '../identity/auth/authenticate';
 import { createLogouts } from '../identity/auth/create-logouts';
@@ -247,15 +248,17 @@ export function createApp(deps: AppDeps) {
   const app = new Elysia()
     .use(autoHead())
     .use(websocket(EXEC_SOCKET_OPTIONS))
-    .get('/health', () => ({
-      status: 'ok',
-      ready: deps.isReady(),
-      warnings: buildHealthWarnings(
-        deps.imps.readRebootReason(),
-        deps.storage.readWarnings(),
-        deps.operations.listParked().length,
+    .get('/health', () =>
+      buildHealth(
+        deps.apiParts.parts,
+        deps.isReady(),
+        buildHealthWarnings(
+          deps.imps.readRebootReason(),
+          deps.storage.readWarnings(),
+          deps.operations.listParked().length,
+        ),
       ),
-    }))
+    )
     .use(dashboardRoutes)
 
     // parse: 'none' leaves the body unread for oRPC.

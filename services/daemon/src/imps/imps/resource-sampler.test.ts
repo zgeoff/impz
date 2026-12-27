@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test';
+import { waitFor } from '@zgeoff/testing';
 import { buildStubCpuCgroups } from '../../test-utils/vm/build-stub-cpu-cgroups';
 import { buildStubHostResources } from '../../test-utils/vm/build-stub-host-resources';
 import type { CpuStat } from '../../vm/backends/firecracker/cpu-cgroups';
@@ -446,3 +447,40 @@ test('#readVmUsage leaves a later boot alone when a look at an earlier boot star
 
   expect(ctx.sampler.listThreadOwners(9999)).toStrictEqual([]);
 });
+
+test.each([100, 200])(
+  '#readSample keeps the newer measurement of a single boot when a read from 100 completes after one from %i',
+  async (nowMs) => {
+    const ctx = setupTest();
+    const vm = { impId: 'a', handle: buildFirecrackerHandle('v_10'), tap: 'imp0' };
+    const gate = Promise.withResolvers<void>();
+
+    ctx.state.now = 100;
+    ctx.state.holdNextMemoryRead = gate.promise;
+
+    const early = ctx.sampler.readSample(vm);
+
+    await waitFor(() => {
+      expect(ctx.state.memoryReads).toBe(1);
+    });
+
+    ctx.state.now = nowMs;
+    ctx.state.memory = { ramMib: 100, rssMib: 40 };
+
+    await ctx.sampler.readVmUsage(vm);
+
+    ctx.state.memory = { ramMib: 125, rssMib: 60 };
+
+    gate.resolve();
+
+    await early;
+
+    const latest = await ctx.sampler.readSample(vm);
+
+    expect([latest.measuredAt, latest.ramMib, latest.rssMib]).toStrictEqual([
+      new Date(nowMs),
+      100,
+      40,
+    ]);
+  },
+);

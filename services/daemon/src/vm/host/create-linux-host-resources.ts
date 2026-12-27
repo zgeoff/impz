@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
 import { availableParallelism, release } from 'node:os';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { readHostLoad } from '../../platform/process/read-host-load';
@@ -6,7 +6,10 @@ import { readStartTicks } from '../../platform/process/read-stat-fields';
 import { readText } from '../../platform/process/read-text';
 import type { CpuCgroups } from '../backends/firecracker/cpu-cgroups';
 import { createGroupIndex } from '../backends/firecracker/create-group-index';
-import { readHugePagePool } from '../backends/firecracker/read-huge-page-pool';
+import {
+  readHugePagePool,
+  readHugePagePoolAsync,
+} from '../backends/firecracker/read-huge-page-pool';
 import {
   checkGuestMemoryMergeable,
   readKsmHostStats,
@@ -118,7 +121,7 @@ export function createLinuxHostResources(
 
       return Math.ceil((Math.max(profitMib, 0) * options.ksmHeadroomPercent) / 100);
     },
-    readCpuInfo: () => readFileSync(`${procRoot}/cpuinfo`, 'utf8'),
+    readCpuInfo: () => readFile(`${procRoot}/cpuinfo`, 'utf8'),
     readKernel: () => release(),
     hostCpus: availableParallelism(),
     cgroups,
@@ -153,6 +156,7 @@ export function createLinuxHostResources(
     },
     hugePages: {
       readPool: () => readHugePagePool(sysRoot),
+      readPoolAsync: () => readHugePagePoolAsync(sysRoot),
       readHugetlbMib,
       readMappedMib: (handle) =>
         readFromVm(handle, null, (vm) => readMappedHugetlbMib(vm.pid, vm.apiSocket, procRoot)),

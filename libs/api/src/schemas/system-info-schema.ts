@@ -204,6 +204,7 @@ const ArtifactFilesSchema = z.object({
 export type ArtifactFiles = z.infer<typeof ArtifactFilesSchema>;
 
 export const SystemInfoSchema = z.object({
+  missing: z.array(z.string()).readonly().optional(),
   version: z.string(),
   ramBudgetMib: z.int().nonnegative(),
 
