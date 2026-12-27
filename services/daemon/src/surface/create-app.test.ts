@@ -2423,7 +2423,7 @@ test('it lets a silent call answer late for every hour limit', async () => {
   expect(result[8]?.status).toBe('rejected');
 });
 
-test('it gives the client the other fields on every imp when measurements hang after liveness succeeds', async () => {
+test('it gives the client the other fields on every imp when snapshot measurements hang', async () => {
   const gate = { paused: false, waiting: 0, release: Promise.withResolvers<void>() };
 
   onTestFinished(() => {
@@ -2436,9 +2436,7 @@ test('it gives the client the other fields on every imp when measurements hang a
       if (gate.paused) {
         gate.waiting += 1;
 
-        if (gate.waiting > 1) {
-          await gate.release.promise;
-        }
+        await gate.release.promise;
       }
     },
   });
@@ -2467,7 +2465,7 @@ test('it gives the client the other fields on every imp when measurements hang a
   const waiting = ctx.client.imps.list();
 
   await waitFor(() => {
-    expect(gate.waiting).toBe(3);
+    expect(gate.waiting).toBe(2);
   });
 
   ctx.advance(2000);
@@ -2525,10 +2523,7 @@ test('it keeps the sessions of a visible imp when another scope has an unreadabl
     beforeVmState: () => {
       if (gate.active) {
         gate.reads += 1;
-
-        if (gate.reads > 1) {
-          throw new Error('no snapshot data');
-        }
+        throw new Error('no snapshot data');
       }
 
       return Promise.resolve();
@@ -2548,6 +2543,8 @@ test('it keeps the sessions of a visible imp when another scope has an unreadabl
   gate.active = true;
 
   const listed = await ctx.buildClient(token.secret).imps.list();
+
+  expect(gate.reads).toBe(0);
 
   expect(listed.map((view) => [view.name, view.sessions, view.missing])).toStrictEqual([
     ['blue', 0, undefined],

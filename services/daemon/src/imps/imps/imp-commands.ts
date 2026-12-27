@@ -54,6 +54,7 @@ export interface ImpCommands {
     servicePorts?: ServicePorts,
   ) => void;
   readonly listImps: (include?: (imp: ImpRecord) => boolean) => Promise<Imp[]>;
+  readonly repairImp: ImpTurns['repairImp'];
   readonly readImp: (name: ImpTarget) => Promise<Imp>;
   readonly listImpRecords: () => Promise<ImpRecord[]>;
 
@@ -263,19 +264,14 @@ export function createImpCommands(parts: ImpCommandParts): ImpCommands {
     listImps: async (include) => {
       const imps = await listImps(context.db);
 
-      const fresh = await Promise.all(
-        imps.map((imp) =>
-          checkLiveness(context, imp, !turns.isTaken(imp.id), turns.invalidateRead),
-        ),
-      );
-
-      const selected = include ? fresh.filter((imp) => include(imp)) : fresh;
+      const selected = include ? imps.filter((imp) => include(imp)) : imps;
 
       return presenter.readApiList(selected);
     },
 
+    repairImp: turns.repairImp,
     readImp: async (name) => {
-      const imp = await turns.findImp(name);
+      const imp = await turns.readImpForView(name);
 
       return presenter.readApi(imp);
     },
@@ -443,9 +439,7 @@ export function createImpCommands(parts: ImpCommandParts): ImpCommands {
 }
 
 export function wireImpTurns(context: ImpContext) {
-  return createImpTurns(context, (imp, canRepair, invalidate) =>
-    checkLiveness(context, imp, canRepair, invalidate),
-  );
+  return createImpTurns(context, (imp) => checkLiveness(context, imp));
 }
 
 export function buildRemovalSteps(context: ImpContext, ops: Pick<ImpVmOps, 'holdSurvivor'>) {

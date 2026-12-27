@@ -215,3 +215,22 @@ test('it lets operations through again after a task alone throws', async () => {
 
   expect(after).toBe('ran');
 });
+
+test('#tryJoin declines a task while collection runs alone', async () => {
+  const gate = createStorageGate();
+  const task = mock(() => Promise.resolve('read'));
+
+  const result = await gate.runAlone(() => gate.tryJoin(task), 0);
+
+  expect(result).toStrictEqual({ ran: true, value: { ran: false } });
+  expect(task).not.toHaveBeenCalled();
+});
+
+test('#tryJoin holds off collection until the task ends', async () => {
+  const gate = createStorageGate();
+
+  const result = await gate.tryJoin(() => gate.runAlone(() => Promise.resolve('collected'), 0));
+
+  expect(result).toStrictEqual({ ran: true, value: { ran: false } });
+  expect(gate.countInFlight()).toBe(0);
+});

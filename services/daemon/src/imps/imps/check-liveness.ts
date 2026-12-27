@@ -1,4 +1,7 @@
 import { getErrorMessage } from '@impz/shared';
+import invariant from 'tiny-invariant';
+import { isHeldRecord } from '../../core/turns/is-held-record';
+import type { HeldRecord } from '../../core/turns/types';
 import { readImpById } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import { updateImpState } from '../../platform/db/update-imp-state';
@@ -13,10 +16,10 @@ import { OOM_KILL_TRIGGER } from './oom-kill-trigger';
 
 export async function checkLiveness(
   context: ImpHost & ImpVms & ImpMemory & Pick<ImpDisk, 'sleepMemory'>,
-  imp: ImpRecord,
-  canRepair: boolean,
-  invalidateRead?: (id: string) => void,
+  imp: HeldRecord,
 ): Promise<ImpRecord> {
+  invariant(isHeldRecord(imp), 'Repair needs an active turn.');
+
   if (context.listParked().some((entry) => entry.impIds.includes(imp.id))) {
     return imp;
   }
@@ -33,23 +36,16 @@ export async function checkLiveness(
   const lostVm =
     imp.state === 'running' && (handle === null || !(await context.vms.probeVm(handle)));
 
-  if ((!lostSnapshot && !lostVm) || !canRepair) {
+  if (!lostSnapshot && !lostVm) {
     return imp;
   }
 
-  // List and find may repair without a turn. Reject any overlapping running read,
-  // including one that saw the VM before this repair started.
-  invalidateRead?.(imp.id);
-
   // A stray can outlive the VM the row names, so the group stops before the row lets go of its
   // handle: a stop that fails leaves the imp in error with the handle where a later stop finds it.
-  // The imp comes back as it is, so a listing or a startup goes on with the others.
   if (lostVm && handle !== null) {
     const held = await stopLostGroup(context, imp, handle);
 
     if (held !== null) {
-      invalidateRead?.(imp.id);
-
       return held;
     }
   }
@@ -85,8 +81,6 @@ export async function checkLiveness(
     { state: imp.state, vmId: imp.vmId },
   );
 
-  invalidateRead?.(imp.id);
-
   if (repaired === undefined) {
     const current = await readImpById(context.db, imp.id);
 
@@ -120,7 +114,7 @@ export async function checkLiveness(
 
 async function stopLostGroup(
   context: ImpHost & ImpVms & ImpMemory,
-  imp: ImpRecord,
+  imp: HeldRecord,
   handle: VmHandle,
 ): Promise<ImpRecord | null> {
   try {

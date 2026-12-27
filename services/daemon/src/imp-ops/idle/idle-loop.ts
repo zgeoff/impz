@@ -14,7 +14,10 @@ const TICKS_PER_SECOND = 100;
 interface IdleLoopDeps {
   readonly config: Pick<ImpOpsConfig, 'idleTimeoutS' | 'idleCpuPercent'>;
   readonly db: ImpDatabase;
-  readonly imps: Pick<Imps, 'isImpBusy' | 'readActivity' | 'tracker' | 'trySleepImp' | 'watchdog'>;
+  readonly imps: Pick<
+    Imps,
+    'isImpBusy' | 'repairImp' | 'readActivity' | 'tracker' | 'trySleepImp' | 'watchdog'
+  >;
   readonly now: () => number;
   readonly host: Pick<HostResources, 'readCpuTicks'>;
 }
@@ -57,7 +60,15 @@ export function createIdleLoop(deps: IdleLoopDeps): IdleLoop {
   const checkImp = async (imp: ImpRecord): Promise<void> => {
     const handle = findImpHandle(imp);
 
-    if (imp.state !== 'running' || handle === null || deps.imps.isImpBusy(imp.id)) {
+    if (imp.state !== 'running' || deps.imps.isImpBusy(imp.id)) {
+      deps.imps.watchdog.forget(imp.id);
+
+      return;
+    }
+
+    if (handle === null) {
+      await deps.imps.repairImp(imp.id);
+
       deps.imps.watchdog.forget(imp.id);
 
       return;
@@ -67,6 +78,20 @@ export function createIdleLoop(deps: IdleLoopDeps): IdleLoop {
 
     const cpuPercent = await readCpuPercent(imp, handle, now);
     const activity = await deps.imps.readActivity(imp);
+
+    if (activity === null) {
+      const current = await deps.imps.repairImp(imp.id);
+
+      if (
+        current?.vmId !== handle.vmId ||
+        current.state !== 'running' ||
+        deps.imps.isImpBusy(imp.id)
+      ) {
+        deps.imps.watchdog.forget(imp.id);
+
+        return;
+      }
+    }
 
     deps.imps.watchdog.observe(imp, activity !== null);
 

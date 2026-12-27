@@ -1523,6 +1523,8 @@ test('it lists an imp whose lost VM will not stop as in error, with its handle, 
   ctx.fake.spawnOrphan({ paths });
   ctx.fake.queue('stop', 'fail');
 
+  await ctx.impd.idle.runCheck();
+
   const listed = await ctx.client.imps.list();
 
   expect(listed.map((imp) => ({ name: imp.name, state: imp.state }))).toIncludeSameMembers([
@@ -1532,7 +1534,7 @@ test('it lists an imp whose lost VM will not stop as in error, with its handle, 
 
   const imp = await readImpByName(ctx.db, 'dev');
 
-  expect(imp).toMatchObject({ vmId: running.vmId });
+  expect(imp?.vmId).toBe(running.vmId);
 });
 
 test('it keeps a paused VM paused, and the imp in error with its group, when a second VM on its socket will not die', async () => {

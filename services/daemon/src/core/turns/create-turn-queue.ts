@@ -31,17 +31,13 @@ export function createTurnQueue() {
     };
   };
 
-  const invalidate = (id: string) => {
-    observations.delete(id);
-  };
-
   const runExclusive = async <T>(
     key: string,
     task: () => Promise<T>,
     signal?: AbortSignal,
   ): Promise<T> => {
     signal?.throwIfAborted();
-    invalidate(key);
+    observations.delete(key);
 
     const current = queues.get(key);
 
@@ -75,7 +71,6 @@ export function createTurnQueue() {
 
   return {
     observe,
-    invalidate,
     runExclusive,
 
     tryRunExclusive: async <T>(key: string, task: () => Promise<T>) => {

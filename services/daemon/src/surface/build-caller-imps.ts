@@ -34,9 +34,9 @@ interface FieldSources {
 
 export function buildCallerImps(
   imps: Pick<ImpService, 'listImps' | 'listImpRecords' | 'readLeases'>,
-  deps?: FieldSources,
+  deps: FieldSources,
 ): CallerImps {
-  const readFields = deps && makeImpFieldReader(publicParts, deps.apiParts.parts, deps.clock);
+  const readFields = makeImpFieldReader(publicParts, deps.apiParts.parts, deps.clock);
 
   const listCallerImps = async (sight: Readonly<Sight>, builders = true) => {
     const listed = await imps.listImps(
@@ -72,15 +72,23 @@ export function buildCallerImps(
       return { ...imp, leases: toLeaseSummary(lease, imp.name, leases) };
     });
 
-    if (!readFields || views.length === 0) {
+    if (views.length === 0) {
       return views;
     }
 
     const records = await deps.apiParts.readViewImps(views.map((imp) => imp.id));
 
-    const visible = records.filter((imp) =>
-      isImpVisible(viewer.principal, toImpAttributes(imp), 'read', viewer.nowMs),
+    const visible = records.filter(
+      (imp) =>
+        imp.claim?.isHidden !== true &&
+        isImpVisible(viewer.principal, toImpAttributes(imp), 'read', viewer.nowMs),
     );
+
+    if (!readFields) {
+      const ids = new Set<string>(visible.map((imp) => imp.id));
+
+      return views.filter((imp) => ids.has(imp.id));
+    }
 
     return readFields(views, visible, {
       principal: viewer.principal,

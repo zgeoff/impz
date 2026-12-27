@@ -35,6 +35,7 @@ import type { GuestListener, ListenSpec } from '../../vm/agent-client/open-liste
 import { toSeenSessions } from '../../vm/agent-client/seen-session';
 import { sendActivity, sendPing } from '../../vm/agent-client/send-agent-request';
 import type { AgentDial } from '../../vm/imps-contract/agent-dial';
+import { buildFirecrackerHandle } from '../../vm/imps-contract/vm-handle';
 import type { MemoryWarm } from '../../vm/runtime';
 import type { ImpPaths } from '../../vm/storage/build-imp-paths';
 import { isDiskFullError } from '../../vm/storage/disk-full-error';
@@ -115,7 +116,7 @@ export interface ImpRuntime {
   readonly readAgent: (
     target: Readonly<ImpTarget>,
     feature?: AgentFeature,
-  ) => Promise<{ readonly imp: ImpRecord; readonly dial: AgentDial | null }>;
+  ) => Promise<Readonly<{ imp: ImpRecord; dial: AgentDial | null; isGone?: boolean }>>;
 
   readonly sendToAgent: <T>(
     target: Readonly<ImpTarget>,
@@ -236,13 +237,18 @@ export function createImpRuntime(parts: ImpRuntimeParts): ImpRuntime {
           throw buildBuilderError(formatImpRef(found));
         }
 
+        const vmId = found.state === 'running' ? found.vmId : null;
+
+        const isRunning =
+          vmId === null ? false : await context.vms.probeVm(buildFirecrackerHandle(vmId));
+
         await requireLiveCaller(context.db, target.caller, context.now());
 
         if (target.approved !== undefined) {
           requireApprovedPlacement(found, target.approved);
         }
 
-        return found;
+        return { imp: found, isRunning };
       },
       stamp,
       takeTurn: (bind) => {
@@ -504,7 +510,7 @@ export function createImpRuntime(parts: ImpRuntimeParts): ImpRuntime {
       const imp = guest.imp;
 
       if (!guest.available) {
-        return { imp, dial: null };
+        return { imp, dial: null, isGone: guest.isGone };
       }
 
       const paths = context.findPaths(imp.id);

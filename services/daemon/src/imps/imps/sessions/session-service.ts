@@ -53,6 +53,10 @@ export function createSessionService(parts: SessionServiceParts): SessionService
 
     const imp = guest.imp;
 
+    if (guest.isGone === true) {
+      return [];
+    }
+
     if (guest.dial !== null) {
       try {
         const activity = await sendActivity(guest.dial);

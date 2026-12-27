@@ -6,6 +6,7 @@ import type { TryResult } from '../../platform/process/keyed-mutex';
 // so the GC never sweeps that storage as an orphan.
 export interface StorageGate {
   readonly join: <T>(task: () => Promise<T>) => Promise<T>;
+  readonly tryJoin: <T>(task: () => Promise<T>) => Promise<TryResult<T>>;
   readonly runAlone: <T>(task: () => Promise<T>, timeoutMs: number) => Promise<TryResult<T>>;
   readonly countInFlight: () => number;
   readonly countWaiting: () => number;
@@ -98,6 +99,13 @@ export function createStorageGate(
 
   return {
     join: runJoined,
+    tryJoin: async (task) => {
+      if (state.alone !== null) {
+        return { ran: false };
+      }
+
+      return { ran: true, value: await runJoined(task) };
+    },
     runAlone,
     countInFlight: () => state.inFlight,
     countWaiting: () => state.waiting,

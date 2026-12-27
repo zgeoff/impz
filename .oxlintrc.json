@@ -239,6 +239,7 @@
           "daemon-state-update": ["services/daemon/src/platform/db/update-imp-state.ts"],
           "daemon-state-writer": ["services/daemon/src/core/state/write-imp-fact.ts"],
           "daemon-core-uses": ["services/daemon/src/core/uses/**"],
+          "daemon-core-repair": ["services/daemon/src/core/repair/**"],
           "daemon-core-turns": ["services/daemon/src/core/turns/**"],
           "daemon-trx-guard": ["services/daemon/src/core/tables/require-outside-transaction.ts"],
           "daemon-turn-test-row": ["services/daemon/src/test-utils/imps/build-mock-imp-record.ts"],
@@ -334,6 +335,7 @@
             "services/daemon/src/core/{tables,write-imp,events,definition,state}/**",
             "services/daemon/src/core/life/remove/**",
             "services/daemon/src/core/uses/**",
+            "services/daemon/src/core/repair/**",
             "services/daemon/src/core/turns/**"
           ]
         },
@@ -437,9 +439,15 @@
             "reason": "The owner of a use receives guest access and clock writes from the runtime."
           },
           {
+            "name": "daemon-layer-core-repair",
+            "from": ["daemon-core-repair"],
+            "allow": ["daemon-turn-input", "daemon-turn-reads", "daemon-held-record"],
+            "reason": "Read the imp under its turn and take the host checks from the runtime."
+          },
+          {
             "name": "daemon-turn-owners",
             "from": ["daemon-turn-owners"],
-            "allow": ["daemon-core-turns", "daemon-turn-reads"],
+            "allow": ["daemon-core-turns", "daemon-turn-reads", "daemon-core-repair"],
             "reason": "A caller takes a turn through the core. The VM and storage checks come from the host."
           },
           {
@@ -995,6 +1003,7 @@
               "daemon-parts",
               "daemon-grant-formats",
               "daemon-core-remove",
+              "daemon-core-repair",
               "daemon-core-turns",
               "daemon-core-data",
               "daemon-core-uses",

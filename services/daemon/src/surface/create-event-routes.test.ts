@@ -178,7 +178,7 @@ test('it counts a young guest’s wait before a sleep in the slept event’s pre
   expect(slept.detail?.durationMs).toBeNumber();
 });
 
-test('it sends a repaired event when a check finds an imp’s VM gone', async () => {
+test('it sends a repaired event when a caller reads one imp whose VM is gone', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
@@ -201,7 +201,7 @@ test('it sends a repaired event when a check finds an imp’s VM gone', async ()
 
   ctx.fake.alive.delete(getStubPid(ctx.fake, dead));
 
-  await ctx.client.imps.list();
+  await ctx.client.imps.get({ name: 'dead' });
 
   const repaired = await waitFor(() => {
     const found = stream.items.find(
