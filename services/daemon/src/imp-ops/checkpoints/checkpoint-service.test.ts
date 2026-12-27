@@ -98,7 +98,9 @@ async function setupTest(options: SetupOptions) {
   const reached = Promise.withResolvers<void>();
   const release = Promise.withResolvers<void>();
 
-  onTestFinished(() => release.resolve());
+  onTestFinished(() => {
+    release.resolve();
+  });
 
   const imps = {
     ...harness.impd.imps,
@@ -128,7 +130,9 @@ async function setupTest(options: SetupOptions) {
     gatedCheckpoints: checkpoints,
     gatedImps: imps,
     reached: reached.promise,
-    release: () => release.resolve(),
+    release: () => {
+      release.resolve();
+    },
   });
 }
 

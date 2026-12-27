@@ -31,7 +31,9 @@ test.each(['same', 'kept', 'twin'] as const)(
 
     invariant(!('kind' in copy));
 
-    expect<unknown>({ json: copy.toJson(), files: copy.files }).toStrictEqual({
+    const actual: unknown = { json: copy.toJson(), files: copy.files };
+
+    expect(actual).toStrictEqual({
       json: { version: 1, path, definition, parts, left },
       files: ['stone', 'opal'],
     });
@@ -79,7 +81,9 @@ test('it appends unavailable parts to the omissions already in a copy', () => {
 
   invariant(!('kind' in copy));
 
-  expect<unknown>(copy.toJson()).toStrictEqual({
+  const actual: unknown = copy.toJson();
+
+  expect(actual).toStrictEqual({
     ...json,
     parts: { leases: 4 },
     left: [...left, { what: 'orchard', why: 'This host does not have this part.' }],
@@ -187,7 +191,9 @@ test('it keeps the method restriction and repository pin of a scoped grant', () 
 
   invariant(!('kind' in copy));
 
-  expect<unknown>(copy.toJson()).toStrictEqual(json);
+  const actual: unknown = copy.toJson();
+
+  expect(actual).toStrictEqual(json);
 });
 
 test('it reports an unavailable part called __proto__', () => {
