@@ -36,6 +36,7 @@ import { createDataDirs } from '../vm/storage/build-imp-paths';
 import { createStorageBackend } from '../vm/storage/create-storage-backend';
 import { readLiveStorage } from '../vm/storage/read-live-storage';
 import { setupSystemFiles } from '../vm/storage/setup-system-files';
+import { createActivityLoop } from './create-activity-loop';
 import { createImpdApp } from './create-impd-app';
 import { createImpdFirewall } from './create-impd-firewall';
 import type { LeaseView } from './create-impd-firewall';
@@ -171,9 +172,7 @@ async function startImpdParts(
     {
       stopping: lifecycle.stopping,
       parts: boundaries.parts,
-      checkList: () => {
-        begin('check-list');
-      },
+      checkList: begin.bind(null, 'check-list'),
     },
   );
 
@@ -218,7 +217,7 @@ async function startImpdParts(
   const reconcilerHolder: { runner: ReconcilerRunner | null } = { runner: null };
 
   const governed = createImpdImps(config, deps, {
-    registered: parts.parts,
+    ...parts.forImps,
     storage: stored,
     host: hostParts,
     broker,
@@ -520,7 +519,8 @@ async function startImpdParts(
 
   await lifecycle.runPhase('open', parts.parts);
 
-  const idle = createIdleLoop({ config, db, imps, host, now });
+  const follower = createIdleLoop({ config, db, imps });
+  const idle = createActivityLoop({ db, imps, host, now, idle: follower }, parts.activity);
 
   broker.startRefreshes();
   listeners.https?.start();

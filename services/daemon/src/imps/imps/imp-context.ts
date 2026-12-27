@@ -1,4 +1,4 @@
-import type { EgressPolicy } from '@impz/api';
+import type { EgressPolicy, Imp } from '@impz/api';
 import type { OperationRunner } from '@impz/durable';
 import type { Clock } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
@@ -54,8 +54,6 @@ import { buildActivityTracker } from './activity-tracker';
 import type { ActivityTracker } from './activity-tracker';
 import { createMergeFlags } from './check-merge-flag';
 import type { MergeFlags } from './check-merge-flag';
-import { createInnerCache } from './inner-cache';
-import type { InnerCache } from './inner-cache';
 import type { KernelOopsWatch } from './kernel-oops-watch';
 import { createResourceSampler } from './resource-sampler';
 import type { ResourceSampler } from './resource-sampler';
@@ -86,6 +84,10 @@ interface SleepTiming {
 }
 
 export interface ImpServiceDeps {
+  readonly inners: {
+    readonly read: (imp: ImpRecord) => Imp['inner'];
+    readonly forget: (id: string) => void;
+  };
   readonly featureKinds?: readonly string[];
   readonly config: ImpsConfig;
   readonly db: ImpDatabase;
@@ -220,7 +222,7 @@ export interface ImpMemory {
 export interface ImpGuest {
   readonly readExecEnv: (imp: ImpRecord, dial: AgentDial) => Promise<BrokerExecEnv>;
   readonly sessions: SessionCache;
-  readonly inners: InnerCache;
+  readonly inners: ImpServiceDeps['inners'];
   readonly sessionLogs: SessionLogService;
 }
 
@@ -355,7 +357,7 @@ export function createImpContext(deps: ImpServiceDeps): ImpContext {
   const guest: ImpGuest = {
     readExecEnv: deps.readExecEnv ?? (() => Promise.resolve({ kind: 'ungranted' })),
     sessions: createSessionCache(),
-    inners: createInnerCache(),
+    inners: deps.inners,
     sessionLogs: createSessionLogs({
       limits: deps.config.sessionLog,
       requireRoom: diskBudget.requireRoom,

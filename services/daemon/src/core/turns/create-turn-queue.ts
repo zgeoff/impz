@@ -5,27 +5,28 @@ interface Queue {
 
 export function createTurnQueue() {
   const queues = new Map<string, Queue>();
-
-  // Keep an observation only while a guest opener reads the row and checks its caller.
-  // A completed turn matters as much as a turn still in progress.
   const observations = new Map<string, Set<symbol>>();
+  const samples = new Map<string, Set<symbol>>();
 
-  const observe = (id: string) => {
+  const observe = (id: string, activity = false) => {
+    const readers = activity ? samples : observations;
     const token = Symbol('guest read');
-    const active = observations.get(id) ?? new Set<symbol>();
+    const active = readers.get(id) ?? new Set<symbol>();
 
     if (!queues.has(id)) {
       active.add(token);
-      observations.set(id, active);
+      readers.set(id, active);
     }
 
     return {
-      isFree: () => observations.get(id)?.has(token) === true && !queues.has(id),
+      isFree: () => readers.get(id)?.has(token) === true && !queues.has(id),
+      findRepair: () =>
+        samples.get(id)?.has(token) === true ? (queues.get(id)?.empty.promise ?? null) : null,
       end: () => {
         active.delete(token);
 
-        if (active.size === 0 && observations.get(id) === active) {
-          observations.delete(id);
+        if (active.size === 0 && readers.get(id) === active) {
+          readers.delete(id);
         }
       },
     };
@@ -35,9 +36,16 @@ export function createTurnQueue() {
     key: string,
     task: () => Promise<T>,
     signal?: AbortSignal,
+    repair = false,
   ): Promise<T> => {
     signal?.throwIfAborted();
     observations.delete(key);
+
+    // A periodic sample rechecks the VM after a repair. A lifecycle turn can
+    // freeze and resume the same VM, so even a queued turn invalidates it.
+    if (!repair) {
+      samples.delete(key);
+    }
 
     const current = queues.get(key);
 
@@ -73,12 +81,12 @@ export function createTurnQueue() {
     observe,
     runExclusive,
 
-    tryRunExclusive: async <T>(key: string, task: () => Promise<T>) => {
+    tryRunExclusive: async <T>(key: string, task: () => Promise<T>, repair = false) => {
       if (queues.has(key)) {
         return { ran: false } as const;
       }
 
-      const value = await runExclusive(key, task);
+      const value = await runExclusive(key, task, undefined, repair);
 
       return { ran: true, value } as const;
     },

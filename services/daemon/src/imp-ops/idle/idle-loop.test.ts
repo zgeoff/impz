@@ -7,6 +7,7 @@ import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { TEST_TOKEN } from '@impz/testing/test-token';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
+import { createActivityLoop } from '../../impd/create-activity-loop';
 import { createForwardedPeers } from '../../network/proxy/forwarded-peers';
 import { startWakeProxy } from '../../network/proxy/wake-proxy';
 import { createImage } from '../../platform/db/create-image';
@@ -30,8 +31,17 @@ async function setupTest() {
     guest: { dial: () => new PassThrough() },
   });
 
+  const createCheck = (
+    config: Parameters<typeof createIdleLoop>[0]['config'],
+    host = buildStubHostResources(),
+  ) => {
+    const deps = { db: harness.db, imps: harness.impd.imps, now: harness.now, config };
+
+    return createActivityLoop({ ...deps, host, idle: createIdleLoop(deps) }, harness.impd.activity);
+  };
+
   // assigned, not spread: a spread reads the harness's parts once
-  return Object.assign(harness, { stack });
+  return Object.assign(harness, { stack, createCheck });
 }
 
 test('it holds the imp until the end of its earlier lease once the later lease is released', async () => {
@@ -89,13 +99,7 @@ test('it keeps an idle imp awake while the earlier of its leases runs', async ()
 
   ctx.advance(30_000);
 
-  const idle = createIdleLoop({
-    config: { ...ctx.config, idleTimeoutS: 1 },
-    db: ctx.db,
-    imps: ctx.impd.imps,
-    now: ctx.now,
-    host: buildStubHostResources(),
-  });
+  const idle = ctx.createCheck({ ...ctx.config, idleTimeoutS: 1 });
 
   await idle.runCheck();
 
@@ -119,13 +123,7 @@ test('it sleeps an idle imp once the earlier of its leases has ended', async () 
   await ctx.client.leases.acquire({ name: imp.name, label: 'late', ttlSeconds: 600 });
   await ctx.client.leases.release({ name: imp.name, label: 'late' });
 
-  const idle = createIdleLoop({
-    config: { ...ctx.config, idleTimeoutS: 1 },
-    db: ctx.db,
-    imps: ctx.impd.imps,
-    now: ctx.now,
-    host: buildStubHostResources(),
-  });
+  const idle = ctx.createCheck({ ...ctx.config, idleTimeoutS: 1 });
 
   ctx.advance(60_000 + 1);
 
@@ -149,13 +147,10 @@ test('it moves the last active time of a busy guest and leaves its last request 
 
   const ticks = buildStubAnswerQueue([0, 100]);
 
-  const idle = createIdleLoop({
-    config: { ...ctx.config, idleTimeoutS: 1, idleCpuPercent: 10 },
-    db: ctx.db,
-    imps: ctx.impd.imps,
-    now: ctx.now,
-    host: buildStubHostResources({ readCpuTicks: () => Promise.resolve(ticks.next()) }),
-  });
+  const idle = ctx.createCheck(
+    { ...ctx.config, idleTimeoutS: 1, idleCpuPercent: 10 },
+    buildStubHostResources({ readCpuTicks: () => Promise.resolve(ticks.next()) }),
+  );
 
   await idle.runCheck();
 
@@ -205,13 +200,7 @@ test('it moves the last request time while a proxied WebSocket stays open with n
     socket.addEventListener('open', resolve);
   });
 
-  const idle = createIdleLoop({
-    config: { ...ctx.config, idleTimeoutS: 60 },
-    db: ctx.db,
-    imps: ctx.impd.imps,
-    now: ctx.now,
-    host: buildStubHostResources(),
-  });
+  const idle = ctx.createCheck({ ...ctx.config, idleTimeoutS: 60 });
 
   ctx.advance(30 * 60_000);
 
@@ -357,13 +346,7 @@ test('it still relays a proxied WebSocket that was open and quiet past the idle 
     socket.addEventListener('open', resolve);
   });
 
-  const idle = createIdleLoop({
-    config: { ...ctx.config, idleTimeoutS: 60 },
-    db: ctx.db,
-    imps: ctx.impd.imps,
-    now: ctx.now,
-    host: buildStubHostResources(),
-  });
+  const idle = ctx.createCheck({ ...ctx.config, idleTimeoutS: 60 });
 
   ctx.advance(30 * 60_000);
 
@@ -414,13 +397,7 @@ test('it sleeps an idle imp once its proxied WebSocket has closed', async () => 
     socket.addEventListener('open', resolve);
   });
 
-  const idle = createIdleLoop({
-    config: { ...ctx.config, idleTimeoutS: 60 },
-    db: ctx.db,
-    imps: ctx.impd.imps,
-    now: ctx.now,
-    host: buildStubHostResources(),
-  });
+  const idle = ctx.createCheck({ ...ctx.config, idleTimeoutS: 60 });
 
   socket.close();
 
@@ -470,4 +447,40 @@ test('it refuses a listener client after a forced sleep and wake replaces its VM
 
   expect(after?.lastActiveAt).toStrictEqual(before?.lastActiveAt);
   expect(ctx.impd.imps.tracker.count(imp.id)).toBe(0);
+});
+
+test('it measures CPU from the sample time even when the second reading arrives late', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+  await ctx.impd.imps.createImp({ name: 'cedar' });
+
+  const samples = buildStubAnswerQueue([0, 24]);
+  const delays = buildStubAnswerQueue([0, 900]);
+
+  const idle = ctx.createCheck(
+    { ...ctx.config, idleTimeoutS: 2, idleCpuPercent: 10 },
+    buildStubHostResources({
+      readCpuTicks: () => {
+        const ticks = samples.next();
+
+        ctx.advance(delays.next());
+
+        return Promise.resolve(ticks);
+      },
+    }),
+  );
+
+  await idle.runCheck();
+
+  ctx.advance(2000);
+
+  const sampledAt = new Date(ctx.now());
+
+  await idle.runCheck();
+
+  const record = await readImpByName(ctx.db, 'cedar');
+
+  expect(record?.state).toBe('running');
+  expect(record?.lastActiveAt).toStrictEqual(sampledAt);
 });

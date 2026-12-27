@@ -39,7 +39,7 @@ export interface ImpPresenter {
 
 export function createImpPresenter(
   context: ImpContext,
-  readSilentSince: (id: string) => Date | null,
+  readSilentSince: (imp: ImpRecord) => Date | null,
 ): ImpPresenter {
   const buildLocalUrl = (label: string): string =>
     `http://${label}.imp.localhost:${String(context.config.proxyPort)}`;
@@ -177,24 +177,15 @@ export function createImpPresenter(
   };
 
   const readWatchdog = (imp: ImpRecord): Partial<Imp> => {
-    const silentSince = imp.state === 'running' ? readSilentSince(imp.id) : null;
+    const silentSince = imp.state === 'running' ? readSilentSince(imp) : null;
 
     return silentSince === null ? {} : { agentSilentSince: silentSince };
   };
 
   const readGuestActivity = (imp: ImpRecord): Partial<Imp> => {
-    const api: Partial<Imp> = {};
-    const inner = imp.state === 'running' ? context.inners.read(imp.id) : undefined;
+    const inner = context.inners.read(imp);
 
-    if (inner !== undefined) {
-      api.inner = {
-        up: inner.up,
-        restarts: inner.restarts,
-        ...(inner.lastError !== undefined && { lastError: inner.lastError }),
-      };
-    }
-
-    return api;
+    return inner === undefined ? {} : { inner };
   };
 
   const readBoot = async (imp: ImpRecord): Promise<Partial<Imp>> => {

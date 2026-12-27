@@ -89,6 +89,7 @@ export interface ImpTurns {
 
   readonly repairImp: (id: string) => Promise<ImpRecord | null>;
   readonly requireOutsideTransaction: () => void;
+  readonly observeActivity: (id: string) => ReturnType<ReturnType<typeof createTurns>['observe']>;
   readonly observeTurn: (
     id: string,
     mode: 'now' | 'wait' | 'wake',
@@ -119,7 +120,7 @@ export function createImpTurns(context: TurnContext, checkLiveness: CheckLivenes
 
   const repair = createImpRepair({
     db: context.db,
-    tryWithImp: turns.tryWithImp,
+    tryWithImp: (id, work) => turns.tryWithImp(id, work, true),
     tryJoin: (work) => {
       turns.requireOutsideTransaction();
 
@@ -375,6 +376,7 @@ export function createImpTurns(context: TurnContext, checkLiveness: CheckLivenes
 
       return result.value === UNAVAILABLE ? { ran: false } : { ran: true, value: result.value };
     },
+    observeActivity: (id) => turns.observe(id, true),
     observeTurn: (id, mode) => {
       if (mode !== 'now') {
         turns.checkWait(id);

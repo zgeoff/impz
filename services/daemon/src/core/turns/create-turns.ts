@@ -134,22 +134,23 @@ export function createTurns(reportWait: (held: string, requested: string) => voi
         recordTurns.delete(hold);
       }
     },
-    tryWithImp: <T>(id: string, work: () => Promise<T>): Promise<TryResult<T>> => {
+    tryWithImp: <T>(id: string, work: () => Promise<T>, repair = false): Promise<TryResult<T>> => {
       requireOutsideTransaction();
 
       if (closed !== undefined) {
         return Promise.resolve({ ran: false } as const);
       }
 
-      return mutex.tryRunExclusive(id, () => runHeld(id, work));
+      return mutex.tryRunExclusive(id, () => runHeld(id, work), repair);
     },
-    observe: (id: string) => {
+    observe: (id: string, activity = false) => {
       requireAdmission();
 
-      const observation = mutex.observe(id);
+      const observation = mutex.observe(id, activity);
 
       return {
         end: observation.end,
+        findRepair: observation.findRepair,
         isFree: () => {
           requireAdmission();
 

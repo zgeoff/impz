@@ -132,3 +132,35 @@ test('#runExclusive hands a failed turn to the oldest waiter and drains through 
     busy: false,
   });
 });
+
+test('it permits a periodic sample across a repair and invalidates it on a queued lifecycle turn', async () => {
+  const turns = createTurnQueue();
+  const ordinary = turns.observe('maple');
+  const sample = turns.observe('maple', true);
+
+  onTestFinished(ordinary.end);
+  onTestFinished(sample.end);
+
+  await turns.tryRunExclusive('maple', () => Promise.resolve(), true);
+
+  const afterRepair = { ordinary: ordinary.isFree(), sample: sample.isFree() };
+  const release = Promise.withResolvers<void>();
+  const repair = turns.tryRunExclusive('maple', () => release.promise, true);
+  const activeRepair = sample.findRepair();
+
+  const abort = new AbortController();
+
+  const queued = turns.runExclusive('maple', () => Promise.resolve(), abort.signal);
+
+  abort.abort(new Error('cancelled'));
+  release.resolve();
+
+  await expect(queued).rejects.toThrow('cancelled');
+
+  await repair;
+
+  expect(afterRepair).toStrictEqual({ ordinary: false, sample: true });
+  expect(activeRepair).toBeInstanceOf(Promise);
+  expect(sample.findRepair()).toBeNull();
+  expect(sample.isFree()).toBeFalse();
+});

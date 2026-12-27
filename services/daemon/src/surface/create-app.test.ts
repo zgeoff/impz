@@ -2456,7 +2456,7 @@ test('it gives the client the other fields on every imp when snapshot measuremen
     inner: { up: true, restarts: 1 },
   });
 
-  await ctx.imps.readActivity(running);
+  await ctx.impd.idle.runCheck();
 
   const healthy = await ctx.client.imps.list();
 

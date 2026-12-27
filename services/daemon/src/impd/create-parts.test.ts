@@ -3,6 +3,8 @@ import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { openMigratedCopy } from '@impz/testing/stand-in/platform/open-migrated-copy';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import invariant from 'tiny-invariant';
+import { buildTestVmPaths } from '../test-utils/vm/build-test-vm-paths';
+import { startStubInnerAgent } from '../test-utils/vm/start-stub-inner-agent';
 
 async function setupTest() {
   const stack = new AsyncDisposableStack();
@@ -53,4 +55,17 @@ test('it starts with an empty list and creates, sleeps and wakes an imp', async 
     sleeping: { id: imp.id, state: 'sleeping' },
     awake: { id: imp.id, state: 'running' },
   });
+});
+
+test('it sends no guest probes with an empty part list', async () => {
+  const ctx = await setupTest();
+  const imp = await createReadyImp(ctx.client, { name: 'pear' });
+
+  const agent = await startStubInnerAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
+    inner: { up: true, restarts: 1 },
+  });
+
+  await ctx.impd.idle.runCheck();
+
+  expect(agent.received).toBeEmpty();
 });

@@ -51,7 +51,9 @@ export function createProcedureRegistry(
     requireSameNames(`${name} imp field`, fields, part.impFields?.names ?? []);
 
     invariant(
-      fields.length === 0 || typeof part.impFields?.read === 'function',
+      fields.length === 0 ||
+        part.impFields?.read === 'presented' ||
+        typeof part.impFields?.read === 'function',
       `${name} missing field reader: ${fields.join(', ')}`,
     );
 

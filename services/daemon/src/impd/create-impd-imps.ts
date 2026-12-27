@@ -70,7 +70,7 @@ import { createImpdOperations } from './register-reconcilers';
 import { resolveImpBoundaries } from './resolve-imp-boundaries';
 
 export interface GovernedParts extends Required<
-  Pick<ImpServiceDeps, 'registered' | 'readServiceUrl'>
+  Pick<ImpServiceDeps, 'registered' | 'inners' | 'readServiceUrl'>
 > {
   readonly storage: ImpdStorage;
   readonly host: ImpdHost;
@@ -377,6 +377,7 @@ export function createImpdImps(
 
   const serviceDeps: ImpServiceDeps = {
     registered: parts.registered,
+    inners: parts.inners,
     operations: findRunner(),
     featureKinds: [moveStart.definition.kind, artifactCreate.definition.kind],
     config,

@@ -12,6 +12,7 @@ import type { ImpTarget } from '../platform/db/read-imp-by-target';
 import { toLegacyPrincipal } from '../platform/db/to-legacy-principal';
 import { toPrincipalSub } from '../platform/db/to-principal-id';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
+import { createGuestActivity } from '../services/guest-activity/create-guest-activity';
 import folders from './generated-parts/folders.json' with { type: 'json' };
 import type { PART_COLUMNS } from './generated-parts/part-columns';
 import { requireRegisteredParts } from './require-registered-parts';
@@ -34,15 +35,24 @@ interface PartCore extends Pick<
   readonly turns: PartTurns;
 }
 
-export function createParts(core: PartCore, selection?: 'none'): readonly Part[] {
+export function createParts(
+  core: PartCore,
+  selection?: 'none',
+): {
+  readonly parts: readonly Part[];
+  readonly activity: ReturnType<typeof createGuestActivity> | null;
+} {
   if (selection === 'none') {
     core.checkList();
     core.requireOwners(new Set());
 
-    return [];
+    return { parts: [], activity: null };
   }
 
+  const activity = createGuestActivity();
+
   const parts: readonly RegisteredPart<typeof publicParts, Part>[] = [
+    activity,
     createLeases({
       openTables: core.openTables,
       writeImp: core.imps.writeImp,
@@ -89,5 +99,5 @@ export function createParts(core: PartCore, selection?: 'none'): readonly Part[]
   core.checkList();
   core.requireOwners(requireRegisteredParts(folders, parts));
 
-  return parts;
+  return { parts, activity };
 }

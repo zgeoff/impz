@@ -17,10 +17,11 @@ export function makeImpFieldReader(
   const readers = parts.flatMap((part) => {
     const reader = part.impFields;
 
-    if (!reader) {
+    if (!reader || reader.read === 'presented') {
       return [];
     }
 
+    const read = reader.read;
     const name = part.name;
     const fields = declarations[name]?.impFields;
 
@@ -35,7 +36,7 @@ export function makeImpFieldReader(
           const rows =
             caller === null
               ? await reader.readEvent?.(Array.from(ids, (id) => toTagged<ImpID>(id)))
-              : await reader.read(imps, caller);
+              : await read(imps, caller);
 
           const checked = new Map<string, object>();
 

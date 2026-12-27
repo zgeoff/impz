@@ -16,6 +16,7 @@ import {
   encodeJsonFrame,
   encodeMessageFrame,
 } from '@impz/agent-protocol';
+import { buildStubAnswerQueue } from '@impz/shared/test-utils/build-stub-answer-queue';
 import { startStubAgent } from '@impz/testing/stand-in/vm/start-stub-agent';
 import invariant from 'tiny-invariant';
 import { dialStubAgent } from '../../test-utils/vm/dial-stub-agent';
@@ -488,4 +489,30 @@ test('#sendReidentify says the agent is outdated when it answers UNKNOWN_OP', as
   });
 
   await expect(sending).rejects.toMatchObject({ code: 'AGENT_OUTDATED' });
+});
+
+test('#sendPing gives the response only the time left after connecting', async () => {
+  const ctx = setupTest();
+
+  await startStubAgent(ctx.vsockPath, () => {});
+
+  const remainingMs = buildStubAnswerQueue([1000, 10]);
+
+  await expect(
+    sendPing(dialStubAgent(ctx.vsockPath), () => remainingMs.next()),
+  ).rejects.toThrowWithMessage(Error, 'the agent sent no ping response within 10 ms');
+});
+
+test('#sendActivity closes a late connection without sending a request', async () => {
+  const ctx = setupTest();
+
+  const agent = await startStubAgent(ctx.vsockPath, () => {});
+
+  const remainingMs = buildStubAnswerQueue([1000, 0]);
+
+  await expect(
+    sendActivity(dialStubAgent(ctx.vsockPath), () => remainingMs.next()),
+  ).rejects.toThrowWithMessage(Error, 'the agent connection used the full request deadline');
+
+  expect(agent.received).toBeEmpty();
 });

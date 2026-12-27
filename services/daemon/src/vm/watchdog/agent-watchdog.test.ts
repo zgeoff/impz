@@ -43,7 +43,8 @@ test('it reports a silent agent once, past the timeout and a failed ping', async
 
   await watchdog.settle();
 
-  expect(watchdog.readSilentSince(imp.id)).toStrictEqual(new Date(0));
+  expect(watchdog.readSilentSince(imp)).toStrictEqual(new Date(0));
+  expect(watchdog.readSilentSince({ ...imp, vmId: 'another' })).toBeNull();
 
   expect(ctx.logs).toStrictEqual([
     'WARNING impd.imps imp=dev the agent has not answered for 60s; its VM still runs (watchdog: report)',
@@ -102,7 +103,7 @@ test('it reports no silence before the timeout', async () => {
 
   await watchdog.settle();
 
-  expect(watchdog.readSilentSince(imp.id)).toBeNull();
+  expect(watchdog.readSilentSince(imp)).toBeNull();
   expect(ctx.logs).toStrictEqual([]);
 });
 
@@ -126,7 +127,7 @@ test('it reports no silence for an agent that answers the longer ping', async ()
 
   await watchdog.settle();
 
-  expect(watchdog.readSilentSince(imp.id)).toBeNull();
+  expect(watchdog.readSilentSince(imp)).toBeNull();
   expect(ctx.logs).toStrictEqual([]);
 });
 
@@ -154,7 +155,7 @@ test('it ends a reported silence and logs it when the idle loop gets an answer a
 
   watchdog.observe(imp, true);
 
-  expect(watchdog.readSilentSince(imp.id)).toBeNull();
+  expect(watchdog.readSilentSince(imp)).toBeNull();
   expect(ctx.logs.at(-1)).toBe('INFO impd.imps imp=dev the agent answers again');
 });
 
@@ -247,6 +248,55 @@ test('it starts the silence of an imp that is held or gone over', async () => {
 
   await watchdog.settle();
 
-  expect(watchdog.readSilentSince(imp.id)).toBeNull();
+  expect(watchdog.readSilentSince(imp)).toBeNull();
   expect(ctx.logs).toStrictEqual([]);
+});
+
+test('it discards a pending confirmation when a VM is skipped', async () => {
+  const ctx = setupTest();
+  const imp = buildMockImpRecord({ name: 'birch', vmId: 'first' });
+  const confirmation = Promise.withResolvers<boolean>();
+  const recover = mock(() => Promise.resolve(true));
+
+  const watchdog = createAgentWatchdog({
+    ...ctx.deps,
+    confirmSilent: () => confirmation.promise,
+    recover,
+    timeoutMs: 0,
+    action: 'restart',
+  });
+
+  watchdog.observe(imp, false);
+  watchdog.forget(imp.id);
+  watchdog.observe(imp, false);
+  confirmation.resolve(true);
+
+  await watchdog.settle();
+
+  expect(recover).not.toHaveBeenCalled();
+  expect(watchdog.readSilentSince(imp)).toBeNull();
+});
+
+test('it discards a pending confirmation when a VM is replaced', async () => {
+  const ctx = setupTest();
+  const imp = buildMockImpRecord({ name: 'birch', vmId: 'first' });
+  const confirmation = Promise.withResolvers<boolean>();
+  const recover = mock(() => Promise.resolve(true));
+
+  const watchdog = createAgentWatchdog({
+    ...ctx.deps,
+    confirmSilent: () => confirmation.promise,
+    recover,
+    timeoutMs: 0,
+    action: 'restart',
+  });
+
+  watchdog.observe(imp, false);
+  watchdog.observe({ ...imp, vmId: 'second' }, false);
+  confirmation.resolve(true);
+
+  await watchdog.settle();
+
+  expect(recover).not.toHaveBeenCalled();
+  expect(watchdog.readSilentSince(imp)).toBeNull();
 });

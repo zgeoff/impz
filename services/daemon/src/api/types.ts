@@ -186,10 +186,12 @@ export interface ApiPart {
     readonly readEvent?: (
       ids: readonly ImpID[],
     ) => Promise<ReadonlyMap<ImpID, Readonly<Record<string, Wire>>>>;
-    readonly read: (
-      imps: readonly Imp[],
-      caller: PartCaller,
-    ) => Promise<ReadonlyMap<ImpID, Readonly<Record<string, Wire>>>>;
+    readonly read:
+      | 'presented'
+      | ((
+          imps: readonly Imp[],
+          caller: PartCaller,
+        ) => Promise<ReadonlyMap<ImpID, Readonly<Record<string, Wire>>>>);
   };
 }
 
