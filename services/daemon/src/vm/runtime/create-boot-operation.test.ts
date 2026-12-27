@@ -48,7 +48,14 @@ function setupTest() {
 
   const operation = createBootOperation({
     steps,
-    groups: { write: () => {}, hold: () => {}, read: () => null, remove: () => {} },
+    groups: {
+      list: () => [],
+      readCurrent: () => null,
+      write: () => {},
+      hold: () => {},
+      read: () => null,
+      remove: () => {},
+    },
     firecrackerBin: 'firecracker',
     findVmPaths: () => paths,
     findGroup: () => null,

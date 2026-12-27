@@ -1,5 +1,4 @@
 import { mkdirSync } from 'node:fs';
-import { getErrorMessage } from '@impz/shared';
 import type { Clock } from '@zgeoff/std';
 import type { SlotAddress } from '../../host-net/net/derive-slot-address';
 import type { SlotLease } from '../../platform/db/slot-lease';
@@ -7,7 +6,6 @@ import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { CpuCgroups, ImpCgroup } from '../backends/firecracker/cpu-cgroups';
 import type { GroupIndex } from '../backends/firecracker/create-group-index';
 import type { JailUser } from '../backends/firecracker/create-jails';
-import { createVsockDial } from '../backends/firecracker/create-vsock-dial';
 import { readGroupRecord } from '../backends/firecracker/group-record';
 import { isImpVm } from '../backends/firecracker/start-firecracker';
 import type { VmRunner } from '../backends/firecracker/vm-runner';
@@ -15,7 +13,7 @@ import type { VmBackend } from '../backends/vm-backend';
 import { buildFirecrackerHandle, buildVmId } from '../imps-contract/vm-handle';
 import type { ArtifactService } from '../storage/artifacts/types';
 import type { ImpPaths } from '../storage/build-imp-paths';
-import { readImpIds, readSocketImpId } from '../storage/read-imp-ids';
+import { readImpIds } from '../storage/read-imp-ids';
 import type { StorageBackend } from '../storage/storage-backend';
 import { buildImpVmPaths } from '../storage/vm-paths';
 import type { ImpVmPaths } from '../storage/vm-paths';
@@ -35,14 +33,15 @@ import { STATE_WAIT_MS, readStateWithin } from './read-state-within';
 import type { ReadLease } from './read-step-lease';
 import { removeDeadGroup } from './remove-dead-group';
 import { requireLeasePlacement } from './require-lease-placement';
+import { resumeAdoptedVm } from './resume-adopted-vm';
 import { settleSleep } from './settle-sleep';
 import { SleepParamsSchema } from './sleep-params';
 import { stopStrays } from './stop-strays';
 import { trackAgentStreams } from './track-agent-streams';
 import type { WakeDependencies } from './types';
 import type { VmOperations } from './vm-operations';
-import type { AdoptedVm, VmPhase, VmPlacement, VmRuntime } from './vm-runtime';
-import { createVmSteps } from './vm-steps';
+import type { AdoptedVm, VmPlacement, VmRuntime } from './vm-runtime';
+import type { RuntimeDriver, VmStepsDeps } from './vm-steps';
 
 interface ImpRow {
   readonly name: string;
@@ -50,6 +49,7 @@ interface ImpRow {
 }
 
 export interface VmRuntimeDeps {
+  readonly createDriver: (deps: VmStepsDeps) => RuntimeDriver;
   readonly runner: VmRunner;
   readonly backend: VmBackend;
   readonly groups: GroupIndex;
@@ -123,7 +123,8 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
   const stateWaitMs = deps.stateWaitMs ?? STATE_WAIT_MS;
   const agentStreams = trackAgentStreams();
 
-  const steps = createVmSteps({
+  const driver = deps.createDriver({
+    dataDir: deps.dataDir,
     runner,
     groups: deps.groups,
     findVmPaths,
@@ -131,6 +132,8 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
     stateWaitMs,
     clock: deps.clock,
   });
+
+  const steps = driver.steps;
 
   const findJail = (placement: VmPlacement): JailUser | null =>
     deps.isJailed && placement.jailUid !== null
@@ -169,7 +172,7 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
   // the sizes of the disks that a template restore's caller is still creating, by imp ID
   const templateDisks = new Map<string, Promise<number>>();
 
-  const isStopped = (vmID: string): boolean => deps.groups.read(vmID)?.stopped === true;
+  const probeStopped = (vmID: string): boolean => deps.groups.readCurrent(vmID)?.stopped === true;
   const launch = { clock: deps.clock, steps, findGroup, groups: deps.groups, wake: deps.wake };
   const boots = createLaunchSteps({ ...launch, kind: 'boot' });
   const wakes = createLaunchSteps({ ...launch, kind: 'wake' });
@@ -207,7 +210,7 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
   });
 
   const snapshotDeps = {
-    isStopped,
+    isStopped: probeStopped,
     steps,
     storage: deps.storage,
     artifacts: deps.artifacts,
@@ -220,6 +223,11 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
 
   const sleep = createSleepOperation({
     ...snapshotDeps,
+    probeSharedSocket: (handle) => {
+      const group = findGroup(handle);
+
+      return group !== null && finder.probeSharedSocket(group.pid, group.paths);
+    },
     removeGroup: async (handle) => {
       const group = findGroup(handle);
 
@@ -227,7 +235,7 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
         return;
       }
 
-      await removeDeadGroup({ runner, groups: deps.groups }, group.record.impId, group.paths);
+      await removeDeadGroup({ runner, groups: deps.groups }, group.record, group.paths);
     },
   });
 
@@ -239,7 +247,7 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
       if (group !== null) {
         await runner.removeJail(group.paths);
 
-        deps.groups.remove(group.paths);
+        deps.groups.remove(group.paths, group.record);
       }
 
       await deps.cgroups.remove(params.impId);
@@ -294,7 +302,14 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
     if (primary === undefined) {
       // no process serves the group, and no operation remains to clean it up
       if (record !== null) {
-        await removeDeadGroup({ runner, groups: deps.groups }, impId, paths);
+        if (
+          record.pageHandler !== null ||
+          (record.stage === undefined && record.launchedAtMs !== undefined)
+        ) {
+          await runner.releaseVm(paths);
+        }
+
+        await removeDeadGroup({ runner, groups: deps.groups }, record, paths);
       }
 
       return null;
@@ -313,15 +328,27 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
 
     runner.watchUffdHandler(primary, paths);
 
-    const state = await readStateWithin(runner, paths, stateWaitMs, deps.clock);
+    const shared = () => finder.probeSharedSocket(primary, paths);
+
+    const guest = {
+      resumeVm: runner.resumeVm,
+      readVmState: runner.readVmState,
+      probeSharedSocket: shared,
+    };
+
+    const resume = () => resumeAdoptedVm(guest, label, primary, paths);
+
+    const state = await readStateWithin(guest, paths, stateWaitMs, deps.clock);
+
+    const pausedOnSharedSocket = record?.stage === 'paused' && shared();
 
     const adopted: AdoptedVm = {
       handle,
       impId,
-      phase: pickPhase(state),
-      resume: () => resumeVm(label, primary, paths),
+      phase: pausedOnSharedSocket ? 'paused' : pickPhase(state),
+      resume,
       hasStrays: strays.length > 0,
-      hasLiveStrays,
+      hasLiveStrays: hasLiveStrays || pausedOnSharedSocket,
       isNamedByLegacyRow: legacyPid === primary,
       adoptCgroup: (placement) => {
         deps.cgroups.adopt(impId, primary, placement.cpu, placement.memoryMib);
@@ -330,8 +357,12 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
         await admit();
 
         // the guest runs only after admission has its RAM
-        if (adopted.phase === 'paused' && (await resumeVm(label, primary, paths)) !== 'running') {
+        if (adopted.phase === 'paused' && (await resume()) !== 'running') {
           throw new Error('it stays paused');
+        }
+
+        if (shared()) {
+          throw new Error('another VM shares the guest socket');
         }
 
         return runner.finishWake(paths);
@@ -339,24 +370,6 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
     };
 
     return adopted;
-  };
-
-  // The reconciler resumes a paused VM only once the row of its imp says a guest may run: a cut
-  // sleep or a cut wake leaves its seal landing before the guest runs.
-  const resumeVm = async (label: string, pid: number, paths: ImpVmPaths): Promise<VmPhase> => {
-    try {
-      await runner.resumeVm(pid, paths);
-
-      getImpdLogger('imps').with({ imp: label }).info('resumed the VM a cut sleep left paused');
-
-      return 'running';
-    } catch (error) {
-      getImpdLogger('imps')
-        .with({ imp: label })
-        .warning('could not resume its paused VM: {error}', { error: getErrorMessage(error) });
-
-      return 'paused';
-    }
   };
 
   const wakeVm = makeWakeVm({
@@ -484,30 +497,17 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
       }
     },
     removeJail: (impId) => runner.removeJail(findVmPaths(impId)),
-    stopVm: async (handle, options) => {
-      const group = findGroup(handle);
-
-      if (group === null) {
-        return;
-      }
-
-      await steps.stop(handle, options);
-      await runner.removeJail(group.paths);
-
-      // the record goes last, so a stop whose teardown failed finds its group again
-      deps.groups.remove(group.paths);
-    },
+    stopVm: driver.stopVm,
     adoptVms: async () => {
-      const found = runner.listVms();
+      const scan = driver.scan();
+      const found = scan.processes;
 
       // a VM whose imp has no row and no directory still shows in the process scan
       const impIds = new Set(readImpIds(deps.dataDir));
 
-      for (const vm of found) {
-        const impId = readSocketImpId(deps.dataDir, vm.apiSocket);
-
-        if (impId !== null && isImpVm(vm.owner, impId, null)) {
-          impIds.add(impId);
+      for (const vm of scan.vms) {
+        if (vm.impID !== null) {
+          impIds.add(vm.impID);
         }
       }
 
@@ -529,39 +529,35 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
     },
     dialAgent: (handle) => ({
       connect: async (port, signal) => {
-        const stream = await createVsockDial(requireGroup(handle).paths).connect(port, signal);
+        const stream = await driver.dialAgent(handle).connect(port, signal);
 
         agentStreams.add(handle.vmId, stream);
 
         return stream;
       },
     }),
-    readVmPhase: steps.inspect,
+    readVmPhase: (handle) => driver.inspect(handle.vmId),
     probeVm: (handle) => {
       const group = findGroup(handle);
 
-      return Promise.resolve(group !== null && finder.probeGroupVm(group));
+      return Promise.resolve(group !== null && finder.readProcessIdentity(group) === 'owned');
     },
     probeAgent: (handle, deadlineMs) => {
       const group = findGroup(handle);
 
-      return group === null
+      return group === null || !finder.probeGroupVm(group)
         ? Promise.resolve(false)
         : runner.probeAgentReady(group.paths, deadlineMs);
     },
     readGuestUptimeMs: (handle) => {
       const group = findGroup(handle);
 
-      return group === null ? Promise.resolve(null) : runner.readGuestUptimeMs(group.paths);
+      return group === null || !finder.probeGroupVm(group)
+        ? Promise.resolve(null)
+        : runner.readGuestUptimeMs(group.paths);
     },
-    growDisk: (handle, bytes) => runner.growDrive(requireGroup(handle).paths, bytes),
-    hotplug: {
-      // a VM whose record is gone rejects, so it reaches each caller's catch
-      readGuestMemory: (handle) =>
-        Promise.try(() => runner.readGuestMemory(requireGroup(handle).paths)),
-      requestPluggedMib: (handle, mib) =>
-        Promise.try(() => runner.requestPluggedMib(requireGroup(handle).paths, mib)),
-    },
+    growDisk: driver.growDisk,
+    hotplug: driver.hotplug,
     forks: deps.hasForks
       ? {
           forkVm: makeForkVm({

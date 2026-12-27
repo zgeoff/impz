@@ -1,15 +1,15 @@
-import type { Connection, HostFacts, ImpID, SlotLease } from '@impz/daemon/host/core/types';
+import type { Connection, HostFacts, ImpID, SlotLease } from '../../tables/types';
 
-export type VmPhase = 'gone' | 'launched' | 'loaded' | 'running' | 'paused' | 'unresponsive';
+type VmPhase = 'gone' | 'launched' | 'loaded' | 'running' | 'paused' | 'unresponsive';
 
 // what the core read in the notes of the saved memory
-export interface PlannedMemory {
+interface PlannedMemory {
   readonly folder: string;
   readonly systemDrive: string;
   readonly diskPath: string;
 }
 
-export interface VmPlan {
+interface VmPlan {
   readonly vmID: string;
   readonly impID: ImpID;
   readonly disk: string;
@@ -29,43 +29,43 @@ export interface VmPlan {
   readonly memory: PlannedMemory | null;
 }
 
-export interface Identity {
+interface Identity {
   readonly claimID: string;
   readonly hostname: string;
   readonly machineID: string;
 }
 
-export interface GuestFacts {
+interface GuestFacts {
   readonly bootID: string;
   readonly agentVersion: string;
 }
 
-export interface GuestMemory {
+interface GuestMemory {
   readonly pluggedMib: number;
   readonly requestedMib: number;
   readonly availableMib: number;
   readonly swapInMibPerS: number | null;
 }
 
-export interface ElasticMemory {
+interface ElasticMemory {
   readonly setMemoryMib: (vmID: string, mib: number) => Promise<void>;
   readonly readGuestMemory: (vmID: string) => Promise<GuestMemory>;
 }
 
-export interface TemplatePlan extends Pick<VmPlan, 'vmID' | 'vcpus' | 'memoryMib' | 'pages'> {
+interface TemplatePlan extends Pick<VmPlan, 'vmID' | 'vcpus' | 'memoryMib' | 'pages'> {
   readonly folder: string;
 }
 
 // Guests that wait, booted, for a disk. A claim that was cut isn't repeated: the core stops that VM
 // and boots cold.
-export interface VmTemplates {
+interface VmTemplates {
   // Boots a guest with a link and a placeholder disk of the driver's own, writes its memory into the
   // folder, and ends the VM. It leaves nothing behind when it fails.
   readonly build: (plan: TemplatePlan) => Promise<void>;
   readonly claim: (vmID: string, disk: string, identity: Identity) => Promise<void>;
 }
 
-export interface VmStopOptions {
+interface VmStopOptions {
   readonly isGraceful: boolean;
 }
 
@@ -110,3 +110,5 @@ export interface VmDriver {
   readonly listVMs: () => Promise<readonly FoundVm[]>;
   readonly readFacts: () => HostFacts;
 }
+
+export type VmOperations = Pick<VmDriver, 'listVMs' | 'inspect' | 'pause' | 'resume' | 'stop'>;

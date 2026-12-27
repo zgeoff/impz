@@ -23,6 +23,7 @@ import { ignoreRejection, systemClock } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import { createFakeClock } from '@zgeoff/testing/clock';
 import invariant from 'tiny-invariant';
+import { createVmDriver } from '../../drivers/vm/create-vm-driver';
 import { deriveSlotAddress } from '../../host-net/net/derive-slot-address';
 import { readImpByName } from '../../platform/db/list-imps';
 import type { SlotLease } from '../../platform/db/slot-lease';
@@ -246,6 +247,7 @@ function setupTest(options: Readonly<SetupOptions> = {}) {
   const createRuntimeFor = (runner: VmRunner) =>
     withSleepingImp(
       createVmRuntime({
+        createDriver: createVmDriver,
         clock: systemClock,
         runner,
         backend: createFirecrackerBackend(hostIdentity),
@@ -879,6 +881,7 @@ test('#adoptVms stops the VMs of the socket that the record does not name', asyn
 
 test('#adoptVms does not resume a paused VM that shares its socket with another', async () => {
   const resumed: number[] = [];
+  const queries: string[] = [];
 
   const ctx = setupTest({
     runner: (findPaths, ownedByImpd) => ({
@@ -887,7 +890,11 @@ test('#adoptVms does not resume a paused VM that shares its socket with another'
         { pid: 20, apiSocket: findPaths('dev').apiSocket, owner: ownedByImpd },
       ],
       adoptVm: () => buildFirecrackerHandle('v_one'),
-      readVmState: () => Promise.resolve('Paused'),
+      readVmState: () => {
+        queries.push('read');
+
+        return Promise.resolve('Paused');
+      },
       stopVm: (pid) => (pid === 20 ? Promise.reject(new Error('stop failed')) : Promise.resolve()),
       resumeVm: (pid) => {
         resumed.push(pid);
@@ -899,15 +906,23 @@ test('#adoptVms does not resume a paused VM that shares its socket with another'
 
   ctx.writeGroup('dev', 'v_one', 10, null);
 
+  const record = readGroupRecord(ctx.findPaths('dev'));
+
+  invariant(record);
+
+  ctx.groups.write(ctx.findPaths('dev'), { ...record, stage: 'paused' });
+
   const vms = await ctx.runtime.adoptVms();
 
   expect({
+    queries,
     phases: vms.map((vm) => vm.phase),
     hasStrays: vms.map((vm) => vm.hasStrays),
     hasLiveStrays: vms.map((vm) => vm.hasLiveStrays),
     resumed,
   }).toStrictEqual({
     phases: ['paused'],
+    queries: [],
     hasStrays: [true],
     hasLiveStrays: [true],
     resumed: [],
@@ -2975,7 +2990,7 @@ test('#bootVm configures the VM only after the disk that its caller is still mak
           impId: plan.paths.impId,
           vmId: plan.vmId,
           jailUid: null,
-          vmm: null,
+          vmm: { pid: 4242, startTicks: 0 },
           jailer: null,
           pageHandler: null,
           apiSocket: plan.paths.apiSocket,
@@ -3166,3 +3181,138 @@ test('#wakeVm sets no lease up for a wake with no memory to restore', async () =
 
   expect(calls).toStrictEqual([]);
 });
+
+test.each(['reused PID', 'two live processes'])(
+  'it refuses guest operations when another process can serve the socket (%s)',
+  async (situation) => {
+    const ctx = setupTest({
+      runner: (paths, owner) =>
+        situation === 'reused PID'
+          ? { readVmStartTicks: () => 777 }
+          : {
+              listVms: () => [
+                { pid: 10, owner, apiSocket: paths('dev').apiSocket },
+                { pid: 11, owner, apiSocket: paths('dev').apiSocket },
+              ],
+            },
+    });
+
+    const handle = ctx.writeGroup('dev', 'v_old', 10, null);
+    const hotplug = ctx.runtime.hotplug;
+
+    invariant(hotplug);
+
+    const ready = await ctx.runtime.probeAgent(handle);
+    const uptime = await ctx.runtime.readGuestUptimeMs(handle);
+
+    const calls = await Promise.allSettled([
+      ctx.runtime.dialAgent(handle).connect(1024),
+      ctx.runtime.growDisk(handle, 4096),
+      hotplug.readGuestMemory(handle),
+      hotplug.requestPluggedMib(handle, 64),
+    ]);
+
+    expect([
+      ready,
+      uptime,
+      calls.map(
+        (result) =>
+          result.status === 'rejected' && result.reason instanceof Error && result.reason.message,
+      ),
+    ]).toStrictEqual([
+      false,
+      null,
+      Array.from({ length: 4 }, () => 'VM v_old is no longer running'),
+    ]);
+  },
+);
+
+test('it stops verified processes without sending a graceful shutdown through a shared socket', async () => {
+  const stops: { pid: number; graceful: boolean }[] = [];
+
+  const ctx = setupTest({
+    runner: (findPaths, owner) => ({
+      listVms: () => [
+        { pid: 10, owner, apiSocket: findPaths('dev').apiSocket },
+        { pid: 11, owner, apiSocket: findPaths('dev').apiSocket },
+        {
+          pid: 12,
+          owner: { uid: 900_005, cgroup: '/imps/foreign' },
+          apiSocket: findPaths('dev').apiSocket,
+        },
+      ],
+      stopVm: (pid, _paths, graceful) => {
+        stops.push({ pid, graceful });
+
+        return Promise.resolve();
+      },
+      removeJail: () => Promise.resolve(),
+    }),
+  });
+
+  const handle = ctx.writeGroup('dev', 'v_one', 10, null);
+
+  await ctx.runtime.stopVm(handle, { isGraceful: true });
+
+  expect(stops).toStrictEqual([
+    { pid: 11, graceful: false },
+    { pid: 10, graceful: false },
+  ]);
+});
+
+test.each(['before adoption', 'after adoption'])(
+  'it sends no request over a socket that another jail names %s',
+  async (when) => {
+    const calls: string[] = [];
+    let shared = when === 'before adoption';
+
+    const ctx = setupTest({
+      runner: (findPaths, owner) => ({
+        listVms: () => [
+          { pid: 10, owner, apiSocket: findPaths('dev').apiSocket },
+          ...(shared
+            ? [
+                {
+                  pid: 11,
+                  owner: { uid: 900_005, cgroup: '/imps/foreign' },
+                  apiSocket: findPaths('dev').apiSocket,
+                },
+              ]
+            : []),
+        ],
+        adoptVm: () => buildFirecrackerHandle('v_one'),
+        readVmState: () => {
+          calls.push('read');
+
+          return Promise.resolve('Paused');
+        },
+        resumeVm: () => {
+          calls.push('resume');
+
+          return Promise.resolve();
+        },
+        finishWake: () => {
+          calls.push('agent');
+
+          return Promise.resolve({ agentVersion: '1', firecrackerVersion: '1' });
+        },
+      }),
+    });
+
+    ctx.writeGroup('dev', 'v_one', 10, null);
+
+    const [vm] = await ctx.runtime.adoptVms();
+
+    invariant(vm);
+
+    shared = true;
+
+    const result = await vm.resume();
+
+    await expect(vm.wake(() => Promise.resolve())).rejects.toThrow();
+
+    const expected = when === 'before adoption' ? [] : ['read'];
+
+    expect([result, calls]).toStrictEqual(['unresponsive', expected]);
+  },
+);

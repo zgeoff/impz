@@ -24,6 +24,7 @@ const GroupRecordSchema = z.object({
   pageHandler: GroupProcessSchema.nullable(),
   apiSocket: z.string(),
 
+  resuming: z.literal(true).optional(),
   stopped: z.literal(true).optional(),
   launchedAtMs: z.number().optional(),
 

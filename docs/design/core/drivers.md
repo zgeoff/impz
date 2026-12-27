@@ -2,7 +2,8 @@
 
 A driver makes one outside system do what the core has decided: start this process, clone that disk.
 This page settles what the four interfaces between the core and its drivers ask, and what a driver
-must never decide. The types are in the contract: [`VmDriver`](../contract/core/vm-driver.ts),
+must never decide. The types are in the contract:
+[`VmDriver`](../../../services/daemon/src/core/drivers/vm/types.ts),
 [`DiskDriver`](../../../services/daemon/src/core/drivers/disk/types.ts),
 [`NetworkDriver`](../../../services/daemon/src/core/drivers/network/types.ts) and
 [`HostDriver`](../../../services/daemon/src/core/drivers/host/types.ts).

@@ -2649,3 +2649,29 @@ test('it still adopts a second VM when restoring one memory limit fails', async 
 
   expect([birch?.state, pine?.state]).toStrictEqual(['running', 'running']);
 });
+
+test('it resumes a cut sleep on an exclusive socket when the state API times out through adoption', async () => {
+  const ctx = await setupTest({ frozenClockMs: 1_800_000_000_000 });
+
+  await ctx.createTestImage('ubuntu');
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
+  const sleeping = ctx.fake.hold('sleep');
+
+  ignoreRejection(ctx.client.imps.sleep({ name: 'dev' }), 'the next impd recovers the sleep');
+
+  await sleeping.reached;
+
+  const running = await readImpByName(ctx.db, 'dev');
+
+  invariant(typeof running?.vmId === 'string');
+
+  ctx.fake.queue('vmState', ...Array.from({ length: 150 }, () => 'fail' as const));
+
+  await ctx.restartImpd();
+
+  const state = ctx.fake.readState(getStubPid(ctx.fake, running));
+
+  expect(state).toBe('Running');
+});

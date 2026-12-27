@@ -22,7 +22,7 @@ import { readBootTemplates } from '../storage/artifacts/read-boot-templates';
 import type { Artifact, ArtifactService } from '../storage/artifacts/types';
 import { buildTemplateWorkDirectory } from '../storage/build-imp-paths';
 import { buildTemplateStageKey } from '../storage/build-template-stage-key';
-import { TEMPLATE_PLACEHOLDER_NAME } from '../storage/constants';
+import { BUILD_JAIL_ID, TEMPLATE_PLACEHOLDER_NAME } from '../storage/constants';
 import type { DiskBudget } from '../storage/disk-budget';
 import type { StorageBackend } from '../storage/storage-backend';
 import type { StorageGate } from '../storage/storage-gate';
@@ -52,7 +52,6 @@ const TEMPLATE_ADDRESS: SlotAddress = {
   tailnetPort: 0,
 };
 
-const BUILD_JAIL_ID = 'tpl-build';
 const BUILD_CPU = { limit: null, weight: 100 };
 const PLACEHOLDER_BYTES = 1024 * 1024;
 const MIB = 1024 * 1024;

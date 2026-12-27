@@ -7,12 +7,16 @@ import { VmSurvivedError } from '../../imps-contract/vm-survived-error';
 import type { ImpVmPaths } from '../../storage/vm-paths';
 import type { ImpCgroup } from './cpu-cgroups';
 import type { JailUser } from './create-jails';
+import { readGroupRecord } from './group-record';
 import type { GroupProcess } from './group-record';
 import {
   buildSpawnArgv,
+  isImpVm,
+  listPageHandlers,
   probeProcessAlive,
   readLogTail,
   readPidFile,
+  readVmOwner,
   waitForExit,
 } from './start-firecracker';
 import type { SpawnedProcess } from './types';
@@ -166,6 +170,17 @@ export async function stopUffdHandler(
     probeProcessAlive(recorded.pid, paths.uffdSocket, procRoot)
   ) {
     pids.add(recorded.pid);
+  }
+
+  const group = readGroupRecord(paths);
+  const unseen = listPageHandlers(paths.uffdSocket, procRoot).filter((pid) => !pids.has(pid));
+
+  for (const pid of unseen) {
+    if (!isImpVm(readVmOwner(pid, procRoot), paths.impId, group?.jailUid ?? null)) {
+      throw new VmSurvivedError(pid, 'cannot verify the owner of a page handler', group?.vmId);
+    }
+
+    pids.add(pid);
   }
 
   for (const pid of pids) {

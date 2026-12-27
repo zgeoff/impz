@@ -206,6 +206,7 @@ interface FakeGuestMemory {
 // set of live VMs.
 export function buildStubVmm() {
   const alive = new Set<number>();
+  const dieAfterBoot = new Set<number>();
 
   const agent = { version: STUB_AGENT_VERSION };
 
@@ -514,7 +515,11 @@ export function buildStubVmm() {
     // as production's launch does, the record keeps the jail that the VM runs in
     writeStubVmId(paths, pid, vmId, { stage: launchedStage, jailUid: jail?.uid ?? null });
 
-    if (outcome === 'ok') {
+    if (step === 'boot' && outcome === 'die') {
+      dieAfterBoot.add(pid);
+    }
+
+    if (outcome === 'ok' || dieAfterBoot.has(pid)) {
       setVm(pid, paths, launchedState);
     }
 
@@ -914,7 +919,13 @@ export function buildStubVmm() {
               }),
             )
             .with({ kind: 'boot' }, () => {
-              const bootId = guest.hasBootId ? buildStubBootId(readGroupPid(group)) : undefined;
+              const pid = readGroupPid(group);
+
+              if (dieAfterBoot.delete(pid)) {
+                endVm(pid);
+              }
+
+              const bootId = guest.hasBootId ? buildStubBootId(pid) : undefined;
 
               if (bootId !== undefined) {
                 bootIds.set(paths.apiSocket, bootId);

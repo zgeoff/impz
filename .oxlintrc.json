@@ -3,7 +3,7 @@
   "extends": ["./node_modules/@zgeoff/oxlint-config/oxlintrc.json"],
   "settings": {
     "impd": {
-      "completedStep": 4,
+      "completedStep": 7,
       "retiredPaths": [
         "platform/db/require-transition.ts",
         "imps/imps/imp-lock.ts",
@@ -240,6 +240,14 @@
             "services/daemon/src/host-net/leases/{attachment-driver,types,pick-cold-boot-link}.ts",
             "services/daemon/src/platform/{attachment-schema,guest-link-schema}.ts"
           ],
+          "daemon-vm-driver": ["services/daemon/src/drivers/vm/**"],
+          "daemon-vm-contract": ["services/daemon/src/core/drivers/vm/**"],
+          "daemon-vm-driver-deps": [
+            "services/daemon/src/vm/backends/firecracker/{group-record,start-firecracker,create-vsock-dial}.ts",
+            "services/daemon/src/vm/runtime/{create-group-finder,find-survivor,pick-phase,read-state-within,vm-steps}.ts",
+            "services/daemon/src/vm/storage/read-imp-ids.ts",
+            "services/daemon/src/vm/imps-contract/{vm-handle,vm-survived-error}.ts"
+          ],
           "daemon-disk-contract": ["services/daemon/src/core/drivers/disk/types.ts"],
           "daemon-disk-driver": ["services/daemon/src/drivers/disk/**"],
           "daemon-disk-dependencies": [
@@ -452,6 +460,7 @@
               "daemon-host-net",
               "daemon-vm",
               "daemon-state-writer",
+              "daemon-vm-contract",
               "daemon-disk-contract",
               "daemon-driver-types"
             ],
@@ -491,6 +500,18 @@
             "ignore": ["**/*.test.ts"],
             "allow": ["daemon-network-contract", "daemon-network-devices", "daemon-network-driver"],
             "reason": "Give the network driver the lease and its devices. Keep database access in the lease service."
+          },
+          {
+            "name": "daemon-vm-driver",
+            "from": ["daemon-vm-driver"],
+            "ignore": ["**/*.test.ts"],
+            "allow": [
+              "daemon-vm-driver",
+              "daemon-driver-types",
+              "daemon-vm-contract",
+              "daemon-vm-driver-deps"
+            ],
+            "reason": "Keep lifecycle decisions and database reads outside the VM driver."
           },
           {
             "name": "daemon-disk-driver",
@@ -907,10 +928,10 @@
           {
             "name": "daemon-vm-steps-sealed",
             "from": ["packages", "repo-scripts"],
-            "ignore": ["services/daemon/src/vm/runtime/**"],
+            "ignore": ["services/daemon/src/vm/runtime/**", "services/daemon/src/drivers/vm/**"],
             "to": ["daemon-vm-steps"],
             "allow": [],
-            "reason": "run a VM through the lifecycle operations of VmRuntime (bootVm, wakeVm, sleepVm and stopVm), never through the steps they run in vm/runtime/vm-steps.ts: only vm/runtime calls them"
+            "reason": "run a VM through the lifecycle operations of VmRuntime (bootVm, wakeVm, sleepVm and stopVm), never through the steps they run in vm/runtime/vm-steps.ts: only the runtime and its driver use them"
           },
           {
             "name": "daemon-vm-backends-sealed",
@@ -920,6 +941,7 @@
               "**/{test-utils,smoke,mocks}/**",
               "**/test-setup.ts",
               "services/daemon/src/vm/**",
+              "services/daemon/src/drivers/vm/**",
               "services/daemon/src/main.ts",
               "services/daemon/src/impd/**"
             ],

@@ -97,7 +97,7 @@ export function createLaunchSteps(deps: Readonly<LaunchDependencies>) {
         if (group !== null) {
           await stop(handle, { isGraceful: false });
 
-          deps.groups.remove(group.paths);
+          deps.groups.remove(group.paths, group.record);
         } else if (missing.delete(plan.vmId)) {
           await writeEnd(plan.impId, plan.vmId, false);
         }

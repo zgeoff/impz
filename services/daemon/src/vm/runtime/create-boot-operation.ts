@@ -161,7 +161,7 @@ export function createBootOperation(deps: Readonly<BootOperationDeps>): BootOper
             throw error;
           }
 
-          deps.groups.remove(group.paths);
+          deps.groups.remove(group.paths, group.record);
         },
       },
       configureBoot: {

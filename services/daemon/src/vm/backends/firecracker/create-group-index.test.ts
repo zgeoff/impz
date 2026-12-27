@@ -154,3 +154,18 @@ test('#remove drops the record from the disk and the index', () => {
 
   expect(index.read('v_one')).toBeNull();
 });
+
+test('it preserves a replacement when the earlier operation finishes its undo', () => {
+  const ctx = setupTest();
+  const initial = ctx.writeGroup('reed', 'v_old');
+  const stale = createGroupIndex(ctx.directory);
+  const original = stale.read('v_old');
+  const current = ctx.writeGroup('reed', 'v_next');
+
+  stale.remove(initial.paths, initial.record);
+
+  expect([original, createGroupIndex(ctx.directory).read('v_next')]).toStrictEqual([
+    initial.record,
+    current.record,
+  ]);
+});

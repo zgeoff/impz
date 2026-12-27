@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { runCommand } from '@impz/process-bun';
 import { systemClock } from '@zgeoff/std';
+import { createVmSteps } from '../../drivers/vm/create-vm-steps';
 import { IMPD_USER } from '../../platform/process/impd-user';
 import { readStartTicks, stopPid } from '../../platform/process/read-stat-fields';
 import { buildStubJails } from '../../test-utils/vm/build-stub-jails';
@@ -21,7 +22,6 @@ import type { LaunchPlan } from '../backends/firecracker/types';
 import type { VmRunnerOptions } from '../backends/firecracker/vm-runner';
 import { createVmRunner } from '../backends/firecracker/vm-runner';
 import { buildFirecrackerHandle } from '../imps-contract/vm-handle';
-import { createVmSteps } from './vm-steps';
 
 function setupTest() {
   const dataDir = mkdtempSync(join(tmpdir(), 'imp-vm-steps-'));
@@ -39,6 +39,7 @@ function setupTest() {
   // so a test can play a VM that is gone.
   const createSteps = (probeAlive: () => boolean) =>
     createVmSteps({
+      dataDir,
       runner: {
         ...createVmRunner(buildStubJails().jails, {
           run: runCommand,
@@ -64,6 +65,7 @@ function setupTest() {
     const stubJails = buildStubJails();
 
     const steps = createVmSteps({
+      dataDir,
       clock: systemClock,
       runner: {
         ...createVmRunner(stubJails.jails, {
@@ -130,6 +132,7 @@ function setupTest() {
     const groups = createGroupIndex(dataDir);
 
     return createVmSteps({
+      dataDir,
       runner: createVmRunner(jails, {
         run: runCommand,
         spawn: Bun.spawn,

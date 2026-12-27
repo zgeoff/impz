@@ -61,7 +61,7 @@ export async function settleSleep(
   const stop = operation.steps.find((step) => step.name === 'stop');
 
   if (stop?.state === 'succeeded') {
-    deps.groups.remove(group.paths);
+    deps.groups.remove(group.paths, group.record);
   }
 
   const failure = deps.sleep.findFailure(operationId) ?? new Error(message);

@@ -76,6 +76,8 @@ function setupTest(
   };
 
   const groups: GroupIndex = {
+    list: () => [],
+    readCurrent: () => null,
     write: () => {},
     hold: () => {},
     read: () => null,

@@ -137,7 +137,7 @@ function wrapInNamespace(
     : [mergeWrapper, '--netns', netnsPath, ...command];
 }
 
-async function probeListening(socketPath: string): Promise<boolean> {
+export async function probeListening(socketPath: string): Promise<boolean> {
   if (!existsSync(socketPath)) {
     return false;
   }
@@ -263,4 +263,13 @@ export function buildFirecrackerCommand(bin: string, apiSocket: string): readonl
 export function probeJailedFirecracker(pid: number, procRoot = '/proc'): boolean {
   // The jailer passes its --id on to the Firecracker it execs.
   return readCommandLine(pid, procRoot).includes('--id');
+}
+
+export function listPageHandlers(socket: string, procRoot: string): number[] {
+  return listPids(procRoot).filter((pid) => {
+    const argv = readCommandLine(pid, procRoot);
+    const flag = argv.indexOf('--socket');
+
+    return flag !== -1 && argv[flag + 1] === socket && probeProcessAlive(pid, socket, procRoot);
+  });
 }

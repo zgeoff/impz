@@ -4,6 +4,7 @@ import { readOperation } from '@impz/durable';
 import type { OperationRunner } from '@impz/durable';
 import invariant from 'tiny-invariant';
 import type { Config } from '../config';
+import { createVmDriver } from '../drivers/vm/create-vm-driver';
 import { deriveSlotAddress, formatSubnet } from '../host-net/net/derive-slot-address';
 import type { Ipv6Plan } from '../host-net/net/ipv6-plan';
 import type { TailscaleStatus } from '../host-net/net/tailscale-status';
@@ -278,6 +279,7 @@ export function createImpdImps(
   const requireWake = (): WakeDependencies => requireService().wakeDependencies;
 
   const vms = createVmRuntime({
+    createDriver: createVmDriver,
     clock: deps.clock,
     openLease: (lease) => requireService().guestNetwork.openLease(lease),
     closeLease: (lease) => requireService().guestNetwork.closeLease(lease),

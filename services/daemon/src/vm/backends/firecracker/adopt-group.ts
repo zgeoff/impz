@@ -37,6 +37,12 @@ export function adoptGroup(
   const startTicks = readStartTicks(vm.pid, procRoot) ?? 0;
   const found = readGroupRecord(paths);
 
+  if (found?.vmm === null && found.jailUid === vm.jailUid && startTicks !== 0) {
+    groups.write(paths, { ...found, vmm: { pid: vm.pid, startTicks } });
+
+    return buildFirecrackerHandle(found.vmId);
+  }
+
   if (found?.vmm?.pid === vm.pid && found.vmm.startTicks === startTicks) {
     groups.write(paths, found);
 

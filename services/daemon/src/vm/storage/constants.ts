@@ -18,6 +18,7 @@ export const LEGACY_SLEEP_FILES = [
 // The first segment of a boot template's key. The templates folder holds the files of a template
 // that an older impd built, and the work folder of each build.
 export const TEMPLATES_NAME = 'templates';
+export const BUILD_JAIL_ID = 'tpl-build';
 
 // The staging key of a template build shares a sleep's shape, `templates/new-<build ID>`, so the
 // build's own folder is the one place its files are written.
