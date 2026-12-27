@@ -1,3 +1,4 @@
+import type { Clock } from '@zgeoff/std';
 import type { TestGuest, TestGuestOptions } from '../src/types';
 
 // the declaration build reads this in place of stand-in/start-test-impd.ts, whose own types no
@@ -16,6 +17,7 @@ export interface StandInOptions {
   readonly onLog?: (message: string) => void;
   readonly hasStubRegistry?: boolean;
   readonly guest?: TestGuestOptions;
+  readonly guestClock?: Pick<Clock, 'now' | 'schedule'>;
 }
 
 export function startTestImpd(

@@ -39,6 +39,8 @@ type LaunchPlan = Parameters<VmRunner['launch']>[0];
 
 type LoadPlan = Parameters<VmRunner['loadMemory']>[2];
 
+type WakeLaunchPlan = LaunchPlan & { hugePages?: LoadPlan['hugePages'] };
+
 type SnapshotTarget = Parameters<VmRunner['copyMemoryBase']>[1];
 
 // what a boot is given: the plan that launches the VM and the one that configures it
@@ -290,7 +292,7 @@ export function buildStubVmm() {
   const snapshotTaps = new Map<string, string>();
 
   const tapCheck: { isPresent: ((tap: string) => boolean) | null } = { isPresent: null };
-  const wakePlans: (LaunchPlan & { hugePages?: LoadPlan['hugePages'] })[] = [];
+  const wakePlans: WakeLaunchPlan[] = [];
   const buildPlans: TemplateBuildPlan[] = [];
   const handlerWatches: { pid: number; impId: string }[] = [];
   const removedJails: string[] = [];
