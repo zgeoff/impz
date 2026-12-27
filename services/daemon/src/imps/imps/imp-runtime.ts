@@ -18,8 +18,8 @@ import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpTarget } from '../../platform/db/read-imp-by-target';
 import { requireApprovedPlacement } from '../../platform/db/require-approved-placement';
 import { requireLiveCaller } from '../../platform/db/require-live-caller';
-import { buildBuilderError, isMovingError } from '../../platform/errors/build-not-found-error';
-import { isImpdError } from '../../platform/errors/impd-error';
+import { buildBuilderError } from '../../platform/errors/build-not-found-error';
+import { ImpdError } from '../../platform/errors/impd-error';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { AgentFeature } from '../../vm/agent-client/build-agent-outdated-error';
 import { openDialStream } from '../../vm/agent-client/dial-stream';
@@ -132,6 +132,7 @@ export interface ImpRuntime {
 
   readonly trySleepImp: TrySleep;
 
+  readonly stopAdmission: () => void;
   readonly sleepAllImps: () => Promise<void>;
 
   readonly sweepSessionLogs: () => Promise<void>;
@@ -543,22 +544,21 @@ export function createImpRuntime(parts: ImpRuntimeParts): ImpRuntime {
         : Promise.resolve<SleepOutcome>('skipped'),
     ),
 
+    stopAdmission: turns.stopAdmission,
     sleepAllImps: async () => {
       ops.stopVmStarts();
 
       const imps = await listImps(context.db);
 
-      await Promise.all(
-        imps.map((imp) =>
-          turns
-            .withImpId(imp.id, (fresh) => sleepIfRunning(fresh, 'impd is stopping'))
-            .catch((error: unknown) => {
-              if (!isMovingError(error) && !isImpdError(error, 'PARKED')) {
-                throw error;
-              }
-            }),
-        ),
-      );
+      await turns.withShutdownTurns(imps, async (imp) => {
+        const outcome = await sleepIfRunning(imp, 'impd is stopping');
+
+        if (outcome !== 'slept') {
+          throw new ImpdError('SERVICE_UNAVAILABLE', {
+            message: `imp ${imp.name} could not sleep: ${outcome}`,
+          });
+        }
+      });
     },
 
     sweepSessionLogs: async () => {

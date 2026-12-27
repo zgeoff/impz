@@ -64,6 +64,10 @@ test('it re-adopts running VMs across an impd restart, wakes a sleeper and resto
   await runImp('checkpoints', 'create', disk, 'r1', '--human');
   await writeGuestFile(disk, '/root/f', 'r2');
 
+  const started = await runShellInImp(disk, "awk '{print $22}' /proc/1/stat");
+
+  expect(started.trim()).toMatch(/^\d+$/v);
+
   const diskBootId = await runShellInImp(disk, 'cat /proc/sys/kernel/random/boot_id');
 
   await runImp(
@@ -155,6 +159,10 @@ test('it re-adopts running VMs across an impd restart, wakes a sleeper and resto
   expect(afterRestart).toStrictEqual(beforeRestart);
   expect(diskState).toBe('running');
   expect(bootId).toBe(diskBootId);
+
+  const resumed = await runShellInImp(disk, "awk '{print $22}' /proc/1/stat");
+
+  expect(resumed).toBe(started);
   expect(file).toBe('r2');
   expect(stoppedState).toBe('stopped');
 

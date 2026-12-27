@@ -9,6 +9,7 @@ import { buildMockBrokerRule } from '@impz/api/test-utils/build-mock-broker-rule
 import { buildMockOAuthConfig } from '@impz/api/test-utils/build-mock-oauth-config';
 import { network } from '@impz/shared/test-utils/network';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
+import { buildStubTickerTimer } from '@impz/testing/stand-in/platform/build-stub-ticker-timer';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { waitFor } from '@zgeoff/testing';
 import { createFakeGitHub } from '@zgeoff/testing/github';
@@ -2921,3 +2922,50 @@ test.each([
     expect(authorization).toBe('Bearer ghs_second');
   },
 );
+
+test('it cancels refresh work before closing the listener', async () => {
+  const ctx = await setupTest();
+
+  const before = ctx.tickers.readDelays()['oauth-refresh'];
+
+  await ctx.broker.stopRefreshes();
+
+  const after = ctx.tickers.readDelays()['oauth-refresh'];
+
+  expect({ before, after }).toStrictEqual({ before: 0, after: undefined });
+});
+
+test('it waits to schedule its first refresh until the daemon starts loops', async () => {
+  const ctx = await setupTest();
+
+  const timers = buildStubTickerTimer();
+
+  const restarted = await createBroker({
+    readRouteDevice: () => Promise.resolve('eth0'),
+    sendWithCA: createSendWithCA(fetch),
+    now: Date.now,
+    ...createStubGuestNetwork({ subnet: '127.0.0.0/16' }).deps,
+    config: ctx.config,
+    db: ctx.db,
+    timer: timers.timer,
+    resolveUpstream: resolvePublicUpstream,
+    reach: createReachPolicy({
+      subnet: ctx.config.subnet,
+      deny: [],
+      ipv6: null,
+      now: Date.now,
+      ...buildStubHostRoutes().deps,
+    }),
+  });
+
+  ctx.stack.defer(() => restarted.stop());
+
+  const before = timers.readDelays();
+
+  restarted.startRefreshes();
+
+  expect({ before, after: timers.readDelays() }).toStrictEqual({
+    before: {},
+    after: { 'oauth-refresh': 0 },
+  });
+});

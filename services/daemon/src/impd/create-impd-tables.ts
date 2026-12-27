@@ -58,11 +58,17 @@ interface Counters {
   };
 }
 
+interface AssemblyOptions {
+  readonly parts: 'none' | undefined;
+  readonly stopping: AbortSignal;
+  readonly checkList: () => void;
+}
+
 export async function createImpdTables(
   db: ImpDatabase,
   imps: Counters,
   reserved: string | null,
-  parts?: 'none',
+  options?: AssemblyOptions,
 ) {
   const reservedLabels = reserved === null ? [] : [reserved];
 
@@ -87,14 +93,21 @@ export async function createImpdTables(
     },
   });
 
-  const registered = buildParts(tableCore, parts);
+  const registered = buildParts(
+    {
+      ...tableCore,
+      stopping: options?.stopping ?? new AbortController().signal,
+      checkList: options?.checkList ?? (() => {}),
+    },
+    options?.parts,
+  );
 
   return {
     tableCore,
     parts: registered,
     apiParts: {
       parts: registered,
-      selection: parts === 'none' ? ('inner' as const) : ('all' as const),
+      selection: options?.parts === 'none' ? ('inner' as const) : ('all' as const),
       readViewImps: tableCore.readViewImps,
       readCredential: tableCore.readCredential,
     },

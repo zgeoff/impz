@@ -30,43 +30,43 @@ export interface ImpdTickerParts {
 export function startImpdTickers(
   config: Config,
   parts: Readonly<ImpdTickerParts>,
-  options: Readonly<{ timer?: TickerTimer }>,
-): Ticker[] {
-  const start = (label: string, intervalMs: number, task: () => Promise<void>): Ticker =>
-    startTicker({ label, intervalMs, task, timer: options.timer });
+  options: Readonly<{ timer?: TickerTimer; onStart: (ticker: Ticker) => void }>,
+): void {
+  const start = (label: string, intervalMs: number, task: () => Promise<void>): void => {
+    const ticker = startTicker({ label, intervalMs, task, timer: options.timer });
 
-  const tickers = [
-    start('idle', 2000, parts.idle.runCheck),
-    start('oauth-expiry', 3_600_000, parts.oauth.removeExpired),
-    start('governor', ENFORCE_INTERVAL_MS, parts.governor.enforce),
-    start('resources', 5000, parts.imps.sampleResources),
-    start('session-logs', 60_000, parts.imps.sweepSessionLogs),
-    start('memory', 500, parts.memory.runTick),
-    start('proxy', 30_000, parts.proxy.syncListeners),
-    ...(parts.tailnetNames === null
-      ? []
-      : [start('tailnet-names', 600_000, parts.tailnetNames.runSync)]),
-    start('broker', 60_000, parts.broker.applyGrants),
-    start('vm-logs', 10_000, parts.services.vmLogs.trim),
-    start('gc', 3_600_000, parts.services.gc.runScheduled),
+    options.onStart(ticker);
+  };
 
-    // a pass runs FIEMAP over every file on XFS, so it runs rarely
-    start('disk-usage', 300_000, parts.diskUsage.runPass),
-    ...(parts.backups === null
-      ? []
-      : [
-          start(
-            'backup',
+  start('idle', 2000, parts.idle.runCheck);
+  start('oauth-expiry', 3_600_000, parts.oauth.removeExpired);
+  start('governor', ENFORCE_INTERVAL_MS, parts.governor.enforce);
+  start('resources', 5000, parts.imps.sampleResources);
+  start('session-logs', 60_000, parts.imps.sweepSessionLogs);
+  start('memory', 500, parts.memory.runTick);
+  start('proxy', 30_000, parts.proxy.syncListeners);
 
-            // a run falls due by the time since the last one, so a short tick keeps a restart
-            // from putting it off by a whole interval
-            Math.min(config.backup?.intervalS ?? 0, 300) * 1000,
-            parts.backups.runScheduled,
-          ),
-        ]),
-  ];
+  if (parts.tailnetNames !== null) {
+    start('tailnet-names', 600_000, parts.tailnetNames.runSync);
+  }
+
+  start('broker', 60_000, parts.broker.applyGrants);
+  start('vm-logs', 10_000, parts.services.vmLogs.trim);
+  start('gc', 3_600_000, parts.services.gc.runScheduled);
+
+  // a pass runs FIEMAP over every file on XFS, so it runs rarely
+  start('disk-usage', 300_000, parts.diskUsage.runPass);
+
+  if (parts.backups !== null) {
+    start(
+      'backup',
+
+      // a run falls due by the time since the last one, so a short tick keeps a restart
+      // from putting it off by a whole interval
+      Math.min(config.backup?.intervalS ?? 0, 300) * 1000,
+      parts.backups.runScheduled,
+    );
+  }
 
   parts.diskUsage.requestRefresh();
-
-  return tickers;
 }

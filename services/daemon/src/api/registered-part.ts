@@ -4,8 +4,9 @@ import type { ApiPart, Handlers } from './types';
 
 export type RegisteredPart<
   Declarations extends Readonly<Record<string, PublicPart>> = typeof publicParts,
+  Base extends ApiPart = ApiPart,
 > = {
-  [Name in keyof Declarations]: ApiPart & { readonly name: Name } & (Declarations[Name] extends {
+  [Name in keyof Declarations]: Base & { readonly name: Name } & (Declarations[Name] extends {
       readonly procedures: object;
     }
       ? { readonly procedures: Handlers<Name, Declarations> }

@@ -30,6 +30,8 @@ import type { HostIdentity } from '../vm/sleep/vm-identity';
 import type { SystemFiles } from '../vm/storage/setup-system-files';
 import type { StorageBackend } from '../vm/storage/storage-backend';
 import type { ImpdMoveBoundaries } from './create-impd-moves';
+import type { ImpdStartupStep } from './impd-startup-steps';
+import type { ImpdShutdown } from './types';
 
 type BrokerBoundaries = Partial<
   Pick<
@@ -139,4 +141,6 @@ export type ImpdBoundaries = Omit<
   Partial<Pick<ImpdDeps, 'db' | 'rootToken' | 'storage' | 'systemFiles'>> & {
     readonly openHostDatabase?: OpenImpDatabase;
     readonly parts?: 'none';
+    readonly shutdown?: ImpdShutdown;
+    readonly onStartupStep?: (step: ImpdStartupStep) => void;
   };

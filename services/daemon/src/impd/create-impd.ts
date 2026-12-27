@@ -41,6 +41,7 @@ import { createImpdFirewall } from './create-impd-firewall';
 import type { LeaseView } from './create-impd-firewall';
 import { createImpdHost } from './create-impd-host';
 import { createImpdImps } from './create-impd-imps';
+import { createImpdLifecycle } from './create-impd-lifecycle';
 import { createImpdMoves, createImpdTrust } from './create-impd-moves';
 import { createImpdServices } from './create-impd-services';
 import { createImpdStorage } from './create-impd-storage';
@@ -54,7 +55,6 @@ import {
 } from './create-write-work';
 import { followDbWrites } from './follow-db-writes';
 import type { ImpdBoundaries, ImpdDeps } from './impd-deps';
-import type { ImpdStartupStep, RunImpdStartupStep } from './impd-startup-steps';
 import { loadImpdAccess } from './load-impd-access';
 import { loadImpdHost } from './load-impd-host';
 import { registerLeaseDrains } from './register-lease-drains';
@@ -62,19 +62,11 @@ import { registerReconcilers, registerSealReconciler } from './register-reconcil
 import { setupDefaultImage } from './setup-default-image';
 import { startImpdListeners } from './start-impd-listeners';
 import { startImpdTickers } from './start-impd-tickers';
-import { stopImpd } from './stop-impd';
-import type { ImpdStopOptions, ImpdStopParts, ImpdStopStep } from './stop-impd';
 
-export async function createImpd(config: Config, boundaries: Readonly<ImpdBoundaries>) {
-  const plan: ImpdStopParts = {};
+export function createImpd(config: Config, boundaries: Readonly<ImpdBoundaries>) {
+  const lifecycle = createImpdLifecycle(boundaries);
 
-  try {
-    return await startImpdParts(config, boundaries, plan);
-  } catch (error) {
-    await stopImpd(plan, { sleepImps: false });
-
-    throw error;
-  }
+  return lifecycle.start(() => startImpdParts(config, boundaries, lifecycle));
 }
 
 export type Impd = Awaited<ReturnType<typeof createImpd>>;
@@ -85,16 +77,13 @@ const STOP_WRITES_MAX_MS = 9000;
 async function startImpdParts(
   config: Config,
   boundaries: Readonly<ImpdBoundaries>,
-  plan: ImpdStopParts,
+  lifecycle: ReturnType<typeof createImpdLifecycle>,
 ) {
+  const plan = lifecycle.plan;
+  const begin = lifecycle.begin;
   const now = boundaries.clock.now;
-  const startup: ImpdStartupStep[] = [];
 
-  const runStep: RunImpdStartupStep = (step, task) => {
-    startup.push(step);
-
-    return task();
-  };
+  begin('build');
 
   for (const warning of config.warnings) {
     getImpdLogger('https').warning('{warning}', { warning });
@@ -103,11 +92,7 @@ async function startImpdParts(
   const hostParts = createImpdHost(config, boundaries);
   const host = hostParts.host;
 
-  await runStep('ksm', async () => {
-    if (config.ksm === null) {
-      return;
-    }
-
+  if (config.ksm !== null) {
     const stats = await host.ksm?.readHostStats();
 
     const ksm = stats ?? null;
@@ -122,37 +107,29 @@ async function startImpdParts(
         'IMP_KSM is on, but ksmd does not run (/sys/kernel/mm/ksm/run is 0)',
       );
     }
-  });
+  }
 
   // OpenTelemetry leaves a meter taken before the export starts a no-op
-  const stopTelemetry = await runStep('telemetry', () =>
-    startOtlpExport(process.env, packageJson.version),
-  );
+  plan.stopTelemetry = await startOtlpExport(process.env, packageJson.version);
 
-  plan.stopTelemetry = stopTelemetry;
+  createDataDirs(config.dataDir);
 
-  const systemFiles = await runStep('data-dir', async () => {
-    createDataDirs(config.dataDir);
+  const systemFiles = await (boundaries.systemFiles ?? setupSystemFiles(boundaries.spawn, config));
 
-    const files = await (boundaries.systemFiles ?? setupSystemFiles(boundaries.spawn, config));
+  const mke2fsFailure = await (
+    boundaries.readMke2fsTarFailure ?? (() => readMke2fsTarFailure(boundaries.runCommand))
+  )();
 
-    const mke2fsFailure = await (
-      boundaries.readMke2fsTarFailure ?? (() => readMke2fsTarFailure(boundaries.runCommand))
-    )();
-
-    if (mke2fsFailure !== null) {
-      throw new Error(mke2fsFailure);
-    }
-
-    return files;
-  });
+  if (mke2fsFailure !== null) {
+    throw new Error(mke2fsFailure);
+  }
 
   const self = await loadImpdHost(config.dataDir);
 
   const openHostDatabase = boundaries.openHostDatabase ?? boundaries.openDatabase;
   const dbPath = join(config.dataDir, 'db', 'imp.sqlite');
 
-  const db = await runStep('database', () => boundaries.db ?? openHostDatabase(dbPath, now));
+  const db = await (boundaries.db ?? openHostDatabase(dbPath, now));
 
   plan.db = boundaries.db === undefined ? db : null;
 
@@ -182,33 +159,48 @@ async function startImpdParts(
     imps: { ...boundaries.imps, kernelOops },
   };
 
-  // on ZFS this mounts the disks, so it runs before any VM is re-adopted or woken
-  await runStep('storage', async () => {
-    // before the sweep, so it finds a row for each template folder that an older impd built
-    await importBootTemplates({ db, dataDir: config.dataDir });
+  const parts = await createImpdTables(
+    db,
+    {
+      countTurnQueue: (id) => imps.countTurnQueue(id),
+      tracker: { count: (id, kind) => imps.tracker.count(id, kind) },
+    },
+    readReservedName(config.https),
+    {
+      stopping: lifecycle.stopping,
+      parts: boundaries.parts,
+      checkList: () => {
+        begin('check-list');
+      },
+    },
+  );
 
-    const live = await readLiveStorage(db);
+  begin('disks');
 
-    await storage.start(live);
+  // before the sweep, so it finds a row for each template folder that an older impd built
+  await importBootTemplates({ db, dataDir: config.dataDir });
 
-    await writeDiskOriginHolds(db, storage);
-  });
+  const live = await readLiveStorage(db);
 
   plan.storage = storage;
+
+  await storage.start(live);
+
+  await writeDiskOriginHolds(db, storage);
 
   const stored = createImpdStorage(config, deps);
   const diskUsage = stored.diskUsage;
 
   plan.diskUsage = diskUsage;
 
+  begin('beforeImps');
+
   const secretFiles = createSecretFiles(config.dataDir);
 
   // the guest network exists once the imps do, and the firewall's services read leases from it
   const leaseView: LeaseView = { network: null };
 
-  const firewall = await runStep('firewall', () =>
-    createImpdFirewall(config, deps, { secretFiles, plan, leaseView }),
-  );
+  const firewall = await createImpdFirewall(config, deps, { secretFiles, plan, leaseView });
 
   const broker = firewall.broker;
   const egress = firewall.egress;
@@ -223,18 +215,18 @@ async function startImpdParts(
 
   const reconcilerHolder: { runner: ReconcilerRunner | null } = { runner: null };
 
-  const governed = runStep('imps', () =>
-    createImpdImps(config, deps, {
-      storage: stored,
-      host: hostParts,
-      broker,
-      egress,
-      ipv6: firewall.ipv6,
-      readServiceUrl: (imp) => namesHolder.names?.readUrl(imp) ?? null,
-      readTailscale,
-      triggerSeal: () => reconcilerHolder.runner?.trigger('artifact-seal'),
-    }),
-  );
+  const governed = createImpdImps(config, deps, {
+    storage: stored,
+    host: hostParts,
+    broker,
+    egress,
+    ipv6: firewall.ipv6,
+    readServiceUrl: (imp) => namesHolder.names?.readUrl(imp) ?? null,
+    readTailscale,
+    triggerSeal: () => reconcilerHolder.runner?.trigger('artifact-seal'),
+  });
+
+  plan.stopMetrics = governed.stopMetrics;
 
   // before the recovery, which can resume a fetch from a peer
   const trust = createImpdTrust(config, deps, self, governed.peerRepositories);
@@ -253,9 +245,6 @@ async function startImpdParts(
 
   plan.imps = imps;
   plan.operations = { stop: () => stopOperations(governed.operations, background) };
-
-  const parts = await createImpdTables(db, imps, readReservedName(config.https), boundaries.parts);
-
   leaseView.network = imps.guestNetwork;
 
   registerLeaseDrains({ network: imps.guestNetwork, egress, broker, proxyHolder });
@@ -290,42 +279,50 @@ async function startImpdParts(
 
   // the leases and their namespaces come first, as an operation that a restart cut can resume a
   // wake, and the wake needs its guest's namespace; the reconcile then reads the imps it left
-  await runStep('reconcile', async () => {
-    await imps.restoreNetwork();
+  await lifecycle.runPhase('beforeImps', parts.parts);
 
-    // before the runner resumes anything, so no operation that ended leaves a hold behind
-    await removeStaleOperationHolders(db);
+  begin('networks');
 
-    // before recovery and the reconcile read any imp's memory, which now lives in artifacts
-    await importSleepSnapshots({ db, storage });
+  await imps.restoreNetwork();
 
-    // before recovery, whose wakes ask the pool for pages beside the guests that run
-    await imps.rebuildPoolCharges();
+  // before the runner resumes anything, so no operation that ended leaves a hold behind
+  await removeStaleOperationHolders(db);
 
-    // A recovered operation can wait for a seal, and the full runner starts after this step, so a
-    // runner of the seal reconciler alone serves the recovery.
-    const recoverySeals = registerSealReconciler({
-      db,
-      now,
-      operations,
-      artifactSealer: governed.artifactSealer,
-      startTimer: deps.reconcilerTimer ?? startRealTimer,
-    });
+  // before recovery and the reconcile read any imp's memory, which now lives in artifacts
+  await importSleepSnapshots({ db, storage });
 
+  // before recovery, whose wakes ask the pool for pages beside the guests that run
+  await imps.rebuildPoolCharges();
+
+  begin('cut-work');
+
+  // A recovered operation can wait for a seal, and the full runner starts after this step, so a
+  // runner of the seal reconciler alone serves the recovery.
+  const recoverySeals = registerSealReconciler({
+    db,
+    now,
+    operations,
+    artifactSealer: governed.artifactSealer,
+    startTimer: deps.reconcilerTimer ?? startRealTimer,
+  });
+
+  try {
     await recoverySeals.start();
 
     reconcilerHolder.runner = recoverySeals;
 
-    try {
-      await operations.recover();
-    } finally {
-      reconcilerHolder.runner = null;
+    await operations.recover();
+  } finally {
+    reconcilerHolder.runner = null;
 
-      await recoverySeals.stop();
-    }
+    await recoverySeals.stop();
+  }
 
-    await imps.reconcileImps();
-  });
+  begin('match');
+
+  await imps.reconcileImps();
+
+  begin('afterImps');
 
   const builders = createBuilders({
     config,
@@ -338,38 +335,36 @@ async function startImpdParts(
 
   stored.setBuilders(builders);
 
-  await runStep('builders', () => builders.removeLeftovers());
+  await builders.removeLeftovers();
 
   // stale templates go first, so the drive sweep can remove their drives
-  await runStep('boot-templates', async () => {
-    const stale = await imps.bootTemplates?.removeStale();
 
-    for (const key of stale ?? []) {
-      getImpdLogger('boot').info('removed boot template {key}: this host boots something else', {
-        key: key.slice(0, 12),
-      });
-    }
+  const stale = await imps.bootTemplates?.removeStale();
 
-    background.run('lock the kept boot templates', () => imps.bootTemplates?.lockKept());
-  });
+  for (const key of stale ?? []) {
+    getImpdLogger('boot').info('removed boot template {key}: this host boots something else', {
+      key: key.slice(0, 12),
+    });
+  }
+
+  background.run('lock the kept boot templates', () => imps.bootTemplates?.lockKept());
 
   // runs before anything can boot or sleep an imp, so the set of drives in use holds still
-  await runStep('system-drives', async () => {
-    const listedDrives = await imps.bootTemplates?.listDrivePaths();
 
-    const removed = await removeUnusedDrives(db, {
-      dataDir: config.dataDir,
-      findPaths: storage.resolveImpPaths,
-      currentDrivePath: systemFiles.systemDrivePath,
-      templateDrivePaths: listedDrives ?? [],
-    });
+  const listedDrives = await imps.bootTemplates?.listDrivePaths();
 
-    for (const name of removed) {
-      getImpdLogger('storage').info('removed system drive {name}: no imp uses it', { name });
-    }
+  const removed = await removeUnusedDrives(db, {
+    dataDir: config.dataDir,
+    findPaths: storage.resolveImpPaths,
+    currentDrivePath: systemFiles.systemDrivePath,
+    templateDrivePaths: listedDrives ?? [],
   });
 
-  await runStep('restores', () => removeCutOffRestore({ dataDir: config.dataDir, db, imps }));
+  for (const name of removed) {
+    getImpdLogger('storage').info('removed system drive {name}: no imp uses it', { name });
+  }
+
+  await removeCutOffRestore({ dataDir: config.dataDir, db, imps });
 
   const services = createImpdServices(config, deps, {
     storage: stored,
@@ -385,9 +380,10 @@ async function startImpdParts(
   // share one reader
   const authorizedKeys = createAuthorizedKeys(join(setupSshDir(config.dataDir), 'authorized_keys'));
 
-  const access = await runStep('access', () =>
-    loadImpdAccess(config, deps, authorizedKeys.probeListed, { hostId: self.id, trust }),
-  );
+  const access = await loadImpdAccess(config, deps, authorizedKeys.probeListed, {
+    hostId: self.id,
+    trust,
+  });
 
   plan.oauth = access.oauth.admin;
 
@@ -463,8 +459,11 @@ async function startImpdParts(
   );
 
   // before the moves, which start every deferred operation
-  await runStep('creates', () => governed.creates.resumeCreates());
-  await runStep('moves', () => moves.recover());
+  await lifecycle.runPhase('afterImps', parts.parts);
+  await governed.creates.resumeCreates();
+  await moves.recover();
+
+  begin('open');
 
   const api = createImpdApp(config, deps, {
     apiParts: parts.apiParts,
@@ -487,7 +486,7 @@ async function startImpdParts(
     readTailscale,
     readTailnetNames: tailnetNames === null ? null : tailnetNames.readStatus,
     host,
-    isReady: () => state.ready,
+    isReady: () => lifecycle.isReady(state.ready),
     hostId: self.id,
     ...(deps.keepaliveMs !== undefined && { keepaliveMs: deps.keepaliveMs }),
   });
@@ -513,55 +512,64 @@ async function startImpdParts(
       tailnetNames,
       proxyHolder,
     },
-    { runStep, plan },
+    plan,
   );
+
+  await lifecycle.runPhase('open', parts.parts);
 
   const idle = createIdleLoop({ config, db, imps, host, now });
 
-  plan.tickers = runStep('tickers', () =>
-    startImpdTickers(
-      config,
-      {
-        idle,
-        oauth: access.oauth.admin,
-        governor: governed.governor,
-        imps,
-        memory: governed.memory,
-        proxy: listeners.proxy,
-        tailnetNames,
-        broker,
-        services,
-        diskUsage,
-        backups,
-      },
-      { ...(deps.tickerTimer !== undefined && { timer: deps.tickerTimer }) },
-    ),
+  broker.startRefreshes();
+  listeners.https?.start();
+
+  startImpdTickers(
+    config,
+    {
+      idle,
+      oauth: access.oauth.admin,
+      governor: governed.governor,
+      imps,
+      memory: governed.memory,
+      proxy: listeners.proxy,
+      tailnetNames,
+      broker,
+      services,
+      diskUsage,
+      backups,
+    },
+    {
+      onStart: lifecycle.onStartTicker,
+      ...(deps.tickerTimer !== undefined && { timer: deps.tickerTimer }),
+    },
   );
 
-  await runStep('reconcilers', async () => {
-    const runner = registerReconcilers({
-      retryParked: governed.creates.retryParked,
-      db,
-      now,
-      operations,
-      retention,
-      artifactSealer: governed.artifactSealer,
-      moveExpirers: [moves.sendExpirer, moves.ticketExpirer, governed.moveReceive.reconciler],
-      network: imps.guestNetwork,
-      startTimer: deps.reconcilerTimer ?? startRealTimer,
-    });
+  lifecycle.startLoops(parts.parts);
 
-    await runner.start();
-
-    reconcilerHolder.runner = runner;
-    plan.reconcilers = runner;
+  const runner = registerReconcilers({
+    retryParked: governed.creates.retryParked,
+    db,
+    now,
+    operations,
+    retention,
+    artifactSealer: governed.artifactSealer,
+    moveExpirers: [moves.sendExpirer, moves.ticketExpirer, governed.moveReceive.reconciler],
+    network: imps.guestNetwork,
+    startTimer: deps.reconcilerTimer ?? startRealTimer,
   });
 
-  const ready = runStep('default-image', async () => {
+  plan.reconcilers = runner;
+
+  await runner.start();
+
+  reconcilerHolder.runner = runner;
+
+  const ready = (async () => {
     await setupDefaultImage(config, stored.images);
 
     state.ready = true;
-  });
+  })();
+
+  background.run('seed the default image', () => ready);
 
   return {
     ...stored,
@@ -591,9 +599,11 @@ async function startImpdParts(
     readTailscale,
     identity: governed.identity,
     state,
-    startup,
+    startup: lifecycle.startup,
     ready,
-    stop: (options: Readonly<ImpdStopOptions>): Promise<readonly ImpdStopStep[]> =>
-      stopImpd(plan, options),
+    stopping: lifecycle.stopping,
+    isStarted: lifecycle.isStarted,
+    shutdown: lifecycle.stop,
+    stop: lifecycle.stopSteps,
   };
 }

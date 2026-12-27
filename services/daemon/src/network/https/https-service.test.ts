@@ -1752,7 +1752,7 @@ test('it writes the public records again on each public records tick', async () 
   ).toStrictEqual([['web.imp.test', '203.0.113.7', 'impd public imps of imp.test']]);
 });
 
-test('it cancels every pending tick when it stops', async () => {
+test.each(['stopLoops', 'stop'] as const)('it cancels every pending tick on %s', async (method) => {
   const ctx = await setupTest();
 
   const api = createStubCloudflareApi({ tokens: ['cf-token'] });
@@ -1793,7 +1793,7 @@ test('it cancels every pending tick when it stops', async () => {
 
   const delaysBefore = ctx.timer.readDelays();
 
-  await service.stop();
+  await service[method]();
 
   expect(delaysBefore).toContainAllKeys([
     'https renewal',

@@ -159,6 +159,8 @@ export interface BrokerService {
   readonly stageIdentityKey: (at: Date) => IdentityTrustDocument;
 
   readonly listen: (port: number) => Promise<number>;
+  readonly startRefreshes: () => void;
+  readonly stopRefreshes: () => Promise<void>;
   readonly stop: () => Promise<void>;
 }
 
@@ -273,7 +275,15 @@ export async function createBroker(deps: BrokerDeps): Promise<BrokerService> {
     return imp;
   };
 
-  refresher.start();
+  let draining: Promise<void> | undefined;
+
+  const stopRefreshes = (): Promise<void> => {
+    unwatch();
+    identity?.stop();
+    draining ??= refresher.stop();
+
+    return draining;
+  };
 
   const applyGrants = async (): Promise<void> => {
     try {
@@ -531,12 +541,10 @@ export async function createBroker(deps: BrokerDeps): Promise<BrokerService> {
 
     listen: proxy.listen,
 
+    startRefreshes: refresher.start,
+    stopRefreshes,
     stop: async () => {
-      unwatch();
-      identity?.stop();
-
-      await refresher.stop();
-      await proxy.stop();
+      await Promise.all([stopRefreshes(), proxy.stop()]);
     },
   };
 }

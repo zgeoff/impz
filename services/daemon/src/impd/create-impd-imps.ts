@@ -86,6 +86,7 @@ export interface GovernedParts {
 }
 
 export interface GovernedImps {
+  readonly stopMetrics: () => void;
   readonly imps: Imps;
   readonly creates: ImpCreates;
 
@@ -118,7 +119,6 @@ export function createImpdImps(
   deps: Readonly<ImpdDeps>,
   parts: Readonly<GovernedParts>,
 ): GovernedImps {
-  const cgroups = parts.host.cgroups;
   const host = parts.host.host;
 
   if (host.cgroups?.isEnforced !== true) {
@@ -152,7 +152,7 @@ export function createImpdImps(
         firecrackerBin: Bun.which(config.firecrackerBin) ?? config.firecrackerBin,
         chrootBase: config.jailDir,
         run: deps.runCommand,
-        killCgroup: cgroups.kill,
+        killCgroup: parts.host.cgroups.kill,
       }),
       {
         mergeWrapper: config.ksm?.execBin ?? null,
@@ -340,7 +340,7 @@ export function createImpdImps(
     runner,
     backend: createFirecrackerBackend(identity),
     groups,
-    cgroups,
+    cgroups: parts.host.cgroups,
     firecrackerBin: config.firecrackerBin,
     isJailed: config.jailerBin !== null,
     dataDir: config.dataDir,
@@ -394,7 +394,7 @@ export function createImpdImps(
     artifacts,
     identity,
     ipv6: parts.ipv6,
-    cgroups,
+    cgroups: parts.host.cgroups,
     host,
     readExecEnv: parts.broker.readExecEnv,
     runCommand: deps.runCommand,
@@ -524,20 +524,19 @@ export function createImpdImps(
     );
   }
 
-  startImpTelemetry({
-    events: imps.events,
-    subscribeResources: imps.subscribeResources,
-    readDiskUsedBytes: parts.storage.diskUsage.readExclusiveTotal,
-    readStateCounts: () => countImpsByState(deps.db),
-    readRebootReason: imps.readRebootReason,
-    readRam: async () => {
-      const usage = await governor.readUsage();
-
-      return { usedMib: usage.usedMib, budgetMib: config.ramBudgetMib };
-    },
-  });
-
   return {
+    stopMetrics: startImpTelemetry({
+      events: imps.events,
+      subscribeResources: imps.subscribeResources,
+      readDiskUsedBytes: parts.storage.diskUsage.readExclusiveTotal,
+      readStateCounts: () => countImpsByState(deps.db),
+      readRebootReason: imps.readRebootReason,
+      readRam: async () => {
+        const usage = await governor.readUsage();
+
+        return { usedMib: usage.usedMib, budgetMib: config.ramBudgetMib };
+      },
+    }),
     imps,
     creates: createsLink.connect(imps),
     vms,
