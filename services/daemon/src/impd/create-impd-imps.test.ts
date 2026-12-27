@@ -1,16 +1,18 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { readImpEnv } from '@impz/shared/test-utils/read-imp-env';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
+import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import { updateEnv, waitFor } from '@zgeoff/testing';
 import { listImps } from '../platform/db/list-imps';
 
 // the governor counts each stub VM at 300 MiB
-async function setupTest() {
+async function setupTest(options: Pick<TestImpdOptions, 'guest'> = {}) {
   const stack = new AsyncDisposableStack();
 
   onTestFinished(() => stack.disposeAsync());
 
   const harness = await startTestImpd(stack, {
+    ...options,
     env: readImpEnv(),
     frozenClockMs: Date.UTC(2026, 0, 1),
   });
@@ -192,4 +194,79 @@ test('it logs the host stall from the /proc counters with no reader passed in', 
         line,
       ),
   );
+});
+
+test('it shares one queue with ID waits and tries on a live guest', async () => {
+  const ctx = await setupTest({ guest: {} });
+
+  await ctx.createTestImage('ubuntu');
+
+  const imp = await ctx.imps.createImp({ name: 'ash' });
+
+  const gate = Promise.withResolvers<void>();
+  const entered = Promise.withResolvers<void>();
+  const events: string[] = [];
+
+  onTestFinished(() => {
+    gate.resolve();
+  });
+
+  const holder = ctx.imps.lockImp({ kind: 'name', name: 'ash' }, async () => {
+    entered.resolve();
+
+    await gate.promise;
+
+    events.push('released');
+  });
+
+  await entered.promise;
+
+  const successor = ctx.imps.lockImpId(imp.id, (held) =>
+    Promise.resolve(events.push(held?.name ?? 'absent')),
+  );
+
+  const queued = ctx.imps.countLockQueue(imp.id);
+
+  const tried = await ctx.imps.tryLockImpId(imp.id, () => Promise.resolve('unexpected'));
+
+  gate.resolve();
+
+  await Promise.all([holder, successor]);
+
+  expect({
+    queued,
+    tried,
+    events,
+    warnings: ctx.logs.filter((line) => line.includes('nested wait')),
+  }).toStrictEqual({
+    queued: 2,
+    tried: { ran: false },
+    events: ['released', 'ash'],
+    warnings: [],
+  });
+});
+
+test('it logs a wait for a second free guest and lets both calls finish', async () => {
+  const ctx = await setupTest({ guest: {} });
+
+  await ctx.createTestImage('ubuntu');
+
+  const first = await ctx.imps.createImp({ name: 'ash' });
+  const second = await ctx.imps.createImp({ name: 'oak' });
+
+  const result = await ctx.imps.lockImpId(first.id, () =>
+    ctx.imps.lockImp({ kind: 'name', name: 'oak' }, (imp) => Promise.resolve(imp.name)),
+  );
+
+  expect({
+    result,
+    warnings: ctx.logs.filter((line) => line.includes('nested wait')),
+  }).toStrictEqual({
+    result: 'oak',
+    warnings: [
+      expect.stringContaining(
+        `WARNING impd.imps imp=ash nested wait for imp ${second.id} while holding ${first.id}`,
+      ),
+    ],
+  });
 });

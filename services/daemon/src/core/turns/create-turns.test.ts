@@ -1,0 +1,150 @@
+import { expect, onTestFinished, test } from 'bun:test';
+import { waitFor } from '@zgeoff/testing';
+import { createTurns } from './create-turns';
+
+function setupTest() {
+  const warnings: string[][] = [];
+
+  const turns = createTurns((held, requested) => {
+    warnings.push([held, requested]);
+  });
+
+  const gate = Promise.withResolvers<void>();
+
+  onTestFinished(() => {
+    gate.resolve();
+  });
+
+  return { turns, warnings, gate };
+}
+
+test('#withImp releases the first ID when the wait for the second is cancelled', async () => {
+  const ctx = setupTest();
+
+  const controller = new AbortController();
+
+  const holder = ctx.turns.withImp('zinc', () => ctx.gate.promise);
+
+  const removal = ctx.turns.withImp('zinc', () => Promise.resolve('removed'), controller.signal, [
+    'zinc',
+    'ash',
+  ]);
+
+  await waitFor(() => {
+    expect(ctx.turns.countQueued('zinc')).toBe(2);
+  });
+
+  const whileQueued = ctx.turns.isTaken('ash');
+
+  controller.abort(new Error('caller left'));
+
+  await expect(removal).rejects.toThrow('caller left');
+
+  const first = await ctx.turns.tryWithImp('ash', () => Promise.resolve('free'));
+  const second = await ctx.turns.tryWithImp('zinc', () => Promise.resolve('busy'));
+
+  ctx.gate.resolve();
+
+  await holder;
+
+  expect({ whileQueued, first, second, warnings: ctx.warnings }).toStrictEqual({
+    whileQueued: true,
+    first: { ran: true, value: 'free' },
+    second: { ran: false },
+    warnings: [],
+  });
+});
+
+test('#withImp runs an ordered group as one turn and treats an inner wait as nested', async () => {
+  const ctx = setupTest();
+
+  const result = await ctx.turns.withImp(
+    'zinc',
+    () => ctx.turns.withImp('oak', () => Promise.resolve('done')),
+    undefined,
+    ['ash', 'zinc'],
+  );
+
+  expect({ result, warnings: ctx.warnings }).toStrictEqual({
+    result: 'done',
+    warnings: [['zinc', 'oak']],
+  });
+});
+
+test('#withImp sees a live outer turn through an ended inner try', async () => {
+  const ctx = setupTest();
+
+  await ctx.turns.withImp('ash', async () => {
+    const detached = Promise.withResolvers<void>();
+
+    await ctx.turns.tryWithImp('zinc', () => {
+      detached.resolve(
+        (async () => {
+          await ctx.gate.promise;
+
+          await ctx.turns.withImp('oak', () => Promise.resolve());
+        })(),
+      );
+
+      return Promise.resolve();
+    });
+
+    ctx.gate.resolve();
+
+    await detached.promise;
+  });
+
+  expect(ctx.warnings).toStrictEqual([['ash', 'oak']]);
+});
+
+test('#withImp ignores detached work after the originating turn ends', async () => {
+  const ctx = setupTest();
+  const detached = Promise.withResolvers<void>();
+
+  await ctx.turns.withImp('ash', () => {
+    detached.resolve(
+      (async () => {
+        await ctx.gate.promise;
+
+        await ctx.turns.withImp('oak', () => Promise.resolve());
+      })(),
+    );
+
+    return Promise.resolve();
+  });
+
+  ctx.gate.resolve();
+
+  await detached.promise;
+
+  expect(ctx.warnings).toStrictEqual([]);
+});
+
+test('#tryWithImp only reports waits made inside the successful try', async () => {
+  const ctx = setupTest();
+
+  const result = await ctx.turns.tryWithImp('ash', () =>
+    ctx.turns.withImp('oak', () => ctx.turns.tryWithImp('ash', () => Promise.resolve('busy'))),
+  );
+
+  expect({ result, warnings: ctx.warnings }).toStrictEqual({
+    result: { ran: true, value: { ran: false } },
+    warnings: [['ash', 'oak']],
+  });
+});
+
+test('#withImp reports even a same-imp wait before it can block', async () => {
+  const ctx = setupTest();
+
+  const controller = new AbortController();
+
+  await ctx.turns.withImp('ash', async () => {
+    const nested = ctx.turns.withImp('ash', () => Promise.resolve(), controller.signal);
+
+    controller.abort(new Error('cancelled'));
+
+    await expect(nested).rejects.toThrow('cancelled');
+  });
+
+  expect(ctx.warnings).toStrictEqual([['ash', 'ash']]);
+});

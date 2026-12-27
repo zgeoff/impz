@@ -1,4 +1,5 @@
 import { formatImpRef } from '@impz/api';
+import { createTurns } from '../../core/turns/create-turns';
 import { readImpById } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import { formatImpTarget, readImpByTarget } from '../../platform/db/read-imp-by-target';
@@ -12,7 +13,7 @@ import {
   isMovingError,
 } from '../../platform/errors/build-not-found-error';
 import { ImpdError, isImpdError } from '../../platform/errors/impd-error';
-import { buildKeyedMutex } from '../../platform/process/keyed-mutex';
+import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { TryResult } from '../../platform/process/keyed-mutex';
 import { withImpLogContext } from '../../platform/process/with-imp-log-context';
 import { checkLiveness } from './check-liveness';
@@ -30,6 +31,7 @@ const endedHolds = new WeakSet<LockHold>();
 export type LockedImp = ImpRecord & { readonly [LOCKED]: LockHold };
 
 interface WithImpOptions {
+  readonly signal?: AbortSignal;
   readonly isMove?: boolean;
   readonly isRemoval?: boolean;
   readonly isSettings?: boolean;
@@ -88,7 +90,17 @@ export function toLockedImp(held: LockedImp, next: ImpRecord): LockedImp {
 }
 
 export function createImpLock(context: ImpHost & ImpClock & ImpVms & ImpMemory & ImpDisk): ImpLock {
-  const mutex = buildKeyedMutex();
+  const turns = createTurns((held, requested) => {
+    getImpdLogger('imps').warning(
+      'nested wait for imp {requested} while holding {held}: {caller}',
+      {
+        held,
+        requested,
+        caller: new Error('nested imp wait').stack,
+      },
+    );
+  });
+
   const runJoined = <T>(task: () => Promise<T>) => context.storageGate.join(task);
 
   const requireAvailable = (id: string, retryId?: string): void => {
@@ -141,39 +153,34 @@ export function createImpLock(context: ImpHost & ImpClock & ImpVms & ImpMemory &
       throw buildNotFoundError('imp', formatImpTarget(target));
     }
 
-    return checkLiveness(context, imp, !mutex.isLocked(imp.id));
+    return checkLiveness(context, imp, !turns.isTaken(imp.id));
   };
 
   const collectRemovalIds = (id: string) =>
-    [
-      ...new Set([
-        id,
-        ...context
-          .listParked()
-          .filter((entry) => entry.impIds.includes(id))
-          .flatMap((entry) => entry.impIds),
-      ]),
-    ].toSorted();
+    context
+      .listParked()
+      .filter((entry) => entry.impIds.includes(id))
+      .flatMap((entry) => entry.impIds);
 
-  const withRemovalLocks = async <T>(id: string, action: () => Promise<T>): Promise<T> => {
+  const withRemovalLocks = async <T>(
+    id: string,
+    action: () => Promise<T>,
+    signal?: AbortSignal,
+  ): Promise<T> => {
     const ids = collectRemovalIds(id);
     const retry = Symbol('retry');
 
-    const run = (index: number): Promise<T | typeof retry> => {
-      const next = ids[index];
+    const result = await turns.withImp<T | typeof retry>(
+      id,
+      () =>
+        collectRemovalIds(id).every((key) => key === id || ids.includes(key))
+          ? action()
+          : Promise.resolve(retry),
+      signal,
+      ids,
+    );
 
-      if (next !== undefined) {
-        return mutex.runExclusive(next, () => run(index + 1));
-      }
-
-      return collectRemovalIds(id).every((key) => ids.includes(key))
-        ? action()
-        : Promise.resolve(retry);
-    };
-
-    const result = await run(0);
-
-    return result === retry ? withRemovalLocks(id, action) : result;
+    return result === retry ? withRemovalLocks(id, action, signal) : result;
   };
 
   const readAvailable = async (target: ImpTarget) => {
@@ -189,50 +196,56 @@ export function createImpLock(context: ImpHost & ImpClock & ImpVms & ImpMemory &
     withImp: async (target, action, options = {}) => {
       const found = await readImp(target);
 
-      const withLocks = options.isRemoval === true ? withRemovalLocks : mutex.runExclusive;
+      const withLocks = options.isRemoval === true ? withRemovalLocks : turns.withImp;
 
-      return withLocks(found.id, () =>
-        runJoined(async () => {
-          const imp = await readLocked(found.id, options);
+      return withLocks(
+        found.id,
+        () =>
+          runJoined(async () => {
+            const imp = await readLocked(found.id, options);
 
-          if (imp === undefined) {
-            throw buildNotFoundError('imp', formatImpTarget(target));
-          }
-
-          // The call's one credential check: after the waits for the lock and the storage gate, and
-          // after the locked read with its repair, which is impd's own and runs whole either way.
-          const live =
-            target.caller === undefined
-              ? undefined
-              : await requireLiveCredential(context.db, target.caller, context.now());
-
-          // the imp may have moved, or been relabelled, while this call waited
-          if (target.approved !== undefined) {
-            requireApprovedPlacement(imp, target.approved);
-          }
-
-          try {
-            return await runAbout(imp, (locked) => action(locked, live));
-          } catch (error) {
-            if (options.isRemoval !== true && options.isSettings !== true) {
-              requireAvailable(imp.id);
+            if (imp === undefined) {
+              throw buildNotFoundError('imp', formatImpTarget(target));
             }
 
-            throw error;
-          }
-        }),
+            // The call's one credential check: after the waits for the lock and the storage gate, and
+            // after the locked read with its repair, which is impd's own and runs whole either way.
+            const live =
+              target.caller === undefined
+                ? undefined
+                : await requireLiveCredential(context.db, target.caller, context.now());
+
+            // the imp may have moved, or been relabelled, while this call waited
+            if (target.approved !== undefined) {
+              requireApprovedPlacement(imp, target.approved);
+            }
+
+            try {
+              return await runAbout(imp, (locked) => action(locked, live));
+            } catch (error) {
+              if (options.isRemoval !== true && options.isSettings !== true) {
+                requireAvailable(imp.id);
+              }
+
+              throw error;
+            }
+          }),
+        options.signal,
       );
     },
     withImpId: (id, action, options = {}) =>
-      mutex.runExclusive(id, () =>
-        runJoined(async () => {
-          const imp = await readLocked(id, options);
+      turns.withImp(
+        id,
+        () =>
+          runJoined(async () => {
+            const imp = await readLocked(id, options);
 
-          return runAbout(imp, action);
-        }),
+            return runAbout(imp, action);
+          }),
+        options.signal,
       ),
     withNewImp: (id, insert, action) =>
-      mutex.runExclusive(id, () =>
+      turns.withImp(id, () =>
         runJoined(async () => {
           requireAvailable(id);
 
@@ -243,7 +256,7 @@ export function createImpLock(context: ImpHost & ImpClock & ImpVms & ImpMemory &
       ),
 
     tryWithImpId: async (id, action, options = {}) => {
-      const result = await mutex.tryRunExclusive(id, () =>
+      const result = await turns.tryWithImp(id, () =>
         runJoined(async () => {
           const imp = await readLocked(id, options).catch((error: unknown): typeof UNAVAILABLE => {
             if (isMovingError(error) || isImpdError(error, 'PARKED')) {
@@ -263,9 +276,9 @@ export function createImpLock(context: ImpHost & ImpClock & ImpVms & ImpMemory &
 
       return result.value === UNAVAILABLE ? { ran: false } : { ran: true, value: result.value };
     },
-    isLocked: (id) => mutex.isLocked(id),
-    countQueued: (id) => mutex.countQueued(id),
-    waitForAll: () => mutex.waitForAll(),
+    isLocked: turns.isTaken,
+    countQueued: turns.countQueued,
+    waitForAll: turns.waitForAll,
   };
 }
 

@@ -233,6 +233,8 @@
           "daemon-platform": ["services/daemon/src/platform/**"],
           "daemon-host-net": ["services/daemon/src/host-net/**"],
           "daemon-vm": ["services/daemon/src/vm/**"],
+          "daemon-core-turns": ["services/daemon/src/core/turns/**"],
+          "daemon-turn-entry": ["services/daemon/src/core/turns/create-turns.ts"],
           "daemon-core-remove": ["services/daemon/src/core/life/remove/**"],
           "daemon-removal-dependencies": [
             "services/daemon/src/platform/db/{list-imps,open-database,update-imp-state,with-imp-transaction}.ts",
@@ -272,7 +274,8 @@
           "daemon-broker-proxy": ["services/daemon/src/network/broker/proxy/**"],
           "daemon-below-surface": [
             "services/daemon/src/{platform,host-net,vm,imps,network,identity,imp-ops}/**",
-            "services/daemon/src/core/life/remove/**"
+            "services/daemon/src/core/life/remove/**",
+            "services/daemon/src/core/turns/**"
           ]
         },
         "edges": [
@@ -346,6 +349,12 @@
             "reason": "a daemon layer imports only itself and the layers below it: platform, host-net, vm, imps, network, identity, imp-ops, surface"
           },
           {
+            "name": "daemon-layer-core-turns",
+            "from": ["daemon-core-turns"],
+            "allow": ["daemon-core-turns"],
+            "reason": "The turn queue has no dependencies on other daemon layers."
+          },
+          {
             "name": "daemon-layer-core-remove",
             "from": ["daemon-core-remove"],
             "allow": ["daemon-core-remove", "daemon-removal-dependencies"],
@@ -359,7 +368,13 @@
               "**/{test-utils,smoke,mocks}/**",
               "**/test-setup.ts"
             ],
-            "allow": ["daemon-platform", "daemon-host-net", "daemon-vm", "daemon-imps"],
+            "allow": [
+              "daemon-platform",
+              "daemon-host-net",
+              "daemon-vm",
+              "daemon-imps",
+              "daemon-turn-entry"
+            ],
             "reason": "a daemon layer imports only itself and the layers below it: platform, host-net, vm, imps, network, identity, imp-ops, surface"
           },
           {
@@ -799,6 +814,7 @@
             "zones": [
               "daemon-root",
               "daemon-core-remove",
+              "daemon-core-turns",
               "daemon-platform",
               "daemon-host-net",
               "daemon-vm",
