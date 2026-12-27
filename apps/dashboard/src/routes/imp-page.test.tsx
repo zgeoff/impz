@@ -1,19 +1,21 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { buildImpPaths, buildTestVmPaths, startStubServiceAgent } from '@impz/daemon/test-utils';
+import { buildStubCpuCgroups } from '@impz/daemon/test-utils/vm/build-stub-cpu-cgroups';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
+import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import { within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { waitFor } from '@zgeoff/testing';
 import { renderApp } from '../test-utils/render-app';
 import { startDashboardImpd } from '../test-utils/start-dashboard-impd';
 
-async function setupTest() {
+async function setupTest(options: Pick<TestImpdOptions, 'cgroups'> = {}) {
   const stack = new AsyncDisposableStack();
 
   onTestFinished(() => stack.disposeAsync());
 
-  const dashboardImpd = await startDashboardImpd(stack);
+  const dashboardImpd = await startDashboardImpd(stack, options);
 
   return {
     stack,
@@ -242,8 +244,9 @@ test('it shows the network use and awake time of the running imp', async () => {
 
 test('it sets a CPU limit on the running imp and keeps its weight', async () => {
   const user = userEvent.setup();
+  const stub = buildStubCpuCgroups();
 
-  const ctx = await setupTest();
+  const ctx = await setupTest({ cgroups: stub.cgroups });
 
   await ctx.harness.createTestImage('base');
 
@@ -263,6 +266,7 @@ test('it sets a CPU limit on the running imp and keeps its weight', async () => 
 
   expect(cpu).toBeInTheDocument();
   expect(imp.cpu).toStrictEqual({ limit: 0.5, weight: 200 });
+  expect(stub.readGroup(web.id)?.cpu).toStrictEqual({ limit: 0.5, weight: 200 });
 });
 
 test('it names an imp in a project as project/name and lists its labels', async () => {
@@ -287,8 +291,9 @@ test('it names an imp in a project as project/name and lists its labels', async 
 
 test('it sets the CPU limit of the imp in the project, not the imp that shares its name', async () => {
   const user = userEvent.setup();
+  const stub = buildStubCpuCgroups();
 
-  const ctx = await setupTest();
+  const ctx = await setupTest({ cgroups: stub.cgroups });
 
   await ctx.harness.createTestImage('base');
 
@@ -311,6 +316,11 @@ test('it sets the CPU limit of the imp in the project, not the imp that shares i
   ]);
 
   expect([changed.cpu?.limit, untouched.cpu?.limit]).toStrictEqual([0.5, null]);
+
+  expect([stub.readGroup(shop.id)?.cpu.limit, stub.readGroup(plain.id)?.cpu.limit]).toStrictEqual([
+    0.5,
+    null,
+  ]);
 });
 
 test('it forks the imp in the project, not the imp that shares its name', async () => {

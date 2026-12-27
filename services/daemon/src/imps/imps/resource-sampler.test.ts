@@ -501,7 +501,8 @@ test('it counts CPU and keeps the previous traffic baseline across a missed netw
   const seen = ctx.sampler.readLastSeenAt('fern');
 
   ctx.state.now = 2000;
-  ctx.state.net = { rxBytes: 1020, txBytes: 930 };
+  ctx.state.net.rxBytes = 1020;
+  ctx.state.net.txBytes = 930;
 
   const after = await ctx.sampler.readVmUsage(vm);
 

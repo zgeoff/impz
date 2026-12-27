@@ -89,7 +89,11 @@ export function createResourceSampler(readers: SamplerReaders): ResourceSampler 
   const counting = new Map<string, string>();
 
   const readCounters = async (vm: SampledVm): Promise<Reading | null> => {
-    const readNetwork = () => (vm.tap === null ? null : readers.readNetBytes(vm.tap));
+    const readNetwork = () => {
+      const network = vm.tap === null ? null : readers.readNetBytes(vm.tap);
+
+      return network === null ? null : { ...network };
+    };
 
     if (readers.host.readUsage !== undefined) {
       const usage = await readers.host.readUsage(vm.handle.vmId, vm.impId, readNetwork);
