@@ -115,7 +115,8 @@ export function createEventRoutes(os: RpcImplementer, deps: RouterDeps, views: C
 
         state.hasReadLog = false;
 
-        const imps = await views.listCallerImps({ principal, nowMs: readDecisionMs() });
+        const listed = await views.listCallerImps({ principal, nowMs: readDecisionMs() });
+        const imps = await deps.imps.readEventViews(listed);
 
         const at = new Date(deps.now());
 
@@ -134,7 +135,7 @@ export function createEventRoutes(os: RpcImplementer, deps: RouterDeps, views: C
       },
       present: async (event, logID) => {
         try {
-          return await readApiEvent(event, deps.imps.toApi, logID);
+          return await readApiEvent(event, deps.imps.readEventView, logID);
         } catch (error) {
           getImpdLogger('events').warning('left out event {seq}: {error}', {
             seq: event.seq,

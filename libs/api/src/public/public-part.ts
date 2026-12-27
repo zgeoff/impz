@@ -19,6 +19,7 @@ export interface PublicError {
 }
 
 export interface PublicPart {
+  readonly flags?: Readonly<Record<string, string>>;
   readonly procedures?: PublicProcedures;
   readonly errors?: Readonly<Record<string, PublicError>>;
   readonly hookCodes?: { readonly start?: readonly string[]; readonly stop?: readonly string[] };

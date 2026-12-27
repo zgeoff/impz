@@ -1,11 +1,19 @@
-import { callerContract, legacyCallerContract, procedureOwners, publicParts } from '@impz/api';
+import {
+  ImpSchema,
+  callerContract,
+  legacyCallerContract,
+  procedureOwners,
+  publicParts,
+} from '@impz/api';
 import type { SystemInfo } from '@impz/api';
 import type { OperationRunner } from '@impz/durable';
 import { implement } from '@orpc/server';
 import type { Clock } from '@zgeoff/std';
 import { createProcedureRegistry } from '../api/create-procedure-registry';
+import { makeImpFieldReader } from '../api/make-imp-field-reader';
 import type { PartAccess } from '../api/types';
 import type { TailscaleStatus } from '../host-net/net/tailscale-status';
+import { toLeaseSummary } from '../identity/auth/require-lease-holder';
 import type { TokenStore } from '../identity/auth/token-store';
 import type { ImpdMcpAuth } from '../identity/oauth/create-impd-mcp-auth';
 import type { TrustBundle } from '../identity/trust/create-trust-bundle';
@@ -112,7 +120,36 @@ export interface RouterDeps {
 
 export function createRouter(deps: RouterDeps) {
   const os = createImplementer(deps);
-  const views = buildCallerImps(deps.imps, deps);
+
+  const readFields = makeImpFieldReader(
+    { ...publicParts, leases: { impFields: { leases: ImpSchema.shape.leases } } },
+    [
+      ...deps.apiParts.parts,
+      {
+        name: 'leases',
+        impFields: {
+          names: ['leases'],
+          read: async (imps, caller) => {
+            const rows = await deps.imps.readLeases(imps.map((imp) => imp.id));
+
+            const viewer = { principal: caller.principal, nowMs: deps.now() };
+
+            return new Map(
+              imps.map((imp) => [
+                imp.id,
+                {
+                  leases: toLeaseSummary(viewer, imp.name, rows.get(imp.id) ?? []),
+                },
+              ]),
+            );
+          },
+        },
+      },
+    ],
+    deps.clock,
+  );
+
+  const views = buildCallerImps(deps.imps, deps.apiParts.readViewImps, readFields);
 
   // the middleware is on each procedure already, and a router of `os` would add it again
   const legacy = implement(legacyCallerContract)

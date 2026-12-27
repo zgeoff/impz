@@ -7,7 +7,6 @@ export interface ToolClient {
     'list' | 'get' | 'create' | 'remove' | 'sleep' | 'url' | 'fork'
   >;
   readonly operations: Pick<ImpClient['operations'], 'wait'>;
-  readonly leases: Pick<ImpClient['leases'], 'list'>;
   readonly images: Pick<ImpClient['images'], 'list'>;
   readonly checkpoints: Pick<ImpClient['checkpoints'], 'create' | 'list' | 'restore' | 'remove'>;
   readonly openExec: ImpClient['openExec'];

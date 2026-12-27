@@ -1,6 +1,13 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { createImpClient } from '@impz/client';
-import { buildStubExecGuest, readImpByName, startStubExecAgent } from '@impz/daemon/test-utils';
+import {
+  buildStubExecGuest,
+  readImpByName,
+  startStubExecAgent,
+  startStubImpdRelease,
+  updateImpMove,
+} from '@impz/daemon/test-utils';
+import { seedOperation } from '@impz/daemon/test-utils/platform/seed-operation';
 import { buildTestVmPaths } from '@impz/daemon/test-utils/vm/build-test-vm-paths';
 import { awaitWhileAdvancing } from '@impz/shared/test-utils/await-while-advancing';
 import type { TestExec } from '@impz/testing';
@@ -65,7 +72,11 @@ async function setupTest() {
           return { code: 0 };
         }
 
-        invariant(program === 'sleepy' || program === 'stubborn');
+        invariant(program === 'sleepy' || program === 'stubborn' || program === 'waiting');
+
+        if (program === 'waiting') {
+          run.stdout.write('private result');
+        }
 
         const exit = Promise.withResolvers<{ code: number; signal: number }>();
 
@@ -103,10 +114,73 @@ async function setupTest() {
 
   stack.defer(() => mcp.close());
 
+  const rootClient = createImpClient({ url, token: 'root-token' });
   const sent: unknown[] = [];
 
+  const call = async (
+    name: string,
+    args: Readonly<Record<string, unknown>>,
+    key = 'first',
+    client = rootClient,
+  ) => {
+    let response = '';
+
+    await mcp.receive(
+      JSON.stringify({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'tools/call',
+        params: { name, arguments: args },
+      }),
+      {
+        reply: (message) => {
+          response = message;
+        },
+        client,
+        guard: buildImpGuard({ all: true }),
+        scope: 'exec',
+        key,
+      },
+    );
+
+    return response;
+  };
+
+  const startCommand = async (imp: string, command: string, client = rootClient) => {
+    const started = await call('imp_exec', { imp, command, waitSeconds: 0 }, 'first', client);
+
+    const id = /Command (?<id>[a-f0-9-]+) is still running/u.exec(started)?.groups?.['id'];
+
+    invariant(id !== undefined);
+
+    await waitFor(() => {
+      expect(requests).toHaveLength(1);
+    });
+
+    return id;
+  };
+
+  const sendToImpd = (request: Request) => harness.impd.api.app.handle(request);
+
+  const buildReleaseClient = (releaseURL: string) =>
+    createImpClient({
+      url: releaseURL,
+      token: 'root-token',
+      connect: (socketURL) => {
+        const target = new URL(socketURL);
+
+        target.host = new URL(url).host;
+
+        return new WebSocket(target);
+      },
+    });
+
   return {
+    sendToImpd,
+    buildReleaseClient,
+    startCommand,
     guest: { requests, signals },
+    operations: harness.impd.governed.operations,
     brokerPort: harness.config.brokerPort,
     installs: harness.bundleInstalls,
     clock: harness.clock,
@@ -116,7 +190,8 @@ async function setupTest() {
     dataDir,
     stack,
     url,
-    rootClient: createImpClient({ url, token: 'root-token' }),
+    rootClient,
+    call,
     mcp,
     repeat,
     after,
@@ -988,7 +1063,7 @@ test('it continues and stops a running command only for the owner and expires it
 
   const guest = ctx.guest;
 
-  const record = await createReadyImp(ctx.rootClient, { name: 'dev' });
+  await createReadyImp(ctx.rootClient, { name: 'dev' });
 
   const limited = await ctx.rootClient.tokens.create({
     name: 'limited',
@@ -997,35 +1072,7 @@ test('it continues and stops a running command only for the owner and expires it
   });
 
   const restricted = createImpClient({ url: ctx.url, token: limited.secret });
-
-  const call = async (
-    name: string,
-    args: Readonly<Record<string, unknown>>,
-    key = 'first',
-    client = ctx.rootClient,
-  ) => {
-    let response = '';
-
-    await ctx.mcp.receive(
-      JSON.stringify({
-        jsonrpc: '2.0',
-        id: 1,
-        method: 'tools/call',
-        params: { name, arguments: args },
-      }),
-      {
-        reply: (message) => {
-          response = message;
-        },
-        client,
-        guard: buildImpGuard({ all: true }),
-        scope: 'exec',
-        key,
-      },
-    );
-
-    return response;
-  };
+  const call = ctx.call;
 
   const started = await call('imp_exec', { imp: 'dev', command: 'sleepy', waitSeconds: 0 });
 
@@ -1048,6 +1095,22 @@ test('it continues and stops a running command only for the owner and expires it
   const refused = await call('imp_stop', { command }, 'first', restricted);
 
   expect(refused).toContain('NOT_FOUND');
+
+  const reader = await ctx.rootClient.tokens.create({
+    name: 'observer',
+    scope: 'read',
+    imps: ['dev'],
+  });
+
+  const readOnly = createImpClient({ url: ctx.url, token: reader.secret });
+
+  const noOutput = await call('imp_output', { command, waitSeconds: 0 }, 'first', readOnly);
+  const noStop = await call('imp_stop', { command }, 'first', readOnly);
+
+  expect([noOutput, noStop]).toStrictEqual([
+    expect.stringContaining('FORBIDDEN'),
+    expect.stringContaining('FORBIDDEN'),
+  ]);
 
   const running = await call('imp_output', { command, waitSeconds: 0 });
 
@@ -1077,26 +1140,271 @@ test('it continues and stops a running command only for the owner and expires it
   expect(replay).toContain('offset 6144');
   expect(guest.requests).toHaveLength(2);
 
-  const legacy: typeof ctx.rootClient = {
-    ...ctx.rootClient,
-    openExec: async (...args) => {
-      const { impId, ...handle } = await ctx.rootClient.openExec(...args);
+  const release = startStubImpdRelease(ctx.stack, ctx.sendToImpd, {
+    withoutFields: { 'exec/ticket': ['impId'] },
+  });
 
-      expect(impId).toBe(record.id);
-
-      return handle;
-    },
-  };
+  const legacy = ctx.buildReleaseClient(release.url);
 
   const previous = await call('imp_exec', { imp: 'dev', command: 'flood 10000' }, 'first', legacy);
 
-  const reference = /imp_output command ."(?<id>[a-f0-9-]+)/u.exec(previous)?.groups?.['id'];
+  expect(previous).toContain('Cannot confirm the original imp ID');
+  expect(previous).not.toContain('HEAD');
+
+  const unbound = await call(
+    'imp_exec',
+    { imp: 'dev', command: 'sleepy', waitSeconds: 0 },
+    'first',
+    legacy,
+  );
+
+  const reference = /Command (?<id>[a-f0-9-]+) is still running/u.exec(unbound)?.groups?.['id'];
 
   invariant(reference !== undefined);
 
-  for (const tool of ['imp_output', 'imp_stop']) {
-    const unavailable = await call(tool, { command: reference });
+  const unboundOutput = await call('imp_output', { command: reference, waitSeconds: 0 });
+  const unboundStop = await call('imp_stop', { command: reference });
 
-    expect(unavailable).toContain('Cannot confirm the original imp ID');
-  }
+  expect([unboundOutput, unboundStop]).toStrictEqual([
+    expect.stringContaining('Cannot confirm the original imp ID'),
+    expect.stringContaining('Cannot confirm the original imp ID'),
+  ]);
+});
+
+test.each([
+  ['imp_output', 'still running', []],
+  ['imp_stop', 'Stopped.', ['sleepy:15']],
+] as const)('it allows %s on a visible claimed imp', async (tool, expected, signals) => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const imp = await createReadyImp(ctx.rootClient, { name: 'oak' });
+  const command = await ctx.startCommand('oak', 'sleepy');
+
+  await updateImpMove(ctx.db, imp.id, 'sending');
+
+  const answer = await ctx.call(tool, {
+    command,
+    ...(tool === 'imp_output' && { waitSeconds: 0 }),
+  });
+
+  expect([answer, ctx.guest.signals]).toStrictEqual([
+    expect.stringContaining(expected),
+    [...signals],
+  ]);
+});
+
+test('it hides output and refuses cancellation after a claim hides the imp', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const imp = await createReadyImp(ctx.rootClient, { name: 'oak' });
+  const command = await ctx.startCommand('oak', 'sleepy');
+
+  await updateImpMove(ctx.db, imp.id, 'sending');
+  await updateImpMove(ctx.db, imp.id, 'moved');
+
+  const output = await ctx.call('imp_output', { command, waitSeconds: 0 });
+  const stopped = await ctx.call('imp_stop', { command });
+
+  expect([output, stopped, ctx.guest.signals]).toStrictEqual([
+    expect.stringContaining('NOT_FOUND'),
+    expect.stringContaining('NOT_FOUND'),
+    [],
+  ]);
+});
+
+test('it refuses output if the caller loses access during the wait', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  await createReadyImp(ctx.rootClient, { name: 'oak' });
+
+  const token = await ctx.rootClient.tokens.create({
+    name: 'observer',
+    scope: 'exec',
+    imps: ['oak'],
+  });
+
+  const client = createImpClient({ url: ctx.url, token: token.secret });
+
+  const command = await ctx.startCommand('oak', 'sleepy', client);
+
+  const waiting = ctx.call('imp_output', { command, waitSeconds: 4 }, 'first', client);
+
+  await waitFor(() => {
+    expect(ctx.after.countPending(4000)).toBe(1);
+  });
+
+  await ctx.rootClient.tokens.remove({ name: 'observer' });
+
+  ctx.after.fire(4000);
+
+  await expect(waiting).resolves.toContain('UNAUTHORIZED');
+});
+
+test.each([
+  ['imp_output', 'still running', []],
+  ['imp_stop', 'Stopped.', ['sleepy:15']],
+] as const)('it allows %s while work on the imp is parked', async (tool, expected, signals) => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const imp = await createReadyImp(ctx.rootClient, { name: 'oak' });
+  const command = await ctx.startCommand('oak', 'sleepy');
+
+  const id = await seedOperation(ctx.db, {
+    kind: 'wood.join',
+    targetId: imp.id,
+    params: {},
+    state: 'queued',
+    nowMs: ctx.clock.now(),
+  });
+
+  await ctx.operations.run(id);
+
+  await expect(ctx.rootClient.imps.wake({ name: imp.id })).rejects.toMatchObject({
+    code: 'PARKED',
+  });
+
+  const answer = await ctx.call(tool, {
+    command,
+    ...(tool === 'imp_output' && { waitSeconds: 0 }),
+  });
+
+  expect([answer, ctx.guest.signals]).toStrictEqual([
+    expect.stringContaining(expected),
+    [...signals],
+  ]);
+});
+
+test('it refuses a substituted ID and missing permission before reading or cancelling', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const imp = await createReadyImp(ctx.rootClient, { name: 'oak' });
+  const command = await ctx.startCommand('oak', 'sleepy');
+
+  const requested: string[] = [];
+
+  const forward = async (request: Request) => {
+    const body = await request.clone().text();
+
+    requested.push(body);
+
+    return ctx.sendToImpd(request);
+  };
+
+  const mismatched = startStubImpdRelease(ctx.stack, forward, {
+    withFields: { 'imps/get': { id: '0199a000-0000-7000-8000-000000000007' } },
+  });
+
+  const previous = startStubImpdRelease(ctx.stack, forward, {
+    withoutFields: { 'imps/get': ['canExec'] },
+  });
+
+  const output = await ctx.call(
+    'imp_output',
+    { command, waitSeconds: 0 },
+    'first',
+    ctx.buildReleaseClient(mismatched.url),
+  );
+
+  const stopped = await ctx.call(
+    'imp_stop',
+    { command },
+    'first',
+    ctx.buildReleaseClient(previous.url),
+  );
+
+  expect([output, stopped, ctx.guest.signals, requested]).toStrictEqual([
+    expect.stringContaining('FORBIDDEN'),
+    expect.stringContaining('FORBIDDEN'),
+    [],
+    [expect.stringContaining(imp.id), expect.stringContaining(imp.id)],
+  ]);
+});
+
+test.each([
+  ['a transient failure', 503],
+  ['a missing permission', 200],
+] as const)(
+  'it stops a running command and withholds output after %s on the first access check',
+  async (_reason, status) => {
+    const ctx = await setupTest();
+
+    await ctx.createTestImage('ubuntu');
+
+    await createReadyImp(ctx.rootClient, { name: 'oak' });
+
+    const release = startStubImpdRelease(
+      ctx.stack,
+      (request) => {
+        if (status === 503 && new URL(request.url).pathname.endsWith('/imps/get')) {
+          return Promise.resolve(new Response('try later', { status }));
+        }
+
+        return ctx.sendToImpd(request);
+      },
+      { withoutFields: { 'imps/get': ['canExec'] } },
+    );
+
+    const pending = ctx.call(
+      'imp_exec',
+      { imp: 'oak', command: 'waiting', waitSeconds: 4 },
+      'first',
+      ctx.buildReleaseClient(release.url),
+    );
+
+    await waitFor(() => {
+      expect(ctx.guest.requests).toHaveLength(1);
+    });
+
+    ctx.after.fire(4000);
+
+    const result = await pending;
+
+    expect([result, ctx.guest.signals, ctx.after.countPending(600_000)]).toStrictEqual([
+      expect.stringContaining('"isError":true'),
+      ['waiting:15'],
+      0,
+    ]);
+
+    expect(result).not.toContain('private result');
+  },
+);
+
+test('it withholds final output after access ends during cancellation', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  await createReadyImp(ctx.rootClient, { name: 'oak' });
+
+  const token = await ctx.rootClient.tokens.create({
+    name: 'observer',
+    scope: 'exec',
+    imps: ['oak'],
+  });
+
+  const client = createImpClient({ url: ctx.url, token: token.secret });
+
+  const command = await ctx.startCommand('oak', 'stubborn', client);
+
+  const stopping = ctx.call('imp_stop', { command }, 'first', client);
+
+  await waitFor(() => {
+    expect(ctx.guest.signals).toContain('stubborn:15');
+  });
+
+  await ctx.rootClient.tokens.remove({ name: 'observer' });
+
+  ctx.after.fire(50);
+
+  await expect(stopping).resolves.toContain('UNAUTHORIZED');
 });

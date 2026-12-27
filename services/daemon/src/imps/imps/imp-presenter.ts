@@ -2,8 +2,6 @@ import { formatHostLabel, formatServiceLabel } from '@impz/api';
 import type { Imp } from '@impz/api';
 import invariant from 'tiny-invariant';
 import type { ImpRecord } from '../../platform/db/list-imps';
-import { listLeases } from '../../platform/db/list-leases';
-import type { LeaseRecord } from '../../platform/db/list-leases';
 import { readShares } from '../../platform/process/read-shares';
 import type { ImpHttpsConfig } from '../imps-config';
 import { readBootStatus } from './boot-status';
@@ -11,6 +9,13 @@ import { findImpHandle } from './find-imp-handle';
 import { MIB } from './grow-disk-file';
 import type { ImpContext } from './imp-context';
 import { countSessions } from './sessions/count-sessions';
+
+interface ServiceUrls {
+  readonly name: string;
+  readonly port: number;
+  readonly local: string;
+  readonly https: string | null;
+}
 
 export interface ImpUrls {
   readonly local: string;
@@ -24,19 +29,6 @@ export interface ImpUrls {
 
   // the address of each service that has a port, by service name
   readonly services: readonly ServiceUrls[];
-}
-
-interface ServiceUrls {
-  readonly name: string;
-  readonly port: number;
-  readonly local: string;
-  readonly https: string | null;
-}
-
-const presentedLeases = new WeakMap<Imp, readonly LeaseRecord[]>();
-
-export function readPresentedLeases(imp: Imp): readonly LeaseRecord[] | undefined {
-  return presentedLeases.get(imp);
 }
 
 export interface ImpPresenter {
@@ -66,7 +58,7 @@ export function createImpPresenter(
         };
       });
 
-  const readApiImp = (imp: ImpRecord, imageName: string, leases: readonly LeaseRecord[]): Imp => {
+  const readApiImp = (imp: ImpRecord, imageName: string): Imp => {
     const api: Imp = {
       id: imp.id,
       name: imp.name,
@@ -121,8 +113,6 @@ export function createImpPresenter(
       api.holdUntil = imp.holdUntil;
     }
 
-    api.leases = { leases: [], otherCount: leases.length };
-
     if (imp.error !== null) {
       api.error = imp.error;
     }
@@ -139,8 +129,6 @@ export function createImpPresenter(
 
     api.cpu = imp.cpu;
     api.resources = readAccounting(imp);
-
-    presentedLeases.set(api, leases);
 
     return api;
   };
@@ -221,38 +209,29 @@ export function createImpPresenter(
       return [];
     }
 
-    const [leases, { values, missing }] = await Promise.all([
-      listLeases(
-        context.db,
-        context.now(),
-        imps.map((imp) => imp.id),
-      ),
-      readShares(context.clock, [
-        { name: 'resources', read: () => Promise.all(imps.map((imp) => readUsage(imp))) },
-        {
-          name: 'sessions',
-          read: () => Promise.all(imps.map((imp) => readSessions(imp))),
-        },
-        { name: 'watchdog', read: () => Promise.resolve(imps.map((imp) => readWatchdog(imp))) },
-        {
-          name: 'guest-activity',
-          read: () => Promise.resolve(imps.map((imp) => readGuestActivity(imp))),
-        },
-        { name: 'boot', read: () => Promise.all(imps.map((imp) => readBoot(imp))) },
-      ]),
+    const shares = await readShares(context.clock, [
+      { name: 'resources', read: () => Promise.all(imps.map((imp) => readUsage(imp))) },
+      {
+        name: 'sessions',
+        read: () => Promise.all(imps.map((imp) => readSessions(imp))),
+      },
+      { name: 'watchdog', read: () => Promise.resolve(imps.map((imp) => readWatchdog(imp))) },
+      {
+        name: 'guest-activity',
+        read: () => Promise.resolve(imps.map((imp) => readGuestActivity(imp))),
+      },
+      { name: 'boot', read: () => Promise.all(imps.map((imp) => readBoot(imp))) },
     ]);
 
-    const byImp = Map.groupBy(leases, (lease) => lease.impId);
-
     return imps.map((imp, index) => {
-      const view = readApiImp(imp, imp.imageName ?? 'unknown', byImp.get(imp.id) ?? []);
+      const view = readApiImp(imp, imp.imageName ?? 'unknown');
 
-      for (const fields of values) {
+      for (const fields of shares.values) {
         Object.assign(view, fields[index]);
       }
 
-      if (missing.length > 0) {
-        view.missing = missing;
+      if (shares.missing.length > 0) {
+        view.missing = shares.missing;
       }
 
       return view;

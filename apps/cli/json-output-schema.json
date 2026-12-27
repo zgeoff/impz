@@ -829,6 +829,9 @@
       "schema": {
         "type": "object",
         "properties": {
+          "canExec": {
+            "type": "boolean"
+          },
           "missing": {
             "readOnly": true,
             "type": "array",
@@ -1398,6 +1401,9 @@
         "items": {
           "type": "object",
           "properties": {
+            "canExec": {
+              "type": "boolean"
+            },
             "missing": {
               "readOnly": true,
               "type": "array",

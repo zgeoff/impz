@@ -1,4 +1,5 @@
 import * as z from 'zod';
+import { partFlagSchemas } from '../generated/public-parts';
 import { GuestArchSchema } from './guest-arch-schema';
 import { IdentityIssuerSchema } from './identity-trust-document-schema';
 import { NameSchema } from './name-schema';
@@ -45,6 +46,7 @@ const PublicInfoSchema = z.object({
 });
 
 const SystemFeaturesSchema = z.object({
+  ...partFlagSchemas,
   sessionOffsets: z.boolean(),
   leases: z.boolean(),
 
@@ -308,5 +310,10 @@ export const SystemFeaturesInfoSchema = z.object({
 export type SystemFeaturesInfo = z.infer<typeof SystemFeaturesInfoSchema>;
 
 export const SYSTEM_FEATURES = SystemFeaturesSchema.required().parse(
-  Object.fromEntries(SystemFeaturesSchema.keyof().options.map((name) => [name, true])),
+  Object.fromEntries(
+    SystemFeaturesSchema.keyof().options.map((name) => [
+      name,
+      !Object.hasOwn(partFlagSchemas, name),
+    ]),
+  ),
 );

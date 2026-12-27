@@ -1,18 +1,11 @@
 import { faker } from '@faker-js/faker';
-import type { Fallback } from '../schemas/fallback-schema';
 import type { Imp } from '../schemas/imp-schema';
 
-type Nested<T> = T extends Date | Fallback | readonly unknown[] | null
-  ? T
-  : T extends object
-    ? Partial<T>
-    : T;
+type NestedKey = 'diskUsage' | 'public' | 'inner' | 'cpu' | 'resources';
 
-type WholeKey = 'labels' | 'owner';
-
-type ImpOverrides = {
-  readonly [K in Exclude<keyof Imp, WholeKey>]?: Nested<Exclude<Imp[K], undefined>>;
-} & { readonly [K in WholeKey]?: Imp[K] };
+type ImpOverrides = Partial<Omit<Imp, NestedKey>> & {
+  readonly [K in NestedKey]?: Partial<NonNullable<Imp[K]>>;
+};
 
 export function buildMockImp(overrides: ImpOverrides = {}): Imp {
   const createdAt = faker.date.past();
@@ -27,7 +20,6 @@ export function buildMockImp(overrides: ImpOverrides = {}): Imp {
   };
 
   const publicExposure: NonNullable<Imp['public']> = { auth: 'token' };
-  const leases: NonNullable<Imp['leases']> = { leases: [], otherCount: 0 };
   const cpu: NonNullable<Imp['cpu']> = { limit: null, weight: 100 };
 
   const inner: NonNullable<Imp['inner']> = {
@@ -68,7 +60,6 @@ export function buildMockImp(overrides: ImpOverrides = {}): Imp {
     rssMib: faker.number.int({ min: 0, max: 16_384 }),
     sleptAt: createdAt,
     holdUntil: faker.date.soon({ refDate: lastActiveAt }),
-    leases,
     error: faker.lorem.sentence(),
     sessions: faker.number.int({ min: 0, max: 8 }),
     coldBootReason: faker.lorem.sentence(),
@@ -85,7 +76,6 @@ export function buildMockImp(overrides: ImpOverrides = {}): Imp {
     ...overrides,
     diskUsage: { ...diskUsage, ...overrides.diskUsage },
     public: { ...publicExposure, ...overrides.public },
-    leases: { ...leases, ...overrides.leases },
     inner: { ...inner, ...overrides.inner },
     cpu: { ...cpu, ...overrides.cpu },
     resources: { ...resources, ...overrides.resources },

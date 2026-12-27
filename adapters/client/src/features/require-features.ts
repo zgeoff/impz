@@ -1,3 +1,4 @@
+import { partFlagGaps } from '@impz/api';
 import type { SystemFeaturesInfo, SystemInfo } from '@impz/api';
 import { ORPCError } from '@orpc/client';
 import { readErrorStatus } from '../connection/read-error-status';
@@ -9,6 +10,7 @@ export type ImpdFeatures = SystemFeaturesInfo['features'];
 export type ImpdFeature = keyof ImpdFeatures;
 
 const FEATURE_GAPS = {
+  ...partFlagGaps,
   sessionOffsets: 'has no session offsets',
   leases: 'has no leases',
   grantableTokens: 'is older than 0.27.0',

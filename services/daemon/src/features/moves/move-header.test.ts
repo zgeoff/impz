@@ -390,6 +390,8 @@ test('it reads the dates of a ZFS warm header with boots, leases and checkpoints
 });
 
 test.each([
+  ['a one-character label', { label: 'Q', remainingMs: 0 }],
+  ['a 64-character label', { label: 'w4.:-_Z1'.repeat(8), remainingMs: 1 }],
   ['a hold with no end', { label: 'hold', remainingMs: null }],
   ['a lease with the longest time left', { label: 'job', remainingMs: 3_153_600_000_000 }],
 ])('it accepts %s', (_lease, fields) => {
@@ -601,6 +603,8 @@ test.each([
   ['a negative time left', { remainingMs: -1 }, 'remainingMs', 'too_small'],
   ['a fractional time left', { remainingMs: 1.5 }, 'remainingMs', 'invalid_type'],
   ['over a century left', { remainingMs: 3_153_600_000_001 }, 'remainingMs', 'too_big'],
+  ['an empty label', { label: '' }, 'label', 'invalid_format'],
+  ['a non-ASCII label', { label: 'café' }, 'label', 'invalid_format'],
   ['a label with a space', { label: 'a b' }, 'label', 'invalid_format'],
   ['a 65-character label', { label: 'x'.repeat(65) }, 'label', 'invalid_format'],
   ['an empty owner', { principal: '' }, 'principal', 'too_small'],

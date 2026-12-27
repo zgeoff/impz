@@ -12,6 +12,7 @@ const InventorySchema = z.strictObject({
   groups: names,
   paths: names,
   fields: names,
+  flags: names,
   errors: names,
   reserved: names,
 });
@@ -38,7 +39,7 @@ export async function readLegacyApi(): Promise<LegacyApi> {
 
     writeFileSync(
       join(root, 'src/generated/public-parts.ts'),
-      'export const partFields = {}; export const partErrors = {};',
+      'export const partFlagSchemas = {}; export const partFields = {}; export const partErrors = {};',
     );
 
     const modulePath = join(root, 'src', relative(source, entry));
