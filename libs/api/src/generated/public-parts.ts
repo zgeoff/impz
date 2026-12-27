@@ -1,4 +1,6 @@
 export const publicParts = {} as const;
+export const partFlagSchemas = {};
+export const partFlagGaps = {} as const;
 export const partFields = {};
 export const partErrors = {};
 export const partStatuses = {};

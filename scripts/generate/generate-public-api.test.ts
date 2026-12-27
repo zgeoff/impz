@@ -10,6 +10,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
+import { buildMockSystemInfo } from '@impz/api/test-utils/build-mock-system-info';
 import invariant from 'tiny-invariant';
 import * as z from 'zod';
 import { checkPublicContract } from '../src/test-utils/check-public-contract';
@@ -325,4 +326,88 @@ test('it preserves held image access for a pin procedure', async () => {
   const client = checkPublicContract(projection);
 
   expect(client.impContract).toHaveProperty('catalog.pin.~orpc.meta.access.held', true);
+});
+
+test('it generates flag schemas and client messages twice from empty output and drops both with the owner', async () => {
+  const ctx = setupTest();
+
+  ctx.install();
+
+  const folder = join(ctx.source, 'features/baskets');
+
+  await Bun.write(
+    join(folder, 'public.ts'),
+    "export const PUBLIC={flags:{shoppingLists:'has no lists',baskets:'has no baskets'}};",
+  );
+
+  rmSync(ctx.output, { recursive: true });
+
+  await generatePublicApi(ctx.source, ctx.output);
+
+  const first = ctx.tree(ctx.output);
+
+  rmSync(ctx.output, { recursive: true });
+
+  await generatePublicApi(ctx.source, ctx.output);
+
+  const projection: unknown = await import(join(ctx.root, 'api/src/index.ts'));
+
+  const schemas = z
+    .object({
+      SystemFeaturesInfoSchema: z.instanceof(z.ZodObject),
+      SystemInfoSchema: z.instanceof(z.ZodObject),
+    })
+    .parse(projection);
+
+  const info = buildMockSystemInfo();
+  const features = { version: info.version, features: info.features };
+
+  expect([
+    schemas.SystemInfoSchema.parse(info),
+    schemas.SystemFeaturesInfoSchema.parse(features),
+  ]).toStrictEqual([info, features]);
+
+  const flags = z
+    .object({
+      partFlagGaps: z.record(z.string(), z.string()),
+      SYSTEM_FEATURES: z.object({ shoppingLists: z.boolean(), baskets: z.boolean() }),
+    })
+    .parse(projection);
+
+  expect({ tree: ctx.tree(ctx.output), flags }).toStrictEqual({
+    tree: first,
+    flags: {
+      partFlagGaps: { baskets: 'has no baskets', shoppingLists: 'has no lists' },
+      SYSTEM_FEATURES: { baskets: false, shoppingLists: false },
+    },
+  });
+
+  rmSync(folder, { recursive: true });
+
+  await generatePublicApi(ctx.source, ctx.output);
+
+  expect(
+    ctx
+      .tree(ctx.output)
+      .map((entry) => entry.bytes)
+      .join('\n'),
+  ).not.toContain('baskets');
+});
+
+test.each(['sessionOffsets', 'baskets'])('it refuses a second owner for %s', async (flag) => {
+  const ctx = setupTest();
+
+  await Bun.write(
+    join(ctx.source, 'features/cart/public.ts'),
+    "export const PUBLIC={flags:{baskets:'has no baskets'}};",
+  );
+
+  await Bun.write(
+    join(ctx.source, 'features/checkout/public.ts'),
+    `export const PUBLIC={flags:{${flag}:'has no flag'}};`,
+  );
+
+  await expect(generatePublicApi(ctx.source, ctx.output)).rejects.toThrow(
+    `Duplicate flag: ${flag}`,
+  );
 });

@@ -39,7 +39,7 @@ test('it keeps a disabled flag without measuring the host', () => {
     [
       {
         name: 'host',
-        flags: { moveSets: false },
+        flags: { baskets: false },
         readHostInfo: () => {
           reads.push('host');
 
@@ -48,21 +48,26 @@ test('it keeps a disabled flag without measuring the host', () => {
       },
     ],
     createFakeClock(),
+    { host: { flags: { baskets: 'has no baskets' } } },
   );
 
-  expect({ flags: answers.flags, reads }).toStrictEqual({ flags: { moveSets: false }, reads: [] });
+  expect({ flags: answers.flags, reads }).toStrictEqual({ flags: { baskets: false }, reads: [] });
 });
 
 test('it rejects two owners of one flag at startup', () => {
   expect(() =>
     buildHostAnswers(
       [
-        { name: 'first', flags: { leases: true } },
-        { name: 'second', flags: { leases: false } },
+        { name: 'first', flags: { baskets: true } },
+        { name: 'second', flags: { baskets: false } },
       ],
       createFakeClock(),
+      {
+        first: { flags: { baskets: 'has no baskets' } },
+        second: { flags: { baskets: 'has no baskets' } },
+      },
     ),
-  ).toThrow('Duplicate flag: leases');
+  ).toThrow('Duplicate flag: baskets');
 });
 
 test.each([
@@ -79,4 +84,20 @@ test.each([
   expect(() =>
     buildHostAnswers([{ name, readHostInfo: () => Promise.resolve({}) }], createFakeClock()),
   ).toThrow('Unknown or reserved host section');
+});
+
+test('it refuses a declared flag without a value', () => {
+  expect(() =>
+    buildHostAnswers([{ name: 'cart' }], createFakeClock(), {
+      cart: { flags: { baskets: 'has no baskets' } },
+    }),
+  ).toThrow('Missing flag: baskets from cart');
+});
+
+test('it refuses another part’s flag', () => {
+  expect(() =>
+    buildHostAnswers([{ name: 'checkout', flags: { baskets: true } }], createFakeClock(), {
+      cart: { flags: { baskets: 'has no baskets' } },
+    }),
+  ).toThrow('Unknown flag: baskets from checkout');
 });

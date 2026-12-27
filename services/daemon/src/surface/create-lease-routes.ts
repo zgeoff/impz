@@ -1,8 +1,10 @@
-import { parseImpRef } from '@impz/api';
+import { ImpSchema, parseImpRef } from '@impz/api';
+import type { ApiPart } from '../api/types';
 import {
   isLeaseVisible,
   requireLeaseHolder,
   toApiLease,
+  toLeaseSummary,
 } from '../identity/auth/require-lease-holder';
 import { toImpAttributes } from '../platform/db/to-imp-attributes';
 import { buildForbiddenError, buildNotFoundError } from '../platform/errors/build-not-found-error';
@@ -14,7 +16,28 @@ import { buildNamedAttributes } from './require-call-access';
 import { requireWriteTarget } from './require-resolved-imp';
 
 export function createLeaseRoutes(os: RpcImplementer, deps: RouterDeps) {
-  return {
+  const part: ApiPart = {
+    name: 'leases',
+    impFields: {
+      names: ['leases'],
+      read: async (imps, caller) => {
+        const rows = await deps.imps.readLeases(imps.map((imp) => imp.id));
+
+        const viewer = { principal: caller.principal, nowMs: deps.now() };
+
+        return new Map(
+          imps.map((imp) => [
+            imp.id,
+            {
+              leases: toLeaseSummary(viewer, imp.name, rows.get(imp.id) ?? []),
+            },
+          ]),
+        );
+      },
+    },
+  };
+
+  const routes = {
     acquire: os.leases.acquire.handler(async (context) => {
       const input = context.input;
 
@@ -108,4 +131,6 @@ export function createLeaseRoutes(os: RpcImplementer, deps: RouterDeps) {
         .map((each) => toApiLease(each.name, each.lease));
     }),
   };
+
+  return { routes, part, declaration: { impFields: { leases: ImpSchema.shape.leases } } };
 }

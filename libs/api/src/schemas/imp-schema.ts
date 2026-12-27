@@ -43,6 +43,7 @@ const ImpResourcesSchema = z.object({
 });
 
 export const LegacyImpSchema = z.object({
+  canExec: z.boolean().optional(),
   missing: z.array(z.string()).readonly().optional(),
   id: z.string(),
   name: NameSchema,

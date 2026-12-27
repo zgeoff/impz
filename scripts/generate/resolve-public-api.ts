@@ -14,6 +14,7 @@ interface PathOwner {
 export interface PublicApi {
   readonly parts: readonly PublicSource[];
   readonly errors: ReadonlyMap<string, string>;
+  readonly flags: ReadonlyMap<string, string>;
   readonly fields: ReadonlyMap<string, string>;
   readonly procedures: readonly PathOwner[];
   readonly implicit: ReadonlyMap<string, number>;
@@ -33,6 +34,7 @@ const SHARED = new Map([
 
 export function resolvePublicApi(parts: readonly PublicSource[], legacy: LegacyApi): PublicApi {
   const errors = new Map<string, string>();
+  const flags = new Map<string, string>();
   const fields = new Map<string, string>();
 
   const procedures: PathOwner[] = [];
@@ -95,6 +97,12 @@ export function resolvePublicApi(parts: readonly PublicSource[], legacy: LegacyA
       );
 
       errors.set(code, name);
+    }
+
+    for (const flag of Object.keys(api.flags ?? {}).toSorted()) {
+      invariant(!legacy.flags.includes(flag) && !flags.has(flag), `Duplicate flag: ${flag}`);
+
+      flags.set(flag, name);
     }
 
     for (const field of Object.keys(api.impFields ?? {})) {
@@ -182,7 +190,16 @@ export function resolvePublicApi(parts: readonly PublicSource[], legacy: LegacyA
     }
   }
 
-  return { parts, errors, fields, procedures, implicit, branches, groups: [...groups].toSorted() };
+  return {
+    parts,
+    errors,
+    flags,
+    fields,
+    procedures,
+    implicit,
+    branches,
+    groups: [...groups].toSorted(),
+  };
 }
 
 function isProcedure(value: PublicProcedures | PublicProcedure): value is PublicProcedure {

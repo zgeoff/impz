@@ -82,6 +82,7 @@ const field = z.union([z.instanceof(z.ZodOptional), z.instanceof(z.ZodExactOptio
 export const PublicPartSchema: z.ZodType<PublicPart> = z.strictObject({
   procedures: procedures.exactOptional(),
   errors: z.record(code, error).exactOptional(),
+  flags: z.record(name, z.string().trim().min(1)).exactOptional(),
   impFields: z.record(name, field).exactOptional(),
   claimCodes: codes.exactOptional(),
   hookCodes: hooks.exactOptional(),

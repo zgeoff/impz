@@ -4,7 +4,6 @@ import {
   GuestArchSchema,
   ImageSourceSchema,
   LabelsSchema,
-  LeaseLabelSchema,
   NameSchema,
   PrincipalIdSchema,
   ProjectNameSchema,
@@ -43,7 +42,12 @@ const LeaseOwnerTextSchema = z.string().min(1).max(256);
 
 const MovedLeaseOwnerSchema = z.object({
   principal: LeaseOwnerTextSchema,
-  label: LeaseLabelSchema,
+  label: z
+    .string()
+    .regex(
+      /^[\w.:-]{1,64}$/u,
+      'must be 1–64 letters, digits, dots, underscores, colons or hyphens',
+    ),
   display: LeaseOwnerTextSchema,
 });
 

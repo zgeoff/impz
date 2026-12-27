@@ -561,6 +561,7 @@ test('it carries the owner, project and labels of a running imp over a set, and 
     port: 40_000,
     httpPort: 8080,
     url: 'http://dev--forge.imp.localhost:7080',
+    canExec: true,
     leases: { leases: [], otherCount: 0 },
     resources: { awakeMs: 0, wakeCount: 0 },
     sessions: 0,

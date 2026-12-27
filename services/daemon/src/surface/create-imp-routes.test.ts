@@ -87,11 +87,7 @@ async function setupTest() {
   });
 
   const writtenRecords: string[] = [];
-
-  const views = buildCallerImps(harness.impd.imps, {
-    apiParts: harness.impd.apiParts,
-    clock: harness.clock,
-  });
+  const views = buildCallerImps(harness.impd.imps, harness.impd.apiParts.readViewImps, null);
 
   // a stand-in whose record write always fails, as a DNS provider that refuses the token does
   const routes = createImpRoutes(

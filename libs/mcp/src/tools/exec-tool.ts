@@ -1,4 +1,4 @@
-import { EXEC_REQUIREMENTS } from '@impz/api';
+import { EXEC_REQUIREMENTS, ImpIDSchema } from '@impz/api';
 import * as z from 'zod';
 import { readCommandOutput, waitForCommand } from '../exec/create-command-store';
 import { runCapped } from '../exec/run-capped';
@@ -134,6 +134,16 @@ export const EXEC_TOOL: Tool = defineTool({
 
       context.signal.throwIfAborted();
 
+      if (
+        command.impID !== undefined ||
+        (command.status !== undefined && !command.failure) ||
+        command.output.finish().head.length > 0
+      ) {
+        await requireCommandAccess(context.client, command.impID);
+
+        context.signal.throwIfAborted();
+      }
+
       const text = readCommandOutput(command, input.maxOutputBytes);
 
       if (command.status !== undefined && command.cursor <= input.maxOutputBytes) {
@@ -142,6 +152,12 @@ export const EXEC_TOOL: Tool = defineTool({
 
       return { text };
     } catch (error) {
+      if (command.status === undefined) {
+        command.abort.abort();
+
+        await command.done;
+      }
+
       if (context.signal.aborted || command.cursor <= input.maxOutputBytes) {
         command.forget();
       }
@@ -186,8 +202,6 @@ export const OUTPUT_TOOL: Tool = defineTool({
 
     context.signal.throwIfAborted();
 
-    // impd checks current exec access to the named imp on a lease query, even
-    // when it has no leases. Read access alone would expose command output.
     await requireCommandAccess(context.client, command.impID);
 
     return { text: readCommandOutput(command, input.maxOutputBytes, input.offset) };
@@ -227,11 +241,17 @@ export const STOP_TOOL: Tool = defineTool({
 });
 
 async function requireCommandAccess(client: ToolContext['client'], impID: string | undefined) {
-  if (impID === undefined) {
+  if (impID === undefined || !ImpIDSchema.safeParse(impID).success) {
     throw new Error(
-      'Cannot confirm the original imp ID. Retry after startup. Older hosts need an impd update for command continuation.',
+      'Cannot confirm the original imp ID. Check the imp before running the command again. Older hosts need an impd update.',
     );
   }
 
-  await client.leases.list({ name: impID });
+  const imp = await client.imps.get({ name: impID });
+
+  if (imp.id !== impID || imp.canExec !== true) {
+    throw new Error(
+      'FORBIDDEN: command output and control require exec access to the original imp.',
+    );
+  }
 }

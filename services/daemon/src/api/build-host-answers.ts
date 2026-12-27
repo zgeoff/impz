@@ -1,5 +1,6 @@
-import { SYSTEM_FEATURES, SystemInfoSchema } from '@impz/api';
+import { SystemInfoSchema, publicParts } from '@impz/api';
 import type { SystemInfo } from '@impz/api';
+import type { PublicPart } from '@impz/api/public';
 import { isOneOf } from '@zgeoff/std';
 import type { Clock } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
@@ -26,14 +27,21 @@ type HostReaders = {
 export function buildHostAnswers(
   parts: readonly ApiPart[],
   clock: Pick<Clock, 'now' | 'schedule'>,
+  declarations: Readonly<Record<string, PublicPart>> = publicParts,
 ) {
   const flags: Record<string, boolean> = {};
 
   const sections = new Map<string, () => Promise<unknown>>();
 
   for (const part of parts) {
+    const declared = declarations[part.name]?.flags ?? {};
+
+    for (const key of Object.keys(declared)) {
+      invariant(Object.hasOwn(part.flags ?? {}, key), `Missing flag: ${key} from ${part.name}`);
+    }
+
     for (const [key, value] of Object.entries(part.flags ?? {})) {
-      invariant(Object.hasOwn(SYSTEM_FEATURES, key), `Unknown flag: ${key}`);
+      invariant(Object.hasOwn(declared, key), `Unknown flag: ${key} from ${part.name}`);
       invariant(!Object.hasOwn(flags, key), `Duplicate flag: ${key}`);
 
       flags[key] = value;

@@ -340,9 +340,36 @@ test('it emits held with the lease counts but no owners on an acquire', async ()
     return found;
   });
 
-  const presented = await ctx.imps.toApi(held.imp);
+  const presented = await ctx.imps.readEventView(held.imp);
 
   expect(presented).toMatchObject({ leases: { leases: [], otherCount: 1 } });
+});
+
+test('it returns the restored imp without a lease summary when the joined read times out', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  await createReadyImp(ctx.client, { name: 'elm' });
+
+  await ctx.client.checkpoints.create({ name: 'elm', label: 'seed' });
+
+  ctx.leaseReads.arm();
+
+  const restoring = ctx.client.checkpoints.restore({ name: 'elm', checkpoint: 'seed' });
+
+  await ctx.leaseReads.reached;
+
+  ctx.advance(2000);
+  ctx.leaseReads.release();
+
+  const restored = await restoring;
+
+  expect([restored.name, restored.missing, Object.hasOwn(restored, 'leases')]).toStrictEqual([
+    'elm',
+    ['leases'],
+    false,
+  ]);
 });
 
 test('it refuses a lease with the label hold', async () => {

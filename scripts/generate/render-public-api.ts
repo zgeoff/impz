@@ -11,6 +11,8 @@ export function renderPublicApi(api: PublicApi): Map<string, string> {
   const parts: string[] = [];
   const errors: string[] = [];
   const statuses: string[] = [];
+  const flagSchemas: string[] = [];
+  const flagGaps: string[] = [];
   const fields: string[] = [];
   const owners: string[] = [];
 
@@ -38,6 +40,15 @@ export function renderPublicApi(api: PublicApi): Map<string, string> {
     if (code !== 'UNAUTHORIZED') {
       statuses.push(`${code}:${status}`);
     }
+  }
+
+  if (api.flags.size > 0) {
+    imports.unshift("import * as z from 'zod';");
+  }
+
+  for (const [flag, owner] of api.flags) {
+    flagSchemas.push(`${flag}:z.boolean().optional()`);
+    flagGaps.push(`${flag}:${renderOwner(owner)}.flags.${flag}`);
   }
 
   for (const [field, owner] of api.fields) {
@@ -90,6 +101,8 @@ export function renderPublicApi(api: PublicApi): Map<string, string> {
       ...imports,
       ...(imports.length > 0 ? [''] : []),
       `export const publicParts={${parts.join(',')}} as const;`,
+      `export const partFlagSchemas={${flagSchemas.join(',')}};`,
+      `export const partFlagGaps={${flagGaps.join(',')}} as const;`,
       `export const partFields={${fields.join(',')}};`,
       `export const partErrors={${errors.join(',')}};`,
       `export const partStatuses={${statuses.join(',')}};`,

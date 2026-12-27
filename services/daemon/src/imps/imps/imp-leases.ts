@@ -57,6 +57,8 @@ export interface ImpLeases {
 
   readonly listLeases: () => Promise<NamedLease[]>;
 
+  readonly readEventViews: (views: readonly Imp[]) => Promise<Imp[]>;
+
   readonly readLeases: (impIds: readonly string[]) => Promise<Map<string, LeaseRecord[]>>;
 
   readonly holdImp: (name: ImpTarget, seconds: number, holder: LeaseHolder) => Promise<Imp>;
@@ -162,6 +164,21 @@ export function createImpLeases(parts: ImpLeaseParts): ImpLeases {
 
         return name === undefined ? [] : [{ name, lease }];
       });
+    },
+
+    readEventViews: async (views) => {
+      const rows = await listLeases(
+        context.db,
+        context.now(),
+        views.map((view) => view.id),
+      );
+
+      const byImp = Map.groupBy(rows, (row) => row.impId);
+
+      return views.map((view) => ({
+        ...view,
+        leases: { leases: [], otherCount: byImp.get(view.id)?.length ?? 0 },
+      }));
     },
 
     readLeases: async (impIds) => {

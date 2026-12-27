@@ -119,7 +119,7 @@ export { callerContract as legacyCallerContract } from './contract/caller-contra
 export { callerContract } from './generated/caller-contract';
 export { collectClientGroups } from './generated/collect-client-groups';
 export { PROCEDURE_LIMITS } from './contract/procedure-limits';
-export { publicParts, procedureOwners } from './generated/public-parts';
+export { publicParts, procedureOwners, partFlagGaps } from './generated/public-parts';
 export type { CallerContract } from './contract/imp-contract';
 export { impContract } from './contract/imp-contract';
 export type { ImpContract } from './contract/imp-contract';
