@@ -1053,6 +1053,7 @@ test('it refreshes a pending secret when the broker starts', async () => {
   });
 
   ctx.stack.defer(() => started.stop());
+  started.startRefreshes();
 
   const sent = await waitFor(() => {
     const [request] = tokens.requests;

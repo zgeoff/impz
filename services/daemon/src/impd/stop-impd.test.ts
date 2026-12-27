@@ -1,5 +1,6 @@
 import { expect, mock, test } from 'bun:test';
 import { waitFor } from '@zgeoff/testing';
+import { createFakeClock } from '@zgeoff/testing/clock';
 import { captureImpdLogs } from '../test-utils/platform/capture-impd-logs';
 import { stopImpd } from './stop-impd';
 import type { ImpdStopParts } from './stop-impd';
@@ -21,6 +22,7 @@ function setupTest() {
     publicMcp: { stop: mock(() => Promise.resolve()) },
     api: { stop: mock(() => Promise.resolve()) },
     imps: {
+      stopAdmission: mock(() => {}),
       sleepAllImps: mock(() => Promise.resolve()),
       waitForLifecycle: mock(() => Promise.resolve()),
       bootTemplates: null,
@@ -45,28 +47,28 @@ function setupTest() {
 test('it stops every part in order, sleeps the imps, then closes the database', async () => {
   const ctx = setupTest();
 
-  const steps = await stopImpd(ctx.parts, { sleepImps: true });
+  const result = await stopImpd(ctx.parts, { sleepImps: true });
 
-  expect(steps).toStrictEqual([
+  expect(result.steps).toStrictEqual([
     { step: 'db-writes', outcome: 'stopped' },
     { step: 'disk-usage', outcome: 'stopped' },
     { step: 'tickers', outcome: 'stopped' },
+    { step: 'ssh', outcome: 'stopped' },
+    { step: 'broker', outcome: 'stopped' },
     { step: 'https', outcome: 'stopped' },
     { step: 'proxy', outcome: 'stopped' },
-    { step: 'broker', outcome: 'stopped' },
-    { step: 'egress', outcome: 'stopped' },
-    { step: 'ssh', outcome: 'stopped' },
-    { step: 'exec-sessions', outcome: 'stopped' },
     { step: 'public-mcp', outcome: 'stopped' },
     { step: 'api', outcome: 'stopped' },
+    { step: 'exec-sessions', outcome: 'stopped' },
+    { step: 'egress', outcome: 'stopped' },
     { step: 'sleep', outcome: 'stopped' },
     { step: 'templates', outcome: 'stopped' },
     { step: 'memory-warms', outcome: 'stopped' },
     { step: 'session-logs', outcome: 'stopped' },
     { step: 'operations', outcome: 'stopped' },
     { step: 'storage', outcome: 'stopped' },
-    { step: 'telemetry', outcome: 'stopped' },
     { step: 'database', outcome: 'stopped' },
+    { step: 'telemetry', outcome: 'stopped' },
   ]);
 });
 
@@ -88,6 +90,8 @@ test('it calls the stop of every part once, in order', async () => {
   expect(ctx.parts.publicMcp.stop).toHaveBeenCalledOnce();
   expect(ctx.parts.api.stop).toHaveBeenCalledOnce();
   expect(ctx.parts.imps.sleepAllImps).toHaveBeenCalledOnce();
+  expect(ctx.parts.imps.stopAdmission).toHaveBeenCalledBefore(ctx.parts.imps.waitForLifecycle);
+  expect(ctx.parts.imps.waitForLifecycle).toHaveBeenCalledBefore(ctx.parts.imps.sleepAllImps);
   expect(ctx.parts.imps.memoryWarm.stopAll).toHaveBeenCalledOnce();
   expect(ctx.parts.imps.stopSessionLogs).toHaveBeenCalledOnce();
   expect(ctx.parts.operations.stop).toHaveBeenCalledOnce();
@@ -96,21 +100,21 @@ test('it calls the stop of every part once, in order', async () => {
   expect(ctx.parts.db.destroy).toHaveBeenCalledOnce();
   expect(ctx.parts.dbWrites.stop).toHaveBeenCalledBefore(ctx.parts.diskUsage.stop);
   expect(ctx.parts.diskUsage.stop).toHaveBeenCalledBefore(ctx.firstTicker.stop);
-  expect(ctx.secondTicker.stop).toHaveBeenCalledBefore(ctx.parts.https.stop);
+  expect(ctx.secondTicker.stop).toHaveBeenCalledBefore(ctx.parts.ssh.stop);
+  expect(ctx.parts.ssh.stop).toHaveBeenCalledBefore(ctx.parts.broker.stop);
+  expect(ctx.parts.broker.stop).toHaveBeenCalledBefore(ctx.parts.https.stop);
   expect(ctx.parts.https.stop).toHaveBeenCalledBefore(ctx.parts.proxy.stop);
-  expect(ctx.parts.proxy.stop).toHaveBeenCalledBefore(ctx.parts.broker.stop);
-  expect(ctx.parts.broker.stop).toHaveBeenCalledBefore(ctx.parts.egress.stop);
-  expect(ctx.parts.egress.stop).toHaveBeenCalledBefore(ctx.parts.ssh.stop);
-  expect(ctx.parts.ssh.stop).toHaveBeenCalledBefore(ctx.parts.closeExecSessions);
-  expect(ctx.parts.closeExecSessions).toHaveBeenCalledBefore(ctx.parts.publicMcp.stop);
+  expect(ctx.parts.proxy.stop).toHaveBeenCalledBefore(ctx.parts.publicMcp.stop);
   expect(ctx.parts.publicMcp.stop).toHaveBeenCalledBefore(ctx.parts.api.stop);
-  expect(ctx.parts.api.stop).toHaveBeenCalledBefore(ctx.parts.imps.sleepAllImps);
+  expect(ctx.parts.api.stop).toHaveBeenCalledBefore(ctx.parts.closeExecSessions);
+  expect(ctx.parts.closeExecSessions).toHaveBeenCalledBefore(ctx.parts.egress.stop);
+  expect(ctx.parts.egress.stop).toHaveBeenCalledBefore(ctx.parts.imps.sleepAllImps);
   expect(ctx.parts.imps.sleepAllImps).toHaveBeenCalledBefore(ctx.parts.imps.memoryWarm.stopAll);
   expect(ctx.parts.imps.memoryWarm.stopAll).toHaveBeenCalledBefore(ctx.parts.imps.stopSessionLogs);
   expect(ctx.parts.imps.stopSessionLogs).toHaveBeenCalledBefore(ctx.parts.operations.stop);
   expect(ctx.parts.operations.stop).toHaveBeenCalledBefore(ctx.parts.storage.stop);
-  expect(ctx.parts.storage.stop).toHaveBeenCalledBefore(ctx.parts.stopTelemetry);
-  expect(ctx.parts.stopTelemetry).toHaveBeenCalledBefore(ctx.parts.db.destroy);
+  expect(ctx.parts.storage.stop).toHaveBeenCalledBefore(ctx.parts.db.destroy);
+  expect(ctx.parts.db.destroy).toHaveBeenCalledBefore(ctx.parts.stopTelemetry);
 });
 
 test('it waits for a stop under way before it stops the next part', async () => {
@@ -123,14 +127,14 @@ test('it waits for a stop under way before it stops the next part', async () => 
     expect(proxy.stop).toHaveBeenCalledOnce();
   });
 
-  const brokerStopsWhileHeld = ctx.parts.broker.stop.mock.calls.length;
+  const apiStopsWhileHeld = ctx.parts.api.stop.mock.calls.length;
 
   held.resolve();
 
   await stopping;
 
-  expect(brokerStopsWhileHeld).toBe(0);
-  expect(ctx.parts.broker.stop).toHaveBeenCalledOnce();
+  expect(apiStopsWhileHeld).toBe(0);
+  expect(ctx.parts.api.stop).toHaveBeenCalledOnce();
 });
 
 test('it ends every open connection when it stops the api', async () => {
@@ -156,29 +160,29 @@ test('it sleeps every imp before it stops storage', async () => {
 test('it waits for the lifecycle and sleeps no imp when it stops for a restart in place', async () => {
   const ctx = setupTest();
 
-  const steps = await stopImpd(ctx.parts, { sleepImps: false });
+  const result = await stopImpd(ctx.parts, { sleepImps: false });
 
-  expect(steps).toPartiallyContain({ step: 'lifecycle', outcome: 'stopped' });
+  expect(result.steps).toPartiallyContain({ step: 'lifecycle', outcome: 'stopped' });
   expect(ctx.parts.imps.sleepAllImps).not.toHaveBeenCalled();
 });
 
 test('it skips the parts the config leaves off, and leaves a caller database open', async () => {
   const ctx = setupTest();
 
-  const steps = await stopImpd(
+  const result = await stopImpd(
     { ...ctx.parts, https: null, ssh: null, publicMcp: null, stopTelemetry: null, db: null },
     { sleepImps: true },
   );
 
-  expect(steps.map((entry) => entry.step)).toStrictEqual([
+  expect(result.steps.map((entry) => entry.step)).toStrictEqual([
     'db-writes',
     'disk-usage',
     'tickers',
-    'proxy',
     'broker',
-    'egress',
-    'exec-sessions',
+    'proxy',
     'api',
+    'exec-sessions',
+    'egress',
     'sleep',
     'templates',
     'memory-warms',
@@ -191,25 +195,25 @@ test('it skips the parts the config leaves off, and leaves a caller database ope
 test('it logs a step that fails and goes on to the next', async () => {
   const ctx = setupTest();
 
-  const steps = await stopImpd(
+  const result = await stopImpd(
     { ...ctx.parts, proxy: { stop: () => Promise.reject(new Error('port gone')) } },
     { sleepImps: true },
   );
 
-  expect(steps).toPartiallyContain({ step: 'proxy', outcome: 'failed' });
+  expect(result.steps).toPartiallyContain({ step: 'proxy', outcome: 'failed' });
   expect(ctx.logs).toContain('WARNING impd.stop proxy failed: port gone');
-  expect(ctx.parts.broker.stop).toHaveBeenCalledOnce();
+  expect(ctx.parts.api.stop).toHaveBeenCalledOnce();
 });
 
 test('it goes on past a step still running at its limit', async () => {
   const ctx = setupTest();
 
-  const steps = await stopImpd(
+  const result = await stopImpd(
     { ...ctx.parts, proxy: { stop: () => new Promise<void>(() => {}) } },
     { sleepImps: true, stepMaxMs: 5 },
   );
 
-  expect(steps).toPartiallyContain({ step: 'proxy', outcome: 'timed-out' });
+  expect(result.steps).toPartiallyContain({ step: 'proxy', outcome: 'timed-out' });
   expect(ctx.logs).toContain('INFO impd.stop proxy still running after 5ms; going on');
   expect(ctx.parts.db.destroy).toHaveBeenCalledOnce();
 });
@@ -217,7 +221,7 @@ test('it goes on past a step still running at its limit', async () => {
 test('it leaves the database open while a sleep still runs at the deadline', async () => {
   const ctx = setupTest();
 
-  const steps = await stopImpd(
+  const result = await stopImpd(
     {
       ...ctx.parts,
       imps: { ...ctx.parts.imps, sleepAllImps: () => new Promise<void>(() => {}) },
@@ -225,8 +229,11 @@ test('it leaves the database open while a sleep still runs at the deadline', asy
     { sleepImps: true, deadlineMs: 50 },
   );
 
-  expect(steps).toPartiallyContain({ step: 'sleep', outcome: 'timed-out' });
+  expect(result.steps).toPartiallyContain({ step: 'sleep', outcome: 'timed-out' });
   expect(ctx.parts.db.destroy).not.toHaveBeenCalled();
+  expect(ctx.parts.storage.stop).toHaveBeenCalledOnce();
+  expect(ctx.parts.stopTelemetry).not.toHaveBeenCalled();
+  expect(ctx.logs).not.toContainEqual(expect.stringContaining('every imp asleep'));
 });
 
 test('it leaves the operations running while a sleep still runs at the deadline', async () => {
@@ -241,4 +248,135 @@ test('it leaves the operations running while a sleep still runs at the deadline'
   );
 
   expect(ctx.parts.operations.stop).not.toHaveBeenCalled();
+});
+
+test('it gives one part 40 seconds and all closes together 50 seconds', async () => {
+  const ctx = setupTest();
+  const clock = createFakeClock();
+  const schedule = mock(clock.schedule);
+  const held = Promise.withResolvers<void>();
+  const first = mock(() => held.promise);
+  const second = mock(() => held.promise);
+
+  const closing = stopImpd(
+    {
+      closers: [
+        { name: 'first', close: first },
+        { name: 'second', close: second },
+      ],
+      imps: ctx.parts.imps,
+    },
+    { sleepImps: true, timer: { now: clock.now, schedule } },
+  );
+
+  await waitFor(() => {
+    expect(second).toHaveBeenCalledOnce();
+  });
+
+  clock.advance(40_000);
+
+  await waitFor(() => {
+    expect(first).toHaveBeenCalledOnce();
+  });
+
+  clock.advance(10_000);
+
+  const result = await closing;
+
+  held.resolve();
+
+  const budgets = schedule.mock.calls.map((call) => call[1]);
+
+  expect(budgets.slice(0, 3)).toStrictEqual([40_000, 10_000, 50_000]);
+
+  expect(result.steps.slice(0, 3)).toStrictEqual([
+    { step: 'second', outcome: 'timed-out' },
+    { step: 'first', outcome: 'timed-out' },
+    { step: 'sleep', outcome: 'stopped' },
+  ]);
+});
+
+test('it stops scheduling all loops before draining any of them', async () => {
+  const ctx = setupTest();
+  const held = Promise.withResolvers<void>();
+  const stop = mock(() => held.promise);
+  const closing = stopImpd({ ...ctx.parts, dbWrites: { stop } }, { sleepImps: false });
+  const cancelled = ctx.secondTicker.stop.mock.calls.length;
+
+  held.resolve();
+
+  await closing;
+
+  expect(cancelled).toBe(1);
+});
+
+test('it begins the broker and HTTPS drains alongside a blocked follower', async () => {
+  const ctx = setupTest();
+  const held = Promise.withResolvers<void>();
+  const broker = { ...ctx.parts.broker, stopRefreshes: mock(() => Promise.resolve()) };
+  const https = { ...ctx.parts.https, stopLoops: mock(() => Promise.resolve()) };
+
+  const closing = stopImpd(
+    { ...ctx.parts, broker, https, dbWrites: { stop: () => held.promise } },
+    { sleepImps: false },
+  );
+
+  const started = [broker.stopRefreshes.mock.calls.length, https.stopLoops.mock.calls.length];
+
+  held.resolve();
+
+  await closing;
+
+  expect(started).toStrictEqual([1, 1]);
+});
+
+test('it keeps the database open for a refresh that outlives its deadline', async () => {
+  const ctx = setupTest();
+  const held = Promise.withResolvers<void>();
+  const broker = { ...ctx.parts.broker, stopRefreshes: () => held.promise };
+
+  const result = await stopImpd({ ...ctx.parts, broker }, { sleepImps: false, deadlineMs: 10 });
+
+  held.resolve();
+
+  expect(result.isDone).toBeFalse();
+  expect(ctx.parts.db.destroy).not.toHaveBeenCalled();
+});
+
+test('it drains an outstanding refresh while an earlier closer takes its full budget', async () => {
+  const ctx = setupTest();
+  const timer = createFakeClock();
+  const written = mock(() => {});
+  const close = mock(() => timer.sleep(40_000));
+
+  const broker = {
+    ...ctx.parts.broker,
+    stopRefreshes: async () => {
+      await timer.sleep(20_000);
+
+      written();
+    },
+  };
+
+  const stopping = stopImpd(
+    { ...ctx.parts, broker, closers: [{ name: 'previous', close }] },
+    { sleepImps: false, timer },
+  );
+
+  await waitFor(() => {
+    expect(close).toHaveBeenCalledOnce();
+  });
+
+  timer.advance(20_000);
+
+  await waitFor(() => {
+    expect(written).toHaveBeenCalledOnce();
+  });
+
+  timer.advance(20_000);
+
+  const result = await stopping;
+
+  expect(result.isDone).toBeTrue();
+  expect(written).toHaveBeenCalledBefore(ctx.parts.db.destroy);
 });

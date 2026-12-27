@@ -33,6 +33,7 @@ interface HttpsPorts {
 
 export interface HttpsService {
   readonly start: () => void;
+  readonly stopLoops: () => Promise<void>;
 
   readonly updatePublicRecords: () => Promise<RecordsStatus>;
 
@@ -120,8 +121,11 @@ export function createHttpsService(deps: HttpsServiceDeps): HttpsService {
 
   const tickers: Ticker[] = [];
 
-  const startTask = (label: string, intervalMs: number, task: () => Promise<void>): Ticker =>
-    startTicker({ label, intervalMs, task, timer: deps.timer });
+  const startTask = (label: string, intervalMs: number, task: () => Promise<void>): void => {
+    const ticker = startTicker({ label, intervalMs, task, timer: deps.timer });
+
+    tickers.push(ticker);
+  };
 
   const runRenewal = async (): Promise<void> => {
     const certificate = await certs.renew();
@@ -251,6 +255,12 @@ export function createHttpsService(deps: HttpsServiceDeps): HttpsService {
       return recordsStatus;
     });
 
+  const stopLoops = async () => {
+    state.stopped = true;
+
+    await Promise.all(tickers.map((ticker) => ticker.stop()));
+  };
+
   return {
     updatePublicRecords,
     readRecordsStatus: () => recordsStatus,
@@ -282,21 +292,17 @@ export function createHttpsService(deps: HttpsServiceDeps): HttpsService {
         'updatePublicRecords logs the failure and keeps it in the records status',
       );
 
-      tickers.push(
-        startTask('https renewal', RENEW_INTERVAL_MS, runRenewal),
+      startTask('https renewal', RENEW_INTERVAL_MS, runRenewal);
 
-        startTask('https public records', RENEW_INTERVAL_MS, async () => {
-          await updatePublicRecords();
-        }),
-        startTask('https addresses', ADDRESS_INTERVAL_MS, updateAddresses),
-      );
+      startTask('https public records', RENEW_INTERVAL_MS, async () => {
+        await updatePublicRecords();
+      });
+
+      startTask('https addresses', ADDRESS_INTERVAL_MS, updateAddresses);
     },
+    stopLoops,
     stop: async () => {
-      state.stopped = true;
-
-      await Promise.all(tickers.map((ticker) => ticker.stop()));
-      await listeners.stop();
-      await publicListeners?.stop();
+      await Promise.all([stopLoops(), listeners.stop(), publicListeners?.stop()]);
     },
   };
 }

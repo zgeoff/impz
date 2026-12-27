@@ -359,92 +359,102 @@ export async function startResolverServer(
     },
   );
 
-  const tcp = Bun.listen<{
-    buffered: Buffer;
-    pendingReplies: number;
-    inputEnded: boolean;
-    release: (() => void) | null;
-    untrack: () => void;
-    stopOpenTimer: (() => void) | null;
-  }>({
-    hostname: '0.0.0.0',
-    port: udp.port,
-    allowHalfOpen: true,
-    socket: {
-      open: (socket) => {
-        const lease = attribution.attributeConnection(socket);
-        const release = lease === null ? null : open.tryClaim(lease.leaseId);
-        const untrack = drain.trackSocket(socket);
+  const bind = () =>
+    Bun.listen<{
+      buffered: Buffer;
+      pendingReplies: number;
+      inputEnded: boolean;
+      release: (() => void) | null;
+      untrack: () => void;
+      stopOpenTimer: (() => void) | null;
+    }>({
+      hostname: '0.0.0.0',
+      port: udp.port,
+      allowHalfOpen: true,
+      socket: {
+        open: (socket) => {
+          const lease = attribution.attributeConnection(socket);
+          const release = lease === null ? null : open.tryClaim(lease.leaseId);
+          const untrack = drain.trackSocket(socket);
 
-        socket.data = {
-          buffered: Buffer.alloc(0),
-          pendingReplies: 0,
-          inputEnded: false,
-          release,
-          untrack,
-          stopOpenTimer: null,
-        };
+          socket.data = {
+            buffered: Buffer.alloc(0),
+            pendingReplies: 0,
+            inputEnded: false,
+            release,
+            untrack,
+            stopOpenTimer: null,
+          };
 
-        // a connection from the host itself may be a drain's marker, which sends its text first
-        const isHost = lease === null && isLoopback(socket.remoteAddress);
+          // a connection from the host itself may be a drain's marker, which sends its text first
+          const isHost = lease === null && isLoopback(socket.remoteAddress);
 
-        if (isRefused(toSource(socket)) || (release === null && !isHost)) {
-          socket.end();
-
-          return;
-        }
-
-        socket.data.stopOpenTimer = startTimer(() => {
-          socket.end();
-        }, limits.maxOpenS * 1000);
-      },
-      end: (socket) => {
-        socket.data.inputEnded = true;
-
-        if (socket.data.pendingReplies === 0) {
-          socket.end();
-        }
-      },
-      close: (socket) => {
-        socket.data.stopOpenTimer?.();
-        socket.data.release?.();
-        socket.data.untrack();
-      },
-      data: (socket, chunk) => {
-        if (isLoopback(socket.remoteAddress)) {
-          if (drain.settleStream(socket, chunk)) {
+          if (isRefused(toSource(socket)) || (release === null && !isHost)) {
             socket.end();
-          }
 
-          return;
-        }
-
-        if (socket.data.release === null || isRefused(toSource(socket))) {
-          return;
-        }
-
-        socket.data.buffered = Buffer.concat([socket.data.buffered, chunk]);
-
-        for (;;) {
-          const buffered = socket.data.buffered;
-          const length = buffered.byteLength >= 2 ? buffered.readUInt16BE(0) : -1;
-
-          if (length < 0 || buffered.byteLength < 2 + length) {
             return;
           }
 
-          const message = new Uint8Array(buffered.subarray(2, 2 + length));
+          socket.data.stopOpenTimer = startTimer(() => {
+            socket.end();
+          }, limits.maxOpenS * 1000);
+        },
+        end: (socket) => {
+          socket.data.inputEnded = true;
 
-          socket.data.buffered = buffered.subarray(2 + length);
+          if (socket.data.pendingReplies === 0) {
+            socket.end();
+          }
+        },
+        close: (socket) => {
+          socket.data.stopOpenTimer?.();
+          socket.data.release?.();
+          socket.data.untrack();
+        },
+        data: (socket, chunk) => {
+          if (isLoopback(socket.remoteAddress)) {
+            if (drain.settleStream(socket, chunk)) {
+              socket.end();
+            }
 
-          drain.trackWork(
-            socket.remoteAddress,
-            sendTcpReply(handle, socket, message, { reportError, isRefused }),
-          );
-        }
+            return;
+          }
+
+          if (socket.data.release === null || isRefused(toSource(socket))) {
+            return;
+          }
+
+          socket.data.buffered = Buffer.concat([socket.data.buffered, chunk]);
+
+          for (;;) {
+            const buffered = socket.data.buffered;
+            const length = buffered.byteLength >= 2 ? buffered.readUInt16BE(0) : -1;
+
+            if (length < 0 || buffered.byteLength < 2 + length) {
+              return;
+            }
+
+            const message = new Uint8Array(buffered.subarray(2, 2 + length));
+
+            socket.data.buffered = buffered.subarray(2 + length);
+
+            drain.trackWork(
+              socket.remoteAddress,
+              sendTcpReply(handle, socket, message, { reportError, isRefused }),
+            );
+          }
+        },
       },
-    },
-  });
+    });
+
+  const tcp = (() => {
+    try {
+      return bind();
+    } catch (error) {
+      udp.close();
+      throw error;
+    }
+  })();
 
   return {
     port: udp.port,

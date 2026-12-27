@@ -77,6 +77,11 @@ export function wireHttpsService(options: BuildHttpsOptions): HttpsService {
 
       service.start();
     },
+    stopLoops: () => {
+      unsubscribe();
+
+      return service.stopLoops();
+    },
     stop: async () => {
       unsubscribe();
 

@@ -49,6 +49,11 @@ interface WithImpOptions {
 }
 
 export interface ImpTurns {
+  readonly stopAdmission: () => void;
+  readonly withShutdownTurns: (
+    imps: readonly ImpRecord[],
+    action: (imp: HeldRecord) => Promise<void>,
+  ) => Promise<void>;
   readonly findImp: (target: ImpTarget) => Promise<ImpRecord>;
 
   // `live` is the caller as the turn's credential check read it, for an action that decides again;
@@ -152,7 +157,11 @@ export function createImpTurns(context: TurnContext, checkLiveness: CheckLivenes
   };
 
   const readImp = async (target: ImpTarget): Promise<ImpRecord> => {
+    turns.requireAdmission();
+
     const imp = await readImpByTarget(context.db, target);
+
+    turns.requireAdmission();
 
     if (imp === undefined) {
       throw buildNotFoundError('imp', formatImpTarget(target));
@@ -196,6 +205,39 @@ export function createImpTurns(context: TurnContext, checkLiveness: CheckLivenes
   };
 
   return {
+    stopAdmission: () => {
+      turns.stopAdmission(new ImpdError('SERVICE_UNAVAILABLE', { message: 'impd is stopping' }));
+    },
+    withShutdownTurns: async (imps, action) => {
+      const results = await Promise.allSettled(
+        imps.map(async (imp) => {
+          try {
+            await turns.withImp(
+              imp.id,
+              () =>
+                runJoined(async () => {
+                  const fresh = await readUnderTurn(imp.id, { isMove: true });
+
+                  if (fresh?.state === 'running') {
+                    await runAbout(fresh, action);
+                  }
+                }),
+              { isShutdown: true },
+            );
+          } catch (error) {
+            if (!isImpdError(error, 'PARKED') || imp.vmId !== null) {
+              throw error;
+            }
+          }
+        }),
+      );
+
+      const failed = results.find((entry) => entry.status === 'rejected');
+
+      if (failed !== undefined) {
+        throw failed.reason;
+      }
+    },
     findImp: readAvailable,
     withImp: async <T>(
       target: ImpTarget,

@@ -29,7 +29,17 @@ test('it refuses a daemon restart with an unowned table', async () => {
 
   onTestFinished(() => stack.disposeAsync());
 
-  const ctx = await startTestImpd(stack, {});
+  const steps: string[] = [];
+
+  const ctx = await startTestImpd(stack, {
+    boundaries: {
+      onStartupStep: (step) => {
+        steps.push(step);
+      },
+    },
+  });
+
+  steps.length = 0;
 
   await ctx.db.schema
     .createTable('unclaimed_rows')
@@ -37,6 +47,8 @@ test('it refuses a daemon restart with an unowned table', async () => {
     .execute();
 
   await expect(ctx.restartImpd()).rejects.toThrow('No owner for unclaimed_rows');
+
+  expect(steps).toStrictEqual(['build', 'check-list']);
 });
 
 test('it refuses a second writer while the existing service owns leases', async () => {

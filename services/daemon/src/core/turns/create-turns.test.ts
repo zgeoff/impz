@@ -299,3 +299,68 @@ test.each([{ together: ['other'] }, { creating: true }])(
     await expect(nested).rejects.toThrow('nested wait for imp source while holding copy');
   },
 );
+
+test('#withImp refuses ordinary work after admission closes', async () => {
+  const ctx = setupTest();
+
+  ctx.turns.stopAdmission(new Error('closing'));
+
+  await expect(ctx.turns.withImp('orchard', () => Promise.resolve('late'))).rejects.toThrow(
+    'closing',
+  );
+});
+
+test('#tryWithImp skips work after admission closes', async () => {
+  const ctx = setupTest();
+
+  ctx.turns.stopAdmission(new Error('closing'));
+
+  const result = await ctx.turns.tryWithImp('orchard', () => Promise.resolve('late'));
+
+  expect(result).toStrictEqual({ ran: false });
+});
+
+test('#observe invalidates an observation when admission closes', () => {
+  const ctx = setupTest();
+  const read = ctx.turns.observe('orchard');
+
+  onTestFinished(read.end);
+
+  ctx.turns.stopAdmission(new Error('closing'));
+
+  expect(read.isFree).toThrow('closing');
+});
+
+test('#observe refuses a new observation after admission closes', () => {
+  const ctx = setupTest();
+
+  ctx.turns.stopAdmission(new Error('closing'));
+
+  expect(() => ctx.turns.observe('orchard')).toThrow('closing');
+});
+
+test('#withImp lets shutdown take a fresh turn after admission closes', async () => {
+  const ctx = setupTest();
+
+  ctx.turns.stopAdmission(new Error('closing'));
+
+  const result = await ctx.turns.withImp('orchard', () => Promise.resolve('slept'), {
+    isShutdown: true,
+  });
+
+  expect(result).toBe('slept');
+});
+
+test('#withImp refuses a nested shutdown turn after admission closes', async () => {
+  const ctx = setupTest();
+
+  ctx.turns.stopAdmission(new Error('closing'));
+
+  const nested = ctx.turns.withImp(
+    'orchard',
+    () => ctx.turns.withImp('shed', () => Promise.resolve(), { isShutdown: true }),
+    { isShutdown: true },
+  );
+
+  await expect(nested).rejects.toThrow('nested wait for imp shed while holding orchard');
+});

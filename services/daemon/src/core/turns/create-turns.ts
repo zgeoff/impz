@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import invariant from 'tiny-invariant';
 import type { ImpRecord } from '../../platform/db/list-imps';
+import type { TryResult } from '../../platform/process/keyed-mutex';
 import { requireOutsideTransaction } from '../tables/require-outside-transaction';
 import { HOLD, recordTurns } from './constants';
 import { createTurnQueue } from './create-turn-queue';
@@ -15,6 +16,7 @@ interface Scope {
 }
 
 interface TakeTurn {
+  readonly isShutdown?: boolean | undefined;
   readonly signal?: AbortSignal | undefined;
   readonly together?: readonly string[];
   readonly creating?: boolean;
@@ -25,6 +27,14 @@ export function createTurns(reportWait: (held: string, requested: string) => voi
   const mutex = createTurnQueue();
 
   const scopes = new AsyncLocalStorage<Scope>();
+
+  let closed: Error | undefined;
+
+  const requireAdmission = (): void => {
+    if (closed !== undefined) {
+      throw closed;
+    }
+  };
 
   const runHeld = async <T>(id: string, work: () => Promise<T>, creating = false): Promise<T> => {
     const scope: Scope = {
@@ -70,6 +80,10 @@ export function createTurns(reportWait: (held: string, requested: string) => voi
   const withImp = <T>(id: string, work: () => Promise<T>, options: TakeTurn = {}): Promise<T> => {
     requireOutsideTransaction();
 
+    if (closed !== undefined && options.isShutdown !== true) {
+      return Promise.reject(closed);
+    }
+
     const signal = options.signal;
     const together = options.together ?? [];
     const fork = together.length === 0 && options.creating !== true ? options.fork : undefined;
@@ -94,6 +108,10 @@ export function createTurns(reportWait: (held: string, requested: string) => voi
   };
 
   return {
+    stopAdmission: (reason: Error) => {
+      closed ??= reason;
+    },
+    requireAdmission,
     withImp,
     withRecord: async <T>(imp: ImpRecord, action: (held: HeldRecord) => Promise<T>): Promise<T> => {
       const scope = scopes.getStore();
@@ -116,12 +134,29 @@ export function createTurns(reportWait: (held: string, requested: string) => voi
         recordTurns.delete(hold);
       }
     },
-    tryWithImp: <T>(id: string, work: () => Promise<T>) => {
+    tryWithImp: <T>(id: string, work: () => Promise<T>): Promise<TryResult<T>> => {
       requireOutsideTransaction();
+
+      if (closed !== undefined) {
+        return Promise.resolve({ ran: false } as const);
+      }
 
       return mutex.tryRunExclusive(id, () => runHeld(id, work));
     },
-    observe: mutex.observe,
+    observe: (id: string) => {
+      requireAdmission();
+
+      const observation = mutex.observe(id);
+
+      return {
+        end: observation.end,
+        isFree: () => {
+          requireAdmission();
+
+          return observation.isFree();
+        },
+      };
+    },
     invalidate: mutex.invalidate,
     requireOutsideTransaction,
     checkWait,

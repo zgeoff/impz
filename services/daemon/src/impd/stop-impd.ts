@@ -1,29 +1,34 @@
 import { getErrorMessage } from '@impz/shared';
 import type { Imps } from '../imps/imps/imp-service';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
+import type { StartTimer } from '../platform/process/start-timer';
 import type { Ticker } from '../platform/process/ticker';
 import { waitWithin } from '../platform/process/wait-within';
 
 // within the 120 s that scripts/dev/dev.sh gives `docker stop`
 const STOP_DEADLINE_MS = 100_000;
-const STOP_STEP_MAX_MS = 10_000;
+const STOP_LOOPS_MS = 10_000;
+const STOP_CLOSE_MS = 50_000;
+const STOP_FINAL_MS = 5000;
 
 // a token exchange under way takes up to 30 s, and its rotated refresh token must be
 // stored before the database closes
-const STOP_BROKER_MAX_MS = 40_000;
+const STOP_PART_MAX_MS = 40_000;
 
 interface Stoppable {
   readonly stop: () => Promise<void>;
 }
 
 export interface ImpdStopParts {
+  closers?: readonly { readonly name: string; readonly close: () => Promise<void> }[];
+  stopMetrics?: () => void;
   dbWrites?: Stoppable;
   diskUsage?: { readonly stop: () => void };
   tickers?: readonly Ticker[];
   reconcilers?: Stoppable;
-  https?: Stoppable | null;
+  https?: (Stoppable & { readonly stopLoops?: () => Promise<void> }) | null;
   proxy?: Stoppable;
-  broker?: Stoppable;
+  broker?: Stoppable & { readonly stopRefreshes?: () => Promise<void> };
   egress?: { readonly stop: () => void };
   ssh?: Stoppable | null;
   closeExecSessions?: () => void;
@@ -32,7 +37,12 @@ export interface ImpdStopParts {
   api?: { readonly stop: (closeActiveConnections: boolean) => Promise<void> };
   imps?: Pick<
     Imps,
-    'sleepAllImps' | 'waitForLifecycle' | 'bootTemplates' | 'memoryWarm' | 'stopSessionLogs'
+    | 'stopAdmission'
+    | 'sleepAllImps'
+    | 'waitForLifecycle'
+    | 'bootTemplates'
+    | 'memoryWarm'
+    | 'stopSessionLogs'
   >;
   operations?: Stoppable;
   storage?: Stoppable;
@@ -44,6 +54,7 @@ export interface ImpdStopParts {
 export interface ImpdStopOptions {
   readonly sleepImps: boolean;
   readonly deadlineMs?: number;
+  readonly timer?: { readonly schedule: StartTimer; readonly now: () => number };
   readonly stepMaxMs?: number;
 }
 
@@ -54,15 +65,24 @@ export interface ImpdStopStep {
   readonly outcome: ImpdStopOutcome;
 }
 
+export interface Stopped {
+  readonly steps: readonly ImpdStopStep[];
+  readonly isDone: boolean;
+}
+
 export async function stopImpd(
   parts: Readonly<ImpdStopParts>,
   options: Readonly<ImpdStopOptions>,
-): Promise<readonly ImpdStopStep[]> {
+): Promise<Stopped> {
   const deadlineMs = options.deadlineMs ?? STOP_DEADLINE_MS;
-  const stepMaxMs = options.stepMaxMs ?? STOP_STEP_MAX_MS;
-  const started = performance.now();
-  const readLeftMs = () => Math.max(0, deadlineMs - (performance.now() - started));
-  const readStepMs = () => Math.min(stepMaxMs, readLeftMs());
+  const now = options.timer?.now ?? (() => performance.now());
+  const started = now();
+  const deadline = started + deadlineMs;
+  const readLeftMs = () => Math.max(0, deadline - now());
+
+  const readStepMs = () =>
+    Math.min(STOP_FINAL_MS, options.stepMaxMs ?? STOP_FINAL_MS, readLeftMs());
+
   const steps: ImpdStopStep[] = [];
 
   const runStep = async (
@@ -70,8 +90,16 @@ export async function stopImpd(
     durationMs: number,
     task: () => Promise<unknown> | void,
   ): Promise<boolean> => {
+    const index = steps.length;
+
+    steps.push({ step, outcome: 'timed-out' });
+
     try {
-      const finished = await waitWithin(Promise.resolve(task()), durationMs);
+      const finished = await waitWithin(
+        Promise.resolve(task()),
+        durationMs,
+        options.timer?.schedule,
+      );
 
       if (!finished) {
         getImpdLogger('stop').info('{step} still running after {durationMs}ms; going on', {
@@ -80,7 +108,7 @@ export async function stopImpd(
         });
       }
 
-      steps.push({ step, outcome: finished ? 'stopped' : 'timed-out' });
+      steps[index] = { step, outcome: finished ? 'stopped' : 'timed-out' };
 
       return finished;
     } catch (error) {
@@ -89,101 +117,114 @@ export async function stopImpd(
         error: getErrorMessage(error),
       });
 
-      steps.push({ step, outcome: 'failed' });
+      steps[index] = { step, outcome: 'failed' };
 
-      return true;
+      return false;
     }
   };
 
-  // first, so a later write starts no proxy, grant or name sync
-  const dbWrites = parts.dbWrites;
+  const readBudget = (until: number, maximum: number): number =>
+    Math.min(maximum, options.stepMaxMs ?? maximum, Math.max(0, until - now()));
 
-  if (dbWrites !== undefined) {
-    await runStep('db-writes', readStepMs(), () => dbWrites.stop());
+  const drains: Promise<boolean>[] = [];
+  const drainDeadline = Math.min(deadline, now() + STOP_LOOPS_MS);
+
+  const drain = (name: string, action: () => void | Promise<unknown>): void => {
+    drains.push(runStep(name, readBudget(drainDeadline, STOP_LOOPS_MS), action));
+  };
+
+  const dbWrites = parts.dbWrites;
+  const diskUsage = parts.diskUsage;
+  const tickers = parts.tickers;
+  const reconcilers = parts.reconcilers;
+
+  if (dbWrites) {
+    drain('db-writes', () => dbWrites.stop());
   }
 
-  const diskUsage = parts.diskUsage;
-
-  if (diskUsage !== undefined) {
-    await runStep('disk-usage', readStepMs(), () => {
+  if (diskUsage) {
+    drain('disk-usage', () => {
       diskUsage.stop();
     });
   }
 
-  const tickers = parts.tickers;
-
-  if (tickers !== undefined) {
-    await runStep('tickers', readStepMs(), () =>
-      Promise.all(tickers.map((ticker) => ticker.stop())),
-    );
+  if (tickers) {
+    drain('tickers', () => Promise.all(tickers.map((ticker) => ticker.stop())));
   }
 
-  const reconcilers = parts.reconcilers;
-
-  if (reconcilers !== undefined) {
-    await runStep('reconcilers', readStepMs(), () => reconcilers.stop());
+  if (reconcilers) {
+    drain('reconcilers', () => reconcilers.stop());
   }
 
   const https = parts.https;
 
-  if (https !== undefined && https !== null) {
-    await runStep('https', readStepMs(), () => https.stop());
+  if (https?.stopLoops) {
+    drain('https-loops', https.stopLoops);
   }
 
-  const proxy = parts.proxy;
+  const rotations = parts.broker?.stopRefreshes;
 
-  if (proxy !== undefined) {
-    await runStep('proxy', readStepMs(), () => proxy.stop());
+  const refreshed =
+    rotations === undefined
+      ? undefined
+      : runStep('broker-refresh', Math.min(STOP_PART_MAX_MS, readLeftMs()), rotations);
+
+  await Promise.all(drains);
+
+  const closeDeadline = Math.min(deadline, now() + STOP_CLOSE_MS);
+
+  const close = (name: string, task: () => Promise<void> | void) =>
+    runStep(name, readBudget(closeDeadline, STOP_PART_MAX_MS), task);
+
+  for (const part of parts.closers?.toReversed() ?? []) {
+    await close(part.name, part.close);
   }
 
+  const ssh = parts.ssh;
   const broker = parts.broker;
-
-  if (broker !== undefined) {
-    await runStep('broker', Math.min(STOP_BROKER_MAX_MS, readLeftMs()), () => broker.stop());
-  }
-
+  const proxy = parts.proxy;
+  const publicMcp = parts.publicMcp;
+  const api = parts.api;
+  const closeExecSessions = parts.closeExecSessions;
+  const releaseBuildUploads = parts.releaseBuildUploads;
   const egress = parts.egress;
 
-  if (egress !== undefined) {
-    await runStep('egress', readStepMs(), () => {
+  if (ssh) {
+    await close('ssh', () => ssh.stop());
+  }
+
+  if (broker) {
+    await close('broker', () => broker.stop());
+  }
+
+  if (https) {
+    await close('https', () => https.stop());
+  }
+
+  if (proxy) {
+    await close('proxy', () => proxy.stop());
+  }
+
+  if (publicMcp) {
+    await close('public-mcp', () => publicMcp.stop());
+  }
+
+  if (api) {
+    await close('api', () => api.stop(true));
+  }
+
+  if (closeExecSessions) {
+    await close('exec-sessions', closeExecSessions);
+  }
+
+  if (releaseBuildUploads) {
+    await close('build-uploads', releaseBuildUploads);
+  }
+
+  if (egress) {
+    await close('egress', () => {
       egress.stop();
     });
-  }
-
-  // before the sleep pass, so a client sees its connection end instead of hanging while
-  // its imp sleeps
-  const ssh = parts.ssh;
-
-  if (ssh !== undefined && ssh !== null) {
-    await runStep('ssh', readStepMs(), () => ssh.stop());
-  }
-
-  const closeExecSessions = parts.closeExecSessions;
-
-  if (closeExecSessions !== undefined) {
-    await runStep('exec-sessions', readStepMs(), () => {
-      closeExecSessions();
-    });
-  }
-
-  const releaseBuildUploads = parts.releaseBuildUploads;
-
-  if (releaseBuildUploads !== undefined) {
-    await runStep('build-uploads', readStepMs(), () => {
-      releaseBuildUploads();
-    });
-  }
-
-  const publicMcp = parts.publicMcp;
-
-  if (publicMcp !== undefined && publicMcp !== null) {
-    await runStep('public-mcp', readStepMs(), () => publicMcp.stop());
-  }
-
-  const api = parts.api;
-
-  if (api !== undefined) {
-    await runStep('api', readStepMs(), () => api.stop(true));
   }
 
   // a wake or boot cut short leaves a Firecracker that no record knows
@@ -191,8 +232,13 @@ export async function stopImpd(
   const state = { settled: true };
 
   if (imps !== undefined) {
+    imps.stopAdmission();
+
     state.settled = options.sleepImps
-      ? await runStep('sleep', readLeftMs(), () => imps.sleepAllImps())
+      ? await runStep('sleep', readLeftMs(), async () => {
+          await imps.waitForLifecycle();
+          await imps.sleepAllImps();
+        })
       : await runStep('lifecycle', readLeftMs(), () => imps.waitForLifecycle());
 
     await runStep('templates', readStepMs(), () => imps.bootTemplates?.stop());
@@ -203,8 +249,8 @@ export async function stopImpd(
     // a log counts its newest second of output only here, and the next impd resumes from the count
     await runStep('session-logs', readStepMs(), () => imps.stopSessionLogs());
 
-    if (options.sleepImps) {
-      const sleptMs = Math.round(performance.now() - started);
+    if (state.settled && options.sleepImps) {
+      const sleptMs = Math.round(now() - started);
 
       getImpdLogger('stop').info('every imp asleep in {sleptMs}ms', { sleptMs: String(sleptMs) });
     }
@@ -226,27 +272,35 @@ export async function stopImpd(
     await runStep('storage', readStepMs(), () => storage.stop());
   }
 
-  // before the database closes, because its gauges read the database
-  const stopTelemetry = parts.stopTelemetry;
+  const isDone = (await refreshed) !== false && state.settled;
 
-  if (stopTelemetry !== undefined && stopTelemetry !== null) {
-    await runStep('telemetry', readStepMs(), stopTelemetry);
+  if (isDone) {
+    const end = Math.min(deadline, now() + STOP_FINAL_MS);
+
+    const finish = (name: string, action: () => Promise<void> | void) =>
+      runStep(name, readBudget(end, STOP_FINAL_MS), action);
+
+    const stopMetrics = parts.stopMetrics;
+    const oauth = parts.oauth;
+    const db = parts.db;
+    const stopTelemetry = parts.stopTelemetry;
+
+    if (stopMetrics) {
+      await finish('metrics', stopMetrics);
+    }
+
+    if (oauth) {
+      await finish('oauth', () => oauth.close());
+    }
+
+    if (db) {
+      await finish('database', () => db.destroy());
+    }
+
+    if (stopTelemetry) {
+      await finish('telemetry', stopTelemetry);
+    }
   }
 
-  // the OAuth server holds its own query builder over the database's connection
-  const oauth = parts.oauth;
-
-  if (oauth !== undefined) {
-    await runStep('oauth', readStepMs(), () => oauth.close());
-  }
-
-  // a sleep still running writes its record later, and closing the database would fail
-  // that write; the next start finds its snapshot
-  const db = parts.db;
-
-  if (state.settled && db !== undefined && db !== null) {
-    await runStep('database', readStepMs(), () => db.destroy());
-  }
-
-  return steps;
+  return { steps, isDone };
 }

@@ -106,7 +106,13 @@ interface SetupOptions {
   readonly cgroups?: CpuCgroups;
   readonly boundaries?: Pick<
     ImpdBoundaries,
-    'keepaliveMs' | 'keepaliveRepeat' | 'readMke2fsTarFailure' | 'host' | 'images' | 'moves'
+    | 'onStartupStep'
+    | 'keepaliveMs'
+    | 'keepaliveRepeat'
+    | 'readMke2fsTarFailure'
+    | 'host'
+    | 'images'
+    | 'moves'
   >;
   readonly wrapDatabase?: (db: ImpDatabase) => ImpDatabase;
   readonly createStorage?: (dataDir: string) => StorageBackend;
@@ -1176,10 +1182,18 @@ test('it answers /health without a token, not ready before the default image is 
     expect(ociFetch.readCalls()).toContainEqual(expect.toStartWith('config '));
   });
 
-  const response = await impd.api.app.handle(new Request('http://impd.test/health'));
+  const response = await fetch(`http://127.0.0.1:${config.apiPort}/health`);
   const body: unknown = await response.json();
 
   expect(body).toStrictEqual({ status: 'ok', ready: false, warnings: [] });
+
+  await rm(ociFetchDir, { recursive: true, force: true });
+  await impd.ready;
+
+  const after = await fetch(`http://127.0.0.1:${config.apiPort}/health`);
+  const ready: unknown = await after.json();
+
+  expect(ready).toStrictEqual({ status: 'ok', ready: true, warnings: [] });
 });
 
 test('it sends a build stream its progress at the keepalive gap it is given', async () => {
@@ -2667,4 +2681,192 @@ test('it retries a parked undo at the next minute when the imp is idle', async (
   });
 
   expect(ctx.impd.governed.operations.listParked()).toStrictEqual([]);
+});
+
+test('it leaves API and broker ports free until the open phase', async () => {
+  const ports = claimFreePorts(2);
+  const api = ports.take();
+  const broker = ports.take();
+  const observed: string[] = [];
+
+  const ctx = await setupTest({
+    env: { IMP_API_PORT: String(api), IMP_BROKER_PORT: String(broker) },
+    boundaries: {
+      onStartupStep: (name) => {
+        const first = Bun.listen({ hostname: '127.0.0.1', port: api, socket: { data: () => {} } });
+
+        first.stop(true);
+
+        const second = Bun.listen({
+          hostname: '127.0.0.1',
+          port: broker,
+          socket: { data: () => {} },
+        });
+
+        second.stop(true);
+        observed.push(name);
+      },
+    },
+  });
+
+  expect({ observed, started: ctx.impd.isStarted() }).toStrictEqual({
+    observed: [
+      'build',
+      'check-list',
+      'disks',
+      'beforeImps',
+      'networks',
+      'cut-work',
+      'match',
+      'afterImps',
+      'open',
+    ],
+    started: true,
+  });
+});
+
+test('it lets a sleep that outlives the stop write its final record', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+  await ctx.imps.createImp({ name: 'orchard' });
+
+  const gate = ctx.fake.hold('sleep');
+
+  onTestFinished(gate.release);
+
+  const timer = createFakeClock();
+  const closing = ctx.impd.shutdown({ sleepImps: true, timer });
+
+  await gate.reached;
+
+  timer.advance(100_000);
+
+  const ended = await closing;
+
+  gate.release();
+
+  await ctx.imps.waitForLifecycle();
+
+  const after = await readImpByName(ctx.db, 'orchard');
+
+  expect({
+    done: ended.isDone,
+    sleep: ended.steps.find((step) => step.step === 'sleep')?.outcome,
+    work: ended.steps.some((step) => step.step === 'operations'),
+    state: after?.state,
+  }).toStrictEqual({ done: false, sleep: 'timed-out', work: false, state: 'sleeping' });
+});
+
+test('it drains a boot already in flight on a restart without putting its VM to sleep', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const gate = ctx.fake.hold('boot');
+
+  onTestFinished(gate.release);
+
+  const creating = ctx.imps.createImp({ name: 'garden' });
+
+  await gate.reached;
+
+  const closing = ctx.impd.shutdown({ sleepImps: false });
+
+  await waitFor(() => {
+    expect(ctx.impd.stopping.aborted).toBeTrue();
+  });
+
+  gate.release();
+
+  const outcome = await Promise.all([creating, closing]);
+  const after = await readImpByName(ctx.db, 'garden');
+
+  expect({
+    state: after?.state,
+    done: outcome[1].isDone,
+    started: ctx.impd.isStarted(),
+  }).toStrictEqual({
+    state: 'running',
+    done: true,
+    started: false,
+  });
+});
+
+test('it reports a failed shutdown sleep rather than claiming all imps slept', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+  await ctx.imps.createImp({ name: 'pear' });
+
+  const logs = captureImpdLogs();
+
+  ctx.fake.queue('sleep', 'fail');
+
+  const result = await ctx.impd.shutdown({ sleepImps: true });
+
+  expect({
+    done: result.isDone,
+    outcome: result.steps.find((step) => step.step === 'sleep')?.outcome,
+    announced: logs.some((line) => line.includes('every imp asleep')),
+  }).toStrictEqual({ done: false, outcome: 'failed', announced: false });
+});
+
+test('it rejects a create whose input arrives after restart admission closes', async () => {
+  const ctx = await setupTest();
+  const image = await ctx.createTestImage('ubuntu');
+
+  const gate = Promise.withResolvers<void>();
+  const reached = Promise.withResolvers<void>();
+
+  const pending = ctx.impd.governed.creates.startCreate({
+    params: { name: 'birch' },
+    principal: { iss: 'host:garden', sub: 'token:root' },
+    retryKey: null,
+    readInput: async () => {
+      reached.resolve();
+
+      await gate.promise;
+
+      return { name: 'birch', image };
+    },
+  });
+
+  await reached.promise;
+
+  await ctx.impd.stop({ sleepImps: false });
+
+  gate.resolve();
+
+  await expect(pending).rejects.toMatchObject({ code: 'SERVICE_UNAVAILABLE' });
+
+  const rows = await listImps(ctx.db);
+
+  expect(rows).toStrictEqual([]);
+});
+
+test('it releases the resolver UDP port after a failed TCP bind', async () => {
+  const port = claimFreePorts(1).take();
+  const occupied = Bun.listen({ hostname: '0.0.0.0', port, socket: { data: () => {} } });
+
+  onTestFinished(() => {
+    occupied.stop(true);
+  });
+
+  await expect(setupTest({ env: { IMP_EGRESS_DNS_PORT: String(port) } })).rejects.toThrow();
+
+  const socket = await Bun.udpSocket({ hostname: '0.0.0.0', port });
+
+  onTestFinished(() => {
+    socket.close();
+  });
+
+  expect(socket.port).toBe(port);
+});
+
+test('it preserves the exported array of step outcomes on stop', async () => {
+  const ctx = await setupTest();
+  const steps = await ctx.impd.stop({ sleepImps: false });
+
+  expect(steps).toContainEqual({ step: 'lifecycle', outcome: 'stopped' });
 });

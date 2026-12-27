@@ -50,9 +50,9 @@ interface StopOperationsLimits {
   readonly backgroundMs: number;
 }
 
-// The two waits share one step of the stop, which gets 10 s, so together they end within it and the
+// The two waits share one step of the stop, which gets 5 s, so together they end within it and the
 // names of unfinished work reach the log.
-const STOP_OPERATIONS_LIMITS: StopOperationsLimits = { operationsMs: 4000, backgroundMs: 5000 };
+const STOP_OPERATIONS_LIMITS: StopOperationsLimits = { operationsMs: 2000, backgroundMs: 2500 };
 
 // An operation can take the whole step to stop, or never stop, so the background work stops after
 // `operationsMs` at the latest. The step still waits for the operations after that.

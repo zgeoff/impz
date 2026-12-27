@@ -5,7 +5,6 @@ import { copyFile, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { createImpClient } from '@impz/client';
-import { IMPD_STARTUP_STEPS } from '@impz/daemon/host/impd/impd-startup-steps';
 import { listImps } from '@impz/daemon/host/platform/db/list-imps';
 import { buildImpPaths } from '@impz/daemon/host/vm/storage/build-imp-paths';
 import { createXfsBackend } from '@impz/daemon/host/vm/storage/create-xfs-backend';
@@ -34,7 +33,17 @@ async function setupTest() {
 test('it runs every startup step that main.ts runs, in order', async () => {
   const ctx = await setupTest();
 
-  expect(ctx.impd.startup).toStrictEqual([...IMPD_STARTUP_STEPS]);
+  expect(ctx.impd.startup).toStrictEqual([
+    'build',
+    'check-list',
+    'disks',
+    'beforeImps',
+    'networks',
+    'cut-work',
+    'match',
+    'afterImps',
+    'open',
+  ]);
 });
 
 test('it boots imps on the stub VMM', async () => {

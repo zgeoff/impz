@@ -17,7 +17,6 @@ import { startPublicListener } from '../surface/oauth/public-listener';
 import { startSsh } from '../surface/ssh/start-ssh';
 import type { createImpdApp } from './create-impd-app';
 import type { ImpdDeps } from './impd-deps';
-import type { RunImpdStartupStep } from './impd-startup-steps';
 import type { ImpdAccess } from './load-impd-access';
 import type { ImpdStopParts } from './stop-impd';
 
@@ -37,22 +36,17 @@ export interface ImpdListenerParts {
   readonly proxyHolder: { proxy: WakeProxy | null };
 }
 
-interface ImpdListenerStartup {
-  readonly runStep: RunImpdStartupStep;
-  readonly plan: Pick<ImpdStopParts, 'api' | 'publicMcp' | 'proxy' | 'https' | 'ssh'>;
-}
+type ImpdListenerStartup = Pick<ImpdStopParts, 'api' | 'publicMcp' | 'proxy' | 'https' | 'ssh'>;
 
 export async function startImpdListeners(
   config: Config,
   deps: Readonly<ImpdDeps>,
   parts: Readonly<ImpdListenerParts>,
-  startup: Readonly<ImpdListenerStartup>,
+  plan: ImpdListenerStartup,
 ) {
-  const runStep = startup.runStep;
-  const plan = startup.plan;
   const db = deps.db;
 
-  const api = runStep('api', () => {
+  const api = (() => {
     // Elysia's listen adds a process beforeExit listener that holds the app;
     // the stop removes it, so a stopped impd leaves nothing reachable
     const exitListeners = new Set(process.listeners('beforeExit'));
@@ -81,11 +75,11 @@ export async function startImpdListeners(
     };
 
     return { app: listening, stop };
-  });
+  })();
 
   plan.api = { stop: api.stop };
 
-  const publicMcp = runStep('public-mcp', () =>
+  const publicMcp =
     config.publicMcp === null
       ? null
       : startPublicListener({
@@ -93,33 +87,28 @@ export async function startImpdListeners(
           oauth: parts.access.oauth,
           mcp: parts.api.publicMcp,
           routes: parts.api.routes,
-        }),
-  );
+        });
 
   plan.publicMcp = publicMcp;
 
-  const proxy = await runStep('proxy', async () => {
-    const started = startWakeProxy({
-      config,
-      db,
-      imps: parts.imps,
-      peers: parts.peers,
-      tailnetSockets:
-        config.tailnetNames === null
-          ? null
-          : { dataDir: config.dataDir, prefix: config.tailnetNames.prefix },
-      ...(deps.proxyPorts !== undefined && { ports: deps.proxyPorts }),
-    });
-
-    parts.proxyHolder.proxy = started;
-    plan.proxy = started;
-
-    await started.syncListeners();
-
-    return started;
+  const proxy = startWakeProxy({
+    config,
+    db,
+    imps: parts.imps,
+    peers: parts.peers,
+    tailnetSockets:
+      config.tailnetNames === null
+        ? null
+        : { dataDir: config.dataDir, prefix: config.tailnetNames.prefix },
+    ...(deps.proxyPorts !== undefined && { ports: deps.proxyPorts }),
   });
 
-  const https = runStep('https', () => {
+  parts.proxyHolder.proxy = proxy;
+  plan.proxy = proxy;
+
+  await proxy.syncListeners();
+
+  const https = (() => {
     if (config.https === null) {
       return null;
     }
@@ -137,39 +126,32 @@ export async function startImpdListeners(
     });
 
     parts.publicRecords.attach(service);
-    service.start();
 
     plan.https = service;
 
     return service;
-  });
+  })();
 
   // not awaited, so a Tailscale API or tailscaled outage never holds up impd
-  runStep('tailnet-names', () => {
-    deps.background.run('sync the tailnet names', () => parts.tailnetNames?.trySync());
+  deps.background.run('sync the tailnet names', () => parts.tailnetNames?.trySync());
+
+  const brokerPort = await parts.broker.listen(config.brokerPort);
+
+  getImpdLogger('broker').info("credential broker on :{port} of every imp's gateway", {
+    port: brokerPort,
   });
 
-  const brokerPort = await runStep('broker', async () => {
-    const port = await parts.broker.listen(config.brokerPort);
-
-    getImpdLogger('broker').info("credential broker on :{port} of every imp's gateway", { port });
-
-    return port;
+  const ssh = await startSsh({
+    config,
+    imps: parts.imps,
+    hostId: parts.hostId,
+    authorizedKeys: parts.authorizedKeys,
+    tokens: parts.access.tokens,
+    revocations: parts.access.revocations,
+    audit: parts.audit,
+    background: deps.background,
+    now: deps.clock.now,
   });
-
-  const ssh = await runStep('ssh', () =>
-    startSsh({
-      config,
-      imps: parts.imps,
-      hostId: parts.hostId,
-      authorizedKeys: parts.authorizedKeys,
-      tokens: parts.access.tokens,
-      revocations: parts.access.revocations,
-      audit: parts.audit,
-      background: deps.background,
-      now: deps.clock.now,
-    }),
-  );
 
   plan.ssh = ssh;
 
