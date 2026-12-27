@@ -24,6 +24,7 @@ export interface KernelFault {
   readonly bootID: string | null;
   readonly owners: ReadonlySet<string> | null;
   readonly seenAt: number;
+  readonly vmOrder?: ReadonlyMap<string, 'before' | 'after'>;
 }
 
 export type ObservedImpFact =
