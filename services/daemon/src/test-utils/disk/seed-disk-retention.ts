@@ -1,7 +1,6 @@
 import { join } from 'node:path';
 import { openSharedDatabase } from '@impz/testing/stand-in/platform/open-shared-database';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
-import { importBootTemplates } from '../../imps/imps/import-boot-templates';
 import { adoptCheckpoint } from '../../platform/db/checkpoint-record';
 import { createImage } from '../../platform/db/create-image';
 import { writeMoveTicket } from '../../platform/db/read-move-ticket';
@@ -67,8 +66,6 @@ export async function seedDiskRetention(ctx: Awaited<ReturnType<typeof createDis
       JSON.stringify({ buildId: 'elm', vcpus: 1, memoryMib: 256, systemDrivePath: '/system' }),
     );
 
-    await importBootTemplates({ db, dataDir });
-
     await writeMoveTicket(
       db,
       buildMockMoveTicketRow({
@@ -88,7 +85,7 @@ export async function seedDiskRetention(ctx: Awaited<ReturnType<typeof createDis
   const sweeps: LiveStorage[] = [];
 
   const daemon = await startTestImpd(ctx.stack, {
-    dataDir: directory,
+    dataDir,
     openDatabase: (now) => openSharedDatabase(path, now),
     createStorage: () => ({
       ...backend,
