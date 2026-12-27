@@ -240,7 +240,7 @@
             "services/daemon/src/core/{tables,write-imp,events,definition,state}/**"
           ],
           "daemon-state-input": [
-            "services/daemon/src/core/state/{types,write-imp-fact,require-transition,update-imp-state}.ts"
+            "services/daemon/src/core/state/{types,write-imp-fact,require-transition,constants}.ts"
           ],
           "daemon-state-move": ["services/daemon/src/core/state/update-imp-committed.ts"],
           "daemon-state-writer": ["services/daemon/src/core/state/write-imp-fact.ts"],
@@ -485,7 +485,7 @@
           {
             "name": "daemon-layer-core-remove",
             "from": ["daemon-core-remove"],
-            "allow": ["daemon-core-remove", "daemon-removal-dependencies", "daemon-state-input"],
+            "allow": ["daemon-core-remove", "daemon-removal-dependencies", "daemon-state-writer"],
             "reason": "Inject the host operations for removal at the composition root."
           },
           {

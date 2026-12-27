@@ -302,6 +302,7 @@ export function createImpdImps(
       commitSnapshotPool: (impId) => requireWake().commitSnapshotPool(impId),
       limitGuestMemory: (impId, pluggedMib) => requireWake().limitGuestMemory(impId, pluggedMib),
       probeRunningVm: (impId, vmId) => requireWake().probeRunningVm(impId, vmId),
+      readKernelFault: () => requireWake().readKernelFault(),
       stopOomKilledImp: (impId, vmId) => requireWake().stopOomKilledImp(impId, vmId),
       readOomKills: (impId) => requireWake().readOomKills(impId),
       probeMemoryKept: (impId) => requireWake().probeMemoryKept(impId),

@@ -1,6 +1,7 @@
 import { getErrorMessage } from '@impz/shared';
 import invariant from 'tiny-invariant';
-import type { ImpStateChange } from '../../core/state/update-imp-state';
+import { OOM_KILL_TRIGGER } from '../../core/state/constants';
+import type { ObservedImpFact } from '../../core/state/types';
 import { toHeldRecord } from '../../core/turns/to-held-record';
 import type { HeldRecord } from '../../core/turns/types';
 import { writeUnknownBoot } from '../../platform/db/list-cold-boots';
@@ -27,9 +28,9 @@ import { formatTimings } from './format-timings';
 import { findElasticPoolMib, getPoolChargeMib } from './get-pool-charge-mib';
 import { holdSurvivorPool } from './hold-survivor-pool';
 import type { ImpContext } from './imp-context';
-import { OOM_KILL_TRIGGER } from './oom-kill-trigger';
 import { pickHugePages } from './pick-huge-pages';
 import { pickWakeHugePages } from './pick-wake-huge-pages';
+import { readKernelFault } from './read-kernel-fault';
 import { startCounting } from './read-running-imp-usage';
 import { requireImpImageArch } from './require-imp-image-arch';
 import { requireNoOopsHold } from './require-no-oops-hold';
@@ -39,7 +40,7 @@ interface WakeDeps {
   readonly context: ImpContext;
 
   readonly isStopping: () => boolean;
-  readonly updateState: (imp: HeldRecord, change: Readonly<ImpStateChange>) => Promise<HeldRecord>;
+  readonly updateState: (imp: HeldRecord, change: Readonly<ObservedImpFact>) => Promise<HeldRecord>;
   readonly writeIdentity: (imp: HeldRecord, paths: ImpPaths, identity: VmIdentity) => void;
   readonly runFallbackBoot: (imp: HeldRecord) => Promise<RunningVm>;
   readonly writeFallbackBootRecord: (
@@ -100,7 +101,7 @@ export function makeWakeImpVm(deps: WakeDeps): (imp: HeldRecord) => Promise<Held
     let isBooting = false;
     const started = performance.now();
 
-    const bootFresh = async (fallback: Fallback): Promise<RunningVm> => {
+    const bootFresh = async (fallback: Fallback, vmID?: string): Promise<RunningVm> => {
       const reason = formatFallbackReason(fallback);
 
       const isLoadFailure =
@@ -121,11 +122,10 @@ export function makeWakeImpVm(deps: WakeDeps): (imp: HeldRecord) => Promise<Held
       // refuses.
       if (isLoadFailure && !fallback.isMemoryKept) {
         current = await updateState(imp, {
-          reason: 'stopped',
-          detail: { trigger: reason },
-          state: 'stopped',
-          vmId: null,
-          nextBootCause: 'wake_fallback',
+          kind: 'fallback',
+          trigger: reason,
+          vmID: vmID ?? null,
+          fault: vmID === undefined ? null : readKernelFault(context),
         });
 
         await dropSleepMemory(context, imp.id);
@@ -218,9 +218,8 @@ export function makeWakeImpVm(deps: WakeDeps): (imp: HeldRecord) => Promise<Held
             .warning('could not stop the woken VM: {message}', { message });
 
           await updateState(imp, {
-            reason: 'failed',
-            state: 'error',
-            vmId: error.vmId,
+            kind: 'failed',
+            survivor: error.vmId,
             error: `could not stop: ${error.message.split('\n')[0] ?? ''}`,
           });
 

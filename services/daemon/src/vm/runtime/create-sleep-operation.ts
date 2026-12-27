@@ -494,6 +494,7 @@ export function createSleepOperation(deps: Readonly<SleepOperationDeps>): SleepO
 
             const committedMem = await deps.storage.openPart(artifact.storageKey, 'mem');
 
+            const fault = deps.wake.readKernelFault();
             const memFileMib = readDiskMib(committedMem);
             const marks = { ...timer.marks };
 
@@ -504,6 +505,7 @@ export function createSleepOperation(deps: Readonly<SleepOperationDeps>): SleepO
                   at: deps.now(),
                   fact: {
                     kind: 'sleeping',
+                    fault,
                     vmID: params.vmId,
                     detail: {
                       trigger: commit.trigger,

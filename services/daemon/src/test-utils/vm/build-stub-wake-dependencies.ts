@@ -11,6 +11,7 @@ export function buildStubWakeDependencies(
     commitSnapshotPool: () => Promise.resolve(),
     limitGuestMemory: () => Promise.resolve(),
     probeRunningVm: () => Promise.resolve(true),
+    readKernelFault: () => null,
     stopOomKilledImp: () => Promise.resolve(),
     readOomKills: () => null,
     probeMemoryKept: () => Promise.resolve(false),

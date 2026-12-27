@@ -197,8 +197,7 @@ export function createImpCommands(parts: ImpCommandParts): ImpCommands {
           }
 
           const stopped = await ops.updateState(imp, {
-            reason: 'stopped',
-            state: 'stopped',
+            kind: 'stopped',
           });
 
           return presenter.readApi(stopped);

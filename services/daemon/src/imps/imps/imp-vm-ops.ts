@@ -6,13 +6,12 @@ import { buildStopOperations } from '../../core/life/stop/build-stop-operations'
 import type { StopOperations } from '../../core/life/stop/build-stop-operations';
 import type { StopPart } from '../../core/life/stop/types';
 import { requireTransition } from '../../core/state/require-transition';
-import type { ImpStateChange } from '../../core/state/update-imp-state';
+import type { ObservedImpFact } from '../../core/state/types';
 import { toHeldRecord } from '../../core/turns/to-held-record';
 import type { HeldRecord } from '../../core/turns/types';
 import { pickColdBootLink } from '../../host-net/leases/pick-cold-boot-link';
 import type { SlotAddress } from '../../host-net/net/derive-slot-address';
-import { removeNextBootCause, writeColdBoot } from '../../platform/db/list-cold-boots';
-import { removeIdentityReset, updateImpActivity, updateImpDisk } from '../../platform/db/list-imps';
+import { updateImpDisk } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import {
   buildAgentOutdatedApiError,
@@ -43,6 +42,7 @@ import type { YoungGuestWait } from './make-sleep-imp-vm';
 import { makeWakeImpVm } from './make-wake-imp-vm';
 import { pickHugePages, readPageSettings } from './pick-huge-pages';
 import { pickTemplatesOffReason } from './pick-templates-off-reason';
+import { readKernelFault } from './read-kernel-fault';
 import { startCounting } from './read-running-imp-usage';
 import { requireImpImageArch } from './require-imp-image-arch';
 import { requireNoOopsHold } from './require-no-oops-hold';
@@ -80,7 +80,7 @@ interface NewBootOptions {
 
 export interface ImpVmOps extends StopOperations<YoungGuestWait> {
   readonly holdSurvivor: (source: ImpRecord) => void;
-  readonly updateState: (imp: HeldRecord, change: Readonly<ImpStateChange>) => Promise<HeldRecord>;
+  readonly updateState: (imp: HeldRecord, change: Readonly<ObservedImpFact>) => Promise<HeldRecord>;
 
   readonly writeFailure: (imp: HeldRecord, error: unknown) => Promise<void>;
 
@@ -117,20 +117,26 @@ export function createImpVmOps(context: ImpContext, parts: readonly StopPart[]):
 
   const updateState = async (
     imp: HeldRecord,
-    change: Readonly<ImpStateChange>,
+    change: Readonly<ObservedImpFact>,
   ): Promise<HeldRecord> => {
-    const updated = await updateLockedImpState(context.db, imp, change);
+    const fact =
+      (change.kind === 'stopped' || (change.kind === 'failed' && change.survivor === null)) &&
+      imp.vmId !== null
+        ? { ...change, fault: readKernelFault(context) }
+        : change;
+
+    const updated = await updateLockedImpState(context.db, imp, fact);
 
     if (imp.vmId !== null && imp.vmId !== updated.vmId) {
       context.tracker.endVm(imp.id, imp.vmId);
     }
 
-    if (change.state !== 'running') {
+    if (updated.state !== 'running') {
       context.sessions.forget(imp.id);
       context.inners.forget(imp.id);
     }
 
-    if (change.state === 'stopped' || change.state === 'error') {
+    if (updated.state === 'stopped' || updated.state === 'error') {
       ignoreRejection(
         context.sessionLogs.endImp(findSessionLogImp(context, updated)),
         'closeImpLogs logs each of its failures',
@@ -150,9 +156,8 @@ export function createImpVmOps(context: ImpContext, parts: readonly StopPart[]):
     getImpdLogger('imps').with({ imp: imp.name }).info('{message}', { message });
 
     await updateState(imp, {
-      reason: 'failed',
-      state: 'error',
-      vmId,
+      kind: 'failed',
+      survivor: vmId,
       error: message.split('\n')[0] ?? '',
     });
   };
@@ -307,18 +312,11 @@ export function createImpVmOps(context: ImpContext, parts: readonly StopPart[]):
       ...(vm.hugePages !== 'None' && { hugePages: vm.hugePages }),
     });
 
-    await updateImpActivity(context.db, imp.id, new Date(context.now()));
-
-    await (vm.bootId === undefined
-      ? removeNextBootCause(context.db, imp.id)
-      : writeColdBoot(context.db, imp.id, {
-          bootId: vm.bootId,
-          cause,
-          at: new Date(context.now()),
-        }));
-
     const running = await updateState(imp, {
-      reason: 'booted',
+      kind: 'booted',
+      cause,
+      bootID: vm.bootId ?? null,
+      identityReset: vm.identityReset === 'ok',
       detail: {
         durationMs: countStepsMs(vm.timings),
         steps: vm.timings,
@@ -326,20 +324,11 @@ export function createImpVmOps(context: ImpContext, parts: readonly StopPart[]):
         ...(fallback !== null && { fallback }),
         ...(vm.restoredFrom !== undefined && { restoredFrom: vm.restoredFrom }),
       },
-      ...(fallback !== null && { countsWake: true }),
-      state: 'running',
-      vmId: vm.handle.vmId,
-      error: null,
-      sleptAt: null,
+      vmID: vm.handle.vmId,
       firecrackerVersion: vm.firecrackerVersion,
     });
 
-    const reset =
-      running.isIdentityResetPending && vm.identityReset === 'ok'
-        ? await removeLockedIdentityReset(running)
-        : running;
-
-    if (reset.isIdentityResetPending) {
+    if (running.isIdentityResetPending) {
       getImpdLogger('imps')
         .with({ imp: imp.name })
         .info('the identity reset did not finish ({identityReset}); the next boot tries again', {
@@ -347,7 +336,7 @@ export function createImpVmOps(context: ImpContext, parts: readonly StopPart[]):
         });
     }
 
-    return reset.isDiskGrowPending ? setGrowPending(reset, false) : reset;
+    return running;
   };
 
   const writeColdBootFailure = async (imp: HeldRecord, error: unknown): Promise<void> => {
@@ -447,9 +436,8 @@ export function createImpVmOps(context: ImpContext, parts: readonly StopPart[]):
         holdSurvivorPool(context, imp, findImpHandle(imp));
 
         await updateState(imp, {
-          reason: 'failed',
-          state: 'error',
-          vmId: imp.vmId,
+          kind: 'failed',
+          survivor: imp.vmId,
           error: `could not stop: ${getErrorMessage(error)}`,
         });
       }
@@ -463,9 +451,7 @@ export function createImpVmOps(context: ImpContext, parts: readonly StopPart[]):
 
     context.admission.release(imp.id);
 
-    return imp.state === 'stopped'
-      ? imp
-      : updateState(imp, { reason: 'stopped', state: 'stopped', vmId: null });
+    return imp.state === 'stopped' ? imp : updateState(imp, { kind: 'stopped' });
   };
 
   const sleepImpVm = makeSleepImpVm({
@@ -474,12 +460,6 @@ export function createImpVmOps(context: ImpContext, parts: readonly StopPart[]):
     writeIdentity,
     withSleepSlot: sleepSlots.run,
   });
-
-  const removeLockedIdentityReset = async (imp: HeldRecord): Promise<HeldRecord> => {
-    const updated = await removeIdentityReset(context.db, imp.id);
-
-    return toHeldRecord(imp, updated);
-  };
 
   const setGrowPending = async (imp: HeldRecord, isGrowPending: boolean): Promise<HeldRecord> => {
     const updated = await updateImpDisk(context.db, imp.id, {
@@ -553,7 +533,9 @@ export function createImpVmOps(context: ImpContext, parts: readonly StopPart[]):
     await requireImpImageArch(context, imp);
     await stopImpGroup(imp, false);
 
-    return startImpVm(imp, 'start');
+    const stopped = imp.vmId === null ? imp : await updateState(imp, { kind: 'stopped' });
+
+    return startImpVm(stopped, 'start');
   };
 
   const haltForWatchdog = async (imp: HeldRecord, reason: string): Promise<HeldRecord> => {
@@ -562,10 +544,8 @@ export function createImpVmOps(context: ImpContext, parts: readonly StopPart[]):
     context.admission.release(imp.id);
 
     return updateState(imp, {
-      reason: 'stopped',
-      detail: { trigger: reason },
-      state: 'stopped',
-      vmId: null,
+      kind: 'stopped',
+      trigger: reason,
     });
   };
 

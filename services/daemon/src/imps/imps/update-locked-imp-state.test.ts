@@ -2,7 +2,6 @@ import { expect, expectTypeOf, onTestFinished, test } from 'bun:test';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
-import { updateImpState } from '../../core/state/update-imp-state';
 import { isHeldRecord } from '../../core/turns/is-held-record';
 import type { HeldRecord } from '../../core/turns/types';
 import { createImp, readImpById } from '../../platform/db/list-imps';
@@ -10,6 +9,7 @@ import type { ImpRecord } from '../../platform/db/list-imps';
 import { withImpTransaction } from '../../platform/db/with-imp-transaction';
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
 import { buildCommitGate } from '../../test-utils/platform/build-commit-gate';
+import { seedImpFact } from '../../test-utils/platform/seed-imp-fact';
 import { updateLockedImpState } from './update-locked-imp-state';
 
 async function setupTest() {
@@ -34,7 +34,7 @@ test('it moves a creating imp to stopped', async () => {
   const stopped = await ctx.turns.withImpId(imp.id, (locked) => {
     invariant(locked);
 
-    return updateLockedImpState(ctx.db, locked, { reason: 'stopped', state: 'stopped' });
+    return updateLockedImpState(ctx.db, locked, { kind: 'stopped' });
   });
 
   expect(stopped.state).toBe('stopped');
@@ -49,12 +49,18 @@ test('it refuses a move the lifecycle table does not list', async () => {
     buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }),
   );
 
-  await updateImpState(ctx.db, imp.id, { reason: 'stopped', state: 'stopped' });
+  await seedImpFact(ctx.db, imp.id, { kind: 'stopped' });
 
   const refusal = ctx.turns.withImpId(imp.id, (locked) => {
     invariant(locked);
 
-    return updateLockedImpState(ctx.db, locked, { reason: 'slept', state: 'sleeping' });
+    return updateLockedImpState(ctx.db, locked, {
+      kind: 'lost',
+      sleptAt: new Date(1),
+      awakeUntil: new Date(1),
+      oom: false,
+      fault: null,
+    });
   });
 
   await expect(refusal).rejects.toMatchObject({
@@ -76,7 +82,7 @@ test('it refuses a record kept past the callback that held its lock', async () =
 
   invariant(kept);
 
-  const refusal = updateLockedImpState(ctx.db, kept, { reason: 'stopped', state: 'stopped' });
+  const refusal = updateLockedImpState(ctx.db, kept, { kind: 'stopped' });
 
   await expect(refusal).rejects.toThrow(/a state write needs the imp's lock/u);
 });
@@ -98,7 +104,7 @@ test('it refuses a plain imp record that carries no lock, and leaves the databas
   const called: unknown = Reflect.apply(updateLockedImpState, undefined, [
     ctx.db,
     plain,
-    { reason: 'stopped', state: 'stopped' },
+    { kind: 'stopped' },
   ]);
 
   const refusal = Promise.resolve(called);
@@ -140,11 +146,7 @@ test('it refuses a row whose id changed during another imp’s turn', async () =
   const refusal = ctx.turns.withImpId(first.id, (held) => {
     invariant(held);
 
-    return updateLockedImpState(
-      ctx.db,
-      { ...held, id: second.id },
-      { reason: 'stopped', state: 'stopped' },
-    );
+    return updateLockedImpState(ctx.db, { ...held, id: second.id }, { kind: 'stopped' });
   });
 
   await expect(refusal).rejects.toThrow(/a state write needs the imp's lock/u);
@@ -181,8 +183,7 @@ test('it refuses a record passed outside the owning turn while its caller still 
   const transferred = await entered.promise;
 
   const refused = updateLockedImpState(ctx.db, transferred, {
-    reason: 'stopped',
-    state: 'stopped',
+    kind: 'stopped',
   });
 
   await Promise.allSettled([refused]);
@@ -228,7 +229,7 @@ test('it rolls back a detached write that gets the database after its turn expir
 
     await entered.promise;
 
-    const write = updateLockedImpState(ctx.db, held, { reason: 'stopped', state: 'stopped' });
+    const write = updateLockedImpState(ctx.db, held, { kind: 'stopped' });
 
     return { owner, write };
   });
@@ -266,7 +267,7 @@ test.each(['before', 'after'] as const)(
     const owner = ctx.turns.withImpId(imp.id, async (held) => {
       invariant(held);
 
-      const write = updateLockedImpState(db, held, { reason: 'stopped', state: 'stopped' });
+      const write = updateLockedImpState(db, held, { kind: 'stopped' });
 
       await gate.reached;
 

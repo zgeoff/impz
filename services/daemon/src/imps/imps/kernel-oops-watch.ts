@@ -1,6 +1,5 @@
 import { closeSync, constants, openSync, readFileSync, readSync, readlinkSync } from 'node:fs';
 
-export const KERNEL_OOPS_TRIGGER = 'a kernel oops killed firecracker';
 export const KERNEL_OOPS_REASON = 'a kernel oops';
 
 // Taint flag D: the kernel killed a task in an oops, and only a reboot clears it.
@@ -11,6 +10,8 @@ type OopsFlag = 'clear' | 'set' | 'unknown';
 // An oops keeps the locks and holds its killed task had, such as a ZFS hold on
 // an imp's disk, until the host reboots.
 export interface KernelOopsWatch {
+  readonly startupVMs: Map<string, string | null>;
+
   readonly readFlag: () => OopsFlag;
 
   readonly isOopsed: () => boolean;
@@ -25,6 +26,7 @@ export interface KernelOopsWatch {
 }
 
 export const NO_KERNEL_OOPS: KernelOopsWatch = {
+  startupVMs: new Map(),
   readFlag: () => 'clear',
   isOopsed: () => false,
   readOopsSeenAt: () => null,
@@ -82,6 +84,7 @@ export function createKernelOopsWatch(
   const owners = new Map<number, readonly string[]>();
 
   return {
+    startupVMs: new Map(),
     readFlag,
     isOopsed: probeOopsed,
     readOopsSeenAt: () => (probeOopsed() && seen.clear ? seen.oopsedAt : null),
@@ -114,8 +117,8 @@ export function createKernelOopsWatch(
           return null;
         }
 
-        for (const impId of owned) {
-          found.add(impId);
+        for (const vmID of owned) {
+          found.add(vmID);
         }
       }
 

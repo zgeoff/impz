@@ -204,7 +204,9 @@ export function createResourceSampler(readers: SamplerReaders): ResourceSampler 
       return seen === undefined ? null : new Date(seen.lastAt);
     },
     listThreadOwners: (threadId) =>
-      [...tracked].filter(([, entry]) => entry.threadIds.has(threadId)).map(([impId]) => impId),
+      [...tracked.values()]
+        .filter((entry) => entry.threadIds.has(threadId))
+        .map((entry) => entry.vmId),
     keepOnly: (impIds) => {
       for (const impId of tracked.keys()) {
         if (!impIds.has(impId)) {

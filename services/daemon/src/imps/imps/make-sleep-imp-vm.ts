@@ -3,8 +3,9 @@ import { formatImpRef } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
 import { toSettledResult } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
+import { OOM_KILL_TRIGGER } from '../../core/state/constants';
 import { requireTransition } from '../../core/state/require-transition';
-import type { ImpStateChange } from '../../core/state/update-imp-state';
+import type { ObservedImpFact } from '../../core/state/types';
 import { toHeldRecord } from '../../core/turns/to-held-record';
 import type { HeldRecord } from '../../core/turns/types';
 import { readImpById } from '../../platform/db/list-imps';
@@ -30,7 +31,6 @@ import { findImpHandle } from './find-imp-handle';
 import { formatTimings } from './format-timings';
 import { holdSurvivorPool } from './hold-survivor-pool';
 import type { ImpContext } from './imp-context';
-import { OOM_KILL_TRIGGER } from './oom-kill-trigger';
 import { readPluggedMib } from './read-plugged-mib';
 import { readSleepRamMib } from './read-sleep-ram-mib';
 
@@ -48,7 +48,7 @@ const ALWAYS_WAIT: YoungGuestWait = {
 
 interface SleepDeps {
   readonly context: ImpContext;
-  readonly updateState: (imp: HeldRecord, change: Readonly<ImpStateChange>) => Promise<HeldRecord>;
+  readonly updateState: (imp: HeldRecord, change: Readonly<ObservedImpFact>) => Promise<HeldRecord>;
   readonly writeIdentity: (imp: HeldRecord, paths: ImpPaths, identity: VmIdentity) => void;
 
   readonly withSleepSlot: <T>(task: () => Promise<T>) => Promise<T>;
@@ -183,9 +183,8 @@ export function makeSleepImpVm(
         holdSurvivorPool(context, imp, handle);
 
         await updateState(imp, {
-          reason: 'failed',
-          state: 'error',
-          vmId: error.vmId,
+          kind: 'failed',
+          survivor: error.vmId,
           error: `could not stop: ${message}`,
         });
 
@@ -197,8 +196,6 @@ export function makeSleepImpVm(
       if (isAlive) {
         throw error;
       }
-
-      context.tracker.endVm(imp.id, handle.vmId);
 
       // A snapshot's page cache counts against the cgroup's memory limit.
       const isOomKill = error instanceof SleepOomKillError;
@@ -214,11 +211,9 @@ export function makeSleepImpVm(
       context.admission.release(imp.id);
 
       await updateState(imp, {
-        reason: 'stopped',
-        detail: { trigger: isOomKill ? OOM_KILL_TRIGGER : reason },
-        state: 'stopped',
-        vmId: null,
-        ...(isOomKill && { error: OOM_KILL_TRIGGER }),
+        kind: 'stopped',
+        trigger: isOomKill ? OOM_KILL_TRIGGER : reason,
+        oom: isOomKill,
       });
 
       throw isOomKill ? new Error(`sleep failed: ${OOM_KILL_TRIGGER}`, { cause: error }) : error;

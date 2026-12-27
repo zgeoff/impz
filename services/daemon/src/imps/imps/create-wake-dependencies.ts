@@ -1,4 +1,5 @@
-import { updateImpState } from '../../core/state/update-imp-state';
+import { OOM_KILL_TRIGGER } from '../../core/state/constants';
+import { commitImpFact } from '../../core/state/write-imp-fact';
 import { readImpById } from '../../platform/db/list-imps';
 import type { WakeDependencies } from '../../vm/runtime/types';
 import { usedMemoryFile } from '../../vm/sleep/used-memory-file';
@@ -6,9 +7,9 @@ import { readVmIdentity } from '../../vm/sleep/vm-identity';
 import { findImpHandle } from './find-imp-handle';
 import { findElasticPoolMib, getPoolChargeMib } from './get-pool-charge-mib';
 import type { ImpContext } from './imp-context';
-import { OOM_KILL_TRIGGER } from './oom-kill-trigger';
 import { pickSnapshotPoolMib } from './pick-snapshot-pool-mib';
 import { readElasticPoolMib } from './read-elastic-pool-mib';
+import { readKernelFault } from './read-kernel-fault';
 
 // What a wake's steps ask of impd, by imp ID: the durable wake runs them for a wake that this
 // process queued and for one that a restart cut.
@@ -102,23 +103,21 @@ export function createWakeDependencies(context: ImpContext): WakeDependencies {
       return imp?.state === 'running' && imp.vmId === vmId;
     },
     stopOomKilledImp: async (impId, vmId) => {
+      const stopped = await commitImpFact(
+        context.db,
+        { id: impId, state: 'running', vmId },
+        { kind: 'stopped', oom: true, trigger: OOM_KILL_TRIGGER, fault: readKernelFault(context) },
+      );
+
+      if (stopped === null) {
+        return;
+      }
+
       await context.sleepMemory.drop(impId);
 
       context.admission.release(impId);
-
-      await updateImpState(
-        context.db,
-        impId,
-        {
-          reason: 'stopped',
-          detail: { trigger: OOM_KILL_TRIGGER },
-          state: 'stopped',
-          vmId: null,
-          error: OOM_KILL_TRIGGER,
-        },
-        { state: 'running', vmId },
-      );
     },
+    readKernelFault: () => readKernelFault(context),
     readOomKills: (impId) => context.host.cgroups?.readOomKills(impId) ?? null,
     probeMemoryKept: async (impId) => (await context.sleepMemory.read(impId)) !== null,
     releaseMemory: (impId) => context.sleepMemory.release(impId),

@@ -1,8 +1,8 @@
-import { updateImpState } from '../../core/state/update-imp-state';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { buildSleepTag } from '../../vm/sleep/build-sleep-tag';
 import { readHeldArtifacts } from '../../vm/storage/artifacts/read-held-artifacts';
 import type { ArtifactService } from '../../vm/storage/artifacts/types';
+import { seedImpFact } from '../platform/seed-imp-fact';
 
 interface RestoredSleepDeps {
   readonly db: ImpDatabase;
@@ -26,10 +26,5 @@ export async function seedRestoredSleep(
   await deps.artifacts.holdArtifact(memory.id, { tag: buildSleepTag(impId) });
   await deps.artifacts.releaseArtifact(memory.id, { holder: `imp:${impId}` });
 
-  await updateImpState(deps.db, impId, {
-    reason: 'slept',
-    state: 'sleeping',
-    vmId: null,
-    sleptAt: new Date(memory.createdAt),
-  });
+  await seedImpFact(deps.db, impId, { kind: 'sleeping', sleptAt: new Date(memory.createdAt) });
 }

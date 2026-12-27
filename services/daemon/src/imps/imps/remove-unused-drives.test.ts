@@ -8,7 +8,6 @@ import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import { STUB_AGENT_VERSION } from '@impz/testing/stand-in/vm/build-stub-vmm';
 import { updateEnv } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
-import { updateImpState } from '../../core/state/update-imp-state';
 import { createImp, readImpByName } from '../../platform/db/list-imps';
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
 import { getStubPid } from '../../test-utils/imps/get-stub-pid';
@@ -58,7 +57,7 @@ test('it keeps every imp through an agent upgrade, and asleep on the kept drive'
   const broken = await waitForOutcome(breaking, 10_000);
   const image = await ctx.images.resolveImage('ubuntu');
 
-  const creating = await createImp(
+  await createImp(
     ctx.db,
     buildMockNewImp({
       name: 'creating',
@@ -68,8 +67,6 @@ test('it keeps every imp through an agent upgrade, and asleep on the kept drive'
       ip: '10.66.0.38',
     }),
   );
-
-  await updateImpState(ctx.db, creating.id, { reason: 'failed', state: 'creating' });
 
   const oldDrive = ctx.readIdentity().systemDrivePath;
 

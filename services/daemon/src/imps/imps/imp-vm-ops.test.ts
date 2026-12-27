@@ -12,7 +12,6 @@ import { updateEnv, waitFor } from '@zgeoff/testing';
 import fc from 'fast-check';
 import invariant from 'tiny-invariant';
 import { match } from 'ts-pattern';
-import { updateImpState } from '../../core/state/update-imp-state';
 import { buildNetnsRuleset } from '../../host-net/net/build-netns-ruleset';
 import { parsePrefix64 } from '../../host-net/net/derive-guest-ip6';
 import {
@@ -35,6 +34,7 @@ import { buildOperationKiller } from '../../test-utils/platform/build-operation-
 import { buildTransactionFailure } from '../../test-utils/platform/build-transaction-failure';
 import { probeProcessRunning } from '../../test-utils/platform/probe-process-running';
 import { runWithStack } from '../../test-utils/platform/run-with-stack';
+import { seedCreatingVM } from '../../test-utils/platform/seed-creating-vm';
 import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
 import { readSleepFiles } from '../../test-utils/vm/read-sleep-files';
 import { readSleepMeta } from '../../test-utils/vm/read-sleep-meta';
@@ -615,17 +615,8 @@ test('it settles imps a restarted impd finds in every state', async () => {
     }),
   );
 
-  await updateImpState(ctx.db, creatingLive.id, {
-    reason: 'failed',
-    state: 'creating',
-    vmId: 'v_orphan',
-  });
-
-  await updateImpState(ctx.db, creatingDead.id, {
-    reason: 'failed',
-    state: 'creating',
-    vmId: 'v_gone',
-  });
+  await seedCreatingVM(ctx.db, creatingLive.id, 'v_orphan');
+  await seedCreatingVM(ctx.db, creatingDead.id, 'v_gone');
 
   await ctx.client.imps.sleep({ name: 'asleep' });
   await ctx.client.imps.sleep({ name: 'asleep-lost-snapshot' });
@@ -715,11 +706,7 @@ test('it starts the next impd past a creating imp whose VM will not stop', async
     vmId: 'v_orphan',
   });
 
-  await updateImpState(ctx.db, creating.id, {
-    reason: 'failed',
-    state: 'creating',
-    vmId: 'v_orphan',
-  });
+  await seedCreatingVM(ctx.db, creating.id, 'v_orphan');
 
   ctx.fake.queue('stop', 'fail');
 
@@ -756,11 +743,7 @@ test('it kills the VM of a creating imp that would not stop once a destroy lets 
     vmId: 'v_orphan',
   });
 
-  await updateImpState(ctx.db, creating.id, {
-    reason: 'failed',
-    state: 'creating',
-    vmId: 'v_orphan',
-  });
+  await seedCreatingVM(ctx.db, creating.id, 'v_orphan');
 
   ctx.fake.queue('stop', 'fail');
 

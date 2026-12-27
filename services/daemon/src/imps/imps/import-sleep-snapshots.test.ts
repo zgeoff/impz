@@ -3,8 +3,8 @@ import { existsSync } from 'node:fs';
 import { readImpEnv } from '@impz/shared/test-utils/read-imp-env';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
-import { updateImpState } from '../../core/state/update-imp-state';
 import { readImpByName } from '../../platform/db/list-imps';
+import { seedImpFact } from '../../test-utils/platform/seed-imp-fact';
 import { readArtifacts } from '../../test-utils/vm/read-artifacts';
 import { seedLegacySleepFolder } from '../../test-utils/vm/seed-legacy-sleep-folder';
 import { buildSleepTag } from '../../vm/sleep/build-sleep-tag';
@@ -83,7 +83,7 @@ test('it removes the memory of an older impd that lies beside an imp that is not
   await ctx.client.imps.sleep({ name: 'dev' });
 
   await seedLegacySleepFolder(ctx, created.id);
-  await updateImpState(ctx.db, created.id, { reason: 'repaired', state: 'stopped', vmId: null });
+  await seedImpFact(ctx.db, created.id, { kind: 'stopped' });
 
   await ctx.restartImpd();
 

@@ -8,7 +8,6 @@ import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import { ignoreRejection } from '@zgeoff/std';
 import { updateEnv } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
-import { updateImpState } from '../../core/state/update-imp-state';
 import { pickGuestNic } from '../../host-net/leases/pick-guest-nic';
 import { readImpByName } from '../../platform/db/list-imps';
 import { readImpEventsAfter } from '../../platform/db/read-imp-events-after';
@@ -16,6 +15,7 @@ import { runMigrations } from '../../platform/db/run-migrations';
 import { getStubPid } from '../../test-utils/imps/get-stub-pid';
 import { readBrokenInvariants } from '../../test-utils/imps/read-broken-invariants';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
+import { seedImpFact } from '../../test-utils/platform/seed-imp-fact';
 import { seedNoOperations } from '../../test-utils/platform/seed-no-operations';
 import { seedOperation } from '../../test-utils/platform/seed-operation';
 import { seedPidReleaseImp } from '../../test-utils/platform/seed-pid-release-imp';
@@ -747,11 +747,10 @@ test('it writes the surviving VM into the row of an imp in error after a second 
   await ctx.restartImpd();
 
   // the row still names a VM that is long dead
-  await updateImpState(ctx.db, created.id, {
-    reason: 'failed',
-    state: 'error',
-    vmId: 'v_dead',
+  await seedImpFact(ctx.db, created.id, {
+    kind: 'failed',
     error: 'could not stop',
+    survivor: 'v_dead',
   });
 
   ctx.fake.queue('stop', 'fail');
@@ -799,11 +798,10 @@ test('it keeps the VM of an imp in error paused, so no guest writes its disk', a
 
   invariant(typeof running?.vmId === 'string');
 
-  await updateImpState(ctx.db, running.id, {
-    reason: 'failed',
-    state: 'error',
-    vmId: running.vmId,
+  await seedImpFact(ctx.db, running.id, {
+    kind: 'failed',
     error: 'impd could not stop it',
+    survivor: running.vmId,
   });
 
   await ctx.restartImpd();
@@ -1481,11 +1479,7 @@ test('it stops the VM that the pid file of a running imp with no VM ID does not 
 
   const paths = buildTestVmPaths(ctx.dataDir, created.id);
 
-  await updateImpState(ctx.db, created.id, {
-    reason: 'repaired',
-    state: 'running',
-    vmId: null,
-  });
+  await seedImpFact(ctx.db, created.id, { kind: 'adopted', vmID: null });
 
   rmSync(paths.groupFile);
 

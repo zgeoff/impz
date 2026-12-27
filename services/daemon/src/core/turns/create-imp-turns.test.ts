@@ -3,7 +3,7 @@ import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { createImp, readImpById, updateImpMove } from '../../platform/db/list-imps';
 import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
-import { updateImpState } from '../state/update-imp-state';
+import { seedImpFact } from '../../test-utils/platform/seed-imp-fact';
 
 async function setupTest() {
   const stack = new AsyncDisposableStack();
@@ -173,8 +173,17 @@ test("#withImp completes impd's repair of a sleeping imp whose memory is lost, t
     buildMockNewImp({ name: 'dev', imageName: image.name, imageArtifactId: image.id }),
   );
 
-  await updateImpState(ctx.db, imp.id, { reason: 'booted', state: 'running' });
-  await updateImpState(ctx.db, imp.id, { reason: 'slept', state: 'sleeping' });
+  await seedImpFact(ctx.db, imp.id, {
+    kind: 'booted',
+    vmID: 'v_first',
+    bootID: null,
+    cause: 'start',
+    firecrackerVersion: 'v1.17.0',
+    identityReset: false,
+    detail: {},
+  });
+
+  await seedImpFact(ctx.db, imp.id, { kind: 'sleeping' });
 
   const caller = buildMockPrincipal({ credentialId: 'gone', revokedBy: ['gone'] });
   const refusal = ctx.turns.withImp({ kind: 'name', name: 'dev', caller }, () => Promise.resolve());
@@ -195,8 +204,17 @@ test('#withImp repairs a sleeping imp whose memory is lost for a call from impd 
     buildMockNewImp({ name: 'dev', imageName: image.name, imageArtifactId: image.id }),
   );
 
-  await updateImpState(ctx.db, imp.id, { reason: 'booted', state: 'running' });
-  await updateImpState(ctx.db, imp.id, { reason: 'slept', state: 'sleeping' });
+  await seedImpFact(ctx.db, imp.id, {
+    kind: 'booted',
+    vmID: 'v_first',
+    bootID: null,
+    cause: 'start',
+    firecrackerVersion: 'v1.17.0',
+    identityReset: false,
+    detail: {},
+  });
+
+  await seedImpFact(ctx.db, imp.id, { kind: 'sleeping' });
 
   const state = await ctx.turns.withImp({ kind: 'name', name: 'dev' }, (locked) =>
     Promise.resolve(locked.state),
