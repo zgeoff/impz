@@ -44,14 +44,12 @@ export async function openTableCatalog(
   columns: ColumnMaps,
   existing: readonly string[],
   options: {
-    readonly existingColumns?: ColumnMaps;
     readonly declaredOwners?: DeclaredOwners;
     readonly parts?: 'none' | undefined;
   } = {},
 ) {
   const layout = await readTableLayout(db);
 
-  const existingColumns = options.existingColumns ?? {};
   const declaredOwners = options.declaredOwners;
   const selected: ColumnMaps = options.parts === 'none' ? {} : columns;
 
@@ -66,11 +64,6 @@ export async function openTableCatalog(
     invariant(!definitions.has(name) && !owners.has(name), `Table already registered: ${name}`);
 
     owners.set(name, 'existing');
-  }
-
-  for (const [name, map] of Object.entries(existingColumns)) {
-    invariant(owners.has(name), 'Only a legacy owner may declare existing columns.');
-    requireColumns(name, new Map(Object.entries(map)), layout);
   }
 
   const register = (feature: string, own: object, perImp: object, secrets: object = {}) => {

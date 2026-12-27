@@ -18,7 +18,6 @@ interface TableCoreOptions<Columns extends ColumnMaps> {
   readonly reservedLabels: readonly string[];
   readonly columns: Columns;
   readonly existing: readonly string[];
-  readonly existingColumns?: ColumnMaps;
   readonly declaredOwners?: DeclaredOwners;
   readonly parts?: 'none' | undefined;
   readonly activity: Activity;
