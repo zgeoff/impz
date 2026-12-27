@@ -10,7 +10,7 @@ export type LeaseRow = Rows['perImp']['imp_leases'];
 
 export type Principal = Caller['principal'];
 
-export type Placement = ImpAttributes & { readonly isHidden: boolean };
+type Placement = ImpAttributes & { readonly isHidden: boolean };
 
 interface Released {
   readonly released: number;

@@ -1,14 +1,17 @@
 import { parseImpRef } from '@impz/api';
 import { toTagged } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
+import type * as z from 'zod';
 import type { ApiPart, Call, Handlers, PartCaller } from '../../api/types';
 import type { StopPart } from '../../core/life/stop/types';
 import { buildRefused, isRefused } from '../../core/tables/refused';
 import type { Refused } from '../../core/tables/refused';
 import type { ImpID } from '../../core/tables/types';
 import { createLeaseStore, isBlockingLease } from './create-lease-store';
-import type { Lease, LeaseSummary } from './lease-schema';
+import type { LeaseSchema, LeaseSummarySchema } from './lease-schema';
 import type { LeaseDeps, LeaseRow } from './types';
+
+type LeaseSummary = z.infer<typeof LeaseSummarySchema>;
 
 interface Snapshot {
   readonly name: string;
@@ -278,6 +281,8 @@ export function createLeases(deps: LeaseDeps) {
     },
   } as const satisfies ApiPart & StopPart;
 }
+
+type Lease = z.infer<typeof LeaseSchema>;
 
 function toApiLease(name: string, row: LeaseRow): Lease {
   return {

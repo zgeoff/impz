@@ -1,11 +1,5 @@
 import { expect, test } from 'bun:test';
-import {
-  LeaseLabelSchema,
-  LeaseOwnerSchema,
-  LeaseSchema,
-  LeaseSummarySchema,
-  LeaseTtlSchema,
-} from './lease-schema';
+import { LeaseLabelSchema, LeaseSchema, LeaseSummarySchema, LeaseTtlSchema } from './lease-schema';
 
 test.each([
   'hold',
@@ -43,26 +37,34 @@ test.each([
   expect(result.error?.issues).toPartiallyContain({ path: [], code });
 });
 
-test('#LeaseOwnerSchema accepts an owner', () => {
+test('#LeaseSchema.shape.owner accepts an owner', () => {
   const payload = { principal: 'token:1', display: 'laptop', label: 'hold' } as const;
 
-  expect(LeaseOwnerSchema.safeParse(payload).data).toStrictEqual(payload);
+  expect(LeaseSchema.shape.owner.safeParse(payload).data).toStrictEqual(payload);
 });
 
-test('#LeaseOwnerSchema rejects an owner without a principal', () => {
-  const result = LeaseOwnerSchema.safeParse({ display: 'laptop', label: 'hold' });
+test('#LeaseSchema.shape.owner rejects an owner without a principal', () => {
+  const result = LeaseSchema.shape.owner.safeParse({ display: 'laptop', label: 'hold' });
 
   expect(result.error?.issues).toPartiallyContain({ path: ['principal'], code: 'invalid_type' });
 });
 
-test('#LeaseOwnerSchema rejects a display that is not a string', () => {
-  const result = LeaseOwnerSchema.safeParse({ principal: 'token:1', display: null, label: 'hold' });
+test('#LeaseSchema.shape.owner rejects a display that is not a string', () => {
+  const result = LeaseSchema.shape.owner.safeParse({
+    principal: 'token:1',
+    display: null,
+    label: 'hold',
+  });
 
   expect(result.error?.issues).toPartiallyContain({ path: ['display'], code: 'invalid_type' });
 });
 
-test('#LeaseOwnerSchema rejects a label that is not a string', () => {
-  const result = LeaseOwnerSchema.safeParse({ principal: 'token:1', display: 'laptop', label: 1 });
+test('#LeaseSchema.shape.owner rejects a label that is not a string', () => {
+  const result = LeaseSchema.shape.owner.safeParse({
+    principal: 'token:1',
+    display: 'laptop',
+    label: 1,
+  });
 
   expect(result.error?.issues).toPartiallyContain({ path: ['label'], code: 'invalid_type' });
 });
