@@ -233,7 +233,11 @@
           "daemon-host-net": ["services/daemon/src/host-net/**"],
           "daemon-vm": ["services/daemon/src/vm/**"],
           "daemon-api": ["services/daemon/src/api/**"],
-          "daemon-core-data": ["services/daemon/src/core/{tables,write-imp,events,definition}/**"],
+          "daemon-core-data": [
+            "services/daemon/src/core/{tables,write-imp,events,definition,state}/**"
+          ],
+          "daemon-state-update": ["services/daemon/src/platform/db/update-imp-state.ts"],
+          "daemon-state-writer": ["services/daemon/src/core/state/write-imp-fact.ts"],
           "daemon-core-uses": ["services/daemon/src/core/uses/**"],
           "daemon-core-turns": ["services/daemon/src/core/turns/**"],
           "daemon-trx-guard": ["services/daemon/src/core/tables/require-outside-transaction.ts"],
@@ -327,7 +331,7 @@
             "services/daemon/src/api/**",
             "services/daemon/src/{features,services}/*/**",
             "services/daemon/src/{platform,host-net,vm,imps,network,identity,imp-ops}/**",
-            "services/daemon/src/core/{tables,write-imp,events,definition}/**",
+            "services/daemon/src/core/{tables,write-imp,events,definition,state}/**",
             "services/daemon/src/core/life/remove/**",
             "services/daemon/src/core/uses/**",
             "services/daemon/src/core/turns/**"
@@ -400,8 +404,24 @@
               "**/{test-utils,smoke,mocks}/**",
               "**/test-setup.ts"
             ],
-            "allow": ["daemon-platform", "daemon-host-net", "daemon-vm"],
+            "allow": ["daemon-platform", "daemon-host-net", "daemon-vm", "daemon-state-writer"],
             "reason": "a daemon layer imports only itself and the layers below it: platform, host-net, vm, imps, network, identity, imp-ops, surface"
+          },
+          {
+            "name": "daemon-vm-state-facts",
+            "from": ["daemon-vm"],
+            "ignore": ["**/*.test.ts"],
+            "to": ["daemon-state-update"],
+            "allow": [],
+            "reason": "Hand the core a fact about the VM. The core decides how the imp changes."
+          },
+          {
+            "name": "daemon-vm-state-writer",
+            "from": ["daemon-vm"],
+            "ignore": ["services/daemon/src/vm/runtime/**"],
+            "to": ["daemon-state-writer"],
+            "allow": [],
+            "reason": "Only the VM runtime hands facts to the core when a durable step commits."
           },
           {
             "name": "daemon-layer-core-data",
