@@ -4,15 +4,17 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { waitForOperation } from '@impz/client';
 import { readOperationsOfKind } from '@impz/durable';
+import { runCommand } from '@impz/process-bun';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { formatRunPrefix } from '@impz/testing/stand-in/platform/format-run-prefix';
 import { readRunOwner } from '@impz/testing/stand-in/platform/read-run-owner';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
-import { ignoreRejection } from '@zgeoff/std';
+import { ignoreRejection, toSettledResult } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { readNextBootCause } from '../../platform/db/list-cold-boots';
 import { listImps, readImpByName } from '../../platform/db/list-imps';
+import { listSlotLeases } from '../../platform/db/list-slot-leases';
 import { buildStubDiskTools } from '../../test-utils/imps/build-stub-disk-tools';
 import { readBrokenInvariants } from '../../test-utils/imps/read-broken-invariants';
 import { waitForOutcome } from '../../test-utils/imps/wait-for-outcome';
@@ -27,6 +29,7 @@ import { readSleepMeta } from '../../test-utils/vm/read-sleep-meta';
 import { seedSleepMeta } from '../../test-utils/vm/seed-sleep-meta';
 import { TEMPLATE_RESTORE_KIND, WakeParamsSchema } from '../../vm/runtime/wake-params';
 import { readBootTemplates } from '../../vm/storage/artifacts/read-boot-templates';
+import { readImpIds } from '../../vm/storage/read-imp-ids';
 import { buildTemplateKey } from '../../vm/templates/build-template-key';
 
 type Failure = ReturnType<typeof buildTransactionFailure>;
@@ -44,6 +47,7 @@ async function setupTest(
   const isJailed = config.isJailed ?? false;
   const cgroups = buildStubCpuCgroups();
   const disk = buildStubDiskTools();
+  const growth = { fails: false, attempts: 0 };
   const prefix = formatRunPrefix(readRunOwner());
   const procRoot = mkdtempSync(join(tmpdir(), `${prefix}imp-cold-vm-proc-`));
 
@@ -60,6 +64,17 @@ async function setupTest(
       IMP_JAILER: String(isJailed),
     },
     ...(config.wrapDatabase !== undefined && { wrapDatabase: config.wrapDatabase }),
+    boundaries: {
+      runCommand: (argv, options) => {
+        if (growth.fails && argv[0] === 'truncate') {
+          growth.attempts += 1;
+
+          return Promise.reject(new Error('disk growth failed'));
+        }
+
+        return runCommand(argv, options);
+      },
+    },
     cloneDisk: disk.cloneDisk,
     growFilesystem: disk.growFilesystem,
   });
@@ -117,6 +132,7 @@ async function setupTest(
   return Object.assign(harness, {
     templates,
     disk,
+    growth,
     stack,
     procRoot,
     readTemplateKeys,
@@ -508,6 +524,30 @@ test('it fails a create whose clone fails before any restore', async () => {
   expect(ctx.fake.restorePlans).toBeEmpty();
 });
 
+test('it removes the imp and lease before launching a VM when the clone writes no disk', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  ctx.disk.setCloneEmpty(true);
+
+  await expect(
+    createReadyImp(ctx.client, { name: 'empty', vcpus: 1, memoryMib: 256 }),
+  ).rejects.toMatchObject({
+    code: 'CREATE_FAILED',
+  });
+
+  const leases = await listSlotLeases(ctx.db);
+  const imps = await listImps(ctx.db);
+
+  expect(ctx.disk.clones).toHaveLength(1);
+  expect(ctx.fake.attachments.size).toBe(0);
+  expect(ctx.fake.alive.size).toBe(0);
+  expect(imps).toBeEmpty();
+  expect(leases).toBeEmpty();
+  expect(readImpIds(ctx.dataDir)).toBeEmpty();
+});
+
 test('it keeps the template through more failed clones than turn a key off', async () => {
   const ctx = await setupTest();
 
@@ -573,36 +613,25 @@ test('it ends the restored VM and removes the imp when the grow after the clone 
 
   const aliveBefore = ctx.fake.alive.size;
 
-  ctx.disk.setCloneEmpty(true);
+  ctx.growth.fails = true;
 
-  await expect(
-    createReadyImp(ctx.client, { name: 'second', vcpus: 1, memoryMib: 256 }),
-  ).rejects.toMatchObject({
-    code: 'CREATE_FAILED',
-  });
+  const create = (name: string) =>
+    toSettledResult(createReadyImp(ctx.client, { name, vcpus: 1, memoryMib: 256, diskMib: 2048 }));
 
-  await expect(
-    createReadyImp(ctx.client, { name: 'third', vcpus: 1, memoryMib: 256 }),
-  ).rejects.toMatchObject({
-    code: 'CREATE_FAILED',
-  });
-
-  await expect(
-    createReadyImp(ctx.client, { name: 'fourth', vcpus: 1, memoryMib: 256 }),
-  ).rejects.toMatchObject({
-    code: 'CREATE_FAILED',
-  });
+  const outcomes = [await create('second'), await create('third'), await create('fourth')];
 
   const second = await readImpByName(ctx.db, 'second');
   const third = await readImpByName(ctx.db, 'third');
   const fourth = await readImpByName(ctx.db, 'fourth');
 
-  ctx.disk.setCloneEmpty(false);
+  ctx.growth.fails = false;
 
   await createReadyImp(ctx.client, { name: 'fifth', vcpus: 1, memoryMib: 256 });
 
   const key = buildTemplateKey(ctx.readIdentity(), { vcpus: 1, memoryMib: 256 });
+  const failed = { status: 'rejected', reason: { code: 'CREATE_FAILED' } };
 
+  expect(outcomes).toMatchObject([failed, failed, failed]);
   expect([second, third, fourth]).toStrictEqual([undefined, undefined, undefined]);
   expect(ctx.fake.restorePlans).toHaveLength(4);
   expect(ctx.fake.alive.size).toBe(aliveBefore + 1);
@@ -612,6 +641,7 @@ test('it ends the restored VM and removes the imp when the grow after the clone 
 
   expect(keys).toContain(key);
   expect(ctx.fake.restores.map((restore) => restore.hostname)).toStrictEqual(['fifth']);
+  expect(ctx.growth.attempts).toBe(3);
 });
 
 test('it keeps the handle of a booting VM that will not stop when the disk grow failed too, after its removal could not stop it either', async () => {
@@ -619,10 +649,16 @@ test('it keeps the handle of a booting VM that will not stop when the disk grow 
 
   await ctx.createTestImage('ubuntu');
 
-  ctx.disk.setCloneEmpty(true);
+  ctx.growth.fails = true;
+
   ctx.fake.queue('stop', 'fail', 'fail', 'fail', 'fail');
 
-  const creating = createReadyImp(ctx.client, { name: 'stuck', vcpus: 1, memoryMib: 256 });
+  const creating = createReadyImp(ctx.client, {
+    name: 'stuck',
+    vcpus: 1,
+    memoryMib: 256,
+    diskMib: 2048,
+  });
 
   await Promise.allSettled([creating]);
 
@@ -639,6 +675,11 @@ test('it keeps the handle of a booting VM that will not stop when the disk grow 
     alive: 1,
     stopAttempts: 4,
   });
+
+  invariant(stuck !== undefined && stuck.vmId !== null);
+
+  expect(ctx.fake.findPid(stuck.vmId)).not.toBeNull();
+  expect(ctx.growth.attempts).toBe(1);
 });
 
 test('it claims the identity reset an imp owes with a restore, and clears it once done', async () => {
@@ -1001,15 +1042,16 @@ test('it lets the template go when the disk grow after its restore fails', async
 
   const built = await ctx.templates.buildTemplate({ vcpus: 1, memoryMib: 256 });
 
-  ctx.disk.setCloneEmpty(true);
+  ctx.growth.fails = true;
 
   await Promise.allSettled([
-    createReadyImp(ctx.client, { name: 'second', vcpus: 1, memoryMib: 256 }),
+    createReadyImp(ctx.client, { name: 'second', vcpus: 1, memoryMib: 256, diskMib: 2048 }),
   ]);
 
   const holders = await readArtifactHolders(ctx.db, built.artifactId);
 
   expect(holders).toStrictEqual([]);
+  expect(ctx.growth.attempts).toBe(1);
 });
 
 // The restore's operation writes are numbered from the first after the template is built: 11 in
