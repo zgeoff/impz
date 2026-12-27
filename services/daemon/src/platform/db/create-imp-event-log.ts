@@ -14,6 +14,7 @@ import { tailImpEvents } from './tail-imp-events';
 export interface ImpEventLog {
   // a writer notifies after each commit; a reader of the table waits on it, and reads again
   readonly changes: ChangeSignal;
+  readonly coreEvents: EventBus<void>;
 
   // impd's own followers share one cursor, taken at start, so a new follower may get events
   // committed before it subscribed
@@ -45,6 +46,7 @@ export function createImpEventLog(db: ImpQueries, now: () => number): ImpEventLo
 
   return {
     changes,
+    coreEvents: createEventBus<void>(),
     subscribe: followers.subscribe,
     now,
     write: async (entry, at) => {

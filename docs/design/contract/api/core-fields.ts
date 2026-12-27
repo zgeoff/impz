@@ -1,5 +1,5 @@
-import type { Imp, Owner, State } from '../core/imp';
-import type { ImpID } from '../core/types';
+import type { Imp, Owner, State } from '@impz/daemon/host/core/imp';
+import type { ImpID } from '@impz/daemon/host/core/types';
 
 // What a client reads of an imp from its row alone, under the names of the API. imps.get adds the
 // fields of the features and those that are measured. An event and a snapshot have only these.

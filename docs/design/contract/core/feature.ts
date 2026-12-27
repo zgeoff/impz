@@ -1,9 +1,9 @@
-import type { Rows } from './ask';
+import type { Rows } from '@impz/daemon/host/core/ask';
+import type { Imp } from '@impz/daemon/host/core/imp';
+import type { Refused } from '@impz/daemon/host/core/refused';
+import type { Json, SlotLease, Stop } from '@impz/daemon/host/core/types';
 import type { Guest, StopHow } from './held';
-import type { Imp } from './imp';
 import type { StoredPart } from './part';
-import type { Refused } from './refused';
-import type { Json, SlotLease, Stop } from './types';
 
 export interface StopNotice {
   // gone: the imp is being removed. A refusal is ignored, and the rows commit with the delete of the

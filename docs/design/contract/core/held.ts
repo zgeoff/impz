@@ -1,8 +1,8 @@
-import type { Claim } from './claim';
+import type { Claim } from '@impz/daemon/host/core/claim';
+import type { Imp, ImpChange, ImpSize, WritableImp } from '@impz/daemon/host/core/imp';
+import type { Refused } from '@impz/daemon/host/core/refused';
+import type { Connection, FilesID, SlotLease, Trx } from '@impz/daemon/host/core/types';
 import type { Hold, SavedFiles } from './files';
-import type { Imp, ImpChange, ImpSize, WritableImp } from './imp';
-import type { Refused } from './refused';
-import type { Connection, FilesID, SlotLease, Trx } from './types';
 
 export interface Guest {
   readonly imp: Imp;

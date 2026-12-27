@@ -10,13 +10,9 @@ export type Json =
 // what an answer of the API may hold: the client gets a Date as a Date
 export type Wire = Json | Date | readonly Wire[] | { readonly [key: string]: Wire };
 
-declare const trxBrand: unique symbol;
-
 // The one open database transaction. It runs no SQL: rows go through a part's own tables. In the
 // code it wraps Kysely's transaction, which only the core can unwrap.
-export interface Trx {
-  readonly [trxBrand]: true;
-}
+export type { Trx } from './create-transactions';
 
 // a wait that gets one ends when it is aborted
 export type Stop = AbortSignal;

@@ -37,7 +37,7 @@ export async function readImpEventsAfter(
 
   for (const stored of read.events) {
     // the work of a durable operation shares the log, and is no imp event
-    if (stored.kind.startsWith(OPERATION_EVENT_PREFIX)) {
+    if (stored.kind === 'core.event' || stored.kind.startsWith(OPERATION_EVENT_PREFIX)) {
       continue;
     }
 

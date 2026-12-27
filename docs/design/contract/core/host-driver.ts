@@ -1,5 +1,5 @@
+import type { ImpID } from '@impz/daemon/host/core/types';
 import type { PoolMemory, VmCounters } from './imps';
-import type { ImpID } from './types';
 
 export interface VmMemory {
   readonly ramMib: number;

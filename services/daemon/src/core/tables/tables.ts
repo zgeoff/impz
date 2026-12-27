@@ -1,15 +1,19 @@
-import type { WritableImp } from './imp';
+import type { WritableImp } from '../write-imp/imp';
 import type { ImpID, Trx } from './types';
 
 // the core's own tables; no feature can open one
 export type CoreTable =
   | 'imps'
+  | 'imp_cold_boots'
   | 'files'
   | 'file_holds'
   | 'slot_leases'
   | 'events'
   | 'operations'
-  | 'operation_steps';
+  | 'operation_steps'
+  | 'event_log'
+  | 'event_log_outside_writes'
+  | 'reconcilers';
 
 export interface TableSet {
   // a row belongs to the feature, and stays when an imp goes
@@ -104,15 +108,19 @@ interface TableRules<T extends TableSet, Right extends ImpTableName<T>> {
   readonly feature: string;
 
   // a row that names an imp belongs in perImp, unless it has to outlive the imp, as a ticket does
-  readonly own: {
-    readonly [Name in keyof T['own']]: 'impID' extends InputKeys<T['own'][Name]>
-      ? 'outlives'
-      : true;
-  };
+  readonly own: [keyof T['own']] extends [never]
+    ? Record<string, never>
+    : {
+        readonly [Name in keyof T['own']]: 'impID' extends InputKeys<T['own'][Name]>
+          ? 'outlives'
+          : true;
+      };
 
-  readonly perImp: {
-    readonly [Name in keyof T['perImp']]: Name extends Right ? 'right' : 'part' | 'stays';
-  };
+  readonly perImp: [keyof T['perImp']] extends [never]
+    ? Record<string, never>
+    : {
+        readonly [Name in keyof T['perImp']]: Name extends Right ? 'right' : 'part' | 'stays';
+      };
 
   // columns that a copy of the database leaves out
   readonly secrets?: {
@@ -129,8 +137,18 @@ export type TableColumns<T extends TableSet> = {
 };
 
 // start-up throws when two features open one table, and when nobody opens one
-export type OpenTables = <T extends TableSet, Right extends ImpTableName<T> = never>(
-  spec: TablesSpec<T, Right>,
+type Mismatched<T extends TableSet, Rows> = {
+  [Name in keyof AllRows<T>]: Name extends keyof Rows
+    ? [AllRows<T>[Name], Rows[Name]] extends [Rows[Name], AllRows<T>[Name]]
+      ? | Exclude<keyof AllRows<T>[Name], keyof Rows[Name]>
+        | Exclude<keyof Rows[Name], keyof AllRows<T>[Name]>
+      : Name
+    : Name;
+}[keyof AllRows<T>];
+
+export type OpenTables<Rows = never> = <T extends TableSet, Right extends ImpTableName<T> = never>(
+  spec: TablesSpec<T, Right> &
+    ([Rows] extends [never] ? unknown : [Mismatched<T, Rows>] extends [never] ? unknown : never),
 ) => Tables<T, Right>;
 
 export interface LibraryTables {

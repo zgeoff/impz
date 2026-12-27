@@ -1,4 +1,4 @@
-import type { ImpID, Json, SlotLease } from './types';
+import type { ImpID, Json, SlotLease } from '@impz/daemon/host/core/types';
 
 // a row of "slot_leases", which the core alone writes
 export interface SavedLease {

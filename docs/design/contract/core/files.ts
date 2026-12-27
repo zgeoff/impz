@@ -1,5 +1,5 @@
-import type { Refused } from './refused';
-import type { Bytes, FilesID, ImpID, Json, Stop, Trx } from './types';
+import type { Refused } from '@impz/daemon/host/core/refused';
+import type { Bytes, FilesID, ImpID, Json, Stop, Trx } from '@impz/daemon/host/core/types';
 
 declare const holderBrand: unique symbol;
 

@@ -1,7 +1,7 @@
+import type { Refused } from '../tables/refused';
+import type { ImpID, Stop, Trx } from '../tables/types';
 import type { ClaimToken } from './claim';
 import type { Imp, WritableImp } from './imp';
-import type { Refused } from './refused';
-import type { ImpID, Stop, Trx } from './types';
 
 // Which imp, on whose word. Nobody can leave out "by": impd's own work says so.
 export interface Ask {

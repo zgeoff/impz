@@ -1,7 +1,7 @@
 // Words that two services share. No service imports another.
-import type { Owner } from '../core/imp';
-import type { Refused } from '../core/refused';
-import type { FilesID, Stop, Trx } from '../core/types';
+import type { Owner } from '@impz/daemon/host/core/imp';
+import type { Refused } from '@impz/daemon/host/core/refused';
+import type { FilesID, Stop, Trx } from '@impz/daemon/host/core/types';
 
 // A new binding of a secret gets a new generation. A name alone never identifies one.
 export interface SecretRef {

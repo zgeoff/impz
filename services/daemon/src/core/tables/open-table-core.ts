@@ -1,0 +1,56 @@
+import type { ImpDatabase } from '../../platform/db/open-database';
+import { createEvents } from '../events/create-events';
+import { createImpWriter } from '../write-imp/create-imp-writer';
+import { readCoreImp } from '../write-imp/read-core-imp';
+import type { Activity } from '../write-imp/read-core-imp';
+import { createOpenTables } from './create-open-tables';
+import { createTransactions } from './create-transactions';
+import { openTableCatalog } from './open-table-catalog';
+import type { ColumnMaps } from './open-table-catalog';
+import type { TableMaps, TableRows } from './table-rows';
+import type { OpenTables } from './tables';
+import type { ImpID, Trx } from './types';
+
+interface TableCoreOptions<Columns extends ColumnMaps> {
+  readonly reservedLabels: readonly string[];
+  readonly columns: Columns;
+  readonly existing: readonly string[];
+  readonly existingColumns?: ColumnMaps;
+  readonly activity: Activity;
+}
+
+export async function openTableCore<const Columns extends ColumnMaps & TableMaps<Columns>>(
+  db: ImpDatabase,
+  options: TableCoreOptions<Columns>,
+) {
+  const catalog = await openTableCatalog(
+    db,
+    options.columns,
+    options.existing,
+    options.existingColumns,
+  );
+
+  const transactions = createTransactions(db);
+  const stream = createEvents(transactions, options.activity);
+  const openTables: OpenTables<TableRows<Columns>> = createOpenTables(catalog, transactions);
+
+  return {
+    imps: {
+      readImp: async (id: ImpID, trx: Trx) => {
+        const current = await readCoreImp(transactions.read(trx), id, options.activity);
+
+        return current?.imp ?? null;
+      },
+      ...createImpWriter(
+        transactions,
+        options.activity,
+        new Set(options.reservedLabels),
+        stream.record,
+      ),
+    },
+    openTables,
+    requireOwners: catalog.requireOwners,
+    transact: transactions.transact,
+    events: stream.events,
+  };
+}

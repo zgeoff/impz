@@ -1,0 +1,228 @@
+import { formatHostLabel, formatServiceLabel } from '@impz/api';
+import invariant from 'tiny-invariant';
+import { appendImpChange } from '../../platform/db/append-imp-change';
+import { readAddressRefusal } from '../../platform/db/read-address-refusal';
+import type { Transaction, Transactions } from '../tables/create-transactions';
+import { buildRefused } from '../tables/refused';
+import type { Trx } from '../tables/types';
+import type { Ask } from './ask';
+import { buildMoveClaim } from './build-move-claim';
+import type { Claim } from './claim';
+import type { Imp, ImpChange, WritableImp } from './imp';
+import type { ImpWriter } from './imp-writer';
+import { readCoreImp } from './read-core-imp';
+import type { Activity } from './read-core-imp';
+
+type Changes = ImpChange & { readonly claim?: Claim | null };
+
+const ALLOWED: Record<keyof Changes, true> = {
+  name: true,
+  project: true,
+  owner: true,
+  labels: true,
+  cpuLimit: true,
+  cpuWeight: true,
+  httpPort: true,
+  servicePorts: true,
+  lastActiveAtMs: true,
+  awakeUntilMs: true,
+  claim: true,
+};
+
+export function createImpWriter(
+  transactions: Transactions,
+  activity: Activity,
+  reserved: ReadonlySet<string>,
+  record: (current: Transaction, before: Imp, after: Imp) => Promise<void>,
+): ImpWriter {
+  const writeImp = (trx: Trx, request: Ask | WritableImp, input: Changes) => {
+    const authorization =
+      'by' in request
+        ? { ask: { id: request.id, by: request.by, token: request.token } }
+        : { proof: request };
+
+    const proto: unknown = Object.getPrototypeOf(input);
+
+    invariant(proto === null || proto === Object.prototype, 'Expected a plain settings change.');
+
+    const change = structuredClone(input);
+
+    return transactions.write(trx, async (active) => {
+      const ask = authorization.ask;
+      const id = ask === undefined ? active.requireProof(authorization.proof) : ask.id;
+
+      for (const key of Reflect.ownKeys(change)) {
+        invariant(
+          Object.hasOwn(ALLOWED, key) && Reflect.get(change, key) !== undefined,
+          'An imp setting cannot change this field.',
+        );
+      }
+
+      const current = await readCoreImp(active.db, id, activity);
+
+      if (current === null) {
+        return buildRefused('NOT_FOUND', 'The imp no longer exists.');
+      }
+
+      const imp = current.imp;
+      const row = current.row;
+      const ticket = current.ticket;
+      const token = current.token;
+
+      if (ask !== undefined) {
+        if (imp.claim !== null) {
+          if (ask.token === undefined) {
+            return imp.claim.refusal;
+          }
+
+          if (ask.token !== token) {
+            return buildRefused('CLAIM_CHANGED', 'Another claim now holds the imp.');
+          }
+
+          if (imp.claim.ownerMay === 'remove') {
+            return imp.claim.refusal;
+          }
+        } else if (ask.token !== undefined) {
+          return buildRefused('CLAIM_ENDED', 'The claim on this imp has ended.');
+        }
+
+        if (ask.by !== 'impd') {
+          const refusal = await ask.by(trx, structuredClone(imp));
+
+          if (refusal !== null) {
+            return refusal;
+          }
+        }
+      }
+
+      if (Object.keys(change).length === 0) {
+        return active.issue(imp, ticket);
+      }
+
+      const mark = change.claim;
+
+      if (mark !== undefined) {
+        invariant(
+          ask?.token !== undefined && ticket !== null,
+          'Changing a claim requires its current token.',
+        );
+
+        if (mark !== null) {
+          invariant(
+            row.moveState === 'sending' &&
+              mark.ownerMay === 'remove' &&
+              mark.isHidden &&
+              mark.token === buildMoveClaim('moved', ticket).token,
+            'Only the current move can hand over an imp.',
+          );
+
+          if (imp.vmID !== null || imp.state === 'running') {
+            return buildRefused('VM_ALIVE', 'Stop the imp before handing it over.');
+          }
+        }
+      }
+
+      if (
+        change.name !== undefined ||
+        change.project !== undefined ||
+        change.servicePorts !== undefined
+      ) {
+        const wanted = {
+          id,
+          name: change.name ?? imp.name,
+          project: change.project === undefined ? imp.project : change.project,
+          servicePorts: change.servicePorts ?? imp.servicePorts,
+        };
+
+        if (
+          reserved.has(formatHostLabel(wanted)) ||
+          Object.keys(wanted.servicePorts).some((name) =>
+            reserved.has(formatServiceLabel(wanted, name)),
+          )
+        ) {
+          return buildRefused(
+            'NAME_RESERVED',
+            'This address is reserved. Choose another imp or service name.',
+          );
+        }
+
+        const refusal = await readAddressRefusal(active.db, wanted);
+
+        if (refusal !== null) {
+          if (refusal.kind !== 'taken') {
+            return buildRefused(
+              'BAD_REQUEST',
+              'The service address is invalid. Choose a shorter name.',
+            );
+          }
+
+          const holder = refusal.holder.id;
+
+          return buildRefused(
+            'CONFLICT',
+            'This address is already in use. Choose another imp or service name.',
+            { impIDs: holder === undefined ? [] : [holder] },
+          );
+        }
+      }
+
+      active.markMutation();
+
+      await active.db
+        .updateTable('imps')
+        .set({
+          ...(change.name !== undefined && { name: change.name }),
+          ...(change.project !== undefined && { project: change.project }),
+          ...(change.labels !== undefined && { labels: JSON.stringify(change.labels) }),
+          ...(change.owner !== undefined && {
+            owner_iss: change.owner?.iss ?? null,
+            owner_sub: change.owner?.sub ?? null,
+          }),
+          ...(change.httpPort !== undefined && { http_port: change.httpPort }),
+          ...(change.servicePorts !== undefined && {
+            service_ports: JSON.stringify(change.servicePorts),
+          }),
+          ...(change.cpuLimit !== undefined && { cpu_limit: change.cpuLimit }),
+          ...(change.cpuWeight !== undefined && { cpu_weight: change.cpuWeight }),
+          ...(change.lastActiveAtMs !== undefined && {
+            last_active_at: Math.max(change.lastActiveAtMs, imp.lastActiveAtMs),
+          }),
+          ...(change.awakeUntilMs !== undefined && {
+            hold_until:
+              change.awakeUntilMs === null
+                ? null
+                : Math.min(change.awakeUntilMs, 8_640_000_000_000_000),
+          }),
+          ...(mark !== undefined && {
+            move_state: mark === null ? null : ('moved' as const),
+            move_ticket_id: null,
+          }),
+        })
+        .where('id', '=', id)
+        .executeTakeFirstOrThrow();
+
+      if (mark !== undefined) {
+        active.revoke(id);
+      }
+
+      const after = await readCoreImp(active.db, id, activity);
+
+      invariant(after, 'Expected the updated imp.');
+
+      if (Object.keys(change).some((key) => key !== 'lastActiveAtMs' && key !== 'awakeUntilMs')) {
+        const previous = formatHostLabel(imp);
+
+        await appendImpChange(active.db, active.atMs, after.row, {
+          reason: 'updated',
+          ...(previous !== formatHostLabel(after.imp) && { fromHostLabel: previous }),
+        });
+
+        await record(active, imp, after.imp);
+      }
+
+      return active.issue(after.imp, after.ticket);
+    });
+  };
+
+  return { writeImp };
+}

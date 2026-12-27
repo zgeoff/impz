@@ -1,8 +1,8 @@
+import type { Imp } from '@impz/daemon/host/core/imp';
+import type { Refused } from '@impz/daemon/host/core/refused';
+import type { ImpID, Stop } from '@impz/daemon/host/core/types';
 import type { HostDriver } from '../host-driver';
-import type { Imp } from '../imp';
 import type { Imps } from '../imps';
-import type { Refused } from '../refused';
-import type { ImpID, Stop } from '../types';
 import type { ImpStatus } from './decide-imp-change';
 
 export interface MemoryAsk {

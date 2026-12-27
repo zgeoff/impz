@@ -1,5 +1,5 @@
+import type { FilesID, Json, Trx } from '@impz/daemon/host/core/types';
 import type { Left } from './part';
-import type { FilesID, Json, Trx } from './types';
 
 export interface HostPartValue {
   readonly value: Json;

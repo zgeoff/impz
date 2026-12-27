@@ -1,9 +1,9 @@
+import type { Check } from '@impz/daemon/host/core/ask';
+import type { Imp } from '@impz/daemon/host/core/imp';
+import type { ImpID, Log } from '@impz/daemon/host/core/types';
 import type { ApiPart } from '../api/api-part';
-import type { Check } from '../core/ask';
 import type { Feature } from '../core/feature';
-import type { Imp } from '../core/imp';
 import type { Imps } from '../core/imps';
-import type { ImpID, Log } from '../core/types';
 
 export interface ImpRoute {
   readonly kind: 'imp';

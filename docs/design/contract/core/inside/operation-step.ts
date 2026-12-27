@@ -1,4 +1,4 @@
-import type { Json, Stop } from '../types';
+import type { Json, Stop } from '@impz/daemon/host/core/types';
 
 // What libs/durable knows of a step. Everything of today stays: parameters, undo records, restart
 // rules, "resolve" and the write that commits with a step's start. The library never names an imp.

@@ -1,7 +1,7 @@
+import type { Imp } from '@impz/daemon/host/core/imp';
+import type { Refused } from '@impz/daemon/host/core/refused';
+import type { ImpID, Json, Wire } from '@impz/daemon/host/core/types';
 import type { Swept } from '../core/files';
-import type { Imp } from '../core/imp';
-import type { Refused } from '../core/refused';
-import type { ImpID, Json, Wire } from '../core/types';
 import type { RequestFacts } from '../services/access';
 import type { Caller } from '../services/types';
 import type { CheckFit } from './fit';
