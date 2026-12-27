@@ -39,6 +39,7 @@ import { startStubBrokerTlsUpstream } from '../../../test-utils/network/start-st
 import { startStubBrokerTunnel } from '../../../test-utils/network/start-stub-broker-tunnel';
 import { buildQueryGate } from '../../../test-utils/platform/build-query-gate';
 import { buildStubHeldAnswer } from '../../../test-utils/platform/build-stub-held-answer';
+import { buildStubDial } from '../../../test-utils/vm/build-stub-dial';
 import { loadOrCreateBrokerCa } from '../tls/broker-ca';
 
 async function setupTest() {
@@ -137,8 +138,10 @@ async function setupTest() {
   const tunnelPorts = new Map([[443, realHost.port]]);
 
   const clock = { nowMs: Date.UTC(2026, 0, 1) };
+  const installedCa = join(dataDir, 'guest-bundle.pem');
 
   const harness = await startTestImpd(stack, {
+    installBundle: (_vsock, input) => writeFile(installedCa, input),
     dataDir,
     env: {
       IMP_SUBNET: '127.0.0.0/16',
@@ -207,6 +210,7 @@ async function setupTest() {
     upstreamCaPem: upstream.caPem,
     proxyPort,
     caFile,
+    installedCa,
     createTestImage: harness.createTestImage,
 
     guest: buildStubBrokerGuest({ proxyPort, caFile, address: '127.0.0.2' }),
@@ -242,9 +246,41 @@ test('it sends the real credential in place of the placeholder to a granted host
     'Authorization: Bearer imp-broker-placeholder',
   ]);
 
-  expect(result).toStrictEqual({ code: 0, stdout: 'from upstream', stderr: '' });
+  await ctx.client.imps.sleep({ name: 'dev' });
+  await ctx.client.imps.wake({ name: 'dev' });
+
+  const imp = await readImpByName(ctx.db, 'dev');
+
+  invariant(imp);
+
+  await ctx.impd.broker.readExecEnv(imp, buildStubDial('reachable'));
+
+  const wrongCa = join(ctx.dataDir, 'wrong-ca.pem');
+
+  await writeFile(wrongCa, ctx.upstreamCaPem);
+
+  const rejected = await ctx.guest.curl('https://api.github.com/user?x=1', ['--cacert', wrongCa]);
+
+  const resumed = await ctx.guest.curl('https://api.github.com/user?x=1', [
+    '--cacert',
+    ctx.installedCa,
+    '-H',
+    'Authorization: Bearer imp-broker-placeholder',
+  ]);
+
+  expect(rejected).toStrictEqual({
+    code: 60,
+    stdout: '',
+    stderr: expect.toStartWith('curl: (60) '),
+  });
+
+  expect([result, resumed]).toStrictEqual([
+    { code: 0, stdout: 'from upstream', stderr: '' },
+    { code: 0, stdout: 'from upstream', stderr: '' },
+  ]);
 
   expect(ctx.seen).toStrictEqual([
+    { method: 'GET', path: '/user', authorization: 'Bearer ghp_real', bodyBytes: 0 },
     { method: 'GET', path: '/user', authorization: 'Bearer ghp_real', bodyBytes: 0 },
   ]);
 });
@@ -1778,10 +1814,20 @@ test('it sends the new access token after a refresh that used the rotated refres
   });
 
   await ctx.impd.broker.addGrant({ kind: 'name', name: 'dev' }, 'codex');
-  await ctx.impd.broker.refreshSecret('codex');
-  await ctx.guest.curl('https://api.example.com/v2');
+
+  const first = await ctx.guest.curl('https://api.example.com/v2');
+
+  await ctx.client.secrets.refresh({ name: 'codex' });
+
+  const second = await ctx.guest.curl('https://api.example.com/v2');
+
+  expect([first, second]).toStrictEqual([
+    { code: 0, stdout: 'from the api', stderr: '' },
+    { code: 0, stdout: 'from the api', stderr: '' },
+  ]);
 
   expect(ctx.seen).toStrictEqual([
+    { method: 'GET', path: '/v2', authorization: 'Bearer fake-access-1', bodyBytes: 0 },
     { method: 'GET', path: '/v2', authorization: 'Bearer fake-access-2', bodyBytes: 0 },
   ]);
 
@@ -3725,15 +3771,16 @@ test('it records each request of two imps under its sender, whatever id the send
 
   await ctx.createTestImage('base');
 
-  await writeFile(
-    ctx.upstreamsFile,
-    JSON.stringify({
-      ca: ctx.upstreamCaPem,
-      upstreams: { 'tasks.imp.internal': ctx.upstreamOrigin },
-    }),
-  );
+  const received: { path: string; lines: string[] }[] = [];
 
-  ctx.answers.set('/v1/tasks', () => new Response('tasks'));
+  const upstream = startStubBrokerPlainUpstream(ctx.stack, (request) => {
+    received.push({
+      path: new URL(request.url).pathname,
+      lines: collectIdentityLines(request.headers),
+    });
+
+    return new Response('tasks');
+  });
 
   const first = await createReadyImp(ctx.client, { name: 'first' });
   const second = await createReadyImp(ctx.client, { name: 'second' });
@@ -3742,7 +3789,13 @@ test('it records each request of two imps under its sender, whatever id the send
     name: 'tasks',
     kind: 'static',
     value: 'real-token',
-    rules: [buildMockBrokerRule({ host: 'tasks.imp.internal', identity: true })],
+    rules: [
+      buildMockBrokerRule({
+        host: 'tasks.imp.internal',
+        identity: true,
+        upstream: upstream.origin,
+      }),
+    ],
   });
 
   await ctx.client.grants.add({ name: 'first', secret: 'tasks' });
@@ -3763,10 +3816,15 @@ test('it records each request of two imps under its sender, whatever id the send
   ]);
 
   const callers = await Promise.all(
-    ctx.identities.map((entry) => ctx.verifyToken(entry.lines[0] ?? null)),
+    received.map((entry) => ctx.verifyToken(entry.lines[0] ?? null)),
   );
 
-  expect(callers.map((caller) => caller?.id)).toStrictEqual([first.id, second.id]);
+  expect(callers).toStrictEqual([
+    { issuer: 'imp-host-a', id: first.id, name: 'first' },
+    { issuer: 'imp-host-a', id: second.id, name: 'second' },
+  ]);
+
+  expect(received.map((request) => request.path)).toStrictEqual(['/v1/tasks', '/v1/tasks']);
 });
 
 test('it sends a websocket handshake the token and not the guest’s forged copy', async () => {

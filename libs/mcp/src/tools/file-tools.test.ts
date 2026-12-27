@@ -1,20 +1,25 @@
 import { expect, onTestFinished, test } from 'bun:test';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { createImpClient } from '@impz/client';
 import { buildStubExecGuest, readImpByName, startStubExecAgent } from '@impz/daemon/test-utils';
 import { seedProjectImp } from '@impz/daemon/test-utils/platform/seed-project-imp';
 import { buildTestVmPaths } from '@impz/daemon/test-utils/vm/build-test-vm-paths';
+import type { TestGuestOptions } from '@impz/testing';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
+import { runLocalCommand } from '@impz/testing/stand-in/run-local-command';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import invariant from 'tiny-invariant';
 import { buildImpGuard } from '../imp-guard';
 import { createMcpServer } from '../test-utils/create-mcp-server';
 
-async function setupTest() {
+async function setupTest(guest?: TestGuestOptions) {
   const stack = new AsyncDisposableStack();
 
   onTestFinished(() => stack.disposeAsync());
 
-  const harness = await startTestImpd(stack, { rootToken: 'root-token' });
+  const harness = await startTestImpd(stack, { rootToken: 'root-token', ...(guest && { guest }) });
 
   const db = harness.db;
   const dataDir = harness.dataDir;
@@ -40,6 +45,108 @@ async function setupTest() {
     },
   };
 }
+
+test('it reads back an edited line after the guest wakes, starting at that line', async () => {
+  const ctx = await setupTest({ exec: runLocalCommand });
+  const directory = await mkdtemp(join(tmpdir(), 'mcp-edit-'));
+
+  onTestFinished(() => rm(directory, { recursive: true, force: true }));
+
+  const path = join(directory, '-odd dir', '$(x) file.txt');
+
+  await ctx.createTestImage('ubuntu');
+
+  await createReadyImp(ctx.rootClient, { name: 'dev' });
+
+  const call = (id: number, name: string, args: Record<string, unknown>) =>
+    ctx.mcp.receive(
+      JSON.stringify({
+        jsonrpc: '2.0',
+        id,
+        method: 'tools/call',
+        params: { name, arguments: { imp: 'dev', path, ...args } },
+      }),
+      {
+        reply: ctx.reply,
+        client: ctx.rootClient,
+        guard: buildImpGuard({ all: true }),
+        scope: 'manage',
+      },
+    );
+
+  await call(1, 'imp_write', { content: 'first\nsecond\n' });
+  await call(2, 'imp_edit', { old: 'second', new: 'été' });
+
+  await ctx.rootClient.imps.sleep({ name: 'dev' });
+
+  await call(3, 'imp_read', { startLine: 2 });
+
+  expect(ctx.sent).toStrictEqual([
+    {
+      jsonrpc: '2.0',
+      id: 1,
+      result: {
+        content: [{ type: 'text', text: `Wrote 13 bytes to ${path}.` }],
+        isError: false,
+      },
+    },
+    {
+      jsonrpc: '2.0',
+      id: 2,
+      result: {
+        content: [{ type: 'text', text: `Updated ${path} (line 2).` }],
+        isError: false,
+      },
+    },
+    {
+      jsonrpc: '2.0',
+      id: 3,
+      result: { content: [{ type: 'text', text: '2  été\nEnd of file.' }], isError: false },
+    },
+  ]);
+});
+
+test('it reports a directory through imp_write', async () => {
+  const ctx = await setupTest({ exec: runLocalCommand });
+  const path = await mkdtemp(join(tmpdir(), 'mcp-directory-'));
+
+  onTestFinished(() => rm(path, { recursive: true, force: true }));
+
+  await ctx.createTestImage('ubuntu');
+
+  await createReadyImp(ctx.rootClient, { name: 'dev' });
+
+  await ctx.mcp.receive(
+    JSON.stringify({
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'tools/call',
+      params: { name: 'imp_write', arguments: { imp: 'dev', path, content: 'x' } },
+    }),
+    {
+      reply: ctx.reply,
+      client: ctx.rootClient,
+      guard: buildImpGuard({ all: true }),
+      scope: 'manage',
+    },
+  );
+
+  expect(ctx.sent).toStrictEqual([
+    {
+      jsonrpc: '2.0',
+      id: 1,
+      result: {
+        content: [
+          {
+            type: 'text',
+            text: `could not write ${path} (exit 1): ${path} is a directory`,
+          },
+        ],
+        isError: true,
+      },
+    },
+  ]);
+});
 
 test('it writes a file with the path as one argument of the write script', async () => {
   const ctx = await setupTest();

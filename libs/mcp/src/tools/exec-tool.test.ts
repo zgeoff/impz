@@ -3,6 +3,7 @@ import { createImpClient } from '@impz/client';
 import { buildStubExecGuest, readImpByName, startStubExecAgent } from '@impz/daemon/test-utils';
 import { buildTestVmPaths } from '@impz/daemon/test-utils/vm/build-test-vm-paths';
 import { awaitWhileAdvancing } from '@impz/shared/test-utils/await-while-advancing';
+import type { TestExec } from '@impz/testing';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { waitFor } from '@zgeoff/testing';
@@ -17,7 +18,73 @@ async function setupTest() {
 
   onTestFinished(() => stack.disposeAsync());
 
-  const harness = await startTestImpd(stack, { rootToken: 'root-token' });
+  const requests: TestExec[] = [];
+  const signals: string[] = [];
+
+  const harness = await startTestImpd(stack, {
+    rootToken: 'root-token',
+    env: { IMP_SUBNET: '127.0.0.0/16' },
+    guest: {
+      exec: async (run) => {
+        requests.push(run);
+
+        const command = run.argv[0] === '/bin/sh' ? run.argv[2] : run.argv.join(' ');
+
+        invariant(command !== undefined && command !== '');
+
+        const [program, arg] = command.split(' ');
+
+        if (program === 'echo') {
+          run.stdout.write(`${command.slice(5)}\n`);
+
+          return { code: 0 };
+        }
+
+        if (program === 'cat') {
+          for await (const chunk of run.stdin) {
+            run.stdout.write(chunk);
+          }
+
+          return { code: 0 };
+        }
+
+        if (program === 'fail') {
+          run.stdout.write('partial');
+          run.stderr.write('boom');
+
+          return { code: 3 };
+        }
+
+        if (program === 'flood') {
+          const body = new Uint8Array(Number(arg)).fill(120);
+
+          body.set(new TextEncoder().encode('HEAD'));
+          body.set(new TextEncoder().encode('TAIL'), body.length - 4);
+          run.stdout.write(body);
+
+          return { code: 0 };
+        }
+
+        invariant(program === 'sleepy' || program === 'stubborn');
+
+        const exit = Promise.withResolvers<{ code: number; signal: number }>();
+
+        run.onSignal((signal) => {
+          signals.push(`${command}:${String(signal)}`);
+
+          if (program !== 'stubborn' || signal !== 15) {
+            exit.resolve({ code: 0, signal });
+          }
+        });
+
+        run.closed.addEventListener('abort', () => {
+          exit.resolve({ code: 0, signal: 0 });
+        });
+
+        return exit.promise;
+      },
+    },
+  });
 
   const db = harness.db;
   const dataDir = harness.dataDir;
@@ -39,6 +106,9 @@ async function setupTest() {
   const sent: unknown[] = [];
 
   return {
+    guest: { requests, signals },
+    brokerPort: harness.config.brokerPort,
+    installs: harness.bundleInstalls,
     clock: harness.clock,
     advance: harness.advance,
     createTestImage: harness.createTestImage,
@@ -62,22 +132,9 @@ test('it runs a command line through /bin/sh -c and returns its output', async (
 
   await ctx.createTestImage('ubuntu');
 
-  const guest = buildStubExecGuest();
+  const guest = ctx.guest;
 
   await createReadyImp(ctx.rootClient, { name: 'dev' });
-
-  const record = await readImpByName(ctx.db, 'dev');
-
-  invariant(record);
-
-  const agent = await startStubExecAgent(
-    buildTestVmPaths(ctx.dataDir, record.id).vsockSocket,
-    guest,
-  );
-
-  ctx.stack.defer(() => {
-    agent.close();
-  });
 
   await ctx.mcp.receive(
     JSON.stringify({
@@ -108,9 +165,8 @@ test('it runs a command line through /bin/sh -c and returns its output', async (
     },
   ]);
 
-  expect(guest.requests).toMatchObject([
-    { argv: ['/bin/sh', '-c', 'echo hi'], cwd: '/srv', env: ['GREETING=hi'] },
-  ]);
+  expect(guest.requests).toMatchObject([{ argv: ['/bin/sh', '-c', 'echo hi'], cwd: '/srv' }]);
+  expect(guest.requests[0]?.env).toStrictEqual({ GREETING: 'hi' });
 });
 
 test('it runs argv as it is, with stdin', async () => {
@@ -118,22 +174,9 @@ test('it runs argv as it is, with stdin', async () => {
 
   await ctx.createTestImage('ubuntu');
 
-  const guest = buildStubExecGuest();
+  const guest = ctx.guest;
 
   await createReadyImp(ctx.rootClient, { name: 'dev' });
-
-  const record = await readImpByName(ctx.db, 'dev');
-
-  invariant(record);
-
-  const agent = await startStubExecAgent(
-    buildTestVmPaths(ctx.dataDir, record.id).vsockSocket,
-    guest,
-  );
-
-  ctx.stack.defer(() => {
-    agent.close();
-  });
 
   await ctx.mcp.receive(
     JSON.stringify({
@@ -169,22 +212,7 @@ test('it answers a non-zero exit as a result, not a tool error', async () => {
 
   await ctx.createTestImage('ubuntu');
 
-  const guest = buildStubExecGuest();
-
   await createReadyImp(ctx.rootClient, { name: 'dev' });
-
-  const record = await readImpByName(ctx.db, 'dev');
-
-  invariant(record);
-
-  const agent = await startStubExecAgent(
-    buildTestVmPaths(ctx.dataDir, record.id).vsockSocket,
-    guest,
-  );
-
-  ctx.stack.defer(() => {
-    agent.close();
-  });
 
   await ctx.mcp.receive(
     JSON.stringify({
@@ -218,22 +246,9 @@ test("it passes a requirement to impd, whose refusal comes back as the tool's er
 
   await ctx.createTestImage('ubuntu');
 
-  const guest = buildStubExecGuest();
+  const guest = ctx.guest;
 
   await createReadyImp(ctx.rootClient, { name: 'dev' });
-
-  const record = await readImpByName(ctx.db, 'dev');
-
-  invariant(record);
-
-  const agent = await startStubExecAgent(
-    buildTestVmPaths(ctx.dataDir, record.id).vsockSocket,
-    guest,
-  );
-
-  ctx.stack.defer(() => {
-    agent.close();
-  });
 
   await ctx.mcp.receive(
     JSON.stringify({
@@ -269,30 +284,18 @@ test("it passes a requirement to impd, whose refusal comes back as the tool's er
   expect(guest.requests).toStrictEqual([]);
 });
 
-test('it runs a command whose broker requirement impd meets, with the broker variables', async () => {
+test('it gives the guest the proxy and CA for an exec that wakes an imp with a broker grant', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
 
-  const guest = buildStubExecGuest();
+  const guest = ctx.guest;
 
   await createReadyImp(ctx.rootClient, { name: 'dev' });
 
   await ctx.rootClient.secrets.add({ name: 'gh', kind: 'github', value: 'sk-synthetic-1' });
   await ctx.rootClient.grants.add({ name: 'dev', secret: 'gh' });
-
-  const record = await readImpByName(ctx.db, 'dev');
-
-  invariant(record);
-
-  const agent = await startStubExecAgent(
-    buildTestVmPaths(ctx.dataDir, record.id).vsockSocket,
-    guest,
-  );
-
-  ctx.stack.defer(() => {
-    agent.close();
-  });
+  await ctx.rootClient.imps.sleep({ name: 'dev' });
 
   await ctx.mcp.receive(
     JSON.stringify({
@@ -323,10 +326,17 @@ test('it runs a command whose broker requirement impd meets, with the broker var
     },
   ]);
 
+  expect(ctx.installs).not.toBeEmpty();
+
   expect(guest.requests).toMatchObject([
     {
       argv: ['echo', 'hi'],
-      env: expect.arrayContaining([expect.stringMatching(/^HTTPS_PROXY=http:\/\//u)]),
+      env: {
+        HTTPS_PROXY: `http://127.0.0.1:${String(ctx.brokerPort)}`,
+        https_proxy: `http://127.0.0.1:${String(ctx.brokerPort)}`,
+        CURL_CA_BUNDLE: '/etc/imp/broker-ca.pem',
+        SSL_CERT_FILE: '/etc/imp/broker-ca.pem',
+      },
     },
   ]);
 });
@@ -336,22 +346,9 @@ test('it refuses an unknown requirement before anything runs', async () => {
 
   await ctx.createTestImage('ubuntu');
 
-  const guest = buildStubExecGuest();
+  const guest = ctx.guest;
 
   await createReadyImp(ctx.rootClient, { name: 'dev' });
-
-  const record = await readImpByName(ctx.db, 'dev');
-
-  invariant(record);
-
-  const agent = await startStubExecAgent(
-    buildTestVmPaths(ctx.dataDir, record.id).vsockSocket,
-    guest,
-  );
-
-  ctx.stack.defer(() => {
-    agent.close();
-  });
 
   await ctx.mcp.receive(
     JSON.stringify({
@@ -462,22 +459,9 @@ test('it refuses an outer exec in the agent, and nothing runs', async () => {
 
   await ctx.createTestImage('ubuntu');
 
-  const guest = buildStubExecGuest();
+  const guest = ctx.guest;
 
   await createReadyImp(ctx.rootClient, { name: 'dev' });
-
-  const record = await readImpByName(ctx.db, 'dev');
-
-  invariant(record);
-
-  const agent = await startStubExecAgent(
-    buildTestVmPaths(ctx.dataDir, record.id).vsockSocket,
-    guest,
-  );
-
-  ctx.stack.defer(() => {
-    agent.close();
-  });
 
   await ctx.mcp.receive(
     JSON.stringify({
@@ -518,22 +502,7 @@ test('it keeps the head and the tail of a large output and counts what it droppe
 
   await ctx.createTestImage('ubuntu');
 
-  const guest = buildStubExecGuest();
-
   await createReadyImp(ctx.rootClient, { name: 'dev' });
-
-  const record = await readImpByName(ctx.db, 'dev');
-
-  invariant(record);
-
-  const agent = await startStubExecAgent(
-    buildTestVmPaths(ctx.dataDir, record.id).vsockSocket,
-    guest,
-  );
-
-  ctx.stack.defer(() => {
-    agent.close();
-  });
 
   await ctx.mcp.receive(
     JSON.stringify({
@@ -576,22 +545,9 @@ test('it sends SIGTERM to a command at its timeout and reports timedOut', async 
 
   await ctx.createTestImage('ubuntu');
 
-  const guest = buildStubExecGuest();
+  const guest = ctx.guest;
 
   await createReadyImp(ctx.rootClient, { name: 'dev' });
-
-  const record = await readImpByName(ctx.db, 'dev');
-
-  invariant(record);
-
-  const agent = await startStubExecAgent(
-    buildTestVmPaths(ctx.dataDir, record.id).vsockSocket,
-    guest,
-  );
-
-  ctx.stack.defer(() => {
-    agent.close();
-  });
 
   const mcp = createMcpServer({ version: '1.2.3', clock: ctx.clock, killGraceMs: 50 });
 
@@ -668,7 +624,7 @@ test('it opens no second exec to stop a command on an agent from before the grou
       method: 'tools/call',
       params: {
         name: 'imp_exec',
-        arguments: { imp: 'dev', command: 'sleepy', timeoutSeconds: 1 },
+        arguments: { imp: 'dev', command: 'sleepy', timeoutSeconds: 1, env: { GREETING: 'hi' } },
       },
     }),
     {
@@ -698,7 +654,9 @@ test('it opens no second exec to stop a command on an agent from before the grou
     },
   ]);
 
-  expect(guest.requests).toMatchObject([{ argv: ['/bin/sh', '-c', 'sleepy'] }]);
+  expect(guest.requests).toMatchObject([
+    { argv: ['/bin/sh', '-c', 'sleepy'], env: ['GREETING=hi'] },
+  ]);
 });
 
 test('it sends SIGKILL after the grace to a command that ignores SIGTERM', async () => {
@@ -706,22 +664,9 @@ test('it sends SIGKILL after the grace to a command that ignores SIGTERM', async
 
   await ctx.createTestImage('ubuntu');
 
-  const guest = buildStubExecGuest();
+  const guest = ctx.guest;
 
   await createReadyImp(ctx.rootClient, { name: 'dev' });
-
-  const record = await readImpByName(ctx.db, 'dev');
-
-  invariant(record);
-
-  const agent = await startStubExecAgent(
-    buildTestVmPaths(ctx.dataDir, record.id).vsockSocket,
-    guest,
-  );
-
-  ctx.stack.defer(() => {
-    agent.close();
-  });
 
   const call = ctx.mcp.receive(
     JSON.stringify({
@@ -776,22 +721,9 @@ test('it stops a cancelled exec and sends no response', async () => {
 
   await ctx.createTestImage('ubuntu');
 
-  const guest = buildStubExecGuest();
+  const guest = ctx.guest;
 
   await createReadyImp(ctx.rootClient, { name: 'dev' });
-
-  const record = await readImpByName(ctx.db, 'dev');
-
-  invariant(record);
-
-  const agent = await startStubExecAgent(
-    buildTestVmPaths(ctx.dataDir, record.id).vsockSocket,
-    guest,
-  );
-
-  ctx.stack.defer(() => {
-    agent.close();
-  });
 
   const context = {
     reply: ctx.reply,
@@ -841,22 +773,9 @@ test('it never starts an exec whose cancel arrives while its arguments are check
 
   await ctx.createTestImage('ubuntu');
 
-  const guest = buildStubExecGuest();
+  const guest = ctx.guest;
 
   await createReadyImp(ctx.rootClient, { name: 'dev' });
-
-  const record = await readImpByName(ctx.db, 'dev');
-
-  invariant(record);
-
-  const agent = await startStubExecAgent(
-    buildTestVmPaths(ctx.dataDir, record.id).vsockSocket,
-    guest,
-  );
-
-  ctx.stack.defer(() => {
-    agent.close();
-  });
 
   const context = {
     reply: ctx.reply,
@@ -900,22 +819,9 @@ test('it stops every call in flight on close, as when the client goes away', asy
 
   await ctx.createTestImage('ubuntu');
 
-  const guest = buildStubExecGuest();
+  const guest = ctx.guest;
 
   await createReadyImp(ctx.rootClient, { name: 'dev' });
-
-  const record = await readImpByName(ctx.db, 'dev');
-
-  invariant(record);
-
-  const agent = await startStubExecAgent(
-    buildTestVmPaths(ctx.dataDir, record.id).vsockSocket,
-    guest,
-  );
-
-  ctx.stack.defer(() => {
-    agent.close();
-  });
 
   const call = ctx.mcp.receive(
     JSON.stringify({
@@ -949,22 +855,9 @@ test('it sends a progress notification on each tick while a call with a progress
 
   await ctx.createTestImage('ubuntu');
 
-  const guest = buildStubExecGuest();
+  const guest = ctx.guest;
 
   await createReadyImp(ctx.rootClient, { name: 'dev' });
-
-  const record = await readImpByName(ctx.db, 'dev');
-
-  invariant(record);
-
-  const agent = await startStubExecAgent(
-    buildTestVmPaths(ctx.dataDir, record.id).vsockSocket,
-    guest,
-  );
-
-  ctx.stack.defer(() => {
-    agent.close();
-  });
 
   const context = {
     reply: ctx.reply,
@@ -1028,22 +921,7 @@ test('it boots a stopped imp for an exec', async () => {
 
   await ctx.createTestImage('ubuntu');
 
-  const guest = buildStubExecGuest();
-
   await createReadyImp(ctx.rootClient, { name: 'dev' });
-
-  const record = await readImpByName(ctx.db, 'dev');
-
-  invariant(record);
-
-  const agent = await startStubExecAgent(
-    buildTestVmPaths(ctx.dataDir, record.id).vsockSocket,
-    guest,
-  );
-
-  ctx.stack.defer(() => {
-    agent.close();
-  });
 
   await ctx.rootClient.imps.stop({ name: 'dev' });
 
@@ -1079,22 +957,7 @@ test('it leaves a stopped imp running after an exec', async () => {
 
   await ctx.createTestImage('ubuntu');
 
-  const guest = buildStubExecGuest();
-
   await createReadyImp(ctx.rootClient, { name: 'dev' });
-
-  const record = await readImpByName(ctx.db, 'dev');
-
-  invariant(record);
-
-  const agent = await startStubExecAgent(
-    buildTestVmPaths(ctx.dataDir, record.id).vsockSocket,
-    guest,
-  );
-
-  ctx.stack.defer(() => {
-    agent.close();
-  });
 
   await ctx.rootClient.imps.stop({ name: 'dev' });
 
@@ -1123,22 +986,9 @@ test('it continues and stops a running command only for the owner and expires it
 
   await ctx.createTestImage('ubuntu');
 
-  const guest = buildStubExecGuest();
+  const guest = ctx.guest;
 
-  await createReadyImp(ctx.rootClient, { name: 'dev' });
-
-  const record = await readImpByName(ctx.db, 'dev');
-
-  invariant(record);
-
-  const agent = await startStubExecAgent(
-    buildTestVmPaths(ctx.dataDir, record.id).vsockSocket,
-    guest,
-  );
-
-  ctx.stack.defer(() => {
-    agent.close();
-  });
+  const record = await createReadyImp(ctx.rootClient, { name: 'dev' });
 
   const limited = await ctx.rootClient.tokens.create({
     name: 'limited',
