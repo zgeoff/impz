@@ -10,7 +10,7 @@ interface PartCore {
   readonly requireOwners: (names: ReadonlySet<string>) => void;
 }
 
-export function buildParts(core: PartCore, selection?: 'none'): readonly Part[] {
+export function createParts(core: PartCore, selection?: 'none'): readonly Part[] {
   if (selection === 'none') {
     core.checkList();
     core.requireOwners(new Set());

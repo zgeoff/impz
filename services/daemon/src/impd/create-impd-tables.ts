@@ -4,7 +4,7 @@ import type { LeaseTables } from '../core/tables/table-rows';
 import type { CoreTable, TableColumns } from '../core/tables/tables';
 import type { DB } from '../platform/db/db';
 import type { ImpDatabase } from '../platform/db/open-database';
-import { buildParts } from './build-parts';
+import { createParts } from './create-parts';
 import { PART_COLUMNS, TABLE_OWNERS } from './generated-parts/part-columns';
 
 type ExistingTable = Exclude<Exclude<keyof DB, CoreTable>, keyof typeof PART_COLUMNS>;
@@ -96,7 +96,7 @@ export async function createImpdTables(
     },
   });
 
-  const registered = buildParts(
+  const registered = createParts(
     {
       ...tableCore,
       stopping: options?.stopping ?? new AbortController().signal,

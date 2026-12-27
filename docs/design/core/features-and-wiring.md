@@ -14,8 +14,8 @@ access and the function that appends an event. Call the new feature's factory an
 ## The list
 
 ```ts
-// impd/build-parts.ts, the only file that imports more than one part
-export const buildParts = ({ core, drivers, host, settings, nowMs, log }: PartDeps) => {
+// impd/create-parts.ts, the only file that imports more than one part
+export const createParts = ({ core, drivers, host, settings, nowMs, log }: PartDeps) => {
   const { imps, transact, openTables } = core;
   const base = { imps, transact, openTables, nowMs, log };
 
@@ -220,7 +220,7 @@ implementation, tests, settings, migrations and a handwritten `README.md`. Its `
 what clients see and imports any schemas it needs from portable files beside it. A feature with
 nothing public exports an empty declaration.
 
-- For a new feature, make one registration in `build-parts.ts`. Construct the part with its
+- For a new feature, make one registration in `create-parts.ts`. Construct the part with its
   dependencies and include it in the list once. This is the only shared file to edit by hand.
 - To change an existing feature, edit its folder alone. Adding a procedure to it needs no change to
   the list. Keep facts about that feature in its README. Shared pages explain the common rules.
@@ -367,7 +367,7 @@ const tables = deps.openTables<ParcelTables, 'parcel_rights'>({
 | ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------- | -------------------------------------------------- |
 | a feature imports no feature, driver or core insides | `zgeoff/import-zones`, one zone for each folder                                                                                                                                       | a file in `leases` that imports `moves`                  | a function joined in the list, which a test counts |
 | a service imports no service                         | the same, with an exception only by name                                                                                                                                              | a file in `images` that imports `access`                 | the same                                           |
-| only `build-parts.ts` joins parts                    | the same                                                                                                                                                                              | a second file that imports two parts                     | nothing known                                      |
+| only `create-parts.ts` joins parts                   | the same                                                                                                                                                                              | a second file that imports two parts                     | nothing known                                      |
 | a service has two users                              | a test that finds, for each service, two other parts that take a function of it or give it one; the composition root's read of host identity counts for each part that gets its value | a service that one feature uses                          | a user that never calls it                         |
 | one owner for each table, and none without           | `core.start` throws                                                                                                                                                                   | two parts that open one table; a table that nobody opens | nothing known                                      |
 | a migration keeps to its part's tables               | a test compares the schema before and after each one                                                                                                                                  | a migration in `leases` that alters `imps`               | rows that it changes in another table              |
@@ -407,7 +407,7 @@ const tables = deps.openTables<ParcelTables, 'parcel_rights'>({
 
 ## Build steps
 
-1. Move the joins into `build-parts.ts`. Change no behaviour.
+1. Move the joins into `create-parts.ts`. Change no behaviour.
 2. Add the zones and the start-up checks, with one part in the new form.
 3. Move each later part in, and delete the links that it no longer needs.
 
@@ -421,7 +421,7 @@ const tables = deps.openTables<ParcelTables, 'parcel_rights'>({
 - [ ] "it refuses two owners of one table" and "it refuses a table without an owner" pass.
 - [ ] Three agents who know only the repo make different changes to leases. One adds a procedure
       with a sibling schema. Each diff stays in the leases folder apart from files that clean
-      regeneration reproduces byte for byte. None changes `build-parts.ts` or a shared page.
+      regeneration reproduces byte for byte. None changes `create-parts.ts` or a shared page.
 - [ ] In a temporary checkout, remove the leases folder and its registration. Regenerate the
       contract and build the daemon and client. On a fresh database, create, sleep and wake an imp
       through that client. No lease procedure, field, hook code or test fixture survives. Run all
@@ -432,7 +432,7 @@ const tables = deps.openTables<ParcelTables, 'parcel_rights'>({
       access to the original ID and fail after its withdrawal. Never run this omission check against
       existing host data.
 - [ ] A new test feature adds a table, a procedure, a typed error and an imp field. Outside its
-      folder the diff contains one registration in `build-parts.ts` and reproducible output only.
+      folder the diff contains one registration in `create-parts.ts` and reproducible output only.
       The client calls the procedure, reads the field and receives the declared error data.
 - [ ] The check for the full daemon compares the names of all feature and service folders with the
       parts in the list. Removing a registration or registering a feature twice fails even for a

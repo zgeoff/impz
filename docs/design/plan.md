@@ -52,7 +52,7 @@ Rehearse the direct upgrade and rollback for that group too.
 - **One agent, one pull request.** A small piece changes fewer than 10 production files, and a
   medium one up to 40. When a piece grows past 40, split it and add the new piece here.
 - **Fill a need from today's code.** When a piece needs a function of a service that isn't built
-  yet, `build-parts.ts` adapts today's function to the contract's type, its `trx` and proof
+  yet, `create-parts.ts` adapts today's function to the contract's type, its `trx` and proof
   included. The piece that builds the service replaces the adapter.
 - **Own your files.** Only the piece that owns a file changes it, apart from the shared ones below.
   Two pieces whose files overlap never run at the same time: one waits for the other.
@@ -79,7 +79,7 @@ early, in small changes.
 
 | File                                              | Rule                                                             |
 | ------------------------------------------------- | ---------------------------------------------------------------- |
-| `impd/create-impd*.ts` and `impd/build-parts.ts`  | one piece changes one call                                       |
+| `impd/create-impd*.ts` and `impd/create-parts.ts` | one piece changes one call                                       |
 | `.oxlintrc.json`: zones and the list of old paths | delete your rows, and never add one for another piece            |
 | the generated lists and types                     | generate them again after a rebase, and never merge them by hand |
 | the numbers of migrations                         | take the next free number when you rebase, before the merge      |
@@ -158,7 +158,7 @@ Build from [features-and-wiring](./core/features-and-wiring.md), [public-api](./
 | ----------------------------------- | ------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- | ------------- | ------ | --------------------------------------------------------------------------------------------------------------------------------------------- |
 | 4.1 Tables and the proof            | `transact`, `openTables`, `writeImp` and `events` work. Derive row types from the database columns.                 | `core/tables`, `core/write-imp`, `core/events`, `platform/db/open-database.ts`, `scripts/generate`                                                 | 3.1           | medium | The contract's wrong callers fail to compile                                                                                                  |
 | 4.2 The trial of the proof          | Network policy, public exposure and both commits of a move are written with the proof, then thrown away             | none kept                                                                                                                                          | 4.1           | small  | A report says that none needed a way round                                                                                                    |
-| 4.3 The list of parts               | `buildParts` makes each part, and lint seals each folder                                                            | `impd/build-parts.ts`, `impd/create-impd.ts`, `.oxlintrc.json` (zones), `scripts/generate`                                                         | 4.1           | medium | Planted imports fail; impd starts with an empty list                                                                                          |
+| 4.3 The list of parts               | `createParts` makes each part, and lint seals each folder                                                           | `impd/create-parts.ts`, `impd/create-impd.ts`, `.oxlintrc.json` (zones), `scripts/generate`                                                        | 4.1           | medium | Planted imports fail; impd starts with an empty list                                                                                          |
 | 4.4a The client contract            | Generate the contract, owner lists and client groups from each part's declarations                                  | `scripts/generate`, `libs/api`, `adapters/client`                                                                                                  | 4.3           | medium | A procedure without an access rule fails to compile. The check fails if a module copy is missing or a schema changes.                         |
 | 4.4b Procedures and refusals        | Match each handler to its declaration before serving calls. Check access and audit the result.                      | `surface/create-router.ts`, `surface/create-implementer.ts`, `surface/require-call-access.ts`, `platform/audit`, `libs/api/src/contract`           | 4.4a          | medium | impd refuses to start if the wrong part registers a handler. A procedure that hides an imp fails a test.                                      |
 | 4.4c Routes and limits              | Serve each part's routes. Set client deadlines and lift the server's idle limit for calls that can wait.            | `surface/create-app.ts`, `surface/oauth`, `impd` (listeners), `adapters/client`                                                                    | 4.4b          | medium | impd refuses to start if a route appears twice. A long call can finish before its deadline.                                                   |
@@ -354,7 +354,7 @@ Each name links to the page it builds from.
 | 17.27 [Answers for copies](./core/public-api.md)                   | Checkpoints, restores, forks and templates answer with an operation                            | `libs/api` (checkpoints, forks, templates), `apps/cli` (copies), `libs/mcp` (copies)                                        | 17.26, 17.4                                                                                                | medium | Each call, with a short wait and with none                               |
 | 17.28 [Answers for the host](./core/public-api.md)                 | Backups and clean-up answer with an operation                                                  | `libs/api` (backups, system), `apps/cli` (host)                                                                             | 17.26, 17.7, 17.21                                                                                         | medium | The same, for these calls                                                |
 | 17.31 [A send answers with its ticket](./features/moves.md)        | `moves.send` answers at once, and the CLI follows the ticket to its end                        | `libs/api/src/moves`, `apps/cli/src/commands/move-command.ts`                                                               | 17.26, 16.4                                                                                                | small  | A move that is followed to its end, and one whose CLI is killed          |
-| 17.29 [The old wiring goes](./core/features-and-wiring.md)         | `buildParts` is the only wiring, and the old folders are empty                                 | `impd`, `imps`, `imp-ops`, `network`, `identity`, `surface`                                                                 | 15.8, 17.10, 17.12, 17.14, 17.16, 17.17, 17.20, 17.23, 17.24, 17.27, 17.28, 15.9, 17.30, 17.31, 14.2, 17.3 | medium | The list of old paths names only what step 18 deletes                    |
+| 17.29 [The old wiring goes](./core/features-and-wiring.md)         | `createParts` is the only wiring, and the old folders are empty                                | `impd`, `imps`, `imp-ops`, `network`, `identity`, `surface`                                                                 | 15.8, 17.10, 17.12, 17.14, 17.16, 17.17, 17.20, 17.23, 17.24, 17.27, 17.28, 15.9, 17.30, 17.31, 14.2, 17.3 | medium | The list of old paths names only what step 18 deletes                    |
 
 ### 18. Clear out
 
@@ -456,6 +456,6 @@ A measure that fails twice goes to the owner, as [when to stop](./route.md#when-
 - [ ] Every piece is merged, with its test.
 - [ ] Every hold was measured, and its numbers are in the tracking issue.
 - [ ] The list of old paths is empty and deleted.
-- [ ] An agent that knows only the repo adds a feature and touches only its folder, `build-parts.ts`
-      and generated files.
+- [ ] An agent that knows only the repo adds a feature and touches only its folder,
+      `create-parts.ts` and generated files.
 - [ ] `docs/design/contract/` is gone, since each of its types is in the code.

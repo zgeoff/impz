@@ -84,7 +84,7 @@ wakes it. The lease starts after the wake succeeds.
   travel gives the core a part, with a rule for each of the three.
 
 Write the implementation, public declarations, migrations, tests and README in the feature's folder.
-Register a new feature once in `build-parts.ts`. When you change an existing feature, edit only its
+Register a new feature once in `create-parts.ts`. When you change an existing feature, edit only its
 folder. Generate the API package's copy of the public declarations, the table types and the lists of
 procedures and error codes. Write the README by hand.
 [Features and wiring](./core/features-and-wiring.md#what-you-edit-to-add-a-feature) has the whole

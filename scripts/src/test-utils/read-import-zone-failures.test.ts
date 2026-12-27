@@ -376,7 +376,7 @@ test('it allows local imports, shared contracts and both kinds of part in the bu
   ctx.writeSource('services/daemon/src/services/daemon/public.ts', 'export {};');
 
   ctx.writeSource(
-    'services/daemon/src/impd/build-parts.ts',
+    'services/daemon/src/impd/create-parts.ts',
     "import '../features/bins/start';\nimport '../services/shelves/start';\nimport '../services/daemon/public';",
   );
 

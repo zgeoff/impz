@@ -75,7 +75,7 @@ export interface McpTransport {
 - The server checks and audits each call of this client as it does a call from outside. It sets
   `inProcess` in the `RequestFacts` to the caller that `openClient` was given, and no request can
   set it.
-- `build-parts.ts` makes this feature last, and builds `openClient` from the list of all other
+- `create-parts.ts` makes this feature last, and builds `openClient` from the list of all other
   parts, as it gives [the imps API](../core/features-and-wiring.md#the-list) its list. The feature
   calls it only while it answers a request.
 - A refused caller gets 401. On the public listener the answer names `publicOrigin`, where an OAuth
