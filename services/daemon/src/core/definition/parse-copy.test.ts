@@ -73,7 +73,10 @@ test('it appends unavailable parts to the omissions already in a copy', () => {
     version: 1,
     path: 'same',
     definition,
-    parts: { orchard: { fruit: 3 }, leases: 4 },
+    parts: {
+      orchard: { fruit: 3 },
+      checkpoints: { list: [{ files: 'quartz', label: 'seed' }], pins: 0 },
+    },
     left,
   };
 
@@ -85,7 +88,7 @@ test('it appends unavailable parts to the omissions already in a copy', () => {
 
   expect(actual).toStrictEqual({
     ...json,
-    parts: { leases: 4 },
+    parts: { checkpoints: { list: [{ files: 'quartz', label: 'seed' }], pins: 0 } },
     left: [...left, { what: 'orchard', why: 'This host does not have this part.' }],
   });
 });

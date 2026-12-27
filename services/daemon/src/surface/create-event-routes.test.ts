@@ -885,13 +885,24 @@ test('it sends a limited token the position past the events it may not see', asy
 
   await createReadyImp(ctx.client, { name: 'prod' });
 
-  // the last event is the imp's own, not its operation's, which no stream carries
   await ctx.client.imps.hold({ name: 'prod', seconds: 30 });
 
-  const head = await ctx.readHead();
+  // The stream advances to the last imp event. Internal rows may follow it in the same commit.
+  const page = await ctx.client.events.list(cursor);
+
+  const held = page.events.at(-1);
+
+  invariant(held?.ev === 'ImpChanged' && held.reason === 'held' && held.imp.name === 'prod');
 
   await waitFor(() => {
-    expect(stream.items.at(-1)).toMatchObject({ ev: 'Position', seq: head });
+    expect(stream.items.at(-1)).toStrictEqual({
+      // oxlint-disable-next-line id-length -- `v` is the event format's version field
+      v: 1,
+      at: expect.toBeValidDate(),
+      seq: held.seq,
+      logId: cursor.logId,
+      ev: 'Position',
+    });
   });
 
   controller.abort();

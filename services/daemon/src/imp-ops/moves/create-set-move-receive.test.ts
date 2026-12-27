@@ -10,8 +10,9 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { dirname } from 'node:path';
-import { MoveOpenReplySchema, MoveOpenSchema } from '@impz/api';
+import { ImpSchema, MoveOpenReplySchema, MoveOpenSchema } from '@impz/api';
 import type { Grant } from '@impz/api';
+import { LegacyImpSchema } from '@impz/api/legacy';
 import { readOpenOperations, readOperationsOfKind } from '@impz/durable';
 import { runCommand } from '@impz/process-bun';
 import { network } from '@impz/shared/test-utils/network';
@@ -541,7 +542,14 @@ test('it carries the owner, project and labels of a running imp over a set, and 
 
   expect(sent).toStrictEqual({ ticketId: expect.any(String), phase: 'committed' });
 
+  const partFields = Object.fromEntries(
+    Object.entries(before).filter(
+      ([key]) => Object.hasOwn(ImpSchema.shape, key) && !Object.hasOwn(LegacyImpSchema.shape, key),
+    ),
+  );
+
   expect(moved).toStrictEqual({
+    ...partFields,
     id: created.id,
     name: 'dev',
     project: 'forge',
@@ -560,7 +568,6 @@ test('it carries the owner, project and labels of a running imp over a set, and 
     httpPort: 8080,
     url: 'http://dev--forge.imp.localhost:7080',
     canExec: true,
-    leases: { leases: [], otherCount: 0 },
     resources: { awakeMs: 0, wakeCount: 0 },
     sessions: 0,
     createdAt: expect.any(Date),
@@ -1272,9 +1279,11 @@ test('it moves no lease, and logs it without a count of grants', async () => {
 
   const sent = await ctx.sourceApp.client.moves.send({ name: 'dev', to: ctx.targetIssuer });
   const leases = await ctx.targetApp.client.leases.list({ name: created.id });
+  const received = await ctx.targetApp.client.imps.get({ name: created.id });
 
   expect(sent).toStrictEqual({ ticketId: expect.any(String), phase: 'committed' });
   expect(leases).toStrictEqual([]);
+  expect(received.leases).toStrictEqual({ leases: [], otherCount: 0 });
   expect(logs.some((line) => line.includes('grant(s)'))).toBe(false);
   expect(logs.some((line) => line.includes('2 lease(s)'))).toBe(true);
 });
