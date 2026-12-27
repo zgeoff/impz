@@ -14,9 +14,7 @@ export interface BenchComparisonDeps {
   readonly printError: (text: string) => void;
 }
 
-// Each round runs every arm once, in order, so a long run's drift falls on
-// each arm alike. A bench over its --limit-p50-ms, or with no sample, prints
-// its report and still fails, so the comparison fails with it.
+// Reverse each second pair so a build does not always run after its rival.
 export async function runBenchComparison(
   deps: BenchComparisonDeps,
   args: Readonly<BenchArmsArgs>,
@@ -28,7 +26,10 @@ export async function runBenchComparison(
   const failed: string[] = [];
 
   for (let round = 1; round <= args.rounds; round += 1) {
-    for (const arm of args.arms) {
+    const arms =
+      args.pairedWake !== undefined && round % 2 === 0 ? args.arms.toReversed() : args.arms;
+
+    for (const arm of arms) {
       const run = `${arm.name}-${String(round)}`;
 
       deps.printError(`bench arms: round ${String(round)}, ${arm.name}`);
@@ -45,7 +46,7 @@ export async function runBenchComparison(
           return { json: null, isPassed: false };
         });
 
-      const outcome = buildArmOutcome({ arm: arm.name, run }, ran);
+      const outcome = buildArmOutcome({ arm: arm.name, run }, ran, args.pairedWake?.levels);
 
       if (outcome.saved !== null) {
         deps.writeReport(join(args.out, `${run}.json`), outcome.saved);
@@ -58,7 +59,7 @@ export async function runBenchComparison(
       if (outcome.report === null) {
         missing.push(run);
       } else {
-        reports.push(outcome.report);
+        reports.push({ ...outcome.report, round, isFailed: outcome.isFailed });
       }
 
       if (outcome.isFailed) {
@@ -67,7 +68,7 @@ export async function runBenchComparison(
     }
   }
 
-  const table = formatBenchCompare(reports);
+  const table = formatBenchCompare(reports, args);
 
   deps.print(table);
   deps.appendSummary?.(`${table}\n`);

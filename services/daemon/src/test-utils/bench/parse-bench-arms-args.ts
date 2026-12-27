@@ -10,6 +10,7 @@ export interface BenchArmsArgs {
   readonly arms: readonly BenchArm[];
   readonly rounds: number;
   readonly out: string;
+  readonly pairedWake?: { readonly levels: readonly number[]; readonly samples: number };
   readonly benchArgs: readonly string[];
   readonly warmUpArgs: readonly string[];
 }
@@ -59,7 +60,13 @@ export function parseBenchArmsArgs(argv: readonly string[]): BenchArmsArgs | str
 
   const memory = bench.memory === undefined ? [] : ['--memory', bench.memory];
 
+  const pairedWake =
+    arms.length === 2 && bench.scenarios === 'wake'
+      ? { levels: bench.concurrency.split(',').map(Number), samples: Number(bench.samples) }
+      : undefined;
+
   return {
+    ...(pairedWake === undefined ? {} : { pairedWake }),
     arms,
     rounds,
     out: parsed.out,

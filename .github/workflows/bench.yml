@@ -11,7 +11,7 @@ on:
   workflow_dispatch:
     inputs:
       baseline:
-        description: the ref to compare against
+        description: Compare against this ref. Use the same commit on both sides to measure noise.
         default: main
       scenarios:
         description: impz bench scenarios, comma-separated
@@ -23,7 +23,7 @@ on:
         description: impz bench --samples
         default: '20'
       rounds:
-        description: how many times each side runs
+        description: For wake noise, use 20 rounds, wake only, concurrency 1 and 61 samples.
         default: '2'
       asleep:
         description: impz bench --asleep, how long an imp sleeps before a timed wake
@@ -92,7 +92,9 @@ jobs:
       - name: Pick the baseline
         id: baseline
         env:
-          BASELINE_INPUT: ${{ inputs.baseline }}
+          BASELINE_INPUT: >-
+            ${{ (inputs.baseline == github.ref_name || inputs.baseline == github.ref) && github.sha
+            || inputs.baseline }}
         run: echo "ref=${BASELINE_INPUT:-$(git rev-parse HEAD~1)}" >> "$GITHUB_OUTPUT"
 
       - name: Checkout the baseline
@@ -101,6 +103,10 @@ jobs:
           ref: ${{ steps.baseline.outputs.ref }}
           path: .cache/baseline
           persist-credentials: false
+
+      - name: Record the commits
+        run: |
+          echo "Baseline $(git -C .cache/baseline rev-parse HEAD), candidate $(git rev-parse HEAD)" >> "$GITHUB_STEP_SUMMARY"
 
       # first, so a runner without KVM fails before any build
       - name: Check KVM
