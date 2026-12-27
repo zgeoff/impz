@@ -1,9 +1,9 @@
 # The order of the work
 
-The redesign is 105 pieces of work. Each is one change by one agent, and leaves impd whole. This
-page settles what waits for what, who owns which files meanwhile, and where work stops until
-something is measured. [The route](./route.md) owns the steps: what each one changes, migrates and
-deletes, and the way back. The tracking issue holds the status.
+Assign each of the 107 changes to one agent. Keep impd working after each change. This page settles
+what waits for what, who owns which files meanwhile, and where work stops until something is
+measured. [The route](./route.md) owns the steps: what each one changes, migrates and deletes, and
+the way back. The tracking issue holds the status.
 
 ```mermaid
 flowchart LR
@@ -94,7 +94,7 @@ merge a branch.
 | 1.3                         | `proto/restore-operation` | `build-death-points.ts`, `run-restore-trial.ts`                                      | a trial that isn't about one kind of work                            |
 | 2.1                         | `proto/restore-operation` | `libs/durable`: the final step, the refused cancel, unknown work that stays open     | the other rules of the life page, and `parked`                       |
 | 2.2 and 2.3                 | `proto/restore-operation` | the lock that lets a removal pass, and the start that keeps the stages of open work  | the same for work of any kind                                        |
-| 4.1, 4.4, 4.5 and 4.6       | `proto/sealed-leases`     | the lease handlers, portable declarations and refusal messages                       | generated row types, and lists that are found and not written        |
+| 4.1, 4.4a–c, 4.5 and 4.6    | `proto/sealed-leases`     | the lease handlers, portable declarations and refusal messages                       | generated row types and lists generated from declarations            |
 | 8.1 and 8.2                 | `proto/restore-operation` | the stages of both disk drivers, and the four steps of a restore                     | the mark that proves a swap, and facts in place of writes to the row |
 | 12.1 to 12.5, 16.3 and 16.4 | `proto/move-through-core` | the claims, the kill trial for two hosts, and the sender and receiver of a cold move | memory, networks, ZFS, and the names of the paths                    |
 
@@ -158,8 +158,10 @@ Build from [features-and-wiring](./core/features-and-wiring.md), [public-api](./
 | 4.1 Tables and the proof           | `transact`, `openTables`, `writeImp` and `events` work, and the row types are generated                             | `core/tables`, `core/write-imp`, `core/events`, `platform/db/open-database.ts`, `scripts/generate`                                           | 3.1           | medium | The contract's wrong callers fail to compile                                                                                                  |
 | 4.2 The trial of the proof         | Network policy, public exposure and both commits of a move are written with the proof, then thrown away             | none kept                                                                                                                                    | 4.1           | small  | A report says that none needed a way round                                                                                                    |
 | 4.3 The list of parts              | `buildParts` makes each part, and lint seals each folder                                                            | `impd/build-parts.ts`, `impd/create-impd.ts`, `.oxlintrc.json` (zones), `scripts/generate`                                                   | 4.1           | medium | Planted imports fail; impd starts with an empty list                                                                                          |
-| 4.4 The server reads the parts     | Procedures, routes, limits, refusals with the codes of every hook, and the audit log come from each part            | `surface/create-router.ts`, `surface/create-implementer.ts`, `surface/require-call-access.ts`, `platform/audit`, `libs/api/src/contract`     | 4.3           | medium | A procedure without an `access` rule fails to compile; one that hides its imp fails a test                                                    |
-| 4.6 Joined answers                 | Fields of an imp, its view, warnings, flags and host facts are joined from what each part declares                  | `imps/imps/imp-presenter.ts`, `surface/create-system-routes.ts`, `libs/api/src/schemas`                                                      | 4.4           | medium | An answer names the part that was late or failed, and holds the rest; the generated schemas are unchanged                                     |
+| 4.4a The client contract           | Generate the contract, owner lists and client groups from each part's declarations                                  | `scripts/generate`, `libs/api`, `adapters/client`                                                                                            | 4.3           | medium | A procedure without an access rule fails to compile. The check fails if a module copy is missing or a schema changes.                         |
+| 4.4b Procedures and refusals       | Match each handler to its declaration before serving calls. Check access and audit the result.                      | `surface/create-router.ts`, `surface/create-implementer.ts`, `surface/require-call-access.ts`, `platform/audit`, `libs/api/src/contract`     | 4.4a          | medium | impd refuses to start if the wrong part registers a handler. A procedure that hides an imp fails a test.                                      |
+| 4.4c Routes and limits             | Serve each part's routes. Set client deadlines and lift the server's idle limit for calls that can wait.            | `surface/create-app.ts`, `surface/oauth`, `impd` (listeners), `adapters/client`                                                              | 4.4b          | medium | impd refuses to start if a route appears twice. A long call can finish before its deadline.                                                   |
+| 4.6 Joined answers                 | Combine each part's declarations for imp fields, the imp view, warnings, flags and host facts                       | `imps/imps/imp-presenter.ts`, `surface/create-system-routes.ts`, `libs/api/src/schemas`                                                      | 4.4c          | medium | impd names the late or failed part in the answer and returns the other parts' results. The generated schemas stay the same.                   |
 | 4.5 [Leases](./features/leases.md) | Leases sit in one folder, on the hook `beforeStop`                                                                  | `features/leases`, `imps/imps/imp-leases.ts`, `surface/create-lease-routes.ts`, `imps/imps/imp-commands.ts`, `imp-ops/moves/halt-running.ts` | 4.6, 4.2, 3.4 | medium | Three agents change a procedure, a field and a refusal. Each edits only the leases folder. Generated files match.                             |
 | 4.7 A start and a stop with names  | The steps of a start and a stop carry the names on their page, parts get their three places, and signals come first | `impd/impd-startup-steps.ts`, `impd/stop-impd.ts`, `main.ts`, `start-impd.ts`                                                                | 4.3           | small  | The steps that ran are the list on the page, but for long work (8.2) and claims (12.1); a signal at each step ends the start as the page says |
 
@@ -366,9 +368,9 @@ a starting point and still need different work to finish first.
 - After 13.1, start disk forks. Templates and restored backups also need 11.4. Templates need 12.3
   as well. Staged moves need 12.6.
 
-**The longest chain of pieces that wait for each other** has 31: 0.1, 2.1, 2.2, 2.3, 3.1, 3.2, 3.3,
-3.4, 7.1, 7.2, 7.3, 8.2, 9.1, 9.2, 9.3, 12.1, 12.4, 12.5, 13.1, 13.4, 13.7, 14.3, 15.2, 15.6, 16.2,
-16.3, 16.4, 17.31, 17.29, 18.1, 18.2. Give a free agent the next piece on this chain first.
+Give a free agent the next piece on **the longest chain of dependencies** first. The 32 pieces in
+order are 0.1, 2.1, 2.2, 2.3, 3.1, 4.1, 4.3, 4.4a, 4.4b, 4.4c, 4.6, 4.5, 8.2, 9.1, 9.2, 9.3, 12.1,
+12.4, 12.5, 13.1, 13.4, 13.7, 14.3, 15.2, 15.6, 16.2, 16.3, 16.4, 17.31, 17.29, 18.1 and 18.2.
 
 ### Folders that move early
 

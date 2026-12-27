@@ -1,5 +1,6 @@
 import type { ErrorMap } from '@orpc/contract';
 import * as z from 'zod';
+import { partErrors } from '../generated/public-parts';
 import { AccessGrantSchema } from '../schemas/access-grant-schema';
 import { ImpStateSchema } from '../schemas/imp-schema';
 import { LeaseSummarySchema } from '../schemas/lease-schema';
@@ -56,7 +57,7 @@ const ProtectedImpSchema = z.object({
   busy: z.boolean(),
 });
 
-export const IMP_ERRORS = {
+export const LEGACY_ERRORS = {
   NOT_FOUND: { message: 'Not found', data: ResourceDataSchema },
   CONFLICT: { message: 'Already exists', data: ResourceDataSchema },
 
@@ -142,3 +143,5 @@ export const IMP_ERRORS = {
     }),
   },
 } satisfies ErrorMap;
+
+export const IMP_ERRORS = { ...LEGACY_ERRORS, ...partErrors } satisfies ErrorMap;

@@ -7,6 +7,7 @@
   "sideEffects": false,
   "exports": {
     ".": "./src/index.ts",
+    "./legacy": "./src/legacy/index.ts",
     "./public": "./src/public/index.ts",
     "./test-utils/*": "./src/test-utils/*.ts"
   },

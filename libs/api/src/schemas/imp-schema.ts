@@ -1,4 +1,5 @@
 import * as z from 'zod';
+import { partFields } from '../generated/public-parts';
 import { PublicAuthSchema } from './exposure-schema';
 import { FallbackSchema } from './fallback-schema';
 import { LabelsSchema } from './labels-schema';
@@ -41,7 +42,7 @@ const ImpResourcesSchema = z.object({
     .optional(),
 });
 
-export const ImpSchema = z.object({
+export const LegacyImpSchema = z.object({
   id: z.string(),
   name: NameSchema,
 
@@ -122,6 +123,8 @@ export const ImpSchema = z.object({
 
   move: MoveStateSchema.optional(),
 });
+
+export const ImpSchema = LegacyImpSchema.extend(partFields);
 
 export type Imp = z.infer<typeof ImpSchema>;
 

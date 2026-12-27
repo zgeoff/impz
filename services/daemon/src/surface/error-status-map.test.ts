@@ -1,5 +1,5 @@
 import { expect, mock, onTestFinished, test } from 'bun:test';
-import { IMP_ERRORS } from '@impz/api';
+import { LEGACY_ERRORS } from '@impz/api/legacy';
 import { readNoTailscale } from '@impz/testing/stand-in/network/read-no-tailscale';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import * as z from 'zod';
@@ -34,10 +34,10 @@ async function setupTest() {
   return { readTailscale, readInfoAnswer, rpcFailures: harness.rpcFailures };
 }
 
-test('it answers each code the contract declares with its status', async () => {
+test('it answers each legacy error with its status', async () => {
   const ctx = await setupTest();
 
-  const codes = Object.keys(IMP_ERRORS);
+  const codes = Object.keys(LEGACY_ERRORS);
   const ErrorBodySchema = z.object({ json: z.object({ code: z.string() }) });
   const AnswersSchema = z.array(z.object({ status: z.number(), body: ErrorBodySchema }));
 

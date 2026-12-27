@@ -26,7 +26,8 @@
     ".": {
       "entry": [
         // rig loads its config, and a lane's start hook by the path the config names
-        "rig.config.ts"
+        "rig.config.ts",
+        "docs/design/contract/api/api-part.ts"
       ],
       "project": ["deploy/**/*.ts", "host/**/*.ts", "kernel/**/*.ts", "*.test.ts"]
     },
