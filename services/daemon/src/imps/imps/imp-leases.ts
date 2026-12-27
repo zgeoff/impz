@@ -13,10 +13,10 @@ import {
 } from '../../platform/db/list-leases';
 import type { LeaseRecord } from '../../platform/db/list-leases';
 import type { ImpTarget } from '../../platform/db/read-imp-by-target';
+import { toLegacyPrincipal } from '../../platform/db/to-legacy-principal';
+import { toPrincipalSub } from '../../platform/db/to-principal-id';
 import { buildLeaseNotHeldError } from '../../platform/errors/build-not-found-error';
 import { LeasedError } from '../../platform/errors/leased-error';
-import { toLegacyPrincipal } from '../../platform/principal/to-legacy-principal';
-import { toPrincipalSub } from '../../platform/principal/to-principal-id';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { ImpClock, ImpHost } from './imp-context';
 import type { ImpPresenter } from './imp-presenter';
