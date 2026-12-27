@@ -44,7 +44,11 @@ export async function setUpWakeLease(
     await context.egress.addSlot(imp.slot);
   }
 
-  if (keptLease !== null && !shouldSetUpSlot(isNetnsOn, keptLease)) {
+  if (
+    keptLease !== null &&
+    !shouldSetUpSlot(isNetnsOn, keptLease) &&
+    context.guestNetwork.findLease({ leaseId: keptLease.leaseId }) !== null
+  ) {
     return keptLease;
   }
 

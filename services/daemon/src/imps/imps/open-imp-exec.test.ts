@@ -78,6 +78,7 @@ async function setupTest() {
     clock: harness.clock,
     config: harness.config,
     db: harness.db,
+    guestNetwork: harness.impd.imps.guestNetwork,
     taps: {
       setupTap: () => Promise.resolve(),
       removeTap: () => Promise.resolve(),

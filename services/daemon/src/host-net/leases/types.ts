@@ -48,5 +48,3 @@ export interface GuestNetwork {
   ) => SlotLease | null;
   readonly dialGuest: (lease: SlotLease, port: number) => Promise<Duplex>;
 }
-
-export type { GatewayPorts } from '../net/build-netns-ruleset';

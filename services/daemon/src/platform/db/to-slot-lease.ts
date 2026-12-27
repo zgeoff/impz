@@ -1,19 +1,9 @@
 import type { Selectable } from 'kysely';
 import * as z from 'zod';
+import { AttachmentSchema } from '../attachment-schema';
+import { GuestLinkSchema } from '../guest-link-schema';
 import type { DB } from './db';
-import { GuestLinkSchema } from './guest-link-schema';
 import type { SlotLease } from './slot-lease';
-
-const AttachmentSchema = z.discriminatedUnion('kind', [
-  z.strictObject({
-    kind: z.literal('netns'),
-    netns: z.string(),
-    tap: z.string(),
-    hostIf: z.string(),
-  }),
-  z.strictObject({ kind: z.literal('host-tap'), tap: z.string() }),
-  z.strictObject({ kind: z.literal('datagram'), slot: z.number(), attachSocket: z.string() }),
-]);
 
 const StateSchema = z.enum(['claiming', 'open', 'retiring']);
 

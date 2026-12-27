@@ -204,3 +204,27 @@ test('#setupNamespace quotes the whole batch when ip fails without naming a line
     /any valid prefix is expected[^]*\(batch: link set lo up; tuntap add tap0 mode tap; link set tap0 address 06:01:0a:42:00:01; addr add 10\.66\.0\.1\.9\/30 dev tap0;/v,
   );
 });
+
+test('#probeNamespace refuses to report a missing route when the command times out', async () => {
+  const ctx = setupTest([]);
+
+  const devices = createNetnsDevices(
+    () => Promise.resolve({ exitCode: 143, stdout: '', stderr: 'deadline exceeded' }),
+    () => true,
+  );
+
+  await expect(devices.probeNamespace(ctx.plan)).rejects.toThrow(/deadline exceeded/v);
+});
+
+test('#probeNamespace reports a missing device when a cut build left only a namespace handle', async () => {
+  const ctx = setupTest([]);
+
+  const devices = createNetnsDevices(
+    () => Promise.resolve({ exitCode: 1, stdout: '', stderr: 'Cannot find device "imp7"\n' }),
+    () => true,
+  );
+
+  const present = await devices.probeNamespace(ctx.plan);
+
+  expect(present).toBe(false);
+});

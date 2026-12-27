@@ -1,10 +1,11 @@
 import { runCommand } from '@impz/process-bun';
 import { openMigratedCopy } from '@impz/testing/stand-in/platform/open-migrated-copy';
 import * as z from 'zod';
-import { createNetnsGuestNetwork } from '../../host-net/leases/create-netns-guest-network';
 import { GUEST_LINK } from '../../host-net/leases/guest-link';
 import { deriveSlotAddress, parseSubnet } from '../../host-net/net/derive-slot-address';
 import { createNetnsDevices } from '../../host-net/net/netns-devices';
+import { wireGuestNetwork } from '../../impd/wire-guest-network';
+import { captureGuestFrames } from './capture-guest-frames';
 
 // Runs inside `unshare -rnm` with a tmpfs /run, as the host lane's namespace scenario: builds a
 // slot's namespace through the adapter, sends frames from a stand-in guest, releases the slot, and
@@ -19,7 +20,7 @@ function findAddress(slot: number) {
   return deriveSlotAddress(slot, plan);
 }
 
-const network = createNetnsGuestNetwork({
+const network = wireGuestNetwork({
   db,
   taps: {
     setupTap: () => Promise.resolve(),
@@ -30,9 +31,11 @@ const network = createNetnsGuestNetwork({
   isJailed: false,
   startTimer: () => () => {},
   mintLeaseId: () => 'lease-1',
-  devices: createNetnsDevices(runCommand),
-  instance: 'lane',
-  ports: { broker: 7000, resolver: 7053, hostTcp: [] },
+  namespace: {
+    devices: createNetnsDevices(runCommand),
+    instance: 'lane',
+    ports: { broker: 7000, resolver: 7053, hostTcp: [] },
+  },
 });
 
 const address = findAddress(1);
@@ -70,65 +73,10 @@ async function runChecked(argv: readonly string[]): Promise<string> {
 }
 
 const AnswerSchema = z.object({ flags: z.number().nullable() });
-
-const FrameSchema = z.object({
-  source: z.string(),
-  destination: z.string(),
-  protocol: z.string(),
-  port: z.number(),
-});
-
-type Frame = z.infer<typeof FrameSchema>;
-
 const inNamespace = ['ip', 'netns', 'exec', netns, 'python3', '-I', STUB_GUEST];
 
-// what the host end of the veth sees while the stand-in guest does something: the capture says
-// when it listens, and stops when told
-async function capture(act: () => Promise<string>): Promise<{ seen: Frame[]; acted: string }> {
-  const child = Bun.spawn(['python3', '-I', STUB_GUEST, 'capture', hostIf], {
-    stdin: 'pipe',
-    stdout: 'pipe',
-    stderr: 'inherit',
-  });
-
-  const reader = child.stdout.getReader();
-
-  const decoder = new TextDecoder();
-
-  let output = '';
-
-  while (!output.includes('ready\n')) {
-    const chunk = await reader.read();
-
-    if (chunk.done) {
-      throw new Error('the capture ended before it listened');
-    }
-
-    output += decoder.decode(chunk.value);
-  }
-
-  const acted = await act();
-
-  await child.stdin.write('stop\n');
-  await child.stdin.end();
-
-  while (true) {
-    const chunk = await reader.read();
-
-    if (chunk.done) {
-      break;
-    }
-
-    output += decoder.decode(chunk.value);
-  }
-
-  await child.exited;
-
-  return { seen: z.array(FrameSchema).parse(JSON.parse(output.replace('ready\n', ''))), acted };
-}
-
-function sendUdp(source: string, destination: string, port: number): Promise<Frame[]> {
-  return capture(() =>
+function sendUdp(source: string, destination: string, port: number) {
+  return captureGuestFrames(hostIf, () =>
     runChecked([
       ...inNamespace,
       'inject',
@@ -143,7 +91,7 @@ function sendUdp(source: string, destination: string, port: number): Promise<Fra
 }
 
 async function connectTcp(destination: string, port: number) {
-  const result = await capture(() =>
+  const result = await captureGuestFrames(hostIf, () =>
     runChecked([
       ...inNamespace,
       'connect',

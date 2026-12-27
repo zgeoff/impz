@@ -15,7 +15,7 @@ export interface NamespaceStep {
   readonly stdin?: string;
 }
 
-export interface NamespaceOwner {
+interface NamespaceOwner {
   readonly uid: number;
   readonly gid: number;
 }

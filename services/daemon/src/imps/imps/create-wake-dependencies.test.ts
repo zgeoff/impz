@@ -26,6 +26,10 @@ async function setupTest() {
 
     invariant(lease, 'the imp holds a lease');
 
+    if (lease.attachment.kind === 'netns') {
+      ctx.netnsPresent.delete(lease.attachment.netns);
+    }
+
     await writeLeaseAttachment(ctx.db, lease.leaseId, {
       kind: 'host-tap',
       tap: `imp${String(slot)}`,
@@ -356,4 +360,46 @@ test('#wakeImp boots the fallback on the lease that its own setup replaced the k
     params: [expect.objectContaining({ leaseId: replaced.leaseId })],
     launched: { netns: replaced.attachment.netns, tap: replaced.attachment.tap },
   });
+});
+
+test('#setUpWakeLease retries a failed host tap migration before handing the guest to the VM', async () => {
+  const ctx = await setupTest();
+  const imp = await ctx.imps.createImp({ name: 'ash' });
+
+  await ctx.imps.sleepImp({ kind: 'name', name: 'ash' });
+  await ctx.moveLeaseToHostTap(imp.slot);
+
+  ctx.netnsBuilt.length = 0;
+  ctx.namespaceFailure.isArmed = true;
+
+  const [row] = await listSlotLeases(ctx.db);
+
+  invariant(row);
+
+  await expect(ctx.imps.guestNetwork.setupSlot({ ...row, state: 'open' })).rejects.toThrow(
+    /cannot create namespace/v,
+  );
+
+  await ctx.imps.wakeImp({ kind: 'name', name: 'ash' });
+
+  expect(ctx.netnsBuilt).toStrictEqual([
+    `imp-${ctx.config.guestNetns?.instance}-${String(imp.slot)}`,
+  ]);
+});
+
+test('#wakeImp retries a failed migration before a fallback boot', async () => {
+  const ctx = await setupTest();
+  const imp = await ctx.imps.createImp({ name: 'pine' });
+
+  await ctx.imps.sleepImp({ kind: 'name', name: 'pine' });
+  await ctx.moveLeaseToHostTap(imp.slot);
+
+  ctx.netnsBuilt.length = 0;
+  ctx.namespaceFailure.isArmed = true;
+
+  await ctx.imps.wakeImp({ kind: 'name', name: 'pine' });
+
+  expect(ctx.netnsBuilt).toStrictEqual([
+    `imp-${ctx.config.guestNetns?.instance}-${String(imp.slot)}`,
+  ]);
 });

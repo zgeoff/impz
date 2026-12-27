@@ -50,7 +50,11 @@ export async function setUpColdBootLease(
     await context.egress.addSlot(imp.slot);
   }
 
-  if (lease !== null && setup === 'keep') {
+  if (
+    lease !== null &&
+    setup === 'keep' &&
+    context.guestNetwork.findLease({ leaseId: lease.leaseId }) !== null
+  ) {
     return lease;
   }
 

@@ -3,14 +3,10 @@ import type { OperationRunner } from '@impz/durable';
 import type { Clock } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import { createKernelFaultReader } from '../../core/state/create-kernel-fault-reader';
-import { createHostTapGuestNetwork } from '../../host-net/leases/create-host-tap-guest-network';
 import type { HostTapGuestNetwork } from '../../host-net/leases/create-host-tap-guest-network';
-import { createNetnsGuestNetwork } from '../../host-net/leases/create-netns-guest-network';
-import type { GatewayPorts } from '../../host-net/leases/types';
 import { deriveSlotAddress } from '../../host-net/net/derive-slot-address';
 import type { SlotAddress } from '../../host-net/net/derive-slot-address';
 import type { Ipv6Plan } from '../../host-net/net/ipv6-plan';
-import { createNetnsDevices } from '../../host-net/net/netns-devices';
 import type { NetnsDevices } from '../../host-net/net/netns-devices';
 import type { GuestNetBytes } from '../../host-net/net/read-guest-net-bytes';
 import type { TapDevices } from '../../host-net/net/tap-devices';
@@ -99,8 +95,7 @@ export interface ImpServiceDeps {
   // the devices of a guest's namespace, when namespaces are on
   readonly netns?: NetnsDevices;
 
-  // the host ports that a guest reaches at its gateway
-  readonly gatewayPorts?: GatewayPorts;
+  readonly guestNetwork: HostTapGuestNetwork;
   readonly vms: VmRuntime;
   readonly storage: StorageBackend;
   readonly artifacts: Pick<
@@ -312,7 +307,7 @@ export function createImpContext(deps: ImpServiceDeps): ImpContext {
 
   const vms: ImpVms = {
     tracker: buildActivityTracker(),
-    guestNetwork: createGuestNetwork(deps, findAddress),
+    guestNetwork: deps.guestNetwork,
     vms: deps.vms,
     storage: deps.storage,
     cgroups,
@@ -399,33 +394,6 @@ export function createImpContext(deps: ImpServiceDeps): ImpContext {
   return { ...records, ...clock, ...vms, ...memory, ...guest, ...disk, ...network };
 }
 
-function createGuestNetwork(
-  deps: Readonly<ImpServiceDeps>,
-  findAddress: (slot: number) => SlotAddress,
-): HostTapGuestNetwork {
-  const shared = {
-    db: deps.db,
-    taps: deps.taps,
-    findAddress,
-    isJailed: deps.config.jailerBin !== null,
-    startTimer: deps.execStartTimer ?? startRealTimer,
-    mintLeaseId: () => Bun.randomUUIDv7(),
-  };
-
-  if (deps.config.guestNetns === null) {
-    return createHostTapGuestNetwork(shared);
-  }
-
-  invariant(deps.gatewayPorts, 'namespaces need the gateway ports');
-
-  return createNetnsGuestNetwork({
-    ...shared,
-    devices: deps.netns ?? createNetnsDevices(deps.runCommand),
-    instance: deps.config.guestNetns.instance,
-    ports: deps.gatewayPorts,
-  });
-}
-
 function createDefaultTemplates(
   deps: Readonly<ImpServiceDeps>,
   cgroups: CpuCgroups,
@@ -441,6 +409,8 @@ function createDefaultTemplates(
 
     return null;
   }
+
+  invariant(deps.netns, 'boot templates need namespace devices');
 
   return createBootTemplates({
     run: deps.runCommand,
@@ -458,12 +428,7 @@ function createDefaultTemplates(
     buildVm: deps.vms.templates.create,
     lockMemory: createMemoryLock,
     taps: deps.taps,
-    ...(deps.config.guestNetns !== null && {
-      netns: {
-        devices: deps.netns ?? createNetnsDevices(deps.runCommand),
-        instance: deps.config.guestNetns.instance,
-      },
-    }),
+    netns: { devices: deps.netns, instance: deps.config.guestNetns.instance },
     jail:
       deps.config.jailerBin === null ? null : { uid: TEMPLATE_BUILD_UID, gid: TEMPLATE_BUILD_UID },
     cgroups,

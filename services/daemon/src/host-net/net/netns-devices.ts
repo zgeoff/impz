@@ -95,7 +95,15 @@ export function createNetnsDevices(
       for (const argv of routes) {
         const result = await run(argv);
 
-        if (result.exitCode !== 0 || result.stdout.trim() === '') {
+        if (result.exitCode !== 0) {
+          if (result.stderr.includes(`Cannot find device "${plan.hostIf}"`)) {
+            return false;
+          }
+
+          throw new Error(formatStepFailure({ argv }, result.stderr));
+        }
+
+        if (result.stdout.trim() === '') {
           return false;
         }
       }

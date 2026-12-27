@@ -1,17 +1,16 @@
 import { expect, test } from 'bun:test';
 import { ignoreRejection } from '@zgeoff/std';
-import { listSlotLeases } from '../../platform/db/list-slot-leases';
-import type { ImpDatabase } from '../../platform/db/open-database';
-import { buildStubLeaseDrain } from '../../test-utils/host-net/build-stub-lease-drain';
-import { buildCommitGate } from '../../test-utils/platform/build-commit-gate';
-import { createTestDatabase } from '../../test-utils/platform/create-test-database';
-import { parsePrefix64 } from '../net/derive-guest-ip6';
-import { deriveSlotAddress, parseSubnet } from '../net/derive-slot-address';
-import type { NetnsDevices } from '../net/netns-devices';
-import type { TapDevices } from '../net/tap-devices';
-import { buildHostTapLink } from './build-host-tap-link';
-import { createHostTapGuestNetwork } from './create-host-tap-guest-network';
-import { createNetnsGuestNetwork } from './create-netns-guest-network';
+import { buildHostTapLink } from '../host-net/leases/build-host-tap-link';
+import { parsePrefix64 } from '../host-net/net/derive-guest-ip6';
+import { deriveSlotAddress, parseSubnet } from '../host-net/net/derive-slot-address';
+import type { NetnsDevices } from '../host-net/net/netns-devices';
+import type { TapDevices } from '../host-net/net/tap-devices';
+import { listSlotLeases } from '../platform/db/list-slot-leases';
+import type { ImpDatabase } from '../platform/db/open-database';
+import { buildStubLeaseDrain } from '../test-utils/host-net/build-stub-lease-drain';
+import { buildCommitGate } from '../test-utils/platform/build-commit-gate';
+import { createTestDatabase } from '../test-utils/platform/create-test-database';
+import { wireGuestNetwork } from './wire-guest-network';
 
 async function setupTest(wrapDatabase: (db: ImpDatabase) => ImpDatabase = (db) => db) {
   const database = await createTestDatabase();
@@ -122,20 +121,24 @@ async function setupTest(wrapDatabase: (db: ImpDatabase) => ImpDatabase = (db) =
 
       return rulesetStop.reached.promise;
     },
-    network: createNetnsGuestNetwork({
+    network: wireGuestNetwork({
       ...shared,
-      devices,
-      instance: 'dev1',
-      ports: { broker: 7000, resolver: 7053, hostTcp: [] },
-    }),
-    startNetwork: () =>
-      createNetnsGuestNetwork({
-        ...shared,
+      namespace: {
         devices,
         instance: 'dev1',
         ports: { broker: 7000, resolver: 7053, hostTcp: [] },
+      },
+    }),
+    startNetwork: () =>
+      wireGuestNetwork({
+        ...shared,
+        namespace: {
+          devices,
+          instance: 'dev1',
+          ports: { broker: 7000, resolver: 7053, hostTcp: [] },
+        },
       }),
-    hostTapNetwork: createHostTapGuestNetwork(shared),
+    hostTapNetwork: wireGuestNetwork({ ...shared, namespace: null }),
     slotLink: (slot: number) => buildHostTapLink(findAddress(slot)),
   };
 }
@@ -736,4 +739,49 @@ test('#setupSlot refuses an open claim over a claiming lease', async () => {
   });
 
   await expect(refused).rejects.toThrow('is claiming, and the claim asks for open');
+});
+
+test('#releaseSlot removes the current namespace when the caller still holds the original host tap lease', async () => {
+  const ctx = await setupTest();
+
+  const claim = { slot: 7, impId: 'imp-a', link: ctx.slotLink(7), state: 'open' as const };
+
+  const tap = await ctx.hostTapNetwork.setupSlot(claim);
+
+  await ctx.network.setupSlot(claim);
+
+  ctx.events.length = 0;
+
+  await ctx.network.releaseSlot(tap);
+
+  expect(ctx.events).toStrictEqual(['namespace down imp-dev1-7']);
+});
+
+test('#removeStrayTap leaves the host end of a leased namespace in place', async () => {
+  const ctx = await setupTest();
+
+  await ctx.network.setupSlot({ slot: 7, impId: 'birch', link: ctx.slotLink(7), state: 'open' });
+
+  ctx.events.length = 0;
+
+  await ctx.network.removeStrayTap(7);
+
+  expect(ctx.events).toStrictEqual([]);
+});
+
+test('#ensureSlots rebuilds a missing namespace with the guest link saved before migration', async () => {
+  const ctx = await setupTest();
+
+  const claim = { slot: 7, impId: 'ash', link: ctx.slotLink(3), state: 'open' as const };
+
+  await ctx.hostTapNetwork.setupSlot(claim);
+  await ctx.network.setupSlot({ ...claim, link: ctx.slotLink(7) });
+
+  ctx.present.clear();
+
+  ctx.ruleSetups.length = 0;
+
+  await ctx.startNetwork().ensureSlots();
+
+  expect(ctx.ruleSetups).toStrictEqual(['imp-dev1-7 10.66.0.30 10.66.0.14/30']);
 });

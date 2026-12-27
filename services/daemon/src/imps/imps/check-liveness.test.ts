@@ -101,11 +101,7 @@ async function setupTest(options: TestImpdOptions = {}) {
       clock: harness.clock,
       config: harness.config,
       db: harness.db,
-      gatewayPorts: {
-        broker: harness.config.brokerPort,
-        resolver: harness.config.egressDnsPort,
-        hostTcp: harness.config.hostTcpPorts,
-      },
+      guestNetwork: harness.impd.imps.guestNetwork,
       taps: {
         setupTap: () => Promise.resolve(),
         removeTap: () => Promise.resolve(),
