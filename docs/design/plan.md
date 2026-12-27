@@ -1,6 +1,6 @@
 # The order of the work
 
-Assign each of the 116 changes to one agent. Keep impd working after each change. This page settles
+Assign each of the 118 changes to one agent. Keep impd working after each change. This page settles
 what waits for what, who owns which files meanwhile, and where work stops until something is
 measured. [The route](./route.md) owns the steps: what each one changes, migrates and deletes, and
 the way back. The tracking issue holds the status.
@@ -209,22 +209,58 @@ Build from [the-imp](./core/the-imp.md).
 
 Build from [the-imp](./core/the-imp.md), [life](./core/life.md).
 
-| Piece                            | Outcome                                                                                                           | Files it owns                                                                                                                               | Waits for     | Size   | Finished when                                                    |
-| -------------------------------- | ----------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- | ------------- | ------ | ---------------------------------------------------------------- |
-| 7.1 The decision                 | `decideImpChange` takes facts, and the VM runtime hands it its facts                                              | `core/state`, `platform/db/require-transition.ts`, `vm/runtime`                                                                             | 3.4, 4.3      | medium | A late fact about an old VM changes nothing                      |
-| 7.2a Followers                   | After each commit, deliver the before and after states in order, outside the turn that made the change.           | `core/state`, `platform/db` (event log), `core/events`                                                                                      | 7.1, 6.2, 5.1 | medium | Followers see both states in order and hear nothing on rollback. |
-| 7.2b The last writers            | Move the remaining state changes into the core. Record a host kernel fault in the commit that ends the VM.        | `core/state`, `imps/imps` (wake, sleep, boot, reconcile, liveness), `imp-ops/checkpoints`, `imp-ops/moves` (warm moves), `core/life/remove` | 7.2a, 4.5e    | medium | One file updates the state. The wake comparison passes.          |
-| 7.3 The disk and VM drivers      | The core declares `DiskDriver` and `VmDriver` as the [contract](./contract/core/) has them, and wraps what exists | `core/drivers/disk`, `core/drivers/vm`, `drivers/disk`, `drivers/vm`                                                                        | 7.2b          | medium | One suite runs against each driver and its stand-in              |
-| 7.4 The network and host drivers | The same for `NetworkDriver` and `HostDriver`                                                                     | `core/drivers/network`, `core/drivers/host`, `drivers/network`, `drivers/host`                                                              | 7.2b          | small  | The same suite form, for these two                               |
+| Piece                 | Outcome                                                                                                    | Files it owns                                                                                                                               | Waits for     | Size   | Finished when                                                                                   |
+| --------------------- | ---------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- | ------------- | ------ | ----------------------------------------------------------------------------------------------- |
+| 7.1 The decision      | `decideImpChange` takes facts, and the VM runtime hands it its facts                                       | `core/state`, `platform/db/require-transition.ts`, `vm/runtime`                                                                             | 3.4, 4.3      | medium | A late fact about an old VM changes nothing                                                     |
+| 7.2a Followers        | After each commit, deliver the before and after states in order, outside the turn that made the change.    | `core/state`, `platform/db` (event log), `core/events`                                                                                      | 7.1, 6.2, 5.1 | medium | Followers see both states in order and hear nothing on rollback.                                |
+| 7.2b The last writers | Move the remaining state changes into the core. Record a host kernel fault in the commit that ends the VM. | `core/state`, `imps/imps` (wake, sleep, boot, reconcile, liveness), `imp-ops/checkpoints`, `imp-ops/moves` (warm moves), `core/life/remove` | 7.2a, 4.5e    | medium | One file updates the state. The wake comparison passes.                                         |
+| 7.3a Disk             | Wrap XFS and ZFS behind `DiskDriver`                                                                       | `core/drivers/disk`, `drivers/disk`, `vm/storage`                                                                                           | 7.2b          | medium | `captureDisk` finishes during a long removal.                                                   |
+| 7.4a Network          | Wrap Linux devices behind `NetworkDriver`                                                                  | `core/drivers/network`, `drivers/network`, `host-net/leases`, `imps/imps/imp-context.ts` and `imps/imps/imp-service.ts` (network wiring)    | 7.2b          | medium | A shut namespace blocks traffic. A host tap refuses a claim that requires isolation.            |
+| 7.3b VM               | Wrap Firecracker behind `VmDriver`                                                                         | `core/drivers/vm`, `drivers/vm`, `vm/runtime`, `vm/backends/firecracker` (VM processes)                                                     | 7.3a, 7.4a    | medium | `listVMs` finds a VM whose launch was interrupted. Nothing boots on a surviving VM's disk.      |
+| 7.4b Host             | Wrap Linux readings and limits behind `HostDriver`                                                         | `core/drivers/host`, `drivers/host`, `vm/host`, `vm/backends/firecracker` (cgroups and readings), `imps/imps` (sampling and kernel faults)  | 7.4a, 5.2     | medium | The driver returns no reading for a reused process ID and reports any failure to apply a limit. |
+
+For each [driver](./core/drivers.md), declare the full [contract](./contract/core/) in the core.
+Wire existing operations through the driver without changing behaviour. In the adapter's type,
+include only the calls it implements. Never fill a gap with a stub, a cast or a claim that the
+backend lacks a capability.
+
+- In 7.3a, check that the disk adapter receives every live name and pin before removal. Include
+  older checkpoints, images, templates, move replay disks and open work. Verify that each survives
+  cleanup. Keep the existing cleanup until holds cover all of them.
+- In 7.4a, move network construction to the composition root and pass the network into the imp
+  service. On legacy host taps, continue to refuse claims that require a shut network. Test that
+  refusal on a host tap and its stand-in.
+- Test both opening and shutting a lease on a network namespace and its stand-in. In each case, kill
+  impd between the [lease write and device change](./core/drivers.md#the-network-driver). After
+  restart and `restoreAll`, verify that no guest packets get through.
+- In 7.4a, own the attachment data, including the saved guest link and device ownership across
+  restarts. In 7.3b, own changes to the VM process index. In 7.4b, read the existing VM process
+  index and use the attachment from 7.4a.
+- For each driver, test the [import rules](./core/drivers.md#where-the-types-live) with forbidden
+  imports.
+
+Write one suite per driver. Run the same cases with separate fixtures for the stand-in and each real
+backend. Run XFS on a reflink filesystem, ZFS on a pool, Firecracker on KVM and the Linux suites
+with real devices and cgroups.
+
+Repeat each supported call with the same IDs. Kill impd before and after the effect, restart over
+the same resources and check the [result on replay](./core/drivers.md#every-call-may-come-twice).
+
+From 8.1 on, update the adapter and its suite in the same piece that adds each call. Finish restore
+stages and swaps in 8.1, stored growth in 9.2 and memory admission and charging in 10.1 and 10.2.
+Finish saved files and streams in 11.1, checkpoint capture in 11.2 and cleanup by holds in 12.7.
+Move templates behind the driver in 14.2 and lease management into the core in 15.3. Before removing
+the old wiring in 17.29, check all four interfaces in full against the
+[driver requirements](./core/drivers.md#done-when).
 
 ### 8. Checkpoint restore as stored work
 
 Build from [life](./core/life.md), [drivers](./core/drivers.md).
 
-| Piece                           | Outcome                                                                                                                                            | Files it owns                                                                         | Waits for           | Size   | Finished when                                                                                           |
-| ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- | ------------------- | ------ | ------------------------------------------------------------------------------------------------------- |
-| 8.1 Stages named for their work | Both disk drivers make, keep and swap a stage that carries the ID of its work, and a swap proves that the disk in place is the one that was staged | `vm/storage/zfs`, `vm/storage/create-xfs-backend.ts`, `vm/storage/storage-backend.ts` | 2.3                 | small  | A swap whose stage is gone never answers that it is done; a stage with an old name ends by the old rule |
-| 8.2 Restore                     | A checkpoint restore is stored work, a cut one goes on in the background of a start, and the old path goes                                         | `core/life/restore`, `imp-ops/checkpoints`, `impd/impd-startup-steps.ts`              | 8.1, 7.3, 4.5e, 4.7 | medium | The kill test at each point, on XFS and real ZFS, with a cancel and with a boot that fails              |
+| Piece                           | Outcome                                                                                                                                            | Files it owns                                                                         | Waits for            | Size   | Finished when                                                                                                                                         |
+| ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- | -------------------- | ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 8.1 Stages named for their work | Both disk drivers make, keep and swap a stage that carries the ID of its work, and a swap proves that the disk in place is the one that was staged | `vm/storage/zfs`, `vm/storage/create-xfs-backend.ts`, `vm/storage/storage-backend.ts` | 7.3a                 | medium | All [swap cases](./core/drivers.md#the-disk-driver) pass, including a failed rename and a disk named by another host. Old stages follow the old rule. |
+| 8.2 Restore                     | A checkpoint restore is stored work, a cut one goes on in the background of a start, and the old path goes                                         | `core/life/restore`, `imp-ops/checkpoints`, `impd/impd-startup-steps.ts`              | 8.1, 7.3b, 4.5e, 4.7 | medium | The kill test at each point, on XFS and real ZFS, with a cancel and with a boot that fails                                                            |
 
 ### 9. Stops, growth and removals as stored work
 
@@ -240,11 +276,11 @@ Build from [life](./core/life.md), [start-and-stop](./core/start-and-stop.md).
 
 Build from [host-memory](./core/host-memory.md).
 
-| Piece                     | Outcome                                                                                            | Files it owns                                                                      | Waits for     | Size   | Finished when                                                                           |
-| ------------------------- | -------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- | ------------- | ------ | --------------------------------------------------------------------------------------- |
-| 10.1 The queue for memory | The core grants memory in one queue that waits for no imp                                          | `core/host-memory`, `imp-ops/governor`, `vm/memory`                                | 9.3, 5.2, 7.4 | medium | "It lets two boots make room by sleeping each other's imps"                             |
-| 10.2 Charges by VM        | Each VM is charged from the one writer of the state, and the releases in the imp service go        | `core/host-memory`, `imps/imps` (releases of memory), `vm/runtime`                 | 10.1          | medium | After a day on a host, the charges equal the VMs that run                               |
-| 10.3 Would it fit         | `system.fits` answers from the core and from each part with a rule, and the sums in the clients go | `core/fits`, `libs/api/src/contract` (fits), `apps/cli/src/hosts/create-placed.ts` | 10.2          | small  | "It gives every reason that an imp doesn't fit"; its answer and a grant of memory agree |
+| Piece                     | Outcome                                                                                            | Files it owns                                                                      | Waits for      | Size   | Finished when                                                                           |
+| ------------------------- | -------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- | -------------- | ------ | --------------------------------------------------------------------------------------- |
+| 10.1 The queue for memory | The core grants memory in one queue that waits for no imp                                          | `core/host-memory`, `imp-ops/governor`, `vm/memory`                                | 9.3, 5.2, 7.4b | medium | "It lets two boots make room by sleeping each other's imps"                             |
+| 10.2 Charges by VM        | Each VM is charged from the one writer of the state, and the releases in the imp service go        | `core/host-memory`, `imps/imps` (releases of memory), `vm/runtime`                 | 10.1           | medium | After a day on a host, the charges equal the VMs that run                               |
+| 10.3 Would it fit         | `system.fits` answers from the core and from each part with a rule, and the sums in the clients go | `core/fits`, `libs/api/src/contract` (fits), `apps/cli/src/hosts/create-placed.ts` | 10.2           | small  | "It gives every reason that an imp doesn't fit"; its answer and a grant of memory agree |
 
 ### 11. Saved files and holds
 
@@ -377,16 +413,17 @@ a starting point and still need different work to finish first.
 
 - After 0.1, start 1.1, 1.3, 1.6, 1.7, 1.8 and 2.1 independently.
 - After 3.1, work on turns alongside the list of parts.
+- After 7.2b, start disk and network together. Restore needs both 8.1 and 7.3b.
 - After 9.3, work on memory, files and claims in parallel until they meet at 12.5.
 - After 13.1, start disk forks. Templates and restored backups also need 11.4. Templates need 12.3
   as well. Staged moves need 12.6.
 
 Give a free agent the next piece on one of **the longest chains of dependencies** first. Each spans
-40 pieces. For example, start with 0.1, 2.1, 2.2, 2.3, 3.1, 4.1, 4.3, 4.4a, 4.4b, 4.4c, 4.6, 4.5a,
+41 pieces. For example, start with 0.1, 2.1, 2.2, 2.3, 3.1, 4.1, 4.3, 4.4a, 4.4b, 4.4c, 4.6, 4.5a,
 4.5b, 4.5c, 4.5c.2, 4.5c.3, 4.5d and 4.5e.
 
-Continue with 7.2b, 7.3, 8.2, 9.1, 9.2, 9.3, 12.1, 12.4, 12.5, 13.1, 13.4, 13.7, 14.3, 15.2, 15.6,
-16.2, 16.3, 16.4, 17.31, 17.29, 18.1 and 18.2.
+Continue with 7.2b, 7.3a, 8.1, 8.2, 9.1, 9.2, 9.3, 12.1, 12.4, 12.5, 13.1, 13.4, 13.7, 14.3, 15.2,
+15.6, 16.2, 16.3, 16.4, 17.31, 17.29, 18.1 and 18.2.
 
 ### Folders that move early
 
