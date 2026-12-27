@@ -5,6 +5,7 @@
     "impd": {
       "completedStep": 4,
       "retiredPaths": [
+        "platform/db/require-transition.ts",
         "imps/imps/imp-lock.ts",
         "imps/imps/lock-free-sleep.ts",
         "imps/imps/imp-leases.ts",
@@ -240,7 +241,7 @@
             "services/daemon/src/core/{tables,write-imp,events,definition,state}/**"
           ],
           "daemon-state-input": [
-            "services/daemon/src/core/state/{types,write-imp-fact,require-transition,constants,decide-imp-change}.ts"
+            "services/daemon/src/core/state/{types,write-imp-fact,require-transition,constants,decide-imp-change,create-kernel-fault-reader}.ts"
           ],
           "daemon-state-move": ["services/daemon/src/core/state/update-imp-committed.ts"],
           "daemon-state-writer": ["services/daemon/src/core/state/write-imp-fact.ts"],

@@ -15,6 +15,7 @@ import { buildMockTokenRecord } from '../../test-utils/identity/build-mock-token
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
 import { buildStubDiskTools } from '../../test-utils/imps/build-stub-disk-tools';
 import { getStubPid } from '../../test-utils/imps/get-stub-pid';
+import { buildTransactionFailure } from '../../test-utils/platform/build-transaction-failure';
 import { seedImpFact } from '../../test-utils/platform/seed-imp-fact';
 import { seedOperation } from '../../test-utils/platform/seed-operation';
 import { buildMockWakeParams } from '../../test-utils/vm/build-mock-wake-params';
@@ -24,7 +25,6 @@ import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
 import { readArtifactHolders } from '../../test-utils/vm/read-artifact-holders';
 import { seedSleepMemory } from '../../test-utils/vm/seed-sleep-memory';
 import { readGroupRecord } from '../../vm/backends/firecracker/group-record';
-import { buildFirecrackerHandle } from '../../vm/imps-contract/vm-handle';
 import { VmSurvivedError } from '../../vm/imps-contract/vm-survived-error';
 import type { VmRuntime } from '../../vm/runtime/vm-runtime';
 import { WAKE_KIND } from '../../vm/runtime/wake-params';
@@ -32,11 +32,8 @@ import { buildSleepTag } from '../../vm/sleep/build-sleep-tag';
 import { readBootTemplates } from '../../vm/storage/artifacts/read-boot-templates';
 import { readTaggedArtifact } from '../../vm/storage/artifacts/read-tagged-artifact';
 import { checkLiveness } from './check-liveness';
-import { createWakeDependencies } from './create-wake-dependencies';
 import { createImpContext } from './imp-context';
-import { createImpVmOps } from './imp-vm-ops';
 import { NO_KERNEL_OOPS } from './kernel-oops-watch';
-import { writeForkedSourceFailure } from './write-forked-source-failure';
 
 async function setupTest(options: TestImpdOptions = {}) {
   const stack = new AsyncDisposableStack();
@@ -1751,69 +1748,70 @@ test('it holds a failed stop’s survivor that died while impd was down', async 
   });
 });
 
-test('it holds a VM lost before sleep can record an undo', async () => {
-  const ctx = await setupTest();
+test('it holds a fork source that died before the copy step could record an undo', async () => {
+  const failure = buildTransactionFailure();
 
-  await ctx.createTestImage('ubuntu');
-
-  const created = await ctx.imps.createImp({ name: 'sequoia' });
-
-  const context = ctx.createContext(() => Promise.resolve(), undefined, {
-    ...NO_KERNEL_OOPS,
-    readOopsSeenAt: () => ctx.now(),
+  const ctx = await setupTest({
+    cgroups: buildStubCpuCgroups().cgroups,
+    env: { IMP_JAILER: 'true', IMP_GUEST_NETNS: 'true', IMP_MEMORY_FORKS: 'true' },
+    wrapDatabase: failure.wrap,
   });
 
-  const ops = createImpVmOps(context, []);
+  ctx.fake.agent.version = '0.22.0';
 
-  const sleeping = ctx.imps.withImpId(created.id, (running) => {
+  const image = await ctx.createTestImage('ubuntu');
+
+  writeFileSync(ctx.taintPath, '0');
+
+  await ctx.imps.reconcileImps();
+
+  const source = await ctx.imps.createImp({ name: 'alder' });
+
+  const copy = await createImp(
+    ctx.db,
+    buildMockNewImp({
+      name: 'sprout',
+      imageName: image.name,
+      imageArtifactId: image.id,
+      slot: 67,
+      ip: '10.66.1.14',
+    }),
+  );
+
+  const attempt = ctx.imps.withImpId(source.id, (running) => {
     invariant(running);
 
-    ctx.fake.alive.clear();
+    return ctx.imps.tryWithImp(copy.id, (fork) => {
+      invariant(fork);
+      writeFileSync(ctx.taintPath, '128');
 
-    return ops.sleepImpVm(running, 'forced', 'manual', { wait: false });
+      ctx.fake.alive.clear();
+      failure.arm();
+
+      return ctx.imps.memoryFork.run(running, fork);
+    });
   });
 
-  await expect(sleeping).rejects.toThrow('no sleep');
+  await expect(attempt).rejects.toThrow('the database failed');
 
-  const stopped = await readImpById(ctx.db, created.id);
-
-  expect(stopped).toMatchObject({ state: 'stopped', vmId: null, hasOopsHold: true });
-});
-
-test('it holds a fork source that died before the copy step could record an undo', async () => {
-  const ctx = await setupTest();
-
-  await ctx.createTestImage('ubuntu');
-
-  const created = await ctx.imps.createImp({ name: 'alder' });
-
-  const context = ctx.createContext(() => Promise.resolve(), undefined, {
-    ...NO_KERNEL_OOPS,
-    readOopsSeenAt: () => ctx.now(),
-  });
-
-  const ops = createImpVmOps(context, []);
-
-  await ctx.imps.withImpId(created.id, async (running) => {
-    invariant(typeof running?.vmId === 'string');
-
-    ctx.fake.alive.clear();
-
-    await writeForkedSourceFailure(
-      { context, updateState: ops.updateState },
-      running,
-      buildFirecrackerHandle(running.vmId),
-      new Error('memory check failed'),
-    );
-  });
-
-  const stopped = await readImpById(ctx.db, created.id);
+  const stopped = await readImpById(ctx.db, source.id);
 
   expect(stopped).toMatchObject({ state: 'stopped', vmId: null, hasOopsHold: true });
 });
 
 test('it commits a named wake fault before undo returns to the caller that removes the group', async () => {
-  const ctx = await setupTest();
+  const ctx = await setupTest({
+    boundaries: {
+      imps: {
+        kernelOops: {
+          ...NO_KERNEL_OOPS,
+          readOopsSeenAt: () => Number.POSITIVE_INFINITY,
+          readCurrentBootId: () => 'host-4',
+          readOopsOwners: () => new Set(['v_affected']),
+        },
+      },
+    },
+  });
 
   await ctx.createTestImage('ubuntu');
 
@@ -1821,14 +1819,7 @@ test('it commits a named wake fault before undo returns to the caller that remov
 
   await ctx.imps.sleepImp({ kind: 'name', name: 'sycamore' });
 
-  const context = ctx.createContext(() => Promise.resolve(), undefined, {
-    ...NO_KERNEL_OOPS,
-    readOopsSeenAt: () => ctx.now(),
-    readCurrentBootId: () => 'host-4',
-    readOopsOwners: () => new Set(['v_affected']),
-  });
-
-  const deps = createWakeDependencies(context);
+  const deps = ctx.imps.wakeDependencies;
 
   const head = await ctx.db.log.readHead();
 
@@ -1849,7 +1840,17 @@ test('it commits a named wake fault before undo returns to the caller that remov
 });
 
 test('it leaves a later wake free when the old wake owned the fault on the same memory', async () => {
-  const ctx = await setupTest();
+  const ctx = await setupTest({
+    boundaries: {
+      imps: {
+        kernelOops: {
+          ...NO_KERNEL_OOPS,
+          readOopsSeenAt: () => Number.POSITIVE_INFINITY,
+          readOopsOwners: () => new Set(['v_previous']),
+        },
+      },
+    },
+  });
 
   await ctx.createTestImage('ubuntu');
 
@@ -1857,13 +1858,7 @@ test('it leaves a later wake free when the old wake owned the fault on the same 
 
   await ctx.imps.sleepImp({ kind: 'name', name: 'juniper' });
 
-  const context = ctx.createContext(() => Promise.resolve(), undefined, {
-    ...NO_KERNEL_OOPS,
-    readOopsSeenAt: () => ctx.now(),
-    readOopsOwners: () => new Set(['v_previous']),
-  });
-
-  const deps = createWakeDependencies(context);
+  const deps = ctx.imps.wakeDependencies;
 
   const before = await readImpById(ctx.db, created.id);
 

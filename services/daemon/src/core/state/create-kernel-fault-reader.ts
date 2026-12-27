@@ -1,9 +1,12 @@
-import type { KernelFault, ObservedImpFact } from '../../core/state/types';
 import type { ImpRecord } from '../../platform/db/list-imps';
-import type { ImpDatabase } from '../../platform/db/open-database';
-import { TEMPLATE_RESTORE_KIND } from '../../vm/runtime/wake-params';
-import type { KernelOopsWatch } from './kernel-oops-watch';
-import type { ResourceSampler } from './resource-sampler';
+import type { KernelFault, ObservedImpFact } from './types';
+
+interface FaultReaderDependencies {
+  readonly readOopsSeenAt: (includeBaseline: boolean) => number | null;
+  readonly readCurrentBootId: () => string | null;
+  readonly readOopsOwners: () => ReadonlySet<string> | null;
+  readonly readVMStart?: ((impID: string, vmID: string) => number | undefined) | undefined;
+}
 
 interface VMEnd {
   readonly kind: 'boot' | 'wake' | 'fork' | 'sleep';
@@ -13,12 +16,7 @@ interface VMEnd {
   readonly committed?: ImpRecord;
 }
 
-export function createKernelFaultReader(
-  db: ImpDatabase,
-  watch: KernelOopsWatch,
-  resources: ResourceSampler,
-  readVMStart?: (impID: string, vmID: string) => number | undefined,
-) {
+export function createKernelFaultReader(watch: FaultReaderDependencies) {
   const startupVMs = new Map<string, string | null>();
   const endedVMs = new Map<string, VMEnd>();
 
@@ -32,7 +30,7 @@ export function createKernelFaultReader(
 
     return {
       bootID: watch.readCurrentBootId(),
-      owners: watch.readOopsOwners(resources.listThreadOwners),
+      owners: watch.readOopsOwners(),
       seenAt,
     };
   };
@@ -48,7 +46,7 @@ export function createKernelFaultReader(
       return fault;
     }
 
-    const since = end?.startedAtMs ?? readVMStart?.(imp.id, vmID);
+    const since = end?.startedAtMs ?? watch.readVMStart?.(imp.id, vmID);
 
     return since !== undefined && fault.seenAt < since ? null : fault;
   };
@@ -85,19 +83,6 @@ export function createKernelFaultReader(
     readVMEndFact,
     readVMFault,
 
-    probeBootTemplate: async (impID: string, vmID: string) => {
-      const template = await db
-        .selectFrom('operations')
-        .select('id')
-        .where('state', '=', 'running')
-        .where('target_id', '=', impID)
-        .where('kind', '=', TEMPLATE_RESTORE_KIND)
-        .where((eb) => eb(eb.fn<string>('json_extract', ['params', eb.val('$.vmId')]), '=', vmID))
-        .limit(1)
-        .executeTakeFirst();
-
-      return template !== undefined;
-    },
     rememberEnd: (id: string, end: VMEnd) => {
       endedVMs.set(id, end);
     },

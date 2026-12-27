@@ -6,6 +6,7 @@ import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { startStubAgent } from '@impz/testing/stand-in/vm/start-stub-agent';
 import invariant from 'tiny-invariant';
+import { createKernelFaultReader } from '../../core/state/create-kernel-fault-reader';
 import { readImpByName } from '../../platform/db/list-imps';
 import { buildStubCpuCgroups } from '../../test-utils/vm/build-stub-cpu-cgroups';
 import { buildStubExecAgent } from '../../test-utils/vm/build-stub-exec-agent';
@@ -193,4 +194,38 @@ test('#startFreshImpVm asks the restart hook before the VM stop fails', async ()
   await expect(started).rejects.toThrow('no stop');
 
   expect(seen).toStrictEqual(['shore restart stopped']);
+});
+
+test('it holds a VM lost before sleep can record an undo', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const created = await ctx.imps.createImp({ name: 'sequoia' });
+
+  const context = {
+    ...ctx.parts.context,
+    vms: { ...ctx.parts.context.vms, probeVm: () => Promise.resolve(false) },
+    faults: createKernelFaultReader({
+      readOopsSeenAt: () => ctx.now(),
+      readCurrentBootId: () => null,
+      readOopsOwners: () => null,
+    }),
+  };
+
+  const ops = createImpVmOps(context, []);
+
+  const sleeping = ctx.imps.withImpId(created.id, (running) => {
+    invariant(running);
+
+    ctx.fake.alive.clear();
+
+    return ops.sleepImpVm(running, 'forced', 'manual', { wait: false });
+  });
+
+  await expect(sleeping).rejects.toThrow('no sleep');
+
+  const stopped = await readImpByName(ctx.db, 'sequoia');
+
+  expect(stopped).toMatchObject({ state: 'stopped', vmId: null, hasOopsHold: true });
 });

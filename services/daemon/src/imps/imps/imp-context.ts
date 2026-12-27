@@ -2,6 +2,7 @@ import type { EgressPolicy, Imp } from '@impz/api';
 import type { OperationRunner } from '@impz/durable';
 import type { Clock } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
+import { createKernelFaultReader } from '../../core/state/create-kernel-fault-reader';
 import { createHostTapGuestNetwork } from '../../host-net/leases/create-host-tap-guest-network';
 import type { HostTapGuestNetwork } from '../../host-net/leases/create-host-tap-guest-network';
 import { createNetnsGuestNetwork } from '../../host-net/leases/create-netns-guest-network';
@@ -54,7 +55,6 @@ import { buildActivityTracker } from './activity-tracker';
 import type { ActivityTracker } from './activity-tracker';
 import { createMergeFlags } from './check-merge-flag';
 import type { MergeFlags } from './check-merge-flag';
-import { createKernelFaultReader } from './create-kernel-fault-reader';
 import type { KernelOopsWatch } from './kernel-oops-watch';
 import { createResourceSampler } from './resource-sampler';
 import type { ResourceSampler } from './resource-sampler';
@@ -321,7 +321,12 @@ export function createImpContext(deps: ImpServiceDeps): ImpContext {
         ? createDefaultTemplates(deps, cgroups, storageGate)
         : deps.templates,
     adoptedHandles: new Map(),
-    faults: createKernelFaultReader(deps.db, deps.kernelOops, resources, deps.readVMStart),
+    faults: createKernelFaultReader({
+      readOopsSeenAt: deps.kernelOops.readOopsSeenAt,
+      readCurrentBootId: deps.kernelOops.readCurrentBootId,
+      readOopsOwners: () => deps.kernelOops.readOopsOwners(resources.listThreadOwners),
+      readVMStart: deps.readVMStart,
+    }),
     findPaths: (impId) => deps.storage.resolveImpPaths(impId),
     findAddress,
     findJailUser: (imp) =>

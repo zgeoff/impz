@@ -3,6 +3,7 @@ import { hasKernelFault } from '../../core/state/decide-imp-change';
 import { commitImpFact } from '../../core/state/write-imp-fact';
 import { readImpById } from '../../platform/db/list-imps';
 import type { WakeDependencies } from '../../vm/runtime/types';
+import { TEMPLATE_RESTORE_KIND } from '../../vm/runtime/wake-params';
 import { usedMemoryFile } from '../../vm/sleep/used-memory-file';
 import { readVmIdentity } from '../../vm/sleep/vm-identity';
 import { findImpHandle } from './find-imp-handle';
@@ -102,7 +103,20 @@ export function createWakeDependencies(context: ImpContext): WakeDependencies {
 
       return imp?.state === 'running' && imp.vmId === vmId;
     },
-    probeBootTemplate: context.faults.probeBootTemplate,
+    probeBootTemplate: async (impID: string, vmID: string) => {
+      const template = await context.db
+        .selectFrom('operations')
+        .select('id')
+        .where('state', '=', 'running')
+        .where('target_id', '=', impID)
+        .where('kind', '=', TEMPLATE_RESTORE_KIND)
+        .where((eb) => eb(eb.fn<string>('json_extract', ['params', eb.val('$.vmId')]), '=', vmID))
+        .limit(1)
+        .executeTakeFirst();
+
+      return template !== undefined;
+    },
+
     probeVmHeld: async (id) => {
       const imp = await readImpById(context.db, id);
 
