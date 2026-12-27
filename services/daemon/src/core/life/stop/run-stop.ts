@@ -80,7 +80,10 @@ async function askPart(
 ): Promise<Error | StopWrite | null> {
   const deadline = AbortSignal.timeout(10_000);
   const timeout = Promise.withResolvers<Error>();
-  const expire = () => timeout.resolve(new Error('stop hook timed out'));
+
+  const expire = () => {
+    timeout.resolve(new Error('stop hook timed out'));
+  };
 
   deadline.addEventListener('abort', expire, { once: true });
 

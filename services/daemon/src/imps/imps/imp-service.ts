@@ -228,9 +228,11 @@ export function createImpService(
     tryWithImp: (id, action) => turns.tryWithImp(id, action),
     haltImp: ops.stopImpVm,
     readMoveOmissions: async (id) => {
-      const reports = await Promise.all(parts.map((part) => part.readMoveOmission?.(id)));
+      const reports = await Promise.all(
+        parts.map((part) => part.readMoveOmission?.(id) ?? Promise.resolve(null)),
+      );
 
-      return reports.filter((report) => report !== undefined && report !== null);
+      return reports.filter((report) => report !== null);
     },
     bootImp: (imp) => ops.startImpVm(imp, 'restore'),
     requireRunningImp: ops.requireRunningImp,
