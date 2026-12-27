@@ -4,7 +4,7 @@ A driver makes one outside system do what the core has decided: start this proce
 This page settles what the four interfaces between the core and its drivers ask, and what a driver
 must never decide. The types are in the contract: [`VmDriver`](../contract/core/vm-driver.ts),
 [`DiskDriver`](../contract/core/disk-driver.ts),
-[`NetworkDriver`](../contract/core/network-driver.ts) and
+[`NetworkDriver`](../../../services/daemon/src/core/drivers/network/types.ts) and
 [`HostDriver`](../contract/core/host-driver.ts).
 
 The core holds the order of the steps, the recovery and every rule about an imp, so a second kind of
@@ -23,8 +23,8 @@ macOS needs a fifth driver, for enforcing egress. It belongs to the
 ## One start, as the drivers see it
 
 ```ts
-const lease = leases.record(imp.id, imp.slot); // the core's own, from "network.buildLease"
-await network.setUp(lease, 'shut', notes.guestLink);
+const lease = leases.record(imp.id, imp.slot, notes.guestLink);
+await network.setUp(lease, 'shut');
 await vm.launch({
   ...size, // vCPUs, memory, limits, host name, kind of pages
   vmID,
@@ -143,6 +143,9 @@ core stops that VM and boots cold.
 
 - The core keeps each lease in its table `slot_leases`. It stores the one that `buildLease` gives,
   shut, before any `beforeStart`, so the firewall knows the address first.
+- Pass the attachment, guest link, device owner and running state with each lease. For removal, hold
+  the slot lock and pass the current row with the requested lease ID, imp ID and slot. Remove the
+  device only when all three match and the lease is leaving.
 - `setUp` makes the device, and never touches another imp's. With `'shut'`, the guest can send
   nothing.
 - `guestLink` is the guest's end of the link, from the notes of saved memory. A cold boot passes

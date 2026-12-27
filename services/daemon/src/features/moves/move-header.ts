@@ -12,8 +12,8 @@ import {
   isProjectImpName,
 } from '@impz/api';
 import * as z from 'zod';
-import { GuestLinkSchema } from '../../platform/db/guest-link-schema';
 import { ServicePortsSchema } from '../../platform/db/service-ports-schema';
+import { GuestLinkSchema } from '../../platform/guest-link-schema';
 import { ScopedGrantSchema } from '../../platform/secrets/scoped-grant-schema';
 import { SnapshotMetaSchema } from '../../vm/sleep/snapshot-meta';
 import { VmIdentitySchema } from '../../vm/sleep/vm-identity';

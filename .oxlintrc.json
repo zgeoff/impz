@@ -230,6 +230,16 @@
           // impd's layers from the bottom up, and the composition root's files above them all
           "daemon-src": ["services/daemon/src/**"],
           "daemon-root": ["services/daemon/src/*.ts", "services/daemon/src/impd/**"],
+          "daemon-drivers": ["services/daemon/src/drivers/**"],
+          "daemon-driver-contracts": ["services/daemon/src/core/drivers/**"],
+          "daemon-driver-types": ["services/daemon/src/core/tables/types.ts"],
+          "daemon-network-driver": ["services/daemon/src/drivers/network/**"],
+          "daemon-network-contract": ["services/daemon/src/core/drivers/network/**"],
+          "daemon-network-devices": [
+            "services/daemon/src/host-net/net/**",
+            "services/daemon/src/host-net/leases/{attachment-driver,types,pick-cold-boot-link}.ts",
+            "services/daemon/src/platform/{attachment-schema,guest-link-schema}.ts"
+          ],
           "daemon-stop-refusal": ["services/daemon/src/core/life/stop/stop-refusal-error.ts"],
           // the version that the system routes and the MCP endpoint report
           "daemon-manifest": ["services/daemon/package.json"],
@@ -311,7 +321,8 @@
             "services/daemon/src/platform/secrets/{collect-grant-lists,scoped-grant-schema}.ts"
           ],
           "daemon-move-inputs": [
-            "services/daemon/src/platform/db/{create-checked-grant,guest-link-schema,list-scoped-grants,open-database,pick-scope-for-grant,read-send-ticket,service-ports-schema,with-imp-transaction}.ts",
+            "services/daemon/src/platform/guest-link-schema.ts",
+            "services/daemon/src/platform/db/{create-checked-grant,list-scoped-grants,open-database,pick-scope-for-grant,read-send-ticket,service-ports-schema,with-imp-transaction}.ts",
             "services/daemon/src/vm/sleep/{snapshot-meta,vm-identity}.ts",
             "services/daemon/src/vm/storage/artifacts/constants.ts"
           ],
@@ -410,7 +421,7 @@
               "**/{test-utils,smoke,mocks}/**",
               "**/test-setup.ts"
             ],
-            "allow": ["daemon-platform", "daemon-host-net"],
+            "allow": ["daemon-platform", "daemon-host-net", "daemon-network-contract"],
             "reason": "a daemon layer imports only itself and the layers below it: platform, host-net, vm, imps, network, identity, imp-ops, surface"
           },
           {
@@ -431,6 +442,33 @@
             "to": ["daemon-state-writer"],
             "allow": [],
             "reason": "Only the VM runtime hands facts to the core when a durable step commits."
+          },
+          {
+            "name": "daemon-drivers-sealed",
+            "from": ["daemon-src"],
+            "to": ["daemon-drivers"],
+            "allowWithin": "services/daemon/src/drivers/*",
+            "ignore": [
+              "**/*.test.ts",
+              "**/test-utils/**",
+              "services/daemon/src/{main,start-impd}.ts",
+              "services/daemon/src/impd/**"
+            ],
+            "reason": "Only the composition root builds drivers. Pass the core contract to callers."
+          },
+          {
+            "name": "daemon-driver-contracts",
+            "from": ["daemon-driver-contracts"],
+            "ignore": ["**/*.test.ts"],
+            "allow": ["daemon-driver-contracts", "daemon-driver-types"],
+            "reason": "Declare driver contracts in the core using only core types."
+          },
+          {
+            "name": "daemon-network-driver",
+            "from": ["daemon-network-driver"],
+            "ignore": ["**/*.test.ts"],
+            "allow": ["daemon-network-contract", "daemon-network-devices", "daemon-network-driver"],
+            "reason": "Give the network driver the lease and its devices. Keep database access in the lease service."
           },
           {
             "name": "daemon-layer-core-data",
@@ -1034,6 +1072,8 @@
               "daemon-imp-ops",
               "daemon-surface",
               "daemon-api",
+              "daemon-drivers",
+              "daemon-driver-contracts",
               "daemon-test-utils"
             ],
             "reason": "a daemon file sits in a layer folder, in src/test-utils as a test helper, or at the top of src as part of the composition root"

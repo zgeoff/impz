@@ -1,4 +1,4 @@
-import { GuestLinkSchema } from './guest-link-schema';
+import { GuestLinkSchema } from '../guest-link-schema';
 import type { ImpQueries } from './open-database';
 import type { GuestLink } from './slot-lease';
 

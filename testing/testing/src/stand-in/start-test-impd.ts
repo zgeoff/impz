@@ -278,6 +278,7 @@ export async function startTestImpd(
   // a test sets `on` to make each tap that impd creates fail, or `only` to fail just the tap it names
   const tapFailure: { on: boolean; only: string | null } = { on: false, only: null };
   const removedTaps: string[] = [];
+  const namespaceFailure = { isArmed: false };
   const closedRulesetFailure = { isArmed: false, retries: 0 };
 
   // the namespaces that impd built and removed, by name
@@ -571,6 +572,12 @@ export async function startTestImpd(
       },
       netns: {
         setupNamespace: (plan) => {
+          if (namespaceFailure.isArmed) {
+            namespaceFailure.isArmed = false;
+
+            return Promise.reject(new Error(`cannot create namespace ${plan.netns}`));
+          }
+
           const rules = plan.isOpen ? 'open' : 'claiming';
 
           netnsBuilt.push(plan.netns);
@@ -853,6 +860,7 @@ export async function startTestImpd(
     taps,
     tapFailure,
     closedRulesetFailure,
+    namespaceFailure,
     removedTaps,
     netnsBuilt,
     netnsPlans,

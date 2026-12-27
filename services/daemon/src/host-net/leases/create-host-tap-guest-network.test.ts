@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
 import { waitFor } from '@zgeoff/testing';
+import { wireGuestNetwork } from '../../impd/wire-guest-network';
 import { listSlotLeases } from '../../platform/db/list-slot-leases';
 import { listTakenSlots } from '../../platform/db/list-taken-slots';
 import { buildStubLeaseDrain } from '../../test-utils/host-net/build-stub-lease-drain';
@@ -8,7 +9,6 @@ import { parsePrefix64 } from '../net/derive-guest-ip6';
 import { deriveSlotAddress, parseSubnet } from '../net/derive-slot-address';
 import type { TapDevices } from '../net/tap-devices';
 import { buildHostTapLink } from './build-host-tap-link';
-import { createHostTapGuestNetwork } from './create-host-tap-guest-network';
 
 async function setupTest() {
   const database = await createTestDatabase();
@@ -39,7 +39,8 @@ async function setupTest() {
   };
 
   const startNetwork = () =>
-    createHostTapGuestNetwork({
+    wireGuestNetwork({
+      namespace: null,
       db: database.db,
       taps,
       findAddress: (slot) => deriveSlotAddress(slot, plan),
@@ -429,4 +430,43 @@ test('#ensureSlots loads the open leases that #findLease returns after a restart
   await restarted.ensureSlots();
 
   expect(restarted.findLease({ slot: 1 })).toStrictEqual(lease);
+});
+
+test.each([
+  { slot: 2, impId: 'cedar' },
+  { slot: 1, impId: 'ash' },
+])(
+  '#releaseSlot ignores a handle with the right ID but the wrong slot or imp ($slot, $impId)',
+  async (row) => {
+    const ctx = await setupTest();
+
+    const lease = await ctx.network.setupSlot({
+      slot: 1,
+      impId: 'cedar',
+      link: ctx.slotLink(1),
+      state: 'open',
+    });
+
+    await ctx.network.releaseSlot({ ...lease, ...row });
+
+    expect([ctx.network.findLease({ slot: 1 }), ctx.removals]).toStrictEqual([lease, []]);
+  },
+);
+
+test('#releaseSlot runs a valid release independently of a mismatched handle', async () => {
+  const ctx = await setupTest();
+
+  const lease = await ctx.network.setupSlot({
+    slot: 1,
+    impId: 'cedar',
+    link: ctx.slotLink(1),
+    state: 'open',
+  });
+
+  await Promise.all([
+    ctx.network.releaseSlot({ ...lease, slot: 2 }),
+    ctx.network.releaseSlot(lease),
+  ]);
+
+  expect(ctx.removals).toStrictEqual(['imp1']);
 });

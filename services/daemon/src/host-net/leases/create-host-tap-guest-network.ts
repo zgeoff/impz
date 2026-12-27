@@ -1,12 +1,15 @@
 import { connect } from 'node:net';
 import { getErrorMessage } from '@impz/shared';
+import { toTagged } from '@zgeoff/std';
 import { P, match } from 'ts-pattern';
+import type { ImpID, SavedLease } from '../../core/drivers/network/types';
 import { readImpById } from '../../platform/db/list-imps';
 import { listSlotLeases } from '../../platform/db/list-slot-leases';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { readSlotLease } from '../../platform/db/read-slot-lease';
 import { removeSlotLease } from '../../platform/db/remove-slot-lease';
 import type { SlotLease } from '../../platform/db/slot-lease';
+import { writeLeaseAttachment } from '../../platform/db/write-lease-attachment';
 import { writeLeaseState } from '../../platform/db/write-lease-state';
 import { writeSlotLease } from '../../platform/db/write-slot-lease';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
@@ -17,16 +20,12 @@ import type { TapDevices } from '../net/tap-devices';
 import type { AttachmentDriver } from './attachment-driver';
 import { canDeleteLease } from './can-delete-lease';
 import type { DrainOutcome } from './can-delete-lease';
-import { createHostTapDriver } from './create-host-tap-driver';
+import { pickNamespaceAction } from './pick-namespace-action';
 import { pickSetupAction } from './pick-setup-action';
 import type { GuestNetwork, LeaseDrain } from './types';
 import { writeMissingLeases } from './write-missing-leases';
 
 const DRAIN_TIMEOUT_MS = 10_000;
-
-type ImpOwnerReader = (
-  impId: string,
-) => Promise<{ readonly uid: number; readonly gid: number } | null>;
 
 export interface HostTapGuestNetworkDeps {
   readonly db: ImpDatabase;
@@ -37,8 +36,7 @@ export interface HostTapGuestNetworkDeps {
   readonly mintLeaseId: () => string;
   readonly drainTimeoutMs?: number;
 
-  // what a lease's devices are; host taps when left out
-  readonly makeDriver?: (readOwner: ImpOwnerReader) => AttachmentDriver;
+  readonly driver: AttachmentDriver;
 }
 
 export interface HostTapGuestNetwork extends GuestNetwork {
@@ -60,7 +58,6 @@ export interface HostTapGuestNetwork extends GuestNetwork {
   readonly listRetiringLeases: () => Promise<SlotLease[]>;
 }
 
-// The Linux adapter while namespaces are off: a lease's guest NIC is a host tap.
 export function createHostTapGuestNetwork(
   deps: Readonly<HostTapGuestNetworkDeps>,
 ): HostTapGuestNetwork {
@@ -80,20 +77,35 @@ export function createHostTapGuestNetwork(
   const openLeases = new Map<string, SlotLease>();
 
   const drainTimeoutMs = deps.drainTimeoutMs ?? DRAIN_TIMEOUT_MS;
+  const driver = deps.driver;
 
-  const readOwner = async (impId: string) => {
-    const imp = await readImpById(deps.db, impId);
+  const readDevice = async (row: SlotLease): Promise<SavedLease> => {
+    const imp = await readImpById(deps.db, row.impId);
 
-    if (!deps.isJailed || imp?.jailUid === null || imp === undefined) {
-      return null;
-    }
+    const uid = deps.isJailed ? imp?.jailUid : null;
 
-    return { uid: imp.jailUid, gid: imp.jailUid };
+    const lease = {
+      slot: row.slot,
+      impID: toTagged<ImpID>(row.impId),
+      leaseID: row.leaseId,
+      address: row.outsideIp,
+      address6: row.outsideIp6,
+      gateway: row.link.gateway,
+      attachment: row.attachment,
+      guestLink: { ...row.link },
+      owner: uid === null || uid === undefined ? null : { uid, gid: uid },
+      isRunning: imp?.state === 'running',
+    };
+
+    return {
+      lease,
+      state: match(row.state)
+        .with('open', () => 'open' as const)
+        .with('retiring', () => 'leaving' as const)
+        .with('claiming', () => 'shut' as const)
+        .exhaustive(),
+    };
   };
-
-  const driver = (
-    deps.makeDriver ?? ((owner) => createHostTapDriver({ ...deps, readOwner: owner }))
-  )(readOwner);
 
   const runDrain = async (drain: LeaseDrain, lease: SlotLease): Promise<DrainOutcome> => {
     const timedOut = Promise.withResolvers<DrainOutcome>();
@@ -112,14 +124,36 @@ export function createHostTapGuestNetwork(
   const startDrain = (drain: LeaseDrain, lease: SlotLease): Promise<DrainOutcome> =>
     runOnce(runningDrains, `${lease.leaseId}/${drain.name}`, () => finishDrain(drain, lease));
 
-  const runRelease = async (lease: SlotLease): Promise<void> => {
+  const readCurrentLease = async (handle: SlotLease) => {
+    const row = await readSlotLease(deps.db, { slot: handle.slot });
+
+    return row?.leaseId === handle.leaseId && row.impId === handle.impId ? row : null;
+  };
+
+  const runRelease = async (handle: SlotLease): Promise<void> => {
+    const lease = await readCurrentLease(handle);
+
+    if (lease === null) {
+      return;
+    }
+
+    openLeases.delete(lease.leaseId);
+
     const isHeld = await writeLeaseState(deps.db, lease.leaseId, 'retiring');
 
     if (!isHeld) {
       return;
     }
 
-    await driver.remove(lease);
+    const current = await readDevice({ ...lease, state: 'retiring' });
+
+    const target = {
+      leaseID: handle.leaseId,
+      impID: toTagged<ImpID>(handle.impId),
+      slot: handle.slot,
+    };
+
+    await driver.removeDevice(target, current);
 
     const outcomes = await Promise.all(drains.map((drain) => runDrain(drain, lease)));
 
@@ -138,11 +172,17 @@ export function createHostTapGuestNetwork(
   // retry must not find it open and skip the setup.
   const runSetup = async (lease: SlotLease, isNew: boolean): Promise<SlotLease> => {
     try {
-      return await driver.setup(lease);
-    } catch (error) {
-      if (isNew) {
-        openLeases.delete(lease.leaseId);
+      const saved = await readDevice(lease);
 
+      const state = lease.state === 'open' ? 'open' : 'shut';
+
+      await driver.setUp(saved.lease, state);
+
+      return lease;
+    } catch (error) {
+      openLeases.delete(lease.leaseId);
+
+      if (isNew) {
         try {
           await runRelease(lease);
         } catch (releaseError) {
@@ -173,7 +213,14 @@ export function createHostTapGuestNetwork(
         readTapMac: deps.taps.readMac,
       }),
 
-    removeStrayTap: (slot) => deps.taps.removeTap(deps.findAddress(slot).tap),
+    removeStrayTap: (slot) =>
+      slotLocks.runExclusive(String(slot), async () => {
+        const held = await readSlotLease(deps.db, { slot });
+
+        if (held === null) {
+          await deps.taps.removeTap(deps.findAddress(slot).tap);
+        }
+      }),
 
     readImpLease: (impId) => readSlotLease(deps.db, { impId }),
 
@@ -193,8 +240,6 @@ export function createHostTapGuestNetwork(
       }
 
       return slotLocks.runExclusive(String(claim.slot), async () => {
-        const address = deps.findAddress(claim.slot);
-
         const written = await deps.db.transaction().execute(async (trx) => {
           const bySlot = await readSlotLease(trx, { slot: claim.slot });
           const byImp = await readSlotLease(trx, { impId: claim.impId });
@@ -206,16 +251,34 @@ export function createHostTapGuestNetwork(
           }
 
           if (action.kind === 'reuse') {
+            if (driver.canClose && pickNamespaceAction(action.lease.attachment, false) === 'move') {
+              const attachment = driver.buildAttachment(claim.slot);
+
+              const held = await writeLeaseAttachment(trx, action.lease.leaseId, attachment);
+
+              if (!held) {
+                throw new Error(`the lease of slot ${String(claim.slot)} is gone`);
+              }
+
+              return { lease: { ...action.lease, attachment }, isNew: false };
+            }
+
             return { lease: action.lease, isNew: false };
           }
+
+          const address = driver.buildLease(
+            deps.mintLeaseId(),
+            toTagged<ImpID>(claim.impId),
+            claim.slot,
+          );
 
           const lease: SlotLease = {
             slot: claim.slot,
             impId: claim.impId,
-            leaseId: deps.mintLeaseId(),
+            leaseId: address.leaseID,
             state: claim.state,
-            outsideIp: address.guestIp,
-            outsideIp6: address.guestIp6,
+            outsideIp: address.address,
+            outsideIp6: address.address6,
             link: claim.link,
             attachment: driver.buildAttachment(claim.slot),
           };
@@ -250,24 +313,28 @@ export function createHostTapGuestNetwork(
         }
       }
 
-      for (const lease of leases) {
-        const imp = await readImpById(deps.db, lease.impId);
+      const saved: SavedLease[] = [];
 
-        await driver.restore(lease, imp?.state === 'running');
+      for (const lease of leases) {
+        const entry = await readDevice(lease);
+
+        saved.push(entry);
       }
+
+      await driver.restoreAll(saved);
     },
 
     releaseSlot: (lease) => {
-      // from here on, findLease does not return it
-      openLeases.delete(lease.leaseId);
+      const cached = openLeases.get(lease.leaseId);
 
-      return runOnce(releases, lease.leaseId, () =>
-        slotLocks.runExclusive(String(lease.slot), () => {
-          // a setup that ran first has cached it again
-          openLeases.delete(lease.leaseId);
+      if (cached?.impId === lease.impId && cached.slot === lease.slot) {
+        openLeases.delete(lease.leaseId);
+      }
 
-          return runRelease(lease);
-        }),
+      const key = JSON.stringify([lease.leaseId, lease.impId, lease.slot]);
+
+      return runOnce(releases, key, () =>
+        slotLocks.runExclusive(String(lease.slot), () => runRelease(lease)),
       );
     },
 
@@ -276,7 +343,7 @@ export function createHostTapGuestNetwork(
     // and a second call or any setup or restore of the lease loads the table its row asks for.
     openLease: (lease) =>
       slotLocks.runExclusive(String(lease.slot), async () => {
-        const current = await readSlotLease(deps.db, { leaseId: lease.leaseId });
+        const current = await readCurrentLease(lease);
 
         if (current === null) {
           throw new Error(`the lease of slot ${String(lease.slot)} is gone`);
@@ -289,7 +356,9 @@ export function createHostTapGuestNetwork(
         const opened: SlotLease = { ...current, state: 'open' };
 
         if (current.state === 'claiming') {
-          await driver.open(opened);
+          const saved = await readDevice(current);
+
+          await driver.openLease(saved.lease);
 
           const isHeld = await writeLeaseState(deps.db, lease.leaseId, 'open');
 
@@ -305,12 +374,14 @@ export function createHostTapGuestNetwork(
     // claiming row behind an open table, which the start loads the closed table for.
     closeLease: (lease) =>
       slotLocks.runExclusive(String(lease.slot), async () => {
-        const current = await readSlotLease(deps.db, {
-          leaseId: lease.leaseId,
-        });
+        const current = await readCurrentLease(lease);
 
         if (current === null || current.state === 'retiring') {
           return;
+        }
+
+        if (current.attachment.kind === 'host-tap') {
+          throw new Error("a host tap cannot close the guest's network");
         }
 
         openLeases.delete(current.leaseId);
@@ -321,7 +392,9 @@ export function createHostTapGuestNetwork(
             .execute((trx) => writeLeaseState(trx, lease.leaseId, 'claiming'));
         }
 
-        await driver.open({ ...current, state: 'claiming' });
+        const saved = await readDevice(current);
+
+        await driver.shutLease(saved.lease);
       }),
 
     findLease: (by) => {

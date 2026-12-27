@@ -397,3 +397,42 @@ test('it still rejects relative imports into the daemon package', async () => {
 
   expect(failures).toContainEqual(expect.stringContaining('package-by-name'));
 });
+
+test.each([
+  {
+    file: 'imps/imps/probe.ts',
+    target: 'drivers/network/create-linux-network-driver',
+    rule: 'daemon-drivers-sealed',
+  },
+  {
+    file: 'drivers/network/probe.ts',
+    target: 'platform/db/read-slot-lease',
+    rule: 'daemon-network-driver',
+  },
+  { file: 'drivers/network/probe.ts', target: 'core/state/types', rule: 'daemon-network-driver' },
+  {
+    file: 'drivers/network/probe.ts',
+    target: 'features/moves/move-header',
+    rule: 'daemon-network-driver',
+  },
+  {
+    file: 'core/drivers/network/probe.ts',
+    target: 'drivers/network/create-linux-network-driver',
+    rule: 'daemon-driver-contracts',
+  },
+])('it refuses an import of $target from $file', async (row) => {
+  const ctx = setupTest();
+  const file = `services/daemon/src/${row.file}`;
+  const prefix = row.file.startsWith('core/') ? '../../..' : '../..';
+
+  ctx.writeSource(`services/daemon/src/${row.target}.ts`, 'export const device = 1;\n');
+
+  ctx.writeSource(
+    file,
+    `import { device } from '${prefix}/${row.target}';\nexport const probe = device;\n`,
+  );
+
+  const failures = await ctx.readAllFailures();
+
+  expect(failures).toContainEqual(expect.stringContaining(`${file}: ${row.rule}: `));
+});

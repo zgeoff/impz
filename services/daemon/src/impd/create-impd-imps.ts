@@ -7,7 +7,6 @@ import type { Config } from '../config';
 import { deriveSlotAddress, formatSubnet } from '../host-net/net/derive-slot-address';
 import type { Ipv6Plan } from '../host-net/net/ipv6-plan';
 import type { TailscaleStatus } from '../host-net/net/tailscale-status';
-import { createTapDevices } from '../host-net/net/tap-devices';
 import { createArtifactSets } from '../imp-ops/artifact-sets/create-artifact-sets';
 import { createRegistryRepository } from '../imp-ops/artifact-sets/create-registry-repository';
 import type { ArtifactSets } from '../imp-ops/artifact-sets/types';
@@ -60,6 +59,7 @@ import { buildImpPaths } from '../vm/storage/build-imp-paths';
 import { writeDiskPart } from '../vm/storage/write-disk-part';
 import { createCreatesLink } from './create-creates-link';
 import type { ImpdHost } from './create-impd-host';
+import { createImpdNetwork } from './create-impd-network';
 import type { ImpdStorage } from './create-impd-storage';
 import { createPeerRepositoryLink } from './create-peer-repository-link';
 import type { PeerRepositoryLink } from './create-peer-repository-link';
@@ -381,13 +381,7 @@ export function createImpdImps(
     featureKinds: [moveStart.definition.kind, artifactCreate.definition.kind],
     config,
     db: deps.db,
-    taps: deps.taps ?? createTapDevices(deps.runCommand),
-    ...(deps.netns !== undefined && { netns: deps.netns }),
-    gatewayPorts: {
-      broker: config.brokerPort,
-      resolver: config.egressDnsPort,
-      hostTcp: config.hostTcpPorts,
-    },
+    ...createImpdNetwork(config, deps, slotPlan),
     vms,
     storage: deps.storage,
     artifacts,
