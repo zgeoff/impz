@@ -1,5 +1,6 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { waitFor } from '@zgeoff/testing';
+import { buildMockImpRecord } from '../../test-utils/imps/build-mock-imp-record';
 import { createTurns } from './create-turns';
 
 function setupTest() {
@@ -178,4 +179,24 @@ test('#observe notices a try-turn that ended before the row arrived', async () =
   expect(read.isFree()).toBeFalse();
 
   read.end();
+});
+
+test('#withRecord refuses a row without a turn', async () => {
+  const ctx = setupTest();
+  const imp = buildMockImpRecord();
+
+  await expect(ctx.turns.withRecord(imp, () => Promise.resolve())).rejects.toThrow(
+    /own active turn/u,
+  );
+});
+
+test('#withRecord refuses a row during another imp’s turn', async () => {
+  const ctx = setupTest();
+  const imp = buildMockImpRecord({ id: 'oak' });
+
+  const refused = ctx.turns.withImp('pine', () =>
+    ctx.turns.withRecord(imp, () => Promise.resolve()),
+  );
+
+  await expect(refused).rejects.toThrow(/own active turn/u);
 });

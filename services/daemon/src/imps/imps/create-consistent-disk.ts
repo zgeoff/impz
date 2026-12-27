@@ -1,9 +1,9 @@
 import { getErrorMessage } from '@impz/shared';
+import type { HeldRecord } from '../../core/turns/types';
 import { buildInvalidStateError } from '../../platform/errors/build-not-found-error';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { sendFreeze, sendThaw } from '../../vm/agent-client/send-agent-request';
 import type { AgentDial } from '../../vm/imps-contract/agent-dial';
-import type { LockedImp } from './imp-lock';
 import type { ImpCheckpointHooks } from './imp-service';
 
 export const FREEZE_TIMEOUT_MS = 10_000;
@@ -19,7 +19,7 @@ interface ConsistentDiskDeps {
 }
 
 export type WithConsistentDisk = <T>(
-  found: LockedImp,
+  found: HeldRecord,
   action: string,
   task: () => Promise<T>,
 ) => Promise<T>;

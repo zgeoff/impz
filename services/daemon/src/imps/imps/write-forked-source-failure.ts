@@ -1,4 +1,5 @@
 import { getErrorMessage } from '@impz/shared';
+import type { HeldRecord } from '../../core/turns/types';
 import type { ImpStateChange } from '../../platform/db/update-imp-state';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { VmHandle } from '../../vm/imps-contract/vm-handle';
@@ -6,11 +7,10 @@ import { VmSurvivedError } from '../../vm/imps-contract/vm-survived-error';
 import { dropSleepMemory } from './drop-sleep-memory';
 import { holdSurvivorPool } from './hold-survivor-pool';
 import type { ImpContext } from './imp-context';
-import type { LockedImp } from './imp-lock';
 
 interface FailureParts {
   readonly context: ImpContext;
-  readonly updateState: (imp: LockedImp, change: Readonly<ImpStateChange>) => Promise<LockedImp>;
+  readonly updateState: (imp: HeldRecord, change: Readonly<ImpStateChange>) => Promise<HeldRecord>;
 }
 
 // What a failed memory fork leaves of its source's row. A source that resumed keeps running. One
@@ -18,7 +18,7 @@ interface FailureParts {
 // whose VM the fork's undo stopped is a stopped imp.
 export async function writeForkedSourceFailure(
   parts: Readonly<FailureParts>,
-  source: LockedImp,
+  source: HeldRecord,
   handle: VmHandle,
   error: unknown,
 ): Promise<void> {

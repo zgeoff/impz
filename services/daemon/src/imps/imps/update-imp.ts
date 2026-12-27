@@ -1,4 +1,5 @@
 import type { Imp, ImpAttributes } from '@impz/api';
+import { toHeldRecord } from '../../core/turns/to-held-record';
 import { ImpClashError } from '../../platform/db/imp-clash-error';
 import type { ImpTarget } from '../../platform/db/read-imp-by-target';
 import { requireApprovedPlacement } from '../../platform/db/require-approved-placement';
@@ -8,7 +9,6 @@ import { requireAllowed } from '../../platform/principal/require-allowed';
 import { resolveImpBecomes } from '../../platform/principal/resolve-imp-becomes';
 import { buildImpClashError } from './build-imp-clash-error';
 import type { ImpHost, ImpVms } from './imp-context';
-import { toLockedImp } from './imp-lock';
 import type { ImpLock } from './imp-lock';
 import type { ImpPresenter } from './imp-presenter';
 import { requireFreeName } from './require-free-name';
@@ -85,7 +85,7 @@ export function updateImp(
         context.cgroups.apply(imp.id, cpu);
       }
 
-      return parts.presenter.readApi(toLockedImp(imp, updated));
+      return parts.presenter.readApi(toHeldRecord(imp, updated));
     },
     { isSettings: true },
   );

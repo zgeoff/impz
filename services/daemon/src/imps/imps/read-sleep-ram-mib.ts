@@ -1,12 +1,12 @@
+import type { HeldRecord } from '../../core/turns/types';
 import { findImpHandle } from './find-imp-handle';
 import type { ImpHost } from './imp-context';
-import type { LockedImp } from './imp-lock';
 
 // With IMP_KSM a sleep records the unshared size instead of the Pss, since a wake splits what KSM
 // merged.
 export async function readSleepRamMib(
   context: Pick<ImpHost, 'config' | 'host'>,
-  imp: LockedImp,
+  imp: HeldRecord,
 ): Promise<number | null> {
   const handle = findImpHandle(imp);
 

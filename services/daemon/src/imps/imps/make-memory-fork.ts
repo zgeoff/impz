@@ -1,4 +1,5 @@
 import { isDeepStrictEqual } from 'node:util';
+import type { HeldRecord } from '../../core/turns/types';
 import { GUEST_LINK } from '../../host-net/leases/guest-link';
 import type { SlotLease } from '../../platform/db/slot-lease';
 import { writeGuestLink } from '../../platform/db/write-guest-link';
@@ -15,7 +16,6 @@ import { buildPlacement } from './build-placement';
 import { dialImpAgent } from './dial-imp-agent';
 import { findImpHandle } from './find-imp-handle';
 import type { ImpContext } from './imp-context';
-import type { LockedImp } from './imp-lock';
 import type { ImpVmOps } from './imp-vm-ops';
 import { readPluggedMib } from './read-plugged-mib';
 import { readSleepRamMib } from './read-sleep-ram-mib';
@@ -27,18 +27,18 @@ const MEMORY_FORK_TRIGGER = 'memory fork';
 
 export interface MemoryFork {
   // refuses a fork that cannot run, before anything changes; the source's lock is held
-  readonly require: (source: LockedImp) => Promise<void>;
+  readonly require: (source: HeldRecord) => Promise<void>;
 
   // forks the running source's memory and disk into the fork, a `creating` imp that sleeps after;
   // the locks of both imps are held
-  readonly run: (source: LockedImp, fork: LockedImp) => Promise<void>;
+  readonly run: (source: HeldRecord, fork: HeldRecord) => Promise<void>;
 }
 
 export function makeMemoryFork(
   context: ImpContext,
   ops: Pick<ImpVmOps, 'withSleepSlot' | 'updateState'>,
-): MemoryFork & { readonly writeFailure: (source: LockedImp, error: unknown) => Promise<void> } {
-  const requireForkable = async (source: LockedImp): Promise<SlotLease> => {
+): MemoryFork & { readonly writeFailure: (source: HeldRecord, error: unknown) => Promise<void> } {
+  const requireForkable = async (source: HeldRecord): Promise<SlotLease> => {
     if (source.state !== 'running') {
       throw buildInvalidStateError(source.state, ['running'], 'fork the memory of');
     }
@@ -192,6 +192,6 @@ function isForkableLease(lease: Readonly<SlotLease> | null): lease is SlotLease 
 const MIB = 1024 * 1024;
 
 // the memory file is written in full before its holes are dug
-function buildMemFileBytes(source: Pick<LockedImp, 'memoryMib'>, pluggedMib: number): number {
+function buildMemFileBytes(source: Pick<HeldRecord, 'memoryMib'>, pluggedMib: number): number {
   return (source.memoryMib + pluggedMib) * MIB;
 }

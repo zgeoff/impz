@@ -1,3 +1,4 @@
+import type { HeldRecord } from '../../core/turns/types';
 import { pickWakeLink } from '../../host-net/leases/pick-wake-link';
 import { shouldReplaceWakeLease } from '../../host-net/leases/should-replace-wake-lease';
 import { shouldSetUpSlot } from '../../host-net/leases/should-set-up-slot';
@@ -5,12 +6,11 @@ import { updateImpAddress } from '../../platform/db/list-imps';
 import { readGuestLink } from '../../platform/db/read-guest-link';
 import type { SlotLease } from '../../platform/db/slot-lease';
 import type { ImpContext } from './imp-context';
-import type { LockedImp } from './imp-lock';
 
 // Makes the imp's slot ready for a wake and returns the lease that the wake's VM attaches to.
 export async function setUpWakeLease(
   context: ImpContext,
-  imp: LockedImp,
+  imp: HeldRecord,
   state: 'open' | 'claiming' = 'open',
 ): Promise<SlotLease> {
   // A container restart takes the taps with it.

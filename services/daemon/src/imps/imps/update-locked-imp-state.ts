@@ -1,22 +1,34 @@
+import invariant from 'tiny-invariant';
+import { commitHeldRecord } from '../../core/turns/commit-held-record';
+import { isHeldRecord } from '../../core/turns/is-held-record';
+import type { HeldRecord } from '../../core/turns/types';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
-import { updateImpState } from '../../platform/db/update-imp-state';
+import { writeImpStateChange } from '../../platform/db/update-imp-state';
 import type { ImpStateChange } from '../../platform/db/update-imp-state';
-import { isLockedImp, toLockedImp } from './imp-lock';
-import type { LockedImp } from './imp-lock';
+import { withImpTransaction } from '../../platform/db/with-imp-transaction';
+import { buildNotFoundError } from '../../platform/errors/build-not-found-error';
 
-export async function updateLockedImpState(
+export function updateLockedImpState(
   db: ImpDatabase,
-  imp: LockedImp,
+  imp: HeldRecord,
   change: Readonly<ImpStateChange>,
-): Promise<LockedImp> {
-  const record: ImpRecord = imp;
+): Promise<HeldRecord> {
+  return commitHeldRecord(imp, (finish) =>
+    withImpTransaction(db, async (trx, at) => {
+      requireTurn(imp);
 
-  if (!isLockedImp(record)) {
-    throw new Error(`imp ${record.id}: a state write needs the imp's lock`);
-  }
+      const updated = await writeImpStateChange(trx, { id: imp.id, at, change });
 
-  const updated = await updateImpState(db, imp.id, change);
+      if (updated === null) {
+        throw buildNotFoundError('imp', imp.id);
+      }
 
-  return toLockedImp(imp, updated);
+      return finish(updated);
+    }),
+  );
+}
+
+function requireTurn(imp: ImpRecord): void {
+  invariant(isHeldRecord(imp), `imp ${imp.id}: a state write needs the imp's lock`);
 }

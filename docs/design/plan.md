@@ -1,6 +1,6 @@
 # The order of the work
 
-Assign each of the 107 changes to one agent. Keep impd working after each change. This page settles
+Assign each of the 108 changes to one agent. Keep impd working after each change. This page settles
 what waits for what, who owns which files meanwhile, and where work stops until something is
 measured. [The route](./route.md) owns the steps: what each one changes, migrates and deletes, and
 the way back. The tracking issue holds the status.
@@ -141,12 +141,13 @@ Build from [life](./core/life.md), [drivers](./core/drivers.md),
 
 Build from [holding-an-imp](./core/holding-an-imp.md).
 
-| Piece                | Outcome                                                                         | Files it owns                                                                                                      | Waits for                    | Size   | Finished when                                                  |
-| -------------------- | ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ | ---------------------------- | ------ | -------------------------------------------------------------- |
-| 3.1 Turns            | `withImp` and `tryWithImp` stand over today's lock, and a nested wait is logged | `core/turns`, `imps/imps/imp-lock.ts`, `imps/imps/lock-free-sleep.ts`                                              | 2.3, 1.3, 1.4, 1.5, 1.7, 1.8 | medium | Two callers, a cancel and a nested wait, on the fake guest     |
-| 3.2 Uses             | `openGuest` counts a use before the wake, in one place                          | `core/uses`, `imps/imps/activity-tracker.ts`, `imps/imps/imp-runtime.ts`, `imps/exec`, `network/proxy`, `imps/ssh` | 3.1                          | medium | An idle sleep and a request that meet, in both orders          |
-| 3.3 Callers on turns | Each caller of the old lock takes a turn, and `imp-lock.ts` goes                | `imps/imps` (callers of the lock), `imp-ops/watchdog`, `imp-ops/moves`, `imp-ops/checkpoints`, `imp-ops/backup`    | 3.2                          | medium | No use of the old lock is left, and the wake comparison passes |
-| 3.4 The guard throws | A nested wait throws, outside the two named exemptions                          | `core/turns`                                                                                                       | 3.3                          | small  | The trial host logged no nested wait                           |
+| Piece                 | Outcome                                                                         | Files it owns                                                                                                      | Waits for                    | Size   | Finished when                                                         |
+| --------------------- | ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ | ---------------------------- | ------ | --------------------------------------------------------------------- |
+| 3.1 Turns             | `withImp` and `tryWithImp` stand over today's lock, and a nested wait is logged | `core/turns`, `imps/imps/imp-lock.ts`, `imps/imps/lock-free-sleep.ts`                                              | 2.3, 1.3, 1.4, 1.5, 1.7, 1.8 | medium | Two callers, a cancel and a nested wait, on the fake guest            |
+| 3.2 Uses              | `openGuest` counts a use before the wake, in one place                          | `core/uses`, `imps/imps/activity-tracker.ts`, `imps/imps/imp-runtime.ts`, `imps/exec`, `network/proxy`, `imps/ssh` | 3.1                          | medium | An idle sleep and a request that meet, in both orders                 |
+| 3.3a Held records     | The core checks that a caller still holds the turn for the row it writes        | `core/turns`, `imps` and `imp-ops` (callers that use a held row)                                                   | 3.2                          | medium | A write fails if the turn has ended or the row belongs to another imp |
+| 3.3b Callers on turns | Each caller takes a turn. Remove `imp-lock.ts` and `lock-free-sleep.ts`.        | `core/turns`, `imps`, `imp-ops` and `network` (callers of the lock)                                                | 3.3a                         | medium | No caller uses the old lock, and the wake comparison passes           |
+| 3.4 The guard throws  | A nested wait throws, outside the two named exemptions                          | `core/turns`                                                                                                       | 3.3b                         | small  | The trial host logged no nested wait                                  |
 
 ### 4. The list of parts, with leases
 
@@ -191,7 +192,7 @@ Build from [the-imp](./core/the-imp.md).
 | Piece                    | Outcome                                                           | Files it owns                                                                  | Waits for | Size   | Finished when                                                |
 | ------------------------ | ----------------------------------------------------------------- | ------------------------------------------------------------------------------ | --------- | ------ | ------------------------------------------------------------ |
 | 6.1 The definition       | One table gives each field of an imp its rule for each copy       | `core/definition`                                                              | 4.3       | medium | A field without a rule fails to compile                      |
-| 6.2 One reader of copies | `parseCopy` reads every old form, and the five lists of fields go | `imp-ops/imp-import`, `imp-ops/moves`, `imp-ops/backup`, `imp-ops/checkpoints` | 6.1, 3.3  | medium | The header and manifest of each release since 9.0.0 are read |
+| 6.2 One reader of copies | `parseCopy` reads every old form, and the five lists of fields go | `imp-ops/imp-import`, `imp-ops/moves`, `imp-ops/backup`, `imp-ops/checkpoints` | 6.1, 3.3b | medium | The header and manifest of each release since 9.0.0 are read |
 
 ### 7. One writer of an imp's state
 
@@ -368,9 +369,14 @@ a starting point and still need different work to finish first.
 - After 13.1, start disk forks. Templates and restored backups also need 11.4. Templates need 12.3
   as well. Staged moves need 12.6.
 
-Give a free agent the next piece on **the longest chain of dependencies** first. The 32 pieces in
-order are 0.1, 2.1, 2.2, 2.3, 3.1, 4.1, 4.3, 4.4a, 4.4b, 4.4c, 4.6, 4.5, 8.2, 9.1, 9.2, 9.3, 12.1,
-12.4, 12.5, 13.1, 13.4, 13.7, 14.3, 15.2, 15.6, 16.2, 16.3, 16.4, 17.31, 17.29, 18.1 and 18.2.
+Give a free agent the next piece on one of **the longest chains of dependencies** first. Each spans
+32 pieces. For example, start with 0.1, 2.1, 2.2, 2.3 and 3.1, then follow either chain to 8.2.
+
+- For turns, follow 3.2, 3.3a, 3.3b, 3.4, 7.1, 7.2 and 7.3.
+- For parts, follow 4.1, 4.3, 4.4a, 4.4b, 4.4c, 4.6 and 4.5.
+
+Continue with 8.2, 9.1, 9.2, 9.3, 12.1, 12.4, 12.5, 13.1, 13.4, 13.7, 14.3, 15.2, 15.6, 16.2, 16.3,
+16.4, 17.31, 17.29, 18.1 and 18.2.
 
 ### Folders that move early
 
@@ -390,7 +396,7 @@ At each of these points, the pieces named wait until the measure is good. Other 
 | ----------- | ------------------------------------------------------------------------------------------------------------------------ | -------------------------------- |
 | step 1      | each test fails on its planted fault, and the noise of the wake comparison is known                                      | 3.1                              |
 | 2.3         | every host runs a release that has it                                                                                    | the rebuild release              |
-| 3.3         | a trial host logs no nested wait, and wakes are within 10%                                                               | 3.4                              |
+| 3.3b        | a trial host logs no nested wait, and wakes are within 10%                                                               | 3.4                              |
 | 4.2 and 4.5 | the proof needs no exceptions, the leases edits stay local, the packed client works alone and impd starts without leases | 5.2, 8.2, and every early folder |
 | 7.2         | wakes are within 10%, and one file writes the state                                                                      | 8.2                              |
 | 9.3         | one host has run the stored restore, stop, restart and removal through restarts, and each imp matches its record         | 10.1, 11.1, 12.1                 |

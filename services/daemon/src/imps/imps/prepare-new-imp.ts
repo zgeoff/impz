@@ -1,4 +1,5 @@
 import type { EgressPolicy, ImpAttributes, ImpKind, PrincipalId } from '@impz/api';
+import type { HeldRecord } from '../../core/turns/types';
 import { requireGuestArch } from '../../platform/arch/require-guest-arch';
 import type { ImageRecord } from '../../platform/db/create-image';
 import type { AbsentImage } from '../../platform/db/image-record';
@@ -11,7 +12,6 @@ import type { Principal } from '../../platform/principal/types';
 import { resolveMaxMemoryMib } from '../../vm/runtime';
 import { createImpRecord } from './create-imp-record';
 import type { ImpContext } from './imp-context';
-import type { LockedImp } from './imp-lock';
 import { requireFreeName } from './require-free-name';
 import { requireProjectImpName } from './require-project-imp-name';
 import { resolveDiskBytes } from './resolve-disk-bytes';
@@ -39,7 +39,7 @@ export interface CreateImpInput {
 
   // Makes the imp from a running imp's memory and disk instead of a disk copy and a boot, under the
   // new imp's lock. The imp ends asleep, or the call removes it again.
-  readonly memoryFork?: (imp: LockedImp) => Promise<void>;
+  readonly memoryFork?: (imp: HeldRecord) => Promise<void>;
 
   readonly imageDigest?: string;
 

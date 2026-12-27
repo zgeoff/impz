@@ -96,3 +96,27 @@ test('it keeps the wrapped database’s event log', async () => {
 
   expect(gate.wrap(testDatabase.db).log).toBe(testDatabase.db.log);
 });
+
+test('it pauses before commit when requested', async () => {
+  const gate = buildCommitGate('move_tickets', 'before');
+
+  const testDatabase = await createTestDatabase();
+
+  const gated = gate.wrap(testDatabase.db);
+
+  const held = gated.transaction().execute(async (trx) => {
+    await updateMoveTicket(trx, 'ticket-1', { stream_used_at: 0 });
+
+    return 'updated';
+  });
+
+  await gate.reached;
+
+  const inside = testDatabase.db.sqlite.inTransaction;
+
+  gate.release();
+
+  const result = await held;
+
+  expect({ inside, result }).toStrictEqual({ inside: true, result: 'updated' });
+});

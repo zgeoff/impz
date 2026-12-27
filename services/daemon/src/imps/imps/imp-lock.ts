@@ -1,5 +1,6 @@
 import { formatImpRef } from '@impz/api';
 import { createTurns } from '../../core/turns/create-turns';
+import type { HeldRecord } from '../../core/turns/types';
 import { readImpById } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import { formatImpTarget, readImpByTarget } from '../../platform/db/read-imp-by-target';
@@ -19,16 +20,10 @@ import { withImpLogContext } from '../../platform/process/with-imp-log-context';
 import { checkLiveness } from './check-liveness';
 import type { ImpClock, ImpDisk, ImpHost, ImpMemory, ImpVms } from './imp-context';
 
-const LOCKED = Symbol('locked');
+export type { HeldRecord as LockedImp } from '../../core/turns/types';
+export { toHeldRecord as toLockedImp } from '../../core/turns/to-held-record';
+export { isHeldRecord as isLockedImp } from '../../core/turns/is-held-record';
 const UNAVAILABLE: unique symbol = Symbol('unavailable');
-
-interface LockHold {
-  readonly impId: string;
-}
-
-const endedHolds = new WeakSet<LockHold>();
-
-export type LockedImp = ImpRecord & { readonly [LOCKED]: LockHold };
 
 interface WithImpOptions {
   readonly signal?: AbortSignal;
@@ -45,13 +40,13 @@ export interface ImpLock {
   // undefined when the target names no caller
   readonly withImp: <T>(
     target: ImpTarget,
-    action: (imp: LockedImp, live: LiveCredential | undefined) => Promise<T>,
+    action: (imp: HeldRecord, live: LiveCredential | undefined) => Promise<T>,
     options?: WithImpOptions,
   ) => Promise<T>;
 
   readonly withImpId: <T>(
     id: string,
-    action: (imp: LockedImp | undefined) => Promise<T>,
+    action: (imp: HeldRecord | undefined) => Promise<T>,
     options?: WithImpOptions,
   ) => Promise<T>;
 
@@ -59,12 +54,12 @@ export interface ImpLock {
   readonly withNewImp: <T>(
     id: string,
     insert: () => Promise<ImpRecord>,
-    action: (imp: LockedImp) => Promise<T>,
+    action: (imp: HeldRecord) => Promise<T>,
   ) => Promise<T>;
 
   readonly tryWithImpId: <T>(
     id: string,
-    action: (imp: LockedImp | undefined) => Promise<T>,
+    action: (imp: HeldRecord | undefined) => Promise<T>,
     options?: WithImpOptions,
   ) => Promise<TryResult<T>>;
 
@@ -78,20 +73,6 @@ export interface ImpLock {
   readonly waitForAll: () => Promise<void>;
 }
 
-export function isLockedImp(imp: ImpRecord & { readonly [LOCKED]?: LockHold }): imp is LockedImp {
-  const hold = imp[LOCKED];
-
-  return hold !== undefined && !endedHolds.has(hold);
-}
-
-export function toLockedImp(held: LockedImp, next: ImpRecord): LockedImp {
-  if (next.id !== held.id) {
-    throw new Error(`imp ${next.id} is not the locked imp ${held.id}`);
-  }
-
-  return { ...next, [LOCKED]: held[LOCKED] };
-}
-
 export function createImpLock(context: ImpHost & ImpClock & ImpVms & ImpMemory & ImpDisk): ImpLock {
   const turns = createTurns((held, requested) => {
     getImpdLogger('imps').warning(
@@ -103,6 +84,9 @@ export function createImpLock(context: ImpHost & ImpClock & ImpVms & ImpMemory &
       },
     );
   });
+
+  const runAbout = <T>(imp: ImpRecord, action: (imp: HeldRecord) => Promise<T>) =>
+    turns.withRecord(imp, (held) => withImpLogContext(held.name, () => action(held)));
 
   const runJoined = <T>(task: () => Promise<T>) => context.storageGate.join(task);
 
@@ -129,7 +113,7 @@ export function createImpLock(context: ImpHost & ImpClock & ImpVms & ImpMemory &
   const readLocked = async (
     id: string,
     options: WithImpOptions,
-  ): Promise<LockedImp | undefined> => {
+  ): Promise<ImpRecord | undefined> => {
     if (options.isRemoval !== true && options.isSettings !== true) {
       requireAvailable(id, options.retryId);
     }
@@ -146,7 +130,7 @@ export function createImpLock(context: ImpHost & ImpClock & ImpVms & ImpMemory &
       throw buildMovingError(formatImpRef(live));
     }
 
-    return { ...live, [LOCKED]: { impId: id } };
+    return live;
   };
 
   const readImp = async (target: ImpTarget): Promise<ImpRecord> => {
@@ -243,7 +227,7 @@ export function createImpLock(context: ImpHost & ImpClock & ImpVms & ImpMemory &
           runJoined(async () => {
             const imp = await readLocked(id, options);
 
-            return runAbout(imp, action);
+            return imp === undefined ? action(undefined) : runAbout(imp, action);
           }),
         options.signal,
       ),
@@ -254,7 +238,7 @@ export function createImpLock(context: ImpHost & ImpClock & ImpVms & ImpMemory &
 
           const imp = await insert();
 
-          return runAbout({ ...imp, [LOCKED]: { impId: imp.id } }, action);
+          return runAbout(imp, action);
         }),
       ),
 
@@ -269,7 +253,11 @@ export function createImpLock(context: ImpHost & ImpClock & ImpVms & ImpMemory &
             throw error;
           });
 
-          return imp === UNAVAILABLE ? UNAVAILABLE : runAbout(imp, action);
+          if (imp === UNAVAILABLE) {
+            return UNAVAILABLE;
+          }
+
+          return imp === undefined ? action(undefined) : runAbout(imp, action);
         }),
       );
 
@@ -286,19 +274,4 @@ export function createImpLock(context: ImpHost & ImpClock & ImpVms & ImpMemory &
     countQueued: turns.countQueued,
     waitForAll: turns.waitForAll,
   };
-}
-
-async function runAbout<I extends LockedImp | undefined, T>(
-  imp: I,
-  action: (imp: I) => Promise<T>,
-): Promise<T> {
-  if (imp === undefined) {
-    return action(imp);
-  }
-
-  try {
-    return await withImpLogContext(imp.name, () => action(imp));
-  } finally {
-    endedHolds.add(imp[LOCKED]);
-  }
 }

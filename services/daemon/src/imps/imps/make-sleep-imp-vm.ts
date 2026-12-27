@@ -3,6 +3,8 @@ import { formatImpRef } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
 import { toSettledResult } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
+import { toHeldRecord } from '../../core/turns/to-held-record';
+import type { HeldRecord } from '../../core/turns/types';
 import { readImpById } from '../../platform/db/list-imps';
 import { requireTransition } from '../../platform/db/require-transition';
 import type { ImpStateChange } from '../../platform/db/update-imp-state';
@@ -28,8 +30,6 @@ import { findImpHandle } from './find-imp-handle';
 import { formatTimings } from './format-timings';
 import { holdSurvivorPool } from './hold-survivor-pool';
 import type { ImpContext } from './imp-context';
-import { toLockedImp } from './imp-lock';
-import type { LockedImp } from './imp-lock';
 import { OOM_KILL_TRIGGER } from './oom-kill-trigger';
 import { readPluggedMib } from './read-plugged-mib';
 import { readSleepRamMib } from './read-sleep-ram-mib';
@@ -48,14 +48,14 @@ const ALWAYS_WAIT: YoungGuestWait = {
 
 interface SleepDeps {
   readonly context: ImpContext;
-  readonly updateState: (imp: LockedImp, change: Readonly<ImpStateChange>) => Promise<LockedImp>;
-  readonly writeIdentity: (imp: LockedImp, paths: ImpPaths, identity: VmIdentity) => void;
+  readonly updateState: (imp: HeldRecord, change: Readonly<ImpStateChange>) => Promise<HeldRecord>;
+  readonly writeIdentity: (imp: HeldRecord, paths: ImpPaths, identity: VmIdentity) => void;
 
   readonly withSleepSlot: <T>(task: () => Promise<T>) => Promise<T>;
 }
 
 interface SleepWithRoomOptions {
-  readonly imp: LockedImp;
+  readonly imp: HeldRecord;
   readonly paths: ImpPaths;
   readonly handle: VmHandle;
   readonly reason: string;
@@ -65,12 +65,12 @@ interface SleepWithRoomOptions {
 
 export function makeSleepImpVm(
   deps: SleepDeps,
-): (imp: LockedImp, reason: string, youngGuest?: YoungGuestWait) => Promise<LockedImp> {
+): (imp: HeldRecord, reason: string, youngGuest?: YoungGuestWait) => Promise<HeldRecord> {
   const context = deps.context;
   const updateState = deps.updateState;
   const writeIdentity = deps.writeIdentity;
 
-  const readSessionsForSleep = async (imp: LockedImp) => {
+  const readSessionsForSleep = async (imp: HeldRecord) => {
     const activity = await toSettledResult(sendActivity(dialImpAgent(context.vms, imp)));
 
     const seen =
@@ -81,7 +81,7 @@ export function makeSleepImpVm(
     return seen.map((session) => setDetached(session));
   };
 
-  const shrinkForSleep = async (imp: LockedImp, handle: VmHandle): Promise<number | null> => {
+  const shrinkForSleep = async (imp: HeldRecord, handle: VmHandle): Promise<number | null> => {
     const hotplug = context.vms.hotplug;
 
     if (imp.maxMemoryMib <= imp.memoryMib || hotplug === null) {
@@ -114,7 +114,7 @@ export function makeSleepImpVm(
     }
   };
 
-  const sleepWithRoom = async (options: SleepWithRoomOptions): Promise<LockedImp> => {
+  const sleepWithRoom = async (options: SleepWithRoomOptions): Promise<HeldRecord> => {
     const imp = options.imp;
     const paths = options.paths;
     const handle = options.handle;
@@ -262,7 +262,7 @@ export function makeSleepImpVm(
 
     invariant(record !== undefined, `imp ${imp.id} vanished while it slept`);
 
-    const sleeping = toLockedImp(imp, record);
+    const sleeping = toHeldRecord(imp, record);
 
     context.sessions.forget(imp.id);
     context.inners.forget(imp.id);
@@ -282,10 +282,10 @@ export function makeSleepImpVm(
   };
 
   const sleepImpVm = async (
-    imp: LockedImp,
+    imp: HeldRecord,
     reason: string,
     youngGuest: YoungGuestWait = ALWAYS_WAIT,
-  ): Promise<LockedImp> => {
+  ): Promise<HeldRecord> => {
     requireTransition(imp.state, 'sleeping', 'sleep');
 
     const requestedAt = context.sleepTiming.now();

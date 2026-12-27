@@ -1,5 +1,7 @@
 import { rmSync } from 'node:fs';
 import { getErrorMessage } from '@impz/shared';
+import { toHeldRecord } from '../../core/turns/to-held-record';
+import type { HeldRecord } from '../../core/turns/types';
 import { writeUnknownBoot } from '../../platform/db/list-cold-boots';
 import { updateImpActivity } from '../../platform/db/list-imps';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
@@ -13,8 +15,6 @@ import { dropSleepMemory } from './drop-sleep-memory';
 import { getPoolChargeMib } from './get-pool-charge-mib';
 import { holdSurvivorPool } from './hold-survivor-pool';
 import type { ImpClock, ImpDisk, ImpHost, ImpMemory, ImpVms } from './imp-context';
-import { toLockedImp } from './imp-lock';
-import type { LockedImp } from './imp-lock';
 import type { ImpVmOps } from './imp-vm-ops';
 import { readElasticPoolMib } from './read-elastic-pool-mib';
 
@@ -31,10 +31,10 @@ interface OperationVms {
 
 export interface VmReconciler {
   readonly reconcileImp: (
-    imp: LockedImp,
+    imp: HeldRecord,
     adopted: AdoptedVm | undefined,
     operationVms: OperationVms,
-  ) => Promise<LockedImp>;
+  ) => Promise<HeldRecord>;
 
   // stops every group whose VM ID is not in held
   readonly killUnknownVms: (
@@ -67,7 +67,7 @@ export function createVmReconciler(
 
   // A VM that will not stop may hold the disk, so the imp goes to error and its row names the
   // survivor: a later stop finds it, even after a second restart.
-  const holdSurvivor = (imp: LockedImp, vm: AdoptedVm, error: string): Promise<LockedImp> => {
+  const holdSurvivor = (imp: HeldRecord, vm: AdoptedVm, error: string): Promise<HeldRecord> => {
     holdSurvivorPool(context, imp, vm.handle);
 
     if (imp.state === 'error' && imp.vmId === vm.handle.vmId) {
@@ -82,7 +82,7 @@ export function createVmReconciler(
     });
   };
 
-  const resumeAdmitted = async (imp: LockedImp, vm: AdoptedVm): Promise<void> => {
+  const resumeAdmitted = async (imp: HeldRecord, vm: AdoptedVm): Promise<void> => {
     const paths = context.findPaths(imp.id);
     const recorded = readVmIdentity(paths);
 
@@ -111,11 +111,11 @@ export function createVmReconciler(
   };
 
   const leaveAsleep = async (
-    imp: LockedImp,
+    imp: HeldRecord,
     vm: AdoptedVm,
     artifactId: string,
     reason: string,
-  ): Promise<LockedImp> => {
+  ): Promise<HeldRecord> => {
     getImpdLogger('imps')
       .with({ imp: imp.name })
       .warning('cannot adopt the VM a wake left: {reason}; it stays asleep', { reason });
@@ -132,7 +132,7 @@ export function createVmReconciler(
     return imp;
   };
 
-  const wakeOrphan = async (imp: LockedImp, vm: AdoptedVm): Promise<LockedImp> => {
+  const wakeOrphan = async (imp: HeldRecord, vm: AdoptedVm): Promise<HeldRecord> => {
     const handle = vm.handle;
 
     const memory = await context.sleepMemory.readLoaded(imp.id);
@@ -421,12 +421,12 @@ export function createVmReconciler(
 // A row that an older impd wrote for a running VM has no VM ID. A VM that the row does not name is
 // none that the row's imp started. The row takes the ID of its group record in the write that ends
 // the startup adoption.
-function adoptLegacyVm(imp: LockedImp, adopted: AdoptedVm | undefined): LockedImp {
+function adoptLegacyVm(imp: HeldRecord, adopted: AdoptedVm | undefined): HeldRecord {
   if (imp.state !== 'running' || imp.vmId !== null || adopted?.isNamedByLegacyRow !== true) {
     return imp;
   }
 
-  return toLockedImp(imp, { ...imp, vmId: adopted.handle.vmId });
+  return toHeldRecord(imp, { ...imp, vmId: adopted.handle.vmId });
 }
 
 function removePartialFiles(paths: ImpPaths): void {
