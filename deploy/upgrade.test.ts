@@ -16,6 +16,7 @@ import { buildStubFailingSystemctl } from '@impz/scripts/test-utils/build-stub-f
 import { buildStubHostDocker } from '@impz/scripts/test-utils/build-stub-host-docker';
 import { buildStubHostPodman } from '@impz/scripts/test-utils/build-stub-host-podman';
 import { buildStubUnitSystemctl } from '@impz/scripts/test-utils/build-stub-unit-systemctl';
+import { createStubZfsMount } from '@impz/scripts/test-utils/create-stub-zfs-mount';
 import { formatStubCalls } from '@impz/shared/test-utils/format-stub-calls';
 import { createStubBin, readStubCalls } from '@zgeoff/testing/bin';
 import * as z from 'zod';
@@ -73,7 +74,8 @@ test('it installs the unit and restarts imp-host, and tells how to roll back, on
   );
 
   expect(readFileSync(join(ctx.directoryPath, 'imp-host.seccomp.json'), 'utf8')).toBe('{}\n');
-  expect(calls).toInclude('systemctl daemon-reload\nsystemctl restart imp-host\n');
+  expect(calls).toInclude('systemctl daemon-reload\nsystemctl stop imp-host\n');
+  expect(calls).toInclude('systemctl restart imp-host\n');
   expect(calls).not.toInclude('docker');
 
   expect(result.stdout.toString()).toInclude(
@@ -432,7 +434,12 @@ test('it moves a Docker host with IPv6 and the proxy to Podman: stop on the old 
 
   expect(result.exitCode).toBe(0);
 
-  expect(formatStubCalls(readStubCalls(ctx.directoryPath))).toBe(
+  expect(
+    formatStubCalls(readStubCalls(ctx.directoryPath)).replace(
+      /(?<command>bash -s -- .*sqlite) \d+/v,
+      '$<command> <start>',
+    ),
+  ).toBe(
     [
       'podman container exists imp-host',
       'docker container inspect imp-host',
@@ -450,6 +457,7 @@ test('it moves a Docker host with IPv6 and the proxy to Podman: stop on the old 
       'docker exec imp-host impz db copy --json',
       'systemctl stop imp-host',
       'unit ExecStart=/usr/bin/docker run --name imp-host imp-host',
+      'podman run --rm -i --network none --pull=never -v /var/lib/imp:/var/lib/imp new bash -s -- /var/lib/imp/db-copies/imp-1.sqlite <start> new',
       'docker rm -f imp-host',
       'systemctl disable -q --now imp-docker-proxy',
       'unit ExecStart=/usr/bin/docker run --name imp-host imp-host',
@@ -664,7 +672,8 @@ test('it keeps the networks of a Docker host without IPv6, and rolls back withou
   expect(result.exitCode).toBe(0);
   expect(calls).not.toInclude('network rm');
   expect(calls).not.toInclude('imp-docker-proxy');
-  expect(calls).toInclude('systemctl stop imp-host\ndocker rm -f imp-host\n');
+  expect(calls).toInclude('systemctl stop imp-host\npodman run --rm -i');
+  expect(calls).toInclude('docker rm -f imp-host\n');
 
   expect(result.stdout.toString()).toInclude(
     'upgrade: done, on Podman. To roll back to Docker: systemctl stop imp-host, ' +
@@ -918,9 +927,7 @@ test('it stops with the rollback to Docker, keeps the proxy unit, and starts not
   ).toBeEmpty();
 
   expect(formatStubCalls(readStubCalls(ctx.directoryPath))).toEndWith(
-    'systemctl stop imp-host\n' +
-      'docker rm -f imp-host\n' +
-      'systemctl disable -q --now imp-docker-proxy\n',
+    'docker rm -f imp-host\nsystemctl disable -q --now imp-docker-proxy\n',
   );
 });
 
@@ -1847,7 +1854,7 @@ test('it stops and disables the proxy before it restarts imp-host on a Podman ho
 
   expect(calls).toInclude(
     'systemctl disable -q --now imp-docker-proxy\nsystemctl daemon-reload\n' +
-      'systemctl restart imp-host\n',
+      'systemctl stop imp-host\n',
   );
 
   expect(existsSync(join(ctx.directoryPath, 'imp-docker-proxy.service'))).toBeFalse();
@@ -2111,9 +2118,15 @@ test('it copies the database once the imps sleep and before the restart, and tel
 });
 
 test.each([
-  { copy: 'fails', databaseCopy: null },
+  { copy: 'fails', databaseCopy: null, error: 'cannot copy the database' },
+  {
+    copy: 'has no receipt',
+    databaseCopy: '{"path":"/unexpected/path","integrity":"ok"}',
+    error: 'cannot record the upgrade copy for rollback',
+  },
   {
     copy: 'is damaged',
+    error: 'cannot copy the database',
     databaseCopy: '{"path":"/var/lib/imp/db-copies/imp-1.sqlite","integrity":"row 3 missing"}',
   },
 ])('it stops before anything restarts when the database copy $copy', (row) => {
@@ -2149,11 +2162,7 @@ test.each([
   const calls = formatStubCalls(readStubCalls(ctx.directoryPath));
 
   expect(result.exitCode).toBe(1);
-
-  expect(result.stderr.toString()).toInclude(
-    'upgrade: cannot copy the database; the host still runs old.',
-  );
-
+  expect(result.stderr.toString()).toInclude(`upgrade: ${row.error}; the host still runs old`);
   expect(calls).not.toInclude('systemctl');
 
   expect(readFileSync(join(ctx.directoryPath, 'imp-host.service'), 'utf8')).toBe(
@@ -2935,4 +2944,64 @@ test('it reports no outdated parts when impd counts none', () => {
 
   expect(result.exitCode).toBe(0);
   expect(result.stdout.toString()).toInclude('upgrade: 0 imps will boot cold; outdated: none\n');
+});
+
+test('it records the upgrade copy on the ZFS dataset between stop and restart', () => {
+  const ctx = setupTest();
+  const mounts = join(ctx.directoryPath, 'mounts');
+
+  mkdirSync(mounts);
+  createStubZfsMount(ctx.directoryPath, { dataset: 'tank/imp', directoryPath: ctx.directoryPath });
+
+  createStubBin(ctx.directoryPath, 'podman', {
+    script: buildStubHostPodman({
+      image: 'ghcr.io/zgeoff/imp-host:next',
+      pulledLabel: 'no-docker',
+      pulledUnit: 'ExecStart=/usr/bin/podman run --name imp-host imp-host\n',
+    }),
+  });
+
+  createStubBin(ctx.directoryPath, 'curl', { script: `#!/bin/bash\necho '{"ready":true}'` });
+
+  const unit = join(ctx.directoryPath, 'imp-host.service');
+  const settings = join(ctx.directoryPath, 'imp-host.env');
+
+  writeFileSync(unit, 'ExecStart=/usr/bin/podman run --name imp-host imp-host\n');
+  writeFileSync(settings, 'IMP_STORAGE_BACKEND=zfs\nIMP_ZFS_ROOT=tank/imp\n');
+
+  const result = Bun.spawnSync(['bash', join(import.meta.dir, 'upgrade.sh')], {
+    env: {
+      PATH: `${ctx.directoryPath}:${process.env['PATH'] ?? ''}`,
+      TMPDIR: mounts,
+      IMP_HOST_IMAGE: 'ghcr.io/zgeoff/imp-host:next',
+      IMP_HOST_ENV_FILE: settings,
+      IMP_HOST_UNIT_FILE: unit,
+      IMP_DOCKER_PROXY_UNIT_FILE: join(ctx.directoryPath, 'imp-docker-proxy.service'),
+      IMP_HOST_SECCOMP_FILE: join(ctx.directoryPath, 'imp-host.seccomp.json'),
+    },
+  });
+
+  const calls = formatStubCalls(readStubCalls(ctx.directoryPath))
+    .split('\n')
+    .filter((call) =>
+      /^(?:systemctl stop|systemctl restart|mount |umount |podman run --rm -i )/v.test(call),
+    );
+
+  expect({
+    exitCode: result.exitCode,
+    stderr: result.stderr.toString(),
+    mounts: readdirSync(mounts),
+    calls,
+  }).toStrictEqual({
+    exitCode: 0,
+    stderr: '',
+    mounts: [],
+    calls: [
+      'systemctl stop imp-host',
+      expect.toStartWith('mount -t zfs tank/imp '),
+      expect.toInclude(`-v ${mounts}/`),
+      expect.toStartWith('umount '),
+      'systemctl restart imp-host',
+    ],
+  });
 });

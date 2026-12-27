@@ -67,7 +67,7 @@ RUN apt-get update \
  && apt-get install -y --no-install-recommends \
       ca-certificates curl gnupg \
       xfsprogs e2fsprogs libarchive13t64 squashfs-tools \
-      iproute2 iptables nftables conntrack procps util-linux kmod jq bzip2 \
+      iproute2 iptables nftables conntrack procps util-linux kmod jq bzip2 sqlite3 \
  && rm -rf /var/lib/apt/lists/*
 
 # The zfs userland, 2.4 from trixie-backports (contrib), to match the module
@@ -325,7 +325,7 @@ COPY --from=dashboard /src/apps/dashboard/dist /usr/local/share/imp/dashboard
 # and restore-db.sh, with the lib/host-env.sh they source, from here (docs/guides/operations.md)
 COPY deploy/imp-host.service deploy/imp-host.seccomp.json deploy/upgrade.sh \
      deploy/restore-db.sh /usr/local/share/imp/deploy/
-COPY deploy/lib/host-env.sh /usr/local/share/imp/deploy/lib/
+COPY deploy/lib/host-env.sh deploy/lib/record-upgrade-copy.sh /usr/local/share/imp/deploy/lib/
 # the CLI in the container finds impd's token with no IMP_TOKEN
 RUN mkdir -p /root/.config/impz && ln -s /var/lib/imp/token /root/.config/impz/token
 

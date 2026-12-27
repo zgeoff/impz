@@ -95,12 +95,24 @@ disks and secret values because the SQLite copy contains neither. Work as root o
 steps, `<copy>` is the path that `impz system copy-database` reported, or a file on the host that
 you saved the copy to.
 
+Use an unmodified copy from this host. Keep the database and its receipts together. If the copy
+predates the handover history, use the exact file that `upgrade.sh` saved from 9.0.0-rc.15 less than
+seven days ago. Keep the newer release image on the host until the restore finishes. Without
+`sqlite3` on the host, the script uses the image ID recorded during the upgrade. The checks catch
+accidental replacement of the database. They rely on the host's records. If someone may have changed
+both the database and the receipts, or if you lost either, reconcile ownership offline before you
+recover any imps.
+
 1. Check the copy's integrity and choose an impd version that can open its schema. Sleep the awake
-   imps whose memory you need.
+   imps whose memory you need. Prevent other operators or automation from starting the service
+   during the restore.
 2. In the directory where you extracted the deployment files for [the upgrade](#upgrade), run
    `bash deploy/restore-db.sh <copy>`. The script stops `imp-host`, saves the current database in a
    new `db/before-restore-<time>` directory under impd's `/var/lib/imp`, puts the copy in the
-   database's place and starts `imp-host`. If it fails, fix the cause it prints and run it again.
+   database's place and starts `imp-host`. If another host took ownership of an imp in the copy or
+   the script cannot verify ownership, it leaves the current database in place and `imp-host`
+   stopped. Keep every possible owner from starting the affected imps. Reconcile ownership offline
+   before you start one copy of each imp.
 3. Check `journalctl -u imp-host`. If impd refuses the schema, switch to the version that wrote the
    copy or a newer compatible version. To put the replaced database back, run the script again with
    the `imp.sqlite` in the directory it printed.

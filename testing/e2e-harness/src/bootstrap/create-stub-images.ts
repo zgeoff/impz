@@ -15,6 +15,7 @@ export const MOVE_STUB_IMAGE = `${MOVE_REGISTRY}/imp-host-stub:move`;
 // Its tailscale reports Running and it saves node state, so bootstrap.sh's tailscale phase (wait,
 // then blank the key) runs as on a server.
 const STUB_DOCKERFILE = `FROM ${E2E_IMAGES.debianTrixieSlim}
+RUN apt-get update && apt-get install -y --no-install-recommends sqlite3 && rm -rf /var/lib/apt/lists/*
 LABEL imp.tailscale-keyless="1"
 LABEL imp.host-contract="no-docker"
 COPY --chmod=755 <<'SH' /usr/local/bin/tailscale
@@ -39,7 +40,13 @@ COPY --chmod=755 <<'SH' /usr/local/bin/impz
 case "$*" in
   "ls --help") exit 2 ;;
   "list") echo '[]' ;;
-  "system copy-database") echo '{"path": "/var/lib/imp/db-copies/imp-stub.sqlite", "integrity": "ok"}' ;;
+  "system copy-database")
+    set -e
+    cd /var/lib/imp
+    mkdir -p db db-copies tailnet-names
+    echo 0123456789abcdef0123456789abcdef > tailnet-names/host-id
+    sqlite3 db/imp.sqlite "CREATE TABLE IF NOT EXISTS marker(value); VACUUM INTO 'db-copies/imp-stub.sqlite';"
+    echo '{"path": "/var/lib/imp/db-copies/imp-stub.sqlite", "integrity": "ok"}' ;;
 esac
 SH
 COPY <<'PL' /usr/local/lib/imp/serve-health.pl

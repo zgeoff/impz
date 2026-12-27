@@ -185,7 +185,9 @@ docker_unit_image() {
 # what a failed step leaves: the old host running, or, once a Docker host's
 # imp-host stops, the steps that bring it back
 format_host_state() {
-  if [ -n "$stopped" ]; then
+  if [ -n "$stopped" ] && [ "$runtime" = podman ]; then
+    echo "imp-host is stopped. $(format_rollback)"
+  elif [ -n "$stopped" ]; then
     echo "imp-host is stopped; to roll back to Docker: $(format_docker_rollback)"
   else
     echo "nothing restarted, the host still runs $old"
@@ -250,17 +252,57 @@ list_awake() {
   jq -r '.[] | select(.state == "running") | .name' <<< "$imps"
 }
 
+# Mount the same directory as the stopped daemon. Its old image might not
+# contain the SQLite client needed to mark this generation before migration.
+record_copy() (
+  local directory=/var/lib/imp dataset backend
+  backend=$(trim_lines "$env_file" | sed -n 's/^IMP_STORAGE_BACKEND=//p' | tail -n 1)
+  case ${backend:-xfs} in
+    xfs) ;;
+    zfs)
+      dataset=$(trim_lines "$env_file" | sed -n 's/^IMP_ZFS_ROOT=//p' | tail -n 1)
+      [ -n "$dataset" ] || return 1
+      directory=$(mktemp -d) || return 1
+      if ! mount -t zfs "$dataset" "$directory"; then
+        rmdir "$directory"
+        return 1
+      fi
+      trap 'umount "$directory" && rmdir "$directory" || exit 1' EXIT
+      ;;
+    *) return 1 ;;
+  esac
+  podman run --rm -i --network none --pull=never -v "$directory:/var/lib/imp" "$new" bash -s -- "$1" "$2" "$new" < "$here/lib/record-upgrade-copy.sh"
+)
+
 # Copies the old impd's database, and prints how to put the copy back: a
 # script, since a ZFS host sees neither the copy nor the database
+copy=
+began=
 copy_database() {
-  local made copy restore
+  local made
   if [ "${IMP_SKIP_DB_COPY:-}" = 1 ]; then
     echo "upgrade: made no copy of the database (IMP_SKIP_DB_COPY=1)"
     return
   fi
+  began=$(date +%s)
   if ! made=$(impz "${copy_json[@]}") ||
     ! copy=$(jq -er 'select(.integrity == "ok") | .path' <<< "$made"); then
     echo "upgrade: cannot copy the database; the host still runs $old. Fix the cause and run again, or upgrade with no copy: IMP_SKIP_DB_COPY=1" >&2
+    exit 1
+  fi
+  if [[ $copy != /var/lib/imp/db-copies/*.sqlite ]]; then
+    echo "upgrade: cannot record the upgrade copy for rollback; the host still runs $old" >&2
+    exit 1
+  fi
+}
+
+stop_for_receipt() {
+  local restore
+  [ -n "$copy" ] || return 0
+  systemctl stop "$container"
+  stopped=1
+  if ! record_copy "$copy" "$began"; then
+    echo "upgrade: cannot record the upgrade copy for rollback; $(format_host_state)" >&2
     exit 1
   fi
   restore=$(cd "$here" && pwd)/restore-db.sh
@@ -372,7 +414,7 @@ install_new_files() {
 # then its container, the proxy and, with IPv6, Docker's network, whose
 # bridge and /64 Podman takes over
 retire_docker_host() {
-  systemctl stop "$container"
+  [ -n "$stopped" ] || systemctl stop "$container"
   stopped=1
   docker rm -f "$container" > /dev/null 2>&1 || true
   retire_proxy_unit
@@ -518,14 +560,15 @@ for name in $awake; do
   echo "upgrade: $name asleep"
 done
 
+moved_from=$runtime
 copy_database
 
-moved_from=$runtime
 # set -e skips the ERR trap only where it skips the exit, so a failed step
 # that prints nothing of its own still prints what it leaves.
 set -E
 trap 'report_failure "$BASH_COMMAND"' ERR
 if [ "$runtime" = docker ]; then
+  stop_for_receipt
   retire_docker_host
   install_new_files
   # A start that fails may have made Podman's network already.
@@ -535,6 +578,7 @@ if [ "$runtime" = docker ]; then
 else
   install_new_files
   retire_proxy_unit
+  stop_for_receipt
   restarting=1
   systemctl restart "$container"
 fi

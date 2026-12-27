@@ -1,10 +1,24 @@
+import { Database } from 'bun:sqlite';
 import { expect, test } from 'bun:test';
-import { mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { join } from 'node:path';
 import { createStubZfsMount } from '@impz/scripts/test-utils/create-stub-zfs-mount';
 import { formatStubCalls } from '@impz/shared/test-utils/format-stub-calls';
 import { createStubBin, readStubCalls } from '@zgeoff/testing/bin';
 import { createTempDir } from '@zgeoff/testing/fs';
+import invariant from 'tiny-invariant';
+import * as z from 'zod';
 
 function setupTest() {
   const temp = createTempDir('imp-restore-db-');
@@ -21,14 +35,204 @@ function setupTest() {
 
   createStubBin(stubsPath, 'systemctl');
 
+  const commands = join(temp.path, 'commands');
+
+  mkdirSync(commands);
+
+  for (const name of [
+    'awk',
+    'bash',
+    'cat',
+    'cp',
+    'date',
+    'flock',
+    'ln',
+    'mkdir',
+    'mktemp',
+    'mv',
+    'rm',
+    'rmdir',
+    'sed',
+    'sha256sum',
+    'sqlite3',
+    'sync',
+    'tail',
+    'touch',
+    'readlink',
+    'mountpoint',
+    'dirname',
+    'head',
+    'tr',
+    'basename',
+    'realpath',
+    'grep',
+    'cut',
+    'chmod',
+    'sleep',
+    'sort',
+    'env',
+    'bun',
+  ]) {
+    const binary = Bun.which(name);
+
+    invariant(binary !== null, `missing ${name}`);
+    symlinkSync(binary, join(commands, name));
+  }
+
+  const seal = (root: string, path: string) => {
+    invariant(root.startsWith(temp.path));
+
+    const directory = join(root, 'db/receipts');
+
+    mkdirSync(directory, { recursive: true });
+
+    const hash = createHash('sha256').update(readFileSync(path)).digest('hex');
+
+    const wal = existsSync(`${path}-wal`)
+      ? `-${createHash('sha256')
+          .update(readFileSync(`${path}-wal`))
+          .digest('hex')}`
+      : '';
+
+    writeFileSync(join(directory, hash + wal), '');
+  };
+
+  const copy = join(dataPath, 'db-copies/before.sqlite');
+  const current = join(dataPath, 'db/imp.sqlite');
+
+  const run = () =>
+    Bun.spawnSync(['bash', join(import.meta.dir, 'restore-db.sh'), copy], {
+      env: {
+        PATH: `${stubsPath}:${commands}`,
+        IMP_HOST_ENV_FILE: join(temp.path, 'imp-host.env'),
+        IMP_HOST_DATA_DIR: dataPath,
+      },
+    });
+
+  const database = {
+    readMarker(path: string) {
+      const db = new Database(path, { readonly: true });
+
+      try {
+        return z.object({ text: z.string() }).parse(db.query('SELECT text FROM marker').get()).text;
+      } finally {
+        db.close();
+      }
+    },
+    writeDatabase(path: string, text: string) {
+      mkdirSync(join(path, '..'), { recursive: true });
+      rmSync(path, { force: true });
+
+      const db = new Database(path);
+
+      try {
+        db.run(`
+        CREATE TABLE marker(text);
+        CREATE TABLE kysely_migration(name, timestamp);
+        INSERT INTO kysely_migration VALUES ('080_add_imp_service_ports', '2026-01-01');
+        CREATE TABLE imps(id TEXT PRIMARY KEY, name TEXT, move_state TEXT, move_ticket_id TEXT);
+        CREATE TABLE move_send_tickets(id TEXT PRIMARY KEY, imp_id TEXT, phase TEXT);
+        CREATE TABLE move_send_outcomes(ticket_id TEXT PRIMARY KEY REFERENCES move_send_tickets(id), outcome TEXT, at_ms INTEGER);
+        CREATE TABLE move_handovers(ticket_id TEXT PRIMARY KEY,imp_id TEXT,at_ms INTEGER);
+        CREATE TABLE move_lineage(id INTEGER PRIMARY KEY, lineage TEXT);
+        INSERT INTO move_lineage VALUES(1,'0123456789abcdef0123456789abcdef');
+        CREATE TRIGGER keep_handover BEFORE DELETE ON move_handovers BEGIN SELECT RAISE(ABORT,'keep'); END;
+CREATE TRIGGER freeze_handover BEFORE UPDATE ON move_handovers BEGIN SELECT RAISE(ABORT,'freeze'); END;
+CREATE TRIGGER retain_handover AFTER INSERT ON move_send_outcomes WHEN NEW.outcome='moved' BEGIN
+          INSERT INTO move_handovers VALUES(NEW.ticket_id,(SELECT imp_id FROM move_send_tickets WHERE id=NEW.ticket_id),NEW.at_ms);
+        END;
+      `);
+
+        db.query('INSERT INTO marker VALUES (?)').run(text);
+      } finally {
+        db.close();
+      }
+    },
+    change(path: string, sql: string) {
+      const db = new Database(path);
+
+      try {
+        db.run(sql);
+      } finally {
+        db.close();
+      }
+    },
+    readDatabase(path: string) {
+      return ['', '-wal', '-shm'].map((suffix) => readFileSync(`${path}${suffix}`));
+    },
+  };
+
+  const writePair = () => {
+    writeFileSync(join(temp.path, 'imp-host.env'), 'IMP_STORAGE_BACKEND=xfs\n');
+
+    database.writeDatabase(current, 'current');
+    database.writeDatabase(copy, 'copy');
+    database.change(copy, "INSERT INTO imps VALUES('seed','maple',NULL,NULL)");
+
+    seal(dataPath, copy);
+  };
+
+  const recordCopy = (began: number) => {
+    mkdirSync(join(dataPath, 'tailnet-names'), { recursive: true });
+    writeFileSync(join(dataPath, 'tailnet-names/host-id'), '0123456789abcdef0123456789abcdef');
+
+    const receipt = Bun.spawnSync([
+      'bash',
+      join(import.meta.dir, 'lib/record-upgrade-copy.sh'),
+      copy,
+      String(began),
+    ]);
+
+    if (receipt.exitCode !== 0) {
+      throw new Error(receipt.stderr.toString());
+    }
+  };
+
+  const writeJournal = (path: string, sql: string) => {
+    const file = join(temp.path, 'writer.sqlite');
+
+    copyFileSync(path, file);
+
+    const writer = new Database(file);
+
+    try {
+      writer.run('PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0;');
+      writer.run(sql);
+
+      copyFileSync(file, path);
+      copyFileSync(`${file}-wal`, `${path}-wal`);
+      copyFileSync(`${file}-shm`, `${path}-shm`);
+    } finally {
+      writer.close();
+    }
+  };
+
+  const makeLegacy = () => {
+    database.change(
+      copy,
+      'DROP TRIGGER retain_handover; DROP TABLE move_lineage; DROP TABLE move_handovers',
+    );
+  };
+
   return {
+    commands,
+    seal,
+    makeLegacy,
+    ...database,
+    writeJournal,
+    recordCopy,
+    writePair,
+    run,
+    copy,
+    current,
+
     stubsPath,
     mountsPath,
     dataPath,
     datasetPath,
     envFile: join(temp.path, 'imp-host.env'),
     env: {
-      PATH: `${stubsPath}:${process.env['PATH'] ?? ''}`,
+      PATH: `${stubsPath}:${commands}`,
       TMPDIR: mountsPath,
       IMP_HOST_ENV_FILE: join(temp.path, 'imp-host.env'),
       IMP_HOST_DATA_DIR: dataPath,
@@ -36,18 +240,23 @@ function setupTest() {
     writeFiles: (root: string, files: Readonly<Record<string, string>>) => {
       for (const [name, text] of Object.entries(files)) {
         mkdirSync(join(root, name, '..'), { recursive: true });
-        writeFileSync(join(root, name), text);
+
+        database.writeDatabase(join(root, name), text);
+
+        if (name !== 'db/imp.sqlite') {
+          seal(root, join(root, name));
+        }
       }
     },
 
     // every file below a directory with its text, the time and random part of a saved set left out
     readFiles: (root: string) =>
       readdirSync(root, { recursive: true, withFileTypes: true })
-        .filter((entry) => entry.isFile())
+        .filter((entry) => entry.isFile() && !entry.parentPath.endsWith('/receipts'))
         .map((entry) => join(entry.parentPath, entry.name))
         .map((path) => ({
           path: path.slice(root.length + 1).replace(/before-restore-[^\/]+/v, 'before-restore'),
-          text: readFileSync(path, 'utf8'),
+          text: database.readMarker(path),
         }))
         .toSorted((one, other) =>
           `${one.path} ${one.text}`.localeCompare(`${other.path} ${other.text}`),
@@ -63,8 +272,6 @@ test('it puts the copy back on an XFS host while imp-host is stopped, and saves 
 
   ctx.writeFiles(ctx.dataPath, {
     'db/imp.sqlite': 'upgraded',
-    'db/imp.sqlite-wal': 'upgraded journal',
-    'db/imp.sqlite-shm': 'upgraded index',
     'db-copies/before.sqlite': 'copy',
   });
 
@@ -85,8 +292,6 @@ test('it puts the copy back on an XFS host while imp-host is stopped, and saves 
   expect(ctx.readFiles(ctx.dataPath)).toStrictEqual([
     { path: 'db-copies/before.sqlite', text: 'copy' },
     { path: 'db/before-restore/imp.sqlite', text: 'upgraded' },
-    { path: 'db/before-restore/imp.sqlite-shm', text: 'upgraded index' },
-    { path: 'db/before-restore/imp.sqlite-wal', text: 'upgraded journal' },
     { path: 'db/imp.sqlite', text: 'copy' },
   ]);
 
@@ -226,8 +431,8 @@ test('it puts back a copy that was kept outside the data directory, readable by 
   createStubZfsMount(ctx.stubsPath, { dataset: 'tank/imp', directoryPath: ctx.datasetPath });
 
   ctx.writeFiles(ctx.datasetPath, { 'db/imp.sqlite': 'upgraded' });
-
-  writeFileSync(join(ctx.stubsPath, 'kept.sqlite'), 'kept copy', { mode: 0o644 });
+  ctx.writeDatabase(join(ctx.stubsPath, 'kept.sqlite'), 'kept copy');
+  ctx.seal(ctx.datasetPath, join(ctx.stubsPath, 'kept.sqlite'));
 
   const result = Bun.spawnSync(
     [
@@ -239,11 +444,11 @@ test('it puts back a copy that was kept outside the data directory, readable by 
   );
 
   expect(result.exitCode).toBe(0);
-  expect(readFileSync(join(ctx.datasetPath, 'db/imp.sqlite'), 'utf8')).toBe('kept copy');
+  expect(ctx.readMarker(join(ctx.datasetPath, 'db/imp.sqlite'))).toBe('kept copy');
   expect(statSync(join(ctx.datasetPath, 'db/imp.sqlite')).mode & 0o777).toBe(0o600);
 });
 
-test('it puts a database that an earlier run saved back with its journal', () => {
+test('it puts back an earlier saved database', () => {
   const ctx = setupTest();
 
   writeFileSync(ctx.envFile, 'IMP_STORAGE_BACKEND=xfs\n');
@@ -251,7 +456,6 @@ test('it puts a database that an earlier run saved back with its journal', () =>
   ctx.writeFiles(ctx.dataPath, {
     'db/imp.sqlite': 'older',
     'db/before-restore-1/imp.sqlite': 'upgraded',
-    'db/before-restore-1/imp.sqlite-wal': 'upgraded journal',
   });
 
   const result = Bun.spawnSync(
@@ -268,9 +472,7 @@ test('it puts a database that an earlier run saved back with its journal', () =>
   expect(ctx.readFiles(ctx.dataPath)).toStrictEqual([
     { path: 'db/before-restore/imp.sqlite', text: 'older' },
     { path: 'db/before-restore/imp.sqlite', text: 'upgraded' },
-    { path: 'db/before-restore/imp.sqlite-wal', text: 'upgraded journal' },
     { path: 'db/imp.sqlite', text: 'upgraded' },
-    { path: 'db/imp.sqlite-wal', text: 'upgraded journal' },
   ]);
 });
 
@@ -384,7 +586,6 @@ test('it starts imp-host on the database as it was when that database cannot be 
 
   ctx.writeFiles(ctx.dataPath, {
     'db/imp.sqlite': 'upgraded',
-    'db/imp.sqlite-wal': 'upgraded journal',
     'db-copies/before.sqlite': 'copy',
   });
 
@@ -414,7 +615,7 @@ test('it starts imp-host on the database as it was when that database cannot be 
 
   expect(
     readdirSync(join(ctx.dataPath, 'db')).filter((name) => name.startsWith('imp')),
-  ).toIncludeSameMembers(['imp.sqlite', 'imp.sqlite-wal']);
+  ).toIncludeSameMembers(['imp.sqlite']);
 });
 
 test('it finishes on a second run after one that failed between the old database and the copy', () => {
@@ -424,9 +625,15 @@ test('it finishes on a second run after one that failed between the old database
 
   ctx.writeFiles(ctx.dataPath, {
     'db/imp.sqlite': 'upgraded',
-    'db/imp.sqlite-wal': 'upgraded journal',
     'db-copies/before.sqlite': 'copy',
   });
+
+  ctx.writeJournal(
+    ctx.current,
+    "INSERT INTO move_send_tickets VALUES('new','pine','accepted'); INSERT INTO move_send_outcomes VALUES('new','moved',7);UPDATE marker SET text='committed'",
+  );
+
+  const before = ctx.readDatabase(ctx.current);
 
   createStubBin(ctx.stubsPath, 'mv', { script: '#!/bin/bash\nexit 1' });
 
@@ -440,6 +647,15 @@ test('it finishes on a second run after one that failed between the old database
   );
 
   rmSync(join(ctx.stubsPath, 'mv'));
+
+  const folder = join(ctx.dataPath, 'db');
+
+  const saved = readdirSync(folder)
+    .filter((name) => name.startsWith('before-restore-'))
+    .join('');
+
+  const retained = ctx.readDatabase(join(folder, saved, 'imp.sqlite'));
+  const marker = ctx.readMarker(ctx.current);
 
   const second = Bun.spawnSync(
     [
@@ -459,13 +675,15 @@ test('it finishes on a second run after one that failed between the old database
     'systemctl start imp-host',
   ]);
 
-  expect(ctx.readFiles(ctx.dataPath)).toStrictEqual([
-    { path: 'db-copies/before.sqlite', text: 'copy' },
-    { path: 'db/before-restore/imp.sqlite', text: 'upgraded' },
-    { path: 'db/before-restore/imp.sqlite', text: 'upgraded' },
-    { path: 'db/before-restore/imp.sqlite-wal', text: 'upgraded journal' },
-    { path: 'db/imp.sqlite', text: 'copy' },
-  ]);
+  expect(retained).toStrictEqual(before);
+  expect(marker).toBe('committed');
+  expect(ctx.readMarker(ctx.current)).toBe('copy');
+  expect(readdirSync(folder).filter((name) => name.startsWith('before-restore-'))).toHaveLength(2);
+
+  ctx.change(ctx.copy, "INSERT INTO imps VALUES('pine','sapling',NULL,NULL)");
+  ctx.seal(ctx.dataPath, ctx.copy);
+
+  expect(ctx.run().stderr.toString()).toInclude('sapling (pine) was handed over');
 });
 
 test('it fails, saying the copy is in place, when imp-host does not start on it', () => {
@@ -497,7 +715,7 @@ test('it fails, saying the copy is in place, when imp-host does not start on it'
     'but imp-host did not start; see journalctl -u imp-host',
   );
 
-  expect(readFileSync(join(ctx.dataPath, 'db/imp.sqlite'), 'utf8')).toBe('copy');
+  expect(ctx.readMarker(join(ctx.dataPath, 'db/imp.sqlite'))).toBe('copy');
 });
 
 test('it starts imp-host again and leaves nothing mounted when the terminal goes away during the stop', () => {
@@ -606,7 +824,7 @@ test('it says the copy is in place, and where the replaced database is, when it 
   );
 
   expect(ctx.readCalls()).toEndWith('systemctl start imp-host\n');
-  expect(readFileSync(join(ctx.datasetPath, 'db/imp.sqlite'), 'utf8')).toBe('copy');
+  expect(ctx.readMarker(join(ctx.datasetPath, 'db/imp.sqlite'))).toBe('copy');
 });
 
 test('it refuses to run without a copy, with its usage', () => {
@@ -620,4 +838,390 @@ test('it refuses to run without a copy, with its usage', () => {
     exitCode: 2,
     stderr: `usage: restore-db.sh <copy>, such as ${ctx.dataPath}/db-copies/before-upgrade.sqlite\n`,
   });
+});
+
+test('it names a removed imp handed over after the copy and leaves the committed WAL untouched', () => {
+  const ctx = setupTest();
+
+  ctx.writePair();
+
+  ctx.writeJournal(
+    ctx.current,
+    "INSERT INTO move_send_tickets VALUES('new','seed','accepted'); INSERT INTO move_send_outcomes VALUES('new','moved',7)",
+  );
+
+  const before = ctx.readDatabase(ctx.current);
+  const result = ctx.run();
+
+  expect({
+    exitCode: result.exitCode,
+    stderr: result.stderr.toString(),
+    calls: ctx.readCalls(),
+  }).toStrictEqual({
+    exitCode: 1,
+    stderr: expect.toInclude('maple (seed) was handed over'),
+    calls: 'systemctl stop imp-host\n',
+  });
+
+  expect(ctx.readDatabase(ctx.current)).toStrictEqual(before);
+
+  expect(readdirSync(join(ctx.dataPath, 'db'))).toIncludeSameMembers([
+    'imp.sqlite',
+    'receipts',
+    'imp.sqlite-shm',
+    'imp.sqlite-wal',
+  ]);
+});
+
+test('it saves a replaced database with both sidecars and installs the journal of the saved copy', () => {
+  const ctx = setupTest();
+
+  ctx.writePair();
+  ctx.writeJournal(ctx.current, "UPDATE marker SET text='upgraded'");
+
+  const before = ctx.readDatabase(ctx.current);
+
+  ctx.writeJournal(ctx.copy, "UPDATE marker SET text='committed copy'");
+  ctx.seal(ctx.dataPath, ctx.copy);
+
+  const result = ctx.run();
+
+  expect(result.exitCode).toBe(0);
+
+  const directory = join(ctx.dataPath, 'db');
+
+  const saved = readdirSync(directory)
+    .filter((name) => name.startsWith('before-restore-'))
+    .join('');
+
+  expect(ctx.readDatabase(join(directory, saved, 'imp.sqlite'))).toStrictEqual(before);
+  expect(ctx.readMarker(ctx.current)).toBe('committed copy');
+});
+
+test.each(['moved', 'removing', 'removed'])(
+  'it refuses a new ticket in phase %s after an earlier recorded handover of the same imp',
+  (phase) => {
+    const ctx = setupTest();
+
+    ctx.writePair();
+    ctx.change(ctx.copy, "INSERT INTO move_handovers VALUES('first','seed',1)");
+
+    ctx.change(
+      ctx.current,
+      `CREATE TABLE send_tickets(id,imp_id,phase); INSERT INTO send_tickets VALUES('first','seed','removed'),('second','seed','${phase}')`,
+    );
+
+    const result = ctx.run();
+
+    expect(result.stderr.toString()).toInclude('maple (seed) was handed over');
+    expect(ctx.readCalls()).toBe('systemctl stop imp-host\n');
+  },
+);
+
+test('it refuses a copied open ticket after the target took the imp', () => {
+  const ctx = setupTest();
+
+  ctx.writePair();
+  ctx.change(ctx.copy, "INSERT INTO move_send_tickets VALUES('same','seed','open')");
+
+  ctx.change(
+    ctx.current,
+    "INSERT INTO move_send_tickets VALUES('same','seed','accepted'); INSERT INTO move_send_outcomes VALUES('same','moved',7)",
+  );
+
+  const result = ctx.run();
+
+  expect(result.stderr.toString()).toInclude('maple (seed) was handed over');
+  expect(ctx.readCalls()).toBe('systemctl stop imp-host\n');
+});
+
+test('it preserves handovers of other imps across a successful restore and rejects an older copy', () => {
+  const ctx = setupTest();
+
+  ctx.writePair();
+  ctx.change(ctx.current, "INSERT INTO move_handovers VALUES('pruned','cedar',1)");
+  ctx.run();
+  ctx.change(ctx.copy, "INSERT INTO imps VALUES('cedar','forest',NULL,NULL)");
+
+  const result = ctx.run();
+
+  expect(result.stderr.toString()).toInclude('forest (cedar) was handed over');
+
+  expect(ctx.readCalls()).toBe(
+    'systemctl stop imp-host\nsystemctl start imp-host\nsystemctl stop imp-host\n',
+  );
+});
+
+test('it allows a previously recorded handover, an aborted ticket and a removed unrelated imp', () => {
+  const ctx = setupTest();
+
+  ctx.writePair();
+
+  ctx.change(
+    ctx.current,
+    "INSERT INTO move_handovers VALUES('old','seed',1),('unrelated','forest',2); INSERT INTO move_send_tickets VALUES('closed','seed','open'); INSERT INTO move_send_outcomes VALUES('closed','aborted',3)",
+  );
+
+  ctx.change(
+    ctx.copy,
+    "INSERT INTO move_handovers VALUES('old','seed',1); UPDATE imps SET move_state='moved'",
+  );
+
+  ctx.change(ctx.current, "INSERT INTO imps VALUES('seed','maple','moved',NULL)");
+  ctx.seal(ctx.dataPath, ctx.copy);
+
+  const result = ctx.run();
+
+  expect(result.exitCode).toBe(0);
+  expect(ctx.readMarker(ctx.current)).toBe('copy');
+});
+
+test.each([
+  {
+    fault: 'different host',
+    sql: "UPDATE move_lineage SET lineage='1123456789abcdef0123456789abcdef'",
+  },
+  { fault: 'absent history', sql: 'DROP TABLE move_handovers' },
+  { fault: 'missing trigger', sql: 'DROP TRIGGER retain_handover' },
+  {
+    fault: 'lost delete guard after pruning',
+    sql: "INSERT INTO move_handovers VALUES('lost','seed',5); DROP TRIGGER keep_handover; DELETE FROM move_handovers",
+  },
+  {
+    fault: 'lost update guard after pruning',
+    sql: "INSERT INTO move_handovers VALUES('lost','seed',5); DROP TRIGGER freeze_handover; UPDATE move_handovers SET imp_id='other'",
+  },
+  {
+    fault: 'accept without outcome',
+    sql: "INSERT INTO move_send_tickets VALUES('cut','seed','accepted')",
+  },
+  {
+    fault: 'unknown migration',
+    sql: "INSERT INTO kysely_migration VALUES('082_unknown','2026-01-02')",
+  },
+  { fault: 'ambiguous old stream', sql: "INSERT INTO imps VALUES('seed','maple','moved',NULL)" },
+])('it keeps the host stopped on $fault', (row) => {
+  const ctx = setupTest();
+
+  ctx.writePair();
+  ctx.change(ctx.current, row.sql);
+
+  const result = ctx.run();
+
+  expect({
+    exitCode: result.exitCode,
+    calls: ctx.readCalls(),
+    marker: ctx.readMarker(ctx.current),
+  }).toStrictEqual({
+    exitCode: 1,
+    calls: 'systemctl stop imp-host\n',
+    marker: 'current',
+  });
+});
+
+test('it refuses an unreadable current database without replacing it', () => {
+  const ctx = setupTest();
+
+  ctx.writePair();
+
+  writeFileSync(ctx.current, 'damaged');
+
+  const result = ctx.run();
+
+  expect({
+    exitCode: result.exitCode,
+    calls: ctx.readCalls(),
+    database: readFileSync(ctx.current, 'utf8'),
+  }).toStrictEqual({
+    exitCode: 1,
+    calls: 'systemctl stop imp-host\n',
+    database: 'damaged',
+  });
+});
+
+test('it authorizes the preceding release copy and retains later handovers through another upgrade', () => {
+  const ctx = setupTest();
+
+  ctx.writePair();
+  ctx.makeLegacy();
+  ctx.recordCopy(Math.floor(Date.now() / 1000));
+  ctx.run();
+
+  ctx.change(
+    ctx.current,
+    "INSERT INTO move_send_tickets VALUES('late','seed','committed'); INSERT INTO move_send_outcomes VALUES('late','moved',10); DELETE FROM move_send_outcomes; DELETE FROM move_send_tickets",
+  );
+
+  const result = ctx.run();
+
+  expect(result.stderr.toString()).toInclude('maple (seed) was handed over');
+
+  expect(ctx.readCalls()).toBe(
+    'systemctl stop imp-host\nsystemctl start imp-host\nsystemctl stop imp-host\n',
+  );
+});
+
+test.each([604_801, -600])('it refuses a legacy receipt aged %s seconds', (age) => {
+  const ctx = setupTest();
+
+  ctx.writePair();
+  ctx.makeLegacy();
+  ctx.recordCopy(Math.floor(Date.now() / 1000) - age);
+
+  const result = ctx.run();
+
+  expect(result.stderr.toString()).toInclude('incomplete handover history');
+  expect(ctx.readCalls()).toBe('systemctl stop imp-host\n');
+});
+
+test('it refuses a legacy copy carrying a journal outside its receipt', () => {
+  const ctx = setupTest();
+
+  ctx.writePair();
+  ctx.makeLegacy();
+  ctx.change(ctx.copy, 'PRAGMA journal_mode=WAL');
+  ctx.recordCopy(Math.floor(Date.now() / 1000));
+  ctx.writeJournal(ctx.copy, "UPDATE marker SET text='unrecorded'");
+
+  const result = ctx.run();
+
+  expect(result.stderr.toString()).toInclude('incomplete handover history');
+  expect(ctx.readCalls()).toBe('systemctl stop imp-host\n');
+});
+
+test('it refuses an upgrade receipt from a different host', () => {
+  const ctx = setupTest();
+
+  ctx.writePair();
+  ctx.makeLegacy();
+  ctx.recordCopy(Math.floor(Date.now() / 1000));
+
+  writeFileSync(join(ctx.dataPath, 'tailnet-names/host-id'), '0123456789abcdef0123456789abcdee');
+
+  const result = ctx.run();
+
+  expect(result.stderr.toString()).toInclude('incomplete handover history');
+  expect(ctx.readCalls()).toBe('systemctl stop imp-host\n');
+});
+
+test('it refuses a legacy copy without a recorded upgrade', () => {
+  const ctx = setupTest();
+
+  ctx.writePair();
+  ctx.makeLegacy();
+
+  const result = ctx.run();
+
+  expect(result.stderr.toString()).toInclude('incomplete handover history');
+  expect(ctx.readCalls()).toBe('systemctl stop imp-host\n');
+});
+
+test('it refuses an altered legacy copy', () => {
+  const ctx = setupTest();
+
+  ctx.writePair();
+  ctx.makeLegacy();
+  ctx.recordCopy(Math.floor(Date.now() / 1000));
+  ctx.change(ctx.copy, "UPDATE marker SET text='changed'");
+
+  const result = ctx.run();
+
+  expect(result.stderr.toString()).toInclude('incomplete handover history');
+  expect(ctx.readCalls()).toBe('systemctl stop imp-host\n');
+});
+
+test('it rejects a legacy receipt after the database was replaced on the same host', () => {
+  const ctx = setupTest();
+
+  ctx.writePair();
+  ctx.makeLegacy();
+  ctx.recordCopy(Math.floor(Date.now() / 1000));
+  ctx.writeDatabase(ctx.current, 'replacement');
+
+  const result = ctx.run();
+
+  expect(result.stderr.toString()).toInclude('incomplete handover history');
+  expect(ctx.readMarker(ctx.current)).toBe('replacement');
+});
+
+test('it refuses a copy edited to claim a later handover', () => {
+  const ctx = setupTest();
+
+  ctx.writePair();
+  ctx.change(ctx.current, "INSERT INTO move_handovers VALUES('after','seed',1)");
+  ctx.change(ctx.copy, "INSERT INTO move_handovers VALUES('after','seed',1)");
+
+  const result = ctx.run();
+
+  expect(result.stderr.toString()).toInclude('incomplete handover history');
+  expect(ctx.readCalls()).toBe('systemctl stop imp-host\n');
+});
+
+test('it checks the copy in the recorded image after the release tag changes', () => {
+  const ctx = setupTest();
+
+  ctx.writePair();
+
+  const image = 'a'.repeat(64);
+
+  writeFileSync(join(ctx.dataPath, 'db/restore-image'), image);
+  rmSync(join(ctx.commands, 'sqlite3'));
+
+  createStubBin(ctx.stubsPath, 'podman', {
+    script: `#!/bin/bash
+[ "\${11}" = "${image}" ] || exit 88
+cd "\${8%:/work}" || exit 90
+shift 12
+exec ${Bun.which('sqlite3')} "$@"`,
+  });
+
+  const result = ctx.run();
+
+  expect(result.exitCode).toBe(0);
+  expect(ctx.readMarker(ctx.current)).toBe('copy');
+});
+
+test('it retains a WAL-only handover when killed just before the rename', () => {
+  const ctx = setupTest();
+
+  ctx.writePair();
+
+  ctx.writeJournal(
+    ctx.current,
+    "INSERT INTO move_send_tickets VALUES('new','pine','accepted'); INSERT INTO move_send_outcomes VALUES('new','moved',7);UPDATE marker SET text='committed'",
+  );
+
+  writeFileSync(join(ctx.stubsPath, 'mv'), '#!/bin/bash\nkill -KILL "$PPID"\n', { mode: 0o755 });
+
+  const cut = ctx.run();
+
+  rmSync(join(ctx.stubsPath, 'mv'));
+
+  ctx.change(ctx.copy, "INSERT INTO imps VALUES('pine','sapling',NULL,NULL)");
+  ctx.seal(ctx.dataPath, ctx.copy);
+
+  expect(cut.signalCode).toBe('SIGKILL');
+  expect(ctx.readMarker(ctx.current)).toBe('committed');
+  expect(ctx.run().stderr.toString()).toInclude('sapling (pine) was handed over');
+});
+
+test('it refuses a rewind to the bytes from before the receipt even on the same inode', () => {
+  const ctx = setupTest();
+
+  ctx.writePair();
+  ctx.makeLegacy();
+
+  const original = readFileSync(ctx.current);
+  const inode = statSync(ctx.current).ino;
+
+  ctx.recordCopy(Math.floor(Date.now() / 1000));
+  ctx.change(ctx.current, "INSERT INTO move_handovers VALUES('gone','seed',6)");
+
+  writeFileSync(ctx.current, original);
+
+  const result = ctx.run();
+
+  expect(statSync(ctx.current).ino).toBe(inode);
+  expect(result.stderr.toString()).toInclude('incomplete handover history');
+  expect(ctx.readCalls()).toBe('systemctl stop imp-host\n');
 });
