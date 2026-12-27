@@ -12,6 +12,7 @@ import { readImpByRef } from '../../platform/db/read-imp-by-ref';
 import type { ImpTarget } from '../../platform/db/read-imp-by-target';
 import { requireLiveCaller } from '../../platform/db/require-live-caller';
 import { buildBuilderError, isMovingError } from '../../platform/errors/build-not-found-error';
+import { isImpdError } from '../../platform/errors/impd-error';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { AgentFeature } from '../../vm/agent-client/build-agent-outdated-error';
 import { openDialStream } from '../../vm/agent-client/dial-stream';
@@ -536,7 +537,7 @@ export function createImpRuntime(parts: ImpRuntimeParts): ImpRuntime {
           lock
             .withImpId(imp.id, (fresh) => sleepIfRunning(fresh, 'impd is stopping'))
             .catch((error: unknown) => {
-              if (!isMovingError(error)) {
+              if (!isMovingError(error) && !isImpdError(error, 'PARKED')) {
                 throw error;
               }
             }),
@@ -556,7 +557,8 @@ export function createImpRuntime(parts: ImpRuntimeParts): ImpRuntime {
     rebuildPoolCharges: makeRebuildPoolCharges(context),
 
     waitForLifecycle: () => lock.waitForAll(),
-    isImpBusy: (id) => lock.isLocked(id),
+    isImpBusy: (id) =>
+      lock.isLocked(id) || context.listParked().some((entry) => entry.impIds.includes(id)),
     countLockQueue: (id) => lock.countQueued(id),
     isWaitingForYoungGuest: (id) => youngGuestWaits.has(id),
 

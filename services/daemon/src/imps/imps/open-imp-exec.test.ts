@@ -57,6 +57,7 @@ async function setupTest() {
     sleepVm: () => Promise.reject(new Error('no sleep')),
     stopVm: () => Promise.reject(new Error('no stop')),
     adoptVms: () => Promise.resolve([]),
+    readVmPhase: () => Promise.resolve('running' as const),
     probeVm: () => Promise.resolve(true),
     dialAgent: (handle) => {
       dialed.push(handle);
@@ -72,6 +73,7 @@ async function setupTest() {
   };
 
   const context = createImpContext({
+    operations: harness.impd.governed.operations,
     clock: harness.clock,
     config: harness.config,
     db: harness.db,

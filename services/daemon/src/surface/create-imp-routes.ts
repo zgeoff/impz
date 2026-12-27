@@ -27,7 +27,15 @@ import { toApiOperation } from './to-api-operation';
 
 type ImpRouteDeps = Pick<
   RouterDeps,
-  'broker' | 'checkpoints' | 'creates' | 'db' | 'egress' | 'images' | 'imps' | 'networks'
+  | 'broker'
+  | 'checkpoints'
+  | 'creates'
+  | 'operations'
+  | 'db'
+  | 'egress'
+  | 'images'
+  | 'imps'
+  | 'networks'
 > & {
   readonly exposure: Pick<RouterDeps['exposure'], 'expose' | 'unexpose' | 'writeRecords'>;
 };
@@ -105,7 +113,7 @@ export function createImpRoutes(os: RpcImplementer, deps: ImpRouteDeps, views: C
 
       context.context.auditDetail.imp = made ?? null;
 
-      return toApiOperation(operation);
+      return toApiOperation(operation, deps.operations.readParked(operation.id), true);
     }),
     list: os.imps.list.handler(async (context) => {
       const builders = context.input?.builders === true;

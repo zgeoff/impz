@@ -69,7 +69,10 @@ export interface RouterDeps {
   readonly writeDatabaseCopy: (name: string) => Promise<DatabaseCopyFile>;
   readonly imps: ImpService;
   readonly creates: Pick<ImpCreates, 'startCreate'>;
-  readonly operations: Pick<OperationRunner<ImpTransaction>, 'cancel'>;
+  readonly operations: Pick<
+    OperationRunner<ImpTransaction>,
+    'cancel' | 'readParked' | 'listParked' | 'failParked'
+  >;
   readonly clock: Pick<Clock, 'schedule'>;
   readonly images: ImageService;
   readonly artifacts: Pick<ArtifactService, 'checkFiles'>;

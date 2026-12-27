@@ -486,7 +486,7 @@ test('it keeps the disk to a woken VM with the wrong agent that will not stop', 
   const survivedPid = String(ctx.fake.wakes[0]);
 
   const undoWarning = new RegExp(
-    `WARNING impd.events imp=dev operation .+ of kind vm.wake parked: launch: firecracker ${survivedPid} survived SIGKILL`,
+    `WARNING impd.events imp=dev operation .+ of kind vm.wake on ${created.id} at waitForGuest parked: launch: firecracker ${survivedPid} survived SIGKILL`,
     'u',
   );
 
@@ -496,9 +496,12 @@ test('it keeps the disk to a woken VM with the wrong agent that will not stop', 
   ]);
 
   await expect(waking).rejects.toMatchObject({
-    code: 'INTERNAL_SERVER_ERROR',
-    cause: { response: { status: 500 } },
-    message: 'Internal server error',
+    code: 'PARKED',
+    cause: { response: { status: 409 } },
+    data: {
+      operationId: expect.any(String),
+      why: `launch: firecracker ${survivedPid} survived SIGKILL`,
+    },
   });
 
   expect(ctx.fake.alive.size).toBe(1);

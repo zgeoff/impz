@@ -3,3 +3,13 @@
 export interface OperationIdSource {
   readonly next: (nowMs: number) => string;
 }
+
+export interface ParkedOperation {
+  readonly id: string;
+  readonly targetId: string | null;
+  readonly kind: string;
+  readonly canRetry: boolean;
+  readonly params: unknown;
+  readonly isUnknown: boolean;
+  readonly why: string;
+}

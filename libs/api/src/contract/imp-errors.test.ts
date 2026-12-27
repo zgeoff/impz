@@ -512,6 +512,16 @@ test('#MOVING rejects a retry delay of zero', () => {
   expect(result.error?.issues).toPartiallyContain({ path: ['retryAfterS'], code: 'too_small' });
 });
 
+test('#PARKED identifies the operation and explains why it stopped', () => {
+  const data = { operationId: 'op-1', why: 'unknown step' };
+
+  expect(IMP_ERRORS.PARKED.data.safeParse(data).data).toStrictEqual(data);
+});
+
+test('#PARKED rejects a missing reason', () => {
+  expect(IMP_ERRORS.PARKED.data.safeParse({ operationId: 'op-1' }).success).toBeFalse();
+});
+
 test('#MINT_FAILED carries GitHub’s status, or null, and a message', () => {
   const result = IMP_ERRORS.MINT_FAILED.data.safeParse({ status: null, message: 'no answer' });
 
@@ -534,6 +544,7 @@ test('#IMP_ERRORS declares exactly these error codes, in this order', () => {
     'LEASE_NOT_HELD',
     'AGENT_OUTDATED',
     'MOVING',
+    'PARKED',
     'MINT_FAILED',
   ]);
 });

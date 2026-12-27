@@ -1,4 +1,4 @@
-import { createOperationRunner, createReconcilerRunner } from '@impz/durable';
+import { createOperationRunner, createReconcilerRunner, defineReconciler } from '@impz/durable';
 import type {
   JsonValue,
   OperationDefinition,
@@ -30,6 +30,7 @@ interface OperationRunnerDeps extends OperationDeps {
 }
 
 interface ReconcilerDeps extends OperationDeps {
+  readonly retryParked: (signal: AbortSignal) => Promise<number>;
   readonly network: Pick<HostTapGuestNetwork, 'listRetiringLeases' | 'releaseSlot'>;
   readonly operations: OperationRunner<ImpTransaction>;
   readonly retention: ReconcilerDefinition<ImpTransaction>;
@@ -63,6 +64,18 @@ export function registerReconcilers(deps: ReconcilerDeps): ReconcilerRunner {
   return createReconcilerRunner({
     reconcilers: [
       createEventLogPruner(deps.db, deps.now),
+      defineReconciler<ImpTransaction>({
+        name: 'retry-parked',
+        intervalMs: 60_000,
+        reconcile: async (ctx) => {
+          const count = await deps.retryParked(ctx.signal);
+
+          return {
+            outcome: count === 0 ? 'unchanged' : 'changed',
+            summary: `retried ${String(count)} parked operations`,
+          };
+        },
+      }),
       createLeaseReleaser(deps.network),
       deps.retention,
       deps.artifactSealer.reconciler,

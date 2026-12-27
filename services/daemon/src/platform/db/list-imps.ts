@@ -560,26 +560,28 @@ export function updateImpExposure(
 }
 
 export function removeImp(db: ImpDatabase, id: string): Promise<boolean> {
-  return withImpTransaction(db, async (trx, at) => {
-    const row = await trx.deleteFrom('imps').where('id', '=', id).returningAll().executeTakeFirst();
+  return withImpTransaction(db, (trx, at) => removeImpRow(trx, id, at));
+}
 
-    if (row === undefined) {
-      return false;
-    }
+export async function removeImpRow(trx: ImpTransaction, id: string, at: number): Promise<boolean> {
+  const row = await trx.deleteFrom('imps').where('id', '=', id).returningAll().executeTakeFirst();
 
-    // the imp's labels and its holds go with its row, so retention takes each artifact that
-    // nothing else keeps
-    await trx.deleteFrom('artifact_tags').where('scope', '=', `imp:${id}`).execute();
+  if (row === undefined) {
+    return false;
+  }
 
-    await trx
-      .deleteFrom('artifact_holders')
-      .where('holder', 'in', [`imp:${id}`, buildImpDiskHolder(id)])
-      .execute();
+  // the imp's labels and its holds go with its row, so retention takes each artifact that
+  // nothing else keeps
+  await trx.deleteFrom('artifact_tags').where('scope', '=', `imp:${id}`).execute();
 
-    await appendImpEvent(trx, { ev: 'ImpRemoved', imp: toImpRecord(row) }, at);
+  await trx
+    .deleteFrom('artifact_holders')
+    .where('holder', 'in', [`imp:${id}`, buildImpDiskHolder(id)])
+    .execute();
 
-    return true;
-  });
+  await appendImpEvent(trx, { ev: 'ImpRemoved', imp: toImpRecord(row) }, at);
+
+  return true;
 }
 
 export async function removeIdentityReset(db: ImpQueries, id: string): Promise<ImpRecord> {

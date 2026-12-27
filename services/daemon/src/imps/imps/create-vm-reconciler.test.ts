@@ -252,7 +252,7 @@ test('it stops the VM of a rolled back sleep when it will not resume', async () 
   expect(ctx.fake.alive.has(getStubPid(ctx.fake, running))).toBeFalse();
 });
 
-test('it puts the imp in error with its VM ID when a rolled back sleep can neither resume nor stop its VM', async () => {
+test('it parks the sleep and preserves the VM when rollback can neither resume nor stop it', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
@@ -278,8 +278,16 @@ test('it puts the imp in error with its VM ID when a rolled back sleep can neith
   await ctx.restartImpd();
 
   const imp = await readImpByName(ctx.db, 'dev');
+  const operations = await ctx.client.operations.list();
 
-  expect(imp).toMatchObject({ state: 'error', vmId: running.vmId });
+  const sleep = operations.find((entry) => entry.kind === SLEEP_KIND);
+
+  expect([imp?.state, imp?.vmId, sleep?.state, sleep?.impId]).toStrictEqual([
+    running.state,
+    running.vmId,
+    'parked',
+    running.id,
+  ]);
 });
 
 test('it never limits the memory of a guest below its plugged memory while it finishes a cut sleep', async () => {

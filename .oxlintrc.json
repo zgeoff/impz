@@ -233,6 +233,12 @@
           "daemon-platform": ["services/daemon/src/platform/**"],
           "daemon-host-net": ["services/daemon/src/host-net/**"],
           "daemon-vm": ["services/daemon/src/vm/**"],
+          "daemon-core-remove": ["services/daemon/src/core/life/remove/**"],
+          "daemon-removal-dependencies": [
+            "services/daemon/src/platform/db/{list-imps,open-database,update-imp-state,with-imp-transaction}.ts",
+            "services/daemon/src/platform/errors/impd-error.ts",
+            "services/daemon/src/vm/runtime/fork-params.ts"
+          ],
           "daemon-imps": ["services/daemon/src/imps/**"],
           "daemon-network": ["services/daemon/src/network/**"],
           "daemon-identity": ["services/daemon/src/identity/**"],
@@ -265,7 +271,8 @@
           "daemon-broker-secrets": ["services/daemon/src/network/broker/secrets/**"],
           "daemon-broker-proxy": ["services/daemon/src/network/broker/proxy/**"],
           "daemon-below-surface": [
-            "services/daemon/src/{platform,host-net,vm,imps,network,identity,imp-ops}/**"
+            "services/daemon/src/{platform,host-net,vm,imps,network,identity,imp-ops}/**",
+            "services/daemon/src/core/life/remove/**"
           ]
         },
         "edges": [
@@ -337,6 +344,12 @@
             ],
             "allow": ["daemon-platform", "daemon-host-net", "daemon-vm"],
             "reason": "a daemon layer imports only itself and the layers below it: platform, host-net, vm, imps, network, identity, imp-ops, surface"
+          },
+          {
+            "name": "daemon-layer-core-remove",
+            "from": ["daemon-core-remove"],
+            "allow": ["daemon-core-remove", "daemon-removal-dependencies"],
+            "reason": "Inject the host operations for removal at the composition root."
           },
           {
             "name": "daemon-layer-imps",
@@ -785,6 +798,7 @@
             "from": ["daemon-src"],
             "zones": [
               "daemon-root",
+              "daemon-core-remove",
               "daemon-platform",
               "daemon-host-net",
               "daemon-vm",

@@ -193,6 +193,7 @@ export interface VmRuntime {
 
   // one entry per group found after a restart
   readonly adoptVms: () => Promise<readonly AdoptedVm[]>;
+  readonly readVmPhase: (handle: VmHandle) => Promise<VmPhase>;
   readonly probeVm: (handle: VmHandle) => Promise<boolean>;
   readonly probeAgent: (handle: VmHandle, deadlineMs?: number) => Promise<boolean>;
   readonly dialAgent: (handle: VmHandle) => AgentDial;

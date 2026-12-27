@@ -272,7 +272,7 @@ test('it leaves an imp in error with its snapshot, and boots nothing cold, when 
   ctx.fake.queue('wakeKill', 'fail');
 
   await expect(ctx.client.imps.wake({ name: 'dev' })).rejects.toMatchObject({
-    code: 'INTERNAL_SERVER_ERROR',
+    code: 'PARKED',
   });
 
   const imp = await readImpByName(ctx.db, 'dev');
@@ -3247,7 +3247,7 @@ test('it sleeps an elastic pool imp with a full snapshot on a spent pool when it
   });
 });
 
-test('it keeps the pool cap and charge of a failed wake whose VM will not die, until a stop ends it', async () => {
+test('it keeps the pool cap and charge of a failed wake whose VM will not die, until the parked undo ends it', async () => {
   updateEnv('IMP_HUGE_PAGES', '2M');
   updateEnv('IMP_ELASTIC_POOL_PAGES', 'on');
 
@@ -3308,10 +3308,14 @@ test('it keeps the pool cap and charge of a failed wake whose VM will not die, u
 
   invariant(survivor);
 
-  // the process goes at last, and the next stop finds it gone
   ctx.fake.alive.delete(getStubPid(ctx.fake, survivor));
+  ctx.advance(60_000);
 
-  await ctx.client.imps.stop({ name: 'dev' });
+  await waitFor(() => {
+    expect(ctx.impd.governed.operations.listParked()).toStrictEqual([]);
+  });
+
+  await ctx.imps.waitForLifecycle();
 
   const after = await ctx.client.imps.wake({ name: 'peer' });
 

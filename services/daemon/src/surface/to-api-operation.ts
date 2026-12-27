@@ -4,25 +4,30 @@ import * as z from 'zod';
 import { parseOperationPrincipal } from '../platform/principal/parse-operation-principal';
 import { parseRetryKey } from '../platform/principal/parse-retry-key';
 
-export function toApiOperation(operation: Readonly<Operation>): ApiOperation {
+export function toApiOperation(
+  operation: Readonly<Operation>,
+  parked: { readonly why: string } | null,
+  isCreate: boolean,
+): ApiOperation {
   return {
     id: operation.id,
     kind: operation.kind,
     impId: operation.targetId,
     parentId: operation.parentId,
     principal: parseOperationPrincipal(operation.principal),
-    retryKey: operation.retryKey === null ? null : parseRetryKey(operation.retryKey),
-    state: operation.state,
+    retryKey: !isCreate || operation.retryKey === null ? null : parseRetryKey(operation.retryKey),
+    state: parked === null ? operation.state : 'parked',
+    ...(parked !== null && { parked }),
     currentStep: operation.currentStep,
     steps: operation.steps.map((step) => ({
       name: step.name,
       state: step.state,
       ...(step.startedAt !== null && { startedAt: new Date(step.startedAt) }),
       ...(step.endedAt !== null && { endedAt: new Date(step.endedAt) }),
-      ...(step.error !== null && { error: step.error }),
+      ...(isCreate && step.error !== null && { error: step.error }),
     })),
-    result: z.json().parse(operation.result),
-    error: operation.error,
+    result: isCreate ? z.json().parse(operation.result) : null,
+    error: parked === null ? operation.error : { code: 'PARKED', message: parked.why },
     cancelRequested: operation.cancelRequested,
     revision: operation.revision,
     createdAt: new Date(operation.createdAt),

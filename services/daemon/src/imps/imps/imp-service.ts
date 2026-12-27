@@ -17,12 +17,12 @@ import type { ImpCreateOperations, ImpCreates } from './create-imp-creates';
 import { createWakeDependencies } from './create-wake-dependencies';
 import { dialImpAgent } from './dial-imp-agent';
 import type { ImpCommands } from './imp-commands';
-import { createImpCommands } from './imp-commands';
+import { buildRemovalSteps, createImpCommands } from './imp-commands';
 import { createImpContext } from './imp-context';
 import type { ImpClock, ImpDisk, ImpHost, ImpServiceDeps, ImpVms } from './imp-context';
 import { createImpLeases } from './imp-leases';
 import type { ImpLeases } from './imp-leases';
-import { createImpLock } from './imp-lock';
+import { createImpLock, toLockedImp } from './imp-lock';
 import type { ImpLock, LockedImp } from './imp-lock';
 import { createImpPresenter } from './imp-presenter';
 import { createImpRuntime } from './imp-runtime';
@@ -125,7 +125,14 @@ export type CreateImpWatchdog = (
   ops: ImpVmOps,
 ) => AgentWatchdog;
 
-export function createImpService(deps: ImpServiceDeps, createWatchdog: CreateImpWatchdog): Imps {
+export function createImpService(
+  deps: ImpServiceDeps,
+  createWatchdog: CreateImpWatchdog,
+  connectRemovals: (steps: ReturnType<typeof buildRemovalSteps>) => {
+    readonly remove: (imp: LockedImp) => Promise<void>;
+    readonly removeFailedFork: (imp: LockedImp) => Promise<void>;
+  },
+): Imps {
   const context = createImpContext(deps);
   const lock = createImpLock(context);
   const ops = createImpVmOps(context);
@@ -136,7 +143,18 @@ export function createImpService(deps: ImpServiceDeps, createWatchdog: CreateImp
   const resourceListeners = new Set<ResourceListener>();
 
   const leases = createImpLeases({ context, lock, ops, presenter });
-  const commands = createImpCommands({ context, lock, ops, presenter, leases });
+  const removals = connectRemovals(buildRemovalSteps(context, ops));
+  const memoryFork = makeMemoryFork(context, ops);
+
+  const commands = createImpCommands({
+    context,
+    lock,
+    ops,
+    presenter,
+    leases,
+    removeParked: removals.remove,
+  });
+
   const runtime = createImpRuntime({ context, lock, ops });
 
   const sessions = createSessionService({
@@ -181,10 +199,19 @@ export function createImpService(deps: ImpServiceDeps, createWatchdog: CreateImp
     haltImp: ops.stopImpVm,
     bootImp: (imp) => ops.startImpVm(imp, 'restore'),
     requireRunningImp: ops.requireRunningImp,
-    memoryFork: makeMemoryFork(context, ops),
+    memoryFork,
     dialImp: (imp) => dialImpAgent(context.vms, imp),
     toApi: presenter.readApi,
-    connectCreates: (operations) => createImpCreates({ context, lock, ops, operations }),
+    connectCreates: (operations) =>
+      createImpCreates({
+        context,
+        lock,
+        ops,
+        operations,
+        removeFailedFork: removals.removeFailedFork,
+        toLockedImp,
+        writeForkFailure: memoryFork.writeFailure,
+      }),
     events,
     sampleResources: async () => {
       const deltas = await readRunningImpUsage(context);

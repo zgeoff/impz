@@ -1,4 +1,5 @@
 import type { EgressPolicy } from '@impz/api';
+import type { OperationRunner } from '@impz/durable';
 import type { Clock } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import { createHostTapGuestNetwork } from '../../host-net/leases/create-host-tap-guest-network';
@@ -15,6 +16,7 @@ import type { TapDevices } from '../../host-net/net/tap-devices';
 import { TEMPLATE_BUILD_UID } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
+import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import type { CommandRunner } from '../../platform/process/command-runner';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { startRealTimer } from '../../platform/process/start-real-timer';
@@ -30,6 +32,7 @@ import { createSwapActivity } from '../../vm/memory/swap-activity';
 import type { SwapActivity } from '../../vm/memory/swap-activity';
 import { createMemoryWarm } from '../../vm/runtime';
 import type { CpuCgroups, JailUser, MemoryWarm } from '../../vm/runtime';
+import { FORK_KIND, ForkParamsSchema } from '../../vm/runtime/fork-params';
 import type { VmRuntime } from '../../vm/runtime/vm-runtime';
 import { createSleepMemory } from '../../vm/sleep/create-sleep-memory';
 import type { SleepMemory } from '../../vm/sleep/types';
@@ -83,8 +86,10 @@ interface SleepTiming {
 }
 
 export interface ImpServiceDeps {
+  readonly featureKinds?: readonly string[];
   readonly config: ImpsConfig;
   readonly db: ImpDatabase;
+  readonly operations: Pick<OperationRunner<ImpTransaction>, 'listParked' | 'failParked'>;
   readonly taps: TapDevices;
 
   // the devices of a guest's namespace, when namespaces are on
@@ -157,8 +162,12 @@ export interface ImpServiceDeps {
 }
 
 export interface ImpHost {
+  readonly listParked: () => readonly (ReturnType<
+    ImpServiceDeps['operations']['listParked']
+  >[number] & { readonly impIds: readonly string[] })[];
   readonly config: ImpsConfig;
   readonly db: ImpDatabase;
+  readonly operations: Pick<OperationRunner<ImpTransaction>, 'listParked' | 'failParked'>;
   readonly identity: HostIdentity;
   readonly host: HostResources;
 }
@@ -254,6 +263,25 @@ export function createImpContext(deps: ImpServiceDeps): ImpContext {
     });
 
   const records: ImpHost = {
+    operations: deps.operations,
+    listParked: () =>
+      deps.operations.listParked().map((entry) => {
+        const impIds: string[] = [];
+
+        if (entry.targetId !== null && deps.featureKinds?.includes(entry.kind) !== true) {
+          impIds.push(entry.targetId);
+        }
+
+        if (entry.kind === FORK_KIND) {
+          const source = ForkParamsSchema.safeParse(entry.params).data?.impId;
+
+          if (source !== undefined && !impIds.includes(source)) {
+            impIds.push(source);
+          }
+        }
+
+        return Object.assign(entry, { impIds });
+      }),
     config: deps.config,
     db: deps.db,
     identity: deps.identity,

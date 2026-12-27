@@ -31,6 +31,7 @@ import type { VmSteps } from './vm-steps';
 
 export interface ForkOperationDeps {
   readonly steps: VmSteps;
+  readonly removeStoppedSource: (params: ForkParams) => Promise<void>;
   readonly storage: Pick<
     StorageBackend,
     'openStage' | 'openPart' | 'removeArtifact' | 'cloneMemory' | 'createImpDisk' | 'removeImpDisk'
@@ -163,18 +164,23 @@ export function createForkOperation(deps: Readonly<ForkOperationDeps>): ForkOper
     return buildSnapshotPaths(stage);
   };
 
-  // Resumes the source, asking admission first unless this process holds it. A refusal leaves the
-  // VM paused, for the startup reconcile to resume; a resume that Firecracker refuses is a failure.
-  const resumeSource = async (params: ForkParams): Promise<'resumed' | 'paused' | 'failed'> => {
+  const resumeSource = async (
+    params: ForkParams,
+  ): Promise<'resumed' | 'paused' | 'failed' | 'gone'> => {
     const handle = buildFirecrackerHandle(params.vmId);
 
-    if ((await deps.steps.inspect(handle)) === 'gone') {
-      return 'paused';
+    const phase = await deps.steps.inspect(handle);
+
+    if (phase === 'gone') {
+      return 'gone';
     }
 
-    // an imp that is not running keeps its VM paused, so no guest writes its disk
     if (!(await deps.wake.probeRunningVm(params.impId, params.vmId))) {
-      return 'paused';
+      return 'failed';
+    }
+
+    if (phase === 'running') {
+      return 'resumed';
     }
 
     if (!live.has(params.impId)) {
@@ -313,6 +319,8 @@ export function createForkOperation(deps: Readonly<ForkOperationDeps>): ForkOper
           if (phase === 'gone') {
             await stopKilledSource(ctx.operationId, ctx.params, ctx.undoRecord);
 
+            await deps.removeStoppedSource(ctx.params);
+
             return;
           }
 
@@ -346,8 +354,11 @@ export function createForkOperation(deps: Readonly<ForkOperationDeps>): ForkOper
         undo: async (ctx) => {
           const outcome = await resumeSource(ctx.params);
 
-          // the resume that failed in its step fails again here: the guest cannot run, so it stops
-          if (outcome === 'failed') {
+          if (outcome === 'paused') {
+            throw new Error('the fork source is still paused');
+          }
+
+          if (outcome === 'failed' || outcome === 'gone') {
             await stopVm(ctx.operationId, ctx.params);
           }
         },

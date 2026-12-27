@@ -12,7 +12,7 @@ import { readGroupRecord } from '../backends/firecracker/group-record';
 import { isImpVm } from '../backends/firecracker/start-firecracker';
 import type { VmRunner } from '../backends/firecracker/vm-runner';
 import type { VmBackend } from '../backends/vm-backend';
-import { buildVmId } from '../imps-contract/vm-handle';
+import { buildFirecrackerHandle, buildVmId } from '../imps-contract/vm-handle';
 import type { ArtifactService } from '../storage/artifacts/types';
 import type { ImpPaths } from '../storage/build-imp-paths';
 import { readImpIds, readSocketImpId } from '../storage/read-imp-ids';
@@ -224,6 +224,17 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
   });
 
   const fork = createForkOperation({
+    removeStoppedSource: async (params) => {
+      const group = findGroup(buildFirecrackerHandle(params.vmId));
+
+      if (group !== null) {
+        await runner.removeJail(group.paths);
+
+        deps.groups.remove(group.paths);
+      }
+
+      await deps.cgroups.remove(params.impId);
+    },
     steps,
     storage: deps.storage,
     artifacts: deps.artifacts,
@@ -511,6 +522,7 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
         return stream;
       },
     }),
+    readVmPhase: steps.inspect,
     probeVm: (handle) => {
       const group = findGroup(handle);
 

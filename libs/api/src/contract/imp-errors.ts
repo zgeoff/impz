@@ -128,6 +128,11 @@ export const IMP_ERRORS = {
     data: z.object({ retryAfterS: z.int().positive() }),
   },
 
+  PARKED: {
+    message: 'Only remove works on this imp',
+    data: z.object({ operationId: z.string(), why: z.string() }),
+  },
+
   MINT_FAILED: {
     message: 'GitHub refused to mint a token for this secret',
     data: z.object({

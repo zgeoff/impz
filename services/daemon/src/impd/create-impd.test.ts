@@ -10,6 +10,7 @@ import {
   defineOperation,
   queueOperation,
   readEventsAfter,
+  readOperation,
   readOperationsOfKind,
 } from '@impz/durable';
 import { buildStubRepeat } from '@impz/mcp/test-utils/build-stub-repeat';
@@ -2471,4 +2472,97 @@ test('it treats a service token as expired once the clock passes its expiry', as
 
   expect(before).not.toBeNull();
   expect(after).toBeNull();
+});
+
+test('it parks work of a kind it does not know, and starts everything else', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  await createReadyImp(ctx.client, { name: 'fern' });
+  await createReadyImp(ctx.client, { name: 'birch' });
+
+  const fern = await readImpByName(ctx.db, 'fern');
+  const birch = await readImpByName(ctx.db, 'birch');
+
+  invariant(fern !== undefined && birch !== undefined);
+
+  const shelf = defineOperation({
+    kind: 'shelf.build',
+    parseParams: () => ({ label: 'oak' }),
+    steps: { cut: { onRestart: 'rerun', run: () => Promise.resolve({}) } },
+  });
+
+  const queued = await ctx.db.transaction().execute((trx) =>
+    queueOperation(
+      trx,
+      shelf,
+      {
+        params: { label: 'oak' },
+        principal: 'owner',
+        targetId: fern.id,
+        parentId: null,
+        retryKey: 'shelf-1',
+        now: ctx.now(),
+      },
+      buildTimeSortedIds(),
+    ),
+  );
+
+  invariant(queued.kind === 'queued');
+
+  const id = queued.operationId;
+
+  const before = await readOperation(ctx.db, id);
+
+  ctx.fake.alive.delete(getStubPid(ctx.fake, fern));
+  ctx.fake.alive.delete(getStubPid(ctx.fake, birch));
+
+  const started = await ctx.restartImpd();
+  const after = await readOperation(ctx.db, id);
+  const parked = await readImpByName(ctx.db, 'fern');
+  const repaired = await readImpByName(ctx.db, 'birch');
+
+  expect(after).toStrictEqual(before);
+  expect(parked?.state).toBe('running');
+  expect(repaired?.state).toBe('stopped');
+
+  const response = await started.api.app.handle(new Request('http://impd.test/health'));
+  const health: unknown = await response.json();
+
+  expect(health).toStrictEqual({ status: 'ok', ready: true, warnings: ['parked operations: 1'] });
+});
+
+test('it retries a parked undo at the next minute when the imp is idle', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  await createReadyImp(ctx.client, { name: 'fern' });
+
+  await ctx.client.imps.sleep({ name: 'fern' });
+
+  ctx.fake.queue('wake', 'fail');
+  ctx.fake.queue('wakeKill', 'fail');
+
+  await expect(ctx.client.imps.wake({ name: 'fern' })).rejects.toMatchObject({ code: 'PARKED' });
+
+  const survivor = await readImpByName(ctx.db, 'fern');
+
+  invariant(survivor);
+
+  const [parked] = ctx.impd.governed.operations.listParked();
+
+  invariant(parked);
+
+  ctx.fake.alive.delete(getStubPid(ctx.fake, survivor));
+  ctx.advance(60_000);
+
+  await waitFor(async () => {
+    const ended = await readOperation(ctx.db, parked.id);
+
+    expect(ended?.state).toBe('failed');
+  });
+
+  expect(ctx.impd.governed.operations.listParked()).toStrictEqual([]);
 });

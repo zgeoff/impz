@@ -6,6 +6,7 @@ import { pickColdBootLink } from '../../host-net/leases/pick-cold-boot-link';
 import type { SlotAddress } from '../../host-net/net/derive-slot-address';
 import { removeNextBootCause, writeColdBoot } from '../../platform/db/list-cold-boots';
 import { removeIdentityReset, updateImpActivity, updateImpDisk } from '../../platform/db/list-imps';
+import type { ImpRecord } from '../../platform/db/list-imps';
 import { requireTransition } from '../../platform/db/require-transition';
 import type { ImpStateChange } from '../../platform/db/update-imp-state';
 import {
@@ -75,6 +76,7 @@ interface NewBootOptions {
 }
 
 export interface ImpVmOps {
+  readonly holdSurvivor: (source: ImpRecord) => void;
   readonly updateState: (imp: LockedImp, change: Readonly<ImpStateChange>) => Promise<LockedImp>;
 
   readonly writeFailure: (imp: LockedImp, error: unknown) => Promise<void>;
@@ -573,6 +575,9 @@ export function createImpVmOps(context: ImpContext): ImpVmOps {
   };
 
   return {
+    holdSurvivor: (source) => {
+      holdSurvivorPool(context, source, findImpHandle(source));
+    },
     updateState,
     writeFailure,
     startImpVm,

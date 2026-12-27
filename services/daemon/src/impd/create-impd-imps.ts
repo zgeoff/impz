@@ -327,7 +327,7 @@ export function createImpdImps(
             ...artifactSets.definitions,
             moveStart.definition,
             moveReceive.definition,
-            createsLink.definition,
+            ...createsLink.definitions,
           ],
         });
 
@@ -378,6 +378,8 @@ export function createImpdImps(
   const swapActivity = createSwapActivity(config.memoryShrinkAfterMs);
 
   const serviceDeps: ImpServiceDeps = {
+    operations: findRunner(),
+    featureKinds: [moveStart.definition.kind, artifactCreate.definition.kind],
     config,
     db: deps.db,
     taps: deps.taps ?? createTapDevices(deps.runCommand),
@@ -413,7 +415,7 @@ export function createImpdImps(
     swapActivity,
   };
 
-  const imps = createImpService(serviceDeps, createImpWatchdog);
+  const imps = createImpService(serviceDeps, createImpWatchdog, createsLink.removals.connect);
 
   wakeHolder.dependencies = imps.wakeDependencies;
   networkHolder.network = imps.guestNetwork;
@@ -535,15 +537,11 @@ export function createImpdImps(
     },
   });
 
-  const operations = operationsHolder.runner;
-
-  invariant(operations !== null, 'the VM runtime builds the operation runner');
-
   return {
     imps,
     creates: createsLink.connect(imps),
     vms,
-    operations,
+    operations: findRunner(),
     governor,
     artifacts,
     artifactSealer,
