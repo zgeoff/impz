@@ -133,19 +133,42 @@ test.each([
   await expect(generateParts(ctx.source, ctx.output)).rejects.toThrow(row.reason);
 });
 
-test('it gives a part with only per-imp tables no independent row keys', async () => {
+test.each([
+  {
+    empty: 'own',
+    declaration: "{ feature: 'grain', own: {}, perImp: { sacks: 'stays' } }",
+    fields: [
+      '  readonly own: object;',
+      "  readonly perImp: TableRows<{ sacks: { impID: 'imp_id' } }>;",
+    ],
+    table: { name: 'sacks', rule: 'stays', columns: { impID: 'imp_id' } },
+  },
+  {
+    empty: 'perImp',
+    declaration: "{ feature: 'grain', own: { bins: true }, perImp: {} }",
+    fields: ["  readonly own: TableRows<{ bins: { id: 'id' } }>;", '  readonly perImp: object;'],
+    table: { name: 'bins', rule: true, columns: { id: 'id' } },
+  },
+])('it gives no row keys to the empty $empty group and maps the other group', async (row) => {
   const ctx = setupTest();
 
   await Bun.write(join(ctx.source, 'features/grain/public.ts'), 'export {};\n');
-
-  await Bun.write(
-    join(ctx.source, 'features/grain/tables.json'),
-    '[{"name":"sacks","rule":"stays","columns":{"impID":"imp_id"}}]',
-  );
+  await Bun.write(join(ctx.source, 'features/grain/tables.json'), JSON.stringify([row.table]));
 
   await generateParts(ctx.source, ctx.output);
 
   const rows = readFileSync(join(ctx.output, 'features/grain/generated-tables.ts'), 'utf8');
 
-  expect(rows).toContain('readonly own: TableRows<Record<never, never>>;');
+  expect(rows).toStrictEqual(
+    [
+      "import type { TableRows } from '../../core/tables/tables';",
+      '',
+      `export const GENERATED_TABLES = ${row.declaration} as const;`,
+      '',
+      'export interface Rows {',
+      ...row.fields,
+      '}',
+      '',
+    ].join('\n'),
+  );
 });
