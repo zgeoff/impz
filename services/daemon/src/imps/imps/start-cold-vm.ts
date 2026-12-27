@@ -51,6 +51,26 @@ export async function startColdVm(
   const paths = start.paths;
   const hostSteps = start.hostSteps;
   const template = start.template;
+
+  // The cgroup keeps a plugged size from before a sleep, which a fresh
+  // guest that holds nothing plugged must not inherit.
+  try {
+    context.host.memoryLimit?.setGuestMib(imp.id, imp.memoryMib);
+  } catch (error) {
+    if (template !== null) {
+      await context.templates?.release(template, imp.id).catch((releaseError: unknown) => {
+        getImpdLogger('imps')
+          .with({ imp: imp.name })
+          .warning('memory limit failed: {reason}; could not release the boot template: {error}', {
+            reason: getErrorMessage(error),
+            error: getErrorMessage(releaseError),
+          });
+      });
+    }
+
+    throw error;
+  }
+
   const disk = { isFailed: false };
 
   const readDiskBytes = async () => {

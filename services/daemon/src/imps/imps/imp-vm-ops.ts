@@ -251,10 +251,6 @@ export function createImpVmOps(context: ImpContext, parts: readonly StopPart[]):
     const isNetnsOn = context.config.guestNetns !== null;
     const link = pickColdBootLink(isNetnsOn, admitted.address.guestIp6 !== null, admitted.address);
 
-    // The cgroup keeps a plugged size from before a sleep, which a fresh
-    // guest that holds nothing plugged must not inherit.
-    context.host.memoryLimit?.setGuestMib(imp.id, imp.memoryMib);
-
     // the template is chosen before the lease, because a restore needs a `claiming` one
     const template = await holdColdTemplate(context, imp, admitted.hugePages);
 
@@ -273,8 +269,6 @@ export function createImpVmOps(context: ImpContext, parts: readonly StopPart[]):
       setUpLease,
     );
 
-    const held = booting.lease;
-
     const hostSteps = {
       admit: Math.round(setupStarted - admitted.admitStarted),
       setup: Math.round(performance.now() - setupStarted),
@@ -283,7 +277,7 @@ export function createImpVmOps(context: ImpContext, parts: readonly StopPart[]):
     return startColdVm(context, {
       imp,
       paths: admitted.paths,
-      lease: held,
+      lease: booting.lease,
       template: booting.template,
       setUpKernelLease: () => {
         if (context.faults.findEnd(imp.id)?.kind === 'boot') {
