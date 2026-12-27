@@ -144,10 +144,13 @@ jobs:
         run: bun run test:docker
 
       # the Pulumi provider, run by the pulumi CLI against impd on a file backend
+      # the release pinned in ci:install-tool, through gh, checked by sum:
+      # pulumi/actions looks up even an exact version on raw.githubusercontent.com,
+      # which answers 503 under load
       - name: Install Pulumi
-        uses: pulumi/actions@0ce33695f880624d4f27bd6db25e680c7df4d551 # v7.2.0
-        with:
-          pulumi-version: 3.281.0
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bun run --silent ci:install-tool pulumi
 
       - name: Test Pulumi Provider
         run: bun run test:pulumi
@@ -265,12 +268,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
-      # ci:install-linter downloads each pinned release through gh, as an authenticated call
+      # ci:install-tool downloads each pinned release through gh, as an authenticated call
       GH_TOKEN: ${{ github.token }}
-      ZIZMOR_VERSION: v1.30.1
-      ZIZMOR_SHA256: e65324f4430c2717591937edcec90ccbefaf14c174f8ec9415e03ca875b46e1a
-      HADOLINT_VERSION: v2.15.1
-      HADOLINT_SHA256: c7187db94eeeeca956519a6af171adc31453941a1e777961f6e680f697c8c507
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -290,10 +289,10 @@ jobs:
         run: bun run --silent lint:old-paths HEAD^1
 
       - name: Install zizmor
-        run: bun run --silent ci:install-linter zizmor
+        run: bun run --silent ci:install-tool zizmor
 
       - name: Install hadolint
-        run: bun run --silent ci:install-linter hadolint
+        run: bun run --silent ci:install-tool hadolint
 
       # GH_TOKEN turns on the audits that ask GitHub, such as known-vulnerable
       # actions and impostor commits
