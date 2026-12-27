@@ -5,6 +5,13 @@
       "schema": {
         "type": "object",
         "properties": {
+          "missing": {
+            "readOnly": true,
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "version": {
             "type": "string"
           },
@@ -822,6 +829,13 @@
       "schema": {
         "type": "object",
         "properties": {
+          "missing": {
+            "readOnly": true,
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "id": {
             "type": "string"
           },
@@ -1384,6 +1398,13 @@
         "items": {
           "type": "object",
           "properties": {
+            "missing": {
+              "readOnly": true,
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
             "id": {
               "type": "string"
             },
