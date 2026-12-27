@@ -5,6 +5,8 @@ import { readNextDelayMs } from '@impz/shared/test-utils/read-next-delay-ms';
 import { createFakeClock } from '@zgeoff/testing/clock';
 import invariant from 'tiny-invariant';
 import { createImpClient } from '../create-imp-client';
+import { createRpcClient } from './create-rpc-client';
+import { sendLongCall } from './send-long-call';
 
 function setupTest() {
   const stack = new AsyncDisposableStack();
@@ -320,4 +322,144 @@ test('#imps.list starts no deadline of its own', async () => {
   expect(pending).toBe(0);
 
   await expect(call).rejects.toThrow();
+});
+
+test('#sendLongCall times out a silent unary body after the headers arrived', async () => {
+  const clock = createFakeClock();
+  const reached = Promise.withResolvers<void>();
+
+  const body = new ReadableStream<Uint8Array>(
+    {
+      pull: () => {
+        reached.resolve();
+
+        return new Promise<void>(() => {});
+      },
+    },
+    { highWaterMark: 0 },
+  );
+
+  const send = () =>
+    Promise.resolve(new Response(body, { headers: { 'content-type': 'application/json' } }));
+
+  const call = sendLongCall(new Request('http://catalog.test'), {
+    send,
+    deadlineMs: 3000,
+    procedure: 'plan.run',
+    startTimer: clock.schedule,
+  });
+
+  await reached.promise;
+
+  fireNextTimer(clock);
+
+  await expect(call).rejects.toMatchObject({
+    name: 'TimeoutError',
+    message: 'impd sent no answer to plan.run in 3 seconds',
+  });
+
+  expect(clock.countPending()).toBe(0);
+});
+
+test('#sendLongCall ends a stream on caller cancellation after its opening limit was cleared', async () => {
+  const clock = createFakeClock();
+
+  const control = new AbortController();
+
+  const cancelled = Promise.withResolvers<void>();
+
+  const body = new ReadableStream<Uint8Array>({
+    cancel: () => {
+      cancelled.resolve();
+    },
+  });
+
+  const send = () =>
+    Promise.resolve(new Response(body, { headers: { 'content-type': 'text/event-stream' } }));
+
+  const request = new Request('http://catalog.test', { signal: control.signal });
+
+  const response = await sendLongCall(request, {
+    send,
+    deadlineMs: 1000,
+    procedure: 'plan.events',
+    startTimer: clock.schedule,
+  });
+
+  const reader = response.body?.getReader();
+
+  invariant(reader);
+
+  const pending = reader.read();
+
+  control.abort();
+
+  await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
+
+  await cancelled.promise;
+
+  expect(clock.countPending()).toBe(0);
+});
+
+test('#createRpcClient applies the same limit to its custom transport under a path prefix', async () => {
+  const clock = createFakeClock();
+  const received = Promise.withResolvers<string>();
+
+  const rpc = createRpcClient({
+    url: 'http://catalog.test/branch/leaf',
+    token: null,
+    startTimer: clock.schedule,
+    fetch: (request) => {
+      received.resolve(new URL(request.url).pathname);
+
+      return new Promise<Response>(() => {});
+    },
+  });
+
+  const pending = rpc.backups.run();
+
+  const path = await received.promise;
+
+  fireNextTimer(clock);
+
+  await expect(pending).rejects.toMatchObject({ name: 'TimeoutError' });
+
+  expect(path).toBe('/branch/leaf/rpc/backups/run');
+  expect(clock.delays).toStrictEqual([86_400_000]);
+});
+
+test('#sendLongCall cancels a late custom response when the caller has left', async () => {
+  const control = new AbortController();
+
+  const late = Promise.withResolvers<Response>();
+
+  const request = new Request('http://catalog.test', { signal: control.signal });
+
+  const cancellation = Promise.withResolvers<void>();
+
+  const body = new ReadableStream<Uint8Array>({
+    cancel: () => {
+      cancellation.resolve();
+    },
+  });
+
+  const call = sendLongCall(request, {
+    send: () => late.promise,
+    deadlineMs: 10_000,
+    procedure: 'plan.events',
+  });
+
+  control.abort();
+
+  await expect(call).rejects.toMatchObject({ name: 'AbortError' });
+
+  late.resolve(new Response(body));
+
+  await late.promise;
+
+  expect(body.locked).toBe(false);
+
+  await expect(
+    Promise.race([cancellation.promise, Promise.resolve('retained')]),
+  ).resolves.toBeUndefined();
 });

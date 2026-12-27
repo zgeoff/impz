@@ -2,6 +2,7 @@ import { CONSOLE_SHELL } from '@impz/api';
 import type { ExecRequirement, ImpContract, ResumeFrom } from '@impz/api';
 import type { RouterContractClient } from '@orpc/contract';
 import { ignoreRejection } from '../connection/ignore-rejection';
+import type { StartTimer } from '../connection/send-long-call';
 import { ExecError } from './exec-error';
 import { openExecSession } from './open-exec-session';
 import type {
@@ -49,6 +50,7 @@ export interface ExecHandle {
 }
 
 export interface ExecDeps {
+  readonly startTimer?: StartTimer;
   readonly rpc: Readonly<RouterContractClient<ImpContract>>;
   readonly baseUrl: string;
   readonly token: string | null;

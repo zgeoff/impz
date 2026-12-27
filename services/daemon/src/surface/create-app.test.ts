@@ -1,7 +1,8 @@
-import { expect, onTestFinished, test } from 'bun:test';
+import { expect, onTestFinished, spyOn, test } from 'bun:test';
 import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { PROCEDURE_LIMITS } from '@impz/api';
 import type { ImpContract } from '@impz/api';
 import { network } from '@impz/shared/test-utils/network';
 import { readImpEnv } from '@impz/shared/test-utils/read-imp-env';
@@ -12,6 +13,7 @@ import { createORPCClient } from '@orpc/client';
 import { RPCLink } from '@orpc/client/fetch';
 import type { RouterContractClient } from '@orpc/contract';
 import { updateEnv, waitFor } from '@zgeoff/testing';
+import { createFakeClock } from '@zgeoff/testing/clock';
 import { HttpResponse, http } from 'msw';
 import invariant from 'tiny-invariant';
 import packageJson from '../../package.json' with { type: 'json' };
@@ -23,6 +25,7 @@ import { createImage } from '../platform/db/create-image';
 import { listApiCalls } from '../platform/db/list-api-calls';
 import { readImpByName } from '../platform/db/list-imps';
 import { listMoveTickets } from '../platform/db/read-move-ticket';
+import { ImpdError } from '../platform/errors/impd-error';
 import { buildSessionValue } from '../platform/http/session-cookie';
 import { ROOT_TOKEN_ID } from '../platform/principal/constants';
 import { mintOpaqueToken } from '../platform/secrets/mint-opaque-token';
@@ -2272,4 +2275,124 @@ test('it records a dashboard session’s calls in the audit log as the dashboard
       outcome: 'ok',
     },
   ]);
+});
+
+test('it lets a silent call answer late for every hour limit', async () => {
+  const ctx = await setupTest({ cgroups: buildStubCpuCgroups().cgroups });
+
+  await ctx.createTestImage('ubuntu');
+
+  await createReadyImp(ctx.client, { name: 'field' });
+
+  const clock = createFakeClock();
+  const server = ctx.impd.app.server;
+
+  invariant(server);
+
+  const router = ctx.impd.api.router;
+
+  // Independent of the limits map, so a missing hour deadline cannot skip its own test.
+  const expected = [
+    ['backups.run', router.backups.run, {}],
+    ['backups.restore', router.backups.restore, { name: 'field' }],
+    ['backups.check', router.backups.check, {}],
+    ['images.add', router.images.add, { ref: 'alpine:3.20' }],
+    ['images.build', router.images.build, { contextDir: '/tmp/field', name: 'test-build' }],
+    ['system.gc', router.system.gc, {}],
+    ['moves.send', router.moves.send, { name: 'field', to: 'orchard' }],
+    ['moves.abort', router.moves.abort, { name: 'field' }],
+    ['imps.list', router.imps.list, {}],
+  ] as const;
+
+  const lifted = new Set<string>();
+
+  const actual = server.timeout.bind(server);
+
+  const deadlines = spyOn(server, 'timeout').mockImplementation((request, seconds) => {
+    if (seconds === 0) {
+      lifted.add(new URL(request.url).pathname);
+    }
+
+    actual(request, seconds);
+  });
+
+  onTestFinished(() => {
+    deadlines.mockRestore();
+  });
+
+  const answering = Promise.withResolvers<void>();
+  const gate = Promise.withResolvers<void>();
+  const waiting: string[] = [];
+
+  const controllers = new Map<string, AbortController>();
+
+  for (const [procedure, endpoint] of expected) {
+    const path = `/rpc/${procedure.replaceAll('.', '/')}`;
+
+    const controller = new AbortController();
+
+    controllers.set(procedure, controller);
+
+    clock.schedule(() => {
+      if (!lifted.has(path)) {
+        controller.abort();
+      }
+    }, 30_000);
+
+    const action = spyOn(endpoint['~orpc'], 'handler').mockImplementation(async () => {
+      waiting.push(procedure);
+
+      if (waiting.length === expected.length) {
+        gate.resolve();
+      }
+
+      await answering.promise;
+
+      throw new ImpdError('SERVICE_UNAVAILABLE', { message: 'completed after idle' });
+    });
+
+    onTestFinished(() => {
+      action.mockRestore();
+    });
+  }
+
+  onTestFinished(() => {
+    answering.resolve();
+  });
+
+  const calls = expected.map(async ([procedure, , input]) => {
+    const path = `/rpc/${procedure.replaceAll('.', '/')}`;
+    const control = controllers.get(procedure);
+
+    invariant(control);
+
+    const response = await fetch(ctx.url + path, {
+      method: 'POST',
+      signal: control.signal,
+      headers: { authorization: 'Bearer root-token', 'content-type': 'application/json' },
+      body: JSON.stringify({ json: input }),
+    });
+
+    return response.text();
+  });
+
+  const settled = Promise.allSettled(calls);
+
+  await gate.promise;
+
+  clock.advance(31_000);
+  answering.resolve();
+
+  const result = await settled;
+
+  expect(
+    expected.slice(0, 8).map(([name]) => PROCEDURE_LIMITS.get(name)?.deadlineMs),
+  ).toStrictEqual([24, 24, 24, 6, 6, 1, 6, 1].map((hours) => hours * 3_600_000));
+
+  expect(result.slice(0, 8)).toSatisfyAll(
+    (item: PromiseSettledResult<string>) =>
+      item.status === 'fulfilled' && item.value.includes('completed after idle'),
+  );
+
+  expect(result[8]?.status).toBe('rejected');
 });

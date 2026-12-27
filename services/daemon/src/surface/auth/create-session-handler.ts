@@ -5,7 +5,8 @@ import { RPCHandler } from '@orpc/server/fetch';
 import { setCookie } from '@orpc/server/helpers';
 import { ResponseHeadersHandlerPlugin } from '@orpc/server/plugins';
 import invariant from 'tiny-invariant';
-import type { OpenCall } from '../../api/types';
+import { readRequestFacts } from '../../api/read-request-facts';
+import type { Caller, OpenCall } from '../../api/types';
 import type { TokenStore } from '../../identity/auth/token-store';
 import { buildForbiddenError } from '../../platform/errors/build-not-found-error';
 import { isAllowedOrigin } from '../../platform/http/is-allowed-origin';
@@ -14,7 +15,6 @@ import {
   buildClearedSessionCookies,
   buildSessionCookie,
   buildSessionValue,
-  readSessionCookies,
 } from '../../platform/http/session-cookie';
 import type { SessionCookie } from '../../platform/http/session-cookie';
 import { findTokenID } from '../../platform/principal/find-token-id';
@@ -126,6 +126,7 @@ export function createSessionHandler(deps: Readonly<SessionHandlerDeps>) {
     respond: async (
       request: Request,
       peerAddress: string | null = null,
+      inProcess?: Caller,
     ): Promise<Response | null> => {
       const handled = await handler.handle(request, { prefix: '/rpc', context: { request } });
 
@@ -137,30 +138,27 @@ export function createSessionHandler(deps: Readonly<SessionHandlerDeps>) {
         return null;
       }
 
-      const authorization = request.headers.get('authorization');
+      const from = readRequestFacts(request, {
+        listener: 'api',
+        peerAddress,
+        takesCookies: true,
+        ...(inProcess !== undefined && { inProcess }),
+      });
+
       const cookies: string[] = [];
-      const isSameOrigin = isAllowedOrigin(request, { kind: 'same-origin' });
 
       const answer = await publicHandler.handle(request, {
         prefix: '/rpc',
         context: {
           signal: request.signal,
           setCookie: (cookie: string) => {
-            if (!isSameOrigin) {
+            if (!from.isSameOrigin) {
               throw buildForbiddenError('cross-origin');
             }
 
             cookies.push(cookie);
           },
-          from: {
-            bearer: authorization?.match(/^Bearer (?<token>.+)$/iu)?.groups?.['token'] ?? null,
-            listener: 'api',
-            sessionCookies: readSessionCookies(request.headers.get('cookie')),
-            takesCookies: true,
-            isSameOrigin,
-            peerAddress: peerAddress ?? '',
-            inProcess: null,
-          },
+          from,
         },
       });
 

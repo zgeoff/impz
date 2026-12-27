@@ -5,6 +5,7 @@ import type { Clock } from '@zgeoff/std';
 import { Elysia } from 'elysia';
 import { autoHead } from 'elysia/auto-head';
 import { websocket } from 'elysia/websocket';
+import { createPartRoutes } from '../api/create-part-routes';
 import { authenticate } from '../identity/auth/authenticate';
 import { createLogouts } from '../identity/auth/create-logouts';
 import type { Revocations } from '../identity/auth/revocations';
@@ -182,13 +183,24 @@ export function createApp(deps: AppDeps) {
   const execSockets = createExecSockets({ ...socketDeps, execTickets });
   const tunnelSockets = createTunnelSocketRoute(socketDeps);
 
+  const routes = createPartRoutes(deps.apiParts.parts, {
+    sendRpc: async (request, caller) => {
+      const open = await sessionCalls.respond(request, null, caller);
+
+      return open ?? handleRpc(request, caller.principal);
+    },
+    upload: (request, caller) => deps.buildContexts.respond(request, caller.principal),
+    connectExec: execSockets.openExecSocket,
+    readPeer: (request, address) => redeemPeerAddress(request, address, deps.peers),
+  });
+
   const mcpServers = new WeakMap<Request, PeerServer | null>();
 
   const mcp = createMcpEndpoint({
     clock: deps.clock,
     readCaller: (request) => readCaller(request, mcpServers.get(request) ?? null, false),
-    handleRpc,
-    connectExec: execSockets.openExecSocket,
+    send: routes.send,
+    connect: routes.connect,
     readEnds,
   });
 
@@ -201,8 +213,8 @@ export function createApp(deps: AppDeps) {
   const publicTransport = createMcpEndpoint({
     clock: deps.clock,
     readCaller: (request) => Promise.resolve(publicCallers.get(request) ?? null),
-    handleRpc,
-    connectExec: execSockets.openExecSocket,
+    send: routes.send,
+    connect: routes.connect,
     readEnds,
     isCrossOrigin: (request) =>
       publicOrigin === null ||
@@ -326,16 +338,19 @@ export function createApp(deps: AppDeps) {
     })
 
     .use(execSockets.route)
-    .use(tunnelSockets.route);
+    .use(tunnelSockets.route)
+    .use(routes.api);
 
   return {
     app,
     router,
     openRouter: routers.open,
     publicMcp,
+    routes,
 
     closeExecSessions: () => {
       deps.imps.endLogFollows();
+      routes.close();
       execSockets.closeSessions();
       tunnelSockets.closeTunnels();
     },

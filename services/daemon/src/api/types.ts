@@ -1,5 +1,5 @@
 import type { Imp as ImpView, publicParts } from '@impz/api';
-import type { ProcedureAccess, PublicPart, PublicProcedure } from '@impz/api/public';
+import type { AnswerLimit, ProcedureAccess, PublicPart, PublicProcedure } from '@impz/api/public';
 import type * as z from 'zod';
 import type { Refused } from '../core/tables/refused';
 import type { ImpID, Trx, Wire } from '../core/tables/types';
@@ -22,16 +22,41 @@ export interface Caller {
   readonly ended: AbortSignal;
 }
 
+export interface RequestFacts {
+  readonly listener: 'api' | 'public';
+  readonly bearer: string | null;
+  readonly sessionCookies: readonly string[];
+  readonly takesCookies: boolean;
+  readonly isSameOrigin: boolean;
+  readonly peerAddress: string;
+  readonly inProcess: Caller | null;
+}
+
+interface RouteDetails {
+  readonly path: string;
+  readonly on: readonly RequestFacts['listener'][];
+  readonly answersWithin: AnswerLimit;
+  readonly takesCookies?: true;
+}
+
+export interface HttpRoute extends RouteDetails {
+  readonly handle: (request: Request, from: RequestFacts) => Promise<Response>;
+}
+
+export interface RouteSocket {
+  readonly messages: AsyncIterable<string | Uint8Array>;
+  readonly send: (message: string | Uint8Array) => Promise<void>;
+  readonly close: (code: number, reason: string) => void;
+}
+
+export interface SocketRoute extends RouteDetails {
+  readonly accept: (socket: RouteSocket, request: Request, from: RequestFacts) => Promise<void>;
+}
+
+export type Route = HttpRoute | SocketRoute;
+
 export interface OpenCall {
-  readonly from: {
-    readonly listener: 'api' | 'public';
-    readonly bearer: string | null;
-    readonly sessionCookies: readonly string[];
-    readonly takesCookies: boolean;
-    readonly isSameOrigin: boolean;
-    readonly peerAddress: string;
-    readonly inProcess: Caller | null;
-  };
+  readonly from: RequestFacts;
   readonly signal: AbortSignal;
   readonly setCookie: (cookie: string) => void;
 }
@@ -128,6 +153,7 @@ export type ShowRefusal = (
 ) => Promise<Omit<Refused, 'data'> & { readonly data?: Wire }>;
 
 export interface ApiPart {
+  readonly routes?: readonly Route[];
   readonly name: string;
   readonly procedures?: object;
   readonly hookCodes?: PublicPart['hookCodes'];

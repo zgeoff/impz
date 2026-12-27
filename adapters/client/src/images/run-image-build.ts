@@ -2,7 +2,9 @@ import { BUILD_CONTEXT_PATH, BuildContextErrorSchema, BuildContextUploadSchema }
 import type { BuildContextUpload, Image, ImageBuildProgress } from '@impz/api';
 import { ORPCError } from '@orpc/client';
 import { buildStatusError } from '../connection/build-status-error';
+import { requireNoRedirect } from '../connection/require-no-redirect';
 import { resolveImpdUrl } from '../connection/resolve-impd-url';
+import { sendLongCall } from '../connection/send-long-call';
 import type { ExecDeps } from '../exec/open-exec';
 import { requireFeatures } from '../features/require-features';
 
@@ -84,7 +86,15 @@ async function writeBuildContext(
     ...(options.signal !== undefined && { signal: options.signal }),
   };
 
-  const response = await (deps.fetch ?? fetch)(new Request(url.href, init));
+  const response = await sendLongCall(new Request(url.href, { ...init, redirect: 'manual' }), {
+    procedure: BUILD_CONTEXT_PATH,
+    deadlineMs: 24 * 3_600_000,
+    send: deps.fetch ?? null,
+    ...(deps.startTimer !== undefined && { startTimer: deps.startTimer }),
+  });
+
+  await requireNoRedirect(response);
+
   const body: unknown = await response.json().catch(() => null);
 
   if (response.ok) {

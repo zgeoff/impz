@@ -33,3 +33,28 @@ test('it rejects a redirect that a browser hides as an unexpected answer with st
     cause: { response: { status: 0 } },
   });
 });
+
+test('it rejects a redirect without waiting for a stalled stream cancellation', async () => {
+  const started = Promise.withResolvers<void>();
+  const cleanup = Promise.withResolvers<void>();
+
+  const body = new ReadableStream<Uint8Array>({
+    cancel: () => {
+      started.resolve();
+
+      return cleanup.promise;
+    },
+  });
+
+  const response = new Response(body, { status: 307 });
+
+  const refusal = requireNoRedirect(response);
+
+  await started.promise;
+
+  const observed = Promise.race([refusal, Promise.resolve('still waiting')]);
+
+  cleanup.resolve();
+
+  await expect(observed).rejects.toMatchObject({ code: 'UNEXPECTED_ANSWER' });
+});
