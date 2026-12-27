@@ -1,5 +1,13 @@
 import { expect, onTestFinished, test } from 'bun:test';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { formatStubCalls } from '@impz/shared/test-utils/format-stub-calls';
@@ -45,16 +53,19 @@ test('it installs a tool released as a bare binary, once its sum matches, and pu
     .nothrow()
     .quiet();
 
-  expect({ exitCode: result.exitCode, stdout: result.stdout.toString() }).toStrictEqual({
+  expect({
+    exitCode: result.exitCode,
+    stdout: result.stdout.toString(),
+    stderr: result.stderr.toString(),
+    calls: formatStubCalls(readStubCalls(ctx.directoryPath)),
+    path: readFileSync(ctx.githubPath, 'utf8'),
+  }).toStrictEqual({
     exitCode: 0,
     stdout: 'v3.14.1\n',
+    stderr: '',
+    calls: `gh release download v3.14.1 --repo mvdan/sh --pattern shfmt_v3.14.1_linux_amd64 --output ${join(ctx.runnerTemp, 'shfmt', 'download')} --clobber\n`,
+    path: `${join(ctx.runnerTemp, 'bin')}\n`,
   });
-
-  expect(formatStubCalls(readStubCalls(ctx.directoryPath))).toBe(
-    `gh release download v3.14.1 --repo mvdan/sh --pattern shfmt_v3.14.1_linux_amd64 --output ${join(ctx.runnerTemp, 'shfmt', 'download')}\n`,
-  );
-
-  expect(readFileSync(ctx.githubPath, 'utf8')).toBe(`${join(ctx.runnerTemp, 'bin')}\n`);
 });
 
 test('it installs a tool from its release archive', async () => {
@@ -85,14 +96,19 @@ test('it installs a tool from its release archive', async () => {
     .nothrow()
     .quiet();
 
-  expect({ exitCode: result.exitCode, stdout: result.stdout.toString() }).toStrictEqual({
+  expect({
+    exitCode: result.exitCode,
+    stdout: result.stdout.toString(),
+    stderr: result.stderr.toString(),
+    calls: formatStubCalls(readStubCalls(ctx.directoryPath)),
+    path: readFileSync(ctx.githubPath, 'utf8'),
+  }).toStrictEqual({
     exitCode: 0,
     stdout: '1.7.12\n',
+    stderr: '',
+    calls: `gh release download v1.7.12 --repo rhysd/actionlint --pattern actionlint_1.7.12_linux_amd64.tar.gz --output ${join(ctx.runnerTemp, 'actionlint', 'download')} --clobber\n`,
+    path: `${join(ctx.runnerTemp, 'bin')}\n`,
   });
-
-  expect(formatStubCalls(readStubCalls(ctx.directoryPath))).toBe(
-    `gh release download v1.7.12 --repo rhysd/actionlint --pattern actionlint_1.7.12_linux_amd64.tar.gz --output ${join(ctx.runnerTemp, 'actionlint', 'download')}\n`,
-  );
 });
 
 test('it puts the whole folder of a tool released as a folder of binaries on the PATH', async () => {
@@ -112,7 +128,9 @@ test('it puts the whole folder of a tool released as a folder of binaries on the
   writeFileSync(
     join(ctx.directoryPath, 'release', 'pulumi', 'pulumi-language-nodejs'),
     '#!/bin/sh\n',
-    { mode: 0o755 },
+    {
+      mode: 0o755,
+    },
   );
 
   await $`tar -czf ${archive} -C ${join(ctx.directoryPath, 'release')} pulumi`.quiet();
@@ -134,15 +152,52 @@ test('it puts the whole folder of a tool released as a folder of binaries on the
   expect({
     exitCode: result.exitCode,
     stdout: result.stdout.toString(),
+    stderr: result.stderr.toString(),
     calls: formatStubCalls(readStubCalls(ctx.directoryPath)),
     path: readFileSync(ctx.githubPath, 'utf8'),
-    languageHost: existsSync(join(ctx.runnerTemp, 'pulumi', 'pulumi', 'pulumi-language-nodejs')),
+    languageHostMode:
+      statSync(join(ctx.runnerTemp, 'pulumi', 'pulumi', 'pulumi-language-nodejs')).mode & 0o777,
+    sharedBin: existsSync(join(ctx.runnerTemp, 'bin')),
   }).toStrictEqual({
     exitCode: 0,
     stdout: 'v3.281.0\n',
-    calls: `gh release download v3.281.0 --repo pulumi/pulumi --pattern pulumi-v3.281.0-linux-x64.tar.gz --output ${join(ctx.runnerTemp, 'pulumi', 'download')}\n`,
+    stderr: '',
+    calls: `gh release download v3.281.0 --repo pulumi/pulumi --pattern pulumi-v3.281.0-linux-x64.tar.gz --output ${join(ctx.runnerTemp, 'pulumi', 'download')} --clobber\n`,
     path: `${join(ctx.runnerTemp, 'pulumi', 'pulumi')}\n`,
-    languageHost: true,
+    languageHostMode: 0o755,
+    sharedBin: false,
+  });
+});
+
+test('it runs the downloaded binary without the job token', async () => {
+  const ctx = setupTest();
+  const release = join(ctx.directoryPath, 'hadolint');
+  const binary = `#!/bin/sh\necho "token=\${GH_TOKEN-unset}"\n`;
+
+  writeFileSync(release, binary);
+  createStubGhReleaseDownload(ctx.directoryPath, { source: release });
+
+  const result = await $`bun ${ctx.scriptPath} hadolint`
+    .env({
+      ...process.env,
+      PATH: `${ctx.directoryPath}:${process.env['PATH'] ?? ''}`,
+      GH_TOKEN: 'job-token',
+      HADOLINT_VERSION: 'v2.15.1',
+      HADOLINT_SHA256: new Bun.CryptoHasher('sha256').update(binary).digest('hex'),
+      RUNNER_TEMP: ctx.runnerTemp,
+      GITHUB_PATH: ctx.githubPath,
+    })
+    .nothrow()
+    .quiet();
+
+  expect({
+    exitCode: result.exitCode,
+    stdout: result.stdout.toString(),
+    stderr: result.stderr.toString(),
+  }).toStrictEqual({
+    exitCode: 0,
+    stdout: 'token=unset\n',
+    stderr: '',
   });
 });
 
@@ -166,13 +221,21 @@ test('it installs nothing from a download whose sum differs from the pinned one'
     .nothrow()
     .quiet();
 
-  expect({ exitCode: result.exitCode, stderr: result.stderr.toString() }).toStrictEqual({
+  expect({
+    exitCode: result.exitCode,
+    stdout: result.stdout.toString(),
+    stderr: result.stderr.toString(),
+    calls: formatStubCalls(readStubCalls(ctx.directoryPath)),
+    installed: existsSync(join(ctx.runnerTemp, 'bin', 'hadolint')),
+    path: readFileSync(ctx.githubPath, 'utf8'),
+  }).toStrictEqual({
     exitCode: 1,
+    stdout: '',
     stderr: `hadolint v2.15.1 has sha256 ${new Bun.CryptoHasher('sha256').update(binary).digest('hex')}, want ${'0'.repeat(64)}\n`,
+    calls: `gh release download v2.15.1 --repo hadolint/hadolint --pattern hadolint-linux-x86_64 --output ${join(ctx.runnerTemp, 'hadolint', 'download')} --clobber\n`,
+    installed: false,
+    path: '',
   });
-
-  expect(existsSync(join(ctx.runnerTemp, 'bin', 'hadolint'))).toBeFalse();
-  expect(readFileSync(ctx.githubPath, 'utf8')).toBe('');
 });
 
 test('it installs nothing when the download fails, even after writing the right bytes', async () => {
@@ -195,9 +258,19 @@ test('it installs nothing when the download fails, even after writing the right 
     .nothrow()
     .quiet();
 
-  expect(result.exitCode).toBe(1);
-  expect(existsSync(join(ctx.runnerTemp, 'bin', 'shfmt'))).toBeFalse();
-  expect(readFileSync(ctx.githubPath, 'utf8')).toBe('');
+  expect({
+    exitCode: result.exitCode,
+    stdout: result.stdout.toString(),
+    calls: formatStubCalls(readStubCalls(ctx.directoryPath)),
+    installed: existsSync(join(ctx.runnerTemp, 'bin', 'shfmt')),
+    path: readFileSync(ctx.githubPath, 'utf8'),
+  }).toStrictEqual({
+    exitCode: 1,
+    stdout: '',
+    calls: `gh release download v3.14.1 --repo mvdan/sh --pattern shfmt_v3.14.1_linux_amd64 --output ${join(ctx.runnerTemp, 'shfmt', 'download')} --clobber\n`,
+    installed: false,
+    path: '',
+  });
 });
 
 test('it refuses a tool it does not pin, with its usage', async () => {
@@ -208,8 +281,13 @@ test('it refuses a tool it does not pin, with its usage', async () => {
     .nothrow()
     .quiet();
 
-  expect({ exitCode: result.exitCode, stderr: result.stderr.toString() }).toStrictEqual({
+  expect({
+    exitCode: result.exitCode,
+    stdout: result.stdout.toString(),
+    stderr: result.stderr.toString(),
+  }).toStrictEqual({
     exitCode: 2,
+    stdout: '',
     stderr: 'usage: install-tool.ts <shellcheck|shfmt|actionlint|zizmor|hadolint|pulumi>\n',
   });
 });
@@ -222,10 +300,15 @@ test('it refuses a second tool, and installs nothing', async () => {
     .nothrow()
     .quiet();
 
-  expect({ exitCode: result.exitCode, stderr: result.stderr.toString() }).toStrictEqual({
+  expect({
+    exitCode: result.exitCode,
+    stdout: result.stdout.toString(),
+    stderr: result.stderr.toString(),
+    path: readFileSync(ctx.githubPath, 'utf8'),
+  }).toStrictEqual({
     exitCode: 2,
+    stdout: '',
     stderr: 'usage: install-tool.ts <shellcheck|shfmt|actionlint|zizmor|hadolint|pulumi>\n',
+    path: '',
   });
-
-  expect(readFileSync(ctx.githubPath, 'utf8')).toBe('');
 });

@@ -6,8 +6,6 @@ import { match } from 'ts-pattern';
 import { getStepEnv } from '../lib/get-step-env.ts';
 import { parseStepCommand } from '../lib/parse-step-command.ts';
 
-// what the release asset holds: the binary itself, an archive with the binary at a path, or an
-// archive with a folder of binaries that run together and go on the PATH whole
 type Contents =
   | { readonly kind: 'binary' }
   | { readonly kind: 'archived-binary'; readonly path: (version: string) => string }
@@ -92,11 +90,10 @@ async function main(): Promise<void> {
   const bin = join(temp, 'bin');
 
   mkdirSync(work, { recursive: true });
-  mkdirSync(bin, { recursive: true });
 
   // through gh with the job's token: under load, GitHub answers an anonymous release download with
   // a 504 Gateway Timeout for as long as the load lasts
-  await $`gh release download ${tool.tag(version)} --repo ${tool.repo} --pattern ${tool.asset(version)} --output ${download}`;
+  await $`gh release download ${tool.tag(version)} --repo ${tool.repo} --pattern ${tool.asset(version)} --output ${download} --clobber`;
 
   const downloaded = new Bun.CryptoHasher('sha256').update(readFileSync(download)).digest('hex');
 
@@ -110,6 +107,7 @@ async function main(): Promise<void> {
 
   const installed = await match(tool.contents)
     .with({ kind: 'binary' }, () => {
+      mkdirSync(bin, { recursive: true });
       copyFileSync(download, join(bin, name));
       chmodSync(join(bin, name), 0o755);
 
@@ -120,6 +118,7 @@ async function main(): Promise<void> {
 
       await $`tar -xf ${download} -C ${work} ${member}`;
 
+      mkdirSync(bin, { recursive: true });
       copyFileSync(join(work, member), join(bin, name));
       chmodSync(join(bin, name), 0o755);
 
@@ -136,7 +135,10 @@ async function main(): Promise<void> {
 
   appendFileSync(githubPath, `${installed.pathEntry}\n`);
 
-  await $`${installed.binary} --version`;
+  const { GH_TOKEN: _token, ...probeEnv } = process.env;
+
+  // the version probe runs the downloaded binary, which needs no GitHub access
+  await $`${installed.binary} --version`.env(probeEnv);
 }
 
 if (import.meta.main) {
