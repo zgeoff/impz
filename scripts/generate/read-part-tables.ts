@@ -79,8 +79,8 @@ export function readPartTables(source: string, folders: Readonly<Record<string, 
       const entries = Array.from(names, (name) => [name, columns.get(name)]);
 
       return entries.length === 0
-        ? 'Record<never, never>'
-        : JSON.stringify(Object.fromEntries(entries));
+        ? 'object'
+        : `TableRows<${JSON.stringify(Object.fromEntries(entries))}>`;
     };
 
     modules.set(
@@ -95,8 +95,8 @@ export function readPartTables(source: string, folders: Readonly<Record<string, 
         })} as const;`,
         '',
         'export interface Rows {',
-        `readonly own: TableRows<${renderRows(own.keys())}>;`,
-        `readonly perImp: TableRows<${renderRows(perImp.keys())}>;`,
+        `readonly own: ${renderRows(own.keys())};`,
+        `readonly perImp: ${renderRows(perImp.keys())};`,
         '}',
         ...(right.length > 0 ? ['', `export type Right = ${right.join('|')};`] : []),
       ].join('\n'),
