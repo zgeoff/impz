@@ -1,6 +1,7 @@
-import { readFileSync, writeFileSync } from 'node:fs';
+import { writeFileSync } from 'node:fs';
 import { buildProtocolSchema } from '@impz/api';
 import { buildJsonOutputSchema } from '@impz/cli/output-schema';
+import { readOptionalText } from '@zgeoff/std';
 
 export const PROTOCOL_SCHEMA_FILE = 'libs/api/protocol-schema.json';
 export const JSON_OUTPUT_SCHEMA_FILE = 'apps/cli/json-output-schema.json';
@@ -13,7 +14,7 @@ export function renderJsonOutputSchema(): string {
   return `${JSON.stringify(buildJsonOutputSchema(), null, 2)}\n`;
 }
 
-function main(): void {
+export async function runSchemaRenderer(): Promise<void> {
   const isCheck = process.argv.includes('--check');
 
   const files = [
@@ -22,7 +23,7 @@ function main(): void {
   ];
 
   for (const file of files) {
-    const current = readFileSync(file.path, { encoding: 'utf8', flag: 'a+' });
+    const current = await readOptionalText(file.path);
 
     if (isCheck) {
       if (file.next !== current) {
@@ -46,5 +47,5 @@ function main(): void {
 }
 
 if (import.meta.main) {
-  main();
+  await runSchemaRenderer();
 }

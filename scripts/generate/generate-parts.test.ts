@@ -172,3 +172,19 @@ test.each([
     ].join('\n'),
   );
 });
+
+test.each(['check', 'write'] as const)(
+  'it refuses an unexpected inventory file in %s mode without deleting it',
+  async (mode) => {
+    const ctx = setupTest();
+    const path = join(ctx.output, 'impd/generated-parts/retired.ts');
+
+    await Bun.write(path, 'export {};\n');
+
+    await expect(generateParts(ctx.source, ctx.output, mode)).rejects.toThrow('retired.ts');
+
+    expect(ctx.readGenerated()).toStrictEqual([
+      ['impd/generated-parts/retired.ts', 'export {};\n'],
+    ]);
+  },
+);

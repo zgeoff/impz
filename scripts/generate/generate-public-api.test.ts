@@ -1,6 +1,7 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import {
   cpSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -9,7 +10,7 @@ import {
   symlinkSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, relative } from 'node:path';
+import { basename, join, relative } from 'node:path';
 import { buildMockSystemInfo } from '@impz/api/test-utils/build-mock-system-info';
 import invariant from 'tiny-invariant';
 import * as z from 'zod';
@@ -48,6 +49,28 @@ function setupTest() {
     symlinkSync(join(root, 'api'), join(root, 'scripts/node_modules/@impz/api'));
   };
 
+  const setupSchemas = () => {
+    setupGenerator();
+
+    const repo = join(import.meta.dir, '../..');
+    const cli = join(root, 'apps/cli');
+
+    for (const file of [
+      'package.json',
+      'scripts/render-protocol-schema.ts',
+      'apps/cli/package.json',
+      'apps/cli/src/output/build-json-output-schema.ts',
+    ]) {
+      cpSync(join(repo, file), join(root, file));
+    }
+
+    symlinkSync(cli, join(root, 'scripts/node_modules/@impz/cli'));
+    symlinkSync(join(root, 'scripts/node_modules'), join(cli, 'node_modules'));
+
+    return (...args: string[]) =>
+      Bun.spawnSync([process.execPath, 'run', 'gen:parts', ...args], { cwd: root });
+  };
+
   const runGenerator = () =>
     Bun.spawnSync([process.execPath, 'scripts/generate/generate-parts.ts'], { cwd: root });
 
@@ -58,8 +81,93 @@ function setupTest() {
       .toSorted()
       .map((path) => ({ file: relative(directory, path), bytes: readFileSync(path, 'utf8') }));
 
-  return { root, source, output, daemon, committed, tree, install, setupGenerator, runGenerator };
+  return {
+    root,
+    source,
+    output,
+    daemon,
+    committed,
+    tree,
+    install,
+    setupGenerator,
+    setupSchemas,
+    runGenerator,
+  };
 }
+
+test('it renders the protocol and CLI from the new part in a checkout without generated files', async () => {
+  const ctx = setupTest();
+  const run = ctx.setupSchemas();
+
+  await Bun.write(
+    join(ctx.root, 'services/daemon/src/features/fruit/public.ts'),
+    "import * as z from 'zod'; export const PUBLIC={impFields:{orchardName:z.string().optional()}};\n",
+  );
+
+  const result = run();
+  const check = run('--check');
+  const protocol = readFileSync(join(ctx.root, 'libs/api/protocol-schema.json'), 'utf8');
+  const cli = readFileSync(join(ctx.root, 'apps/cli/json-output-schema.json'), 'utf8');
+
+  expect({ exit: result.exitCode, check: check.exitCode, protocol, cli }).toStrictEqual({
+    exit: 0,
+    check: 0,
+    protocol: expect.stringContaining('"orchardName"'),
+    cli: expect.stringContaining('"orchardName"'),
+  });
+});
+
+test.each([
+  'libs/api/protocol-schema.json',
+  'apps/cli/json-output-schema.json',
+  'libs/api/src/generated/public-parts.ts',
+  'services/daemon/src/impd/generated-parts/folders.json',
+])('it reports a missing %s without recreating it in check mode', (file) => {
+  const ctx = setupTest();
+  const run = ctx.setupSchemas();
+  const path = join(ctx.root, file);
+  const initial = run();
+
+  invariant(initial.exitCode === 0, initial.stderr.toString());
+  rmSync(path);
+
+  const result = run('--check');
+
+  expect({
+    exit: result.exitCode,
+    exists: existsSync(path),
+    error: result.stderr.toString(),
+  }).toStrictEqual({
+    exit: 1,
+    exists: false,
+    error: expect.stringContaining(basename(file)),
+  });
+});
+
+test.each([
+  'libs/api/protocol-schema.json',
+  'apps/cli/json-output-schema.json',
+  'libs/api/src/generated/retired.ts',
+  'services/daemon/src/impd/generated-parts/part-columns.ts',
+])('it leaves stale %s unchanged in check mode', async (file) => {
+  const ctx = setupTest();
+  const run = ctx.setupSchemas();
+  const path = join(ctx.root, file);
+  const initial = run();
+
+  invariant(initial.exitCode === 0, initial.stderr.toString());
+
+  await Bun.write(path, 'stale');
+
+  const result = run('--check');
+  const content = readFileSync(path, 'utf8');
+
+  expect({ exit: result.exitCode, content, error: result.stderr.toString() }).toStrictEqual({
+    exit: 1,
+    content: 'stale',
+    error: expect.stringContaining(basename(file)),
+  });
+});
 
 test('it regenerates from packages with no previous output', () => {
   const ctx = setupTest();

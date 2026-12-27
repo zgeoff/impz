@@ -1,7 +1,7 @@
 import { ImpRefSchema, NameSchema } from '@impz/api/public';
 import type { PublicProcedure } from '@impz/api/public';
 import invariant from 'tiny-invariant';
-import type * as z from 'zod';
+import * as z from 'zod';
 
 interface Shape {
   readonly type: string;
@@ -40,6 +40,12 @@ export function checkProcedureTargets(path: string, procedure: PublicProcedure):
       `Opaque target transform in ${path}`,
     );
 
+    // A refinement can require the filter. If another field is required, we cannot prove omission
+    // without guessing which values the refinement accepts.
+    if (field === '' && filter !== undefined && (schema.def.checks?.length ?? 0) > 0) {
+      invariant(schema.safeParse({}).success, `Invalid list filter on ${path}`);
+    }
+
     const placement =
       (path === 'imps.create' || path === 'imps.fork') && field === 'name' && schema === NameSchema;
 
@@ -70,6 +76,12 @@ export function checkProcedureTargets(path: string, procedure: PublicProcedure):
 
         if (top && declared.has(key)) {
           invariant(isStringField(child), `Unreadable imp field ${key} in ${path}`);
+        }
+
+        if (top && key === filter) {
+          const omitted = z.strictObject({ [key]: child }).safeParse({});
+
+          invariant(omitted.success, `Invalid list filter on ${path}`);
         }
 
         inspect(child, childName, false, canRead && top);

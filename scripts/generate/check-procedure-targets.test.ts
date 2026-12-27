@@ -161,3 +161,101 @@ test('it keeps a whole-input refinement that leaves the name intact', () => {
 
   expect(read.input.safeParse({ name: 'reserved' }).error?.issues).toPartiallyContain({ path: [] });
 });
+
+test('it rejects a required reference as a list filter', () => {
+  const ctx = setupTest();
+  const input = z.strictObject({ name: ImpRefSchema });
+  const read = ctx.filtered.input(input).output('imp');
+
+  expect(() => {
+    checkProcedureTargets('jobs.list', read);
+  }).toThrow('Invalid list filter');
+});
+
+test('it rejects a list filter made required after picking an optional reference', () => {
+  const ctx = setupTest();
+  const input = z.strictObject({ name: ImpRefSchema.optional() }).pick({ name: true }).required();
+  const read = ctx.filtered.input(input).output('imp');
+
+  expect(() => {
+    checkProcedureTargets('jobs.list', read);
+  }).toThrow('Invalid list filter');
+});
+
+test('it accepts a list filter that allows omission but rejects explicit undefined', () => {
+  const ctx = setupTest();
+  const input = z.strictObject({ name: ImpRefSchema.exactOptional() });
+  const read = ctx.filtered.input(input).output('imp');
+
+  expect(() => {
+    checkProcedureTargets('jobs.list', read);
+  }).not.toThrow();
+});
+
+test('it rejects a whole-input refinement that requires the list filter', () => {
+  const ctx = setupTest();
+
+  const input = z
+    .strictObject({ name: ImpRefSchema.optional() })
+    .refine((value) => value.name !== undefined);
+
+  const read = ctx.filtered.input(input).output('imp');
+
+  expect(() => {
+    checkProcedureTargets('jobs.list', read);
+  }).toThrow('Invalid list filter');
+});
+
+test('it keeps a list refinement that accepts an omitted filter', () => {
+  const ctx = setupTest();
+
+  const input = z
+    .strictObject({ name: ImpRefSchema.optional() })
+    .refine((value) => value.name !== 'reserved');
+
+  const read = ctx.filtered.input(input).output('imp');
+
+  expect(() => {
+    checkProcedureTargets('jobs.list', read);
+  }).not.toThrow();
+});
+
+test('it accepts an optional list filter alongside a required page size', () => {
+  const ctx = setupTest();
+  const input = z.strictObject({ name: ImpRefSchema.optional(), pageSize: z.int().positive() });
+  const read = ctx.filtered.input(input).output('imp');
+
+  expect(() => {
+    checkProcedureTargets('jobs.list', read);
+  }).not.toThrow();
+});
+
+test('it rejects a required list filter alongside a required page size', () => {
+  const ctx = setupTest();
+
+  const input = z
+    .strictObject({ name: ImpRefSchema.optional(), pageSize: z.int().positive() })
+    .required();
+
+  const read = ctx.filtered.input(input).output('imp');
+
+  expect(() => {
+    checkProcedureTargets('jobs.list', read);
+  }).toThrow('Invalid list filter');
+});
+
+test('it rejects a whole-input refinement when a required page size prevents the omission check', () => {
+  const ctx = setupTest();
+
+  const input = z
+    .strictObject({ name: ImpRefSchema.optional(), pageSize: z.int().positive() })
+    .refine((value) => value.pageSize <= 100);
+
+  const read = ctx.filtered.input(input).output('imp');
+
+  expect(input.parse({ pageSize: 10 })).toStrictEqual({ pageSize: 10 });
+
+  expect(() => {
+    checkProcedureTargets('jobs.list', read);
+  }).toThrow('Invalid list filter');
+});
