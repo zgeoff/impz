@@ -1,4 +1,5 @@
 import type { EgressPolicy, ImpAttributes, ImpKind, PrincipalId } from '@impz/api';
+import type { HeldRecord } from '../../core/turns/types';
 import { countSlots } from '../../host-net/net/derive-slot-address';
 import { buildImpDiskHolder } from '../../platform/db/build-imp-disk-holder';
 import { updateImageUse } from '../../platform/db/create-image';
@@ -18,7 +19,6 @@ import type { Principal } from '../../platform/principal/types';
 import type { ArtifactHolder } from '../../vm/storage/artifacts/types';
 import { buildImpClashError } from './build-imp-clash-error';
 import type { ImpClock, ImpDisk, ImpHost, ImpVms } from './imp-context';
-import type { LockedImp } from './imp-lock';
 import { resolveCpuSettings } from './resolve-cpu-settings';
 import { resolveImpName } from './resolve-imp-name';
 
@@ -42,7 +42,7 @@ interface NewImpInput {
   readonly isIdentityResetPending?: boolean;
 
   // set for a memory fork's imp, whose operation turns its `creating` row into a sleeping one
-  readonly memoryFork?: (imp: LockedImp) => Promise<void>;
+  readonly memoryFork?: (imp: HeldRecord) => Promise<void>;
   readonly isBackedUp?: boolean | undefined;
   readonly networkIds?: readonly string[] | undefined;
 

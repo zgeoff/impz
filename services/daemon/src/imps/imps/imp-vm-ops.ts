@@ -2,6 +2,8 @@ import { formatImpRef } from '@impz/api';
 import type { ColdBootCause } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
 import { ignoreRejection } from '@zgeoff/std';
+import { toHeldRecord } from '../../core/turns/to-held-record';
+import type { HeldRecord } from '../../core/turns/types';
 import { pickColdBootLink } from '../../host-net/leases/pick-cold-boot-link';
 import type { SlotAddress } from '../../host-net/net/derive-slot-address';
 import { removeNextBootCause, writeColdBoot } from '../../platform/db/list-cold-boots';
@@ -33,8 +35,6 @@ import { findElasticPoolMib, getPoolChargeMib } from './get-pool-charge-mib';
 import { holdColdTemplate } from './hold-cold-template';
 import { holdSurvivorPool } from './hold-survivor-pool';
 import type { ImpContext } from './imp-context';
-import { toLockedImp } from './imp-lock';
-import type { LockedImp } from './imp-lock';
 import { makeSleepImpVm } from './make-sleep-imp-vm';
 import type { YoungGuestWait } from './make-sleep-imp-vm';
 import { makeWakeImpVm } from './make-wake-imp-vm';
@@ -77,36 +77,36 @@ interface NewBootOptions {
 
 export interface ImpVmOps {
   readonly holdSurvivor: (source: ImpRecord) => void;
-  readonly updateState: (imp: LockedImp, change: Readonly<ImpStateChange>) => Promise<LockedImp>;
+  readonly updateState: (imp: HeldRecord, change: Readonly<ImpStateChange>) => Promise<HeldRecord>;
 
-  readonly writeFailure: (imp: LockedImp, error: unknown) => Promise<void>;
+  readonly writeFailure: (imp: HeldRecord, error: unknown) => Promise<void>;
 
   readonly startImpVm: (
-    imp: LockedImp,
+    imp: HeldRecord,
     cause: Extract<ColdBootCause, 'start' | 'restore'>,
-  ) => Promise<LockedImp>;
+  ) => Promise<HeldRecord>;
 
   // A boot that is refused before it starts writes `error` on the new imp, unless its caller takes
   // the imp away again.
   readonly startNewImpVm: (
-    imp: LockedImp,
+    imp: HeldRecord,
     diskReady: Promise<unknown>,
     options?: NewBootOptions,
-  ) => Promise<LockedImp>;
+  ) => Promise<HeldRecord>;
 
-  readonly stopImpVm: (imp: LockedImp, graceful?: boolean) => Promise<LockedImp>;
+  readonly stopImpVm: (imp: HeldRecord, graceful?: boolean) => Promise<HeldRecord>;
 
   readonly sleepImpVm: (
-    imp: LockedImp,
+    imp: HeldRecord,
     reason: string,
     youngGuest?: YoungGuestWait,
-  ) => Promise<LockedImp>;
+  ) => Promise<HeldRecord>;
 
-  readonly requireRunningImp: (imp: LockedImp) => Promise<LockedImp>;
+  readonly requireRunningImp: (imp: HeldRecord) => Promise<HeldRecord>;
 
-  readonly growGuestDisk: (imp: LockedImp) => Promise<LockedImp>;
+  readonly growGuestDisk: (imp: HeldRecord) => Promise<HeldRecord>;
 
-  readonly startFreshImpVm: (imp: LockedImp, reason: string) => Promise<LockedImp>;
+  readonly startFreshImpVm: (imp: HeldRecord, reason: string) => Promise<HeldRecord>;
 
   readonly withSleepSlot: <T>(task: () => Promise<T>) => Promise<T>;
 
@@ -123,9 +123,9 @@ export function createImpVmOps(context: ImpContext): ImpVmOps {
   let isStopping = false;
 
   const updateState = async (
-    imp: LockedImp,
+    imp: HeldRecord,
     change: Readonly<ImpStateChange>,
-  ): Promise<LockedImp> => {
+  ): Promise<HeldRecord> => {
     const updated = await updateLockedImpState(context.db, imp, change);
 
     if (imp.vmId !== null && imp.vmId !== updated.vmId) {
@@ -148,7 +148,7 @@ export function createImpVmOps(context: ImpContext): ImpVmOps {
   };
 
   const writeFailure = async (
-    imp: LockedImp,
+    imp: HeldRecord,
     error: unknown,
     vmId: string | null = null,
   ): Promise<void> => {
@@ -166,7 +166,7 @@ export function createImpVmOps(context: ImpContext): ImpVmOps {
 
   // gates a cold boot and asks for its RAM, and takes nothing back when it is refused
   const runColdBootAdmission = async (
-    imp: LockedImp,
+    imp: HeldRecord,
     isRefusalKept = true,
   ): Promise<AdmittedColdBoot> => {
     try {
@@ -194,7 +194,7 @@ export function createImpVmOps(context: ImpContext): ImpVmOps {
 
   // Admits a cold boot on the pages it may have. An elastic imp that the pool has no room for
   // boots on the pages it would have with IMP_ELASTIC_POOL_PAGES off; a fixed imp is refused.
-  const runPagedAdmission = async (imp: LockedImp): Promise<HugePages> => {
+  const runPagedAdmission = async (imp: HeldRecord): Promise<HugePages> => {
     const settings = readPageSettings(context);
     const picked = pickHugePages(settings, imp);
 
@@ -238,7 +238,7 @@ export function createImpVmOps(context: ImpContext): ImpVmOps {
   };
 
   const runAdmittedBoot = async (
-    imp: LockedImp,
+    imp: HeldRecord,
     admitted: Readonly<AdmittedColdBoot>,
     diskReady: Promise<unknown>,
   ): Promise<RunningVm> => {
@@ -294,10 +294,10 @@ export function createImpVmOps(context: ImpContext): ImpVmOps {
   };
 
   const writeColdBootRecord = async (
-    imp: LockedImp,
+    imp: HeldRecord,
     vm: RunningVm,
     boot: Readonly<ColdBootRecord>,
-  ): Promise<LockedImp> => {
+  ): Promise<HeldRecord> => {
     const cause = boot.cause;
     const reason = boot.reason;
     const fallback = boot.fallback;
@@ -357,7 +357,7 @@ export function createImpVmOps(context: ImpContext): ImpVmOps {
     return reset.isDiskGrowPending ? setGrowPending(reset, false) : reset;
   };
 
-  const writeColdBootFailure = async (imp: LockedImp, error: unknown): Promise<void> => {
+  const writeColdBootFailure = async (imp: HeldRecord, error: unknown): Promise<void> => {
     // a survivor may still run, so it keeps its pool charge and cap until a stop ends it
     if (!(
       error instanceof VmSurvivedError && holdSurvivorPool(context, imp, findImpHandle(error))
@@ -372,11 +372,11 @@ export function createImpVmOps(context: ImpContext): ImpVmOps {
   };
 
   const startColdImpVm = async (
-    imp: LockedImp,
+    imp: HeldRecord,
     cause: Exclude<ColdBootCause, 'recovery' | 'unknown' | 'wake_fallback'>,
     reason: string | null,
     options: Readonly<{ diskReady?: Promise<unknown> } & NewBootOptions> = {},
-  ): Promise<LockedImp> => {
+  ): Promise<HeldRecord> => {
     const admitted = await runColdBootAdmission(imp, options.isRefusalKept);
 
     try {
@@ -399,7 +399,7 @@ export function createImpVmOps(context: ImpContext): ImpVmOps {
   };
 
   // the boot of a wake whose runtime gave up on its memory
-  const runFallbackBoot = async (imp: LockedImp): Promise<RunningVm> => {
+  const runFallbackBoot = async (imp: HeldRecord): Promise<RunningVm> => {
     const admitted = await runColdBootAdmission(imp);
 
     try {
@@ -417,10 +417,10 @@ export function createImpVmOps(context: ImpContext): ImpVmOps {
   };
 
   const writeFallbackBootRecord = async (
-    imp: LockedImp,
+    imp: HeldRecord,
     vm: RunningVm,
     boot: Readonly<Omit<ColdBootRecord, 'cause'>>,
-  ): Promise<LockedImp> => {
+  ): Promise<HeldRecord> => {
     try {
       return await writeColdBootRecord(imp, vm, { ...boot, cause: 'wake_fallback' });
     } catch (error) {
@@ -435,7 +435,7 @@ export function createImpVmOps(context: ImpContext): ImpVmOps {
   const startNewImpVm: ImpVmOps['startNewImpVm'] = (imp, diskReady, options = {}) =>
     startColdImpVm(imp, 'start', null, { ...options, diskReady });
 
-  const stopImpGroup = async (imp: LockedImp, isGraceful: boolean): Promise<void> => {
+  const stopImpGroup = async (imp: HeldRecord, isGraceful: boolean): Promise<void> => {
     const handle = findImpHandle(imp);
 
     if (handle !== null) {
@@ -443,7 +443,7 @@ export function createImpVmOps(context: ImpContext): ImpVmOps {
     }
   };
 
-  const stopImpVm = async (imp: LockedImp, graceful = true): Promise<LockedImp> => {
+  const stopImpVm = async (imp: HeldRecord, graceful = true): Promise<HeldRecord> => {
     await context.memoryWarm?.stop(imp.id, 'stopped');
 
     try {
@@ -482,22 +482,22 @@ export function createImpVmOps(context: ImpContext): ImpVmOps {
     withSleepSlot: sleepSlots.run,
   });
 
-  const removeLockedIdentityReset = async (imp: LockedImp): Promise<LockedImp> => {
+  const removeLockedIdentityReset = async (imp: HeldRecord): Promise<HeldRecord> => {
     const updated = await removeIdentityReset(context.db, imp.id);
 
-    return toLockedImp(imp, updated);
+    return toHeldRecord(imp, updated);
   };
 
-  const setGrowPending = async (imp: LockedImp, isGrowPending: boolean): Promise<LockedImp> => {
+  const setGrowPending = async (imp: HeldRecord, isGrowPending: boolean): Promise<HeldRecord> => {
     const updated = await updateImpDisk(context.db, imp.id, {
       diskBytes: imp.diskBytes,
       isGrowPending,
     });
 
-    return toLockedImp(imp, updated);
+    return toHeldRecord(imp, updated);
   };
 
-  const growGuestDisk = async (imp: LockedImp): Promise<LockedImp> => {
+  const growGuestDisk = async (imp: HeldRecord): Promise<HeldRecord> => {
     try {
       const handle = findImpHandle(imp);
 
@@ -542,9 +542,9 @@ export function createImpVmOps(context: ImpContext): ImpVmOps {
 
   // the wake checks for a stop first, so a wake still waiting for its slot
   // when impd stops leaves its snapshot untouched
-  const wakeImpVm = (imp: LockedImp): Promise<LockedImp> => wakeSlots.run(() => startWake(imp));
+  const wakeImpVm = (imp: HeldRecord): Promise<HeldRecord> => wakeSlots.run(() => startWake(imp));
 
-  const requireRunningImp = async (imp: LockedImp): Promise<LockedImp> => {
+  const requireRunningImp = async (imp: HeldRecord): Promise<HeldRecord> => {
     if (imp.state === 'running') {
       return imp;
     }
@@ -563,7 +563,7 @@ export function createImpVmOps(context: ImpContext): ImpVmOps {
     return startImpVm(imp, 'start');
   };
 
-  const startFreshImpVm = async (imp: LockedImp, reason: string): Promise<LockedImp> => {
+  const startFreshImpVm = async (imp: HeldRecord, reason: string): Promise<HeldRecord> => {
     await stopImpGroup(imp, false);
 
     context.admission.release(imp.id);
@@ -598,7 +598,7 @@ export function createImpVmOps(context: ImpContext): ImpVmOps {
   };
 }
 
-function writeIdentity(imp: LockedImp, paths: ImpPaths, identity: VmIdentity): void {
+function writeIdentity(imp: HeldRecord, paths: ImpPaths, identity: VmIdentity): void {
   try {
     writeVmIdentity(paths, identity);
   } catch (error) {

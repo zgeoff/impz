@@ -238,6 +238,12 @@
           "daemon-core-uses": ["services/daemon/src/core/uses/**"],
           "daemon-core-turns": ["services/daemon/src/core/turns/**"],
           "daemon-trx-guard": ["services/daemon/src/core/tables/require-outside-transaction.ts"],
+          "daemon-turn-test-row": ["services/daemon/src/test-utils/imps/build-mock-imp-record.ts"],
+          "daemon-turn-commit": ["services/daemon/src/core/turns/commit-held-record.ts"],
+          "daemon-turn-input": ["services/daemon/src/platform/db/list-imps.ts"],
+          "daemon-held-record": [
+            "services/daemon/src/core/turns/{types,is-held-record,to-held-record}.ts"
+          ],
           "daemon-turn-entry": ["services/daemon/src/core/turns/create-turns.ts"],
           "daemon-core-remove": ["services/daemon/src/core/life/remove/**"],
           "daemon-removal-dependencies": [
@@ -399,9 +405,21 @@
             "reason": "The owner of a use receives guest access and clock writes from the runtime."
           },
           {
+            "name": "daemon-turns-record-type",
+            "from": ["daemon-core-turns"],
+            "to": ["daemon-turn-input"],
+            "allowTypeOnly": true,
+            "reason": "A turn carries an imp record. Read it through the caller."
+          },
+          {
             "name": "daemon-layer-core-turns",
             "from": ["daemon-core-turns"],
-            "allow": ["daemon-core-turns", "daemon-trx-guard"],
+            "allow": [
+              "daemon-core-turns",
+              "daemon-trx-guard",
+              "daemon-turn-input",
+              "daemon-turn-test-row"
+            ],
             "reason": "A turn checks the transaction scope before acquiring a lock."
           },
           {
@@ -424,7 +442,9 @@
               "daemon-vm",
               "daemon-imps",
               "daemon-core-uses",
-              "daemon-turn-entry"
+              "daemon-turn-commit",
+              "daemon-turn-entry",
+              "daemon-held-record"
             ],
             "reason": "a daemon layer imports only itself and the layers below it: platform, host-net, vm, imps, network, identity, imp-ops, surface"
           },
@@ -531,6 +551,7 @@
               "daemon-move-readers",
               "daemon-grant-formats",
               "daemon-definition-readers",
+              "daemon-held-record",
               "daemon-imp-ops"
             ],
             "reason": "a daemon layer imports only itself and the layers below it: platform, host-net, vm, imps, network, identity, imp-ops, surface"

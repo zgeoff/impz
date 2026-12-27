@@ -1,7 +1,7 @@
 import { rmSync } from 'node:fs';
+import type { HeldRecord } from '../../core/turns/types';
 import { removeImp } from '../../platform/db/list-imps';
 import type { ImpContext } from './imp-context';
-import type { LockedImp } from './imp-lock';
 
 type RemovalContext = Pick<ImpContext, 'db' | 'egress' | 'findPaths' | 'sessionLogs' | 'storage'>;
 
@@ -10,7 +10,7 @@ type RemovalContext = Pick<ImpContext, 'db' | 'egress' | 'findPaths' | 'sessionL
 // its folders.
 export async function removeFailedFork(
   context: RemovalContext,
-  imp: Pick<LockedImp, 'id' | 'slot'>,
+  imp: Pick<HeldRecord, 'id' | 'slot'>,
 ): Promise<void> {
   const paths = context.findPaths(imp.id);
 

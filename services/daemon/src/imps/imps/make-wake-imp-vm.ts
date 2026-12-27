@@ -1,5 +1,7 @@
 import { getErrorMessage } from '@impz/shared';
 import invariant from 'tiny-invariant';
+import { toHeldRecord } from '../../core/turns/to-held-record';
+import type { HeldRecord } from '../../core/turns/types';
 import { writeUnknownBoot } from '../../platform/db/list-cold-boots';
 import { readImpById, removeTrustPending, updateImpActivity } from '../../platform/db/list-imps';
 import type { ImpStateChange } from '../../platform/db/update-imp-state';
@@ -25,8 +27,6 @@ import { formatTimings } from './format-timings';
 import { findElasticPoolMib, getPoolChargeMib } from './get-pool-charge-mib';
 import { holdSurvivorPool } from './hold-survivor-pool';
 import type { ImpContext } from './imp-context';
-import { toLockedImp } from './imp-lock';
-import type { LockedImp } from './imp-lock';
 import { OOM_KILL_TRIGGER } from './oom-kill-trigger';
 import { pickHugePages } from './pick-huge-pages';
 import { pickWakeHugePages } from './pick-wake-huge-pages';
@@ -39,23 +39,23 @@ interface WakeDeps {
   readonly context: ImpContext;
 
   readonly isStopping: () => boolean;
-  readonly updateState: (imp: LockedImp, change: Readonly<ImpStateChange>) => Promise<LockedImp>;
-  readonly writeIdentity: (imp: LockedImp, paths: ImpPaths, identity: VmIdentity) => void;
-  readonly runFallbackBoot: (imp: LockedImp) => Promise<RunningVm>;
+  readonly updateState: (imp: HeldRecord, change: Readonly<ImpStateChange>) => Promise<HeldRecord>;
+  readonly writeIdentity: (imp: HeldRecord, paths: ImpPaths, identity: VmIdentity) => void;
+  readonly runFallbackBoot: (imp: HeldRecord) => Promise<RunningVm>;
   readonly writeFallbackBootRecord: (
-    imp: LockedImp,
+    imp: HeldRecord,
     vm: RunningVm,
     boot: Readonly<{ reason: string; fallback: Fallback }>,
-  ) => Promise<LockedImp>;
-  readonly growGuestDisk: (imp: LockedImp) => Promise<LockedImp>;
+  ) => Promise<HeldRecord>;
+  readonly growGuestDisk: (imp: HeldRecord) => Promise<HeldRecord>;
 }
 
-export function makeWakeImpVm(deps: WakeDeps): (imp: LockedImp) => Promise<LockedImp> {
+export function makeWakeImpVm(deps: WakeDeps): (imp: HeldRecord) => Promise<HeldRecord> {
   const context = deps.context;
   const updateState = deps.updateState;
   const growGuestDisk = deps.growGuestDisk;
 
-  const wakeImpVm = async (imp: LockedImp): Promise<LockedImp> => {
+  const wakeImpVm = async (imp: HeldRecord): Promise<HeldRecord> => {
     if (deps.isStopping()) {
       throw buildStoppingError();
     }
@@ -267,7 +267,7 @@ export function makeWakeImpVm(deps: WakeDeps): (imp: LockedImp) => Promise<Locke
 
     invariant(record !== undefined, `imp ${imp.id} vanished while its wake ran`);
 
-    const running = toLockedImp(imp, record);
+    const running = toHeldRecord(imp, record);
     const trusted = running.isTrustPending ? await applyPendingTrust(running) : running;
 
     if (!trusted.isDiskGrowPending) {
@@ -277,7 +277,7 @@ export function makeWakeImpVm(deps: WakeDeps): (imp: LockedImp) => Promise<Locke
     return growGuestDisk(trusted).catch(() => trusted);
   };
 
-  const applyPendingTrust = async (imp: LockedImp): Promise<LockedImp> => {
+  const applyPendingTrust = async (imp: HeldRecord): Promise<HeldRecord> => {
     try {
       const env = await context.readExecEnv(imp, dialImpAgent(context.vms, imp));
 
@@ -289,7 +289,7 @@ export function makeWakeImpVm(deps: WakeDeps): (imp: LockedImp) => Promise<Locke
 
       const trusted = await removeTrustPending(context.db, imp.id);
 
-      return toLockedImp(imp, trusted);
+      return toHeldRecord(imp, trusted);
     } catch (error) {
       logTrustFailure(imp, getErrorMessage(error));
 
@@ -298,7 +298,7 @@ export function makeWakeImpVm(deps: WakeDeps): (imp: LockedImp) => Promise<Locke
   };
 
   // Never an elastic imp: a wake that admission refuses keeps its processes asleep.
-  const canBootOnPool = (imp: LockedImp): boolean =>
+  const canBootOnPool = (imp: HeldRecord): boolean =>
     pickHugePages(
       {
         isOn: context.config.hugePages !== null,
@@ -309,7 +309,7 @@ export function makeWakeImpVm(deps: WakeDeps): (imp: LockedImp) => Promise<Locke
     ) === '2M';
 
   // the guest left its 2 MiB pages behind, and holds no pool pages from here on
-  const writeHostPagesIdentity = (imp: LockedImp, paths: ImpPaths): void => {
+  const writeHostPagesIdentity = (imp: HeldRecord, paths: ImpPaths): void => {
     const booted = readVmIdentity(paths);
 
     if (booted !== null) {
@@ -337,7 +337,7 @@ function formatFallbackReason(fallback: Readonly<Fallback>): string {
   return formatUnusableMemory(reason);
 }
 
-function logTrustFailure(imp: LockedImp, error: string): void {
+function logTrustFailure(imp: HeldRecord, error: string): void {
   getImpdLogger('imps')
     .with({ imp: imp.name })
     .warning('broker CA after the wake: {error}', { error });

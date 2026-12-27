@@ -7,9 +7,7 @@ interface WriteMark {
   isTable: boolean;
 }
 
-// Holds the first transaction that updates `table`, through the database it wraps, after the
-// transaction commits and before its caller hears that it did.
-export function buildCommitGate(table: string) {
+export function buildCommitGate(table: string, moment: 'before' | 'after' = 'after') {
   const state = { isHolding: true };
   const reached = Promise.withResolvers<void>();
   const released = Promise.withResolvers<void>();
@@ -17,6 +15,16 @@ export function buildCommitGate(table: string) {
   onTestFinished(() => {
     released.resolve();
   });
+
+  const hold = async (written: WriteMark) => {
+    if (state.isHolding && written.isTable) {
+      state.isHolding = false;
+
+      reached.resolve();
+
+      await released.promise;
+    }
+  };
 
   const buildWriteMarker = (written: WriteMark): KyselyPlugin => ({
     transformQuery: (args) => {
@@ -50,14 +58,18 @@ export function buildCommitGate(table: string) {
           execute: async <T>(work: (trx: Transaction<DB>) => Promise<T>): Promise<T> => {
             const written: WriteMark = { isTable: false };
 
-            const result = await execute((trx) => work(trx.withPlugin(buildWriteMarker(written))));
+            const result = await execute(async (trx) => {
+              const value = await work(trx.withPlugin(buildWriteMarker(written)));
 
-            if (state.isHolding && written.isTable) {
-              state.isHolding = false;
+              if (moment === 'before') {
+                await hold(written);
+              }
 
-              reached.resolve();
+              return value;
+            });
 
-              await released.promise;
+            if (moment === 'after') {
+              await hold(written);
             }
 
             return result;

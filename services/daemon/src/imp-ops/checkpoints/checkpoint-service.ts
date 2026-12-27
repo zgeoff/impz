@@ -9,11 +9,11 @@ import type {
   PrincipalId,
 } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
+import { toHeldRecord } from '../../core/turns/to-held-record';
+import type { HeldRecord } from '../../core/turns/types';
 import type { ImageService } from '../../imps/images/image-service';
 import { createConsistentDisk } from '../../imps/imps/create-consistent-disk';
 import type { DiskFreezer } from '../../imps/imps/create-consistent-disk';
-import { toLockedImp } from '../../imps/imps/imp-lock';
-import type { LockedImp } from '../../imps/imps/imp-lock';
 import type { ImpCheckpointHooks } from '../../imps/imps/imp-service';
 import { updateLockedImpState } from '../../imps/imps/update-locked-imp-state';
 import { buildImpDiskHolder } from '../../platform/db/build-imp-disk-holder';
@@ -397,7 +397,7 @@ export function createCheckpointService(deps: CheckpointServiceDeps): Checkpoint
           isGrowPending: false,
         });
 
-        const sized = toLockedImp(halted, resized);
+        const sized = toHeldRecord(halted, resized);
 
         if (!wasAwake) {
           await writeNextBootCause(deps.db, imp.id, 'restore');
@@ -497,7 +497,7 @@ export function createCheckpointService(deps: CheckpointServiceDeps): Checkpoint
         }
       };
 
-      const forkMemory = async (fork: LockedImp) => {
+      const forkMemory = async (fork: HeldRecord) => {
         try {
           await deps.imps.lockImp(sourceTarget, async (imp) => {
             requireSameSource(imp);

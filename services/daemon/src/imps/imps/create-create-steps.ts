@@ -3,6 +3,8 @@ import type { StepContext } from '@impz/durable';
 import { getErrorMessage } from '@impz/shared';
 import { ignoreRejection } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
+import { toHeldRecord } from '../../core/turns/to-held-record';
+import type { HeldRecord } from '../../core/turns/types';
 import { readImageArtifact } from '../../platform/db/create-image';
 import { readImpById } from '../../platform/db/list-imps';
 import { ImpdError } from '../../platform/errors/impd-error';
@@ -10,14 +12,12 @@ import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { CreateParams, CreateSteps } from './create-operation';
 import { growNewDisk } from './grow-new-disk';
 import type { ImpContext } from './imp-context';
-import { toLockedImp } from './imp-lock';
-import type { LockedImp } from './imp-lock';
 import type { ImpVmOps } from './imp-vm-ops';
 import { removeLockedImp } from './remove-locked-imp';
 
 // A create that runs in this process, under its imp's lock
 export interface HeldCreate {
-  readonly imp: LockedImp;
+  readonly imp: HeldRecord;
   readonly startedAtMs: number;
 
   // whether a restart cut an earlier run, which may have left part of a disk
@@ -49,15 +49,15 @@ export function createCreateSteps(deps: Readonly<CreateStepDeps>): CreateSteps {
   };
 
   // the imp as its row is now, under the lock that the create holds
-  const readHeldImp = async (create: HeldCreate): Promise<LockedImp> => {
+  const readHeldImp = async (create: HeldCreate): Promise<HeldRecord> => {
     const row = await readImpById(context.db, create.imp.id);
 
     invariant(row !== undefined, `imp ${create.imp.id} went while its create held its lock`);
 
-    return toLockedImp(create.imp, row);
+    return toHeldRecord(create.imp, row);
   };
 
-  const createDiskCopy = async (create: HeldCreate, imp: LockedImp): Promise<void> => {
+  const createDiskCopy = async (create: HeldCreate, imp: HeldRecord): Promise<void> => {
     const started = performance.now();
 
     invariant(imp.imageArtifactId !== null, 'a create names the image its disk is copied from');
@@ -82,7 +82,7 @@ export function createCreateSteps(deps: Readonly<CreateStepDeps>): CreateSteps {
       .info('disk cloned in {cloneMs}ms', { cloneMs: String(create.timing.cloneMs) });
   };
 
-  const bootNewImp = async (create: HeldCreate, imp: LockedImp): Promise<void> => {
+  const bootNewImp = async (create: HeldCreate, imp: HeldRecord): Promise<void> => {
     // The boot that a restart cut may have written the disk, so it starts from a new copy
     if (!create.hasDisk) {
       await createDiskCopy(create, imp);

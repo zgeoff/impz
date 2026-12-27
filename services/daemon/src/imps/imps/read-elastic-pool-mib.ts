@@ -1,14 +1,14 @@
+import type { HeldRecord } from '../../core/turns/types';
 import type { VmHandle } from '../../vm/imps-contract/vm-handle';
 import type { HugePages } from '../../vm/runtime';
 import { findElasticPoolMib, getPoolChargeMib } from './get-pool-charge-mib';
 import type { ImpHost, ImpVms } from './imp-context';
-import type { LockedImp } from './imp-lock';
 
 // What a VM that exists already holds of the pool, from what it reports and what the host counts;
 // its whole charge where it cannot be read or its cap does not reach it, and undefined for any VM but an elastic one on the pool.
 export async function readElasticPoolMib(
   context: Pick<ImpVms, 'vms'> & Pick<ImpHost, 'host'>,
-  imp: Pick<LockedImp, 'id' | 'memoryMib' | 'maxMemoryMib'>,
+  imp: Pick<HeldRecord, 'id' | 'memoryMib' | 'maxMemoryMib'>,
   hugePages: HugePages | null | undefined,
   handle: VmHandle,
 ): Promise<number | undefined> {

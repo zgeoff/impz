@@ -1,19 +1,19 @@
 import type { Imp } from '@impz/api';
 import invariant from 'tiny-invariant';
+import { toHeldRecord } from '../../core/turns/to-held-record';
+import type { HeldRecord } from '../../core/turns/types';
 import { readImpById, removeImp, updateImpDisk } from '../../platform/db/list-imps';
 import { readFileBytes } from './grow-disk-file';
 import type { ImpContext } from './imp-context';
-import { toLockedImp } from './imp-lock';
-import type { LockedImp } from './imp-lock';
 import type { ImpPresenter } from './imp-presenter';
 
 interface MemoryForkedImpParts {
   readonly context: ImpContext;
   readonly presenter: ImpPresenter;
-  readonly imp: LockedImp;
+  readonly imp: HeldRecord;
 
   // forks the source's memory and disk into the imp, which sleeps after
-  readonly memoryFork: (imp: LockedImp) => Promise<void>;
+  readonly memoryFork: (imp: HeldRecord) => Promise<void>;
 
   // what a refused fork gives back: the imp's slot and its files
   readonly releaseSlot: () => Promise<void>;
@@ -48,5 +48,5 @@ export async function createMemoryForkedImp(parts: Readonly<MemoryForkedImpParts
 
   invariant(forked !== undefined, `imp ${imp.id} vanished while its memory was forked`);
 
-  return parts.presenter.readApi(toLockedImp(imp, forked));
+  return parts.presenter.readApi(toHeldRecord(imp, forked));
 }

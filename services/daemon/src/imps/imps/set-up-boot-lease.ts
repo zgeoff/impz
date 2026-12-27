@@ -1,8 +1,8 @@
 import { getErrorMessage } from '@impz/shared';
+import type { HeldRecord } from '../../core/turns/types';
 import type { SlotLease } from '../../host-net/leases/types';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { TemplateFiles } from '../../vm/templates/boot-templates';
-import type { LockedImp } from './imp-lock';
 import type { ColdBootLeasePurpose } from './set-up-cold-boot-lease';
 
 interface BootLeaseDeps {
@@ -19,7 +19,7 @@ interface BootLease {
 // imp lets the template go and the kernel boots on a lease of its own.
 export async function setUpBootLease(
   deps: Readonly<BootLeaseDeps>,
-  imp: Pick<LockedImp, 'name'>,
+  imp: Pick<HeldRecord, 'name'>,
   template: TemplateFiles | null,
   setUpLease: (purpose: ColdBootLeasePurpose) => Promise<SlotLease>,
 ): Promise<BootLease> {

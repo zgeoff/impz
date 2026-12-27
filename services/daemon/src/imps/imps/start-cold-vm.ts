@@ -2,6 +2,7 @@ import { statSync } from 'node:fs';
 import { getErrorMessage } from '@impz/shared';
 import { ignoreRejection } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
+import type { HeldRecord } from '../../core/turns/types';
 import type { SlotLease } from '../../host-net/leases/types';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { HostLoad } from '../../platform/process/read-host-load';
@@ -16,11 +17,10 @@ import { buildPlacement } from './build-placement';
 import { formatHostStall } from './format-host-stall';
 import { formatTimings } from './format-timings';
 import type { ImpHost, ImpVms } from './imp-context';
-import type { LockedImp } from './imp-lock';
 import { pickTemplateFault } from './pick-template-fault';
 
 interface ColdVmStart {
-  readonly imp: LockedImp;
+  readonly imp: HeldRecord;
   readonly paths: ImpPaths;
 
   // the lease that the boot's setup ended with, whose link the guest gets: a `claiming` one for a

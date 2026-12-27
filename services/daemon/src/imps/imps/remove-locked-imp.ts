@@ -1,3 +1,4 @@
+import type { HeldRecord } from '../../core/turns/types';
 import {
   listCheckpoints,
   listKeptCheckpoints,
@@ -6,13 +7,12 @@ import {
 import { removeImp } from '../../platform/db/list-imps';
 import { buildFirecrackerHandle } from '../../vm/imps-contract/vm-handle';
 import type { ImpContext } from './imp-context';
-import type { LockedImp } from './imp-lock';
 import { releaseImpSlot } from './release-imp-slot';
 import { removeImpFiles } from './remove-imp-files';
 
 // Removes the imp and everything it claimed: its VM, jail, cgroup, slot, files, RAM and row. It
 // takes an imp in any state, one that was never finished included.
-export async function removeLockedImp(context: ImpContext, imp: LockedImp): Promise<void> {
+export async function removeLockedImp(context: ImpContext, imp: HeldRecord): Promise<void> {
   const vmIds = imp.vmId === null ? [] : [imp.vmId];
 
   await stopRemovedImp(context, imp.id, vmIds);

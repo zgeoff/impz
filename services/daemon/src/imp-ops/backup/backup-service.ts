@@ -2,11 +2,11 @@ import { chmodSync, copyFileSync, mkdirSync, rmSync, statSync, writeFileSync } f
 import { dirname, join } from 'node:path';
 import type { BackupRestore, BackupRun, BackupStatus, ImpState } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
+import type { HeldRecord } from '../../core/turns/types';
 import type { TokenStore } from '../../identity/auth/token-store';
 import type { ImageService } from '../../imps/images/image-service';
 import { FREEZE_TIMEOUT_MS } from '../../imps/imps/create-consistent-disk';
 import type { DiskFreezer } from '../../imps/imps/create-consistent-disk';
-import type { LockedImp } from '../../imps/imps/imp-lock';
 import type { Imps } from '../../imps/imps/imp-service';
 import type { NetworkService } from '../../network/networks/network-service';
 import type { ImpDatabase, OpenImpDatabase } from '../../platform/db/open-database';
@@ -150,7 +150,7 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
 
   const restoreDeps = { ...deps, restic, paths, state: stateFile, now: readDate };
 
-  const createCopy = async (imp: LockedImp, runId: string): Promise<DiskCopy> => {
+  const createCopy = async (imp: HeldRecord, runId: string): Promise<DiskCopy> => {
     if (imp.state !== 'running') {
       await storage.createBackupCopy(imp.id, runId, { isReusable: true });
 
