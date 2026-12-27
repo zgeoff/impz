@@ -17,6 +17,7 @@ interface VMEnd {
 }
 
 export function createKernelFaultReader(watch: FaultReaderDependencies) {
+  const launches = new Map<string, { vmID: string; order: 'before' | 'after' }>();
   const startupVMs = new Map<string, string | null>();
   const endedVMs = new Map<string, VMEnd>();
 
@@ -32,6 +33,7 @@ export function createKernelFaultReader(watch: FaultReaderDependencies) {
       bootID: watch.readCurrentBootId(),
       owners: watch.readOopsOwners(),
       seenAt,
+      vmOrder: new Map([...launches.values()].map((entry) => [entry.vmID, entry.order])),
     };
   };
 
@@ -42,7 +44,17 @@ export function createKernelFaultReader(watch: FaultReaderDependencies) {
   ): KernelFault | null => {
     const fault = readKernelFault(imp, end?.recovered);
 
-    if (fault === null || vmID === null || imp.awakeSince !== null) {
+    if (fault === null || vmID === null) {
+      return fault;
+    }
+
+    const order = fault.vmOrder?.get(vmID);
+
+    if (order === 'after') {
+      return null;
+    }
+
+    if (order === 'before' || imp.awakeSince !== null) {
       return fault;
     }
 
@@ -83,6 +95,42 @@ export function createKernelFaultReader(watch: FaultReaderDependencies) {
     readVMEndFact,
     readVMFault,
 
+    recordLaunch: (impID: string, vmID: string, afterFault: boolean) => {
+      launches.delete(impID);
+
+      if (afterFault) {
+        launches.set(impID, { vmID, order: 'after' });
+      }
+    },
+    rememberClearSample: (impID: string, vmID: string) => {
+      launches.set(impID, { vmID, order: 'before' });
+    },
+    startSample: () => {
+      const previous = new Map(launches);
+
+      // The scan awaits the database and each VM. Keep any newer launch or initial
+      // sample that arrived while the scan still held the previous handle.
+      return (imps: readonly Pick<ImpRecord, 'id' | 'vmId' | 'state'>[], clear: boolean) => {
+        for (const imp of imps) {
+          if (
+            clear &&
+            imp.state === 'running' &&
+            imp.vmId !== null &&
+            launches.get(imp.id) === previous.get(imp.id)
+          ) {
+            launches.set(imp.id, { vmID: imp.vmId, order: 'before' });
+          }
+
+          previous.delete(imp.id);
+        }
+
+        for (const [id, entry] of previous) {
+          if (launches.get(id) === entry) {
+            launches.delete(id);
+          }
+        }
+      };
+    },
     rememberEnd: (id: string, end: VMEnd) => {
       endedVMs.set(id, end);
     },

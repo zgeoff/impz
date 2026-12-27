@@ -6,7 +6,10 @@ import type { Group } from './create-group-finder';
 import type { WakeDependencies } from './types';
 import type { VmSteps } from './vm-steps';
 
-type LaunchHooks = Pick<WakeDependencies, 'writeVmEnd' | 'probeVmHeld' | 'probeBootTemplate'>;
+type LaunchHooks = Pick<
+  WakeDependencies,
+  'recordVmLaunch' | 'writeVmEnd' | 'probeVmHeld' | 'probeBootTemplate'
+>;
 
 interface LaunchDependencies {
   readonly kind: 'boot' | 'wake';
@@ -105,6 +108,8 @@ export function createLaunchSteps(deps: Readonly<LaunchDependencies>) {
           throw new Error('the host must reboot before this VM can launch again');
         }
       }
+
+      deps.wake.recordVmLaunch(plan.impId, plan.vmId);
 
       const launchedAtMs = deps.clock.now();
 

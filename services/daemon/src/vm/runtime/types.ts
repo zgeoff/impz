@@ -82,6 +82,7 @@ export interface WakeRequest extends VmPlacement {
 export interface WakeDependencies {
   readonly probeBootTemplate: (impID: string, vmID: string) => Promise<boolean>;
   readonly probeVmHeld: (impID: string) => Promise<boolean>;
+  readonly recordVmLaunch: (impID: string, vmID: string) => void;
   readonly writeVmEnd: (
     end: Readonly<{
       impID: string;
@@ -95,6 +96,7 @@ export interface WakeDependencies {
   readonly readKernelFault: (recovered?: boolean) => {
     readonly owners: ReadonlySet<string> | null;
     readonly seenAt: number;
+    readonly vmOrder?: ReadonlyMap<string, 'before' | 'after'>;
     readonly bootID: string | null;
   } | null;
 

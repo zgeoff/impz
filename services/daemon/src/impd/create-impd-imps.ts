@@ -163,12 +163,8 @@ export function createImpdImps(
       },
     );
 
-  const slotPlan = {
-    subnet: config.subnet,
-    portBase: config.portBase,
-    prefix6: parts.ipv6?.prefix ?? null,
-  };
-
+  const prefix6 = parts.ipv6?.prefix ?? null;
+  const slotPlan = { subnet: config.subnet, portBase: config.portBase, prefix6 };
   const now = deps.clock.now;
   const operationsHolder: { runner: OperationRunner<ImpTransaction> | null } = { runner: null };
 
@@ -294,6 +290,9 @@ export function createImpdImps(
       probeRunningVm: (impId, vmId) => requireWake().probeRunningVm(impId, vmId),
       probeBootTemplate: (id, vmID) => requireWake().probeBootTemplate(id, vmID),
       probeVmHeld: (id) => requireWake().probeVmHeld(id),
+      recordVmLaunch: (impID, vmID) => {
+        requireWake().recordVmLaunch(impID, vmID);
+      },
       writeVmEnd: (end) => requireWake().writeVmEnd(end),
       readKernelFault: (recovered) => requireWake().readKernelFault(recovered),
       stopOomKilledImp: (impId, vmId) => requireWake().stopOomKilledImp(impId, vmId),

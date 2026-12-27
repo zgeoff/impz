@@ -128,6 +128,9 @@ export function createWakeDependencies(context: ImpContext): WakeDependencies {
 
       return current === null || imp.oopsBootId === null || current === imp.oopsBootId;
     },
+    recordVmLaunch: (impID, vmID) => {
+      context.faults.recordLaunch(impID, vmID, context.kernelOops.readFlag() === 'set');
+    },
     writeVmEnd: async (end) => {
       const unexpected = end.how === 'lost';
       const source = end.kind === 'sleep' || end.kind === 'fork';

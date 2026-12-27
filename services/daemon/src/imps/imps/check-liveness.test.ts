@@ -551,7 +551,7 @@ test('it starts an imp whose VM died after a kernel oops killed a thread of anot
 });
 
 test('it holds every imp lost after a kernel oops killed a thread that no VM owned', async () => {
-  const ctx = await setupTest();
+  const ctx = await setupTest({ frozenClockMs: Date.UTC(2026, 9, 9, 12) });
 
   await ctx.createTestImage('ubuntu');
 
@@ -579,6 +579,8 @@ test('it holds every imp lost after a kernel oops killed a thread that no VM own
   });
 
   await ctx.imps.sampleResources();
+
+  ctx.setClock(ctx.now() - 7);
 
   writeFileSync(
     ctx.kmsgPath,
@@ -1652,7 +1654,7 @@ test('it refuses a start until the host reboots when a VM disappeared while impd
 test.each(['stop', 'sleep'] as const)(
   'it holds the disk when a kernel fault names the VM during %s',
   async (action) => {
-    const ctx = await setupTest();
+    const ctx = await setupTest({ frozenClockMs: Date.UTC(2026, 9, 9, 12) });
 
     await ctx.createTestImage('ubuntu');
 
@@ -1671,6 +1673,8 @@ test.each(['stop', 'sleep'] as const)(
     mkdirSync(join(ctx.procRoot, String(pid), 'task', String(pid)), { recursive: true });
 
     await ctx.imps.sampleResources();
+
+    ctx.setClock(ctx.now() - 7);
 
     writeFileSync(ctx.bootIdPath, 'e33ffb37-1101-4027-96ee-7adcbcde66bb\n');
 
@@ -1694,7 +1698,7 @@ test.each(['stop', 'sleep'] as const)(
 );
 
 test('it leaves a deliberately stopped disk free when no VM owns a kernel fault', async () => {
-  const ctx = await setupTest();
+  const ctx = await setupTest({ frozenClockMs: Date.UTC(2026, 9, 9, 12) });
 
   await ctx.createTestImage('ubuntu');
 
@@ -1703,6 +1707,10 @@ test('it leaves a deliberately stopped disk free when no VM owns a kernel fault'
   await ctx.imps.reconcileImps();
 
   const created = await ctx.imps.createImp({ name: 'birch' });
+
+  await ctx.imps.sampleResources();
+
+  ctx.setClock(ctx.now() - 7);
 
   writeFileSync(ctx.taintPath, '128\n');
 
@@ -1936,5 +1944,122 @@ test.each(['boot', 'wake'] as const)(
     });
 
     expect(held).toBeFalse();
+  },
+);
+
+test.each([-7, 0, 1000])(
+  'it rejects a recycled thread on a later VM after a clock change of %i ms',
+  async (delta) => {
+    const ctx = await setupTest({ frozenClockMs: Date.UTC(2026, 9, 9, 12) });
+
+    await ctx.createTestImage('ubuntu');
+
+    writeFileSync(ctx.taintPath, '0');
+
+    await ctx.imps.reconcileImps();
+
+    const created = await ctx.imps.createImp({ name: 'beech' });
+    const earlier = await readImpById(ctx.db, created.id);
+
+    invariant(typeof earlier?.vmId === 'string');
+
+    const buildTaskPath = (pid: number) => join(ctx.procRoot, String(pid), 'task', '7161');
+
+    mkdirSync(buildTaskPath(getStubPid(ctx.fake, earlier)), { recursive: true });
+
+    await ctx.imps.sampleResources();
+    await ctx.client.imps.stop({ name: 'beech' });
+
+    writeFileSync(ctx.taintPath, '128');
+
+    ctx.imps.readRebootReason();
+    ctx.setClock(ctx.now() + delta);
+
+    await ctx.imps.startImp({ kind: 'name', name: 'beech' });
+
+    const later = await readImpById(ctx.db, created.id);
+
+    invariant(typeof later?.vmId === 'string');
+    invariant(later.vmId !== earlier.vmId);
+    mkdirSync(buildTaskPath(getStubPid(ctx.fake, later)), { recursive: true });
+
+    writeFileSync(
+      ctx.kmsgPath,
+      '4,611,94513145,-;Oops: 0000 [#1] PREEMPT SMP NOPTI\n4,612,94513153,-;CPU: 1 PID: 7161 Comm: fc_vcpu 0 Tainted: P O 6.8.0\n',
+    );
+
+    await ctx.imps.sampleResources();
+
+    const fault = ctx.imps.wakeDependencies.readKernelFault();
+
+    invariant(fault?.owners?.has(later.vmId) === true);
+
+    await ctx.client.imps.stop({ name: 'beech' });
+
+    const after = await readImpById(ctx.db, created.id);
+
+    expect(after?.hasOopsHold).toBeFalse();
+  },
+);
+
+test.each(['boot', 'wake', 'loss', 'failed stop'] as const)(
+  'it keeps a hold after a clock regression during %s before the next periodic sample',
+  async (scenario) => {
+    const ctx = await setupTest({
+      frozenClockMs: Date.UTC(2026, 9, 9, 12),
+      boundaries: { host: { threads: { readThreadIds: () => Promise.resolve([7103]) } } },
+    });
+
+    await ctx.createTestImage('ubuntu');
+
+    writeFileSync(ctx.taintPath, '0');
+
+    await ctx.imps.reconcileImps();
+
+    const created = await ctx.imps.createImp({ name: 'cedar' });
+
+    const target = { kind: 'name', name: 'cedar' } as const;
+
+    if (scenario === 'wake') {
+      await ctx.client.imps.sleep({ name: 'cedar' });
+      await ctx.imps.startImp(target);
+    }
+
+    if (scenario === 'failed stop') {
+      await ctx.imps.sampleResources();
+
+      ctx.fake.queue('stop', 'fail');
+
+      await toSettledResult(ctx.imps.stopImp(target));
+
+      const survivor = await readImpById(ctx.db, created.id);
+
+      invariant(
+        survivor?.state === 'error' && survivor.vmId !== null && survivor.awakeSince === null,
+      );
+    }
+
+    ctx.setClock(ctx.now() - 7);
+
+    if (scenario !== 'loss') {
+      writeFileSync(
+        ctx.kmsgPath,
+        '4,611,94513145,-;Oops: 0000 [#1] PREEMPT SMP NOPTI\n4,612,94513153,-;CPU: 1 PID: 7103 Comm: fc_vcpu 0 Tainted: P O 6.8.0\n',
+      );
+    }
+
+    writeFileSync(ctx.taintPath, '128');
+
+    if (scenario === 'loss' || scenario === 'failed stop') {
+      ctx.fake.alive.clear();
+
+      await ctx.imps.readImp(target);
+    } else {
+      await ctx.imps.stopImp(target);
+    }
+
+    const after = await readImpById(ctx.db, created.id);
+
+    expect(after?.hasOopsHold).toBeTrue();
   },
 );

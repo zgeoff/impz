@@ -182,7 +182,15 @@ export function hasKernelFault(
   unexpected: boolean,
   awakeSince?: Date | null,
 ): boolean {
-  if (!fault || (awakeSince?.getTime() ?? 0) > fault.seenAt) {
+  if (!fault) {
+    return false;
+  }
+
+  // A sample followed by a clear taint flag places this VM before the fault even
+  // if the host clock moved back. A later VM can reuse a thread ID.
+  const order = vmID === null ? undefined : fault.vmOrder?.get(vmID);
+
+  if (order === 'after' || (order === undefined && (awakeSince?.getTime() ?? 0) > fault.seenAt)) {
     return false;
   }
 
