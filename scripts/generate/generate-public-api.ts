@@ -1,5 +1,5 @@
-import { existsSync, mkdirSync, readdirSync, unlinkSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { existsSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
 import { transform } from '@zgeoff/format-codemod';
 import { format } from 'oxfmt';
 import invariant from 'tiny-invariant';
@@ -7,8 +7,13 @@ import { readLegacyApi } from './read-legacy-api';
 import { readPublicParts } from './read-public-parts';
 import { renderPublicApi } from './render-public-api';
 import { resolvePublicApi } from './resolve-public-api';
+import { writeGeneratedFile } from './write-generated-file';
 
-export async function generatePublicApi(source: string, output: string): Promise<void> {
+export async function generatePublicApi(
+  source: string,
+  output: string,
+  mode: 'write' | 'check' = 'write',
+): Promise<void> {
   const parts = await readPublicParts(source);
   const legacy = await readLegacyApi();
 
@@ -34,15 +39,12 @@ export async function generatePublicApi(source: string, output: string): Promise
   if (existsSync(output)) {
     for (const stale of readdirSync(output, { recursive: true, encoding: 'utf8' })) {
       if (stale.endsWith('.ts') && !files.has(stale)) {
-        unlinkSync(join(output, stale));
+        await writeGeneratedFile(join(output, stale), null, mode);
       }
     }
   }
 
   for (const [file, content] of files) {
-    const path = join(output, file);
-
-    mkdirSync(dirname(path), { recursive: true });
-    writeFileSync(path, content);
+    await writeGeneratedFile(join(output, file), content, mode);
   }
 }
