@@ -2376,7 +2376,7 @@ test.each([
     readParts: () => ({
       readNetnsTapMac: () => Promise.resolve(null),
       imps: {
-        lockImp: () => Promise.reject(new Error('the step locks no imp')),
+        withImp: () => Promise.reject(new Error('the step locks no imp')),
         haltImp: () => Promise.reject(new Error('the step halts no imp')),
         requireUnleased: () => Promise.reject(new Error('the step checks no lease')),
       },

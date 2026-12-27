@@ -1,4 +1,5 @@
 import type { Session, SessionLog, SessionLogRead } from '@impz/api';
+import type { ImpTurns } from '../../../core/turns/create-imp-turns';
 import type { ImpTarget } from '../../../platform/db/read-imp-by-target';
 import type { LiveGuard } from '../../../platform/db/types';
 import {
@@ -10,7 +11,6 @@ import { toSeenSessions } from '../../../vm/agent-client/seen-session';
 import { sendActivity, sendSessionKill } from '../../../vm/agent-client/send-agent-request';
 import { dialImpAgent } from '../dial-imp-agent';
 import type { ImpClock, ImpDisk, ImpGuest, ImpHost, ImpVms } from '../imp-context';
-import type { ImpLock } from '../imp-lock';
 import type { ImpRuntime } from '../imp-runtime';
 import { findSessionLogImp } from '../session-logs/find-session-log-imp';
 import type { SessionLogReadRequest } from '../session-logs/read-session-log-range';
@@ -40,7 +40,7 @@ interface SessionServiceParts {
     ImpVms &
     ImpGuest &
     Pick<ImpDisk, 'sleepMemory'>;
-  readonly lock: Pick<ImpLock, 'findImp'>;
+  readonly turns: Pick<ImpTurns, 'findImp'>;
   readonly openGuest: ImpRuntime['openGuest'];
   readonly readAgent: ImpRuntime['readAgent'];
 }
@@ -74,7 +74,7 @@ export function createSessionService(parts: SessionServiceParts): SessionService
   };
 
   const readLogImp = async (target: ImpTarget) => {
-    const imp = await parts.lock.findImp(target);
+    const imp = await parts.turns.findImp(target);
 
     return findSessionLogImp(context, imp);
   };

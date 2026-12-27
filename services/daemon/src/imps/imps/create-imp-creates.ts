@@ -4,8 +4,10 @@ import type { OperationIdSource, OperationRunner } from '@impz/durable';
 import { getErrorMessage } from '@impz/shared';
 import { ignoreRejection } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
+import type { ImpTurns } from '../../core/turns/create-imp-turns';
+import { toHeldRecord } from '../../core/turns/to-held-record';
+import type { HeldRecord } from '../../core/turns/types';
 import { readImpById, readMemoryForkPendingIds } from '../../platform/db/list-imps';
-import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import { buildRetryConflictError } from '../../platform/errors/build-retry-conflict-error';
 import { formatOperationPrincipal } from '../../platform/principal/format-operation-principal';
@@ -19,7 +21,6 @@ import type { HeldCreate } from './create-create-steps';
 import { CREATE_KIND } from './create-operation';
 import type { CreateOperation, CreateParams, CreateSteps } from './create-operation';
 import type { ImpContext } from './imp-context';
-import type { ImpLock, LockedImp } from './imp-lock';
 import type { ImpVmOps } from './imp-vm-ops';
 import { prepareNewImp } from './prepare-new-imp';
 import type { CreateImpInput } from './prepare-new-imp';
@@ -45,7 +46,7 @@ export interface ImpCreates {
   // Returns once the imp's row and the operation are stored, and goes on with the work
   readonly startCreate: (request: Readonly<CreateRequest>) => Promise<StartedCreate>;
 
-  // Goes on with each create that a restart cut. It returns once each holds its imp's lock.
+  // Goes on with each create that a restart cut. It returns once each holds its imp's turn.
   readonly resumeCreates: () => Promise<void>;
   readonly retryParked: (signal: AbortSignal) => Promise<number>;
   readonly steps: CreateSteps;
@@ -58,28 +59,27 @@ export interface ImpCreateOperations {
 }
 
 interface ImpCreateParts {
-  readonly toLockedImp: (held: LockedImp, imp: ImpRecord) => LockedImp;
-  readonly writeForkFailure: (source: LockedImp, error: unknown) => Promise<void>;
-  readonly removeFailedFork: (imp: LockedImp) => Promise<void>;
+  readonly writeForkFailure: (source: HeldRecord, error: unknown) => Promise<void>;
+  readonly removeFailedFork: (imp: HeldRecord) => Promise<void>;
   readonly context: ImpContext;
-  readonly lock: ImpLock;
+  readonly turns: ImpTurns;
   readonly ops: ImpVmOps;
   readonly operations: ImpCreateOperations;
 }
 
 export function createImpCreates(parts: Readonly<ImpCreateParts>): ImpCreates {
   const context = parts.context;
-  const lock = parts.lock;
+  const turns = parts.turns;
   const operations = parts.operations;
 
   // two calls with one key at once would both find it free
   const retries = buildKeyedMutex();
 
-  // The create runs whole under its imp's lock, and its steps find the lock here
+  // The create runs whole under its imp's turn, and its steps find the turn here
   const held = new Map<string, HeldCreate>();
 
   const runHeld = async (
-    imp: LockedImp,
+    imp: HeldRecord,
     operationId: string,
     run: Pick<HeldCreate, 'startedAtMs' | 'isResumed'>,
   ): Promise<void> => {
@@ -97,7 +97,7 @@ export function createImpCreates(parts: Readonly<ImpCreateParts>): ImpCreates {
 
   const retryCleanup = async (id: string, signal: AbortSignal): Promise<void> => {
     try {
-      await lock.tryWithImpId(id, async (imp) => {
+      await turns.tryWithImp(id, async (imp) => {
         if (imp?.state !== 'creating' || signal.aborted) {
           return;
         }
@@ -120,7 +120,7 @@ export function createImpCreates(parts: Readonly<ImpCreateParts>): ImpCreates {
     entry: ReturnType<ImpContext['listParked']>[number],
     signal: AbortSignal,
   ): Promise<void> => {
-    const retry = async (index: number, heldImp?: LockedImp): Promise<void> => {
+    const retry = async (index: number, heldImp?: HeldRecord): Promise<void> => {
       const id = entry.impIds[index];
 
       if (
@@ -138,7 +138,7 @@ export function createImpCreates(parts: Readonly<ImpCreateParts>): ImpCreates {
         return;
       }
 
-      await lock.tryWithImpId(
+      await turns.tryWithImp(
         id,
         async (imp) => {
           if (context.tracker.count(id) > 0) {
@@ -164,7 +164,7 @@ export function createImpCreates(parts: Readonly<ImpCreateParts>): ImpCreates {
               return;
             }
 
-            const current = parts.toLockedImp(imp, fresh);
+            const current = toHeldRecord(imp, fresh);
 
             if (id === entry.targetId && current.state === 'creating') {
               await parts.removeFailedFork(current);
@@ -245,7 +245,7 @@ export function createImpCreates(parts: Readonly<ImpCreateParts>): ImpCreates {
 
     const runInBackground = async (): Promise<void> => {
       try {
-        await lock.withNewImp(prepared.id, prepared.writeRecord, async (imp) => {
+        await turns.withNewImp(prepared.id, prepared.writeRecord, async (imp) => {
           const operationId = queued.operationId;
 
           invariant(operationId !== null, 'the row commits with its operation');
@@ -274,7 +274,7 @@ export function createImpCreates(parts: Readonly<ImpCreateParts>): ImpCreates {
 
     const runInBackground = async (): Promise<void> => {
       try {
-        await lock.withImpId(impId, async (imp) => {
+        await turns.withImpId(impId, async (imp) => {
           const running =
             imp === undefined
               ? operations.findRunner().run(operationId)

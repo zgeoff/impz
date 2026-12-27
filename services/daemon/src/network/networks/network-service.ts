@@ -30,7 +30,7 @@ export interface NetworkDeps {
   readonly now: () => number;
   readonly egress: Pick<EgressService, 'changeNetworks'>;
 
-  readonly imps: Pick<ImpCheckpointHooks, 'lockImp'>;
+  readonly imps: Pick<ImpCheckpointHooks, 'withImp'>;
 }
 
 // An imp is told by its ID, because imps in different projects share a name.
@@ -213,7 +213,7 @@ export function createNetworkService(deps: NetworkDeps): NetworkService {
     joinNetwork: async (networkName, target, canSee) => {
       const network = await requireNetwork(networkName);
 
-      const joinedImp = await deps.imps.lockImp(target, async (imp) => {
+      const joinedImp = await deps.imps.withImp(target, async (imp) => {
         await deps.egress.changeNetworks({
           write: () =>
             writeMember(db, network.id, imp.id, (trx) =>

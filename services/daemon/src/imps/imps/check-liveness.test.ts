@@ -1,4 +1,4 @@
-import { expect, onTestFinished, test } from 'bun:test';
+import { expect, mock, onTestFinished, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -6,8 +6,12 @@ import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import invariant from 'tiny-invariant';
-import { createImp, readImpByName } from '../../platform/db/list-imps';
+import { createImpTurns } from '../../core/turns/create-imp-turns';
+import { createImp, readImpById, readImpByName, updateImpMove } from '../../platform/db/list-imps';
+import { removeTokenRecord, writeTokenRecord } from '../../platform/db/list-token-records';
 import { updateImpState } from '../../platform/db/update-imp-state';
+import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
+import { buildMockTokenRecord } from '../../test-utils/identity/build-mock-token-record';
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
 import { buildStubDiskTools } from '../../test-utils/imps/build-stub-disk-tools';
 import { getStubPid } from '../../test-utils/imps/get-stub-pid';
@@ -52,7 +56,10 @@ async function setupTest(options: TestImpdOptions = {}) {
     ...options,
   });
 
-  const createContext = (stopVm: VmRuntime['stopVm']) => {
+  const createContext = (
+    stopVm: VmRuntime['stopVm'],
+    probeVm: VmRuntime['probeVm'] = () => Promise.resolve(false),
+  ) => {
     const runtime: VmRuntime = {
       traits: {
         vmm: 'firecracker',
@@ -73,7 +80,7 @@ async function setupTest(options: TestImpdOptions = {}) {
       stopVm,
       adoptVms: () => Promise.resolve([]),
       readVmPhase: () => Promise.resolve('gone' as const),
-      probeVm: () => Promise.resolve(false),
+      probeVm,
       dialAgent: () => ({ connect: () => Promise.reject(new Error('no dial')) }),
       probeAgent: () => Promise.resolve(false),
       readGuestUptimeMs: () => Promise.resolve(null),
@@ -148,6 +155,13 @@ async function setupTest(options: TestImpdOptions = {}) {
     kmsgPath,
     procRoot,
     createContext,
+    createTurns: (probeVm: VmRuntime['probeVm']) => {
+      const context = createContext(() => Promise.resolve(), probeVm);
+
+      return createImpTurns(context, (imp, canRepair, invalidate) =>
+        checkLiveness(context, imp, canRepair, invalidate),
+      );
+    },
     createSleepingImpWithoutMemory,
   });
 }
@@ -1138,4 +1152,156 @@ test('it leaves a sleeping imp whose memory an open wake holds asleep', async ()
   const found = await ctx.imps.readImp({ kind: 'name', name: 'dev' });
 
   expect(found.state).toBe('sleeping');
+});
+
+test('#withImp refuses a caller whose token goes while the locked probe finds the VM healthy, and runs no action', async () => {
+  const ctx = await setupTest();
+  const image = await ctx.createTestImage('ubuntu');
+
+  const imp = await createImp(
+    ctx.db,
+    buildMockNewImp({ name: 'dev', imageName: image.name, imageArtifactId: image.id }),
+  );
+
+  await updateImpState(ctx.db, imp.id, { reason: 'booted', state: 'running', vmId: 'vm-dev' });
+
+  const token = buildMockTokenRecord();
+
+  await writeTokenRecord(ctx.db, token, []);
+
+  const caller = buildMockPrincipal({ credentialId: token.id, revokedBy: [token.id] });
+
+  // the first probe is the read before the lock, the second the read under it
+  const probes = [() => Promise.resolve(), () => removeTokenRecord(ctx.db, token.id)];
+
+  const turns = ctx.createTurns(async () => {
+    await probes.shift()?.();
+
+    return true;
+  });
+
+  const before = await readImpById(ctx.db, imp.id);
+
+  const action = mock(() => Promise.resolve());
+  const refusal = turns.withImp({ kind: 'name', name: 'dev', caller }, action);
+
+  await expect(refusal).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+
+  const after = await readImpById(ctx.db, imp.id);
+
+  expect([action.mock.calls, after]).toStrictEqual([[], before]);
+});
+
+test('#withNewImp holds the ID through insertion and creation, then admits the next caller after a cancellation', async () => {
+  const ctx = await setupTest();
+  const image = await ctx.createTestImage('ubuntu');
+
+  const turns = ctx.createTurns(() => Promise.resolve(true));
+  const id = Bun.randomUUIDv7();
+
+  const record = buildMockNewImp({
+    id,
+    name: 'birch',
+    imageName: image.name,
+    imageArtifactId: image.id,
+  });
+
+  const inserted = Promise.withResolvers<boolean>();
+  const release = Promise.withResolvers<void>();
+  const events: string[] = [];
+
+  onTestFinished(() => {
+    release.resolve();
+  });
+
+  const creating = turns.withNewImp(
+    id,
+    async () => {
+      const tried = await turns.tryWithImp(id, () => Promise.resolve());
+      const imp = await createImp(ctx.db, record);
+
+      inserted.resolve(tried.ran);
+
+      return imp;
+    },
+    async () => {
+      await release.promise;
+
+      events.push('created');
+    },
+  );
+
+  const ranBeforeInsert = await inserted.promise;
+
+  const controller = new AbortController();
+
+  const cancelled = turns.withImpId(id, () => Promise.resolve(events.push('cancelled')), {
+    signal: controller.signal,
+  });
+
+  const waiting = turns.withImpId(id, (held) =>
+    Promise.resolve(events.push(held?.name ?? 'missing')),
+  );
+
+  controller.abort(new Error('disconnected'));
+
+  await expect(cancelled).rejects.toThrow('disconnected');
+
+  const queued = turns.countQueued(id);
+
+  release.resolve();
+
+  await Promise.all([creating, waiting]);
+
+  expect({ ranBeforeInsert, queued, events }).toStrictEqual({
+    ranBeforeInsert: false,
+    queued: 2,
+    events: ['created', 'birch'],
+  });
+});
+
+test('#observeTurn invalidates a running read repaired without a turn', async () => {
+  const ctx = await setupTest();
+  const image = await ctx.createTestImage('ubuntu');
+
+  const imp = await createImp(
+    ctx.db,
+    buildMockNewImp({ name: 'chalk', imageName: image.name, imageArtifactId: image.id }),
+  );
+
+  await updateImpState(ctx.db, imp.id, { reason: 'booted', state: 'running', vmId: 'vm-chalk' });
+
+  const turns = ctx.createTurns(() => Promise.resolve(false));
+  const read = turns.observeTurn(imp.id, 'now');
+
+  const repaired = await turns.findImp({ kind: 'resolved', imp });
+
+  const fresh = turns.observeTurn(imp.id, 'now');
+
+  expect(repaired.state).toBe('stopped');
+  expect(read.isFree()).toBeFalse();
+  expect(fresh.isFree()).toBeTrue();
+
+  read.end();
+  fresh.end();
+});
+
+test("#tryWithImp runs the move's own call on a moving imp", async () => {
+  const ctx = await setupTest();
+  const image = await ctx.createTestImage('ubuntu');
+
+  const imp = await createImp(
+    ctx.db,
+    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }),
+  );
+
+  await updateImpMove(ctx.db, imp.id, 'receiving');
+
+  const turns = ctx.createTurns(() => Promise.resolve(true));
+
+  const result = await turns.tryWithImp(imp.id, (locked) => Promise.resolve(locked?.moveState), {
+    isMove: true,
+  });
+
+  expect(result).toStrictEqual({ ran: true, value: 'receiving' });
 });

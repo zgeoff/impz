@@ -33,7 +33,7 @@ interface RemovalSteps {
 }
 
 interface LockedRemovalSteps<TLocked extends ImpRecord> extends RemovalSteps {
-  readonly isLockedImp: (imp: ImpRecord) => imp is TLocked;
+  readonly isHeldRecord: (imp: ImpRecord) => imp is TLocked;
   readonly removeOrdinary: (imp: TLocked) => Promise<void>;
 }
 
@@ -113,7 +113,7 @@ export function createParkedRemovals(deps: RemovalDeps) {
     imp: TLocked,
     isFailedFork: boolean,
   ) => {
-    invariant(context.isLockedImp(imp), 'removal requires a live imp lock');
+    invariant(context.isHeldRecord(imp), 'removal requires a live imp lock');
 
     const parked = context.listParked().filter((entry) => entry.impIds.includes(imp.id));
 

@@ -10,12 +10,6 @@ import { updateImpState } from '../../platform/db/update-imp-state';
 import { withImpTransaction } from '../../platform/db/with-imp-transaction';
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
 import { buildCommitGate } from '../../test-utils/platform/build-commit-gate';
-import { buildStubHostResources } from '../../test-utils/vm/build-stub-host-resources';
-import { createTestVmRuntime } from '../../test-utils/vm/create-test-vm-runtime';
-import { createCpuCgroups } from '../../vm/backends/firecracker/cpu-cgroups';
-import { createImpContext } from './imp-context';
-import { createImpLock } from './imp-lock';
-import { NO_KERNEL_OOPS } from './kernel-oops-watch';
 import { updateLockedImpState } from './update-locked-imp-state';
 
 async function setupTest() {
@@ -25,52 +19,7 @@ async function setupTest() {
 
   const harness = await startTestImpd(stack, {});
 
-  const cgroups = createCpuCgroups({ root: '/nonexistent' });
-
-  const context = createImpContext({
-    operations: harness.impd.governed.operations,
-    clock: harness.clock,
-    config: harness.config,
-    db: harness.db,
-    taps: {
-      setupTap: () => Promise.resolve(),
-      removeTap: () => Promise.resolve(),
-      readMac: () => null,
-    },
-    admission: {
-      admit: () => Promise.resolve(),
-      release: () => {},
-      holdPool: () => false,
-      commitPool: () => Promise.resolve(),
-      settlePool: () => Promise.resolve(),
-    },
-    vms: createTestVmRuntime({
-      runner: harness.fake.startGeneration(),
-      config: harness.config,
-      cgroups,
-      findPaths: harness.storage.resolveImpPaths,
-    }),
-    storage: harness.storage,
-    artifacts: harness.artifacts,
-    identity: harness.readIdentity(),
-    storageGate: harness.storageGate,
-    cgroups,
-    host: buildStubHostResources(),
-    probeUffdDevice: () => false,
-    probeTransparentHugePages: () => true,
-    growFilesystem: () => Promise.resolve(false),
-    sleep: () => Promise.resolve(),
-    sleepTiming: { now: () => 0, sleep: () => Promise.resolve() },
-    kernelOops: NO_KERNEL_OOPS,
-    readNetBytes: () => null,
-    runCommand: () => Promise.resolve({ exitCode: 127, stdout: '', stderr: 'no command here' }),
-  });
-
-  return {
-    db: harness.db,
-    createTestImage: harness.createTestImage,
-    lock: createImpLock(context),
-  };
+  return { db: harness.db, createTestImage: harness.createTestImage, turns: harness.impd.imps };
 }
 
 test('it moves a creating imp to stopped', async () => {
@@ -82,7 +31,7 @@ test('it moves a creating imp to stopped', async () => {
     buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }),
   );
 
-  const stopped = await ctx.lock.withImpId(imp.id, (locked) => {
+  const stopped = await ctx.turns.withImpId(imp.id, (locked) => {
     invariant(locked);
 
     return updateLockedImpState(ctx.db, locked, { reason: 'stopped', state: 'stopped' });
@@ -102,7 +51,7 @@ test('it refuses a move the lifecycle table does not list', async () => {
 
   await updateImpState(ctx.db, imp.id, { reason: 'stopped', state: 'stopped' });
 
-  const refusal = ctx.lock.withImpId(imp.id, (locked) => {
+  const refusal = ctx.turns.withImpId(imp.id, (locked) => {
     invariant(locked);
 
     return updateLockedImpState(ctx.db, locked, { reason: 'slept', state: 'sleeping' });
@@ -123,7 +72,7 @@ test('it refuses a record kept past the callback that held its lock', async () =
     buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }),
   );
 
-  const kept = await ctx.lock.withImpId(imp.id, (locked) => Promise.resolve(locked));
+  const kept = await ctx.turns.withImpId(imp.id, (locked) => Promise.resolve(locked));
 
   invariant(kept);
 
@@ -188,7 +137,7 @@ test('it refuses a row whose id changed during another imp’s turn', async () =
     }),
   );
 
-  const refusal = ctx.lock.withImpId(first.id, (held) => {
+  const refusal = ctx.turns.withImpId(first.id, (held) => {
     invariant(held);
 
     return updateLockedImpState(
@@ -221,7 +170,7 @@ test('it refuses a record passed outside the owning turn while its caller still 
     resume.resolve();
   });
 
-  const owner = ctx.lock.withImpId(imp.id, (held) => {
+  const owner = ctx.turns.withImpId(imp.id, (held) => {
     invariant(held);
 
     entered.resolve(held);
@@ -266,7 +215,7 @@ test('it rolls back a detached write that gets the database after its turn expir
     resume.resolve();
   });
 
-  const queued = await ctx.lock.withImpId(imp.id, async (held) => {
+  const queued = await ctx.turns.withImpId(imp.id, async (held) => {
     invariant(held);
 
     const entered = Promise.withResolvers<void>();
@@ -314,7 +263,7 @@ test.each(['before', 'after'] as const)(
     const db = gate.wrap(ctx.db);
     const expired = Promise.withResolvers<void>();
 
-    const owner = ctx.lock.withImpId(imp.id, async (held) => {
+    const owner = ctx.turns.withImpId(imp.id, async (held) => {
       invariant(held);
 
       const write = updateLockedImpState(db, held, { reason: 'stopped', state: 'stopped' });
@@ -332,14 +281,18 @@ test.each(['before', 'after'] as const)(
 
     await expired.promise;
 
-    const occupied = ctx.lock.isLocked(imp.id);
+    const occupied = ctx.turns.countTurnQueue(imp.id) > 0;
 
     gate.release();
 
     const result = await owner;
     const row = await result.write;
 
-    expect({ occupied, after: ctx.lock.isLocked(imp.id), state: row.state }).toStrictEqual({
+    expect({
+      occupied,
+      after: ctx.turns.countTurnQueue(imp.id) > 0,
+      state: row.state,
+    }).toStrictEqual({
       occupied: true,
       after: false,
       state: 'stopped',

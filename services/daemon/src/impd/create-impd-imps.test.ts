@@ -38,7 +38,7 @@ test('it skips a victim whose lock another boot holds instead of waiting for it'
 
   await gate.reached;
 
-  const restoring = ctx.imps.lockImp({ kind: 'name', name: 'b' }, async (imp) => {
+  const restoring = ctx.imps.withImp({ kind: 'name', name: 'b' }, async (imp) => {
     const halted = await ctx.imps.haltImp(imp);
 
     return ctx.imps.bootImp(halted);
@@ -119,7 +119,7 @@ test('it stops sleeping imps for a rejected admit once the lock of a victim is t
     unlock.resolve();
   });
 
-  const locking = ctx.imps.lockImp({ kind: 'name', name: 'b' }, () => {
+  const locking = ctx.imps.withImp({ kind: 'name', name: 'b' }, () => {
     locked.resolve();
 
     return unlock.promise;
@@ -211,7 +211,7 @@ test('it shares one queue with ID waits and tries on a live guest', async () => 
     gate.resolve();
   });
 
-  const holder = ctx.imps.lockImp({ kind: 'name', name: 'ash' }, async () => {
+  const holder = ctx.imps.withImp({ kind: 'name', name: 'ash' }, async () => {
     entered.resolve();
 
     await gate.promise;
@@ -221,13 +221,13 @@ test('it shares one queue with ID waits and tries on a live guest', async () => 
 
   await entered.promise;
 
-  const successor = ctx.imps.lockImpId(imp.id, (held) =>
+  const successor = ctx.imps.withImpId(imp.id, (held) =>
     Promise.resolve(events.push(held?.name ?? 'absent')),
   );
 
-  const queued = ctx.imps.countLockQueue(imp.id);
+  const queued = ctx.imps.countTurnQueue(imp.id);
 
-  const tried = await ctx.imps.tryLockImpId(imp.id, () => Promise.resolve('unexpected'));
+  const tried = await ctx.imps.tryWithImp(imp.id, () => Promise.resolve('unexpected'));
 
   gate.resolve();
 
@@ -254,8 +254,8 @@ test('it logs a wait for a second free guest and lets both calls finish', async 
   const first = await ctx.imps.createImp({ name: 'ash' });
   const second = await ctx.imps.createImp({ name: 'oak' });
 
-  const result = await ctx.imps.lockImpId(first.id, () =>
-    ctx.imps.lockImp({ kind: 'name', name: 'oak' }, (imp) => Promise.resolve(imp.name)),
+  const result = await ctx.imps.withImpId(first.id, () =>
+    ctx.imps.withImp({ kind: 'name', name: 'oak' }, (imp) => Promise.resolve(imp.name)),
   );
 
   expect({
@@ -269,4 +269,44 @@ test('it logs a wait for a second free guest and lets both calls finish', async 
       ),
     ],
   });
+});
+
+test('it reports a guest open inside a turn even when no wake is needed', async () => {
+  const ctx = await setupTest({ guest: {} });
+
+  await ctx.createTestImage('ubuntu');
+
+  const first = await ctx.imps.createImp({ name: 'first' });
+  const second = await ctx.imps.createImp({ name: 'second' });
+
+  const guest = await ctx.imps.withImpId(first.id, () =>
+    ctx.imps.openGuest({ kind: 'name', name: second.name }, { mode: 'wake', countAs: 'exec' }),
+  );
+
+  guest.end();
+
+  expect(ctx.logs.filter((line) => line.includes('nested wait'))).toStrictEqual([
+    expect.stringContaining(`nested wait for imp ${second.id} while holding ${first.id}`),
+  ]);
+});
+
+test('it reports one guest wait when an inner open also has to wake the guest', async () => {
+  const ctx = await setupTest({ guest: {} });
+
+  await ctx.createTestImage('ubuntu');
+
+  const first = await ctx.imps.createImp({ name: 'jade' });
+  const second = await ctx.imps.createImp({ name: 'clay' });
+
+  await ctx.imps.sleepImp({ kind: 'name', name: second.name });
+
+  const guest = await ctx.imps.withImpId(first.id, () =>
+    ctx.imps.openGuest({ kind: 'name', name: second.name }, { mode: 'wake', countAs: 'exec' }),
+  );
+
+  guest.end();
+
+  expect(ctx.logs.filter((line) => line.includes('nested wait'))).toStrictEqual([
+    expect.stringContaining(`nested wait for imp ${second.id} while holding ${first.id}`),
+  ]);
 });

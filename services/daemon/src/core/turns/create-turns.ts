@@ -4,13 +4,21 @@ import type { ImpRecord } from '../../platform/db/list-imps';
 import { requireOutsideTransaction } from '../tables/require-outside-transaction';
 import { HOLD, recordTurns } from './constants';
 import { createTurnQueue } from './create-turn-queue';
-import type { HeldRecord } from './types';
+import type { ForkSource, HeldRecord } from './types';
 
 interface Scope {
   readonly id: string;
+  readonly creating: boolean;
   readonly outer: Scope | undefined;
   readonly commits: Set<Promise<void>>;
   isOver: boolean;
+}
+
+interface TakeTurn {
+  readonly signal?: AbortSignal | undefined;
+  readonly together?: readonly string[];
+  readonly creating?: boolean;
+  readonly fork?: ForkSource | undefined;
 }
 
 export function createTurns(reportWait: (held: string, requested: string) => void) {
@@ -18,8 +26,14 @@ export function createTurns(reportWait: (held: string, requested: string) => voi
 
   const scopes = new AsyncLocalStorage<Scope>();
 
-  const runHeld = async <T>(id: string, work: () => Promise<T>): Promise<T> => {
-    const scope: Scope = { id, outer: scopes.getStore(), commits: new Set(), isOver: false };
+  const runHeld = async <T>(id: string, work: () => Promise<T>, creating = false): Promise<T> => {
+    const scope: Scope = {
+      id,
+      creating,
+      outer: scopes.getStore(),
+      commits: new Set(),
+      isOver: false,
+    };
 
     try {
       return await scopes.run(scope, work);
@@ -32,23 +46,37 @@ export function createTurns(reportWait: (held: string, requested: string) => voi
     }
   };
 
-  const withImp = <T>(
-    id: string,
-    work: () => Promise<T>,
-    signal?: AbortSignal,
-    together: readonly string[] = [],
-  ): Promise<T> => {
-    requireOutsideTransaction();
-
+  const checkWait = (id: string, fork?: ForkSource) => {
     for (let scope = scopes.getStore(); scope !== undefined; scope = scope.outer) {
-      if (!scope.isOver) {
-        reportWait(scope.id, id);
-        break;
+      if (scope.isOver) {
+        continue;
       }
+
+      if (
+        (fork?.kind === 'disk' || fork?.kind === 'memory') &&
+        id === fork.sourceID &&
+        scope.creating &&
+        scope.id === fork.destinationID &&
+        scope.id !== id
+      ) {
+        continue;
+      }
+
+      reportWait(scope.id, id);
+
+      return;
     }
+  };
+
+  const withImp = <T>(id: string, work: () => Promise<T>, options: TakeTurn = {}): Promise<T> => {
+    requireOutsideTransaction();
+    checkWait(id, options.fork);
+
+    const signal = options.signal;
+    const together = options.together ?? [];
 
     if (together.length === 0) {
-      return mutex.runExclusive(id, () => runHeld(id, work), signal);
+      return mutex.runExclusive(id, () => runHeld(id, work, options.creating), signal);
     }
 
     const ids = [...new Set([id, ...together])].toSorted();
@@ -95,6 +123,7 @@ export function createTurns(reportWait: (held: string, requested: string) => voi
     observe: mutex.observe,
     invalidate: mutex.invalidate,
     requireOutsideTransaction,
+    checkWait,
     isTaken: mutex.isLocked,
     countQueued: mutex.countQueued,
     waitForAll: () => {

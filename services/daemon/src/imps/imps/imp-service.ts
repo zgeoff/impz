@@ -1,4 +1,6 @@
 import type { Imp } from '@impz/api';
+import type { ImpTurns } from '../../core/turns/create-imp-turns';
+import type { ForkSource, HeldRecord } from '../../core/turns/types';
 import type { ImpEventLog } from '../../platform/db/create-imp-event-log';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpTarget } from '../../platform/db/read-imp-by-target';
@@ -17,13 +19,11 @@ import type { ImpCreateOperations, ImpCreates } from './create-imp-creates';
 import { createWakeDependencies } from './create-wake-dependencies';
 import { dialImpAgent } from './dial-imp-agent';
 import type { ImpCommands } from './imp-commands';
-import { buildRemovalSteps, createImpCommands } from './imp-commands';
+import { buildRemovalSteps, createImpCommands, wireImpTurns } from './imp-commands';
 import { createImpContext } from './imp-context';
 import type { ImpClock, ImpDisk, ImpHost, ImpServiceDeps, ImpVms } from './imp-context';
 import { createImpLeases } from './imp-leases';
 import type { ImpLeases } from './imp-leases';
-import { createImpLock, toLockedImp } from './imp-lock';
-import type { ImpLock, LockedImp } from './imp-lock';
 import { createImpPresenter } from './imp-presenter';
 import { createImpRuntime } from './imp-runtime';
 import type { ImpRuntime } from './imp-runtime';
@@ -44,28 +44,42 @@ export type { ImpServiceDeps } from './imp-context';
 
 type ResourceListener = (deltas: readonly ResourceDelta[]) => void;
 
+interface CallerTurn {
+  readonly signal?: AbortSignal;
+  readonly fork?: ForkSource;
+}
+
+interface MoveTurn {
+  readonly isMove: true;
+}
+
 export interface ImpCheckpointHooks {
   readonly createImp: ImpCommands['createImp'];
 
   readonly destroyImpId: ImpCommands['destroyImpId'];
   readonly destroyStagedImp: ImpCommands['destroyStagedImp'];
-  readonly lockImp: <T>(name: ImpTarget, action: (imp: LockedImp) => Promise<T>) => Promise<T>;
-
-  readonly lockImpId: <T>(
-    id: string,
-    action: (imp: LockedImp | undefined) => Promise<T>,
+  readonly withImp: <T>(
+    name: ImpTarget,
+    action: (imp: HeldRecord) => Promise<T>,
+    options?: CallerTurn,
   ) => Promise<T>;
 
-  readonly tryLockImpId: <T>(
+  readonly withImpId: <T>(
     id: string,
-    action: (imp: LockedImp | undefined) => Promise<T>,
+    action: (imp: HeldRecord | undefined) => Promise<T>,
+    options?: MoveTurn,
+  ) => Promise<T>;
+
+  readonly tryWithImp: <T>(
+    id: string,
+    action: (imp: HeldRecord | undefined) => Promise<T>,
   ) => Promise<TryResult<T>>;
 
-  readonly haltImp: (imp: LockedImp, graceful?: boolean) => Promise<LockedImp>;
+  readonly haltImp: (imp: HeldRecord, graceful?: boolean) => Promise<HeldRecord>;
 
-  readonly bootImp: (imp: LockedImp) => Promise<LockedImp>;
+  readonly bootImp: (imp: HeldRecord) => Promise<HeldRecord>;
 
-  readonly requireRunningImp: (imp: LockedImp) => Promise<LockedImp>;
+  readonly requireRunningImp: (imp: HeldRecord) => Promise<HeldRecord>;
 
   // forks a running imp's memory into a new imp
   readonly memoryFork: MemoryFork;
@@ -114,7 +128,7 @@ export type Imps = ImpService &
 
 export type CreateImpWatchdog = (
   context: ImpHost & ImpClock & ImpVms & ImpDisk,
-  lock: ImpLock,
+  turns: ImpTurns,
   ops: ImpVmOps,
 ) => AgentWatchdog;
 
@@ -122,37 +136,37 @@ export function createImpService(
   deps: ImpServiceDeps,
   createWatchdog: CreateImpWatchdog,
   connectRemovals: (steps: ReturnType<typeof buildRemovalSteps>) => {
-    readonly remove: (imp: LockedImp) => Promise<void>;
-    readonly removeFailedFork: (imp: LockedImp) => Promise<void>;
+    readonly remove: (imp: HeldRecord) => Promise<void>;
+    readonly removeFailedFork: (imp: HeldRecord) => Promise<void>;
   },
 ): Imps {
   const context = createImpContext(deps);
-  const lock = createImpLock(context);
+  const turns = wireImpTurns(context);
   const ops = createImpVmOps(context);
-  const watchdog = createWatchdog(context, lock, ops);
+  const watchdog = createWatchdog(context, turns, ops);
   const presenter = createImpPresenter(context, watchdog.readSilentSince);
   const events = context.db.log;
 
   const resourceListeners = new Set<ResourceListener>();
 
-  const leases = createImpLeases({ context, lock, ops, presenter });
+  const leases = createImpLeases({ context, turns, ops, presenter });
   const removals = connectRemovals(buildRemovalSteps(context, ops));
   const memoryFork = makeMemoryFork(context, ops);
 
   const commands = createImpCommands({
     context,
-    lock,
+    turns,
     ops,
     presenter,
     leases,
     removeParked: removals.remove,
   });
 
-  const runtime = createImpRuntime({ context, lock, ops });
+  const runtime = createImpRuntime({ context, turns, ops });
 
   const sessions = createSessionService({
     context,
-    lock,
+    turns,
     openGuest: runtime.openGuest,
     readAgent: runtime.readAgent,
   });
@@ -168,7 +182,7 @@ export function createImpService(
       ports: createServicePortStore({
         db: context.db,
         https: context.config.https,
-        lockImp: lock.withImp,
+        withImp: turns.withImp,
       }),
       requireLive: (caller) => requireLiveCaller(context.db, caller, context.now()),
       clock: context.clock,
@@ -187,9 +201,9 @@ export function createImpService(
     },
     guestNetwork: context.guestNetwork,
     isUnmergeable: (id) => context.mergeFlags.isLost(id),
-    lockImp: lock.withImp,
-    lockImpId: (id, action) => lock.withImpId(id, action, { isMove: true }),
-    tryLockImpId: lock.tryWithImpId,
+    withImp: turns.withImp,
+    withImpId: turns.withImpId,
+    tryWithImp: (id, action) => turns.tryWithImp(id, action),
     haltImp: ops.stopImpVm,
     bootImp: (imp) => ops.startImpVm(imp, 'restore'),
     requireRunningImp: ops.requireRunningImp,
@@ -199,11 +213,10 @@ export function createImpService(
     connectCreates: (operations) =>
       createImpCreates({
         context,
-        lock,
+        turns,
         ops,
         operations,
         removeFailedFork: removals.removeFailedFork,
-        toLockedImp,
         writeForkFailure: memoryFork.writeFailure,
       }),
     events,

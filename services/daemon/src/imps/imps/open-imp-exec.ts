@@ -1,6 +1,8 @@
 import type { SessionInfo } from '@impz/agent-protocol';
+import type { HeldRecord } from '../../core/turns/types';
 import { readImpById } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
+import type { ImpTarget } from '../../platform/db/read-imp-by-target';
 import type { Principal } from '../../platform/principal/types';
 import type { AgentFeature } from '../../vm/agent-client/build-agent-outdated-error';
 import { openExecStream } from '../../vm/agent-client/exec-stream';
@@ -16,15 +18,24 @@ import {
 import { mergeEnv } from '../exec/merge-env';
 import { dialImpAgent } from './dial-imp-agent';
 import type { ImpClock, ImpGuest, ImpHost, ImpMemory, ImpVms } from './imp-context';
-import type { ImpLock } from './imp-lock';
 import { requireFeature } from './require-feature';
 import { findSessionLogImp } from './session-logs/find-session-log-imp';
 import { withColdBoots } from './with-cold-boots';
 import { withConnectFailure } from './with-connect-failure';
 
+interface WaitOptions {
+  readonly signal?: AbortSignal;
+}
+
 interface ExecParts {
   readonly context: ImpHost & ImpClock & ImpVms & ImpMemory & ImpGuest;
-  readonly lock: ImpLock;
+  readonly turns: {
+    readonly withImp: <T>(
+      target: ImpTarget,
+      action: (imp: HeldRecord) => Promise<T>,
+      options?: WaitOptions,
+    ) => Promise<T>;
+  };
 }
 
 interface OpenImpExecOptions {
@@ -34,7 +45,7 @@ interface OpenImpExecOptions {
   readonly imp: ImpRecord;
   readonly signal?: AbortSignal | undefined;
 
-  // the principal behind the call, which the imp's lock checks once it is held
+  // the principal behind the call, which the imp's turn checks once it is held
   readonly caller?: Readonly<Principal> | undefined;
 }
 
@@ -43,7 +54,7 @@ export function openImpExec(
   options: OpenImpExecOptions,
 ): Promise<ExecStream | null> {
   const context = parts.context;
-  const lock = parts.lock;
+  const turns = parts.turns;
   const request = options.request;
   const feature = options.feature;
   const paths = options.paths;
@@ -167,7 +178,7 @@ export function openImpExec(
 
   const wait = options.signal === undefined ? {} : { signal: options.signal };
 
-  return lock.withImp(
+  return turns.withImp(
     {
       kind: 'resolved',
       imp: options.imp,

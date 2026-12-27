@@ -22,7 +22,7 @@ interface BuildTailnetNamesOptions {
     readonly proxy: Pick<WakeProxy, 'syncListeners' | 'readSocketPath'> | null;
   };
   readonly db: ImpDatabase;
-  readonly imps: Pick<Imps, 'tryLockImpId'>;
+  readonly imps: Pick<Imps, 'tryWithImp'>;
   readonly readTailscale: () => Promise<TailscaleStatus>;
 
   readonly now: () => number;
@@ -68,7 +68,7 @@ export function wireTailnetNames(options: BuildTailnetNamesOptions): TailnetName
 
 /* @internal */
 export function makePresenceCheck(
-  imps: Pick<Imps, 'tryLockImpId'>,
+  imps: Pick<Imps, 'tryWithImp'>,
   db: ImpDatabase,
 ): (label: string) => Promise<boolean> {
   return async (label) => {
@@ -82,9 +82,7 @@ export function makePresenceCheck(
       return imp.moveState !== 'moved';
     }
 
-    const result = await imps.tryLockImpId(imp.id, (locked) =>
-      Promise.resolve(locked !== undefined),
-    );
+    const result = await imps.tryWithImp(imp.id, (locked) => Promise.resolve(locked !== undefined));
 
     return !result.ran || result.value;
   };

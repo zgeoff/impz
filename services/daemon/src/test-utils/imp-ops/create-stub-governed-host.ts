@@ -1,7 +1,7 @@
 import { match } from 'ts-pattern';
+import { createTrySleep } from '../../core/turns/create-try-sleep';
+import type { SleepOutcome } from '../../core/turns/create-try-sleep';
 import type { RamGovernor, RamGovernorDeps } from '../../imp-ops/governor/ram-governor';
-import { makeLockFreeSleep } from '../../imps/imps/lock-free-sleep';
-import type { SleepOutcome } from '../../imps/imps/lock-free-sleep';
 import { buildKeyedMutex } from '../../platform/process/keyed-mutex';
 import type { HugePagePool } from '../../vm/backends/firecracker/read-huge-page-pool';
 import type { VmRam } from '../../vm/backends/firecracker/read-vm-memory';
@@ -138,7 +138,7 @@ export function createStubGovernedHost(options: Readonly<StubGovernedHostOptions
     return imp;
   };
 
-  const trySleepImp = makeLockFreeSleep<string>(
+  const trySleepImp = createTrySleep<string>(
     (id, action) => mutex.tryRunExclusive(id, () => action(id)),
     async (id): Promise<SleepOutcome> => {
       await pacer.pace();

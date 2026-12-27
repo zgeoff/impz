@@ -1950,7 +1950,7 @@ test('it leaves the staged imp of another ticket with the same imp ID when its o
   const release = Promise.withResolvers<undefined>();
 
   // the other ticket's create takes the imp ID first, once this move is past its header check
-  const holding = ctx.target.imps.lockImpId(created.id, () => release.promise);
+  const holding = ctx.target.imps.withImpId(created.id, () => release.promise);
 
   const winning = ctx.target.imps.createImp({
     id: created.id,

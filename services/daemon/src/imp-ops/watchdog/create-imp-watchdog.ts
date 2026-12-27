@@ -1,7 +1,7 @@
 import { getErrorMessage } from '@impz/shared';
+import type { ImpTurns } from '../../core/turns/create-imp-turns';
 import { findImpHandle } from '../../imps/imps/find-imp-handle';
 import type { ImpClock, ImpDisk, ImpHost, ImpVms } from '../../imps/imps/imp-context';
-import type { ImpLock } from '../../imps/imps/imp-lock';
 import type { ImpVmOps } from '../../imps/imps/imp-vm-ops';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { createAgentWatchdog } from '../../vm/watchdog/agent-watchdog';
@@ -13,7 +13,7 @@ const RECHECK_MS = 1000;
 
 export function createImpWatchdog(
   context: ImpHost & ImpClock & ImpVms & ImpDisk,
-  lock: ImpLock,
+  turns: ImpTurns,
   ops: ImpVmOps,
 ): AgentWatchdog {
   return createAgentWatchdog({
@@ -26,7 +26,7 @@ export function createImpWatchdog(
       return handle === null || !(await context.vms.probeAgent(handle, CONFIRM_MS));
     },
     recover: async (imp, action) => {
-      const result = await lock.tryWithImpId(imp.id, async (fresh) => {
+      const result = await turns.tryWithImp(imp.id, async (fresh) => {
         if (fresh?.state !== 'running' || fresh.vmId !== imp.vmId) {
           return false;
         }

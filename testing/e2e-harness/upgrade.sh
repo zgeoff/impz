@@ -91,7 +91,19 @@ start_host() {
 }
 
 stop_sender() {
+  local image status
+  image=$(docker inspect --format '{{.Image}}' "$sender")
   docker stop -t 120 "$sender"
+  if [ "$image" = "$candidate" ]; then
+    status=$(docker inspect --format '{{.State.ExitCode}}' "$sender")
+    if [ "$status" != 0 ]; then
+      echo "The candidate stopped with exit status $status" >&2
+      return 1
+    fi
+    docker logs "$sender" > "$root/sender.log" 2>&1
+    bun testing/e2e-harness/src/upgrade/check-turn-log.ts < "$root/sender.log"
+    echo "No nested waits through sender shutdown"
+  fi
   docker rm "$sender"
 }
 
@@ -204,6 +216,20 @@ check_state active "$active" sleeping
 check_guests
 check_file active /proc/sys/kernel/random/boot_id "$active_boot"
 check_file resting /proc/sys/kernel/random/boot_id "$resting_boot"
+echo "Fork the running guest by disk and by memory"
+impz fork active disk-copy > /dev/null
+impz get disk-copy | jq -e '.state == "running"' > /dev/null || {
+  echo 'Expected disk-copy to be running after a disk fork' >&2
+  exit 1
+}
+check_file disk-copy /var/lib/rehearsal-marker active
+impz remove disk-copy > /dev/null
+impz exec active -- sh -c 'echo resident > /dev/shm/fork-marker'
+impz fork --memory active memory-copy > /dev/null
+impz get memory-copy | jq -e '.state == "sleeping"' > /dev/null
+check_file memory-copy /dev/shm/fork-marker resident
+impz remove memory-copy > /dev/null
+check_file active /proc/sys/kernel/random/boot_id "$active_boot"
 impz checkpoints restore active "$checkpoint" > /dev/null
 check_file active /var/lib/rehearsal-marker earlier
 # Restoring the database leaves disks as the candidate last wrote them.

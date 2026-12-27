@@ -1,4 +1,7 @@
 import type { Imp } from '@impz/api';
+import type { ImpTurns } from '../../core/turns/create-imp-turns';
+import { toHeldRecord } from '../../core/turns/to-held-record';
+import type { HeldRecord } from '../../core/turns/types';
 import { listImps, updateImpActivity } from '../../platform/db/list-imps';
 import {
   HOLD_LABEL,
@@ -16,8 +19,6 @@ import { toLegacyPrincipal } from '../../platform/principal/to-legacy-principal'
 import { toPrincipalSub } from '../../platform/principal/to-principal-id';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { ImpClock, ImpHost } from './imp-context';
-import { toLockedImp } from './imp-lock';
-import type { ImpLock, LockedImp } from './imp-lock';
 import type { ImpPresenter } from './imp-presenter';
 import type { ImpVmOps } from './imp-vm-ops';
 
@@ -60,21 +61,21 @@ export interface ImpLeases {
 
   readonly holdImp: (name: ImpTarget, seconds: number, holder: LeaseHolder) => Promise<Imp>;
 
-  readonly requireUnleased: (imp: LockedImp, force: boolean) => Promise<void>;
+  readonly requireUnleased: (imp: HeldRecord, force: boolean) => Promise<void>;
 
-  readonly endForcedLeases: (imp: LockedImp) => Promise<LockedImp>;
+  readonly endForcedLeases: (imp: HeldRecord) => Promise<HeldRecord>;
 }
 
 interface ImpLeaseParts {
   readonly context: ImpHost & ImpClock;
-  readonly lock: ImpLock;
+  readonly turns: ImpTurns;
   readonly ops: ImpVmOps;
   readonly presenter: ImpPresenter;
 }
 
 export function createImpLeases(parts: ImpLeaseParts): ImpLeases {
   const context = parts.context;
-  const lock = parts.lock;
+  const turns = parts.turns;
   const ops = parts.ops;
   const presenter = parts.presenter;
 
@@ -95,7 +96,7 @@ export function createImpLeases(parts: ImpLeaseParts): ImpLeases {
 
   return {
     acquireLease: (target, holder, label, ttlSeconds) =>
-      lock.withImp(target, async (imp) => {
+      turns.withImp(target, async (imp) => {
         await updateImpActivity(context.db, imp.id, new Date(context.now()));
 
         await ops.requireRunningImp(imp);
@@ -119,7 +120,7 @@ export function createImpLeases(parts: ImpLeaseParts): ImpLeases {
       }),
 
     renewLease: (target, holder, label, ttlSeconds) =>
-      lock.withImp(target, async (imp) => {
+      turns.withImp(target, async (imp) => {
         const at = context.now();
 
         const live = await readLease(imp.id, holder.principal, label, at);
@@ -140,7 +141,7 @@ export function createImpLeases(parts: ImpLeaseParts): ImpLeases {
       }),
 
     releaseLease: (target, holder, label) =>
-      lock.withImp(target, async (imp) => {
+      turns.withImp(target, async (imp) => {
         const at = context.now();
 
         const held = await readHeldKeys(imp.id, holder.principal, label, at);
@@ -170,7 +171,7 @@ export function createImpLeases(parts: ImpLeaseParts): ImpLeases {
     },
 
     holdImp: (name, seconds, holder) =>
-      lock.withImp(name, async (imp) => {
+      turns.withImp(name, async (imp) => {
         const at = context.now();
 
         if (seconds === 0) {
@@ -183,7 +184,7 @@ export function createImpLeases(parts: ImpLeaseParts): ImpLeases {
             { at, reason: 'held', isEmittedWhenNone: true },
           );
 
-          return presenter.readApi(toLockedImp(imp, released.imp));
+          return presenter.readApi(toHeldRecord(imp, released.imp));
         }
 
         const live = await readLease(imp.id, holder.principal, HOLD_LABEL, at);
@@ -203,7 +204,7 @@ export function createImpLeases(parts: ImpLeaseParts): ImpLeases {
 
         await updateImpActivity(context.db, imp.id, new Date(context.now()));
 
-        const running = await ops.requireRunningImp(toLockedImp(imp, updated));
+        const running = await ops.requireRunningImp(toHeldRecord(imp, updated));
 
         return presenter.readApi(running);
       }),
@@ -236,7 +237,7 @@ export function createImpLeases(parts: ImpLeaseParts): ImpLeases {
           });
       }
 
-      return toLockedImp(imp, released.imp);
+      return toHeldRecord(imp, released.imp);
     },
   };
 }

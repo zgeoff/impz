@@ -3,11 +3,9 @@
   "extends": ["./node_modules/@zgeoff/oxlint-config/oxlintrc.json"],
   "settings": {
     "impd": {
-      "completedStep": 0,
-      "retiredPaths": [],
+      "completedStep": 2,
+      "retiredPaths": ["imps/imps/imp-lock.ts", "imps/imps/lock-free-sleep.ts"],
       "oldPaths": {
-        "imps/imps/imp-lock.ts": 3,
-        "imps/imps/lock-free-sleep.ts": 3,
         "imps/imps/imp-leases.ts": 4,
         "surface/create-lease-routes.ts": 4,
         "platform/db/require-transition.ts": 7,
@@ -240,11 +238,22 @@
           "daemon-trx-guard": ["services/daemon/src/core/tables/require-outside-transaction.ts"],
           "daemon-turn-test-row": ["services/daemon/src/test-utils/imps/build-mock-imp-record.ts"],
           "daemon-turn-commit": ["services/daemon/src/core/turns/commit-held-record.ts"],
-          "daemon-turn-input": ["services/daemon/src/platform/db/list-imps.ts"],
+          "daemon-turn-input": [
+            "services/daemon/src/platform/db/list-imps.ts",
+            "services/daemon/src/platform/process/keyed-mutex.ts"
+          ],
           "daemon-held-record": [
             "services/daemon/src/core/turns/{types,is-held-record,to-held-record}.ts"
           ],
-          "daemon-turn-entry": ["services/daemon/src/core/turns/create-turns.ts"],
+          "daemon-turn-entry": [
+            "services/daemon/src/core/turns/{create-imp-turns,create-try-sleep}.ts"
+          ],
+          "daemon-turn-owners": ["services/daemon/src/core/turns/create-imp-turns.ts"],
+          "daemon-turn-reads": [
+            "services/daemon/src/platform/db/{list-imps,open-database,read-imp-by-target,require-approved-placement,require-live-credential,types}.ts",
+            "services/daemon/src/platform/errors/{build-not-found-error,impd-error}.ts",
+            "services/daemon/src/platform/process/{get-impd-logger,keyed-mutex,with-imp-log-context}.ts"
+          ],
           "daemon-core-remove": ["services/daemon/src/core/life/remove/**"],
           "daemon-removal-dependencies": [
             "services/daemon/src/platform/db/{list-imps,open-database,update-imp-state,with-imp-transaction}.ts",
@@ -405,7 +414,14 @@
             "reason": "The owner of a use receives guest access and clock writes from the runtime."
           },
           {
+            "name": "daemon-turn-owners",
+            "from": ["daemon-turn-owners"],
+            "allow": ["daemon-core-turns", "daemon-turn-reads"],
+            "reason": "A caller takes a turn through the core. The VM and storage checks come from the host."
+          },
+          {
             "name": "daemon-turns-record-type",
+            "ignore": ["services/daemon/src/core/turns/create-imp-turns{,.test}.ts"],
             "from": ["daemon-core-turns"],
             "to": ["daemon-turn-input"],
             "allowTypeOnly": true,
@@ -413,6 +429,7 @@
           },
           {
             "name": "daemon-layer-core-turns",
+            "ignore": ["services/daemon/src/core/turns/create-imp-turns{,.test}.ts"],
             "from": ["daemon-core-turns"],
             "allow": [
               "daemon-core-turns",
@@ -552,6 +569,7 @@
               "daemon-grant-formats",
               "daemon-definition-readers",
               "daemon-held-record",
+              "daemon-turn-entry",
               "daemon-imp-ops"
             ],
             "reason": "a daemon layer imports only itself and the layers below it: platform, host-net, vm, imps, network, identity, imp-ops, surface"

@@ -197,7 +197,7 @@ test('it skips a background sleep of an imp whose lock is taken', async () => {
     gate.resolve();
   });
 
-  const holding = ctx.imps.lockImp({ kind: 'name', name: 'dev' }, () => gate.promise);
+  const holding = ctx.imps.withImp({ kind: 'name', name: 'dev' }, () => gate.promise);
 
   await waitFor(() => {
     expect(ctx.imps.isImpBusy(imp.id)).toBeTrue();
@@ -438,7 +438,7 @@ test('it waits for a boot under way and sleeps that imp when impd stops', async 
   const stopping = ctx.imps.sleepAllImps();
 
   await waitFor(() => {
-    expect(ctx.imps.countLockQueue(imp.id)).toBe(2);
+    expect(ctx.imps.countTurnQueue(imp.id)).toBe(2);
   });
 
   gate.release();
@@ -522,7 +522,7 @@ test('it removes the imp once a create under way when its destroy was issued has
   const destroying = ctx.imps.destroyImp({ kind: 'name', name: 'dev' });
 
   await waitFor(() => {
-    expect(ctx.imps.countLockQueue(found.id)).toBe(2);
+    expect(ctx.imps.countTurnQueue(found.id)).toBe(2);
   });
 
   gate.release();
@@ -1838,7 +1838,7 @@ test('it runs the CA bundle step again after a reboot', async () => {
 
   first.close();
 
-  await ctx.imps.lockImp({ kind: 'name', name: 'dev' }, async (locked) => {
+  await ctx.imps.withImp({ kind: 'name', name: 'dev' }, async (locked) => {
     const halted = await ctx.imps.haltImp(locked, false);
 
     await ctx.imps.bootImp(halted);
@@ -2060,14 +2060,14 @@ test('it runs no lifecycle operation between the CA bundle step and the start', 
 
   await reached;
 
-  const locked = ctx.imps.lockImp({ kind: 'name', name: 'dev' }, () => {
+  const locked = ctx.imps.withImp({ kind: 'name', name: 'dev' }, () => {
     order.push('lifecycle');
 
     return Promise.resolve();
   });
 
   await waitFor(() => {
-    expect(ctx.imps.countLockQueue(imp.id)).toBe(2);
+    expect(ctx.imps.countTurnQueue(imp.id)).toBe(2);
   });
 
   const beforeRelease = [...order];
@@ -2108,7 +2108,7 @@ test('it boots the imp again and checks again when a stop takes the lock before 
     stopGate.resolve();
   });
 
-  const stopping = ctx.imps.lockImp({ kind: 'name', name: 'dev' }, async (locked) => {
+  const stopping = ctx.imps.withImp({ kind: 'name', name: 'dev' }, async (locked) => {
     await stopGate.promise;
 
     await ctx.imps.haltImp(locked, false);
@@ -2119,7 +2119,7 @@ test('it boots the imp again and checks again when a stop takes the lock before 
   const opening = ctx.imps.openExec('dev', { argv: ['true'], tty: false, require: ['broker'] });
 
   await waitFor(() => {
-    expect(ctx.imps.countLockQueue(imp.id)).toBe(2);
+    expect(ctx.imps.countTurnQueue(imp.id)).toBe(2);
   });
 
   const bootsBefore = ctx.fake.boots.length;
@@ -2325,7 +2325,7 @@ test('#openGuest wakes the guest again when an idle sleep got there first', asyn
   );
 
   await waitFor(() => {
-    expect(ctx.imps.countLockQueue(imp.id)).toBe(2);
+    expect(ctx.imps.countTurnQueue(imp.id)).toBe(2);
   });
 
   const pending = ctx.imps.tracker.count(imp.id);
@@ -2367,7 +2367,7 @@ test('#openGuest releases only the cancelled waiter while a turn is held', async
     gate.resolve();
   });
 
-  const held = ctx.imps.lockImp(target, () => gate.promise);
+  const held = ctx.imps.withImp(target, () => gate.promise);
 
   await waitFor(() => {
     expect(ctx.imps.isImpBusy(imp.id)).toBeTrue();
@@ -2382,7 +2382,7 @@ test('#openGuest releases only the cancelled waiter while a turn is held', async
   });
 
   await waitFor(() => {
-    expect(ctx.imps.countLockQueue(imp.id)).toBe(2);
+    expect(ctx.imps.countTurnQueue(imp.id)).toBe(2);
   });
 
   const pending = ctx.imps.tracker.count(imp.id);
@@ -2392,7 +2392,7 @@ test('#openGuest releases only the cancelled waiter while a turn is held', async
   await expect(opening).rejects.toThrow('caller left');
 
   const left = ctx.imps.tracker.count(imp.id);
-  const depth = ctx.imps.countLockQueue(imp.id);
+  const depth = ctx.imps.countTurnQueue(imp.id);
 
   gate.resolve();
 
@@ -2556,7 +2556,7 @@ test('#openGuest never queues an uncounted observation behind a busy turn', asyn
 
   const target = { kind: 'resolved', imp } as const;
 
-  const found = await ctx.imps.lockImp(target, () => ctx.imps.readAgent(target));
+  const found = await ctx.imps.withImp(target, () => ctx.imps.readAgent(target));
 
   expect(found.imp.id).toBe(imp.id);
   expect(found.dial).toBeNull();
@@ -2639,7 +2639,7 @@ test('#openGuest records no activity when a busy guest declines a now request', 
 
   ctx.advance(10_000);
 
-  const rejected = await ctx.imps.lockImp(target, () =>
+  const rejected = await ctx.imps.withImp(target, () =>
     ctx.imps.openGuest(target, { mode: 'now', countAs: 'proxy', isRequest: true }),
   );
 

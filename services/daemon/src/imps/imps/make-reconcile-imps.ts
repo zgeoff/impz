@@ -1,5 +1,7 @@
 import { getErrorMessage } from '@impz/shared';
 import { toSettledResult } from '@zgeoff/std';
+import type { ImpTurns } from '../../core/turns/create-imp-turns';
+import type { HeldRecord } from '../../core/turns/types';
 import { writeUnknownBoot } from '../../platform/db/list-cold-boots';
 import { listImps, readMemoryForkPendingIds } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
@@ -26,7 +28,6 @@ import type {
   ImpNetwork,
   ImpVms,
 } from './imp-context';
-import type { ImpLock, LockedImp } from './imp-lock';
 import type { ImpVmOps } from './imp-vm-ops';
 import { readOpenCreateImps } from './read-open-create-imps';
 import { startCounting } from './read-running-imp-usage';
@@ -41,17 +42,17 @@ interface ReconcileParts {
     ImpGuest &
     ImpNetwork &
     Pick<ImpDisk, 'sleepMemory'>;
-  readonly lock: ImpLock;
+  readonly turns: ImpTurns;
   readonly ops: ImpVmOps;
 }
 
 export function makeReconcileImps(parts: ReconcileParts): () => Promise<void> {
   const context = parts.context;
-  const lock = parts.lock;
+  const turns = parts.turns;
   const ops = parts.ops;
   const reconciler = createVmReconciler(context, ops);
 
-  const setAdoptedMemoryLimit = async (imp: LockedImp, handle: VmHandle): Promise<void> => {
+  const setAdoptedMemoryLimit = async (imp: HeldRecord, handle: VmHandle): Promise<void> => {
     if (imp.maxMemoryMib <= imp.memoryMib || context.vms.hotplug === null) {
       return;
     }
@@ -142,7 +143,7 @@ export function makeReconcileImps(parts: ReconcileParts): () => Promise<void> {
 
     await Promise.all(
       available.map((listed) =>
-        lock.withImpId(
+        turns.withImpId(
           listed.id,
           async (found) => {
             if (found === undefined) {

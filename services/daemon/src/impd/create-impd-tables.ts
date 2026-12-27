@@ -52,7 +52,7 @@ const EXISTING: Record<ExistingTable, true> = {
 };
 
 interface Counters {
-  readonly countLockQueue: (id: string) => number;
+  readonly countTurnQueue: (id: string) => number;
   readonly tracker: {
     readonly count: (id: string, kind: 'exec' | 'proxy' | 'ssh' | 'tunnel') => number;
   };
@@ -77,7 +77,7 @@ export async function createImpdTables(
       'oauth_enrollment_tokens',
     ],
     activity: {
-      isBusy: (id) => imps.countLockQueue(id) > 0,
+      isBusy: (id) => imps.countTurnQueue(id) > 0,
       uses: (id) => ({
         exec: imps.tracker.count(id, 'exec'),
         proxy: imps.tracker.count(id, 'proxy'),

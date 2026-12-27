@@ -1,0 +1,231 @@
+import { expect, mock, onTestFinished, test } from 'bun:test';
+import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
+import { createImp, readImpById, updateImpMove } from '../../platform/db/list-imps';
+import { updateImpState } from '../../platform/db/update-imp-state';
+import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
+import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
+
+async function setupTest() {
+  const stack = new AsyncDisposableStack();
+
+  onTestFinished(() => stack.disposeAsync());
+
+  const harness = await startTestImpd(stack, {});
+
+  return { db: harness.db, createTestImage: harness.createTestImage, turns: harness.impd.imps };
+}
+
+test('#withImp refuses an imp whose move is in flight', async () => {
+  const ctx = await setupTest();
+  const image = await ctx.createTestImage('ubuntu');
+
+  const imp = await createImp(
+    ctx.db,
+    buildMockNewImp({ name: 'dev', imageName: image.name, imageArtifactId: image.id }),
+  );
+
+  await updateImpMove(ctx.db, imp.id, 'sending');
+
+  const action = mock(() => Promise.resolve());
+
+  await expect(ctx.turns.withImp({ kind: 'name', name: 'dev' }, action)).rejects.toMatchObject({
+    code: 'MOVING',
+  });
+});
+
+test('#withImpId refuses an imp whose move is in flight', async () => {
+  const ctx = await setupTest();
+  const image = await ctx.createTestImage('ubuntu');
+
+  const imp = await createImp(
+    ctx.db,
+    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }),
+  );
+
+  await updateImpMove(ctx.db, imp.id, 'sending');
+
+  const action = mock(() => Promise.resolve());
+  const refusal = ctx.turns.withImpId(imp.id, action);
+
+  await expect(refusal).rejects.toMatchObject({ code: 'MOVING' });
+
+  expect(action).not.toHaveBeenCalled();
+});
+
+test("#withImpId runs the move's own call on a moving imp", async () => {
+  const ctx = await setupTest();
+  const image = await ctx.createTestImage('ubuntu');
+
+  const imp = await createImp(
+    ctx.db,
+    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }),
+  );
+
+  await updateImpMove(ctx.db, imp.id, 'sending');
+
+  const seen = await ctx.turns.withImpId(imp.id, (locked) => Promise.resolve(locked?.moveState), {
+    isMove: true,
+  });
+
+  expect(seen).toBe('sending');
+});
+
+test('#withImpId runs on an imp that is not moving', async () => {
+  const ctx = await setupTest();
+  const image = await ctx.createTestImage('ubuntu');
+
+  const imp = await createImp(
+    ctx.db,
+    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }),
+  );
+
+  const seen = await ctx.turns.withImpId(imp.id, (locked) => Promise.resolve(locked?.id));
+
+  expect(seen).toBe(imp.id);
+});
+
+test('#tryWithImp refuses an imp whose move is in flight', async () => {
+  const ctx = await setupTest();
+  const image = await ctx.createTestImage('ubuntu');
+
+  const imp = await createImp(
+    ctx.db,
+    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }),
+  );
+
+  await updateImpMove(ctx.db, imp.id, 'receiving');
+
+  const action = mock(() => Promise.resolve());
+
+  const result = await ctx.turns.tryWithImp(imp.id, action);
+
+  expect(result).toStrictEqual({ ran: false });
+  expect(action).not.toHaveBeenCalled();
+});
+
+test('#tryWithImp runs on an imp that is not moving', async () => {
+  const ctx = await setupTest();
+  const image = await ctx.createTestImage('ubuntu');
+
+  const imp = await createImp(
+    ctx.db,
+    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }),
+  );
+
+  const result = await ctx.turns.tryWithImp(imp.id, (locked) => Promise.resolve(locked?.id));
+
+  expect(result).toStrictEqual({ ran: true, value: imp.id });
+});
+
+test('#withImp refuses a caller whose token was removed before its turn, and runs no action', async () => {
+  const ctx = await setupTest();
+  const image = await ctx.createTestImage('ubuntu');
+
+  await createImp(
+    ctx.db,
+    buildMockNewImp({
+      name: 'dev',
+      imageName: image.name,
+      imageArtifactId: image.id,
+    }),
+  );
+
+  const action = mock(() => Promise.resolve());
+
+  const caller = buildMockPrincipal({
+    credentialId: 'gone',
+    revokedBy: ['gone'],
+  });
+
+  const refusal = ctx.turns.withImp({ kind: 'name', name: 'dev', caller }, action);
+
+  await expect(refusal).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+
+  expect(action).not.toHaveBeenCalled();
+});
+
+test('#withImp runs a call from impd itself, which names no caller', async () => {
+  const ctx = await setupTest();
+  const image = await ctx.createTestImage('ubuntu');
+
+  await createImp(
+    ctx.db,
+    buildMockNewImp({
+      name: 'dev',
+      imageName: image.name,
+      imageArtifactId: image.id,
+    }),
+  );
+
+  const action = mock(() => Promise.resolve('ran'));
+
+  const result = await ctx.turns.withImp({ kind: 'name', name: 'dev' }, action);
+
+  expect(result).toBe('ran');
+});
+
+test("#withImp completes impd's repair of a sleeping imp whose memory is lost, then refuses a removed caller", async () => {
+  const ctx = await setupTest();
+  const image = await ctx.createTestImage('ubuntu');
+
+  const imp = await createImp(
+    ctx.db,
+    buildMockNewImp({ name: 'dev', imageName: image.name, imageArtifactId: image.id }),
+  );
+
+  await updateImpState(ctx.db, imp.id, { reason: 'booted', state: 'running' });
+  await updateImpState(ctx.db, imp.id, { reason: 'slept', state: 'sleeping' });
+
+  const caller = buildMockPrincipal({ credentialId: 'gone', revokedBy: ['gone'] });
+  const refusal = ctx.turns.withImp({ kind: 'name', name: 'dev', caller }, () => Promise.resolve());
+
+  await expect(refusal).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+
+  const after = await readImpById(ctx.db, imp.id);
+
+  expect(after?.state).toBe('stopped');
+});
+
+test('#withImp repairs a sleeping imp whose memory is lost for a call from impd itself', async () => {
+  const ctx = await setupTest();
+  const image = await ctx.createTestImage('ubuntu');
+
+  const imp = await createImp(
+    ctx.db,
+    buildMockNewImp({ name: 'dev', imageName: image.name, imageArtifactId: image.id }),
+  );
+
+  await updateImpState(ctx.db, imp.id, { reason: 'booted', state: 'running' });
+  await updateImpState(ctx.db, imp.id, { reason: 'slept', state: 'sleeping' });
+
+  const state = await ctx.turns.withImp({ kind: 'name', name: 'dev' }, (locked) =>
+    Promise.resolve(locked.state),
+  );
+
+  expect(state).toBe('stopped');
+});
+
+test('#tryWithImp does not pass caller-supplied exceptions to the internal turn owner', async () => {
+  const ctx = await setupTest();
+  const image = await ctx.createTestImage('ubuntu');
+
+  const imp = await createImp(
+    ctx.db,
+    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }),
+  );
+
+  await updateImpMove(ctx.db, imp.id, 'receiving');
+
+  const action = mock(() => Promise.resolve());
+
+  const response: unknown = await Reflect.apply(ctx.turns.tryWithImp, undefined, [
+    imp.id,
+    action,
+    { isMove: true },
+  ]);
+
+  expect({ response, calls: action.mock.calls }).toStrictEqual({
+    response: { ran: false },
+    calls: [],
+  });
+});

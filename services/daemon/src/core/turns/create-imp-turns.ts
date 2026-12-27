@@ -1,8 +1,7 @@
 import { formatImpRef } from '@impz/api';
-import { createTurns } from '../../core/turns/create-turns';
-import type { HeldRecord } from '../../core/turns/types';
 import { readImpById } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
+import type { ImpDatabase } from '../../platform/db/open-database';
 import { formatImpTarget, readImpByTarget } from '../../platform/db/read-imp-by-target';
 import type { ImpTarget } from '../../platform/db/read-imp-by-target';
 import { requireApprovedPlacement } from '../../platform/db/require-approved-placement';
@@ -17,15 +16,31 @@ import { ImpdError, isImpdError } from '../../platform/errors/impd-error';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { TryResult } from '../../platform/process/keyed-mutex';
 import { withImpLogContext } from '../../platform/process/with-imp-log-context';
-import { checkLiveness } from './check-liveness';
-import type { ImpClock, ImpDisk, ImpHost, ImpMemory, ImpVms } from './imp-context';
+import { createTurns } from './create-turns';
+import type { ForkSource, HeldRecord } from './types';
 
-export type { HeldRecord as LockedImp } from '../../core/turns/types';
-export { toHeldRecord as toLockedImp } from '../../core/turns/to-held-record';
-export { isHeldRecord as isLockedImp } from '../../core/turns/is-held-record';
+interface TurnContext {
+  readonly db: ImpDatabase;
+  readonly now: () => number;
+  readonly storageGate: { readonly join: <T>(task: () => Promise<T>) => Promise<T> };
+  readonly listParked: () => readonly {
+    readonly id: string;
+    readonly canRetry: boolean;
+    readonly impIds: readonly string[];
+    readonly why: string;
+  }[];
+}
+
+type CheckLiveness = (
+  imp: ImpRecord,
+  canRepair: boolean,
+  invalidate: (id: string) => void,
+) => Promise<ImpRecord>;
+
 const UNAVAILABLE: unique symbol = Symbol('unavailable');
 
 interface WithImpOptions {
+  readonly fork?: ForkSource;
   readonly signal?: AbortSignal;
   readonly isMove?: boolean;
   readonly isRemoval?: boolean;
@@ -33,10 +48,10 @@ interface WithImpOptions {
   readonly retryId?: string;
 }
 
-export interface ImpLock {
+export interface ImpTurns {
   readonly findImp: (target: ImpTarget) => Promise<ImpRecord>;
 
-  // `live` is the caller as the lock's credential check read it, for an action that decides again;
+  // `live` is the caller as the turn's credential check read it, for an action that decides again;
   // undefined when the target names no caller
   readonly withImp: <T>(
     target: ImpTarget,
@@ -57,7 +72,7 @@ export interface ImpLock {
     action: (imp: HeldRecord) => Promise<T>,
   ) => Promise<T>;
 
-  readonly tryWithImpId: <T>(
+  readonly tryWithImp: <T>(
     id: string,
     action: (imp: HeldRecord | undefined) => Promise<T>,
     options?: WithImpOptions,
@@ -65,15 +80,18 @@ export interface ImpLock {
 
   readonly invalidateRead: (id: string) => void;
   readonly requireOutsideTransaction: () => void;
-  readonly observeTurn: ReturnType<typeof createTurns>['observe'];
-  readonly isLocked: (id: string) => boolean;
+  readonly observeTurn: (
+    id: string,
+    mode: 'now' | 'wait' | 'wake',
+  ) => ReturnType<ReturnType<typeof createTurns>['observe']>;
+  readonly isTaken: (id: string) => boolean;
 
   readonly countQueued: (id: string) => number;
 
   readonly waitForAll: () => Promise<void>;
 }
 
-export function createImpLock(context: ImpHost & ImpClock & ImpVms & ImpMemory & ImpDisk): ImpLock {
+export function createImpTurns(context: TurnContext, checkLiveness: CheckLiveness): ImpTurns {
   const turns = createTurns((held, requested) => {
     getImpdLogger('imps').warning(
       'nested wait for imp {requested} while holding {held}: {caller}',
@@ -110,7 +128,7 @@ export function createImpLock(context: ImpHost & ImpClock & ImpVms & ImpMemory &
     }
   };
 
-  const readLocked = async (
+  const readUnderTurn = async (
     id: string,
     options: WithImpOptions,
   ): Promise<ImpRecord | undefined> => {
@@ -124,7 +142,7 @@ export function createImpLock(context: ImpHost & ImpClock & ImpVms & ImpMemory &
       return undefined;
     }
 
-    const live = await checkLiveness(context, imp, true, turns.invalidate);
+    const live = await checkLiveness(imp, true, turns.invalidate);
 
     if (live.moveState !== null && options.isMove !== true) {
       throw buildMovingError(formatImpRef(live));
@@ -140,7 +158,7 @@ export function createImpLock(context: ImpHost & ImpClock & ImpVms & ImpMemory &
       throw buildNotFoundError('imp', formatImpTarget(target));
     }
 
-    return checkLiveness(context, imp, !turns.isTaken(imp.id), turns.invalidate);
+    return checkLiveness(imp, !turns.isTaken(imp.id), turns.invalidate);
   };
 
   const collectRemovalIds = (id: string) =>
@@ -149,7 +167,7 @@ export function createImpLock(context: ImpHost & ImpClock & ImpVms & ImpMemory &
       .filter((entry) => entry.impIds.includes(id))
       .flatMap((entry) => entry.impIds);
 
-  const withRemovalLocks = async <T>(
+  const withRemovalTurns = async <T>(
     id: string,
     action: () => Promise<T>,
     signal?: AbortSignal,
@@ -163,11 +181,10 @@ export function createImpLock(context: ImpHost & ImpClock & ImpVms & ImpMemory &
         collectRemovalIds(id).every((key) => key === id || ids.includes(key))
           ? action()
           : Promise.resolve(retry),
-      signal,
-      ids,
+      { signal, together: ids },
     );
 
-    return result === retry ? withRemovalLocks(id, action, signal) : result;
+    return result === retry ? withRemovalTurns(id, action, signal) : result;
   };
 
   const readAvailable = async (target: ImpTarget) => {
@@ -180,44 +197,54 @@ export function createImpLock(context: ImpHost & ImpClock & ImpVms & ImpMemory &
 
   return {
     findImp: readAvailable,
-    withImp: async (target, action, options = {}) => {
+    withImp: async <T>(
+      target: ImpTarget,
+      action: (imp: HeldRecord, live: LiveCredential | undefined) => Promise<T>,
+      options: WithImpOptions = {},
+    ) => {
+      turns.requireOutsideTransaction();
+
       const found = await readImp(target);
 
-      const withLocks = options.isRemoval === true ? withRemovalLocks : turns.withImp;
+      if (options.fork !== undefined && options.fork.sourceID !== found.id) {
+        throw buildNotFoundError('imp', formatImpTarget(target));
+      }
 
-      return withLocks(
-        found.id,
-        () =>
-          runJoined(async () => {
-            const imp = await readLocked(found.id, options);
+      const takeTurn = (id: string, task: () => Promise<T>) =>
+        options.isRemoval === true
+          ? withRemovalTurns(id, task, options.signal)
+          : turns.withImp(id, task, { signal: options.signal, fork: options.fork });
 
-            if (imp === undefined) {
-              throw buildNotFoundError('imp', formatImpTarget(target));
+      return takeTurn(found.id, () =>
+        runJoined(async () => {
+          const imp = await readUnderTurn(found.id, options);
+
+          if (imp === undefined) {
+            throw buildNotFoundError('imp', formatImpTarget(target));
+          }
+
+          // The call's one credential check: after the waits for the turn and the storage gate, and
+          // after the fresh read with its repair, which is impd's own and runs whole either way.
+          const live =
+            target.caller === undefined
+              ? undefined
+              : await requireLiveCredential(context.db, target.caller, context.now());
+
+          // the imp may have moved, or been relabelled, while this call waited
+          if (target.approved !== undefined) {
+            requireApprovedPlacement(imp, target.approved);
+          }
+
+          try {
+            return await runAbout(imp, (locked) => action(locked, live));
+          } catch (error) {
+            if (options.isRemoval !== true && options.isSettings !== true) {
+              requireAvailable(imp.id);
             }
 
-            // The call's one credential check: after the waits for the lock and the storage gate, and
-            // after the locked read with its repair, which is impd's own and runs whole either way.
-            const live =
-              target.caller === undefined
-                ? undefined
-                : await requireLiveCredential(context.db, target.caller, context.now());
-
-            // the imp may have moved, or been relabelled, while this call waited
-            if (target.approved !== undefined) {
-              requireApprovedPlacement(imp, target.approved);
-            }
-
-            try {
-              return await runAbout(imp, (locked) => action(locked, live));
-            } catch (error) {
-              if (options.isRemoval !== true && options.isSettings !== true) {
-                requireAvailable(imp.id);
-              }
-
-              throw error;
-            }
-          }),
-        options.signal,
+            throw error;
+          }
+        }),
       );
     },
     withImpId: (id, action, options = {}) =>
@@ -225,33 +252,38 @@ export function createImpLock(context: ImpHost & ImpClock & ImpVms & ImpMemory &
         id,
         () =>
           runJoined(async () => {
-            const imp = await readLocked(id, options);
+            const imp = await readUnderTurn(id, options);
 
             return imp === undefined ? action(undefined) : runAbout(imp, action);
           }),
-        options.signal,
+        { signal: options.signal },
       ),
     withNewImp: (id, insert, action) =>
-      turns.withImp(id, () =>
-        runJoined(async () => {
-          requireAvailable(id);
+      turns.withImp(
+        id,
+        () =>
+          runJoined(async () => {
+            requireAvailable(id);
 
-          const imp = await insert();
+            const imp = await insert();
 
-          return runAbout(imp, action);
-        }),
+            return runAbout(imp, action);
+          }),
+        { creating: true },
       ),
 
-    tryWithImpId: async (id, action, options = {}) => {
+    tryWithImp: async (id, action, options = {}) => {
       const result = await turns.tryWithImp(id, () =>
         runJoined(async () => {
-          const imp = await readLocked(id, options).catch((error: unknown): typeof UNAVAILABLE => {
-            if (isMovingError(error) || isImpdError(error, 'PARKED')) {
-              return UNAVAILABLE;
-            }
+          const imp = await readUnderTurn(id, options).catch(
+            (error: unknown): typeof UNAVAILABLE => {
+              if (isMovingError(error) || isImpdError(error, 'PARKED')) {
+                return UNAVAILABLE;
+              }
 
-            throw error;
-          });
+              throw error;
+            },
+          );
 
           if (imp === UNAVAILABLE) {
             return UNAVAILABLE;
@@ -267,10 +299,25 @@ export function createImpLock(context: ImpHost & ImpClock & ImpVms & ImpMemory &
 
       return result.value === UNAVAILABLE ? { ran: false } : { ran: true, value: result.value };
     },
-    observeTurn: turns.observe,
+    observeTurn: (id, mode) => {
+      const read = turns.observe(id);
+
+      return {
+        end: read.end,
+        isFree: () => {
+          const free = read.isFree();
+
+          if (free && mode !== 'now') {
+            turns.checkWait(id);
+          }
+
+          return free;
+        },
+      };
+    },
     requireOutsideTransaction: turns.requireOutsideTransaction,
     invalidateRead: turns.invalidate,
-    isLocked: turns.isTaken,
+    isTaken: turns.isTaken,
     countQueued: turns.countQueued,
     waitForAll: turns.waitForAll,
   };
