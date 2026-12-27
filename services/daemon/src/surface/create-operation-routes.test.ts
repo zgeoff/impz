@@ -1,10 +1,13 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { waitForOperation } from '@impz/client';
+import { defineOperation, queueOperation, readOperation } from '@impz/durable';
+import { buildTimeSortedIds } from '@impz/shared/test-utils/build-time-sorted-ids';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import { call } from '@orpc/server';
 import { waitFor } from '@zgeoff/testing';
+import invariant from 'tiny-invariant';
 import { removeTokenRecord, writeTokenRecord } from '../platform/db/list-token-records';
 import { buildMockPrincipal } from '../test-utils/identity/build-mock-principal';
 import { buildMockTokenRecord } from '../test-utils/identity/build-mock-token-record';
@@ -25,6 +28,38 @@ async function setupTest(options: TestImpdOptions = {}) {
 
   return {
     ...ctx,
+    get imps() {
+      return ctx.imps;
+    },
+    queueAndRestart: async (targetId: string | null, kind = 'wood.join') => {
+      const definition = defineOperation({
+        kind,
+        parseParams: () => ({}),
+        steps: { glue: { onRestart: 'rerun', run: () => Promise.resolve({}) } },
+      });
+
+      const queued = await ctx.db.transaction().execute((trx) =>
+        queueOperation(
+          trx,
+          definition,
+          {
+            params: {},
+            principal: 'impd',
+            targetId,
+            parentId: null,
+            retryKey: kind === 'imp.create' ? null : 'internal-key',
+            now: ctx.now(),
+          },
+          buildTimeSortedIds(),
+        ),
+      );
+
+      invariant(queued.kind === 'queued');
+
+      await ctx.restartImpd();
+
+      return queued.operationId;
+    },
     createCaller: async (name: string, scope: 'read' | 'manage', imps: string[]) => {
       const made = await ctx.client.tokens.create({ name, scope, imps });
 
@@ -168,6 +203,7 @@ test('#operations.cancel decides again on the grants its token’s row holds whe
     clock: ctx.clock,
     now: () => ctx.clock.now(),
     operations: {
+      ...ctx.impd.governed.operations,
       cancel: async (id, check) => {
         await removeTokenRecord(ctx.db, token.id);
         await writeTokenRecord(ctx.db, { ...token, grants: [{ scope: 'read', on: 'all' }] }, []);
@@ -288,4 +324,179 @@ test('#operations.cancel removes the imp of a create that has run no step yet', 
   expect(cancelled.cancelRequested).toBeTrue();
   expect(ended).toMatchObject({ reason: { code: 'cancelled' } });
   expect(imps).toStrictEqual([]);
+});
+
+test('#operations.wait shows parked work and ends the wait even at the current revision', async () => {
+  const ctx = await setupTest();
+  const imp = await createReadyImp(ctx.client, { name: 'fern' });
+  const id = await ctx.queueAndRestart(imp.id);
+  const seen = await ctx.client.operations.get({ id });
+  const waited = await ctx.client.operations.wait({ id, revision: seen.revision });
+
+  const why = 'no operation of kind wood.join is defined';
+
+  expect(waited).toStrictEqual({
+    ...seen,
+    retryKey: null,
+    state: 'parked',
+    parked: { why },
+    error: { code: 'PARKED', message: why },
+  });
+});
+
+test('#operations.list shows parked work only to a reader of the imp', async () => {
+  const ctx = await setupTest();
+  const imp = await createReadyImp(ctx.client, { name: 'fern' });
+  const id = await ctx.queueAndRestart(imp.id);
+  const reader = await ctx.createCaller('reader', 'read', ['fern']);
+  const other = await ctx.createCaller('other', 'read', ['birch']);
+  const visible = await reader.operations.list();
+
+  expect(
+    visible.filter((operation) => operation.id === id).map((operation) => operation.state),
+  ).toStrictEqual(['parked']);
+
+  const hidden = await other.operations.list();
+
+  expect(hidden).toStrictEqual([]);
+
+  await expect(other.operations.get({ id })).rejects.toMatchObject({ code: 'NOT_FOUND' });
+});
+
+test('#operations.cancel lets a host manager end unknown host work without running its steps', async () => {
+  const ctx = await setupTest();
+  const id = await ctx.queueAndRestart(null);
+  const cancelled = await ctx.client.operations.cancel({ id });
+
+  expect([cancelled.state, cancelled.steps.map((step) => step.state)]).toStrictEqual([
+    'failed',
+    ['queued'],
+  ]);
+});
+
+test('#imps.wake refuses an imp with parked work even when it is running', async () => {
+  const ctx = await setupTest();
+  const imp = await createReadyImp(ctx.client, { name: 'fern' });
+  const id = await ctx.queueAndRestart(imp.id);
+
+  await expect(ctx.client.imps.wake({ name: 'fern' })).rejects.toMatchObject({
+    code: 'PARKED',
+    data: { operationId: id, why: 'no operation of kind wood.join is defined' },
+  });
+});
+
+test('#requireRunning refuses the running guest of an imp whose create steps changed', async () => {
+  const ctx = await setupTest();
+  const imp = await createReadyImp(ctx.client, { name: 'fern' });
+  const id = await ctx.queueAndRestart(imp.id, 'imp.create');
+
+  await expect(ctx.imps.requireRunning({ kind: 'name', name: 'fern' })).rejects.toMatchObject({
+    code: 'PARKED',
+    data: { operationId: id },
+  });
+});
+
+test('#imps.remove ends the parked work and removes the imp', async () => {
+  const ctx = await setupTest();
+  const imp = await createReadyImp(ctx.client, { name: 'fern' });
+  const id = await ctx.queueAndRestart(imp.id);
+
+  await ctx.client.imps.remove({ name: 'fern' });
+
+  const ended = await readOperation(ctx.db, id);
+  const imps = await ctx.client.imps.list();
+
+  expect(ended?.state).toBe('failed');
+  expect(imps).toStrictEqual([]);
+});
+
+test('#operations.cancel keeps parked work of an imp until removal', async () => {
+  const ctx = await setupTest();
+  const imp = await createReadyImp(ctx.client, { name: 'fern' });
+  const id = await ctx.queueAndRestart(imp.id);
+  const before = await ctx.client.operations.get({ id });
+  const after = await ctx.client.operations.cancel({ id });
+
+  expect(after).toStrictEqual(before);
+});
+
+test('#imps.remove leaves parked work open when the caller names the wrong id', async () => {
+  const ctx = await setupTest();
+  const imp = await createReadyImp(ctx.client, { name: 'fern' });
+  const id = await ctx.queueAndRestart(imp.id);
+  const before = await ctx.client.operations.get({ id });
+
+  await expect(
+    ctx.client.imps.remove({ name: 'fern', id: '01934123-5b3a-7fcc-8d55-bf9b86de3210' }),
+  ).rejects.toMatchObject({
+    code: 'CONFLICT',
+  });
+
+  const after = await ctx.client.operations.get({ id });
+
+  expect(after).toStrictEqual(before);
+});
+
+test('#imps.update lets the owner change settings while work is parked', async () => {
+  const ctx = await setupTest();
+  const imp = await createReadyImp(ctx.client, { name: 'fern' });
+
+  await ctx.queueAndRestart(imp.id);
+
+  const updated = await ctx.client.imps.update({
+    name: 'fern',
+    labels: { tier: 'green' },
+    httpPort: 8080,
+  });
+
+  expect([updated.labels, updated.httpPort]).toStrictEqual([{ tier: 'green' }, 8080]);
+});
+
+test('#imps.wake ignores a parked feature that does not hold the imp', async () => {
+  const ctx = await setupTest();
+  const imp = await createReadyImp(ctx.client, { name: 'fern' });
+
+  await ctx.queueAndRestart(imp.id, 'move-start');
+
+  const woke = await ctx.client.imps.wake({ name: 'fern' });
+
+  expect(woke.state).toBe('running');
+});
+
+test('#operations.get keeps a deferred create untouched while another operation parks its imp', async () => {
+  const ctx = await setupTest();
+  const imp = await createReadyImp(ctx.client, { name: 'fern' });
+
+  const step = { onRestart: 'rerun' as const, run: () => Promise.resolve({}) };
+
+  const definition = defineOperation({
+    kind: 'imp.create',
+    parseParams: () => ({}),
+    isRecoveryDeferred: true,
+    steps: { network: step, disk: step, boot: step },
+  });
+
+  const queued = await ctx.db.transaction().execute((trx) =>
+    queueOperation(
+      trx,
+      definition,
+      {
+        params: {},
+        principal: 'impd',
+        targetId: imp.id,
+        parentId: null,
+        retryKey: null,
+        now: ctx.now(),
+      },
+      buildTimeSortedIds(),
+    ),
+  );
+
+  const before = await readOperation(ctx.db, queued.operationId);
+
+  await ctx.queueAndRestart(imp.id);
+
+  const after = await readOperation(ctx.db, queued.operationId);
+
+  expect(after).toStrictEqual(before);
 });

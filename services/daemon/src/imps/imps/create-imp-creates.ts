@@ -14,6 +14,7 @@ import { createCreateSteps } from './create-create-steps';
 import type { HeldCreate } from './create-create-steps';
 import { CREATE_KIND } from './create-operation';
 import type { CreateOperation, CreateParams, CreateSteps } from './create-operation';
+import { findImpHandle } from './find-imp-handle';
 import type { ImpContext } from './imp-context';
 import type { ImpLock, LockedImp } from './imp-lock';
 import type { ImpVmOps } from './imp-vm-ops';
@@ -43,13 +44,14 @@ export interface ImpCreates {
 
   // Goes on with each create that a restart cut. It returns once each holds its imp's lock.
   readonly resumeCreates: () => Promise<void>;
+  readonly retryParked: (signal: AbortSignal) => Promise<number>;
   readonly steps: CreateSteps;
 }
 
 export interface ImpCreateOperations {
   readonly definition: CreateOperation;
   readonly ids: OperationIdSource;
-  readonly findRunner: () => Pick<OperationRunner<ImpTransaction>, 'run'>;
+  readonly findRunner: () => Pick<OperationRunner<ImpTransaction>, 'run' | 'takeDeferred'>;
 }
 
 interface ImpCreateParts {
@@ -82,6 +84,66 @@ export function createImpCreates(parts: Readonly<ImpCreateParts>): ImpCreates {
       await operations.findRunner().run(operationId);
     } finally {
       held.delete(imp.id);
+    }
+  };
+
+  const retrying = new Set<string>();
+
+  const runRetry = async (
+    entry: ReturnType<ImpContext['listParked']>[number],
+    signal: AbortSignal,
+  ): Promise<void> => {
+    const retry = async (index: number, heldImp?: LockedImp): Promise<void> => {
+      const id = entry.impIds[index];
+
+      if (
+        signal.aborted ||
+        !context.listParked().some((item) => item.id === entry.id && item.canRetry)
+      ) {
+        return;
+      }
+
+      if (id === undefined) {
+        await (heldImp !== undefined && entry.kind === CREATE_KIND
+          ? runHeld(heldImp, entry.id, { startedAtMs: performance.now(), isResumed: true })
+          : operations.findRunner().run(entry.id));
+
+        return;
+      }
+
+      await lock.tryWithImpId(
+        id,
+        async (imp) => {
+          if (context.tracker.count(id) > 0) {
+            return;
+          }
+
+          await retry(index + 1, heldImp ?? imp);
+
+          if (
+            imp?.state === 'error' &&
+            !context.listParked().some((item) => item.impIds.includes(id))
+          ) {
+            const handle = findImpHandle(imp);
+
+            if (handle !== null && !(await context.vms.probeVm(handle))) {
+              context.admission.release(id);
+            }
+          }
+        },
+        { retryId: entry.id },
+      );
+    };
+
+    try {
+      await retry(0);
+    } catch (error) {
+      getImpdLogger('imps').warning('retry of operation {operationId} failed: {error}', {
+        operationId: entry.id,
+        error: getErrorMessage(error),
+      });
+    } finally {
+      retrying.delete(entry.id);
     }
   };
 
@@ -207,13 +269,35 @@ export function createImpCreates(parts: Readonly<ImpCreateParts>): ImpCreates {
     resumeCreates: async () => {
       const open = await readOpenOperations(context.db, { kind: CREATE_KIND });
 
+      const parked = context.listParked();
+
       await Promise.all(
-        open.map((operation) => {
+        open.map(async (operation) => {
           invariant(operation.targetId !== null, 'a create names the imp it makes');
 
-          return resumeCreate(operation.id, operation.targetId);
+          const impId = operation.targetId;
+          const blocker = parked.find((entry) => entry.impIds.includes(impId));
+
+          operations.findRunner().takeDeferred(operation, blocker?.id);
+
+          if (blocker === undefined) {
+            await resumeCreate(operation.id, impId);
+          }
         }),
       );
+    },
+    retryParked: (signal) => {
+      const pending = context
+        .listParked()
+        .filter((entry) => entry.canRetry && !retrying.has(entry.id));
+
+      for (const entry of pending) {
+        retrying.add(entry.id);
+
+        ignoreRejection(runRetry(entry, signal), 'runRetry logs failures');
+      }
+
+      return Promise.resolve(pending.length);
     },
     steps: createCreateSteps({ context, ops: parts.ops, held }),
   };

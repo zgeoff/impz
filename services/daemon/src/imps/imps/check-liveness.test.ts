@@ -83,6 +83,7 @@ async function setupTest(options: TestImpdOptions = {}) {
     };
 
     return createImpContext({
+      operations: harness.impd.governed.operations,
       clock: harness.clock,
       config: harness.config,
       db: harness.db,

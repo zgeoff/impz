@@ -43,46 +43,50 @@ export function updateImp(
 ): Promise<Imp> {
   const context = parts.context;
 
-  return parts.lock.withImp(name, async (imp, live) => {
-    requireApprovedPlacement(imp, approved);
+  return parts.lock.withImp(
+    name,
+    async (imp, live) => {
+      requireApprovedPlacement(imp, approved);
 
-    const vcpus = change.vcpus ?? imp.vcpus;
+      const vcpus = change.vcpus ?? imp.vcpus;
 
-    if (vcpus !== imp.vcpus && imp.state !== 'stopped') {
-      throw buildInvalidStateError(imp.state, ['stopped'], 'change the vCPU count of');
-    }
+      if (vcpus !== imp.vcpus && imp.state !== 'stopped') {
+        throw buildInvalidStateError(imp.state, ['stopped'], 'change the vCPU count of');
+      }
 
-    const cpu = resolveCpuSettings(change, imp.cpu, context.host.hostCpus);
-    const becomes = resolveImpBecomes(approved, change);
-    const isPlaced = change.project !== undefined || change.labels !== undefined;
+      const cpu = resolveCpuSettings(change, imp.cpu, context.host.hostCpus);
+      const becomes = resolveImpBecomes(approved, change);
+      const isPlaced = change.project !== undefined || change.labels !== undefined;
 
-    requireAllowed(live, 'manage', {
-      on: 'imps',
-      imps: [approved],
-      becomes: isPlaced ? becomes : null,
-    });
+      requireAllowed(live, 'manage', {
+        on: 'imps',
+        imps: [approved],
+        becomes: isPlaced ? becomes : null,
+      });
 
-    if (becomes.project !== imp.project) {
-      requireProjectImpName(imp.name, becomes.project);
-      requireFreeName(context.config.https, imp.name, becomes.project, imp.servicePorts);
-    }
+      if (becomes.project !== imp.project) {
+        requireProjectImpName(imp.name, becomes.project);
+        requireFreeName(context.config.https, imp.name, becomes.project, imp.servicePorts);
+      }
 
-    const updated = await updateImpSettings(context.db, imp.id, {
-      cpu,
-      vcpus,
-      httpPort: change.httpPort ?? imp.httpPort,
-      ...(change.project !== undefined && { project: becomes.project }),
-      ...(change.labels !== undefined && { labels: becomes.labels }),
-    }).catch((error: unknown) => {
-      throw error instanceof ImpClashError
-        ? buildImpClashError(error, becomes.project, imp.name)
-        : error;
-    });
+      const updated = await updateImpSettings(context.db, imp.id, {
+        cpu,
+        vcpus,
+        httpPort: change.httpPort ?? imp.httpPort,
+        ...(change.project !== undefined && { project: becomes.project }),
+        ...(change.labels !== undefined && { labels: becomes.labels }),
+      }).catch((error: unknown) => {
+        throw error instanceof ImpClashError
+          ? buildImpClashError(error, becomes.project, imp.name)
+          : error;
+      });
 
-    if (updated.state === 'running') {
-      context.cgroups.apply(imp.id, cpu);
-    }
+      if (updated.state === 'running') {
+        context.cgroups.apply(imp.id, cpu);
+      }
 
-    return parts.presenter.readApi(toLockedImp(imp, updated));
-  });
+      return parts.presenter.readApi(toLockedImp(imp, updated));
+    },
+    { isSettings: true },
+  );
 }

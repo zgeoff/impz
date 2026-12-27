@@ -622,7 +622,7 @@ test('it leaves the operation open with its undos unfinished when an undo throws
     undone: operation?.steps.map((step) => step.undoneAt),
   }).toStrictEqual({
     effects: ['measure', 'cut'],
-    warnings: ['operation {operationId} of kind {kind} parked: {why}'],
+    warnings: ['operation {operationId} of kind {kind} on {targetId} at {step} parked: {why}'],
     pauses: [1000, 1000],
     parked: { why: 'cut: the undo of cut failed' },
     state: 'running',

@@ -94,6 +94,7 @@ async function setupTest() {
     {
       ...harness.impd,
       creates: harness.impd.governed.creates,
+      operations: harness.impd.governed.operations,
       db: harness.db,
       exposure: {
         expose: () => Promise.reject(new Error('the test exposes no imp')),

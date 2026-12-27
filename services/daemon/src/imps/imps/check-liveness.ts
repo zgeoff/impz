@@ -16,6 +16,10 @@ export async function checkLiveness(
   imp: ImpRecord,
   canRepair: boolean,
 ): Promise<ImpRecord> {
+  if (context.listParked().some((entry) => entry.impIds.includes(imp.id))) {
+    return imp;
+  }
+
   // A guest that resumed took the memory off its tag and holds it, for the reconciler to settle, and
   // a wake that is open holds the memory it restores.
   const lostSnapshot =

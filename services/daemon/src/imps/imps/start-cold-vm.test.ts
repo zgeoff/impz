@@ -1657,7 +1657,15 @@ test.each([
 
     failedHold.release();
 
-    await Promise.allSettled([failing]);
+    await expect(failing).rejects.toThrow();
+
+    ctx.advance(60_000);
+
+    await waitFor(() => {
+      expect(ctx.impd.governed.operations.listParked()).toStrictEqual([]);
+    });
+
+    await ctx.imps.waitForLifecycle();
 
     const hold = ctx.fake.holdCall('claimParkedGuest', 'before');
     const starting = ctx.client.imps.start({ name: 'second' });

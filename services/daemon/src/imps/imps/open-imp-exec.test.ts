@@ -72,6 +72,7 @@ async function setupTest() {
   };
 
   const context = createImpContext({
+    operations: harness.impd.governed.operations,
     clock: harness.clock,
     config: harness.config,
     db: harness.db,

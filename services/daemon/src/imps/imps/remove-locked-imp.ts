@@ -3,7 +3,7 @@ import {
   listKeptCheckpoints,
   readCheckpointDetails,
 } from '../../platform/db/checkpoint-record';
-import { removeImp } from '../../platform/db/list-imps';
+import { removeImp, removeImpRow } from '../../platform/db/list-imps';
 import { findImpHandle } from './find-imp-handle';
 import type { ImpContext } from './imp-context';
 import type { LockedImp } from './imp-lock';
@@ -15,7 +15,13 @@ import { removeImpFiles } from './remove-imp-files';
 export async function removeLockedImp(context: ImpContext, imp: LockedImp): Promise<void> {
   await context.memoryWarm?.stop(imp.id, 'destroyed');
 
+  const parked = context.listParked().filter((entry) => entry.impIds.includes(imp.id));
   const handle = findImpHandle(imp);
+  const adopted = context.adoptedHandles.get(imp.id);
+
+  if (parked.length > 0 && adopted !== undefined && adopted.vmId !== handle?.vmId) {
+    await context.vms.stopVm(adopted, { isGraceful: false });
+  }
 
   if (handle !== null) {
     await context.vms.stopVm(handle, { isGraceful: false });
@@ -51,5 +57,16 @@ export async function removeLockedImp(context: ImpContext, imp: LockedImp): Prom
   context.admission.release(imp.id);
   context.priorityNames.delete(imp.id);
 
-  await removeImp(context.db, imp.id);
+  if (parked.length === 0) {
+    await removeImp(context.db, imp.id);
+
+    return;
+  }
+
+  await context.operations.failParked(
+    parked.map((entry) => entry.id),
+    async (trx, at) => {
+      await removeImpRow(trx, imp.id, at);
+    },
+  );
 }

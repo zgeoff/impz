@@ -317,7 +317,7 @@ export function createImpCommands(parts: ImpCommandParts): ImpCommands {
 
           await removeLockedImp(context, imp);
         },
-        options,
+        { ...options, isRemoval: true },
       );
     },
 

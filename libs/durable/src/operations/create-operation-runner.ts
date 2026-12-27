@@ -28,7 +28,7 @@ import { recoverOperation, recoverOperations, runDeferredOperations } from './re
 import { runInBackground } from './run-in-background';
 import { runUndo } from './run-undo';
 import { startStep } from './start-step';
-import type { OperationIdSource } from './types';
+import type { OperationIdSource, ParkedOperation } from './types';
 import { writeAllowedCancel } from './write-allowed-cancel';
 import { writeFailedFinalStep } from './write-failed-final-step';
 import { writeFinishedStep } from './write-finished-step';
@@ -64,7 +64,13 @@ export interface OperationRunner<TTrx extends DurableTransaction> {
     check?: (trx: TTrx) => Promise<boolean>,
   ) => Promise<void | 'TOO_LATE'>;
   readonly readParked: (id: string) => { readonly why: string } | null;
+  readonly listParked: () => readonly ParkedOperation[];
+  readonly failParked: (
+    ids: readonly string[],
+    write: (trx: TTrx, at: number) => Promise<void>,
+  ) => Promise<void>;
   readonly recover: () => Promise<void>;
+  readonly takeDeferred: (operation: Operation, blocker?: string) => void;
   readonly runDeferred: () => Promise<void>;
 
   // Ends every active run and returns once each has settled, leaving each operation's stored state
@@ -94,13 +100,13 @@ export function createOperationRunner<TTrx extends DurableTransaction>(
   const interrupted = new Set<string>();
   const deferred = new Map<string, () => Promise<void>>();
 
-  const parking = createParking(deps.log, deps.changes);
+  const parking = createParking(deps.log, deps.changes, definitions);
 
   // checked again inside, because a transaction can wait for its turn past the stop
   const withTransaction = <T>(work: (trx: TTrx) => Promise<T>): Promise<T> =>
     runs.withRunning(() => deps.withTransaction((trx) => runs.withRunning(() => work(trx))));
 
-  const children = createChildRuns({ withTransaction, runs, park: parking.park });
+  const children = createChildRuns({ withTransaction, runs, park: parking.parkWaiting });
 
   const recovery = {
     ...deps,
@@ -186,7 +192,7 @@ export function createOperationRunner<TTrx extends DurableTransaction>(
         failures += 1;
 
         if (failures === 3) {
-          parking.park(operation, `${move.step.name}: ${getErrorMessage(error)}`);
+          parking.park(operation, `${move.step.name}: ${getErrorMessage(error)}`, true);
 
           return;
         }
@@ -547,6 +553,23 @@ export function createOperationRunner<TTrx extends DurableTransaction>(
     },
     run,
     readParked: parking.readParked,
+    listParked: parking.listParked,
+    failParked: async (ids, write) => {
+      await withTransaction(async (trx) => {
+        const at = deps.now();
+
+        await write(trx, at);
+
+        await parking.writeFailures(trx, ids, at, runs);
+      });
+
+      for (const id of ids) {
+        interrupted.delete(id);
+        deferred.delete(id);
+        effects.forget(id);
+        parking.resume(id);
+      }
+    },
     cancel: async (id, check) => {
       const isAsked = await withTransaction((trx) =>
         writeAllowedCancel(trx, { id, check, definitions }),
@@ -560,6 +583,11 @@ export function createOperationRunner<TTrx extends DurableTransaction>(
       return isAsked === 'TOO_LATE' ? isAsked : undefined;
     },
     recover: () => recoverOperations(recovery, run),
+    takeDeferred: (operation, blocker) => {
+      if (deferred.delete(operation.id) && blocker !== undefined) {
+        parking.parkWaiting(operation, blocker, false);
+      }
+    },
     runDeferred: () => runDeferredOperations(deferred, deps.log),
     stop: runs.stop,
   };

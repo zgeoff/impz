@@ -7,7 +7,7 @@ import type { Operation } from './read-operation';
 interface ChildRunDeps<TTrx extends DurableTransaction> {
   readonly withTransaction: <T>(work: (trx: TTrx) => Promise<T>) => Promise<T>;
   readonly runs: ActiveRuns;
-  readonly park: (operation: Operation, why: string) => void;
+  readonly park: (operation: Operation, childId: string) => void;
 }
 
 export function createChildRuns<TTrx extends DurableTransaction>(deps: ChildRunDeps<TTrx>) {
@@ -46,7 +46,7 @@ export function createChildRuns<TTrx extends DurableTransaction>(deps: ChildRunD
         return operation;
       }
 
-      deps.park(operation, `waiting for child operation ${snapshot.child.id}`);
+      deps.park(operation, snapshot.child.id);
 
       return null;
     }

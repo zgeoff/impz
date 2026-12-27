@@ -88,11 +88,14 @@ export function makeReconcileImps(parts: ReconcileParts): () => Promise<void> {
 
     const imps = await listImps(context.db);
 
+    const parked = new Set(context.listParked().flatMap((entry) => entry.impIds));
+
+    const available = imps.filter((imp) => !parked.has(imp.id));
     const bootId = context.kernelOops.readCurrentBootId();
 
     await removeStaleOopsHolds(
       context,
-      imps.filter(
+      available.filter(
         (imp) =>
           flag === 'clear' ||
           (bootId !== null && imp.oopsBootId !== null && imp.oopsBootId !== bootId),
@@ -138,7 +141,7 @@ export function makeReconcileImps(parts: ReconcileParts): () => Promise<void> {
     }
 
     await Promise.all(
-      imps.map((listed) =>
+      available.map((listed) =>
         lock.withImpId(
           listed.id,
           async (found) => {
@@ -254,6 +257,7 @@ export function makeReconcileImps(parts: ReconcileParts): () => Promise<void> {
     const held = new Set([
       ...rows.flatMap((row) => (row.vmId === null ? [] : [row.vmId])),
       ...heldByOperations,
+      ...adopted.filter((vm) => parked.has(vm.impId)).map((vm) => vm.handle.vmId),
     ]);
 
     await reconciler.killUnknownVms(held, adopted);

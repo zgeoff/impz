@@ -233,7 +233,11 @@ export function createApp(deps: AppDeps) {
     .get('/health', () => ({
       status: 'ok',
       ready: deps.isReady(),
-      warnings: buildHealthWarnings(deps.imps.readRebootReason(), deps.storage.readWarnings()),
+      warnings: buildHealthWarnings(
+        deps.imps.readRebootReason(),
+        deps.storage.readWarnings(),
+        deps.operations.listParked().length,
+      ),
     }))
     .use(dashboardRoutes)
 
@@ -331,8 +335,10 @@ export function createApp(deps: AppDeps) {
 function buildHealthWarnings(
   rebootReason: string | null,
   storageWarnings: readonly string[],
+  parkedCount: number,
 ): string[] {
   const reboot = rebootReason === null ? [] : [`host needs a reboot: ${rebootReason}`];
+  const parked = parkedCount === 0 ? [] : [`parked operations: ${String(parkedCount)}`];
 
-  return [...reboot, ...storageWarnings];
+  return [...reboot, ...storageWarnings, ...parked];
 }

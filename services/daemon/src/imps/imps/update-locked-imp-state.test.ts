@@ -24,6 +24,7 @@ async function setupTest() {
   const cgroups = createCpuCgroups({ root: '/nonexistent' });
 
   const context = createImpContext({
+    operations: harness.impd.governed.operations,
     clock: harness.clock,
     config: harness.config,
     db: harness.db,

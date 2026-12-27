@@ -4,6 +4,7 @@ import { PrincipalIdSchema } from './principal-id-schema';
 const OperationStateSchema = z.enum([
   'queued',
   'running',
+  'parked',
   'succeeded',
   'failed',
   'cancelled',
@@ -39,6 +40,7 @@ export const OperationSchema = z.object({
   principal: PrincipalIdSchema.nullable(),
   retryKey: z.string().nullable(),
   state: OperationStateSchema,
+  parked: z.object({ why: z.string() }).optional(),
   currentStep: z.string().nullable(),
   steps: z.array(OperationStepSchema),
   result: z.json().nullable(),

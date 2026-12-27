@@ -164,11 +164,24 @@
             "enum": [
               "queued",
               "running",
+              "parked",
               "succeeded",
               "failed",
               "cancelled",
               "unknown"
             ]
+          },
+          "parked": {
+            "type": "object",
+            "properties": {
+              "why": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "why"
+            ],
+            "additionalProperties": false
           },
           "currentStep": {
             "type": [
@@ -7157,11 +7170,24 @@
             "enum": [
               "queued",
               "running",
+              "parked",
               "succeeded",
               "failed",
               "cancelled",
               "unknown"
             ]
+          },
+          "parked": {
+            "type": "object",
+            "properties": {
+              "why": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "why"
+            ],
+            "additionalProperties": false
           },
           "currentStep": {
             "type": [
@@ -7414,11 +7440,24 @@
               "enum": [
                 "queued",
                 "running",
+                "parked",
                 "succeeded",
                 "failed",
                 "cancelled",
                 "unknown"
               ]
+            },
+            "parked": {
+              "type": "object",
+              "properties": {
+                "why": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "why"
+              ],
+              "additionalProperties": false
             },
             "currentStep": {
               "type": [
@@ -7677,11 +7716,24 @@
             "enum": [
               "queued",
               "running",
+              "parked",
               "succeeded",
               "failed",
               "cancelled",
               "unknown"
             ]
+          },
+          "parked": {
+            "type": "object",
+            "properties": {
+              "why": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "why"
+            ],
+            "additionalProperties": false
           },
           "currentStep": {
             "type": [
@@ -7934,11 +7986,24 @@
             "enum": [
               "queued",
               "running",
+              "parked",
               "succeeded",
               "failed",
               "cancelled",
               "unknown"
             ]
+          },
+          "parked": {
+            "type": "object",
+            "properties": {
+              "why": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "why"
+            ],
+            "additionalProperties": false
           },
           "currentStep": {
             "type": [
@@ -23776,6 +23841,25 @@
         },
         "required": [
           "retryAfterS"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "PARKED": {
+      "status": 409,
+      "data": {
+        "type": "object",
+        "properties": {
+          "operationId": {
+            "type": "string"
+          },
+          "why": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "operationId",
+          "why"
         ],
         "additionalProperties": false
       }

@@ -1,5 +1,10 @@
 import type { ImpAttributes } from '@impz/api';
-import { readOperation, readOperationsOfKind, waitForChange } from '@impz/durable';
+import {
+  readOpenOperations,
+  readOperation,
+  readOperationsOfKind,
+  waitForChange,
+} from '@impz/durable';
 import type { Operation } from '@impz/durable';
 import invariant from 'tiny-invariant';
 import { CREATE_KIND } from '../imps/imps/create-operation';
@@ -22,7 +27,45 @@ const WAIT_MAX_MS = 60_000;
 
 type OperationRouteDeps = Pick<RouterDeps, 'clock' | 'db' | 'imps' | 'now' | 'operations'>;
 
+interface SeenOperation {
+  readonly operation: Operation;
+
+  // null once the operation's imp is gone
+  readonly imp: ImpAttributes | null;
+}
+
 export function createOperationRoutes(os: RpcImplementer, deps: OperationRouteDeps) {
+  const readSeen = async (
+    queries: ImpQueries,
+    principal: Readonly<Principal>,
+    id: string,
+    nowMs: number,
+  ): Promise<SeenOperation> => {
+    const operation = await readOperation(queries, id);
+
+    if (
+      operation === null ||
+      (operation.kind !== CREATE_KIND && deps.operations.readParked(id) === null)
+    ) {
+      throw buildNotFoundError('operation', id);
+    }
+
+    const record =
+      operation.targetId === null ? undefined : await readImpById(queries, operation.targetId);
+
+    const imp = record === undefined ? null : toImpAttributes(record);
+    const startedBy = parseOperationPrincipal(operation.principal);
+
+    if (!isOperationVisible(principal, { imp, startedBy }, nowMs)) {
+      throw buildNotFoundError('operation', id);
+    }
+
+    return { operation, imp };
+  };
+
+  const readPublic = (operation: Operation) =>
+    toApiOperation(operation, deps.operations.readParked(operation.id));
+
   // Returns the operation once the check passes, or as it is when the time is up
   const waitUntil = async (
     id: string,
@@ -55,11 +98,24 @@ export function createOperationRoutes(os: RpcImplementer, deps: OperationRouteDe
         context.context.nowMs,
       );
 
-      return toApiOperation(seen.operation);
+      return readPublic(seen.operation);
     }),
 
     list: os.operations.list.handler(async (context) => {
-      const operations = await readOperationsOfKind(deps.db, CREATE_KIND);
+      const creates = await readOperationsOfKind(deps.db, CREATE_KIND);
+
+      const open =
+        deps.operations.listParked().length === 0 ? [] : await readOpenOperations(deps.db);
+
+      const others = open.filter(
+        (operation) =>
+          operation.kind !== CREATE_KIND && deps.operations.readParked(operation.id) !== null,
+      );
+
+      const operations = [...creates, ...others].toSorted(
+        (left, right) => left.createdAt - right.createdAt || left.id.localeCompare(right.id),
+      );
+
       const records = await deps.imps.listImpRecords();
 
       const imps = new Map(records.map((record) => [record.id, toImpAttributes(record)]));
@@ -77,7 +133,7 @@ export function createOperationRoutes(os: RpcImplementer, deps: OperationRouteDe
           ),
         )
         .slice(0, context.input?.limit ?? LIST_LIMIT)
-        .map((operation) => toApiOperation(operation));
+        .map((operation) => readPublic(operation));
     }),
 
     wait: os.operations.wait.handler(async (context) => {
@@ -90,6 +146,7 @@ export function createOperationRoutes(os: RpcImplementer, deps: OperationRouteDe
         id,
         (operation) =>
           operation === null ||
+          deps.operations.readParked(id) !== null ||
           !isOpen(operation) ||
           (revision !== undefined && operation.revision > revision),
         mergeSignals(context.signal, context.context.ends),
@@ -103,7 +160,7 @@ export function createOperationRoutes(os: RpcImplementer, deps: OperationRouteDe
         throw buildCredentialGoneError();
       }
 
-      return toApiOperation(seen.operation);
+      return readPublic(seen.operation);
     }),
 
     cancel: os.operations.cancel.handler(async (context) => {
@@ -113,19 +170,30 @@ export function createOperationRoutes(os: RpcImplementer, deps: OperationRouteDe
 
       context.context.auditDetail.imp = found.imp;
 
-      await deps.operations.cancel(id, async (trx) => {
-        const live = await context.context.requireLive(trx);
-        const seen = await readSeen(trx, live.principal, id, live.nowMs);
+      if (
+        found.operation.targetId === null &&
+        deps.operations.listParked().some((entry) => entry.id === id && entry.isUnknown)
+      ) {
+        await deps.operations.failParked([id], async (trx) => {
+          const live = await context.context.requireLive(trx);
 
-        // an operation whose imp is gone has ended, or is ending
-        if (seen.imp === null) {
-          return false;
-        }
+          requireAllowed(live, 'manage', { on: 'host' });
+        });
+      } else {
+        await deps.operations.cancel(id, async (trx) => {
+          const live = await context.context.requireLive(trx);
+          const seen = await readSeen(trx, live.principal, id, live.nowMs);
 
-        requireAllowed(live, 'manage', { on: 'imps', imps: [seen.imp], becomes: null });
+          // an operation whose imp is gone has ended, or is ending
+          if (seen.imp === null) {
+            return false;
+          }
 
-        return true;
-      });
+          requireAllowed(live, 'manage', { on: 'imps', imps: [seen.imp], becomes: null });
+
+          return deps.operations.readParked(id) === null;
+        });
+      }
 
       // The caller may see the operation, as the check found. A cancel that has removed the imp by
       // now hides it from a caller who did not start it.
@@ -133,43 +201,9 @@ export function createOperationRoutes(os: RpcImplementer, deps: OperationRouteDe
 
       invariant(operation !== null, `operation ${id} went as it was cancelled`);
 
-      return toApiOperation(operation);
+      return readPublic(operation);
     }),
   };
-}
-
-interface SeenOperation {
-  readonly operation: Operation;
-
-  // null once the operation's imp is gone
-  readonly imp: ImpAttributes | null;
-}
-
-// An operation that the caller may not see fails as one that does not exist. So does impd's own
-// work, such as a boot, which no caller asked for.
-async function readSeen(
-  queries: ImpQueries,
-  principal: Readonly<Principal>,
-  id: string,
-  nowMs: number,
-): Promise<SeenOperation> {
-  const operation = await readOperation(queries, id);
-
-  if (operation?.kind !== CREATE_KIND) {
-    throw buildNotFoundError('operation', id);
-  }
-
-  const record =
-    operation.targetId === null ? undefined : await readImpById(queries, operation.targetId);
-
-  const imp = record === undefined ? null : toImpAttributes(record);
-  const startedBy = parseOperationPrincipal(operation.principal);
-
-  if (!isOperationVisible(principal, { imp, startedBy }, nowMs)) {
-    throw buildNotFoundError('operation', id);
-  }
-
-  return { operation, imp };
 }
 
 function isOpen(operation: Operation): boolean {
