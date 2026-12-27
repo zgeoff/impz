@@ -15,6 +15,7 @@ export function buildStubWakeDependencies(
     probeVmHeld: () => Promise.resolve(false),
     recordVmLaunch: () => {},
     writeVmEnd: () => Promise.resolve(false),
+    sampleKernelFault: () => {},
     readKernelFault: () => null,
     stopOomKilledImp: () => Promise.resolve(),
     readOomKills: () => null,

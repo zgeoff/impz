@@ -82,6 +82,21 @@ export function buildStubCpuCgroups(options: StubCpuCgroupsOptions = {}) {
         },
       };
     },
+    writeLimits: (impId, _pid, cpu, memoryMib) => {
+      if (!isEnforced || !groups.has(impId)) {
+        throw new Error(`No CPU cgroup for ${impId}`);
+      }
+
+      if (memoryMib !== undefined && !cgroups.isMemoryEnforced) {
+        throw new Error(`No memory controller for ${impId}`);
+      }
+
+      cgroups.apply(impId, cpu);
+
+      if (memoryMib !== undefined) {
+        cgroups.setGuestMib(impId, memoryMib);
+      }
+    },
     apply: (impId, cpu) => {
       calls.push(`apply ${impId} ${formatCpu(cpu)}`);
 

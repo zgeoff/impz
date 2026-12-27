@@ -45,6 +45,21 @@ export interface KsmReaders {
 // Every reading of the host that code outside vm/ takes: RAM, CPU and load. A reading that only
 // some hosts have is null on the others, and a caller checks for null before it reads.
 export interface HostResources {
+  readonly setLimits?: (
+    impID: string,
+    vmID: string,
+    cpu: Parameters<CpuCgroups['apply']>[1],
+  ) => Promise<void>;
+  readonly readUsage?: (
+    vmID: string,
+    impID: string,
+    readNetwork: () => { readonly rxBytes: number; readonly txBytes: number } | null,
+  ) => Promise<{
+    readonly cpuMs: number;
+    readonly throttledMs: number;
+    readonly source: 'cgroup' | 'ticks';
+    readonly network: { readonly rxBytes: number; readonly txBytes: number } | null;
+  } | null>;
   readonly readVmRam: (handle: VmHandle) => Promise<VmRam | null>;
   readonly readResidentRam: (handle: VmHandle) => Promise<VmRam | null>;
   readonly readUnsharedRamMib: (handle: VmHandle) => Promise<number | null>;

@@ -34,7 +34,6 @@ import type { ImpTransaction } from '../platform/db/with-imp-transaction';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
 import { startImpTelemetry } from '../platform/telemetry/start-imp-telemetry';
 import { createFirecrackerBackend } from '../vm/backends/firecracker/create-firecracker-backend';
-import { createGroupIndex } from '../vm/backends/firecracker/create-group-index';
 import { createJails } from '../vm/backends/firecracker/create-jails';
 import { createVmRunner } from '../vm/backends/firecracker/vm-runner';
 import { createMemoryController } from '../vm/memory/memory-controller';
@@ -138,7 +137,7 @@ export function createImpdImps(
     subnet: config.guestNetns === null ? formatSubnet(config.subnet) : null,
   };
 
-  const groups = createGroupIndex(config.dataDir);
+  const groups = parts.host.groups;
 
   // a VM adopted from a start with the jailer on still needs its jail cleaned up
   const runner =
@@ -294,6 +293,9 @@ export function createImpdImps(
         requireWake().recordVmLaunch(impID, vmID);
       },
       writeVmEnd: (end) => requireWake().writeVmEnd(end),
+      sampleKernelFault: () => {
+        requireWake().sampleKernelFault();
+      },
       readKernelFault: (recovered) => requireWake().readKernelFault(recovered),
       stopOomKilledImp: (impId, vmId) => requireWake().stopOomKilledImp(impId, vmId),
       readOomKills: (impId) => requireWake().readOomKills(impId),

@@ -5,7 +5,7 @@ This page settles what the four interfaces between the core and its drivers ask,
 must never decide. The types are in the contract: [`VmDriver`](../contract/core/vm-driver.ts),
 [`DiskDriver`](../../../services/daemon/src/core/drivers/disk/types.ts),
 [`NetworkDriver`](../../../services/daemon/src/core/drivers/network/types.ts) and
-[`HostDriver`](../contract/core/host-driver.ts).
+[`HostDriver`](../../../services/daemon/src/core/drivers/host/types.ts).
 
 The core holds the order of the steps, the recovery and every rule about an imp, so a second kind of
 VM or disk needs only calls of its own.

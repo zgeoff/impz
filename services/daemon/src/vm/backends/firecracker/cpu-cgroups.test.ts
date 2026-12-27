@@ -771,3 +771,46 @@ test('#adopt moves a VM that holds pool pages into its cgroup too, so its other 
 
   expect(readFileSync(join(ctx.root, 'imps', 'a', 'cgroup.procs'), 'utf8')).toBe('10');
 });
+
+test('it reports a failure to restore the CPU quota after a snapshot', () => {
+  const ctx = setupTest();
+
+  writeFileSync(join(ctx.root, 'imps/cgroup.subtree_control'), 'cpu');
+
+  const cgroups = createCpuCgroups({ root: ctx.root });
+  const group = cgroups.setup('alder', { limit: 1, weight: 150 }, 512);
+
+  invariant(group);
+
+  group.liftLimit();
+
+  const quota = join(ctx.root, 'imps/alder/cpu.max');
+
+  rmSync(quota);
+  mkdirSync(quota);
+
+  expect(group.applyLimit).toThrow();
+});
+
+test('it reconciles a partial CPU update from the stored settings when it adopts the same cgroup', () => {
+  const ctx = setupTest();
+
+  writeFileSync(join(ctx.root, 'imps/cgroup.subtree_control'), 'cpu');
+  mkdirSync(join(ctx.procRoot, '67'));
+  writeFileSync(join(ctx.procRoot, '67/cgroup'), '0::/imps/cedar');
+
+  const group = join(ctx.root, 'imps/cedar');
+
+  mkdirSync(group);
+  writeFileSync(join(group, 'cpu.weight'), '234');
+  writeFileSync(join(group, 'cpu.max'), 'max 100000');
+
+  const cgroups = createCpuCgroups({ root: ctx.root, procRoot: ctx.procRoot });
+
+  cgroups.adopt('cedar', 67, { limit: 0.7, weight: 100 }, 512);
+
+  expect([
+    readFileSync(join(group, 'cpu.weight'), 'utf8'),
+    readFileSync(join(group, 'cpu.max'), 'utf8'),
+  ]).toStrictEqual(['100', '70000 100000']);
+});

@@ -27,7 +27,7 @@ export async function readRunningImpUsage(
     const delta = await context.resources.readVmUsage({
       impId: imp.id,
       handle,
-      tap: context.findAddress(imp.slot).tap,
+      tap: context.findUsageInterface(imp),
     });
 
     if (delta !== null) {
@@ -39,8 +39,8 @@ export async function readRunningImpUsage(
 
   finishSample(imps, flag === 'clear');
 
-  if (flag === 'set' && context.kernelOops.readOopsSeenAt() !== null) {
-    context.kernelOops.readOopsOwners(context.resources.listThreadOwners);
+  if (flag === 'set') {
+    context.faults.sampleKernelFault();
   }
 
   context.resources.keepOnly(running);
@@ -56,7 +56,7 @@ export async function startCounting(
   await context.resources.startCounting({
     impId: imp.id,
     handle,
-    tap: context.findAddress(imp.slot).tap,
+    tap: context.findUsageInterface(imp),
   });
 
   if (context.kernelOops.readFlag() === 'clear') {

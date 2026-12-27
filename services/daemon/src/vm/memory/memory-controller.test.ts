@@ -2003,3 +2003,26 @@ test('it settles the pool charge of a plug that stalled at what the guest has pl
     settled: 640,
   });
 });
+
+test('it releases an admitted pool grow when the memory limit fails before the plug', async () => {
+  const ctx = setupTest();
+  const pool = ctx.setupPoolGrow();
+
+  const controller = createMemoryController({
+    ...pool.controllerDeps,
+    limit: {
+      setGuestMib: (_id, mib) => {
+        if (mib > 512) {
+          throw new Error('cannot raise the limit');
+        }
+      },
+    },
+  });
+
+  await controller.runTick();
+
+  expect({ requests: ctx.guests.requests, actions: pool.calls }).toStrictEqual({
+    requests: [],
+    actions: ['release dev'],
+  });
+});

@@ -8,9 +8,13 @@ import {
 } from 'node:fs';
 import { join } from 'node:path';
 import { getErrorMessage } from '@impz/shared';
-import type { CpuSettings } from '../../../platform/db/list-imps';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import { readProcessCgroup } from './read-process-uid';
+
+interface CpuSettings {
+  readonly limit: number | null;
+  readonly weight: number;
+}
 
 const PERIOD_US = 100_000;
 
@@ -48,6 +52,7 @@ export interface CpuCgroups {
   readonly isMemoryEnforced: boolean;
   readonly isPoolCapEnforced: boolean;
   readonly setup: (impId: string, cpu: CpuSettings, memoryMib: number) => ImpCgroup | null;
+  readonly writeLimits: (impId: string, pid: number, cpu: CpuSettings, memoryMib?: number) => void;
   readonly apply: (impId: string, cpu: CpuSettings) => void;
   readonly adopt: (impId: string, pid: number, cpu: CpuSettings, memoryMib: number) => void;
   readonly remove: (impId: string) => Promise<void>;
@@ -59,7 +64,7 @@ export interface CpuCgroups {
   // the pool pages charged to the imp's cgroup, or null for a VM that runs outside it
   readonly readPoolMib: (impId: string, pid: number) => number | null;
   readonly removeOrphans: (impIds: ReadonlySet<string>) => string[];
-  readonly readCpuStat: (impId: string) => CpuStat | null;
+  readonly readCpuStat: (impId: string, pid?: number) => CpuStat | null;
   readonly readOomKills: (impId: string) => number | null;
   readonly probeOomKillSinceStart: (impId: string) => boolean;
   readonly kill: (impId: string) => void;
@@ -159,9 +164,7 @@ export function createCpuCgroups(options: CpuCgroupOptions): CpuCgroups {
   };
 
   // memory.high stays at max: its throttling halved a guest's disk throughput
-  const writeMemory = (impId: string): void => {
-    const guestMib = guestMibs.get(impId);
-
+  const writeMemory = (impId: string, guestMib = guestMibs.get(impId)): void => {
     if (!isMemoryEnforced || guestMib === undefined) {
       return;
     }
@@ -227,9 +230,7 @@ export function createCpuCgroups(options: CpuCgroupOptions): CpuCgroups {
         });
       },
       applyLimit: () => {
-        tryWrite(impId, 'apply the limit', () => {
-          writeSettings(impId, cpu, cpu.limit);
-        });
+        writeSettings(impId, cpu, cpu.limit);
       },
       liftMemoryLimit: () => {
         if (!isMemoryEnforced) {
@@ -283,6 +284,27 @@ export function createCpuCgroups(options: CpuCgroupOptions): CpuCgroups {
         return null;
       }
     },
+    writeLimits: (impId, pid, cpu, memoryMib) => {
+      if (!isEnforced || uncapped.has(impId) || !probeMember(getDir(impId), pid)) {
+        throw new Error(`No CPU cgroup for ${impId}`);
+      }
+
+      if (memoryMib !== undefined && !isMemoryEnforced) {
+        throw new Error(`No memory controller for ${impId}`);
+      }
+
+      if (memoryMib !== undefined && probeMemoryLifted(getDir(impId))) {
+        throw new Error(`The memory limit is lifted for ${impId}`);
+      }
+
+      writeSettings(impId, cpu, cpu.limit);
+
+      if (memoryMib !== undefined) {
+        writeMemory(impId, memoryMib);
+
+        guestMibs.set(impId, memoryMib);
+      }
+    },
     apply: (impId, cpu) => {
       if (isEnforced && existsSync(getDir(impId))) {
         tryWrite(impId, 'apply the limit', () => {
@@ -295,8 +317,15 @@ export function createCpuCgroups(options: CpuCgroupOptions): CpuCgroups {
         return;
       }
 
-      if (readProcessCgroup(pid, procRoot) === `/imps/${impId}`) {
+      if (
+        readProcessCgroup(pid, procRoot) === `/imps/${impId}` ||
+        (probeProcesses(getDir(impId)) && probeMember(getDir(impId), pid))
+      ) {
         setOomBaseline(impId);
+
+        tryWrite(impId, 'restore the configured CPU limits', () => {
+          writeSettings(impId, cpu, cpu.limit);
+        });
 
         return;
       }
@@ -310,13 +339,11 @@ export function createCpuCgroups(options: CpuCgroupOptions): CpuCgroups {
       }
     },
     setGuestMib: (impId, guestMib) => {
-      guestMibs.set(impId, guestMib);
-
       if (isMemoryEnforced && existsSync(getDir(impId))) {
-        tryWrite(impId, 'set the memory limit', () => {
-          writeMemory(impId);
-        });
+        writeMemory(impId, guestMib);
       }
+
+      guestMibs.set(impId, guestMib);
     },
     remove: async (impId) => {
       guestMibs.delete(impId);
@@ -377,8 +404,12 @@ export function createCpuCgroups(options: CpuCgroupOptions): CpuCgroups {
 
       return baseline !== undefined && (readOomKills(impId) ?? 0) > baseline;
     },
-    readCpuStat: (impId) => {
+    readCpuStat: (impId, pid) => {
       try {
+        if (pid !== undefined && !probeMember(getDir(impId), pid)) {
+          return null;
+        }
+
         const stat = readFileSync(join(getDir(impId), 'cpu.stat'), 'utf8');
 
         return parseCpuStat(stat);
@@ -387,6 +418,13 @@ export function createCpuCgroups(options: CpuCgroupOptions): CpuCgroups {
       }
     },
   };
+}
+
+function probeMember(directory: string, pid: number): boolean {
+  return readFileSync(join(directory, 'cgroup.procs'), 'utf8')
+    .trim()
+    .split(/\s+/u)
+    .includes(String(pid));
 }
 
 // The kernel keeps the lift, so a restart of impd in the middle of a snapshot loses nothing.

@@ -4,8 +4,18 @@ import type { KernelFault, ObservedImpFact } from './types';
 interface FaultReaderDependencies {
   readonly readOopsSeenAt: (includeBaseline: boolean) => number | null;
   readonly readCurrentBootId: () => string | null;
+  readonly sampleOopsOwners?: () => void;
   readonly readOopsOwners: () => ReadonlySet<string> | null;
   readonly readVMStart?: ((impID: string, vmID: string) => number | undefined) | undefined;
+}
+
+interface FaultSample {
+  readonly seenAt: number;
+  readonly baseline: boolean;
+  readonly bootID: string | null;
+  readonly owners: ReadonlySet<string> | null;
+  readonly vmID: string | null;
+  readonly startedAtMs: number | undefined;
 }
 
 interface VMEnd {
@@ -21,18 +31,42 @@ export function createKernelFaultReader(watch: FaultReaderDependencies) {
   const startupVMs = new Map<string, string | null>();
   const endedVMs = new Map<string, VMEnd>();
 
-  const readKernelFault = (imp?: ImpRecord, recovering = false): KernelFault | null => {
-    const startup = recovering || (imp !== undefined && startupVMs.get(imp.id) === imp.vmId);
-    const seenAt = watch.readOopsSeenAt(startup);
+  let sample: FaultSample | null = null;
+
+  const sampleKernelFault = (imp?: ImpRecord, vmID: string | null = imp?.vmId ?? null): void => {
+    const seenAt = watch.readOopsSeenAt(true);
 
     if (seenAt === null) {
+      sample = null;
+
+      return;
+    }
+
+    watch.sampleOopsOwners?.();
+    const owners = watch.readOopsOwners();
+
+    sample = {
+      seenAt,
+      baseline: watch.readOopsSeenAt(false) === null,
+      bootID: watch.readCurrentBootId(),
+      owners: owners === null ? null : new Set(owners),
+      vmID,
+      startedAtMs:
+        imp?.awakeSince === null && vmID !== null ? watch.readVMStart?.(imp.id, vmID) : undefined,
+    };
+  };
+
+  const readKernelFault = (imp?: ImpRecord, recovering = false): KernelFault | null => {
+    const startup = recovering || (imp !== undefined && startupVMs.get(imp.id) === imp.vmId);
+
+    if (sample === null || (sample.baseline && !startup)) {
       return null;
     }
 
     return {
-      bootID: watch.readCurrentBootId(),
-      owners: watch.readOopsOwners(),
-      seenAt,
+      bootID: sample.bootID,
+      owners: sample.owners,
+      seenAt: sample.seenAt,
       vmOrder: new Map([...launches.values()].map((entry) => [entry.vmID, entry.order])),
     };
   };
@@ -58,7 +92,7 @@ export function createKernelFaultReader(watch: FaultReaderDependencies) {
       return fault;
     }
 
-    const since = end?.startedAtMs ?? watch.readVMStart?.(imp.id, vmID);
+    const since = end?.startedAtMs ?? (sample?.vmID === vmID ? sample.startedAtMs : undefined);
 
     return since !== undefined && fault.seenAt < since ? null : fault;
   };
@@ -91,6 +125,7 @@ export function createKernelFaultReader(watch: FaultReaderDependencies) {
   };
 
   return {
+    sampleKernelFault,
     readKernelFault,
     readVMEndFact,
     readVMFault,

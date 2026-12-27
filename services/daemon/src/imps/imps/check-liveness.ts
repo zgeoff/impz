@@ -33,6 +33,10 @@ export async function checkLiveness(
 
   const handle = findImpHandle(imp) ?? context.adoptedHandles.get(imp.id) ?? null;
 
+  if (imp.state === 'error' && handle !== null) {
+    context.faults.sampleKernelFault(imp);
+  }
+
   const survivor =
     imp.state === 'error' && handle !== null ? context.faults.readVMFault(imp, imp.vmId) : null;
 
@@ -81,11 +85,16 @@ export async function checkLiveness(
   }
 
   const oom = lostVm && context.host.cgroups?.probeOomKillSinceStart(imp.id) === true;
+  const sleptAt = lostVm ? await readSleptAt(context, imp) : null;
+
+  if (lostVm) {
+    context.faults.sampleKernelFault();
+  }
 
   const fact: ObservedImpFact = lostVm
     ? {
         kind: 'lost',
-        sleptAt: await readSleptAt(context, imp),
+        sleptAt,
         awakeUntil: readLastSeenAlive(context, imp),
         oom,
         fault: context.faults.readKernelFault(imp),

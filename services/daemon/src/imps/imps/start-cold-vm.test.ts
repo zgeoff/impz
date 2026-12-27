@@ -27,6 +27,7 @@ import { buildStubCpuCgroups } from '../../test-utils/vm/build-stub-cpu-cgroups'
 import { readArtifactHolders } from '../../test-utils/vm/read-artifact-holders';
 import { readSleepMeta } from '../../test-utils/vm/read-sleep-meta';
 import { seedSleepMeta } from '../../test-utils/vm/seed-sleep-meta';
+import { buildImpOverBudgetError } from '../../vm/imps-contract/ram-budget-error';
 import { TEMPLATE_RESTORE_KIND, WakeParamsSchema } from '../../vm/runtime/wake-params';
 import { readBootTemplates } from '../../vm/storage/artifacts/read-boot-templates';
 import { readImpIds } from '../../vm/storage/read-imp-ids';
@@ -37,6 +38,7 @@ type Failure = ReturnType<typeof buildTransactionFailure>;
 async function setupTest(
   config: Readonly<{
     isJailed?: boolean;
+    setGuestMib?: (id: string, mib: number) => void;
     wrapDatabase?: NonNullable<Parameters<typeof startTestImpd>[1]>['wrapDatabase'];
   }> = {},
 ) {
@@ -65,6 +67,9 @@ async function setupTest(
     },
     ...(config.wrapDatabase !== undefined && { wrapDatabase: config.wrapDatabase }),
     boundaries: {
+      ...(config.setGuestMib !== undefined && {
+        host: { memoryLimit: { setGuestMib: config.setGuestMib } },
+      }),
       runCommand: (argv, options) => {
         if (growth.fails && argv[0] === 'truncate') {
           growth.attempts += 1;
@@ -1269,6 +1274,10 @@ test.each([
 
     await ctx.client.imps.stop({ name: 'second' });
 
+    const [original] = await readOperationsOfKind(ctx.db, TEMPLATE_RESTORE_KIND);
+
+    invariant(original);
+
     const claimsBefore = ctx.fake.restores.length;
 
     ignoreRejection(
@@ -1289,7 +1298,12 @@ test.each([
     await ctx.restartImpd();
     await ctx.imps.waitForLifecycle();
 
-    const operations = await readOperationsOfKind(ctx.db, TEMPLATE_RESTORE_KIND);
+    const restores = await readOperationsOfKind(ctx.db, TEMPLATE_RESTORE_KIND);
+
+    const operations = restores.toSorted(
+      (left, right) => Number(right.id === original.id) - Number(left.id === original.id),
+    );
+
     const stopped = await readImpByName(ctx.db, 'second');
     const lease = await ctx.readLease('second');
     const templateKeys = await ctx.readTemplateKeys();
@@ -1959,4 +1973,87 @@ test.each([
   );
 
   expect(booted).toStrictEqual([row.detail]);
+});
+
+test('it releases a template it held when the host refused the memory limit', async () => {
+  const refusal: { run?: (id: string) => void } = {};
+
+  const ctx = await setupTest({
+    setGuestMib: (id) => {
+      refusal.run?.(id);
+    },
+  });
+
+  await ctx.createTestImage('ubuntu');
+
+  await createReadyImp(ctx.client, { name: 'dune', vcpus: 1, memoryMib: 256 });
+
+  const built = await ctx.templates.buildTemplate({ vcpus: 1, memoryMib: 256 });
+
+  const held = Promise.withResolvers<string[]>();
+  let holder = '';
+
+  refusal.run = (id) => {
+    holder = `imp:${id}`;
+
+    held.resolve(readArtifactHolders(ctx.db, built.artifactId));
+    throw new Error('memory controller refused the limit');
+  };
+
+  await expect(
+    createReadyImp(ctx.client, { name: 'ridge', vcpus: 1, memoryMib: 256 }),
+  ).rejects.toMatchObject({
+    code: 'CREATE_FAILED',
+    message: expect.stringContaining('memory controller refused the limit'),
+  });
+
+  const before = await held.promise;
+  const after = await readArtifactHolders(ctx.db, built.artifactId);
+
+  expect({ before, after }).toStrictEqual({ before: [holder], after: [] });
+});
+
+test('it preserves a RAM refusal and removes the imp and lease when the template release fails', async () => {
+  const failure = buildTransactionFailure();
+  const limit = { refused: false };
+
+  const ctx = await setupTest({
+    wrapDatabase: failure.wrap,
+    setGuestMib: () => {
+      if (limit.refused) {
+        failure.arm();
+
+        throw buildImpOverBudgetError('ordinary', {
+          budgetMib: 128,
+          usedMib: 0,
+          requestedMib: 256,
+        });
+      }
+    },
+  });
+
+  await ctx.createTestImage('ubuntu');
+
+  const first = await createReadyImp(ctx.client, { name: 'cove', vcpus: 1, memoryMib: 256 });
+  const built = await ctx.templates.buildTemplate({ vcpus: 1, memoryMib: 256 });
+
+  limit.refused = true;
+
+  await expect(
+    createReadyImp(ctx.client, { name: 'bluff', vcpus: 1, memoryMib: 256 }),
+  ).rejects.toMatchObject({ code: 'RAM_BUDGET_EXCEEDED' });
+
+  const holders = await readArtifactHolders(ctx.db, built.artifactId);
+  const imp = await readImpByName(ctx.db, 'bluff');
+  const leases = await listSlotLeases(ctx.db);
+
+  expect({ holders, imp, leases: leases.map((entry) => entry.impId) }).toStrictEqual({
+    holders: [],
+    imp: undefined,
+    leases: [first.id],
+  });
+
+  expect(ctx.logs).toContainEqual(
+    expect.stringContaining('could not release the boot template: the database failed'),
+  );
 });

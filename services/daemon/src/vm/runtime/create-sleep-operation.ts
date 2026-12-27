@@ -504,6 +504,9 @@ export function createSleepOperation(deps: Readonly<SleepOperationDeps>): SleepO
             const committedMem = await deps.storage.openPart(artifact.storageKey, 'mem');
 
             const unexpected = !deps.isStopped(params.vmId);
+
+            deps.wake.sampleKernelFault();
+
             const fault = deps.wake.readKernelFault(!live.has(params.impId));
             const memFileMib = readDiskMib(committedMem);
             const marks = { ...timer.marks };

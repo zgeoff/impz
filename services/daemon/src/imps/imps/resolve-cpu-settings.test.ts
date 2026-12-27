@@ -433,3 +433,55 @@ test('it wakes a jailed imp once its cgroup can be made again', async () => {
   expect(woken.state).toBe('running');
   expect(ctx.fake.wakes).toHaveLength(1);
 });
+
+test('it refuses a running CPU update without a controller and leaves every setting unchanged', async () => {
+  const ctx = await setupTest({ cgroups: buildStubCpuCgroups({ isEnforced: false }).cgroups });
+
+  await ctx.createTestImage('ubuntu');
+
+  await createReadyImp(ctx.client, { name: 'linden' });
+
+  const before = await readImpByName(ctx.db, 'linden');
+
+  await expect(
+    ctx.client.imps.update({ name: 'linden', cpuLimit: 0.5, labels: { stage: 'test' } }),
+  ).rejects.toThrow();
+
+  const after = await readImpByName(ctx.db, 'linden');
+
+  expect([after?.cpu, after?.labels]).toStrictEqual([before?.cpu, before?.labels]);
+});
+
+test('it restores a partially written CPU setting without committing the other changes', async () => {
+  const stub = buildStubCpuCgroups();
+
+  const ctx = await setupTest({
+    cgroups: {
+      ...stub.cgroups,
+      writeLimits: (id, pid, cpu) => {
+        stub.cgroups.writeLimits(id, pid, cpu);
+
+        if (cpu.weight === 333) {
+          throw new Error('quota write rejected');
+        }
+      },
+    },
+  });
+
+  await ctx.createTestImage('ubuntu');
+
+  const imp = await createReadyImp(ctx.client, { name: 'spruce' });
+  const before = await readImpByName(ctx.db, 'spruce');
+
+  await expect(
+    ctx.client.imps.update({ name: 'spruce', cpuWeight: 333, labels: { stage: 'test' } }),
+  ).rejects.toThrow();
+
+  const after = await readImpByName(ctx.db, 'spruce');
+
+  expect([after?.cpu, after?.labels, stub.readGroup(imp.id)?.cpu]).toStrictEqual([
+    before?.cpu,
+    before?.labels,
+    before?.cpu,
+  ]);
+});

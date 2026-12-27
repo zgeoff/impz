@@ -259,6 +259,8 @@ export function createVmReconciler(
 
       await dropSleepMemory(context, imp.id);
 
+      context.faults.sampleKernelFault(imp, vm.handle.vmId);
+
       return ops.updateState(imp, {
         kind: 'fallback',
         vmID: vm.handle.vmId,
@@ -328,6 +330,8 @@ export function createVmReconciler(
 
         await dropSleepMemory(context, imp.id);
 
+        context.faults.sampleKernelFault(imp, orphan.handle.vmId);
+
         return ops.updateState(imp, {
           kind: 'fallback',
           vmID: orphan.handle.vmId,
@@ -347,6 +351,8 @@ export function createVmReconciler(
         }
 
         await dropSleepMemory(context, imp.id);
+
+        context.faults.sampleKernelFault(imp, orphan.handle.vmId);
 
         return ops.updateState(imp, {
           kind: 'fallback',
@@ -389,6 +395,9 @@ export function createVmReconciler(
         context.admission.release(imp.id);
 
         const vmID = orphan?.handle.vmId ?? null;
+
+        context.faults.sampleKernelFault(imp, vmID);
+
         const fault = context.faults.readVMFault(imp, vmID);
 
         await dropSleepMemory(context, imp.id);
