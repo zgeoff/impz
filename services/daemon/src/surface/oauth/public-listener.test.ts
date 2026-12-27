@@ -8,6 +8,8 @@ import { waitFor } from '@zgeoff/testing';
 import { claimFreePorts } from '@zgeoff/testing/process';
 import invariant from 'tiny-invariant';
 import * as z from 'zod';
+import { createPartRoutes } from '../../api/create-part-routes';
+import type { RequestFacts, RouteSocket } from '../../api/types';
 import { listApiCalls } from '../../platform/db/list-api-calls';
 import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
 import { readServiceToken } from '../../test-utils/identity/read-service-token';
@@ -1305,7 +1307,8 @@ test('it keeps a tool call’s slot until the tool ends, though its client goes'
     null,
   );
 
-  expect(refused.status).toBe(429);
+  expect(refused.status).toBe(503);
+  expect(refused.headers.get('retry-after')).toBe('1');
 });
 
 test('it frees a tool call’s slot once the tool ends', async () => {
@@ -1363,7 +1366,8 @@ test('it frees a tool call’s slot once the tool ends', async () => {
     return response;
   });
 
-  expect(refused.status).toBe(429);
+  expect(refused.status).toBe(503);
+  expect(refused.headers.get('retry-after')).toBe('1');
   expect(next.status).toBe(200);
 });
 
@@ -1431,7 +1435,7 @@ test('it reads at most 16 bodies at once for requests past every slot', async ()
 
   await waitFor(() => {
     expect(reads.slice(0, 16)).toSatisfyAll((read: boolean) => read);
-    expect(outcomes.slice(16)).toSatisfyAll((outcome: number | 'waiting') => outcome === 429);
+    expect(outcomes.slice(16)).toSatisfyAll((outcome: number | 'waiting') => outcome === 503);
   });
 
   expect(outcomes.slice(0, 16)).toStrictEqual(Array.from({ length: 16 }, () => 'waiting'));
@@ -1514,7 +1518,7 @@ test('it lets a cancel through with every slot held, which stops its tool and fr
         authorization: `Bearer ${tokens.accessToken}`,
         'mcp-session-id': mcpSession,
       },
-      body: JSON.stringify({ jsonrpc: '2.0', id: 100, method: 'ping' }),
+      body: JSON.stringify({ jsonrpc: '2.0', id: 100, method: 'ping' }).padEnd(4096),
     }),
     null,
   );
@@ -1565,12 +1569,13 @@ test('it lets a cancel through with every slot held, which stops its tool and fr
     return response;
   });
 
-  expect(refused.status).toBe(429);
+  expect(refused.status).toBe(503);
+  expect(refused.headers.get('retry-after')).toBe('1');
   expect(cancelled.status).toBe(202);
   expect(next.status).toBe(200);
 });
 
-test('it refuses a request that starts work with every slot held', async () => {
+test('it refuses a body of 4096 bytes with every ordinary slot held', async () => {
   const ctx = await setupTest();
   const grant = await ctx.seed.grant({ scope: 'exec', imps: ['*'] });
 
@@ -1605,12 +1610,13 @@ test('it refuses a request that starts work with every slot held', async () => {
         authorization: bearer,
         'content-type': 'application/json',
       },
-      body: JSON.stringify({ jsonrpc: '2.0', id: 100, method: 'ping' }),
+      body: JSON.stringify({ jsonrpc: '2.0', id: 100, method: 'ping' }).padEnd(4096),
     }),
     null,
   );
 
-  expect(refused.status).toBe(429);
+  expect(refused.status).toBe(503);
+  expect(refused.headers.get('retry-after')).toBe('1');
 });
 
 test('it refuses a signed-in notification too large for the allowance with every slot held', async () => {
@@ -1700,7 +1706,7 @@ test('it refuses a signed-in notification too large for the allowance with every
     null,
   );
 
-  expect(large.status).toBe(429);
+  expect(large.status).toBe(503);
   expect(ctx.signals).toStrictEqual([]);
 });
 
@@ -1834,4 +1840,181 @@ test.each([
   const text = await ctx.callTool(token.accessToken, 'imp_exec', { imp, command: 'echo hi' });
 
   expect(text).toStartWith(code);
+});
+
+test('it holds all 16 short calls after their client leaves, then releases one when its work ends', async () => {
+  const ctx = await setupTest();
+  const grant = await ctx.seed.grant({ scope: 'exec', imps: ['*'] });
+
+  const transport = buildStubMcpTransport();
+
+  const serve = createPublicHandler({
+    config: ctx.publicMcp,
+    oauth: ctx.impd.oauth,
+    mcp: transport,
+  });
+
+  const post = () =>
+    serve(
+      new Request('http://127.0.0.1:7171/mcp', {
+        method: 'POST',
+        headers: {
+          host: '127.0.0.1:7171',
+          authorization: `Bearer ${grant.accessToken}`,
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 100, method: 'ping' }).padEnd(4095),
+      }),
+      null,
+    );
+
+  const occupied = await Promise.all(
+    Array.from({ length: 80 }, async () => {
+      const reply = await post();
+
+      await reply.body?.cancel();
+
+      return reply.status;
+    }),
+  );
+
+  const refused = await post();
+
+  const [pending] = transport.calls.slice(64);
+
+  invariant(pending);
+
+  pending.end();
+
+  const admitted = await waitFor(async () => {
+    const response = await post();
+
+    expect(response.status).toBe(200);
+
+    return response;
+  });
+
+  await admitted.body?.cancel();
+
+  expect(occupied).toStrictEqual(Array.from({ length: 80 }, () => 200));
+  expect(refused.status).toBe(503);
+  expect(refused.headers.get('retry-after')).toBe('1');
+  expect(transport.calls).toHaveLength(81);
+});
+
+test('it serves the declared WebSocket on the public listener with public request facts', async () => {
+  const ctx = await setupTest();
+
+  const seen: RequestFacts[] = [];
+
+  const accept = async (socket: RouteSocket, _request: Request, from: RequestFacts) => {
+    seen.push(from);
+
+    for await (const frame of socket.messages) {
+      await socket.send(frame);
+    }
+  };
+
+  const routes = createPartRoutes(
+    [
+      {
+        name: 'flights',
+        routes: [{ path: '/flight', on: ['public'], answersWithin: { hours: 1 }, accept }],
+      },
+    ],
+    {
+      sendRpc: () => Promise.resolve(new Response()),
+      upload: () => Promise.resolve(new Response()),
+      connectExec: () => {
+        throw new Error('unexpected exec');
+      },
+      readPeer: () => 'forwarded',
+    },
+  );
+
+  const listener = startPublicListener({
+    config: { ...ctx.publicMcp, port: 0 },
+    oauth: ctx.impd.oauth,
+    mcp: buildStubMcpTransport(),
+    routes,
+  });
+
+  ctx.stack.defer(() => listener.stop());
+
+  const reply = Promise.withResolvers<unknown>();
+
+  const socket = new WebSocket(`ws://127.0.0.1:${String(listener.port)}/flight`);
+
+  ctx.stack.defer(() => {
+    socket.close();
+  });
+
+  socket.addEventListener('message', (event) => {
+    reply.resolve(event.data);
+  });
+
+  socket.addEventListener('error', () => {
+    reply.reject(new Error('upgrade failed'));
+  });
+
+  socket.addEventListener('open', () => {
+    socket.send('12');
+  });
+
+  await expect(reply.promise).resolves.toBe('12');
+
+  expect(seen).toMatchObject([
+    { listener: 'public', takesCookies: false, sessionCookies: [], inProcess: null },
+  ]);
+
+  expect(seen[0]?.peerAddress).not.toBe('forwarded');
+});
+
+test('it leaves another part’s event stream out of MCP verification', async () => {
+  const ctx = await setupTest();
+
+  const stream = new ReadableStream<Uint8Array>({});
+
+  const respond = () =>
+    Promise.resolve(new Response(stream, { headers: { 'content-type': 'text/event-stream' } }));
+
+  const routes = createPartRoutes(
+    [
+      {
+        name: 'departures',
+        routes: [
+          { path: '/schedule', on: ['public'], answersWithin: { hours: 1 }, handle: respond },
+        ],
+      },
+    ],
+    {
+      sendRpc: () => Promise.resolve(new Response()),
+      upload: () => Promise.resolve(new Response()),
+      connectExec: () => {
+        throw new Error('unexpected exec');
+      },
+      readPeer: () => null,
+    },
+  );
+
+  const readCallEnd = mock(() => null);
+
+  const serve = createPublicHandler({
+    config: ctx.publicMcp,
+    oauth: ctx.impd.oauth,
+    mcp: { ...buildStubMcpTransport(), readCallEnd },
+    routes,
+  });
+
+  const response = await serve(
+    new Request('http://127.0.0.1:7171/schedule', {
+      headers: { authorization: 'Bearer schedule-reader' },
+    }),
+    null,
+  );
+
+  await response.body?.cancel();
+
+  expect(response.status).toBe(200);
+  expect(readCallEnd).not.toHaveBeenCalled();
 });

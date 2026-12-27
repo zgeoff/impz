@@ -1,9 +1,10 @@
-import { MCP_PATH } from '@impz/api';
 import { ignoreRejection } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
+import type { createPartRoutes } from '../../api/create-part-routes';
+import { readRequestFacts } from '../../api/read-request-facts';
+import type { SocketRoute } from '../../api/types';
 import type { ImpdMcpAuth } from '../../identity/oauth/create-impd-mcp-auth';
 import type { PublicMcpConfig } from '../../identity/oauth/public-mcp-config';
-import { readBodyText } from '../../identity/oauth/read-body-text';
 import type { Principal } from '../../platform/principal/types';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { startRealTimer } from '../../platform/process/start-real-timer';
@@ -13,7 +14,7 @@ import { keepStreamVerified } from './keep-stream-verified';
 
 const MAX_OPEN = 64;
 const MAX_CONTROL = 16;
-const MAX_CONTROL_BYTES = 16 * 1024;
+const MAX_CONTROL_BYTES = 4 * 1024;
 
 // A JSON-RPC message carries a file write's content, 4 MiB as text.
 const MAX_BODY_BYTES = 8 * 1024 * 1024;
@@ -35,12 +36,21 @@ export interface PublicListenerDeps {
   readonly config: PublicMcpConfig;
   readonly oauth: Pick<ImpdMcpAuth, 'server' | 'readCaller'>;
   readonly mcp: PublicMcpTransport;
+  readonly routes?: ReturnType<typeof createPartRoutes>;
 
   // how often an open MCP stream checks its access token again
   readonly reverifyMs?: number;
 }
 
-type PublicServer = Pick<Bun.Server<undefined>, 'timeout' | 'requestIP'>;
+type PublicServer = Pick<Bun.Server<PublicSocket>, 'timeout' | 'requestIP'>;
+
+interface PublicSocket {
+  readonly request: Request;
+  readonly route: SocketRoute;
+  readonly address: string | null;
+  readonly release: () => void;
+  session?: ReturnType<ReturnType<typeof createPartRoutes>['open']>;
+}
 
 export interface PublicListener {
   readonly port: number;
@@ -51,9 +61,14 @@ export interface PublicListener {
 export function createPublicHandler(
   deps: Readonly<PublicListenerDeps>,
 ): (request: Request, server: PublicServer | null) => Promise<Response> {
+  return createPublicAdmission(deps).handle;
+}
+
+function createPublicAdmission(deps: Readonly<PublicListenerDeps>) {
   const state = { open: 0, control: 0 };
 
   const servers = new WeakMap<Request, PublicServer>();
+  const mcpRequests = new WeakSet<Request>();
 
   const auth = deps.oauth.server;
 
@@ -71,6 +86,7 @@ export function createPublicHandler(
 
     // A tool call can run for minutes, so no idle timeout ends it.
     respond: (request, principal) => {
+      mcpRequests.add(request);
       servers.get(request)?.timeout(request, 0);
 
       return deps.mcp.respond(request, principal);
@@ -82,42 +98,53 @@ export function createPublicHandler(
       servers.set(request, server);
     }
 
-    return app.handle(request);
+    return deps.routes?.publicHttp(request, server) ?? app.handle(request);
   };
 
-  const handleControl = async (request: Request): Promise<Response> => {
-    if (state.control >= MAX_CONTROL) {
+  const serve = async (request: Request, server: PublicServer | null) => {
+    const reserved = state.open >= MAX_OPEN;
+
+    if (reserved && state.control >= MAX_CONTROL) {
       return buildTooMany();
     }
 
-    state.control += 1;
+    const slot = reserved ? 'control' : 'open';
 
-    try {
-      const control = await readControlRequest(request);
-
-      return control === null ? buildTooMany() : await handleRequest(control, null);
-    } finally {
-      state.control -= 1;
-    }
-  };
-
-  return async (request, server) => {
-    if (state.open >= MAX_OPEN) {
-      return handleControl(request);
-    }
-
-    state.open += 1;
+    state[slot] += 1;
 
     const release = createRelease(() => {
-      state.open -= 1;
+      state[slot] -= 1;
     });
 
     try {
-      const response = await handleRequest(request, server);
+      const admitted = reserved ? await readControlRequest(request) : request;
 
-      const held = holdUntilDone(request, response, deps.mcp.readCallEnd(response), release);
+      if (admitted === null) {
+        release();
 
-      return keepVerified(request, held, {
+        return buildTooMany();
+      }
+
+      // Address and idle timeout belong to the original Bun request even when we replay the body.
+      const connected =
+        server === null || admitted === request
+          ? server
+          : {
+              requestIP: () => server.requestIP(request),
+              timeout: (_request: Request, seconds: number) => {
+                server.timeout(request, seconds);
+              },
+            };
+
+      const response = await handleRequest(admitted, connected);
+
+      if (!mcpRequests.has(admitted)) {
+        return holdUntilDone(admitted, response, null, release);
+      }
+
+      const held = holdUntilDone(admitted, response, deps.mcp.readCallEnd(response), release);
+
+      return keepVerified(admitted, held, {
         verify: auth.verify,
         everyMs: deps.reverifyMs ?? REVERIFY_MS,
       });
@@ -126,6 +153,35 @@ export function createPublicHandler(
       throw error;
     }
   };
+
+  const servePublic = (request: Request, server: Bun.Server<PublicSocket>) => {
+    const route = deps.routes?.publicSocket(request);
+
+    if (!route || request.headers.get('upgrade')?.toLowerCase() !== 'websocket') {
+      return serve(request, server);
+    }
+
+    if (state.open >= MAX_OPEN) {
+      return buildTooMany();
+    }
+
+    state.open += 1;
+
+    const release = createRelease(() => {
+      state.open -= 1;
+    });
+
+    const data = { route, request, address: server.requestIP(request)?.address ?? null, release };
+    const upgraded = server.upgrade(request, { data });
+
+    if (!upgraded) {
+      release();
+    }
+
+    return upgraded ? undefined : new Response('upgrade failed', { status: 400 });
+  };
+
+  return { handle: serve, fetch: servePublic };
 }
 
 interface Reverify {
@@ -200,6 +256,8 @@ function holdUntilDone(
     release();
 
     return response;
+  } else if (request.signal.aborted) {
+    release();
   } else {
     request.signal.addEventListener('abort', release, { once: true });
   }
@@ -208,7 +266,15 @@ function holdUntilDone(
     return response;
   }
 
-  const held = tapStream(response.body, { onEnd: callEnd === null ? release : () => {} });
+  const onEnd = () => {
+    if (callEnd === null) {
+      request.signal.removeEventListener('abort', release);
+
+      release();
+    }
+  };
+
+  const held = tapStream(response.body, { onEnd });
 
   return new Response(held, {
     status: response.status,
@@ -218,16 +284,38 @@ function holdUntilDone(
 }
 
 export function startPublicListener(deps: Readonly<PublicListenerDeps>): PublicListener {
-  const handle = createPublicHandler(deps);
+  const admission = createPublicAdmission(deps);
 
-  const handleRequest = (request: Request, bunServer: Bun.Server<undefined>) =>
-    handle(request, bunServer);
-
-  const server = Bun.serve({
+  const server = Bun.serve<PublicSocket>({
     port: deps.config.port,
     maxRequestBodySize: MAX_BODY_BYTES,
     idleTimeout: IDLE_TIMEOUT_S,
-    fetch: handleRequest,
+    fetch: admission.fetch,
+    websocket: {
+      idleTimeout: 30,
+      sendPings: true,
+      open: (ws) => {
+        invariant(deps.routes);
+
+        const request = ws.data.request;
+        const route = ws.data.route;
+        const address = ws.data.address;
+
+        const facts = readRequestFacts(request, {
+          listener: 'public',
+          peerAddress: address,
+          takesCookies: false,
+        });
+
+        ws.data.session = deps.routes.open(ws, route, request, facts);
+      },
+      message: (ws, frame) => ws.data.session?.receive(frame),
+      drain: (ws) => ws.data.session?.drain(),
+      close: (ws) => {
+        ws.data.session?.close();
+        ws.data.release();
+      },
+    },
     error: (error) => {
       getImpdLogger('public').warning('public mcp: {message}', { message: error.message });
 
@@ -250,52 +338,38 @@ export function startPublicListener(deps: Readonly<PublicListenerDeps>): PublicL
 }
 
 async function readControlRequest(request: Request): Promise<Request | null> {
-  if (new URL(request.url).pathname !== MCP_PATH) {
-    return null;
-  }
-
   if (request.method === 'DELETE') {
     return request;
   }
 
-  if (request.method !== 'POST') {
+  if (request.body === null) {
     return null;
   }
 
-  const text = await readBodyText(request, MAX_CONTROL_BYTES);
+  // A reservation bounds both the number of reads and their memory. Keep raw payloads intact.
+  const bytes = new Uint8Array(MAX_CONTROL_BYTES);
 
-  if (text === null || !isNotification(text)) {
-    return null;
+  let length = 0;
+  const body: ReadableStream<Uint8Array> = request.body;
+
+  for await (const chunk of body) {
+    if (length + chunk.byteLength >= MAX_CONTROL_BYTES) {
+      return null;
+    }
+
+    bytes.set(chunk, length);
+
+    length += chunk.byteLength;
   }
 
-  // Reading the body consumed it, so the transport gets a new request.
   return new Request(request.url, {
-    method: 'POST',
+    method: request.method,
     headers: request.headers,
-    body: text,
     signal: request.signal,
+    body: bytes.subarray(0, length),
   });
 }
 
-function isNotification(text: string): boolean {
-  let message: unknown;
-
-  try {
-    message = JSON.parse(text);
-  } catch {
-    return false;
-  }
-
-  return (
-    typeof message === 'object' &&
-    message !== null &&
-    !Array.isArray(message) &&
-    !('id' in message) &&
-    'method' in message &&
-    typeof message.method === 'string'
-  );
-}
-
 function buildTooMany(): Response {
-  return new Response('too many requests', { status: 429, headers: { 'retry-after': '1' } });
+  return new Response('too many requests', { status: 503, headers: { 'retry-after': '1' } });
 }

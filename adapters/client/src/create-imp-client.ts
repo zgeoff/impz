@@ -7,9 +7,8 @@ import type { RPCLinkOptions } from '@orpc/client/fetch';
 import type { RouterContractClient } from '@orpc/contract';
 import { buildLinkTarget } from './connection/build-link-target';
 import { nameRefusals } from './connection/name-refusals';
-import { requireNoRedirect } from './connection/require-no-redirect';
-import { LONG_CALL_DEADLINES_MS, sendLongCall } from './connection/send-long-call';
 import type { StartTimer } from './connection/send-long-call';
+import { sendRpcRequest } from './connection/send-rpc-request';
 import { UnknownProcedureError } from './connection/unknown-procedure-error';
 import { openAttach, openConsole, openExec, runCommand } from './exec/open-exec';
 import type {
@@ -66,31 +65,14 @@ export interface ImpClient extends RpcClient {
 export function createImpClient(options: Readonly<ImpClientOptions>): ImpClient {
   const token = options.token;
   const customFetch = options.fetch;
-  const startTimer = options.startTimer ?? startRealTimer;
-
-  const sendCall = (request: Request): Promise<Response> =>
-    customFetch === undefined ? fetch(request) : customFetch(request);
 
   const sendLinkRequest: LinkFetch = async (url, init, _options, path) => {
     // A followed redirect could send the token to another host.
     const request = new Request(url, { ...init, redirect: 'manual' });
 
     const procedure = path.join('.');
-    const deadlineMs = LONG_CALL_DEADLINES_MS.get(procedure);
 
-    const sent =
-      deadlineMs === undefined
-        ? sendCall(request)
-        : sendLongCall(request, {
-            procedure,
-            deadlineMs,
-            startTimer,
-            send: customFetch ?? null,
-          });
-
-    const response = await sent;
-
-    await requireNoRedirect(response);
+    const response = await sendRpcRequest(options, request, procedure);
 
     if (isUnknownProcedure(response.status, response.headers.get('content-type'))) {
       await response.body?.cancel();
@@ -117,6 +99,7 @@ export function createImpClient(options: Readonly<ImpClientOptions>): ImpClient 
     rpc,
     baseUrl: options.url,
     token: token ?? null,
+    ...(options.startTimer !== undefined && { startTimer: options.startTimer }),
     ...(customFetch !== undefined && { fetch: customFetch }),
     ...(options.connect !== undefined && { connect: options.connect }),
   };
@@ -132,14 +115,6 @@ export function createImpClient(options: Readonly<ImpClientOptions>): ImpClient 
     checkServer: (checkOptions) => checkServer(rpc, checkOptions),
     createImage: (name, context, buildOptions) =>
       runImageBuild(execDeps, name, context, buildOptions),
-  };
-}
-
-function startRealTimer(fire: () => void, durationMs: number): () => void {
-  const timer = setTimeout(fire, durationMs);
-
-  return () => {
-    clearTimeout(timer);
   };
 }
 

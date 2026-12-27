@@ -7,12 +7,14 @@ import type { RouterContractClient } from '@orpc/contract';
 import { buildLinkTarget } from './build-link-target';
 import { buildStatusError } from './build-status-error';
 import { nameRefusals } from './name-refusals';
-import { requireNoRedirect } from './require-no-redirect';
+import type { StartTimer } from './send-long-call';
+import { sendRpcRequest } from './send-rpc-request';
 
 export type RpcClient = RouterContractClient<ImpContract>;
 
 export interface RpcClientOptions {
   readonly url: string;
+  readonly startTimer?: StartTimer;
   readonly token: string | null;
   readonly fetch?: (request: Request) => Promise<Response>;
 }
@@ -20,17 +22,10 @@ export interface RpcClientOptions {
 type LinkFetch = NonNullable<RPCLinkOptions<ClientContext>['fetch']>;
 
 export function createRpcClient(options: Readonly<RpcClientOptions>): RpcClient {
-  const customFetch = options.fetch;
+  const sendRequest: LinkFetch = async (url, linkInit, _options, path) => {
+    const request = new Request(url, { ...linkInit, redirect: 'manual' });
 
-  const sendRequest: LinkFetch = async (url, linkInit) => {
-    // A followed redirect could send the token to another host.
-    const init: RequestInit = { ...linkInit, redirect: 'manual' };
-
-    const response = await (customFetch === undefined
-      ? fetch(url, init)
-      : customFetch(new Request(url, init)));
-
-    await requireNoRedirect(response);
+    const response = await sendRpcRequest(options, request, path.join('.'));
 
     if (response.ok || isJson(response.headers.get('content-type'))) {
       return response;
