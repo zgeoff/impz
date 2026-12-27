@@ -116,6 +116,7 @@ func roundTripFrame(t *testing.T, s *Server, typ proto.Type, payload []byte) []b
 	if err != nil {
 		return nil
 	}
+	assert.Equal(t, f.Type, proto.TypeResponse)
 	return f.Payload
 }
 

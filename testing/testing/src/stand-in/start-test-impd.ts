@@ -822,6 +822,11 @@ export async function startTestImpd(
   }
 
   return {
+    findGuestFile: (impId: string, path: string) => {
+      invariant(guests !== null, 'findGuestFile needs the guest option');
+
+      return guests.findFile(impId, path);
+    },
     startGuest: async (impName: string): Promise<TestGuest> => {
       invariant(guests !== null, 'startGuest needs the guest option');
 

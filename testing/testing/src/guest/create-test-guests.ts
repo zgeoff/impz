@@ -47,6 +47,7 @@ export interface TestGuests {
   // ends every connection to the imp's guest, as its VM's end does; a guest paused by then sleeps,
   // and any other loses its sessions
   readonly endOnVm: (impId: string, isPaused: boolean) => void;
+  readonly findFile: (impId: string, path: string) => Uint8Array | undefined;
   readonly readGuest: (impId: string) => TestGuest;
   readonly snapshotServices: (impId: string) => GuestServicesSnapshot | undefined;
   readonly restoreServices: (impId: string, snapshot: GuestServicesSnapshot | undefined) => void;
@@ -399,6 +400,13 @@ export function createTestGuests(
       }
 
       pending.delete(impId);
+    },
+    findFile: (impId, path) => {
+      const guest = guests.get(impId);
+
+      invariant(guest !== undefined);
+
+      return guest.files.findFile(path);
     },
     readGuest: (impId) => {
       const guest = guests.get(impId);

@@ -1,0 +1,257 @@
+[
+  {
+    "title": "replaces a longer file with shorter binary content",
+    "steps": [
+      {
+        "request": { "op": "files.write", "path": "notes/draft", "data": "AQIDBAU=" },
+        "reply": { "ok": true }
+      },
+      {
+        "request": { "op": "files.write", "path": "notes/draft", "data": "AP8=" },
+        "reply": { "ok": true }
+      }
+    ],
+    "files": [{ "path": "notes/draft", "data": "AP8=" }]
+  },
+  {
+    "title": "truncates an existing file to zero bytes",
+    "steps": [
+      {
+        "request": { "op": "files.write", "path": "draft", "data": "AQID" },
+        "reply": { "ok": true }
+      },
+      {
+        "request": { "op": "files.write", "path": "draft", "data": "" },
+        "reply": { "ok": true }
+      }
+    ],
+    "files": [{ "path": "draft", "data": "" }]
+  },
+  {
+    "title": "reports a missing file before creation and after a second removal",
+    "steps": [
+      {
+        "request": { "op": "files.remove", "path": "notes/draft" },
+        "reply": { "removed": false }
+      },
+      {
+        "request": { "op": "files.write", "path": "notes/draft" },
+        "reply": { "ok": true }
+      },
+      {
+        "request": { "op": "files.remove", "path": "notes/draft" },
+        "reply": { "removed": true }
+      },
+      {
+        "request": { "op": "files.remove", "path": "notes/draft" },
+        "reply": { "removed": false }
+      }
+    ],
+    "files": [{ "path": "notes/draft", "data": null }]
+  },
+  {
+    "title": "keeps sibling paths and the same path on another guest separate",
+    "steps": [
+      {
+        "request": { "op": "files.write", "path": "notes/draft", "data": "AQ==" },
+        "reply": { "ok": true }
+      },
+      {
+        "request": { "op": "files.write", "path": "notes/draft-2", "data": "Ag==" },
+        "reply": { "ok": true }
+      },
+      {
+        "guest": 1,
+        "request": { "op": "files.remove", "path": "notes/draft" },
+        "reply": { "removed": false }
+      },
+      {
+        "guest": 1,
+        "request": { "op": "files.write", "path": "notes/draft", "data": "Aw==" },
+        "reply": { "ok": true }
+      },
+      {
+        "request": { "op": "files.remove", "path": "notes/draft" },
+        "reply": { "removed": true }
+      }
+    ],
+    "files": [
+      { "path": "notes/draft", "data": null },
+      { "path": "notes/draft-2", "data": "Ag==" },
+      { "guest": 1, "path": "notes/draft", "data": "Aw==" }
+    ]
+  },
+  {
+    "title": "accepts 512 KiB and refuses one byte more without replacing a file",
+    "steps": [
+      {
+        "request": { "op": "files.write", "path": "large" },
+        "zeroBytes": 524288,
+        "reply": { "ok": true }
+      },
+      {
+        "request": { "op": "files.write", "path": "keep", "data": "AP8=" },
+        "reply": { "ok": true }
+      },
+      {
+        "request": { "op": "files.write", "path": "keep" },
+        "zeroBytes": 524289,
+        "reply": "BAD_REQUEST"
+      }
+    ],
+    "files": [
+      { "path": "large", "zeroBytes": 524288 },
+      { "path": "keep", "data": "AP8=" }
+    ]
+  },
+  {
+    "title": "accepts eight path segments and refuses nine",
+    "steps": [
+      {
+        "request": { "op": "files.write", "path": "a/b/c/d/e/f/g/h", "data": "AQ==" },
+        "reply": { "ok": true }
+      },
+      {
+        "request": { "op": "files.write", "path": "i/b/c/d/e/f/g/h/j" },
+        "reply": "BAD_REQUEST"
+      },
+      {
+        "request": { "op": "files.remove", "path": "i/b/c/d/e/f/g/h/j" },
+        "reply": "BAD_REQUEST"
+      }
+    ],
+    "files": [{ "path": "a/b/c/d/e/f/g/h", "data": "AQ==" }]
+  },
+  {
+    "title": "accepts a 128 byte segment and refuses 129 bytes",
+    "steps": [
+      {
+        "request": {
+          "op": "files.write",
+          "path": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+        },
+        "reply": { "ok": true }
+      },
+      {
+        "request": {
+          "op": "files.write",
+          "path": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdefx"
+        },
+        "reply": "BAD_REQUEST"
+      }
+    ],
+    "files": [
+      {
+        "path": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "data": ""
+      }
+    ]
+  },
+  {
+    "title": "accepts a 512 byte path and refuses 513 bytes",
+    "steps": [
+      {
+        "request": {
+          "op": "files.write",
+          "path": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef/0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef/0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef/0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abc"
+        },
+        "reply": { "ok": true }
+      },
+      {
+        "request": {
+          "op": "files.write",
+          "path": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef/0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef/0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef/0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcd"
+        },
+        "reply": "BAD_REQUEST"
+      }
+    ],
+    "files": [
+      {
+        "path": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef/0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef/0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef/0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abc",
+        "data": ""
+      }
+    ]
+  },
+  {
+    "title": "refuses missing paths, traversal, empty segments and hidden names",
+    "steps": [
+      {
+        "request": { "op": "files.write", "path": "keep", "data": "AQ==" },
+        "reply": { "ok": true }
+      },
+      {
+        "request": { "op": "files.write" },
+        "reply": "BAD_REQUEST"
+      },
+      {
+        "request": { "op": "files.remove", "path": "" },
+        "reply": "BAD_REQUEST"
+      },
+      {
+        "request": { "op": "files.write", "path": "../keep" },
+        "reply": "BAD_REQUEST"
+      },
+      {
+        "request": { "op": "files.remove", "path": "notes/../keep" },
+        "reply": "BAD_REQUEST"
+      },
+      {
+        "request": { "op": "files.write", "path": "/keep" },
+        "reply": "BAD_REQUEST"
+      },
+      {
+        "request": { "op": "files.write", "path": "notes//draft" },
+        "reply": "BAD_REQUEST"
+      },
+      {
+        "request": { "op": "files.remove", "path": "notes/.draft" },
+        "reply": "BAD_REQUEST"
+      }
+    ],
+    "files": [{ "path": "keep", "data": "AQ==" }]
+  },
+  {
+    "title": "refuses a write beneath a file and reports its child as missing",
+    "steps": [
+      {
+        "request": { "op": "files.write", "path": "notes", "data": "AQID" },
+        "reply": { "ok": true }
+      },
+      {
+        "request": { "op": "files.write", "path": "notes/draft", "data": "BA==" },
+        "reply": "BAD_REQUEST"
+      },
+      {
+        "request": { "op": "files.remove", "path": "notes/draft" },
+        "reply": { "removed": false }
+      }
+    ],
+    "files": [{ "path": "notes", "data": "AQID" }]
+  },
+  {
+    "title": "refuses to replace or remove a directory even after its last file goes",
+    "steps": [
+      {
+        "request": { "op": "files.write", "path": "notes/draft", "data": "AQ==" },
+        "reply": { "ok": true }
+      },
+      {
+        "request": { "op": "files.write", "path": "notes", "data": "Ag==" },
+        "reply": "BAD_REQUEST"
+      },
+      {
+        "request": { "op": "files.remove", "path": "notes" },
+        "reply": "BAD_REQUEST"
+      },
+      {
+        "request": { "op": "files.remove", "path": "notes/draft" },
+        "reply": { "removed": true }
+      },
+      {
+        "request": { "op": "files.remove", "path": "notes" },
+        "reply": "BAD_REQUEST"
+      }
+    ],
+    "files": [{ "path": "notes/draft", "data": null }]
+  }
+]

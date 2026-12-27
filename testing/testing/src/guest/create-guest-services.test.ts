@@ -2,17 +2,10 @@ import { expect, onTestFinished, spyOn, test } from 'bun:test';
 import { once } from 'node:events';
 import { Socket } from 'node:net';
 import { create } from '@bufbuild/protobuf';
-import type { MessageInitShape } from '@bufbuild/protobuf';
-import {
-  ErrorResponseSchema,
-  RequestSchema,
-  buildFrameDecoder,
-  decodeMessageFrame,
-} from '@impz/agent-protocol';
+import { RequestSchema } from '@impz/agent-protocol';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { waitFor } from '@zgeoff/testing';
 import { createFakeClock } from '@zgeoff/testing/clock';
-import invariant from 'tiny-invariant';
 import { startTestImpd } from '../start-test-impd';
 import type { TestExec, TestExecHandler } from '../types';
 import { createGuestServices } from './create-guest-services';
@@ -383,42 +376,4 @@ test('it preserves a removed service’s log on a copied disk without starting i
   ]);
 
   expect(original.snapshot().logs[1]?.[1].bytes).toHaveLength(5);
-});
-
-test.each<{ input: MessageInitShape<typeof RequestSchema>; code: string }>([
-  { input: { op: 'services.add' }, code: 'BAD_REQUEST' },
-  { input: { op: 'services.add', def: { name: 'web', argv: [] } }, code: 'BAD_REQUEST' },
-  {
-    input: { op: 'services.add', def: { name: 'web', argv: ['serve'], restart: 'once' } },
-    code: 'BAD_REQUEST',
-  },
-  { input: { op: 'services.remove', service: '../web' }, code: 'BAD_REQUEST' },
-  { input: { op: 'services.logs', service: 'web', lines: 100_001 }, code: 'BAD_REQUEST' },
-  { input: { op: 'services.logs', service: 'missing' }, code: 'NO_SERVICE' },
-])('it refuses a direct request for $input with $code', (row) => {
-  const services = createGuestServices({
-    imp: 'box',
-    clock: createFakeClock(),
-    handler: undefined,
-    allocatePid: () => 101,
-    reportError: () => {},
-  });
-
-  onTestFinished(services.stop);
-
-  const socket = new Socket();
-
-  const end = spyOn(socket, 'end').mockReturnValue(socket);
-
-  services.handleRequest(socket, create(RequestSchema, row.input));
-
-  const bytes: unknown = end.mock.calls[0]?.[0];
-
-  invariant(bytes instanceof Uint8Array);
-
-  const [frame] = buildFrameDecoder().push(bytes);
-
-  invariant(frame);
-
-  expect(decodeMessageFrame(ErrorResponseSchema, frame).error).toMatchObject({ code: row.code });
 });

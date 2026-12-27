@@ -10,6 +10,7 @@ import {
 import { readAgentFixture } from '@impz/shared/test-utils/read-agent-fixture';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import invariant from 'tiny-invariant';
+import * as z from 'zod';
 import { readGuestReply } from '../test-utils/read-guest-reply';
 import { GUEST_OPERATIONS } from './guest-operations';
 
@@ -25,12 +26,40 @@ async function setupTest() {
 
   const imp = await harness.client.imps.get({ name: 'box' });
 
-  const readSocket = (): string => {
-    const path = harness.fake.findVsockPath(imp.id);
+  const ids = new Map([[0, imp.id]]);
+
+  const getID = (index: number) => {
+    const id = ids.get(index);
+
+    invariant(id !== undefined);
+
+    return id;
+  };
+
+  const findFile = (index: number, path: string) => harness.findGuestFile(getID(index), path);
+
+  const readSocket = (index = 0): string => {
+    const path = harness.fake.findVsockPath(getID(index));
 
     invariant(path !== null, 'a running imp has an agent socket');
 
     return path;
+  };
+
+  const readFileReply = async (index: number, request: Parameters<typeof readGuestReply>[1]) => {
+    if (!ids.has(index)) {
+      await harness.imps.createImp({ name: 'shed' });
+
+      const other = await harness.client.imps.get({ name: 'shed' });
+
+      ids.set(index, other.id);
+    }
+
+    const frame = await readGuestReply(readSocket(index), request);
+
+    invariant(frame.type === FRAME_TYPES.response, 'expected a file response');
+
+    return decodeMessageFrame(ErrorResponseSchema, frame).error?.code ?? decodeJsonPayload(frame);
   };
 
   const readFixtureReply = async (op: string) => {
@@ -55,7 +84,14 @@ async function setupTest() {
     'session.tap': 'NO_SESSION',
   };
 
-  return { client: harness.client, readSocket, readFixtureReply, refusals };
+  return {
+    client: harness.client,
+    readSocket,
+    readFixtureReply,
+    refusals,
+    readFileReply,
+    findFile,
+  };
 }
 
 test.each(GUEST_OPERATIONS)('it routes %s to a newly booted guest', async (op) => {
@@ -121,4 +157,84 @@ test('it refuses an unknown request', async () => {
   expect(decodeJsonPayload(reply)).toStrictEqual({
     error: { code: 'UNKNOWN_OP', message: 'the test guest has no op missing' },
   });
+});
+
+test.each(
+  (() => {
+    const guest = z.literal([0, 1]).default(0);
+
+    const step = z
+      .strictObject({
+        guest,
+        request: z.json().transform((value) => fromJson(RequestSchema, value)),
+        zeroBytes: z.int().nonnegative().optional(),
+        reply: z.json(),
+      })
+      .transform((entry) => {
+        if (entry.zeroBytes !== undefined) {
+          entry.request.data = new Uint8Array(entry.zeroBytes);
+        }
+
+        return entry;
+      });
+
+    const file = z
+      .strictObject({
+        guest,
+        path: z.string(),
+        data: z.string().nullable().optional(),
+        zeroBytes: z.int().positive().optional(),
+      })
+      .transform((entry) => ({
+        ...entry,
+        data:
+          entry.zeroBytes === undefined
+            ? (entry.data ?? null)
+            : new Uint8Array(entry.zeroBytes).toBase64(),
+      }));
+
+    const row = z.strictObject({
+      title: z.string().min(1),
+      steps: z.array(step).min(1),
+      files: z.array(file),
+    });
+
+    return z.array(row).min(1).parse(readAgentFixture('files.json'));
+  })(),
+)('it $title', async (row) => {
+  const ctx = await setupTest();
+
+  const replies = [];
+
+  for (const step of row.steps) {
+    const reply = await ctx.readFileReply(step.guest, step.request);
+
+    replies.push(reply);
+  }
+
+  const contents = row.files.map((file) => ctx.findFile(file.guest, file.path)?.toBase64() ?? null);
+
+  expect({ replies, contents }).toStrictEqual({
+    replies: row.steps.map((step) => step.reply),
+    contents: row.files.map((file) => file.data),
+  });
+});
+
+test.each(
+  (() => {
+    const row = z.strictObject({ request: z.json(), code: z.string().min(1) });
+
+    return z.array(row).min(1).parse(readAgentFixture('service-errors.json'));
+  })(),
+)('it refuses a direct request for $request with $code', async (row) => {
+  const ctx = await setupTest();
+
+  const request = fromJson(RequestSchema, row.request);
+
+  const frame = await readGuestReply(ctx.readSocket(), request);
+
+  expect({
+    type: frame.type,
+    code: decodeMessageFrame(ErrorResponseSchema, frame).error?.code,
+  }).toStrictEqual({ type: FRAME_TYPES.response, code: row.code });
 });
