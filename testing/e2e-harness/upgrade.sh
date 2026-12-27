@@ -1,6 +1,7 @@
 #!/bin/bash
 # A disposable GitHub runner mounts a separate XFS filesystem for each release host.
-set -euo pipefail
+set -Eeuo pipefail
+trap 'echo "Upgrade rehearsal failed at line $LINENO" >&2' ERR
 
 [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]
 [ "$RUNNER_ENVIRONMENT" = github-hosted ]
@@ -30,7 +31,7 @@ export UPGRADE_ROOT="$root"
 
 cleanup() {
   local status=$?
-  trap - EXIT
+  trap - EXIT ERR
   set +e
   for host in "$sender" "$receiver"; do
     docker unpause "$host" > /dev/null 2>&1
@@ -99,7 +100,12 @@ impz() {
 }
 
 check_state() {
-  impz get "$1" | jq -e --arg id "$2" --arg state "$3" '.id == $id and .state == $state' > /dev/null
+  local observed
+  observed=$(impz get "$1" | jq -ce '{id,state}')
+  if ! jq -e --arg id "$2" --arg state "$3" '.id == $id and .state == $state' <<< "$observed" > /dev/null; then
+    echo "Expected $1 ($2) to be $3, observed $observed" >&2
+    return 1
+  fi
 }
 
 check_file() {
@@ -111,9 +117,36 @@ check_file() {
   }
 }
 
+read_boot() {
+  local boot
+  boot=$(impz exec "$1" -- cat /proc/sys/kernel/random/boot_id) || return 1
+  if [[ ! $boot =~ ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ ]]; then
+    echo "Invalid boot ID on $1" >&2
+    return 1
+  fi
+  echo "$boot"
+}
+
+check_cold_starts() {
+  local resting_after active_after previous
+  impz start resting > /dev/null || return 1
+  resting_after=$(read_boot resting) || return 1
+  impz start active > /dev/null || return 1
+  active_after=$(read_boot active) || return 1
+  if [ "$resting_after" = "$active_after" ]; then
+    echo "Both guests reported the same rollback boot ID $active_after" >&2
+    return 1
+  fi
+  for previous in "$active_boot" "$resting_boot" "$last_active_boot" "$last_resting_boot" "$untouched_boot"; do
+    if [ "$resting_after" = "$previous" ] || [ "$active_after" = "$previous" ]; then
+      echo "Expected two cold starts after rollback, reused boot ID $previous" >&2
+      return 1
+    fi
+  done
+}
+
 check_guests() {
-  check_state resting "$resting" sleeping
-  check_state active "$active" sleeping
+  check_state untouched "$untouched" sleeping
   check_state halted "$halted" stopped
   impz checkpoints list active | jq -e --arg id "$checkpoint" 'any(.[]; .id == $id and .label == "saved")' > /dev/null
   check_file resting /var/lib/rehearsal-marker resting
@@ -130,19 +163,22 @@ check_records() {
 
 echo "Seed the released host"
 start_host "$sender" "$release"
-for name in active resting halted; do
+for name in active resting halted untouched; do
   impz create "$name" > /dev/null
   impz exec "$name" -- sh -c "echo $name > /var/lib/rehearsal-marker && sync"
 done
+untouched=$(impz get untouched | jq -er .id)
 active=$(impz get active | jq -er .id)
 resting=$(impz get resting | jq -er .id)
 halted=$(impz get halted | jq -er .id)
 impz exec active -- sh -c 'echo earlier > /var/lib/rehearsal-marker && sync'
 checkpoint=$(impz checkpoints create active saved | jq -er .id)
 impz exec active -- sh -c 'echo active > /var/lib/rehearsal-marker && sync'
-active_boot=$(impz exec active -- cat /proc/sys/kernel/random/boot_id)
-resting_boot=$(impz exec resting -- cat /proc/sys/kernel/random/boot_id)
-[ -n "$active_boot" ] && [ -n "$resting_boot" ] || exit 1
+active_boot=$(read_boot active)
+resting_boot=$(read_boot resting)
+untouched_boot=$(read_boot untouched)
+impz sleep untouched > /dev/null
+check_state untouched "$untouched" sleeping
 impz sleep resting > /dev/null
 impz stop halted > /dev/null
 check_state active "$active" running
@@ -163,6 +199,8 @@ check_records baseline
 
 echo "Upgrade and exercise retained guests and checkpoint bytes"
 start_host "$sender" "$candidate"
+check_state resting "$resting" sleeping
+check_state active "$active" sleeping
 check_guests
 check_file active /proc/sys/kernel/random/boot_id "$active_boot"
 check_file resting /proc/sys/kernel/random/boot_id "$resting_boot"
@@ -173,6 +211,11 @@ impz exec active -- sh -c 'echo active > /var/lib/rehearsal-marker && sync'
 impz create comparison > /dev/null
 impz stop comparison > /dev/null
 check_records candidate
+# Restoring a checkpoint rebooted active. Neither that boot nor the original may resume.
+last_active_boot=$(read_boot active)
+last_resting_boot=$(read_boot resting)
+impz exec active -- sh -c 'echo changed > /var/lib/candidate-write && sync'
+impz exec resting -- sh -c 'echo retained > /var/lib/candidate-write && sync'
 
 echo "Restore the release image and database before allowing any move"
 stop_sender
@@ -186,7 +229,16 @@ docker run --rm --network none -v "$root/$sender:/var/lib/imp" \
   '
 start_host "$sender" "$release"
 impz list | jq -e 'all(.[]; .name != "comparison")' > /dev/null
+# The database copy points at memory the candidate consumed. Only untouched can resume it.
+check_state resting "$resting" stopped
+check_state active "$active" stopped
+check_cold_starts
 check_guests
+check_file active /var/lib/candidate-write changed
+check_file resting /var/lib/candidate-write retained
+check_file untouched /proc/sys/kernel/random/boot_id "$untouched_boot"
+check_file untouched /var/lib/rehearsal-marker untouched
+impz stop untouched > /dev/null
 impz checkpoints restore active "$checkpoint" > /dev/null
 check_file active /var/lib/rehearsal-marker earlier
 
