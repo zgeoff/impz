@@ -1,4 +1,6 @@
 import { expect, onTestFinished, test } from 'bun:test';
+import { once } from 'node:events';
+import { watch } from 'node:fs';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -54,4 +56,33 @@ test('it stops a command when the signal aborts', async () => {
   controller.abort();
 
   await expect(result).resolves.toStrictEqual({ exitCode: 143, stdout: '', stderr: '' });
+});
+
+test('it reaps a command that ignored termination before returning from abort', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'run-command-'));
+
+  const changes = watch(directory);
+
+  const controller = new AbortController();
+
+  const pidPath = join(directory, 'started');
+
+  onTestFinished(async () => {
+    changes.close();
+
+    await rm(directory, { force: true, recursive: true });
+  });
+
+  const ready = once(changes, 'change');
+
+  const command = runCommand(
+    ['sh', '-c', 'trap "" TERM; echo "$$" > "$1"; exec sleep 3', 'sh', pidPath],
+    { signal: controller.signal },
+  );
+
+  await ready;
+
+  controller.abort();
+
+  await expect(command).resolves.toMatchObject({ exitCode: 137 });
 });

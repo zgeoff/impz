@@ -2021,7 +2021,7 @@ test('it boots an imp cold when a restored database puts it back to sleep on mem
 
   await ctx.client.imps.sleep({ name: 'dev' });
 
-  const memory = createSleepMemory(ctx);
+  const memory = createSleepMemory({ ...ctx, disk: ctx.impd.disk });
 
   const record = await memory.read(created.id);
 
@@ -2102,7 +2102,7 @@ test('it keeps an imp asleep on memory that a refused wake put back', async () =
 
   await ctx.client.imps.sleep({ name: 'dev' });
 
-  const memory = createSleepMemory(ctx);
+  const memory = createSleepMemory({ ...ctx, disk: ctx.impd.disk });
 
   const record = await memory.read(created.id);
 
@@ -2150,7 +2150,7 @@ test('it keeps a sleeping imp and its memory when a wake that a restart cut befo
 
   await ctx.client.imps.sleep({ name: 'dev' });
 
-  const memory = createSleepMemory(ctx);
+  const memory = createSleepMemory({ ...ctx, disk: ctx.impd.disk });
 
   const record = await memory.read(created.id);
 

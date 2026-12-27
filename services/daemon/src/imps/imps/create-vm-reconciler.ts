@@ -1,5 +1,7 @@
 import { rmSync } from 'node:fs';
 import { getErrorMessage } from '@impz/shared';
+import { toTagged } from '@zgeoff/std';
+import type { FilesID } from '../../core/tables/types';
 import { toHeldRecord } from '../../core/turns/to-held-record';
 import type { HeldRecord } from '../../core/turns/types';
 import { writeUnknownBoot } from '../../platform/db/list-cold-boots';
@@ -7,7 +9,6 @@ import { updateImpActivity } from '../../platform/db/list-imps';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { snapshotTypeFile } from '../../vm/runtime/snapshot-type-file';
 import type { AdoptedVm } from '../../vm/runtime/vm-runtime';
-import { usedMemoryFile } from '../../vm/sleep/used-memory-file';
 import { readVmIdentity } from '../../vm/sleep/vm-identity';
 import { buildWatchdogSlot } from '../../vm/storage/build-imp-paths';
 import type { ImpPaths } from '../../vm/storage/build-imp-paths';
@@ -182,7 +183,10 @@ export function createVmReconciler(
         }
       };
 
-      const isUsed = memory !== null && usedMemoryFile.probe(memory.memFile);
+      const isUsed =
+        memory === null
+          ? false
+          : await context.disk.isMemoryUsed(toTagged<FilesID>(memory.artifact.storageKey));
 
       // A paused guest never ran from the memory it holds, unless that memory is marked as used. Asked
       // before that memory is spent, a refusal leaves the imp asleep with it.
@@ -206,7 +210,7 @@ export function createVmReconciler(
           await context.sleepMemory.spend(imp.id, tagged.artifact.id);
         }
 
-        usedMemoryFile.write(memory.memFile);
+        await context.disk.markMemoryUsed(toTagged<FilesID>(memory.artifact.storageKey));
       }
 
       // A VM that a cut wake left paused runs again once admission has its RAM: its seal lands
@@ -440,13 +444,18 @@ function removePartialFiles(paths: ImpPaths): void {
 
 // whether a guest resumed from the memory that the imp sleeps on
 async function probeSpentMemory(
-  context: Pick<ImpDisk, 'sleepMemory'>,
+  context: Pick<ImpDisk, 'sleepMemory'> & Pick<ImpVms, 'disk'>,
   impId: string,
 ): Promise<boolean> {
   const tagged = await context.sleepMemory.read(impId);
 
   // a database restored from a copy older than the imp's last wake has the tag back
-  if (tagged !== null && usedMemoryFile.probe(tagged.memFile)) {
+  const used =
+    tagged === null
+      ? false
+      : await context.disk.isMemoryUsed(toTagged<FilesID>(tagged.artifact.storageKey));
+
+  if (used) {
     return true;
   }
 

@@ -19,7 +19,7 @@ async function setupTest() {
 
   onTestFinished(() => writer.destroy());
 
-  const reader = await openSharedDatabase(path);
+  const reader = await openSharedDatabase(path, () => 1234);
 
   onTestFinished(() => reader.destroy());
 
@@ -34,4 +34,10 @@ test('it shows a committed image to another open connection', async () => {
   const images = await listImages(ctx.reader);
 
   expect(images.map((image) => image.name)).toStrictEqual(['sunstone']);
+});
+
+test('it uses the supplied clock for the database event log', async () => {
+  const ctx = await setupTest();
+
+  expect(ctx.reader.log.now()).toBe(1234);
 });

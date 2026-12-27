@@ -2,6 +2,7 @@ import type { EgressPolicy, Imp } from '@impz/api';
 import type { OperationRunner } from '@impz/durable';
 import type { Clock } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
+import type { DiskOperations } from '../../core/drivers/disk/types';
 import { createKernelFaultReader } from '../../core/state/create-kernel-fault-reader';
 import type { HostTapGuestNetwork } from '../../host-net/leases/create-host-tap-guest-network';
 import { deriveSlotAddress } from '../../host-net/net/derive-slot-address';
@@ -97,6 +98,7 @@ export interface ImpServiceDeps {
 
   readonly guestNetwork: HostTapGuestNetwork;
   readonly vms: VmRuntime;
+  readonly disk: DiskOperations;
   readonly storage: StorageBackend;
   readonly artifacts: Pick<
     ArtifactService,
@@ -183,6 +185,7 @@ export interface ImpVms {
   readonly tracker: ActivityTracker;
   readonly guestNetwork: HostTapGuestNetwork;
   readonly vms: VmRuntime;
+  readonly disk: DiskOperations;
   readonly storage: StorageBackend;
   readonly cgroups: CpuCgroups;
 
@@ -306,6 +309,7 @@ export function createImpContext(deps: ImpServiceDeps): ImpContext {
   });
 
   const vms: ImpVms = {
+    disk: deps.disk,
     tracker: buildActivityTracker(),
     guestNetwork: deps.guestNetwork,
     vms: deps.vms,
@@ -376,6 +380,7 @@ export function createImpContext(deps: ImpServiceDeps): ImpContext {
   const disk: ImpDisk = {
     artifacts: deps.artifacts,
     sleepMemory: createSleepMemory({
+      disk: deps.disk,
       db: deps.db,
       artifacts: deps.artifacts,
       storage: deps.storage,

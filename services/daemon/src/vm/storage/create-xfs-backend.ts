@@ -22,6 +22,7 @@ import {
   buildImpPaths,
   buildImpsDir,
 } from './build-imp-paths';
+import { cloneIntoPlace } from './clone-into-place';
 import { cloneMemoryFile } from './clone-memory-file';
 import { collectArtifactLeftovers } from './collect-artifact-leftovers';
 import { collectSleepStageLeftovers } from './collect-sleep-stage-leftovers';
@@ -49,7 +50,6 @@ import type {
   LiveStorage,
   OrphanStorage,
   StorageBackend,
-  SweepResult,
 } from './storage-backend';
 
 const USAGE_DEADLINE_MS = 20_000;
@@ -343,14 +343,7 @@ export function createXfsBackend(deps: XfsBackendDeps): StorageBackend {
     renameSync(`${file}.new`, file);
   };
 
-  const removeUnnamed = async (
-    live: LiveStorage,
-    options: Readonly<{
-      isDryRun: boolean;
-      isOrphans: boolean;
-      beforeDrop?: (() => Promise<unknown>) | undefined;
-    }>,
-  ): Promise<SweepResult> => {
+  const removeUnnamed: StorageBackend['dropUnnamed'] = async (live, options) => {
     const plan = planLeftovers(live, options.isOrphans);
     const kept = plan.orphans.map((orphan) => readOrphan(orphan));
 
@@ -386,7 +379,7 @@ export function createXfsBackend(deps: XfsBackendDeps): StorageBackend {
       await setupReserveFile();
     },
 
-    dropUnnamed: (live, options) => removeUnnamed(live, options),
+    dropUnnamed: removeUnnamed,
     resolveImpPaths,
 
     // reads the files in place, since a checkpoint's disk never changes once it is made
@@ -407,11 +400,12 @@ export function createXfsBackend(deps: XfsBackendDeps): StorageBackend {
     },
 
     captureArtifactDisk: async (key, impId) => {
-      const disk = join(createArtifactDir(key), 'disk.ext4');
+      const disk = join(buildArtifactDir(key), 'disk.ext4');
 
-      await cloneFile(resolveImpPaths(impId).disk, disk);
+      if (!existsSync(disk)) {
+        await cloneIntoPlace(resolveImpPaths(impId).disk, disk, cloneFile);
+      }
 
-      // a reflink clone's blocks count the extents it shares in full, so this is an upper bound
       return statSync(disk).blocks * 512;
     },
 
@@ -482,7 +476,7 @@ export function createXfsBackend(deps: XfsBackendDeps): StorageBackend {
         return;
       }
 
-      await cloneFile(getSourceFile(source), disk);
+      await cloneIntoPlace(getSourceFile(source), disk, cloneFile);
     },
 
     removeImpDisk: (impId, checkpoints) => {

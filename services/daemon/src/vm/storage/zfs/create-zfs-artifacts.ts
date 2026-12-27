@@ -1,9 +1,13 @@
-import { existsSync, mkdirSync, rmSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
+import { getErrorMessage } from '@impz/shared';
+import { toSettledResult } from '@zgeoff/std';
 import type { CommandRunner } from '../../../platform/process/command-runner';
+import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import { cloneMemoryFile } from '../clone-memory-file';
 import { LEGACY_SLEEP_FILES } from '../constants';
 import { countTreeBytes } from '../count-tree-bytes';
+import { diskDeadline } from '../disk-deadline';
 import { parseStorageKey } from '../parse-storage-key';
 import { readPartFileState } from '../read-part-file-state';
 import { resolveArtifactPartPath } from '../resolve-artifact-part-path';
@@ -33,6 +37,8 @@ interface ZfsArtifactContext {
   readonly artifactsDataset: string;
   readonly writeToDisk: (paths: readonly string[]) => Promise<void>;
 }
+
+const RELEASE_TIMEOUT_MS = 2000;
 
 type ZfsArtifacts = Pick<
   StorageBackend,
@@ -135,22 +141,80 @@ export function createZfsArtifacts(ctx: ZfsArtifactContext): ZfsArtifacts {
     // waits on a restore or a removal.
     captureArtifactDisk: async (key, impId) => {
       const name = keys.buildArtifactName(key);
-      const snapshot = `${ctx.buildDiskName(impId)}@fork-${Bun.randomUUIDv7()}`;
+      const directory = keys.buildArtifactDir(key);
+      const source = ctx.buildDiskName(impId);
+      const prefix = `${source}@fork-`;
 
       await ctx.runSnapshot(async () => {
-        await ctx.zfs.snapshot(snapshot);
+        const existing = await ctx.zfs.listIfPresent(name);
 
-        try {
-          await ctx.zfs.clone(snapshot, name);
-        } finally {
-          // ZFS keeps a snapshot marked for deferred destroy while its clone needs it.
-          await ctx.zfs.destroyDeferred(snapshot);
+        if (existing.length > 0) {
+          const captured = existing.find((entry) => entry.name === name);
+
+          if (captured?.origin?.startsWith(prefix) !== true) {
+            throw new Error(`zfs: ${name} is not a capture of ${impId}`);
+          }
+
+          await ctx.setupMount(name, directory);
+
+          return;
         }
 
-        await ctx.setupMount(name, keys.buildArtifactDir(key));
+        const snapshot = `${prefix}${Bun.randomUUIDv7()}`;
+
+        const before = await ctx.zfs.listIfPresent(source);
+
+        if (before.some((entry) => entry.name === snapshot)) {
+          throw new Error(`zfs: ${snapshot} exists already`);
+        }
+
+        try {
+          await ctx.zfs.snapshot(snapshot);
+          await ctx.zfs.clone(snapshot, name);
+        } catch (error) {
+          // A failed command may have made its snapshot. Only release the exact
+          // name that was absent when this capture took the snapshot lane.
+          const cleanup = await toSettledResult(
+            diskDeadline.run(AbortSignal.timeout(RELEASE_TIMEOUT_MS), async () => {
+              const after = await ctx.zfs.listIfPresent(source);
+
+              if (
+                after.some(
+                  (entry) =>
+                    entry.type === 'snapshot' && entry.name === snapshot && !entry.deferDestroy,
+                )
+              ) {
+                await ctx.zfs.destroyDeferred(snapshot);
+              }
+            }),
+          );
+
+          if (cleanup.status === 'rejected') {
+            getImpdLogger('zfs').warning(
+              'could not release {snapshot} after failed capture: {error}',
+              {
+                snapshot,
+                error: getErrorMessage(cleanup.reason),
+              },
+            );
+          }
+
+          throw error;
+        }
+
+        // Give the snapshot release and mount a separate deadline so a retry
+        // finds the completed clone even when the capture expired.
+        await diskDeadline.run(AbortSignal.timeout(RELEASE_TIMEOUT_MS), async () => {
+          await ctx.zfs.destroyDeferred(snapshot);
+          await ctx.setupMount(name, directory);
+        });
       });
 
-      return countTreeBytes(keys.buildArtifactDir(key));
+      if (!lstatSync(resolveArtifactPartPath(directory, 'disk')).isFile()) {
+        throw new Error(`zfs: ${name} has no captured disk`);
+      }
+
+      return countTreeBytes(directory);
     },
 
     renameArtifact: async (from, to) => {
@@ -169,6 +233,8 @@ export function createZfsArtifacts(ctx: ZfsArtifactContext): ZfsArtifacts {
 
         if (!names.has(keys.buildArtifactName(from))) {
           if (names.has(keys.buildArtifactName(to))) {
+            await ctx.setupMount(keys.buildArtifactName(to), keys.buildArtifactDir(to));
+
             return;
           }
 

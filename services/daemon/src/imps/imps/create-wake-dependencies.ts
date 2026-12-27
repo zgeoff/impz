@@ -1,11 +1,13 @@
+import { toTagged } from '@zgeoff/std';
 import { KERNEL_OOPS_TRIGGER, OOM_KILL_TRIGGER } from '../../core/state/constants';
 import { hasKernelFault } from '../../core/state/decide-imp-change';
 import { commitImpFact } from '../../core/state/write-imp-fact';
+import type { FilesID } from '../../core/tables/types';
 import { readImpById } from '../../platform/db/list-imps';
 import type { WakeDependencies } from '../../vm/runtime/types';
 import { TEMPLATE_RESTORE_KIND } from '../../vm/runtime/wake-params';
-import { usedMemoryFile } from '../../vm/sleep/used-memory-file';
 import { readVmIdentity } from '../../vm/sleep/vm-identity';
+import { readArtifact } from '../../vm/storage/artifacts/read-artifact';
 import { findImpHandle } from './find-imp-handle';
 import { findElasticPoolMib, getPoolChargeMib } from './get-pool-charge-mib';
 import type { ImpContext } from './imp-context';
@@ -254,10 +256,17 @@ export function createWakeDependencies(context: ImpContext): WakeDependencies {
     probeMemoryKept: async (impId) => (await context.sleepMemory.read(impId)) !== null,
     releaseMemory: (impId) => context.sleepMemory.release(impId),
     spendMemory: (impId, artifactId) => context.sleepMemory.spend(impId, artifactId),
-    writeMemoryUsed: (memFile) => {
-      usedMemoryFile.write(memFile);
+    writeMemoryUsed: async (memFile, artifactId) => {
+      const artifact = await readArtifact(context.db, artifactId);
 
-      return Promise.resolve();
+      if (
+        artifact === undefined ||
+        (await context.storage.openPart(artifact.storageKey, 'mem')) !== memFile
+      ) {
+        throw new Error(`the saved memory of ${artifactId} changed during wake`);
+      }
+
+      await context.disk.markMemoryUsed(toTagged<FilesID>(artifact.storageKey));
     },
     restoreMemory: (impId, artifactId) => context.sleepMemory.restore(impId, artifactId),
   };

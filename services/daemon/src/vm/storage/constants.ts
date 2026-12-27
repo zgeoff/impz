@@ -40,3 +40,4 @@ export const DELTA_RUN_ALIGN_BYTES = 16 * 1024;
 export const DELTA_MAX_RECORD_BYTES = 1024 * 1024;
 export const DELTA_KIND_DATA = 0;
 export const DELTA_KIND_ZERO = 1;
+export const DISK_TIMEOUT_MS = 120_000;

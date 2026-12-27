@@ -1,8 +1,9 @@
 import { formatImpRef, parseImpRef } from '@impz/api';
 import type { Imp, ImpAttributes, ImpKind, ImpRef } from '@impz/api';
-import { ignoreRejection } from '@zgeoff/std';
+import { ignoreRejection, toTagged } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import { requireTransition } from '../../core/state/require-transition';
+import type { ImpID } from '../../core/tables/types';
 import { createImpTurns } from '../../core/turns/create-imp-turns';
 import type { ImpTurns } from '../../core/turns/create-imp-turns';
 import { isHeldRecord } from '../../core/turns/is-held-record';
@@ -23,7 +24,7 @@ import { isRamBudgetError } from '../../vm/imps-contract/ram-budget-error';
 import { buildFirecrackerHandle } from '../../vm/imps-contract/vm-handle';
 import { checkLiveness } from './check-liveness';
 import { createMemoryForkedImp } from './create-memory-forked-imp';
-import { MIB, buildDiskTooSmallError, growDiskFile } from './grow-disk-file';
+import { MIB, buildDiskTooSmallError } from './grow-disk-file';
 import { growNewDisk } from './grow-new-disk';
 import { growStoppedFilesystem } from './grow-stopped-filesystem';
 import type { ImpContext } from './imp-context';
@@ -398,8 +399,7 @@ export function createImpCommands(parts: ImpCommandParts): ImpCommands {
 
         // The disk file is sparse, so the grow needs only room past the reserve.
         await context.diskBudget.requireRoom(0);
-
-        growDiskFile(paths.disk, diskBytes);
+        await context.disk.growDisk(toTagged<ImpID>(imp.id), diskBytes);
 
         const updated = await updateImpDisk(context.db, imp.id, {
           diskBytes,

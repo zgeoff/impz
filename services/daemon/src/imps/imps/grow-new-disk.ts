@@ -17,7 +17,8 @@ export async function growNewDisk(
 ): Promise<void> {
   const paths = context.findPaths(imp.id);
   const cloneBytes = readFileBytes(paths.disk);
-  const sizedBytes = growDiskFile(paths.disk, size.diskBytes ?? 0);
+
+  const sizedBytes = await growDiskFile(context.disk, imp.id, size.diskBytes ?? 0);
 
   if (sizedBytes > cloneBytes) {
     await growStoppedFilesystem(context, imp.name, paths.disk);

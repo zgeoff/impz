@@ -1,5 +1,4 @@
-import type { ReadableStreamDefaultReader } from 'node:stream/web';
-import { ignoreRejection } from '@zgeoff/std';
+import { readCommandResult } from './read-command-result';
 
 export interface CommandResult {
   readonly exitCode: number;
@@ -16,6 +15,8 @@ export interface CommandOptions {
   readonly stdin?: string;
 }
 
+const TERMINATION_GRACE_MS = 1000;
+
 export async function runCommand(
   argv: readonly string[],
   options: CommandOptions = {},
@@ -30,51 +31,26 @@ export async function runCommand(
     ...(options.signal !== undefined && { signal: options.signal }),
   });
 
-  const [stdout, stderr, exitCode] = await Promise.all([
-    readPipe(child.stdout, child.exited),
-    readPipe(child.stderr, child.exited),
-    child.exited,
-  ]);
+  let grace: ReturnType<typeof setTimeout> | undefined;
 
-  return { exitCode, stdout, stderr };
-}
+  const forceStop = () => {
+    grace = setTimeout(() => {
+      if (child.exitCode === null && child.signalCode === null) {
+        child.kill('SIGKILL');
+      }
+    }, TERMINATION_GRACE_MS);
+  };
 
-// A pipe can stay open after its command exits: a child the command left holds it, or an abort
-// lands as the command exits on its own and Bun never ends the read
-const PIPE_GRACE_MS = 1000;
-
-async function readPipe(
-  stream: ReadableStream<Uint8Array>,
-  exited: Promise<number>,
-): Promise<string> {
-  const reader = stream.getReader();
-  const read = readAll(reader);
-
-  const first = await Promise.race([read, exited]);
-
-  if (typeof first === 'string') {
-    return first;
+  if (options.signal?.aborted === true) {
+    forceStop();
+  } else {
+    options.signal?.addEventListener('abort', forceStop, { once: true });
   }
-
-  const grace = setTimeout(() => {
-    ignoreRejection(reader.cancel(), 'the pending read carries the same error to the caller');
-  }, PIPE_GRACE_MS);
 
   try {
-    return await read;
+    return await readCommandResult(child);
   } finally {
+    options.signal?.removeEventListener('abort', forceStop);
     clearTimeout(grace);
   }
-}
-
-async function readAll(reader: ReadableStreamDefaultReader<Uint8Array>): Promise<string> {
-  const decoder = new TextDecoder();
-
-  let text = '';
-
-  for (let chunk = await reader.read(); !chunk.done; chunk = await reader.read()) {
-    text += decoder.decode(chunk.value, { stream: true });
-  }
-
-  return text + decoder.decode();
 }

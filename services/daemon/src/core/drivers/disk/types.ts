@@ -1,5 +1,31 @@
-import type { Bytes, FilesID, ImpID } from '@impz/daemon/host/core/types';
-import type { DiskUse, SweepRequest, Swept } from './files';
+import type { Bytes, FilesID, ImpID } from '../../tables/types';
+
+export interface SweepRequest {
+  readonly removesUnknown: boolean;
+  readonly isDryRun: boolean;
+}
+
+export interface Kept {
+  readonly name: string;
+  readonly why: string;
+}
+
+export interface Swept {
+  readonly removed: readonly string[];
+  readonly kept: readonly Kept[];
+}
+
+export interface MeasuredDisk {
+  readonly bytes: number;
+  readonly isUpperBound: boolean;
+}
+
+export interface DiskUse {
+  readonly byImp: ReadonlyMap<ImpID, MeasuredDisk>;
+
+  // some disks could not be measured
+  readonly isPartial: boolean;
+}
 
 // the operation that a stage is named for
 export type WorkID = string & { readonly workID: true };
@@ -105,3 +131,18 @@ export interface DiskDriver {
   readonly measureUse: (() => Promise<DiskUse>) | null;
   readonly streams: DiskStreams | null;
 }
+
+export type DiskOperations = Pick<
+  DiskDriver,
+  | 'resolveDisk'
+  | 'createDisk'
+  | 'readDiskBytes'
+  | 'growDisk'
+  | 'captureDisk'
+  | 'commitStage'
+  | 'removeFiles'
+  | 'markMemoryUsed'
+  | 'isMemoryUsed'
+  | 'clearMemoryMark'
+  | 'readRoom'
+>;

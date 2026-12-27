@@ -22,6 +22,7 @@ import invariant from 'tiny-invariant';
 import type { CommandRunner } from '../../../platform/process/command-runner';
 import { runChecked } from '../../../platform/process/run-checked';
 import { writeToDiskAsync } from '../../../platform/process/write-to-disk-async';
+import { diskContract } from '../../../test-utils/disk/disk-contract';
 import { captureImpdLogs } from '../../../test-utils/platform/capture-impd-logs';
 import { writeSyncedFile } from '../../../test-utils/platform/write-synced-file';
 import { buildMockSendBegin } from '../../../test-utils/vm/build-mock-send-begin';
@@ -2030,7 +2031,11 @@ test('#removeArtifact of a legacy image reclaims a template, its source and the 
     templateKeys: new Set(),
   });
 
-  await seedLegacyZfsImage(ctx.host, 'sha256:9f2c', () => Promise.resolve());
+  await seedLegacyZfsImage(ctx.host, 'sha256:9f2c', (directory) => {
+    writeFileSync(join(directory, 'rootfs.ext4'), 'image');
+
+    return Promise.resolve();
+  });
 
   await ctx.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:9f2c' });
 
@@ -2974,7 +2979,11 @@ test('#removeImpDisk lets a checkpoint and a fork of the promote target run whil
     templateKeys: new Set(),
   });
 
-  await seedLegacyZfsImage(ctx.host, 'sha256:9f2c', () => Promise.resolve());
+  await seedLegacyZfsImage(ctx.host, 'sha256:9f2c', (directory) => {
+    writeFileSync(join(directory, 'rootfs.ext4'), 'image');
+
+    return Promise.resolve();
+  });
 
   await ctx.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:9f2c' });
   await ctx.backend.createImpDisk('b', { kind: 'imp', impId: 'a' });
@@ -3148,7 +3157,11 @@ test('#openBackupTree takes a checkpoint made as a new artifact, which has no ba
     templateKeys: new Set(),
   });
 
-  await seedLegacyZfsImage(ctx.host, 'sha256:9f2c', () => Promise.resolve());
+  await seedLegacyZfsImage(ctx.host, 'sha256:9f2c', (directory) => {
+    writeFileSync(join(directory, 'rootfs.ext4'), 'image');
+
+    return Promise.resolve();
+  });
 
   await ctx.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:9f2c' });
   await ctx.backend.captureArtifactDisk('cp-new', 'a');
@@ -5332,7 +5345,11 @@ test('#removeImpDisk keeps a pinned checkpoint of a new key and the reclaim take
     templateKeys: new Set(),
   });
 
-  await seedLegacyZfsImage(ctx.host, 'sha256:9f2c', () => Promise.resolve());
+  await seedLegacyZfsImage(ctx.host, 'sha256:9f2c', (directory) => {
+    writeFileSync(join(directory, 'rootfs.ext4'), 'image');
+
+    return Promise.resolve();
+  });
 
   await ctx.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:9f2c' });
   await ctx.backend.captureArtifactDisk('cp-new', 'a');
@@ -5360,7 +5377,11 @@ test('#removeArtifact takes a checkpoint of a new key that outlived its imp', as
     templateKeys: new Set(),
   });
 
-  await seedLegacyZfsImage(ctx.host, 'sha256:9f2c', () => Promise.resolve());
+  await seedLegacyZfsImage(ctx.host, 'sha256:9f2c', (directory) => {
+    writeFileSync(join(directory, 'rootfs.ext4'), 'image');
+
+    return Promise.resolve();
+  });
 
   await ctx.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:9f2c' });
   await ctx.backend.captureArtifactDisk('cp-new', 'a');
@@ -5885,3 +5906,91 @@ test('#start reclaims descendants before retiring a completed disk stage', async
     ctx.fake.listDatasets().filter((name) => /\/(?:staging|retired)\//u.test(name)),
   ).toStrictEqual([]);
 });
+
+test.skipIf(readZfsTestPool() === null)(
+  'it keeps the first disk clone across a kill without sharing later writes on ZFS',
+  async () => {
+    await diskContract.checkClone('zfs');
+  },
+);
+
+test.skipIf(readZfsTestPool() === null)(
+  'it preserves a grown disk on replay and refuses to shrink it on ZFS',
+  async () => {
+    await diskContract.checkGrowth('zfs');
+  },
+);
+
+test.skipIf(readZfsTestPool() === null)(
+  'it reuses a completed capture after the guest changes the disk on ZFS',
+  async () => {
+    await diskContract.checkCapture('zfs');
+  },
+);
+
+test.skipIf(readZfsTestPool() === null)(
+  'it finds committed disk files after a kill on ZFS',
+  async () => {
+    await diskContract.checkCommit('zfs');
+  },
+);
+
+test.skipIf(readZfsTestPool() === null)('it repeats file removal after a kill on ZFS', async () => {
+  await diskContract.checkRemoval('zfs');
+});
+
+test.skipIf(readZfsTestPool() === null)(
+  'it repeats markMemoryUsed beside saved memory after a kill on ZFS',
+  async () => {
+    await diskContract.checkMemoryMark('zfs', 'markMemoryUsed');
+  },
+);
+
+test.skipIf(readZfsTestPool() === null)(
+  'it repeats clearMemoryMark beside saved memory after a kill on ZFS',
+  async () => {
+    await diskContract.checkMemoryMark('zfs', 'clearMemoryMark');
+  },
+);
+
+test.skipIf(readZfsTestPool() === null)(
+  'it repeats resolveDisk after a kill with a missing disk and a used memory mark on ZFS',
+  async () => {
+    await diskContract.checkRead('zfs', 'resolveDisk');
+  },
+);
+
+test.skipIf(readZfsTestPool() === null)(
+  'it repeats readDiskBytes after a kill with a missing disk and a used memory mark on ZFS',
+  async () => {
+    await diskContract.checkRead('zfs', 'readDiskBytes');
+  },
+);
+
+test.skipIf(readZfsTestPool() === null)(
+  'it repeats isMemoryUsed after a kill with a missing disk and a used memory mark on ZFS',
+  async () => {
+    await diskContract.checkRead('zfs', 'isMemoryUsed');
+  },
+);
+
+test.skipIf(readZfsTestPool() === null)(
+  'it repeats readRoom after a kill with a missing disk and a used memory mark on ZFS',
+  async () => {
+    await diskContract.checkRead('zfs', 'readRoom');
+  },
+);
+
+test.skipIf(readZfsTestPool() === null)(
+  'it retains every live name and a checkpoint pinned after its imp let go on ZFS',
+  async () => {
+    await diskContract.checkRetention('zfs');
+  },
+);
+
+test.skipIf(readZfsTestPool() === null)(
+  'it captures a frozen guest while another removal waits on ZFS',
+  async () => {
+    await diskContract.checkParallelCapture('zfs');
+  },
+);

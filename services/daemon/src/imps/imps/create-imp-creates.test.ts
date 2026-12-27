@@ -3,6 +3,7 @@ import { copyFile, writeFile } from 'node:fs/promises';
 import { OperationError, waitForOperation } from '@impz/client';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
+import invariant from 'tiny-invariant';
 import { listImps } from '../../platform/db/list-imps';
 import { listSlotLeases } from '../../platform/db/list-slot-leases';
 import { readBrokenInvariants } from '../../test-utils/imps/read-broken-invariants';
@@ -244,8 +245,15 @@ test('it copies the disk again after a restart cut the first copy', async () => 
 
   expect(ended.state).toBe('succeeded');
 
-  const disk = await Bun.file(copies.at(-1) ?? '').text();
+  invariant(created.impId !== null);
 
+  const disk = await Bun.file(ctx.storage.resolveImpPaths(created.impId).disk).text();
+
+  expect(copies).toHaveLength(2);
+
+  const leftovers = await Promise.all(copies.map((staged) => Bun.file(staged).exists()));
+
+  expect(leftovers).toStrictEqual([false, false]);
   expect(disk).toBe('rootfs');
 
   const states = await ctx.listStates();

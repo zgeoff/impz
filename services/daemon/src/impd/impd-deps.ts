@@ -1,5 +1,6 @@
 import type { OperationIdSource } from '@impz/durable';
 import type { BackgroundWork, Clock } from '@zgeoff/std';
+import type { DiskOperations } from '../core/drivers/disk/types';
 import type { Ipv6Plan } from '../host-net/net/ipv6-plan';
 import type { NetnsDevices } from '../host-net/net/netns-devices';
 import type { ReachBoundaries } from '../host-net/net/reach-policy';
@@ -74,6 +75,7 @@ export interface ImpdDeps {
   readonly db: ImpDatabase;
   readonly openDatabase: OpenImpDatabase;
   readonly rootToken: string;
+  readonly disk: DiskOperations;
   readonly storage: StorageBackend;
   readonly systemFiles: SystemFiles;
   readonly logRpcFailure?: AppDeps['logRpcFailure'];
@@ -136,7 +138,7 @@ export interface ImpdDeps {
 
 export type ImpdBoundaries = Omit<
   ImpdDeps,
-  'db' | 'rootToken' | 'storage' | 'systemFiles' | 'background'
+  'db' | 'rootToken' | 'storage' | 'systemFiles' | 'background' | 'disk'
 > &
   Partial<Pick<ImpdDeps, 'db' | 'rootToken' | 'storage' | 'systemFiles'>> & {
     readonly openHostDatabase?: OpenImpDatabase;
