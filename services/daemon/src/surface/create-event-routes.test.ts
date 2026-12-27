@@ -1,4 +1,5 @@
 import { expect, jest, onTestFinished, test } from 'bun:test';
+import { publicParts } from '@impz/api';
 import type { ImpContract, ImpEvent } from '@impz/api';
 import { createImpClient, watchEvents } from '@impz/client';
 import { appendEvent, pruneEvents } from '@impz/durable';
@@ -10,11 +11,13 @@ import type { RouterContractClient } from '@orpc/contract';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { P, match } from 'ts-pattern';
+import { makeImpFieldReader } from '../api/make-imp-field-reader';
 import { listApiCalls } from '../platform/db/list-api-calls';
 import { readImpByName } from '../platform/db/list-imps';
 import { withImpTransaction } from '../platform/db/with-imp-transaction';
 import { buildSessionValue } from '../platform/http/session-cookie';
 import { ROOT_TOKEN_ID } from '../platform/principal/constants';
+import { buildMockPrincipal } from '../test-utils/identity/build-mock-principal';
 import { buildMockCheckpointRecord } from '../test-utils/imp-ops/build-mock-checkpoint-record';
 import { buildMockImpRecord } from '../test-utils/imps/build-mock-imp-record';
 import { getStubPid } from '../test-utils/imps/get-stub-pid';
@@ -22,6 +25,8 @@ import { readInBackground } from '../test-utils/platform/read-in-background';
 import { readQueuedText } from '../test-utils/platform/read-queued-text';
 import { seedImpName } from '../test-utils/platform/seed-imp-name';
 import { seedProjectImp } from '../test-utils/platform/seed-project-imp';
+import { buildTestVmPaths } from '../test-utils/vm/build-test-vm-paths';
+import { startStubInnerAgent } from '../test-utils/vm/start-stub-inner-agent';
 
 async function setupTest() {
   const stack = new AsyncDisposableStack();
@@ -1318,4 +1323,92 @@ test('it drops a name-only event logged with no imp ID for a limited token that 
   const page = await ctx.buildClient(made.secret).events.list({ after, logId });
 
   expect(page).toStrictEqual({ events: [], after: after + 1, logId, hasMore: false });
+});
+
+test('it keeps inner status on snapshots and never gives a previous VM the new guest’s answer', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  const cursor = await ctx.client.events.list({});
+  const imp = await createReadyImp(ctx.client, { name: 'hazel' });
+
+  await ctx.client.imps.sleep({ name: imp.name });
+  await ctx.client.imps.wake({ name: imp.name });
+
+  const inner = { up: true, restarts: 7 };
+
+  await startStubInnerAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, { inner });
+
+  await ctx.client.sessions.list({ name: imp.name });
+
+  const position = { after: cursor.after, logId: cursor.logId };
+
+  const before = await ctx.client.events.list({});
+  const history = await ctx.client.events.list(position);
+
+  const [live] = before.events;
+  const wake = history.events.at(-1);
+
+  invariant(live?.ev === 'ImpAdded');
+  invariant(wake?.ev === 'ImpChanged' && wake.imp.state === 'running');
+
+  await ctx.impd.idle.runCheck();
+
+  const snapshot = await ctx.client.events.list({});
+  const page = await ctx.client.events.list(position);
+
+  expect(snapshot).toStrictEqual({
+    ...before,
+    events: [{ ...live, imp: { ...live.imp, inner } }],
+  });
+
+  expect(page).toStrictEqual({
+    ...history,
+    events: [...history.events.slice(0, -1), { ...wake, imp: { ...wake.imp, inner } }],
+  });
+});
+
+test('it preserves the original inner status when a caller receives a view after a wake', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  const imp = await createReadyImp(ctx.client, { name: 'elm' });
+
+  const paths = buildTestVmPaths(ctx.dataDir, imp.id);
+
+  const first = await startStubInnerAgent(paths.vsockSocket, { inner: { up: true, restarts: 4 } });
+
+  await ctx.impd.idle.runCheck();
+
+  const original = await ctx.client.imps.get({ name: imp.name });
+
+  first.close();
+
+  await ctx.client.imps.sleep({ name: imp.name });
+
+  const sleeping = await ctx.client.imps.get({ name: imp.name });
+
+  await ctx.client.imps.wake({ name: imp.name });
+
+  await startStubInnerAgent(paths.vsockSocket, { inner: { up: false, restarts: 8 } });
+
+  await ctx.impd.idle.runCheck();
+
+  const current = await ctx.impd.apiParts.readViewImps([imp.id]);
+
+  const read = makeImpFieldReader(publicParts, ctx.impd.parts, ctx.clock);
+
+  invariant(read);
+
+  const presented = await read([original, sleeping], current, {
+    principal: buildMockPrincipal(),
+    ended: new AbortController().signal,
+    access: { decideImp: () => null, canSee: () => true, isHostManager: () => true },
+  });
+
+  expect(original.inner).toStrictEqual({ up: true, restarts: 4 });
+  expect(sleeping.inner).toBeUndefined();
+  expect(presented).toStrictEqual([original, sleeping]);
 });

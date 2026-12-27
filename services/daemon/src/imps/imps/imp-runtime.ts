@@ -1,4 +1,4 @@
-import type { Activity, InnerStatus } from '@impz/agent-protocol';
+import type { Activity } from '@impz/agent-protocol';
 import { formatImpRef } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
 import { ignoreRejection } from '@zgeoff/std';
@@ -33,7 +33,6 @@ import type {
 import { openAccept, openListener } from '../../vm/agent-client/open-listener';
 import type { GuestListener, ListenSpec } from '../../vm/agent-client/open-listener';
 import { toSeenSessions } from '../../vm/agent-client/seen-session';
-import { sendActivity, sendPing } from '../../vm/agent-client/send-agent-request';
 import type { AgentDial } from '../../vm/imps-contract/agent-dial';
 import { buildFirecrackerHandle } from '../../vm/imps-contract/vm-handle';
 import type { MemoryWarm } from '../../vm/runtime';
@@ -124,7 +123,8 @@ export interface ImpRuntime {
     feature?: AgentFeature,
   ) => Promise<T>;
 
-  readonly readActivity: (imp: ImpRecord) => Promise<Activity | null>;
+  readonly observeGuest: (id: string) => ReturnType<ImpTurns['observeTurn']>;
+  readonly recordSessions: (imp: ImpRecord, sessions: Readonly<Activity['sessions']>) => void;
 
   readonly openGuest: (
     target: Readonly<ImpTarget>,
@@ -178,8 +178,6 @@ interface ImpRuntimeParts {
   readonly turns: ImpTurns;
   readonly ops: ImpVmOps;
 }
-
-const INNER_PING_TIMEOUT_MS = 1000;
 
 interface OpenStreamOptions<T extends { readonly close: () => void }> {
   // the imp to open on, read again by its ID
@@ -464,28 +462,12 @@ export function createImpRuntime(parts: ImpRuntimeParts): ImpRuntime {
         wake: false,
       }),
 
-    readActivity: async (imp) => {
-      const dial = dialImpAgent(context.vms, imp);
+    observeGuest: turns.observeActivity,
+    recordSessions: (imp, sessions) => {
+      const seen = toSeenSessions(sessions, new Date(context.now()));
 
-      try {
-        const [activity, ping] = await Promise.all([
-          sendActivity(dial),
-          sendPing(dial, INNER_PING_TIMEOUT_MS).catch(() => null),
-        ]);
-
-        const seen = toSeenSessions(activity.sessions, new Date(context.now()));
-
-        context.sessions.record(imp.id, seen);
-        context.sessionLogs.observe(findSessionLogImp(context, imp), activity.sessions);
-
-        updateInner(context, imp.id, ping?.inner);
-
-        return activity;
-      } catch {
-        context.inners.forget(imp.id);
-
-        return null;
-      }
+      context.sessions.record(imp.id, seen);
+      context.sessionLogs.observe(findSessionLogImp(context, imp), sessions);
     },
 
     openAgentStream: (target, open, feature) =>
@@ -600,14 +582,4 @@ export function createImpRuntime(parts: ImpRuntimeParts): ImpRuntime {
     memoryWarm: context.memoryWarm,
     readDiskFullError: () => lastDiskFull.error,
   };
-}
-
-function updateInner(context: ImpGuest, impId: string, inner: InnerStatus | undefined): void {
-  if (inner === undefined) {
-    context.inners.forget(impId);
-
-    return;
-  }
-
-  context.inners.record(impId, inner);
 }

@@ -21,12 +21,17 @@ interface AgentWatchdogDeps {
 export interface AgentWatchdog {
   readonly observe: (imp: ImpRecord, answered: boolean) => void;
   readonly forget: (id: string) => void;
-  readonly readSilentSince: (id: string) => Date | null;
+  readonly readSilentSince: (imp: ImpRecord) => Date | null;
   readonly settle: () => Promise<void>;
 }
 
+interface Silence {
+  readonly sinceMs: number;
+  readonly vmId: string | null;
+}
+
 export function createAgentWatchdog(deps: AgentWatchdogDeps): AgentWatchdog {
-  const silences = new Map<string, number>();
+  const silences = new Map<string, Silence>();
   const reported = new Set<string>();
   const capped = new Set<string>();
   const recoveries = new Map<string, number[]>();
@@ -68,8 +73,12 @@ export function createAgentWatchdog(deps: AgentWatchdogDeps): AgentWatchdog {
     capped.delete(id);
   };
 
-  const checkSilence = async (imp: ImpRecord, since: number): Promise<void> => {
+  const checkSilence = async (imp: ImpRecord, silence: Silence): Promise<void> => {
     const silent = await deps.confirmSilent(imp);
+
+    if (silences.get(imp.id) !== silence) {
+      return;
+    }
 
     if (!silent) {
       removeSilence(imp.id);
@@ -77,14 +86,10 @@ export function createAgentWatchdog(deps: AgentWatchdogDeps): AgentWatchdog {
       return;
     }
 
-    if (silences.get(imp.id) !== since) {
-      return;
-    }
-
     if (!reported.has(imp.id)) {
       reported.add(imp.id);
 
-      const silentS = Math.round((deps.now() - since) / 1000);
+      const silentS = Math.round((deps.now() - silence.sinceMs) / 1000);
 
       getImpdLogger('imps')
         .with({ imp: imp.name })
@@ -127,7 +132,10 @@ export function createAgentWatchdog(deps: AgentWatchdogDeps): AgentWatchdog {
 
     if (recovered) {
       recoveries.get(imp.id)?.push(startedAt);
-      removeSilence(imp.id);
+
+      if (silences.get(imp.id) === silence) {
+        removeSilence(imp.id);
+      }
     }
   };
 
@@ -143,23 +151,29 @@ export function createAgentWatchdog(deps: AgentWatchdogDeps): AgentWatchdog {
         return;
       }
 
-      const since = silences.get(imp.id) ?? deps.now();
+      const previous = silences.get(imp.id);
 
-      silences.set(imp.id, since);
+      if (previous !== undefined && previous.vmId !== imp.vmId) {
+        removeSilence(imp.id);
+      }
 
-      if (deps.now() - since < deps.timeoutMs || running.findRun(imp.id) !== undefined) {
+      const silence = silences.get(imp.id) ?? { sinceMs: deps.now(), vmId: imp.vmId };
+
+      silences.set(imp.id, silence);
+
+      if (deps.now() - silence.sinceMs < deps.timeoutMs || running.findRun(imp.id) !== undefined) {
         return;
       }
 
-      background.run(imp.name, () => running.run(imp.id, () => checkSilence(imp, since)));
+      background.run(imp.name, () => running.run(imp.id, () => checkSilence(imp, silence)));
     },
 
     forget: removeSilence,
 
-    readSilentSince: (id) => {
-      const since = silences.get(id);
+    readSilentSince: (imp) => {
+      const silence = silences.get(imp.id);
 
-      return since !== undefined && reported.has(id) ? new Date(since) : null;
+      return silence?.vmId === imp.vmId && reported.has(imp.id) ? new Date(silence.sinceMs) : null;
     },
 
     settle: () => running.waitForAll(),

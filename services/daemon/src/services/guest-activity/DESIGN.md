@@ -1,0 +1,48 @@
+# What each running guest is doing
+
+The guest activity service asks each eligible guest once per pass. The session recorder, watchdog
+and idle check all see the same answer. Asking the guest wakes nothing, opens no use and changes
+neither activity nor request time.
+
+```mermaid
+flowchart LR
+  guest[Guest agent] --> activity[Guest activity]
+  host[Host CPU counter] --> activity
+  activity -->|1| sessions[Session recorder]
+  activity -->|2| watchdog[Watchdog]
+  activity -->|3| idle[Idle check]
+```
+
+Keep the idle check last. The guest can go to sleep during that check, so record sessions and start
+following their logs first. Limit each follower’s waits because a stuck follower delays the next
+pass for every guest.
+
+## What a follower can rely on
+
+| Result     | What happened                                                   | What the follower knows                                                                                                  |
+| ---------- | --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `answered` | The agent reported activity.                                    | The guest supplied a TCP connection count and a session list. A failed ping leaves the inner container’s status unknown. |
+| `silent`   | The agent failed to report activity and the same VM still runs. | The watchdog can count the silence. Only the idle check treats missing connections as zero.                              |
+| `skipped`  | A claim or a turn prevented a reliable reading.                 | The watchdog starts its count over. The idle check leaves the imp alone.                                                 |
+
+If the VM has stopped or another VM has replaced it, impd sends followers neither `answered` nor
+`silent` for the old VM. A replacement VM starts with its own CPU baseline. The idle check compares
+cumulative host CPU time across readings, so it leaves the separate resource sampler’s interval
+intact.
+
+## Reading the inner container’s status
+
+A successful ping alone cannot supply `inner`. The service keeps the last answer in memory for one
+run of the VM. If impd skips the request, you can still see the previous answer. If the agent fails
+to answer, impd clears the reading before checking whether the VM still runs. Restarting impd clears
+all readings. When you replay events, an older VM never inherits the current VM’s answer.
+
+## When the next check runs
+
+The `idle` timer waits two seconds after each pass. impd leaves out sleeping and stopped imps and
+any imp hidden during a move. A running builder, an imp with a visible move in progress or an imp
+held by another operation gets `skipped`. A lifecycle change during a request also interrupts the
+check.
+
+impd asks the other running guests concurrently. Each guest gets one second to answer the activity
+request and the parallel ping.

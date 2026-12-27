@@ -91,6 +91,7 @@ async function setupTest(options: TestImpdOptions = {}) {
     };
 
     return createImpContext({
+      inners: harness.impd.forImps.inners,
       operations: harness.impd.governed.operations,
       clock: harness.clock,
       config: harness.config,
@@ -1459,6 +1460,46 @@ test('#repairImp leaves the row alone after admission closes', async () => {
 
   expect(found?.state).toBe('running');
   expect(probe).not.toHaveBeenCalled();
+});
+
+test('it lets a periodic reading wait for an active status check of the same VM', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  const imp = await ctx.imps.createImp({ name: 'birch' });
+
+  const entered = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<boolean>();
+
+  const turns = ctx.createTurns(() => {
+    entered.resolve();
+
+    return release.promise;
+  });
+
+  const sample = turns.observeActivity(imp.id);
+
+  onTestFinished(sample.end);
+
+  const status = turns.readImpForView({ kind: 'name', name: imp.name });
+
+  await entered.promise;
+
+  const pending = sample.findRepair();
+  const free = sample.isFree();
+
+  release.resolve(true);
+
+  await pending;
+
+  const current = await status;
+
+  expect(pending).toBeInstanceOf(Promise);
+  expect(free).toBeFalse();
+  expect(sample.isFree()).toBeTrue();
+  expect(current.state).toBe('running');
+  expect(current.id).toBe(imp.id);
 });
 
 test('#repairImp returns null when the imp has gone', async () => {

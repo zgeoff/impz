@@ -1,10 +1,15 @@
 import * as z from 'zod';
-import { PUBLIC as part0 } from './leases/public';
+import { PUBLIC as part0 } from './guest-activity/public';
+import { PUBLIC as part1 } from './leases/public';
 
-export const publicParts = { leases: part0 } as const;
+export const publicParts = { 'guest-activity': part0, leases: part1 } as const;
 export const partFlagSchemas = { leases: z.boolean().optional() };
 export const partFlagGaps = { leases: publicParts.leases.flags.leases } as const;
-export const partFields = { leases: publicParts.leases.impFields.leases };
+
+export const partFields = {
+  inner: publicParts['guest-activity'].impFields.inner,
+  leases: publicParts.leases.impFields.leases,
+};
 
 export const partErrors = {
   LEASED: publicParts.leases.errors.LEASED,

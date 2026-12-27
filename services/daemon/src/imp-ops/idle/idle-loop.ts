@@ -1,101 +1,48 @@
-import { findImpHandle } from '../../imps/imps/find-imp-handle';
 import type { Imps } from '../../imps/imps/imp-service';
-import { listImps, updateImpActivity, updateImpRequest } from '../../platform/db/list-imps';
+import { updateImpActivity, updateImpRequest } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
-import type { HostResources } from '../../vm/host/host-resources';
-import type { VmHandle } from '../../vm/imps-contract/vm-handle';
 import type { ImpOpsConfig } from '../imp-ops-config';
 import { checkIdle } from './check-idle';
 
-// USER_HZ: /proc/<pid>/stat counts CPU time in 1/100 s on Linux
-const TICKS_PER_SECOND = 100;
-
-interface IdleLoopDeps {
+interface IdleDeps {
   readonly config: Pick<ImpOpsConfig, 'idleTimeoutS' | 'idleCpuPercent'>;
   readonly db: ImpDatabase;
-  readonly imps: Pick<
-    Imps,
-    'isImpBusy' | 'repairImp' | 'readActivity' | 'tracker' | 'trySleepImp' | 'watchdog'
-  >;
-  readonly now: () => number;
-  readonly host: Pick<HostResources, 'readCpuTicks'>;
+  readonly imps: Pick<Imps, 'tracker' | 'trySleepImp'>;
 }
 
 export interface IdleLoop {
   readonly runCheck: () => Promise<void>;
 }
 
-export function createIdleLoop(deps: IdleLoopDeps): IdleLoop {
-  const samples = new Map<string, { vmId: string; ticks: number; at: number }>();
+export function createIdleLoop(deps: IdleDeps) {
+  const samples = new Map<string, { vmId: string | null; cpuMs: number; atMs: number }>();
 
-  const readNow = deps.now;
-
-  const readCpuPercent = async (
-    imp: ImpRecord,
-    handle: VmHandle,
-    now: number,
-  ): Promise<number | null> => {
-    const ticks = await deps.host.readCpuTicks(handle);
-
+  const readCpuPercent = (imp: ImpRecord, cpuMs: number | null, now: number): number | null => {
     const previous = samples.get(imp.id);
 
-    if (ticks === null) {
+    if (cpuMs === null) {
       samples.delete(imp.id);
 
       return null;
     }
 
-    samples.set(imp.id, { vmId: handle.vmId, ticks, at: now });
+    samples.set(imp.id, { vmId: imp.vmId, cpuMs, atMs: now });
 
-    if (previous?.vmId !== handle.vmId || now <= previous.at) {
+    if (previous?.vmId !== imp.vmId || now <= previous.atMs) {
       return null;
     }
 
-    const cpuSeconds = (ticks - previous.ticks) / TICKS_PER_SECOND;
-
-    return (cpuSeconds / ((now - previous.at) / 1000)) * 100;
+    return ((cpuMs - previous.cpuMs) / (now - previous.atMs)) * 100;
   };
 
-  const checkImp = async (imp: ImpRecord): Promise<void> => {
-    const handle = findImpHandle(imp);
-
-    if (imp.state !== 'running' || deps.imps.isImpBusy(imp.id)) {
-      deps.imps.watchdog.forget(imp.id);
-
-      return;
-    }
-
-    if (handle === null) {
-      await deps.imps.repairImp(imp.id);
-
-      deps.imps.watchdog.forget(imp.id);
-
-      return;
-    }
-
-    const now = readNow();
-
-    const cpuPercent = await readCpuPercent(imp, handle, now);
-    const activity = await deps.imps.readActivity(imp);
-
-    if (activity === null) {
-      const current = await deps.imps.repairImp(imp.id);
-
-      if (
-        current?.vmId !== handle.vmId ||
-        current.state !== 'running' ||
-        deps.imps.isImpBusy(imp.id)
-      ) {
-        deps.imps.watchdog.forget(imp.id);
-
-        return;
-      }
-    }
-
-    deps.imps.watchdog.observe(imp, activity !== null);
-
-    const tcpEstablished = activity?.tcpEstablished ?? 0;
+  const follow = async (
+    imp: ImpRecord,
+    cpuMs: number | null,
+    tcpEstablished: number | null,
+    now: number,
+  ): Promise<void> => {
+    const cpuPercent = readCpuPercent(imp, cpuMs, now);
 
     const decision = checkIdle(
       {
@@ -103,7 +50,7 @@ export function createIdleLoop(deps: IdleLoopDeps): IdleLoop {
         proxyConnections: deps.imps.tracker.count(imp.id, 'proxy'),
         sshConnections: deps.imps.tracker.count(imp.id, 'ssh'),
         tunnelConnections: deps.imps.tracker.count(imp.id, 'tunnel'),
-        tcpEstablished,
+        tcpEstablished: tcpEstablished ?? 0,
         cpuPercent,
         holdUntil: imp.holdUntil?.getTime() ?? null,
         lastActiveAt: imp.lastActiveAt.getTime(),
@@ -139,16 +86,9 @@ export function createIdleLoop(deps: IdleLoopDeps): IdleLoop {
   };
 
   return {
-    runCheck: async () => {
-      const imps = await listImps(deps.db);
-
-      for (const id of samples.keys()) {
-        if (!imps.some((imp) => imp.id === id && imp.state === 'running')) {
-          samples.delete(id);
-        }
-      }
-
-      await Promise.all(imps.map((imp) => checkImp(imp)));
+    follow,
+    forget: (id: string) => {
+      samples.delete(id);
     },
   };
 }

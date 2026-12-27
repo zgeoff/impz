@@ -50,19 +50,29 @@ export function sendRequestFrame(connection: AgentConnection, request: AgentRequ
   connection.sendJson(FRAME_TYPES.request, encodeAgentMessage(RequestSchema, request));
 }
 
+type RequestTimeout = number | (() => number);
+
 export async function sendAgentRequest(
   dial: AgentDial,
   request: AgentRequest,
-  timeoutMs = 5000,
+  timeoutMs: RequestTimeout = 5000,
 ): Promise<JsonValue> {
-  const connection = await openAgentConnection(dial, timeoutMs);
+  const connectMs = typeof timeoutMs === 'number' ? timeoutMs : timeoutMs();
+
+  const connection = await openAgentConnection(dial, connectMs);
 
   try {
+    const responseMs = typeof timeoutMs === 'number' ? timeoutMs : timeoutMs();
+
+    if (typeof timeoutMs !== 'number' && responseMs <= 0) {
+      throw new AgentWaitError('the agent connection used the full request deadline');
+    }
+
     sendRequestFrame(connection, request);
 
     const frame = await readFrameWithin(connection, {
       call: `${request.op} response`,
-      timeoutMs,
+      timeoutMs: responseMs,
     });
 
     if (frame?.type !== FRAME_TYPES.response) {
@@ -92,7 +102,7 @@ function isJsonObject(value: unknown): value is JsonObject {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-export async function sendPing(dial: AgentDial, timeoutMs = 2000): Promise<Ping> {
+export async function sendPing(dial: AgentDial, timeoutMs: RequestTimeout = 2000): Promise<Ping> {
   const response = await sendAgentRequest(dial, { op: 'ping' }, timeoutMs);
 
   return decodeAgentMessage(PingSchema, response);
@@ -181,7 +191,10 @@ export async function sendShutdown(dial: AgentDial): Promise<void> {
   decodeAgentMessage(OKSchema, response);
 }
 
-export async function sendActivity(dial: AgentDial, timeoutMs = 1000): Promise<Activity> {
+export async function sendActivity(
+  dial: AgentDial,
+  timeoutMs: RequestTimeout = 1000,
+): Promise<Activity> {
   const response = await sendAgentRequest(dial, { op: 'activity' }, timeoutMs);
 
   return parseAgentActivity(response);

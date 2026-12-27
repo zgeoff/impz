@@ -106,9 +106,17 @@ export async function createImpdTables(
 
   return {
     tableCore,
-    parts: registered,
+    activity: registered.activity,
+    forImps: {
+      registered: registered.parts,
+      inners: {
+        read: registered.activity?.readInner ?? (() => {}),
+        forget: registered.activity?.forget ?? (() => {}),
+      },
+    },
+    parts: registered.parts,
     apiParts: {
-      parts: registered,
+      parts: registered.parts,
       selection: options?.parts === 'none' ? ('inner' as const) : ('all' as const),
       readViewImps: tableCore.readViewImps,
       readCredential: tableCore.readCredential,

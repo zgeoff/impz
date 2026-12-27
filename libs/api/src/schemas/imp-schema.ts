@@ -109,13 +109,6 @@ export const LegacyImpSchema = z.object({
 
   agentSilentSince: z.date().optional(),
 
-  inner: z
-    .object({
-      up: z.boolean(),
-      restarts: z.int().nonnegative(),
-      lastError: z.string().optional(),
-    })
-    .optional(),
   outdated: z.array(OutdatedPartSchema).readonly().optional(),
 
   cpu: z.object({ limit: z.number().positive().nullable(), weight: z.int() }).optional(),

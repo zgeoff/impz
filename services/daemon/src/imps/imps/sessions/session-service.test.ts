@@ -1,9 +1,17 @@
 import { expect, mock, onTestFinished, test } from 'bun:test';
 import { once } from 'node:events';
+import {
+  ActivitySchema,
+  FRAME_TYPES,
+  RequestSchema,
+  decodeMessageFrame,
+  encodeMessageFrame,
+} from '@impz/agent-protocol';
 import type { TestExec } from '@impz/testing';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
+import { startStubAgent } from '@impz/testing/stand-in/vm/start-stub-agent';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { readImpByName } from '../../../platform/db/list-imps';
@@ -206,7 +214,10 @@ test('it records the sessions that the idle loop’s activity read finds', async
 
   invariant(record);
 
-  const activity = await ctx.impd.imps.readActivity(record);
+  await ctx.impd.idle.runCheck();
+
+  const activity = ctx.impd.activity?.readLast(record.id, record.vmId);
+
   const listed = await ctx.client.imps.list();
 
   expect(activity?.sessions.map((session) => session.name)).toStrictEqual(['main']);
@@ -638,4 +649,72 @@ test('it keeps cached sessions while a turn has the VM', async () => {
   );
 
   expect(sessions).toStrictEqual(before);
+});
+
+test('it clears watchdog silence and saves newly seen sessions before idle sleep', async () => {
+  const ctx = await setupTest({ customAgent: true, frozenClockMs: Date.UTC(2026, 1, 12) });
+
+  await ctx.createTestImage('base');
+
+  const imp = await createReadyImp(ctx.client, { name: 'reed' });
+  const record = await readImpByName(ctx.db, imp.name);
+
+  invariant(record);
+
+  ctx.imps.watchdog.observe(record, false);
+  ctx.advance(ctx.config.watchdogTimeoutS * 1000 + 1);
+  ctx.fake.queue('agentReady', 'fail', 'fail');
+  ctx.imps.watchdog.observe(record, false);
+
+  await ctx.imps.watchdog.settle();
+
+  const paths = buildTestVmPaths(ctx.dataDir, imp.id);
+  const first = { available: true };
+  const silenceAtSleep: (Date | null)[] = [];
+
+  await startStubAgent(
+    paths.vsockSocket,
+    (socket, request) => {
+      if (decodeMessageFrame(RequestSchema, request).op === 'activity' && first.available) {
+        first.available = false;
+
+        socket.end(
+          encodeMessageFrame(FRAME_TYPES.response, ActivitySchema, {
+            sessions: [
+              {
+                name: 'job',
+                state: 'running',
+                pid: 1,
+                argv: ['sh'],
+                attached: true,
+                bootId: '5fcd72ac-5707-49c5-880a-30d23603ec2a',
+              },
+            ],
+          }),
+        );
+      } else {
+        if (decodeMessageFrame(RequestSchema, request).op === 'activity') {
+          silenceAtSleep.push(ctx.imps.watchdog.readSilentSince(record));
+        }
+
+        socket.end();
+      }
+    },
+    { stack: ctx.stack },
+  );
+
+  ctx.advance(ctx.config.idleTimeoutS * 1000 + 1);
+
+  const reported = ctx.imps.watchdog.readSilentSince(record);
+
+  await ctx.impd.idle.runCheck();
+
+  const meta = await readSleepMeta(ctx.db, paths.impId);
+
+  expect(reported).toBeInstanceOf(Date);
+  expect(silenceAtSleep).toStrictEqual([null]);
+
+  expect(meta?.sessions?.map((session) => [session.name, session.attached])).toStrictEqual([
+    ['job', false],
+  ]);
 });
