@@ -3,7 +3,7 @@
   "extends": ["./node_modules/@zgeoff/oxlint-config/oxlintrc.json"],
   "settings": {
     "impd": {
-      "completedStep": 3,
+      "completedStep": 4,
       "retiredPaths": [
         "imps/imps/imp-lock.ts",
         "imps/imps/lock-free-sleep.ts",
