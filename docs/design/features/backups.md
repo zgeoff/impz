@@ -1,0 +1,404 @@
+# Copies kept elsewhere, and restores
+
+An imp goes into a backup while it runs, and comes back whole on this host or another.
+
+A backup reads imps through the core's own calls: [export](../core/the-imp.md) for what an imp is,
+and capture for its disk. So a new field of an imp, or a new feature with rows about one, is in the
+next backup with no change here. A restore downloads first and makes the imp last, so no
+half-restored imp ever exists.
+
+```ts
+await client.backups.run({ waitSeconds: 10 });
+// { operationID: 'op_81', state: 'running', result: null, error: null }
+
+await client.backups.restore({ name: 'web', as: 'web-recovered' });
+await client.backups.restore({ all: true, at: new Date('2027-01-05T06:00:00Z') });
+```
+
+| Procedure         | Who may          | Answers with                                                                                      |
+| ----------------- | ---------------- | ------------------------------------------------------------------------------------------------- |
+| `backups.run`     | manages the host | an operation; its result is the report                                                            |
+| `backups.restore` | manages the host | an operation; its result names each imp that came back, was left alone or failed, and each `Left` |
+| `backups.check`   | manages the host | an operation; `subset` is the share of the data to read                                           |
+| `backups.list`    | reads the host   | the snapshots, the last run, prune and check with their reports, an unfinished restore            |
+
+An operation of this feature is on no imp, so whoever cancels it must manage the host.
+
+## What it needs
+
+```ts
+// features/backups
+export interface BackupDeps {
+  readonly imps: Pick<
+    Imps,
+    | 'listImps'
+    | 'readImp'
+    | 'findNameClash'
+    | 'tryWithImp'
+    | 'writeImp'
+    | 'exportImp'
+    | 'parseCopy'
+    | 'createImp'
+  >;
+  readonly files: Pick<
+    Files,
+    'listFiles' | 'holdFiles' | 'openFiles' | 'createFiles' | 'dropFiles' | 'withRoom'
+  >;
+  readonly transact: Core['transact'];
+  readonly openTables: OpenTables;
+  readonly openHolds: Core['openHolds'];
+  readonly operations: Pick<Core['operations'], 'start' | 'begin' | 'list'>;
+  readonly copyDatabase: Core['copyDatabase'];
+  readonly stopping: Stop;
+  readonly nowMs: () => number;
+  readonly log: Log;
+
+  // from images, secrets and grants, and access, in this order
+  readonly hostParts: readonly HostPart[];
+
+  // adapter: restic; null when no repository is set
+  readonly repository: Repository | null;
+  readonly settings: BackupSettings;
+}
+
+export interface Snapshot {
+  readonly id: string;
+  readonly atMs: number;
+  readonly tags: readonly string[];
+}
+
+export interface Repository {
+  readonly upload: (
+    folder: string,
+    tags: readonly string[],
+    signal: Stop,
+  ) => Promise<{ readonly snapshotID: string; readonly addedBytes: number } | Refused>;
+  readonly listSnapshots: () => Promise<readonly Snapshot[] | Refused>;
+  readonly readManifest: (snapshotID: string) => Promise<Json | Refused>;
+  readonly download: (
+    from: { readonly snapshotID: string; readonly path: string },
+    to: string,
+    signal: Stop,
+  ) => Promise<Refused | null>;
+  readonly forget: (keep: BackupSettings['keep']) => Promise<Refused | null>;
+  readonly prune: () => Promise<Refused | null>;
+  readonly check: (subset: string) => Promise<Refused | null>;
+}
+
+export interface BackupSettings {
+  readonly intervalMs: number;
+  readonly keep: { readonly hourly: number; readonly daily: number; readonly weekly: number };
+  readonly forgets: boolean;
+  readonly hasDatabase: boolean;
+}
+```
+
+| Table           | Kind | Holds                                                                             |
+| --------------- | ---- | --------------------------------------------------------------------------------- |
+| `backup_runs`   | own  | one row for each run, restore, prune and check: when, how it ended, its report    |
+| `open_restores` | own  | the restore of a whole host that hasn't finished: its snapshot and the time asked |
+
+It declares its `procedures`, one loop, its operations, `beforeImps`, the flag `backups` and
+`listWarnings`. It has no hook and no part. The host parts are of the contract's type
+[`HostPart`](../contract/core/host-part.ts): images and templates, then the definitions of secrets
+with no value, then tokens.
+
+| Setting                                             | Unless set                                              |
+| --------------------------------------------------- | ------------------------------------------------------- |
+| `IMP_BACKUP_REPOSITORY`, `IMP_BACKUP_PASSWORD_FILE` | backups are off                                         |
+| `IMP_BACKUP_INTERVAL_S`                             | 21600, which is 6 hours                                 |
+| `IMP_BACKUP_KEEP`                                   | 24 hourly, 7 daily and 4 weekly snapshots               |
+| `IMP_BACKUP_FORGET`                                 | on; off for a key that may not delete                   |
+| `IMP_BACKUP_DATABASE`                               | off: no copy of the database and no sensitive host part |
+| `IMP_BACKUP_CPUS`, `IMP_BACKUP_MEMORY_MIB`          | 2 and 512, for restic                                   |
+
+## One imp in a run
+
+```ts
+const RUN = { holder: holds.buildHolder('run') };
+const KEPT = (id: ImpID) => ({ holder: holds.buildHolder(`kept/${id}`) });
+
+const copyImp = (id: ImpID) =>
+  deps.imps.tryWithImp({ id, by: 'impd' }, async (held) => {
+    const known = await deps.transact(async (trx) => {
+      const imp = await deps.imps.writeImp(trx, { id, by: 'impd' }, {});
+
+      if (isRefused(imp)) {
+        return imp;
+      }
+
+      const copy = await deps.imps.exportImp(trx, imp, 'kept');
+
+      if (isRefused(copy)) {
+        return copy;
+      }
+
+      // such as its checkpoints; they stay until the upload has ended
+      for (const each of copy.files) {
+        const missing = await deps.files.holdFiles(trx, each, RUN);
+
+        if (missing !== null) {
+          return missing;
+        }
+      }
+
+      return { copy };
+    });
+
+    if (isRefused(known)) {
+      return known;
+    }
+
+    const kept = await findKept(held.imp); // its disk hasn't changed since the last run
+
+    const disk = kept ?? (await held.capture({ kind: 'backup', hold: RUN, disk: 'best-effort' }));
+
+    return isRefused(disk) ? disk : { ...known, ...disk, state: held.imp.state };
+  });
+```
+
+1. Take every shown imp in turn. Leave out one with `isBackedUp: false`, and record it as excluded.
+   Skip one that is busy, claimed or refused, and record the reason. A run never waits for an imp,
+   and never wakes one.
+2. Read and hold the files of each host part.
+3. Open all the files under one folder that is the same in every run, and write the manifest there.
+4. Upload with no imp held. Then close the files.
+5. In one commit, store the run, move the kept copies and drop every hold of `RUN`.
+6. Forget old snapshots.
+
+**The kept copy.** For each imp that didn't run, step 5 moves the hold `KEPT(id)` to the copy that
+went up. It also drops the kept copy of an imp that ran, is gone or is excluded: `listFiles` with
+the kind `backup` shows them, with the key of each hold. A skipped imp keeps the copy it had.
+`findKept` answers with that copy, held for `RUN` too, when the imp isn't running and
+`diskChangedAtMs` isn't later than the copy. restic then finds the same path and reads nothing. The
+old blocks of an imp that sleeps take room until the next run. When an upload fails, every kept copy
+stays as it was.
+
+A run succeeds even when imps are missing from it. Its report and the manifest name each one.
+
+## The manifest
+
+It is a stored format. A newer impd reads every older version, for good.
+
+```ts
+interface ManifestV2 {
+  readonly version: 2;
+  readonly imps: readonly {
+    readonly id: ImpID;
+    readonly copy: Json; // ImpCopy.toJson()
+    readonly state: State; // when the disk was copied
+    readonly isSynced: boolean; // a kept copy: true, unless the imp sleeps
+    readonly disk: SavedDisk;
+    readonly files: readonly SavedDisk[]; // those that the copy names, oldest first
+  }[];
+  readonly excluded: readonly Pick<Imp, 'id' | 'project' | 'name'>[];
+  readonly skipped: readonly (Pick<Imp, 'id' | 'project' | 'name'> & { readonly why: string })[];
+
+  // by the name of the part
+  readonly hostParts: Readonly<
+    Record<string, { readonly value: Json; readonly files: readonly SavedDisk[] }>
+  >;
+
+  // null unless the operator asks for it; no restore of an imp needs it
+  readonly database: { readonly path: string; readonly sizeBytes: number } | null;
+}
+
+interface SavedDisk {
+  readonly id: FilesID; // kept by a restore, since the copy names it
+  readonly path: string; // each disk is alone in a folder
+  readonly origin: ImpID | null;
+  readonly wasPending: boolean;
+  readonly diskBytes: number;
+  readonly createdAtMs: number;
+}
+```
+
+One adapter turns version 1 into this shape. Where version 1 has no `origin`, it writes null, and
+`wasPending` comes from its `identityResetPending`. It turns version 1's `images` into the host part
+of images.
+
+Version 1 keeps tokens and the definitions of secrets only in its copy of the database. When the
+snapshot has that copy, a restore of the whole host reads the host parts of secrets and access from
+it, and skips the values of secrets as for any other snapshot. Without it, the report says that
+neither came back.
+
+## Restoring one imp
+
+```ts
+const RESTORE = { holder: holds.buildHolder('restore') };
+
+const restoreImp = async (saved: SavedImp, as: string | null) => {
+  const copy = deps.imps.parseCopy('kept', saved.copy);
+
+  if (isRefused(copy)) {
+    return copy;
+  }
+
+  const name = as ?? copy.definition.name;
+
+  // before hours of download: its name, and the addresses of its services. The create checks again.
+  const clash = await deps.imps.findNameClash([{ ...copy.definition, name }]);
+
+  if (clash !== null) {
+    return clash;
+  }
+
+  const fetched = await fetchDisks(saved); // the files of the copy in order, then the disk, under RESTORE
+
+  const isOriginalHere = (await deps.imps.readImp(saved.id)) !== null;
+
+  const made = isRefused(fetched)
+    ? fetched
+    : await deps.imps.createImp({
+        from: {
+          copy,
+          given: {
+            name,
+
+            // a fork that never woke still has the identity of its source
+            needsNewIdentity: isOriginalHere || copy.definition.needsNewIdentity,
+          },
+        },
+        by: 'impd',
+        ...(!isOriginalHere && { id: saved.id }),
+        files: fetched,
+        start: 'stopped',
+        also: async (trx) => {
+          await deps.files.dropFiles(trx, RESTORE);
+
+          return null;
+        },
+      });
+
+  if (isRefused(made)) {
+    await deps.transact((trx) => deps.files.dropFiles(trx, RESTORE)); // "also" didn't run
+  }
+
+  return made;
+};
+```
+
+- `fetchDisks` downloads one disk at a time to a scratch file in `withRoom`, clones the disk before
+  it as `base`, and writes only the 16 KiB pieces that differ. So checkpoints share blocks as they
+  did. `createFiles` gets `origin`, `wasPending` and `createdAtMs` from the manifest.
+- A disk whose ID is still here is held and not downloaded: saved files never change.
+- The grants, the policy, the checkpoints and the imp land in one commit. What the copy could not
+  bring is in `left`, and the report passes it on.
+- A restore uses the newest snapshot that has the imp, at or before the time asked. It passes over a
+  snapshot that skipped the imp. When a snapshot excluded the imp, the restore is refused, and never
+  falls back to an older disk.
+- An imp comes back even when its image can't, because its disk is whole without the image.
+
+## Restoring a whole host
+
+A host that has imps refuses it, unless the caller says `merge` or repeats an unfinished one.
+
+1. Store the snapshot in `open_restores`. No snapshot is forgotten while its row is there.
+2. Bring back each host part, in order, so that a grant finds its secret.
+3. Restore each imp that isn't here, matched by ID, one after another. A failure is reported, and
+   the next one goes on. An imp that is here is never changed.
+4. Remove the row when nothing has failed.
+
+**Killed at the seventh of twelve imps.** Six are back and may be in use. The seventh has no row,
+because its files weren't complete, and `beforeImps` drops what `RESTORE` held. The operation ends
+as failed, with the code `INTERRUPTED` and the words "run the same restore again". The repeat reads
+the snapshot in `open_restores`, although this host may have made a newer one since, and brings back
+the other six. impd never repeats it by itself.
+
+## Timers and the repository
+
+- Runs, restores, checks and prunes take turns in one queue. A caller's right is checked when it
+  asks and again when its turn comes.
+- A run is due by the time since the last good one, so a restart delays nothing. The loop looks
+  every 5 minutes. After a failed run it waits 5 minutes, then twice as long each time, up to the
+  interval.
+- The loop prunes daily, and checks 5% of the data weekly.
+- Forgetting that fails after a good upload is a warning in the report, and makes no second run.
+- restic runs at the lowest priority, with no variable of impd's but its own, and under one fixed
+  host name. It removes only locks that restic calls stale.
+
+Each run, restore, check and prune is a stored operation of one step, so that a caller has something
+to follow. The step has the restart rule `fail`: cut work isn't resumed, and falls due again. The
+older kinds `artifact-publish` and `artifact-fetch` aren't backups. They carry
+[file sets between hosts](./moves.md#stored-work-of-older-releases).
+
+## Refusals and warnings
+
+`listWarnings` gives `BACKUP_OVERDUE` when no run has succeeded for two intervals. Its message has
+the error of the last run.
+
+| Code                     | Means                                                                 | What to do                                 |
+| ------------------------ | --------------------------------------------------------------------- | ------------------------------------------ |
+| `PRECONDITION_FAILED`    | backups are off; the host has imps; or the snapshot excluded this one | the message says which, and how to go on   |
+| `NOT_FOUND`              | no snapshot at or before that time has the imp                        | pick another time, from `backups.list`     |
+| `CONFLICT`               | an imp here has the name, or a service's address                      | restore with `as`                          |
+| `REPOSITORY_LOCKED`      | another process has it; the message names the host                    | wait, or end that process                  |
+| `REPOSITORY_UNREACHABLE` | the storage or its credentials refuse                                 | fix the setting; the next look tries again |
+| `UNREADABLE_COPY`        | a newer impd wrote this backup                                        | upgrade this host                          |
+| `DISK_FULL`              | no room for a copy or a download                                      | [clean up](./host-upkeep.md#cleaning-up)   |
+| `INTERRUPTED`            | impd stopped in the middle                                            | nothing for a run; repeat a restore        |
+
+## What can arrive in the middle
+
+| Event                    | A run                                                | A restore                                          |
+| ------------------------ | ---------------------------------------------------- | -------------------------------------------------- |
+| impd is killed, or stops | lost, its holds go at the start, and it is due again | the imp in progress never existed; the others stay |
+| the imp is removed       | skipped, or its held copy still goes up              | nothing                                            |
+| the same request again   | waits its turn, and runs                             | leaves what is here, and brings back the rest      |
+| the disk fills           | that imp is skipped                                  | that imp fails, and its files go                   |
+| a cancel                 | the upload ends; the snapshot doesn't exist          | ends before the next imp; those that are back stay |
+| clean-up of the host     | nothing: the files are held                          | nothing                                            |
+| backups are switched off | ends as it would have; no new one starts             | the same                                           |
+
+## Behaviour kept and changed
+
+| Behaviour                                                  | Here                             | Test                                                                     |
+| ---------------------------------------------------------- | -------------------------------- | ------------------------------------------------------------------------ |
+| freeze a running imp, never wake one, copy when that fails | kept                             | `backup-service.test.ts`                                                 |
+| a repeat goes on with the snapshot it began with           | kept                             | `run-restore.test.ts`                                                    |
+| an imp of the same name is never taken for another         | kept: every call is by ID        | `backup-service.test.ts`                                                 |
+| `backup` is set when an imp is made, and never after       | kept                             | the update of the [imps API](./imps-api.md) has no such field            |
+| the fields of a copy are listed here                       | dropped, for `exportImp`         | the core's "it carries every carried field through a move and a backup"  |
+| clean-up waits for the upload                              | dropped: holds protect the files | "it uploads a backup for an hour while clean-up runs, and loses nothing" |
+| a restore's imp exists while it downloads                  | changed: it appears whole        | "it leaves no imp when a restore is killed at any write"                 |
+| an unchanged disk isn't read again on XFS                  | kept, on ZFS too                 | "it reads nothing of a sleeping imp the second time"                     |
+
+## Builder decides
+
+- the layout of the tree below its folder, the restic arguments, and the wording of reports
+- how a snapshot's tags narrow the search for a name
+
+## Designer's calls and assumptions
+
+- A run answers with an operation, and is still not resumed. The alternative is a call that stays
+  silent for hours.
+- `BACKUP_OVERDUE` waits for two intervals, so one failed run warns nobody.
+- **Assumed:** restic reads nothing of a file whose path, size and times are the same. The builder
+  checks it with two runs over one checkpoint.
+
+## Accepted risks
+
+- A grant or a token that was revoked after the backup comes back with it. The report lists what
+  came back, and the operator revokes it again.
+- An unfinished restore stops all forgetting, so the repository grows. `backups.list` shows it. Any
+  finished restore of the whole host ends it.
+
+## Done when
+
+- [ ] "it puts a new field of an imp into a backup with no change here"
+- [ ] "it brings back the tokens and the definitions of secrets of a version 1 snapshot that has a
+      database copy", and "it says so when there is none"
+- [ ] "it skips a busy imp and a moving one, and waits for neither"
+- [ ] "it keeps a checkpoint that is removed during the upload"
+- [ ] "it keeps one copy of a sleeping imp between runs, and none of an imp that is gone"
+- [ ] "it leaves no imp when a restore is killed at any write"
+- [ ] "it holds no files after a restore was refused"
+- [ ] "it goes on with the backup it began with" and "it forgets nothing until the restore ends"
+- [ ] "it gives a copy beside its original a new identity"
+- [ ] "it gives a fork that never woke an identity of its own when another host restores it"
+- [ ] "it refuses an excluded imp, and uses no older snapshot"
+- [ ] "it finds a skipped imp in an older snapshot"
+- [ ] "it restores from a version 1 snapshot", with a stored sample and no database copy
+- [ ] "it makes no second run when only the forgetting failed"
+- [ ] "it uploads a backup for an hour while clean-up runs, and loses nothing", on a fake clock
+- [ ] "it reads nothing of a sleeping imp the second time", with the real restic on XFS and on ZFS

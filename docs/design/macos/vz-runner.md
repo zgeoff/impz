@@ -51,8 +51,10 @@ Before calling `loadMemory`, verify that the helper is bound to that lease.
 
 - Bind the lease to the verified helper before the helper takes the descriptor. Follow
   [imp-net's peer authentication rules](imp-net.md#who-may-talk-to-imp-net) during initial setup and
-  replacement. Refuse boot or restore if the helper cannot take the descriptor. Treat a failed
-  attachment on wake as a lease failure and keep the saved memory for retry.
+  replacement. Refuse boot or restore if the helper cannot take the descriptor. After a failed
+  attachment on a wake, the guest hasn't run, so the core treats it as memory that
+  [doesn't load](../core/life.md#the-kinds-of-work): it boots cold, and keeps the saved memory until
+  that boot has its host memory.
 - Serialize the bind call and attachment replacement with boot, wake and retirement for the same
   lease. Keep traffic closed if either call fails or its reply is lost. Wait for any outstanding
   helper call to finish before binding the current lease again.

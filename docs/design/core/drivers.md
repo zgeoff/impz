@@ -1,0 +1,258 @@
+# What the core asks of its drivers
+
+A driver makes one outside system do what the core has decided: start this process, clone that disk.
+This page settles what the four interfaces between the core and its drivers ask, and what a driver
+must never decide. The types are in the contract: [`VmDriver`](../contract/core/vm-driver.ts),
+[`DiskDriver`](../contract/core/disk-driver.ts),
+[`NetworkDriver`](../contract/core/network-driver.ts) and
+[`HostDriver`](../contract/core/host-driver.ts).
+
+The core holds the order of the steps, the recovery and every rule about an imp, so a second kind of
+VM or disk needs only calls of its own.
+
+| Driver          | On Linux                     | On macOS                                   |
+| --------------- | ---------------------------- | ------------------------------------------ |
+| `VmDriver`      | Firecracker                  | Virtualization.framework, through a helper |
+| `DiskDriver`    | XFS, ZFS                     | APFS                                       |
+| `NetworkDriver` | a tap in a network namespace | `imp-net`                                  |
+| `HostDriver`    | `/proc`, cgroups             | the helper's readings                      |
+
+macOS needs a fifth driver, for enforcing egress. It belongs to the
+[network policy](../services/network-policy.md) service, since the core never knows a policy.
+
+## One start, as the drivers see it
+
+```ts
+const lease = leases.record(imp.id, imp.slot); // the core's own, from "network.buildLease"
+await network.setUp(lease, 'shut', notes.guestLink);
+await vm.launch({
+  ...size, // vCPUs, memory, limits, host name, kind of pages
+  vmID,
+  impID: imp.id,
+  disk: disk.resolveDisk(imp.id),
+  lease,
+  needsNewIdentity: false, // setIdentity below gives it
+  memory: { folder, systemDrive: notes.systemDrive, diskPath: notes.diskPath },
+});
+await vm.loadMemory(vmID);
+await vm.resume(vmID);
+await vm.waitForGuest(vmID); // { bootID: '0f3c…', agentVersion: '9.0.0' }
+await vm.setIdentity(vmID, { claimID, hostname: 'web-2', machineID }); // memory that another imp wrote
+await network.openLease(lease);
+```
+
+The core records the lease before the work is stored. The rest runs inside the steps of a stored
+operation: [an imp's life](./life.md#the-kinds-of-work) says in which step, what each one undoes,
+and what happens after a kill.
+
+## What a driver never does
+
+- It never reads or writes impd's database. It is told the names it needs, such as `LiveNames`.
+- It never takes a turn, asks for memory, checks a caller or calls a feature.
+- It never starts, retries or replaces a VM by itself. It may kill a VM that can't go on, such as
+  one whose page handler died. The core finds it `gone` and decides what that means.
+- It never picks another way without saying so. When a disk can't be cloned, the call fails. It
+  never copies instead.
+- It gives `null` for what it can't do, and the caller must check. `elastic`, `templates`,
+  `streams`, `measureUse`, `readPoolMib` and `capPoolMib` may be `null`.
+
+## Every call may come twice
+
+impd can die between a driver's work and the commit that records it. So for each call:
+
+- it names its target by an ID that is never used twice: a VM ID, a lease ID, a `WorkID`, a
+  `FilesID`;
+- a second call with the same IDs finds the result of the first and succeeds;
+- an error says that the outcome is unknown, unless the interface has a value for it;
+- it ends. Each driver sets a limit for each call, and the core sets none on top. `waitForGuest` has
+  15 s, a graceful stop 10 s, and a write of memory 120 s.
+
+## The VM driver
+
+- `launch` writes a record that names the VM and its imp before it starts a process. The record is
+  the last thing that `stop` removes, so a cut launch and a cut stop are both found again.
+- `listVMs` finds every VM of this impd from those records and from the processes that run, even
+  when no row names them. It resumes nothing. When it can't tell whose a process is, it lists the
+  VM, and `inspect` says `unresponsive`.
+- `inspect` tells `loaded` from `paused`: the first has never run since its memory was read.
+- `resume` starts a VM that is launched, loaded or paused, and does nothing to one that runs. Before
+  the guest runs, the driver takes back everything that the VM could have written on the host, and
+  refuses when it finds something planted.
+- `stop` answers `survived` when a process won't die. **Nothing may boot on that disk.** The record
+  and the charge stay, and each later `stop` tries again.
+- `writeMemory` writes only what differs from `base`, when it can. When it can't, it writes
+  everything and says nothing, because the result is the same.
+- `freeze` ends by itself after 10 s. `thaw` always succeeds, and says whether the freeze had held.
+- `setIdentity` may come again with the same `claimID`, and the guest gives its first answer.
+- `dial` opens one connection for one request.
+- `VmPlan` carries all that a launch needs. A driver looks nothing up. The core reads the notes of
+  the saved memory, and puts what the driver needs of them in `memory`.
+- `elastic` sets a guest's memory while it runs, and reads what the guest has and could spare.
+
+**What stays inside the Firecracker driver:** jails and their users, the page handler and its watch,
+the wrapper that lets the kernel merge equal pages, placing the process in its cgroup, the choice
+between a full and a partial snapshot, and reading memory ahead of the next wake.
+
+**Boot templates are split.** The core decides when to build one, asks for its memory in the
+background, and holds its files. `listVMs` gives such a VM with no imp. Through
+`VmDriver.templates`, the driver builds one in a single call, with a link and an empty disk of its
+own, and gives a waiting guest its disk and its identity. A `claim` that was cut isn't repeated: the
+core stops that VM and boots cold.
+
+## The disk driver
+
+[Saved files](./files-and-checkpoints.md) says when a stage is made, committed or cleared.
+
+- `sweep` lists the storage, then calls `readLive` once, then removes.
+- `openStage` gets the imp whose VM writes there, since a jailed VM reaches only its own imp's
+  folder.
+- `streams` is ZFS's own form for sending whole files.
+  [Saved files](./files-and-checkpoints.md#sending-files-to-another-host) says when it is used.
+- `start` refuses a data folder that another kind of driver wrote, or a system that can't clone.
+- `captureDisk` never waits for a sweep, a removal or a swap: the guest is frozen meanwhile. On ZFS
+  it has a lane of its own.
+- `swapDisk` is the one call whose failure can leave no disk in place. XFS renames once, so its disk
+  is the old or the new one. ZFS renames twice.
+
+| ZFS finds                                                       | `swapDisk` does                    | Answer                        |
+| --------------------------------------------------------------- | ---------------------------------- | ----------------------------- |
+| the old disk in place, and the stage                            | both renames                       | `swapped`                     |
+| no disk in place, and the stage                                 | the second rename                  | `swapped`                     |
+| the disk with the stage's mark in place, and no stage           | nothing: it was swapped before     | `swapped`                     |
+| another disk in place, and no stage                             | nothing: the stage was lost        | `unchanged`                   |
+| no disk in place, and no stage                                  | nothing                            | `unsettled`                   |
+| the old disk in place, and a rename that failed before it moved | nothing                            | `unchanged`                   |
+| no disk in place, and a rename that fails                       | puts the old disk back when it can | `unchanged`, else `unsettled` |
+
+- `stageDisk` answers with a mark: the file's inode number on XFS, and the dataset's `guid` on ZFS.
+  A rename keeps it. The core stores it with the end of the step, and passes it to `swapDisk`. So a
+  stage that got lost is never taken for a swap that was done.
+- The file in a stage gets the name that an imp's disk has, whatever it is called in the saved
+  files. Files that another host made may use another name.
+- The old disk is removed only after the swap is recorded, by `dropStage`. Until then it lies under
+  a name with the `WorkID`, and `start` leaves it alone while that work is open.
+- After `unsettled` the imp stays held and has no VM. Each later call reads the table again.
+- `markMemoryUsed` puts a file beside saved memory before a guest runs from it, `isMemoryUsed` looks
+  for it, and `clearMemoryMark` removes it for a guest that never ran.
+  [Life](./life.md#the-kinds-of-work) says why.
+- `readDiskBytes` answers `null` for a disk that is missing.
+- `openFiles` gives paths that can't be written. With a `folder`, the paths are the same at each
+  call.
+
+## The network driver
+
+- The core keeps each lease in its table `slot_leases`. It stores the one that `buildLease` gives,
+  shut, before any `beforeStart`, so the firewall knows the address first.
+- `setUp` makes the device, and never touches another imp's. With `'shut'`, the guest can send
+  nothing.
+- `guestLink` is the guest's end of the link, from the notes of saved memory. A cold boot passes
+  `null`.
+- The core calls `openLease` and then stores `open`. It stores `shut` and then calls `shutLease`. So
+  a kill between the two leaves the guest shut.
+- The lease of a start that was refused stays with the imp, shut.
+- A sleeping or stopped imp keeps its lease. `removeDevice` comes after the VM is gone. The core
+  stores `leaving` before it calls `removeDevice`. It deletes the row, and the slot is free, only
+  when every feature's `afterSlotFreed` has returned. Each start of impd asks that hook again for
+  every `leaving` row.
+- `Imps.findLease` answers from the core's memory: by address only for an open lease, by imp for
+  any.
+- `restoreAll` gets the saved leases at start, before any cut wake goes on. It may be repeated.
+
+## The host driver
+
+- It reads and limits. [Host memory](./host-memory.md) decides.
+- A reading belongs to a VM ID. When that VM is gone, or its process now belongs to another one, the
+  answer is `null`.
+- `readVmMemory` is `cheap` for a tick. `exact` leaves out the pages that VMs share, and costs more.
+- `capPoolMib` answers `false` when the pages can't be had.
+- Raise a limit before the guest grows, and lower it after the guest has shrunk.
+- A limit that can't be written stops the start of a VM that depends on it, such as one on huge
+  pages.
+- `readBootID` gives another ID after each boot of the host.
+- `readKernelFault` answers from memory at once, because the core asks it inside a commit. The
+  driver looks at the kernel's log every 5 s, since the owner of a killed thread can be found only
+  while its VM lives. It names those VMs, or says `unknown`.
+- `readOomKills` counts since the VM started. The core stores the count before a snapshot, so a kill
+  that came during a restart can still be told.
+
+## Where the types live
+
+`VmDriver`, `DiskDriver`, `NetworkDriver`, `HostDriver` and their values are declared in the core,
+which owns them, and each driver implements one. Only impd's composition root imports a driver. An
+import check enforces both rules, and a test plants a forbidden import.
+
+This page owns the four interfaces. [The shared VM runtime](../vm-runtime.md) describes an earlier
+split of the same work. Merge them in the change that puts the boot templates behind `VmDriver`, in
+[step 14 of the route](../route.md#14-memory-forks):
+
+| In that page                                      | Goes to                                                                                                                                                     |
+| ------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| the backend's calls                               | here: `configureBoot` is `boot`, `readPhase` is `inspect`, `listGroups` is `listVMs`, `dialAgent` is `dial`, and `VmSurvivedError` is the answer `survived` |
+| the order of steps, fallback and recovery         | [An imp's life](./life.md)                                                                                                                                  |
+| records of older releases, ownership of a process | the Firecracker driver, and its own test list                                                                                                               |
+| attaching a fork's or a template's disk           | inside `resume`, and in the calls for templates                                                                                                             |
+
+Until that change, this page wins where the two differ, for the macOS designs too. The
+[macOS designs](../macos/README.md) link to sections of the older page. Point them here in the same
+change, then delete it.
+
+## When something arrives in the middle
+
+| Event                       | What the driver leaves                                                                   |
+| --------------------------- | ---------------------------------------------------------------------------------------- |
+| impd is killed              | VMs, page handlers and network devices go on. The next impd finds them by their records. |
+| host reboot                 | no VM and no device. Disks and stages are there, and `start` mounts them.                |
+| a guest or its process dies | `inspect` says `gone`. Nothing is restarted.                                             |
+| a driver call never ends    | its own limit ends it with an error, and the stored step asks `inspect` or runs again    |
+| destroy during a start      | the core waits for the turn. The driver sees only `stop`.                                |
+| the disk is full            | the call fails, and the stage goes                                                       |
+| an upgrade with live imps   | the new driver reads the records of the release before it                                |
+
+## What stays as it is, and what changes
+
+| Behaviour                                             | Here                                                                     | Test                                                             |
+| ----------------------------------------------------- | ------------------------------------------------------------------------ | ---------------------------------------------------------------- |
+| Nothing boots beside a VM that won't die              | kept                                                                     | the runtime's survivor tests, run against the answer `survived`  |
+| A restored disk is staged before the guest stops      | kept                                                                     | `it restores the bytes of an older checkpoint over later writes` |
+| A ZFS restore cut by a crash is finished at start     | changed: the stored work finishes it, and `start` leaves its stage alone | `it finishes at the next start a restore that a crash cut short` |
+| A capture never waits for a removal                   | kept                                                                     | the ZFS driver's test of its two lanes                           |
+| The VM layer writes an imp's state for sleep and wake | dropped: the core writes it                                              | the builder moves those tests to the core                        |
+| The VM layer calls back into the imps                 | dropped: a driver has no callback                                        | the import check                                                 |
+
+## Designer's calls and assumptions
+
+- Templates get calls on `VmDriver`, and not a driver of their own, since a template is a VM. The
+  alternative hides them in the driver, which would then have to ask for memory and hold files.
+- An unknown process is reported and never killed at once. The core knows the rows and decides.
+- Assumed: a paused VM on macOS takes a new network attachment. Check it with the release helper
+  first. When it fails, a wake there boots cold.
+
+## Builder decides
+
+- how each driver keeps its records, runs its commands and shares code with another
+- the limits of calls that this page doesn't name
+- whether a driver is one package or a folder
+
+## Build steps
+
+1. Move the writes of an imp's state out of the VM layer, and its callbacks with them.
+2. Declare the interfaces in the core, and wrap what exists, changing nothing. Both belong to
+   [step 7 of the route](../route.md#7-one-writer-of-an-imps-state).
+3. Name stages for their work in both disk drivers, and answer `Swap`. Keep the old stage name
+   readable until the [last step](../route.md#18-clear-out).
+4. Merge the older page, and put the templates behind `VmDriver.templates`.
+
+## Done when
+
+- [ ] One suite of driver tests runs against each driver and its stand-in: every call twice, every
+      call after a kill, `survived`, and each row of the ZFS table.
+- [ ] `it boots nothing on the disk of a VM that survived its stop`
+- [ ] `it keeps the stage and the old disk of open work through a start`
+- [ ] `it lists a VM whose launch was cut before its imp was recorded`
+- [ ] `it leaves a guest shut when a kill cuts openLease or shutLease`
+- [ ] `it captures a disk while a long removal runs`
+- [ ] `it refuses an import of the database, a feature or the core's inside from a driver`
+- [ ] On a host with KVM: Firecracker passes the VM suite.
+- [ ] On a host with a pool: ZFS passes the disk suite, with a rename that fails, and with a
+      checkpoint whose disk file came from another host under another name.
+- [ ] `it answers unchanged when the stage was lost and the old disk is in place`

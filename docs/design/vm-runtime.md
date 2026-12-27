@@ -1,5 +1,7 @@
 # Shared VM runtime
 
+Where this page and the [driver interfaces](./core/drivers.md) differ, the driver interfaces win.
+
 impd runs lifecycle steps through the Firecracker runner and uses the backend contract (`VmBackend`)
 for host snapshot identity and compatibility checks.
 

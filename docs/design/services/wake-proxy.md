@@ -1,0 +1,265 @@
+# The wake proxy
+
+A web request reaches an imp by its name, as in `http://web.imp.localhost:<port>/`, or by the imp's
+own port on the host. A sleeping imp wakes and a stopped one starts, and the answer says how long
+that took. A running imp answers with no wait.
+
+The proxy opens the plain address and the ports itself. Three features give an imp other ways in,
+and hand each request to this service:
+
+| Who uses it                                       | For what                                     |
+| ------------------------------------------------- | -------------------------------------------- |
+| [HTTPS](../features/https.md)                     | `listen` with a certificate, and `findLabel` |
+| [Tailscale names](../features/tailnet-names.md)   | `listen` on a socket                         |
+| [public exposure](../features/public-exposure.md) | `findLabel` for a public host name           |
+
+The types are in [`contract/services/wake-proxy.ts`](../contract/services/wake-proxy.ts). A way in
+hands the proxy a `ProxyRoute` for each request: an imp, impd's own API, or an answer that is ready.
+
+`listen`, `findLabel` and `redeemPeer` go to other parts through the
+[feature list](../core/features-and-wiring.md#the-list). A route has no case for passwords or
+limits: a way in that has them answers with `answer`.
+
+## One request
+
+```ts
+const sendToImp = async (
+  request: Request,
+  peerAddress: string | null, // of the socket
+  route: ImpRoute,
+): Promise<Response> => {
+  // counts the use before any wait, so the imp can't fall asleep between here and the send
+  const ask = { id: route.id, by: route.by };
+
+  const guest = await deps.imps
+    .openGuest(ask, { countAs: 'proxy', isRequest: true, mode: 'wake' })
+    .catch((error: unknown) => {
+      route.release?.();
+      throw error;
+    });
+
+  if (isRefused(guest)) {
+    route.release?.();
+
+    return buildRefusedPage(guest, route.visitor);
+  }
+
+  const finish = () => {
+    guest.end();
+    route.release?.();
+  };
+
+  try {
+    if (hasEnded(route)) {
+      finish();
+
+      return buildNotFoundPage(route.visitor); // the route ended during the wake
+    }
+
+    const sent = await sendToGuest(request, peerAddress, route, guest);
+
+    if (sent instanceof Response) {
+      finish(); // a page of the proxy's own
+
+      return sent;
+    }
+
+    route.until?.addEventListener('abort', sent.cut);
+
+    // a signal that has fired calls no listener that comes later
+    if (hasEnded(route)) {
+      sent.cut();
+    }
+
+    connections.add(guest.lease.leaseID, sent); // for afterSlotFreed
+    void sent.ended.finally(finish);
+
+    return await sent.response;
+  } catch (error) {
+    finish(); // a second call does nothing
+    throw error;
+  }
+};
+
+const sendToGuest = async (
+  request: Request,
+  peerAddress: string | null,
+  route: ImpRoute,
+  guest: OpenGuest,
+) => {
+  const port = readPort(guest.imp, route);
+
+  if (port === undefined || !route.isStill(guest.imp)) {
+    return buildNotFoundPage(route.visitor);
+  }
+
+  if (route.service !== null) {
+    const isListening = await deps.adapters.waitForPort(guest.lease.address, port, request.signal);
+
+    if (!isListening) {
+      return buildServicePage('not-listening', route);
+    }
+
+    // the address may have gone to another program during the wait
+    const now = await deps.imps.readImp(route.id);
+
+    if (now === null || readPort(now, route) !== port) {
+      return buildServicePage('moved', route);
+    }
+  }
+
+  const to = {
+    address: guest.lease.address,
+    port,
+    route,
+    peerAddress,
+    peerHandle: null, // for the API alone
+    wokeMs: guest.wokeMs,
+  };
+
+  return deps.adapters.forward(request, to);
+};
+
+const hasEnded = (route: ImpRoute) => route.until?.aborted === true;
+
+const readPort = (imp: Imp, route: ImpRoute) =>
+  route.service === null ? imp.httpPort : imp.servicePorts[route.service];
+```
+
+- The core writes the time of the request, since the use is opened with `isRequest`.
+- `serve` gives the address of the socket with each request. For an `api` route the proxy calls
+  `forward` with impd's own address and a new peer handle.
+- The proxy dials the guest's address itself. The guest's agent takes no part.
+- A client that leaves ends its request to the imp, and never the wake.
+- `release` is called once, however the request ends, also when a step throws.
+
+## Which imp a name reaches
+
+A label is `name`, `name--project` or `service--name[--project]`. The proxy keeps a map from each
+label to an imp's ID, built by one function from `listImps('shown')` and kept right by
+`followImps('shown')`. Helpers and imps that are only staged are hidden, so no request reaches one.
+
+- Compare whole labels, and never split one: a name may hold `--`.
+- When the map has no such label, read the imps once more before the 404. The caller may have
+  created the imp a moment ago.
+- `isStill` compares the label with the imp that answers, so a new project during a wake gives a 404
+  and never another imp.
+- When two imps hold one label, neither gets the request.
+
+Each imp also has a port of its own, `portBase` plus its slot. That listener holds the imp's ID, so
+it can't reach the next owner of the slot.
+
+## What it does as imps change
+
+| The change                         | The proxy                                                             |
+| ---------------------------------- | --------------------------------------------------------------------- |
+| a new imp                          | adds its labels and opens its port                                    |
+| a new name or project              | closes the port with its connections, then opens it for the new label |
+| a service gets or loses an address | changes the map                                                       |
+| removed or hidden                  | takes its labels out and closes its port                              |
+| `afterSlotFreed`                   | ends every connection to that lease, whichever way it came in         |
+
+One queue runs these changes, so a close always ends before the next open. `afterSlotFreed` returns
+when the connections have ended, and the core gives the slot to nobody until then. An imp that keeps
+its slot keeps its port open meanwhile, and a request waits for the imp's turn.
+
+It adds its part to three answers that many parts give together:
+
+- `listAddresses` gives, of kind `local`, `http://<label>.imp.localhost:<port>` for the imp and for
+  each service that has a port. Of kind `tailnet`, it gives the imp's own port at the host's tailnet
+  name.
+- `impFields` gives the imp's own port and its plain URL, under the names that they have now.
+- `readHostInfo` gives the `proxy` section.
+
+It has no tables and no part of a copy. A loop syncs the ports with the imps every 30 seconds, to
+try again a port that was taken. `afterImps` begins to follow and then does the full pass. `open`
+starts the listeners, and its closing ends every connection.
+
+## Headers and WebSockets
+
+- impd's session cookies never reach an imp, though a browser sends them to every port of the host.
+- A peer handle that a client sends is dropped. For the API, the proxy adds one that lasts 30
+  seconds, works once and counts from loopback alone.
+- For a `public` visitor, `X-Forwarded-For` comes from the socket, and the visitor's own forwarding
+  headers are dropped.
+- Requests go out with `connection: close`, or an idle socket would keep the guest awake. Bodies
+  pass as they are: nothing is decompressed, and no redirect is followed.
+- A silent answer has no limit. The client's own deadline ends it.
+- The socket to the imp opens first, within 10 seconds, so a failure is still a page. Messages that
+  the imp sends early are kept and sent first. A client more than 16 MiB behind is closed with 1013.
+
+## Answers
+
+| Why                                        | Status | For the client                             |
+| ------------------------------------------ | ------ | ------------------------------------------ |
+| no such label, or the label moved          | 404    | how a name is written                      |
+| a claimed imp, such as one that is moving  | 503    | the claim's words, and `Retry-After: 30`   |
+| a public visitor whose `by` is refused     | 404    | the page for "no such imp"                 |
+| the imp can't start                        | 503    | the refusal's words                        |
+| a service doesn't listen within 30 s       | 503    | `Retry-After: 5`, and how to read its logs |
+| a service got another port during the wait | 503    | `Retry-After: 0`                           |
+| nothing answers on the port                | 502    | the port                                   |
+
+A `public` visitor gets the status with fixed words. Host info has a `proxy` section with each port
+that couldn't be opened, the imp it belongs to and the error, so an agent can free the port or move
+`portBase`. The next pass opens it.
+
+## What happens when
+
+| In the middle of…  | impd is killed                                   | the imp is destroyed            | a requested sleep                | impd stops           |
+| ------------------ | ------------------------------------------------ | ------------------------------- | -------------------------------- | -------------------- |
+| a wait for a wake  | the client's connection drops; the wake finishes | 404                             | the request waits, then wakes it | the connection drops |
+| an open request    | it drops, and its use with it                    | `afterSlotFreed` ends it        | the connection stays open        | it is cut            |
+| a change of a port | the next start builds all ports from the imps    | the queue runs the removal last | nothing                          | the queue ends first |
+
+An idle sleep never meets an open request, because the use is counted. The proxy stores nothing, so
+a crash needs no repair.
+
+## Behaviour kept and changed
+
+| Behaviour                                              | Here                                        | Test                                                                                                      |
+| ------------------------------------------------------ | ------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| a wake says how long it took                           | kept                                        | "it wakes a sleeping imp and says how long the wake took"                                                 |
+| a new `httpPort` works for the next request            | kept                                        | "it sends the next request to the port that an update of the imp set"                                     |
+| WebSockets keep their frames, codes and early messages | kept                                        | "it relays an early greeting, then text and binary of each frame length…"                                 |
+| no request reaches the slot's next imp                 | kept, by ID                                 | "it answers 404 on the slot listener of a destroyed imp, and the imp that takes its slot sees no request" |
+| a service that moved gets nothing on its old port      | kept                                        | "it sends nothing to a service’s old port when the service changed while the request waited"              |
+| the label is looked up in the database each time       | changed: a map, and `isStill` on the answer | the builder writes "it answers 404 for a name that changed during the wake"                               |
+| a wake that replaces the lease shuts the port          | changed: only its connections end           | the builder writes "it keeps an imp's port open while its lease is replaced"                              |
+| a port that can't open is only logged                  | changed: host info names it too             | the builder writes "it names a taken port in host info"                                                   |
+
+## Where it strains
+
+- Hostname rules live in two places: the core keeps each name and address unique, and the proxy
+  turns them into labels. Both use the one function that the API contract exports.
+- The core's refusal of a claimed imp has no time in it. The proxy reads `retryAfterS` from the
+  refusal's `data` and falls back to 30, so it never needs to know who owns a claim.
+
+## Builder decides
+
+- how the map is stored, the words of the pages, and how the adapter relays WebSockets
+
+## Designer's calls and assumptions
+
+- A connection that a requested sleep finds open is left as it is, as now. It may go on after the
+  next wake. Check this on real Firecracker first. When it hangs, end such connections as
+  `afterSlotFreed` does.
+- The API is reached over loopback and not by a function call, because its WebSockets need its own
+  server.
+
+## Done when
+
+- [ ] "it opens a running imp with no transaction" counts the statements of one request.
+- [ ] "it answers 404 for a name that changed during the wake" passes.
+- [ ] "it finds an imp that was created a moment ago" passes with the follower held back.
+- [ ] "it ends every connection to a freed slot" passes for a name, a port and a Unix socket.
+- [ ] "it keeps an imp's port open while its lease is replaced" passes.
+- [ ] "it names a taken port in host info" passes, and the port opens once it is free.
+- [ ] The listed tests that are kept pass against the new folder.
+- [ ] "it releases a request whose wake throws"
+- [ ] "it sends nothing to an imp whose route ended during the wake", and "it cuts a request whose
+      route ended while the port was awaited"
+- [ ] "it gives the API the address of the socket, whatever the client's headers say"
+- [ ] "it gives the URLs of each service that has a port"
+- [ ] On real Firecracker, an open WebSocket relays a message after a requested sleep and a wake, or
+      was closed before the sleep. It never hangs.
