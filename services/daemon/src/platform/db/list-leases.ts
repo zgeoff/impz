@@ -105,7 +105,9 @@ export function removeLeases(
   write: Readonly<LeaseWrite>,
 ): Promise<{ readonly removed: number; readonly imp: ImpRecord }> {
   return withImpTransaction(db, async (trx, at) => {
-    await removeEndedLeases(trx, impId, write.at);
+    const expiryMs = which === 'blocking' ? at : write.at;
+
+    await removeEndedLeases(trx, impId, expiryMs);
 
     let query = trx.deleteFrom('imp_leases').where('imp_id', '=', impId);
 

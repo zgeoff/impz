@@ -1051,6 +1051,59 @@ test('it keeps the leases and emits no release when a forced sleep fails', async
   expect(ctx.rpcFailures).toMatchObject([{ message: 'snapshot failed' }]);
 });
 
+test('it counts only leases still blocking when a forced stop finishes', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  await createReadyImp(ctx.client, { name: 'grove' });
+
+  await ctx.client.leases.acquire({ name: 'grove', label: 'short', ttlSeconds: 60 });
+  await ctx.client.leases.acquire({ name: 'grove', label: 'long', ttlSeconds: 600 });
+  await ctx.client.imps.hold({ name: 'grove', seconds: 300 });
+
+  const gate = ctx.fake.hold('stop');
+  const stopping = ctx.client.imps.stop({ name: 'grove', force: true });
+
+  await gate.reached;
+
+  ctx.advance(60_000);
+  gate.release();
+
+  const stopped = await stopping;
+
+  const released = await waitFor(() => {
+    const found = ctx.events.find(
+      (event) => event.ev === 'ImpChanged' && event.reason === 'released',
+    );
+
+    expect(found).toBeDefined();
+
+    return found;
+  });
+
+  expect(released).toMatchObject({ detail: { released: 1 } });
+  expect(stopped.holdUntil).toStrictEqual(new Date(ctx.now() + 240_000));
+});
+
+test('it keeps the blocker when the VM fails to stop by force', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  await createReadyImp(ctx.client, { name: 'grove' });
+
+  await ctx.client.leases.acquire({ name: 'grove', label: 'job', ttlSeconds: 600 });
+
+  ctx.fake.queue('stop', 'fail');
+
+  await expect(ctx.client.imps.stop({ name: 'grove', force: true })).rejects.toThrow();
+
+  const leases = await ctx.client.leases.list({ name: 'grove' });
+
+  expect(leases.map((lease) => lease.owner.label)).toStrictEqual(['job']);
+});
+
 test('it ends every lease on an imp that is stopped by force', async () => {
   const ctx = await setupTest();
 

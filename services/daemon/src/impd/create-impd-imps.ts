@@ -30,7 +30,6 @@ import type { ImpServiceDeps, Imps } from '../imps/imps/imp-service';
 import type { BrokerService } from '../network/broker/broker-service';
 import type { EgressService } from '../network/egress/egress-service';
 import { countImpsByState, listImps } from '../platform/db/list-imps';
-import type { ImpRecord } from '../platform/db/list-imps';
 import { readSlotLease } from '../platform/db/read-slot-lease';
 import { toImpAttributes } from '../platform/db/to-imp-attributes';
 import type { ImpTransaction } from '../platform/db/with-imp-transaction';
@@ -70,15 +69,14 @@ import { NO_HOTPLUG } from './no-hotplug';
 import { createImpdOperations } from './register-reconcilers';
 import { resolveImpBoundaries } from './resolve-imp-boundaries';
 
-export interface GovernedParts {
+export interface GovernedParts extends Required<
+  Pick<ImpServiceDeps, 'registered' | 'readServiceUrl'>
+> {
   readonly storage: ImpdStorage;
   readonly host: ImpdHost;
   readonly broker: Pick<BrokerService, 'readExecEnv'>;
   readonly egress: EgressService;
   readonly ipv6: Ipv6Plan | null;
-  readonly readServiceUrl: (
-    imp: Readonly<Pick<ImpRecord, 'id' | 'project' | 'name'>>,
-  ) => string | null;
   readonly readTailscale: () => Promise<TailscaleStatus>;
 
   // wakes the seal reconciler, which starts after the imps are built
@@ -378,6 +376,7 @@ export function createImpdImps(
   const swapActivity = createSwapActivity(config.memoryShrinkAfterMs);
 
   const serviceDeps: ImpServiceDeps = {
+    registered: parts.registered,
     operations: findRunner(),
     featureKinds: [moveStart.definition.kind, artifactCreate.definition.kind],
     config,

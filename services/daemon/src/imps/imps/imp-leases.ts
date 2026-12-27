@@ -1,7 +1,7 @@
 import type { Imp } from '@impz/api';
+import type { StopPart } from '../../core/life/stop/types';
 import type { ImpTurns } from '../../core/turns/create-imp-turns';
 import { toHeldRecord } from '../../core/turns/to-held-record';
-import type { HeldRecord } from '../../core/turns/types';
 import { listImps, updateImpActivity } from '../../platform/db/list-imps';
 import {
   HOLD_LABEL,
@@ -62,10 +62,6 @@ export interface ImpLeases {
   readonly readLeases: (impIds: readonly string[]) => Promise<Map<string, LeaseRecord[]>>;
 
   readonly holdImp: (name: ImpTarget, seconds: number, holder: LeaseHolder) => Promise<Imp>;
-
-  readonly requireUnleased: (imp: HeldRecord, force: boolean) => Promise<void>;
-
-  readonly endForcedLeases: (imp: HeldRecord) => Promise<HeldRecord>;
 }
 
 interface ImpLeaseParts {
@@ -225,36 +221,47 @@ export function createImpLeases(parts: ImpLeaseParts): ImpLeases {
 
         return presenter.readApi(running);
       }),
+  };
+}
 
-    requireUnleased: async (imp, force) => {
-      if (force) {
-        return;
-      }
+export function buildLeaseStopPart(context: ImpHost & ImpClock): StopPart {
+  return {
+    name: 'leases',
+    hooks: {
+      requiredStopRows: 'forced',
+      beforeStop: async (imp, notice) => {
+        if (notice.how === 'shutdown' || notice.how === 'restart') {
+          return null;
+        }
 
-      const leases = await listLeases(context.db, context.now(), [imp.id]);
+        if (notice.how === 'forced') {
+          return async () => {
+            const released = await removeLeases(context.db, imp.id, 'blocking', {
+              at: context.now(),
+              reason: 'released',
+            });
 
-      const blocking = leases.filter((lease) => isBlockingLease(lease));
+            if (released.removed > 0) {
+              getImpdLogger('imps')
+                .with({ imp: imp.name })
+                .info('a forced sleep or stop ended {removed} lease(s)', {
+                  removed: String(released.removed),
+                });
+            }
+          };
+        }
 
-      if (blocking.length > 0) {
-        throw new LeasedError(imp.name, blocking);
-      }
+        const leases = await listLeases(context.db, context.now(), [imp.id]);
+
+        const blocking = leases.filter((lease) => isBlockingLease(lease));
+
+        return blocking.length === 0 ? null : new LeasedError(imp.name, blocking);
+      },
     },
+    readMoveOmission: async (id) => {
+      const leases = await listLeases(context.db, context.now(), [id]);
 
-    endForcedLeases: async (imp) => {
-      const released = await removeLeases(context.db, imp.id, 'blocking', {
-        at: context.now(),
-        reason: 'released',
-      });
-
-      if (released.removed > 0) {
-        getImpdLogger('imps')
-          .with({ imp: imp.name })
-          .info('a forced sleep or stop ended {removed} lease(s)', {
-            removed: String(released.removed),
-          });
-      }
-
-      return toHeldRecord(imp, released.imp);
+      return leases.length === 0 ? null : { count: leases.length, what: 'lease(s)' };
     },
   };
 }

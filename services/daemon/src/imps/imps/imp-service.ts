@@ -1,5 +1,6 @@
 import type { Imp } from '@impz/api';
 import invariant from 'tiny-invariant';
+import type { MoveOmission, StopPart } from '../../core/life/stop/types';
 import type { ImpTurns } from '../../core/turns/create-imp-turns';
 import type { ForkSource, HeldRecord } from '../../core/turns/types';
 import type { ImpEventLog } from '../../platform/db/create-imp-event-log';
@@ -22,8 +23,14 @@ import { dialImpAgent } from './dial-imp-agent';
 import type { ImpCommands } from './imp-commands';
 import { buildRemovalSteps, createImpCommands, wireImpTurns } from './imp-commands';
 import { createImpContext } from './imp-context';
-import type { ImpClock, ImpDisk, ImpHost, ImpServiceDeps, ImpVms } from './imp-context';
-import { createImpLeases } from './imp-leases';
+import type {
+  ImpClock,
+  ImpDisk,
+  ImpHost,
+  ImpVms,
+  ImpServiceDeps as ServiceDeps,
+} from './imp-context';
+import { buildLeaseStopPart, createImpLeases } from './imp-leases';
 import type { ImpLeases } from './imp-leases';
 import { createImpPresenter } from './imp-presenter';
 import { createImpRuntime } from './imp-runtime';
@@ -41,7 +48,9 @@ import { countSessions } from './sessions/count-sessions';
 import { createSessionService } from './sessions/session-service';
 import type { SessionService } from './sessions/session-service';
 
-export type { ImpServiceDeps } from './imp-context';
+export interface ImpServiceDeps extends ServiceDeps {
+  readonly registered: readonly StopPart[];
+}
 
 type ResourceListener = (deltas: readonly ResourceDelta[]) => void;
 
@@ -76,7 +85,8 @@ export interface ImpCheckpointHooks {
     action: (imp: HeldRecord | undefined) => Promise<T>,
   ) => Promise<TryResult<T>>;
 
-  readonly haltImp: (imp: HeldRecord, graceful?: boolean) => Promise<HeldRecord>;
+  readonly haltImp: (imp: HeldRecord, how: 'asked' | 'restart') => Promise<HeldRecord>;
+  readonly readMoveOmissions: (id: string) => Promise<readonly MoveOmission[]>;
 
   readonly bootImp: (imp: HeldRecord) => Promise<HeldRecord>;
 
@@ -144,7 +154,8 @@ export function createImpService(
 ): Imps {
   const context = createImpContext(deps);
   const turns = wireImpTurns(context);
-  const ops = createImpVmOps(context);
+  const parts = [...deps.registered, buildLeaseStopPart(context)];
+  const ops = createImpVmOps(context, parts);
   const watchdog = createWatchdog(context, turns, ops);
   const presenter = createImpPresenter(context, watchdog.readSilentSince);
   const events = context.db.log;
@@ -170,7 +181,6 @@ export function createImpService(
     turns,
     ops,
     presenter,
-    leases,
     removeParked: removals.remove,
   });
 
@@ -217,6 +227,13 @@ export function createImpService(
     withImpId: turns.withImpId,
     tryWithImp: (id, action) => turns.tryWithImp(id, action),
     haltImp: ops.stopImpVm,
+    readMoveOmissions: async (id) => {
+      const reports = await Promise.all(
+        parts.map((part) => part.readMoveOmission?.(id) ?? Promise.resolve(null)),
+      );
+
+      return reports.filter((report) => report !== null);
+    },
     bootImp: (imp) => ops.startImpVm(imp, 'restore'),
     requireRunningImp: ops.requireRunningImp,
     memoryFork,

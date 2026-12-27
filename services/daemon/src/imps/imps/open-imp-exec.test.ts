@@ -105,7 +105,7 @@ async function setupTest() {
     runCommand: () => Promise.resolve({ exitCode: 127, stdout: '', stderr: 'no command here' }),
   });
 
-  const parts = { context, turns: harness.impd.imps, ops: createImpVmOps(context) };
+  const parts = { context, turns: harness.impd.imps, ops: createImpVmOps(context, []) };
 
   return Object.assign(harness, { dialed, parts });
 }
@@ -161,4 +161,35 @@ test('it fails an exec that requires the broker on an imp read before its name m
   await expect(opening).rejects.toMatchObject({ code: 'NOT_FOUND', message: 'imp dev not found' });
 
   expect(ctx.dialed).toStrictEqual([]);
+});
+
+test('#startFreshImpVm asks the restart hook before the VM stop fails', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  await createReadyImp(ctx.client, { name: 'shore' });
+
+  const seen: string[] = [];
+
+  const ops = createImpVmOps(ctx.parts.context, [
+    {
+      name: 'example',
+      hooks: {
+        beforeStop: (target, notice) => {
+          seen.push([target.name, notice.how, notice.to].join(' '));
+
+          return Promise.resolve(new Error('ignored on restart'));
+        },
+      },
+    },
+  ]);
+
+  const started = ctx.imps.withImp({ kind: 'name', name: 'shore' }, (imp) =>
+    ops.startFreshImpVm(imp, 'restart'),
+  );
+
+  await expect(started).rejects.toThrow('no stop');
+
+  expect(seen).toStrictEqual(['shore restart stopped']);
 });

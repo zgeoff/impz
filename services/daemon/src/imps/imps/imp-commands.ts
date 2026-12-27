@@ -27,7 +27,6 @@ import { MIB, buildDiskTooSmallError, growDiskFile } from './grow-disk-file';
 import { growNewDisk } from './grow-new-disk';
 import { growStoppedFilesystem } from './grow-stopped-filesystem';
 import type { ImpContext } from './imp-context';
-import type { ImpLeases } from './imp-leases';
 import type { ImpPresenter, ImpUrls } from './imp-presenter';
 import type { ImpVmOps } from './imp-vm-ops';
 import { prepareNewImp } from './prepare-new-imp';
@@ -91,7 +90,6 @@ interface ImpCommandParts {
   readonly turns: ImpTurns;
   readonly ops: ImpVmOps;
   readonly presenter: ImpPresenter;
-  readonly leases: Pick<ImpLeases, 'requireUnleased' | 'endForcedLeases'>;
 }
 
 export function createImpCommands(parts: ImpCommandParts): ImpCommands {
@@ -99,7 +97,6 @@ export function createImpCommands(parts: ImpCommandParts): ImpCommands {
   const turns = parts.turns;
   const ops = parts.ops;
   const presenter = parts.presenter;
-  const leases = parts.leases;
 
   return {
     requireFreeName: (name, project, servicePorts) => {
@@ -305,14 +302,11 @@ export function createImpCommands(parts: ImpCommandParts): ImpCommands {
 
         requireTransition(imp.state, 'stopped', 'stop');
 
-        await leases.requireUnleased(imp, force);
+        const how = force ? 'forced' : 'asked';
 
-        const stopped = await ops.stopImpVm(imp);
+        const stopped = await ops.stopImpVm(imp, how);
 
-        const after =
-          force && stopped.state === 'stopped' ? await leases.endForcedLeases(stopped) : stopped;
-
-        return presenter.readApi(after);
+        return presenter.readApi(stopped);
       }),
 
     destroyImp: async (name, options = {}) => {
@@ -363,14 +357,11 @@ export function createImpCommands(parts: ImpCommandParts): ImpCommands {
 
         requireTransition(imp.state, 'sleeping', 'sleep');
 
-        await leases.requireUnleased(imp, force);
+        const how = force ? 'forced' : 'asked';
 
-        const asleep = await ops.sleepImpVm(imp, 'requested');
+        const asleep = await ops.sleepImpVm(imp, how, 'requested');
 
-        const after =
-          force && asleep.state === 'sleeping' ? await leases.endForcedLeases(asleep) : asleep;
-
-        return presenter.readApi(after);
+        return presenter.readApi(asleep);
       }),
 
     wakeImp: (name, restartError = true) =>

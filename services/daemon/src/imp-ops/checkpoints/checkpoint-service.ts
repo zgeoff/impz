@@ -385,7 +385,7 @@ export function createCheckpointService(deps: CheckpointServiceDeps): Checkpoint
         const started = performance.now();
 
         const halted = await storage.restoreImpDisk(imp.id, checkpoint.storageKey, async () => {
-          const stopped = await deps.imps.haltImp(imp, false);
+          const stopped = await deps.imps.haltImp(imp, 'restart');
 
           // The halt dropped the imp's sleep memory, which holds the old disk's page cache and
           // must never pair with the new disk.

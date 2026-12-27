@@ -1,6 +1,7 @@
 import type { ApiPart } from '../api/types';
+import type { StopPart } from '../core/life/stop/types';
 
-export interface Part extends ApiPart {
+export interface Part extends ApiPart, StopPart {
   readonly beforeImps?: () => Promise<void>;
   readonly afterImps?: () => Promise<void>;
   readonly open?: () => Promise<() => Promise<void>>;
