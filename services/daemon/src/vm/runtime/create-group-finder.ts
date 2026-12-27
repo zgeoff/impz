@@ -24,6 +24,7 @@ interface GroupFinderDeps {
 type ProcessIdentity = 'owned' | 'unknown' | 'gone';
 
 interface GroupFinder {
+  readonly probeSharedSocket: (pid: number | null, paths: ImpVmPaths) => boolean;
   readonly readProcessIdentity: (group: Group) => ProcessIdentity;
   readonly findGroup: (handle: VmHandle) => Group | null;
   readonly requireLiveGroup: (handle: VmHandle) => Group;
@@ -84,9 +85,11 @@ export function createGroupFinder(deps: Readonly<GroupFinderDeps>): GroupFinder 
     return owner.uid === null ? 'unknown' : 'gone';
   };
 
+  const probeSharedSocket = (pid: number | null, paths: ImpVmPaths): boolean =>
+    runner.listVms().some((vm) => vm.pid !== pid && vm.apiSocket === paths.apiSocket);
+
   const probeGroupVm = (group: Group): boolean =>
-    readProcessIdentity(group) === 'owned' &&
-    !runner.listVms().some((vm) => vm.pid !== group.pid && vm.apiSocket === group.paths.apiSocket);
+    readProcessIdentity(group) === 'owned' && !probeSharedSocket(group.pid, group.paths);
 
   const requireLiveGroup = (handle: VmHandle): Group => {
     const group = requireGroup(handle);
@@ -100,6 +103,7 @@ export function createGroupFinder(deps: Readonly<GroupFinderDeps>): GroupFinder 
 
   return {
     readProcessIdentity,
+    probeSharedSocket,
     findGroup: readGroup,
     requireGroup,
     probeGroupVm,

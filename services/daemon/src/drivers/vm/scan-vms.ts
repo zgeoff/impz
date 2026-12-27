@@ -1,12 +1,14 @@
 import { toTagged } from '@zgeoff/std';
 import type { FoundVm } from '../../core/drivers/vm/types';
 import type { ImpID } from '../../core/tables/types';
+import { isImpVm } from '../../vm/backends/firecracker/start-firecracker';
 import type { VmStepsDeps } from '../../vm/runtime/vm-steps';
 import { isTemplateSocket, readSocketImpId } from '../../vm/storage/read-imp-ids';
 
 export function scanVms(deps: Readonly<VmStepsDeps>) {
   const processes = deps.runner.listVms();
   const records = deps.groups.list();
+  let hasUnidentified = false;
 
   const vms: FoundVm[] = records.map((record) => ({
     vmID: record.vmId,
@@ -27,8 +29,15 @@ export function scanVms(deps: Readonly<VmStepsDeps>) {
 
     const record = bySocket.get(process.apiSocket);
     const ticks = deps.runner.readVmStartTicks(process.pid);
+    const owner = process.owner;
+
+    const foreign =
+      impID !== null &&
+      owner.cgroup?.startsWith('/imps/') === true &&
+      !isImpVm(owner, impID, record?.jailUid ?? null);
 
     if (
+      !foreign &&
       record !== undefined &&
       (record.vmm === null || (record.vmm.pid === process.pid && record.vmm.startTicks === ticks))
     ) {
@@ -39,11 +48,15 @@ export function scanVms(deps: Readonly<VmStepsDeps>) {
       continue;
     }
 
+    if (!foreign) {
+      hasUnidentified = true;
+    }
+
     vms.push({
       impID: impID === null ? null : toTagged<ImpID>(impID),
       vmID: `process:${impID}:${String(process.pid)}:${String(ticks)}`,
     });
   }
 
-  return { vms, processes };
+  return { vms, processes, hasUnidentified };
 }

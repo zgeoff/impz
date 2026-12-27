@@ -32,6 +32,7 @@ import type { VmSteps } from './vm-steps';
 
 export interface SleepOperationDeps {
   readonly steps: VmSteps;
+  readonly probeSharedSocket: (handle: VmHandle) => boolean;
   readonly isStopped: (vmID: string) => boolean;
 
   // the staging folder of a sleep that commits an artifact, and the artifact's commit
@@ -351,7 +352,10 @@ export function createSleepOperation(deps: Readonly<SleepOperationDeps>): SleepO
 
           const phase = await deps.steps.inspect(handle);
 
-          if (phase === 'gone') {
+          if (
+            phase === 'gone' ||
+            (phase === 'unresponsive' && !live.has(params.impId) && deps.probeSharedSocket(handle))
+          ) {
             return;
           }
 

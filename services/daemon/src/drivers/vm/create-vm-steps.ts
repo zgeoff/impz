@@ -83,10 +83,22 @@ export function createVmSteps(deps: Readonly<VmStepsDeps>): VmSteps {
         return matching ? 'unresponsive' : 'gone';
       }
 
-      const state = await readStateWithin(runner, group.paths, stateWaitMs, deps.clock);
+      const state = await readStateWithin(
+        {
+          readVmState: runner.readVmState,
+          probeSharedSocket: () => finder.probeSharedSocket(group.pid, group.paths),
+        },
+        group.paths,
+        stateWaitMs,
+        deps.clock,
+      );
 
       // the process can exit while the read waits on it
-      if (!finder.probeGroupVm(group) || finder.findGroup(handle) === null) {
+      if (finder.probeSharedSocket(group.pid, group.paths)) {
+        return 'unresponsive';
+      }
+
+      if (finder.readProcessIdentity(group) !== 'owned' || finder.findGroup(handle) === null) {
         return 'gone';
       }
 
@@ -188,7 +200,7 @@ export function createVmSteps(deps: Readonly<VmStepsDeps>): VmSteps {
 
       // every process gets its stop, so one survivor leaves no other process of the group running
       for (const stray of listStrays(group)) {
-        await runner.stopVm(stray, group.paths, options.isGraceful, true).catch(collectFailure);
+        await runner.stopVm(stray, group.paths, false, true).catch(collectFailure);
       }
 
       // a recycled pid that a jail forged is alive, but it is not this imp's VM, and its stop
@@ -201,7 +213,9 @@ export function createVmSteps(deps: Readonly<VmStepsDeps>): VmSteps {
 
       if (group.pid !== null && identity === 'owned') {
         try {
-          const outcome = await runner.stopVm(group.pid, group.paths, options.isGraceful);
+          const graceful = options.isGraceful && !finder.probeSharedSocket(group.pid, group.paths);
+
+          const outcome = await runner.stopVm(group.pid, group.paths, graceful);
 
           const stopped = match(outcome ?? null)
             .with('gone', () => false)

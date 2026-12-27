@@ -477,3 +477,48 @@ test('it refreshes and grows the same guest disk after each interruption', async
 
   expect(replay).toStrictEqual({ first: undefined, second: undefined, phase: 'running' });
 });
+
+test.each([true, false])(
+  'it matches the owner of an incomplete launch regardless of process order (foreign first %s)',
+  async (foreignFirst) => {
+    const ctx = setupTest();
+
+    mkdirSync(ctx.paths.runDir, { recursive: true });
+
+    const launch = createGroupLaunch(ctx.groups, ctx.paths, {
+      vmId: 'v_reed',
+      jailUid: 900_001,
+      isJailed: true,
+    });
+
+    launch.begin();
+
+    const owned = {
+      pid: 114,
+      apiSocket: ctx.paths.apiSocket,
+      owner: { uid: 900_001, cgroup: '/imps/reed' },
+    };
+
+    const foreign = {
+      pid: 115,
+      apiSocket: ctx.paths.apiSocket,
+      owner: { uid: 900_002, cgroup: '/imps/foreign' },
+    };
+
+    const driver = ctx.createDriver({
+      listVms: () => (foreignFirst ? [foreign, owned] : [owned, foreign]),
+      readVmStartTicks: () => 22,
+    });
+
+    const found = await driver.listVMs();
+    const outcome = await driver.stop('v_unrelated', { isGraceful: false });
+
+    expect({ found, outcome }).toStrictEqual({
+      found: [
+        { vmID: 'v_reed', impID: toTagged<ImpID>('reed') },
+        { vmID: expect.stringContaining('115:22'), impID: toTagged<ImpID>('reed') },
+      ],
+      outcome: 'stopped',
+    });
+  },
+);

@@ -8,7 +8,7 @@ export const STATE_WAIT_MS = 10_000;
 const STATE_RETRY_MS = 250;
 
 export async function readStateWithin(
-  runner: Pick<VmRunner, 'readVmState'>,
+  runner: Pick<VmRunner, 'readVmState'> & { readonly probeSharedSocket?: () => boolean },
   paths: ImpVmPaths,
   waitMs: number,
   clock: Pick<Clock, 'now' | 'sleep'>,
@@ -16,6 +16,10 @@ export async function readStateWithin(
   const deadline = clock.now() + waitMs;
 
   for (;;) {
+    if (runner.probeSharedSocket?.() === true) {
+      return null;
+    }
+
     const state = await runner.readVmState(paths);
 
     if (state !== null || clock.now() >= deadline) {

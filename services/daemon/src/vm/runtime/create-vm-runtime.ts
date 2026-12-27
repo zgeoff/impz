@@ -1,5 +1,4 @@
 import { mkdirSync } from 'node:fs';
-import { getErrorMessage } from '@impz/shared';
 import type { Clock } from '@zgeoff/std';
 import type { SlotAddress } from '../../host-net/net/derive-slot-address';
 import type { SlotLease } from '../../platform/db/slot-lease';
@@ -34,13 +33,14 @@ import { STATE_WAIT_MS, readStateWithin } from './read-state-within';
 import type { ReadLease } from './read-step-lease';
 import { removeDeadGroup } from './remove-dead-group';
 import { requireLeasePlacement } from './require-lease-placement';
+import { resumeAdoptedVm } from './resume-adopted-vm';
 import { settleSleep } from './settle-sleep';
 import { SleepParamsSchema } from './sleep-params';
 import { stopStrays } from './stop-strays';
 import { trackAgentStreams } from './track-agent-streams';
 import type { WakeDependencies } from './types';
 import type { VmOperations } from './vm-operations';
-import type { AdoptedVm, VmPhase, VmPlacement, VmRuntime } from './vm-runtime';
+import type { AdoptedVm, VmPlacement, VmRuntime } from './vm-runtime';
 import type { RuntimeDriver, VmStepsDeps } from './vm-steps';
 
 interface ImpRow {
@@ -223,6 +223,11 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
 
   const sleep = createSleepOperation({
     ...snapshotDeps,
+    probeSharedSocket: (handle) => {
+      const group = findGroup(handle);
+
+      return group !== null && finder.probeSharedSocket(group.pid, group.paths);
+    },
     removeGroup: async (handle) => {
       const group = findGroup(handle);
 
@@ -323,15 +328,27 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
 
     runner.watchUffdHandler(primary, paths);
 
-    const state = await readStateWithin(runner, paths, stateWaitMs, deps.clock);
+    const shared = () => finder.probeSharedSocket(primary, paths);
+
+    const guest = {
+      resumeVm: runner.resumeVm,
+      readVmState: runner.readVmState,
+      probeSharedSocket: shared,
+    };
+
+    const resume = () => resumeAdoptedVm(guest, label, primary, paths);
+
+    const state = await readStateWithin(guest, paths, stateWaitMs, deps.clock);
+
+    const pausedOnSharedSocket = record?.stage === 'paused' && shared();
 
     const adopted: AdoptedVm = {
       handle,
       impId,
-      phase: pickPhase(state),
-      resume: () => resumeVm(label, primary, paths),
+      phase: pausedOnSharedSocket ? 'paused' : pickPhase(state),
+      resume,
       hasStrays: strays.length > 0,
-      hasLiveStrays,
+      hasLiveStrays: hasLiveStrays || pausedOnSharedSocket,
       isNamedByLegacyRow: legacyPid === primary,
       adoptCgroup: (placement) => {
         deps.cgroups.adopt(impId, primary, placement.cpu, placement.memoryMib);
@@ -340,8 +357,12 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
         await admit();
 
         // the guest runs only after admission has its RAM
-        if (adopted.phase === 'paused' && (await resumeVm(label, primary, paths)) !== 'running') {
+        if (adopted.phase === 'paused' && (await resume()) !== 'running') {
           throw new Error('it stays paused');
+        }
+
+        if (shared()) {
+          throw new Error('another VM shares the guest socket');
         }
 
         return runner.finishWake(paths);
@@ -349,24 +370,6 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
     };
 
     return adopted;
-  };
-
-  // The reconciler resumes a paused VM only once the row of its imp says a guest may run: a cut
-  // sleep or a cut wake leaves its seal landing before the guest runs.
-  const resumeVm = async (label: string, pid: number, paths: ImpVmPaths): Promise<VmPhase> => {
-    try {
-      await runner.resumeVm(pid, paths);
-
-      getImpdLogger('imps').with({ imp: label }).info('resumed the VM a cut sleep left paused');
-
-      return 'running';
-    } catch (error) {
-      getImpdLogger('imps')
-        .with({ imp: label })
-        .warning('could not resume its paused VM: {error}', { error: getErrorMessage(error) });
-
-      return 'paused';
-    }
   };
 
   const wakeVm = makeWakeVm({
@@ -537,7 +540,7 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
     probeVm: (handle) => {
       const group = findGroup(handle);
 
-      return Promise.resolve(group !== null && finder.probeGroupVm(group));
+      return Promise.resolve(group !== null && finder.readProcessIdentity(group) === 'owned');
     },
     probeAgent: (handle, deadlineMs) => {
       const group = findGroup(handle);
