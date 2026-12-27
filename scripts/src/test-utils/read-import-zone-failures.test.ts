@@ -28,7 +28,11 @@ function setupTest() {
 
   writeSource('services/daemon/src/vm/runtime/vm-steps.ts', 'export const vmSteps = 1;\n');
 
-  return { writeSource, readFailures: () => readImportZoneFailures(checkout, repoRoot) };
+  return {
+    writeSource,
+    readFailures: () => readImportZoneFailures(checkout, repoRoot),
+    readAllFailures: () => readImportZoneFailures(checkout, repoRoot, true),
+  };
 }
 
 test('it fails an import of the firecracker backend from imps, and names VmRuntime', async () => {
@@ -218,9 +222,7 @@ test.each([
 
   const failures = await ctx.readFailures();
 
-  expect(failures).toStrictEqual([
-    expect.stringContaining(`${row.file}: daemon-vm-steps-sealed: `),
-  ]);
+  expect(failures).toContainEqual(expect.stringContaining(`${row.file}: daemon-vm-steps-sealed: `));
 });
 
 test('it lets vm/runtime import the vm steps', async () => {
@@ -234,4 +236,164 @@ test('it lets vm/runtime import the vm steps', async () => {
   const failures = await ctx.readFailures();
 
   expect(failures).toStrictEqual([]);
+});
+
+test.each([
+  [
+    'features/bins/use.ts',
+    'features/moves/move-header.ts',
+    "import type { Item } from '../moves/move-header';",
+    'daemon-part-dependencies',
+  ],
+  [
+    'services/shelves/use.ts',
+    'services/lights/start.ts',
+    "export { start } from '../lights/start';",
+    'daemon-part-imports',
+  ],
+  [
+    'features/bins/use.test.ts',
+    'services/lights/start.ts',
+    "import '../../services/lights/start';",
+    'daemon-part-dependencies',
+  ],
+  [
+    'services/shelves/use.ts',
+    'features/bins/start.ts',
+    "import '../../features/bins/start';",
+    'daemon-part-dependencies',
+  ],
+  [
+    'features/bins/use.ts',
+    'drivers/disk/disk.ts',
+    "import '../../drivers/disk/disk';",
+    'daemon-part-dependencies',
+  ],
+  [
+    'features/bins/use.ts',
+    'core/turns/create-turns.ts',
+    "import '../../core/turns/create-turns';",
+    'daemon-part-dependencies',
+  ],
+  [
+    'features/bins/use.ts',
+    'core/tables/open-table-core.ts',
+    "import '../../core/tables/open-table-core';",
+    'daemon-part-dependencies',
+  ],
+  [
+    'features/bins/use.ts',
+    'platform/db/create-image.ts',
+    "import '@impz/daemon/host/platform/db/create-image';",
+    'daemon-part-packages',
+  ],
+  [
+    'core/tables/probe.test.ts',
+    'features/bins/start.ts',
+    "import '../../features/bins/start';",
+    'daemon-part-imports',
+  ],
+  [
+    'core/tables/probe.ts',
+    'services/shelves/start.ts',
+    "import '../../services/shelves/start';",
+    'daemon-part-imports',
+  ],
+  [
+    'impd/second-builder.ts',
+    'features/bins/start.ts',
+    "import '../features/bins/start';",
+    'daemon-part-imports',
+  ],
+  [
+    'impd/second-builder.ts',
+    'services/shelves/start.ts',
+    "import '../services/shelves/start';",
+    'daemon-part-imports',
+  ],
+  [
+    'imp-ops/moves/next.ts',
+    'features/moves/new-file.ts',
+    "import '../../features/moves/new-file';",
+    'daemon-legacy-move-imports',
+  ],
+  [
+    'features/moves/new-feature.ts',
+    'platform/db/create-checked-grant.ts',
+    "import '../../platform/db/create-checked-grant';",
+    'daemon-part-dependencies',
+  ],
+  [
+    'features/moves/public.ts',
+    'platform/db/read-send-ticket.ts',
+    "import type { Item } from '../../platform/db/read-send-ticket';",
+    'daemon-part-dependencies',
+  ],
+  [
+    'features/moves/move-header.ts',
+    'features/moves/extra.ts',
+    "import './extra';",
+    'daemon-layer-move-readers',
+  ],
+  [
+    'features/moves/read-send-index.ts',
+    'imp-ops/moves/create-send-tickets.ts',
+    "import '../../imp-ops/moves/create-send-tickets';",
+    'daemon-layer-move-readers',
+  ],
+])('it rejects an import from %s of %s', async (from, target, source, rule) => {
+  const ctx = setupTest();
+  const importer = `services/daemon/src/${from}`;
+
+  ctx.writeSource(
+    `services/daemon/src/${target}`,
+    'export interface Item {}\nexport const start = 2;\n',
+  );
+
+  ctx.writeSource(importer, source);
+
+  const failures = await ctx.readAllFailures();
+
+  expect(failures).toContainEqual(expect.stringContaining(`${importer}: ${rule}:`));
+});
+
+test('it allows local imports, shared contracts and both kinds of part in the builder', async () => {
+  const ctx = setupTest();
+
+  ctx.writeSource('services/daemon/src/core/tables/types.ts', 'export type Item = string;');
+
+  ctx.writeSource(
+    'services/daemon/src/features/bins/internal/cache.ts',
+    'export const capacity = 3;',
+  );
+
+  ctx.writeSource(
+    'services/daemon/src/features/bins/start.ts',
+    "import './internal/cache';\nimport type { Item } from '../../core/tables/types';",
+  );
+
+  ctx.writeSource('services/daemon/src/services/shelves/start.ts', 'export const start = 3;');
+  ctx.writeSource('services/daemon/src/services/daemon/public.ts', 'export {};');
+
+  ctx.writeSource(
+    'services/daemon/src/impd/build-parts.ts',
+    "import '../features/bins/start';\nimport '../services/shelves/start';\nimport '../services/daemon/public';",
+  );
+
+  const failures = await ctx.readAllFailures();
+
+  expect(failures).toStrictEqual([]);
+});
+
+test('it still rejects relative imports into the daemon package', async () => {
+  const ctx = setupTest();
+
+  ctx.writeSource(
+    'apps/cli/src/probe.ts',
+    "import '../../../services/daemon/src/vm/runtime/vm-steps';",
+  );
+
+  const failures = await ctx.readAllFailures();
+
+  expect(failures).toContainEqual(expect.stringContaining('package-by-name'));
 });

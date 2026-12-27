@@ -2,6 +2,7 @@ import { expect, onTestFinished, test } from 'bun:test';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { createTestDatabase } from '../test-utils/platform/create-test-database';
 import { createImpdTables } from './create-impd-tables';
+import folders from './generated-parts/folders.json' with { type: 'json' };
 
 async function setupTest() {
   const database = await createTestDatabase();
@@ -18,7 +19,9 @@ test('it opens with the upgrade receipts beside the legacy tables', async () => 
 
   const core = await createImpdTables(ctx.db, ctx.counters, null);
 
-  expect(core.requireOwners).not.toThrow();
+  expect(core.parts.map((part) => part.name).toSorted()).toStrictEqual(
+    Object.keys(folders).toSorted(),
+  );
 });
 
 test('it refuses a daemon restart with an unowned table', async () => {
@@ -43,7 +46,7 @@ test('it refuses a second writer while the existing service owns leases', async 
   const spec = { feature: 'leases', own: {}, perImp: { imp_leases: 'stays' } };
 
   expect(() => {
-    Reflect.apply(core.openTables, null, [spec]);
+    Reflect.apply(core.tableCore.openTables, null, [spec]);
   }).toThrow('Table already owned: imp_leases');
 });
 

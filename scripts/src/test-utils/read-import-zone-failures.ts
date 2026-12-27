@@ -10,6 +10,7 @@ const ReportSchema = z.object({ diagnostics: z.array(DiagnosticSchema) });
 export async function readImportZoneFailures(
   checkout: string,
   repoRoot: string,
+  includePackagePaths = false,
 ): Promise<string[]> {
   const oxlint = join(repoRoot, 'node_modules/.bin/oxlint');
 
@@ -22,6 +23,10 @@ export async function readImportZoneFailures(
   const report = ReportSchema.parse(JSON.parse(result.stdout.toString()));
 
   return report.diagnostics
-    .filter((diagnostic) => diagnostic.code === 'zgeoff(import-zones)')
+    .filter(
+      (diagnostic) =>
+        diagnostic.code === 'zgeoff(import-zones)' ||
+        (includePackagePaths && diagnostic.code.includes('no-restricted-imports')),
+    )
     .map((diagnostic) => `${diagnostic.filename}: ${diagnostic.message}`);
 }

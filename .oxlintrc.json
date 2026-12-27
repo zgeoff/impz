@@ -165,7 +165,7 @@
             "group": [
               "@impz/*/src",
               "@impz/*/src/**",
-              "**/{apps,services,libs,adapters}/*/**",
+              "**/{apps,libs,adapters}/*/**",
               // never **/testing/*/**, which matches @impz/testing/stand-in/...
               "**/testing/{testing,e2e-harness}/**"
             ],
@@ -184,6 +184,7 @@
       "error",
       {
         "zones": {
+          "repository": ["**"],
           "packages": ["{apps,services,libs,adapters,testing}/**"],
           "libs": ["libs/**"],
           "adapters": ["adapters/**"],
@@ -247,7 +248,25 @@
           "daemon-imps": ["services/daemon/src/imps/**"],
           "daemon-network": ["services/daemon/src/network/**"],
           "daemon-identity": ["services/daemon/src/identity/**"],
-          "daemon-move-readers": ["services/daemon/src/features/moves/**"],
+          "daemon-parts": ["services/daemon/src/{features,services}/*/**"],
+          "daemon-part-contracts": [
+            "services/daemon/src/core/tables/{refused,tables,types}.ts",
+            "services/daemon/src/core/write-imp/{ask,claim,imp,imp-writer}.ts",
+            "services/daemon/src/core/events/events.ts"
+          ],
+          "daemon-legacy-move-consumers": [
+            "services/daemon/src/imp-ops/{artifact-sets,moves}/**",
+            "services/daemon/src/impd/create-impd.test.ts",
+            "services/daemon/src/test-utils/imp-ops/create-memory-artifact-repository.ts"
+          ],
+          "daemon-legacy-move-inputs": [
+            "services/daemon/src/features/moves/{check-send-offer,move-header,parse-set-header,read-send-index}.ts",
+            "services/daemon/src/features/moves/sets/{annotations-schema,collect-index-artifact-ids,constants,digest-schema,oci-index-schema,to-sha256-digest,types}.ts"
+          ],
+          "daemon-move-readers": [
+            "services/daemon/src/features/moves/{can-keep-move-grants,can-keep-move-grants.test,check-send-offer,move-header,move-header.test,parse-set-header,read-send-index}.ts",
+            "services/daemon/src/features/moves/sets/{annotations-schema,collect-index-artifact-ids,constants,digest-schema,oci-index-schema,to-sha256-digest,types}.ts"
+          ],
           "daemon-grant-formats": [
             "services/daemon/src/platform/secrets/{collect-grant-lists,scoped-grant-schema}.ts"
           ],
@@ -285,7 +304,7 @@
           "daemon-broker-secrets": ["services/daemon/src/network/broker/secrets/**"],
           "daemon-broker-proxy": ["services/daemon/src/network/broker/proxy/**"],
           "daemon-below-surface": [
-            "services/daemon/src/features/moves/**",
+            "services/daemon/src/{features,services}/*/**",
             "services/daemon/src/{platform,host-net,vm,imps,network,identity,imp-ops}/**",
             "services/daemon/src/core/{tables,write-imp,events}/**",
             "services/daemon/src/core/life/remove/**",
@@ -296,7 +315,7 @@
         "edges": [
           {
             "name": "package-by-name",
-            "from": ["packages"],
+            "from": ["repository"],
             "to": ["packages"],
             "allowWithin": "{apps,services,libs,adapters,testing}/*",
             "reason": "import another package by its package name, never by a relative path"
@@ -440,6 +459,37 @@
               "daemon-identity"
             ],
             "reason": "a daemon layer imports only itself and the layers below it: platform, host-net, vm, imps, network, identity, imp-ops, surface"
+          },
+          {
+            "name": "daemon-part-dependencies",
+            "from": ["daemon-parts"],
+            "ignore": [
+              "services/daemon/src/features/moves/{can-keep-move-grants,can-keep-move-grants.test,check-send-offer,move-header,move-header.test,parse-set-header,read-send-index}.ts",
+              "services/daemon/src/features/moves/sets/{annotations-schema,collect-index-artifact-ids,constants,digest-schema,oci-index-schema,to-sha256-digest,types}.ts"
+            ],
+            "allowWithin": "services/daemon/src/{features,services}/*",
+            "allow": ["daemon-part-contracts"],
+            "reason": "A part imports its own files and core contracts. Pass other calls through build-parts.ts."
+          },
+          {
+            "name": "daemon-part-imports",
+            "from": ["packages", "repo-scripts", "repo-root", "repo-root-js"],
+            "to": ["daemon-parts"],
+            "allowWithin": "services/daemon/src/{features,services}/*",
+            "ignore": [
+              "services/daemon/src/impd/build-parts.ts",
+              "services/daemon/src/imp-ops/{artifact-sets,moves}/**",
+              "services/daemon/src/impd/create-impd.test.ts",
+              "services/daemon/src/test-utils/imp-ops/create-memory-artifact-repository.ts"
+            ],
+            "reason": "Only build-parts.ts joins features and services."
+          },
+          {
+            "name": "daemon-legacy-move-imports",
+            "from": ["daemon-legacy-move-consumers"],
+            "to": ["daemon-parts"],
+            "allow": ["daemon-legacy-move-inputs"],
+            "reason": "Only the existing move readers are shared until the sender migration."
           },
           {
             "name": "daemon-layer-move-readers",
@@ -856,7 +906,7 @@
             "from": ["daemon-src"],
             "zones": [
               "daemon-root",
-              "daemon-move-readers",
+              "daemon-parts",
               "daemon-grant-formats",
               "daemon-core-remove",
               "daemon-core-turns",
@@ -895,7 +945,21 @@
             "reason": "a vm file sits in one of the vm folders that the daemon-vm-folder-* edges order, or is vm-config.ts"
           }
         ],
+        "unresolved": [
+          {
+            "name": "daemon-part-resolution",
+            "from": ["daemon-parts"],
+            "reason": "Use a static import that resolves inside the part or its contracts."
+          }
+        ],
         "modules": [
+          {
+            "name": "daemon-part-packages",
+            "modules": ["@impz/daemon"],
+            "from": ["daemon-parts"],
+            "allow": [],
+            "reason": "Use local imports so part boundaries apply to every internal dependency."
+          },
           {
             "name": "orpc-in-surface",
             "modules": ["@orpc/server", "@orpc/client", "@orpc/openapi", "@orpc/openapi-client"],

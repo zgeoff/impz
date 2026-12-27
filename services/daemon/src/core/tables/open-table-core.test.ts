@@ -49,7 +49,7 @@ async function setupTest() {
     perImp: { imp_leases: 'stays' },
   });
 
-  core.requireOwners();
+  core.requireOwners(new Set(['leases', 'networks']));
 
   return { ...database, core, tables, leases };
 }

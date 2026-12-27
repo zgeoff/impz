@@ -36,6 +36,7 @@
         "ci/*.ts!",
         "dockerfile-difftest/run.ts!",
         "parse-stats-layout.ts!",
+        "generate/generate-parts.ts!",
         "proto/*.ts!",
         "release/*.ts!",
         "render-protocol-schema.ts!",
