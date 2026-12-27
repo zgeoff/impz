@@ -10,13 +10,11 @@ type OopsFlag = 'clear' | 'set' | 'unknown';
 // An oops keeps the locks and holds its killed task had, such as a ZFS hold on
 // an imp's disk, until the host reboots.
 export interface KernelOopsWatch {
-  readonly startupVMs: Map<string, string | null>;
-
   readonly readFlag: () => OopsFlag;
 
   readonly isOopsed: () => boolean;
 
-  readonly readOopsSeenAt: () => number | null;
+  readonly readOopsSeenAt: (includeBaseline?: boolean) => number | null;
 
   readonly readCurrentBootId: () => string | null;
 
@@ -26,7 +24,6 @@ export interface KernelOopsWatch {
 }
 
 export const NO_KERNEL_OOPS: KernelOopsWatch = {
-  startupVMs: new Map(),
   readFlag: () => 'clear',
   isOopsed: () => false,
   readOopsSeenAt: () => null,
@@ -84,10 +81,10 @@ export function createKernelOopsWatch(
   const owners = new Map<number, readonly string[]>();
 
   return {
-    startupVMs: new Map(),
     readFlag,
     isOopsed: probeOopsed,
-    readOopsSeenAt: () => (probeOopsed() && seen.clear ? seen.oopsedAt : null),
+    readOopsSeenAt: (includeBaseline = false) =>
+      probeOopsed() && (seen.clear || includeBaseline) ? seen.oopsedAt : null,
     readCurrentBootId: () => {
       boot.id ??= readBootId(bootIdPath);
 

@@ -4,7 +4,6 @@ import { readOperation } from '@impz/durable';
 import type { OperationRunner } from '@impz/durable';
 import invariant from 'tiny-invariant';
 import type { Config } from '../config';
-import type { GuestNetwork } from '../host-net/leases/types';
 import { deriveSlotAddress, formatSubnet } from '../host-net/net/derive-slot-address';
 import type { Ipv6Plan } from '../host-net/net/ipv6-plan';
 import type { TailscaleStatus } from '../host-net/net/tailscale-status';
@@ -273,36 +272,30 @@ export function createImpdImps(
   });
 
   // the steps of a wake ask the imp service, which is built from the runtime
-  const wakeHolder: { dependencies: WakeDependencies | null } = { dependencies: null };
+  const holder: { service?: ReturnType<typeof createImpService> } = {};
 
-  const requireWake = (): WakeDependencies => {
-    invariant(wakeHolder.dependencies, 'a wake ran before the imp service was built');
+  const requireService = (): ReturnType<typeof createImpService> => {
+    invariant(holder.service, 'a VM operation ran before the imp service was built');
 
-    return wakeHolder.dependencies;
+    return holder.service;
   };
 
-  // a claim wake opens and closes its lease through the guest network, which the imp service builds
-  const networkHolder: { network: Pick<GuestNetwork, 'openLease' | 'closeLease'> | null } = {
-    network: null,
-  };
-
-  const requireNetwork = (): Pick<GuestNetwork, 'openLease' | 'closeLease'> => {
-    invariant(networkHolder.network, 'a claim ran before the imp service was built');
-
-    return networkHolder.network;
-  };
+  const requireWake = (): WakeDependencies => requireService().wakeDependencies;
 
   const vms = createVmRuntime({
     clock: deps.clock,
-    openLease: (lease) => requireNetwork().openLease(lease),
-    closeLease: (lease) => requireNetwork().closeLease(lease),
+    openLease: (lease) => requireService().guestNetwork.openLease(lease),
+    closeLease: (lease) => requireService().guestNetwork.closeLease(lease),
     wake: {
       admitImp: (impId, options) => requireWake().admitImp(impId, options),
       readHugePages: (impId) => requireWake().readHugePages(impId),
       commitSnapshotPool: (impId) => requireWake().commitSnapshotPool(impId),
       limitGuestMemory: (impId, pluggedMib) => requireWake().limitGuestMemory(impId, pluggedMib),
       probeRunningVm: (impId, vmId) => requireWake().probeRunningVm(impId, vmId),
-      readKernelFault: () => requireWake().readKernelFault(),
+      probeBootTemplate: (id, vmID) => requireWake().probeBootTemplate(id, vmID),
+      probeVmHeld: (id) => requireWake().probeVmHeld(id),
+      writeVmEnd: (end) => requireWake().writeVmEnd(end),
+      readKernelFault: (recovered) => requireWake().readKernelFault(recovered),
       stopOomKilledImp: (impId, vmId) => requireWake().stopOomKilledImp(impId, vmId),
       readOomKills: (impId) => requireWake().readOomKills(impId),
       probeMemoryKept: (impId) => requireWake().probeMemoryKept(impId),
@@ -379,6 +372,11 @@ export function createImpdImps(
   const serviceDeps: ImpServiceDeps = {
     registered: parts.registered,
     inners: parts.inners,
+    readVMStart: (impID, vmID) => {
+      const record = groups.read(vmID);
+
+      return record?.impId === impID ? record.launchedAtMs : undefined;
+    },
     operations: findRunner(),
     featureKinds: [moveStart.definition.kind, artifactCreate.definition.kind],
     config,
@@ -418,8 +416,7 @@ export function createImpdImps(
 
   const imps = createImpService(serviceDeps, createImpWatchdog, createsLink.removals.connect);
 
-  wakeHolder.dependencies = imps.wakeDependencies;
-  networkHolder.network = imps.guestNetwork;
+  holder.service = imps;
 
   const isBusy = (id: string) => imps.isImpBusy(id) || imps.tracker.count(id) > 0;
 

@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { createImage } from '../../platform/db/create-image';
-import { listColdBoots, writeColdBoot } from '../../platform/db/list-cold-boots';
+import { listColdBoots, writeColdBootRow } from '../../platform/db/list-cold-boots';
 import { createImp } from '../../platform/db/list-imps';
 import { buildMockNewImage } from '../imps/build-mock-new-image';
 import { buildMockNewImp } from '../imps/build-mock-new-imp';
@@ -16,7 +16,12 @@ test('it stamps the cold boot at the time', async () => {
     buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }),
   );
 
-  await writeColdBoot(ctx.db, imp.id, { bootId: 'boot-1', cause: 'recovery', at: new Date(1000) });
+  await ctx.db
+    .transaction()
+    .execute((trx) =>
+      writeColdBootRow(trx, imp.id, { bootId: 'boot-1', cause: 'recovery', at: new Date(1000) }),
+    );
+
   await seedColdBootAt(ctx, 'boot-1', 5000);
 
   const boots = await listColdBoots(ctx.db, imp.id);

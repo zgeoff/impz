@@ -31,7 +31,7 @@ export function decideImpChange(
         reason: 'slept',
         sleptAt: sleep.sleptAt,
         detail: sleep.detail,
-        ...buildFaultHold(sleep.fault, sleep.vmID, false, imp.awakeSince),
+        ...buildFaultHold(sleep.fault, sleep.vmID, sleep.unexpected === true, imp.awakeSince),
         ...(isFork && { via: 'memory fork' as const }),
       };
     })
@@ -56,15 +56,26 @@ export function decideImpChange(
       reason: 'stopped',
       vmId: null,
       ...(stop.trigger !== undefined && { detail: { trigger: stop.trigger } }),
-      ...(stop.awakeUntil && { awakeUntil: stop.awakeUntil }),
-      ...(stop.oom && { error: OOM_KILL_TRIGGER }),
-      ...buildFaultHold(stop.fault, imp.vmId, false, imp.awakeSince),
+
+      ...(stop.oom === true && { error: OOM_KILL_TRIGGER }),
+      ...buildFaultHold(
+        stop.fault,
+        imp.vmId,
+        stop.unexpected === true && stop.oom !== true,
+        imp.awakeSince,
+      ),
     }))
     .with({ kind: 'failed' }, (failure) => ({
       state: 'error',
       reason: 'failed',
       error: failure.error,
-      ...buildFaultHold(failure.fault, imp.vmId, false, imp.awakeSince),
+      ...(failure.survivor === null &&
+        buildFaultHold(
+          failure.fault,
+          failure.endedVM ?? imp.vmId,
+          failure.unexpected === true,
+          imp.awakeSince,
+        )),
       ...(failure.survivor !== undefined && { vmId: failure.survivor }),
     }))
     .with({ kind: 'booted' }, (boot) => ({
@@ -107,7 +118,7 @@ export function decideImpChange(
         : { state: imp.state, reason: 'updated' };
     })
     .with({ kind: 'rebooted' }, (reboot) =>
-      imp.hasOopsHold && imp.oopsBootId === reboot.bootID
+      imp.hasOopsHold === true && imp.oopsBootId === reboot.bootID
         ? {
             state: imp.state,
             reason: 'repaired',
@@ -118,12 +129,12 @@ export function decideImpChange(
         : null,
     )
     .with({ kind: 'fallback' }, (fallback) => ({
-      state: 'stopped',
+      state: fallback.keepMemory === true ? 'sleeping' : 'stopped',
       reason: fallback.trigger === undefined ? 'repaired' : 'stopped',
       vmId: null,
-      nextBootCause: 'wake_fallback',
+      ...(fallback.keepMemory !== true && { nextBootCause: 'wake_fallback' as const }),
       ...(fallback.trigger !== undefined && { detail: { trigger: fallback.trigger } }),
-      ...buildFaultHold(fallback.fault, fallback.vmID, false),
+      ...buildFaultHold(fallback.fault, fallback.vmID, fallback.unexpected === true),
     }))
     .with({ kind: 'lost' }, (lost) => {
       const fault = buildFaultHold(lost.fault, imp.vmId, !lost.oom, imp.awakeSince);
@@ -158,14 +169,22 @@ function buildFaultHold(
   unexpected: boolean,
   awakeSince?: Date | null,
 ): Pick<ImpStateChange, 'hasOopsHold' | 'oopsBootId' | 'error'> {
-  if (
-    !fault ||
-    (fault.owners === null
-      ? !unexpected || (awakeSince?.getTime() ?? 0) > fault.seenAt
-      : vmID === null || !fault.owners.has(vmID))
-  ) {
+  if (!fault || !hasKernelFault(fault, vmID, unexpected, awakeSince)) {
     return {};
   }
 
   return { hasOopsHold: true, oopsBootId: fault.bootID, error: KERNEL_OOPS_TRIGGER };
+}
+
+export function hasKernelFault(
+  fault: KernelFault | null,
+  vmID: string | null,
+  unexpected: boolean,
+  awakeSince?: Date | null,
+): boolean {
+  if (!fault || (awakeSince?.getTime() ?? 0) > fault.seenAt) {
+    return false;
+  }
+
+  return fault.owners === null ? unexpected : vmID !== null && fault.owners.has(vmID);
 }

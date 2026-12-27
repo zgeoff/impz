@@ -17,7 +17,6 @@ import { holdSurvivorPool } from './hold-survivor-pool';
 import type { ImpClock, ImpDisk, ImpHost, ImpMemory, ImpVms } from './imp-context';
 import type { ImpVmOps } from './imp-vm-ops';
 import { readElasticPoolMib } from './read-elastic-pool-mib';
-import { readKernelFault } from './read-kernel-fault';
 
 // The VM IDs that operations launched. Held ones belong to an operation that is still open, an undo
 // included. Booted ones belong to a boot in any state. Wakes and sleeps belong to one that is still
@@ -259,7 +258,7 @@ export function createVmReconciler(
       return ops.updateState(imp, {
         kind: 'fallback',
         vmID: vm.handle.vmId,
-        fault: readKernelFault(context),
+        fault: context.faults.readVMFault(imp, vm.handle.vmId),
       });
     }
   };
@@ -328,7 +327,7 @@ export function createVmReconciler(
         return ops.updateState(imp, {
           kind: 'fallback',
           vmID: orphan.handle.vmId,
-          fault: readKernelFault(context),
+          fault: context.faults.readVMFault(imp, orphan.handle.vmId),
         });
       }
 
@@ -348,7 +347,7 @@ export function createVmReconciler(
         return ops.updateState(imp, {
           kind: 'fallback',
           vmID: orphan.handle.vmId,
-          fault: readKernelFault(context),
+          fault: context.faults.readVMFault(imp, orphan.handle.vmId),
         });
       }
 
@@ -385,12 +384,16 @@ export function createVmReconciler(
         // a recovered wake that was admitted for its RAM and then failed holds that admission
         context.admission.release(imp.id);
 
+        const vmID = orphan?.handle.vmId ?? null;
+        const fault = context.faults.readVMFault(imp, vmID);
+
         await dropSleepMemory(context, imp.id);
 
         return ops.updateState(imp, {
           kind: 'fallback',
-          vmID: orphan?.handle.vmId ?? null,
-          fault: readKernelFault(context),
+          vmID,
+          unexpected: orphan === undefined,
+          fault,
         });
       }
 

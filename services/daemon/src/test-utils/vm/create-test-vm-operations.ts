@@ -71,7 +71,12 @@ export function createTestVmOperations(): TestVmOperations {
         detail: {},
       });
 
-      await seedImpFact(db, impId, { kind: 'sleeping' });
+      await seedImpFact(db, impId, {
+        kind: 'sleeping',
+        vmID: 'v_slept',
+        detail: {},
+        sleptAt: new Date(db.log.now()),
+      });
     },
     createRunner: (definitions) =>
       createOperationRunner({

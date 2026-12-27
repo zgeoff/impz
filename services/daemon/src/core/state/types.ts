@@ -5,6 +5,7 @@ import type { TransitionVia } from './require-transition';
 interface Sleeping {
   readonly kind: 'sleeping';
   readonly fault?: KernelFault | null;
+  readonly unexpected?: boolean;
 
   // A memory fork puts a new imp to sleep before it has had a VM.
   readonly vmID: string | null;
@@ -40,14 +41,16 @@ export type ObservedImpFact =
       readonly kind: 'failed';
       readonly error: string;
       readonly survivor?: string | null;
+      readonly endedVM?: string;
       readonly fault?: KernelFault | null;
+      readonly unexpected?: boolean;
     }
   | {
       readonly kind: 'stopped';
       readonly trigger?: string;
       readonly oom?: boolean;
       readonly fault?: KernelFault | null;
-      readonly awakeUntil?: Date;
+      readonly unexpected?: boolean;
     }
   | {
       readonly kind: 'lost';
@@ -58,6 +61,8 @@ export type ObservedImpFact =
     }
   | {
       readonly kind: 'fallback';
+      readonly unexpected?: boolean;
+      readonly keepMemory?: boolean;
       readonly vmID: string | null;
       readonly trigger?: string;
       readonly fault: KernelFault | null;

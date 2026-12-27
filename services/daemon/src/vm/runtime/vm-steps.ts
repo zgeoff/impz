@@ -1,8 +1,10 @@
 import type { Clock } from '@zgeoff/std';
+import { match } from 'ts-pattern';
 import type { Reidentity } from '../agent-client/send-agent-request';
 import type { ImpCgroup } from '../backends/firecracker/cpu-cgroups';
 import type { GroupIndex } from '../backends/firecracker/create-group-index';
 import type { JailUser, ScratchFile } from '../backends/firecracker/create-jails';
+import { readGroupRecord } from '../backends/firecracker/group-record';
 import { isImpVm } from '../backends/firecracker/start-firecracker';
 import type {
   BootConfig,
@@ -50,6 +52,7 @@ interface VmLaunchPlan {
 
 interface StopOptions {
   readonly isGraceful: boolean;
+  readonly keepOutcome?: boolean;
 }
 
 // The steps that boot, wake and sleep run, each on one VM. Only the lifecycle operations in
@@ -270,11 +273,32 @@ export function createVmSteps(deps: Readonly<VmStepsDeps>): VmSteps {
 
       // a recycled pid that a jail forged is alive, but it is not this imp's VM, and its stop
       // would kill another jail's process
-      await (
-        group.pid !== null && finder.probeGroupVm(group)
-          ? runner.stopVm(group.pid, group.paths, options.isGraceful)
-          : runner.releaseVm(group.paths)
-      ).catch(collectFailure);
+      if (group.pid !== null && finder.probeGroupVm(group)) {
+        try {
+          const outcome = await runner.stopVm(group.pid, group.paths, options.isGraceful);
+
+          const stopped = match(outcome ?? null)
+            .with('gone', () => false)
+            .with(null, () => true)
+            .exhaustive();
+
+          if (options.keepOutcome === true && !options.isGraceful && stopped) {
+            const current = readGroupRecord(group.paths);
+
+            if (
+              current?.vmId === handle.vmId &&
+              current.vmm?.pid === group.pid &&
+              current.vmm.startTicks === group.startTicks
+            ) {
+              deps.groups.write(group.paths, { ...current, stopped: true });
+            }
+          }
+        } catch (error) {
+          collectFailure(error);
+        }
+      } else {
+        await runner.releaseVm(group.paths).catch(collectFailure);
+      }
 
       // a survivor outranks the other failures: the caller must not boot a second VM on its disk
       if (failures.length > 0) {

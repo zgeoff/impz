@@ -147,3 +147,15 @@ test('it holds the disk of a resumed VM that died before a fallback boot', () =>
     error: 'a kernel oops killed firecracker',
   });
 });
+
+test('it ignores a reused thread ID when the VM started after the host fault', () => {
+  const current = { state: 'running', vmId: 'v_fern', awakeSince: new Date(500) } as const;
+
+  const changed = decideImpChange(current, {
+    kind: 'stopped',
+    expected: current,
+    fault: { owners: new Set(['v_fern']), seenAt: 499, bootID: 'old' },
+  });
+
+  expect(changed).toStrictEqual({ state: 'stopped', reason: 'stopped', vmId: null });
+});

@@ -1,4 +1,5 @@
-import { OOM_KILL_TRIGGER } from '../../core/state/constants';
+import { KERNEL_OOPS_TRIGGER, OOM_KILL_TRIGGER } from '../../core/state/constants';
+import { hasKernelFault } from '../../core/state/decide-imp-change';
 import { commitImpFact } from '../../core/state/write-imp-fact';
 import { readImpById } from '../../platform/db/list-imps';
 import type { WakeDependencies } from '../../vm/runtime/types';
@@ -9,7 +10,6 @@ import { findElasticPoolMib, getPoolChargeMib } from './get-pool-charge-mib';
 import type { ImpContext } from './imp-context';
 import { pickSnapshotPoolMib } from './pick-snapshot-pool-mib';
 import { readElasticPoolMib } from './read-elastic-pool-mib';
-import { readKernelFault } from './read-kernel-fault';
 
 // What a wake's steps ask of impd, by imp ID: the durable wake runs them for a wake that this
 // process queued and for one that a restart cut.
@@ -102,22 +102,137 @@ export function createWakeDependencies(context: ImpContext): WakeDependencies {
 
       return imp?.state === 'running' && imp.vmId === vmId;
     },
-    stopOomKilledImp: async (impId, vmId) => {
-      const stopped = await commitImpFact(
-        context.db,
-        { id: impId, state: 'running', vmId },
-        { kind: 'stopped', oom: true, trigger: OOM_KILL_TRIGGER, fault: readKernelFault(context) },
-      );
+    probeBootTemplate: context.faults.probeBootTemplate,
+    probeVmHeld: async (id) => {
+      const imp = await readImpById(context.db, id);
 
-      if (stopped === null) {
+      if (imp?.hasOopsHold !== true || context.kernelOops.readFlag() === 'clear') {
+        return false;
+      }
+
+      const current = context.kernelOops.readCurrentBootId();
+
+      return current === null || imp.oopsBootId === null || current === imp.oopsBootId;
+    },
+    writeVmEnd: async (end) => {
+      const unexpected = end.how === 'lost';
+      const source = end.kind === 'sleep' || end.kind === 'fork';
+
+      const imp = await readImpById(context.db, end.impID);
+
+      if (
+        !imp ||
+        (source && (imp.state !== 'running' || imp.vmId !== end.vmID)) ||
+        (!source && imp.vmId !== null && (end.recovered || imp.state !== 'error'))
+      ) {
+        return false;
+      }
+
+      const fault = context.faults.readVMFault(imp, end.vmID, end);
+      const held = hasKernelFault(fault, end.vmID, unexpected, imp.awakeSince);
+
+      if (!end.recovered && !(end.kind === 'wake' && held)) {
+        if (held || source || end.kind === 'wake') {
+          context.faults.rememberEnd(imp.id, { vmID: end.vmID, kind: end.kind, unexpected, fault });
+        }
+
+        return held;
+      }
+
+      if (imp.hasOopsHold) {
+        return true;
+      }
+
+      if (!fault) {
+        return false;
+      }
+
+      if (source) {
+        if (unexpected && !held) {
+          return false;
+        }
+
+        await context.sleepMemory.drop(imp.id);
+
+        const stopped = await commitImpFact(context.db, imp, {
+          kind: 'stopped',
+          fault,
+          unexpected,
+        });
+
+        if (stopped !== null) {
+          context.admission.release(imp.id);
+        }
+
+        return stopped?.hasOopsHold ?? false;
+      }
+
+      if (end.kind === 'wake' && imp.state === 'sleeping') {
+        const keepMemory = (await context.sleepMemory.read(imp.id)) !== null;
+
+        if (keepMemory && !held) {
+          return false;
+        }
+
+        if (!keepMemory) {
+          await context.sleepMemory.drop(imp.id);
+        }
+
+        const changed = await commitImpFact(context.db, imp, {
+          kind: 'fallback',
+          vmID: end.vmID,
+          keepMemory,
+          unexpected,
+          fault,
+        });
+
+        if (!end.recovered && changed !== null) {
+          context.faults.rememberEnd(imp.id, {
+            vmID: end.vmID,
+            kind: end.kind,
+            unexpected,
+            fault,
+            committed: changed,
+          });
+        }
+
+        return changed?.hasOopsHold ?? false;
+      }
+
+      if (!held) {
+        return false;
+      }
+
+      const failed = await commitImpFact(context.db, imp, {
+        kind: 'failed',
+        survivor: null,
+        endedVM: end.vmID,
+        error: KERNEL_OOPS_TRIGGER,
+        fault,
+        unexpected,
+      });
+
+      return failed?.hasOopsHold ?? false;
+    },
+    stopOomKilledImp: async (impId, vmId) => {
+      const current = await readImpById(context.db, impId);
+
+      if (current?.state !== 'running' || current.vmId !== vmId) {
         return;
       }
 
       await context.sleepMemory.drop(impId);
 
       context.admission.release(impId);
+
+      await commitImpFact(context.db, current, {
+        kind: 'stopped',
+        oom: true,
+        trigger: OOM_KILL_TRIGGER,
+        fault: context.faults.readKernelFault(undefined, true),
+      });
     },
-    readKernelFault: () => readKernelFault(context),
+    readKernelFault: (recovered) => context.faults.readKernelFault(undefined, recovered),
     readOomKills: (impId) => context.host.cgroups?.readOomKills(impId) ?? null,
     probeMemoryKept: async (impId) => (await context.sleepMemory.read(impId)) !== null,
     releaseMemory: (impId) => context.sleepMemory.release(impId),

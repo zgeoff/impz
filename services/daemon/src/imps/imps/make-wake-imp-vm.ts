@@ -1,6 +1,7 @@
 import { getErrorMessage } from '@impz/shared';
 import invariant from 'tiny-invariant';
 import { OOM_KILL_TRIGGER } from '../../core/state/constants';
+import { hasKernelFault } from '../../core/state/decide-imp-change';
 import type { ObservedImpFact } from '../../core/state/types';
 import { toHeldRecord } from '../../core/turns/to-held-record';
 import type { HeldRecord } from '../../core/turns/types';
@@ -30,7 +31,6 @@ import { holdSurvivorPool } from './hold-survivor-pool';
 import type { ImpContext } from './imp-context';
 import { pickHugePages } from './pick-huge-pages';
 import { pickWakeHugePages } from './pick-wake-huge-pages';
-import { readKernelFault } from './read-kernel-fault';
 import { startCounting } from './read-running-imp-usage';
 import { requireImpImageArch } from './require-imp-image-arch';
 import { requireNoOopsHold } from './require-no-oops-hold';
@@ -120,15 +120,39 @@ export function makeWakeImpVm(deps: WakeDeps): (imp: HeldRecord) => Promise<Held
       // A load that reached resume ran the guest, whose VM is gone, so the imp is stopped. A load
       // that never reached it leaves the imp asleep with its memory, for a boot that admission
       // refuses.
-      if (isLoadFailure && !fallback.isMemoryKept) {
+      const observed = context.faults.findEnd(imp.id);
+      const end = observed?.vmID === vmID ? observed : undefined;
+
+      if (end?.committed !== undefined) {
+        context.faults.forgetEnd(imp.id);
+
+        current = toHeldRecord(imp, end.committed);
+
+        requireNoOopsHold(context, current);
+      }
+
+      let fault = end?.fault ?? null;
+
+      if (end === undefined && vmID !== undefined) {
+        fault = context.faults.readVMFault(imp, vmID);
+      }
+
+      const unexpected = end?.unexpected ?? false;
+      const held = hasKernelFault(fault, vmID ?? null, unexpected);
+
+      if (isLoadFailure && (!fallback.isMemoryKept || held)) {
         current = await updateState(imp, {
           kind: 'fallback',
           trigger: reason,
           vmID: vmID ?? null,
-          fault: vmID === undefined ? null : readKernelFault(context),
+          fault,
+          unexpected,
+          keepMemory: fallback.isMemoryKept,
         });
 
-        await dropSleepMemory(context, imp.id);
+        if (!fallback.isMemoryKept) {
+          await dropSleepMemory(context, imp.id);
+        }
       }
 
       isBooting = true;

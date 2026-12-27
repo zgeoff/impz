@@ -9,6 +9,8 @@ export async function seedSleepingImp(deps: SeedDeps, input: Partial<NewImp> = {
 
   const sleeping = await seedImpFact(deps.db, running.id, {
     kind: 'sleeping',
+    vmID: running.vmId,
+    detail: {},
     sleptAt: new Date(deps.db.log.now()),
   });
 

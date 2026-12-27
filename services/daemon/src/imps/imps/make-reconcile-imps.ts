@@ -143,8 +143,8 @@ export function makeReconcileImps(parts: ReconcileParts): () => Promise<void> {
 
     if (flag === 'set') {
       for (const imp of available) {
-        if (imp.state === 'running') {
-          context.kernelOops.startupVMs.set(imp.id, imp.vmId);
+        if (imp.state === 'running' || imp.state === 'sleeping' || imp.vmId !== null) {
+          context.faults.rememberStartup(imp);
         }
       }
     }
@@ -262,7 +262,7 @@ export function makeReconcileImps(parts: ReconcileParts): () => Promise<void> {
         ),
       );
     } finally {
-      context.kernelOops.startupVMs.clear();
+      context.faults.finishStartup();
     }
 
     // The rows hold the VM IDs that the pass above wrote, and the open operations hold the VMs they

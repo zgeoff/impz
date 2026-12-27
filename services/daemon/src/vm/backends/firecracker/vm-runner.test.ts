@@ -492,7 +492,7 @@ test('#stopVm leaves the group record of the VM it stops for the caller to remov
     impId: 'vm',
     vmId: 'v_stopped',
     jailUid: null,
-    vmm: { pid: vm.pid, startTicks: 1 },
+    vmm: { pid: vm.pid, startTicks: readStartTicks(vm.pid) ?? 0 },
     jailer: null,
     pageHandler: null,
     apiSocket: paths.apiSocket,
@@ -508,6 +508,40 @@ test('#stopVm leaves the group record of the VM it stops for the caller to remov
 
   expect(readGroupRecord(paths)?.vmId).toBe('v_stopped');
 });
+
+test.each([true, false])(
+  '#stopVm refuses a PID with the wrong start time (graceful %s)',
+  async (graceful) => {
+    const ctx = setupTest();
+    const paths = ctx.createImpDir('vm');
+
+    const vm = await startStubFirecracker({ apiSocket: paths.apiSocket, logPath: ctx.logPath });
+
+    writeGroupRecord(paths, {
+      impId: 'vm',
+      vmId: 'v_previous',
+      jailUid: null,
+      vmm: { pid: vm.pid, startTicks: (readStartTicks(vm.pid) ?? 0) + 1 },
+      jailer: null,
+      pageHandler: null,
+      apiSocket: paths.apiSocket,
+    });
+
+    const runner = createVmRunner(buildStubJails().jails, {
+      run: runCommand,
+      spawn: Bun.spawn,
+      readFile: readFileSync,
+      fetch,
+    });
+
+    await expect(runner.stopVm(vm.pid, paths, graceful)).rejects.toThrowWithMessage(
+      VmSurvivedError,
+      'the PID now belongs to a different process',
+    );
+
+    expect(probeProcessAlive(vm.pid, paths.apiSocket)).toBe(true);
+  },
+);
 
 test('#stopVm keeps the record and the jail of a running VM when the process it stops is another one', async () => {
   const ctx = setupTest();
@@ -526,6 +560,10 @@ test('#stopVm keeps the record and the jail of a running VM when the process it 
 
   onTestFinished(() => {
     running.kill('SIGKILL');
+  });
+
+  await waitFor(() => {
+    expect(probeProcessAlive(running.pid, paths.apiSocket)).toBeTrue();
   });
 
   const record = {

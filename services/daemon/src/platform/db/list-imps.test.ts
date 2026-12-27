@@ -12,6 +12,7 @@ import { buildStatementLog } from '../../test-utils/platform/build-statement-log
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
 import { readLoggedEvents } from '../../test-utils/platform/read-logged-events';
 import { seedImpFact } from '../../test-utils/platform/seed-imp-fact';
+import { seedRunningImp } from '../../test-utils/platform/seed-running-imp';
 import { countImpsUsingImage, createImage } from './create-image';
 import { listColdBoots, readNextBootCause, writeNextBootCause } from './list-cold-boots';
 import {
@@ -1278,4 +1279,37 @@ test('#commitImpFact leaves the imp as it was when its event fails to write', as
 
   expect(boots).toBeEmpty();
   expect(pending).toBe('restore');
+});
+
+test('#commitImpFact rolls back the kernel hold and VM end when its event fails', async () => {
+  const ctx = await setupTest();
+  const running = await seedRunningImp(ctx);
+
+  await writeNextBootCause(ctx.db, running.id, 'restore');
+
+  const head = await ctx.db.log.readHead();
+
+  await sql`CREATE TRIGGER fail_lost BEFORE INSERT ON events BEGIN SELECT RAISE(ABORT, 'lost event'); END`.execute(
+    ctx.db,
+  );
+
+  const change = commitImpFact(ctx.db, running, {
+    kind: 'lost',
+    fault: { bootID: 'fault-1', owners: null, seenAt: 50 },
+    oom: false,
+    awakeUntil: new Date(50),
+    sleptAt: null,
+  });
+
+  await expect(change).rejects.toThrow('lost event');
+
+  const after = await readImpById(ctx.db, running.id);
+  const pending = await readNextBootCause(ctx.db, running.id);
+  const events = await ctx.db.log.readHead();
+
+  expect({ after, pending, events }).toStrictEqual({
+    after: running,
+    pending: 'restore',
+    events: head,
+  });
 });

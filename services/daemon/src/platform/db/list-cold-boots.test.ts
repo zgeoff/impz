@@ -17,7 +17,7 @@ import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
 import { readSleepFiles } from '../../test-utils/vm/read-sleep-files';
 import { startStubAttachAgent } from '../../test-utils/vm/start-stub-attach-agent';
 import { createImage } from './create-image';
-import { listColdBoots, writeColdBoot } from './list-cold-boots';
+import { listColdBoots, writeColdBootRow } from './list-cold-boots';
 import { createImp, readImpByName } from './list-imps';
 
 async function setupTest() {
@@ -42,8 +42,13 @@ test('it lists two boots of the same millisecond in the order they were written,
 
   const at = new Date('2026-10-02T12:00:00Z');
 
-  await writeColdBoot(ctx.db, imp.id, { bootId: 'boot-b', cause: 'start', at });
-  await writeColdBoot(ctx.db, imp.id, { bootId: 'boot-a', cause: 'watchdog', at });
+  await ctx.db
+    .transaction()
+    .execute((trx) => writeColdBootRow(trx, imp.id, { bootId: 'boot-b', cause: 'start', at }));
+
+  await ctx.db
+    .transaction()
+    .execute((trx) => writeColdBootRow(trx, imp.id, { bootId: 'boot-a', cause: 'watchdog', at }));
 
   const boots = await listColdBoots(ctx.db, imp.id);
 

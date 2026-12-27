@@ -24,6 +24,9 @@ const GroupRecordSchema = z.object({
   pageHandler: GroupProcessSchema.nullable(),
   apiSocket: z.string(),
 
+  stopped: z.literal(true).optional(),
+  launchedAtMs: z.number().optional(),
+
   // how far the VM got along its steps: a record without it is one that an older impd started
   stage: z.enum(['launched', 'loaded', 'started', 'paused']).optional(),
 });
@@ -65,4 +68,12 @@ export function writeGroupRecord(paths: Readonly<GroupPaths>, record: Readonly<G
 export function removeGroupRecord(paths: Readonly<GroupPaths>): void {
   rmSync(paths.groupFile, { force: true });
   rmSync(paths.groupTempFile, { force: true });
+}
+
+export function requireVmmPid(record: GroupRecord): number {
+  if (record.vmm === null) {
+    throw new Error(`group ${record.vmId} has no firecracker process`);
+  }
+
+  return record.vmm.pid;
 }

@@ -17,3 +17,9 @@ test('it names the VM left by a cut create', async () => {
 
   expect(row).toMatchObject({ state: 'creating', vm_id: 'v_unfinished' });
 });
+
+test('it rejects a missing creating row', async () => {
+  const ctx = await createTestDatabase(() => 200);
+
+  await expect(seedCreatingVM(ctx.db, 'absent', 'v_elm')).rejects.toThrow();
+});

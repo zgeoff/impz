@@ -54,6 +54,7 @@ import { buildActivityTracker } from './activity-tracker';
 import type { ActivityTracker } from './activity-tracker';
 import { createMergeFlags } from './check-merge-flag';
 import type { MergeFlags } from './check-merge-flag';
+import { createKernelFaultReader } from './create-kernel-fault-reader';
 import type { KernelOopsWatch } from './kernel-oops-watch';
 import { createResourceSampler } from './resource-sampler';
 import type { ResourceSampler } from './resource-sampler';
@@ -88,6 +89,7 @@ export interface ImpServiceDeps {
     readonly read: (imp: ImpRecord) => Imp['inner'];
     readonly forget: (id: string) => void;
   };
+  readonly readVMStart?: (impID: string, vmID: string) => number | undefined;
   readonly featureKinds?: readonly string[];
   readonly config: ImpsConfig;
   readonly db: ImpDatabase;
@@ -195,6 +197,7 @@ export interface ImpVms {
   // the VMs that the startup adoption found, by imp ID: a row that an older impd wrote has no VM ID
   // until the adoption ends, so its liveness reads the handle here
   readonly adoptedHandles: Map<string, VmHandle>;
+  readonly faults: ReturnType<typeof createKernelFaultReader>;
   readonly findAddress: (slot: number) => SlotAddress;
 
   readonly findJailUser: (imp: Readonly<ImpRecord>) => JailUser | null;
@@ -301,6 +304,12 @@ export function createImpContext(deps: ImpServiceDeps): ImpContext {
   const findAddress = (slot: number) => deriveSlotAddress(slot, slotPlan);
   const storageGate = deps.storageGate ?? createStorageGate();
 
+  const resources = createResourceSampler({
+    now,
+    host: deps.host,
+    readNetBytes: deps.readNetBytes,
+  });
+
   const vms: ImpVms = {
     tracker: buildActivityTracker(),
     guestNetwork: createGuestNetwork(deps, findAddress),
@@ -312,6 +321,7 @@ export function createImpContext(deps: ImpServiceDeps): ImpContext {
         ? createDefaultTemplates(deps, cgroups, storageGate)
         : deps.templates,
     adoptedHandles: new Map(),
+    faults: createKernelFaultReader(deps.db, deps.kernelOops, resources, deps.readVMStart),
     findPaths: (impId) => deps.storage.resolveImpPaths(impId),
     findAddress,
     findJailUser: (imp) =>
@@ -339,11 +349,7 @@ export function createImpContext(deps: ImpServiceDeps): ImpContext {
     priorityNames,
     pluggedSizes: deps.pluggedSizes ?? createPluggedSizes(),
     swapActivity: deps.swapActivity ?? createSwapActivity(0),
-    resources: createResourceSampler({
-      now,
-      host: deps.host,
-      readNetBytes: deps.readNetBytes,
-    }),
+    resources,
     memoryWarm:
       deps.config.hugePages === null
         ? null

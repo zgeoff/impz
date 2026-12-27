@@ -14,14 +14,17 @@ import { setImmediate as setImmediatePromise } from 'node:timers/promises';
 import { FRAME_TYPES, PingSchema, encodeMessageFrame } from '@impz/agent-protocol';
 import { runCommand } from '@impz/process-bun';
 import { buildAdvancingClock } from '@impz/shared/test-utils/build-advancing-clock';
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
+import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { STUB_AGENT_VERSION, buildStubVmm } from '@impz/testing/stand-in/vm/build-stub-vmm';
 import { createStubUffdHandler } from '@impz/testing/stand-in/vm/create-stub-uffd-handler';
 import { startStubAgent } from '@impz/testing/stand-in/vm/start-stub-agent';
-import { systemClock } from '@zgeoff/std';
+import { ignoreRejection, systemClock } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import { createFakeClock } from '@zgeoff/testing/clock';
 import invariant from 'tiny-invariant';
 import { deriveSlotAddress } from '../../host-net/net/derive-slot-address';
+import { readImpByName } from '../../platform/db/list-imps';
 import type { SlotLease } from '../../platform/db/slot-lease';
 import { IMPD_USER } from '../../platform/process/impd-user';
 import { readStartTicks, stopPid } from '../../platform/process/read-stat-fields';
@@ -46,7 +49,11 @@ import { createGroupIndex } from '../backends/firecracker/create-group-index';
 import { buildJailerCommand } from '../backends/firecracker/create-jails';
 import type { Jails } from '../backends/firecracker/create-jails';
 import { createFirecrackerClient } from '../backends/firecracker/firecracker-client';
-import { readGroupRecord, writeGroupRecord } from '../backends/firecracker/group-record';
+import {
+  readGroupRecord,
+  removeGroupRecord,
+  writeGroupRecord,
+} from '../backends/firecracker/group-record';
 import { probeProcessAlive } from '../backends/firecracker/start-firecracker';
 import type { VmOwner } from '../backends/firecracker/start-firecracker';
 import { readHandlerState, startUffdHandler } from '../backends/firecracker/start-uffd-handler';
@@ -212,6 +219,30 @@ function setupTest(options: Readonly<SetupOptions> = {}) {
     },
   });
 
+  const ends: Parameters<WakeDependencies['writeVmEnd']>[0][] = [];
+
+  const startGuest = async (stack: AsyncDisposableStack) => {
+    const directory = dataDir;
+    const taintPath = join(directory, 'tainted');
+
+    writeFileSync(taintPath, '0');
+
+    const ctx = await startTestImpd(stack, {
+      kernelFiles: {
+        taintPath,
+        bootIdPath: join(directory, 'boot'),
+        kmsgPath: join(directory, 'kmsg'),
+        pidNamespacePath: join(directory, 'pid'),
+      },
+    });
+
+    await ctx.createTestImage('ubuntu');
+
+    await createReadyImp(ctx.client, { name: 'dev' });
+
+    return Object.assign(ctx, { taintPath });
+  };
+
   const createRuntimeFor = (runner: VmRunner) =>
     withSleepingImp(
       createVmRuntime({
@@ -251,7 +282,14 @@ function setupTest(options: Readonly<SetupOptions> = {}) {
         copyIdentity: () => {},
         hasForks: false,
         operations: options.operations ?? testOperations,
-        wake: buildStubWakeDependencies(options.wake),
+        wake: buildStubWakeDependencies({
+          writeVmEnd: (end) => {
+            ends.push(end);
+
+            return Promise.resolve(false);
+          },
+          ...options.wake,
+        }),
         openLease: () => Promise.reject(new Error('this runtime opens no lease')),
         closeLease: () => Promise.reject(new Error('this runtime closes no lease')),
         readLease: (by) =>
@@ -412,6 +450,8 @@ function setupTest(options: Readonly<SetupOptions> = {}) {
   });
 
   return {
+    ends,
+    startGuest,
     runtime,
     lease,
     leases,
@@ -1510,6 +1550,7 @@ test('#bootVm returns a handle that names the VM in its group record', async () 
     pageHandler: null,
     apiSocket: paths.apiSocket,
     stage: 'started',
+    launchedAtMs: expect.any(Number),
   });
 });
 
@@ -1536,6 +1577,8 @@ test('#wakeVm releases the mounts of a jail prepare that fails partway, and rest
     'release vm',
     'applied',
   ]);
+
+  expect(ctx.ends).toStrictEqual([]);
 });
 
 test('#wakeVm throws the survivor that the release of a failed jail prepare finds, named for its group', async () => {
@@ -2268,6 +2311,156 @@ test('#stopVm throws the survivor of the record when a stray fails to stop in an
     VmSurvivedError,
     'firecracker 10 survived SIGKILL',
   );
+});
+
+test.each([
+  { prepare: 'stop', cut: 'launch' },
+  { prepare: 'sleep', cut: 'launch' },
+  { prepare: 'sleep', cut: 'loadMemory' },
+  { prepare: 'sleep', cut: 'resume' },
+] as const)('it holds a VM lost after $cut when restarting from $prepare', async (row) => {
+  await using stack = new AsyncDisposableStack();
+
+  const ctx = await setupTest().startGuest(stack);
+
+  await ctx.client.imps[row.prepare]({ name: 'dev' });
+
+  const held = ctx.fake.holdCall(row.cut, 'after');
+
+  ignoreRejection(ctx.client.imps.start({ name: 'dev' }), 'impd restarts during launch');
+
+  await held.reached;
+
+  writeFileSync(ctx.taintPath, '128');
+
+  ctx.fake.alive.clear();
+
+  await ctx.restartImpd();
+
+  const imp = await readImpByName(ctx.db, 'dev');
+
+  expect([imp?.hasOopsHold, imp?.vmId, ctx.fake.alive.size]).toStrictEqual([true, null, 0]);
+});
+
+test.each([
+  { prepare: 'sleep', cut: 'loadMemory', failure: 'load' },
+  { prepare: 'sleep', cut: 'resume', failure: 'guestResume' },
+  { prepare: 'stop', cut: 'resume', failure: 'guestResume' },
+] as const)('it holds a lost VM before retrying $cut after $prepare', async (row) => {
+  await using stack = new AsyncDisposableStack();
+
+  const ctx = await setupTest().startGuest(stack);
+
+  await ctx.client.imps[row.prepare]({ name: 'dev' });
+
+  const held = ctx.fake.holdCall(row.cut, 'before');
+  const starting = ctx.client.imps.start({ name: 'dev' });
+
+  await held.reached;
+
+  writeFileSync(ctx.taintPath, '128');
+
+  ctx.fake.alive.clear();
+  ctx.fake.queue(row.failure, 'fail');
+  held.release();
+
+  await expect(starting).rejects.toThrow();
+
+  const imp = await readImpByName(ctx.db, 'dev');
+
+  expect([imp?.hasOopsHold, imp?.vmId, ctx.fake.alive.size]).toStrictEqual([true, null, 0]);
+});
+
+test.each(['stop', 'sleep'] as const)(
+  'it holds an interrupted launch from %s when the group is already gone',
+  async (prepare) => {
+    await using stack = new AsyncDisposableStack();
+
+    const ctx = await setupTest().startGuest(stack);
+
+    await ctx.client.imps[prepare]({ name: 'dev' });
+
+    const before = await readImpByName(ctx.db, 'dev');
+
+    invariant(before);
+
+    const paths = buildTestVmPaths(ctx.dataDir, before.id);
+    const held = ctx.fake.holdCall('launch', 'after');
+
+    ignoreRejection(ctx.client.imps.start({ name: 'dev' }), 'impd restarts during launch');
+
+    await held.reached;
+
+    invariant(readGroupRecord(paths));
+    writeFileSync(ctx.taintPath, '128');
+
+    ctx.fake.alive.clear();
+
+    removeGroupRecord(paths);
+
+    await ctx.restartImpd();
+
+    const after = await readImpByName(ctx.db, 'dev');
+
+    expect([after?.hasOopsHold, after?.vmId, ctx.fake.alive.size]).toStrictEqual([true, null, 0]);
+  },
+);
+
+test('it reports the VM that exited before the wake socket opened', async () => {
+  const ctx = setupTest();
+  const stub = buildStubJails({ argv: ['/bin/false'] });
+
+  ctx.createImpDir('vm');
+
+  await expect(ctx.createRuntime(stub.jails, {}).wakeVm(ctx.buildWake())).rejects.toThrow(
+    'did not open its API socket',
+  );
+
+  expect(ctx.ends).toStrictEqual([
+    {
+      impID: 'vm',
+      vmID: expect.stringMatching(/^v_/u),
+      kind: 'wake',
+      how: 'lost',
+      recovered: false,
+      startedAtMs: expect.any(Number),
+    },
+  ]);
+});
+
+test('it reports the VM that exited before the boot socket opened', async () => {
+  const ctx = setupTest();
+  const stub = buildStubJails({ argv: ['/bin/false'] });
+
+  ctx.createImpDir('vm');
+
+  await expect(
+    ctx.createRuntime(stub.jails, {}).bootVm(
+      {
+        ...ctx.placement,
+        arch: 'x86_64',
+        kernelPath: '/kernel',
+        systemDrivePath: '/drive',
+        hostname: 'guest',
+        vcpus: 1,
+        maxMemoryMib: 512,
+        dns: [],
+        isIdentityReset: false,
+      },
+      ctx.lease,
+    ),
+  ).rejects.toThrow('did not open its API socket');
+
+  expect(ctx.ends).toStrictEqual([
+    {
+      impID: 'vm',
+      vmID: expect.stringMatching(/^v_/u),
+      kind: 'boot',
+      how: 'lost',
+      recovered: false,
+      startedAtMs: expect.any(Number),
+    },
+  ]);
 });
 
 test('#wakeVm releases the processes of a launch that fails after its Firecracker exited', async () => {

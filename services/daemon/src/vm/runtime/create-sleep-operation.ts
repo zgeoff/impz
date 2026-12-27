@@ -32,6 +32,7 @@ import type { VmSteps } from './vm-steps';
 
 export interface SleepOperationDeps {
   readonly steps: VmSteps;
+  readonly isStopped: (vmID: string) => boolean;
 
   // the staging folder of a sleep that commits an artifact, and the artifact's commit
   readonly storage: Pick<
@@ -174,7 +175,7 @@ export function createSleepOperation(deps: Readonly<SleepOperationDeps>): SleepO
     const handle = buildFirecrackerHandle(params.vmId);
 
     try {
-      await deps.steps.stop(handle, { isGraceful: false });
+      await deps.steps.stop(handle, { isGraceful: false, keepOutcome: true });
 
       // a retry that stops the VM ends the survivor that an earlier stop left, and its failure
       if (survivors.delete(operationId)) {
@@ -302,6 +303,14 @@ export function createSleepOperation(deps: Readonly<SleepOperationDeps>): SleepO
 
           if (phase === 'gone') {
             await stopKilledImp(ctx.operationId, ctx.params, ctx.undoRecord);
+
+            await deps.wake.writeVmEnd({
+              impID: ctx.params.impId,
+              vmID: ctx.params.vmId,
+              kind: 'sleep',
+              how: deps.isStopped(ctx.params.vmId) ? 'stopped' : 'lost',
+              recovered: !live.has(ctx.params.impId),
+            });
 
             return;
           }
@@ -494,7 +503,8 @@ export function createSleepOperation(deps: Readonly<SleepOperationDeps>): SleepO
 
             const committedMem = await deps.storage.openPart(artifact.storageKey, 'mem');
 
-            const fault = deps.wake.readKernelFault();
+            const unexpected = !deps.isStopped(params.vmId);
+            const fault = deps.wake.readKernelFault(!live.has(params.impId));
             const memFileMib = readDiskMib(committedMem);
             const marks = { ...timer.marks };
 
@@ -506,6 +516,7 @@ export function createSleepOperation(deps: Readonly<SleepOperationDeps>): SleepO
                   fact: {
                     kind: 'sleeping',
                     fault,
+                    unexpected,
                     vmID: params.vmId,
                     detail: {
                       trigger: commit.trigger,

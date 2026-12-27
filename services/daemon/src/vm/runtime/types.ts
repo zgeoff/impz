@@ -80,7 +80,19 @@ export interface WakeRequest extends VmPlacement {
 // What a wake's steps ask of impd, by imp ID, so a wake that a restart cut finishes without the
 // closures of the process that queued it.
 export interface WakeDependencies {
-  readonly readKernelFault: () => {
+  readonly probeBootTemplate: (impID: string, vmID: string) => Promise<boolean>;
+  readonly probeVmHeld: (impID: string) => Promise<boolean>;
+  readonly writeVmEnd: (
+    end: Readonly<{
+      impID: string;
+      vmID: string;
+      kind: 'boot' | 'wake' | 'sleep' | 'fork';
+      how: 'lost' | 'stopped';
+      recovered: boolean;
+      startedAtMs?: number;
+    }>,
+  ) => Promise<boolean>;
+  readonly readKernelFault: (recovered?: boolean) => {
     readonly owners: ReadonlySet<string> | null;
     readonly seenAt: number;
     readonly bootID: string | null;

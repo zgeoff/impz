@@ -212,6 +212,7 @@ export function makeSleepImpVm(
 
       await updateState(imp, {
         kind: 'stopped',
+        unexpected: true,
         trigger: isOomKill ? OOM_KILL_TRIGGER : reason,
         oom: isOomKill,
       });

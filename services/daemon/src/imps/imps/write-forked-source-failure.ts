@@ -58,6 +58,7 @@ export async function writeForkedSourceFailure(
 
   await parts.updateState(source, {
     kind: 'stopped',
+    unexpected: true,
     trigger: 'memory fork',
   });
 }

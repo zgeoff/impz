@@ -60,7 +60,7 @@ export async function writeImpFact(
   }
 
   if (change.hasOopsHold !== undefined) {
-    values.oops_hold = change.hasOopsHold === true ? 1 : 0;
+    values.oops_hold = change.hasOopsHold ? 1 : 0;
   }
 
   if (change.oopsBootId !== undefined) {

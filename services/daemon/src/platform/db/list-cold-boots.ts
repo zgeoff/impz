@@ -12,18 +12,6 @@ interface BootRecord {
   readonly at: Date;
 }
 
-export async function writeColdBoot(
-  db: ImpDatabase,
-  impId: string,
-  boot: Readonly<BootRecord>,
-): Promise<void> {
-  await commitImpWrites(db, async (trx) => {
-    await writeColdBootRow(trx, impId, boot);
-
-    await trx.updateTable('imps').set({ next_boot_cause: null }).where('id', '=', impId).execute();
-  });
-}
-
 export async function writeColdBootRow(
   trx: Transaction<DB>,
   impId: string,

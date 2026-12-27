@@ -1,3 +1,5 @@
+import invariant from 'tiny-invariant';
+import { readImpById } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { buildSleepTag } from '../../vm/sleep/build-sleep-tag';
 import { readHeldArtifacts } from '../../vm/storage/artifacts/read-held-artifacts';
@@ -26,5 +28,14 @@ export async function seedRestoredSleep(
   await deps.artifacts.holdArtifact(memory.id, { tag: buildSleepTag(impId) });
   await deps.artifacts.releaseArtifact(memory.id, { holder: `imp:${impId}` });
 
-  await seedImpFact(deps.db, impId, { kind: 'sleeping', sleptAt: new Date(memory.createdAt) });
+  const running = await readImpById(deps.db, impId);
+
+  invariant(typeof running?.vmId === 'string');
+
+  await seedImpFact(deps.db, impId, {
+    kind: 'sleeping',
+    vmID: running.vmId,
+    detail: {},
+    sleptAt: new Date(memory.createdAt),
+  });
 }

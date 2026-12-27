@@ -183,7 +183,12 @@ test("#withImp completes impd's repair of a sleeping imp whose memory is lost, t
     detail: {},
   });
 
-  await seedImpFact(ctx.db, imp.id, { kind: 'sleeping' });
+  await seedImpFact(ctx.db, imp.id, {
+    kind: 'sleeping',
+    vmID: 'v_first',
+    detail: {},
+    sleptAt: new Date(ctx.db.log.now()),
+  });
 
   const caller = buildMockPrincipal({ credentialId: 'gone', revokedBy: ['gone'] });
   const refusal = ctx.turns.withImp({ kind: 'name', name: 'dev', caller }, () => Promise.resolve());
@@ -214,7 +219,12 @@ test('#withImp repairs a sleeping imp whose memory is lost for a call from impd 
     detail: {},
   });
 
-  await seedImpFact(ctx.db, imp.id, { kind: 'sleeping' });
+  await seedImpFact(ctx.db, imp.id, {
+    kind: 'sleeping',
+    vmID: 'v_first',
+    detail: {},
+    sleptAt: new Date(ctx.db.log.now()),
+  });
 
   const state = await ctx.turns.withImp({ kind: 'name', name: 'dev' }, (locked) =>
     Promise.resolve(locked.state),

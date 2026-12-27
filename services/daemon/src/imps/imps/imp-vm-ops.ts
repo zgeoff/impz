@@ -5,6 +5,7 @@ import { ignoreRejection } from '@zgeoff/std';
 import { buildStopOperations } from '../../core/life/stop/build-stop-operations';
 import type { StopOperations } from '../../core/life/stop/build-stop-operations';
 import type { StopPart } from '../../core/life/stop/types';
+import { hasKernelFault } from '../../core/state/decide-imp-change';
 import { requireTransition } from '../../core/state/require-transition';
 import type { ObservedImpFact } from '../../core/state/types';
 import { toHeldRecord } from '../../core/turns/to-held-record';
@@ -15,6 +16,7 @@ import { updateImpDisk } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import {
   buildAgentOutdatedApiError,
+  buildRebootNeededError,
   buildStoppingError,
 } from '../../platform/errors/build-not-found-error';
 import { ImpdError } from '../../platform/errors/impd-error';
@@ -42,7 +44,6 @@ import type { YoungGuestWait } from './make-sleep-imp-vm';
 import { makeWakeImpVm } from './make-wake-imp-vm';
 import { pickHugePages, readPageSettings } from './pick-huge-pages';
 import { pickTemplatesOffReason } from './pick-templates-off-reason';
-import { readKernelFault } from './read-kernel-fault';
 import { startCounting } from './read-running-imp-usage';
 import { requireImpImageArch } from './require-imp-image-arch';
 import { requireNoOopsHold } from './require-no-oops-hold';
@@ -119,13 +120,11 @@ export function createImpVmOps(context: ImpContext, parts: readonly StopPart[]):
     imp: HeldRecord,
     change: Readonly<ObservedImpFact>,
   ): Promise<HeldRecord> => {
-    const fact =
-      (change.kind === 'stopped' || (change.kind === 'failed' && change.survivor === null)) &&
-      imp.vmId !== null
-        ? { ...change, fault: readKernelFault(context) }
-        : change;
+    const fact = context.faults.readVMEndFact(imp, change);
 
     const updated = await updateLockedImpState(context.db, imp, fact);
+
+    context.faults.forgetEnd(imp.id);
 
     if (imp.vmId !== null && imp.vmId !== updated.vmId) {
       context.tracker.endVm(imp.id, imp.vmId);
@@ -282,7 +281,13 @@ export function createImpVmOps(context: ImpContext, parts: readonly StopPart[]):
       paths: admitted.paths,
       lease: held,
       template: booting.template,
-      setUpKernelLease: () => setUpLease('kernel'),
+      setUpKernelLease: () => {
+        if (context.faults.findEnd(imp.id)?.kind === 'boot') {
+          throw buildRebootNeededError(formatImpRef(imp));
+        }
+
+        return setUpLease('kernel');
+      },
       runRestore: templateSlots.run,
       hugePages: admitted.hugePages,
       hostSteps,
@@ -533,9 +538,21 @@ export function createImpVmOps(context: ImpContext, parts: readonly StopPart[]):
     await requireImpImageArch(context, imp);
     await stopImpGroup(imp, false);
 
-    const stopped = imp.vmId === null ? imp : await updateState(imp, { kind: 'stopped' });
+    if (imp.vmId !== null) {
+      const fault = context.faults.readVMFault(imp, imp.vmId);
 
-    return startImpVm(stopped, 'start');
+      if (hasKernelFault(fault, imp.vmId, false, imp.awakeSince)) {
+        const held = await updateState(imp, { kind: 'stopped', fault });
+
+        context.admission.release(imp.id);
+
+        requireNoOopsHold(context, held);
+      }
+
+      context.admission.release(imp.id);
+    }
+
+    return startImpVm(imp, 'start');
   };
 
   const haltForWatchdog = async (imp: HeldRecord, reason: string): Promise<HeldRecord> => {

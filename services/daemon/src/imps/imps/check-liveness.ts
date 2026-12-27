@@ -1,6 +1,7 @@
 import { getErrorMessage } from '@impz/shared';
 import invariant from 'tiny-invariant';
 import { KERNEL_OOPS_TRIGGER, OOM_KILL_TRIGGER } from '../../core/state/constants';
+import { hasKernelFault } from '../../core/state/decide-imp-change';
 import type { ObservedImpFact } from '../../core/state/types';
 import { commitImpFact } from '../../core/state/write-imp-fact';
 import { isHeldRecord } from '../../core/turns/is-held-record';
@@ -12,7 +13,6 @@ import type { VmHandle } from '../../vm/imps-contract/vm-handle';
 import { probeOpenWake } from '../../vm/runtime/read-open-wakes';
 import { findImpHandle } from './find-imp-handle';
 import type { ImpDisk, ImpHost, ImpMemory, ImpVms } from './imp-context';
-import { readKernelFault } from './read-kernel-fault';
 
 export async function checkLiveness(
   context: ImpHost & ImpVms & ImpMemory & Pick<ImpDisk, 'sleepMemory'>,
@@ -32,6 +32,36 @@ export async function checkLiveness(
     !(await probeOpenWake(context.db, imp.id));
 
   const handle = findImpHandle(imp) ?? context.adoptedHandles.get(imp.id) ?? null;
+
+  const survivor =
+    imp.state === 'error' && handle !== null ? context.faults.readVMFault(imp, imp.vmId) : null;
+
+  if (
+    survivor &&
+    hasKernelFault(survivor, imp.vmId, true, imp.awakeSince) &&
+    handle !== null &&
+    !(await context.vms.probeVm(handle))
+  ) {
+    const kept = await stopLostGroup(context, imp, handle);
+
+    if (kept !== null) {
+      return kept;
+    }
+
+    const failed = await commitImpFact(context.db, imp, {
+      kind: 'failed',
+      survivor: null,
+      unexpected: true,
+      error: KERNEL_OOPS_TRIGGER,
+      fault: survivor,
+    });
+
+    if (failed !== null) {
+      context.admission.release(imp.id);
+    }
+
+    return failed ?? imp;
+  }
 
   const lostVm =
     imp.state === 'running' && (handle === null || !(await context.vms.probeVm(handle)));
@@ -58,7 +88,7 @@ export async function checkLiveness(
         sleptAt: await readSleptAt(context, imp),
         awakeUntil: readLastSeenAlive(context, imp),
         oom,
-        fault: readKernelFault(context, imp),
+        fault: context.faults.readKernelFault(imp),
       }
     : { kind: 'fallback', vmID: null, fault: null };
 
