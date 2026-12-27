@@ -1,5 +1,6 @@
 import type { Transaction } from 'kysely';
 import type { DB } from './db';
+import { commitImpWrites } from './observe-imp-writes';
 import type { ImpDatabase } from './open-database';
 
 export type ImpTransaction = Transaction<DB>;
@@ -11,7 +12,7 @@ export async function withImpTransaction<T>(
   db: ImpDatabase,
   run: (trx: ImpTransaction, at: number) => Promise<T>,
 ): Promise<T> {
-  const result = await db.transaction().execute((trx) => run(trx, db.log.now()));
+  const result = await commitImpWrites(db, (trx) => run(trx, db.log.now()));
 
   db.log.changes.notify();
 

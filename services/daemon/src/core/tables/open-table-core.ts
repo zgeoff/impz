@@ -2,6 +2,7 @@ import type { ImpDatabase } from '../../platform/db/open-database';
 import { requireLiveCredential } from '../../platform/db/require-live-credential';
 import type { LiveCredential } from '../../platform/db/types';
 import { createEvents } from '../events/create-events';
+import { createImpFollowers } from '../state/create-imp-followers';
 import { createImpWriter } from '../write-imp/create-imp-writer';
 import { readCoreImp, readCoreImps } from '../write-imp/read-core-imp';
 import type { Activity } from '../write-imp/read-core-imp';
@@ -37,6 +38,7 @@ export async function openTableCore<const Columns extends ColumnMaps & TableMaps
     readViewImps: (ids: readonly string[]) =>
       readCoreImps(transactions.read(), ids, options.activity),
     imps: {
+      followImps: createImpFollowers(db, options.activity),
       readImp: async (id: ImpID, trx: Trx) => {
         const current = await readCoreImp(transactions.read(trx), id, options.activity);
 

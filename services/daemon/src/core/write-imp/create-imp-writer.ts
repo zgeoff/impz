@@ -1,6 +1,7 @@
 import { formatHostLabel, formatServiceLabel } from '@impz/api';
 import invariant from 'tiny-invariant';
 import { appendImpChange } from '../../platform/db/append-imp-change';
+import { captureImpBefore } from '../../platform/db/observe-imp-writes';
 import { readAddressRefusal } from '../../platform/db/read-address-refusal';
 import type { Transaction, Transactions } from '../tables/create-transactions';
 import { buildRefused } from '../tables/refused';
@@ -165,6 +166,8 @@ export function createImpWriter(
           );
         }
       }
+
+      await captureImpBefore(active.db, id);
 
       active.markMutation();
 

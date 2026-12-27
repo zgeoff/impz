@@ -1,6 +1,7 @@
 import { formatHostLabel } from '@impz/api';
 import { appendImpChange } from './append-imp-change';
 import type { CpuSettings, ImpRecord } from './list-imps';
+import { captureImpBefore } from './observe-imp-writes';
 import type { ImpDatabase } from './open-database';
 import { requireFreeHostLabel } from './require-free-host-label';
 import { parseServicePorts } from './service-ports-schema';
@@ -42,6 +43,8 @@ export function updateImpSettings(
         servicePorts: parseServicePorts(current.service_ports),
       });
     }
+
+    await captureImpBefore(trx, id);
 
     const row = await trx
       .updateTable('imps')

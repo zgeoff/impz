@@ -1,3 +1,4 @@
+import { commitImpWrites } from '../../platform/db/observe-imp-writes';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 
@@ -8,7 +9,7 @@ export async function withSendTicketTransaction<T>(
   deps: Readonly<{ db: ImpDatabase; now: () => number }>,
   run: (trx: ImpTransaction, nowMs: number) => Promise<T>,
 ): Promise<T> {
-  const result = await deps.db.transaction().execute((trx) => run(trx, deps.now()));
+  const result = await commitImpWrites(deps.db, (trx) => run(trx, deps.now()));
 
   deps.db.log.changes.notify();
 

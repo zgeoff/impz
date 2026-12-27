@@ -1,4 +1,5 @@
 import { appendImpChange } from './append-imp-change';
+import { captureImpBefore } from './observe-imp-writes';
 import type { ImpDatabase } from './open-database';
 import { requireFreeHostLabel } from './require-free-host-label';
 import type { ServicePorts } from './service-ports-schema';
@@ -51,6 +52,8 @@ export function updateServicePort(
     if (change.port !== null) {
       await requireFreeHostLabel(trx, { ...imp, servicePorts });
     }
+
+    await captureImpBefore(trx, id);
 
     const row = await trx
       .updateTable('imps')

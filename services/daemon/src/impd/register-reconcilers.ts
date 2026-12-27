@@ -10,6 +10,7 @@ import type {
 import type { HostTapGuestNetwork } from '../host-net/leases/create-host-tap-guest-network';
 import { createLeaseReleaser } from '../host-net/leases/create-lease-releaser';
 import { createEventLogPruner } from '../platform/db/create-event-log-pruner';
+import { commitImpWrites } from '../platform/db/observe-imp-writes';
 import type { ImpDatabase } from '../platform/db/open-database';
 import type { ImpTransaction } from '../platform/db/with-imp-transaction';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
@@ -44,7 +45,7 @@ interface ReconcilerDeps extends OperationDeps {
 // transaction whose step is waiting for the gate.
 export function createImpdOperations(deps: OperationRunnerDeps): OperationRunner<ImpTransaction> {
   return createOperationRunner({
-    withTransaction: (run) => deps.storageGate.join(() => deps.db.transaction().execute(run)),
+    withTransaction: (run) => deps.storageGate.join(() => commitImpWrites(deps.db, run)),
     definitions: deps.definitions,
     pause: deps.pause,
     changes: deps.db.log.changes,
@@ -59,7 +60,7 @@ export function registerReconcilers(deps: ReconcilerDeps): ReconcilerRunner {
   const log = getImpdLogger('events');
 
   const withTransaction = <T>(run: (trx: ImpTransaction) => Promise<T>): Promise<T> =>
-    deps.db.transaction().execute(run);
+    commitImpWrites(deps.db, run);
 
   return createReconcilerRunner({
     reconcilers: [
@@ -97,7 +98,7 @@ export function registerSealReconciler(
 ): ReconcilerRunner {
   return createReconcilerRunner({
     reconcilers: [deps.artifactSealer.reconciler],
-    withTransaction: (run) => deps.db.transaction().execute(run),
+    withTransaction: (run) => commitImpWrites(deps.db, run),
     startOperation: deps.operations.start,
     log: getImpdLogger('events'),
     now: deps.now,

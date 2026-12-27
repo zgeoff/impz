@@ -49,6 +49,23 @@ function readMoveTicket(db: ImpQueries, row: ImpRecord) {
   return readSendingTicket(db, row.id, moved);
 }
 
+export async function readImpSnapshot(db: ImpQueries, id: string, activity: Activity) {
+  const row = await readImpById(db, id);
+
+  if (row === undefined) {
+    return null;
+  }
+
+  const boots = await readColdBoots(db, [id]);
+
+  const imp = buildCoreImp(row, boots.get(id) ?? [], activity);
+
+  return {
+    imp: structuredClone(imp),
+    hidden: row.kind === 'builder' || imp.claim?.isHidden === true,
+  };
+}
+
 export async function readCoreImps(
   db: ImpQueries,
   ids: readonly string[],

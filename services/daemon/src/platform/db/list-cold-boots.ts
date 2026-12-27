@@ -1,6 +1,7 @@
 import type { ColdBoot, ColdBootCause } from '@impz/api';
 import type { Transaction } from 'kysely';
 import type { DB } from './db';
+import { captureImpBefore, commitImpWrites } from './observe-imp-writes';
 import type { ImpDatabase } from './open-database';
 
 const KEPT_BOOTS = 4;
@@ -16,7 +17,7 @@ export async function writeColdBoot(
   impId: string,
   boot: Readonly<BootRecord>,
 ): Promise<void> {
-  await db.transaction().execute(async (trx) => {
+  await commitImpWrites(db, async (trx) => {
     const row = await trx
       .selectFrom('imps')
       .select('next_boot_cause')
@@ -40,7 +41,7 @@ export async function writeUnknownBoot(
   bootId: string,
   at: Date,
 ): Promise<void> {
-  await db.transaction().execute(async (trx) => {
+  await commitImpWrites(db, async (trx) => {
     await writeUnknownBootRow(trx, impId, bootId, at);
   });
 }
@@ -61,7 +62,7 @@ export async function writeMovedBoots(
   boots: readonly Readonly<ColdBoot>[],
   now: number,
 ): Promise<void> {
-  await db.transaction().execute(async (trx) => {
+  await commitImpWrites(db, async (trx) => {
     for (const boot of boots.toReversed()) {
       const at = Math.min(Date.parse(boot.at), now);
 
@@ -117,6 +118,8 @@ async function writeBootRow(
   impId: string,
   boot: Readonly<BootRecord>,
 ): Promise<void> {
+  await captureImpBefore(trx, impId);
+
   await trx
     .insertInto('imp_cold_boots')
     .values({ imp_id: impId, boot_id: boot.bootId, cause: boot.cause, at: boot.at.getTime() })
