@@ -328,7 +328,7 @@ export function createImpRuntime(parts: ImpRuntimeParts): ImpRuntime {
   };
 
   const isSleepAllowed = (imp: ImpRecord, policy: SleepPolicy): boolean => {
-    if (imp.kind === 'builder' || context.tracker.count(imp.id) > 0) {
+    if (imp.state !== 'running' || imp.kind === 'builder' || context.tracker.count(imp.id) > 0) {
       return false;
     }
 
@@ -359,16 +359,13 @@ export function createImpRuntime(parts: ImpRuntimeParts): ImpRuntime {
   };
 
   const sleepIfRunning = async (
-    imp: HeldRecord | undefined,
+    imp: HeldRecord,
+    how: 'shutdown' | 'ifUnused',
     reason: string,
     youngGuest?: YoungGuestWait,
   ): Promise<SleepOutcome> => {
-    if (imp?.state !== 'running') {
-      return 'skipped';
-    }
-
     try {
-      const after = await ops.sleepImpVm(imp, reason, youngGuest);
+      const after = await ops.sleepImpVm(imp, how, reason, youngGuest);
 
       return after.state === 'sleeping' ? 'slept' : 'skipped';
     } catch (error) {
@@ -546,7 +543,7 @@ export function createImpRuntime(parts: ImpRuntimeParts): ImpRuntime {
 
     trySleepImp: createTrySleep<HeldRecord | undefined>(turns.tryWithImp, (imp, reason, policy) =>
       imp !== undefined && isSleepAllowed(imp, policy)
-        ? sleepIfRunning(imp, reason, buildYoungGuestWait(imp.id, policy))
+        ? sleepIfRunning(imp, 'ifUnused', reason, buildYoungGuestWait(imp.id, policy))
         : Promise.resolve<SleepOutcome>('skipped'),
     ),
 
@@ -557,7 +554,7 @@ export function createImpRuntime(parts: ImpRuntimeParts): ImpRuntime {
       const imps = await listImps(context.db);
 
       await turns.withShutdownTurns(imps, async (imp) => {
-        const outcome = await sleepIfRunning(imp, 'impd is stopping');
+        const outcome = await sleepIfRunning(imp, 'shutdown', 'impd is stopping');
 
         if (outcome !== 'slept') {
           throw new ImpdError('SERVICE_UNAVAILABLE', {

@@ -1839,7 +1839,7 @@ test('it runs the CA bundle step again after a reboot', async () => {
   first.close();
 
   await ctx.imps.withImp({ kind: 'name', name: 'dev' }, async (locked) => {
-    const halted = await ctx.imps.haltImp(locked, false);
+    const halted = await ctx.imps.haltImp(locked, 'restart');
 
     await ctx.imps.bootImp(halted);
   });
@@ -2111,7 +2111,7 @@ test('it boots the imp again and checks again when a stop takes the lock before 
   const stopping = ctx.imps.withImp({ kind: 'name', name: 'dev' }, async (locked) => {
     await stopGate.promise;
 
-    await ctx.imps.haltImp(locked, false);
+    await ctx.imps.haltImp(locked, 'restart');
 
     order.push('stopped');
   });

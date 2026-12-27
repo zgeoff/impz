@@ -460,6 +460,54 @@ test('#removeLeases takes only the leases made through leases.* on a forced clea
   ]);
 });
 
+test('#removeLeases skips a blocker that expires while the forced clear waits for SQLite', async () => {
+  let nowMs = 1_800_000_000_000;
+
+  const ctx = await createTestDatabase(() => nowMs);
+  const image = await createImage(ctx.db, buildMockNewImage());
+
+  const imp = await createImp(
+    ctx.db,
+    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }),
+  );
+
+  await writeLease(
+    ctx.db,
+    buildMockLeaseRecord({ impId: imp.id, label: 'job', until: new Date(nowMs + 1000) }),
+    { at: nowMs, reason: null },
+  );
+
+  const head = await ctx.db.log.readHead();
+
+  const acquired = Promise.withResolvers<void>();
+  const unlock = Promise.withResolvers<void>();
+
+  const writer = ctx.db.transaction().execute(() => {
+    acquired.resolve();
+
+    return unlock.promise;
+  });
+
+  await acquired.promise;
+
+  const clearing = removeLeases(ctx.db, imp.id, 'blocking', { at: nowMs, reason: 'released' });
+
+  nowMs += 1000;
+
+  unlock.resolve();
+
+  await writer;
+
+  const cleared = await clearing;
+  const logged = await readLoggedEvents(ctx.db, head);
+
+  expect({ count: cleared.removed, hold: cleared.imp.holdUntil, logged }).toStrictEqual({
+    count: 0,
+    hold: null,
+    logged: [],
+  });
+});
+
 test('#removeLeases emits how many leases a forced clear released', async () => {
   const ctx = await createTestDatabase();
   const image = await createImage(ctx.db, buildMockNewImage());

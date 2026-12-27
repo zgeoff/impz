@@ -2,6 +2,9 @@ import { formatImpRef } from '@impz/api';
 import type { ColdBootCause } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
 import { ignoreRejection } from '@zgeoff/std';
+import { buildStopOperations } from '../../core/life/stop/build-stop-operations';
+import type { StopOperations } from '../../core/life/stop/build-stop-operations';
+import type { StopPart } from '../../core/life/stop/types';
 import { toHeldRecord } from '../../core/turns/to-held-record';
 import type { HeldRecord } from '../../core/turns/types';
 import { pickColdBootLink } from '../../host-net/leases/pick-cold-boot-link';
@@ -75,7 +78,7 @@ interface NewBootOptions {
   readonly isRefusalKept?: boolean;
 }
 
-export interface ImpVmOps {
+export interface ImpVmOps extends StopOperations<YoungGuestWait> {
   readonly holdSurvivor: (source: ImpRecord) => void;
   readonly updateState: (imp: HeldRecord, change: Readonly<ImpStateChange>) => Promise<HeldRecord>;
 
@@ -94,26 +97,16 @@ export interface ImpVmOps {
     options?: NewBootOptions,
   ) => Promise<HeldRecord>;
 
-  readonly stopImpVm: (imp: HeldRecord, graceful?: boolean) => Promise<HeldRecord>;
-
-  readonly sleepImpVm: (
-    imp: HeldRecord,
-    reason: string,
-    youngGuest?: YoungGuestWait,
-  ) => Promise<HeldRecord>;
-
   readonly requireRunningImp: (imp: HeldRecord) => Promise<HeldRecord>;
 
   readonly growGuestDisk: (imp: HeldRecord) => Promise<HeldRecord>;
-
-  readonly startFreshImpVm: (imp: HeldRecord, reason: string) => Promise<HeldRecord>;
 
   readonly withSleepSlot: <T>(task: () => Promise<T>) => Promise<T>;
 
   readonly stopVmStarts: () => void;
 }
 
-export function createImpVmOps(context: ImpContext): ImpVmOps {
+export function createImpVmOps(context: ImpContext, parts: readonly StopPart[]): ImpVmOps {
   const sleepSlots = createSemaphore(SLEEP_CONCURRENCY);
 
   // A wake that falls back to a template boot holds its wake slot while it
@@ -443,7 +436,7 @@ export function createImpVmOps(context: ImpContext): ImpVmOps {
     }
   };
 
-  const stopImpVm = async (imp: HeldRecord, graceful = true): Promise<HeldRecord> => {
+  const stopImpVm = async (imp: HeldRecord, graceful: boolean): Promise<HeldRecord> => {
     await context.memoryWarm?.stop(imp.id, 'stopped');
 
     try {
@@ -563,19 +556,17 @@ export function createImpVmOps(context: ImpContext): ImpVmOps {
     return startImpVm(imp, 'start');
   };
 
-  const startFreshImpVm = async (imp: HeldRecord, reason: string): Promise<HeldRecord> => {
+  const haltForWatchdog = async (imp: HeldRecord, reason: string): Promise<HeldRecord> => {
     await stopImpGroup(imp, false);
 
     context.admission.release(imp.id);
 
-    const stopped = await updateState(imp, {
+    return updateState(imp, {
       reason: 'stopped',
       detail: { trigger: reason },
       state: 'stopped',
       vmId: null,
     });
-
-    return startColdImpVm(stopped, 'watchdog', reason);
   };
 
   return {
@@ -586,11 +577,14 @@ export function createImpVmOps(context: ImpContext): ImpVmOps {
     writeFailure,
     startImpVm,
     startNewImpVm,
-    stopImpVm,
-    sleepImpVm,
+    ...buildStopOperations(context.db, parts, {
+      stopImpVm,
+      sleepImpVm,
+      haltForWatchdog,
+      bootForWatchdog: (imp, reason) => startColdImpVm(imp, 'watchdog', reason),
+    }),
     requireRunningImp,
     growGuestDisk,
-    startFreshImpVm,
     withSleepSlot: sleepSlots.run,
     stopVmStarts: () => {
       isStopping = true;

@@ -35,6 +35,7 @@ import {
 } from '../../test-utils/imp-ops/create-move-hosts';
 import type { MoveHostsOptions } from '../../test-utils/imp-ops/create-move-hosts';
 import { buildOperationKiller } from '../../test-utils/platform/build-operation-killer';
+import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { runSql } from '../../test-utils/platform/run-sql';
 import { buildPausedHistorySeal } from '../../test-utils/vm/build-paused-history-seal';
 import { buildPausedMoveSource } from '../../test-utils/vm/build-paused-move-source';
@@ -1668,6 +1669,52 @@ test('it removes the history of a start that the mark refuses for a move under w
   });
 });
 
+test('it refuses a move before halting or marking a running imp with a live lease', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createImp('grove');
+  await ctx.sourceApp.client.leases.acquire({ name: 'grove', label: 'job', ttlSeconds: 600 });
+
+  await expect(ctx.startMove('grove')).rejects.toMatchObject({ code: 'LEASED' });
+
+  const imp = await ctx.readImp('grove');
+
+  expect({ state: imp?.state, move: imp?.moveState, sets: await ctx.readSets() }).toStrictEqual({
+    state: 'running',
+    move: null,
+    sets: [],
+  });
+});
+
+test('it reports only the moving imp’s live leases and holds when it already sleeps', async () => {
+  const ctx = await setupTest({
+    isShared: true,
+    target: { env: { IMP_MOVE_SETS: 'true', IMP_JAILER: 'true', IMP_GUEST_NETNS: 'true' } },
+  });
+
+  await ctx.createImp('grove');
+  await ctx.createImp('coast');
+
+  const client = ctx.sourceApp.client;
+
+  await client.leases.acquire({ name: 'coast', label: 'other', ttlSeconds: 600 });
+  await client.leases.acquire({ name: 'grove', label: 'job', ttlSeconds: 600 });
+  await client.leases.acquire({ name: 'grove', label: 'short', ttlSeconds: 60 });
+  await client.imps.hold({ name: 'grove', seconds: 600 });
+  await ctx.source.imps.sleepAllImps();
+
+  ctx.source.advance(61_000);
+  ctx.target.advance(61_000);
+
+  const lines = captureImpdLogs();
+
+  await ctx.startMove('grove');
+
+  expect(lines.filter((line) => line.includes('do not travel'))).toStrictEqual([
+    'WARNING impd.move imp=grove 2 lease(s) do not travel in a move over a set',
+  ]);
+});
+
 test('it stops a running imp before it marks it sending', async () => {
   const ctx = await setupTest();
 
@@ -2378,7 +2425,7 @@ test.each([
       imps: {
         withImp: () => Promise.reject(new Error('the step locks no imp')),
         haltImp: () => Promise.reject(new Error('the step halts no imp')),
-        requireUnleased: () => Promise.reject(new Error('the step checks no lease')),
+        readMoveOmissions: ctx.source.imps.readMoveOmissions,
       },
       signer: { readIssuer: () => Promise.resolve(null) },
       peer: {

@@ -260,6 +260,11 @@
             "services/daemon/src/platform/errors/{build-not-found-error,impd-error}.ts",
             "services/daemon/src/platform/process/{get-impd-logger,keyed-mutex,with-imp-log-context}.ts"
           ],
+          "daemon-stop-input": [
+            "services/daemon/src/platform/db/{list-imps,open-database}.ts",
+            "services/daemon/src/platform/process/get-impd-logger.ts"
+          ],
+          "daemon-core-stop": ["services/daemon/src/core/life/stop/**"],
           "daemon-core-remove": ["services/daemon/src/core/life/remove/**"],
           "daemon-removal-dependencies": [
             "services/daemon/src/platform/db/{list-imps,open-database,update-imp-state,with-imp-transaction}.ts",
@@ -272,6 +277,7 @@
           "daemon-parts": ["services/daemon/src/{features,services}/*/**"],
           "daemon-part-contracts": [
             "services/daemon/src/api/types.ts",
+            "services/daemon/src/core/life/stop/types.ts",
             "services/daemon/src/core/tables/{refused,tables,types}.ts",
             "services/daemon/src/core/write-imp/{ask,claim,imp,imp-writer}.ts",
             "services/daemon/src/core/events/events.ts"
@@ -471,6 +477,12 @@
             "reason": "A turn checks the transaction scope before acquiring a lock."
           },
           {
+            "name": "daemon-layer-core-stop",
+            "from": ["daemon-core-stop"],
+            "allow": ["daemon-core-stop", "daemon-held-record", "daemon-stop-input"],
+            "reason": "A stop asks each part through its hooks and leaves the transition to its caller."
+          },
+          {
             "name": "daemon-layer-core-remove",
             "from": ["daemon-core-remove"],
             "allow": ["daemon-core-remove", "daemon-removal-dependencies"],
@@ -490,6 +502,7 @@
               "daemon-vm",
               "daemon-imps",
               "daemon-core-uses",
+              "daemon-core-stop",
               "daemon-turn-commit",
               "daemon-turn-entry",
               "daemon-held-record"
@@ -1002,6 +1015,7 @@
               "daemon-root",
               "daemon-parts",
               "daemon-grant-formats",
+              "daemon-core-stop",
               "daemon-core-remove",
               "daemon-core-repair",
               "daemon-core-turns",

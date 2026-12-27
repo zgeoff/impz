@@ -87,6 +87,38 @@ test('it kills the VM and boots the imp cold under restart, saying why', async (
   expect(lines).toContain('INFO impd.imps imp=dev the watchdog booted it cold');
 });
 
+test('it keeps a live lease across the watchdog’s cold restart', async () => {
+  updateEnv('IMP_WATCHDOG_ACTION', 'restart');
+  updateEnv('IMP_WATCHDOG_TIMEOUT_S', '10');
+
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  await createReadyImp(ctx.client, { name: 'shore' });
+
+  await ctx.client.leases.acquire({ name: 'shore', label: 'job', ttlSeconds: 600 });
+
+  const created = await readImpByName(ctx.db, 'shore');
+
+  invariant(created);
+
+  ctx.impd.imps.watchdog.observe(created, false);
+  ctx.advance(11_000);
+  ctx.fake.queue('agentReady', 'fail', 'fail');
+  ctx.impd.imps.watchdog.observe(created, false);
+
+  await ctx.impd.imps.watchdog.settle();
+
+  const boots = await listColdBoots(ctx.db, created.id);
+  const leases = await ctx.client.leases.list({ name: 'shore' });
+
+  expect({
+    causes: boots.map((boot) => boot.cause),
+    labels: leases.map((lease) => lease.owner.label),
+  }).toStrictEqual({ causes: ['watchdog', 'start'], labels: ['job'] });
+});
+
 test('it logs why a restart failed under restart when the cold boot fails', async () => {
   updateEnv('IMP_WATCHDOG_ACTION', 'restart');
   updateEnv('IMP_WATCHDOG_TIMEOUT_S', '10');
