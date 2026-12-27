@@ -30,7 +30,7 @@ async function setupTest() {
   });
 
   // every VM the lock probes answers as healthy, after the test's hook for that probe has run
-  const probes = { count: 0, hooks: new Map<number, () => Promise<unknown>>() };
+  const probes = { alive: true, count: 0, hooks: new Map<number, () => Promise<unknown>>() };
 
   const context = createImpContext({
     operations: harness.impd.governed.operations,
@@ -56,7 +56,7 @@ async function setupTest() {
 
         await probes.hooks.get(probes.count)?.();
 
-        return true;
+        return probes.alive;
       },
     },
     storage: harness.storage,
@@ -79,6 +79,7 @@ async function setupTest() {
     db: harness.db,
     createTestImage: harness.createTestImage,
     lock: createImpLock(context),
+    probes,
     onProbe: (nth: number, hook: () => Promise<unknown>) => {
       probes.hooks.set(nth, hook);
     },
@@ -392,4 +393,31 @@ test('#withNewImp holds the ID through insertion and creation, then admits the n
     queued: 2,
     events: ['created', 'birch'],
   });
+});
+
+test('#observeTurn invalidates a running read repaired without a turn', async () => {
+  const ctx = await setupTest();
+  const image = await ctx.createTestImage('ubuntu');
+
+  const imp = await createImp(
+    ctx.db,
+    buildMockNewImp({ name: 'chalk', imageName: image.name, imageArtifactId: image.id }),
+  );
+
+  await updateImpState(ctx.db, imp.id, { reason: 'booted', state: 'running', vmId: 'vm-chalk' });
+
+  const read = ctx.lock.observeTurn(imp.id);
+
+  ctx.probes.alive = false;
+
+  const repaired = await ctx.lock.findImp({ kind: 'resolved', imp });
+
+  const fresh = ctx.lock.observeTurn(imp.id);
+
+  expect(repaired.state).toBe('stopped');
+  expect(read.isFree()).toBeFalse();
+  expect(fresh.isFree()).toBeTrue();
+
+  read.end();
+  fresh.end();
 });

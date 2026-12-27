@@ -17,7 +17,6 @@ import { mergeEnv } from '../exec/merge-env';
 import { dialImpAgent } from './dial-imp-agent';
 import type { ImpClock, ImpGuest, ImpHost, ImpMemory, ImpVms } from './imp-context';
 import type { ImpLock } from './imp-lock';
-import type { ImpVmOps } from './imp-vm-ops';
 import { requireFeature } from './require-feature';
 import { findSessionLogImp } from './session-logs/find-session-log-imp';
 import { withColdBoots } from './with-cold-boots';
@@ -26,7 +25,6 @@ import { withConnectFailure } from './with-connect-failure';
 interface ExecParts {
   readonly context: ImpHost & ImpClock & ImpVms & ImpMemory & ImpGuest;
   readonly lock: ImpLock;
-  readonly ops: ImpVmOps;
 }
 
 interface OpenImpExecOptions {
@@ -34,15 +32,18 @@ interface OpenImpExecOptions {
   readonly feature: AgentFeature | undefined;
   readonly paths: ImpPaths;
   readonly imp: ImpRecord;
+  readonly signal?: AbortSignal | undefined;
 
   // the principal behind the call, which the imp's lock checks once it is held
   readonly caller?: Readonly<Principal> | undefined;
 }
 
-export function openImpExec(parts: ExecParts, options: OpenImpExecOptions): Promise<ExecStream> {
+export function openImpExec(
+  parts: ExecParts,
+  options: OpenImpExecOptions,
+): Promise<ExecStream | null> {
   const context = parts.context;
   const lock = parts.lock;
-  const ops = parts.ops;
   const request = options.request;
   const feature = options.feature;
   const paths = options.paths;
@@ -68,7 +69,7 @@ export function openImpExec(parts: ExecParts, options: OpenImpExecOptions): Prom
     requireFeature(paths, 'outer-exec');
 
     return withConnectFailure({ imp: options.imp.name, op: 'exec.outer' }, () =>
-      openExecStream(dialImpAgent(context.vms, options.imp), request),
+      openExecStream(dialImpAgent(context.vms, options.imp), request, { signal: options.signal }),
     );
   }
 
@@ -114,11 +115,17 @@ export function openImpExec(parts: ExecParts, options: OpenImpExecOptions): Prom
       }
     }
 
+    options.signal?.throwIfAborted();
+
     const opening = withConnectFailure({ imp: target.name, op: 'exec' }, () =>
-      openExecStream(dial, {
-        ...request,
-        ...(env.length > 0 && { env }),
-      }),
+      openExecStream(
+        dial,
+        {
+          ...request,
+          ...(env.length > 0 && { env }),
+        },
+        { signal: options.signal },
+      ),
     );
 
     if (session === undefined) {
@@ -158,17 +165,26 @@ export function openImpExec(parts: ExecParts, options: OpenImpExecOptions): Prom
     return startWithBroker(options.imp);
   }
 
+  const wait = options.signal === undefined ? {} : { signal: options.signal };
+
   return lock.withImp(
     {
       kind: 'resolved',
       imp: options.imp,
       ...(options.caller !== undefined && { caller: options.caller }),
     },
-    async (locked) => {
-      const running = locked.state === 'running' ? locked : await ops.requireRunningImp(locked);
+    (locked) => {
+      options.signal?.throwIfAborted();
 
-      return startWithBroker(running);
+      // A forced sleep can end the use before the broker gets the turn.
+      // Return to the opener for a new use on this ID before preparing the next VM.
+      if (locked.state !== 'running' || locked.vmId !== options.imp.vmId) {
+        return Promise.resolve(null);
+      }
+
+      return startWithBroker(locked);
     },
+    wait,
   );
 }
 

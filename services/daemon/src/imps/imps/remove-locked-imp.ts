@@ -30,6 +30,8 @@ export async function stopRemovedImp(
 
   for (const vmId of vmIds) {
     await context.vms.stopVm(buildFirecrackerHandle(vmId), { isGraceful: false });
+
+    context.tracker.endVm(id, vmId);
   }
 
   await context.vms.removeJail(id);

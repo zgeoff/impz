@@ -10,6 +10,7 @@ import type { AgentForwarding } from './agent-forwarding';
 export type SshImp = Readonly<Pick<ImpRecord, 'id' | 'project' | 'name'>>;
 
 interface ExecCaller {
+  readonly signal?: AbortSignal;
   readonly actor: AuditActor;
   readonly caller?: Readonly<Principal>;
 }
@@ -21,7 +22,7 @@ interface CheckedExecCaller extends ExecCaller {
 
 export interface SshBackend extends Pick<
   ImpRuntime,
-  'requireRunning' | 'tracker' | 'openDial' | 'openListener' | 'openAccept' | 'recordActivity'
+  'openGuest' | 'openDial' | 'openListener' | 'openAccept'
 > {
   readonly readImp: (reference: string) => Promise<ImpRecord | undefined>;
   readonly openExec: (

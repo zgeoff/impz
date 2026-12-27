@@ -46,9 +46,9 @@ test('it answers a wake with the imp as it holds it, already running', async () 
 
   ssh.putImp(imp);
 
-  const running = await ssh.backend.requireRunning({ kind: 'name', name: imp.name });
+  const running = await ssh.backend.openGuest({ kind: 'name', name: imp.name });
 
-  expect(running).toStrictEqual({ imp, wokeMs: null });
+  expect(running).toMatchObject({ imp, wokeMs: null, available: true });
 });
 
 test('it answers a wake with the wake time a test sets', async () => {
@@ -59,9 +59,9 @@ test('it answers a wake with the wake time a test sets', async () => {
 
   ssh.stub.wokeMs = 840;
 
-  const running = await ssh.backend.requireRunning({ kind: 'name', name: imp.name });
+  const running = await ssh.backend.openGuest({ kind: 'name', name: imp.name });
 
-  expect(running).toStrictEqual({ imp, wokeMs: 840 });
+  expect(running).toMatchObject({ imp, wokeMs: 840, available: true });
 });
 
 test('it answers a wake with the imp put last under its name', async () => {
@@ -71,7 +71,7 @@ test('it answers a wake with the imp put last under its name', async () => {
   ssh.putImp(imp);
   ssh.putImp({ ...imp, vmId: 'v_101' });
 
-  const running = await ssh.backend.requireRunning({ kind: 'name', name: imp.name });
+  const running = await ssh.backend.openGuest({ kind: 'name', name: imp.name });
 
   expect(running.imp.vmId).toBe('v_101');
 });
@@ -79,7 +79,7 @@ test('it answers a wake with the imp put last under its name', async () => {
 test('it rejects a wake of an imp it does not hold as NOT_FOUND', async () => {
   const ssh = buildStubSshBackend();
 
-  await expect(ssh.backend.requireRunning({ kind: 'name', name: 'nobody' })).rejects.toMatchObject({
+  await expect(ssh.backend.openGuest({ kind: 'name', name: 'nobody' })).rejects.toMatchObject({
     code: 'NOT_FOUND',
   });
 });
@@ -89,20 +89,27 @@ test('it rejects a wake with the wake error a test sets, and counts it', async (
 
   ssh.stub.wakeError = new Error('no room');
 
-  await expect(
-    ssh.backend.requireRunning({ kind: 'name', name: 'box' }),
-  ).rejects.toThrowWithMessage(Error, 'no room');
+  await expect(ssh.backend.openGuest({ kind: 'name', name: 'box' })).rejects.toThrowWithMessage(
+    Error,
+    'no room',
+  );
 
   expect(ssh.stub.wakes).toBe(1);
 });
 
-test('it records each imp whose activity the gateway records', async () => {
+test('it stamps each connected login at open and close', async () => {
   const ssh = buildStubSshBackend();
 
-  await ssh.backend.recordActivity('box');
-  await ssh.backend.recordActivity('dev');
+  ssh.putImp(buildMockImpRecord({ name: 'box' }));
 
-  expect(ssh.activity).toStrictEqual(['box', 'dev']);
+  const guest = await ssh.backend.openGuest(
+    { kind: 'name', name: 'box' },
+    { countAs: 'ssh', mode: 'wake' },
+  );
+
+  guest.end();
+
+  expect(ssh.activity).toStrictEqual(['box', 'box']);
 });
 
 test('it records an exec’s request, stdin, resizes and signals', async () => {

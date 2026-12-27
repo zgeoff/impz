@@ -181,6 +181,7 @@ export interface ImpClock {
 }
 
 export interface ImpVms {
+  readonly tracker: ActivityTracker;
   readonly guestNetwork: HostTapGuestNetwork;
   readonly vms: VmRuntime;
   readonly storage: StorageBackend;
@@ -218,7 +219,6 @@ export interface ImpMemory {
 
 export interface ImpGuest {
   readonly readExecEnv: (imp: ImpRecord, dial: AgentDial) => Promise<BrokerExecEnv>;
-  readonly tracker: ActivityTracker;
   readonly sessions: SessionCache;
   readonly inners: InnerCache;
   readonly sessionLogs: SessionLogService;
@@ -300,6 +300,7 @@ export function createImpContext(deps: ImpServiceDeps): ImpContext {
   const storageGate = deps.storageGate ?? createStorageGate();
 
   const vms: ImpVms = {
+    tracker: buildActivityTracker(),
     guestNetwork: createGuestNetwork(deps, findAddress),
     vms: deps.vms,
     storage: deps.storage,
@@ -353,7 +354,6 @@ export function createImpContext(deps: ImpServiceDeps): ImpContext {
 
   const guest: ImpGuest = {
     readExecEnv: deps.readExecEnv ?? (() => Promise.resolve({ kind: 'ungranted' })),
-    tracker: buildActivityTracker(),
     sessions: createSessionCache(),
     inners: createInnerCache(),
     sessionLogs: createSessionLogs({

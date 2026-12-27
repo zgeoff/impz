@@ -1531,6 +1531,12 @@ test('it dials a forward with the principal of the login as the caller', async (
 
   await opened.result;
 
+  client.end();
+
+  await waitFor(() => {
+    expect(ctx.ssh.dialImps[0]?.signal?.aborted).toBeTrue();
+  });
+
   expect(ctx.ssh.dialImps).toStrictEqual([
     expect.objectContaining({ kind: 'resolved', caller: expect.objectContaining({ kind: 'ssh' }) }),
   ]);
@@ -1809,7 +1815,7 @@ test('it names the guest agent socket of ssh -A in a command’s SSH_AUTH_SOCK',
   );
 });
 
-test('it closes the guest agent socket and runs without it when the client leaves while the guest makes it', async () => {
+test('it closes the guest agent socket without launching a command for a disconnected login', async () => {
   const ctx = await setupTest();
 
   const imp = buildMockImpRecord();
@@ -1849,18 +1855,11 @@ test('it closes the guest agent socket and runs without it when the client leave
 
   gate.resolve();
 
-  const run = await waitFor(() => {
-    const [first] = ctx.ssh.execs;
-
-    invariant(first);
-
-    return first;
+  await waitFor(() => {
+    expect(ctx.ssh.listeners[0]?.state.closed).toBeTrue();
   });
 
-  invariant(run.request.env);
-
-  expect(run.request.env.join('\n')).not.toInclude('SSH_AUTH_SOCK=');
-  expect(ctx.ssh.listeners[0]?.state.closed).toBeTrue();
+  expect(ctx.ssh.execs).toBeEmpty();
 });
 
 test('it relays a guest client of the agent socket to the client’s agent and back', async () => {
@@ -3820,7 +3819,9 @@ test('it names no caller when it closes a refused guest client, so an expired lo
     expect(ctx.ssh.acceptTargets).toHaveLength(1);
   });
 
-  expect(ctx.ssh.acceptTargets).toStrictEqual([{ kind: 'resolved', imp }]);
+  expect(ctx.ssh.acceptTargets).toStrictEqual([
+    { kind: 'resolved', imp, signal: expect.any(AbortSignal) },
+  ]);
 });
 
 test('it runs a command after the imp left the token’s project during the login and came back', async () => {

@@ -62,6 +62,9 @@ export function createTurns(reportWait: (held: string, requested: string) => voi
 
       return mutex.tryRunExclusive(id, () => runHeld(id, work));
     },
+    observe: mutex.observe,
+    invalidate: mutex.invalidate,
+    requireOutsideTransaction,
     isTaken: mutex.isLocked,
     countQueued: mutex.countQueued,
     waitForAll: () => {

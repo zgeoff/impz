@@ -319,7 +319,10 @@ function handleLogin(
 ): void {
   const imp = granted.imp;
 
+  const connection = new AbortController();
+
   const backend = buildConnectionBackend({
+    signal: connection.signal,
     backend: deps.backend,
     imp,
     principal: granted.principal,
@@ -327,18 +330,19 @@ function handleLogin(
   });
 
   const background = deps.background;
-  const release = backend.tracker.open(imp.id, 'ssh');
 
   const wakeImp = async (): Promise<void> => {
-    const running = await deps.backend.requireRunning(buildSshTarget(imp, granted.principal));
+    const running = await deps.backend.openGuest(buildSshTarget(imp, granted.principal), {
+      countAs: 'ssh',
+      mode: 'wake',
+      signal: connection.signal,
+    });
 
     if (running.wokeMs !== null) {
       getImpdLogger('ssh')
         .with({ imp: imp.name })
         .info('woke in {wokeMs}ms', { wokeMs: String(running.wokeMs) });
     }
-
-    await backend.recordActivity(imp.id);
   };
 
   const awake = wakeImp();
@@ -383,19 +387,15 @@ function handleLogin(
     agent,
   };
 
-  const updateLastActive = async (): Promise<void> => {
-    await backend.recordActivity(imp.id).catch(() => null);
-  };
-
   const stopWatching = handleRevocations(client, granted.principal.revokedBy, deps);
 
   client.on('close', () => {
-    release();
+    connection.abort();
+
     stopWatching();
 
     agent.stop();
     remote.stop();
-    background.run('record the end of an ssh connection', updateLastActive);
   });
 
   client.on('session', (accept) => {

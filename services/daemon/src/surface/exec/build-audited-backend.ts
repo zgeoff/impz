@@ -4,6 +4,7 @@ import type { ApiAudit } from '../../platform/audit/api-audit';
 import { withAuditedImpOpen } from '../../platform/audit/with-audited-imp-open';
 import type { ImpEventLog } from '../../platform/db/create-imp-event-log';
 import type { ImpRecord } from '../../platform/db/list-imps';
+import type { ImpTarget } from '../../platform/db/read-imp-by-target';
 import { toApiActor } from '../../platform/principal/to-api-actor';
 import type { AuditActor, Principal } from '../../platform/principal/types';
 import type { AgentFeature } from '../../vm/agent-client/build-agent-outdated-error';
@@ -31,13 +32,13 @@ export function buildAuditedBackend(options: BuildAuditedBackendOptions): ExecBa
   const auditDeps = { audit, readImp: options.readImp, now };
 
   return {
-    openExec: async (name, request, feature) => {
+    openExec: async (name, request, feature, named) => {
       const procedure = readProcedure(request, feature);
 
       const stream = await withAuditedImpOpen(
         auditDeps,
         { procedure, actor, name, ...caller },
-        (target) => backend.openExec(name, request, feature, target),
+        (target) => backend.openExec(name, request, feature, withSignal(target, named?.signal)),
       );
 
       if (request.outer === true) {
@@ -60,11 +61,10 @@ export function buildAuditedBackend(options: BuildAuditedBackendOptions): ExecBa
 
       return stream;
     },
-    openAttach: (name, request) =>
+    openAttach: (name, request, named) =>
       withAuditedImpOpen(auditDeps, { procedure: 'attach', actor, name, ...caller }, (target) =>
-        backend.openAttach(name, request, target),
+        backend.openAttach(name, request, withSignal(target, named?.signal)),
       ),
-    recordActivity: (name) => backend.recordActivity(name),
   };
 }
 
@@ -78,4 +78,8 @@ function readProcedure(request: AgentExecRequest, feature: AgentFeature | undefi
   }
 
   return request.tty ? 'console' : 'exec';
+}
+
+function withSignal(target: Readonly<ImpTarget>, signal: AbortSignal | undefined): ImpTarget {
+  return signal === undefined ? target : { ...target, signal };
 }

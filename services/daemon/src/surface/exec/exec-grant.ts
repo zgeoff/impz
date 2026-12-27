@@ -162,6 +162,5 @@ export function buildGrantedBackend(
 
       return openAsCaller(backend.openAttach(name, request, target));
     },
-    recordActivity: (name) => backend.recordActivity(name),
   };
 }

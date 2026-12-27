@@ -13,6 +13,7 @@ interface ConnectionBackendDeps {
   readonly imp: SshImp;
   readonly principal: Readonly<Principal>;
   readonly now: () => number;
+  readonly signal: AbortSignal;
 }
 
 export function buildConnectionBackend(deps: ConnectionBackendDeps): SshConnectionBackend {
@@ -21,7 +22,11 @@ export function buildConnectionBackend(deps: ConnectionBackendDeps): SshConnecti
   const principal = deps.principal;
 
   const requireAccess = async (): Promise<void> => {
+    deps.signal.throwIfAborted();
+
     const current = await backend.readImp(imp.id);
+
+    deps.signal.throwIfAborted();
 
     if (
       current === undefined ||
@@ -37,34 +42,54 @@ export function buildConnectionBackend(deps: ConnectionBackendDeps): SshConnecti
   return {
     ...backend,
     requireAccess,
-    requireRunning: async (...args) => {
+    openGuest: async (target, options) => {
       await requireAccess();
 
-      return backend.requireRunning(...args);
+      return backend.openGuest(target, {
+        countAs: null,
+        mode: 'wake',
+        ...options,
+        signal: deps.signal,
+      });
     },
-    openExec: (reference, request, feature, who) =>
-      backend.openExec(reference, request, feature, { ...who, requireAccess }),
-    openDial: async (...args) => {
-      await requireAccess();
+    openExec: (reference, request, feature, who) => {
+      const signal =
+        who.signal === undefined ? deps.signal : AbortSignal.any([deps.signal, who.signal]);
 
-      return backend.openDial(...args);
+      return backend.openExec(reference, request, feature, { ...who, signal, requireAccess });
     },
-    openListener: async (...args) => {
+    openDial: async (name, address, kind, target) => {
       await requireAccess();
 
-      return backend.openListener(...args);
+      return backend.openDial(name, address, kind, {
+        ...(target ?? buildSshTarget(imp, principal)),
+        signal: deps.signal,
+      });
     },
-    openAccept: async (...args) => {
+    openListener: async (name, spec, kind, target) => {
       await requireAccess();
 
-      return backend.openAccept(...args);
+      return backend.openListener(name, spec, kind, {
+        ...(target ?? buildSshTarget(imp, principal)),
+        signal: deps.signal,
+      });
+    },
+    openAccept: async (target, listener, id, kind) => {
+      await requireAccess();
+
+      return backend.openAccept({ ...target, signal: deps.signal }, listener, id, kind);
     },
 
     // The guest's client waits until impd takes its connection, so a caller without access still
     // closes it. The target names no caller, because an expired credential would fail the close.
     refuseGuestClient: (listenerID, id) =>
       stopGuestClient(() =>
-        backend.openAccept(buildSshTarget(imp, undefined), listenerID, id, 'ssh'),
+        backend.openAccept(
+          { ...buildSshTarget(imp, undefined), signal: deps.signal },
+          listenerID,
+          id,
+          'ssh',
+        ),
       ),
   };
 }

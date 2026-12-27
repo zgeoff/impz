@@ -148,3 +148,34 @@ test('#withImp reports even a same-imp wait before it can block', async () => {
 
   expect(ctx.warnings).toStrictEqual([['ash', 'ash']]);
 });
+
+test('#observe rejects a read overlapped by a completed turn, even when the imp is free again', async () => {
+  const ctx = setupTest();
+  const first = ctx.turns.observe('jar');
+  const sibling = ctx.turns.observe('clay');
+
+  await ctx.turns.withImp('lid', () => Promise.resolve(), undefined, ['jar']);
+
+  const next = ctx.turns.observe('jar');
+  const uninterrupted = first.isFree();
+
+  first.end();
+
+  expect(uninterrupted).toBeFalse();
+  expect(next.isFree()).toBeTrue();
+  expect(sibling.isFree()).toBeTrue();
+
+  next.end();
+  sibling.end();
+});
+
+test('#observe notices a try-turn that ended before the row arrived', async () => {
+  const ctx = setupTest();
+  const read = ctx.turns.observe('ash');
+
+  await ctx.turns.tryWithImp('ash', () => Promise.resolve());
+
+  expect(read.isFree()).toBeFalse();
+
+  read.end();
+});

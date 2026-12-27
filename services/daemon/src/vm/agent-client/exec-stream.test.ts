@@ -856,3 +856,35 @@ test('#openExecStream gives a connection 10 s when no budget is given', async ()
     timeoutMs: 10_000,
   });
 });
+
+test('#openExecStream sends no start when the client leaves during dial', async () => {
+  const ctx = setupTest();
+
+  const agent = await startStubAgent(ctx.vsockPath, (socket) => {
+    socket.end(encodeMessageFrame(FRAME_TYPES.started, StartedSchema, { pid: 71 }));
+  });
+
+  const controller = new AbortController();
+
+  const dial = dialStubAgent(ctx.vsockPath);
+
+  const delayed: AgentDial = {
+    connect: async (port, signal) => {
+      const stream = await dial.connect(port, signal);
+
+      controller.abort(new Error('left during dial'));
+
+      return stream;
+    },
+  };
+
+  const opening = openExecStream(
+    delayed,
+    { argv: ['true'], tty: false },
+    { signal: controller.signal },
+  );
+
+  await expect(opening).rejects.toThrow('left during dial');
+
+  expect(agent.received).toBeEmpty();
+});

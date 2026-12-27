@@ -35,12 +35,9 @@ async function setupTest() {
     config: { ...harness.config, apiPort: echo.port },
     db,
     imps: {
-      tracker: impd.imps.tracker,
-      recordRequest: impd.imps.recordRequest,
-
       // a wake sets the row's address back to the slot's, and the echo listens on loopback
-      requireRunning: async (name, onOpen) => {
-        const running = await impd.imps.requireRunning(name, onOpen);
+      openGuest: async (name, options) => {
+        const running = await impd.imps.openGuest(name, options);
 
         return { ...running, imp: { ...running.imp, ip: '127.0.0.1' } };
       },

@@ -132,6 +132,7 @@ export function buildStubSshBackend() {
     }
 
     const release = countStream(name, 'exec');
+    let finished = false;
     const queue = createEventQueue<ExecEvent>();
     const stdin: string[] = [];
     const resizes: string[] = [];
@@ -166,7 +167,13 @@ export function buildStubSshBackend() {
       },
       events: () => readEvents(queue.next),
       close: () => {
-        release();
+        if (!finished) {
+          finished = true;
+
+          activity.push(findImp(name)?.name ?? name);
+
+          release();
+        }
 
         queue.emit(null);
       },
@@ -329,7 +336,7 @@ export function buildStubSshBackend() {
       return Promise.resolve(findImp(name));
     },
 
-    requireRunning: (target) => {
+    openGuest: (target, options) => {
       const name = target.kind === 'resolved' ? target.imp.id : target.name;
 
       stub.wakes += 1;
@@ -346,13 +353,25 @@ export function buildStubSshBackend() {
         return Promise.reject(buildNotFoundError('imp', name));
       }
 
-      return Promise.resolve({ imp, wokeMs: stub.wokeMs });
-    },
-    tracker,
-    recordActivity: (reference) => {
-      activity.push(findImp(reference)?.name ?? reference);
+      const kind = options?.countAs ?? null;
+      const release = kind === null ? undefined : tracker.open(imp.id, kind);
+      let open = kind !== null;
 
-      return Promise.resolve();
+      if (open) {
+        activity.push(imp.name);
+      }
+
+      const end = () => {
+        if (open) {
+          open = false;
+          release?.();
+          activity.push(imp.name);
+        }
+      };
+
+      options?.signal?.addEventListener('abort', end, { once: true });
+
+      return Promise.resolve({ imp, wokeMs: stub.wokeMs, end, available: true });
     },
     openExec,
     openDial,

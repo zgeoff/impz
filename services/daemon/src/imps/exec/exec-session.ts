@@ -55,9 +55,6 @@ export interface ExecBackend {
     request: AgentAttachRequest,
     target?: Readonly<ImpTarget>,
   ) => Promise<OpenedExec>;
-
-  // the ID of the imp the exec opened in
-  readonly recordActivity: (impId: string) => Promise<void>;
 }
 
 export interface ExecSession {
@@ -69,6 +66,8 @@ export interface ExecSession {
 const DRAIN_POLL_MS = 100;
 
 export function createExecSession(peer: ExecPeer, backend: ExecBackend): ExecSession {
+  const connection = new AbortController();
+
   const state: {
     stream: ExecStream | null;
     starting: boolean;
@@ -218,8 +217,6 @@ export function createExecSession(peer: ExecPeer, backend: ExecBackend): ExecSes
       sendFailure(error);
     } finally {
       stream.close();
-
-      await backend.recordActivity(stream.impId).catch(() => null);
     }
   };
 
@@ -319,6 +316,8 @@ export function createExecSession(peer: ExecPeer, backend: ExecBackend): ExecSes
         ...(control.rows !== undefined && { rows: control.rows }),
       };
 
+      const target = { kind: 'name', name: control.name, signal: connection.signal } as const;
+
       if (control.type === 'attach') {
         const request: AgentAttachRequest = {
           session: control.session,
@@ -328,7 +327,7 @@ export function createExecSession(peer: ExecPeer, backend: ExecBackend): ExecSes
         };
 
         ignoreRejection(
-          runStream(() => backend.openAttach(control.name, request)),
+          runStream(() => backend.openAttach(control.name, request, target)),
           'runStream sends a failed open to the client',
         );
 
@@ -342,7 +341,7 @@ export function createExecSession(peer: ExecPeer, backend: ExecBackend): ExecSes
         state.tool = true;
 
         ignoreRejection(
-          runStream(() => backend.openExec(control.name, request, feature)),
+          runStream(() => backend.openExec(control.name, request, feature, target)),
           'runStream sends a failed open to the client',
         );
 
@@ -372,7 +371,7 @@ export function createExecSession(peer: ExecPeer, backend: ExecBackend): ExecSes
       const feature = control.outer === true ? 'outer-exec' : undefined;
 
       ignoreRejection(
-        runStream(() => backend.openExec(control.name, request, feature)),
+        runStream(() => backend.openExec(control.name, request, feature, target)),
         'runStream sends a failed open to the client',
       );
 
@@ -439,6 +438,8 @@ export function createExecSession(peer: ExecPeer, backend: ExecBackend): ExecSes
     handleMessage,
     handleClose: () => {
       state.closed = true;
+
+      connection.abort();
       state.stream?.close();
       stdoutWindow.stop();
     },

@@ -21,13 +21,7 @@ interface StartSshDeps {
   readonly revocations: Pick<Revocations, 'readSignal'>;
   readonly imps: Pick<
     ImpRuntime,
-    | 'requireRunning'
-    | 'tracker'
-    | 'openExec'
-    | 'openDial'
-    | 'openListener'
-    | 'openAccept'
-    | 'recordActivity'
+    'openGuest' | 'openExec' | 'openDial' | 'openListener' | 'openAccept'
   > &
     Pick<ImpService, 'readImpRecord'>;
   readonly audit: Pick<ApiAudit, 'record'>;
@@ -65,8 +59,7 @@ export async function startSsh(deps: StartSshDeps): Promise<SshGateway | null> {
         background: deps.background,
         now: deps.now,
         backend: {
-          requireRunning: imps.requireRunning,
-          tracker: imps.tracker,
+          openGuest: imps.openGuest,
           openExec: (name, request, feature, who) =>
             withAuditedImpOpen(
               { audit: deps.audit, readImp: imps.readImpRecord, now: deps.now },
@@ -79,13 +72,12 @@ export async function startSsh(deps: StartSshDeps): Promise<SshGateway | null> {
               async (target) => {
                 await who.requireAccess();
 
-                return imps.openExec(name, request, feature, target);
+                return imps.openExec(name, request, feature, { ...target, signal: who.signal });
               },
             ),
           openDial: imps.openDial,
           openListener: imps.openListener,
           openAccept: imps.openAccept,
-          recordActivity: imps.recordActivity,
           readImp: imps.readImpRecord,
         },
       },

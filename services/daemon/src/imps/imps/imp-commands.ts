@@ -260,7 +260,7 @@ export function createImpCommands(parts: ImpCommandParts): ImpCommands {
       const imps = await listImps(context.db);
 
       const fresh = await Promise.all(
-        imps.map((imp) => checkLiveness(context, imp, !lock.isLocked(imp.id))),
+        imps.map((imp) => checkLiveness(context, imp, !lock.isLocked(imp.id), lock.invalidateRead)),
       );
 
       return presenter.readApiList(fresh);

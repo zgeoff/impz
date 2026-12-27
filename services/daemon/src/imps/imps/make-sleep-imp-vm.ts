@@ -198,6 +198,8 @@ export function makeSleepImpVm(
         throw error;
       }
 
+      context.tracker.endVm(imp.id, handle.vmId);
+
       // A snapshot's page cache counts against the cgroup's memory limit.
       const isOomKill = error instanceof SleepOomKillError;
       const message = getErrorMessage(error);
@@ -221,6 +223,8 @@ export function makeSleepImpVm(
 
       throw isOomKill ? new Error(`sleep failed: ${OOM_KILL_TRIGGER}`, { cause: error }) : error;
     }
+
+    context.tracker.endVm(imp.id, handle.vmId);
 
     keepTouchedBlocks(paths);
 

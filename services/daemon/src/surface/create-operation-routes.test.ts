@@ -393,16 +393,26 @@ test('#imps.wake refuses an imp with parked work even when it is running', async
   });
 });
 
-test('#requireRunning refuses the running guest of an imp whose create steps changed', async () => {
-  const ctx = await setupTest();
-  const imp = await createReadyImp(ctx.client, { name: 'fern' });
-  const id = await ctx.queueAndRestart(imp.id, 'imp.create');
+test.each(['wake', 'wait', 'now'] as const)(
+  '#openGuest with %s refuses the running guest of an imp whose create steps changed',
+  async (mode) => {
+    const ctx = await setupTest();
+    const imp = await createReadyImp(ctx.client, { name: 'fern' });
+    const id = await ctx.queueAndRestart(imp.id, 'imp.create');
 
-  await expect(ctx.imps.requireRunning({ kind: 'name', name: 'fern' })).rejects.toMatchObject({
-    code: 'PARKED',
-    data: { operationId: id },
-  });
-});
+    await expect(
+      ctx.imps.openGuest(
+        { kind: 'resolved', imp: { id: imp.id, name: imp.name, project: null } },
+        { countAs: 'exec', mode },
+      ),
+    ).rejects.toMatchObject({
+      code: 'PARKED',
+      data: { operationId: id },
+    });
+
+    expect(ctx.imps.tracker.count(imp.id)).toBe(0);
+  },
+);
 
 test('#imps.remove ends the parked work and removes the imp', async () => {
   const ctx = await setupTest();

@@ -440,7 +440,10 @@ export async function writeImpMove(
 }
 
 export async function updateImpActivity(db: ImpDatabase, id: string, at: Date): Promise<void> {
-  await db.updateTable('imps').set({ last_active_at: at.getTime() }).where('id', '=', id).execute();
+  const row = db.updateTable('imps').where('id', '=', id);
+  const time = at.getTime();
+
+  await row.where('last_active_at', '<', time).set({ last_active_at: time }).execute();
 }
 
 export function updateImpAddress(db: ImpDatabase, id: string, ip: string): Promise<ImpRecord> {

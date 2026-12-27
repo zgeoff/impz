@@ -5,7 +5,6 @@ import { openMigratedCopy } from '@impz/testing/stand-in/platform/open-migrated-
 import { toSettledResult } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import { loadConfig } from '../../config';
-import { buildActivityTracker } from '../../imps/imps/activity-tracker';
 import { createForwardedPeers } from '../../network/proxy/forwarded-peers';
 import { startWakeProxy } from '../../network/proxy/wake-proxy';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
@@ -36,9 +35,7 @@ const proxy = startWakeProxy({
   config: loadConfig({ IMP_DATA_DIR: dataDir }),
   db,
   imps: {
-    requireRunning: () => Promise.resolve({ imp, wokeMs: null }),
-    tracker: buildActivityTracker(),
-    recordRequest: () => Promise.resolve(),
+    openGuest: () => Promise.resolve({ imp, wokeMs: null, available: true, end: () => {} }),
   },
   logger: getImpdLogger('proxy'),
   peers: createForwardedPeers(Date.now),

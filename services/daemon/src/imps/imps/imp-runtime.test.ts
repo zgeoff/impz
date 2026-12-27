@@ -21,6 +21,7 @@ import { startStubAgent } from '@impz/testing/stand-in/vm/start-stub-agent';
 import { waitFor } from '@zgeoff/testing';
 import { createFakeClock } from '@zgeoff/testing/clock';
 import invariant from 'tiny-invariant';
+import { createTransactions } from '../../core/tables/create-transactions';
 import { listColdBoots } from '../../platform/db/list-cold-boots';
 import { readImpByName, updateImpActivity } from '../../platform/db/list-imps';
 import { writeLease } from '../../platform/db/list-leases';
@@ -250,19 +251,20 @@ test('it gives way to a request while an idle sleep waits for a young guest', as
     expect(ctx.imps.isWaitingForYoungGuest(imp.id)).toBeTrue();
   });
 
-  const opened = { release: () => {} };
-
-  onTestFinished(() => {
-    opened.release();
-  });
-
-  const request = ctx.imps.requireRunning({ kind: 'name', name: 'dev' }, (found) => {
-    opened.release = ctx.imps.tracker.open(found.id, 'proxy');
-  });
+  const request = ctx.imps.openGuest(
+    { kind: 'name', name: 'dev' },
+    {
+      countAs: 'proxy',
+      mode: 'wake',
+      isRequest: true,
+    },
+  );
 
   const settled = await waitForOutcome(sleeping, 2000);
   const outcome = await sleeping;
   const running = await request;
+
+  onTestFinished(running.end);
 
   expect(settled).toBe('done');
   expect(outcome).toBe('skipped');
@@ -2175,7 +2177,12 @@ test('it stamps the activity of a recorded request with the clock', async () => 
 
   ctx.advance(30_000);
 
-  await ctx.imps.recordActivity('dev');
+  const guest = await ctx.imps.openGuest(
+    { kind: 'name', name: 'dev' },
+    { countAs: 'proxy', mode: 'wake', isRequest: true },
+  );
+
+  onTestFinished(guest.end);
 
   const imp = await readImpByName(ctx.db, 'dev');
 
@@ -2221,12 +2228,15 @@ test('it stamps the activity of an exec with the clock', async () => {
   ctx.advance(45_000);
 
   const exec = await ctx.imps.openExec('dev', { argv: ['true'], tty: false });
+  const opened = await readImpByName(ctx.db, 'dev');
 
+  ctx.advance(7000);
   exec.close();
 
   const imp = await readImpByName(ctx.db, 'dev');
 
-  expect(imp?.lastActiveAt).toStrictEqual(new Date(Date.UTC(2026, 9, 9, 12) + 45_000));
+  expect(opened?.lastActiveAt).toStrictEqual(new Date(Date.UTC(2026, 9, 9, 12) + 45_000));
+  expect(imp?.lastActiveAt).toStrictEqual(new Date(Date.UTC(2026, 9, 9, 12) + 52_000));
 });
 
 test('it accepts no guest client of a sleeping imp, and leaves it asleep', async () => {
@@ -2247,4 +2257,423 @@ test('it accepts no guest client of a sleeping imp, and leaves it asleep', async
   const after = await readImpByName(ctx.db, 'dev');
 
   expect(after?.state).toBe('sleeping');
+});
+
+test('#openGuest counts a request before reading its resolved target and blocks a later idle sleep', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+  await ctx.imps.createImp({ name: 'trail' });
+
+  const imp = await readImpByName(ctx.db, 'trail');
+
+  invariant(imp);
+
+  const opening = ctx.imps.openGuest(
+    { kind: 'resolved', imp },
+    {
+      countAs: 'proxy',
+      mode: 'wake',
+      isRequest: true,
+    },
+  );
+
+  const reserved = ctx.imps.tracker.count(imp.id, 'proxy');
+
+  const outcome = await ctx.imps.trySleepImp(imp.id, 'idle', {
+    by: 'idle',
+    seenActiveAt: imp.lastActiveAt.getTime(),
+  });
+
+  const guest = await opening;
+
+  onTestFinished(guest.end);
+
+  expect(reserved).toBe(1);
+  expect(outcome).toBe('skipped');
+  expect(guest.wokeMs).toBeNull();
+});
+
+test('#openGuest wakes the guest again when an idle sleep got there first', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+  await ctx.imps.createImp({ name: 'ridge' });
+
+  const imp = await readImpByName(ctx.db, 'ridge');
+
+  invariant(imp);
+
+  const gate = ctx.fake.hold('sleep');
+
+  onTestFinished(gate.release);
+
+  const sleeping = ctx.imps.trySleepImp(imp.id, 'idle', {
+    by: 'idle',
+    seenActiveAt: imp.lastActiveAt.getTime(),
+  });
+
+  await gate.reached;
+
+  const opening = ctx.imps.openGuest(
+    { kind: 'resolved', imp },
+    {
+      countAs: 'proxy',
+      isRequest: true,
+      mode: 'wake',
+    },
+  );
+
+  await waitFor(() => {
+    expect(ctx.imps.countLockQueue(imp.id)).toBe(2);
+  });
+
+  const pending = ctx.imps.tracker.count(imp.id);
+
+  gate.release();
+
+  const outcome = await sleeping;
+  const guest = await opening;
+
+  onTestFinished(guest.end);
+
+  expect(outcome).toBe('slept');
+  expect(pending).toBe(1);
+  expect(guest.imp.state).toBe('running');
+  expect(guest.imp.vmId).not.toBe(imp.vmId);
+  expect(guest.wokeMs).not.toBeNull();
+  expect(ctx.imps.tracker.count(imp.id)).toBe(1);
+});
+
+test('#openGuest releases only the cancelled waiter while a turn is held', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+  await ctx.imps.createImp({ name: 'ember' });
+
+  const imp = await readImpByName(ctx.db, 'ember');
+
+  invariant(imp);
+
+  const target = { kind: 'resolved', imp } as const;
+
+  const first = await ctx.imps.openGuest(target, { countAs: 'exec', mode: 'wake' });
+
+  onTestFinished(first.end);
+
+  const gate = Promise.withResolvers<void>();
+
+  onTestFinished(() => {
+    gate.resolve();
+  });
+
+  const held = ctx.imps.lockImp(target, () => gate.promise);
+
+  await waitFor(() => {
+    expect(ctx.imps.isImpBusy(imp.id)).toBeTrue();
+  });
+
+  const controller = new AbortController();
+
+  const opening = ctx.imps.openGuest(target, {
+    countAs: 'exec',
+    mode: 'wait',
+    signal: controller.signal,
+  });
+
+  await waitFor(() => {
+    expect(ctx.imps.countLockQueue(imp.id)).toBe(2);
+  });
+
+  const pending = ctx.imps.tracker.count(imp.id);
+
+  controller.abort(new Error('caller left'));
+
+  await expect(opening).rejects.toThrow('caller left');
+
+  const left = ctx.imps.tracker.count(imp.id);
+  const depth = ctx.imps.countLockQueue(imp.id);
+
+  gate.resolve();
+
+  await held;
+
+  expect(pending).toBe(2);
+  expect(left).toBe(1);
+  expect(depth).toBe(1);
+});
+
+test('#openGuest releases a use with its VM and ignores a duplicate close after a restart', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+  await ctx.imps.createImp({ name: 'pond' });
+
+  const imp = await readImpByName(ctx.db, 'pond');
+
+  invariant(imp);
+
+  const target = { kind: 'resolved', imp } as const;
+
+  const first = await ctx.imps.openGuest(target, { countAs: 'ssh', mode: 'wake' });
+
+  await ctx.imps.stopImp(target);
+
+  const afterStop = ctx.imps.tracker.count(imp.id);
+
+  const next = await ctx.imps.openGuest(target, { countAs: 'ssh', mode: 'wake' });
+
+  onTestFinished(next.end);
+
+  first.end();
+  first.end();
+
+  expect(afterStop).toBe(0);
+  expect(next.imp.vmId).not.toBe(first.imp.vmId);
+  expect(ctx.imps.tracker.count(imp.id, 'ssh')).toBe(1);
+});
+
+test('#openGuest releases a disconnected request without stopping its boot', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+  await ctx.imps.createImp({ name: 'copper' });
+
+  const imp = await readImpByName(ctx.db, 'copper');
+
+  invariant(imp);
+
+  const target = { kind: 'resolved', imp } as const;
+
+  await ctx.imps.stopImp(target);
+
+  const gate = ctx.fake.hold('boot');
+
+  onTestFinished(gate.release);
+
+  const controller = new AbortController();
+
+  const opening = ctx.imps.openGuest(target, {
+    countAs: 'proxy',
+    mode: 'wake',
+    isRequest: true,
+    signal: controller.signal,
+  });
+
+  await gate.reached;
+
+  controller.abort(new Error('client left'));
+
+  const during = ctx.imps.tracker.count(imp.id);
+
+  gate.release();
+
+  await expect(opening).rejects.toThrow('client left');
+
+  const fresh = await readImpByName(ctx.db, imp.name);
+
+  expect(during).toBe(0);
+  expect(fresh?.state).toBe('running');
+});
+
+test('#openGuest stamps the end of a request once and keeps it across a late idle sample', async () => {
+  const ctx = await setupTest({ frozenClockMs: Date.UTC(2026, 11, 9, 12) });
+
+  await ctx.createTestImage('ubuntu');
+  await ctx.imps.createImp({ name: 'beach' });
+
+  const imp = await readImpByName(ctx.db, 'beach');
+
+  invariant(imp);
+
+  ctx.advance(1000);
+
+  const guest = await ctx.imps.openGuest(
+    { kind: 'resolved', imp },
+    {
+      mode: 'wake',
+      countAs: 'proxy',
+      isRequest: true,
+    },
+  );
+
+  const opened = await readImpByName(ctx.db, imp.name);
+
+  ctx.advance(1000);
+
+  const ended = new Date(ctx.now());
+
+  guest.end();
+  ctx.advance(1000);
+  guest.end();
+
+  await updateImpActivity(ctx.db, imp.id, imp.lastActiveAt);
+
+  const fresh = await readImpByName(ctx.db, imp.name);
+
+  const outcome = await ctx.imps.trySleepImp(imp.id, 'idle', {
+    by: 'idle',
+    seenActiveAt: imp.lastActiveAt.getTime(),
+  });
+
+  expect(opened?.lastRequestAt).toStrictEqual(new Date(ended.getTime() - 1000));
+  expect(fresh?.lastRequestAt).toStrictEqual(ended);
+  expect(fresh?.lastActiveAt).toStrictEqual(ended);
+  expect(outcome).toBe('skipped');
+});
+
+test('#openGuest releases the count after a revoked credential fails its check', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+  await ctx.imps.createImp({ name: 'paint' });
+
+  const imp = await readImpByName(ctx.db, 'paint');
+
+  invariant(imp);
+
+  const caller = buildMockPrincipal({ credentialId: 'removed', revokedBy: ['removed'] });
+
+  const opening = ctx.imps.openGuest(
+    { kind: 'resolved', imp, caller },
+    { countAs: 'ssh', mode: 'wake' },
+  );
+
+  await expect(opening).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+
+  expect(ctx.imps.tracker.count(imp.id)).toBe(0);
+});
+
+test('#openGuest never queues an uncounted observation behind a busy turn', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+  await ctx.imps.createImp({ name: 'reed' });
+
+  const imp = await readImpByName(ctx.db, 'reed');
+
+  invariant(imp);
+
+  const target = { kind: 'resolved', imp } as const;
+
+  const found = await ctx.imps.lockImp(target, () => ctx.imps.readAgent(target));
+
+  expect(found.imp.id).toBe(imp.id);
+  expect(found.dial).toBeNull();
+  expect(ctx.imps.tracker.count(imp.id)).toBe(0);
+});
+
+test('#openExec never sends the start frame when the caller leaves during broker setup', async () => {
+  const gate = Promise.withResolvers<void>();
+  const reached = Promise.withResolvers<void>();
+
+  onTestFinished(() => {
+    gate.resolve();
+  });
+
+  const ctx = await setupTest({
+    installBundle: () => {
+      reached.resolve();
+
+      return gate.promise;
+    },
+  });
+
+  await ctx.createTestImage('ubuntu');
+
+  const imp = await ctx.imps.createImp({ name: 'paint' });
+
+  const agent = await startStubSessionAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
+    stack: ctx.stack,
+  });
+
+  await ctx.broker.addSecret({ name: 'repository', kind: 'github', value: 'ghp_EXAMPLE' });
+  await ctx.broker.addGrant({ kind: 'name', name: imp.name }, 'repository');
+
+  const controller = new AbortController();
+
+  const opening = ctx.imps.openExec(
+    imp.name,
+    { argv: ['true'], tty: false, require: ['broker'] },
+    undefined,
+    { kind: 'name', name: imp.name, signal: controller.signal },
+  );
+
+  await reached.promise;
+
+  controller.abort(new Error('client ended'));
+  gate.resolve();
+
+  await expect(opening).rejects.toThrow('client ended');
+
+  expect(agent.readExecs()).toBeEmpty();
+  expect(ctx.imps.tracker.count(imp.id)).toBe(0);
+});
+
+test('#openGuest releases the old VM’s uses on a completed sleep', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const imp = await ctx.imps.createImp({ name: 'frost' });
+
+  const target = { kind: 'name', name: imp.name } as const;
+
+  const guest = await ctx.imps.openGuest(target, { mode: 'wake', countAs: 'ssh' });
+
+  onTestFinished(guest.end);
+
+  await ctx.imps.sleepImp(target);
+
+  expect(ctx.imps.tracker.count(imp.id)).toBe(0);
+});
+
+test('#openGuest records no activity when a busy guest declines a now request', async () => {
+  const ctx = await setupTest({ frozenClockMs: Date.UTC(2026, 10, 2) });
+
+  await ctx.createTestImage('ubuntu');
+
+  const imp = await ctx.imps.createImp({ name: 'dock' });
+
+  const target = { kind: 'name', name: imp.name } as const;
+
+  ctx.advance(10_000);
+
+  const rejected = await ctx.imps.lockImp(target, () =>
+    ctx.imps.openGuest(target, { mode: 'now', countAs: 'proxy', isRequest: true }),
+  );
+
+  const after = await readImpByName(ctx.db, imp.name);
+
+  expect(rejected.available).toBeFalse();
+  expect(after?.lastActiveAt).toStrictEqual(imp.lastActiveAt);
+  expect(after?.lastRequestAt).toBeNull();
+  expect(ctx.imps.tracker.count(imp.id)).toBe(0);
+});
+
+test('#openGuest refuses to read a name inside a transaction before it can wait on its own database', async () => {
+  const ctx = await setupTest();
+  const transactions = createTransactions(ctx.db);
+  const open = transactions.transact(() =>
+    ctx.imps.openGuest({ kind: 'name', name: 'missing' }, { countAs: 'exec', mode: 'wake' }),
+  );
+
+  await expect(open).rejects.toThrow('would wait');
+});
+
+test('#openGuest refuses a nonblocking read of a free guest inside a transaction', async () => {
+  const ctx = await setupTest();
+  await ctx.createTestImage('ubuntu');
+  await ctx.imps.createImp({ name: 'poppy' });
+  const imp = await readImpByName(ctx.db, 'poppy');
+
+  invariant(imp);
+
+  const transactions = createTransactions(ctx.db);
+  const open = transactions.transact(() =>
+    ctx.imps.openGuest({ kind: 'resolved', imp }, { countAs: 'proxy', mode: 'now' }),
+  );
+
+  await expect(open).rejects.toThrow('would wait');
+  expect(ctx.imps.tracker.count(imp.id)).toBe(0);
 });
