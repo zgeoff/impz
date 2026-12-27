@@ -4,7 +4,11 @@ import type { ExplainedCheckpoint, ExplainedMove, Explanation } from './build-ex
 
 const LABEL_WIDTH = 12;
 
-export function formatExplain(explanation: Explanation): string {
+export function formatExplain(explanation: Explanation | { readonly move: ExplainedMove }): string {
+  if (!('name' in explanation)) {
+    return 'move'.padEnd(LABEL_WIDTH) + formatMove(explanation.move);
+  }
+
   const fallback = explanation.fallback;
 
   const lines = [
@@ -25,14 +29,6 @@ export function formatExplain(explanation: Explanation): string {
   ];
 
   return lines.map(([label = '', value = '']) => `${label.padEnd(LABEL_WIDTH)}${value}`).join('\n');
-}
-
-function formatLabels(labels: Readonly<Record<string, string>>): string[][] {
-  const text = Object.entries(labels)
-    .map(([key, value]) => `${key}=${value}`)
-    .join(' ');
-
-  return text === '' ? [] : [['labels', text]];
 }
 
 function formatMove(move: ExplainedMove): string {
@@ -59,6 +55,14 @@ function escapeText(value: string): string {
       ? `\\x${code.toString(16).padStart(2, '0')}`
       : `\\u${code.toString(16).padStart(4, '0')}`;
   });
+}
+
+function formatLabels(labels: Readonly<Record<string, string>>): string[][] {
+  const text = Object.entries(labels)
+    .map(([key, value]) => `${key}=${value}`)
+    .join(' ');
+
+  return text === '' ? [] : [['labels', text]];
 }
 
 function formatCause(boot: Explanation['lastBoot']): string {

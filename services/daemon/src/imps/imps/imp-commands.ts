@@ -262,6 +262,8 @@ export function createImpCommands(parts: ImpCommandParts): ImpCommands {
     },
 
     listImps: async (include) => {
+      turns.requireAdmission();
+
       const imps = await listImps(context.db);
 
       const selected = include ? imps.filter((imp) => include(imp)) : imps;

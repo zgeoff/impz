@@ -4172,3 +4172,26 @@ test.each(released.releases)('it reads the move header written by $tag', (row) =
     left: [],
   });
 });
+
+test('it binds the receiving ticket to the imp in the first commit that stages the copy', async () => {
+  const killer = buildOperationKiller({ stopAt: 1, moment: 'after-commit', table: 'imps' });
+
+  const ctx = await setupTest({ target: { wrapDatabase: killer.wrap } });
+
+  await ctx.stockImages();
+
+  const created = await ctx.createStopped('dev');
+
+  ignoreRejection(ctx.sendMove('dev'), 'the test stops the receiver at the staging commit');
+
+  await killer.stopped;
+
+  const staged = await readImpById(ctx.target.db, created.id);
+  const [ticket] = await listMoveTickets(ctx.target.db);
+
+  expect([staged?.moveState, staged?.moveTicketId, ticket?.imp_id]).toStrictEqual([
+    'receiving',
+    ticket?.id,
+    created.id,
+  ]);
+});

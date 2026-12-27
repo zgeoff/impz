@@ -52,6 +52,7 @@ interface WithImpOptions {
 
 export interface ImpTurns {
   readonly stopAdmission: () => void;
+  readonly requireAdmission: () => void;
   readonly withShutdownTurns: (
     imps: readonly ImpRecord[],
     action: (imp: HeldRecord) => Promise<void>,
@@ -214,6 +215,7 @@ export function createImpTurns(context: TurnContext, checkLiveness: CheckLivenes
   };
 
   return {
+    requireAdmission: turns.requireAdmission,
     stopAdmission: () => {
       turns.stopAdmission(new ImpdError('SERVICE_UNAVAILABLE', { message: 'impd is stopping' }));
     },

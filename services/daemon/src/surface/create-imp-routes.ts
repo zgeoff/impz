@@ -125,7 +125,7 @@ export function createImpRoutes(os: RpcImplementer, deps: ImpRouteDeps, views: C
     get: os.imps.get.handler((context) => {
       const target = readNamedTarget(context);
 
-      return views.readCallerImp(context.context, deps.imps.readImp(target));
+      return views.readCallerImp(context.context, deps.imps.readImp(target), context.input.name);
     }),
     remove: os.imps.remove.handler(async (context) => {
       const target = readWriteTarget(context);
