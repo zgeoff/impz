@@ -28,8 +28,7 @@ export const leasesContract = {
 };
 ```
 
-The type of these rules is in
-[`contract/api/procedure-rules.ts`](../contract/api/procedure-rules.ts).
+The type of these rules is in [`ProcedureRules`](../../../libs/api/src/public/procedure-rules.ts).
 
 - `answersWithin` is the client's limit, in seconds or hours. It isn't the server's: the server
   lifts its idle limit for each procedure with more than 25 seconds, and for each call that names an
