@@ -620,7 +620,7 @@ test('it keeps the handle of a booting VM that will not stop when the disk grow 
   await ctx.createTestImage('ubuntu');
 
   ctx.disk.setCloneEmpty(true);
-  ctx.fake.queue('stop', 'fail', 'fail');
+  ctx.fake.queue('stop', 'fail', 'fail', 'fail', 'fail');
 
   const creating = createReadyImp(ctx.client, { name: 'stuck', vcpus: 1, memoryMib: 256 });
 
@@ -628,10 +628,16 @@ test('it keeps the handle of a booting VM that will not stop when the disk grow 
 
   const stuck = await readImpByName(ctx.db, 'stuck');
 
-  expect({ state: stuck?.state, vmId: stuck?.vmId, alive: ctx.fake.alive.size }).toStrictEqual({
+  expect({
+    stopAttempts: ctx.fake.countStopAttempts(),
+    state: stuck?.state,
+    vmId: stuck?.vmId,
+    alive: ctx.fake.alive.size,
+  }).toStrictEqual({
     state: 'error',
     vmId: expect.any(String),
     alive: 1,
+    stopAttempts: 4,
   });
 });
 
@@ -1481,7 +1487,6 @@ test.each([
 
     invariant(template, 'the shape has no template');
 
-    // the claim step's own commit is the next transaction after the claimed agent is awaited
     const hold = ctx.fake.holdCall('waitForGuest', 'before');
     const creating = ctx.imps.createImp({ name: 'second', vcpus: 1, memoryMib: 256 });
 
@@ -1518,8 +1523,18 @@ test.each([
 );
 
 test.each([
-  { name: 'the run fails', skip: 0, error: /did not close: cannot load the closed ruleset/u },
-  { name: 'the claim commit fails', skip: 1, error: /^cannot load the closed ruleset/u },
+  {
+    name: 'the run fails',
+    skip: 0,
+    retries: 0,
+    error: /did not close: cannot load the closed ruleset/u,
+  },
+  {
+    name: 'the claim commit fails',
+    skip: 2,
+    retries: 2,
+    error: /^cannot load the closed ruleset/u,
+  },
 ])(
   'it fails the start with the close error and lets the template go when $name and the lease will not close',
   async (row) => {
@@ -1542,10 +1557,11 @@ test.each([
 
     await hold.reached;
 
-    // the first transaction reads whether a cancel is pending, and the claim step's commit is next
+    // The runner checks for a child and then a cancellation before committing the claim.
     failure.arm(row.skip);
 
     ctx.closedRulesetFailure.isArmed = true;
+    ctx.closedRulesetFailure.retries = row.retries;
 
     hold.release();
 
@@ -1613,8 +1629,8 @@ test('it keeps the close error of the lease when the first stop of the VM fails 
 });
 
 test.each([
-  { name: 'the run fails', skip: 0 },
-  { name: 'the claim commit fails', skip: 1 },
+  { name: 'the run fails', skip: 0, retries: 0 },
+  { name: 'the claim commit fails', skip: 2, retries: 2 },
 ])(
   'it loads the closed ruleset at the next start of an imp whose failed template restore could not close its lease when $name',
   async (row) => {
@@ -1633,10 +1649,11 @@ test.each([
 
     await failedHold.reached;
 
-    // the first transaction reads whether a cancel is pending, and the claim step's commit is next
+    // The runner checks for a child and then a cancellation before committing the claim.
     failure.arm(row.skip);
 
     ctx.closedRulesetFailure.isArmed = true;
+    ctx.closedRulesetFailure.retries = row.retries;
 
     failedHold.release();
 

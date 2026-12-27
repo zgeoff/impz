@@ -250,6 +250,7 @@ export function buildStubVmm() {
   const lastClaims = new Map<string, { claimId: string; bootId: string }>();
 
   const identity = { keepsBootId: false, isRefused: false, nextBootNumber: 0 };
+  let stopAttempts = 0;
   const stops: { pid: number; graceful: boolean }[] = [];
   const grows: { disk: string; diskBytes: number }[] = [];
   const boots: { hostname: string; isIdentityReset: boolean }[] = [];
@@ -1088,6 +1089,8 @@ export function buildStubVmm() {
             return;
           }
 
+          stopAttempts += 1;
+
           const outcome = await chooseOutcome('stop');
 
           if (survivors.has(pid) && alive.has(pid)) {
@@ -1425,6 +1428,7 @@ export function buildStubVmm() {
       };
     },
 
+    countStopAttempts: (): number => stopAttempts,
     countHungCalls: (): number => waiting.hung,
     countParkedCalls: (): number => waiting.parked,
 

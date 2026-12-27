@@ -1286,7 +1286,7 @@ test('it prunes an event older than 7 days once the hourly prune comes round', a
   expect(kind).toBe('reset');
 });
 
-test('it recovers an open operation before the startup reconcile of imps', async () => {
+test('it parks an unknown operation before reconciling imps at startup', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
@@ -1303,7 +1303,7 @@ test('it recovers an open operation before the startup reconcile of imps', async
     steps: { cut: { onRestart: 'rerun', run: () => Promise.resolve({}) } },
   });
 
-  await ctx.db.transaction().execute((trx) =>
+  const queued = await ctx.db.transaction().execute((trx) =>
     queueOperation(
       trx,
       shelf,
@@ -1319,6 +1319,10 @@ test('it recovers an open operation before the startup reconcile of imps', async
     ),
   );
 
+  const stored = await readOperationsOfKind(ctx.db, shelf.kind);
+
+  const lines = captureImpdLogs();
+
   const before = await readEventsAfter(ctx.db, { after: 0, limit: 1000 });
 
   invariant(before.kind === 'events');
@@ -1333,7 +1337,20 @@ test('it recovers an open operation before the startup reconcile of imps', async
 
   invariant(after.kind === 'events');
 
-  expect(after.events.map((event) => event.kind)).toStrictEqual(['operation.ended', 'ImpChanged']);
+  expect({
+    events: after.events.map((event) => event.kind),
+    operations: await readOperationsOfKind(ctx.db, shelf.kind),
+    startup: lines.filter(
+      (line) => line.includes(queued.operationId) || line.includes('firecracker is gone'),
+    ),
+  }).toStrictEqual({
+    events: ['ImpChanged'],
+    operations: stored,
+    startup: [
+      expect.stringContaining('parked: no operation of kind shelf.build is defined'),
+      expect.stringContaining('imp=dev firecracker is gone'),
+    ],
+  });
 });
 
 test('it finishes the startup recovery of a publish that waits for a seal, with no reconciler running yet', async () => {
