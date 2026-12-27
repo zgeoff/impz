@@ -34,6 +34,7 @@
     "zod": "catalog:"
   },
   "devDependencies": {
-    "@impz/e2e-harness": "workspace:*"
+    "@impz/e2e-harness": "workspace:*",
+    "oxc-parser": "catalog:"
   }
 }

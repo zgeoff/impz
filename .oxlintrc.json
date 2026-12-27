@@ -1,6 +1,51 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
   "extends": ["./node_modules/@zgeoff/oxlint-config/oxlintrc.json"],
+  "settings": {
+    "impd": {
+      "completedStep": 0,
+      "retiredPaths": [],
+      "oldPaths": {
+        "imps/imps/imp-lock.ts": 3,
+        "imps/imps/lock-free-sleep.ts": 3,
+        "imps/imps/imp-leases.ts": 4,
+        "surface/create-lease-routes.ts": 4,
+        "platform/db/require-transition.ts": 7,
+        "imp-ops/governor/": 10,
+        "imps/imps/create-consistent-disk.ts": 11,
+        "platform/db/is-staged-for.ts": 12,
+        "platform/db/move-transitions.ts": 12,
+        "vm/storage/storage-gate.ts": 12,
+        "imp-ops/backup/create-restored-imp.ts": 13,
+        "imp-ops/backup/remove-cut-off-restore.ts": 13,
+        "imps/imps/create-memory-forked-imp.ts": 14,
+        "imps/imps/make-memory-fork.ts": 14,
+        "imp-ops/imp-import/": 14,
+        "identity/auth/": 15,
+        "identity/trust/": 15,
+        "imps/exec/": 15,
+        "network/broker/": 15,
+        "network/egress/": 15,
+        "network/networks/": 15,
+        "platform/principal/": 15,
+        "surface/create-token-routes.ts": 15,
+        "imp-ops/artifact-sets/": 16,
+        "imp-ops/moves/": 16,
+        "surface/moves/": 16,
+        "identity/": 17,
+        "imp-ops/": 17,
+        "impd/create-impd-imps.ts": 17,
+        "impd/create-impd-moves.ts": 17,
+        "impd/create-impd-services.ts": 17,
+        "impd/start-impd-tickers.ts": 17,
+        "imps/": 17,
+        "network/": 17,
+        "platform/events/": 17,
+        "platform/telemetry/": 17,
+        "surface/": 17
+      }
+    }
+  },
   "env": {
     "node": true,
     "es2024": true
