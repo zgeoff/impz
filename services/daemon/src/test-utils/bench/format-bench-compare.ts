@@ -32,10 +32,15 @@ export function formatBenchCompare(reports: readonly ArmReport[]): string {
 
       line.push(
         ...arms.map((arm) => {
-          const value = pickLowerMedian(row.cells.get(arm)?.figures[figure] ?? []);
+          const values = row.cells.get(arm)?.figures[figure] ?? [];
           const against = arm === arms[0] ? null : base;
+          const cell = formatCell(pickLowerMedian(values), against);
 
-          return formatCell(value, against);
+          if (figure !== 'p50' || values.length < 2) {
+            return cell;
+          }
+
+          return `${cell} (range ${String(Math.min(...values))}–${String(Math.max(...values))}ms)`;
         }),
       );
     }
@@ -114,7 +119,7 @@ function formatCell(value: number | null, base: number | null): string {
     return `${String(value)}ms`;
   }
 
-  const percent = Math.round(((value - base) / base) * 100);
+  const percent = Math.round(((value - base) / base) * 1000) / 10;
   const change = percent > 0 ? `+${String(percent)}%` : `${String(percent)}%`;
 
   return `${String(value)}ms (${change})`;

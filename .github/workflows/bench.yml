@@ -11,7 +11,7 @@ on:
   workflow_dispatch:
     inputs:
       baseline:
-        description: the ref to compare against
+        description: Compare against this ref. Use the same commit on both sides to measure noise.
         default: main
       scenarios:
         description: impz bench scenarios, comma-separated
@@ -23,7 +23,7 @@ on:
         description: impz bench --samples
         default: '20'
       rounds:
-        description: how many times each side runs
+        description: For wake noise, use 5 rounds, wake only, concurrency 1 and 31 samples.
         default: '2'
       asleep:
         description: impz bench --asleep, how long an imp sleeps before a timed wake

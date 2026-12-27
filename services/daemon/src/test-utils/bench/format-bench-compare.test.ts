@@ -32,8 +32,43 @@ test('it compares each arm with the first, on the lower median of its rounds', (
   expect(table).toMatchInlineSnapshot(`
     "| scenario | conc | baseline p50 | candidate p50 | baseline p95 | candidate p95 | baseline p99 | candidate p99 | baseline failed | candidate failed |
     | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-    | wake | 4 | 210ms | 155ms (-26%) | 420ms | 310ms (-26%) | 630ms | 465ms (-26%) | 2 | 1 |"
+    | wake | 4 | 210ms (range 200–220ms) | 155ms (-26.2%) (range 150–160ms) | 420ms | 310ms (-26.2%) | 630ms | 465ms (-26.2%) | 2 | 1 |"
   `);
+});
+
+test.each([
+  { delayMs: 0, expected: '100ms (0%) (range 98–102ms)' },
+  { delayMs: 10, expected: '110ms (+10%) (range 108–112ms)' },
+])('it shows a $delayMs ms wake delay beside the noise across rounds', (row) => {
+  const reports = [102, 98, 100].flatMap((baselineMs) =>
+    [
+      { arm: 'baseline', p50: baselineMs },
+      { arm: 'candidate', p50: baselineMs + row.delayMs },
+    ].map((sample) => ({
+      arm: sample.arm,
+      json: JSON.stringify({
+        results: [
+          {
+            scenario: 'wake',
+            concurrency: 1,
+            samples: 31,
+            failures: {},
+            latencyMs: { p50: sample.p50, p95: 130, p99: 140, max: 140 },
+            impdMs: null,
+            memFileMib: null,
+          },
+        ],
+      }),
+    })),
+  );
+
+  expect(formatBenchCompare(reports)).toStrictEqual(
+    [
+      '| scenario | conc | baseline p50 | candidate p50 | baseline p95 | candidate p95 | baseline p99 | candidate p99 | baseline failed | candidate failed |',
+      '| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |',
+      `| wake | 1 | 100ms (range 98–102ms) | ${row.expected} | 130ms | 130ms (0%) | 140ms | 140ms (0%) | 0 | 0 |`,
+    ].join('\n'),
+  );
 });
 
 test('it shows a dash for an arm that took no sample', () => {
