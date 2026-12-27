@@ -1,5 +1,4 @@
 import { parseImpRef } from '@impz/api';
-import { toCallerError } from '../../identity/auth/to-caller-error';
 import type { ExecBackend } from '../../imps/exec/exec-session';
 import type { ImpService } from '../../imps/imps/imp-service';
 import type { ImpRecord } from '../../platform/db/list-imps';
@@ -10,7 +9,7 @@ import { formatPrincipal } from '../../platform/principal/format-principal';
 import { isHostManager } from '../../platform/principal/is-host-manager';
 import { isImpVisible } from '../../platform/principal/is-imp-visible';
 import type { Principal } from '../../platform/principal/types';
-import { buildNamedAttributes } from '../require-call-access';
+import { buildNamedAttributes, toCallerError } from '../require-call-access';
 
 // Each start checks the scope, so a client reads FORBIDDEN on the socket
 // instead of a refused upgrade it cannot read.

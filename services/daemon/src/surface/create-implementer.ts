@@ -18,7 +18,6 @@ import type {
 } from '../api/types';
 import { StopRefusalError } from '../core/life/stop/stop-refusal-error';
 import { toLeaseError } from '../identity/auth/require-lease-holder';
-import { toCallerError } from '../identity/auth/to-caller-error';
 import { findImpName, toAuditedImp } from '../platform/audit/api-audit';
 import type { AuditedImp } from '../platform/audit/api-audit';
 import type { ImpRecord } from '../platform/db/list-imps';
@@ -31,7 +30,12 @@ import type { Principal } from '../platform/principal/types';
 import type { RouterDeps } from './create-router';
 import { findDeclaredAccess, isAuditedAccess, isRefusalAuditedAccess } from './procedure-access';
 import { readChangedImps } from './read-changed-imps';
-import { buildCheckedCall, readAccessCheck, requireCallAccess } from './require-call-access';
+import {
+  buildCheckedCall,
+  readAccessCheck,
+  requireCallAccess,
+  toCallerError,
+} from './require-call-access';
 import type { ResolvedImps } from './require-call-access';
 import { toInternalError } from './to-internal-error';
 import { toORPCError } from './to-orpc-error';

@@ -5,7 +5,7 @@ import type { ProcedureAccess } from '@impz/api/public';
 import { buildMockImp } from '@impz/api/test-utils/build-mock-imp';
 import { buildMockOperation } from '@impz/api/test-utils/build-mock-operation';
 import { oc } from '@orpc/contract';
-import { Procedure, call } from '@orpc/server';
+import { ORPCError, Procedure, call } from '@orpc/server';
 import { toSettledResult } from '@zgeoff/std';
 import { createFakeClock } from '@zgeoff/testing/clock';
 import invariant from 'tiny-invariant';
@@ -25,7 +25,6 @@ import { buildMockImpRecord } from '../test-utils/imps/build-mock-imp-record';
 import { buildMockNewImp } from '../test-utils/imps/build-mock-new-imp';
 import { createTestDatabase } from '../test-utils/platform/create-test-database';
 import { bindProcedures, createImplementer } from './create-implementer';
-import { toInternalError } from './to-internal-error';
 
 interface TargetInput {
   readonly target: string;
@@ -953,6 +952,7 @@ test('it returns an unauthorized response if the token goes while the stop hook 
   const response = await toSettledResult(ctx.invoke(caller));
 
   invariant(response.status === 'rejected');
+  invariant(response.reason instanceof ORPCError);
 
-  expect(toInternalError(response.reason)).toMatchObject({ code: 'UNAUTHORIZED' });
+  expect(response.reason.code).toBe('UNAUTHORIZED');
 });
