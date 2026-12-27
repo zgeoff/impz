@@ -300,20 +300,11 @@ export function createImpTurns(context: TurnContext, checkLiveness: CheckLivenes
       return result.value === UNAVAILABLE ? { ran: false } : { ran: true, value: result.value };
     },
     observeTurn: (id, mode) => {
-      const read = turns.observe(id);
+      if (mode !== 'now') {
+        turns.checkWait(id);
+      }
 
-      return {
-        end: read.end,
-        isFree: () => {
-          const free = read.isFree();
-
-          if (free && mode !== 'now') {
-            turns.checkWait(id);
-          }
-
-          return free;
-        },
-      };
+      return turns.observe(id);
     },
     requireOutsideTransaction: turns.requireOutsideTransaction,
     invalidateRead: turns.invalidate,

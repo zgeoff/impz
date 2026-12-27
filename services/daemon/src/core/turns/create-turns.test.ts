@@ -58,17 +58,20 @@ test('#withImp releases the first ID when the wait for the second is cancelled',
 
 test('#withImp runs an ordered group as one turn and treats an inner wait as nested', async () => {
   const ctx = setupTest();
+  const read = ctx.turns.observe('oak');
 
-  const result = await ctx.turns.withImp(
+  const nested = ctx.turns.withImp(
     'zinc',
     () => ctx.turns.withImp('oak', () => Promise.resolve('done')),
     { together: ['ash', 'zinc'] },
   );
 
-  expect({ result, warnings: ctx.warnings }).toStrictEqual({
-    result: 'done',
-    warnings: [['zinc', 'oak']],
-  });
+  await expect(nested).rejects.toThrow('nested wait for imp oak while holding zinc');
+
+  expect(read.isFree()).toBeTrue();
+  expect(ctx.warnings).toStrictEqual([['zinc', 'oak']]);
+
+  read.end();
 });
 
 test('#withImp sees a live outer turn through an ended inner try', async () => {
@@ -91,7 +94,7 @@ test('#withImp sees a live outer turn through an ended inner try', async () => {
 
     ctx.gate.resolve();
 
-    await detached.promise;
+    await expect(detached.promise).rejects.toThrow('nested wait for imp oak while holding ash');
   });
 
   expect(ctx.warnings).toStrictEqual([['ash', 'oak']]);
@@ -120,33 +123,60 @@ test('#withImp ignores detached work after the originating turn ends', async () 
   expect(ctx.warnings).toStrictEqual([]);
 });
 
-test('#tryWithImp only reports waits made inside the successful try', async () => {
+test('#tryWithImp allows a nested try without reporting a wait', async () => {
   const ctx = setupTest();
 
   const result = await ctx.turns.tryWithImp('ash', () =>
-    ctx.turns.withImp('oak', () => ctx.turns.tryWithImp('ash', () => Promise.resolve('busy'))),
+    ctx.turns.tryWithImp('ash', () => Promise.resolve('busy')),
   );
 
-  expect({ result, warnings: ctx.warnings }).toStrictEqual({
-    result: { ran: true, value: { ran: false } },
-    warnings: [['ash', 'oak']],
-  });
+  expect(result).toStrictEqual({ ran: true, value: { ran: false } });
+  expect(ctx.warnings).toStrictEqual([]);
 });
 
-test('#withImp reports even a same-imp wait before it can block', async () => {
+test('#tryWithImp refuses a wait during a successful try', async () => {
+  const ctx = setupTest();
+
+  const nested = ctx.turns.tryWithImp('ash', () =>
+    ctx.turns.withImp('oak', () => Promise.resolve()),
+  );
+
+  await expect(nested).rejects.toThrow('nested wait for imp oak while holding ash');
+
+  expect(ctx.warnings).toStrictEqual([['ash', 'oak']]);
+});
+
+test('#withImp refuses a same-imp wait before it can queue', async () => {
   const ctx = setupTest();
 
   const controller = new AbortController();
 
-  await ctx.turns.withImp('ash', async () => {
-    const nested = ctx.turns.withImp('ash', () => Promise.resolve(), { signal: controller.signal });
-
-    controller.abort(new Error('cancelled'));
-
-    await expect(nested).rejects.toThrow('cancelled');
+  const nested = ctx.turns.withImp('ash', () => {
+    try {
+      return ctx.turns.withImp('ash', () => Promise.resolve(), { signal: controller.signal });
+    } finally {
+      controller.abort(new Error('cancelled'));
+    }
   });
 
+  await expect(nested).rejects.toThrow('nested wait for imp ash while holding ash');
+
+  expect(ctx.turns.countQueued('ash')).toBe(0);
   expect(ctx.warnings).toStrictEqual([['ash', 'ash']]);
+});
+
+test('#waitForAll refuses to drain a queue that includes the caller', async () => {
+  const ctx = setupTest();
+
+  const nested = ctx.turns.withImp('ash', () => {
+    expect(() => ctx.turns.waitForAll()).toThrow('while holding ash');
+
+    return Promise.resolve();
+  });
+
+  await nested;
+
+  await ctx.turns.waitForAll();
 });
 
 test('#observe rejects a read overlapped by a completed turn, even when the imp is free again', async () => {
@@ -219,10 +249,10 @@ test.each(['memory', 'disk'] as const)(
 test.each([
   { creating: true, destinationID: 'other' },
   { creating: false, destinationID: 'new' },
-])('#withImp reports a fork whose destination does not own the create %o', async (row) => {
+])('#withImp refuses a fork whose destination does not own the create %o', async (row) => {
   const ctx = setupTest();
 
-  await ctx.turns.withImp(
+  const nested = ctx.turns.withImp(
     'new',
     () =>
       ctx.turns.withImp('existing', () => Promise.resolve(), {
@@ -231,18 +261,41 @@ test.each([
     { creating: row.creating },
   );
 
+  await expect(nested).rejects.toThrow('nested wait');
+
   expect(ctx.warnings).toStrictEqual([['new', 'existing']]);
 });
 
-test('#withImp reports a wait for an imp that replaced the named source of a fork', async () => {
+test('#withImp refuses a wait for an imp that replaced the named source of a fork', async () => {
   const ctx = setupTest();
   const fork = { kind: 'disk', sourceID: 'original', destinationID: 'copy' } as const;
 
-  await ctx.turns.withImp(
+  const nested = ctx.turns.withImp(
     'copy',
     () => ctx.turns.withImp('replacement', () => Promise.resolve(), { fork }),
     { creating: true },
   );
 
+  await expect(nested).rejects.toThrow('nested wait');
+
   expect(ctx.warnings).toStrictEqual([['copy', 'replacement']]);
 });
+
+test.each([{ together: ['other'] }, { creating: true }])(
+  '#withImp refuses a fork that also takes another turn %o',
+  async (extra) => {
+    const ctx = setupTest();
+
+    const nested = ctx.turns.withImp(
+      'copy',
+      () =>
+        ctx.turns.withImp('source', () => Promise.resolve(), {
+          ...extra,
+          fork: { kind: 'disk', sourceID: 'source', destinationID: 'copy' },
+        }),
+      { creating: true },
+    );
+
+    await expect(nested).rejects.toThrow('nested wait for imp source while holding copy');
+  },
+);

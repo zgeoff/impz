@@ -246,7 +246,7 @@ test('it shares one queue with ID waits and tries on a live guest', async () => 
   });
 });
 
-test('it logs a wait for a second free guest and lets both calls finish', async () => {
+test('it refuses a wait for a second free guest', async () => {
   const ctx = await setupTest({ guest: {} });
 
   await ctx.createTestImage('ubuntu');
@@ -254,43 +254,44 @@ test('it logs a wait for a second free guest and lets both calls finish', async 
   const first = await ctx.imps.createImp({ name: 'ash' });
   const second = await ctx.imps.createImp({ name: 'oak' });
 
-  const result = await ctx.imps.withImpId(first.id, () =>
+  const result = ctx.imps.withImpId(first.id, () =>
     ctx.imps.withImp({ kind: 'name', name: 'oak' }, (imp) => Promise.resolve(imp.name)),
   );
 
-  expect({
-    result,
-    warnings: ctx.logs.filter((line) => line.includes('nested wait')),
-  }).toStrictEqual({
-    result: 'oak',
-    warnings: [
-      expect.stringContaining(
-        `WARNING impd.imps imp=ash nested wait for imp ${second.id} while holding ${first.id}`,
-      ),
-    ],
-  });
-});
-
-test('it reports a guest open inside a turn even when no wake is needed', async () => {
-  const ctx = await setupTest({ guest: {} });
-
-  await ctx.createTestImage('ubuntu');
-
-  const first = await ctx.imps.createImp({ name: 'first' });
-  const second = await ctx.imps.createImp({ name: 'second' });
-
-  const guest = await ctx.imps.withImpId(first.id, () =>
-    ctx.imps.openGuest({ kind: 'name', name: second.name }, { mode: 'wake', countAs: 'exec' }),
-  );
-
-  guest.end();
+  await expect(result).rejects.toThrow('nested wait');
 
   expect(ctx.logs.filter((line) => line.includes('nested wait'))).toStrictEqual([
-    expect.stringContaining(`nested wait for imp ${second.id} while holding ${first.id}`),
+    expect.stringContaining(
+      `WARNING impd.imps imp=ash nested wait for imp ${second.id} while holding ${first.id}`,
+    ),
   ]);
 });
 
-test('it reports one guest wait when an inner open also has to wake the guest', async () => {
+test.each(['wait', 'wake'] as const)(
+  'it refuses a %s guest open inside a turn even when no wake is needed',
+  async (mode) => {
+    const ctx = await setupTest({ guest: {} });
+
+    await ctx.createTestImage('ubuntu');
+
+    const first = await ctx.imps.createImp({ name: 'first' });
+    const second = await ctx.imps.createImp({ name: 'second' });
+
+    const guest = ctx.imps.withImpId(first.id, () =>
+      ctx.imps.openGuest({ kind: 'name', name: second.name }, { mode, countAs: 'exec' }),
+    );
+
+    await expect(guest).rejects.toThrow('nested wait');
+
+    expect(ctx.imps.tracker.count(second.id)).toBe(0);
+
+    expect(ctx.logs.filter((line) => line.includes('nested wait'))).toStrictEqual([
+      expect.stringContaining(`nested wait for imp ${second.id} while holding ${first.id}`),
+    ]);
+  },
+);
+
+test('it refuses one guest wait when an inner open also has to wake the guest', async () => {
   const ctx = await setupTest({ guest: {} });
 
   await ctx.createTestImage('ubuntu');
@@ -300,13 +301,50 @@ test('it reports one guest wait when an inner open also has to wake the guest', 
 
   await ctx.imps.sleepImp({ kind: 'name', name: second.name });
 
-  const guest = await ctx.imps.withImpId(first.id, () =>
+  const guest = ctx.imps.withImpId(first.id, () =>
     ctx.imps.openGuest({ kind: 'name', name: second.name }, { mode: 'wake', countAs: 'exec' }),
   );
 
-  guest.end();
+  await expect(guest).rejects.toThrow('nested wait');
+
+  expect(ctx.imps.tracker.count(second.id)).toBe(0);
 
   expect(ctx.logs.filter((line) => line.includes('nested wait'))).toStrictEqual([
     expect.stringContaining(`nested wait for imp ${second.id} while holding ${first.id}`),
   ]);
+});
+
+test('it allows a nonblocking guest open during another turn', async () => {
+  const ctx = await setupTest({ guest: {} });
+
+  await ctx.createTestImage('ubuntu');
+
+  const first = await ctx.imps.createImp({ name: 'jade' });
+  const second = await ctx.imps.createImp({ name: 'clay' });
+
+  const guest = await ctx.imps.withImpId(first.id, () =>
+    ctx.imps.openGuest({ kind: 'name', name: second.name }, { mode: 'now', countAs: 'exec' }),
+  );
+
+  guest.end();
+
+  expect(guest.available).toBeTrue();
+  expect(ctx.logs.filter((line) => line.includes('nested wait'))).toStrictEqual([]);
+});
+
+test('it refuses a nested create before inserting the new imp', async () => {
+  const ctx = await setupTest({ guest: {} });
+
+  await ctx.createTestImage('ubuntu');
+
+  const first = await ctx.imps.createImp({ name: 'moss' });
+
+  const nested = ctx.imps.withImpId(first.id, () => ctx.imps.createImp({ name: 'reed' }));
+
+  await expect(nested).rejects.toThrow('nested wait');
+
+  const rows = await listImps(ctx.db);
+
+  expect(rows.map((row) => row.name)).toStrictEqual(['moss']);
+  expect(ctx.logs.filter((line) => line.includes('nested wait'))).toHaveLength(1);
 });

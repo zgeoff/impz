@@ -74,7 +74,7 @@ test('it recognizes an outer record while a nested turn holds its own imp', asyn
 
   const active = await ctx.turns.withImp(first.id, () =>
     ctx.turns.withRecord(first, (outer) =>
-      ctx.turns.withImp(second.id, () =>
+      ctx.turns.tryWithImp(second.id, () =>
         ctx.turns.withRecord(second, (inner) =>
           Promise.resolve([isHeldRecord(outer), isHeldRecord(inner)]),
         ),
@@ -82,5 +82,5 @@ test('it recognizes an outer record while a nested turn holds its own imp', asyn
     ),
   );
 
-  expect(active).toStrictEqual([true, true]);
+  expect(active).toStrictEqual({ ran: true, value: [true, true] });
 });
