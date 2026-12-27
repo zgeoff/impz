@@ -4,6 +4,7 @@ import { waitForOperation } from '@impz/client';
 import { readImpEnv } from '@impz/shared/test-utils/read-imp-env';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
+import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import { StubVmError } from '@impz/testing/stand-in/vm/build-stub-vmm';
 import type { VmOutcome } from '@impz/testing/stand-in/vm/build-stub-vmm';
 import { ignoreRejection, systemClock, toSettledResult } from '@zgeoff/std';
@@ -55,6 +56,7 @@ async function setupTest(
   options: {
     readonly runNft?: (script: string) => Promise<void>;
     readonly wrapDatabase?: (db: ImpDatabase) => ImpDatabase;
+    readonly guest?: TestImpdOptions['guest'];
 
     // the hugetlb cap of each VM's cgroup, which a host with the controller has
     readonly poolCap?: PoolCap;
@@ -78,6 +80,7 @@ async function setupTest(
 
   const harness = await startTestImpd(stack, {
     env: readImpEnv(),
+    ...(options.guest !== undefined && { guest: options.guest }),
     ...(options.runNft !== undefined && { runNft: options.runNft }),
     ...(options.wrapDatabase !== undefined && { wrapDatabase: options.wrapDatabase }),
     readHugePagePool: () => ({ ...hugePool }),
@@ -433,12 +436,13 @@ test('it restores the memory on a retry after the budget refuses the cold boot o
   updateEnv('IMP_DEFAULT_MEMORY_MIB', '512');
   updateEnv('IMP_BOOT_RESERVE_PERCENT', '100');
 
-  const ctx = await setupTest();
+  const ctx = await setupTest({ guest: {} });
 
   await ctx.createTestImage('ubuntu');
 
   const first = await createReadyImp(ctx.client, { name: 'a' });
 
+  await ctx.client.files.write({ name: 'a', path: 'notes/draft', content: 'sketch' });
   await ctx.client.imps.sleep({ name: 'a' });
 
   await createReadyImp(ctx.client, { name: 'b' });
@@ -462,6 +466,7 @@ test('it restores the memory on a retry after the budget refuses the cold boot o
   const hasMemory = (await readSleepFiles(ctx, paths.impId)) !== null;
 
   const retried = await ctx.client.imps.wake({ name: 'a' });
+  const draft = await ctx.client.files.remove({ name: 'a', path: 'notes/draft' });
   const afterRetry = await readImpByName(ctx.db, 'a');
   const status = await ctx.client.imps.get({ name: 'a' });
   const broken = await readBrokenInvariants(ctx, true);
@@ -473,10 +478,12 @@ test('it restores the memory on a retry after the budget refuses the cold boot o
 
   expect({
     state: retried.state,
+    draft,
     stored: afterRetry?.state,
     fallback: status.fallback,
   }).toStrictEqual({
     state: 'running',
+    draft: { removed: true },
     stored: 'running',
     fallback: undefined,
   });

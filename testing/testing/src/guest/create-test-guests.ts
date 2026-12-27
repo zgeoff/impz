@@ -9,31 +9,30 @@ import {
   encodeMessageFrame,
 } from '@impz/agent-protocol';
 import type { AgentErrorCode, AgentFrame, Request } from '@impz/agent-protocol';
+import type { StubVmStart } from '@impz/testing/stand-in/vm/build-stub-vmm';
 import { startStubAgent } from '@impz/testing/stand-in/vm/start-stub-agent';
 import type { StubAgentHandler } from '@impz/testing/stand-in/vm/start-stub-agent';
+import { isOneOf } from '@zgeoff/std';
+import type { Clock } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import { match } from 'ts-pattern';
 import type { TestDialHandler, TestExecHandler, TestGuest } from '../types';
+import { createGuestControl } from './create-guest-control';
+import { createGuestFiles } from './create-guest-files';
+import { createGuestServices } from './create-guest-services';
+import type { GuestServicesSnapshot } from './create-guest-services';
 import { createGuestSessions } from './create-guest-sessions';
 import type { GuestSessions } from './create-guest-sessions';
 import { createRelayGuest } from './create-relay-guest';
 import type { RelayGuest } from './create-relay-guest';
+import { GUEST_OPERATIONS } from './guest-operations';
 import { startGuestDial } from './start-guest-dial';
 import { startGuestExec } from './start-guest-exec';
 import type { GuestExec } from './start-guest-exec';
 
-interface GuestVm {
-  readonly impId: string;
-  readonly vsockSocket: string;
-
-  // a wake loads the memory of the guest that slept; a boot and a restore start a new one
-  readonly purpose: 'boot' | 'wake' | 'restore';
-
-  // the boot ID that impd reads from the VM, known once impd has waited for the guest
-  readonly readBootId: () => string | undefined;
-}
-
 export interface TestGuestsOptions {
+  readonly clock: Pick<Clock, 'now' | 'schedule'>;
+
   // the name of the imp that takes a guest; null for a VM that takes none, such as a builder
   readonly readImpName: (impId: string) => Promise<string | null>;
   readonly exec?: TestExecHandler | undefined;
@@ -43,12 +42,16 @@ export interface TestGuestsOptions {
 
 export interface TestGuests {
   // starts the imp's guest on the socket of its new VM
-  readonly startOnVm: (vm: GuestVm) => Promise<void>;
+  readonly startOnVm: (vm: StubVmStart) => Promise<void>;
 
   // ends every connection to the imp's guest, as its VM's end does; a guest paused by then sleeps,
   // and any other loses its sessions
   readonly endOnVm: (impId: string, isPaused: boolean) => void;
   readonly readGuest: (impId: string) => TestGuest;
+  readonly snapshotServices: (impId: string) => GuestServicesSnapshot | undefined;
+  readonly restoreServices: (impId: string, snapshot: GuestServicesSnapshot | undefined) => void;
+  readonly removeGuest: (impId: string) => void;
+  readonly discardSleep: (impId: string) => void;
   readonly stop: () => void;
 
   // fails with what the exec handler threw, each error once
@@ -56,6 +59,9 @@ export interface TestGuests {
 }
 
 interface Guest {
+  readonly control: ReturnType<typeof createGuestControl>;
+  readonly files: ReturnType<typeof createGuestFiles>;
+  readonly services: ReturnType<typeof createGuestServices>;
   readonly relay: RelayGuest;
   readonly sessions: GuestSessions;
   readonly sockets: Set<Socket>;
@@ -72,6 +78,7 @@ export function createTestGuests(
   options: Readonly<TestGuestsOptions>,
 ): TestGuests {
   const guests = new Map<string, Guest>();
+  const pending = new Map<string, GuestServicesSnapshot>();
 
   const errors: unknown[] = [];
   const state = { stopped: false, areErrorsTaken: false, nextPid: 100 };
@@ -95,9 +102,25 @@ export function createTestGuests(
   };
 
   const createGuest = (imp: string): Guest => {
-    const vm: Guest['vm'] = { readBootId: () => {}, startedAtMs: Date.now() };
+    const vm: Guest['vm'] = { readBootId: () => {}, startedAtMs: options.clock.now() };
 
-    return {
+    const guest: Guest = {
+      files: createGuestFiles(),
+      control: createGuestControl({
+        readClock: options.clock.now,
+        endOldBoot: (except) => {
+          closeConnections(guest, except);
+
+          guest.sessions.clear();
+        },
+      }),
+      services: createGuestServices({
+        imp,
+        handler: options.exec,
+        allocatePid,
+        reportError,
+        clock: options.clock,
+      }),
       relay: createRelayGuest(),
       sessions: createGuestSessions({
         imp,
@@ -112,25 +135,35 @@ export function createTestGuests(
       vm,
       server: null,
     };
+
+    return guest;
+  };
+
+  const closeConnections = (guest: Guest, except?: Socket): void => {
+    for (const exec of guest.execs.values()) {
+      exec.end();
+    }
+
+    for (const socket of guest.sockets) {
+      if (socket !== except) {
+        socket.destroy();
+      }
+    }
   };
 
   const closeGuest = (guest: Guest): void => {
     guest.server?.close();
     guest.server = null;
 
-    for (const exec of guest.execs.values()) {
-      exec.end();
-    }
-
-    for (const socket of guest.sockets) {
-      socket.destroy();
-    }
+    closeConnections(guest);
   };
 
   const endGuest = (guest: Guest): void => {
     closeGuest(guest);
 
     guest.sessions.clear();
+    guest.files.clear();
+    guest.services.stop();
   };
 
   const startExec = (guest: Guest, imp: string, socket: Socket, request: Request): void => {
@@ -191,6 +224,12 @@ export function createTestGuests(
 
       const request = decodeMessageFrame(RequestSchema, first);
 
+      if (!isOneOf(request.op, GUEST_OPERATIONS)) {
+        sendRefusal(socket, 'UNKNOWN_OP', `the test guest has no op ${request.op}`);
+
+        return;
+      }
+
       match(request.op)
         .with('exec', () => {
           if (request.session === undefined) {
@@ -208,11 +247,13 @@ export function createTestGuests(
           guest.readers.set(socket, dial.readFrame);
         })
         .with('ping', () => {
+          const uptimeMs = Math.max(0, options.clock.now() - guest.vm.startedAtMs);
+
           socket.end(
             encodeMessageFrame(FRAME_TYPES.response, PingSchema, {
               ok: true,
               version: options.readAgentVersion(),
-              uptimeMs: Date.now() - guest.vm.startedAtMs,
+              uptimeMs,
               inner: { up: true, restarts: 0 },
               bootId: guest.vm.readBootId(),
               bootSteps: [],
@@ -230,18 +271,39 @@ export function createTestGuests(
           );
         })
         .with('exec.outer', () => {
-          sendRefusal(
-            socket,
-            'BAD_REQUEST',
-            'the test guest has no agent to run a command in; run it without the agent option',
-          );
+          if (request.session !== undefined && request.session !== '') {
+            sendRefusal(socket, 'BAD_REQUEST', 'an outer exec takes no session');
+          } else if (
+            request.user !== undefined &&
+            request.user !== '' &&
+            request.user !== 'root' &&
+            request.user !== '0'
+          ) {
+            sendRefusal(socket, 'BAD_REQUEST', 'an outer exec runs as root');
+          } else {
+            startExec(guest, imp, socket, request);
+          }
         })
         .with('files.write', 'files.remove', () => {
-          sendRefusal(socket, 'BAD_REQUEST', 'the test guest holds no files; use a real imp host');
+          guest.files.handleRequest(socket, request);
         })
-        .otherwise(() => {
+        .with(
+          'services.list',
+          'services.add',
+          'services.remove',
+          'services.logs',
+          'services.restart',
+          () => {
+            guest.services.handleRequest(socket, request);
+          },
+        )
+        .with('freeze', 'thaw', 'resumed', 'grow', 'shutdown', 'claim', 'reidentify', () => {
+          guest.control.handleRequest(socket, request);
+        })
+        .with('listen', 'agent.listen', 'agent.accept', () => {
           guest.relay.readFrame(socket, first, frames);
-        });
+        })
+        .exhaustive();
     };
 
   const stop = (): void => {
@@ -250,6 +312,9 @@ export function createTestGuests(
     for (const guest of guests.values()) {
       endGuest(guest);
     }
+
+    guests.clear();
+    pending.clear();
   };
 
   return {
@@ -260,19 +325,31 @@ export function createTestGuests(
         return;
       }
 
-      const guest = guests.get(vm.impId) ?? createGuest(imp);
+      const existing = guests.get(vm.impId);
+      const guest = existing ?? createGuest(imp);
 
       guests.set(vm.impId, guest);
 
-      if (vm.purpose === 'wake') {
+      if (existing === undefined) {
+        guest.services.restore(pending.get(vm.impId));
+        pending.delete(vm.impId);
+      }
+
+      if (vm.purpose === 'wake' && existing !== undefined) {
         closeGuest(guest);
+
+        guest.services.wake();
       } else {
         endGuest(guest);
 
-        guest.vm.startedAtMs = Date.now();
+        guest.services.start();
+
+        guest.vm.startedAtMs = options.clock.now();
       }
 
       guest.vm.readBootId = vm.readBootId;
+
+      guest.control.startOnVm(vm);
 
       guest.server = await startStubAgent(vm.vsockSocket, createAgent(guest, imp), { stack });
     },
@@ -284,10 +361,44 @@ export function createTestGuests(
       }
 
       if (isPaused) {
+        guest.services.sleep();
+
         closeGuest(guest);
       } else {
         endGuest(guest);
       }
+    },
+    discardSleep: (impId) => {
+      const guest = guests.get(impId);
+
+      if (guest?.server === null) {
+        endGuest(guest);
+      }
+    },
+    snapshotServices: (impId) => guests.get(impId)?.services.snapshot() ?? pending.get(impId),
+    restoreServices: (impId, snapshot) => {
+      const guest = guests.get(impId);
+
+      if (guest !== undefined) {
+        endGuest(guest);
+
+        guest.services.restore(snapshot);
+      } else if (snapshot === undefined) {
+        pending.delete(impId);
+      } else {
+        pending.set(impId, snapshot);
+      }
+    },
+    removeGuest: (impId) => {
+      const guest = guests.get(impId);
+
+      if (guest !== undefined) {
+        endGuest(guest);
+
+        guests.delete(impId);
+      }
+
+      pending.delete(impId);
     },
     readGuest: (impId) => {
       const guest = guests.get(impId);

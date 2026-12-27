@@ -90,7 +90,7 @@
     "testing/testing": {
       // the package smoke, which scripts/release/check-testing-package.sh runs installed
       "entry": ["smoke/*.ts"],
-      "project": ["src/**/*.ts!", "smoke/*.ts"]
+      "project": ["src/**/*.ts!", "!src/test-utils/**!", "smoke/*.ts"]
     },
     "adapters/client": {
       // the package smoke (scripts/release/check-client-runtimes.sh), and

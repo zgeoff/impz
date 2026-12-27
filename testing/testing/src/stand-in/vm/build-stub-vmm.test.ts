@@ -1,4 +1,4 @@
-import { expect, onTestFinished, test } from 'bun:test';
+import { expect, mock, onTestFinished, test } from 'bun:test';
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -1811,6 +1811,66 @@ test('#buildStubVmm records no restore and counts the attempt when the claim of 
   expect(ctx.fake.claimCounts.get('v_restored')).toBe(1);
 });
 
+test('it leaves a sleeping guest alone when a loaded VM fails to resume', async () => {
+  const ctx = await setupTest();
+
+  const onUp = mock(() => Promise.resolve());
+  const onDown = mock<() => void>();
+
+  ctx.fake.hooks.onUp = onUp;
+  ctx.fake.hooks.onDown = onDown;
+
+  const launched = await ctx.runner.launch({
+    vmId: 'v_woken',
+    paths: ctx.paths,
+    firecrackerBin: '/usr/bin/firecracker',
+    cgroup: null,
+    jail: null,
+    readOnlyFiles: [],
+    hasPageHandler: false,
+    purpose: 'wake',
+  });
+
+  await ctx.runner.loadMemory(launched.group, ctx.paths, {
+    vmstate: ctx.paths.vmstate,
+    memFile: ctx.paths.memFile,
+  });
+
+  ctx.fake.queue('guestResume', 'fail');
+
+  await expect(ctx.runner.resume(launched.group, ctx.paths)).rejects.toThrow('resume failed');
+
+  await ctx.runner.stopVm(1001, ctx.paths, false);
+
+  expect(onUp).not.toHaveBeenCalled();
+  expect(onDown).not.toHaveBeenCalled();
+});
+
+test('it ends a paused guest that stops without writing a sleep snapshot', async () => {
+  const ctx = await setupTest();
+
+  const onDown = mock<(impId: string, isSleeping: boolean) => void>();
+
+  ctx.fake.hooks.onUp = () => Promise.resolve();
+  ctx.fake.hooks.onDown = onDown;
+
+  const launched = await ctx.runner.launch({
+    vmId: 'v_booted',
+    paths: ctx.paths,
+    firecrackerBin: '/usr/bin/firecracker',
+    cgroup: null,
+    jail: null,
+    readOnlyFiles: [],
+    hasPageHandler: false,
+    purpose: 'boot',
+  });
+
+  await ctx.runner.pause(launched.group, ctx.paths);
+  await ctx.runner.stopVm(1001, ctx.paths, false);
+
+  expect(onDown).toHaveBeenCalledWith(ctx.paths.impId, false);
+});
+
 test('#attachments keeps the namespace of a launch and the tap that its load names', async () => {
   const ctx = await setupTest();
 
@@ -2017,6 +2077,40 @@ test('#reidentifyGuest answers a new boot ID for a claim ID, the same one for a 
       pingedBootId: '00000000-0000-4000-9000-000000000002',
     },
     runs: ['claim-1', 'claim-2'],
+  });
+});
+
+test('#reidentifyGuest runs the same claim again after a cold boot on the same socket', async () => {
+  const ctx = await setupTest();
+
+  ctx.fake.agent.version = '0.22.0';
+
+  const request = {
+    claimId: 'first',
+    hostname: 'studio',
+    machineId: 'ab'.repeat(16),
+    isHostKeyReset: false,
+    seed: new Uint8Array(32),
+  };
+
+  await ctx.runner.reidentifyGuest(ctx.paths, request);
+
+  await ctx.runner.launch({
+    vmId: 'v_booted',
+    paths: ctx.paths,
+    firecrackerBin: '/usr/bin/firecracker',
+    cgroup: null,
+    jail: null,
+    readOnlyFiles: [],
+    hasPageHandler: false,
+    purpose: 'boot',
+  });
+
+  const reply = await ctx.runner.reidentifyGuest(ctx.paths, request);
+
+  expect(reply).toStrictEqual({
+    answeredBootId: '00000000-0000-4000-9000-000000000002',
+    pingedBootId: '00000000-0000-4000-9000-000000000002',
   });
 });
 

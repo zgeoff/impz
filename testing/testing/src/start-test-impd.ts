@@ -1,5 +1,6 @@
 import { createImpClient } from '@impz/client';
 import { startTestImpd as startHarness } from '@impz/testing/stand-in/start-test-impd';
+import { systemClock } from '@zgeoff/std';
 import { startFaultProxy } from './fault-proxy/start-fault-proxy';
 import { TEST_TOKEN } from './test-token';
 import type { TestImpd, TestImpdOptions } from './types';
@@ -13,6 +14,7 @@ export async function startTestImpd(options: TestImpdOptions = {}): Promise<Test
       ...(options.onLog !== undefined && { onLog: options.onLog }),
       hasStubRegistry: true,
       guest: options.guest ?? {},
+      guestClock: systemClock,
     });
 
     const proxy = await startFaultProxy(stack, {
