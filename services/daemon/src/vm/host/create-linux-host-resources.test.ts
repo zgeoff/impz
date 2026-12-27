@@ -33,6 +33,7 @@ function setupTest() {
   fields[19] = '1';
 
   writeFileSync(join(procRoot, '42', 'stat'), `42 (firecracker) ${fields.join(' ')}`);
+  writeFileSync(join(procRoot, '42', 'cmdline'), `firecracker\0--api-sock\0${paths.apiSocket}\0`);
   writeFileSync(join(procRoot, 'cpuinfo'), 'model name\t: Test CPU\n');
 
   const createHost = (cgroups: CpuCgroups) =>
@@ -86,7 +87,7 @@ test('it lists the thread IDs of the process that a handle names', async () => {
 
   const threads = await ctx.host.threads?.readThreadIds(buildFirecrackerHandle('v_known'));
 
-  expect(threads?.toSorted()).toStrictEqual([42, 43]);
+  expect(threads?.toSorted((left, right) => left - right)).toStrictEqual([42, 43]);
 });
 
 test('it reads nothing for a handle that no group record names', async () => {

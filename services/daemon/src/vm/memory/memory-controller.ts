@@ -259,7 +259,12 @@ export function createMemoryController(deps: MemoryControllerDeps): MemoryContro
     // The host's memory limit rises before the plug, so the guest never takes memory the host has
     // not yet allowed it.
     const isRequested = await deps.tryWhileRunning(imp.id, async () => {
-      deps.limit.setGuestMib(imp.id, imp.memoryMib + pluggedMib);
+      try {
+        deps.limit.setGuestMib(imp.id, imp.memoryMib + pluggedMib);
+      } catch (error) {
+        deps.releaseGrow(imp.id);
+        throw error;
+      }
 
       await sendPlug(imp, memory, pluggedMib);
     });

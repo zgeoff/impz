@@ -420,6 +420,27 @@ test.each([
     target: 'drivers/network/create-linux-network-driver',
     rule: 'daemon-driver-contracts',
   },
+  {
+    file: 'imps/imps/probe.ts',
+    target: 'drivers/host/create-linux-host-driver',
+    rule: 'daemon-drivers-sealed',
+  },
+  {
+    file: 'drivers/host/probe.ts',
+    target: 'platform/db/read-slot-lease',
+    rule: 'daemon-host-driver',
+  },
+  { file: 'drivers/host/probe.ts', target: 'core/state/types', rule: 'daemon-host-driver' },
+  {
+    file: 'drivers/host/probe.ts',
+    target: 'features/moves/move-header',
+    rule: 'daemon-host-driver',
+  },
+  {
+    file: 'core/drivers/host/probe.ts',
+    target: 'drivers/host/create-linux-host-driver',
+    rule: 'daemon-driver-contracts',
+  },
 ])('it refuses an import of $target from $file', async (row) => {
   const ctx = setupTest();
   const file = `services/daemon/src/${row.file}`;

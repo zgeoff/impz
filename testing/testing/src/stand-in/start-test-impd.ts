@@ -85,6 +85,7 @@ type UncheckedClient<Client> = Client extends (...rest: never[]) => infer Result
 export interface TestImpdOptions {
   readonly env?: Readonly<Record<string, string>>;
   readonly dataDir?: string;
+  readonly survivingVM?: NonNullable<Parameters<ReturnType<typeof buildStubVmm>['spawnOrphan']>[0]>;
 
   // a plain copy by default, because the test tmpdir is not XFS
   readonly cloneDisk?: (source: string, target: string) => Promise<void>;
@@ -410,6 +411,16 @@ export async function startTestImpd(
 
   // the fake VMs hold fixed memory; a test replaces any reading through its boundaries
   const buildHost = (): Partial<HostResources> => ({
+    setLimits: (id, vmID, cpu) =>
+      Promise.try(() => {
+        const pid = fake.findPid(vmID);
+
+        if (pid === null || !fake.alive.has(pid)) {
+          throw new Error(`No live VM for ${id}`);
+        }
+
+        cgroups.writeLimits(id, pid, cpu);
+      }),
     readVmRam: readFakeRam,
     readResidentRam: readFakeRam,
     readUnsharedRamMib: (handle) => {
@@ -772,6 +783,10 @@ export async function startTestImpd(
 
   const withGuests =
     guests === null ? (storage: StorageBackend) => storage : createGuestStorage(guests);
+
+  if (options.survivingVM !== undefined) {
+    fake.spawnOrphan(options.survivingVM);
+  }
 
   const current = { impd: await startImpd(host.identity, fake.startGeneration()) };
 

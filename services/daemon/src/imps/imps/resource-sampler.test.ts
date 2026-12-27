@@ -484,3 +484,71 @@ test.each([100, 200])(
     ]);
   },
 );
+
+test('it counts CPU and keeps the previous traffic baseline across a missed network reading', async () => {
+  const ctx = setupTest();
+  const vm = { impId: 'fern', handle: buildFirecrackerHandle('v_fern'), tap: 'tap8' };
+
+  ctx.state.net = { rxBytes: 1000, txBytes: 900 };
+
+  await ctx.sampler.startCounting(vm);
+
+  ctx.state.now = 1000;
+  ctx.state.cpu = { usageUsec: 200_000, throttledUsec: 3000 };
+
+  const during = await ctx.sampler.readVmUsage({ ...vm, tap: null });
+
+  const seen = ctx.sampler.readLastSeenAt('fern');
+
+  ctx.state.now = 2000;
+  ctx.state.net = { rxBytes: 1020, txBytes: 930 };
+
+  const after = await ctx.sampler.readVmUsage(vm);
+
+  expect({ during, seen, after }).toStrictEqual({
+    during: {
+      intervalMs: 1000,
+      cpuPercent: 20,
+      cpuUsec: 200_000,
+      throttledUsec: 3000,
+      netRxBytes: 0,
+      netTxBytes: 0,
+    },
+    seen: new Date(1000),
+    after: {
+      intervalMs: 1000,
+      cpuPercent: 0,
+      cpuUsec: 0,
+      throttledUsec: 0,
+      netRxBytes: 20,
+      netTxBytes: 30,
+    },
+  });
+});
+
+test('it resets the CPU baseline when it switches to ticks and back', async () => {
+  const ctx = setupTest();
+  const vm = { impId: 'elm', handle: buildFirecrackerHandle('v_elm'), tap: 'tap9' };
+
+  ctx.state.cpu = { usageUsec: 100_000_000, throttledUsec: 50_000 };
+
+  await ctx.sampler.startCounting(vm);
+
+  ctx.state.cpu = null;
+  ctx.state.ticks = 8000;
+  ctx.state.now = 1000;
+
+  const fallback = await ctx.sampler.readVmUsage(vm);
+
+  ctx.state.cpu = { usageUsec: 101_000_000, throttledUsec: 51_000 };
+  ctx.state.now = 2000;
+
+  const restored = await ctx.sampler.readVmUsage(vm);
+
+  expect([
+    fallback?.cpuUsec,
+    fallback?.throttledUsec,
+    restored?.cpuUsec,
+    restored?.throttledUsec,
+  ]).toStrictEqual([0, 0, 0, 0]);
+});

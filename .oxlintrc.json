@@ -248,6 +248,13 @@
             "services/daemon/src/vm/storage/artifacts/{parse-stage-key,to-stage-key}.ts",
             "services/daemon/src/vm/sleep/used-memory-file.ts"
           ],
+          "daemon-host-driver": ["services/daemon/src/drivers/host/**"],
+          "daemon-host-contract": ["services/daemon/src/core/drivers/host/**"],
+          "daemon-host-readers": [
+            "services/daemon/src/vm/host/**",
+            "services/daemon/src/vm/backends/firecracker/{cpu-cgroups,create-group-index}.ts",
+            "services/daemon/src/vm/imps-contract/vm-handle.ts"
+          ],
           "daemon-stop-refusal": ["services/daemon/src/core/life/stop/stop-refusal-error.ts"],
           // the version that the system routes and the MCP endpoint report
           "daemon-manifest": ["services/daemon/package.json"],
@@ -496,6 +503,13 @@
               "daemon-disk-dependencies"
             ],
             "reason": "Pass storage and live names to the disk driver. Keep database reads and retention decisions outside it."
+          },
+          {
+            "name": "daemon-host-driver",
+            "from": ["daemon-host-driver"],
+            "ignore": ["**/*.test.ts"],
+            "allow": ["daemon-host-contract", "daemon-host-readers", "daemon-host-driver"],
+            "reason": "Pass VM identities and network attachments to the host driver. Keep database access outside it."
           },
           {
             "name": "daemon-layer-core-data",

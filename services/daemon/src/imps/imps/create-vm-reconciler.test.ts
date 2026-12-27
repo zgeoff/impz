@@ -2585,3 +2585,67 @@ test('it charges the paused VM of a pool imp for its pool pages after IMP_HUGE_P
 
   expect(imp?.state).toBe('sleeping');
 });
+
+test('it counts the first interval after restoring a host tap on adoption', async () => {
+  const stub = buildStubCpuCgroups();
+  const traffic = { rxBytes: 1200, txBytes: 800 };
+
+  const ctx = await setupTest({
+    cgroups: stub.cgroups,
+    frozenClockMs: 1_000_000,
+    boundaries: { imps: { readNetBytes: () => ({ ...traffic }) } },
+  });
+
+  await ctx.createTestImage('ubuntu');
+
+  const created = await createReadyImp(ctx.client, { name: 'oak' });
+
+  await ctx.restartImpd();
+
+  ctx.advance(5000);
+
+  traffic.rxBytes += 123;
+  traffic.txBytes += 45;
+
+  stub.cpuStats.set(created.id, { usageUsec: 2_500_000, throttledUsec: 0 });
+
+  await ctx.imps.sampleResources();
+
+  const imp = await ctx.client.imps.get({ name: 'oak' });
+
+  const sample = imp.resources?.sample;
+
+  expect([sample?.cpuPercent, sample?.netRxBytes, sample?.netTxBytes]).toStrictEqual([50, 123, 45]);
+});
+
+test('it still adopts a second VM when restoring one memory limit fails', async () => {
+  const state = { fail: false };
+
+  const ctx = await setupTest({
+    boundaries: {
+      host: {
+        memoryLimit: {
+          setGuestMib: () => {
+            if (state.fail) {
+              throw new Error('controller declined the limit');
+            }
+          },
+        },
+      },
+    },
+  });
+
+  await ctx.createTestImage('ubuntu');
+
+  await createReadyImp(ctx.client, { name: 'birch', memoryMib: 256, maxMemoryMib: 512 });
+  await createReadyImp(ctx.client, { name: 'pine' });
+
+  state.fail = true;
+
+  await ctx.restartImpd();
+
+  const birch = await readImpByName(ctx.db, 'birch');
+  const pine = await readImpByName(ctx.db, 'pine');
+
+  expect([birch?.state, pine?.state]).toStrictEqual(['running', 'running']);
+});

@@ -2,6 +2,7 @@ import type { EgressPolicy, Imp } from '@impz/api';
 import type { OperationRunner } from '@impz/durable';
 import type { Clock } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
+import { match } from 'ts-pattern';
 import type { DiskOperations } from '../../core/drivers/disk/types';
 import { createKernelFaultReader } from '../../core/state/create-kernel-fault-reader';
 import type { HostTapGuestNetwork } from '../../host-net/leases/create-host-tap-guest-network';
@@ -197,6 +198,7 @@ export interface ImpVms {
   readonly adoptedHandles: Map<string, VmHandle>;
   readonly faults: ReturnType<typeof createKernelFaultReader>;
   readonly findAddress: (slot: number) => SlotAddress;
+  readonly findUsageInterface: (imp: Readonly<{ id: string; slot: number }>) => string | null;
 
   readonly findJailUser: (imp: Readonly<ImpRecord>) => JailUser | null;
   readonly growFilesystem: (disk: string) => Promise<boolean>;
@@ -322,12 +324,26 @@ export function createImpContext(deps: ImpServiceDeps): ImpContext {
     adoptedHandles: new Map(),
     faults: createKernelFaultReader({
       readOopsSeenAt: deps.kernelOops.readOopsSeenAt,
+      sampleOopsOwners: () => deps.kernelOops.sampleOopsOwners?.(resources.listThreadOwners),
       readCurrentBootId: deps.kernelOops.readCurrentBootId,
       readOopsOwners: () => deps.kernelOops.readOopsOwners(resources.listThreadOwners),
       readVMStart: deps.readVMStart,
     }),
     findPaths: (impId) => deps.storage.resolveImpPaths(impId),
     findAddress,
+    findUsageInterface: (imp) => {
+      const lease = deps.guestNetwork.findLease({ slot: imp.slot });
+
+      if (lease?.impId !== imp.id) {
+        return null;
+      }
+
+      return match(lease.attachment)
+        .with({ kind: 'netns' }, (device) => device.hostIf)
+        .with({ kind: 'host-tap' }, (device) => device.tap)
+        .with({ kind: 'datagram' }, () => null)
+        .exhaustive();
+    },
     findJailUser: (imp) =>
       deps.config.jailerBin === null || imp.jailUid === null
         ? null

@@ -5,6 +5,7 @@ import { readHostLoad } from '../../platform/process/read-host-load';
 import { readStartTicks } from '../../platform/process/read-stat-fields';
 import { readText } from '../../platform/process/read-text';
 import type { CpuCgroups } from '../backends/firecracker/cpu-cgroups';
+import type { GroupIndex } from '../backends/firecracker/create-group-index';
 import { createGroupIndex } from '../backends/firecracker/create-group-index';
 import {
   readHugePagePool,
@@ -25,12 +26,14 @@ import {
   readUnsharedRamMib,
   readVmMemory,
 } from '../backends/firecracker/read-vm-memory';
+import { probeProcessAlive } from '../backends/firecracker/start-firecracker';
 import type { VmHandle } from '../imps-contract/vm-handle';
 import type { HostResources } from './host-resources';
 
 export interface LinuxHostResourcesOptions {
   // where the imps' group records are found
   readonly dataDir: string;
+  readonly groups?: Pick<GroupIndex, 'read'>;
   readonly cgroups: CpuCgroups;
 
   // percent of a VM's KSM profit that admission counts as headroom; null when KSM is off
@@ -41,18 +44,18 @@ export interface LinuxHostResourcesOptions {
 
 interface VmProcess {
   readonly pid: number;
+  readonly startTicks: number;
+  readonly impId: string;
   readonly apiSocket: string;
 }
 
 // The readers of a Linux host: /proc, /sys and KSM. A handle names a VM, and the group record that
 // the launch wrote gives its pid.
-export function createLinuxHostResources(
-  options: Readonly<LinuxHostResourcesOptions>,
-): HostResources {
+export function createLinuxHostResources(options: Readonly<LinuxHostResourcesOptions>) {
   const procRoot = options.procRoot ?? '/proc';
   const sysRoot = options.sysRoot ?? '/sys';
   const cgroups = options.cgroups;
-  const groups = createGroupIndex(options.dataDir);
+  const groups = options.groups ?? createGroupIndex(options.dataDir);
 
   const readProcess = (handle: VmHandle): VmProcess | null => {
     const record = handle.vmm === 'firecracker' ? groups.read(handle.vmId) : null;
@@ -60,13 +63,15 @@ export function createLinuxHostResources(
     // a pid can come round again, and the start time tells the VM's process from its successor
     if (
       record === null ||
+      record.stopped === true ||
       record.vmm === null ||
+      !probeProcessAlive(record.vmm.pid, record.apiSocket, procRoot) ||
       readStartTicks(record.vmm.pid, procRoot) !== record.vmm.startTicks
     ) {
       return null;
     }
 
-    return { pid: record.vmm.pid, apiSocket: record.apiSocket };
+    return { ...record.vmm, impId: record.impId, apiSocket: record.apiSocket };
   };
 
   // a VM with no record or no process gives the fallback, and so does one whose process went while
@@ -84,7 +89,14 @@ export function createLinuxHostResources(
 
     const value = await read(vm);
 
-    return readProcess(handle)?.pid === vm.pid ? value : fallback;
+    const current = readProcess(handle);
+
+    return current?.pid === vm.pid &&
+      current.startTicks === vm.startTicks &&
+      current.impId === vm.impId &&
+      current.apiSocket === vm.apiSocket
+      ? value
+      : fallback;
   };
 
   const readProfitMib = async (handle: VmHandle): Promise<number> => {
@@ -96,7 +108,7 @@ export function createLinuxHostResources(
   const readHugetlbMib = (handle: VmHandle): Promise<number | null> =>
     readFromVm(handle, null, (vm) => readHugetlbMibAsync(vm.pid, vm.apiSocket, procRoot));
 
-  return {
+  const host = {
     readVmRam: (handle) =>
       readFromVm(handle, null, (vm) => readOwnedRamAsync(vm.pid, vm.apiSocket, procRoot)),
     readResidentRam: (handle) =>
@@ -167,5 +179,7 @@ export function createLinuxHostResources(
       checkGuestMerge: (handle) =>
         readFromVm(handle, null, (vm) => checkGuestMemoryMergeable(vm.pid, procRoot)),
     },
-  };
+  } satisfies HostResources;
+
+  return { ...host, readFromVm };
 }

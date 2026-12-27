@@ -68,6 +68,7 @@ export function makeReconcileImps(parts: ReconcileParts): () => Promise<void> {
   };
 
   return async () => {
+    const hostTaps: { imp: HeldRecord; handle: VmHandle }[] = [];
     const flag = context.kernelOops.readFlag();
 
     if (flag === 'set') {
@@ -193,13 +194,25 @@ export function makeReconcileImps(parts: ReconcileParts): () => Promise<void> {
                   });
 
                 if (handle !== null) {
-                  await setAdoptedMemoryLimit(imp, handle);
+                  const limited = await toSettledResult(setAdoptedMemoryLimit(imp, handle));
+
+                  if (limited.status === 'rejected') {
+                    getImpdLogger('cgroup').warning(
+                      'could not restore memory limit for {impId}: {error}',
+                      { impId: imp.id, error: getErrorMessage(limited.reason) },
+                    );
+                  }
 
                   if (adoptedVm?.handle.vmId === handle.vmId) {
                     adoptedVm.adoptCgroup(imp);
                   }
 
-                  await startCounting(context, imp, handle);
+                  if (context.config.guestNetns === null) {
+                    hostTaps.push({ imp, handle });
+                  } else {
+                    await startCounting(context, imp, handle);
+                  }
+
                   await checkAdoptedMergeFlag(context, imp, handle);
                 }
 
@@ -284,6 +297,7 @@ export function makeReconcileImps(parts: ReconcileParts): () => Promise<void> {
     // before the operations resumed
     if (context.config.guestNetns === null) {
       await context.guestNetwork.ensureSlots();
+      await Promise.all(hostTaps.map((tap) => startCounting(context, tap.imp, tap.handle)));
     }
   };
 }

@@ -134,6 +134,8 @@ export function makeWakeImpVm(deps: WakeDeps): (imp: HeldRecord) => Promise<Held
       let fault = end?.fault ?? null;
 
       if (end === undefined && vmID !== undefined) {
+        context.faults.sampleKernelFault(imp, vmID);
+
         fault = context.faults.readVMFault(imp, vmID);
       }
 

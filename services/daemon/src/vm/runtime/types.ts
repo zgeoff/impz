@@ -93,6 +93,7 @@ export interface WakeDependencies {
       startedAtMs?: number;
     }>,
   ) => Promise<boolean>;
+  readonly sampleKernelFault: () => void;
   readonly readKernelFault: (recovered?: boolean) => {
     readonly owners: ReadonlySet<string> | null;
     readonly seenAt: number;

@@ -147,6 +147,8 @@ export function createWakeDependencies(context: ImpContext): WakeDependencies {
         return false;
       }
 
+      context.faults.sampleKernelFault(imp, end.vmID);
+
       const fault = context.faults.readVMFault(imp, end.vmID, end);
       const held = hasKernelFault(fault, end.vmID, unexpected, imp.awakeSince);
 
@@ -243,6 +245,7 @@ export function createWakeDependencies(context: ImpContext): WakeDependencies {
       await context.sleepMemory.drop(impId);
 
       context.admission.release(impId);
+      context.faults.sampleKernelFault();
 
       await commitImpFact(context.db, current, {
         kind: 'stopped',
@@ -250,6 +253,9 @@ export function createWakeDependencies(context: ImpContext): WakeDependencies {
         trigger: OOM_KILL_TRIGGER,
         fault: context.faults.readKernelFault(undefined, true),
       });
+    },
+    sampleKernelFault: () => {
+      context.faults.sampleKernelFault();
     },
     readKernelFault: (recovered) => context.faults.readKernelFault(undefined, recovered),
     readOomKills: (impId) => context.host.cgroups?.readOomKills(impId) ?? null,

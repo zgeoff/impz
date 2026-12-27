@@ -1908,6 +1908,8 @@ test('it ignores a recycled thread for a later launch after an error erased the 
     readOopsOwners: () => owners,
   });
 
+  context.faults.sampleKernelFault(survivor);
+
   const fault = context.faults.readVMFault(survivor, survivor.vmId);
 
   expect(fault).toBeNull();
@@ -2064,3 +2066,46 @@ test.each(['boot', 'wake', 'loss', 'failed stop'] as const)(
     expect(after?.hasOopsHold).toBeTrue();
   },
 );
+
+test('it uses the sampled VM owner after the log rolls over and the clock moves back', async () => {
+  const ctx = await setupTest({ frozenClockMs: 120_000 });
+
+  await ctx.createTestImage('ubuntu');
+
+  writeFileSync(ctx.taintPath, '0');
+
+  await ctx.imps.createImp({ name: 'bamboo' });
+  await ctx.imps.createImp({ name: 'thorn' });
+
+  const first = await readImpByName(ctx.db, 'bamboo');
+
+  invariant(typeof first?.vmId === 'string');
+
+  const pid = getStubPid(ctx.fake, first);
+
+  mkdirSync(join(ctx.procRoot, String(pid), 'task', '618'), { recursive: true });
+
+  await ctx.imps.sampleResources();
+
+  writeFileSync(
+    ctx.kmsgPath,
+    '4,20,300,-;Oops: 0000 [#1] SMP\n4,21,301,-;CPU: 1 PID: 618 Comm: worker\n',
+  );
+
+  writeFileSync(ctx.taintPath, '128');
+
+  await ctx.imps.sampleResources();
+
+  rmSync(ctx.kmsgPath);
+
+  ctx.advance(-5000);
+  ctx.fake.alive.clear();
+
+  await ctx.imps.readImp({ kind: 'name', name: 'bamboo' });
+  await ctx.imps.readImp({ kind: 'name', name: 'thorn' });
+
+  const hit = await readImpByName(ctx.db, 'bamboo');
+  const missed = await readImpByName(ctx.db, 'thorn');
+
+  expect([hit?.hasOopsHold, missed?.hasOopsHold]).toStrictEqual([true, false]);
+});

@@ -120,6 +120,10 @@ export function createImpVmOps(context: ImpContext, parts: readonly StopPart[]):
     imp: HeldRecord,
     change: Readonly<ObservedImpFact>,
   ): Promise<HeldRecord> => {
+    if (change.kind === 'stopped' || (change.kind === 'failed' && change.survivor === null)) {
+      context.faults.sampleKernelFault(imp);
+    }
+
     const fact = context.faults.readVMEndFact(imp, change);
 
     const updated = await updateLockedImpState(context.db, imp, fact);
@@ -247,6 +251,10 @@ export function createImpVmOps(context: ImpContext, parts: readonly StopPart[]):
     const isNetnsOn = context.config.guestNetns !== null;
     const link = pickColdBootLink(isNetnsOn, admitted.address.guestIp6 !== null, admitted.address);
 
+    // The cgroup keeps a plugged size from before a sleep, which a fresh
+    // guest that holds nothing plugged must not inherit.
+    context.host.memoryLimit?.setGuestMib(imp.id, imp.memoryMib);
+
     // the template is chosen before the lease, because a restore needs a `claiming` one
     const template = await holdColdTemplate(context, imp, admitted.hugePages);
 
@@ -271,10 +279,6 @@ export function createImpVmOps(context: ImpContext, parts: readonly StopPart[]):
       admit: Math.round(setupStarted - admitted.admitStarted),
       setup: Math.round(performance.now() - setupStarted),
     };
-
-    // The cgroup keeps a plugged size from before a sleep, which a fresh
-    // guest that holds nothing plugged must not inherit.
-    context.host.memoryLimit?.setGuestMib(imp.id, imp.memoryMib);
 
     return startColdVm(context, {
       imp,
@@ -539,6 +543,8 @@ export function createImpVmOps(context: ImpContext, parts: readonly StopPart[]):
     await stopImpGroup(imp, false);
 
     if (imp.vmId !== null) {
+      context.faults.sampleKernelFault(imp);
+
       const fault = context.faults.readVMFault(imp, imp.vmId);
 
       if (hasKernelFault(fault, imp.vmId, false, imp.awakeSince)) {

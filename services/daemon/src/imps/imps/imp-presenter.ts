@@ -150,7 +150,7 @@ export function createImpPresenter(
     const sample = await context.resources.readSample({
       impId: imp.id,
       handle,
-      tap: context.findAddress(imp.slot).tap,
+      tap: context.findUsageInterface(imp),
     });
 
     const pluggedMib = context.pluggedSizes.read(imp.id);

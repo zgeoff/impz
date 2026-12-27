@@ -1,4 +1,6 @@
 import type { Imp, ImpAttributes } from '@impz/api';
+import { getErrorMessage } from '@impz/shared';
+import { toSettledResult } from '@zgeoff/std';
 import type { ImpTurns } from '../../core/turns/create-imp-turns';
 import { toHeldRecord } from '../../core/turns/to-held-record';
 import { ImpClashError } from '../../platform/db/imp-clash-error';
@@ -8,6 +10,7 @@ import { updateImpSettings } from '../../platform/db/update-imp-settings';
 import { buildInvalidStateError } from '../../platform/errors/build-not-found-error';
 import { requireAllowed } from '../../platform/principal/require-allowed';
 import { resolveImpBecomes } from '../../platform/principal/resolve-imp-becomes';
+import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { buildImpClashError } from './build-imp-clash-error';
 import type { ImpHost, ImpVms } from './imp-context';
 import type { ImpPresenter } from './imp-presenter';
@@ -69,21 +72,47 @@ export function updateImp(
         requireFreeName(context.config.https, imp.name, becomes.project, imp.servicePorts);
       }
 
-      const updated = await updateImpSettings(context.db, imp.id, {
-        cpu,
-        vcpus,
-        httpPort: change.httpPort ?? imp.httpPort,
-        ...(change.project !== undefined && { project: becomes.project }),
-        ...(change.labels !== undefined && { labels: becomes.labels }),
-      }).catch((error: unknown) => {
+      const setLimits = context.host.setLimits;
+      const vmID = imp.vmId;
+
+      const runningChange =
+        imp.state === 'running' &&
+        (change.cpuLimit !== undefined || change.cpuWeight !== undefined);
+
+      if (runningChange && (vmID === null || setLimits === undefined)) {
+        throw new Error(`No host limits for ${imp.id}`);
+      }
+
+      const writeSettings = async () => {
+        if (runningChange && vmID !== null && setLimits !== undefined) {
+          await setLimits(imp.id, vmID, cpu);
+        }
+
+        return updateImpSettings(context.db, imp.id, {
+          cpu,
+          vcpus,
+          httpPort: change.httpPort ?? imp.httpPort,
+          ...(change.project !== undefined && { project: becomes.project }),
+          ...(change.labels !== undefined && { labels: becomes.labels }),
+        });
+      };
+
+      const updated = await writeSettings().catch(async (error: unknown) => {
+        if (runningChange && vmID !== null && setLimits !== undefined) {
+          const restored = await toSettledResult(setLimits(imp.id, vmID, imp.cpu));
+
+          if (restored.status === 'rejected') {
+            getImpdLogger('cgroup').warning('could not restore limits for {impId}: {error}', {
+              impId: imp.id,
+              error: getErrorMessage(restored.reason),
+            });
+          }
+        }
+
         throw error instanceof ImpClashError
           ? buildImpClashError(error, becomes.project, imp.name)
           : error;
       });
-
-      if (updated.state === 'running') {
-        context.cgroups.apply(imp.id, cpu);
-      }
 
       return parts.presenter.readApi(toHeldRecord(imp, updated));
     },
