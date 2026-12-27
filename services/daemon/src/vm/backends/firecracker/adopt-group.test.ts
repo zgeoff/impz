@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { buildTestVmPaths } from '../../../test-utils/vm/build-test-vm-paths';
 import { adoptGroup } from './adopt-group';
 import { createGroupIndex } from './create-group-index';
+import { createGroupLaunch } from './create-group-launch';
 import { readGroupRecord } from './group-record';
 
 function setupTest() {
@@ -160,4 +161,30 @@ test('#adoptGroup adopts a VM whose imp directory is gone, and leaves no directo
   }).toStrictEqual({ vmId: handle?.vmId, hasDirectory: false });
 
   expect(handle).not.toBeNull();
+});
+
+test('it keeps the launch ID after a crash between spawning and recording the process', () => {
+  const ctx = setupTest();
+  const groups = createGroupIndex(ctx.directory);
+
+  const launch = createGroupLaunch(groups, ctx.paths, {
+    vmId: 'v_cut',
+    jailUid: 900_003,
+    isJailed: true,
+  });
+
+  launch.begin();
+  ctx.spawnProcess(900_003, 5150);
+
+  const handle = adoptGroup(
+    createGroupIndex(ctx.directory),
+    ctx.paths,
+    { pid: 42, jailUid: 900_003 },
+    ctx.procRoot,
+  );
+
+  expect([handle, readGroupRecord(ctx.paths)?.vmm]).toStrictEqual([
+    launch.handle,
+    { pid: 42, startTicks: 5150 },
+  ]);
 });

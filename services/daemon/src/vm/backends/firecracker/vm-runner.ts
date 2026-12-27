@@ -33,12 +33,13 @@ import type {
   HugePages,
   InstanceState,
 } from './firecracker-client';
-import { readGroupRecord, requireVmmPid } from './group-record';
+import { readGroupRecord } from './group-record';
 import type { GroupRecord } from './group-record';
 import { makeMemoryCheck } from './make-memory-check';
-import { pickResumeAction } from './pick-resume-action';
 import { readDirtyTracking } from './read-dirty-tracking';
+import { recoverLaunch } from './recover-launch';
 import { BLOCK_MIB, SLOT_MIB, getRegionMib } from './resolve-max-memory-mib';
+import { resumeGroup } from './resume-group';
 import { sendIdentityToGuest } from './send-identity-to-guest';
 import { VM_DEVICES, createMarks, setupVm } from './setup-vm';
 import type { FoundVm, VmOwner } from './start-firecracker';
@@ -286,7 +287,7 @@ export function createVmRunner(jails: Jails, options: Readonly<VmRunnerOptions>)
   };
 
   const requireRecord = (vmId: string): GroupRecord => {
-    const record = groups.read(vmId);
+    const record = groups.readCurrent(vmId);
 
     if (record === null) {
       throw new Error(`no group ${vmId} is known`);
@@ -300,7 +301,9 @@ export function createVmRunner(jails: Jails, options: Readonly<VmRunnerOptions>)
     paths: ImpVmPaths,
     stage: NonNullable<GroupRecord['stage']>,
   ): void => {
-    groups.write(paths, { ...requireRecord(vmId), stage });
+    const { resuming: _, ...record } = requireRecord(vmId);
+
+    groups.write(paths, { ...record, stage });
   };
 
   const bootVersions = new Map<string, string>();
@@ -309,8 +312,10 @@ export function createVmRunner(jails: Jails, options: Readonly<VmRunnerOptions>)
 
   return {
     launch: async (plan) => {
+      const recovered = await recoverLaunch(plan, procRoot, clock);
+
       const timer = createMarks();
-      const launchedAtMs = clock.now();
+      const launchedAtMs = recovered?.launchedAtMs ?? clock.now();
 
       const group = createGroupLaunch(
         {
@@ -329,32 +334,39 @@ export function createVmRunner(jails: Jails, options: Readonly<VmRunnerOptions>)
 
       let spawned = false;
 
-      const pid = await startVmProcess(
-        {
-          jails,
-          mergeWrapper,
-          clock,
-          spawn: (argv, spawnOptions) => {
-            const vmID = plan.vmId;
+      if (recovered !== null) {
+        group.setVmm(recovered.pid);
+      }
 
-            const child = spawn(argv, {
-              ...spawnOptions,
-              onExit: (exited) => {
-                stopper.forgetChild(vmID, exited);
+      const pid =
+        recovered === null
+          ? await startVmProcess(
+              {
+                jails,
+                mergeWrapper,
+                clock,
+                spawn: (argv, spawnOptions) => {
+                  const vmID = plan.vmId;
+
+                  const child = spawn(argv, {
+                    ...spawnOptions,
+                    onExit: (exited) => {
+                      stopper.forgetChild(vmID, exited);
+                    },
+                  });
+
+                  stopper.trackChild(vmID, child);
+
+                  spawned = true;
+
+                  return child;
+                },
+                removeVmMounts: (paths) => removeVmMounts(paths, undefined, spawned),
               },
-            });
-
-            stopper.trackChild(vmID, child);
-
-            spawned = true;
-
-            return child;
-          },
-          removeVmMounts: (paths) => removeVmMounts(paths, undefined, spawned),
-        },
-        plan,
-        group,
-      );
+              plan,
+              group,
+            )
+          : recovered.pid;
 
       timer.setMark('spawn');
 
@@ -423,34 +435,17 @@ export function createVmRunner(jails: Jails, options: Readonly<VmRunnerOptions>)
     },
     resume: async (group, paths, resumeOptions) => {
       const record = requireRecord(group.vmId);
-      const api = createClient(paths.apiSocket);
 
-      // A record without a stage is one that an older impd started, and a launched one may have
-      // loaded before its stage said so: Firecracker says how far it got.
-      const state =
-        record.stage === undefined || record.stage === 'launched'
-          ? await api.readInstanceState()
-          : null;
+      if (record.stage !== 'started') {
+        await resumeGroup(
+          { jails, createClient, write: groups.write },
+          record,
+          paths,
+          resumeOptions,
+        );
 
-      const action = pickResumeAction(record.stage, state);
-
-      if (action.call === null) {
-        return;
+        setStage(group.vmId, paths, 'started');
       }
-
-      if (action.isSealNeeded) {
-        jails.removeUffdDevice(paths.impId);
-        jails.seal(paths, requireVmmPid(record));
-      }
-
-      // before the guest runs, and again on a rerun that a cut left, which patches the same path
-      if (resumeOptions?.diskPath !== undefined) {
-        await api.patchDrive(VM_DEVICES.drives.rootfs, resumeOptions.diskPath);
-      }
-
-      await (action.call === 'start' ? api.instanceStart() : api.resume());
-
-      setStage(group.vmId, paths, 'started');
     },
     waitForGuest: (_group, paths, expect) =>
       waitForGuest({ createClient, clock, readFile, bootVersions }, paths, expect),

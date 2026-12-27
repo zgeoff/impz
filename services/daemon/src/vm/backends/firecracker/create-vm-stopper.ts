@@ -179,7 +179,7 @@ export function createVmStopper(deps: Readonly<VmStopperDeps>): VmStopper {
     }
 
     if (failures.length > 0) {
-      throw failures[0];
+      throw failures.find((failure) => failure instanceof VmSurvivedError) ?? failures[0];
     }
 
     return outcome;

@@ -23,6 +23,7 @@ import { ignoreRejection, systemClock } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import { createFakeClock } from '@zgeoff/testing/clock';
 import invariant from 'tiny-invariant';
+import { createVmDriver } from '../../drivers/vm/create-vm-driver';
 import { deriveSlotAddress } from '../../host-net/net/derive-slot-address';
 import { readImpByName } from '../../platform/db/list-imps';
 import type { SlotLease } from '../../platform/db/slot-lease';
@@ -246,6 +247,7 @@ function setupTest(options: Readonly<SetupOptions> = {}) {
   const createRuntimeFor = (runner: VmRunner) =>
     withSleepingImp(
       createVmRuntime({
+        createDriver: createVmDriver,
         clock: systemClock,
         runner,
         backend: createFirecrackerBackend(hostIdentity),
@@ -2975,7 +2977,7 @@ test('#bootVm configures the VM only after the disk that its caller is still mak
           impId: plan.paths.impId,
           vmId: plan.vmId,
           jailUid: null,
-          vmm: null,
+          vmm: { pid: 4242, startTicks: 0 },
           jailer: null,
           pageHandler: null,
           apiSocket: plan.paths.apiSocket,
@@ -3166,3 +3168,48 @@ test('#wakeVm sets no lease up for a wake with no memory to restore', async () =
 
   expect(calls).toStrictEqual([]);
 });
+
+test.each(['reused PID', 'two live processes'])(
+  'it refuses guest operations when another process can serve the socket (%s)',
+  async (situation) => {
+    const ctx = setupTest({
+      runner: (paths, owner) =>
+        situation === 'reused PID'
+          ? { readVmStartTicks: () => 777 }
+          : {
+              listVms: () => [
+                { pid: 10, owner, apiSocket: paths('dev').apiSocket },
+                { pid: 11, owner, apiSocket: paths('dev').apiSocket },
+              ],
+            },
+    });
+
+    const handle = ctx.writeGroup('dev', 'v_old', 10, null);
+    const hotplug = ctx.runtime.hotplug;
+
+    invariant(hotplug);
+
+    const ready = await ctx.runtime.probeAgent(handle);
+    const uptime = await ctx.runtime.readGuestUptimeMs(handle);
+
+    const calls = await Promise.allSettled([
+      ctx.runtime.dialAgent(handle).connect(1024),
+      ctx.runtime.growDisk(handle, 4096),
+      hotplug.readGuestMemory(handle),
+      hotplug.requestPluggedMib(handle, 64),
+    ]);
+
+    expect([
+      ready,
+      uptime,
+      calls.map(
+        (result) =>
+          result.status === 'rejected' && result.reason instanceof Error && result.reason.message,
+      ),
+    ]).toStrictEqual([
+      false,
+      null,
+      Array.from({ length: 4 }, () => 'VM v_old is no longer running'),
+    ]);
+  },
+);

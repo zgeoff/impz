@@ -1,0 +1,75 @@
+import { createVsockDial } from '../../vm/backends/firecracker/create-vsock-dial';
+import { buildFirecrackerHandle } from '../../vm/imps-contract/vm-handle';
+import { VmSurvivedError } from '../../vm/imps-contract/vm-survived-error';
+import { createGroupFinder } from '../../vm/runtime/create-group-finder';
+import { findSurvivor } from '../../vm/runtime/find-survivor';
+import type { RuntimeDriver, VmStepsDeps } from '../../vm/runtime/vm-steps';
+import { createVmSteps } from './create-vm-steps';
+import { scanVms } from './scan-vms';
+
+export function createVmDriver(deps: Readonly<VmStepsDeps>): RuntimeDriver {
+  const runner = deps.runner;
+  const finder = createGroupFinder(deps);
+  const steps = createVmSteps(deps);
+  const scan = () => scanVms(deps);
+
+  const stopVm: RuntimeDriver['stopVm'] = async (handle, options) => {
+    const group = finder.findGroup(handle);
+
+    if (group === null) {
+      if (scan().vms.some((vm) => vm.vmID === handle.vmId || vm.vmID.startsWith('process:'))) {
+        throw new VmSurvivedError(0, 'cannot exclude an unrecorded VM', handle.vmId);
+      }
+
+      return;
+    }
+
+    await steps.stop(handle, options);
+
+    if (finder.findGroup(handle) !== null) {
+      await runner.removeJail(group.paths);
+
+      if (finder.findGroup(handle) !== null) {
+        deps.groups.remove(group.paths, group.record);
+      }
+    }
+  };
+
+  return {
+    steps,
+    scan,
+    listVMs: () => Promise.try(() => scan().vms),
+    inspect: (vmID) => steps.inspect(buildFirecrackerHandle(vmID)),
+    pause: (vmID) => steps.pause(buildFirecrackerHandle(vmID)),
+    resume: (vmID) => steps.resume(buildFirecrackerHandle(vmID)),
+    stopVm,
+    stop: async (vmID, options) => {
+      try {
+        await stopVm(buildFirecrackerHandle(vmID), options);
+
+        return 'stopped';
+      } catch (error) {
+        if (findSurvivor(error) !== null) {
+          return 'survived';
+        }
+
+        throw error;
+      }
+    },
+    dialAgent: (handle) => ({
+      connect: (port, signal) =>
+        Promise.try(() =>
+          createVsockDial(finder.requireLiveGroup(handle).paths).connect(port, signal),
+        ),
+    }),
+    growDisk: async (handle, bytes) => {
+      await runner.growDrive(finder.requireLiveGroup(handle).paths, bytes);
+    },
+    hotplug: {
+      readGuestMemory: (handle) =>
+        Promise.try(() => runner.readGuestMemory(finder.requireLiveGroup(handle).paths)),
+      requestPluggedMib: (handle, mib) =>
+        Promise.try(() => runner.requestPluggedMib(finder.requireLiveGroup(handle).paths, mib)),
+    },
+  };
+}

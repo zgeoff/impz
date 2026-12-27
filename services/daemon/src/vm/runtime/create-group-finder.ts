@@ -1,8 +1,11 @@
+import { dirname } from 'node:path';
 import type { GroupIndex } from '../backends/firecracker/create-group-index';
 import type { GroupRecord } from '../backends/firecracker/group-record';
 import { isImpVm } from '../backends/firecracker/start-firecracker';
 import type { VmRunner } from '../backends/firecracker/vm-runner';
 import type { VmHandle } from '../imps-contract/vm-handle';
+import { BUILD_JAIL_ID } from '../storage/constants';
+import { buildVmPaths } from '../storage/vm-paths';
 import type { ImpVmPaths } from '../storage/vm-paths';
 
 export interface Group {
@@ -14,12 +17,16 @@ export interface Group {
 
 interface GroupFinderDeps {
   readonly runner: VmRunner;
-  readonly groups: GroupIndex;
+  readonly groups: Pick<GroupIndex, 'readCurrent'>;
   readonly findVmPaths: (impId: string) => ImpVmPaths;
 }
 
+type ProcessIdentity = 'owned' | 'unknown' | 'gone';
+
 interface GroupFinder {
+  readonly readProcessIdentity: (group: Group) => ProcessIdentity;
   readonly findGroup: (handle: VmHandle) => Group | null;
+  readonly requireLiveGroup: (handle: VmHandle) => Group;
   readonly requireGroup: (handle: VmHandle) => Group;
 
   // A pid can come round again: the VM is the live process with the pid, the imp's owner and the
@@ -30,21 +37,21 @@ interface GroupFinder {
 export function createGroupFinder(deps: Readonly<GroupFinderDeps>): GroupFinder {
   const runner = deps.runner;
 
-  const findGroup = (handle: VmHandle): Group | null => {
-    const record = deps.groups.read(handle.vmId);
+  const readGroup = (handle: VmHandle): Group | null => {
+    const record = deps.groups.readCurrent(handle.vmId);
 
     return record === null
       ? null
       : {
           record,
-          paths: deps.findVmPaths(record.impId),
+          paths: findPaths(deps, record),
           pid: record.vmm?.pid ?? null,
           startTicks: record.vmm?.startTicks ?? null,
         };
   };
 
   const requireGroup = (handle: VmHandle): Group => {
-    const group = findGroup(handle);
+    const group = readGroup(handle);
 
     if (group === null) {
       throw new Error(`no VM ${handle.vmId} is known`);
@@ -53,11 +60,61 @@ export function createGroupFinder(deps: Readonly<GroupFinderDeps>): GroupFinder 
     return group;
   };
 
-  const probeGroupVm = (group: Group): boolean =>
-    group.pid !== null &&
-    runner.probeVmAlive(group.pid, group.paths) &&
-    runner.readVmStartTicks(group.pid) === group.startTicks &&
-    isImpVm(runner.readVmOwner(group.pid), group.record.impId, group.record.jailUid);
+  const readProcessIdentity = (group: Group): ProcessIdentity => {
+    if (group.pid === null || !runner.probeVmAlive(group.pid, group.paths)) {
+      return 'gone';
+    }
 
-  return { findGroup, requireGroup, probeGroupVm };
+    const startTicks = runner.readVmStartTicks(group.pid);
+
+    if (startTicks === null) {
+      return 'unknown';
+    }
+
+    if (startTicks !== group.startTicks) {
+      return 'gone';
+    }
+
+    const owner = runner.readVmOwner(group.pid);
+
+    if (isImpVm(owner, group.record.impId, group.record.jailUid)) {
+      return 'owned';
+    }
+
+    return owner.uid === null ? 'unknown' : 'gone';
+  };
+
+  const probeGroupVm = (group: Group): boolean =>
+    readProcessIdentity(group) === 'owned' &&
+    !runner.listVms().some((vm) => vm.pid !== group.pid && vm.apiSocket === group.paths.apiSocket);
+
+  const requireLiveGroup = (handle: VmHandle): Group => {
+    const group = requireGroup(handle);
+
+    if (!probeGroupVm(group)) {
+      throw new Error(`VM ${handle.vmId} is no longer running`);
+    }
+
+    return group;
+  };
+
+  return {
+    readProcessIdentity,
+    findGroup: readGroup,
+    requireGroup,
+    probeGroupVm,
+    requireLiveGroup,
+  };
+}
+
+function findPaths(deps: Readonly<GroupFinderDeps>, record: Readonly<GroupRecord>): ImpVmPaths {
+  const paths = deps.findVmPaths(record.impId);
+
+  if (record.impId === BUILD_JAIL_ID && paths.apiSocket !== record.apiSocket) {
+    const directory = dirname(dirname(record.apiSocket));
+
+    return { ...paths, directory, ...buildVmPaths(directory) };
+  }
+
+  return paths;
 }

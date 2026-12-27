@@ -52,7 +52,7 @@ export const SUITES: readonly Suite[] = [
     name: 'lifecycle',
     prefix: 'e2e-life-',
     images: [],
-    journeys: ['lifecycle'],
+    journeys: ['lifecycle', 'vm-driver'],
   },
   { name: 'docker', prefix: 'e2e-dock-', images: ['base'] },
   {

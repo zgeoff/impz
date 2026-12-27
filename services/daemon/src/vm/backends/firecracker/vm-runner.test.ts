@@ -12,6 +12,7 @@ import { systemClock } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import { createFakeClock } from '@zgeoff/testing/clock';
 import { readStartTicks, stopPid } from '../../../platform/process/read-stat-fields';
+import { ABSENT_PID } from '../../../test-utils/vm/absent-pid';
 import { buildMockTemplateBuildPlan } from '../../../test-utils/vm/build-mock-template-build-plan';
 import { buildStubJails } from '../../../test-utils/vm/build-stub-jails';
 import { buildTestVmPaths } from '../../../test-utils/vm/build-test-vm-paths';
@@ -947,4 +948,29 @@ test('#releaseVm stops the page handler of a VM whose mounts fail to release, an
   await waitFor(() => {
     expect(readHandlerState(paths).state).toBe('gone');
   });
+});
+
+test('it reports a surviving page handler when the mount release failed first', async () => {
+  const ctx = setupTest();
+  const paths = ctx.createImpDir('reed');
+  const procRoot = join(ctx.directoryPath, 'proc');
+  const handler = join(procRoot, String(ABSENT_PID));
+
+  mkdirSync(handler, { recursive: true });
+  writeFileSync(join(handler, 'stat'), `${String(ABSENT_PID)} (handler) S 1 12 12 0 -1`);
+  writeFileSync(join(handler, 'cmdline'), `uffd-handler\0--socket\0${paths.uffdSocket}\0`);
+
+  const stub = buildStubJails();
+
+  stub.refuseRelease(new Error('failed mount release'));
+
+  const runner = createVmRunner(stub.jails, {
+    run: runCommand,
+    spawn: Bun.spawn,
+    readFile: readFileSync,
+    fetch,
+    procRoot,
+  });
+
+  await expect(runner.stopVm(ABSENT_PID, paths, false)).rejects.toThrow(VmSurvivedError);
 });

@@ -73,7 +73,7 @@ export function createGroupStopper(
       throw error;
     }
 
-    deps.groups.remove(group.paths);
+    deps.groups.remove(group.paths, group.record);
   };
 
   const stopUnfinishedLaunch: GroupStopper['stopUnfinishedLaunch'] = async (handle) => {

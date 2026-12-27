@@ -16,7 +16,7 @@ const [apiSocket = '', log = '', fail = 'none', mode = 'lines', memoryArg = 'non
   process.argv.slice(-5);
 
 const failures = fail === 'none' ? [] : fail.split(',');
-const vm = { state: 'Running' };
+const vm = { state: 'Running', requestedMib: 0 };
 const memory = memoryArg === 'none' ? null : StubGuestMemorySchema.parse(JSON.parse(memoryArg));
 
 const SnapshotCreateSchema = z.object({
@@ -46,6 +46,25 @@ async function handleRequest(request: Request): Promise<Response> {
 
   if (failures.some((prefix) => call.startsWith(prefix))) {
     return Response.json({ fault_message: `refused ${request.method} ${path}` }, { status: 400 });
+  }
+
+  if (path === '/hotplug/memory') {
+    if (request.method === 'PATCH') {
+      const input = z.object({ requested_size_mib: z.number() }).parse(JSON.parse(body));
+
+      vm.requestedMib = input.requested_size_mib;
+    }
+
+    if (request.method === 'GET') {
+      return Response.json({
+        plugged_size_mib: vm.requestedMib,
+        requested_size_mib: vm.requestedMib,
+      });
+    }
+  }
+
+  if (path === '/balloon/statistics' && request.method === 'GET') {
+    return Response.json({ total_memory: 256 * 1024 * 1024, available_memory: 128 * 1024 * 1024 });
   }
 
   if (path === '/version') {
