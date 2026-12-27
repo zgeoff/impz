@@ -19,19 +19,3 @@ export type TableRows<Columns extends TableMaps<Columns>> = {
         : never;
   };
 };
-
-export const LEASE_COLUMNS = {
-  imp_leases: {
-    impID: 'imp_id',
-    holder: 'principal',
-    label: 'label',
-    display: 'display',
-    untilMs: 'until',
-    createdAtMs: 'created_at',
-  },
-} as const;
-
-export interface LeaseTables {
-  readonly own: object;
-  readonly perImp: TableRows<typeof LEASE_COLUMNS>;
-}

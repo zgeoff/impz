@@ -4,10 +4,13 @@
   "settings": {
     "impd": {
       "completedStep": 3,
-      "retiredPaths": ["imps/imps/imp-lock.ts", "imps/imps/lock-free-sleep.ts"],
+      "retiredPaths": [
+        "imps/imps/imp-lock.ts",
+        "imps/imps/lock-free-sleep.ts",
+        "imps/imps/imp-leases.ts",
+        "surface/create-lease-routes.ts"
+      ],
       "oldPaths": {
-        "imps/imps/imp-leases.ts": 4,
-        "surface/create-lease-routes.ts": 4,
         "platform/db/require-transition.ts": 7,
         "imp-ops/governor/": 10,
         "imps/imps/create-consistent-disk.ts": 11,
@@ -556,7 +559,7 @@
             ],
             "allowWithin": "services/daemon/src/{features,services}/*",
             "allow": ["daemon-part-contracts"],
-            "reason": "A part imports its own files and core contracts. Pass other calls through build-parts.ts."
+            "reason": "A part imports its own files and core contracts. Pass other calls through create-parts.ts."
           },
           {
             "name": "daemon-part-imports",
@@ -564,12 +567,12 @@
             "to": ["daemon-parts"],
             "allowWithin": "services/daemon/src/{features,services}/*",
             "ignore": [
-              "services/daemon/src/impd/build-parts.ts",
+              "services/daemon/src/impd/create-parts.ts",
               "services/daemon/src/imp-ops/{artifact-sets,moves}/**",
               "services/daemon/src/impd/create-impd.test.ts",
               "services/daemon/src/test-utils/imp-ops/create-memory-artifact-repository.ts"
             ],
-            "reason": "Only build-parts.ts joins features and services."
+            "reason": "Only create-parts.ts joins features and services."
           },
           {
             "name": "daemon-legacy-move-imports",

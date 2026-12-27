@@ -7,7 +7,16 @@ import folders from './generated-parts/folders.json' with { type: 'json' };
 async function setupTest() {
   const database = await createTestDatabase();
 
-  const counters = { countTurnQueue: () => 0, tracker: { count: () => 0 } };
+  const counters = {
+    withImp: () => {
+      throw new Error('Unexpected turn.');
+    },
+    requireRunningImp: () => {
+      throw new Error('Unexpected start.');
+    },
+    countTurnQueue: () => 0,
+    tracker: { count: () => 0 },
+  };
 
   return { ...database, counters };
 }
@@ -51,17 +60,6 @@ test('it refuses a daemon restart with an unowned table', async () => {
   expect(steps).toStrictEqual(['build', 'check-list']);
 });
 
-test('it refuses a second writer while the existing service owns leases', async () => {
-  const ctx = await setupTest();
-  const core = await createImpdTables(ctx.db, ctx.counters, null);
-
-  const spec = { feature: 'leases', own: {}, perImp: { imp_leases: 'stays' } };
-
-  expect(() => {
-    Reflect.apply(core.tableCore.openTables, null, [spec]);
-  }).toThrow('Table already owned: imp_leases');
-});
-
 test('it rejects an unowned table whose name resembles migration bookkeeping', async () => {
   const ctx = await setupTest();
 
@@ -69,15 +67,5 @@ test('it rejects an unowned table whose name resembles migration bookkeeping', a
 
   await expect(createImpdTables(ctx.db, ctx.counters, null)).rejects.toThrow(
     'No owner for kysely_migration_extra',
-  );
-});
-
-test('it checks the existing lease columns without registering a new lease writer', async () => {
-  const ctx = await setupTest();
-
-  ctx.db.sqlite.run('ALTER TABLE imp_leases RENAME COLUMN principal TO unrelated');
-
-  await expect(createImpdTables(ctx.db, ctx.counters, null)).rejects.toThrow(
-    'Invalid columns: imp_leases',
   );
 });

@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test';
+import { callerContract, collectProcedureAccess } from '@impz/api';
 import { isLongRpcPath } from './is-long-rpc-path';
 
 test.each([
@@ -12,9 +13,17 @@ test.each([
   expect(isLongRpcPath(row.pathname)).toBe(row.isLong);
 });
 
-test.each(['leases/list', 'audit/list', 'audit/refused', 'audit/calls'])(
+test.each(['audit/list', 'audit/refused', 'audit/calls'])(
   'it lifts the idle cutoff for an optional imp in %s',
   (path) => {
     expect(isLongRpcPath(`/rpc/${path}`)).toBe(true);
   },
 );
+
+test('it lifts the idle cutoff on every installed filtered list path', () => {
+  const paths = collectProcedureAccess(callerContract)
+    .filter((entry) => entry.access?.on === 'any' && entry.access.filter !== undefined)
+    .map((entry) => `/rpc/${entry.path.replaceAll('.', '/')}`);
+
+  expect(paths.filter((path) => !isLongRpcPath(path))).toStrictEqual([]);
+});

@@ -377,12 +377,12 @@ test('it ends a reverse forward with the code and reason it closes tunnels with'
 });
 
 test('it reports the version that the test sets and merges the features', async () => {
-  const ctx = await setupTest({ version: '2.1.0', features: { leases: false } });
+  const ctx = await setupTest({ version: '2.1.0', features: { sessionOffsets: false } });
   const info = await ctx.impd.client.system.info();
   const features = await ctx.impd.client.system.features();
 
   expect(info.version).toBe('2.1.0');
-  expect(features).toMatchObject({ version: '2.1.0', features: { leases: false } });
+  expect(features).toMatchObject({ version: '2.1.0', features: { sessionOffsets: false } });
 });
 
 test('it records each call with its procedure, input and token', async () => {

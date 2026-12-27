@@ -4,7 +4,10 @@ import { readErrorStatus } from '../connection/read-error-status';
 import { buildStubImpdError } from './build-stub-impd-error';
 
 test('it builds a defined error with the status impd answers for a declared code', () => {
-  const error = buildStubImpdError('LEASED', { message: 'held by ci', data: { holder: 'ci' } });
+  const error = buildStubImpdError('MOVING', {
+    message: 'move in progress',
+    data: { retryAfterS: 5 },
+  });
 
   expect({
     isDefined: isDefinedError(error),
@@ -14,9 +17,9 @@ test('it builds a defined error with the status impd answers for a declared code
     status: readErrorStatus(error),
   }).toStrictEqual({
     isDefined: true,
-    code: 'LEASED',
-    message: 'held by ci',
-    data: { holder: 'ci' },
+    code: 'MOVING',
+    message: 'move in progress',
+    data: { retryAfterS: 5 },
     status: 409,
   });
 });

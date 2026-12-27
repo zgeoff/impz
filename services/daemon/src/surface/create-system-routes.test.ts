@@ -2,7 +2,7 @@ import { Database } from 'bun:sqlite';
 import { expect, onTestFinished, test } from 'bun:test';
 import { rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { SYSTEM_FEATURES } from '@impz/api';
+import { SYSTEM_FEATURES, partFlagGaps } from '@impz/api';
 import { createImpClient } from '@impz/client';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
@@ -59,7 +59,11 @@ test('it answers the features with the impd version and every feature on but ide
 
   expect(answer).toStrictEqual({
     version: packageJson.version,
-    features: { ...SYSTEM_FEATURES, secretIdentity: false },
+    features: {
+      ...SYSTEM_FEATURES,
+      ...Object.fromEntries(Object.keys(partFlagGaps).map((name) => [name, true])),
+      secretIdentity: false,
+    },
   });
 });
 
@@ -176,6 +180,7 @@ test('it answers the features to a read-only token', async () => {
 
   expect(answer.features).toStrictEqual({
     ...SYSTEM_FEATURES,
+    ...Object.fromEntries(Object.keys(partFlagGaps).map((name) => [name, true])),
     secretIdentity: false,
   });
 });

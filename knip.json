@@ -65,11 +65,18 @@
       "entry": [
         // a pattern ending in ! is production code for knip --production
         "src/main.ts!",
+        // The API generator discovers each part declaration by folder.
+        "src/{features,services}/*/public.ts!",
         "e2e/*.test.ts",
         "src/test-utils/*/run-*.ts",
         "src/platform/db/dump-schema.ts"
       ],
-      "project": ["src/**/*.ts!", "!src/test-utils/**!", "e2e/**/*.ts"],
+      "project": [
+        "src/**/*.ts!",
+        "!src/test-utils/**!",
+        "!src/{features,services}/*/test-utils/**!",
+        "e2e/**/*.ts"
+      ],
       // kysely-codegen writes every table, used or not
       "ignoreIssues": {
         "src/platform/db/db.ts": ["types"]

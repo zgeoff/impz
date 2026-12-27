@@ -3,7 +3,6 @@ import { partFields } from '../generated/public-parts';
 import { PublicAuthSchema } from './exposure-schema';
 import { FallbackSchema } from './fallback-schema';
 import { LabelsSchema } from './labels-schema';
-import { LeaseSummarySchema } from './lease-schema';
 import { MoveStateSchema } from './move-status-schema';
 import { NameSchema } from './name-schema';
 import { PrincipalIdSchema } from './principal-id-schema';
@@ -100,7 +99,6 @@ export const LegacyImpSchema = z.object({
 
   holdUntil: z.date().optional(),
 
-  leases: LeaseSummarySchema.optional(),
   error: z.string().optional(),
 
   sessions: z.int().nonnegative().optional(),

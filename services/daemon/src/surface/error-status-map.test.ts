@@ -60,8 +60,6 @@ test('it answers each legacy error with its status', async () => {
     ['INVALID_RESUME', 409],
     ['DISK_FULL', 507],
     ['CHECKPOINT_BUDGET_EXCEEDED', 409],
-    ['LEASED', 409],
-    ['LEASE_NOT_HELD', 409],
     ['AGENT_OUTDATED', 409],
     ['MOVING', 409],
     ['PARKED', 409],

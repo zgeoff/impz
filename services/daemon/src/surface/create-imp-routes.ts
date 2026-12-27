@@ -1,7 +1,6 @@
 import { formatHostLabel } from '@impz/api';
 import { readOperation } from '@impz/durable';
 import invariant from 'tiny-invariant';
-import { requireLeaseHolder } from '../identity/auth/require-lease-holder';
 import { toCreateParams } from '../imps/imps/to-create-params';
 import { readImpById } from '../platform/db/list-imps';
 import type { ImpTarget } from '../platform/db/read-imp-by-target';
@@ -161,18 +160,6 @@ export function createImpRoutes(os: RpcImplementer, deps: ImpRouteDeps, views: C
       return views.readCallerImp(
         context.context,
         deps.imps.wakeImp(target, context.input.restartError),
-      );
-    }),
-    hold: os.imps.hold.handler((context) => {
-      const target = readWriteTarget(context);
-
-      return views.readCallerImp(
-        context.context,
-        deps.imps.holdImp(
-          target,
-          context.input.seconds,
-          requireLeaseHolder(context.context.principal),
-        ),
       );
     }),
     resizeDisk: os.imps.resizeDisk.handler((context) => {

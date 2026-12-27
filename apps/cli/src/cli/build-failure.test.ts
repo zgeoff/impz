@@ -32,12 +32,12 @@ test.each<[string, unknown, Failure]>([
   ],
   [
     'a feature impd lacks',
-    new MissingFeatureError('leases', 'has no leases', 'take none'),
+    new MissingFeatureError('sessionOffsets', 'has no session offsets', 'repeat output'),
     {
       kind: 'refused',
       code: 'MISSING_FEATURE',
       message:
-        'this impd has no leases and would take none; nothing was changed. Upgrade impd, or use an older imp CLI',
+        'this impd has no session offsets and would repeat output; nothing was changed. Upgrade impd, or use an older imp CLI',
     },
   ],
   [
@@ -57,10 +57,10 @@ test.each<[string, unknown, Failure]>([
   ],
   [
     'a declared refusal with data',
-    Object.assign(new ORPCError('LEASED', { message: 'dev is leased', data: { holder: 'ci' } }), {
+    Object.assign(new ORPCError('MOVING', { message: 'dev is moving', data: { retryAfterS: 5 } }), {
       defined: true,
     }),
-    { kind: 'refused', code: 'LEASED', message: 'dev is leased', data: { holder: 'ci' } },
+    { kind: 'refused', code: 'MOVING', message: 'dev is moving', data: { retryAfterS: 5 } },
   ],
   [
     'an undeclared refusal, without its data',

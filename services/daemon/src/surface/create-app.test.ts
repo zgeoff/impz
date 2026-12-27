@@ -2,7 +2,7 @@ import { expect, onTestFinished, spyOn, test } from 'bun:test';
 import { copyFile, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { PROCEDURE_LIMITS } from '@impz/api';
+import { PROCEDURE_LIMITS, partFlagGaps } from '@impz/api';
 import type { ImpContract } from '@impz/api';
 import { runCommand } from '@impz/process-bun';
 import { network } from '@impz/shared/test-utils/network';
@@ -235,7 +235,7 @@ test('it serves system.info from config and the database', async () => {
     features: {
       signedMoves: true,
       sessionOffsets: true,
-      leases: true,
+      ...Object.fromEntries(Object.keys(partFlagGaps).map((name) => [name, true])),
       grantableTokens: true,
       tokenUpdate: true,
       tokenImageAdd: true,

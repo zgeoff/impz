@@ -1,10 +1,9 @@
 import { openTableCore } from '../core/tables/open-table-core';
-import { LEASE_COLUMNS } from '../core/tables/table-rows';
-import type { LeaseTables } from '../core/tables/table-rows';
-import type { CoreTable, TableColumns } from '../core/tables/tables';
+import type { CoreTable } from '../core/tables/tables';
 import type { DB } from '../platform/db/db';
 import type { ImpDatabase } from '../platform/db/open-database';
-import { buildParts } from './build-parts';
+import type { PartTurns } from './create-parts';
+import { createParts } from './create-parts';
 import { PART_COLUMNS, TABLE_OWNERS } from './generated-parts/part-columns';
 
 type ExistingTable = Exclude<Exclude<keyof DB, CoreTable>, keyof typeof PART_COLUMNS>;
@@ -23,7 +22,6 @@ const EXISTING: Partial<Record<ExistingTable, true>> = {
   image_removals: true,
   images: true,
   imp_legacy_vms: true,
-  imp_leases: true,
   move_handovers: true,
   move_lineage: true,
   move_send_outcomes: true,
@@ -52,7 +50,7 @@ const EXISTING: Partial<Record<ExistingTable, true>> = {
   verification: true,
 };
 
-interface Counters {
+interface Counters extends PartTurns {
   readonly countTurnQueue: (id: string) => number;
   readonly tracker: {
     readonly count: (id: string, kind: 'exec' | 'proxy' | 'ssh' | 'tunnel') => number;
@@ -77,7 +75,6 @@ export async function createImpdTables(
     columns: PART_COLUMNS,
     declaredOwners: TABLE_OWNERS,
     parts: options?.parts,
-    existingColumns: LEASE_COLUMNS satisfies TableColumns<LeaseTables>,
     reservedLabels,
     existing: [
       ...Object.keys(EXISTING),
@@ -96,9 +93,11 @@ export async function createImpdTables(
     },
   });
 
-  const registered = buildParts(
+  const registered = createParts(
     {
       ...tableCore,
+      db,
+      turns: imps,
       stopping: options?.stopping ?? new AbortController().signal,
       checkList: options?.checkList ?? (() => {}),
     },

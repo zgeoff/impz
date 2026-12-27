@@ -52,9 +52,9 @@ test('#buildUpstreamsPath names the upstreams file in the host’s data dir', ()
 });
 
 test('#parseRpcAnswer reads the json of an answer', () => {
-  expect(parseRpcAnswer(false, { json: { code: 'LEASED', message: 'held' } })).toStrictEqual({
+  expect(parseRpcAnswer(false, { json: { code: 'MOVING', message: 'moving' } })).toStrictEqual({
     ok: false,
-    body: { code: 'LEASED', message: 'held' },
+    body: { code: 'MOVING', message: 'moving' },
   });
 });
 

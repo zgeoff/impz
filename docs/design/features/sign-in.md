@@ -63,7 +63,7 @@ export type ServiceClients = Readonly<
 The adapter gets the library's own tables, and is the only code that can unwrap the answer:
 
 ```ts
-// in build-parts, before any part is made
+// in create-parts, before any part is made
 const tables = core.openLibraryTables({
   feature: 'sign-in',
   tables: [
@@ -264,7 +264,7 @@ cookie on the answer.
 ## Start, background work and stop
 
 - The [composition root](../core/start-and-stop.md#start) opens the library and reads the two
-  service files after impd's migrations and before `buildParts`, and passes them in. So a bad file
+  service files after impd's migrations and before `createParts`, and passes them in. So a bad file
   or address ends the start before any imp is touched.
 - `beforeImps` reads the ended sessions into memory. The ways in are added while the feature is
   made.

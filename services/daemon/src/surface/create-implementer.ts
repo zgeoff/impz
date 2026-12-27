@@ -19,7 +19,6 @@ import type {
   ProcedureRegistry,
 } from '../api/types';
 import { StopRefusalError } from '../core/life/stop/stop-refusal-error';
-import { toLeaseError } from '../identity/auth/require-lease-holder';
 import { findImpName, toAuditedImp } from '../platform/audit/api-audit';
 import type { AuditedImp } from '../platform/audit/api-audit';
 import type { ImpRecord } from '../platform/db/list-imps';
@@ -179,7 +178,7 @@ function createAccessMiddleware(
     const toApiError = (error: unknown) => {
       const viewer = { principal, nowMs };
 
-      return toORPCError(toCallerError(toLeaseError(error, viewer), viewer));
+      return toORPCError(toCallerError(error, viewer));
     };
 
     const resolveError = async (error: unknown) => {

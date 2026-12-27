@@ -1,0 +1,93 @@
+import type { publicParts } from '@impz/api';
+import invariant from 'tiny-invariant';
+import type { RegisteredPart } from '../api/registered-part';
+import type { openTableCore } from '../core/tables/open-table-core';
+import { buildRefused } from '../core/tables/refused';
+import { toHeldRecord } from '../core/turns/to-held-record';
+import type { HeldRecord } from '../core/turns/types';
+import { createLeases } from '../features/leases/create-leases';
+import { listImps, readImpById } from '../platform/db/list-imps';
+import type { ImpDatabase } from '../platform/db/open-database';
+import type { ImpTarget } from '../platform/db/read-imp-by-target';
+import { toLegacyPrincipal } from '../platform/db/to-legacy-principal';
+import { toPrincipalSub } from '../platform/db/to-principal-id';
+import { getImpdLogger } from '../platform/process/get-impd-logger';
+import folders from './generated-parts/folders.json' with { type: 'json' };
+import type { PART_COLUMNS } from './generated-parts/part-columns';
+import { requireRegisteredParts } from './require-registered-parts';
+import type { Part } from './types';
+
+type Tables = Awaited<ReturnType<typeof openTableCore<typeof PART_COLUMNS>>>;
+
+export interface PartTurns {
+  readonly withImp: <T>(target: ImpTarget, work: (held: HeldRecord) => Promise<T>) => Promise<T>;
+  readonly requireRunningImp: (imp: HeldRecord) => Promise<HeldRecord>;
+}
+
+interface PartCore extends Pick<
+  Tables,
+  'imps' | 'openTables' | 'appendChange' | 'transact' | 'requireOwners'
+> {
+  readonly stopping: AbortSignal;
+  readonly checkList: () => void;
+  readonly db: ImpDatabase;
+  readonly turns: PartTurns;
+}
+
+export function createParts(core: PartCore, selection?: 'none'): readonly Part[] {
+  if (selection === 'none') {
+    core.checkList();
+    core.requireOwners(new Set());
+
+    return [];
+  }
+
+  const parts: readonly RegisteredPart<typeof publicParts, Part>[] = [
+    createLeases({
+      openTables: core.openTables,
+      writeImp: core.imps.writeImp,
+      transact: core.transact,
+      appendChange: core.appendChange,
+      nowMs: core.db.log.now,
+      toPrincipalSub,
+      toLegacyPrincipal,
+      listImps: async () => {
+        const imps = await listImps(core.db);
+
+        return imps.map((row) => ({
+          id: row.id,
+          name: row.name,
+          owner: row.owner,
+          labels: row.labels,
+          project: row.project,
+          isHidden: row.moveState === 'receiving' || row.moveState === 'moved',
+        }));
+      },
+      withImp: async (id, work) => {
+        const imp = await readImpById(core.db, id);
+
+        if (!imp) {
+          return buildRefused('NOT_FOUND', 'The imp no longer exists.');
+        }
+
+        return core.turns.withImp({ kind: 'resolved', imp }, (held) =>
+          work(async () => {
+            const updated = await readImpById(core.db, id);
+
+            invariant(updated, 'The imp disappeared during its turn.');
+
+            await core.turns.requireRunningImp(toHeldRecord(held, updated));
+          }),
+        );
+      },
+      logInfo: (name, message, fields) => {
+        getImpdLogger('imps').with({ imp: name }).info(message, fields);
+      },
+    }),
+  ];
+
+  core.checkList();
+  core.requireOwners(requireRegisteredParts(folders, parts));
+
+  return parts;
+}

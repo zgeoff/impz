@@ -18,15 +18,15 @@ import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import { startStubAgent } from '@impz/testing/stand-in/vm/start-stub-agent';
+import { toTagged } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import { createFakeClock } from '@zgeoff/testing/clock';
 import invariant from 'tiny-invariant';
 import { createTransactions } from '../../core/tables/create-transactions';
+import type { ImpID } from '../../core/tables/types';
 import { listColdBoots } from '../../platform/db/list-cold-boots';
 import { readImpByName, updateImpActivity } from '../../platform/db/list-imps';
-import { writeLease } from '../../platform/db/list-leases';
 import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
-import { buildMockLeaseRecord } from '../../test-utils/imps/build-mock-lease-record';
 import { buildStubGenerationLogGate } from '../../test-utils/imps/build-stub-generation-log-gate';
 import { waitForOutcome } from '../../test-utils/imps/wait-for-outcome';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
@@ -87,12 +87,13 @@ test('it skips an idle sleep of an imp held after the idle loop looked', async (
 
   const imp = await ctx.imps.createImp({ name: 'dev' });
 
-  const until = new Date(ctx.now() + 60_000);
-
-  await writeLease(ctx.db, buildMockLeaseRecord({ impId: imp.id, until }), {
-    at: ctx.now(),
-    reason: 'held',
-  });
+  await ctx.impd.tableCore.transact((trx) =>
+    ctx.impd.tableCore.imps.writeImp(
+      trx,
+      { id: toTagged<ImpID>(imp.id), by: 'impd' },
+      { awakeUntilMs: ctx.now() + 60_000 },
+    ),
+  );
 
   const outcome = await ctx.imps.trySleepImp(imp.id, 'idle', {
     by: 'idle',
@@ -109,12 +110,13 @@ test('it skips a governor sleep of an imp held after the governor looked', async
 
   const imp = await ctx.imps.createImp({ name: 'dev' });
 
-  const until = new Date(ctx.now() + 60_000);
-
-  await writeLease(ctx.db, buildMockLeaseRecord({ impId: imp.id, until }), {
-    at: ctx.now(),
-    reason: 'held',
-  });
+  await ctx.impd.tableCore.transact((trx) =>
+    ctx.impd.tableCore.imps.writeImp(
+      trx,
+      { id: toTagged<ImpID>(imp.id), by: 'impd' },
+      { awakeUntilMs: ctx.now() + 60_000 },
+    ),
+  );
 
   const outcome = await ctx.imps.trySleepImp(imp.id, 'budget', { by: 'governor' });
 
@@ -291,12 +293,13 @@ test('it gives way to a hold while an idle sleep waits for a young guest', async
     expect(ctx.imps.isWaitingForYoungGuest(imp.id)).toBeTrue();
   });
 
-  const until = new Date(ctx.now() + 60_000);
-
-  await writeLease(ctx.db, buildMockLeaseRecord({ impId: imp.id, until }), {
-    at: ctx.now(),
-    reason: 'held',
-  });
+  await ctx.impd.tableCore.transact((trx) =>
+    ctx.impd.tableCore.imps.writeImp(
+      trx,
+      { id: toTagged<ImpID>(imp.id), by: 'impd' },
+      { awakeUntilMs: ctx.now() + 60_000 },
+    ),
+  );
 
   const settled = await waitForOutcome(sleeping, 2000);
   const outcome = await sleeping;
@@ -347,12 +350,13 @@ test('it sleeps held and connected imps when impd stops', async () => {
 
   const imp = await ctx.imps.createImp({ name: 'dev' });
 
-  const until = new Date(ctx.now() + 60_000);
-
-  await writeLease(ctx.db, buildMockLeaseRecord({ impId: imp.id, until }), {
-    at: ctx.now(),
-    reason: 'held',
-  });
+  await ctx.impd.tableCore.transact((trx) =>
+    ctx.impd.tableCore.imps.writeImp(
+      trx,
+      { id: toTagged<ImpID>(imp.id), by: 'impd' },
+      { awakeUntilMs: ctx.now() + 60_000 },
+    ),
+  );
 
   const release = ctx.imps.tracker.open(imp.id, 'exec');
 

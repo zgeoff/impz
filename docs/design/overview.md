@@ -74,8 +74,8 @@ await client.leases.acquire({ name: 'web', label: 'nightly-build', ttlSeconds: 6
 
 The [public declaration](./core/public-api.md#declaring-a-procedure) gives the server the input,
 output and access rule. The server passes the checked call and input to
-[`acquireLease`](./features/leases.md#acquire-renew-release). The feature takes the imp's turn and
-wakes it. The lease starts after the wake succeeds.
+[the lease handler](../../services/daemon/src/features/leases/DESIGN.md#which-calls-wake-the-imp).
+The feature takes the imp's turn and wakes it. The lease starts after the wake succeeds.
 
 - `writeImp` returns the imp only when the core lets the write through. `putFor` takes that imp as
   proof, so the row can't be written after a refusal, such as for an imp that is moving.
@@ -83,10 +83,10 @@ wakes it. The lease starts after the wake succeeds.
 - With `imp_leases: 'stays'`, no fork, move or backup brings the leases. A feature whose rows do
   travel gives the core a part, with a rule for each of the three.
 
-Write the implementation, public declarations, migrations, tests and README in the feature's folder.
-Register a new feature once in `build-parts.ts`. When you change an existing feature, edit only its
-folder. Generate the API package's copy of the public declarations, the table types and the lists of
-procedures and error codes. Write the README by hand.
+Keep the implementation, public declarations, migrations, tests and a handwritten `DESIGN.md` in the
+feature's folder. Register a new feature once in `create-parts.ts`. When you change an existing
+feature, edit only its folder. Generate the API package's copy of the public declarations, the table
+types and the lists of procedures and error codes.
 [Features and wiring](./core/features-and-wiring.md#what-you-edit-to-add-a-feature) has the whole
 list.
 
@@ -139,7 +139,7 @@ No claim has passed its whole test yet. The last column says what has been prove
 | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | The core knows no feature     | A move between two test daemons through the calls above. A daemon that starts with an empty feature list. A search of the core for feature names, those of its copy paths too.                                                                                | By a prototype of a cold move between two test daemons, on stand-in VMs. The imp and its checkpoint arrived whole. 95 single kills and 1,824 pairs of kills, on either host, each ended with one usable imp or one that waits. Lint shows that no core file imports a feature. Not covered: a sleeping imp, a real VM, ZFS, and a kill in the middle of a file or an abort. The search for feature names failed: the prototype named its copy paths after features, and its core still asked today's leases before a stop. The design has since renamed the paths, and leases use `beforeStop`. No code has run with either. |
 | Changes survive a crash       | The restore's steps killed at each stored write and each driver call, once and twice, with a cancel at each point and with a boot that fails. Both hosts of a move, killed the same way. First on a model, then on the test daemon with both storage drivers. | By a prototype of the restore in impd: 11,057 trials on the test daemon with stand-ins for both storage drivers, and none ended wrong. On real Firecracker with real XFS, 19 kills with SIGKILL ended right. ZFS ran as a stand-in only, and no run cut the power. The mark that proves a swap came later, and has run on a model only, as have the sleep, the wake and a move that brings memory. The prototype of a cold move is in the row above.                                                                                                                                                                         |
-| A feature stays in its folder | Three agents, each with one change to leases, and a list of the files that each touched.                                                                                                                                                                      | Both rounds failed. In the second, all three agents kept production edits within two folders. Two edited shared docs and one edited a core test. The next trial uses a single authored folder, a handwritten README and an invented feature for core tests.                                                                                                                                                                                                                                                                                                                                                                  |
+| A feature stays in its folder | Three agents, each with one change to leases, and a list of the files that each touched.                                                                                                                                                                      | Both rounds failed. In the second, all three agents kept production edits within two folders. Two edited shared docs and one edited a core test. In the next trial, each agent edits one folder by hand, including its `DESIGN.md`. Core tests use an invented feature.                                                                                                                                                                                                                                                                                                                                                      |
 | The public API is enough      | The controller and plugin sketches, type-checked against the published client.                                                                                                                                                                                | By the type check: both sketches compile against the contract on these pages. The published client doesn't have these calls yet.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | A wake stays fast             | The old build and the new one, waking in turn, on one host with real Firecracker.                                                                                                                                                                             | Nothing: the host of the prototype was too noisy to compare two builds.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | Each step can ship alone      | An upgrade from the release before, with a running, a sleeping and a stopped imp that have checkpoints.                                                                                                                                                       | Nothing yet.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
@@ -201,34 +201,34 @@ how today's code becomes this design, and `plan` for the order of the work.
 | [`secrets-and-grants`](./services/secrets-and-grants.md) | Which imp may use which credential?                        |
 | [`wake-proxy`](./services/wake-proxy.md)                 | How does a request reach an imp by name, and wake it?      |
 
-| Page in `features/`                                            | What it covers                                           |
-| -------------------------------------------------------------- | -------------------------------------------------------- |
-| [`backups`](./features/backups.md)                             | copies kept elsewhere, and restores                      |
-| [`checkpoints`](./features/checkpoints.md)                     | saved disks of an imp, their limits, pins and restores   |
-| [`commands`](./features/commands.md)                           | running a program in a guest, and copying files          |
-| [`credential-broker`](./features/credential-broker.md)         | adding a credential to a request as it leaves            |
-| [`dashboard`](./features/dashboard.md)                         | the web pages that impd serves                           |
-| [`events-and-operations`](./features/events-and-operations.md) | what clients follow and wait for                         |
-| [`forks`](./features/forks.md)                                 | new imps from a disk, a checkpoint or running memory     |
-| [`guest-services`](./features/guest-services.md)               | programs a guest keeps running, and their addresses      |
-| [`host-calls`](./features/host-calls.md)                       | what two hosts say to each other, and whom a host trusts |
-| [`host-upkeep`](./features/host-upkeep.md)                     | host facts, clean-up, upgrades and database copies       |
-| [`https`](./features/https.md)                                 | names and certificates on the operator's own domain      |
-| [`idle-sleep`](./features/idle-sleep.md)                       | putting an unused imp to sleep                           |
-| [`image-builds`](./features/image-builds.md)                   | images from a Dockerfile                                 |
-| [`imps-api`](./features/imps-api.md)                           | creating, listing, changing and removing imps            |
-| [`leases`](./features/leases.md)                               | keeping an imp awake for a caller                        |
-| [`mcp`](./features/mcp.md)                                     | impz as tools for an agent                               |
-| [`moves`](./features/moves.md)                                 | an imp going to another host                             |
-| [`public-exposure`](./features/public-exposure.md)             | an imp on the public internet                            |
-| [`sessions`](./features/sessions.md)                           | terminals that outlive a connection, and their logs      |
-| [`sign-in`](./features/sign-in.md)                             | browser sessions, passkeys and OAuth clients             |
-| [`ssh`](./features/ssh.md)                                     | SSH into an imp                                          |
-| [`tailnet-names`](./features/tailnet-names.md)                 | a Tailscale name for each imp                            |
-| [`telemetry`](./features/telemetry.md)                         | metrics, traces and samples                              |
-| [`templates`](./features/templates.md)                         | an image made from an imp                                |
-| [`tunnels`](./features/tunnels.md)                             | ports forwarded in either direction                      |
-| [`watchdog`](./features/watchdog.md)                           | a guest that stopped answering                           |
+| Feature                                                         | What it covers                                           |
+| --------------------------------------------------------------- | -------------------------------------------------------- |
+| [`backups`](./features/backups.md)                              | copies kept elsewhere, and restores                      |
+| [`checkpoints`](./features/checkpoints.md)                      | saved disks of an imp, their limits, pins and restores   |
+| [`commands`](./features/commands.md)                            | running a program in a guest, and copying files          |
+| [`credential-broker`](./features/credential-broker.md)          | adding a credential to a request as it leaves            |
+| [`dashboard`](./features/dashboard.md)                          | the web pages that impd serves                           |
+| [`events-and-operations`](./features/events-and-operations.md)  | what clients follow and wait for                         |
+| [`forks`](./features/forks.md)                                  | new imps from a disk, a checkpoint or running memory     |
+| [`guest-services`](./features/guest-services.md)                | programs a guest keeps running, and their addresses      |
+| [`host-calls`](./features/host-calls.md)                        | what two hosts say to each other, and whom a host trusts |
+| [`host-upkeep`](./features/host-upkeep.md)                      | host facts, clean-up, upgrades and database copies       |
+| [`https`](./features/https.md)                                  | names and certificates on the operator's own domain      |
+| [`idle-sleep`](./features/idle-sleep.md)                        | putting an unused imp to sleep                           |
+| [`image-builds`](./features/image-builds.md)                    | images from a Dockerfile                                 |
+| [`imps-api`](./features/imps-api.md)                            | creating, listing, changing and removing imps            |
+| [`leases`](../../services/daemon/src/features/leases/DESIGN.md) | keeping an imp awake for a caller                        |
+| [`mcp`](./features/mcp.md)                                      | impz as tools for an agent                               |
+| [`moves`](./features/moves.md)                                  | an imp going to another host                             |
+| [`public-exposure`](./features/public-exposure.md)              | an imp on the public internet                            |
+| [`sessions`](./features/sessions.md)                            | terminals that outlive a connection, and their logs      |
+| [`sign-in`](./features/sign-in.md)                              | browser sessions, passkeys and OAuth clients             |
+| [`ssh`](./features/ssh.md)                                      | SSH into an imp                                          |
+| [`tailnet-names`](./features/tailnet-names.md)                  | a Tailscale name for each imp                            |
+| [`telemetry`](./features/telemetry.md)                          | metrics, traces and samples                              |
+| [`templates`](./features/templates.md)                          | an image made from an imp                                |
+| [`tunnels`](./features/tunnels.md)                              | ports forwarded in either direction                      |
+| [`watchdog`](./features/watchdog.md)                            | a guest that stopped answering                           |
 
 Two sketches test the public API from beyond impd: a [controller](./outside/controller.md) and a
 [plugin](./outside/plugin.md).

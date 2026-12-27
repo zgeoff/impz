@@ -1,5 +1,5 @@
+import { NameSchema } from '@impz/api/public';
 import * as z from 'zod';
-import { NameSchema } from './name-schema';
 
 export const LeaseLabelSchema = z
   .string()
@@ -7,8 +7,7 @@ export const LeaseLabelSchema = z
 
 export const LeaseTtlSchema = z.int().min(10).max(3600);
 
-/* @internal */
-export const LeaseOwnerSchema = z.object({
+const LeaseOwnerSchema = z.object({
   principal: z.string(),
   display: z.string(),
   label: z.string(),
@@ -25,7 +24,3 @@ export const LeaseSummarySchema = z.object({
   leases: z.array(LeaseSchema).readonly(),
   otherCount: z.int().nonnegative(),
 });
-
-export type Lease = z.infer<typeof LeaseSchema>;
-
-export type LeaseSummary = z.infer<typeof LeaseSummarySchema>;

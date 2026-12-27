@@ -50,7 +50,7 @@ flowchart LR
   parts[Registered parts] --> server
 ```
 
-- Discover every part under `features/` and `services/` independently of `build-parts.ts`. Use the
+- Discover every part under `features/` and `services/` independently of `create-parts.ts`. Use the
   folder name as the part name and reject duplicates across both trees. Require a `public.ts` even
   when the part declares nothing.
 - `public.ts` exports the procedures with their input and output schemas, error codes with status

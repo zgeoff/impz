@@ -493,7 +493,7 @@ test('it generates flag schemas and client messages twice from empty output and 
     })
     .parse(projection);
 
-  const info = buildMockSystemInfo();
+  const info = { ...buildMockSystemInfo(), features: { sessionOffsets: true } };
   const features = { version: info.version, features: info.features };
 
   expect([

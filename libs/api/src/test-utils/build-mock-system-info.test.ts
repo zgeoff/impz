@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test';
+import { partFlagSchemas } from '../generated/public-parts';
 import { SystemInfoSchema } from '../schemas/system-info-schema';
 import { buildMockSystemInfo } from './build-mock-system-info';
 
@@ -51,7 +52,7 @@ test('it builds a default system info', () => {
       sessionOffsets: true,
       signedMoves: true,
       moveSets: true,
-      leases: true,
+      ...Object.fromEntries(Object.keys(partFlagSchemas).map((name) => [name, false])),
       grantableTokens: true,
       secretRebind: true,
       tokenUpdate: true,
@@ -151,7 +152,7 @@ test('it applies overrides on top of the defaults', () => {
       sessionOffsets: true,
       signedMoves: true,
       moveSets: true,
-      leases: true,
+      ...Object.fromEntries(Object.keys(partFlagSchemas).map((name) => [name, false])),
       grantableTokens: true,
       secretRebind: true,
       tokenUpdate: true,

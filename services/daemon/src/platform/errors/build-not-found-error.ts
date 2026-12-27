@@ -104,9 +104,3 @@ export function buildRebootNeededError(name: string) {
 export function buildStoppingError() {
   return new ImpdError('SERVICE_UNAVAILABLE', { message: 'impd is stopping' });
 }
-
-export function buildLeaseNotHeldError(name: string, label: string) {
-  return new ImpdError('LEASE_NOT_HELD', {
-    message: `the caller holds no live lease ${label} on imp ${name}`,
-  });
-}

@@ -11,8 +11,6 @@ import { createForwardedPeers } from '../../network/proxy/forwarded-peers';
 import { startWakeProxy } from '../../network/proxy/wake-proxy';
 import { createImage } from '../../platform/db/create-image';
 import { readImpByName } from '../../platform/db/list-imps';
-import { writeLease } from '../../platform/db/list-leases';
-import { buildMockLeaseRecord } from '../../test-utils/imps/build-mock-lease-record';
 import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
 import { seedLoopbackImp } from '../../test-utils/imps/seed-loopback-imp';
 import { startStubHeaderEcho } from '../../test-utils/network/start-stub-header-echo';
@@ -47,30 +45,13 @@ test('it holds the imp until the end of its earlier lease once the later lease i
 
   const imp = await ctx.impd.imps.createImp({ name: 'dev' });
 
-  const at = ctx.now();
-  const lease = { impId: imp.id, principal: 'token:a', display: 'a' };
-
-  await writeLease(
-    ctx.db,
-    buildMockLeaseRecord({ ...lease, label: 'early', until: new Date(at + 60_000) }),
-    { at, reason: 'held' },
-  );
-
-  await writeLease(
-    ctx.db,
-    buildMockLeaseRecord({ ...lease, label: 'late', until: new Date(at + 600_000) }),
-    { at, reason: 'held' },
-  );
-
-  await ctx.impd.imps.releaseLease(
-    { kind: 'name', name: 'dev' },
-    { principal: 'token:a', display: 'a' },
-    'late',
-  );
+  await ctx.client.leases.acquire({ name: imp.name, label: 'early', ttlSeconds: 60 });
+  await ctx.client.leases.acquire({ name: imp.name, label: 'late', ttlSeconds: 600 });
+  await ctx.client.leases.release({ name: imp.name, label: 'late' });
 
   const held = await readImpByName(ctx.db, 'dev');
 
-  expect(held?.holdUntil).toStrictEqual(new Date(at + 60_000));
+  expect(held?.holdUntil).toStrictEqual(new Date(ctx.now() + 60_000));
 });
 
 test('it reports that it released a lease the caller held', async () => {
@@ -84,27 +65,11 @@ test('it reports that it released a lease the caller held', async () => {
 
   const imp = await ctx.impd.imps.createImp({ name: 'dev' });
 
-  const at = ctx.now();
+  await ctx.client.leases.acquire({ name: imp.name, label: 'late', ttlSeconds: 600 });
 
-  await writeLease(
-    ctx.db,
-    buildMockLeaseRecord({
-      impId: imp.id,
-      principal: 'token:a',
-      display: 'a',
-      label: 'late',
-      until: new Date(at + 600_000),
-    }),
-    { at, reason: 'held' },
-  );
+  const result = await ctx.client.leases.release({ name: imp.name, label: 'late' });
 
-  const released = await ctx.impd.imps.releaseLease(
-    { kind: 'name', name: 'dev' },
-    { principal: 'token:a', display: 'a' },
-    'late',
-  );
-
-  expect(released).toBeTrue();
+  expect(result.released).toBeTrue();
 });
 
 test('it keeps an idle imp awake while the earlier of its leases runs', async () => {
@@ -118,26 +83,9 @@ test('it keeps an idle imp awake while the earlier of its leases runs', async ()
 
   const imp = await ctx.impd.imps.createImp({ name: 'dev' });
 
-  const at = ctx.now();
-  const lease = { impId: imp.id, principal: 'token:a', display: 'a' };
-
-  await writeLease(
-    ctx.db,
-    buildMockLeaseRecord({ ...lease, label: 'early', until: new Date(at + 60_000) }),
-    { at, reason: 'held' },
-  );
-
-  await writeLease(
-    ctx.db,
-    buildMockLeaseRecord({ ...lease, label: 'late', until: new Date(at + 600_000) }),
-    { at, reason: 'held' },
-  );
-
-  await ctx.impd.imps.releaseLease(
-    { kind: 'name', name: 'dev' },
-    { principal: 'token:a', display: 'a' },
-    'late',
-  );
+  await ctx.client.leases.acquire({ name: imp.name, label: 'early', ttlSeconds: 60 });
+  await ctx.client.leases.acquire({ name: imp.name, label: 'late', ttlSeconds: 600 });
+  await ctx.client.leases.release({ name: imp.name, label: 'late' });
 
   ctx.advance(30_000);
 
@@ -167,26 +115,9 @@ test('it sleeps an idle imp once the earlier of its leases has ended', async () 
 
   const imp = await ctx.impd.imps.createImp({ name: 'dev' });
 
-  const at = ctx.now();
-  const lease = { impId: imp.id, principal: 'token:a', display: 'a' };
-
-  await writeLease(
-    ctx.db,
-    buildMockLeaseRecord({ ...lease, label: 'early', until: new Date(at + 60_000) }),
-    { at, reason: 'held' },
-  );
-
-  await writeLease(
-    ctx.db,
-    buildMockLeaseRecord({ ...lease, label: 'late', until: new Date(at + 600_000) }),
-    { at, reason: 'held' },
-  );
-
-  await ctx.impd.imps.releaseLease(
-    { kind: 'name', name: 'dev' },
-    { principal: 'token:a', display: 'a' },
-    'late',
-  );
+  await ctx.client.leases.acquire({ name: imp.name, label: 'early', ttlSeconds: 60 });
+  await ctx.client.leases.acquire({ name: imp.name, label: 'late', ttlSeconds: 600 });
+  await ctx.client.leases.release({ name: imp.name, label: 'late' });
 
   const idle = createIdleLoop({
     config: { ...ctx.config, idleTimeoutS: 1 },

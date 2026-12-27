@@ -302,9 +302,9 @@ test('#requireAwake passes RAM_BUDGET_EXCEEDED on after one wake', async () => {
 
   await ctx.client.imps.stop({ name: 'a' });
 
-  await createReadyImp(ctx.client, { name: 'b' });
+  const other = await createReadyImp(ctx.client, { name: 'b' });
 
-  await ctx.client.imps.hold({ name: 'b', seconds: 600 });
+  onTestFinished(harness.imps.tracker.open(other.id, 'exec'));
 
   const paths = mock<(path: string) => void>();
 
@@ -486,7 +486,7 @@ test('#checkServer reports both versions, that they are compatible, and the info
     clientVersion: CLIENT_VERSION,
     serverVersion: CLIENT_VERSION,
     compatible: true,
-    info: { version: CLIENT_VERSION, features: { leases: true } },
+    info: { version: CLIENT_VERSION, features: { sessionOffsets: true } },
   });
 });
 

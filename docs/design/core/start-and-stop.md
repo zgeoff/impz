@@ -29,7 +29,7 @@ const database = await openDatabase(settings.core.dataDir, MIGRATIONS); // the c
 const reservedLabels = readReservedLabels(settings); // such as the API's own
 const core = createCore({ database, drivers, clock, settings: settings.core, reservedLabels });
 
-await core.start(buildParts({ core, drivers, host, settings, nowMs: clock.now, log }));
+await core.start(createParts({ core, drivers, host, settings, nowMs: clock.now, log }));
 ```
 
 | Step              | What happens                                                                                                                                                                         | Why here                                                            |

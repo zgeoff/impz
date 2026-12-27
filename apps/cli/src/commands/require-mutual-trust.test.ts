@@ -15,7 +15,7 @@ function setupTest() {
 
   const buildHost = (issuer: string, trusts: readonly string[], isSigning: boolean) => {
     const thumbprint = issuer === issuerA ? 'a'.repeat(43) : 'b'.repeat(43);
-    const features = { sessionOffsets: true, leases: true, signedMoves: isSigning };
+    const features = { sessionOffsets: true, signedMoves: isSigning };
 
     return {
       hosts: {
