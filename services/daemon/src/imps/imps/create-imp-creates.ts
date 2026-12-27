@@ -1,15 +1,17 @@
 import type { PrincipalId } from '@impz/api';
-import { queueOperation, readOpenOperations, readRetryOutcome } from '@impz/durable';
+import { queueOperation, readOpenOperations, readOperation, readRetryOutcome } from '@impz/durable';
 import type { OperationIdSource, OperationRunner } from '@impz/durable';
 import { getErrorMessage } from '@impz/shared';
 import { ignoreRejection } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
+import { readImpById, readMemoryForkPendingIds } from '../../platform/db/list-imps';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import { buildRetryConflictError } from '../../platform/errors/build-retry-conflict-error';
 import { formatOperationPrincipal } from '../../platform/principal/format-operation-principal';
 import { formatRetryKey } from '../../platform/principal/format-retry-key';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { buildKeyedMutex } from '../../platform/process/keyed-mutex';
+import { FORK_KIND, ForkParamsSchema } from '../../vm/runtime/fork-params';
 import { createCreateSteps } from './create-create-steps';
 import type { HeldCreate } from './create-create-steps';
 import { CREATE_KIND } from './create-operation';
@@ -17,9 +19,11 @@ import type { CreateOperation, CreateParams, CreateSteps } from './create-operat
 import { findImpHandle } from './find-imp-handle';
 import type { ImpContext } from './imp-context';
 import type { ImpLock, LockedImp } from './imp-lock';
+import { toLockedImp } from './imp-lock';
 import type { ImpVmOps } from './imp-vm-ops';
 import { prepareNewImp } from './prepare-new-imp';
 import type { CreateImpInput } from './prepare-new-imp';
+import { writeForkedSourceFailure } from './write-forked-source-failure';
 
 interface CreateRequest {
   // the create as the caller asked for it, which a retry must match
@@ -55,6 +59,7 @@ export interface ImpCreateOperations {
 }
 
 interface ImpCreateParts {
+  readonly removeFailedFork: (imp: LockedImp) => Promise<void>;
   readonly context: ImpContext;
   readonly lock: ImpLock;
   readonly ops: ImpVmOps;
@@ -89,6 +94,27 @@ export function createImpCreates(parts: Readonly<ImpCreateParts>): ImpCreates {
 
   const retrying = new Set<string>();
 
+  const retryCleanup = async (id: string, signal: AbortSignal): Promise<void> => {
+    try {
+      await lock.tryWithImpId(id, async (imp) => {
+        if (imp?.state !== 'creating' || signal.aborted) {
+          return;
+        }
+
+        const open = await readOpenOperations(context.db);
+
+        if (!open.some((operation) => operation.targetId === id)) {
+          await parts.removeFailedFork(imp);
+        }
+      });
+    } catch (error) {
+      getImpdLogger('imps').warning('retry of fork cleanup for imp {impId} failed: {error}', {
+        impId: id,
+        error: getErrorMessage(error),
+      });
+    }
+  };
+
   const runRetry = async (
     entry: ReturnType<ImpContext['listParked']>[number],
     signal: AbortSignal,
@@ -120,10 +146,49 @@ export function createImpCreates(parts: Readonly<ImpCreateParts>): ImpCreates {
 
           await retry(index + 1, heldImp ?? imp);
 
-          if (
-            imp?.state === 'error' &&
-            !context.listParked().some((item) => item.impIds.includes(id))
-          ) {
+          if (imp === undefined || context.listParked().some((item) => item.impIds.includes(id))) {
+            return;
+          }
+
+          if (entry.kind === FORK_KIND) {
+            const ended = await readOperation(context.db, entry.id);
+
+            if (ended?.state !== 'failed' && ended?.state !== 'cancelled') {
+              return;
+            }
+
+            const fresh = await readImpById(context.db, id);
+
+            if (fresh === undefined) {
+              return;
+            }
+
+            const current = toLockedImp(imp, fresh);
+
+            if (id === entry.targetId && current.state === 'creating') {
+              await parts.removeFailedFork(current);
+
+              return;
+            }
+
+            const source = findImpHandle(current);
+            const params = ForkParamsSchema.parse(entry.params);
+
+            if (
+              id === params.impId &&
+              source?.vmId === params.vmId &&
+              current.state === 'running'
+            ) {
+              await writeForkedSourceFailure(
+                { context, updateState: parts.ops.updateState },
+                current,
+                source,
+                ended.error?.message ?? 'the fork failed',
+              );
+            }
+          }
+
+          if (imp.state === 'error') {
             const handle = findImpHandle(imp);
 
             if (handle !== null && !(await context.vms.probeVm(handle))) {
@@ -286,10 +351,20 @@ export function createImpCreates(parts: Readonly<ImpCreateParts>): ImpCreates {
         }),
       );
     },
-    retryParked: (signal) => {
-      const pending = context
-        .listParked()
-        .filter((entry) => entry.canRetry && !retrying.has(entry.id));
+    retryParked: async (signal) => {
+      const unfinished = await readMemoryForkPendingIds(context.db);
+
+      const parked = context.listParked();
+
+      const heldIds = new Set(parked.flatMap((entry) => entry.impIds));
+
+      for (const id of unfinished) {
+        if (!heldIds.has(id)) {
+          ignoreRejection(retryCleanup(id, signal), 'retryCleanup logs failures');
+        }
+      }
+
+      const pending = parked.filter((entry) => entry.canRetry && !retrying.has(entry.id));
 
       for (const entry of pending) {
         retrying.add(entry.id);
@@ -297,7 +372,7 @@ export function createImpCreates(parts: Readonly<ImpCreateParts>): ImpCreates {
         ignoreRejection(runRetry(entry, signal), 'runRetry logs failures');
       }
 
-      return Promise.resolve(pending.length);
+      return pending.length;
     },
     steps: createCreateSteps({ context, ops: parts.ops, held }),
   };

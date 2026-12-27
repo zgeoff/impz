@@ -23,7 +23,7 @@ import { growStoppedFilesystem } from './grow-stopped-filesystem';
 import type { ImpContext } from './imp-context';
 import type { ImpLeases } from './imp-leases';
 import { toLockedImp } from './imp-lock';
-import type { ImpLock } from './imp-lock';
+import type { ImpLock, LockedImp } from './imp-lock';
 import type { ImpPresenter, ImpUrls } from './imp-presenter';
 import type { ImpVmOps } from './imp-vm-ops';
 import { prepareNewImp } from './prepare-new-imp';
@@ -81,6 +81,7 @@ export interface ImpCommands {
 }
 
 interface ImpCommandParts {
+  readonly removeParked: (imp: LockedImp) => Promise<void>;
   readonly context: ImpContext;
   readonly lock: ImpLock;
   readonly ops: ImpVmOps;
@@ -315,7 +316,7 @@ export function createImpCommands(parts: ImpCommandParts): ImpCommands {
             throw buildIdChangedError(formatImpRef(imp), options.id);
           }
 
-          await removeLockedImp(context, imp);
+          await parts.removeParked(imp);
         },
         { ...options, isRemoval: true },
       );

@@ -72,6 +72,7 @@ async function setupTest(options: TestImpdOptions = {}) {
       sleepVm: () => Promise.reject(new Error('no sleep')),
       stopVm,
       adoptVms: () => Promise.resolve([]),
+      readVmPhase: () => Promise.resolve('gone' as const),
       probeVm: () => Promise.resolve(false),
       dialAgent: () => ({ connect: () => Promise.reject(new Error('no dial')) }),
       probeAgent: () => Promise.resolve(false),

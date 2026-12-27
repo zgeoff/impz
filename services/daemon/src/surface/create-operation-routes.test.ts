@@ -1,16 +1,24 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { waitForOperation } from '@impz/client';
-import { defineOperation, queueOperation, readOperation } from '@impz/durable';
+import {
+  defineOperation,
+  queueOperation,
+  readOperation,
+  readOperationsOfKind,
+} from '@impz/durable';
 import { buildTimeSortedIds } from '@impz/shared/test-utils/build-time-sorted-ids';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import { call } from '@orpc/server';
+import { ignoreRejection } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
+import { readImpByName } from '../platform/db/list-imps';
 import { removeTokenRecord, writeTokenRecord } from '../platform/db/list-token-records';
 import { buildMockPrincipal } from '../test-utils/identity/build-mock-principal';
 import { buildMockTokenRecord } from '../test-utils/identity/build-mock-token-record';
+import { buildOperationKiller } from '../test-utils/platform/build-operation-killer';
 import { createImplementer } from './create-implementer';
 import { createOperationRoutes } from './create-operation-routes';
 
@@ -500,3 +508,43 @@ test('#operations.get keeps a deferred create untouched while another operation 
 
   expect(after).toStrictEqual(before);
 });
+
+test.each([
+  { name: 'network', moment: 'after-commit' as const },
+  { name: 'disk', moment: 'before-commit' as const },
+  { name: 'disk', moment: 'after-commit' as const },
+])(
+  '#imps.remove finishes removing an imp with unknown work after a cut at $name $moment',
+  async (row) => {
+    const killer = buildOperationKiller({
+      stopAt: 1,
+      moment: row.moment,
+      step: { kind: 'imp.remove', name: row.name },
+    });
+
+    const ctx = await setupTest({ wrapDatabase: killer.wrap });
+    const imp = await createReadyImp(ctx.client, { name: 'fern' });
+    const peer = await createReadyImp(ctx.client, { name: 'birch' });
+    const id = await ctx.queueAndRestart(imp.id);
+
+    ignoreRejection(ctx.client.imps.remove({ name: 'fern' }), 'the restart interrupts the removal');
+
+    await killer.stopped;
+
+    const cut = await readOperation(ctx.db, id);
+
+    await ctx.restartImpd();
+
+    const [removal] = await readOperationsOfKind(ctx.db, 'imp.remove');
+    const gone = await readImpByName(ctx.db, 'fern');
+    const kept = await readImpByName(ctx.db, 'birch');
+
+    expect([cut?.state, removal?.state, gone, kept?.id, kept?.state]).toStrictEqual([
+      'failed',
+      'succeeded',
+      undefined,
+      peer.id,
+      'running',
+    ]);
+  },
+);

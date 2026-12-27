@@ -144,6 +144,38 @@ export function createImpLock(context: ImpHost & ImpClock & ImpVms & ImpMemory &
     return checkLiveness(context, imp, !mutex.isLocked(imp.id));
   };
 
+  const collectRemovalIds = (id: string) =>
+    [
+      ...new Set([
+        id,
+        ...context
+          .listParked()
+          .filter((entry) => entry.impIds.includes(id))
+          .flatMap((entry) => entry.impIds),
+      ]),
+    ].toSorted();
+
+  const withRemovalLocks = async <T>(id: string, action: () => Promise<T>): Promise<T> => {
+    const ids = collectRemovalIds(id);
+    const retry = Symbol('retry');
+
+    const run = (index: number): Promise<T | typeof retry> => {
+      const next = ids[index];
+
+      if (next !== undefined) {
+        return mutex.runExclusive(next, () => run(index + 1));
+      }
+
+      return collectRemovalIds(id).every((key) => ids.includes(key))
+        ? action()
+        : Promise.resolve(retry);
+    };
+
+    const result = await run(0);
+
+    return result === retry ? withRemovalLocks(id, action) : result;
+  };
+
   const readAvailable = async (target: ImpTarget) => {
     const found = await readImp(target);
 
@@ -157,7 +189,9 @@ export function createImpLock(context: ImpHost & ImpClock & ImpVms & ImpMemory &
     withImp: async (target, action, options = {}) => {
       const found = await readImp(target);
 
-      return mutex.runExclusive(found.id, () =>
+      const withLocks = options.isRemoval === true ? withRemovalLocks : mutex.runExclusive;
+
+      return withLocks(found.id, () =>
         runJoined(async () => {
           const imp = await readLocked(found.id, options);
 

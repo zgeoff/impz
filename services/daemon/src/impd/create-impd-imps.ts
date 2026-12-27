@@ -327,7 +327,7 @@ export function createImpdImps(
             ...artifactSets.definitions,
             moveStart.definition,
             moveReceive.definition,
-            createsLink.definition,
+            ...createsLink.definitions,
           ],
         });
 
@@ -415,7 +415,7 @@ export function createImpdImps(
     swapActivity,
   };
 
-  const imps = createImpService(serviceDeps, createImpWatchdog);
+  const imps = createImpService(serviceDeps, createImpWatchdog, createsLink.removals);
 
   wakeHolder.dependencies = imps.wakeDependencies;
   networkHolder.network = imps.guestNetwork;

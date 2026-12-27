@@ -14,6 +14,7 @@ import { readBootStatus } from './boot-status';
 import type { BootStatus } from './boot-status';
 import { createImpCreates } from './create-imp-creates';
 import type { ImpCreateOperations, ImpCreates } from './create-imp-creates';
+import type { createParkedRemovals } from './create-parked-removals';
 import { createWakeDependencies } from './create-wake-dependencies';
 import { dialImpAgent } from './dial-imp-agent';
 import type { ImpCommands } from './imp-commands';
@@ -125,7 +126,11 @@ export type CreateImpWatchdog = (
   ops: ImpVmOps,
 ) => AgentWatchdog;
 
-export function createImpService(deps: ImpServiceDeps, createWatchdog: CreateImpWatchdog): Imps {
+export function createImpService(
+  deps: ImpServiceDeps,
+  createWatchdog: CreateImpWatchdog,
+  removals: ReturnType<typeof createParkedRemovals>,
+): Imps {
   const context = createImpContext(deps);
   const lock = createImpLock(context);
   const ops = createImpVmOps(context);
@@ -136,7 +141,17 @@ export function createImpService(deps: ImpServiceDeps, createWatchdog: CreateImp
   const resourceListeners = new Set<ResourceListener>();
 
   const leases = createImpLeases({ context, lock, ops, presenter });
-  const commands = createImpCommands({ context, lock, ops, presenter, leases });
+  const parked = removals.connect(context);
+
+  const commands = createImpCommands({
+    context,
+    lock,
+    ops,
+    presenter,
+    leases,
+    removeParked: parked.remove,
+  });
+
   const runtime = createImpRuntime({ context, lock, ops });
 
   const sessions = createSessionService({
@@ -184,7 +199,14 @@ export function createImpService(deps: ImpServiceDeps, createWatchdog: CreateImp
     memoryFork: makeMemoryFork(context, ops),
     dialImp: (imp) => dialImpAgent(context.vms, imp),
     toApi: presenter.readApi,
-    connectCreates: (operations) => createImpCreates({ context, lock, ops, operations }),
+    connectCreates: (operations) =>
+      createImpCreates({
+        context,
+        lock,
+        ops,
+        operations,
+        removeFailedFork: parked.removeFailedFork,
+      }),
     events,
     sampleResources: async () => {
       const deltas = await readRunningImpUsage(context);
