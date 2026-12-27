@@ -1,6 +1,6 @@
+import type { CopyPath } from '@impz/daemon/host/core/field-rules';
 import type { Definition } from '@impz/daemon/host/core/imp';
 import type { FilesID, Json } from '@impz/daemon/host/core/types';
-import type { CopyPath } from './field-rules';
 
 declare const impCopy: unique symbol;
 

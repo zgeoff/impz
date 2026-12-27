@@ -49,7 +49,8 @@ const someRules = {
 };
 ```
 
-[`FIELD_RULES`](../contract/core/field-rules.ts) has such a line for each of the 18 fields.
+[`FIELD_RULES`](../../../services/daemon/src/core/definition/field-rules.ts) has such a line for
+each of the 18 fields.
 
 - `Given<path>` is the set of fields that a path marks `ask`, so a caller that leaves one out
   doesn't compile.

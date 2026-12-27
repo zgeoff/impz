@@ -1,4 +1,6 @@
-import { formatImpRef } from '@impz/api';
+import { ColdBootCauseSchema, formatImpRef } from '@impz/api';
+import { buildDefinition } from '../../core/definition/build-definition';
+import { toImpDefinition } from '../../core/definition/to-imp-definition';
 import type { MoveHeader } from '../../features/moves/move-header';
 import type { EgressService } from '../../network/egress/egress-service';
 import { readHostGuestArch } from '../../platform/arch/read-host-guest-arch';
@@ -44,7 +46,21 @@ export async function readMoveHeader(
   imp: ImpRecord,
   parts: Readonly<MoveHeaderParts>,
 ): Promise<MoveHeader> {
-  const image = await readHeaderImage(deps.db, imp, parts);
+  const boots = await listColdBoots(deps.db, imp.id);
+
+  const definition = buildDefinition({
+    path: 'same',
+    from: toImpDefinition(
+      imp,
+      boots.map((boot) => ({
+        bootID: boot.bootId,
+        cause: boot.cause,
+        atMs: Date.parse(boot.at),
+      })),
+    ),
+  });
+
+  const image = await readHeaderImage(deps.db, imp, definition.imageName, parts);
 
   const listed = parts.checkpoints === 'listed' ? await listCheckpoints(deps.db, imp.id) : [];
   const checkpoints = parts.checkpoints === 'listed' ? listed.toReversed() : parts.checkpoints;
@@ -63,30 +79,36 @@ export async function readMoveHeader(
     secrets.filter((secret) => secret.kind === 'github-app').map((secret) => secret.name),
   );
 
+  const scopedGrants = await readScopedGrants(deps.db, imp.id);
+
   return {
     version: parts.version,
     imp: {
       id: imp.id,
-      name: imp.name,
-      clonedDigest: imp.imageDigest,
-      vcpus: imp.vcpus,
-      memoryMib: imp.memoryMib,
-      maxMemoryMib: imp.maxMemoryMib,
-      httpPort: imp.httpPort,
-      diskBytes: imp.diskBytes,
-      cpu: imp.cpu,
+      name: definition.name,
+      clonedDigest: definition.imageDigest,
+      vcpus: definition.vcpus,
+      memoryMib: definition.memoryMib,
+      maxMemoryMib: definition.maxMemoryMib,
+      httpPort: definition.httpPort,
+      diskBytes: definition.diskBytes,
+      cpu: { limit: definition.cpuLimit, weight: definition.cpuWeight },
       egress: { mode: egress.mode, allow: [...egress.allow] },
       ...collectGrantLists(grants, githubAppSecrets),
-      scopedGrants: await readScopedGrants(deps.db, imp.id),
+      scopedGrants,
       grantsScoped: true,
-      isIdentityResetPending: imp.isIdentityResetPending,
-      isDiskGrowPending: imp.isDiskGrowPending,
-      isBackedUp: imp.isBackedUp,
-      owner: imp.owner,
-      project: imp.project,
-      labels: imp.labels,
-      servicePorts: imp.servicePorts,
-      coldBoots: await listColdBoots(deps.db, imp.id),
+      isIdentityResetPending: definition.needsNewIdentity,
+      isDiskGrowPending: definition.needsDiskGrow,
+      isBackedUp: definition.isBackedUp,
+      owner: definition.owner,
+      project: definition.project,
+      labels: definition.labels,
+      servicePorts: definition.servicePorts,
+      coldBoots: definition.coldBoots.map((boot) => ({
+        bootId: boot.bootID,
+        cause: ColdBootCauseSchema.parse(boot.cause),
+        at: new Date(boot.atMs).toISOString(),
+      })),
       ...(parts.leases !== undefined && { leases: parts.leases }),
     },
     image,
@@ -105,6 +127,7 @@ export async function readMoveHeader(
 async function readHeaderImage(
   db: ImpDatabase,
   imp: ImpRecord,
+  imageName: string,
   parts: Readonly<MoveHeaderParts>,
 ): Promise<MoveHeader['image']> {
   const image =
@@ -112,7 +135,7 @@ async function readHeaderImage(
 
   if (image !== undefined) {
     return {
-      name: imp.imageName ?? image.ref,
+      name: imageName,
       ref: image.ref,
       digest: image.digest,
       receivedDigest: image.receivedDigest,
@@ -124,13 +147,13 @@ async function readHeaderImage(
     };
   }
 
-  if (!parts.isImageOptional || imp.imageName === null) {
+  if (!parts.isImageOptional) {
     throw new Error(`${formatImpRef(imp)} has no image row`);
   }
 
   return {
-    name: imp.imageName,
-    ref: imp.imageName,
+    name: imageName,
+    ref: imageName,
     digest: imp.imageDigest,
     receivedDigest: null,
     sizeBytes: 0,

@@ -12,6 +12,7 @@
     "./host/core/ask": "./src/core/write-imp/ask.ts",
     "./host/core/claim": "./src/core/write-imp/claim.ts",
     "./host/core/events": "./src/core/events/events.ts",
+    "./host/core/field-rules": "./src/core/definition/field-rules.ts",
     "./host/core/imp": "./src/core/write-imp/imp.ts",
     "./host/core/refused": "./src/core/tables/refused.ts",
     "./host/core/tables": "./src/core/tables/tables.ts",

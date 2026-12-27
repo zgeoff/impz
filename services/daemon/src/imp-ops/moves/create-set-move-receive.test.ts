@@ -592,6 +592,62 @@ test('it moves an imp to a host that lacks its image, which records the image by
   });
 });
 
+test('it transfers the digest as the image name of an older imp even when the image still has a reference', async () => {
+  const ctx = await setupTest();
+
+  await createUbuntuImage(ctx.source);
+
+  const created = await ctx.createStopped('clay');
+
+  // Only rows from before the image-name migration can lack a name.
+  await runSql(ctx.source.db, 'UPDATE imps SET image_name = NULL WHERE id = ?', [created.id]);
+
+  await ctx.sourceApp.client.moves.send({ name: 'clay', to: ctx.targetIssuer });
+  await ctx.waitForCommitted(created.id);
+
+  const moved = await readImpById(ctx.target.db, created.id);
+
+  expect({
+    name: moved?.imageName,
+    digest: moved?.imageDigest,
+    artifact: moved?.imageArtifactId,
+  }).toStrictEqual({
+    name: 'sha256:ubuntu',
+    digest: 'sha256:ubuntu',
+    artifact: null,
+  });
+});
+
+test('it transfers an older imp without an image name or image artifact', async () => {
+  const ctx = await setupTest();
+
+  await createUbuntuImage(ctx.source);
+
+  const created = await ctx.createStopped('clay');
+
+  // Only rows from before the image-name migration can lack a name.
+  await runSql(
+    ctx.source.db,
+    'UPDATE imps SET image_name = NULL, image_artifact_id = NULL WHERE id = ?',
+    [created.id],
+  );
+
+  await ctx.sourceApp.client.moves.send({ name: 'clay', to: ctx.targetIssuer });
+  await ctx.waitForCommitted(created.id);
+
+  const moved = await readImpById(ctx.target.db, created.id);
+
+  expect({
+    name: moved?.imageName,
+    digest: moved?.imageDigest,
+    artifact: moved?.imageArtifactId,
+  }).toStrictEqual({
+    name: 'sha256:ubuntu',
+    digest: 'sha256:ubuntu',
+    artifact: null,
+  });
+});
+
 test('it moves an imp that landed without its image on to another host, which names the image by its name and digest', async () => {
   const ctx = await setupTest();
 
