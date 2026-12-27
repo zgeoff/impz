@@ -61,6 +61,8 @@ export function createTunnelSocketRoute(deps: TunnelSocketDeps) {
       const principal = ws.principal;
       const raw = getRawSocket(ws);
 
+      const lifetime = new AbortController();
+
       const close = (code: number, reason: string): void => {
         raw.close(code, reason);
       };
@@ -113,7 +115,7 @@ export function createTunnelSocketRoute(deps: TunnelSocketDeps) {
             };
 
             return withAuditedImpOpen(auditDeps, call, (imp) =>
-              deps.imps.openDial(impId, target, 'tunnel', imp),
+              deps.imps.openDial(impId, target, 'tunnel', { ...imp, signal: lifetime.signal }),
             );
           },
           openListener: (impId, spec) => {
@@ -127,13 +129,18 @@ export function createTunnelSocketRoute(deps: TunnelSocketDeps) {
             };
 
             return withAuditedImpOpen(auditDeps, call, (imp) =>
-              deps.imps.openListener(impId, spec, null, imp),
+              deps.imps.openListener(impId, spec, null, { ...imp, signal: lifetime.signal }),
             );
           },
           openAccept: async (impId, listener, connection) => {
             const imp = await readAcceptTarget(deps.imps, impId);
 
-            return deps.imps.openAccept(imp, listener, connection, 'tunnel');
+            return deps.imps.openAccept(
+              { ...imp, signal: lifetime.signal },
+              listener,
+              connection,
+              'tunnel',
+            );
           },
           owner: `${principal.kind}:${principal.display}:${findTokenID(principal) ?? ''}`,
         },
@@ -145,7 +152,15 @@ export function createTunnelSocketRoute(deps: TunnelSocketDeps) {
         close(CLOSE_REVOKED, 'the token was removed');
       });
 
-      tunnels.add(ws.id, { session, close, forget });
+      tunnels.add(ws.id, {
+        session,
+        close,
+        forget: () => {
+          lifetime.abort();
+
+          forget();
+        },
+      });
     },
     message: (ws, message) => {
       tunnels.findSession(ws.id)?.handleMessage(message);

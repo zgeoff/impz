@@ -128,6 +128,8 @@ test('it runs an exec through the dial that the runtime gives for the VM of the 
     imp,
   });
 
+  invariant(stream);
+
   const events = await Array.fromAsync(stream.events());
 
   expect({ dialed: ctx.dialed, exit: events.at(-1) }).toStrictEqual({

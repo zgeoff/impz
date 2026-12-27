@@ -6,12 +6,43 @@ interface Queue {
 export function createTurnQueue() {
   const queues = new Map<string, Queue>();
 
+  // Keep an observation only while a guest opener reads the row and checks its caller.
+  // A completed turn matters as much as a turn still in progress.
+  const observations = new Map<string, Set<symbol>>();
+
+  const observe = (id: string) => {
+    const token = Symbol('guest read');
+    const active = observations.get(id) ?? new Set<symbol>();
+
+    if (!queues.has(id)) {
+      active.add(token);
+      observations.set(id, active);
+    }
+
+    return {
+      isFree: () => observations.get(id)?.has(token) === true && !queues.has(id),
+      end: () => {
+        active.delete(token);
+
+        if (active.size === 0 && observations.get(id) === active) {
+          observations.delete(id);
+        }
+      },
+    };
+  };
+
+  const invalidate = (id: string) => {
+    observations.delete(id);
+  };
+
   const runExclusive = async <T>(
     key: string,
     task: () => Promise<T>,
     signal?: AbortSignal,
   ): Promise<T> => {
     signal?.throwIfAborted();
+    invalidate(key);
+
     const current = queues.get(key);
 
     const queue = current ?? {
@@ -43,6 +74,8 @@ export function createTurnQueue() {
   };
 
   return {
+    observe,
+    invalidate,
     runExclusive,
 
     tryRunExclusive: async <T>(key: string, task: () => Promise<T>) => {

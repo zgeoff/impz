@@ -141,6 +141,7 @@ export function handleSession(session: Session, context: SshConnectionContext): 
 
       stream = await context.backend.openExec(context.imp.id, request, program.feature, {
         actor: context.actor,
+        signal: closed,
         ...(context.caller !== undefined && { caller: context.caller }),
       });
     } catch (error) {
@@ -175,8 +176,6 @@ export function handleSession(session: Session, context: SshConnectionContext): 
       await sendOutput(channel, stream, newline, closed);
     } finally {
       stream.close();
-
-      await context.backend.recordActivity(context.imp.id).catch(() => null);
     }
   };
 

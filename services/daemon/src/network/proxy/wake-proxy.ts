@@ -36,7 +36,7 @@ const UPSTREAM_SOCKET_TIMEOUT_MS = 10_000;
 interface WakeProxyDeps {
   readonly config: Pick<NetworkConfig, 'apiPort' | 'proxyPort' | 'subnet' | 'portBase'>;
   readonly db: ImpDatabase;
-  readonly imps: Pick<ImpRuntime, 'requireRunning' | 'tracker' | 'recordRequest'>;
+  readonly imps: Pick<ImpRuntime, 'openGuest'>;
 
   readonly logger?: Pick<Logger, 'warning'>;
   readonly peers: ForwardedPeers;
@@ -196,7 +196,7 @@ export function startWakeProxy(deps: WakeProxyDeps): WakeProxy {
     const publicRequest = route.public ?? null;
     const releaseRoute = publicRequest?.release ?? (() => {});
     const opened: { release: () => void } = { release: releaseRoute };
-    let running: { readonly imp: ImpRecord; readonly wokeMs: number | null };
+    let running: Awaited<ReturnType<ImpRuntime['openGuest']>>;
     let routed: RoutedImp | undefined;
 
     try {
@@ -208,14 +208,21 @@ export function startWakeProxy(deps: WakeProxyDeps): WakeProxy {
         throw buildNotFoundError('imp', name);
       }
 
-      running = await deps.imps.requireRunning({ kind: 'resolved', imp: found }, (imp) => {
-        const releaseTracker = deps.imps.tracker.open(imp.id, 'proxy');
+      running = await deps.imps.openGuest(
+        { kind: 'resolved', imp: found },
+        {
+          countAs: 'proxy',
+          mode: 'wake',
+          isRequest: true,
+          signal: request.signal,
+        },
+      );
 
-        opened.release = () => {
-          releaseTracker();
-          releaseRoute();
-        };
-      });
+      opened.release = () => {
+        running.end();
+
+        releaseRoute();
+      };
     } catch (error) {
       opened.release();
 
@@ -239,10 +246,6 @@ export function startWakeProxy(deps: WakeProxyDeps): WakeProxy {
         });
     }
 
-    try {
-      await deps.imps.recordRequest(imp.id);
-    } catch {}
-
     const port = routed?.service?.port ?? imp.httpPort;
 
     const refusal = await waitForService({
@@ -252,6 +255,18 @@ export function startWakeProxy(deps: WakeProxyDeps): WakeProxy {
       startTimer,
       signal: request.signal,
       readRoute: () => readRoutedImp(deps, route),
+    }).catch((error: unknown) => {
+      logger.warning('could not check service for {imp}: {reason}', {
+        imp: name,
+        reason: getErrorMessage(error),
+      });
+
+      const message =
+        publicRequest === null
+          ? `Could not check the service for ${name}.`
+          : 'This site is not available right now.';
+
+      return buildErrorPage(503, message, 'The service is unavailable');
     });
 
     if (refusal !== null) {

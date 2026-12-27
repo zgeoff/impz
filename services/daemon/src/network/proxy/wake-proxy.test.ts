@@ -21,7 +21,9 @@ import { seedLoopbackImp } from '../../test-utils/imps/seed-loopback-imp';
 import { startStubCutStream } from '../../test-utils/network/start-stub-cut-stream';
 import { startStubHeaderEcho } from '../../test-utils/network/start-stub-header-echo';
 import { startStubStalledSocketApp } from '../../test-utils/network/start-stub-stalled-socket-app';
+import { buildTransactionFailure } from '../../test-utils/platform/build-transaction-failure';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
+import { runSql } from '../../test-utils/platform/run-sql';
 import { PEER_HEADER, createForwardedPeers } from './forwarded-peers';
 import { startWakeProxy } from './wake-proxy';
 
@@ -1336,12 +1338,9 @@ test('it wakes a sleeping imp and says how long the wake took', async () => {
     config: ctx.config,
     db: ctx.db,
     imps: {
-      tracker: ctx.impd.imps.tracker,
-      recordRequest: ctx.impd.imps.recordRequest,
-
       // a wake sets the row's address back to the slot's, and the upstream listens on loopback
-      requireRunning: async (name, onOpen) => {
-        const running = await ctx.impd.imps.requireRunning(name, onOpen);
+      openGuest: async (name, options) => {
+        const running = await ctx.impd.imps.openGuest(name, options);
 
         return { ...running, imp: { ...running.imp, ip: '127.0.0.1' } };
       },
@@ -2179,12 +2178,9 @@ test('it wakes a sleeping imp for a request to a service’s address and sends i
     config: ctx.config,
     db: ctx.db,
     imps: {
-      tracker: ctx.impd.imps.tracker,
-      recordRequest: ctx.impd.imps.recordRequest,
-
       // a wake sets the row's address back to the slot's, and the upstream listens on loopback
-      requireRunning: async (name, onOpen) => {
-        const running = await ctx.impd.imps.requireRunning(name, onOpen);
+      openGuest: async (name, options) => {
+        const running = await ctx.impd.imps.openGuest(name, options);
 
         return { ...running, imp: { ...running.imp, ip: '127.0.0.1' } };
       },
@@ -2353,4 +2349,100 @@ test('it sends nothing to a service’s old port when the service changed while 
   const response = await answering;
 
   expect({ status: response.status, seen }).toStrictEqual({ status: 503, seen: [] });
+});
+
+test('it serves a response even when the request activity write fails', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const upstream = startStubHeaderEcho(ctx.stack);
+
+  const imp = await seedLoopbackImp(
+    { db: ctx.db, imps: ctx.impd.imps },
+    { name: 'trail', httpPort: upstream.port },
+  );
+
+  await runSql(
+    ctx.db,
+    "CREATE TRIGGER refuse_activity BEFORE UPDATE OF last_request_at ON imps BEGIN SELECT RAISE(ABORT, 'activity refused'); END",
+  );
+
+  const proxy = startWakeProxy({
+    config: ctx.config,
+    db: ctx.db,
+    imps: ctx.impd.imps,
+    peers: createForwardedPeers(Date.now),
+    ports: { proxy: 0, slot: () => 0 },
+  });
+
+  ctx.stack.defer(() => proxy.stop());
+
+  const response = await fetch(`http://127.0.0.1:${String(proxy.port)}/path`, {
+    headers: { host: 'trail.imp.localhost' },
+  });
+
+  const answer: unknown = await response.json();
+
+  expect(response.status).toBe(200);
+  expect(answer).toMatchObject({ path: '/path' });
+  expect(ctx.impd.imps.tracker.count(imp.id)).toBe(0);
+});
+
+test('it releases the use and names a service check failure after wake', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const fault = buildTransactionFailure();
+  const logger = { warning: mock() };
+
+  const proxy = startWakeProxy({
+    config: ctx.config,
+    db: fault.wrap(ctx.db),
+    imps: ctx.impd.imps,
+    peers: createForwardedPeers(Date.now),
+    ports: { proxy: 0, slot: () => 0 },
+    logger,
+  });
+
+  ctx.stack.defer(() => proxy.stop());
+
+  const port = claimFreePorts(1).take();
+
+  const imp = await seedLoopbackImp({ db: ctx.db, imps: ctx.impd.imps }, { name: 'hill' });
+
+  await updateServicePort(ctx.db, imp.id, { service: 'pub', port });
+
+  const answering = fetch(`http://127.0.0.1:${String(proxy.port)}/`, {
+    headers: { host: 'pub--hill.imp.localhost' },
+  });
+
+  await waitFor(() => {
+    expect(ctx.impd.imps.tracker.count(imp.id)).toBe(1);
+  });
+
+  fault.armRead('imps');
+
+  const server = Bun.serve({
+    port,
+    hostname: '127.0.0.1',
+    fetch: () => new Response('unexpected'),
+  });
+
+  ctx.stack.defer(() => server.stop(true));
+
+  const response = await answering;
+  const page = await response.text();
+
+  expect(response.status).toBe(503);
+  expect(page).toContain('Could not check the service');
+  expect(page).not.toContain('could not wake');
+
+  expect(logger.warning).toHaveBeenCalledWith('could not check service for {imp}: {reason}', {
+    imp: 'pub--hill',
+    reason: 'the database failed',
+  });
+
+  expect(ctx.impd.imps.tracker.count(imp.id)).toBe(0);
 });

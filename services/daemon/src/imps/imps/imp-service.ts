@@ -83,14 +83,7 @@ export type ImpService = ImpCommands &
   FileApi &
   Pick<
     ImpRuntime,
-    | 'openExec'
-    | 'openBuilderExec'
-    | 'openAttach'
-    | 'openDial'
-    | 'openListener'
-    | 'openAccept'
-    | 'recordActivity'
-    | 'recordRequest'
+    'openExec' | 'openBuilderExec' | 'openAttach' | 'openDial' | 'openListener' | 'openAccept'
   > & {
     readonly countSessions: (imp: ImpRecord) => Promise<number | undefined>;
     readonly readBootStatus: (imp: ImpRecord) => Promise<BootStatus>;
@@ -160,7 +153,8 @@ export function createImpService(
   const sessions = createSessionService({
     context,
     lock,
-    requireRunning: runtime.requireRunning,
+    openGuest: runtime.openGuest,
+    readAgent: runtime.readAgent,
   });
 
   return {

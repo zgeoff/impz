@@ -31,7 +31,6 @@ interface StubExecBackendOptions {
 
 export function buildStubExecBackend(options: StubExecBackendOptions = {}) {
   const opens: StubOpen[] = [];
-  const activity: string[] = [];
 
   const backend: ExecBackend = {
     openExec: (name, request, feature, target) => {
@@ -52,14 +51,9 @@ export function buildStubExecBackend(options: StubExecBackendOptions = {}) {
         name,
       }));
     },
-    recordActivity: (name) => {
-      activity.push(name);
-
-      return Promise.resolve();
-    },
   };
 
-  return { backend, opens, activity };
+  return { backend, opens };
 }
 
 function openOutcome(outcome: ExecStream | Error | undefined): Promise<ExecStream> {

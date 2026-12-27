@@ -19,6 +19,9 @@ export type ImpTarget = (
 ) & {
   readonly caller?: Readonly<Principal>;
 
+  // Only for a guest connection. A disconnect drops its wait, never a wake already running.
+  readonly signal?: AbortSignal | undefined;
+
   // The project and labels the access check read for the imp. A write that waits on the imp's lock
   // fails when the imp holds others once it has the lock, so no write lands on an imp that left
   // the scope the caller was checked against.

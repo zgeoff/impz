@@ -807,7 +807,7 @@ test('#updateImpRequest keeps both times when an older request time lands after 
   });
 });
 
-test('#updateImpActivity records when the imp was last active', async () => {
+test('#updateImpActivity ignores a stale sample that lands after more recent activity', async () => {
   const ctx = await createTestDatabase();
   const image = await createImage(ctx.db, buildMockNewImage());
 
@@ -816,11 +816,14 @@ test('#updateImpActivity records when the imp was last active', async () => {
     buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }),
   );
 
-  await updateImpActivity(ctx.db, imp.id, new Date('2026-10-02T01:00:00Z'));
+  const latest = new Date(imp.lastActiveAt.getTime() + 10_000);
+
+  await updateImpActivity(ctx.db, imp.id, latest);
+  await updateImpActivity(ctx.db, imp.id, imp.lastActiveAt);
 
   const active = await readImpById(ctx.db, imp.id);
 
-  expect(active?.lastActiveAt).toStrictEqual(new Date('2026-10-02T01:00:00Z'));
+  expect(active?.lastActiveAt).toStrictEqual(latest);
 });
 
 test('#updateImpDisk emits ImpChanged resized for a new disk size', async () => {

@@ -1,6 +1,9 @@
 import type { Activity, InnerStatus } from '@impz/agent-protocol';
-import { formatImpRef, parseImpRef } from '@impz/api';
+import { formatImpRef } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
+import { ignoreRejection } from '@zgeoff/std';
+import { createGuestListeners } from '../../core/uses/create-guest-listeners';
+import { openGuest } from '../../core/uses/open-guest';
 import {
   listImps,
   readImpById,
@@ -8,8 +11,8 @@ import {
   updateImpRequest,
 } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
-import { readImpByRef } from '../../platform/db/read-imp-by-ref';
 import type { ImpTarget } from '../../platform/db/read-imp-by-target';
+import { requireApprovedPlacement } from '../../platform/db/require-approved-placement';
 import { requireLiveCaller } from '../../platform/db/require-live-caller';
 import { buildBuilderError, isMovingError } from '../../platform/errors/build-not-found-error';
 import { isImpdError } from '../../platform/errors/impd-error';
@@ -59,6 +62,13 @@ import { restoreNetworkEarly } from './resume-slot-leases';
 import { findSessionLogImp } from './session-logs/find-session-log-imp';
 import { withColdBoots } from './with-cold-boots';
 
+interface GuestOptions {
+  readonly mode: 'wake' | 'wait' | 'now';
+  readonly countAs: ConnectionKind | null;
+  readonly isRequest?: boolean;
+  readonly signal?: AbortSignal;
+}
+
 export interface ImpRuntime {
   readonly openExec: (
     name: string,
@@ -95,10 +105,6 @@ export interface ImpRuntime {
     kind: Extract<ConnectionKind, 'ssh' | 'tunnel'>,
   ) => Promise<DialStream>;
 
-  // the reference is an imp ID, a name or project/name
-  readonly recordActivity: (reference: string) => Promise<void>;
-  readonly recordRequest: (impId: string) => Promise<void>;
-
   readonly openAgentStream: <T extends { readonly close: () => void }>(
     target: Readonly<ImpTarget>,
     open: (dial: AgentDial) => Promise<T>,
@@ -118,10 +124,10 @@ export interface ImpRuntime {
 
   readonly readActivity: (imp: ImpRecord) => Promise<Activity | null>;
 
-  readonly requireRunning: (
+  readonly openGuest: (
     target: Readonly<ImpTarget>,
-    onFound?: (imp: ImpRecord) => void,
-  ) => Promise<{ readonly imp: ImpRecord; readonly wokeMs: number | null }>;
+    options?: GuestOptions,
+  ) => ReturnType<typeof openGuest<ImpRecord>>;
 
   readonly trySleepImp: LockFreeSleep;
 
@@ -176,7 +182,8 @@ interface OpenStreamOptions<T extends { readonly close: () => void }> {
   // the imp to open on, read again by its ID
   readonly target: Readonly<ImpTarget>;
   readonly kind: ConnectionKind | null;
-  readonly open: (paths: ImpPaths, imp: ImpRecord, dial: AgentDial) => Promise<T>;
+  readonly open: (paths: ImpPaths, imp: ImpRecord, dial: AgentDial) => Promise<T | null>;
+  readonly check?: (imp: ImpRecord) => void;
   readonly wake?: boolean;
   readonly isBuilderAllowed?: boolean;
 }
@@ -189,93 +196,95 @@ export function createImpRuntime(parts: ImpRuntimeParts): ImpRuntime {
 
   const youngGuestWaits = new Set<string>();
 
-  const requireRunningImp = async (
-    target: Readonly<ImpTarget>,
-    onFound: ((imp: ImpRecord) => void) | undefined,
-    isBuilderAllowed: boolean,
+  const listeners = createGuestListeners();
+
+  const acquire = async (
+    named: Readonly<ImpTarget>,
+    options: GuestOptions,
+    isBuilderAllowed = false,
+    check?: (imp: ImpRecord) => void,
   ) => {
-    const found = await lock.findImp(target);
+    lock.requireOutsideTransaction();
 
-    if (found.kind === 'builder' && !isBuilderAllowed) {
-      throw buildBuilderError(formatImpRef(found));
-    }
+    // The boundary resolves a name once. All reads after reservation use only that ID.
+    const resolved = named.kind === 'resolved' ? named.imp : await lock.findImp(named);
+    const target = { ...named, kind: 'resolved', imp: resolved } as const;
+    const id = target.imp.id;
+    const write = options.isRequest === true ? updateImpRequest : updateImpActivity;
 
-    onFound?.(found);
+    const stamp = () => {
+      const at = new Date(context.now());
 
-    if (found.state === 'running' && !lock.isLocked(found.id)) {
-      await requireLiveCaller(context.db, target.caller, context.now());
+      ignoreRejection(write(context.db, id, at), 'activity accounting is best effort');
+    };
 
-      return { imp: found, wokeMs: null };
-    }
+    const wait = options.signal === undefined ? {} : { signal: options.signal };
 
-    const started = performance.now();
+    return openGuest<ImpRecord>({
+      check,
+      mode: options.mode,
+      ...wait,
+      reserve: () =>
+        options.countAs === null ? undefined : context.tracker.reserve(id, options.countAs, stamp),
+      observe: () => lock.observeTurn(id),
+      read: async () => {
+        const found = await lock.findImp(target);
 
-    return lock.withImp(buildLockTarget(found, target), async (imp) => {
-      if (imp.state === 'running') {
-        return { imp, wokeMs: null };
-      }
+        if (found.kind === 'builder' && !isBuilderAllowed) {
+          throw buildBuilderError(formatImpRef(found));
+        }
 
-      const running = await ops.requireRunningImp(imp);
+        await requireLiveCaller(context.db, target.caller, context.now());
 
-      return { imp: running, wokeMs: Math.round(performance.now() - started) };
-    });
-  };
+        if (target.approved !== undefined) {
+          requireApprovedPlacement(found, target.approved);
+        }
 
-  const requireRunning: ImpRuntime['requireRunning'] = (target, onFound) =>
-    requireRunningImp(target, onFound, false);
+        return found;
+      },
+      stamp,
+      takeTurn: (bind) => {
+        const started = performance.now();
 
-  const requireAwake = async (
-    target: Readonly<ImpTarget>,
-    onFound: ((imp: ImpRecord) => void) | undefined,
-  ) => {
-    const found = await lock.findImp(target);
+        return lock.withImp(
+          target,
+          async (imp) => {
+            options.signal?.throwIfAborted();
 
-    if (found.kind === 'builder') {
-      throw buildBuilderError(formatImpRef(found));
-    }
+            if (imp.state !== 'running' && options.mode === 'wait') {
+              throw await readNotAwakeError(context, imp);
+            }
 
-    if (found.state === 'running' && !lock.isLocked(found.id)) {
-      await requireLiveCaller(context.db, target.caller, context.now());
+            const running = imp.state === 'running' ? imp : await ops.requireRunningImp(imp);
+            const wokeMs = imp.state === 'running' ? null : Math.round(performance.now() - started);
 
-      onFound?.(found);
+            bind(running);
 
-      return { imp: found, wokeMs: null };
-    }
-
-    return lock.withImp(buildLockTarget(found, target), async (imp) => {
-      if (imp.state !== 'running') {
-        throw await readNotAwakeError(context, imp);
-      }
-
-      onFound?.(imp);
-
-      return { imp, wokeMs: null };
+            return { imp: running, wokeMs };
+          },
+          wait,
+        );
+      },
     });
   };
 
   const openStream = async <T extends { readonly close: () => void }>(
     options: OpenStreamOptions<T>,
   ): Promise<T> => {
-    const kind = options.kind;
-    const wake = options.wake ?? true;
-    const isBuilderAllowed = options.isBuilderAllowed ?? false;
-    const opened = { release: () => {} };
-    const target = options.target;
-
-    const onFound = (found: ImpRecord) => {
-      if (kind !== null) {
-        opened.release = context.tracker.open(found.id, kind);
-      }
-    };
+    const guest = await acquire(
+      options.target,
+      {
+        countAs: options.kind,
+        ...(options.target.signal !== undefined && { signal: options.target.signal }),
+        mode: options.wake === false ? 'wait' : 'wake',
+      },
+      options.isBuilderAllowed,
+      options.check,
+    );
 
     try {
-      const running = wake
-        ? await requireRunningImp(target, onFound, isBuilderAllowed)
-        : await requireAwake(target, onFound);
-
-      const imp = running.imp;
-
-      await updateImpActivity(context.db, imp.id, new Date(context.now()));
+      options.target.signal?.throwIfAborted();
+      const imp = guest.imp;
 
       const stream = await options.open(
         context.findPaths(imp.id),
@@ -283,15 +292,29 @@ export function createImpRuntime(parts: ImpRuntimeParts): ImpRuntime {
         dialImpAgent(context.vms, imp),
       );
 
+      if (stream === null) {
+        guest.end();
+
+        return await openStream({
+          ...options,
+          target: { ...options.target, kind: 'resolved', imp },
+        });
+      }
+
+      if (options.target.signal?.aborted === true) {
+        stream.close();
+        options.target.signal.throwIfAborted();
+      }
+
       return {
         ...stream,
         close: () => {
-          opened.release();
+          guest.end();
           stream.close();
         },
       };
     } catch (error) {
-      opened.release();
+      guest.end();
       throw error;
     }
   };
@@ -305,7 +328,10 @@ export function createImpRuntime(parts: ImpRuntimeParts): ImpRuntime {
       return false;
     }
 
-    return policy.by === 'governor' || imp.lastActiveAt.getTime() <= policy.seenActiveAt;
+    return (
+      policy.by === 'governor' ||
+      Math.max(imp.lastActiveAt.getTime(), imp.lastRequestAt?.getTime() ?? 0) <= policy.seenActiveAt
+    );
   };
 
   const buildYoungGuestWait = (id: string, policy: SleepPolicy): YoungGuestWait => {
@@ -359,17 +385,18 @@ export function createImpRuntime(parts: ImpRuntimeParts): ImpRuntime {
       openStream({
         target: target ?? { kind: 'name', name },
         kind: 'exec',
-        open: async (paths, imp): Promise<OpenedExec> => ({
-          ...(await openImpExec(parts, {
+        open: async (paths, imp): Promise<OpenedExec | null> => {
+          const stream = await openImpExec(parts, {
             request,
             feature,
             paths,
             imp,
             caller: target?.caller,
-          })),
-          impId: imp.id,
-          name: imp.name,
-        }),
+            signal: target?.signal,
+          });
+
+          return stream === null ? null : { ...stream, impId: imp.id, name: imp.name };
+        },
       }),
     openBuilderExec: (name, request) =>
       openStream({
@@ -408,19 +435,25 @@ export function createImpRuntime(parts: ImpRuntimeParts): ImpRuntime {
       openStream({
         target: imp ?? { kind: 'name', name },
         kind,
-        open: (paths, _imp, dial) => {
+        open: async (paths, guest, dial) => {
           const feature = spec.network === 'ssh-agent' ? 'agent-forwarding' : 'reverse-forward';
 
           requireFeature(paths, feature);
 
-          return openListener(dial, spec);
+          const listener = await openListener(dial, spec);
+
+          return listeners.register(guest, listener);
         },
       }),
     openAccept: (imp, listener, connection, kind) =>
       openStream({
         target: imp,
         kind,
-        open: (_paths, _imp, dial) => openAccept(dial, listener, connection),
+        check: (guest) => {
+          listeners.requireListener(guest, listener);
+        },
+        open: (_paths, guest, dial) =>
+          openAccept(dial, listeners.requireListener(guest, listener), connection),
 
         // a sleep ends the listener with every client that waits on it
         wake: false,
@@ -464,16 +497,11 @@ export function createImpRuntime(parts: ImpRuntimeParts): ImpRuntime {
       }),
 
     readAgent: async (target, feature) => {
-      // a follow reads again each time it reopens a stream, so a credential that went ends it
-      await requireLiveCaller(context.db, target.caller, context.now());
+      const guest = await acquire(target, { countAs: null, mode: 'now' });
 
-      const imp = await lock.findImp(target);
+      const imp = guest.imp;
 
-      if (imp.kind === 'builder') {
-        throw buildBuilderError(formatImpRef(imp));
-      }
-
-      if (imp.state !== 'running' || lock.isLocked(imp.id)) {
+      if (!guest.available) {
         return { imp, dial: null };
       }
 
@@ -506,18 +534,7 @@ export function createImpRuntime(parts: ImpRuntimeParts): ImpRuntime {
       return sent.value;
     },
 
-    recordActivity: async (reference) => {
-      const ref = parseImpRef(reference);
-      const imp = ref === null ? undefined : await readImpByRef(context.db, ref);
-
-      if (imp !== undefined) {
-        await updateImpActivity(context.db, imp.id, new Date(context.now()));
-      }
-    },
-
-    recordRequest: (impId) => updateImpRequest(context.db, impId, new Date(context.now())),
-
-    requireRunning,
+    openGuest: (target, options) => acquire(target, options ?? { countAs: null, mode: 'wake' }),
 
     trySleepImp: makeLockFreeSleep<LockedImp | undefined>(
       lock.tryWithImpId,
@@ -580,17 +597,6 @@ export function createImpRuntime(parts: ImpRuntimeParts): ImpRuntime {
     bootTemplates: context.templates,
     memoryWarm: context.memoryWarm,
     readDiskFullError: () => lastDiskFull.error,
-  };
-}
-
-// the imp as found, read again by its ID under the lock, with the caller and the approved placement
-// the call named
-function buildLockTarget(found: Readonly<ImpRecord>, named: Readonly<ImpTarget>): ImpTarget {
-  return {
-    kind: 'resolved',
-    imp: found,
-    ...(named.caller !== undefined && { caller: named.caller }),
-    ...(named.approved !== undefined && { approved: named.approved }),
   };
 }
 

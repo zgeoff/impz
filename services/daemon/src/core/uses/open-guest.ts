@@ -1,0 +1,84 @@
+interface Guest {
+  readonly state: string;
+  readonly vmId: string | null;
+}
+
+interface Use {
+  readonly bind: (vmId: string | null) => void;
+  readonly end: () => void;
+}
+
+interface OpenOptions<T extends Guest> {
+  readonly mode: 'wake' | 'wait' | 'now';
+  readonly signal?: AbortSignal;
+  readonly reserve: () => Use | undefined;
+  readonly observe: () => { readonly isFree: () => boolean; readonly end: () => void };
+  readonly read: () => Promise<T>;
+  readonly check?: ((guest: T) => void) | undefined;
+  readonly takeTurn: (
+    action: (imp: T) => void,
+  ) => Promise<{ readonly imp: T; readonly wokeMs: number | null }>;
+  readonly stamp: () => void;
+}
+
+export async function openGuest<T extends Guest>(options: OpenOptions<T>) {
+  const signal = options.signal;
+
+  signal?.throwIfAborted();
+  const observation = options.observe();
+  const use = options.reserve();
+  let ended = false;
+
+  const end = () => {
+    if (ended) {
+      return;
+    }
+
+    ended = true;
+    signal?.removeEventListener('abort', end);
+    use?.end();
+  };
+
+  const bind = (imp: T) => {
+    signal?.throwIfAborted();
+    options.check?.(imp);
+
+    if (use !== undefined) {
+      use.bind(imp.vmId);
+      options.stamp();
+    }
+  };
+
+  signal?.addEventListener('abort', end, { once: true });
+
+  try {
+    const found = await options.read();
+
+    signal?.throwIfAborted();
+
+    // Bind in the same synchronous step as the last validity check. The timestamp
+    // belongs to this accepted use, never to a failed attempt on an older row.
+    if (found.state === 'running' && observation.isFree()) {
+      bind(found);
+
+      return { imp: found, wokeMs: null, available: true, end };
+    }
+
+    if (options.mode === 'now') {
+      end();
+
+      return { imp: found, wokeMs: null, available: false, end };
+    }
+
+    const running = await options.takeTurn(bind);
+
+    signal?.throwIfAborted();
+
+    return { ...running, available: true, end };
+  } catch (error) {
+    end();
+    throw error;
+  } finally {
+    observation.end();
+  }
+}

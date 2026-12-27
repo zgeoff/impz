@@ -53,10 +53,16 @@ test('it rejects an attach it was given nothing for as INVALID_STATE for a stopp
   });
 });
 
-test('it records each imp whose activity was recorded', async () => {
-  const stub = buildStubExecBackend();
+test('it records the signal supplied by the caller', async () => {
+  const stub = buildStubExecBackend({ exec: buildStubAgentExecStream().stream });
 
-  await stub.backend.recordActivity('dev');
+  const controller = new AbortController();
 
-  expect(stub.activity).toStrictEqual(['dev']);
+  await stub.backend.openExec('pond', { argv: ['true'], tty: false }, undefined, {
+    kind: 'name',
+    name: 'pond',
+    signal: controller.signal,
+  });
+
+  expect(stub.opens[0]?.target?.signal).toBe(controller.signal);
 });

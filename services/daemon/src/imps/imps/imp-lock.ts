@@ -68,6 +68,9 @@ export interface ImpLock {
     options?: WithImpOptions,
   ) => Promise<TryResult<T>>;
 
+  readonly invalidateRead: (id: string) => void;
+  readonly requireOutsideTransaction: () => void;
+  readonly observeTurn: ReturnType<typeof createTurns>['observe'];
   readonly isLocked: (id: string) => boolean;
 
   readonly countQueued: (id: string) => number;
@@ -137,7 +140,7 @@ export function createImpLock(context: ImpHost & ImpClock & ImpVms & ImpMemory &
       return undefined;
     }
 
-    const live = await checkLiveness(context, imp, true);
+    const live = await checkLiveness(context, imp, true, turns.invalidate);
 
     if (live.moveState !== null && options.isMove !== true) {
       throw buildMovingError(formatImpRef(live));
@@ -153,7 +156,7 @@ export function createImpLock(context: ImpHost & ImpClock & ImpVms & ImpMemory &
       throw buildNotFoundError('imp', formatImpTarget(target));
     }
 
-    return checkLiveness(context, imp, !turns.isTaken(imp.id));
+    return checkLiveness(context, imp, !turns.isTaken(imp.id), turns.invalidate);
   };
 
   const collectRemovalIds = (id: string) =>
@@ -276,6 +279,9 @@ export function createImpLock(context: ImpHost & ImpClock & ImpVms & ImpMemory &
 
       return result.value === UNAVAILABLE ? { ran: false } : { ran: true, value: result.value };
     },
+    observeTurn: turns.observe,
+    requireOutsideTransaction: turns.requireOutsideTransaction,
+    invalidateRead: turns.invalidate,
     isLocked: turns.isTaken,
     countQueued: turns.countQueued,
     waitForAll: turns.waitForAll,

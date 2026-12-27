@@ -15,6 +15,7 @@ export async function checkLiveness(
   context: ImpHost & ImpVms & ImpMemory & Pick<ImpDisk, 'sleepMemory'>,
   imp: ImpRecord,
   canRepair: boolean,
+  invalidateRead?: (id: string) => void,
 ): Promise<ImpRecord> {
   if (context.listParked().some((entry) => entry.impIds.includes(imp.id))) {
     return imp;
@@ -36,6 +37,10 @@ export async function checkLiveness(
     return imp;
   }
 
+  // List and find may repair without a turn. Reject any overlapping running read,
+  // including one that saw the VM before this repair started.
+  invalidateRead?.(imp.id);
+
   // A stray can outlive the VM the row names, so the group stops before the row lets go of its
   // handle: a stop that fails leaves the imp in error with the handle where a later stop finds it.
   // The imp comes back as it is, so a listing or a startup goes on with the others.
@@ -43,6 +48,8 @@ export async function checkLiveness(
     const held = await stopLostGroup(context, imp, handle);
 
     if (held !== null) {
+      invalidateRead?.(imp.id);
+
       return held;
     }
   }
@@ -78,10 +85,16 @@ export async function checkLiveness(
     { state: imp.state, vmId: imp.vmId },
   );
 
+  invalidateRead?.(imp.id);
+
   if (repaired === undefined) {
     const current = await readImpById(context.db, imp.id);
 
     return current ?? imp;
+  }
+
+  if (lostVm && imp.vmId !== null) {
+    context.tracker.endVm(imp.id, imp.vmId);
   }
 
   const what = lostSnapshot ? 'the snapshot is gone' : (trigger ?? 'firecracker is gone');

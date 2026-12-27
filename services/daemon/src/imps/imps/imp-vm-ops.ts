@@ -128,6 +128,10 @@ export function createImpVmOps(context: ImpContext): ImpVmOps {
   ): Promise<LockedImp> => {
     const updated = await updateLockedImpState(context.db, imp, change);
 
+    if (imp.vmId !== null && imp.vmId !== updated.vmId) {
+      context.tracker.endVm(imp.id, imp.vmId);
+    }
+
     if (change.state !== 'running') {
       context.sessions.forget(imp.id);
       context.inners.forget(imp.id);

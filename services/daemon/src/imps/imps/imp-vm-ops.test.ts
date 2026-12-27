@@ -32,6 +32,7 @@ import { getStubPid } from '../../test-utils/imps/get-stub-pid';
 import { readBrokenInvariants } from '../../test-utils/imps/read-broken-invariants';
 import { waitForOutcome } from '../../test-utils/imps/wait-for-outcome';
 import { buildOperationKiller } from '../../test-utils/platform/build-operation-killer';
+import { buildTransactionFailure } from '../../test-utils/platform/build-transaction-failure';
 import { probeProcessRunning } from '../../test-utils/platform/probe-process-running';
 import { runWithStack } from '../../test-utils/platform/run-with-stack';
 import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
@@ -145,8 +146,10 @@ test('it lets a restore waiting for admission past the governor sleeping its imp
   const first = await createReadyImp(ctx.client, { name: 'a' });
   const checkpoint = await ctx.client.checkpoints.create({ name: 'a' });
 
-  await updateImpActivity(ctx.db, x.id, new Date(1000));
-  await updateImpActivity(ctx.db, first.id, new Date(2000));
+  const after = ctx.now() + 1000;
+
+  await updateImpActivity(ctx.db, x.id, new Date(after));
+  await updateImpActivity(ctx.db, first.id, new Date(after + 1000));
 
   const sleepGate = ctx.fake.hold('sleep');
   const admitting = createReadyImp(ctx.client, { name: 'b', memoryMib: 720 });
@@ -3328,4 +3331,38 @@ test('it keeps the pool cap and charge of a failed wake whose VM will not die, u
     after: 'running',
     cap: null,
   });
+});
+
+test('it frees uses when the committed sleep cannot reread its artifact', async () => {
+  const fault = buildTransactionFailure();
+
+  const ctx = await setupTest({ wrapDatabase: fault.wrap });
+
+  await ctx.createTestImage('ubuntu');
+
+  const imp = await ctx.imps.createImp({ name: 'scree' });
+
+  const target = { kind: 'name', name: imp.name } as const;
+
+  const guest = await ctx.imps.openGuest(target, { mode: 'wake', countAs: 'ssh' });
+
+  onTestFinished(guest.end);
+
+  const gate = ctx.fake.hold('sleep');
+
+  onTestFinished(gate.release);
+
+  const sleeping = ctx.imps.sleepImp(target);
+
+  await gate.reached;
+
+  fault.armRead('artifact_tags');
+  gate.release();
+
+  await expect(sleeping).rejects.toThrow('the database failed');
+
+  const slept = await readImpByName(ctx.db, imp.name);
+
+  expect(slept?.state).toBe('sleeping');
+  expect(ctx.imps.tracker.count(imp.id)).toBe(0);
 });

@@ -29,7 +29,7 @@ interface AgentForwardingDeps {
   readonly caller?: Readonly<Principal> | undefined;
   readonly backend: Pick<
     SshConnectionBackend,
-    'requireAccess' | 'requireRunning' | 'openListener' | 'openAccept' | 'refuseGuestClient'
+    'requireAccess' | 'openGuest' | 'openListener' | 'openAccept' | 'refuseGuestClient'
   >;
   readonly background: Pick<BackgroundWork, 'run'>;
 }
@@ -170,7 +170,7 @@ export function createAgentForwarding(deps: AgentForwardingDeps): AgentForwardin
       listener = await deps.backend.openListener(
         deps.imp.name,
         { network: 'ssh-agent' },
-        'ssh',
+        null,
         buildSshTarget(deps.imp, deps.caller),
       );
     } catch (error) {
@@ -204,7 +204,7 @@ export function createAgentForwarding(deps: AgentForwardingDeps): AgentForwardin
 
       // impd may learn that a forced sleep reset the listener's agent connection only after the
       // next session asks, so a new VM restarts the listener.
-      const running = await deps.backend.requireRunning(buildSshTarget(deps.imp, deps.caller));
+      const running = await deps.backend.openGuest(buildSshTarget(deps.imp, deps.caller));
 
       if (state.listening !== null && state.vmId !== running.imp.vmId) {
         stopListener();

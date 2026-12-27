@@ -38,6 +38,7 @@ test("it opens the exec with the start's argv, env and size", async () => {
     {
       kind: 'exec',
       name: 'dev',
+      target: { kind: 'name', name: 'dev', signal: expect.any(AbortSignal) },
       request: { argv: ['sh'], tty: true, env: ['TERM=xterm'], cols: 100, rows: 30 },
       feature: undefined,
     },
@@ -82,7 +83,7 @@ test('it sends the output and the exit to the client, then closes the socket', a
   ]);
 });
 
-test('it closes the stream and records activity once the exec exits', async () => {
+test('it closes the stream once the exec exits', async () => {
   const fake = buildStubAgentExecStream();
   const stub = buildStubExecBackend({ exec: fake.stream });
   const session = createExecSession(buildStubExecSocket().peer, stub.backend);
@@ -91,10 +92,22 @@ test('it closes the stream and records activity once the exec exits', async () =
   fake.emitEvent({ type: 'exit', code: 0, signal: 0 });
 
   await waitFor(() => {
-    expect(stub.activity).toStrictEqual(['imp-dev']);
+    expect(fake.input).toContain('close');
   });
 
   expect(fake.input).toStrictEqual(['close']);
+});
+
+test('it abandons a queued open when the client leaves', async () => {
+  const stub = buildStubExecBackend({ exec: buildStubAgentExecStream().stream });
+  const session = createExecSession(buildStubExecSocket().peer, stub.backend);
+
+  session.handleMessage({ type: 'start', name: 'rose', argv: ['true'], tty: false });
+  session.handleClose();
+
+  await waitFor(() => {
+    expect(stub.opens[0]?.target?.signal?.aborted).toBeTrue();
+  });
 });
 
 test('it sends an exit code when no signal ended the process', async () => {
@@ -301,7 +314,12 @@ test('it attaches to a session and ends with detached when the session is taken 
   });
 
   expect(stub.opens).toStrictEqual([
-    { kind: 'attach', name: 'dev', request: { session: 'main', cols: 100, rows: 30 } },
+    {
+      kind: 'attach',
+      name: 'dev',
+      target: { kind: 'name', name: 'dev', signal: expect.any(AbortSignal) },
+      request: { session: 'main', cols: 100, rows: 30 },
+    },
   ]);
 
   expect(socket.sent).toStrictEqual([
@@ -329,6 +347,7 @@ test('it starts a named session', async () => {
     {
       kind: 'exec',
       name: 'dev',
+      target: { kind: 'name', name: 'dev', signal: expect.any(AbortSignal) },
       request: { argv: ['sh'], tty: true, session: 'main' },
       feature: undefined,
     },
@@ -359,6 +378,7 @@ test.each([true, false])(
       {
         kind: 'exec',
         name: 'dev',
+        target: { kind: 'name', name: 'dev', signal: expect.any(AbortSignal) },
         request: { argv: ['sleep', '9'], tty: false, killGraceMs: 2000 },
         feature: undefined,
       },
@@ -462,6 +482,7 @@ test('it runs a tool from the system drive as root, gated on its agent feature',
     {
       kind: 'exec',
       name: 'dev',
+      target: { kind: 'name', name: 'dev', signal: expect.any(AbortSignal) },
       request: {
         argv: ['/run/imp/sys/imp-agent', 'tar', 'extract', '/srv/app'],
         tty: false,
@@ -665,7 +686,7 @@ test("it neither acks nor windows a plain exec's stdin", async () => {
   fake.emitEvent({ type: 'exit', code: 0, signal: 0 });
 
   await waitFor(() => {
-    expect(stub.activity).toStrictEqual(['imp-dev']);
+    expect(fake.input).toContain('close');
   });
 
   expect(socket.sent).toStrictEqual([
@@ -882,7 +903,7 @@ test('it sends a plain exec whose output was dropped no failure after the close'
   fake.drop();
 
   await waitFor(() => {
-    expect(stub.activity).toStrictEqual(['imp-dev']);
+    expect(fake.input).toContain('close');
   });
 
   expect(socket.sent).toStrictEqual([{ type: 'started', pid: 7 }]);
@@ -907,6 +928,7 @@ test('it passes an attach its resumeFrom and wake', async () => {
       {
         kind: 'attach',
         name: 'dev',
+        target: { kind: 'name', name: 'dev', signal: expect.any(AbortSignal) },
         request: {
           session: 'main',
           resumeFrom: { executionGeneration: 'a'.repeat(32), offset: 12 },
@@ -946,6 +968,7 @@ test('it sends an exec in the agent as outer, gated on its agent feature', async
       {
         kind: 'exec',
         name: 'dev',
+        target: { kind: 'name', name: 'dev', signal: expect.any(AbortSignal) },
         request: { argv: ['sh'], tty: true, outer: true },
         feature: 'outer-exec',
       },
@@ -971,6 +994,7 @@ test('it passes a start that drops CAP_SYS_ADMIN to the backend', async () => {
       {
         kind: 'exec',
         name: 'dev',
+        target: { kind: 'name', name: 'dev', signal: expect.any(AbortSignal) },
         request: { argv: ['claude'], tty: true, session: 'main', dropSysAdmin: true },
         feature: undefined,
       },
@@ -1009,6 +1033,7 @@ test("it passes a start's requirements to the backend", async () => {
       {
         kind: 'exec',
         name: 'dev',
+        target: { kind: 'name', name: 'dev', signal: expect.any(AbortSignal) },
         request: { argv: ['true'], tty: false, require: ['broker'] },
         feature: undefined,
       },
@@ -1065,6 +1090,7 @@ test('it sends a log to the agent', async () => {
       {
         kind: 'exec',
         name: 'dev',
+        target: { kind: 'name', name: 'dev', signal: expect.any(AbortSignal) },
         request: { argv: ['sh'], tty: true, session: 'main', log: true },
         feature: undefined,
       },

@@ -82,6 +82,7 @@ const EXEC_CONNECT_TIMEOUT_MS = 10_000;
 
 // How long an exec waits for each step of its start. A step left out keeps its usual limit.
 interface ExecTiming {
+  readonly signal?: AbortSignal | undefined;
   readonly connectTimeoutMs?: number;
   readonly startTimeoutMs?: number;
   readonly startTimer?: StartTimer;
@@ -168,6 +169,7 @@ async function openStream(
   let output: SessionOutput | null;
 
   try {
+    timing.signal?.throwIfAborted();
     sendRequestFrame(connection, request);
 
     const first = await readFrameWithin(connection, {

@@ -222,7 +222,7 @@ test('it gives the log one new ID after another impd wrote, and keeps it after i
 
   await createMigratedDatabaseFile(path, ctx.lastMigration);
 
-  const first = await openDatabase(path, Date.now);
+  const first = await openDatabase(path, () => Date.UTC(2026, 8, 30));
 
   ctx.stack.defer(() => first.destroy());
 
@@ -289,7 +289,7 @@ test.each([
 
     await createMigratedDatabaseFile(path, ctx.lastMigration);
 
-    const before = await openDatabase(path, Date.now);
+    const before = await openDatabase(path, () => Date.UTC(2026, 8, 30));
 
     ctx.stack.defer(() => before.destroy());
 

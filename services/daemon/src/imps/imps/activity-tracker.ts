@@ -2,47 +2,84 @@ const CONNECTION_KINDS = ['exec', 'proxy', 'ssh', 'tunnel'] as const;
 
 export type ConnectionKind = (typeof CONNECTION_KINDS)[number];
 
+interface Use {
+  readonly kind: ConnectionKind;
+  readonly end: () => void;
+  vmId: string | null;
+}
+
 export interface ActivityTracker {
   readonly open: (impId: string, kind: ConnectionKind) => () => void;
+  readonly reserve: (
+    impId: string,
+    kind: ConnectionKind,
+    onEnd: () => void,
+  ) => { readonly bind: (vmId: string | null) => void; readonly end: () => void };
+  readonly endVm: (impId: string, vmId: string) => void;
   readonly count: (impId: string, kind?: ConnectionKind) => number;
 }
 
 export function buildActivityTracker(): ActivityTracker {
-  const counts = new Map<string, number>();
+  const uses = new Map<string, Set<Use>>();
 
-  const readCount = (impId: string, kind: ConnectionKind): number =>
-    counts.get(buildKey(impId, kind)) ?? 0;
+  const reserve: ActivityTracker['reserve'] = (id, kind, onEnd) => {
+    const group = uses.get(id) ?? new Set<Use>();
 
-  return {
-    open: (impId, kind) => {
-      const key = buildKey(impId, kind);
-      let open = true;
-
-      counts.set(key, (counts.get(key) ?? 0) + 1);
-
-      return () => {
-        if (!open) {
+    const use: Use = {
+      kind,
+      vmId: null,
+      end: () => {
+        if (!group.delete(use)) {
           return;
         }
 
-        open = false;
-
-        const left = (counts.get(key) ?? 1) - 1;
-
-        if (left === 0) {
-          counts.delete(key);
-        } else {
-          counts.set(key, left);
+        if (group.size === 0) {
+          uses.delete(id);
         }
-      };
-    },
-    count: (impId, kind) =>
-      kind === undefined
-        ? CONNECTION_KINDS.reduce((sum, each) => sum + readCount(impId, each), 0)
-        : readCount(impId, kind),
-  };
-}
 
-function buildKey(impId: string, kind: ConnectionKind): string {
-  return `${impId}:${kind}`;
+        if (use.vmId !== null) {
+          onEnd();
+        }
+      },
+    };
+
+    group.add(use);
+    uses.set(id, group);
+
+    return {
+      bind: (vmId) => {
+        use.vmId = vmId;
+      },
+      end: use.end,
+    };
+  };
+
+  return {
+    reserve,
+    open: (id, kind) => reserve(id, kind, () => {}).end,
+    endVm: (id, vmId) => {
+      for (const use of uses.get(id) ?? []) {
+        if (use.vmId === vmId) {
+          use.end();
+        }
+      }
+    },
+    count: (id, kind) => {
+      const group = uses.get(id);
+
+      if (group === undefined || kind === undefined) {
+        return group?.size ?? 0;
+      }
+
+      let total = 0;
+
+      for (const use of group) {
+        if (kind === use.kind) {
+          total += 1;
+        }
+      }
+
+      return total;
+    },
+  };
 }

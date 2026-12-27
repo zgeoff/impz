@@ -10,7 +10,7 @@ import invariant from 'tiny-invariant';
 import { createForwardedPeers } from '../../network/proxy/forwarded-peers';
 import { startWakeProxy } from '../../network/proxy/wake-proxy';
 import { createImage } from '../../platform/db/create-image';
-import { readImpByName, updateImpActivity } from '../../platform/db/list-imps';
+import { readImpByName } from '../../platform/db/list-imps';
 import { writeLease } from '../../platform/db/list-leases';
 import { buildMockLeaseRecord } from '../../test-utils/imps/build-mock-lease-record';
 import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
@@ -139,7 +139,7 @@ test('it keeps an idle imp awake while the earlier of its leases runs', async ()
     'late',
   );
 
-  await updateImpActivity(ctx.db, imp.id, new Date(at - 60_000));
+  ctx.advance(30_000);
 
   const idle = createIdleLoop({
     config: { ...ctx.config, idleTimeoutS: 1 },
@@ -187,8 +187,6 @@ test('it sleeps an idle imp once the earlier of its leases has ended', async () 
     { principal: 'token:a', display: 'a' },
     'late',
   );
-
-  await updateImpActivity(ctx.db, imp.id, new Date(at - 60_000));
 
   const idle = createIdleLoop({
     config: { ...ctx.config, idleTimeoutS: 1 },
@@ -506,4 +504,39 @@ test('it sleeps an idle imp once its proxied WebSocket has closed', async () => 
   const checked = await readImpByName(ctx.db, 'web');
 
   expect(checked?.state).toBe('sleeping');
+});
+
+test('it refuses a listener client after a forced sleep and wake replaces its VM', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const imp = await ctx.impd.imps.createImp({ name: 'marsh' });
+
+  const target = { kind: 'name', name: imp.name } as const;
+
+  const listener = await ctx.impd.imps.openListener(
+    imp.name,
+    { network: 'tcp', port: 3000 },
+    null,
+    target,
+  );
+
+  onTestFinished(listener.close);
+
+  await ctx.impd.imps.sleepImp(target);
+  await ctx.impd.imps.wakeImp(target);
+
+  const before = await readImpByName(ctx.db, imp.name);
+
+  ctx.advance(1000);
+
+  const accepted = ctx.impd.imps.openAccept(target, listener.id, 1, 'tunnel');
+
+  await expect(accepted).rejects.toThrow('the listener is gone from this guest');
+
+  const after = await readImpByName(ctx.db, imp.name);
+
+  expect(after?.lastActiveAt).toStrictEqual(before?.lastActiveAt);
+  expect(ctx.impd.imps.tracker.count(imp.id)).toBe(0);
 });

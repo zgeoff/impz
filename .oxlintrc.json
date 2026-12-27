@@ -234,6 +234,7 @@
           "daemon-host-net": ["services/daemon/src/host-net/**"],
           "daemon-vm": ["services/daemon/src/vm/**"],
           "daemon-core-data": ["services/daemon/src/core/{tables,write-imp,events}/**"],
+          "daemon-core-uses": ["services/daemon/src/core/uses/**"],
           "daemon-core-turns": ["services/daemon/src/core/turns/**"],
           "daemon-trx-guard": ["services/daemon/src/core/tables/require-outside-transaction.ts"],
           "daemon-turn-entry": ["services/daemon/src/core/turns/create-turns.ts"],
@@ -288,6 +289,7 @@
             "services/daemon/src/{platform,host-net,vm,imps,network,identity,imp-ops}/**",
             "services/daemon/src/core/{tables,write-imp,events}/**",
             "services/daemon/src/core/life/remove/**",
+            "services/daemon/src/core/uses/**",
             "services/daemon/src/core/turns/**"
           ]
         },
@@ -369,6 +371,12 @@
             "reason": "The core reads the database through the platform. Pass other dependencies in."
           },
           {
+            "name": "daemon-layer-core-uses",
+            "from": ["daemon-core-uses"],
+            "allow": ["daemon-core-uses"],
+            "reason": "The owner of a use receives guest access and clock writes from the runtime."
+          },
+          {
             "name": "daemon-layer-core-turns",
             "from": ["daemon-core-turns"],
             "allow": ["daemon-core-turns", "daemon-trx-guard"],
@@ -393,6 +401,7 @@
               "daemon-host-net",
               "daemon-vm",
               "daemon-imps",
+              "daemon-core-uses",
               "daemon-turn-entry"
             ],
             "reason": "a daemon layer imports only itself and the layers below it: platform, host-net, vm, imps, network, identity, imp-ops, surface"
@@ -852,6 +861,7 @@
               "daemon-core-remove",
               "daemon-core-turns",
               "daemon-core-data",
+              "daemon-core-uses",
               "daemon-platform",
               "daemon-host-net",
               "daemon-vm",

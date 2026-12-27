@@ -1,6 +1,4 @@
 import type { Session, SessionLog, SessionLogRead } from '@impz/api';
-import { updateImpActivity } from '../../../platform/db/list-imps';
-import type { ImpRecord } from '../../../platform/db/list-imps';
 import type { ImpTarget } from '../../../platform/db/read-imp-by-target';
 import type { LiveGuard } from '../../../platform/db/types';
 import {
@@ -43,16 +41,21 @@ interface SessionServiceParts {
     ImpGuest &
     Pick<ImpDisk, 'sleepMemory'>;
   readonly lock: Pick<ImpLock, 'findImp'>;
-  readonly requireRunning: ImpRuntime['requireRunning'];
+  readonly openGuest: ImpRuntime['openGuest'];
+  readonly readAgent: ImpRuntime['readAgent'];
 }
 
 export function createSessionService(parts: SessionServiceParts): SessionService {
   const context = parts.context;
 
-  const readSessions = async (imp: ImpRecord) => {
-    if (imp.state === 'running') {
+  const readSessions = async (target: ImpTarget) => {
+    const guest = await parts.readAgent(target);
+
+    const imp = guest.imp;
+
+    if (guest.dial !== null) {
       try {
-        const activity = await sendActivity(dialImpAgent(context.vms, imp));
+        const activity = await sendActivity(guest.dial);
 
         const seen = toSeenSessions(activity.sessions, new Date(context.now()));
 
@@ -97,24 +100,17 @@ export function createSessionService(parts: SessionServiceParts): SessionService
     stopSessionLogs: context.sessionLogs.stop,
 
     listSessions: async (target) => {
-      const imp = await parts.lock.findImp(target);
-      const sessions = await readSessions(imp);
+      const sessions = await readSessions(target);
 
       return sessions.map((session) => toApiSession(session));
     },
 
     killSession: async (target, session) => {
-      const opened = { release: () => {} };
+      const guest = await parts.openGuest(target, { countAs: 'exec', mode: 'wake' });
+
+      const imp = guest.imp;
 
       try {
-        const running = await parts.requireRunning(target, (found) => {
-          opened.release = context.tracker.open(found.id, 'exec');
-        });
-
-        const imp = running.imp;
-
-        await updateImpActivity(context.db, imp.id, new Date(context.now()));
-
         await sendSessionKill(dialImpAgent(context.vms, imp), session).catch((error: unknown) => {
           if (isAgentError(error, 'NO_SESSION')) {
             throw buildNotFoundError('session', session);
@@ -136,7 +132,7 @@ export function createSessionService(parts: SessionServiceParts): SessionService
           );
         }
       } finally {
-        opened.release();
+        guest.end();
       }
     },
   };
