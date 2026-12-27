@@ -1,3 +1,4 @@
+import type { DiskUse, SweepRequest, Swept } from '@impz/daemon/host/core/disk-driver';
 import type { Refused } from '@impz/daemon/host/core/refused';
 import type { Bytes, FilesID, ImpID, Json, Stop, Trx } from '@impz/daemon/host/core/types';
 
@@ -109,33 +110,6 @@ export interface FileStreams {
 
   // the same files give the same bytes each time
   readonly open: (id: FilesID) => Promise<FileStream>;
-}
-
-export interface SweepRequest {
-  readonly removesUnknown: boolean;
-  readonly isDryRun: boolean;
-}
-
-export interface Kept {
-  readonly name: string;
-  readonly why: string;
-}
-
-export interface Swept {
-  readonly removed: readonly string[];
-  readonly kept: readonly Kept[];
-}
-
-export interface MeasuredDisk {
-  readonly bytes: number;
-  readonly isUpperBound: boolean;
-}
-
-export interface DiskUse {
-  readonly byImp: ReadonlyMap<ImpID, MeasuredDisk>;
-
-  // some disks could not be measured
-  readonly isPartial: boolean;
 }
 
 export interface DiskRoom {

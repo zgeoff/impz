@@ -300,7 +300,7 @@ export function createImpdImps(
       probeMemoryKept: (impId) => requireWake().probeMemoryKept(impId),
       releaseMemory: (impId) => requireWake().releaseMemory(impId),
       spendMemory: (impId, artifactId) => requireWake().spendMemory(impId, artifactId),
-      writeMemoryUsed: (memFile) => requireWake().writeMemoryUsed(memFile),
+      writeMemoryUsed: (memFile, artifactId) => requireWake().writeMemoryUsed(memFile, artifactId),
       restoreMemory: (impId, artifactId) => requireWake().restoreMemory(impId, artifactId),
     },
     operations: {
@@ -369,6 +369,7 @@ export function createImpdImps(
   const swapActivity = createSwapActivity(config.memoryShrinkAfterMs);
 
   const serviceDeps: ImpServiceDeps = {
+    disk: deps.disk,
     registered: parts.registered,
     inners: parts.inners,
     readVMStart: (impID, vmID) => {

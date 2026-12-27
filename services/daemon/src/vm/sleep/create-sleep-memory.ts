@@ -1,4 +1,7 @@
 import { existsSync } from 'node:fs';
+import { toTagged } from '@zgeoff/std';
+import type { DiskOperations } from '../../core/drivers/disk/types';
+import type { FilesID } from '../../core/tables/types';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { readArtifact } from '../storage/artifacts/read-artifact';
 import { readHeldArtifacts } from '../storage/artifacts/read-held-artifacts';
@@ -8,9 +11,9 @@ import { buildSleepTag } from './build-sleep-tag';
 import { SnapshotMetaSchema } from './snapshot-meta';
 import type { SnapshotMeta } from './snapshot-meta';
 import type { SleepMemory, SleepMemoryRecord } from './types';
-import { usedMemoryFile } from './used-memory-file';
 
 interface SleepMemoryDeps {
+  readonly disk: Pick<DiskOperations, 'isMemoryUsed' | 'markMemoryUsed' | 'clearMemoryMark'>;
   readonly db: ImpDatabase;
   readonly artifacts: Pick<ArtifactService, 'readTagged' | 'holdArtifact' | 'releaseArtifact'>;
   readonly storage: Pick<StorageBackend, 'openPart'>;
@@ -99,9 +102,7 @@ export function createSleepMemory(deps: Readonly<SleepMemoryDeps>): SleepMemory 
 
       // before the tag, so a crash between the two never leaves the tag on memory that reads as used
       if (artifact !== undefined) {
-        const memFile = await deps.storage.openPart(artifact.storageKey, 'mem');
-
-        usedMemoryFile.remove(memFile);
+        await deps.disk.clearMemoryMark(toTagged<FilesID>(artifact.storageKey));
       }
 
       const tagged = await deps.artifacts.holdArtifact(artifactId, {
@@ -122,8 +123,12 @@ export function createSleepMemory(deps: Readonly<SleepMemoryDeps>): SleepMemory 
       const record = await read(impId);
 
       // retention removes the files later, and until then a restored database can have the tag back
-      if (record !== null && !usedMemoryFile.probe(record.memFile)) {
-        usedMemoryFile.write(record.memFile);
+      if (record !== null) {
+        const files = toTagged<FilesID>(record.artifact.storageKey);
+
+        if (!(await deps.disk.isMemoryUsed(files))) {
+          await deps.disk.markMemoryUsed(files);
+        }
       }
 
       if (tagged !== undefined) {

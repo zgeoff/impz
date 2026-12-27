@@ -1,5 +1,5 @@
+import type { StageMark, Swap } from '@impz/daemon/host/core/disk-driver';
 import type { FilesID } from '@impz/daemon/host/core/types';
-import type { StageMark, Swap } from '../disk-driver';
 import type { ImpFact } from './decide-imp-change';
 import type { OperationSteps, StepContext } from './operation-step';
 

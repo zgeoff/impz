@@ -1,19 +1,27 @@
-import { statSync, truncateSync } from 'node:fs';
+import { statSync } from 'node:fs';
 import { formatBytes } from '@impz/shared';
+import { toTagged } from '@zgeoff/std';
+import type { DiskOperations } from '../../core/drivers/disk/types';
+import type { ImpID } from '../../core/tables/types';
 import { ImpdError } from '../../platform/errors/impd-error';
 import type { CommandRunner } from '../../platform/process/command-runner';
 import { runChecked } from '../../platform/process/run-checked';
 
 export const MIB = 1024 * 1024;
 
-export function growDiskFile(disk: string, diskBytes: number): number {
-  const size = statSync(disk).size;
+export async function growDiskFile(
+  disk: Pick<DiskOperations, 'growDisk' | 'readDiskBytes'>,
+  id: string,
+  diskBytes: number,
+): Promise<number> {
+  const imp = toTagged<ImpID>(id);
 
-  // The guest's ext4 cannot shrink online, and a smaller file would cut it off.
-  if (diskBytes > size) {
-    truncateSync(disk, diskBytes);
+  await disk.growDisk(imp, diskBytes);
 
-    return diskBytes;
+  const size = await disk.readDiskBytes(imp);
+
+  if (size === null) {
+    throw new Error(`the disk of ${id} disappeared after growth`);
   }
 
   return size;

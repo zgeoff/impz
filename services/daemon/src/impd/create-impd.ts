@@ -33,11 +33,11 @@ import { createArtifactRetention } from '../vm/storage/artifacts/create-artifact
 import { removeStaleOperationHolders } from '../vm/storage/artifacts/remove-stale-operation-holders';
 import { writeDiskOriginHolds } from '../vm/storage/artifacts/write-disk-origin-holds';
 import { createDataDirs } from '../vm/storage/build-imp-paths';
-import { createStorageBackend } from '../vm/storage/create-storage-backend';
 import { readLiveStorage } from '../vm/storage/read-live-storage';
 import { setupSystemFiles } from '../vm/storage/setup-system-files';
 import { createActivityLoop } from './create-activity-loop';
 import { createImpdApp } from './create-impd-app';
+import { createImpdDisk } from './create-impd-disk';
 import { createImpdFirewall } from './create-impd-firewall';
 import type { LeaseView } from './create-impd-firewall';
 import { createImpdHost } from './create-impd-host';
@@ -138,20 +138,13 @@ async function startImpdParts(
   await warnSharedLabels(db);
 
   const kernelOops = boundaries.imps?.kernelOops ?? createKernelOopsWatch(HOST_TAINT_PATH, now);
-
-  const storage =
-    boundaries.storage ??
-    createStorageBackend(config, {
-      now,
-      run: boundaries.runCommand,
-      streams: boundaries.createStreamRunner(),
-      zfs: { isKernelOopsed: kernelOops.isOopsed },
-    });
-
+  const disk = createImpdDisk(config, boundaries, kernelOops.isOopsed);
+  const storage = disk.storage;
   const background = createImpdBackground();
 
   const deps: ImpdDeps = {
     ...boundaries,
+    disk,
     background,
     db,
     rootToken: boundaries.rootToken ?? token(config.dataDir),
@@ -582,6 +575,7 @@ async function startImpdParts(
     db,
     rootToken: deps.rootToken,
     ...parts,
+    disk,
     storage,
     systemFiles,
     governed,

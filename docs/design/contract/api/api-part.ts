@@ -1,8 +1,8 @@
 import type { AnswerLimit } from '@impz/api/public';
+import type { Swept } from '@impz/daemon/host/core/disk-driver';
 import type { Imp } from '@impz/daemon/host/core/imp';
 import type { Refused } from '@impz/daemon/host/core/refused';
 import type { ImpID, Json, Wire } from '@impz/daemon/host/core/types';
-import type { Swept } from '../core/files';
 import type { RequestFacts } from '../services/access';
 import type { Caller } from '../services/types';
 import type { CheckFit } from './fit';

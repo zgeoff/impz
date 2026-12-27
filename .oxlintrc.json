@@ -240,6 +240,14 @@
             "services/daemon/src/host-net/leases/{attachment-driver,types,pick-cold-boot-link}.ts",
             "services/daemon/src/platform/{attachment-schema,guest-link-schema}.ts"
           ],
+          "daemon-disk-contract": ["services/daemon/src/core/drivers/disk/types.ts"],
+          "daemon-disk-driver": ["services/daemon/src/drivers/disk/**"],
+          "daemon-disk-dependencies": [
+            "services/daemon/src/platform/process/command-runner.ts",
+            "services/daemon/src/vm/storage/{storage-backend,grow-disk-file,run-disk-call,run-disk-mutation,read-disk-size,constants}.ts",
+            "services/daemon/src/vm/storage/artifacts/{parse-stage-key,to-stage-key}.ts",
+            "services/daemon/src/vm/sleep/used-memory-file.ts"
+          ],
           "daemon-stop-refusal": ["services/daemon/src/core/life/stop/stop-refusal-error.ts"],
           // the version that the system routes and the MCP endpoint report
           "daemon-manifest": ["services/daemon/package.json"],
@@ -432,7 +440,14 @@
               "**/{test-utils,smoke,mocks}/**",
               "**/test-setup.ts"
             ],
-            "allow": ["daemon-platform", "daemon-host-net", "daemon-vm", "daemon-state-writer"],
+            "allow": [
+              "daemon-platform",
+              "daemon-host-net",
+              "daemon-vm",
+              "daemon-state-writer",
+              "daemon-disk-contract",
+              "daemon-driver-types"
+            ],
             "reason": "a daemon layer imports only itself and the layers below it: platform, host-net, vm, imps, network, identity, imp-ops, surface"
           },
           {
@@ -469,6 +484,18 @@
             "ignore": ["**/*.test.ts"],
             "allow": ["daemon-network-contract", "daemon-network-devices", "daemon-network-driver"],
             "reason": "Give the network driver the lease and its devices. Keep database access in the lease service."
+          },
+          {
+            "name": "daemon-disk-driver",
+            "from": ["daemon-disk-driver"],
+            "ignore": ["**/*.test.ts"],
+            "allow": [
+              "daemon-disk-driver",
+              "daemon-disk-contract",
+              "daemon-driver-types",
+              "daemon-disk-dependencies"
+            ],
+            "reason": "Pass storage and live names to the disk driver. Keep database reads and retention decisions outside it."
           },
           {
             "name": "daemon-layer-core-data",
@@ -536,6 +563,8 @@
               "**/test-setup.ts"
             ],
             "allow": [
+              "daemon-disk-contract",
+              "daemon-driver-types",
               "daemon-state-input",
               "daemon-platform",
               "daemon-host-net",

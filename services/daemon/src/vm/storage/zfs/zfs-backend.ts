@@ -1,4 +1,12 @@
-import { existsSync, mkdirSync, readFileSync, renameSync, rmdirSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  rmdirSync,
+  writeFileSync,
+} from 'node:fs';
 import { join } from 'node:path';
 import { match } from 'ts-pattern';
 import type { CommandRunner, StreamRunner } from '../../../platform/process/command-runner';
@@ -12,6 +20,7 @@ import {
   buildImpPaths,
   buildSnapshotPaths,
 } from '../build-imp-paths';
+import { createDiskCommand } from '../create-disk-command';
 import { parseDiskStage } from '../parse-disk-stage';
 import { parseStorageKey } from '../parse-storage-key';
 import { printSweep } from '../print-sweep';
@@ -26,6 +35,7 @@ import { createZfsReclaim } from './create-zfs-reclaim';
 import { createZfsStreams } from './create-zfs-streams';
 import { createZfsSweep } from './create-zfs-sweep';
 import { createZfsUsage } from './create-zfs-usage';
+import { runDiskLane } from './run-disk-lane';
 import {
   createZfsCommands,
   getChildId,
@@ -61,7 +71,7 @@ export interface ZfsBackend extends StorageBackend {
 }
 
 export function createZfsBackend(deps: ZfsBackendDeps): ZfsBackend {
-  const zfs = createZfsCommands(deps.run);
+  const zfs = createZfsCommands(createDiskCommand(deps.run));
   const streams = deps.streams;
 
   const heldSnapshots = new Set<string>();
@@ -73,8 +83,8 @@ export function createZfsBackend(deps: ZfsBackendDeps): ZfsBackend {
   // Snapshots of a frozen guest take a lane of their own, so a frozen guest never waits on a
   // reclaim or a restore.
   const mutex = buildKeyedMutex();
-  const runSerial = <T>(task: () => Promise<T>) => mutex.runExclusive('zfs', task);
-  const runSnapshot = <T>(task: () => Promise<T>) => mutex.runExclusive('snapshot', task);
+  const runSerial = <T>(task: () => Promise<T>) => runDiskLane(mutex, 'zfs', task);
+  const runSnapshot = <T>(task: () => Promise<T>) => runDiskLane(mutex, 'snapshot', task);
   const host: { warnings: string[] } = { warnings: [] };
 
   const datasets = {
@@ -409,18 +419,30 @@ export function createZfsBackend(deps: ZfsBackendDeps): ZfsBackend {
       // A ZFS promote can move a checkpoint's snapshot to another dataset, so the lookup is serial.
       await runSerial(async () => {
         const origin = await readOrigin(source);
+        const existing = await zfs.listIfPresent(target);
 
-        await zfs.clone(origin, target);
+        if (existing.length === 0) {
+          await zfs.clone(origin, target);
+        } else if (!existing.some((entry) => entry.name === target && entry.origin === origin)) {
+          throw new Error(`zfs: ${target} is not a clone of ${origin}`);
+        }
 
-        await setupMount(target, buildDiskDir(impId));
+        const directory = buildDiskDir(impId);
+
+        await setupMount(target, directory);
+
+        const fetched = join(directory, FETCHED_DISK_FILE);
+        const disk = join(directory, ROOTFS_FILE);
+        const file = lstatSync(fetched, { throwIfNoEntry: false });
+
+        if (file !== undefined) {
+          if (!file.isFile() || lstatSync(disk, { throwIfNoEntry: false }) !== undefined) {
+            throw new Error(`zfs: ${target} has ambiguous disk files`);
+          }
+
+          renameSync(fetched, disk);
+        }
       });
-
-      // an artifact fetched from a set names its disk `disk.ext4`, and the imp's disk is `rootfs.ext4`
-      const fetched = join(buildDiskDir(impId), FETCHED_DISK_FILE);
-
-      if (existsSync(fetched)) {
-        renameSync(fetched, join(buildDiskDir(impId), ROOTFS_FILE));
-      }
     },
 
     removeImpDisk: async (impId, checkpoints) => {

@@ -73,6 +73,7 @@ async function setupTest() {
   };
 
   const context = createImpContext({
+    disk: harness.impd.disk,
     inners: harness.impd.forImps.inners,
     operations: harness.impd.governed.operations,
     clock: harness.clock,

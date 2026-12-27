@@ -436,3 +436,42 @@ test.each([
 
   expect(failures).toContainEqual(expect.stringContaining(`${file}: ${row.rule}: `));
 });
+
+test('it lets only the composition root build a disk driver and keeps storage and database imports out of the contract', async () => {
+  const ctx = setupTest();
+
+  ctx.writeSource('services/daemon/src/platform/db/list-imps.ts', 'export const rows = 1;');
+
+  ctx.writeSource(
+    'services/daemon/src/vm/storage/storage-backend.ts',
+    'export type Backend = string;',
+  );
+
+  ctx.writeSource(
+    'services/daemon/src/drivers/disk/create-disk-driver.ts',
+    "import { rows } from '../../platform/db/list-imps';\nexport const build = rows;",
+  );
+
+  ctx.writeSource(
+    'services/daemon/src/core/drivers/disk/types.ts',
+    "import type { Backend } from '../../../vm/storage/storage-backend';\nexport type Disk = Backend;",
+  );
+
+  ctx.writeSource(
+    'services/daemon/src/impd/create-impd.ts',
+    "import { build } from '../drivers/disk/create-disk-driver';\nexport const driver = build;",
+  );
+
+  ctx.writeSource(
+    'services/daemon/src/probe-driver.ts',
+    "import { build } from './drivers/disk/create-disk-driver';\nexport const driver = build;",
+  );
+
+  const failures = await ctx.readFailures();
+
+  expect(failures.toSorted()).toStrictEqual([
+    expect.stringContaining('core/drivers/disk/types.ts: daemon-driver-contracts:'),
+    expect.stringContaining('drivers/disk/create-disk-driver.ts: daemon-disk-driver:'),
+    expect.stringContaining('probe-driver.ts: daemon-drivers-sealed:'),
+  ]);
+});

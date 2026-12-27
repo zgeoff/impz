@@ -104,6 +104,7 @@ export function createImpdMoves(
   const signer = peerDeps.signer;
 
   const sleepMemory = createSleepMemory({
+    disk: deps.disk,
     db: deps.db,
     artifacts: parts.governed.artifacts,
     storage: deps.storage,
