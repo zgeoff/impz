@@ -6,11 +6,8 @@ import { ImpdError } from '../../platform/errors/impd-error';
 import { LeasedError } from '../../platform/errors/leased-error';
 import { formatPrincipal } from '../../platform/principal/format-principal';
 import { isHostManager } from '../../platform/principal/is-host-manager';
-import { isImpVisible } from '../../platform/principal/is-imp-visible';
 import { toPrincipalSub } from '../../platform/principal/to-principal-id';
 import type { Principal } from '../../platform/principal/types';
-import { RamBudgetError } from '../../vm/imps-contract/ram-budget-error';
-import type { ProtectedImp } from '../../vm/imps-contract/ram-budget-error';
 
 // The lease's holder is the principal ID's `sub`; the lease row stores it as the principal string
 // from before principal IDs.
@@ -73,44 +70,14 @@ function isLeaseHeldBy(stored: string, viewer: Readonly<Pick<LeaseViewer, 'princ
   );
 }
 
-export function toCallerError(error: unknown, viewer: Readonly<LeaseViewer> | null): unknown {
-  if (!(error instanceof LeasedError || error instanceof RamBudgetError)) {
+export function toLeaseError(error: unknown, viewer: Readonly<LeaseViewer> | null): unknown {
+  if (!(error instanceof LeasedError)) {
     return error;
   }
 
-  const data: unknown = error.data;
-  const base = typeof data === 'object' && data !== null ? data : {};
-
-  const shown =
-    error instanceof LeasedError
-      ? toLeaseSummary(viewer, error.impName, error.leases)
-      : buildVisibleProtected(viewer, error.protectedImps);
-
   return new ImpdError(error.code, {
     message: error.message,
-    data: { ...base, ...shown },
+    data: toLeaseSummary(viewer, error.impName, error.leases),
     cause: error.cause,
   });
-}
-
-function buildVisibleProtected(
-  viewer: Readonly<LeaseViewer> | null,
-  imps: readonly ProtectedImp[],
-) {
-  const visible =
-    viewer === null
-      ? []
-      : imps.filter((imp) =>
-          isImpVisible(viewer.principal, imp.attributes, 'manage', viewer.nowMs),
-        );
-
-  return {
-    protected: visible.map((imp) => ({
-      name: imp.name,
-      ramMib: imp.ramMib,
-      leased: imp.leased,
-      busy: imp.busy,
-    })),
-    protectedHidden: imps.length - visible.length,
-  };
 }

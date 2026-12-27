@@ -11,6 +11,10 @@ export function renderPublicApi(api: PublicApi): Map<string, string> {
   const parts: string[] = [];
   const errors: string[] = [];
   const statuses: string[] = [];
+
+  const stopCodes = new Set(api.parts.flatMap((part) => part.api.hookCodes?.stop ?? []));
+
+  const stopErrors: string[] = [];
   const flagSchemas: string[] = [];
   const flagGaps: string[] = [];
   const fields: string[] = [];
@@ -31,6 +35,11 @@ export function renderPublicApi(api: PublicApi): Map<string, string> {
     const ref = `${renderOwner(owner)}.errors.${code}`;
 
     errors.push(`${code}:${ref}`);
+
+    if (stopCodes.has(code)) {
+      stopErrors.push(`${code}:partErrors.${code}`);
+    }
+
     statuses.push(`${code}:${ref}.status`);
   }
 
@@ -105,6 +114,7 @@ export function renderPublicApi(api: PublicApi): Map<string, string> {
       `export const partFlagGaps={${flagGaps.join(',')}} as const;`,
       `export const partFields={${fields.join(',')}};`,
       `export const partErrors={${errors.join(',')}};`,
+      `export const partStopErrors={${stopErrors.join(',')}};`,
       `export const partStatuses={${statuses.join(',')}};`,
       `export const procedureOwners={${owners.join(',')}} as const;`,
     ].join('\n'),

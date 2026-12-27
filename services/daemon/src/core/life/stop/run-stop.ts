@@ -1,4 +1,8 @@
+import invariant from 'tiny-invariant';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
+import { isRefused } from '../../tables/refused';
+import type { Refused } from '../../tables/refused';
+import { StopRefusalError } from './stop-refusal-error';
 import type { StopHooks, StopNotice, StopPart, StopTarget, StopWrite } from './types';
 
 interface StopRequest<T> {
@@ -19,6 +23,7 @@ export async function runStop<T extends StopTarget & { readonly state: string }>
   const answers = await Promise.all(
     request.parts.map(async (part) => ({
       name: part.name,
+      codes: part.hookCodes?.stop,
       required: notice.how === 'forced' && part.hooks?.requiredStopRows === 'forced',
       answer: part.hooks === undefined ? null : await askPart(part.hooks, target, notice),
     })),
@@ -31,9 +36,16 @@ export async function runStop<T extends StopTarget & { readonly state: string }>
       throw new Error(`Missing forced stop writes from ${result.name}`);
     }
 
-    if (answer instanceof Error) {
+    if (isRefused(answer)) {
+      invariant(
+        result.codes?.includes(answer.code) === true,
+        `${result.name}: undeclared stop refusal ${answer.code}`,
+      );
+    }
+
+    if (answer instanceof Error || isRefused(answer)) {
       if (notice.how === 'asked') {
-        throw answer;
+        throw answer instanceof Error ? answer : new StopRefusalError(answer);
       }
 
       if (notice.how === 'ifUnused') {
@@ -77,7 +89,7 @@ async function askPart(
   hooks: StopHooks,
   target: StopTarget,
   notice: StopNotice,
-): Promise<Error | StopWrite | null> {
+): Promise<Error | Refused | StopWrite | null> {
   const deadline = AbortSignal.timeout(10_000);
   const timeout = Promise.withResolvers<Error>();
 

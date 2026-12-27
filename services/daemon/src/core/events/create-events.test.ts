@@ -180,3 +180,71 @@ test('it resumes at the next page after one unreadable event', async () => {
     [{ kind: 'next', body: { delivered: true } }],
   ]);
 });
+
+test('it appends one change for the current event reader and one for the core', async () => {
+  const ctx = await setupTest();
+  const imp = await createImp(ctx.db, buildMockNewImp());
+
+  const id = toTagged<ImpID>(imp.id);
+
+  const previous = await ctx.db.log.readHead();
+  const start = await ctx.core.events.read(null, 0);
+
+  invariant(!isRefused(start));
+
+  await ctx.core.transact((trx) => ctx.core.appendChange(trx, id, 'released', { released: 2 }));
+
+  const legacy = await ctx.db.log.readAfter(previous, 10);
+  const core = await ctx.core.events.read(start.next, 10);
+
+  invariant(legacy.kind === 'events' && !isRefused(core));
+
+  expect({ legacy: legacy.events, core: core.events }).toStrictEqual({
+    legacy: [
+      expect.objectContaining({ ev: 'ImpChanged', reason: 'released', detail: { released: 2 } }),
+    ],
+    core: [expect.objectContaining({ kind: 'released', body: { released: 2 } })],
+  });
+});
+
+test('it rolls both event formats back when the change fails', async () => {
+  const ctx = await setupTest();
+  const imp = await createImp(ctx.db, buildMockNewImp());
+  const previous = await ctx.db.log.readHead();
+
+  await expect(
+    ctx.core.transact(async (trx) => {
+      await ctx.core.appendChange(trx, toTagged<ImpID>(imp.id), 'held');
+
+      throw new Error('cancelled');
+    }),
+  ).rejects.toThrow('cancelled');
+
+  const after = await ctx.db.log.readHead();
+
+  expect(after).toBe(previous);
+});
+
+test('it rolls the first event back even when the caller catches a failed second insert', async () => {
+  const ctx = await setupTest();
+  const imp = await createImp(ctx.db, buildMockNewImp());
+  const previous = await ctx.db.log.readHead();
+
+  ctx.db.sqlite.run(
+    "CREATE TRIGGER break_event BEFORE INSERT ON events WHEN new.kind='core.event' BEGIN SELECT RAISE(ABORT,'event failed'); END",
+  );
+
+  await expect(
+    ctx.core.transact(async (trx) => {
+      await expect(ctx.core.appendChange(trx, toTagged<ImpID>(imp.id), 'held')).rejects.toThrow(
+        'event failed',
+      );
+
+      return null;
+    }),
+  ).rejects.toThrow('event failed');
+
+  const after = await ctx.db.log.readHead();
+
+  expect(after).toBe(previous);
+});

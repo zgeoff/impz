@@ -20,6 +20,13 @@ export function createLeaseRoutes(os: RpcImplementer, deps: RouterDeps) {
     name: 'leases',
     impFields: {
       names: ['leases'],
+      readEvent: async (ids) => {
+        const rows = await deps.imps.readLeases(ids);
+
+        return new Map(
+          ids.map((id) => [id, { leases: { leases: [], otherCount: rows.get(id)?.length ?? 0 } }]),
+        );
+      },
       read: async (imps, caller) => {
         const rows = await deps.imps.readLeases(imps.map((imp) => imp.id));
 

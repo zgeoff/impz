@@ -1,5 +1,4 @@
 import type { Imp } from '@impz/api';
-import invariant from 'tiny-invariant';
 import type { MoveOmission, StopPart } from '../../core/life/stop/types';
 import type { ImpTurns } from '../../core/turns/create-imp-turns';
 import type { ForkSource, HeldRecord } from '../../core/turns/types';
@@ -120,7 +119,6 @@ export type ImpService = ImpCommands &
 
     readonly events: ImpEventLog;
     readonly toApi: ImpCheckpointHooks['toApi'];
-    readonly readEventView: (imp: ImpRecord) => Promise<Imp>;
 
     readonly sampleResources: () => Promise<void>;
     readonly subscribeResources: (listener: ResourceListener) => () => void;
@@ -163,16 +161,6 @@ export function createImpService(
   const resourceListeners = new Set<ResourceListener>();
 
   const leases = createImpLeases({ context, turns, ops, presenter });
-
-  const readEventView = async (imp: ImpRecord) => {
-    const shown = await presenter.readApi(imp);
-    const [view] = await leases.readEventViews([shown]);
-
-    invariant(view);
-
-    return view;
-  };
-
   const removals = connectRemovals(buildRemovalSteps(context, ops));
   const memoryFork = makeMemoryFork(context, ops);
 
@@ -239,7 +227,6 @@ export function createImpService(
     memoryFork,
     dialImp: (imp) => dialImpAgent(context.vms, imp),
     toApi: presenter.readApi,
-    readEventView,
     connectCreates: (operations) =>
       createImpCreates({
         context,

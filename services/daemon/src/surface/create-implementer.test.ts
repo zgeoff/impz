@@ -5,12 +5,14 @@ import type { ProcedureAccess } from '@impz/api/public';
 import { buildMockImp } from '@impz/api/test-utils/build-mock-imp';
 import { buildMockOperation } from '@impz/api/test-utils/build-mock-operation';
 import { oc } from '@orpc/contract';
-import { Procedure, call } from '@orpc/server';
+import { ORPCError, Procedure, call } from '@orpc/server';
+import { toSettledResult } from '@zgeoff/std';
 import { createFakeClock } from '@zgeoff/testing/clock';
 import invariant from 'tiny-invariant';
 import * as z from 'zod';
 import { createProcedureRegistry } from '../api/create-procedure-registry';
 import type { ApiPart, Call, ShowRefusal } from '../api/types';
+import { StopRefusalError } from '../core/life/stop/stop-refusal-error';
 import { buildRefused } from '../core/tables/refused';
 import { createImpdTables } from '../impd/create-impd-tables';
 import { createImp, readImpById } from '../platform/db/list-imps';
@@ -899,4 +901,58 @@ test.each([
   const unchanged = await readImpById(ctx.db, record.id);
 
   expect(unchanged?.name).toBe('closed');
+});
+
+test('it checks the current caller before tailoring a refusal thrown by a stop hook', async () => {
+  const ctx = await setupTest({
+    run: () => Promise.reject(new StopRefusalError(buildRefused('DEFERRED', 'Wait'))),
+    tailor: (failure, caller) =>
+      Promise.resolve({
+        ...failure,
+        message: String(caller.principal.grants[0]?.scope),
+        data: { blocked: 1 },
+      }),
+  });
+
+  const token = buildMockTokenRecord({ scope: 'exec' });
+
+  await writeTokenRecord(ctx.db, token, []);
+
+  await expect(ctx.invoke(buildMockPrincipal({ credentialId: token.id }))).rejects.toMatchObject({
+    code: 'DEFERRED',
+    message: 'exec',
+    data: { blocked: 1 },
+  });
+});
+
+test('it rejects invalid data in a tailored stop refusal', async () => {
+  const ctx = await setupTest({
+    run: () => Promise.reject(new StopRefusalError(buildRefused('DEFERRED', 'Wait'))),
+    tailor: (failure) => Promise.resolve({ ...failure, data: { blocked: false } }),
+  });
+
+  await expect(ctx.invoke()).rejects.toThrow('invalid data for DEFERRED');
+});
+
+test('it returns an unauthorized response if the token goes while the stop hook runs', async () => {
+  const token = buildMockTokenRecord();
+
+  const ctx = await setupTest({
+    run: async () => {
+      await removeTokenRecord(ctx.db, token.id);
+
+      throw new StopRefusalError(buildRefused('DEFERRED', 'Wait'));
+    },
+  });
+
+  await writeTokenRecord(ctx.db, token, []);
+
+  const caller = buildMockPrincipal({ credentialId: token.id, revokedBy: [token.id] });
+
+  const response = await toSettledResult(ctx.invoke(caller));
+
+  invariant(response.status === 'rejected');
+  invariant(response.reason instanceof ORPCError);
+
+  expect(response.reason.code).toBe('UNAUTHORIZED');
 });
