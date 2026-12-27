@@ -173,12 +173,12 @@ const create = async (input: CreateInput, call: HostCall) => {
 };
 ```
 
-- `pickSettings(input, defaults)` is pure code in this feature's folder of the API contract. It
-  gives every setting that needs no image, from the input and then from `ImpDefaults`. `system.fits`
-  uses it too. `pickGiven` adds what the image and the caller decide. The rest are fixed: the
-  image's first name and digest, no service ports, `maxMemoryMib` equal to `memoryMib` when left
-  out, `isBackedUp` true unless `backup` is false, `needsNewIdentity` true, `needsDiskGrow` true
-  when the disk is larger than the image's, and the caller as the owner when `canOwn` is true.
+- `pickSettings(input, defaults)` is pure code in this feature's `public.ts`. It gives every setting
+  that needs no image, from the input and then from `ImpDefaults`. `system.fits` uses it too.
+  `pickGiven` adds what the image and the caller decide. The rest are fixed: the image's first name
+  and digest, no service ports, `maxMemoryMib` equal to `memoryMib` when left out, `isBackedUp` true
+  unless `backup` is false, `needsNewIdentity` true, `needsDiskGrow` true when the disk is larger
+  than the image's, and the caller as the owner when `canOwn` is true.
 - The default disk is the larger of `ImpDefaults.diskMib` and the image's `diskBytes`. An asked size
   below the image's is refused with `BAD_REQUEST`, which names both sizes.
 - `checkFit` answers with `findNameClash` for the name, and with nothing when the input has no name.
@@ -214,14 +214,15 @@ const showAll = async (imps: readonly Imp[], caller: Caller) => {
 
 The API server takes this function as `call.showImp`, for every feature whose answer has an imp.
 `buildView` puts the fields of all shares beside the core's, flat, so a client reads `imp.sessions`
-and `imp.leases` alike. `showCore(imp)`, pure code in this feature's folder of the API contract,
-gives the [fields that come from the row alone](../contract/api/core-fields.ts). The
+and `imp.leases` alike. `showCore(imp)`, pure code in this feature's `public.ts`, gives the
+[fields that come from the row alone](../contract/api/core-fields.ts). The
 [events](./events-and-operations.md) use it too, so an imp has one form everywhere. The other fields
 come from these:
 
 | Field                            | From                                                                                                                                                                             |
 | -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `missing`                        | the names of the parts that were late or failed; left out when there are none                                                                                                    |
+| `canExec`                        | the access service's current decision on `exec` for this caller and this imp                                                                                                     |
 | `allowedActions`                 | the table below                                                                                                                                                                  |
 | `holdUntil`, in `showCore`       | `awakeUntilMs`, while it is ahead; the last time that a date can hold when it has no end                                                                                         |
 | `lastRequestAt`                  | now while a `proxy` use is open, else `lastRequestAtMs`                                                                                                                          |
@@ -237,11 +238,15 @@ come from these:
 
 - One share has 2 seconds for the whole list. A share that is late or throws is left out and named
   in `missing` on each imp, and the log has the reason. So one slow feature never hides the imps.
-- A part declares its fields in its own folder of the API contract: see
+- A part declares its fields in its own `public.ts`. See
   [features and wiring](../core/features-and-wiring.md#when-one-answer-has-facts-from-many-parts).
 - `imps.url` joins `listAddresses` in the same way, and so does the reason why an imp is awake.
 
 ### What the caller may do
+
+From step 4, compute `canExec` for each caller on the visible imp. Never cache it across calls. A
+claim or parked work can prevent starting new work without changing permission to read the output of
+a running command. Use `allowedActions` for what can start now.
 
 | Action   | Procedures                                 | Right                | In the state                              |
 | -------- | ------------------------------------------ | -------------------- | ----------------------------------------- |

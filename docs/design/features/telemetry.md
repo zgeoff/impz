@@ -59,7 +59,7 @@ interface TelemetryTables {
   readonly perImp: Record<never, never>;
 }
 
-// the field "resources" of an imp, in this feature's folder of the API contract
+// the field "resources" of an imp, in this feature's `public.ts`
 export interface ImpResources {
   readonly wakeCount: number; // Imp.wakes
   readonly awakeMs: number;

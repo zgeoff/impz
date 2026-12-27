@@ -14,7 +14,7 @@ feature the finished `Check` as `call.by`. A plain route does it by hand:
 
 ```ts
 // behind a route that stops an imp
-async function stopImp(deps: StopDeps, request: RequestFacts, ref: ImpRef) {
+async function stopImp(deps: StopDeps, request: RequestFacts, ref: ImpID | ImpName) {
   const caller = await deps.access.findCaller(request);
 
   if (isRefused(caller)) {
@@ -23,10 +23,14 @@ async function stopImp(deps: StopDeps, request: RequestFacts, ref: ImpRef) {
 
   const seen = await deps.imps.readImp(ref);
 
+  if (seen === null || seen.claim?.isHidden === true) {
+    return buildRefused('NOT_FOUND', 'Imp not found.');
+  }
+
   // answers at once, before anything waits
   const refused = deps.access.decideImp(caller, seen, { scope: 'exec' });
 
-  if (refused !== null || seen === null) {
+  if (refused !== null) {
     return refused;
   }
 
@@ -50,7 +54,7 @@ calls that other parts use:
 | Call                                    | For                                                                                                  |
 | --------------------------------------- | ---------------------------------------------------------------------------------------------------- |
 | `findCaller`, `findKeyCaller`           | who is behind a request, or behind an SSH key                                                        |
-| `decideImp`                             | a quick answer on an imp that was read already                                                       |
+| `decideImp`                             | a decision on the name, project, labels and owner                                                    |
 | `checkImp`, `checkCreate`, `checkGrant` | the same decision as a `Check`, for the write                                                        |
 | `checkHost`                             | the decision for a call on the host                                                                  |
 | `checkAny`                              | the decision for a call that touches no imp, such as a list: the scope on anything is enough         |
@@ -93,6 +97,10 @@ that its callers still have.
   out of or into their reach.
 - An imp that the caller can't see answers `NOT_FOUND`, with the words for an imp that doesn't
   exist. One that the caller sees and may not change answers `FORBIDDEN` with the closest grant.
+- For a [filtered lease list](../features/leases.md#the-calls), pass the imp to `decideImp` when
+  found. For a missing name, pass `{ name, project, labels: {}, owner: null }` from the request. For
+  a missing ID, use `name: ''` and `project: null`. Check `read` before `exec` on the same values.
+  Neither check looks up the imp again.
 - A removed credential answers `UNAUTHORIZED`, and an expired one `FORBIDDEN`.
 - A caller with a list of secrets that it may give can't copy or move an imp. So a copy brings every
   grant that fits, or none.

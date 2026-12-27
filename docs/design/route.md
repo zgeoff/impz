@@ -1,8 +1,8 @@
 # How today's impd becomes this design
 
-impd changes in place, in 18 steps. Each step ships on its own, to hosts with live imps, and leaves
-impd whole: you could stop after any of them and keep what you have. This page settles the steps,
-and the rules that every step follows. [The plan](./plan.md) says which work runs side by side.
+Change impd in place. Test each of the 18 steps as an upgrade on disposable hosts. Publish
+[the changes together](#releases-and-hosts) where the old and new hosts can still work together.
+[The plan](./plan.md) says which pieces can run side by side.
 
 ```mermaid
 flowchart LR
@@ -12,6 +12,9 @@ flowchart LR
   files --> parts["15 to 17: network, moves, folders"]
   parts --> clear["18: clear out"]
 ```
+
+[Freeze new features](./plan.md#the-freeze) after the last fixes ship. Keep fixing bugs in the code
+that runs on the hosts.
 
 ## Rules for every step
 
@@ -31,20 +34,24 @@ flowchart LR
 
 ### Read first, write later
 
-A release that writes a new form of anything ships after one that can read that form or leave it
-alone. This holds for stored work, names on disk and copies of an imp.
+Before writing a new form, give the preceding release a reader or a way to leave it alone. For
+database migrations, test the complete upgrade from the preceding release and the return with a
+copy. An older daemon must refuse a newer database before it changes anything.
 
 - A reader of an old form goes in a release of its own, and only in step 18. That release looks for
   the old form before it migrates anything. When it finds one, it refuses to start, and names the
-  release to install first. So a host may skip releases.
+  release to install first. A host that skips releases may have to install an intermediate one.
 - The readers of older backups never go: a backup may be the last copy. Its copy of the database is
   optional, and no restore of an imp needs it.
 
 ### Stored state
 
+- When the SQLite worker exits unexpectedly, impd logs the loss and exits. The supervisor restarts
+  impd. A commit may have reached disk before the worker lost its reply. Recover from the rows on
+  disk before retrying work or undoing it.
 - Run each migration in a transaction. One that can't must be safe to run twice.
-- Ship a migration in a release with nothing else that changes behaviour, since going back from it
-  costs the most.
+- Keep each migration in its own change. Test an interrupted upgrade at every migration boundary.
+  Compare the final state after the whole batch with the state after the individual upgrades.
 - A migration that meets a row it can't map stops the start and names the row. It never guesses.
 
 ### An upgrade, and the way back
@@ -71,13 +78,11 @@ Checkpoints, images and session logs stay where they are. There are three ways b
   written since is lost. An imp made since is a disk that no row names, and
   [clean-up](./core/files-and-checkpoints.md#what-removes-files) keeps it. What was removed since
   stays removed: the copy may list a checkpoint whose files are gone, or an imp with no disk.
-- **None:** what left the host has no way back. An imp that moved away after the copy was made is in
-  the copy as if it were still here. So make no move on a host until you have decided to keep its
-  release. `restore-db.sh` refuses to put a copy back when a move that is open in the copy has
-  handed its imp over since. It names the imp, which would otherwise start on two hosts. Any other
-  move that was open in the copy has lost its open work, and its imp stays off limits until the move
-  ends. Until step 12 the ticket ends it, by `moves.abort` or its expiry. From then on `recover`
-  does, from the ticket.
+- **None:** a move that handed over an imp cannot be undone by restoring the database. During a
+  trial, keep moves off until you decide to keep the release. Follow the
+  [handover checks](./features/host-upkeep.md#moving-a-host-to-another-release) for every saved imp,
+  including one whose move began after the copy. Never start a second copy of an imp whose ownership
+  is uncertain.
 
 After a copy is put back, the start compares the size of each disk with its row and writes the real
 one. A sleeping imp in the copy may have woken since. The file beside its memory says so, and
@@ -85,30 +90,53 @@ one. A sleeping imp in the copy may have woken since. The file beside its memory
 
 ### Releases and hosts
 
-1. Ship each step as one or more pre-releases. Never put the migrations of two steps in one.
+After the last fixes, group changes into four release candidates. Cut each candidate before merging
+work reserved for the next one.
+
+| Release        | What to include                                                                                                                                 | Before the next release                                                                                |
+| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| Prepare        | Steps 1 to 7, including parking unknown work and reading both backup formats. Protect old handovers and retain ownership evidence for rollback. | Every host preserves stages on restart and reads a backup made by the next build.                      |
+| Rebuild        | Steps 8 to 15, moves through 16.3 and the pieces of 17 that can run without the new sender. Accept both move formats. Send the old one.         | Every host answers `check`. Verify claims against old marks and proposed deletions against real files. |
+| Switch senders | 16.4, the remaining pieces of 17 and the report in 18.1. Keep both readers.                                                                     | Every host sends the new copy and reports no old forms or open work that requires them.                |
+| Clear out      | 18.2. Remove readers and columns only after the report is clear.                                                                                | Check the upgrade from the preceding release and restore an old backup.                                |
+
+Keep automatic file removal off for the rebuild trial. Run each intermediate build against the
+previous build on disposable hosts. At each release boundary repeat the tests from the last
+published release without installing intermediate builds.
+
+1. Test the complete upgrade and the way back. If any step needs a database copy, use the copy for
+   the whole batch. Hold publication if that rehearsal fails.
 2. Install it on the trial host. A **trial** lasts 24 hours at least, and until that host has slept
    and woken imps, forked one, restored a checkpoint, built an image, ended a backup run and
    restarted.
-3. Move an imp there and back, once you have decided to keep the release.
+3. Once you have decided to keep the release, move a fourth imp from the trial host to the host on
+   the preceding release and back. Check its file and checkpoint after each move. A refusal fails
+   this trial.
 4. Install it on the other hosts, one at a time.
 
 The proofs need two hosts with KVM on one tailnet, one with XFS and one with ZFS. One of them is the
-trial host. Before step 1 ships, make three imps on it: `keep-running`, `keep-sleeping` and
-`keep-stopped`. Give each a checkpoint and a file whose digest you write down. They stay there
-through every step. At the end of each trial, check their state, their files and their checkpoints.
+trial host. Before publishing the preparatory release, make three imps on it: `keep-running`,
+`keep-sleeping` and `keep-stopped`. Give each a checkpoint and a file whose digest you write down.
+They stay there through every release. At the end of each trial, check their state, their files and
+their checkpoints.
 
-Hosts on two releases still move imps between them, or refuse before the imp stops:
+Hosts on the same or adjacent releases can move an imp in either direction. The source chooses what
+to send by the calls it makes. It never compares release numbers.
 
-| Source and target                      | Until the third release of step 16          | From that release on                    |
-| -------------------------------------- | ------------------------------------------- | --------------------------------------- |
-| both on one release                    | as now                                      | the new way                             |
-| older to newer                         | as now: the header and its forms are frozen | as now, until step 18; then refused     |
-| newer to older                         | as now                                      | refused, with "upgrade that host first" |
-| a sleeping imp whose facts don't match | refused with the reason; `--stop` moves it  | the same                                |
+| Source sends | Target accepts                      | Result                                  |
+| ------------ | ----------------------------------- | --------------------------------------- |
+| old header   | old header, with or without `check` | move by the old rules                   |
+| new copy     | `check` and the new copy            | move after `check` succeeds             |
+| new copy     | old header only                     | `PEER_TOO_OLD` before the claim or stop |
+| old header   | new copy only                       | unsupported pair after skipped releases |
+
+A source that sends the new copy never falls back to the old header. When a sleeping imp's facts
+rule out a warm move, the source gives the reason and leaves it asleep. `--stop` requests a cold
+move.
 
 ### The tests that each step passes
 
-- The upgrade test of step 1, from the release before, with open work and an open move.
+- The upgrade test of step 1, from the preceding build, with open work and an open move.
 - The way back that the step promises, run and not read.
 - For steps 3, 7, 10, 14 and 15, the wake comparison on real Firecracker, with the two builds waking
   in turn. Compare with the release before, and with the last one before step 1, so small losses
@@ -118,7 +146,7 @@ Hosts on two releases still move imps between them, or refuse before the imp sto
 
 ## The steps
 
-"Needs" says which steps ship first, and leaves out what another needed step already needs. A piece
+"Needs" says which steps come first, and leaves out what another needed step already needs. A piece
 of work may start earlier, as the plan says.
 
 | Step                                                   | Needs  | Stored state                        | Way back |
@@ -170,26 +198,33 @@ of work may start earlier, as the plan says.
 
 - **Builds:** [`withImp`, `tryWithImp` and `openGuest`](./core/holding-an-imp.md) over today's lock
   and counts, with today's check of the caller behind `Check`. The guard against a second imp logs
-  in one release and throws in the next. The disk fork and the memory fork are its only exemptions.
+  in one trial build and throws in the next. The disk fork and the memory fork are its only
+  exemptions.
 - **Deletes:** `imp-lock.ts`, `lock-free-sleep.ts`, and the copies of the "running and free" test.
 - **You notice:** nothing.
-- **Proof:** the logging release passes a trial, and logs no nested wait outside the exemptions.
+- **Proof:** the logging build passes a trial, and logs no nested wait outside the exemptions.
 
 ### 4. The list of parts, with leases
 
 - **Builds:**
   [`transact`, `openTables`, the list, its checks and the import zones](./core/features-and-wiring.md).
-  `writeImp`, which refuses what the move mark refuses now. The hook `beforeStop`, at the one place
-  where leases are read today. Procedures, routes, refusals and the fields of an imp come from each
-  part. The start and the stop carry the [names of their steps](./core/start-and-stop.md#start),
-  with the signals first and three places for parts. Leases in a folder of their own.
+  `writeImp` honours the existing move mark. Put leases in one folder and replace the checks in
+  stop, sleep and move with the same `beforeStop` hook. Give parts their places in
+  [startup and shutdown](./core/start-and-stop.md#start).
+- **While the two forms coexist,** generate declarations for migrated parts. Read the remaining
+  calls, errors and fields from the existing contract, and the handlers from the existing router.
+  Count existing tables and procedures under their old owners. Reject duplicate ownership across
+  both sets. Move a declaration and its handler together, removing their old entries in the same
+  change. Delete the last adapter at 17.29.
 - **Trial:** network policy, public exposure and the two commits of a move, written with the proof
   on the fake guest and then thrown away.
-- **Deletes:** the leases in the imp service, and `register-lease-drains.ts` as far as it serves
-  them.
-- **You notice:** nothing.
+- **Deletes:** the old lease service, its routes and the direct checks in stop, sleep and move. Keep
+  the network slot drains. Test forced stop recovery in step 9 and copy rules when their paths move.
+- **You notice:** the imp view includes `canExec` for the caller.
 - **Proof:** the three features of the trial compile against the types with no cast. Three agents
-  each change leases, and touch only its folders and generated files.
+  each make a different change to leases and touch only its folder and generated files.
+  [Build without leases](./core/features-and-wiring.md#done-when) and install the packed client
+  outside the workspace. Test that client against the calls available at this step.
 
 ### 5. Reads that change nothing
 
@@ -282,7 +317,7 @@ of work may start earlier, as the plan says.
   of the mark or the kind outside its owner, and the storage gate.
 - **You notice:** clean-up no longer waits for a backup.
 - **Proof:** the upgrade test from each phase of a move, on either host, ends with one usable imp.
-  In the first release, automatic clean-up logs what it would remove and removes nothing.
+  In the rebuild release, automatic clean-up logs what it would remove and removes nothing.
 
 ### 13. One create
 
@@ -290,7 +325,8 @@ of work may start earlier, as the plan says.
   as capture and create, templates, builders, restored backups and staged moves, one at a time.
   Backups write the new copy.
 - **Keeps:** the second create in `imp-commands.ts` until step 14, because memory forks use it. The
-  replay of checkpoints in a receiving move until step 18, because an older host sends that form.
+  replay of checkpoints in a receiving move until step 18, because some sources still send the old
+  header.
 - **Deletes:** `create-restored-imp.ts`, `remove-cut-off-restore.ts`, `updateImpCommitted`, a
   restore's replay of checkpoints, and the disk fork's exemption.
 - **You notice:** a cut fork leaves no half-made imp. A release from before step 6 can't restore a
@@ -330,18 +366,23 @@ of work may start earlier, as the plan says.
 
 ### 16. Moves
 
-It ships as three releases. The first migrates the tickets and changes nothing else. The second
-answers `check` and takes the new copy. The third sends it, and only to a host that answers `check`.
+In the preparatory release, protect [old transfers](./features/moves.md) against a withdrawal of
+rights before handover. In the rebuild release, migrate tickets and add the receiver. The sender
+changes only after every receiver answers `check`. Ship the CLI and source together. Upgrade the CLI
+before using `--stop` so the source checks the target before discarding memory.
 
 - **Builds:** [phases, the loop and the second export](./features/moves.md).
 - **Migrates:** tickets gain a phase. An open `move-start` or `move-receive` ends by its own rules.
-  Only an offer from an older host still begins a `move-receive`.
-- **Keeps:** the reader of the history, the replay of checkpoints and the read records, until
-  step 18. An offer from an older host needs the first two, and an open old send needs the records.
+  Only an `open` without a ticket still begins a `move-receive`.
+- **Keeps:** the reader of the history, the replay of checkpoints and the read records until
+  step 18. Use the history to replay checkpoints for an old header. Keep the records for transfers
+  still using that header.
 - **Deletes:** the start of a `move-start`, and the writer of the history.
 - **You notice:** a move to a full host is refused while the imp still runs.
 - **Proof:** each kill point on either host, once and twice, between two real hosts. Each pair in
-  the table of [releases and hosts](#releases-and-hosts).
+  the table of [releases and hosts](#releases-and-hosts). Send from the first upgraded sender to a
+  host on the rebuild release. Verify that it answers `check` and takes the new copy. Send the imp
+  back with the old header and verify the new sender replays the checkpoints.
 
 ### 17. The other folders, and the API
 
@@ -361,17 +402,17 @@ answers `check` and takes the new copy. The third sends it, and only to a host t
 
 ### 18. Clear out
 
-It ships as two releases. The first finds old forms and reports them, open work of a kind that goes
-among them. The second refuses to start on one, as
-[read first, write later](#read-first-write-later) says. So no work is parked for good because its
-kind was dropped.
+Report old forms and open work when the sender changes. The cleanup release refuses to start on one,
+as [read first, write later](#read-first-write-later) says. So no work is parked for good because
+its kind was dropped.
 
 - **Deletes:** the kinds `imp.create`, `vm.fork-memory`, `move-start` and `move-receive`, the old
   stage names, the old header with its history, the replay of checkpoints and the read records, the
-  unread columns, the old import zones, the list of old paths, and the answer to `moveSets`, which
-  tells an older host, before it stops an imp, that it can't send it.
+  unread columns, the old import zones, the list of old paths and the `moveSets` flag. Before the
+  flag goes, the sender release makes the CLI accept a peer that supports `check` without the flag.
+  An old CLI that requires `moveSets` refuses before `--stop`.
 - **You notice:** a host that skipped a release is told which to install.
-- **Proof:** the list of old paths is gone, and the upgrade test passes from the first of the two.
+- **Proof:** the list of old paths is gone, and the upgrade test passes from the sender release.
 
 ## The riskiest step
 
@@ -401,8 +442,7 @@ job has two ways to do it, except those that the next step names.
 
 ## Designer's calls and assumptions
 
-- Stored work learns to wait six steps before a restore needs it. Both in one release would have no
-  safe way back.
+- Install the reader before the writer so a downgrade leaves interrupted work intact.
 - Leases come first among the parts, since they are small and use a hook, a table and a turn.
 - Old marks stay unread for some steps. Without them there is nothing to compare the claims with.
 - Assumption: nothing outside impd reads the columns that leave. The builder searches `deploy/` and
@@ -415,18 +455,19 @@ job has two ways to do it, except those that the next step names.
 - After such a return, what was removed during the trial is still listed, and its files are gone. A
   restore of it is refused with the reason, and an imp with no disk is in `error`. The upgrade's
   output says so. Keeping every removed file until a release is accepted could fill the disk.
-- After step 18, somebody who calls the API of an older host directly can stop an imp there before
-  the newer one refuses it. The imp is stopped at its source, and starts there again.
-- Between steps 16 and 18, a host that isn't upgraded can send imps and can't receive any. The
-  refusal names the host to upgrade.
+- If a host misses the release that adds `check`, a source that sends the new copy refuses the move
+  before stopping the imp. The operator sees `PEER_TOO_OLD` and upgrades the target.
+- After the old reader goes, a caller who bypasses the CLI and calls a source that still sends the
+  old header can stop an imp before the target refuses it. These hosts are more than one release
+  apart. The caller sees the failure, starts the imp at the source and upgrades that host.
 
 ## Done when
 
 - [ ] Each step's proof passes, on the fake guest and where it says so on real hosts.
 - [ ] The upgrade test has passed between each release and the next, and back by the way the table
       names.
-- [ ] A move between a host on each release and one on the next ends well or is refused before the
-      imp stops.
+- [ ] Each trial host has moved an imp with its checkpoint to the preceding release and back before
+      the second host was upgraded. Neither direction refused the move for lack of support.
 - [ ] The list of old paths is empty and deleted.
 - [ ] `keep-running`, `keep-sleeping` and `keep-stopped` are on the trial host after step 18, with
       their checkpoints, and the digests of their files are the ones written down before step 1.

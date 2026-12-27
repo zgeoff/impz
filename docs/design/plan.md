@@ -32,16 +32,20 @@ Only the first changes what a user of impz sees: it ships the fixes that are wai
 | 1.3 The kill test                | nothing; each later piece that stores work is tested by killing impd |
 | 1.6 The upgrade test             | nothing; no release ships that loses an imp of the release before    |
 
-Decide these before the first piece starts:
+Finish the fixes already in flight, then freeze feature work. Choose the trial host before shipping
+a release. Prove that leases can change in one folder before moving other features.
 
-1. Is the design approved, as a whole or up to a step?
-2. Does the freeze start when 0.1 is finished?
+## What ships together
 
-Two decisions can wait:
+Use the [four release candidates](./route.md#releases-and-hosts). Merge each piece and test its
+upgrade on disposable hosts. Keep the release pull request open until the whole group passes.
+Rehearse the direct upgrade and rollback for that group too.
 
-- Which host tries each release first? No step ships before the answer.
-- May a feature have a second folder, in the API contract? 4.4 waits for the answer. Unless the
-  owner says no, 4.4 and 4.5 build with the second folder.
+- In step 1.6, cover the old sender's handover checks and retained ticket history. Ship those
+  protections with the preparatory release before any host changes its ticket format.
+- At 12.2, exercise the migration on disposable hosts before building staged moves. At rollout, stop
+  admission of new moves, settle outstanding moves and verify the claim counts on each host.
+- Leave 16.4, 17.31, 17.29 and 18.1 for the sender release. Publish 18.2 separately.
 
 ## Rules for a piece
 
@@ -85,14 +89,14 @@ early, in small changes.
 Three branches hold prototypes. Copy what the table names into the piece's own change, and never
 merge a branch.
 
-| Piece                       | Branch                    | Take                                                                                    | Still to build                                                       |
-| --------------------------- | ------------------------- | --------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
-| 1.3                         | `proto/restore-operation` | `build-death-points.ts`, `run-restore-trial.ts`                                         | a trial that isn't about one kind of work                            |
-| 2.1                         | `proto/restore-operation` | `libs/durable`: the final step, the refused cancel, unknown work that stays open        | the other rules of the life page, and `parked`                       |
-| 2.2 and 2.3                 | `proto/restore-operation` | the lock that lets a removal pass, and the start that keeps the stages of open work     | the same for work of any kind                                        |
-| 4.1, 4.4, 4.5 and 4.6       | `proto/sealed-leases`     | the leases folder, its folder in the API contract, refusals with a text for each caller | generated row types, and lists that are found and not written        |
-| 8.1 and 8.2                 | `proto/restore-operation` | the stages of both disk drivers, and the four steps of a restore                        | the mark that proves a swap, and facts in place of writes to the row |
-| 12.1 to 12.5, 16.3 and 16.4 | `proto/move-through-core` | the claims, the kill trial for two hosts, and the sender and receiver of a cold move    | memory, networks, ZFS, and the names of the paths                    |
+| Piece                       | Branch                    | Take                                                                                 | Still to build                                                       |
+| --------------------------- | ------------------------- | ------------------------------------------------------------------------------------ | -------------------------------------------------------------------- |
+| 1.3                         | `proto/restore-operation` | `build-death-points.ts`, `run-restore-trial.ts`                                      | a trial that isn't about one kind of work                            |
+| 2.1                         | `proto/restore-operation` | `libs/durable`: the final step, the refused cancel, unknown work that stays open     | the other rules of the life page, and `parked`                       |
+| 2.2 and 2.3                 | `proto/restore-operation` | the lock that lets a removal pass, and the start that keeps the stages of open work  | the same for work of any kind                                        |
+| 4.1, 4.4, 4.5 and 4.6       | `proto/sealed-leases`     | the lease handlers, portable declarations and refusal messages                       | generated row types, and lists that are found and not written        |
+| 8.1 and 8.2                 | `proto/restore-operation` | the stages of both disk drivers, and the four steps of a restore                     | the mark that proves a swap, and facts in place of writes to the row |
+| 12.1 to 12.5, 16.3 and 16.4 | `proto/move-through-core` | the claims, the kill trial for two hosts, and the sender and receiver of a cold move | memory, networks, ZFS, and the names of the paths                    |
 
 ## The pieces
 
@@ -103,9 +107,9 @@ word in brackets names the part of a folder that a piece owns.
 
 Work already under way ends first, so nothing old is moved onto new code.
 
-| Piece               | Outcome                                                                 | Files it owns | Waits for | Size  | Finished when                                                    |
-| ------------------- | ----------------------------------------------------------------------- | ------------- | --------- | ----- | ---------------------------------------------------------------- |
-| 0.1 Empty the queue | Each open change is merged or closed, and no branch holds unmerged work | any           | nothing   | small | No open pull request but the release one, and `main` is released |
+| Piece               | Outcome                                                                                         | Files it owns | Waits for | Size  | Finished when                                                                                |
+| ------------------- | ----------------------------------------------------------------------------------------------- | ------------- | --------- | ----- | -------------------------------------------------------------------------------------------- |
+| 0.1 Empty the queue | Finish or close the changes already in flight. Keep the three prototype branches for reference. | any           | nothing   | small | Only the design and release pull requests may remain. Ship the last fixes before the freeze. |
 
 ### 1. Tests that judge the rest
 
@@ -149,15 +153,24 @@ Build from [holding-an-imp](./core/holding-an-imp.md).
 Build from [features-and-wiring](./core/features-and-wiring.md), [public-api](./core/public-api.md),
 [leases](./features/leases.md).
 
-| Piece                              | Outcome                                                                                                             | Files it owns                                                                                                                            | Waits for                                      | Size   | Finished when                                                                                                                                    |
-| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| 4.1 Tables and the proof           | `transact`, `openTables`, `writeImp` and `events` work, and the row types are generated                             | `core/tables`, `core/write-imp`, `core/events`, `platform/db/open-database.ts`, `scripts/generate`                                       | 3.1                                            | medium | The contract's wrong callers fail to compile                                                                                                     |
-| 4.2 The trial of the proof         | Network policy, public exposure and both commits of a move are written with the proof, then thrown away             | none kept                                                                                                                                | 4.1                                            | small  | A report says that none needed a way round                                                                                                       |
-| 4.3 The list of parts              | `buildParts` makes each part, and lint seals each folder                                                            | `impd/build-parts.ts`, `impd/create-impd.ts`, `.oxlintrc.json` (zones), `scripts/generate`                                               | 4.1                                            | medium | Planted imports fail; impd starts with an empty list                                                                                             |
-| 4.4 The server reads the parts     | Procedures, routes, limits, refusals with the codes of every hook, and the audit log come from each part            | `surface/create-router.ts`, `surface/create-implementer.ts`, `surface/require-call-access.ts`, `platform/audit`, `libs/api/src/contract` | 4.3, and the owner's answer on a second folder | medium | A procedure without an `access` rule fails to compile; one that hides its imp fails a test                                                       |
-| 4.6 Joined answers                 | Fields of an imp, its view, warnings, flags and host facts are joined from what each part declares                  | `imps/imps/imp-presenter.ts`, `surface/create-system-routes.ts`, `libs/api/src/schemas`                                                  | 4.4                                            | medium | An answer names the part that was late or failed, and holds the rest; the generated schemas are unchanged                                        |
-| 4.5 [Leases](./features/leases.md) | Leases sit in one folder, on the hook `beforeStop`                                                                  | `features/leases`, `libs/api/src/leases`, `imps/imps/imp-leases.ts`, `surface/create-lease-routes.ts`                                    | 4.6, 4.2, 3.4                                  | medium | Three agents each change leases, one of them a procedure, and touch only its folder in impd, its folder in the API contract, and generated files |
-| 4.7 A start and a stop with names  | The steps of a start and a stop carry the names on their page, parts get their three places, and signals come first | `impd/impd-startup-steps.ts`, `impd/stop-impd.ts`, `main.ts`, `start-impd.ts`                                                            | 4.3                                            | small  | The steps that ran are the list on the page, but for long work (8.2) and claims (12.1); a signal at each step ends the start as the page says    |
+| Piece                              | Outcome                                                                                                             | Files it owns                                                                                                                                | Waits for     | Size   | Finished when                                                                                                                                 |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- | ------------- | ------ | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| 4.1 Tables and the proof           | `transact`, `openTables`, `writeImp` and `events` work, and the row types are generated                             | `core/tables`, `core/write-imp`, `core/events`, `platform/db/open-database.ts`, `scripts/generate`                                           | 3.1           | medium | The contract's wrong callers fail to compile                                                                                                  |
+| 4.2 The trial of the proof         | Network policy, public exposure and both commits of a move are written with the proof, then thrown away             | none kept                                                                                                                                    | 4.1           | small  | A report says that none needed a way round                                                                                                    |
+| 4.3 The list of parts              | `buildParts` makes each part, and lint seals each folder                                                            | `impd/build-parts.ts`, `impd/create-impd.ts`, `.oxlintrc.json` (zones), `scripts/generate`                                                   | 4.1           | medium | Planted imports fail; impd starts with an empty list                                                                                          |
+| 4.4 The server reads the parts     | Procedures, routes, limits, refusals with the codes of every hook, and the audit log come from each part            | `surface/create-router.ts`, `surface/create-implementer.ts`, `surface/require-call-access.ts`, `platform/audit`, `libs/api/src/contract`     | 4.3           | medium | A procedure without an `access` rule fails to compile; one that hides its imp fails a test                                                    |
+| 4.6 Joined answers                 | Fields of an imp, its view, warnings, flags and host facts are joined from what each part declares                  | `imps/imps/imp-presenter.ts`, `surface/create-system-routes.ts`, `libs/api/src/schemas`                                                      | 4.4           | medium | An answer names the part that was late or failed, and holds the rest; the generated schemas are unchanged                                     |
+| 4.5 [Leases](./features/leases.md) | Leases sit in one folder, on the hook `beforeStop`                                                                  | `features/leases`, `imps/imps/imp-leases.ts`, `surface/create-lease-routes.ts`, `imps/imps/imp-commands.ts`, `imp-ops/moves/halt-running.ts` | 4.6, 4.2, 3.4 | medium | Three agents change a procedure, a field and a refusal. Each edits only the leases folder. Generated files match.                             |
+| 4.7 A start and a stop with names  | The steps of a start and a stop carry the names on their page, parts get their three places, and signals come first | `impd/impd-startup-steps.ts`, `impd/stop-impd.ts`, `main.ts`, `start-impd.ts`                                                                | 4.3           | small  | The steps that ran are the list on the page, but for long work (8.2) and claims (12.1); a signal at each step ends the start as the page says |
+
+For 4.5, move the remaining callers off the lease implementation before the omission check:
+
+- In `libs/mcp`, check [command access](./features/mcp.md#commands-and-their-output) by ID. Add
+  `canExec` to the imp view now. Leave `allowedActions` for 17.25.
+- In `surface/build-caller-imps.ts`, use the joined field reader from 4.6. Drop lease defaults from
+  `libs/api/src/test-utils/build-mock-imp.ts` and generate client groups and feature flags.
+- In `imp-ops/moves`, make `log-skipped.ts` report the parts left behind through their owners. Keep
+  the old header's label schema with `move-header.ts` so its reader needs no lease import.
 
 ### 5. Reads that change nothing
 
@@ -343,21 +356,15 @@ Build from [route](./route.md).
 
 ## What runs side by side
 
-At most 24 pieces can run at the same time: none waits for another, and no two own the same file.
-Reviews and test hosts will set a lower limit.
+The dependencies alone allow at most 24 pieces at once. Before assigning a piece, check every entry
+in its **Waits for** column, the holds below and which files other agents own. Two pieces can share
+a starting point and still need different work to finish first.
 
-| When this is merged | These can run at the same time                                        |
-| ------------------- | --------------------------------------------------------------------- |
-| 0.1                 | 1.1, 1.3, 1.6, 1.7, 1.8 and 2.1                                       |
-| 3.1                 | turns (3.2 to 3.4) beside the list of parts (4.1 to 4.4, 4.6 and 4.7) |
-| 4.3 and 3.4         | 5.1, 6.1 with 6.2, and 7.1                                            |
-| 4.5                 | 5.2, access, host identity and tunnels, beside the core               |
-| 7.2                 | the wake proxy, HTTPS, and events, beside the core                    |
-| 9.3                 | memory (10), files (11) and claims (12), as three lines until 12.5    |
-| 13.1                | 13.2, 13.3, 13.4 and 13.5                                             |
-| 14.3                | 15.2, 16.1, images and checkpoints                                    |
-| 15.6                | the broker, moves and the imps API                                    |
-| 17.26               | 17.27, 17.28, 17.30 and 17.31, each with its own calls                |
+- After 0.1, start 1.1, 1.3, 1.6, 1.7, 1.8 and 2.1 independently.
+- After 3.1, work on turns alongside the list of parts.
+- After 9.3, work on memory, files and claims in parallel until they meet at 12.5.
+- After 13.1, start disk forks. Templates and restored backups also need 11.4. Templates need 12.3
+  as well. Staged moves need 12.6.
 
 **The longest chain of pieces that wait for each other** has 31: 0.1, 2.1, 2.2, 2.3, 3.1, 3.2, 3.3,
 3.4, 7.1, 7.2, 7.3, 8.2, 9.1, 9.2, 9.3, 12.1, 12.4, 12.5, 13.1, 13.4, 13.7, 14.3, 15.2, 15.6, 16.2,
@@ -367,9 +374,9 @@ Reviews and test hosts will set a lower limit.
 
 Access (15.1), host identity (15.5), programs (15.4), the wake proxy (17.8), HTTPS (17.9), commands
 (17.12), SSH (17.14), tunnels (17.16), and events and operations (17.22) belong to steps 15 and 17,
-and need nothing from steps 8 to 14. They may ship before their step under these conditions:
+and need nothing from steps 8 to 14. They may merge before their step under these conditions:
 
-- The piece has no migration. Until 11.1 has shipped, the way back is the old image, and an older
+- The piece has no migration. Until 11.1 has merged, the way back is the old image, and an older
   impd refuses a database that has moved on. A piece that turns out to need a migration waits for
   11.1.
 - Each answer of the API stays as it is. A change that a page marks as noticed by callers ships with
@@ -379,20 +386,20 @@ and need nothing from steps 8 to 14. They may ship before their step under these
 
 At each of these points, the pieces named wait until the measure is good. Other pieces go on.
 
-| After       | Measure                                                                                                                            | Until then, hold                 |
-| ----------- | ---------------------------------------------------------------------------------------------------------------------------------- | -------------------------------- |
-| step 1      | each test fails on its planted fault, and the noise of the wake comparison is known                                                | 3.1                              |
-| 2.3         | every host runs a release that has it                                                                                              | the release of 8.2               |
-| 3.3         | a trial host logs no nested wait, and wakes are within 10%                                                                         | 3.4                              |
-| 4.2 and 4.5 | the proof needs no way round; three agents, one of whom changes a procedure, touch only the two leases folders and generated files | 5.2, 8.2, and every early folder |
-| 7.2         | wakes are within 10%, and one file writes the state                                                                                | 8.2                              |
-| 9.3         | one host has run the stored restore, stop, restart and removal through restarts, and each imp matches its record                   | 10.1, 11.1, 12.1                 |
-| 12.7        | the list of files to remove is right on a real host                                                                                | the release that removes them    |
-| 12.2        | every host is upgraded with no open move, and claims equal the marks they came from                                                | 13.5 and later releases          |
-| 14.3        | wakes and creates are within 10%                                                                                                   | 15.2                             |
-| 15.8        | the firewall's rules are equal before and after, and wakes are within 10%                                                          | the release of 16.3              |
-| 16.3        | every host answers `check`                                                                                                         | the release of 16.4              |
-| 18.1        | no host reports an old form                                                                                                        | 18.2                             |
+| After       | Measure                                                                                                                  | Until then, hold                 |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------ | -------------------------------- |
+| step 1      | each test fails on its planted fault, and the noise of the wake comparison is known                                      | 3.1                              |
+| 2.3         | every host runs a release that has it                                                                                    | the rebuild release              |
+| 3.3         | a trial host logs no nested wait, and wakes are within 10%                                                               | 3.4                              |
+| 4.2 and 4.5 | the proof needs no exceptions, the leases edits stay local, the packed client works alone and impd starts without leases | 5.2, 8.2, and every early folder |
+| 7.2         | wakes are within 10%, and one file writes the state                                                                      | 8.2                              |
+| 9.3         | one host has run the stored restore, stop, restart and removal through restarts, and each imp matches its record         | 10.1, 11.1, 12.1                 |
+| 12.7        | the list of files to remove is right on a real host                                                                      | the release that removes them    |
+| 12.2        | the trial migration preserves each claim, including open moves at every phase                                            | 13.5 and the rebuild release     |
+| 14.3        | wakes and creates are within 10%                                                                                         | 15.2                             |
+| 15.8        | the firewall's rules are equal before and after, and wakes are within 10%                                                | the rebuild release              |
+| 16.3        | every host answers `check`                                                                                               | the sender release               |
+| 18.1        | no host reports an old form                                                                                              | 18.2                             |
 
 A measure that fails twice goes to the owner, as [when to stop](./route.md#when-to-stop) says.
 
@@ -435,6 +442,6 @@ A measure that fails twice goes to the owner, as [when to stop](./route.md#when-
 - [ ] Every piece is merged, with its test.
 - [ ] Every hold was measured, and its numbers are in the tracking issue.
 - [ ] The list of old paths is empty and deleted.
-- [ ] An agent that knows only the repo adds a feature, and touches its two folders,
-      `build-parts.ts` and generated files.
+- [ ] An agent that knows only the repo adds a feature and touches only its folder, `build-parts.ts`
+      and generated files.
 - [ ] `docs/design/contract/` is gone, since each of its types is in the code.

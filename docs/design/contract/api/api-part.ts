@@ -41,10 +41,13 @@ export interface SocketRoute extends AnyRoute {
 export type Route = HttpRoute | SocketRoute;
 
 // writes a refusal of its own again for one caller, such as with the names that this one may see
-export type ShowRefusal = (refused: Refused, caller: Caller) => Promise<Refused>;
+export type ShowRefusal = (
+  refused: Refused,
+  caller: Caller,
+) => Promise<Omit<Refused, 'data'> & { readonly data?: Wire }>;
 
 export interface ImpFields {
-  // the names that this part's folder of the API contract exports; start-up compares the two
+  // the names that this part declares in public.ts; start-up compares the two
   readonly names: readonly string[];
 
   // for many imps at once; one that isn't in the answer has none of the fields
@@ -131,4 +134,5 @@ export interface ApiPart extends SharedAnswers {
 
   // what its own beforeStart and beforeStop may refuse with, for every call that starts or stops
   readonly hookCodes?: HookCodes;
+  readonly claimCodes?: readonly string[];
 }

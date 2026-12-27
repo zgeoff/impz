@@ -123,8 +123,8 @@ const readFit = async (ask: FitAsk): Promise<Fit> => {
 ```
 
 - The procedure fills `FitAsk` from its input with `pickSettings`, the function that a create uses.
-  The [imps API](./imps-api.md) keeps it as pure code in its folder of the API contract, so both
-  have the same defaults. It looks up no image.
+  The [imps API](./imps-api.md) keeps it as pure code in its `public.ts`, so both have the same
+  defaults. It looks up no image.
 - A new disk is a clone, so it needs no room of its own at first. It is refused only when the
   reserve is already in use, as a create is. The `checkFit` of
   [network policy](../services/network-policy.md) answers for a network rule, that of the imps API
@@ -223,9 +223,14 @@ impd are of one release. They wait on operations through the CLI.
 - Before the restart, the script says what going back to the copy can't undo: what was removed since
   stays removed. Such a checkpoint or image then shows `FILES_MISSING`, and such an imp is in
   `error`.
-- `restore-db.sh` compares the copy with the database that it replaces. When a move that is open in
-  the copy has handed its imp over since, the script refuses and names the imp, which would
-  otherwise start on two hosts.
+- Before replacing the database, `restore-db.sh` checks every imp ID in the copy against the current
+  host's send tickets. Refuse and name the imp if any ticket records a hand-over that the copy lacks
+  for that ticket ID. Include moves started after the copy. Count an old `moved` outcome and the new
+  phases `moved`, `removing` and `removed`, even before the target replies.
+- Keep that evidence through migration and for at least seven days after hand-over. If the current
+  database is unreadable or the script cannot establish complete history since the copy, refuse
+  automatic rollback. For offline recovery, keep impd stopped, prevent each possible owner from
+  starting the affected imps and reconcile ownership before enabling one copy of each imp.
 - A restored copy has a new event log, so each follower starts again. No open work goes on from it.
 
 ## What can arrive in the middle
@@ -262,6 +267,8 @@ impd are of one release. They wait on operations through the CLI.
 - [ ] "it finds the result of a clean-up that a restart cut"
 - [ ] "it stores no clean-up for a caller whose right has gone"
 - [ ] "it removes a half-written copy at the next start"
-- [ ] "it refuses to put back a copy whose open move has handed its imp over", and names the imp
+- [ ] Rollback names and refuses a handed-over imp for both ticket formats, whether the move began
+      before or after the copy, including after source removal.
+- [ ] Automatic rollback refuses incomplete history and an unreadable current database.
 - [ ] The upgrade test of [step 1 of the route](../route.md#1-tests-that-judge-the-rest) passes from
       the release before, there and back, with `upgrade.sh` and `restore-db.sh`.

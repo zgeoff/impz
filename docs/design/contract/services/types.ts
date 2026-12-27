@@ -73,6 +73,7 @@ export interface Principal {
   readonly id: Owner;
   readonly kind: PrincipalKind;
   readonly display: string;
+  readonly leaseDisplay: string;
   readonly grants: readonly AccessGrant[];
 
   // secrets that it may give to imps

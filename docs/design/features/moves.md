@@ -6,7 +6,7 @@ the two hosts say to each other, and whom a host trusts, is in [host calls](./ho
 
 - **The source decides.** One commit there gives the imp away, and that commit is the move.
 - **Each host stores what it is about to do before the other can hear of it.** After a kill it reads
-  its ticket and does the next step again.
+  its ticket to find out what remains.
 - **The target drops nothing alone once it has asked for the imp.** The source removes nothing until
   the target says that the imp is there.
 
@@ -48,15 +48,20 @@ await client.moves.status({ ticket, waitSeconds: 25 });
   take `{ ticket }` or `{ id }`, the ID of the imp.
 - The rule for a ticket holds while the imp is hidden, since `readImp` finds it. Once the imp is
   gone, only whoever sent it or manages the host passes it. Anybody else gets `NOT_FOUND`.
-- The imp keeps its ID. A running or stopped imp arrives stopped. A sleeping imp arrives asleep,
-  with its processes, in any slot.
+- The imp keeps its ID. A running or stopped imp arrives stopped. A sleeping imp normally arrives
+  asleep, with its processes, in any slot.
+- For `--stop`, the CLI sends `moves.send({ name, to, stop: true })`. The source ends leases and
+  discards sleeping memory so the imp arrives stopped. Omitting `stop` means `false`.
+- Upgrade the CLI with the sender at step 16.4. An older CLI calls `imps.stop` before the source can
+  check the target. The updated CLI never calls it for a move. It refuses `--stop` unless the source
+  reports `features.moveStop: true` in `system.features`, since an older sender can ignore `stop`.
 - A refusal that comes before the stop leaves a running imp running. It is `UNTRUSTED_HOST`,
   `PEER_UNREACHABLE`, `PEER_TOO_OLD` ("upgrade that host first"), `CONFLICT` for a name that is
   taken there, `DISK_FULL`, `TOO_MANY_MOVES`, `LEASED`, `COLD` with every reason, or what a part of
   the copy refuses with, such as for a public imp.
-- A sleeping imp that is on a private network is refused with `ON_NETWORK`. So is one that has not
+- A warm move of an imp on a private network is refused with `ON_NETWORK`. So is one that has not
   woken since it was forked, with `NEVER_WOKEN`.
-- A move that ends after the stop leaves the imp stopped at the source, as now. `why` has the code
+- A move that fails after the stop leaves the imp stopped at the source, as now. `why` has the code
   and the message.
 - `left` names what stayed behind: leases, pins, private networks, and grants that the target didn't
   take. Each comes from the part that owns it, in the answer of the target's `createImp`. The target
@@ -102,7 +107,7 @@ export interface MoveDeps {
   readonly openClaims: Core['openClaims'];
   readonly openHolds: Core['openHolds'];
   readonly events: Pick<Core['events'], 'append'>;
-  // for an offer from an older host, whose move is stored work
+  // for an open without a ticket, whose move is stored work
   readonly operations: Pick<Core['operations'], 'start' | 'list'>;
   readonly stopping: Stop;
   readonly nowMs: () => number;
@@ -141,10 +146,12 @@ export interface MoveDeps {
 ```
 
 It also declares `procedures` for `moves.*` and `hosts.*`, a `Route` for `/move/*` on the `api`
-listener, the flag `moveSets` (`takesMoves`, from `IMP_MOVE_SETS`), and `readHostInfo` with this
-host's issuer and the thumbprint of its key. `listWarnings` gives `MOVE_WAITS`, and `impFields`
-gives `move` from the open ticket of the imp. Its folder of the API contract has the codes above and
-those of its claims: `MOVING`, `MOVED` and `ARRIVING`. It has no part and no hook.
+listener and `readHostInfo` with this host's issuer and the thumbprint of its key. It declares
+`moveSets` until step 18.2 and `moveStop` from step 16.4. Both follow `takesMoves` from
+`IMP_MOVE_SETS`. `listWarnings` gives `MOVE_WAITS`, and `impFields` gives `move` from the open
+ticket of the imp. The moves folder owns the contract, including the codes above and the claim codes
+`MOVING`, `MOVED` and `ARRIVING`. The generator writes the client-facing declarations in `libs/api`.
+Moves has no part and no hook.
 
 | Table             | Holds                                                                                                         |
 | ----------------- | ------------------------------------------------------------------------------------------------------------- |
@@ -165,27 +172,43 @@ One loop runs every 5 s, and at once after a call. It takes each ticket one step
 and never works on one ticket twice at a time. After a failure it waits 1 s, then twice as long each
 time, up to a minute. So a move needs no operation of its own. The kinds `move-start` and
 `move-receive` in the [table of older work](../core/life.md) stay registered with their steps, and
-end by those until step 18 of the route. Nothing starts a `move-start`, and only an offer from an
-older host starts a `move-receive`.
+use those steps to finish pending work until step 18.2 of the route.
 
 ### Stored work of older releases
 
-These kinds aren't started again, except for the `artifact-fetch` of a `move-receive`. A kill does
-the same to all four: a step that was cut runs again, and what it wrote is found by the operation's
-ID.
+Once the source sends the new copy, it starts neither `move-start` nor `artifact-publish`. Until
+step 18.2, an `open` without a ticket still starts a `move-receive`, which starts `artifact-fetch`.
+Keep each kind's restart rules when migrating the work.
+
+- In `move-start`, an interrupted `mark`, `seal`, `open`, `capture` or `publish` fails and starts
+  undo. For `record`, look up the send ticket by the ID in the operation's progress. Resolve the
+  step as `succeeded` if the ticket exists. Otherwise resolve it as `fail` and undo the start.
+- In the other three kinds, rerun the interrupted step. The `artifact-fetch` commit resolves to
+  `rerun`. A receiver that recorded a possible accept asks the source for the outcome before it
+  decides what to keep.
 
 | Kind               | Steps                                                     | When it fails                                                                          |
 | ------------------ | --------------------------------------------------------- | -------------------------------------------------------------------------------------- |
-| `move-start`       | mark, seal, open, capture, publish, record                | before the hand-over the mark goes, and the imp is free; after it, the work goes on    |
+| `move-start`       | mark, seal, open, capture, publish, record                | undo frees the imp unless the send ticket exists and owns the move                     |
 | `artifact-publish` | hold, seal, upload, index, release                        | the holds go, and nothing is offered                                                   |
 | `move-receive`     | claim, fetch, check, create, replay, accept, settle, done | before the first accept the imp and its files go; after it, the target asks until told |
 | `artifact-fetch`   | stage, commit, release                                    | the stage and its holds go; a commit leaves all of the files or none                   |
 
+From the preparatory release, the source checks even an outstanding old offer when the target
+accepts. Read the header from the published set for that ticket. In the transaction that decides the
+outcome, compare every right in the header with the imp's current rights. If any right was withdrawn
+or narrowed, or the source cannot verify the offer, commit `aborted`. The old receiver drops its
+staged copy and the caller can retry. Always return an outcome already on record. The old protocol
+cannot tell the receiver which rights to drop.
+
 ## The source
 
 First, with no turn, it asks the target to [`check`](./host-calls.md#calls-between-hosts). The
-answer has the target's host facts, so `readColdReasons` says here whether sleeping memory would
-wake there. Then, in one turn with the caller's check, it commits all of this together:
+target must pass even for `stop: true`. A 404 means `PEER_TOO_OLD` even if the target advertises
+`moveSets`. On any refusal, leave the imp, its memory and leases untouched. In one turn on the same
+imp ID, check the caller. Set `sendMemory` only for a sleeping imp without `stop: true`. Only a warm
+move needs `readColdReasons` with the target's host facts, a previous wake and a check for private
+networks. Commit the claim, export and holds together:
 
 ```ts
 const claimed = await transact(async (trx) => {
@@ -195,7 +218,7 @@ const claimed = await transact(async (trx) => {
     return imp;
   }
 
-  if (imp.state === 'sleeping' && (await deps.readNetworks(id, trx)).length > 0) {
+  if (sendMemory && (await deps.readNetworks(id, trx)).length > 0) {
     return buildRefused(
       'ON_NETWORK',
       'web sleeps on a private network: stop it, or leave the network',
@@ -222,10 +245,9 @@ const claimed = await transact(async (trx) => {
 
 - The claim comes first, so no checkpoint, policy or grant is added after the export. A grant may
   still be taken away.
-- Then the imp stops with `how: 'asked'`. When a lease refuses, the source gives the claim back, and
-  the imp never stopped running.
-- The capture is `best-effort` and has `hasMemory` for a sleeping imp, which never wakes. The turn
-  ends here.
+- For `stop: true`, the source now stops the claimed imp with `how: 'forced'`. Otherwise it stops a
+  running imp with `how: 'asked'`. If a lease refuses, release the claim and leave the imp running.
+- Capture with `best-effort` and `hasMemory: sendMemory`. A sleeping imp never wakes. End the turn.
 - The source seals the files, and stores the phase `offered` with the index. That commit reads the
   phase first. When an abort came in between, it drops the ticket's hold and offers nothing.
 - Only then does it call `open`. A refusal aborts the ticket, with the refusal as `why`.
@@ -357,6 +379,11 @@ const activate = (row: ReceiveTicket, answer: Json) =>
 | target, while it gives up             | `dropping`               | removes what is there, and says `drop` again                  |
 | source, around the removal            | `moved` or `removing`    | is told again, or removes the imp again                       |
 
+The same table applies when the SQLite worker exits and impd loses the result of a commit. The
+supervisor restarts impd. If the source lost the reply to the hand-over commit, `offered` lets it
+try again and `moved` makes it return the stored rights. The target stays in `asking` until it gets
+an answer. If it lost the reply to its own commit, `here` lets it send `done`.
+
 At a restart, `recover` works from the ticket alone and calls no host. It aborts a move in
 `preparing`, and keeps every other claim for the loop. It never removes a handed-over imp by itself:
 if the target had lost its copy, that would be the last one. `afterImps` drops the hold of each
@@ -412,24 +439,33 @@ again.
 ## Builder decides
 
 The other columns of the tickets, how many tickets the loop takes at once, how progress is counted,
-the blob layout of a file set, and how long ended tickets stay, from 7 days up.
+the blob layout of a file set and how long to keep ended tickets beyond the
+[rollback window](./host-upkeep.md#moving-a-host-to-another-release).
 
 ## Build it
 
-1. Move the code into the folder, artifact sets, the signing key and the trust list included,
-   changing nothing.
+1. Protect old offers against revocation in the preparatory release. Later move the code into the
+   folder with the artifact sets, signing key and trust list.
 2. Put the mark behind claims, and the hold of a set behind `openHolds`.
-3. Use `exportImp`, `parseCopy` and `createImp` in place of the header and the staged create.
-4. Add the phases, `check`, `drop`, the second export and `narrowImp`, and answer them. Send nothing
-   new yet.
-5. In the next release, send the new way to a host that answers `check`. Keep the older receive, its
-   history and the read records until step 18.
+3. Use `exportImp`, `parseCopy` and `createImp` behind the existing header. Migrate the tickets to
+   phases before enabling the new receiver.
+4. Add `check`, `drop` and `narrowImp` at the receiver. Take both forms and still send the old
+   header. Follow the [rollout for moves](../route.md#16-moves) before changing the sender.
+5. Ship the CLI and sender together. Add the second export and send the new copy only when the
+   target passes `check`. Keep the old receive, its history and the read records until step 18.2.
 
 ## Done when
 
 - [ ] "it ends with one usable imp" passes with each host killed before and after each commit and
       each call, once and twice.
+- [ ] Losing the SQLite worker before and after each hand-over and activation commit leaves one
+      usable imp, even when the worker exits before it reports a successful commit.
+- [ ] With and without `--stop`, a full target or one with `moveSets` but no `check` leaves the
+      source unclaimed, with its leases and sleeping memory or running VM intact.
+- [ ] `--stop` refuses an older source and moves a sleeping imp cold to a compatible target.
 - [ ] "it leaves a leased imp running and free" passes.
+- [ ] A revoke after publication of an old header aborts the move even across an upgrade. A second
+      accept gets the same abort and the receiver discards the staged imp.
 - [ ] "it aborts an offer that nobody read" passes.
 - [ ] "it frees the imp at the source when the target gives up, with the reason" passes.
 - [ ] "it leaves no grant at the target that was revoked after the export" passes, for a revoke at

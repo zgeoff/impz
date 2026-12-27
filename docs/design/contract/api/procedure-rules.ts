@@ -3,12 +3,30 @@ interface NoAccess {
   readonly on: 'none';
 }
 
-interface HostAccess {
-  readonly on: 'host' | 'image' | 'any';
+interface AuditedAccess {
+  readonly audit?: false | 'refusals';
+}
+
+interface HostAccess extends AuditedAccess {
+  readonly on: 'host' | 'image';
   readonly scope: 'read' | 'exec' | 'manage';
 }
 
-interface ImpAccess {
+interface AnyAccess {
+  readonly on: 'any';
+  readonly filter?: never;
+  readonly scope: 'read' | 'exec' | 'manage';
+  readonly audit?: false;
+}
+
+interface FilteredListAccess {
+  readonly on: 'any';
+  readonly scope: 'exec';
+  readonly filter: 'name';
+  readonly audit: false;
+}
+
+interface ImpAccess extends AuditedAccess {
   readonly on: 'imp';
   readonly scope: 'read' | 'exec' | 'manage';
   readonly fields: readonly string[];
@@ -18,13 +36,20 @@ interface ImpAccess {
 }
 
 interface GrantAccess {
+  readonly audit?: false;
   readonly on: 'grant';
   readonly scope: 'manage';
   readonly fields: readonly string[];
   readonly secretField: string;
 }
 
-export type ProcedureAccess = NoAccess | HostAccess | ImpAccess | GrantAccess;
+export type ProcedureAccess =
+  | NoAccess
+  | HostAccess
+  | AnyAccess
+  | FilteredListAccess
+  | ImpAccess
+  | GrantAccess;
 
 interface WithinSeconds {
   readonly seconds: number;

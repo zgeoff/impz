@@ -29,6 +29,9 @@ export interface Hooks {
   // logged, and the imp stays awake.
   readonly afterStart?: (guest: Guest, signal: Stop) => Promise<void>;
 
+  // A forced sleep or stop cannot finish without this feature's rows, even on recovery.
+  readonly requiredStopRows?: 'forced';
+
   // Refuse, or give rows that commit with the new state. Its own work must be done on return, and do
   // no harm when another feature refuses.
   readonly beforeStop?: (
@@ -62,7 +65,7 @@ export interface WorkStep {
 
   // a refusal ends the work as failed; the last step's result is the result of the work
   readonly run: (context: WorkContext) => Promise<{ readonly result: Json } | Refused>;
-  readonly resolve?: (context: WorkContext) => Promise<'rerun' | 'fail'>;
+  readonly resolve?: (context: WorkContext) => Promise<'rerun' | 'succeeded' | 'fail'>;
   readonly undo?: (context: WorkContext) => Promise<void>;
 }
 

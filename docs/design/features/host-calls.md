@@ -106,8 +106,9 @@ export type CallPeer = <Name extends keyof PeerCalls>(
 - The target fetches from the URL that it pinned for the source. When it has none, `check` is
   refused with `PEER_UNREACHABLE`, and the message says to trust the source again with a URL.
 - A host that has no `check` answers 404, and the source refuses with `PEER_TOO_OLD`. An `open` with
-  no `ticket` comes from an older host, and its move ends by the older rules. The
-  [last step of the route](../route.md#18-clear-out) ends this.
+  no `ticket` uses the
+  [old header and its hand-over rules](./moves.md#stored-work-of-older-releases) until
+  [step 18.2](../route.md#18-clear-out).
 
 ## Trust
 

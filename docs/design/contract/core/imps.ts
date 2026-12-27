@@ -188,9 +188,8 @@ export interface Imps {
   // null when that VM is gone
   readonly readUsage: (vmID: string) => Promise<VmUsage | null>;
 
-  // Changes what an imp is, in the caller's transaction, with no turn. An empty change only checks.
-  // Changing a claim takes the token of the claim that is there. The proof of this transaction, such
-  // as the one that rows of a stop get, needs no other check.
+  // An empty change only checks. A claim change needs its token and expires earlier proofs
+  // in this transaction. The new proof permits no writes under a removal-only claim.
   readonly writeImp: {
     (trx: Trx, ask: Ask | WritableImp, change: ImpChange): Promise<WritableImp | Refused>;
     (trx: Trx, ask: ClaimAsk, change: ClaimChange): Promise<WritableImp | Refused>;

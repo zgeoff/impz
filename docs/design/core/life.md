@@ -227,14 +227,21 @@ feature after another, in the order of the feature list.
 | --------------------- | ----------- | -------------------- | ------------------------- |
 | `ifUnused`            | refuses     | refuses              | refuses                   |
 | `asked`               | no effect   | refuses              | refuses                   |
-| `forced`              | no effect   | goes on              | goes on, without its rows |
+| `forced`              | no effect   | goes on              | goes on, see below        |
 | a removal, any `how`  | no effect   | goes on              | goes on, without its rows |
 | `restart`, `shutdown` | no effect   | goes on              | goes on, without its rows |
 
-- Rows from `beforeStop` commit with the new state, and can't refuse it. When they throw, they alone
-  are lost, and the log says so.
-- After a kill the guest may be gone. The hook then gets `guest: null`, and a refusal changes
-  nothing.
+- The core commits optional rows from `beforeStop` with the new state. If an optional callback
+  throws, the core rolls back only that callback's writes and logs the failure.
+- For a forced sleep or stop, store the notice's `to` and `how` and the names of features with
+  `requiredStopRows: 'forced'` before stopping the VM. Include silent features. A removal uses its
+  own rules.
+- After a kill, ask again with `guest: null` if the guest is gone. A refusal can't undo a stop.
+- Once the VM has stopped, commit the new state, every required callback's writes and the end of the
+  step together. If any required callback is missing or throws, roll back the transaction. Keep the
+  step open as `unsettled` and ask again, even when the VM is already gone. After an interrupted
+  commit, resume only if the step is still open. Retry as for any unsettled step and report `PARKED`
+  with the cause after the last retry.
 - A `restart` is the stop of a checkpoint restore and of a cold restart: the imp boots again at
   once. What holds for as long as an imp is awake goes on, so a lease survives both. A `forced` stop
   ends the lease.
@@ -299,12 +306,12 @@ ends and the turn goes to the next caller. At a start, the recovery gives the tu
 
 ## What holds each rule
 
-| Rule                                   | Held by                                             | A bad case that the check refuses | It can't see                          |
-| -------------------------------------- | --------------------------------------------------- | --------------------------------- | ------------------------------------- |
-| A step after the final one has no undo | a type                                              | an `AfterStep` with an undo       | a step that harms on a second run     |
-| A shipped kind keeps its steps         | a saved list of kinds and steps, compared in a test | a renamed step                    | a step that changed what it does      |
-| Rows of a stop can't refuse it         | a type: they return nothing                         | rows that return a refusal        | rows that throw, which are lost alone |
-| Only the core works on an imp's life   | import lint, and no driver in a feature's deps      | a feature that imports a driver   | code inside the core                  |
+| Rule                                   | Held by                                             | A bad case that the check refuses | It can't see                      |
+| -------------------------------------- | --------------------------------------------------- | --------------------------------- | --------------------------------- |
+| A step after the final one has no undo | a type                                              | an `AfterStep` with an undo       | a step that harms on a second run |
+| A shipped kind keeps its steps         | a saved list of kinds and steps, compared in a test | a renamed step                    | a step that changed what it does  |
+| Rows of a stop can't refuse it         | a type: they return nothing                         | rows that return a refusal        | optional rows lost on a throw     |
+| Only the core works on an imp's life   | import lint, and no driver in a feature's deps      | a feature that imports a driver   | code inside the core              |
 
 ## Builder decides
 
@@ -368,8 +375,10 @@ The row writes of a boot, a wake and a sleep go to the one writer before step 2,
 - [ ] "it undoes a create that a feature refuses" passes.
 - [ ] "it ends the leases in the commit of a forced stop" passes, and "it keeps the leases of an imp
       that restarts" does.
-- [ ] "it stops an imp whose hook never answers, when the stop is forced" passes, and so does "it
-      refuses an asked stop whose hook never answers".
+- [ ] A required callback that throws or stays silent parks the forced stop after retries. Recovery
+      finishes the stop once, including after a kill during the commit.
+- [ ] "it stops an imp whose optional hook never answers, when the stop is forced" passes, as does
+      "it refuses an asked stop whose hook never answers".
 - [ ] "it finishes a create that the release before stored" passes.
 - [ ] The bench workflow runs 50 wakes on the old build and the new one, which wake in turn, on real
       Firecracker. The median wake adds at most 5 ms for each added commit.

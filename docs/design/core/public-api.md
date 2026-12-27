@@ -10,7 +10,7 @@ controller and a plugin get no second way in: they are clients.
 ## Declaring a procedure
 
 ```ts
-// libs/api, in the folder named for the feature that answers it
+// public.ts in the leases feature, with both schemas imported from a sibling file
 export const leasesContract = {
   leases: {
     acquire: procedure({
@@ -35,12 +35,48 @@ The type of these rules is in
   lifts its idle limit for each procedure with more than 25 seconds, and for each call that names an
   imp or takes `waitSeconds`, because any of them may wait for a turn or a wake.
 
-- A procedure belongs to one feature's folder. Several folders may add to one group, such as `imps`.
-  Two that declare the same name fail the build.
+- A procedure belongs to the part that declares its full path. Two parts can add to `imps`.
+  `leases.list` and `imps.list` are distinct. Two declarations of `imps.list` fail generation.
 - An input refuses a key that it doesn't know. An output may gain one.
 - The declaration has a tool's name and description. A client keeps its own flags and text.
-- The contract is a package that clients import without impd, so a feature's declarations are in a
-  folder of its own there, as the [overview](../overview.md#open-questions) says.
+
+## Generating the client contract
+
+```mermaid
+flowchart LR
+  source[Feature and service declarations and schemas] --> generator
+  generator --> api[Generated contract in libs/api]
+  api --> client[Packaged client]
+  api --> server[API server]
+  parts[Registered parts] --> server
+```
+
+- Discover every part under `features/` and `services/` independently of `build-parts.ts`. Use the
+  folder name as the part name and reject duplicates across both trees. Require a `public.ts` even
+  when the part declares nothing.
+- `public.ts` exports the procedures with their input and output schemas, error codes with status
+  and data schemas, hook and claim codes, and optional fields of an imp. It marks each error that
+  needs a `refusals` handler to tailor the answer to the caller.
+- The generator follows imports and re-exports, including types, through the sibling schemas. These
+  files can use only one another, shared portable contract primitives and libraries available to
+  `libs/api`. Reject an unresolved dependency, a dynamic import or a path into server code or
+  another part. Apply the same check to transitive dependencies.
+- In folder order the generator copies those modules byte for byte into `libs/api`, preserving local
+  imports. It builds the exports, procedure tree, error table, imp schema and owner records from the
+  copied declarations so executable refinements run on both sides. The generated modules never
+  import their sources in impd. Both sides read the generated contract through `@impz/api`.
+- CI [regenerates and compares the output](./features-and-wiring.md#what-you-edit-to-add-a-feature).
+  Independently walk the source imports and compare each module with its copy by path and bytes.
+  Compare owners, full procedure paths, rules, error codes, statuses and imp fields with the
+  exported contract. Within the generated package, check object identity between each copied
+  declaration and the schema used at its path for input, output, error data or an imp field. Check
+  the whole imp reference against the joined schema. JSON Schema alone misses refinements such as
+  the ban on acquiring a lease labelled `hold`.
+- The published `@impz/client` bundles the contract. CI installs the packed client outside the
+  workspace with only its published dependencies. It imports the client at run time and type-checks
+  the migrated calls with declaration checking on. Once the remaining calls ship, check both
+  sketches outside the workspace the same way. Neither the JavaScript nor the type declarations may
+  depend on impd, even through another package.
 
 ## Answering it
 
@@ -48,8 +84,7 @@ The type of these rules is in
 // in the feature
 const procedures = {
   leases: {
-    acquire: (input: LeaseInput, call: Call) =>
-      acquireLease(call.impID, call.by, call.holder, input.ttlSeconds * 1000),
+    acquire: (input: LeaseInput, call: Call) => acquireLease(call, input),
   },
 };
 ```
@@ -67,12 +102,55 @@ The API server does the rest for every procedure, in this order:
 1. It parses the input.
 2. It finds the imp, and asks the [access service](../services/access.md). An imp that the caller
    may not see answers as a missing one.
-3. It runs the feature's function.
-4. It turns a refusal into the wire's error.
-5. It answers, and then writes the audit row, with the imp that step 2 found.
+3. It runs the part's handler if access allows it.
+4. It checks the result and turns a refusal into the wire's error.
+5. It records the call when the access rule requires it, using the imp found before the handler ran
+   or the imp it created. It never waits for the audit write to answer.
 
-impd doesn't start when a declared procedure has no answer, or when an answer has no declared
-procedure.
+By default, skip `read` calls and record successes and failures for other scopes. With
+`audit: false`, skip both. With `audit: 'refusals'`, record a failed target lookup or access check
+and a handler's `UNAUTHORIZED` or `FORBIDDEN`. Use this mode for `exec.ticket`, `images.addStream`
+and `images.buildStream`. The command and image handlers record the work itself.
+
+A filtered list has no single target. For `leases.list`, declare
+`{ on: 'any', scope: 'exec', filter: 'name', audit: false }`. The server passes a host call. The
+handler [checks the requested placement](../services/access.md#the-decision) when given a name and
+filters every row in either case. Declare `NOT_FOUND` for a hidden or missing target. Check that the
+filter names an optional input field. Never exempt a write from the audit log.
+
+### Pairing the contract with the parts
+
+Generate one handler type per owner from the procedure tree. Map each full path to a function of its
+schema's parsed input and the call type for its access rule. Require the factory's `procedures` to
+satisfy this type before widening it to `ApiPart`.
+
+- Declare a whole imp by reference. After joining the fields, use the joined schema's output type as
+  `ImpView` in [each call type](../contract/api/call.ts). Generate the bound aliases used in these
+  sketches, such as `Call` for `Call<ImpView>`. Validate the view before `showImp` returns it. For
+  stored work, `answer` keeps the result type of the supplied function.
+- Require `Promise<Output | Refused>` for the handler, with the exact output type for its path. The
+  core can refuse with a code from any part. Before sending a refusal, check its code against this
+  path's declared and shared codes. After tailoring it to the caller, require the same code and
+  validate its data against that code's schema. Treat any mismatch as an internal error. Only the
+  checked codes reach the client's error union.
+
+Before opening a listener, the server compares the generated declarations with the registered parts
+by owner. It checks both directions before merging any objects, so a duplicate can't hide an earlier
+entry. A mismatch stops startup and names the owner and the offending path, code or field.
+
+- Walk every branch of `procedures` down to the handler. Each full path has exactly one handler on
+  the declaring part. Reject a missing or extra path, a branch in place of a handler or a handler on
+  another part. The handler's input and result types come from that path's schemas.
+- Each error code has one definition, including its status and data schema. Every reference must
+  resolve. Several procedures can cite the same code. Compare each part's `hookCodes` by hook and
+  its claim codes with its declarations. The keys of `refusals` must match exactly the codes that
+  owner marks for a caller-specific answer.
+- Each added imp field has one owner and appears once in that part's `impFields.names` with a
+  reader. Reject a collision with a core field. Check each returned key and value against that
+  owner's schemas before joining the shares. An optional field can be absent from a result.
+- Check the full daemon against all services and features, including parts switched off. For the
+  server inside impd, select the declarations of the parts it serves. Check the core separately with
+  no parts or public procedures.
 
 ### What a part gives the server
 
@@ -125,8 +203,7 @@ server reads it.
   lists them itself.
 - A refusal that names other imps leaves out those that the caller may not see, and counts them.
 - An internal error gives the client an ID to find in the log, and no detail.
-- The view of an imp is the core's fields and those that each feature's folder declares, which are
-  all optional.
+- The view of an imp is the core's fields and those that each part declares, which are all optional.
 - The `message` on the wire is the whole text: what is wrong and what to do. A client prints it, and
   builds no text from the code or the data. The data is for programs.
 
@@ -240,15 +317,15 @@ for await (const event of client.events.stream({ after: position })) {
 
 ## What holds each rule
 
-| Rule                                      | Held by                                                                                | It can't see                     |
-| ----------------------------------------- | -------------------------------------------------------------------------------------- | -------------------------------- |
-| each procedure has all its rules          | a type                                                                                 | a rule that is wrong             |
-| the audit names the imp of each call      | a type wants the `access` rule; a test reads every input for a field that names an imp | an imp named in free text        |
-| each declared procedure is answered       | a type, and a check at the start                                                       | nothing known                    |
-| a refusal is declared                     | the test daemon throws on another code                                                 | a refusal that no test meets     |
-| a claimed imp is refused where it says so | one test walks the whole table with a claimed imp                                      | a write that skips the core      |
-| a long call isn't cut                     | one test keeps each such call silent for longer than the idle limit                    | a proxy between client and host  |
-| clients use the contract alone            | import lint: no client imports impd                                                    | a client that reads the database |
+| Rule                                      | Held by                                                                         | It can't see                        |
+| ----------------------------------------- | ------------------------------------------------------------------------------- | ----------------------------------- |
+| each procedure has all its rules          | a type                                                                          | a rule that is wrong                |
+| the audit names the imp of audited calls  | a type wants the `access` rule; a test checks targets and optional list filters | an imp named in free text           |
+| each declared procedure is answered       | handler types and a check of full paths by owner at startup                     | a handler that gives a wrong answer |
+| a refusal is declared                     | the test daemon throws on another code                                          | a refusal that no test meets        |
+| a claimed imp is refused where it says so | one test walks the whole table with a claimed imp                               | a write that skips the core         |
+| a long call isn't cut                     | one test keeps each such call silent for longer than the idle limit             | a proxy between client and host     |
+| clients use the contract alone            | import checks and an isolated install of the packed client                      | a client that reads the database    |
 
 ## Behaviour kept and changed
 
@@ -264,7 +341,7 @@ for await (const event of client.events.stream({ after: position })) {
 
 ## Builder decides
 
-- how the folders of the contract are joined, and what the generated files are called
+- the names of the generated files and how the generator walks the modules
 - the statuses of `BUSY` and `PARKED`, and the wording of each reason in `system.fits`
 
 ## Designer's calls and assumptions
@@ -280,7 +357,8 @@ for await (const event of client.events.stream({ after: position })) {
 
 ## Build steps
 
-1. Move each group of the contract into its feature's folder. The generated schema stays the same.
+1. Move each declaration and its schemas into the owning part. Generate the contract in `libs/api`
+   and compare it with the existing schema. The wire shape stays the same.
 2. Add the five other rules to every procedure, with today's behaviour, and let both sides read
    them.
 3. Give the calls that change an imp or a checkpoint the `Changed` answer, one group at a time, and
@@ -291,7 +369,22 @@ for await (const event of client.events.stream({ after: position })) {
 ## Done when
 
 - [ ] "it has all rules on every procedure" passes, and a procedure without one doesn't compile.
-- [ ] "it answers every declared procedure" passes, with a planted one that has no answer.
+- [ ] Two owners contribute to one group and two groups have a `list` call. All calls reach the
+      right handler. Removing, adding, duplicating or swapping handlers across owners stops startup.
+- [ ] Generation rejects duplicate paths, codes and fields and an unknown error reference. Startup
+      rejects a missing, extra or misplaced refusal handler, hook code or field reader.
+- [ ] A reader that returns another owner's field or a value outside its schema fails the check.
+- [ ] Removing `public.ts` fails discovery. Skipping a service, feature, nested procedure, error or
+      field fails the independent comparison even after regeneration.
+- [ ] Source and generated inputs reject `hold` for acquire and renew and accept it for release.
+      Dropping the refinement or substituting another schema in the output fails CI.
+- [ ] The complete acquire and hold handlers type-check without assertions. Returning a partial imp
+      fails compilation. An undeclared core refusal or invalid error data fails in the test daemon.
+- [ ] A read, a successful ticket and a lease list leave no audit row. A refused ticket leaves one,
+      whether access failed up front or the credential expired in the handler. A lease acquisition
+      leaves one on success and one on refusal.
+- [ ] Editing a sibling schema changes the generated contract. A missing, extra or hand-edited
+      output fails CI. Two clean runs produce identical paths and bytes.
 - [ ] "it refuses each call on a claimed imp that says so" walks the whole contract.
 - [ ] "it lets a silent call answer late" passes for each call with a limit in hours.
 - [ ] "it answers with the operation before the work ends" and "it answers with the result when the
@@ -305,4 +398,6 @@ for await (const event of client.events.stream({ after: position })) {
 - [ ] "it answers a route on the listeners that it names" passes, with a planted route that names
       one and is asked on the other.
 - [ ] "it names the holders that a caller may see" passes for a `LEASED` that a hook gave.
-- [ ] The controller and plugin sketches type-check against the published client.
+- [ ] The packed client loads and both sketches type-check outside the workspace without impd. A
+      planted runtime import of impd fails the check, as does a type-only re-export through a
+      sibling schema.

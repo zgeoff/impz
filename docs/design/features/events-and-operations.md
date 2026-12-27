@@ -38,7 +38,7 @@ const answer = await client.operations.cancel({ id }); // the operation, or refu
 
 ## What an event says
 
-This feature's folder of the API contract declares the events.
+Declare the events in this feature's `public.ts`.
 
 ```ts
 // The imp as it was then: the fields of imps.get that come from its row, with the same names and
@@ -65,7 +65,7 @@ export type ImpdEvent =
     })
   | (Placed & { readonly ev: 'ImpRemoved'; readonly imp: EventImp })
   | (Placed & {
-      // the owner's folder of the contract declares the kind and its body
+      // the owner's public.ts declares the kind and its body
       readonly ev: PartEventKind;
       readonly imp: EventImp | null;
       readonly body: Json;

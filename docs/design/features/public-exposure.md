@@ -118,8 +118,8 @@ const setExposure = async (id: ImpID, by: Check, next: Exposure | null) => {
 - Neither call wakes the imp or takes its turn. Both answer with their result, since no VM, disk or
   saved file changes.
 - An imp without a row isn't public, and neither is one whose row can't be read.
-- `imps.expose` and `imps.unexpose` are declared in this feature's folder of the API contract, with
-  the field of an imp, and join the `imps` group there.
+- `imps.expose` and `imps.unexpose` are declared in this feature's `public.ts`, with the field of an
+  imp, and join the `imps` group there.
 - `expose` answers with the URL, the credential and any warning. `unexpose` answers with the whole
   imp, from `call.showImp`. When its DNS record can't be removed, host info has the error.
 - When the feature is off, `expose` answers `PRECONDITION_FAILED` and names `IMP_DOMAIN` or

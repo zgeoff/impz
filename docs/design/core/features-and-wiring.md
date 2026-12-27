@@ -6,6 +6,11 @@ When a part gets another part through a link that is filled in later, an empty l
 shows only at run time. Here every part gets all it needs when it is made, in one function that
 reads from top to bottom. A part has no other way to reach the core, a driver or another part.
 
+For an ordinary change, start with [the feature folder](#what-you-edit-to-add-a-feature). For a new
+feature, find its dependencies in the list below. The leases feature needs the common dependencies,
+access and the function that appends an event. Call the new feature's factory and put the result in
+`named`.
+
 ## The list
 
 ```ts
@@ -180,7 +185,7 @@ answers gets the whole list:
 ```ts
 // in leases
 const impFields = {
-  names: ['leases'], // the fields that its folder of the API contract exports
+  names: ['leases'], // the fields that leases declares in public.ts
   read: (imps: readonly Imp[], caller: Caller) => readLeaseFields(imps, caller),
 };
 
@@ -202,37 +207,37 @@ and the API server. Each gets the parts that were made before it:
 | [backups](../features/backups.md)         | `hostPart`, which access, secrets and grants, and images have  |
 | the [API server](./public-api.md)         | `procedures`, `routes`, `refusals`                             |
 
-- impd refuses to start when the API contract declares a field of an imp that no part gives, or that
-  two parts give.
+- Before serving a request, impd
+  [checks each field against its owner](./public-api.md#pairing-the-contract-with-the-parts).
 - A share of host info or of a view has 2 seconds. A late or failed one is left out, and the answer
   names it, so one slow part never holds up the others.
 - `listWarnings` and `listGauges` answer from memory at once.
 
 ## What you edit to add a feature
 
-| Edit                                  | Why                                                           |
-| ------------------------------------- | ------------------------------------------------------------- |
-| the feature's folder in impd          | its code, its migrations, its settings and its lasting page   |
-| its folder in the API contract        | its procedures, its error codes, the fields it adds to an imp |
-| `build-parts.ts`, the one shared file | one call that makes it, and its name in the list              |
+Each feature or service has one folder in impd. Names must be unique across both lists. It holds the
+implementation, tests, settings, migrations and a handwritten `README.md`. Its `public.ts` declares
+what clients see and imports any schemas it needs from portable files beside it. A feature with
+nothing public exports an empty declaration.
 
-A feature's lasting page is the `README.md` in its folder. A page in `docs/` about impd as a whole
-links to it, and holds no fact that only one feature sets. So a change to one feature edits no
-shared page.
+- For a new feature, make one registration in `build-parts.ts`. Construct the part with its
+  dependencies and include it in the list once. This is the only shared file to edit by hand.
+- To change an existing feature, edit its folder alone. Adding a procedure to it needs no change to
+  the list. Keep facts about that feature in its README. Shared pages explain the common rules.
+- Regenerate the migration list, row types and
+  [public API](./public-api.md#generating-the-client-contract). CI regenerates them in an empty
+  directory and compares paths and contents with the committed output. It rejects missing, extra or
+  changed files. The generator writes no README.
 
-The contract's folder of one feature holds everything that a client reads of it: the input and
-output of each procedure, its error codes with the shape of their data, and the fields that it adds
-to an imp. No shared schema, table of codes or test names them. A script writes the rest from those
-folders, and CI fails when it is stale: the list of migrations, the types of the rows, and the
-contract's list of procedures, table of error codes and exports. Nobody edits these by hand:
+The server and the imps API read the generated contract.
 
 - **The router.** The server reads `procedures`, `routes` and `refusals` from each part in the list.
 - **The audit log.** The server takes the imp of a call from the procedure's own
   [`access` rule](./public-api.md#declaring-a-procedure). A procedure without the rule doesn't
   compile. One whose input names an imp, but whose rule doesn't, fails a test that reads every
-  input. So no call on an imp is written without its imp.
-- **The fields of an imp.** Each contract folder exports the fields that its feature adds, and the
-  [imps API](../features/imps-api.md#one-view-from-many-features) asks each feature for them.
+  input. A [filtered list](./public-api.md#answering-it) declares its optional filter separately.
+- **The fields of an imp.** The [imps API](../features/imps-api.md#one-view-from-many-features) asks
+  each part for the fields it declares in `public.ts`.
 
 ## What a part declares
 
@@ -259,7 +264,7 @@ feature.
 ## Tables
 
 ```ts
-const tables = deps.openTables<ParcelTables>({
+const tables = deps.openTables<ParcelTables, 'parcel_rights'>({
   feature: 'parcels', // an invented feature
   own: { parcel_keys: true }, // stays when an imp goes
   perImp: { parcel_rights: 'right' }, // goes with the imp, copied by the part, and can be revoked at any time
@@ -382,7 +387,7 @@ const tables = deps.openTables<ParcelTables>({
 
 ## Builder decides
 
-- the file names inside a part's folder, and how the lint zones are written
+- the names of files beside `public.ts` and `README.md`, and how the lint zones are written
 - the form of the generated list of migrations
 
 ## Designer's calls and assumptions
@@ -414,10 +419,24 @@ const tables = deps.openTables<ParcelTables>({
       values, its copy paths too, against the folders in `features/`. It fails on a planted `move`,
       and lets through the lease of a network slot and the grant of host memory.
 - [ ] "it refuses two owners of one table" and "it refuses a table without an owner" pass.
-- [ ] "it changes one feature with no shared page edited": an agent that knows only the repo changes
-      a feature's behaviour and its page, and touches its folders and generated files alone.
-- [ ] "it adds a feature with one shared file edited": a planted feature with a table, a procedure,
-      an error code and a field on the imp works after the generator has run.
+- [ ] Three agents who know only the repo make different changes to leases. One adds a procedure
+      with a sibling schema. Each diff stays in the leases folder apart from files that clean
+      regeneration reproduces byte for byte. None changes `build-parts.ts` or a shared page.
+- [ ] In a temporary checkout, remove the leases folder and its registration. Regenerate the
+      contract and build the daemon and client. On a fresh database, create, sleep and wake an imp
+      through that client. No lease procedure, field, hook code or test fixture survives. Run all
+      released migrations unchanged, then drop the empty `imp_leases` table in the test database
+      before checking ownership. Generate the client's procedure groups and feature flags from the
+      remaining declarations. Use an invented part in shared tests. Check command output and
+      cancellation on a visible claimed imp and one with parked work. Both still work with exec
+      access to the original ID and fail after its withdrawal. Never run this omission check against
+      existing host data.
+- [ ] A new test feature adds a table, a procedure, a typed error and an imp field. Outside its
+      folder the diff contains one registration in `build-parts.ts` and reproducible output only.
+      The client calls the procedure, reads the field and receives the declared error data.
+- [ ] The check for the full daemon compares the names of all feature and service folders with the
+      parts in the list. Removing a registration or registering a feature twice fails even for a
+      feature with no tables and an empty `public.ts`. The core still runs with an empty list.
 - [ ] "it joins two features only where the page says so": a need of one feature that a named member
       of another feature fills is one of these three: `findCheckpoint`, `releaseName`,
       `openListeners`.

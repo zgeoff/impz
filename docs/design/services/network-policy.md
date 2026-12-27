@@ -19,7 +19,8 @@ and the driver's in [`egress-enforcement.ts`](../contract/services/egress-enforc
 - `networks` and `owed_flushes` are the service's `own` tables. The second lists connections to end.
   Each row names a lease ID. It goes when its connections have ended, when the lease does, or when
   the policy that asked for it is put back.
-- `egress_policies` is a "part" of the imp, and `network_members` a "right".
+- The service calls `deps.openTables<PolicyTables, 'network_members'>` with the generated row types.
+  It marks `egress_policies` as `'part'` and `network_members` as `'right'`.
 
 On Linux, `EgressEnforcement` writes an nftables table. On macOS it is
 [`imp-net`](../macos/imp-net.md). The service answers `networks.*` and the policy calls itself.
@@ -115,8 +116,9 @@ guest's `db` and `db.lab.internal` both give the peer's address, for 5 s.
 
 - A join and a leave write the row, then the table. A leave ends the connections of each pair that
   shares no network any more. When the table is refused, the row goes back as a policy does.
-- The members table is a "right", so a leave and a removed network reach a moving imp too. A join is
-  refused for one.
+- A leave or network removal uses `revokeFor` on `network_members`, even for a moving imp. A join or
+  a rollback that restores membership needs a fresh
+  [write proof](../core/holding-an-imp.md#what-a-write-proof-allows). A claim blocks both.
 - Two members with one label both get no name.
 - Removing a network takes its members off it in the same commit, and then ends the connections
   between them.
@@ -198,11 +200,11 @@ made.
 
 ## What holds each boundary
 
-| Boundary                              | Held by                                              | What that can't see                                   |
-| ------------------------------------- | ---------------------------------------------------- | ----------------------------------------------------- |
-| The queue never waits for an imp      | a type: `PolicyDeps`                                 | a function passed in that waits; `isGranted` must not |
-| No policy is written for a moving imp | a type: `putFor` wants the proof                     | nothing known                                         |
-| Rows and firewall agree               | the queue, the timer and a test that fails each step | somebody who edits the host's firewall by hand        |
+| Boundary                         | Held by                                              | What that can't see                                   |
+| -------------------------------- | ---------------------------------------------------- | ----------------------------------------------------- |
+| The queue never waits for an imp | a type: `PolicyDeps`                                 | a function passed in that waits; `isGranted` must not |
+| A claim blocks a policy change   | `writeImp` checks the claim and `putFor` the proof   | whether the caller chose the intended imp             |
+| Rows and firewall agree          | the queue, the timer and a test that fails each step | somebody who edits the host's firewall by hand        |
 
 ## Builder decides
 

@@ -61,6 +61,9 @@ export interface Held {
   // the imp as the last call on this hold left it
   readonly imp: Imp;
 
+  // The PARKED refusal for work that writes through the turn without calling a method on it.
+  readonly parked: Refused | null;
+
   // returns at once when it runs; "cold" stops a running one first and boots it fresh
   readonly start: (options?: ColdStart) => Promise<Guest | Refused>;
   readonly sleep: (request: StopRequest) => Promise<Imp | Refused>;
@@ -78,8 +81,8 @@ export interface Held {
   // is what writeImp would change, in the same commit.
   readonly resize: (size: ImpSize, also?: ImpChange) => Promise<Imp | Refused>;
 
-  // Only a held imp can be claimed, so no boot is under way when the claim lands. This hold keeps
-  // its rights.
+  // Only a held imp can be claimed, so no boot is under way when the claim lands. The new claim
+  // limits this hold and replaces every earlier proof for this imp.
   readonly claim: (trx: Trx, claim: Claim) => Promise<WritableImp | Refused>;
 
   // the VM, the slot, the disk and at last the row; safe to repeat

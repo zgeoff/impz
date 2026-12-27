@@ -21,7 +21,11 @@ export interface TableSet {
 
 type AllRows<T extends TableSet> = T['own'] & T['perImp'];
 
-type WithoutImp<Row> = Omit<Row, 'impID'>;
+type InputKeys<Input> = Input extends unknown ? keyof Input : never;
+
+type WithoutImp<Row, Input> = Input &
+  Omit<Row, 'impID'> &
+  (Exclude<InputKeys<Input>, Exclude<keyof Row, 'impID'>> extends never ? unknown : never);
 
 type OwnName<T extends TableSet> = keyof T['own'] & string;
 
@@ -49,8 +53,8 @@ export interface Query<Row> {
   readonly list: () => Promise<readonly Row[]>;
 }
 
-// One feature's tables. It reads them in any way, and writes a row about an imp only with the proof.
-export interface Tables<T extends TableSet> {
+// Only the tables marked 'right' allow deletion without a proof.
+export interface Tables<T extends TableSet, Right extends ImpTableName<T> = never> {
   readonly select: (trx?: Trx) => Select<AllRows<T>>;
 
   // replaces the row with the same primary key, and so does putFor
@@ -64,41 +68,51 @@ export interface Tables<T extends TableSet> {
     table: Name,
     where: Partial<T['own'][Name]>,
   ) => Promise<void>;
-  readonly putFor: <Name extends ImpTableName<T>>(
+  readonly putFor: <Name extends ImpTableName<T>, Input extends object>(
     trx: Trx,
     imp: WritableImp,
     table: Name,
-    row: WithoutImp<T['perImp'][Name]>,
+    row: WithoutImp<T['perImp'][Name], Input>,
   ) => Promise<void>;
-  readonly removeFor: <Name extends ImpTableName<T>>(
+  readonly removeFor: <Name extends ImpTableName<T>, Input extends object>(
     trx: Trx,
     imp: WritableImp,
     table: Name,
-    where: Partial<WithoutImp<T['perImp'][Name]>>,
+    where: WithoutImp<Partial<T['perImp'][Name]>, Input>,
   ) => Promise<void>;
 
-  // Takes a right away with no proof, so also from a claimed imp. Only for a table whose spec says
-  // "right": there a missing row allows less.
-  readonly revokeFor: <Name extends ImpTableName<T>>(
+  // A missing row allows less, so a claim need not delay revocation.
+  readonly revokeFor: <Name extends Right, Input extends object>(
     trx: Trx,
     id: ImpID,
     table: Name,
-    where: Partial<WithoutImp<T['perImp'][Name]>>,
+    where: WithoutImp<Partial<T['perImp'][Name]>, Input>,
   ) => Promise<void>;
 }
 
-export interface TablesSpec<T extends TableSet> {
+type InvalidName<T extends TableSet> =
+  | (keyof AllRows<T> & CoreTable)
+  | (keyof T['own'] & keyof T['perImp']);
+
+export type TablesSpec<T extends TableSet, Right extends ImpTableName<T> = never> = [
+  InvalidName<T>,
+] extends [never]
+  ? TableRules<T, Right>
+  : never;
+
+interface TableRules<T extends TableSet, Right extends ImpTableName<T>> {
   readonly feature: string;
 
   // a row that names an imp belongs in perImp, unless it has to outlive the imp, as a ticket does
   readonly own: {
-    readonly [Name in keyof T['own']]: T['own'][Name] extends { readonly impID: unknown }
+    readonly [Name in keyof T['own']]: 'impID' extends InputKeys<T['own'][Name]>
       ? 'outlives'
       : true;
   };
 
-  // part: the feature's part copies it. stays: no copy brings it. right: a part, and revokeFor works.
-  readonly perImp: { readonly [Name in keyof T['perImp']]: 'part' | 'stays' | 'right' };
+  readonly perImp: {
+    readonly [Name in keyof T['perImp']]: Name extends Right ? 'right' : 'part' | 'stays';
+  };
 
   // columns that a copy of the database leaves out
   readonly secrets?: {
@@ -106,10 +120,18 @@ export interface TablesSpec<T extends TableSet> {
   };
 }
 
+// The core gets this map and the row types from one table definition. Only the core supplies the
+// value for the physical column mapped from impID in a perImp table.
+export type TableColumns<T extends TableSet> = {
+  readonly [Name in keyof AllRows<T>]: {
+    readonly [Column in keyof AllRows<T>[Name]]-?: string;
+  };
+};
+
 // start-up throws when two features open one table, and when nobody opens one
-export type OpenTables = <T extends TableSet>(
-  spec: Extract<keyof AllRows<T>, CoreTable> extends never ? TablesSpec<T> : never,
-) => Tables<T>;
+export type OpenTables = <T extends TableSet, Right extends ImpTableName<T> = never>(
+  spec: TablesSpec<T, Right>,
+) => Tables<T, Right>;
 
 export interface LibraryTables {
   readonly feature: string;

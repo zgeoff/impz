@@ -310,12 +310,12 @@ the newest first. Any caller who may read may ask, for one imp or for all.
 
 ## What it adds to the API
 
-| Declares       | Holds                                                                                        |
-| -------------- | -------------------------------------------------------------------------------------------- |
-| `procedures`   | `audit.list`, `audit.refused`, `identity.jwks`, `identity.stageKey`                          |
-| `readHostInfo` | the issuer of identity tokens, or `null`                                                     |
-| `flags`        | `secretIdentity`: whether an issuer is set                                                   |
-| error codes    | `BROKER_NOT_READY`, with the reason in its message, in this feature's folder of the contract |
+| Declares       | Holds                                                                             |
+| -------------- | --------------------------------------------------------------------------------- |
+| `procedures`   | `audit.list`, `audit.refused`, `identity.jwks`, `identity.stageKey`               |
+| `readHostInfo` | the issuer of identity tokens, or `null`                                          |
+| `flags`        | `secretIdentity`: whether an issuer is set                                        |
+| error codes    | `BROKER_NOT_READY`, with the reason in its message, in this feature's `public.ts` |
 
 The `audit` group is shared: `audit.calls` belongs to [access](../services/access.md).
 

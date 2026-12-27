@@ -1,7 +1,7 @@
 import type { Check, HostCheck } from '../core/ask';
 import type { Begun } from '../core/core';
 import type { Refused } from '../core/refused';
-import type { ImpID, Stop, Wire } from '../core/types';
+import type { ImpID, Stop } from '../core/types';
 import type { RequestFacts } from '../services/access';
 import type { GrantCheck } from '../services/secrets-and-grants';
 import type { Caller, ImageCheck } from '../services/types';
@@ -15,7 +15,7 @@ export interface OpenCall {
 }
 
 // what it hands to every other procedure
-interface AnyCall {
+interface AnyCall<ImpView> {
   // for whoever filters a list, or checks a second imp
   readonly caller: Caller;
 
@@ -26,17 +26,17 @@ interface AnyCall {
   readonly signal: Stop;
 
   // the whole imp for this caller, as "imps.get" gives it, for an answer that has an imp
-  readonly showImp: (id: ImpID) => Promise<Readonly<Record<string, Wire>>>;
+  readonly showImp: (id: ImpID) => Promise<ImpView>;
 
   // Answers a change. Waits for the end for as long as the input's "waitSeconds" says.
-  readonly answer: <T>(
+  readonly answer: <T, Result>(
     begun: Begun<T> | Refused,
-    show: (value: T) => Promise<Wire>,
-  ) => Promise<Changed<Wire> | Refused>;
+    show: (value: T) => Promise<Result>,
+  ) => Promise<Changed<Result> | Refused>;
 }
 
 // a call whose "access" names an imp
-export interface Call extends AnyCall {
+export interface Call<ImpView> extends AnyCall<ImpView> {
   // found once from the input, so a name that changes hands in between changes nothing
   readonly impID: ImpID;
 
@@ -45,16 +45,16 @@ export interface Call extends AnyCall {
 }
 
 // a call whose "access" names a grant
-export interface GrantCall extends Call {
+export interface GrantCall<ImpView> extends Call<ImpView> {
   readonly byGrant: GrantCheck;
 }
 
 // a call whose "access" names an image
-export interface ImageCall extends AnyCall {
+export interface ImageCall<ImpView> extends AnyCall<ImpView> {
   readonly by: ImageCheck;
 }
 
 // a call that names no imp
-export interface HostCall extends AnyCall {
+export interface HostCall<ImpView> extends AnyCall<ImpView> {
   readonly by: HostCheck;
 }

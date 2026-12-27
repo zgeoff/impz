@@ -79,7 +79,9 @@ the API server builds the caller's check, and hands it to each procedure with th
 | `grants`                      | per imp, `right` | secret, generation, filter, scope, and the ID of each repository first reached |
 | `secrets/` in the data folder | files            | one value each, mode 0600                                                      |
 
-The database holds no value, so a copy of it has none to leave out.
+The service calls `deps.openTables<GrantTables, 'grants'>` with the generated row types. Only
+`grants` allows [revocation without a proof](../core/holding-an-imp.md#what-a-write-proof-allows).
+The database stores no secret values.
 
 ## Copies of an imp
 

@@ -83,7 +83,7 @@ export interface Access extends Feature, ApiPart {
   readonly findKeyCaller: (publicKey: string) => Promise<Caller | Refused>;
 
   // on the values it is given, with no read
-  readonly decideImp: (caller: Caller, imp: Imp | null, need: ImpNeed) => Refused | null;
+  readonly decideImp: (caller: Caller, place: ImpPlace, need: ImpNeed) => Refused | null;
 
   // the same decision for the write, on the caller's rows and the imp of that transaction
   readonly checkImp: (caller: Caller, need: ImpNeed) => Check;

@@ -12,8 +12,6 @@ on for the evening", and can still stop it whenever they like.
 | a stop or sleep that somebody asked for | refused with `LEASED`           | goes ahead, and the hold stays         |
 | the same, by force                      | goes ahead, and ends the lease  | goes ahead, and the hold stays         |
 
-The [overview](../overview.md#writing-a-feature) shows this feature cut to one call.
-
 ## The calls
 
 ```ts
@@ -29,18 +27,31 @@ await client.imps.hold({ name: 'web', seconds: 14_400 }); // the imp; 0 seconds 
 | `leases.acquire` | `exec` | the lease                                              | `FORBIDDEN`, and each refusal of a start |
 | `leases.renew`   | `exec` | the lease                                              | `LEASE_NOT_HELD`, `FORBIDDEN`            |
 | `leases.release` | `exec` | whether there was one                                  | `FORBIDDEN`                              |
-| `leases.list`    | `exec` | live leases, filtered by `name` and `label` when given |                                          |
+| `leases.list`    | `exec` | live leases, filtered by `name` and `label` when given | `NOT_FOUND`, `FORBIDDEN`                 |
 | `imps.hold`      | `exec` | the whole imp, from `call.showImp`                     | `FORBIDDEN`, and each refusal of a start |
 
-- A lease on the wire is `{ name, owner: { principal, display, label }, until }`.
-- A label has 1 to 64 letters, digits, `_`, `.`, `:` or `-`. `leases.*` refuses the label `hold`.
-- A list shows the caller's own leases, on the imps where it has `exec`. A caller that manages the
-  host sees every holder.
+- Callers receive `{ name, owner: { principal, display, label }, until }`. The end is a `Date` or
+  null for a hold with no end. Keep the
+  [lease schemas](../../../libs/api/src/schemas/lease-schema.ts).
+- Keep the [label rules](../../../libs/api/src/contract/caller-contract.ts). A label has 1 to 64
+  ASCII letters, digits, `_`, `.`, `:` or `-`. Only acquire and renew refuse `hold`. Callers can
+  list holds and release their own with `leases.release`.
+- Use the [filtered list rule](../core/public-api.md#answering-it). When the caller gives a name,
+  resolve it once. Return `NOT_FOUND` for a hidden claim before checking placement. Call
+  `access.decideImp` on the resolved imp or, for a miss,
+  `{ name, project, labels: {}, owner: null }` using the requested name and project or an empty name
+  for an unknown ID. Check `{ scope: 'read' }` first and return `NOT_FOUND` on denial. Then check
+  `{ scope: 'exec' }` and return `FORBIDDEN` on denial. Return `NOT_FOUND` for a remaining miss.
+  Filter by the resolved ID.
+- With or without a name, list only the caller's leases on visible imps where the caller has `exec`.
+  A host manager sees every holder on those imps.
+- For the four writes, keep the
+  [holder check](../../../services/daemon/src/identity/auth/require-lease-holder.ts). Before taking
+  the turn, refuse callers with `canOwn` false, including root, with `FORBIDDEN`. They can still
+  list leases.
 - Each call answers with its result and makes no
-  [operation](../core/public-api.md#which-calls-answer-when). The start inside an acquire or a hold
-  is the core's own stored work.
-- A caller with `canOwn` false, such as the root token, gets `FORBIDDEN`: "root has no stable
-  identity, so it cannot hold a lease; use a token".
+  [operation](../core/public-api.md#which-calls-answer-when). The core owns the start inside an
+  acquire or a hold.
 
 ## What it stores
 
@@ -60,20 +71,22 @@ interface LeaseTables {
 }
 
 export interface LeaseDeps {
-  readonly imps: Pick<Imps, 'withImp' | 'writeImp' | 'listImps'>;
-  readonly access: Pick<Access, 'decideImp' | 'checkHost'>;
+  readonly imps: Pick<Imps, 'withImp' | 'writeImp' | 'listImps' | 'readImp'>;
+  readonly access: Pick<Access, 'decideImp' | 'checkHost' | 'canSee'>;
   readonly transact: Core['transact'];
   readonly openTables: OpenTables;
   readonly appendEvent: Core['events']['append'];
   readonly nowMs: () => number;
   readonly log: Log;
 }
-
-export type Leases = Feature &
-  Pick<ApiPart, 'procedures'> &
-  Required<Pick<ApiPart, 'impFields' | 'refusals' | 'hookCodes'>>;
 ```
 
+- Keep the
+  [existing table](../../../services/daemon/src/platform/db/migrations/migration-013-add-imp-leases.ts).
+  Map `imp_id`, `principal`, `until` and `created_at` to `impID`, `holder`, `untilMs` and
+  `createdAtMs`. Keep `imps.hold_until` for `awakeUntilMs`. For an unbounded hold, use the
+  [last valid date](../../../services/daemon/src/platform/db/list-imps.ts) in that column while
+  older readers still turn it into a `Date`. The lease row keeps the exact end or null.
 - **The time on the imp.** Each write also sets `awakeUntilMs` to the latest end of the live rows,
   or to null, in the same commit. A row with no end counts as the largest safe integer. Idle sleep,
   host memory and the `holdUntil` of the [imps API](./imps-api.md) read that one time, and none of
@@ -86,43 +99,56 @@ export type Leases = Feature &
 ## Acquire, renew, release
 
 ```ts
-type WantedLease = Omit<LeaseRow, 'impID' | 'createdAtMs'>;
+const acquireLease = async (call: Call, input: LeaseInput) => {
+  const holder = checkHolder(call.caller);
 
-const acquire = (id: ImpID, by: Check, wanted: WantedLease) =>
-  deps.imps.withImp({ id, by }, async (held) => {
-    const guest = await held.start(); // returns at once when the imp runs
+  if (isRefused(holder)) {
+    return holder;
+  }
 
-    return isRefused(guest) ? guest : writeLease(id, by, wanted);
-  });
-
-const writeLease = (id: ImpID, by: Check, wanted: WantedLease) =>
-  deps.transact(async (trx) => {
-    const nowMs = deps.nowMs();
-    const imp = await deps.imps.writeImp(trx, { id, by }, { lastActiveAtMs: nowMs });
-
-    if (isRefused(imp)) {
-      return imp;
+  return deps.imps.withImp({ id: call.impID, by: call.by }, async (held) => {
+    if (held.parked) {
+      return held.parked;
     }
 
-    const live = await readLive(trx, id, wanted.holder, wanted.label);
-    const row = {
-      ...wanted,
-      holder: live?.holder ?? wanted.holder,
-      untilMs: pickLaterEnd(live, wanted.untilMs), // for a hold, the wanted end
-      createdAtMs: live?.createdAtMs ?? nowMs,
-    };
+    const activity = await markActive(call);
 
-    await removeEnded(trx, imp);
-    await tables.putFor(trx, imp, 'imp_leases', row);
-    await writeAwakeUntil(trx, imp);
-    await deps.appendEvent(trx, { kind: 'held', impID: id, body: {} });
+    if (isRefused(activity)) {
+      return activity;
+    }
 
-    return row;
+    const guest = await held.start();
+
+    if (isRefused(guest)) {
+      return guest;
+    }
+
+    return deps.transact(async (trx) => {
+      const imp = await deps.imps.writeImp(trx, { id: call.impID, by: call.by }, {});
+
+      if (isRefused(imp)) {
+        return imp;
+      }
+
+      const nowMs = deps.nowMs();
+      const untilMs = nowMs + input.ttlSeconds * 1000;
+      const row = await writeLease(trx, imp, holder, input.label, nowMs, untilMs);
+      await writeAwakeUntil(trx, imp);
+      await deps.appendEvent(trx, { kind: 'held', impID: imp.id, body: {} });
+
+      return toApiLease(imp.name, row);
+    });
   });
+};
 ```
 
-- Every write of a lease takes the imp's turn. So the set of leases can't change between the moment
-  a stop reads it and the commit that ends it.
+- Every writer takes the imp's turn and returns `held.parked` when present, before any write. A
+  caller can't renew between a forced stop and its
+  [completion](../core/life.md#the-hooks-around-a-change).
+- Keep the [order of the writes](../../../services/daemon/src/imps/imps/imp-leases.ts). For an
+  acquire, record activity before the wake. Start the duration after the wake, even when the caller
+  waited longer than the duration. For a positive hold, start the duration when writing the hold,
+  then record activity before the wake. Renewal and release leave activity alone.
 - A renewal changes the end and the display name, wakes nothing and logs no event. When the lease
   has ended, by itself or by force, it answers `LEASE_NOT_HELD`. The holder then knows that the
   guest may have stopped in between.
@@ -134,8 +160,18 @@ const writeLease = (id: ImpID, by: Check, wanted: WantedLease) =>
 - `hold` with 0 seconds wakes nothing. It releases the caller's own hold and a `legacy` one, and
   logs an event even when there was none.
 - Rows that have ended don't count. The next write for that imp removes them.
-- Match the holder by the ID inside the stored string, so that each stored form belongs to the same
-  caller. A new token with an old token's name is another holder.
+- Keep a live row's stored principal and creation time. For a new row use `toLegacyPrincipal`.
+  Return the stored principal and the holder's lease display name. A new token with an old token's
+  name is another holder.
+- Release every matching stored form. Only `imps.hold` with zero seconds also removes a legacy hold.
+
+Use one ownership check for listing, `splitLeases` (including refusal summaries) and all four
+writes. The migrated holder `legacy` belongs to nobody, even a caller named `service:legacy`.
+
+```ts
+const isHeldBy = (stored: string, { principal }: Caller) =>
+  principal.canOwn && stored !== 'legacy' && toPrincipalSub(stored) === principal.id.sub;
+```
 
 ## What refuses a stop
 
@@ -145,38 +181,45 @@ const beforeStop: Hooks['beforeStop'] = async (imp, stop) => {
     return null; // leases outlast a restart of impd or of the guest, and go with an imp that goes
   }
 
-  const live = await listLive([imp.id]);
-  const leases = live.filter((row) => row.label !== 'hold' && row.holder !== 'legacy');
-  const inTheWay = stop.how === 'ifUnused' ? live : leases;
-
   if (stop.how !== 'forced') {
-    return inTheWay.length === 0 ? null : buildLeased(imp, inTheWay.length);
+    const leases = await listBlocking(imp.id);
+
+    return leases.length === 0 ? null : buildLeased(imp, leases);
   }
 
   return async (trx, stopped) => {
+    const leases = await listBlocking(imp.id, trx);
+
     for (const { holder, label } of leases) {
       await tables.removeFor(trx, stopped, 'imp_leases', { holder, label });
     }
 
+    await removeEnded(trx, stopped);
+    await writeAwakeUntil(trx, stopped);
+
     if (leases.length > 0) {
       const body = { released: leases.length };
       await deps.appendEvent(trx, { kind: 'released', impID: imp.id, body });
-      await writeAwakeUntil(trx, stopped); // what the holds still ask for
     }
   };
 };
 
-const buildLeased = (imp: Imp, count: number) =>
-  buildRefused('LEASED', `imp ${imp.name} has ${count} lease(s); force ends them`, {
-    impID: imp.id,
-    leases: [],
-    otherCount: count,
-  });
+const hooks: Hooks = { beforeStop, requiredStopRows: 'forced' };
 ```
 
-- When a forced stop fails, its rows never commit, so the leases stand. One that ends leases logs "a
-  forced sleep or stop ended 2 lease(s)".
-- A stop of an imp that is already stopped answers, and keeps its leases.
+- As in [the current lease queries](../../../services/daemon/src/platform/db/list-leases.ts), count
+  only live rows whose label differs from `hold` and whose holder differs from `legacy`. For a
+  forced stop, count them when committing the stop. A lease that expired during the stop ends on its
+  own and adds nothing to the `released` event.
+- For `ifUnused`, the [core checks the awake deadline](../core/life.md) before a sleep. This
+  protects holds too. A caller who asks for a stop, a sleep or a move that stops a running imp can
+  proceed despite a hold. Route
+  [stop and sleep](../../../services/daemon/src/imps/imps/imp-commands.ts) and
+  [moves](../../../services/daemon/src/imp-ops/moves/halt-running.ts) through the same hook.
+- When the VM fails to stop, the leases stand. After a stop commits, log the number of leases it
+  ended, if any.
+- Stopping an already stopped imp or sleeping an already sleeping imp leaves its leases alone, even
+  by force.
 - `writeAwakeUntil` gives `writeImp` the proof of its transaction, so it also works for a claimed
   imp whose owner stops it.
 
@@ -188,22 +231,25 @@ the host.
 
 - `impFields` has the name `leases`, and reads the live rows of all imps in one query.
 - `hookCodes` is `{ stop: ['LEASED'] }`, so each call that may stop an imp has the code.
-- `refusals.LEASED` keeps the text, which is the same for everybody. It reads the live rows of
-  `data.impID`, and puts those that this caller may see into `data.leases`. `otherCount` is the rest
-  of the count in the refusal. Nobody else builds this data.
-- A refusal that no caller reads, such as one in the log, names no holder.
+- Keep the [refusal snapshot](../../../services/daemon/src/platform/errors/leased-error.ts). In
+  `buildLeased`, save the imp name and the blocking rows privately with the refusal. Give logs and
+  callers the same message without any holder names. The public data starts as
+  `{ leases: [], otherCount: count }`.
+- In `refusals.LEASED`, apply `splitLeases` to the saved rows. Never query the live rows again. A
+  hold, a later acquisition or an expiry between the stop and the answer cannot change who blocked
+  it. Send only the resulting summary, with each visible end as a `Date` or null.
 
 ## What can arrive in the middle
 
 | Event                              | Outcome                                                                          |
 | ---------------------------------- | -------------------------------------------------------------------------------- |
-| impd dies during an acquire        | the core finishes or undoes the start; there is no lease, and a repeat makes it  |
+| impd dies before the lease commits | a retry acquires the lease even if the start finished                            |
 | impd dies during a forced stop     | the core asks the hook again, and the leases end with the new state              |
 | impd restarts, or the host reboots | the rows stay; nothing wakes the imp for them                                    |
 | the caller leaves                  | the acquire goes on; a lease that nobody renews ends within the hour             |
 | the start is refused               | the refusal is the answer, such as `RAM_BUDGET_EXCEEDED`; only a hold is written |
-| the token goes while it waits      | the check inside the write refuses, and nothing is written                       |
-| the imp is claimed, as by a move   | every write is refused in the claim's words; the leases go with the source copy  |
+| the token goes while it waits      | the write check refuses and keeps any earlier activity update or hold            |
+| the imp is claimed, as by a move   | every write is refused in the claim's words; leases stay on the source           |
 | a cold restart, a rollback         | the leases stay, and the imp boots again at once                                 |
 
 ## Today's behaviour
@@ -224,14 +270,24 @@ the host.
 
 ## Done when
 
+- [ ] Listing by name or ID returns `NOT_FOUND` for a hidden imp even when its placement grants the
+      caller read and exec. Listing without a name omits it.
+
 - [ ] "it writes no lease when the start is refused"
+- [ ] "it gives the caller ten seconds after a wake that took twelve seconds"
+- [ ] "it lets a caller list and release a hold but refuses to acquire or renew one as a lease"
+- [ ] "it lists by imp ID and distinguishes a hidden imp from a visible one without exec"
+- [ ] "it shows only the leases that blocked the stop, even after a release and another acquire"
 - [ ] "it refuses idle sleep for a hold, and lets an asked stop through"
 - [ ] "it ends the leases and keeps the holds in the commit of a forced stop", also with a kill
       between the stop and its commit
+- [ ] A throw after lease deletion and a kill during commit each leave one `released` event after
+      recovery. A renewal gets `PARKED` while recovery is parked.
 - [ ] "it answers LEASE_NOT_HELD to a renewal after a forced stop"
 - [ ] "it shows a caller its own leases in LEASED, and counts the others", and names every holder to
       one that manages the host
 - [ ] "it stores a hold past the last date with no end"
+- [ ] A caller with subject `service:legacy` cannot see or release the migrated hold as its own.
 - [ ] "it matches each stored form of a holder to the same caller"
 - [ ] "it brings no lease along in a fork, a move or a backup", and the answer of a move reports
       them

@@ -13,7 +13,7 @@ flowchart TB
   features --> services["services: access, wake proxy, network policy"]
   features --> core["core: imps, saved files, host memory"]
   services --> core
-  core -->|"four hooks and one part"| features
+  core -.->|"calls registered hooks and copy rules"| features
   core --> drivers["drivers: VMs, disks, network, host"]
 ```
 
@@ -66,107 +66,27 @@ imp.
 
 ## Writing a feature
 
-This is the leases feature, cut down to one call and one hook. The [real one](./features/leases.md)
-also renews and releases leases, keeps an imp on for a person, names each lease with a label, and
-logs events. A lease keeps an imp awake for a caller.
+A caller takes a lease to keep an imp awake.
 
 ```ts
-interface LeaseTables {
-  readonly own: Record<never, never>;
-  readonly perImp: {
-    readonly imp_leases: { impID: ImpID; holder: string; untilMs: number };
-  };
-}
-
-export const createLeases = (deps: LeaseDeps) => {
-  const tables = deps.openTables<LeaseTables>({
-    feature: 'leases',
-    own: {},
-    perImp: { imp_leases: 'stays' }, // no copy of an imp brings its leases
-  });
-
-  const acquireLease = (ask: Ask, holder: string, ttlMs: number) =>
-    deps.imps.withImp(ask, async (held) => {
-      const guest = await held.start(); // returns at once when the imp runs
-
-      if (isRefused(guest)) {
-        return guest;
-      }
-
-      return deps.transact(async (trx) => {
-        const imp = await deps.imps.writeImp(trx, ask, {}); // changes nothing, only asks
-
-        if (isRefused(imp)) {
-          return imp;
-        }
-
-        const untilMs = deps.nowMs() + ttlMs;
-        await tables.putFor(trx, imp, 'imp_leases', { holder, untilMs });
-
-        return { untilMs };
-      });
-    });
-
-  const beforeStop = async (imp: Imp, stop: StopNotice) => {
-    if (stop.how === 'shutdown' || stop.how === 'restart' || stop.to === 'gone') {
-      return null; // nobody may refuse these, and a lease goes on after a restart
-    }
-
-    const live = await tables
-      .select()
-      .from('imp_leases')
-      .where('impID', '=', imp.id)
-      .where('untilMs', '>', deps.nowMs())
-      .list();
-
-    if (live.length === 0) {
-      return null;
-    }
-
-    if (stop.how !== 'forced') {
-      const untilMs = Math.max(...live.map((lease) => lease.untilMs));
-      const until = new Date(untilMs).toISOString();
-
-      // the whole text that a caller reads, whichever client it uses
-      const message = `${imp.name} is kept awake until ${until}; release the lease, or use force`;
-
-      return buildRefused('LEASED', message, { untilMs });
-    }
-
-    // a forced stop ends the leases in the commit that writes the new state
-    return async (trx: Trx, stopped: WritableImp) => {
-      await tables.removeFor(trx, stopped, 'imp_leases', {});
-    };
-  };
-
-  return { name: 'leases', acquireLease, hooks: { beforeStop } } satisfies Feature &
-    Record<string, unknown>;
-};
-
-interface LeaseDeps {
-  readonly imps: Pick<Imps, 'withImp' | 'writeImp'>;
-  readonly transact: Core['transact'];
-  readonly openTables: OpenTables;
-  readonly nowMs: () => number;
-}
+await client.leases.acquire({ name: 'web', label: 'nightly-build', ttlSeconds: 600 });
 ```
 
-- `LeaseDeps` lists all that the feature may reach: two calls on imps, a transaction, its tables and
-  the time.
+The [public declaration](./core/public-api.md#declaring-a-procedure) gives the server the input,
+output and access rule. The server passes the checked call and input to
+[`acquireLease`](./features/leases.md#acquire-renew-release). The feature takes the imp's turn and
+wakes it. The lease starts after the wake succeeds.
+
 - `writeImp` returns the imp only when the core lets the write through. `putFor` takes that imp as
   proof, so the row can't be written after a refusal, such as for an imp that is moving.
 - The transaction rolls back when its work returns a refusal.
 - With `imp_leases: 'stays'`, no fork, move or backup brings the leases. A feature whose rows do
   travel gives the core a part, with a rule for each of the three.
 
-To add the feature to impd, edit:
-
-- its folder, which holds its migrations
-- the feature list, which is the one shared file
-- the folder of the same name in the API contract
-
-Its lasting page is the `README.md` of its folder. The table types, the clients' types and the
-contract's lists of procedures and error codes are generated.
+Write the implementation, public declarations, migrations, tests and README in the feature's folder.
+Register a new feature once in `build-parts.ts`. When you change an existing feature, edit only its
+folder. Generate the API package's copy of the public declarations, the table types and the lists of
+procedures and error codes. Write the README by hand.
 [Features and wiring](./core/features-and-wiring.md#what-you-edit-to-add-a-feature) has the whole
 list.
 
@@ -192,24 +112,24 @@ type exists there.
 A type holds the first nine, and most of the tenth. The types' own tests try each wrong change and
 fail when one compiles.
 
-| Boundary                                                             | Held by                                                                                                        | What that can't see                                            |
-| -------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
-| A feature reaches only what it declares                              | the type of its deps                                                                                           | a deps type that asks for too much                             |
-| Only the core writes an imp's state                                  | a type: a transaction runs no SQL, and a feature's handle has only its own tables                              | code inside the core                                           |
-| No row about an imp after a refusal                                  | a type: the write needs the proof                                                                              | a proof used in a later transaction, which throws when it runs |
-| A new field of an imp has a rule for each copy                       | a type: `FIELD_RULES` has a row for each field                                                                 | whether the rule is the right one                              |
-| There is one way to create an imp                                    | a type: `createImp` is the only call, and a fork, move or restore must give it a copy that only the core makes | nothing known                                                  |
-| Every claim is settled after a crash                                 | a type: no claim without its `recover`                                                                         | whether `recover` settles it well                              |
-| Only its owner ends a claim, or drops the files that it keeps        | a type: a reader of an imp or of saved files never gets the token or the holder                                | a feature that opens another's name, which start-up refuses    |
-| Nothing changes what a VM is made of while it boots                  | a type: size changes on a held imp only                                                                        | nothing known                                                  |
-| A row that names an imp goes with the imp                            | a type: a table of the feature's own must say that such a row outlives the imp                                 | an imp ID under another name                                   |
-| Nobody waits for one imp while holding another                       | a type for host memory; elsewhere a check that throws on the first nested wait, even for a free imp            | a queue that a feature builds for itself                       |
-| Features never import each other, and the core imports none          | import lint, with a test that plants a forbidden import                                                        | two features joined in the feature list                        |
-| Two features never own one table                                     | a check at each start, which the tests of the feature list run                                                 | nothing known                                                  |
-| A hook can't hold impd up                                            | a limit of 10 seconds when it runs                                                                             | work that goes on after its signal                             |
-| A read inside a transaction uses that transaction                    | a check that throws when it runs                                                                               | nothing known                                                  |
-| A refusal is never dropped                                           | lint: an answer that may be a refusal must be used                                                             | an answer that is read and then ignored                        |
-| A turn is short, and a hook changes nothing that a refusal must undo | nothing but review                                                                                             | all of it                                                      |
+| Boundary                                                             | Held by                                                                                                        | What that can't see                                          |
+| -------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
+| A feature reaches only what it declares                              | the type of its deps                                                                                           | a deps type that asks for too much                           |
+| Only the core writes an imp's state                                  | a type: a transaction runs no SQL, and a feature's handle has only its own tables                              | code inside the core                                         |
+| No row about an imp after a refusal                                  | a type: the write needs the proof                                                                              | a copied or expired proof, which the core rejects at runtime |
+| A new field of an imp has a rule for each copy                       | a type: `FIELD_RULES` has a row for each field                                                                 | whether the rule is the right one                            |
+| There is one way to create an imp                                    | a type: `createImp` is the only call, and a fork, move or restore must give it a copy that only the core makes | nothing known                                                |
+| Every claim is settled after a crash                                 | a type: no claim without its `recover`                                                                         | whether `recover` settles it well                            |
+| Only its owner ends a claim, or drops the files that it keeps        | a type: a reader of an imp or of saved files never gets the token or the holder                                | a feature that opens another's name, which start-up refuses  |
+| Nothing changes what a VM is made of while it boots                  | a type: size changes on a held imp only                                                                        | nothing known                                                |
+| A row that names an imp goes with the imp                            | a type: a table of the feature's own must say that such a row outlives the imp                                 | an imp ID under another name                                 |
+| Nobody waits for one imp while holding another                       | a type for host memory; elsewhere a check that throws on the first nested wait, even for a free imp            | a queue that a feature builds for itself                     |
+| Features never import each other, and the core imports none          | import lint, with a test that plants a forbidden import                                                        | two features joined in the feature list                      |
+| Two features never own one table                                     | a check at each start, which the tests of the feature list run                                                 | nothing known                                                |
+| A hook can't hold impd up                                            | a limit of 10 seconds when it runs                                                                             | work that goes on after its signal                           |
+| A read inside a transaction uses that transaction                    | a check that throws when it runs                                                                               | nothing known                                                |
+| A refusal is never dropped                                           | lint: an answer that may be a refusal must be used                                                             | an answer that is read and then ignored                      |
+| A turn is short, and a hook changes nothing that a refusal must undo | nothing but review                                                                                             | all of it                                                    |
 
 ## How each claim is tested
 
@@ -219,16 +139,16 @@ No claim has passed its whole test yet. The last column says what has been prove
 | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | The core knows no feature     | A move between two test daemons through the calls above. A daemon that starts with an empty feature list. A search of the core for feature names, those of its copy paths too.                                                                                | By a prototype of a cold move between two test daemons, on stand-in VMs. The imp and its checkpoint arrived whole. 95 single kills and 1,824 pairs of kills, on either host, each ended with one usable imp or one that waits. Lint shows that no core file imports a feature. Not covered: a sleeping imp, a real VM, ZFS, and a kill in the middle of a file or an abort. The search for feature names failed: the prototype named its copy paths after features, and its core still asked today's leases before a stop. The design has since renamed the paths, and leases use `beforeStop`. No code has run with either. |
 | Changes survive a crash       | The restore's steps killed at each stored write and each driver call, once and twice, with a cancel at each point and with a boot that fails. Both hosts of a move, killed the same way. First on a model, then on the test daemon with both storage drivers. | By a prototype of the restore in impd: 11,057 trials on the test daemon with stand-ins for both storage drivers, and none ended wrong. On real Firecracker with real XFS, 19 kills with SIGKILL ended right. ZFS ran as a stand-in only, and no run cut the power. The mark that proves a swap came later, and has run on a model only, as have the sleep, the wake and a move that brings memory. The prototype of a cold move is in the row above.                                                                                                                                                                         |
-| A feature stays in its folder | Three agents, each with one change to leases, and a list of the files that each touched.                                                                                                                                                                      | Failed twice by the letter. In each of two rounds, three agents changed a prototype of leases. In the second, none changed production code outside the feature's two folders. One of the two is the second folder that the target doesn't allow yet, two agents edited one shared docs page, and one agent a test of the core. The owner decides how to go on.                                                                                                                                                                                                                                                               |
+| A feature stays in its folder | Three agents, each with one change to leases, and a list of the files that each touched.                                                                                                                                                                      | Both rounds failed. In the second, all three agents kept production edits within two folders. Two edited shared docs and one edited a core test. The next trial uses a single authored folder, a handwritten README and an invented feature for core tests.                                                                                                                                                                                                                                                                                                                                                                  |
 | The public API is enough      | The controller and plugin sketches, type-checked against the published client.                                                                                                                                                                                | By the type check: both sketches compile against the contract on these pages. The published client doesn't have these calls yet.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | A wake stays fast             | The old build and the new one, waking in turn, on one host with real Firecracker.                                                                                                                                                                             | Nothing: the host of the prototype was too noisy to compare two builds.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| Each step ships alone         | An upgrade from the release before, with a running, a sleeping and a stopped imp that have checkpoints.                                                                                                                                                       | Nothing yet.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| Each step can ship alone      | An upgrade from the release before, with a running, a sleeping and a stopped imp that have checkpoints.                                                                                                                                                       | Nothing yet.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 
 ## What the core has because of moves
 
-The prototype of a move needed these from the core, and nothing else in it did. Each is general in
-form: the core knows that an imp was handed over, and not that it moved. The owner judges whether
-that is too much for one feature.
+The core keeps these six rules. Every way to start, change or remove an imp must respect a handover,
+even when the sender dies before the receiver hears the answer. The moves feature owns the peer
+requests, tickets and retries.
 
 1. A claim that nothing ends, after which the imp can only be removed. Moves alone uses it.
 2. The change from one claim to another in the commit that hands the imp over. Moves alone uses it.
@@ -252,16 +172,6 @@ that is too much for one feature.
   (`releaseName`), and public exposure opens listeners with the certificates of HTTPS
   (`openListeners`). [Features and wiring](./core/features-and-wiring.md) says what else may carry a
   link, and when to use which.
-
-## Open questions
-
-- The owner settles whether
-  [what the core has because of moves](#what-the-core-has-because-of-moves) may stay there. Until
-  then it does.
-- The owner settles whether a feature may have two folders. Clients import the API contract without
-  impd, so a feature's procedures sit in the contract's package, under the feature's name. The
-  target allows one folder. Until it is settled, a change with no new procedure must stay in the one
-  folder, and a change with one may touch both.
 
 ## The pages
 

@@ -81,7 +81,8 @@ const imp = await imps.withImp({ id, by, signal }, async (held) => {
 - `tryWithImp` does the same but never waits. It answers `BUSY` when somebody has the turn or waits
   for it.
 - `repairImp` does step 2 alone, and only tries for the turn. While somebody has the imp it answers
-  with the row as it is. A VM that is gone is written as stopped, with the cause.
+  with the row as it is. A VM that is gone is written as stopped, with the cause. While a stop is
+  parked, leave its state change to the [stop commit](./life.md#the-hooks-around-a-change).
 
 ### Never wait for a second imp
 
@@ -121,11 +122,33 @@ await transact(async (trx) => {
 });
 ```
 
-It waits for no boot and works while stored work of the imp is parked, so a tighter policy always
-lands. The policy and a claim are written in one database, so one of the two commits first. If the
-claim commits first, the policy is refused. If the policy commits first, the export of the move
-carries it. The `WritableImp` that comes back is the proof that `putFor` needs, and it throws in
-another transaction.
+`writeImp` works while stored work is parked and never waits for boot. If a move claims the imp
+first, the core refuses the policy change. If the policy commits first, the move carries it.
+
+### What a write proof allows
+
+- When the core issues a `WritableImp`, it records the exact object, the imp ID and the live
+  transaction in private. This includes proofs the core passes to callbacks.
+- Each call that takes a proof checks its object identity and the identity of the open `trx` before
+  it acts. A copy, a forged proof, a changed ID or another transaction makes the call throw.
+- The core expires every proof on commit or rollback. When it sets, replaces or ends a claim, it
+  immediately expires every earlier proof for that imp, even within the same transaction. Check at
+  the point of use in transaction order, so a pending write can't cross a claim change.
+- The caller can use the fresh proof under the new claim, or without a claim when it ends one. With
+  `ownerMay: 'remove'`, the caller can only read the returned imp. Every call that takes a proof
+  throws on it. The owner uses the token and a turn to remove the imp.
+- `putFor` and `removeFor` take the imp ID from the private record. `revokeFor` takes it from its
+  separate `id` argument. All three reserve the physical ID column for that value.
+- Generate the [column map](../contract/core/tables.ts) and row types from the same definition. At
+  open, reject duplicate physical columns or a missing `impID` mapping on a per-imp table. Build SQL
+  assignments and predicates only from the declared logical keys and their mappings. Throw before
+  SQL on any unknown key, or on `impID` or its physical name in a per-imp row or filter, even if the
+  caller's type hides it.
+- At open, the core rejects a table listed in both `own` and `perImp` and keeps its own copy of the
+  [table rules](./features-and-wiring.md#tables). Each write checks the table against those rules.
+  `put` and `remove` accept only `own` tables. `putFor` and `removeFor` accept only `perImp` tables.
+- `revokeFor` checks the live transaction and throws unless this feature registered the table as
+  `'right'`. It can only delete rows for the given imp, even with an empty filter.
 
 ## Claims
 
@@ -254,7 +277,7 @@ sleep ends sees that a turn has begun since its count, and wakes the imp again.
 | Rule                          | Held by                              | A bad case that the check refuses   | It can't see                                                 |
 | ----------------------------- | ------------------------------------ | ----------------------------------- | ------------------------------------------------------------ |
 | State changes only in a turn  | a type: `writeImp` takes no state    | `writeImp(…, { state: 'stopped' })` | code inside the core                                         |
-| No row after a refusal        | a type: `putFor` needs the proof     | an imp that was only read           | a proof from another transaction, which throws               |
+| A write uses the proven ID    | `WritableImp` and the runtime checks | a copied proof or an ID in the row  | whether the feature chose the intended imp                   |
 | Nobody waits for a second imp | a throw at the first nested wait     | a turn inside a turn on a free imp  | a queue that a feature builds for itself                     |
 | Only its owner ends a claim   | a type: readers get no token         | `imp.claim?.token`                  | a second feature under the same name, which start-up refuses |
 | Each claim has its recovery   | a type: `openClaims` needs `recover` | a claim with no `recover`           | whether `recover` is right                                   |
@@ -293,6 +316,13 @@ claim.
 - [ ] "it throws for a second imp inside a turn, though that imp is free" passes.
 - [ ] "it lets two boots make room by sleeping each other's imps" passes.
 - [ ] "it refuses a policy change once the imp is claimed, and writes no row" passes.
+- [ ] The type check rejects a stored row or filter with `impID`, `imp_id` or another unknown key, a
+      table in both groups and `revokeFor` on a `'part'` or `'stays'` table.
+- [ ] A copied proof, another transaction and reuse after commit or rollback each throw before SQL.
+- [ ] Immediately after the handover writes the removal claim, `putFor` and `writeImp` throw with
+      both the old proof and the returned imp, before the transaction ends.
+- [ ] Hidden `impID`, `imp_id` and unknown keys in rows and filters, and an invalid revocation,
+      throw before SQL. An empty revocation filter leaves every other imp's rights intact.
 - [ ] "it answers `CLAIM_CHANGED` to a second write with the old token" passes. The accept itself is
       tested with [moves](../features/moves.md).
 - [ ] "it keeps a handed-over imp claimed, whoever asks" passes.

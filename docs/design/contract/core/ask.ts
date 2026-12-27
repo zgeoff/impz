@@ -22,6 +22,6 @@ export type HostCheck = (trx: Trx) => Promise<Refused | null>;
 // more rows for the transaction that creates an imp; a refusal means that there is no imp
 export type Also = (trx: Trx, imp: WritableImp) => Promise<Refused | null>;
 
-// Rows that commit with something that has already happened, so they can't refuse it. When they
-// throw, they alone are lost, and the log says so.
+// Log a failed optional callback. A required stop write that throws rolls back the step
+// and keeps the work open until it commits or parks.
 export type Rows = (trx: Trx, imp: WritableImp) => Promise<void>;
