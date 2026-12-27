@@ -269,6 +269,7 @@
       },
       "devDependencies": {
         "@impz/e2e-harness": "workspace:*",
+        "oxc-parser": "catalog:",
       },
     },
     "services/daemon": {
@@ -453,6 +454,7 @@
     "lefthook": "2.3.3",
     "lru-cache": "11.6.0",
     "msw": "3.0.4",
+    "oxc-parser": "0.163.0",
     "oxfmt": "0.83.0",
     "oxlint": "1.98.0",
     "p-retry": "9.0.0",
