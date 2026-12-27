@@ -169,7 +169,7 @@ test('#checkMergeableMappings finds no guest memory in the pieces of a small bac
   expect(checkMergeableMappings(smaps.join('\n'))).toBeNull();
 });
 
-test('#readKsmHostStats reads the host counters from the KSM sysfs directory', () => {
+test('#readKsmHostStats reads the host counters from the KSM sysfs directory', async () => {
   const ctx = setupTest();
 
   writeFileSync(join(ctx.directoryPath, 'run'), '1\n');
@@ -177,7 +177,9 @@ test('#readKsmHostStats reads the host counters from the KSM sysfs directory', (
   writeFileSync(join(ctx.directoryPath, 'general_profit'), String(90 * 1024 ** 2));
   writeFileSync(join(ctx.directoryPath, 'ksm_zero_pages'), '512\n');
 
-  expect(readKsmHostStats(ctx.directoryPath)).toStrictEqual({
+  const stats = await readKsmHostStats(ctx.directoryPath);
+
+  expect(stats).toStrictEqual({
     running: true,
     sharedMib: 100,
     profitMib: 90,
@@ -185,14 +187,16 @@ test('#readKsmHostStats reads the host counters from the KSM sysfs directory', (
   });
 });
 
-test('#readKsmHostStats reads no counters from a directory without run', () => {
+test('#readKsmHostStats reads no counters from a directory without run', async () => {
   const ctx = setupTest();
 
   writeFileSync(join(ctx.directoryPath, 'pages_sharing'), '25600\n');
   writeFileSync(join(ctx.directoryPath, 'general_profit'), String(90 * 1024 ** 2));
   writeFileSync(join(ctx.directoryPath, 'ksm_zero_pages'), '512\n');
 
-  expect(readKsmHostStats(ctx.directoryPath)).toBeNull();
+  const stats = await readKsmHostStats(ctx.directoryPath);
+
+  expect(stats).toBeNull();
 });
 
 test('#parseKsmStat reads each counter of ksm_stat', () => {

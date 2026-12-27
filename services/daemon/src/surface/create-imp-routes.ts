@@ -118,12 +118,9 @@ export function createImpRoutes(os: RpcImplementer, deps: ImpRouteDeps, views: C
     list: os.imps.list.handler(async (context) => {
       const builders = context.input?.builders === true;
 
-      const imps = await views.listCallerImps(context.context);
+      const imps = await views.listCallerImps(context.context, builders);
 
-      return views.readCallerImps(
-        context.context,
-        imps.filter((imp) => builders || imp.kind !== 'builder'),
-      );
+      return views.readCallerImps(context.context, imps);
     }),
     get: os.imps.get.handler((context) => {
       const target = readNamedTarget(context);

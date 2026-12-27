@@ -76,7 +76,7 @@ export interface RouterDeps {
     OperationRunner<ImpTransaction>,
     'cancel' | 'readParked' | 'listParked' | 'failParked'
   >;
-  readonly clock: Pick<Clock, 'schedule'>;
+  readonly clock: Pick<Clock, 'now' | 'schedule'>;
   readonly images: ImageService;
   readonly artifacts: Pick<ArtifactService, 'checkFiles'>;
   readonly buildContexts: Pick<BuildContextRoute, 'takeUpload'>;
@@ -90,7 +90,7 @@ export interface RouterDeps {
   readonly moves: Omit<MoveService, 'peerCalls' | 'recover'> & SetMoveSend;
   readonly firecrackerVersion: string | null;
   readonly systemFiles: SystemFileInfo;
-  readonly readKsmHostStats: (() => KsmHostStats | null) | null;
+  readonly readKsmHostStats: (() => KsmHostStats | null | Promise<KsmHostStats | null>) | null;
   readonly readTailscale: () => Promise<TailscaleStatus>;
   readonly readHostInfo: () => Promise<NonNullable<SystemInfo['host']>>;
   readonly readTailnetNames: (() => TailnetNamesStatus) | null;
@@ -112,7 +112,7 @@ export interface RouterDeps {
 
 export function createRouter(deps: RouterDeps) {
   const os = createImplementer(deps);
-  const views = buildCallerImps(deps.imps);
+  const views = buildCallerImps(deps.imps, deps);
 
   // the middleware is on each procedure already, and a router of `os` would add it again
   const legacy = implement(legacyCallerContract)

@@ -15,6 +15,7 @@ export type GuestMerge = boolean | null;
 
 export interface HugePageReaders {
   readonly readPool: () => HugePagePool | null;
+  readonly readPoolAsync?: () => Promise<HugePagePool | null>;
 
   // the pool pages the VM holds, or null where they cannot be counted
   readonly readHugetlbMib: (handle: VmHandle) => Promise<number | null>;
@@ -37,7 +38,7 @@ export interface PoolCap {
 
 export interface KsmReaders {
   readonly readProfitMib: (handle: VmHandle) => Promise<number>;
-  readonly readHostStats: () => KsmHostStats | null;
+  readonly readHostStats: () => KsmHostStats | null | Promise<KsmHostStats | null>;
   readonly checkGuestMerge: (handle: VmHandle) => Promise<GuestMerge>;
 }
 
@@ -55,7 +56,7 @@ export interface HostResources {
   // 100 a second
   readonly readCpuTicks: (handle: VmHandle) => Promise<number | null>;
   readonly readHeadroomMib: (handles: readonly VmHandle[]) => Promise<number>;
-  readonly readCpuInfo: () => string;
+  readonly readCpuInfo: () => string | Promise<string>;
   readonly readKernel: () => string;
   readonly hostCpus: number;
   readonly cgroups: CpuCgroups | null;

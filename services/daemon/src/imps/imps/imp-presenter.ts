@@ -1,8 +1,10 @@
 import { formatHostLabel, formatServiceLabel } from '@impz/api';
 import type { Imp } from '@impz/api';
+import invariant from 'tiny-invariant';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import { listLeases } from '../../platform/db/list-leases';
 import type { LeaseRecord } from '../../platform/db/list-leases';
+import { readShares } from '../../platform/process/read-shares';
 import type { ImpHttpsConfig } from '../imps-config';
 import { readBootStatus } from './boot-status';
 import { findImpHandle } from './find-imp-handle';
@@ -64,11 +66,7 @@ export function createImpPresenter(
         };
       });
 
-  const readApiImp = async (
-    imp: ImpRecord,
-    imageName: string,
-    leases: readonly LeaseRecord[],
-  ): Promise<Imp> => {
+  const readApiImp = (imp: ImpRecord, imageName: string, leases: readonly LeaseRecord[]): Imp => {
     const api: Imp = {
       id: imp.id,
       name: imp.name,
@@ -139,48 +137,47 @@ export function createImpPresenter(
       api.diskUsage = diskUsage;
     }
 
-    const paths = context.findPaths(imp.id);
-
     api.cpu = imp.cpu;
+    api.resources = readAccounting(imp);
 
-    const awakeMs =
+    presentedLeases.set(api, leases);
+
+    return api;
+  };
+
+  const readAccounting = (imp: ImpRecord) => ({
+    wakeCount: imp.wakeCount,
+    awakeMs:
       imp.awakeMs +
-      (imp.awakeSince === null ? 0 : Math.max(0, context.now() - imp.awakeSince.getTime()));
+      (imp.awakeSince === null ? 0 : Math.max(0, context.now() - imp.awakeSince.getTime())),
+  });
 
-    api.resources = { wakeCount: imp.wakeCount, awakeMs };
-
+  const readUsage = async (imp: ImpRecord): Promise<Partial<Imp>> => {
     const handle = findImpHandle(imp);
 
-    if (imp.state === 'running' && handle !== null) {
-      const sample = await context.resources.readSample({
-        impId: imp.id,
-        handle,
-        tap: context.findAddress(imp.slot).tap,
-      });
-
-      if (sample.ramMib !== null) {
-        api.ramMib = sample.ramMib;
-      }
-
-      const pluggedMib = context.pluggedSizes.read(imp.id);
-
-      if (pluggedMib !== undefined) {
-        api.pluggedMib = pluggedMib;
-      }
-
-      if (sample.rssMib !== null) {
-        api.rssMib = sample.rssMib;
-      }
-
-      api.resources.sample = {
-        measuredAt: sample.measuredAt,
-        since: sample.since,
-        ...(sample.cpuPercent !== undefined && { cpuPercent: sample.cpuPercent }),
-        cpuThrottledMs: sample.cpuThrottledMs,
-        netRxBytes: sample.netRxBytes,
-        netTxBytes: sample.netTxBytes,
-      };
+    if (imp.state !== 'running' || handle === null) {
+      return {};
     }
+
+    const sample = await context.resources.readSample({
+      impId: imp.id,
+      handle,
+      tap: context.findAddress(imp.slot).tap,
+    });
+
+    const pluggedMib = context.pluggedSizes.read(imp.id);
+    const { ramMib, rssMib, ...measurement } = sample;
+
+    return {
+      ...(ramMib !== null && { ramMib }),
+      ...(rssMib !== null && { rssMib }),
+      ...(pluggedMib !== undefined && { pluggedMib }),
+      resources: { ...readAccounting(imp), sample: measurement },
+    };
+  };
+
+  const readSessions = async (imp: ImpRecord): Promise<Partial<Imp>> => {
+    const api: Partial<Imp> = {};
 
     const sessions = await countSessions(context, imp);
 
@@ -188,12 +185,17 @@ export function createImpPresenter(
       api.sessions = sessions;
     }
 
+    return api;
+  };
+
+  const readWatchdog = (imp: ImpRecord): Partial<Imp> => {
     const silentSince = imp.state === 'running' ? readSilentSince(imp.id) : null;
 
-    if (silentSince !== null) {
-      api.agentSilentSince = silentSince;
-    }
+    return silentSince === null ? {} : { agentSilentSince: silentSince };
+  };
 
+  const readGuestActivity = (imp: ImpRecord): Partial<Imp> => {
+    const api: Partial<Imp> = {};
     const inner = imp.state === 'running' ? context.inners.read(imp.id) : undefined;
 
     if (inner !== undefined) {
@@ -204,33 +206,68 @@ export function createImpPresenter(
       };
     }
 
+    return api;
+  };
+
+  const readBoot = async (imp: ImpRecord): Promise<Partial<Imp>> => {
+    const paths = context.findPaths(imp.id);
     const sleptMeta = imp.state === 'sleeping' ? await context.sleepMemory.readMeta(imp.id) : null;
-    const shown = { ...api, ...readBootStatus(imp, paths, context.identity, sleptMeta) };
 
-    presentedLeases.set(shown, leases);
+    return readBootStatus(imp, paths, context.identity, sleptMeta);
+  };
 
-    return shown;
+  const readApiList = async (imps: readonly ImpRecord[]) => {
+    if (imps.length === 0) {
+      return [];
+    }
+
+    const [leases, { values, missing }] = await Promise.all([
+      listLeases(
+        context.db,
+        context.now(),
+        imps.map((imp) => imp.id),
+      ),
+      readShares(context.clock, [
+        { name: 'resources', read: () => Promise.all(imps.map((imp) => readUsage(imp))) },
+        {
+          name: 'sessions',
+          read: () => Promise.all(imps.map((imp) => readSessions(imp))),
+        },
+        { name: 'watchdog', read: () => Promise.resolve(imps.map((imp) => readWatchdog(imp))) },
+        {
+          name: 'guest-activity',
+          read: () => Promise.resolve(imps.map((imp) => readGuestActivity(imp))),
+        },
+        { name: 'boot', read: () => Promise.all(imps.map((imp) => readBoot(imp))) },
+      ]),
+    ]);
+
+    const byImp = Map.groupBy(leases, (lease) => lease.impId);
+
+    return imps.map((imp, index) => {
+      const view = readApiImp(imp, imp.imageName ?? 'unknown', byImp.get(imp.id) ?? []);
+
+      for (const fields of values) {
+        Object.assign(view, fields[index]);
+      }
+
+      if (missing.length > 0) {
+        view.missing = missing;
+      }
+
+      return view;
+    });
   };
 
   return {
     readApi: async (imp) => {
-      const leases = await listLeases(context.db, context.now(), [imp.id]);
+      const [view] = await readApiList([imp]);
 
-      return readApiImp(imp, imp.imageName ?? 'unknown', leases);
+      invariant(view);
+
+      return view;
     },
-    readApiList: async (imps) => {
-      const leases = await listLeases(
-        context.db,
-        context.now(),
-        imps.map((imp) => imp.id),
-      );
-
-      const byImp = Map.groupBy(leases, (lease) => lease.impId);
-
-      return Promise.all(
-        imps.map((imp) => readApiImp(imp, imp.imageName ?? 'unknown', byImp.get(imp.id) ?? [])),
-      );
-    },
+    readApiList,
     readUrls: async (imp) => {
       const local = buildLocalUrl(formatHostLabel(imp));
       const https = buildHttpsUrl(formatHostLabel(imp), context.config.https);

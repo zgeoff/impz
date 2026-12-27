@@ -11,23 +11,27 @@ export interface HostInfoSources {
 export async function readHostInfo(
   sources: Readonly<HostInfoSources>,
 ): Promise<NonNullable<SystemInfo['host']>> {
-  const cpuInfo = readCpuInfoIfPresent(sources);
+  const pages = sources.host.hugePages;
 
-  const bootTemplates = await sources.readBootTemplateCount?.();
+  const [cpuInfo, bootTemplates, hugePool] = await Promise.all([
+    readCpuInfoIfPresent(sources),
+    sources.readBootTemplateCount?.(),
+    pages?.readPoolAsync?.() ?? pages?.readPool(),
+  ]);
 
   return {
     kernel: sources.host.readKernel(),
     cpuModel: cpuInfo === null ? UNKNOWN_CPU : parseCpuInfo(cpuInfo).cpuModel,
     isNested: cpuInfo !== null && isNestedCpu(cpuInfo),
     hugePages: sources.isHugePages ? '2M' : 'off',
-    hugePool: sources.host.hugePages?.readPool() ?? null,
+    hugePool: hugePool ?? null,
     bootTemplates: bootTemplates ?? null,
   };
 }
 
-function readCpuInfoIfPresent(sources: Readonly<HostInfoSources>): string | null {
+async function readCpuInfoIfPresent(sources: Readonly<HostInfoSources>): Promise<string | null> {
   try {
-    return sources.host.readCpuInfo();
+    return await sources.host.readCpuInfo();
   } catch {
     return null;
   }

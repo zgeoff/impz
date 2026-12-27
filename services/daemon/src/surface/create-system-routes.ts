@@ -1,19 +1,23 @@
 import { SYSTEM_FEATURES } from '@impz/api';
 import type { SystemInfo } from '@impz/api';
 import packageJson from '../../package.json' with { type: 'json' };
+import { buildHostAnswers } from '../api/build-host-answers';
 import { countBootStatuses } from '../imps/imps/boot-status';
 import type { RecordsStatus } from '../network/https/https-service';
 import type { ImpRecord } from '../platform/db/list-imps';
+import { requireAnswer } from '../platform/process/require-answer';
 import type { RpcImplementer } from './create-implementer';
 import type { RouterDeps } from './create-router';
 import type { SurfaceConfig } from './surface-config';
 
 export function createSystemRoutes(os: RpcImplementer, deps: RouterDeps) {
+  const answers = buildHostAnswers(deps.apiParts.parts, deps.clock);
+
   return {
-    info: os.system.info.handler(() => readSystemInfo(deps)),
+    info: os.system.info.handler(() => readSystemInfo(deps, answers)),
     features: os.system.features.handler(() => ({
       version: packageJson.version,
-      features: readFeatures(deps),
+      features: { ...readFeatures(deps), ...answers.flags },
     })),
     gc: os.system.gc.handler((context) =>
       deps.gc.runGc({
@@ -44,15 +48,18 @@ export function createSystemRoutes(os: RpcImplementer, deps: RouterDeps) {
 
 const GUEST_INFO: NonNullable<SystemInfo['guest']> = { scratchDir: '/tmp', isClearedOnBoot: false };
 
-async function readSystemInfo(deps: RouterDeps): Promise<SystemInfo> {
-  const [imps, usage, tailscale, storage, defaultImage, artifactFiles] = await Promise.all([
-    deps.imps.listImpRecords(),
-    deps.governor.readUsage(),
-    deps.readTailscale(),
-    deps.diskBudget.readStatus(),
-    deps.images.findDefaultImage(),
-    deps.artifacts.checkFiles(),
-  ]);
+async function readSystemInfo(
+  deps: RouterDeps,
+  answers: ReturnType<typeof buildHostAnswers>,
+): Promise<SystemInfo> {
+  const [imps, usage, tailscale, storage] = await requireAnswer(deps.clock, 'host facts', () =>
+    Promise.all([
+      deps.imps.listImpRecords(),
+      deps.governor.readUsage(),
+      deps.readTailscale(),
+      deps.diskBudget.readStatus(),
+    ]),
+  );
 
   const running = imps.filter((imp) => imp.state === 'running');
 
@@ -60,6 +67,31 @@ async function readSystemInfo(deps: RouterDeps): Promise<SystemInfo> {
   const sleeping = imps.filter(
     (imp) => imp.state === 'sleeping' && !deps.governor.isAdmitted(imp.id),
   );
+
+  const [sessionCount, bootStatus, sections] = await Promise.all([
+    requireAnswer(deps.clock, 'sessions', () => countAllSessions(imps, deps.imps.countSessions)),
+    requireAnswer(deps.clock, 'boot', () => countBootStatuses(imps, deps.imps.readBootStatus)),
+    answers.readInfo({
+      defaults: async () => {
+        const image = await deps.images.findDefaultImage();
+
+        return {
+          memoryMib: deps.config.defaultMemoryMib,
+          image: image?.name ?? null,
+        };
+      },
+      artifacts: () => deps.artifacts.checkFiles(),
+      host: () => deps.readHostInfo(),
+      https: () => readHttpsInfo(deps),
+      cpu: () => Promise.resolve(deps.imps.readCpuHost()),
+      rebootReason: () => Promise.resolve(deps.imps.readRebootReason()),
+      egress: () => Promise.resolve({ isEnforced: deps.egress.isEnforced() }),
+      ksm: () => readKsmInfo(deps, running, usage.headroomMib),
+      public: () =>
+        Promise.resolve(readPublicInfo(deps.config, imps, deps.publicRecords.readStatus())),
+      identity: () => Promise.resolve(readIdentityInfo(deps).identity),
+    }),
+  ]);
 
   return {
     version: packageJson.version,
@@ -74,8 +106,8 @@ async function readSystemInfo(deps: RouterDeps): Promise<SystemInfo> {
       .reduce((sum, imp) => sum + imp.memoryMib, 0),
     awakeCount: running.length,
     impCount: imps.length,
-    sessionCount: await countAllSessions(imps, deps.imps.countSessions),
-    bootStatus: await countBootStatuses(imps, deps.imps.readBootStatus),
+    sessionCount,
+    bootStatus,
     firecrackerVersion: deps.firecrackerVersion,
     guestArch: deps.config.guestArch,
     guestKernel: deps.systemFiles.guestKernel,
@@ -93,17 +125,8 @@ async function readSystemInfo(deps: RouterDeps): Promise<SystemInfo> {
       ip: tailscale.ip,
       names: deps.readTailnetNames?.() ?? null,
     },
-    cpu: deps.imps.readCpuHost(),
-    rebootReason: deps.imps.readRebootReason(),
-    defaults: { memoryMib: deps.config.defaultMemoryMib, image: defaultImage?.name ?? null },
-    egress: { isEnforced: deps.egress.isEnforced() },
-    ksm: readKsmInfo(deps, running, usage.headroomMib),
-    public: readPublicInfo(deps.config, imps, deps.publicRecords.readStatus()),
-    https: await readHttpsInfo(deps),
-    features: readFeatures(deps),
-    ...readIdentityInfo(deps),
-    host: await deps.readHostInfo(),
-    artifacts: artifactFiles,
+    ...sections,
+    features: { ...readFeatures(deps), ...answers.flags },
   };
 }
 
@@ -116,12 +139,33 @@ async function countAllSessions(
   return counts.reduce<number>((sum, each) => sum + (each ?? 0), 0);
 }
 
-function readKsmInfo(
+async function readHttpsInfo(deps: RouterDeps): Promise<SystemInfo['https']> {
+  const https = deps.config.https;
+
+  if (https === null) {
+    return null;
+  }
+
+  const token = deps.checkDnsToken === null ? null : await deps.checkDnsToken();
+
+  return {
+    domain: https.domain,
+    apiHost: https.apiHost,
+    dnsToken:
+      token === null ? null : { isOk: token.isOk, error: token.error, at: new Date(token.at) },
+  };
+}
+
+async function readKsmInfo(
   deps: RouterDeps,
   running: readonly ImpRecord[],
   headroomMib: number,
-): SystemInfo['ksm'] {
-  const stats = deps.config.ksm === null ? null : (deps.readKsmHostStats?.() ?? null);
+): Promise<SystemInfo['ksm']> {
+  if (deps.config.ksm === null || deps.readKsmHostStats === null) {
+    return null;
+  }
+
+  const stats = await deps.readKsmHostStats();
 
   if (stats === null) {
     return null;
@@ -155,21 +199,10 @@ function readPublicInfo(
   };
 }
 
-async function readHttpsInfo(deps: RouterDeps): Promise<SystemInfo['https']> {
-  const https = deps.config.https;
+function readIdentityInfo(deps: RouterDeps): Pick<SystemInfo, 'identity'> {
+  const issuer = deps.broker.readIdentityIssuer();
 
-  if (https === null) {
-    return null;
-  }
-
-  const token = deps.checkDnsToken === null ? null : await deps.checkDnsToken();
-
-  return {
-    domain: https.domain,
-    apiHost: https.apiHost,
-    dnsToken:
-      token === null ? null : { isOk: token.isOk, error: token.error, at: new Date(token.at) },
-  };
+  return issuer === null ? {} : { identity: { issuer } };
 }
 
 function readFeatures(deps: RouterDeps): typeof SYSTEM_FEATURES {
@@ -178,12 +211,6 @@ function readFeatures(deps: RouterDeps): typeof SYSTEM_FEATURES {
     secretIdentity: deps.broker.readIdentityIssuer() !== null,
     moveSets: deps.config.moves.sets,
   };
-}
-
-function readIdentityInfo(deps: RouterDeps): Pick<SystemInfo, 'identity'> {
-  const issuer = deps.broker.readIdentityIssuer();
-
-  return issuer === null ? {} : { identity: { issuer } };
 }
 
 function buildCopyName(now: number): string {

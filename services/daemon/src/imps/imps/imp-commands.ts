@@ -53,7 +53,7 @@ export interface ImpCommands {
     project?: string | null,
     servicePorts?: ServicePorts,
   ) => void;
-  readonly listImps: () => Promise<Imp[]>;
+  readonly listImps: (include?: (imp: ImpRecord) => boolean) => Promise<Imp[]>;
   readonly readImp: (name: ImpTarget) => Promise<Imp>;
   readonly listImpRecords: () => Promise<ImpRecord[]>;
 
@@ -260,7 +260,7 @@ export function createImpCommands(parts: ImpCommandParts): ImpCommands {
       });
     },
 
-    listImps: async () => {
+    listImps: async (include) => {
       const imps = await listImps(context.db);
 
       const fresh = await Promise.all(
@@ -269,7 +269,9 @@ export function createImpCommands(parts: ImpCommandParts): ImpCommands {
         ),
       );
 
-      return presenter.readApiList(fresh);
+      const selected = include ? fresh.filter((imp) => include(imp)) : fresh;
+
+      return presenter.readApiList(selected);
     },
 
     readImp: async (name) => {

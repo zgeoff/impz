@@ -3,7 +3,7 @@ import { requireLiveCredential } from '../../platform/db/require-live-credential
 import type { LiveCredential } from '../../platform/db/types';
 import { createEvents } from '../events/create-events';
 import { createImpWriter } from '../write-imp/create-imp-writer';
-import { readCoreImp } from '../write-imp/read-core-imp';
+import { readCoreImp, readCoreImps } from '../write-imp/read-core-imp';
 import type { Activity } from '../write-imp/read-core-imp';
 import { createOpenTables } from './create-open-tables';
 import { createTransactions } from './create-transactions';
@@ -37,6 +37,8 @@ export async function openTableCore<const Columns extends ColumnMaps & TableMaps
   const openTables: OpenTables<TableRows<Columns>> = createOpenTables(catalog, transactions);
 
   return {
+    readViewImps: (ids: readonly string[]) =>
+      readCoreImps(transactions.read(), ids, options.activity),
     imps: {
       readImp: async (id: ImpID, trx: Trx) => {
         const current = await readCoreImp(transactions.read(trx), id, options.activity);

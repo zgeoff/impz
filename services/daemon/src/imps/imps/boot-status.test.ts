@@ -25,10 +25,10 @@ function setupTest() {
   return { paths, systemDrivePath };
 }
 
-test('#readBootStatus says a sleeping imp with no snapshot boots cold', () => {
+test('#readBootStatus says a sleeping imp with no snapshot boots cold', async () => {
   const ctx = setupTest();
 
-  const status = readBootStatus(
+  const status = await readBootStatus(
     { state: 'sleeping' },
     ctx.paths,
     {
@@ -48,7 +48,7 @@ test('#readBootStatus says a sleeping imp with no snapshot boots cold', () => {
   expect(status).toStrictEqual({ coldBootReason: 'no snapshot it can load' });
 });
 
-test('#readBootStatus says a sleeping imp boots cold on a newer firecracker, and why', () => {
+test('#readBootStatus says a sleeping imp boots cold on a newer firecracker, and why', async () => {
   const ctx = setupTest();
 
   const meta: SnapshotMeta = {
@@ -63,7 +63,7 @@ test('#readBootStatus says a sleeping imp boots cold on a newer firecracker, and
     ramMib: 300,
   };
 
-  const status = readBootStatus(
+  const status = await readBootStatus(
     { state: 'sleeping' },
     ctx.paths,
     {
@@ -85,7 +85,7 @@ test('#readBootStatus says a sleeping imp boots cold on a newer firecracker, and
   });
 });
 
-test('#readBootStatus lists the parts a sleeping imp whose snapshot still loads predates', () => {
+test('#readBootStatus lists the parts a sleeping imp whose snapshot still loads predates', async () => {
   const ctx = setupTest();
 
   writeFileSync(ctx.systemDrivePath, 'drive');
@@ -102,7 +102,7 @@ test('#readBootStatus lists the parts a sleeping imp whose snapshot still loads 
     ramMib: 300,
   };
 
-  const status = readBootStatus(
+  const status = await readBootStatus(
     { state: 'sleeping' },
     ctx.paths,
     {
@@ -122,7 +122,7 @@ test('#readBootStatus lists the parts a sleeping imp whose snapshot still loads 
   expect(status).toStrictEqual({ outdated: ['kernel', 'agent'] });
 });
 
-test('#readBootStatus says nothing of a sleeping imp whose snapshot matches the host', () => {
+test('#readBootStatus says nothing of a sleeping imp whose snapshot matches the host', async () => {
   const ctx = setupTest();
 
   writeFileSync(ctx.systemDrivePath, 'drive');
@@ -139,7 +139,7 @@ test('#readBootStatus says nothing of a sleeping imp whose snapshot matches the 
     ramMib: 300,
   };
 
-  const status = readBootStatus(
+  const status = await readBootStatus(
     { state: 'sleeping' },
     ctx.paths,
     {
@@ -159,10 +159,10 @@ test('#readBootStatus says nothing of a sleeping imp whose snapshot matches the 
   expect(status).toStrictEqual({});
 });
 
-test('#readBootStatus says a running imp booted without a recorded identity is outdated by impd', () => {
+test('#readBootStatus says a running imp booted without a recorded identity is outdated by impd', async () => {
   const ctx = setupTest();
 
-  const status = readBootStatus(
+  const status = await readBootStatus(
     { state: 'running' },
     ctx.paths,
     {
@@ -182,7 +182,7 @@ test('#readBootStatus says a running imp booted without a recorded identity is o
   expect(status).toStrictEqual({ outdated: ['impd'] });
 });
 
-test('#readBootStatus keeps the reason a running imp last booted cold', () => {
+test('#readBootStatus keeps the reason a running imp last booted cold', async () => {
   const ctx = setupTest();
 
   writeVmIdentity(ctx.paths, {
@@ -197,7 +197,7 @@ test('#readBootStatus keeps the reason a running imp last booted cold', () => {
     bootReason: 'no snapshot it can load',
   });
 
-  const status = readBootStatus(
+  const status = await readBootStatus(
     { state: 'running' },
     ctx.paths,
     {
@@ -217,7 +217,7 @@ test('#readBootStatus keeps the reason a running imp last booted cold', () => {
   expect(status).toStrictEqual({ coldBootReason: 'no snapshot it can load' });
 });
 
-test('#readBootStatus lists the parts a running imp booted before the host had them', () => {
+test('#readBootStatus lists the parts a running imp booted before the host had them', async () => {
   const ctx = setupTest();
 
   writeVmIdentity(ctx.paths, {
@@ -232,7 +232,7 @@ test('#readBootStatus lists the parts a running imp booted before the host had t
     bootReason: null,
   });
 
-  const status = readBootStatus(
+  const status = await readBootStatus(
     { state: 'running' },
     ctx.paths,
     {
@@ -252,7 +252,7 @@ test('#readBootStatus lists the parts a running imp booted before the host had t
   expect(status).toStrictEqual({ outdated: ['firecracker'] });
 });
 
-test('#readBootStatus says a running imp booted without the host IPv6 prefix is outdated by ipv6', () => {
+test('#readBootStatus says a running imp booted without the host IPv6 prefix is outdated by ipv6', async () => {
   const ctx = setupTest();
 
   writeVmIdentity(ctx.paths, {
@@ -268,7 +268,7 @@ test('#readBootStatus says a running imp booted without the host IPv6 prefix is 
     ipv6Prefix: null,
   });
 
-  const status = readBootStatus(
+  const status = await readBootStatus(
     { state: 'running' },
     ctx.paths,
     {
@@ -289,7 +289,7 @@ test('#readBootStatus says a running imp booted without the host IPv6 prefix is 
   expect(status).toStrictEqual({ outdated: ['ipv6'] });
 });
 
-test('#readBootStatus says nothing of a stopped imp, even with a snapshot on disk', () => {
+test('#readBootStatus says nothing of a stopped imp, even with a snapshot on disk', async () => {
   const ctx = setupTest();
 
   const meta: SnapshotMeta = {
@@ -304,7 +304,7 @@ test('#readBootStatus says nothing of a stopped imp, even with a snapshot on dis
     ramMib: 300,
   };
 
-  const status = readBootStatus(
+  const status = await readBootStatus(
     { state: 'stopped' },
     ctx.paths,
     {
@@ -413,4 +413,23 @@ test('#countBootStatuses counts nothing for stopped, failed or creating imps', a
     coldBoots: 0,
     outdated: { firecracker: 0, kernel: 0, agent: 0 },
   });
+});
+
+test('#countBootStatuses starts each eligible read before waiting for the first one', async () => {
+  const gate = Promise.withResolvers<BootStatus>();
+  const launched: string[] = [];
+
+  const batch = countBootStatuses([{ state: 'sleeping' }, { state: 'running' }], (imp) => {
+    launched.push(imp.state);
+
+    return gate.promise;
+  });
+
+  const started = [...launched];
+
+  gate.resolve({});
+
+  await batch;
+
+  expect(started).toStrictEqual(['sleeping', 'running']);
 });

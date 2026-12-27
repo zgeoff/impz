@@ -39,6 +39,7 @@ interface Counters {
 }
 
 interface Tracked {
+  readonly sequence: number;
   readonly vmId: string;
   readonly since: number;
   readonly last: Counters;
@@ -68,6 +69,8 @@ export interface ResourceSampler {
 }
 
 export function createResourceSampler(readers: SamplerReaders): ResourceSampler {
+  let sequence = 0;
+
   const tracked = new Map<string, Tracked>();
 
   // The VM that startCounting last named for each imp. A look that holds an earlier boot's handle
@@ -90,6 +93,9 @@ export function createResourceSampler(readers: SamplerReaders): ResourceSampler 
   const readVmSample = async (
     vm: SampledVm,
   ): Promise<{ entry: Tracked; delta: ResourceDelta | null }> => {
+    sequence += 1;
+
+    const started = sequence;
     const now = readers.now();
 
     const counters = await readCounters(vm);
@@ -101,8 +107,13 @@ export function createResourceSampler(readers: SamplerReaders): ResourceSampler 
     const countedVmId = counting.get(vm.impId);
     const isEarlierBoot = countedVmId !== undefined && countedVmId !== vm.handle.vmId;
 
+    if (previous?.vmId === vm.handle.vmId && previous.sequence > started) {
+      return { entry: previous, delta: null };
+    }
+
     if (previous?.vmId !== vm.handle.vmId || isEarlierBoot) {
       const entry = {
+        sequence: started,
         vmId: vm.handle.vmId,
         since: now,
         last: counters,
@@ -137,6 +148,7 @@ export function createResourceSampler(readers: SamplerReaders): ResourceSampler 
     };
 
     const entry = {
+      sequence: started,
       vmId: vm.handle.vmId,
       since: previous.since,
       last: counters,

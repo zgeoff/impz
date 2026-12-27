@@ -2,7 +2,7 @@ import { expect, onTestFinished, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { readHugePagePool } from './read-huge-page-pool';
+import { readHugePagePool, readHugePagePoolAsync } from './read-huge-page-pool';
 
 function setupTest() {
   const sysRoot = mkdtempSync(join(tmpdir(), 'imp-hugepages-'));
@@ -14,7 +14,7 @@ function setupTest() {
   return { sysRoot, poolDir: join(sysRoot, 'kernel', 'mm', 'hugepages', 'hugepages-2048kB') };
 }
 
-test('it reads the 2 MiB pool, with reserved pages counted as taken', () => {
+test('it reads the 2 MiB pool, with reserved pages counted as taken', async () => {
   const ctx = setupTest();
 
   mkdirSync(ctx.poolDir, { recursive: true });
@@ -22,7 +22,12 @@ test('it reads the 2 MiB pool, with reserved pages counted as taken', () => {
   writeFileSync(join(ctx.poolDir, 'free_hugepages'), '1000\n');
   writeFileSync(join(ctx.poolDir, 'resv_hugepages'), '40\n');
 
-  expect(readHugePagePool(ctx.sysRoot)).toStrictEqual({ totalMib: 2200, freeMib: 1920 });
+  const reported = await readHugePagePoolAsync(ctx.sysRoot);
+
+  expect([readHugePagePool(ctx.sysRoot), reported]).toStrictEqual([
+    { totalMib: 2200, freeMib: 1920 },
+    { totalMib: 2200, freeMib: 1920 },
+  ]);
 });
 
 test('it reads no pool on a kernel with no 2 MiB pages', () => {

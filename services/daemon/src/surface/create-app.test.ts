@@ -1,9 +1,10 @@
 import { expect, onTestFinished, spyOn, test } from 'bun:test';
-import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PROCEDURE_LIMITS } from '@impz/api';
 import type { ImpContract } from '@impz/api';
+import { runCommand } from '@impz/process-bun';
 import { network } from '@impz/shared/test-utils/network';
 import { readImpEnv } from '@impz/shared/test-utils/read-imp-env';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
@@ -42,16 +43,20 @@ import type { PeerListener } from '../test-utils/surface/claim-peer-listener';
 import { tryExecSocket, tryTunnelSocket } from '../test-utils/surface/try-exec-socket';
 import { buildStubCpuCgroups } from '../test-utils/vm/build-stub-cpu-cgroups';
 import { buildStubZfsStorage } from '../test-utils/vm/build-stub-zfs-storage';
+import { buildTestVmPaths } from '../test-utils/vm/build-test-vm-paths';
 import { readSleepMeta } from '../test-utils/vm/read-sleep-meta';
 import { seedSleepMeta } from '../test-utils/vm/seed-sleep-meta';
+import { startStubInnerAgent } from '../test-utils/vm/start-stub-inner-agent';
 import type { CpuCgroups } from '../vm/backends/firecracker/cpu-cgroups';
 import type { HostResources } from '../vm/host/host-resources';
 import { buildImagePaths } from '../vm/storage/build-imp-paths';
+import { createXfsBackend } from '../vm/storage/create-xfs-backend';
 import type { StorageBackend } from '../vm/storage/storage-backend';
 
 interface SetupOptions {
   readonly cgroups: CpuCgroups;
   readonly host?: Partial<HostResources>;
+  readonly beforeVmState?: () => Promise<void>;
   readonly createStorage?: (dataDir: string) => StorageBackend;
   readonly openBuilderExec?: ImpService['openBuilderExec'];
 
@@ -83,12 +88,33 @@ async function setupTest(options: SetupOptions) {
 
   const taintPath = join(taintDir, 'tainted');
 
+  const createStorage = (dataDir: string): StorageBackend => {
+    const storage = createXfsBackend({
+      run: runCommand,
+      now: Date.now,
+      dataDir,
+      cloneFile: copyFile,
+    });
+
+    return {
+      ...storage,
+      openPart: async (key, part) => {
+        if (part === 'vmstate') {
+          await options.beforeVmState?.();
+        }
+
+        return storage.openPart(key, part);
+      },
+    };
+  };
+
   const harness = await startTestImpd(stack, {
     env: { ...readImpEnv(), ...options.listener?.env, ...options.env },
     rootToken: options.listener?.rootToken ?? 'root-token',
     frozenClockMs: Date.UTC(2026, 0, 1),
     cgroups: options.cgroups,
     ...(options.createStorage !== undefined && { createStorage: options.createStorage }),
+    ...(options.beforeVmState !== undefined && { createStorage }),
     boundaries: {
       ...(options.openBuilderExec !== undefined && {
         agent: { openBuilderExec: options.openBuilderExec },
@@ -2395,4 +2421,174 @@ test('it lets a silent call answer late for every hour limit', async () => {
   );
 
   expect(result[8]?.status).toBe('rejected');
+});
+
+test('it gives the client the other fields on every imp when measurements hang after liveness succeeds', async () => {
+  const gate = { paused: false, waiting: 0, release: Promise.withResolvers<void>() };
+
+  onTestFinished(() => {
+    gate.release.resolve();
+  });
+
+  const ctx = await setupTest({
+    cgroups: buildStubCpuCgroups().cgroups,
+    beforeVmState: async () => {
+      if (gate.paused) {
+        gate.waiting += 1;
+
+        if (gate.waiting > 1) {
+          await gate.release.promise;
+        }
+      }
+    },
+  });
+
+  await ctx.createTestImage('base');
+
+  await createReadyImp(ctx.client, { name: 'amber', image: 'base' });
+  await createReadyImp(ctx.client, { name: 'blue', image: 'base' });
+
+  await ctx.client.imps.sleep({ name: 'amber' });
+
+  const running = await readImpByName(ctx.db, 'blue');
+
+  invariant(running);
+
+  await startStubInnerAgent(buildTestVmPaths(ctx.dataDir, running.id).vsockSocket, {
+    inner: { up: true, restarts: 1 },
+  });
+
+  await ctx.imps.readActivity(running);
+
+  const healthy = await ctx.client.imps.list();
+
+  gate.paused = true;
+
+  const waiting = ctx.client.imps.list();
+
+  await waitFor(() => {
+    expect(gate.waiting).toBe(3);
+  });
+
+  ctx.advance(2000);
+
+  const views = await waiting;
+
+  gate.release.resolve();
+
+  expect(
+    views.map((view) => [
+      view.name,
+      view.missing,
+      view.sessions,
+      view.createdAt,
+      view.leases,
+      view.inner,
+    ]),
+  ).toStrictEqual([
+    [
+      'amber',
+      ['sessions', 'boot'],
+      undefined,
+      healthy[0]?.createdAt,
+      healthy[0]?.leases,
+      undefined,
+    ],
+    [
+      'blue',
+      ['sessions', 'boot'],
+      undefined,
+      healthy[1]?.createdAt,
+      healthy[1]?.leases,
+      { up: true, restarts: 1 },
+    ],
+  ]);
+});
+
+test('it omits missing from a healthy imp over RPC', async () => {
+  const ctx = await setupTest({ cgroups: buildStubCpuCgroups().cgroups });
+
+  await ctx.createTestImage('base');
+
+  await createReadyImp(ctx.client, { name: 'jade', image: 'base' });
+
+  const result = await ctx.client.imps.get({ name: 'jade' });
+
+  expect(result).not.toHaveProperty('missing');
+});
+
+test('it keeps the sessions of a visible imp when another scope has an unreadable snapshot', async () => {
+  const gate = { active: false, reads: 0 };
+
+  const ctx = await setupTest({
+    cgroups: buildStubCpuCgroups().cgroups,
+    beforeVmState: () => {
+      if (gate.active) {
+        gate.reads += 1;
+
+        if (gate.reads > 1) {
+          throw new Error('no snapshot data');
+        }
+      }
+
+      return Promise.resolve();
+    },
+  });
+
+  await ctx.createTestImage('base');
+
+  await createReadyImp(ctx.client, { name: 'amber', image: 'base' });
+  await createReadyImp(ctx.client, { name: 'blue', image: 'base' });
+
+  await ctx.client.imps.sleep({ name: 'amber' });
+  await ctx.client.imps.stop({ name: 'blue' });
+
+  const token = await ctx.client.tokens.create({ name: 'limited', scope: 'read', imps: ['blue'] });
+
+  gate.active = true;
+
+  const listed = await ctx.buildClient(token.secret).imps.list();
+
+  expect(listed.map((view) => [view.name, view.sessions, view.missing])).toStrictEqual([
+    ['blue', 0, undefined],
+  ]);
+});
+
+test('it fails system.info at the deadline when required session and boot counts hang', async () => {
+  const gate = { paused: false, waiting: 0, release: Promise.withResolvers<void>() };
+
+  onTestFinished(() => {
+    gate.release.resolve();
+  });
+
+  const ctx = await setupTest({
+    cgroups: buildStubCpuCgroups().cgroups,
+    beforeVmState: async () => {
+      if (gate.paused) {
+        gate.waiting += 1;
+
+        await gate.release.promise;
+      }
+    },
+  });
+
+  await ctx.createTestImage('base');
+
+  await createReadyImp(ctx.client, { name: 'amber', image: 'base' });
+
+  await ctx.client.imps.sleep({ name: 'amber' });
+
+  gate.paused = true;
+
+  const waiting = ctx.client.system.info();
+
+  await waitFor(() => {
+    expect(gate.waiting).toBeGreaterThanOrEqual(2);
+  });
+
+  ctx.advance(2000);
+
+  await expect(waiting).rejects.toMatchObject({ code: 'INTERNAL_SERVER_ERROR' });
+
+  gate.release.resolve();
 });

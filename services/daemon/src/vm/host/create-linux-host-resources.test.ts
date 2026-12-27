@@ -132,10 +132,12 @@ test('it reads nothing when the pid comes round to another process while a KSM r
   expect(merge).toBeNull();
 });
 
-test('it reads the CPU model from the proc root it was given', () => {
+test('it reads the CPU model from the proc root it was given', async () => {
   const ctx = setupTest();
 
-  expect(ctx.host.readCpuInfo()).toBe('model name\t: Test CPU\n');
+  const info = await ctx.host.readCpuInfo();
+
+  expect(info).toBe('model name\t: Test CPU\n');
 });
 
 test('it counts no KSM headroom when the host keeps none', async () => {

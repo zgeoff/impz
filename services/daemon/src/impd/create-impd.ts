@@ -103,12 +103,14 @@ async function startImpdParts(
   const hostParts = createImpdHost(config, boundaries);
   const host = hostParts.host;
 
-  runStep('ksm', () => {
+  await runStep('ksm', async () => {
     if (config.ksm === null) {
       return;
     }
 
-    const ksm = host.ksm?.readHostStats() ?? null;
+    const stats = await host.ksm?.readHostStats();
+
+    const ksm = stats ?? null;
     const refusal = checkKsmHost(host.readKernel(), ksm);
 
     if (refusal !== null) {

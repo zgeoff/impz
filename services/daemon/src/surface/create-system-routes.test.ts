@@ -334,3 +334,39 @@ test('it lets a host-wide manage token copy', async () => {
 
   expect(copy.path).toBe(join(ctx.dataDir, 'db-copies', 'host-wide.sqlite'));
 });
+
+test('it gives the client the other host sections when the kernel read fails', async () => {
+  const stack = new AsyncDisposableStack();
+
+  onTestFinished(() => stack.disposeAsync());
+
+  const host = { broken: false };
+
+  const harness = await startTestImpd(stack, {
+    boundaries: {
+      host: {
+        readKernel: () => {
+          if (host.broken) {
+            throw new Error('no kernel data');
+          }
+
+          return '6.12.0';
+        },
+      },
+    },
+  });
+
+  const healthy = await harness.client.system.info();
+
+  host.broken = true;
+
+  const partial = await harness.client.system.info();
+
+  const { host: section, ...other } = healthy;
+
+  expect({
+    kernel: section?.kernel,
+    partial,
+    complete: Object.hasOwn(healthy, 'missing'),
+  }).toStrictEqual({ kernel: '6.12.0', partial: { ...other, missing: ['host'] }, complete: false });
+});
