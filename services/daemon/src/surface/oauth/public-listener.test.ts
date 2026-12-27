@@ -118,7 +118,39 @@ async function setupTest() {
       null,
     );
 
+  const holdOrdinarySlots = async () => {
+    const serve = createPublicHandler({
+      config: publicMcp,
+      oauth: harness.impd.oauth,
+      mcp: buildStubMcpTransport(),
+      routes: {
+        ...harness.impd.api.routes,
+        publicHttp: (request) =>
+          Promise.resolve(new Response(request.body ?? new ReadableStream<Uint8Array>())),
+      },
+    });
+
+    const post = (body?: RequestInit['body']) =>
+      serve(
+        new Request('http://127.0.0.1:7171/echo', { method: 'POST', body: body ?? null }),
+        null,
+      );
+
+    const held = await Promise.all(Array.from({ length: 64 }, () => post()));
+
+    stack.defer(async () => {
+      await Promise.all(
+        held.map(async (response) => {
+          await response.body?.cancel();
+        }),
+      );
+    });
+
+    return post;
+  };
+
   return Object.assign(harness, {
+    holdOrdinarySlots,
     stack,
     initialize,
     send,
@@ -2017,4 +2049,47 @@ test('it leaves another part’s event stream out of MCP verification', async ()
 
   expect(response.status).toBe(200);
   expect(readCallEnd).not.toHaveBeenCalled();
+});
+
+test('it refuses a missing body when every ordinary slot is held', async () => {
+  const ctx = await setupTest();
+  const post = await ctx.holdOrdinarySlots();
+  const empty = await post();
+
+  expect(empty.status).toBe(503);
+});
+
+test('it replays 4095 bytes intact even when they are invalid UTF-8', async () => {
+  const ctx = await setupTest();
+  const post = await ctx.holdOrdinarySlots();
+
+  const bytes = new Uint8Array(4095).fill(255);
+
+  const reply = await post(bytes);
+
+  expect(reply.status).toBe(200);
+
+  const replayed = await reply.bytes();
+
+  expect(replayed).toStrictEqual(bytes);
+});
+
+test('it cancels a read at 4096 bytes across multibyte chunks', async () => {
+  const ctx = await setupTest();
+  const post = await ctx.holdOrdinarySlots();
+
+  const cancel = mock(() => {});
+
+  const large = new ReadableStream<Uint8Array>({
+    start(controller) {
+      controller.enqueue(new TextEncoder().encode('é'.repeat(2047)));
+      controller.enqueue(new TextEncoder().encode('é'));
+    },
+    cancel,
+  });
+
+  const refused = await post(large);
+
+  expect(refused.status).toBe(503);
+  expect(cancel).toHaveBeenCalledOnce();
 });

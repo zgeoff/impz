@@ -6,7 +6,7 @@ import { createRouteRegistry } from './create-route-registry';
 import { createRouteSessions } from './create-route-sessions';
 import { openInnerSocket } from './open-inner-socket';
 import { readRequestFacts } from './read-request-facts';
-import type { ApiPart, Caller, RequestFacts, Route, SocketRoute } from './types';
+import type { ApiPart, Caller, HttpRoute, RequestFacts, Route, SocketRoute } from './types';
 
 interface LegacyDispatch {
   readonly sendRpc: (request: Request, caller: Caller) => Promise<Response>;
@@ -46,7 +46,7 @@ export function createPartRoutes(parts: readonly ApiPart[], legacy: LegacyDispat
   };
 
   for (const route of registry.list('api')) {
-    if ('handle' in route) {
+    if (isHttpRoute(route)) {
       api.all(route.path, { parse: 'none' }, (context) =>
         route.handle(context.request, source(context.request, route, context.server, 'api')),
       );
@@ -92,7 +92,7 @@ export function createPartRoutes(parts: readonly ApiPart[], legacy: LegacyDispat
 
       const route = registry.find('api', path);
 
-      if (route === null || !('handle' in route)) {
+      if (route === null || !isHttpRoute(route)) {
         return Promise.resolve(new Response('not found', { status: 404 }));
       }
 
@@ -122,7 +122,7 @@ export function createPartRoutes(parts: readonly ApiPart[], legacy: LegacyDispat
         return null;
       }
 
-      if (!('handle' in route)) {
+      if (!isHttpRoute(route)) {
         return Promise.resolve(new Response('upgrade required', { status: 426 }));
       }
 
@@ -135,6 +135,10 @@ export function createPartRoutes(parts: readonly ApiPart[], legacy: LegacyDispat
     },
     open: sessions.open,
   };
+}
+
+function isHttpRoute(route: Route): route is HttpRoute {
+  return 'handle' in route;
 }
 
 function innerFacts(request: Request, caller: Caller): RequestFacts {
