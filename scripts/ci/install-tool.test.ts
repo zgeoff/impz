@@ -8,7 +8,7 @@ import { $ } from 'bun';
 import { createStubGhReleaseDownload } from '../src/test-utils/create-stub-gh-release-download';
 
 function setupTest() {
-  const directory = mkdtempSync(join(tmpdir(), 'imp-install-linter-'));
+  const directory = mkdtempSync(join(tmpdir(), 'imp-install-tool-'));
 
   onTestFinished(() => {
     rmSync(directory, { recursive: true, force: true });
@@ -21,11 +21,11 @@ function setupTest() {
     directoryPath: directory,
     runnerTemp: join(directory, 'temp'),
     githubPath: join(directory, 'path'),
-    scriptPath: join(import.meta.dir, 'install-linter.ts'),
+    scriptPath: join(import.meta.dir, 'install-tool.ts'),
   };
 }
 
-test('it installs a linter released as a bare binary, once its sum matches, and puts it on the PATH', async () => {
+test('it installs a tool released as a bare binary, once its sum matches, and puts it on the PATH', async () => {
   const ctx = setupTest();
   const release = join(ctx.directoryPath, 'shfmt');
   const binary = '#!/bin/sh\necho v3.14.1\n';
@@ -57,7 +57,7 @@ test('it installs a linter released as a bare binary, once its sum matches, and 
   expect(readFileSync(ctx.githubPath, 'utf8')).toBe(`${join(ctx.runnerTemp, 'bin')}\n`);
 });
 
-test('it installs a linter from its release archive', async () => {
+test('it installs a tool from its release archive', async () => {
   const ctx = setupTest();
   const archive = join(ctx.directoryPath, 'actionlint.tar.gz');
 
@@ -93,6 +93,57 @@ test('it installs a linter from its release archive', async () => {
   expect(formatStubCalls(readStubCalls(ctx.directoryPath))).toBe(
     `gh release download v1.7.12 --repo rhysd/actionlint --pattern actionlint_1.7.12_linux_amd64.tar.gz --output ${join(ctx.runnerTemp, 'actionlint', 'download')}\n`,
   );
+});
+
+test('it puts the whole folder of a tool released as a folder of binaries on the PATH', async () => {
+  const ctx = setupTest();
+  const archive = join(ctx.directoryPath, 'pulumi.tar.gz');
+
+  mkdirSync(join(ctx.directoryPath, 'release', 'pulumi'), { recursive: true });
+
+  writeFileSync(
+    join(ctx.directoryPath, 'release', 'pulumi', 'pulumi'),
+    '#!/bin/sh\necho v3.281.0\n',
+    {
+      mode: 0o755,
+    },
+  );
+
+  writeFileSync(
+    join(ctx.directoryPath, 'release', 'pulumi', 'pulumi-language-nodejs'),
+    '#!/bin/sh\n',
+    { mode: 0o755 },
+  );
+
+  await $`tar -czf ${archive} -C ${join(ctx.directoryPath, 'release')} pulumi`.quiet();
+
+  createStubGhReleaseDownload(ctx.directoryPath, { source: archive });
+
+  const result = await $`bun ${ctx.scriptPath} pulumi`
+    .env({
+      ...process.env,
+      PATH: `${ctx.directoryPath}:${process.env['PATH'] ?? ''}`,
+      PULUMI_VERSION: '3.281.0',
+      PULUMI_SHA256: new Bun.CryptoHasher('sha256').update(readFileSync(archive)).digest('hex'),
+      RUNNER_TEMP: ctx.runnerTemp,
+      GITHUB_PATH: ctx.githubPath,
+    })
+    .nothrow()
+    .quiet();
+
+  expect({
+    exitCode: result.exitCode,
+    stdout: result.stdout.toString(),
+    calls: formatStubCalls(readStubCalls(ctx.directoryPath)),
+    path: readFileSync(ctx.githubPath, 'utf8'),
+    languageHost: existsSync(join(ctx.runnerTemp, 'pulumi', 'pulumi', 'pulumi-language-nodejs')),
+  }).toStrictEqual({
+    exitCode: 0,
+    stdout: 'v3.281.0\n',
+    calls: `gh release download v3.281.0 --repo pulumi/pulumi --pattern pulumi-v3.281.0-linux-x64.tar.gz --output ${join(ctx.runnerTemp, 'pulumi', 'download')}\n`,
+    path: `${join(ctx.runnerTemp, 'pulumi', 'pulumi')}\n`,
+    languageHost: true,
+  });
 });
 
 test('it installs nothing from a download whose sum differs from the pinned one', async () => {
@@ -149,7 +200,7 @@ test('it installs nothing when the download fails, even after writing the right 
   expect(readFileSync(ctx.githubPath, 'utf8')).toBe('');
 });
 
-test('it refuses a linter it does not pin, with its usage', async () => {
+test('it refuses a tool it does not pin, with its usage', async () => {
   const ctx = setupTest();
 
   const result = await $`bun ${ctx.scriptPath} eslint`
@@ -159,11 +210,11 @@ test('it refuses a linter it does not pin, with its usage', async () => {
 
   expect({ exitCode: result.exitCode, stderr: result.stderr.toString() }).toStrictEqual({
     exitCode: 2,
-    stderr: 'usage: install-linter.ts <shellcheck|shfmt|actionlint|zizmor|hadolint>\n',
+    stderr: 'usage: install-tool.ts <shellcheck|shfmt|actionlint|zizmor|hadolint|pulumi>\n',
   });
 });
 
-test('it refuses a second linter, and installs nothing', async () => {
+test('it refuses a second tool, and installs nothing', async () => {
   const ctx = setupTest();
 
   const result = await $`bun ${ctx.scriptPath} shellcheck shfmt`
@@ -173,7 +224,7 @@ test('it refuses a second linter, and installs nothing', async () => {
 
   expect({ exitCode: result.exitCode, stderr: result.stderr.toString() }).toStrictEqual({
     exitCode: 2,
-    stderr: 'usage: install-linter.ts <shellcheck|shfmt|actionlint|zizmor|hadolint>\n',
+    stderr: 'usage: install-tool.ts <shellcheck|shfmt|actionlint|zizmor|hadolint|pulumi>\n',
   });
 
   expect(readFileSync(ctx.githubPath, 'utf8')).toBe('');

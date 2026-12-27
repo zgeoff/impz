@@ -179,10 +179,15 @@ jobs:
         run: bun run test:docker
 
       # the Pulumi provider, run by the pulumi CLI against impd on a file backend
+      # the pinned release through gh, checked by sum: pulumi/actions looks up
+      # even an exact version on raw.githubusercontent.com, which answers 503
+      # under load
       - name: Install Pulumi
-        uses: pulumi/actions@0ce33695f880624d4f27bd6db25e680c7df4d551 # v7.2.0
-        with:
-          pulumi-version: 3.281.0
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PULUMI_VERSION: 3.281.0
+          PULUMI_SHA256: 8518ab4ea43bc32825b4c618d80657e201258e16c32f98b745b51cf8ef28a8da
+        run: bun run --silent ci:install-tool pulumi
 
       - name: Test Pulumi Provider
         run: bun run test:pulumi
