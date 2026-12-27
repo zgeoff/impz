@@ -282,6 +282,7 @@
           "daemon-broker-secrets": ["services/daemon/src/network/broker/secrets/**"],
           "daemon-broker-proxy": ["services/daemon/src/network/broker/proxy/**"],
           "daemon-below-surface": [
+            "services/daemon/src/features/moves/**",
             "services/daemon/src/{platform,host-net,vm,imps,network,identity,imp-ops}/**",
             "services/daemon/src/core/life/remove/**",
             "services/daemon/src/core/turns/**"

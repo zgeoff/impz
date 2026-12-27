@@ -8,20 +8,33 @@ import { readSendProgress } from './read-send-progress';
 export async function readSendFetched(
   db: ImpQueries,
   ticket: Readonly<SendTicketRecord>,
-): Promise<SendTicketRecord> {
-  if (ticket.phase !== 'open' || ticket.outcome !== null) {
-    return ticket;
+): Promise<{
+  row: Readonly<SendTicketRecord>;
+  annotations: Readonly<Record<string, string>> | null;
+} | null> {
+  if (ticket.outcome !== null || (ticket.phase !== 'open' && ticket.phase !== 'fetched')) {
+    return { row: ticket, annotations: null };
   }
 
   const progress = await readSendProgress(db, ticket);
 
   if (progress === null) {
-    return ticket;
+    return null;
+  }
+
+  const hasIndex = progress.read.has(progress.indexDigest);
+
+  if (ticket.phase === 'fetched') {
+    return hasIndex ? { row: ticket, annotations: progress.annotations } : null;
   }
 
   for (const blob of progress.closure.values()) {
-    if (blob.origin.kind === 'text' && !progress.read.has(blob.digest)) {
-      return ticket;
+    if (
+      blob.digest !== progress.indexDigest &&
+      blob.origin.kind === 'text' &&
+      !progress.read.has(blob.digest)
+    ) {
+      return { row: ticket, annotations: null };
     }
   }
 
@@ -43,5 +56,11 @@ export async function readSendFetched(
     [...parts].every((digest) => !progress.read.has(digest) || covered.has(digest)),
   );
 
-  return isSettled ? { ...ticket, phase: 'fetched' } : ticket;
+  if (!isSettled || progress.read.size === 0) {
+    return { row: ticket, annotations: null };
+  }
+
+  return hasIndex
+    ? { row: { ...ticket, phase: 'fetched' }, annotations: progress.annotations }
+    : null;
 }

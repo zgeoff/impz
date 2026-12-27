@@ -1206,13 +1206,6 @@ test.each([
     call: 'accept',
   },
   {
-    name: 'an accept after an abort',
-    prepare: async (peer: Awaited<ReturnType<typeof createSetPeer>>) => {
-      await peer.post('abort');
-    },
-    call: 'accept',
-  },
-  {
     name: 'an abort after an abort',
     prepare: async (peer: Awaited<ReturnType<typeof createSetPeer>>) => {
       await peer.post('abort');
@@ -1257,10 +1250,21 @@ test.each(['accept', 'abort', 'ask', 'done'])(
     await peer.post(call);
 
     expect(peer.audits.slice(before).map((each) => each.call.imp)).toStrictEqual([
-      { id: peer.impId, project: 'shop', name: peer.impId },
+      { id: peer.impId, project: 'shop', name: 'imp-a' },
     ]);
   },
 );
+
+test('it returns the recorded abort on a signed accept after a peer abort', async () => {
+  const peer = await createSetPeer();
+
+  await peer.publishSleep();
+  await peer.post('abort');
+
+  const answer = await peer.post('accept');
+
+  expect(answer).toStrictEqual({ status: 200, body: { outcome: 'aborted', phase: 'open' } });
+});
 
 test('it answers an ask after an abort with aborted', async () => {
   const peer = await createSetPeer();

@@ -1,5 +1,12 @@
+import { readOpenOperations } from '@impz/durable';
 import { getErrorMessage } from '@impz/shared';
+import { isRecord } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
+import { checkSendOffer } from '../../features/moves/check-send-offer';
+import { collectIndexArtifactIDs } from '../../features/moves/sets/collect-index-artifact-ids';
+import { ARTIFACT_PUBLISH_KIND } from '../../features/moves/sets/constants';
+import { OciIndexSchema } from '../../features/moves/sets/oci-index-schema';
+import { toSha256Digest } from '../../features/moves/sets/to-sha256-digest';
 import type { Imps } from '../../imps/imps/imp-service';
 import { readImpById, writeImpMove } from '../../platform/db/list-imps';
 import type { ImpDatabase, ImpQueries } from '../../platform/db/open-database';
@@ -46,7 +53,7 @@ export interface SendCalls {
 
   // the ticket with the phase that what the receiver read gives it, `fetched` once its reads make
   // a whole fetch; it writes nothing, and the accept checks the same before it writes
-  readonly readFetched: (checked: CheckedSendTicket) => Promise<CheckedSendTicket>;
+  readonly readFetched: (checked: CheckedSendTicket) => Promise<CheckedSendTicket | null>;
   readonly accept: (checked: CheckedSendTicket) => Promise<SendAnswer>;
   readonly abort: (checked: CheckedSendTicket) => Promise<SendAnswer>;
   readonly ask: (checked: CheckedSendTicket) => Promise<SendAnswer>;
@@ -110,10 +117,10 @@ export function createSendTickets(deps: SendTicketsDeps): SendTickets {
 
       const settled = await readSendFetched(trx, ticket);
 
-      if (settled.phase !== 'fetched') {
+      if (settled !== null && settled.row.phase !== 'fetched') {
         throw new MoveRequestError(
           'CONFLICT',
-          `an accept needs a fetched ticket, not ${settled.phase}`,
+          `an accept needs a fetched ticket, not ${settled.row.phase}`,
         );
       }
 
@@ -123,6 +130,19 @@ export function createSendTickets(deps: SendTicketsDeps): SendTickets {
       if (imp?.moveState !== 'sending') {
         getImpdLogger('move').warning(
           'the receiver accepted move {ticket}, but its imp no longer carries the move mark: aborted',
+          { ticket: ticket.id },
+        );
+
+        return writeAborted(trx, nowMs, ticket.id, 'before-expiry');
+      }
+
+      if (
+        settled === null ||
+        settled.annotations === null ||
+        !(await checkSendOffer(trx, ticket, settled.annotations))
+      ) {
+        getImpdLogger('move').warning(
+          'cannot verify the offered grants of move {ticket} against the current imp: aborted',
           { ticket: ticket.id },
         );
 
@@ -287,10 +307,15 @@ export function createSendTickets(deps: SendTicketsDeps): SendTickets {
 
         return { row, ticket };
       },
-      readFetched: async (checked) => ({
-        ...checked,
-        row: await readSendFetched(deps.db, checked.row),
-      }),
+      readFetched: async (checked) => {
+        if (checked.row.phase !== 'open') {
+          return checked;
+        }
+
+        const settled = await readSendFetched(deps.db, checked.row);
+
+        return settled === null ? null : { ...checked, row: settled.row };
+      },
       accept,
       abort: async (checked) => {
         const answer = await abortTicket(checked.row, 'before-expiry');
@@ -356,7 +381,11 @@ export function createSendTickets(deps: SendTicketsDeps): SendTickets {
       }),
 
     removeFinished: () =>
-      removeFinishedSendTickets(deps.db, () => deps.now() - FINISHED_TICKET_KEEP_MS),
+      removeFinishedSendTickets(
+        deps.db,
+        () => deps.now() - FINISHED_TICKET_KEEP_MS,
+        reconcileAbortedHolds,
+      ),
 
     recover: async () => {
       for (const ticket of await listUnfinishedSendDones(deps.db)) {
@@ -402,7 +431,21 @@ async function writeAborted(
     await writeImpMove(trx, nowMs, imp.id, null);
   }
 
-  await removeSetIndex(trx, ticket.set_name);
+  // A move reserves its holder at publication. Its index may be missing or
+  // unreadable, so only the ticket and surviving indexes can establish ownership.
+  const name = `move/${ticket.id}`;
+
+  await trx.deleteFrom('set_indexes').where('name', '=', name).execute();
+
+  const remaining = await trx
+    .selectFrom('set_indexes')
+    .select('name')
+    .where('name', '=', name)
+    .executeTakeFirst();
+
+  invariant(remaining === undefined, `set ${name}: its index was not removed`);
+
+  await reconcileAbortedHolds(trx, ticket.id);
 
   return { outcome: 'aborted', phase: ticket.phase };
 }
@@ -415,4 +458,58 @@ async function requireSendTicket(db: ImpQueries, ticketId: string): Promise<Send
   }
 
   return ticket;
+}
+
+async function reconcileAbortedHolds(trx: ImpTransaction, ticketId: string): Promise<boolean> {
+  const name = `move/${ticketId}`;
+  const holder = `set:${name}`;
+
+  // A publication writes caller holds before it publishes an index. Let it
+  // finish before deciding what the remaining indexes no longer need.
+  const pending = await readOpenOperations(trx, { kind: ARTIFACT_PUBLISH_KIND });
+
+  if (
+    pending.some((operation) => isRecord(operation.params) && operation.params['holder'] === holder)
+  ) {
+    return false;
+  }
+
+  const siblings = await trx
+    .selectFrom('set_indexes')
+    .select(['name', 'index_json', 'digest'])
+    .where('holder', '=', holder)
+    .execute();
+
+  const kept = new Set<string>();
+
+  for (const sibling of siblings) {
+    const parsed = OciIndexSchema.safeParse(JSON.parse(sibling.index_json));
+
+    if (
+      !parsed.success ||
+      toSha256Digest(sibling.index_json) !== sibling.digest ||
+      collectIndexArtifactIDs(parsed.data).length !== parsed.data.manifests.length
+    ) {
+      getImpdLogger('move').warning(
+        'move {ticket} shares a holder with an unreadable set, keeping its holds',
+        { ticket: ticketId },
+      );
+
+      return false;
+    }
+
+    for (const id of collectIndexArtifactIDs(parsed.data)) {
+      kept.add(id);
+    }
+  }
+
+  let remove = trx.deleteFrom('artifact_holders').where('holder', '=', holder);
+
+  if (kept.size > 0) {
+    remove = remove.where('artifact_id', 'not in', [...kept]);
+  }
+
+  await remove.execute();
+
+  return true;
 }

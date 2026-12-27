@@ -1,3 +1,4 @@
+import type { GrantFilter } from '@impz/api';
 import { createPeerRepository } from '../../imp-ops/artifact-sets/create-peer-repository';
 import type { PeerCall, PeerTarget } from '../../imp-ops/artifact-sets/create-peer-repository';
 import type { SetReads } from '../../imp-ops/artifact-sets/create-set-reads';
@@ -17,6 +18,7 @@ import { createMovePeerHandler } from '../../surface/moves/create-move-peer-hand
 import { buildMockNewImp } from '../imps/build-mock-new-imp';
 import { runSql } from '../platform/run-sql';
 import { readPartDigest } from '../vm/read-part-digest';
+import { buildMoveAnnotations } from './build-move-annotations';
 import { buildTrustedRecord, createStubPeerHost } from './create-stub-peer-host';
 import { createTestArtifactSets } from './create-test-artifact-sets';
 
@@ -80,7 +82,7 @@ export async function createSetPeer(options: Readonly<SetPeerOptions> = {}) {
 
   trustedByReceiver.push(buildTrustedRecord(senderHost, 'sender'));
 
-  const impId = 'imp-a';
+  const impId = '0199a000-0000-7000-8000-000000000039';
   let ticketClockReads = 0;
 
   // The sender's imps boundary: removing an imp drops its row, as the removal of a real one does.
@@ -186,7 +188,7 @@ export async function createSetPeer(options: Readonly<SetPeerOptions> = {}) {
     if (imps.length === 0) {
       await createImp(
         source.db,
-        buildMockNewImp({ id: impId, name: impId, project: options.project ?? null }),
+        buildMockNewImp({ id: impId, name: 'imp-a', project: options.project ?? null }),
       );
 
       await updateImpMove(source.db, impId, 'sending');
@@ -256,10 +258,12 @@ export async function createSetPeer(options: Readonly<SetPeerOptions> = {}) {
     ticketClockReads: () => ticketClockReads,
 
     // publishes a sleep as the set `move/t1` and opens the send that lets the receiver read it
-    publishSleep: async () => {
+    publishSleep: async (
+      grants?: Readonly<{ filteredGrants: readonly { secret: string; filter: GrantFilter }[] }>,
+    ) => {
       await createImp(
         source.db,
-        buildMockNewImp({ id: impId, name: impId, project: options.project ?? null }),
+        buildMockNewImp({ id: impId, name: 'imp-a', project: options.project ?? null }),
       );
 
       await updateImpMove(source.db, impId, 'sending');
@@ -274,14 +278,19 @@ export async function createSetPeer(options: Readonly<SetPeerOptions> = {}) {
         repository: 'peer',
         artifactIds: [sleep.id],
         holder: 'set:move/t1',
-        annotations: {},
+        annotations: buildMoveAnnotations(impId, 'imp-a', grants?.filteredGrants),
       });
 
       await tickets.record({ impId, peerIssuer: receiverHost.issuer, ticket });
 
       const memDigest = await readPartDigest(source.db, sleep.id, 'mem');
 
-      return { sleep, descriptor, memHex: memDigest.slice('sha256:'.length) };
+      return {
+        sleep,
+        descriptor,
+        annotations: buildMoveAnnotations(impId, 'imp-a', grants?.filteredGrants),
+        memHex: memDigest.slice('sha256:'.length),
+      };
     },
 
     // a move-disk of the source's imp disk, held by the set's holder

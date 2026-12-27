@@ -30,7 +30,12 @@ test('it remembers an old handover after cleanup removes the ticket', async () =
 
   await runSql(ctx.db, "INSERT INTO move_send_outcomes VALUES ('first','moved',12)");
   await runMigrations(ctx.db);
-  await removeFinishedSendTickets(ctx.db, () => 20);
+
+  await removeFinishedSendTickets(
+    ctx.db,
+    () => 20,
+    () => Promise.resolve(true),
+  );
 
   const handovers = await ctx.readHandovers();
 
@@ -51,7 +56,12 @@ test('it keeps each new handover of an imp after pruning without recording abort
     "INSERT INTO move_send_outcomes VALUES ('first','moved',12),('second','aborted',13),('third','moved',14)",
   );
 
-  await removeFinishedSendTickets(ctx.db, () => 20, 1);
+  await removeFinishedSendTickets(
+    ctx.db,
+    () => 20,
+    () => Promise.resolve(true),
+    1,
+  );
 
   const handovers = await ctx.readHandovers();
 
@@ -91,7 +101,12 @@ test.each(['DELETE FROM move_handovers', "UPDATE move_handovers SET imp_id='anot
     await ctx.writeTicket('first');
 
     await runSql(ctx.db, "INSERT INTO move_send_outcomes VALUES ('first','moved',12)");
-    await removeFinishedSendTickets(ctx.db, () => 20);
+
+    await removeFinishedSendTickets(
+      ctx.db,
+      () => 20,
+      () => Promise.resolve(true),
+    );
 
     await expect(runSql(ctx.db, statement)).rejects.toThrow('handover history');
   },

@@ -172,15 +172,18 @@ export function createMovePeerHandler(deps: MovePeerHandlerDeps): MovePeerHandle
 
       requireMoveAllowed(
         {
-          expiresAt: current.row.expires_at,
+          expiresAt: checked.row.expires_at,
           survivesExpiry: call === 'ask' || call === 'done',
-          isAllowedNow: isSendCallAllowed(current.row.phase, current.row.outcome, call),
+
+          // An unreadable set needs an abort in the sender's transaction rather than a phase refusal.
+          isAllowedNow:
+            current === null || isSendCallAllowed(current.row.phase, current.row.outcome, call),
         },
-        current.row.peer_issuer,
+        checked.row.peer_issuer,
         auth,
       );
 
-      const answer = await deps.sends[call](current);
+      const answer = await deps.sends[call](checked);
 
       audited(null);
 

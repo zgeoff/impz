@@ -1081,6 +1081,52 @@ test('it drops the received imp and its holds on an aborted answer, and the send
   expect(ctx.commits).toStrictEqual([]);
 });
 
+test('it drops a staged copy after losing the reply to an accept that found a revoked grant', async () => {
+  const ctx = await setupTest({ isGrantsKept: true });
+
+  await ctx.stockImages();
+
+  const created = await ctx.createStopped('dev');
+
+  for (const side of [ctx.source, ctx.target]) {
+    await side.broker.addSecret({ name: 'registry', kind: 'npm', value: 'npm_test_registry' });
+  }
+
+  await ctx.source.broker.addGrant({ kind: 'name', name: 'dev' }, 'registry');
+
+  const seen: { written: Grant[] } = { written: [] };
+
+  ctx.setOnCall(async (call, forward) => {
+    if (call === 'accept' && seen.written.length === 0) {
+      seen.written = await listGrants(ctx.target.db, created.id);
+
+      await removeCheckedGrant(ctx.source.db, created.id, 'registry', { authority: null });
+      await forward();
+
+      throw new Error('the reply was lost');
+    }
+
+    return forward();
+  });
+
+  await ctx.sendMove('dev');
+  await ctx.waitForAborted(created.id);
+
+  expect(seen.written).toStrictEqual([{ secret: 'registry', filter: null, scope: null }]);
+
+  const outcomes = await ctx.readOutcomes();
+
+  expect(outcomes).toStrictEqual([{ outcome: 'aborted' }]);
+  expect(ctx.readSenderCalls()).toContain('ask');
+
+  const holds = await ctx.countFetchHolds();
+  const left = await listGrants(ctx.target.db, created.id);
+
+  expect(holds).toBe(0);
+  expect(left).toStrictEqual([]);
+  expect(ctx.commits).toStrictEqual([]);
+});
+
 test('it takes a ninth move from one host after eight finished ones', async () => {
   const ctx = await setupTest();
 
@@ -1589,7 +1635,11 @@ test('it removes its ticket and keeps the imp when the sender no longer has the 
       await forward();
 
       // the finished ticket is pruned, so the next done meets a sender that has none
-      state.pruned = await removeFinishedSendTickets(ctx.source.db, () => Number.MAX_SAFE_INTEGER);
+      state.pruned = await removeFinishedSendTickets(
+        ctx.source.db,
+        () => Number.MAX_SAFE_INTEGER,
+        () => Promise.resolve(false),
+      );
 
       throw new Error('the answer to the done was lost');
     }
