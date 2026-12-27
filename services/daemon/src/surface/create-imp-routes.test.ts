@@ -667,7 +667,7 @@ test('#imps.update takes one lock for the two references of one imp', async () =
     held.resolve();
   });
 
-  const holding = ctx.impd.imps.lockImpId(seeded.id, () => held.promise);
+  const holding = ctx.impd.imps.withImpId(seeded.id, () => held.promise);
 
   const calls = ['shop/pr-142', seeded.id].map((name) =>
     call(
@@ -679,7 +679,7 @@ test('#imps.update takes one lock for the two references of one imp', async () =
 
   await waitFor(() => {
     // the lock's holder and the two calls
-    expect(ctx.impd.imps.countLockQueue(seeded.id)).toBe(3);
+    expect(ctx.impd.imps.countTurnQueue(seeded.id)).toBe(3);
   });
 
   held.resolve();
@@ -743,12 +743,12 @@ test.each([
   invariant(before !== undefined);
 
   const held = Promise.withResolvers<void>();
-  const holding = ctx.impd.imps.lockImpId(seeded.id, () => held.promise);
+  const holding = ctx.impd.imps.withImpId(seeded.id, () => held.promise);
   const waiting = row.run(ctx)(caller, seeded.id);
   const outcome = Promise.allSettled([waiting]);
 
   await waitFor(() => {
-    expect(ctx.impd.imps.countLockQueue(seeded.id)).toBe(2);
+    expect(ctx.impd.imps.countTurnQueue(seeded.id)).toBe(2);
   });
 
   await ctx.removeToken(caller);
@@ -790,12 +790,12 @@ test('it refuses a stop of a dashboard session whose cookie expired while its ca
   });
 
   const held = Promise.withResolvers<void>();
-  const holding = ctx.impd.imps.lockImpId(seeded.id, () => held.promise);
+  const holding = ctx.impd.imps.withImpId(seeded.id, () => held.promise);
   const waiting = ctx.callStop(session, seeded.id);
   const outcome = Promise.allSettled([waiting]);
 
   await waitFor(() => {
-    expect(ctx.impd.imps.countLockQueue(seeded.id)).toBe(2);
+    expect(ctx.impd.imps.countTurnQueue(seeded.id)).toBe(2);
     expect(Date.now()).toBeGreaterThan(session.expiresAt ?? 0);
   });
 
@@ -824,12 +824,12 @@ test('it refuses a stop of an oauth grant revoked while its call waited on the l
   });
 
   const held = Promise.withResolvers<void>();
-  const holding = ctx.impd.imps.lockImpId(seeded.id, () => held.promise);
+  const holding = ctx.impd.imps.withImpId(seeded.id, () => held.promise);
   const waiting = ctx.callStop(grant, seeded.id);
   const outcome = Promise.allSettled([waiting]);
 
   await waitFor(() => {
-    expect(ctx.impd.imps.countLockQueue(seeded.id)).toBe(2);
+    expect(ctx.impd.imps.countTurnQueue(seeded.id)).toBe(2);
   });
 
   await seedDeletedUser(ctx, 'grant-1');
@@ -865,11 +865,11 @@ test.each([
 
   const caller = buildMockPrincipal(row.overrides);
   const held = Promise.withResolvers<void>();
-  const holding = ctx.impd.imps.lockImpId(seeded.id, () => held.promise);
+  const holding = ctx.impd.imps.withImpId(seeded.id, () => held.promise);
   const waiting = ctx.callStop(caller, seeded.id);
 
   await waitFor(() => {
-    expect(ctx.impd.imps.countLockQueue(seeded.id)).toBe(2);
+    expect(ctx.impd.imps.countTurnQueue(seeded.id)).toBe(2);
   });
 
   held.resolve();
@@ -888,7 +888,7 @@ test('#imps.update refuses a move to another project by a token removed while it
   const before = await readImpByRef(ctx.db, { kind: 'id', id: seeded.id });
 
   const held = Promise.withResolvers<void>();
-  const holding = ctx.impd.imps.lockImpId(seeded.id, () => held.promise);
+  const holding = ctx.impd.imps.withImpId(seeded.id, () => held.promise);
 
   const waiting = ctx.callUpdate(caller, {
     name: seeded.id,
@@ -899,7 +899,7 @@ test('#imps.update refuses a move to another project by a token removed while it
   const outcome = Promise.allSettled([waiting]);
 
   await waitFor(() => {
-    expect(ctx.impd.imps.countLockQueue(seeded.id)).toBe(2);
+    expect(ctx.impd.imps.countTurnQueue(seeded.id)).toBe(2);
   });
 
   await ctx.removeToken(caller);
@@ -1306,7 +1306,7 @@ test('#imps.update refuses a change when the imp changed its project after the a
     held.resolve();
   });
 
-  const holding = ctx.impd.imps.lockImpId(seeded.id, () => held.promise);
+  const holding = ctx.impd.imps.withImpId(seeded.id, () => held.promise);
 
   const updating = call(
     ctx.routes.update,
@@ -1316,7 +1316,7 @@ test('#imps.update refuses a change when the imp changed its project after the a
 
   await waitFor(() => {
     // the lock's holder and the call, which has passed the access check
-    expect(ctx.impd.imps.countLockQueue(seeded.id)).toBe(2);
+    expect(ctx.impd.imps.countTurnQueue(seeded.id)).toBe(2);
   });
 
   await updateImpSettings(ctx.db, seeded.id, {
@@ -1352,7 +1352,7 @@ test('#imps.fork refuses a source that changed its labels after the access check
     held.resolve();
   });
 
-  const holding = ctx.impd.imps.lockImpId(seeded.id, () => held.promise);
+  const holding = ctx.impd.imps.withImpId(seeded.id, () => held.promise);
 
   const forking = call(
     ctx.routes.fork,
@@ -1361,7 +1361,7 @@ test('#imps.fork refuses a source that changed its labels after the access check
   );
 
   await waitFor(() => {
-    expect(ctx.impd.imps.countLockQueue(seeded.id)).toBe(2);
+    expect(ctx.impd.imps.countTurnQueue(seeded.id)).toBe(2);
   });
 
   await updateImpSettings(ctx.db, seeded.id, {
@@ -1590,12 +1590,12 @@ test('#imps.remove refuses a destroy of an imp that moved out of the caller’s 
     held.resolve();
   });
 
-  const holding = ctx.impd.imps.lockImpId(seeded.id, () => held.promise);
+  const holding = ctx.impd.imps.withImpId(seeded.id, () => held.promise);
   const destroying = ctx.callRemove(principal, seeded.id);
   const outcome = Promise.allSettled([destroying]);
 
   await waitFor(() => {
-    expect(ctx.impd.imps.countLockQueue(seeded.id)).toBe(2);
+    expect(ctx.impd.imps.countTurnQueue(seeded.id)).toBe(2);
   });
 
   await updateImpSettings(ctx.db, seeded.id, {

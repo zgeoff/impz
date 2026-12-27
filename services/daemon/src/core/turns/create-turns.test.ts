@@ -26,10 +26,10 @@ test('#withImp releases the first ID when the wait for the second is cancelled',
 
   const holder = ctx.turns.withImp('zinc', () => ctx.gate.promise);
 
-  const removal = ctx.turns.withImp('zinc', () => Promise.resolve('removed'), controller.signal, [
-    'zinc',
-    'ash',
-  ]);
+  const removal = ctx.turns.withImp('zinc', () => Promise.resolve('removed'), {
+    signal: controller.signal,
+    together: ['zinc', 'ash'],
+  });
 
   await waitFor(() => {
     expect(ctx.turns.countQueued('zinc')).toBe(2);
@@ -62,8 +62,7 @@ test('#withImp runs an ordered group as one turn and treats an inner wait as nes
   const result = await ctx.turns.withImp(
     'zinc',
     () => ctx.turns.withImp('oak', () => Promise.resolve('done')),
-    undefined,
-    ['ash', 'zinc'],
+    { together: ['ash', 'zinc'] },
   );
 
   expect({ result, warnings: ctx.warnings }).toStrictEqual({
@@ -140,7 +139,7 @@ test('#withImp reports even a same-imp wait before it can block', async () => {
   const controller = new AbortController();
 
   await ctx.turns.withImp('ash', async () => {
-    const nested = ctx.turns.withImp('ash', () => Promise.resolve(), controller.signal);
+    const nested = ctx.turns.withImp('ash', () => Promise.resolve(), { signal: controller.signal });
 
     controller.abort(new Error('cancelled'));
 
@@ -155,7 +154,7 @@ test('#observe rejects a read overlapped by a completed turn, even when the imp 
   const first = ctx.turns.observe('jar');
   const sibling = ctx.turns.observe('clay');
 
-  await ctx.turns.withImp('lid', () => Promise.resolve(), undefined, ['jar']);
+  await ctx.turns.withImp('lid', () => Promise.resolve(), { together: ['jar'] });
 
   const next = ctx.turns.observe('jar');
   const uninterrupted = first.isFree();
@@ -199,4 +198,51 @@ test('#withRecord refuses a row during another imp’s turn', async () => {
   );
 
   await expect(refused).rejects.toThrow(/own active turn/u);
+});
+
+test.each(['memory', 'disk'] as const)(
+  '#withImp exempts the source of a %s fork inside its destination create',
+  async (kind) => {
+    const ctx = setupTest();
+    const fork = { kind, destinationID: 'new', sourceID: 'existing' };
+
+    await ctx.turns.withImp(
+      'new',
+      () => ctx.turns.withImp('existing', () => Promise.resolve(), { fork }),
+      { creating: true },
+    );
+
+    expect(ctx.warnings).toStrictEqual([]);
+  },
+);
+
+test.each([
+  { creating: true, destinationID: 'other' },
+  { creating: false, destinationID: 'new' },
+])('#withImp reports a fork whose destination does not own the create %o', async (row) => {
+  const ctx = setupTest();
+
+  await ctx.turns.withImp(
+    'new',
+    () =>
+      ctx.turns.withImp('existing', () => Promise.resolve(), {
+        fork: { kind: 'memory', destinationID: row.destinationID, sourceID: 'existing' },
+      }),
+    { creating: row.creating },
+  );
+
+  expect(ctx.warnings).toStrictEqual([['new', 'existing']]);
+});
+
+test('#withImp reports a wait for an imp that replaced the named source of a fork', async () => {
+  const ctx = setupTest();
+  const fork = { kind: 'disk', sourceID: 'original', destinationID: 'copy' } as const;
+
+  await ctx.turns.withImp(
+    'copy',
+    () => ctx.turns.withImp('replacement', () => Promise.resolve(), { fork }),
+    { creating: true },
+  );
+
+  expect(ctx.warnings).toStrictEqual([['copy', 'replacement']]);
 });

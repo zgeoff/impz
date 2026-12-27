@@ -77,7 +77,7 @@ export interface BackupServiceDeps {
     | 'createImp'
     | 'destroyImp'
     | 'destroyImpId'
-    | 'tryLockImpId'
+    | 'tryWithImp'
     | 'requireFreeName'
     | 'dialImp'
     | 'readCpuHost'
@@ -347,7 +347,7 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
       }
 
       try {
-        const made = await deps.imps.tryLockImpId(imp.id, (locked) =>
+        const made = await deps.imps.tryWithImp(imp.id, (locked) =>
           locked === undefined
             ? Promise.reject(new Error('removed since the database copy'))
             : createCopy(locked, runId),

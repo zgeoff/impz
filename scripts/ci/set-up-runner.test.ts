@@ -557,6 +557,19 @@ test("it creates a pool in a sparse file with deploy's properties, and points im
   );
 });
 
+test('it creates a legacy dataset for each side of the benchmark', async () => {
+  const ctx = setupTest();
+  const githubEnv = join(ctx.directoryPath, 'env');
+
+  await $`${process.execPath} ${ctx.scriptPath} create-zfs-pool benchpool /mnt/bench.img 60 bench`
+    .env({ PATH: ctx.searchPath, GITHUB_ENV: githubEnv })
+    .quiet();
+
+  expect(formatStubCalls(readStubCalls(ctx.directoryPath).slice(-2))).toBe(
+    'sudo zfs create -o mountpoint=legacy benchpool/imp/baseline\nsudo zfs create -o mountpoint=legacy benchpool/imp/candidate\n',
+  );
+});
+
 test('it refuses an argument that its task does not take, and sets nothing up', async () => {
   const ctx = setupTest();
 

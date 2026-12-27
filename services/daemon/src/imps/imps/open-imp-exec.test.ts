@@ -15,7 +15,6 @@ import type { VmHandle } from '../../vm/imps-contract/vm-handle';
 import type { VmRuntime } from '../../vm/runtime/vm-runtime';
 import { buildImpPaths } from '../../vm/storage/build-imp-paths';
 import { createImpContext } from './imp-context';
-import { createImpLock } from './imp-lock';
 import { createImpVmOps } from './imp-vm-ops';
 import { NO_KERNEL_OOPS } from './kernel-oops-watch';
 import { openImpExec } from './open-imp-exec';
@@ -106,7 +105,7 @@ async function setupTest() {
     runCommand: () => Promise.resolve({ exitCode: 127, stdout: '', stderr: 'no command here' }),
   });
 
-  const parts = { context, lock: createImpLock(context), ops: createImpVmOps(context) };
+  const parts = { context, turns: harness.impd.imps, ops: createImpVmOps(context) };
 
   return Object.assign(harness, { dialed, parts });
 }

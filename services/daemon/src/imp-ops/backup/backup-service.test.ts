@@ -2110,7 +2110,7 @@ test('#runBackup leaves out an imp another job holds, without waiting on it', as
     gate.resolve();
   });
 
-  const holding = ctx.imps.lockImp({ kind: 'name', name: 'dev' }, () => gate.promise);
+  const holding = ctx.imps.withImp({ kind: 'name', name: 'dev' }, () => gate.promise);
 
   await waitFor(() => {
     expect(ctx.imps.isImpBusy(dev.id)).toBeTrue();

@@ -38,7 +38,7 @@ export interface TemplateService {
 interface TemplateServiceDeps {
   readonly config: ImpsConfig;
   readonly db: ImpDatabase;
-  readonly imps: Pick<ImpCheckpointHooks, 'lockImp' | 'requireRunningImp' | 'dialImp'>;
+  readonly imps: Pick<ImpCheckpointHooks, 'withImp' | 'requireRunningImp' | 'dialImp'>;
   readonly storage: Pick<StorageBackend, 'openPart'>;
   readonly findArtifacts: () => Pick<ArtifactService, 'createArtifact'>;
 
@@ -90,7 +90,7 @@ export function createTemplateService(deps: TemplateServiceDeps): TemplateServic
 
     // The storage gate is joined before the imp lock, in the order a backup run takes them.
     return deps.storageGate.join(() =>
-      deps.imps.lockImp(target, async (imp) => {
+      deps.imps.withImp(target, async (imp) => {
         if (imp.state === 'creating') {
           throw buildInvalidStateError(
             imp.state,

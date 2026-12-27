@@ -2,6 +2,10 @@ import type { Activity, InnerStatus } from '@impz/agent-protocol';
 import { formatImpRef } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
 import { ignoreRejection } from '@zgeoff/std';
+import type { ImpTurns } from '../../core/turns/create-imp-turns';
+import { createTrySleep } from '../../core/turns/create-try-sleep';
+import type { SleepOutcome, SleepPolicy, TrySleep } from '../../core/turns/create-try-sleep';
+import type { HeldRecord } from '../../core/turns/types';
 import { createGuestListeners } from '../../core/uses/create-guest-listeners';
 import { openGuest } from '../../core/uses/open-guest';
 import {
@@ -47,10 +51,7 @@ import type {
   ImpNetwork,
   ImpVms,
 } from './imp-context';
-import type { ImpLock, LockedImp } from './imp-lock';
 import type { ImpVmOps } from './imp-vm-ops';
-import { makeLockFreeSleep } from './lock-free-sleep';
-import type { LockFreeSleep, SleepOutcome, SleepPolicy } from './lock-free-sleep';
 import { makeRebuildPoolCharges } from './make-rebuild-pool-charges';
 import { makeReconcileImps } from './make-reconcile-imps';
 import type { YoungGuestWait } from './make-sleep-imp-vm';
@@ -129,7 +130,7 @@ export interface ImpRuntime {
     options?: GuestOptions,
   ) => ReturnType<typeof openGuest<ImpRecord>>;
 
-  readonly trySleepImp: LockFreeSleep;
+  readonly trySleepImp: TrySleep;
 
   readonly sleepAllImps: () => Promise<void>;
 
@@ -150,7 +151,7 @@ export interface ImpRuntime {
 
   readonly isImpBusy: (id: string) => boolean;
 
-  readonly countLockQueue: (id: string) => number;
+  readonly countTurnQueue: (id: string) => number;
 
   readonly isWaitingForYoungGuest: (id: string) => boolean;
 
@@ -172,7 +173,7 @@ interface ImpRuntimeParts {
     ImpGuest &
     ImpNetwork &
     Pick<ImpDisk, 'sleepMemory'>;
-  readonly lock: ImpLock;
+  readonly turns: ImpTurns;
   readonly ops: ImpVmOps;
 }
 
@@ -190,7 +191,7 @@ interface OpenStreamOptions<T extends { readonly close: () => void }> {
 
 export function createImpRuntime(parts: ImpRuntimeParts): ImpRuntime {
   const context = parts.context;
-  const lock = parts.lock;
+  const turns = parts.turns;
   const ops = parts.ops;
   const lastDiskFull: { error: Error | null } = { error: null };
 
@@ -204,10 +205,10 @@ export function createImpRuntime(parts: ImpRuntimeParts): ImpRuntime {
     isBuilderAllowed = false,
     check?: (imp: ImpRecord) => void,
   ) => {
-    lock.requireOutsideTransaction();
+    turns.requireOutsideTransaction();
 
     // The boundary resolves a name once. All reads after reservation use only that ID.
-    const resolved = named.kind === 'resolved' ? named.imp : await lock.findImp(named);
+    const resolved = named.kind === 'resolved' ? named.imp : await turns.findImp(named);
     const target = { ...named, kind: 'resolved', imp: resolved } as const;
     const id = target.imp.id;
     const write = options.isRequest === true ? updateImpRequest : updateImpActivity;
@@ -226,9 +227,9 @@ export function createImpRuntime(parts: ImpRuntimeParts): ImpRuntime {
       ...wait,
       reserve: () =>
         options.countAs === null ? undefined : context.tracker.reserve(id, options.countAs, stamp),
-      observe: () => lock.observeTurn(id),
+      observe: () => turns.observeTurn(id, options.mode),
       read: async () => {
-        const found = await lock.findImp(target);
+        const found = await turns.findImp(target);
 
         if (found.kind === 'builder' && !isBuilderAllowed) {
           throw buildBuilderError(formatImpRef(found));
@@ -246,7 +247,7 @@ export function createImpRuntime(parts: ImpRuntimeParts): ImpRuntime {
       takeTurn: (bind) => {
         const started = performance.now();
 
-        return lock.withImp(
+        return turns.withImp(
           target,
           async (imp) => {
             options.signal?.throwIfAborted();
@@ -351,7 +352,7 @@ export function createImpRuntime(parts: ImpRuntimeParts): ImpRuntime {
   };
 
   const sleepIfRunning = async (
-    imp: LockedImp | undefined,
+    imp: HeldRecord | undefined,
     reason: string,
     youngGuest?: YoungGuestWait,
   ): Promise<SleepOutcome> => {
@@ -536,12 +537,10 @@ export function createImpRuntime(parts: ImpRuntimeParts): ImpRuntime {
 
     openGuest: (target, options) => acquire(target, options ?? { countAs: null, mode: 'wake' }),
 
-    trySleepImp: makeLockFreeSleep<LockedImp | undefined>(
-      lock.tryWithImpId,
-      (imp, reason, policy) =>
-        imp !== undefined && isSleepAllowed(imp, policy)
-          ? sleepIfRunning(imp, reason, buildYoungGuestWait(imp.id, policy))
-          : Promise.resolve<SleepOutcome>('skipped'),
+    trySleepImp: createTrySleep<HeldRecord | undefined>(turns.tryWithImp, (imp, reason, policy) =>
+      imp !== undefined && isSleepAllowed(imp, policy)
+        ? sleepIfRunning(imp, reason, buildYoungGuestWait(imp.id, policy))
+        : Promise.resolve<SleepOutcome>('skipped'),
     ),
 
     sleepAllImps: async () => {
@@ -551,7 +550,7 @@ export function createImpRuntime(parts: ImpRuntimeParts): ImpRuntime {
 
       await Promise.all(
         imps.map((imp) =>
-          lock
+          turns
             .withImpId(imp.id, (fresh) => sleepIfRunning(fresh, 'impd is stopping'))
             .catch((error: unknown) => {
               if (!isMovingError(error) && !isImpdError(error, 'PARKED')) {
@@ -573,14 +572,14 @@ export function createImpRuntime(parts: ImpRuntimeParts): ImpRuntime {
     reconcileImps: makeReconcileImps(parts),
     rebuildPoolCharges: makeRebuildPoolCharges(context),
 
-    waitForLifecycle: () => lock.waitForAll(),
+    waitForLifecycle: () => turns.waitForAll(),
     isImpBusy: (id) =>
-      lock.isLocked(id) || context.listParked().some((entry) => entry.impIds.includes(id)),
-    countLockQueue: (id) => lock.countQueued(id),
+      turns.isTaken(id) || context.listParked().some((entry) => entry.impIds.includes(id)),
+    countTurnQueue: (id) => turns.countQueued(id),
     isWaitingForYoungGuest: (id) => youngGuestWaits.has(id),
 
     tryWhileRunning: async (id, action) => {
-      const result = await lock.tryWithImpId(id, async (imp) => {
+      const result = await turns.tryWithImp(id, async (imp) => {
         if (imp?.state !== 'running') {
           return false;
         }

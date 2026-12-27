@@ -1,3 +1,4 @@
+import type { ImpTurns } from '../../../core/turns/create-imp-turns';
 import type { ImpDatabase } from '../../../platform/db/open-database';
 import { readImpByTarget } from '../../../platform/db/read-imp-by-target';
 import type { ImpTarget } from '../../../platform/db/read-imp-by-target';
@@ -7,13 +8,12 @@ import { isImpdError } from '../../../platform/errors/impd-error';
 import { requireAllowed } from '../../../platform/principal/require-allowed';
 import { buildKeyedMutex } from '../../../platform/process/keyed-mutex';
 import type { ImpHttpsConfig } from '../../imps-config';
-import type { ImpLock } from '../imp-lock';
 import { requireFreeName } from '../require-free-name';
 
 interface ServicePortsDeps {
   readonly db: ImpDatabase;
   readonly https: ImpHttpsConfig | null;
-  readonly lockImp: ImpLock['withImp'];
+  readonly withImp: ImpTurns['withImp'];
 }
 
 interface ServicePort {
@@ -42,11 +42,11 @@ export interface ServicePortStore {
 
 export function createServicePortStore(deps: ServicePortsDeps): ServicePortStore {
   // One change of an imp's ports at a time, from the claim to the guest's answer, so a failed add
-  // never undoes the port of another one. The imp's lock can't cover it: the add may wake the imp.
+  // never undoes the port of another one. The imp's turn can't cover it: the add may wake the imp.
   const mutex = buildKeyedMutex();
 
   const claimPort = (target: ImpTarget, claim: ServicePort): Promise<number | null> =>
-    deps.lockImp(target, (imp, live) => {
+    deps.withImp(target, (imp, live) => {
       requireAllowed(live, 'manage', {
         on: 'imps',
         imps: [toImpAttributes(imp)],

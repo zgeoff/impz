@@ -7,22 +7,18 @@ export type SleepPolicy =
   | { readonly by: 'idle'; readonly seenActiveAt: number };
 
 // The governor calls this while it holds admission, which a boot under the
-// imp's lock may wait for, so waiting on the lock here would deadlock.
-export type LockFreeSleep = (
-  id: string,
-  reason: string,
-  policy: SleepPolicy,
-) => Promise<SleepOutcome>;
+// imp's turn may wait for, so waiting for a turn here would deadlock.
+export type TrySleep = (id: string, reason: string, policy: SleepPolicy) => Promise<SleepOutcome>;
 
-export function makeLockFreeSleep<T>(
-  tryLock: (
+export function createTrySleep<T>(
+  tryWithImp: (
     id: string,
     action: (held: T) => Promise<SleepOutcome>,
   ) => Promise<TryResult<SleepOutcome>>,
   sleep: (held: T, reason: string, policy: SleepPolicy) => Promise<SleepOutcome>,
-): LockFreeSleep {
+): TrySleep {
   return async (id, reason, policy) => {
-    const result = await tryLock(id, (held) => sleep(held, reason, policy));
+    const result = await tryWithImp(id, (held) => sleep(held, reason, policy));
 
     return result.ran ? result.value : 'skipped';
   };

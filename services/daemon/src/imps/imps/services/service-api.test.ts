@@ -64,7 +64,7 @@ async function setupTest(
   const ports = createServicePortStore({
     db: harness.db,
     https: null,
-    lockImp: (target, action) => harness.impd.imps.lockImp(target, (imp) => action(imp, undefined)),
+    withImp: (target, action) => harness.impd.imps.withImp(target, (imp) => action(imp, undefined)),
   });
 
   const writeOutput = (chunk: string | Uint8Array) => {
@@ -912,7 +912,7 @@ test('it looks again after the short retry, not the long recheck, while a lifecy
   });
 
   const release = Promise.withResolvers<void>();
-  const held = ctx.impd.imps.lockImp({ kind: 'name', name: 'dev' }, () => release.promise);
+  const held = ctx.impd.imps.withImp({ kind: 'name', name: 'dev' }, () => release.promise);
 
   agent.stopFollows();
 
@@ -989,7 +989,7 @@ test('it says the imp sleeps when it goes to sleep after a step held it running'
   });
 
   const release = Promise.withResolvers<void>();
-  const held = ctx.impd.imps.lockImp({ kind: 'name', name: 'dev' }, () => release.promise);
+  const held = ctx.impd.imps.withImp({ kind: 'name', name: 'dev' }, () => release.promise);
 
   agent.stopFollows();
 
@@ -1063,7 +1063,7 @@ test('it says the imp stopped when it stops after a step held it running', async
   });
 
   const release = Promise.withResolvers<void>();
-  const held = ctx.impd.imps.lockImp({ kind: 'name', name: 'dev' }, () => release.promise);
+  const held = ctx.impd.imps.withImp({ kind: 'name', name: 'dev' }, () => release.promise);
 
   agent.stopFollows();
 
@@ -1162,7 +1162,7 @@ test('it goes on with a follow when the wake’s event comes before the wake let
 
   await ctx.client.imps.wake({ name: 'dev' });
 
-  const pendingMs = await ctx.impd.imps.lockImp({ kind: 'name', name: 'dev' }, (held) => {
+  const pendingMs = await ctx.impd.imps.withImp({ kind: 'name', name: 'dev' }, (held) => {
     events.publish({ ev: 'ImpChanged', imp: held, reason: 'woke', seq: 1, at: new Date() });
 
     return waitFor(() => {
@@ -1267,7 +1267,7 @@ test('it lets a list wait out a step that holds a running imp', async () => {
   });
 
   const release = Promise.withResolvers<void>();
-  const held = ctx.impd.imps.lockImp({ kind: 'name', name: 'dev' }, () => release.promise);
+  const held = ctx.impd.imps.withImp({ kind: 'name', name: 'dev' }, () => release.promise);
   const listing = api.listServices({ kind: 'name', name: 'dev' });
 
   await waitFor(() => {
@@ -1307,7 +1307,7 @@ test('it refuses a list as INVALID_STATE once a step holds a running imp past 10
   });
 
   const release = Promise.withResolvers<void>();
-  const held = ctx.impd.imps.lockImp({ kind: 'name', name: 'dev' }, () => release.promise);
+  const held = ctx.impd.imps.withImp({ kind: 'name', name: 'dev' }, () => release.promise);
 
   ctx.stack.defer(async () => {
     release.resolve();
@@ -1334,7 +1334,7 @@ test('it refuses a list as INVALID_STATE once the impd clock passes 10 s while a
   await createReadyImp(ctx.client, { name: 'dev' });
 
   const release = Promise.withResolvers<void>();
-  const held = ctx.impd.imps.lockImp({ kind: 'name', name: 'dev' }, () => release.promise);
+  const held = ctx.impd.imps.withImp({ kind: 'name', name: 'dev' }, () => release.promise);
 
   ctx.stack.defer(async () => {
     release.resolve();

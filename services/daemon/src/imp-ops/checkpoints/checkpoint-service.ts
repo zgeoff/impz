@@ -209,7 +209,7 @@ export function createCheckpointService(deps: CheckpointServiceDeps): Checkpoint
 
   return {
     createCheckpoint: (target, label) =>
-      deps.imps.lockImp(target, async (imp) => {
+      deps.imps.withImp(target, async (imp) => {
         if (label !== undefined) {
           if (!isValidCheckpointLabel(label)) {
             throw new ImpdError('BAD_REQUEST', {
@@ -299,7 +299,7 @@ export function createCheckpointService(deps: CheckpointServiceDeps): Checkpoint
     },
 
     pinCheckpoint: (target, ref, subject, guard) =>
-      deps.imps.lockImp(target, async (imp) => {
+      deps.imps.withImp(target, async (imp) => {
         const checkpoint = await readCheckpointOrThrow(imp, ref);
 
         await withImpTransaction(deps.db, async (trx) => {
@@ -318,7 +318,7 @@ export function createCheckpointService(deps: CheckpointServiceDeps): Checkpoint
       }),
 
     unpinCheckpoint: (target, ref, caller, guard) =>
-      deps.imps.lockImp(target, async (imp) => {
+      deps.imps.withImp(target, async (imp) => {
         const checkpoint = await readCheckpointOrThrow(imp, ref);
 
         const ownSubject = caller.isScoped ? caller.subject : null;
@@ -338,7 +338,7 @@ export function createCheckpointService(deps: CheckpointServiceDeps): Checkpoint
     },
 
     removeCheckpoint: async (target, ref, guard) => {
-      const impName = await deps.imps.lockImp(target, async (imp) => {
+      const impName = await deps.imps.withImp(target, async (imp) => {
         const checkpoint = await readCheckpointOrThrow(imp, ref);
 
         // the label and the imp's hold go together, and retention removes the files once no other
@@ -366,7 +366,7 @@ export function createCheckpointService(deps: CheckpointServiceDeps): Checkpoint
     },
 
     restoreCheckpoint: (target, ref) =>
-      deps.imps.lockImp(target, async (imp) => {
+      deps.imps.withImp(target, async (imp) => {
         const checkpoint = await readCheckpointOrThrow(imp, ref);
 
         if (imp.state === 'creating') {
@@ -435,7 +435,7 @@ export function createCheckpointService(deps: CheckpointServiceDeps): Checkpoint
         });
       }
 
-      const source = await deps.imps.lockImp(sourceTarget, async (imp) => {
+      const source = await deps.imps.withImp(sourceTarget, async (imp) => {
         if (input.approved !== undefined) {
           requireApprovedPlacement(imp, input.approved);
         }
@@ -499,11 +499,15 @@ export function createCheckpointService(deps: CheckpointServiceDeps): Checkpoint
 
       const forkMemory = async (fork: HeldRecord) => {
         try {
-          await deps.imps.lockImp(sourceTarget, async (imp) => {
-            requireSameSource(imp);
+          await deps.imps.withImp(
+            sourceTarget,
+            async (imp) => {
+              requireSameSource(imp);
 
-            await deps.imps.memoryFork.run(imp, fork);
-          });
+              await deps.imps.memoryFork.run(imp, fork);
+            },
+            { fork: { kind: 'memory', sourceID: source.imp.id, destinationID: fork.id } },
+          );
         } catch (error) {
           if (isImpNotFound(error)) {
             requireSameSource(null);
@@ -517,21 +521,25 @@ export function createCheckpointService(deps: CheckpointServiceDeps): Checkpoint
         made.forkId = impId;
 
         try {
-          await deps.imps.lockImp(sourceTarget, async (imp) => {
-            requireSameSource(imp);
+          await deps.imps.withImp(
+            sourceTarget,
+            async (imp) => {
+              requireSameSource(imp);
 
-            if (input.checkpoint === undefined) {
-              await withConsistentDisk(imp, 'fork', () =>
-                storage.createImpDisk(impId, { kind: 'imp', impId: imp.id }),
-              );
+              if (input.checkpoint === undefined) {
+                await withConsistentDisk(imp, 'fork', () =>
+                  storage.createImpDisk(impId, { kind: 'imp', impId: imp.id }),
+                );
 
-              return;
-            }
+                return;
+              }
 
-            const checkpoint = await readCheckpointOrThrow(imp, input.checkpoint);
+              const checkpoint = await readCheckpointOrThrow(imp, input.checkpoint);
 
-            await storage.createImpDisk(impId, { kind: 'artifact', key: checkpoint.storageKey });
-          });
+              await storage.createImpDisk(impId, { kind: 'artifact', key: checkpoint.storageKey });
+            },
+            { fork: { kind: 'disk', sourceID: source.imp.id, destinationID: impId } },
+          );
         } catch (error) {
           if (isImpNotFound(error)) {
             requireSameSource(null);

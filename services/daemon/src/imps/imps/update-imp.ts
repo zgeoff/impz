@@ -1,4 +1,5 @@
 import type { Imp, ImpAttributes } from '@impz/api';
+import type { ImpTurns } from '../../core/turns/create-imp-turns';
 import { toHeldRecord } from '../../core/turns/to-held-record';
 import { ImpClashError } from '../../platform/db/imp-clash-error';
 import type { ImpTarget } from '../../platform/db/read-imp-by-target';
@@ -9,7 +10,6 @@ import { requireAllowed } from '../../platform/principal/require-allowed';
 import { resolveImpBecomes } from '../../platform/principal/resolve-imp-becomes';
 import { buildImpClashError } from './build-imp-clash-error';
 import type { ImpHost, ImpVms } from './imp-context';
-import type { ImpLock } from './imp-lock';
 import type { ImpPresenter } from './imp-presenter';
 import { requireFreeName } from './require-free-name';
 import { requireProjectImpName } from './require-project-imp-name';
@@ -28,11 +28,11 @@ export interface ImpUpdate {
 
 interface UpdateImpParts {
   readonly context: ImpHost & Pick<ImpVms, 'cgroups'>;
-  readonly lock: Pick<ImpLock, 'withImp'>;
+  readonly turns: Pick<ImpTurns, 'withImp'>;
   readonly presenter: Pick<ImpPresenter, 'readApi'>;
 }
 
-// Changes an imp's settings, project and labels under its lock. The lock checks the caller's
+// Changes an imp's settings, project and labels under its turns. The turns checks the caller's
 // credential once it is held; the change is then decided again on the principal that check read,
 // against the target the access check used, before the one transaction that writes it.
 export function updateImp(
@@ -43,7 +43,7 @@ export function updateImp(
 ): Promise<Imp> {
   const context = parts.context;
 
-  return parts.lock.withImp(
+  return parts.turns.withImp(
     name,
     async (imp, live) => {
       requireApprovedPlacement(imp, approved);

@@ -3,7 +3,6 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync
 import { copyFile, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { Imp } from '@impz/api';
 import { runCommand } from '@impz/process-bun';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { peek } from 'bun';
@@ -11,7 +10,6 @@ import invariant from 'tiny-invariant';
 import { adoptCheckpoint, listCheckpoints } from '../../platform/db/checkpoint-record';
 import { createImage } from '../../platform/db/create-image';
 import { createImp, readImpById, readImpByName } from '../../platform/db/list-imps';
-import type { ImpRecord } from '../../platform/db/list-imps';
 import { writeTokenRecord } from '../../platform/db/list-token-records';
 import { requireLiveCredential } from '../../platform/db/require-live-credential';
 import { buildCredentialGoneError } from '../../platform/errors/build-credential-gone-error';
@@ -1098,11 +1096,15 @@ test('it leaves an imp that took a refused fork’s name before the fork’s cle
 
   await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
 
-  const queued: {
-    row?: ImpRecord | undefined;
-    removed?: Promise<void>;
-    taker?: Promise<Imp>;
-  } = {};
+  const logs = captureImpdLogs();
+  const inserted = Promise.withResolvers<string>();
+  const queued = Promise.withResolvers<void>();
+  const replaced = Promise.withResolvers<void>();
+
+  onTestFinished(() => {
+    queued.resolve();
+    replaced.resolve();
+  });
 
   const checkpoints = createCheckpointService({
     config: ctx.config,
@@ -1111,25 +1113,24 @@ test('it leaves an imp that took a refused fork’s name before the fork’s cle
     artifacts: ctx.artifacts,
     readRetention: () => () => Promise.resolve(),
 
-    // once the fork's row is written, and before its disk is, another call removes the row and
-    // queues a create of an imp by the fork's name
     imps: {
       ...ctx.impd.imps,
-      createImp: (input) =>
-        ctx.impd.imps.createImp({
-          ...input,
-          prepareDisk: async (forkId) => {
-            queued.row = await readImpById(ctx.db, forkId);
+      createImp: async (input) => {
+        try {
+          return await ctx.impd.imps.createImp({
+            ...input,
+            prepareDisk: async (forkID) => {
+              inserted.resolve(forkID);
 
-            queued.removed = ctx.impd.imps.destroyImpId(forkId);
+              await queued.promise;
 
-            queued.taker = ctx.impd.imps.lockImpId(forkId, () =>
-              ctx.impd.imps.createImp({ name: 'copy', image: image.name }),
-            );
-
-            await input.prepareDisk?.(forkId);
-          },
-        }),
+              await input.prepareDisk?.(forkID);
+            },
+          });
+        } finally {
+          await replaced.promise;
+        }
+      },
     },
     storage: ctx.storage,
     diskBudget: ctx.impd.diskBudget,
@@ -1148,20 +1149,29 @@ test('it leaves an imp that took a refused fork’s name before the fork’s cle
 
   ctx.gate.release();
 
+  const forkID = await inserted.promise;
+  const row = await readImpById(ctx.db, forkID);
+
+  invariant(row);
+
+  const removal = ctx.impd.imps.destroyImpId(forkID);
+
+  queued.resolve();
+
+  await removal;
+
+  const taker = await ctx.impd.imps.createImp({ name: 'copy', image: image.name });
+
+  replaced.resolve();
+
   await expect(fork).rejects.toMatchObject({ code: 'CONFLICT' });
 
-  invariant(queued.row);
-  invariant(queued.removed);
-  invariant(queued.taker);
-
-  await queued.removed;
-
-  const taker = await queued.taker;
   const copy = await readImpByName(ctx.db, 'copy');
   const imps = await ctx.impd.imps.listImps();
 
-  expect(queued.row.name).toBe('copy');
-  expect(taker.id).not.toBe(queued.row.id);
+  expect(logs.filter((line) => line.includes('nested wait'))).toStrictEqual([]);
+  expect(row.name).toBe('copy');
+  expect(taker.id).not.toBe(row.id);
   expect(copy?.id).toBe(taker.id);
   expect(imps.map((imp) => imp.name).toSorted()).toStrictEqual(['copy', 'dev']);
 });

@@ -30,7 +30,12 @@ const tasks: Readonly<Record<string, Task>> = {
     run: installZfs,
   },
   'create-zfs-pool': {
-    stepArguments: [{ name: 'pool' }, { name: 'file' }, { name: 'size gib' }],
+    stepArguments: [
+      { name: 'pool' },
+      { name: 'file' },
+      { name: 'size gib' },
+      { name: 'use', choices: ['bench'], isOptional: true },
+    ],
     run: createZFSPool,
   },
   'install-podman': { stepArguments: [], run: installPodman },
@@ -170,7 +175,7 @@ async function installZfs(args: readonly string[]): Promise<void> {
 // which impd mounts on its data dir. The runner's zfs 2.2 has the uiomove bug that impd refuses
 // without leave.
 async function createZFSPool(args: readonly string[]): Promise<void> {
-  const [pool, file, sizeGib] = args;
+  const [pool, file, sizeGib, use] = args;
 
   invariant(pool !== undefined && file !== undefined && sizeGib !== undefined);
 
@@ -184,6 +189,11 @@ async function createZFSPool(args: readonly string[]): Promise<void> {
   await $`sudo truncate -s ${`${sizeGib}G`} ${file}`;
   await $`sudo zpool create ${properties} ${pool} ${file}`;
   await $`sudo zfs create -o mountpoint=legacy ${root}`;
+
+  if (use === 'bench') {
+    await $`sudo zfs create -o mountpoint=legacy ${root}/baseline`;
+    await $`sudo zfs create -o mountpoint=legacy ${root}/candidate`;
+  }
 
   appendFileSync(
     getStepEnv(process.env, 'GITHUB_ENV'),

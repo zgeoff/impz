@@ -7,7 +7,7 @@ import folders from './generated-parts/folders.json' with { type: 'json' };
 async function setupTest() {
   const database = await createTestDatabase();
 
-  const counters = { countLockQueue: () => 0, tracker: { count: () => 0 } };
+  const counters = { countTurnQueue: () => 0, tracker: { count: () => 0 } };
 
   return { ...database, counters };
 }

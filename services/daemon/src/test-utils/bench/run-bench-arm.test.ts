@@ -964,3 +964,103 @@ test('it rejects an arm whose dev settings are invalid, and locks nothing', asyn
 
   expect(withDevLock).not.toHaveBeenCalled();
 });
+
+function setupTest() {
+  const runCommand = mock<BenchArmDeps['runCommand']>((argv) =>
+    Promise.resolve({ exitCode: argv[1] === 'up' ? 1 : 0, stdout: '', stderr: '' }),
+  );
+
+  const deps: BenchArmDeps = {
+    withDevLock: (_name, run) => run(),
+    runCommand,
+    writeLog: () => {},
+    now: () => 0,
+    sleep: () => Promise.resolve(),
+    onStderr: () => {},
+  };
+
+  return {
+    runCommand,
+    run: (name: string, env: Record<string, string>) =>
+      runBenchArm(deps, {
+        arm: { name, checkout: '.' },
+        commands: { warmUpArgs: ['bench', 'create'], benchArgs: ['wake'] },
+        logPath: `/out/${name}.impd.log`,
+        impz: '/work/impz',
+        env,
+        cwd: '/work',
+      }),
+  };
+}
+
+test.each(['baseline', 'candidate'])(
+  'it gives %s its own hosted storage even on startup failure',
+  async (name) => {
+    const ctx = setupTest();
+
+    await expect(
+      ctx.run(name, {
+        IMP_DEV_NAME: 'imp-bench-12-1',
+        IMP_BENCH_DATA: '/mnt/trial',
+        IMP_STORAGE_BACKEND: 'zfs',
+        IMP_ZFS_ROOT: 'pool/imp',
+      }),
+    ).rejects.toThrow('dev.sh up exited 1');
+
+    const disk = {
+      IMP_DEV_DATA: `/mnt/trial/${name}`,
+      IMP_STORAGE_BACKEND: 'zfs',
+      IMP_ZFS_ROOT: `pool/imp/${name}`,
+    };
+
+    expect(ctx.runCommand.mock.calls).toStrictEqual([
+      [['docker', 'ps', '-a', '--filter', 'name=^imp-bench-12-1$', '--format', '{{.State}}'], {}],
+      [['/work/scripts/dev/dev.sh', 'up'], expect.objectContaining(disk)],
+      [['docker', 'logs', 'imp-bench-12-1'], {}],
+      [['/work/scripts/dev/dev.sh', 'down'], expect.objectContaining(disk)],
+    ]);
+  },
+);
+
+test.each(['baseline', 'candidate'])(
+  'it overrides Docker env files for %s on XFS',
+  async (name) => {
+    const ctx = setupTest();
+
+    await expect(
+      ctx.run(name, { IMP_BENCH_DATA: '/mnt/trial', IMP_DEV_BACKUP_ENV_FILE: '/config' }),
+    ).rejects.toThrow('dev.sh up exited 1');
+
+    expect(ctx.runCommand).toHaveBeenCalledWith(
+      ['/work/scripts/dev/dev.sh', 'up'],
+      expect.objectContaining({
+        IMP_DEV_DATA: `/mnt/trial/${name}`,
+        IMP_STORAGE_BACKEND: 'xfs',
+      }),
+    );
+  },
+);
+
+test('it refuses a missing hosted ZFS root before starting a container', async () => {
+  const ctx = setupTest();
+
+  await expect(
+    ctx.run('candidate', { IMP_BENCH_DATA: '/mnt/trial', IMP_STORAGE_BACKEND: 'zfs' }),
+  ).rejects.toThrow('needs IMP_ZFS_ROOT');
+
+  expect(ctx.runCommand).not.toHaveBeenCalled();
+});
+
+test('it leaves a standalone ZFS comparison on its configured dataset', async () => {
+  const ctx = setupTest();
+
+  await expect(
+    ctx.run('trial', { IMP_STORAGE_BACKEND: 'zfs', IMP_ZFS_ROOT: 'pool/other' }),
+  ).rejects.toThrow('dev.sh up exited 1');
+
+  expect(ctx.runCommand).toHaveBeenCalledWith(['/work/scripts/dev/dev.sh', 'up'], {
+    IMP_KERNEL: '/work/.cache/ci/vmlinux',
+    IMP_SYSTEM_DRIVE: '/work/.cache/ci/imp-system.squashfs',
+    IMP_HOST_IMAGE: 'imp-host:bench-trial',
+  });
+});

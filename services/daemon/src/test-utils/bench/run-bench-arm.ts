@@ -42,6 +42,7 @@ export async function runBenchArm(deps: BenchArmDeps, plan: Readonly<ArmPlan>): 
   // the host image holds the page handler and the other host binaries, so an
   // image that both arms shared would bench a host change against itself
   const devEnv = {
+    ...buildBenchStorage(plan.env, plan.arm.name),
     IMP_KERNEL: join(checkout, '.cache', 'ci', 'vmlinux'),
     IMP_SYSTEM_DRIVE: join(checkout, '.cache', 'ci', 'imp-system.squashfs'),
     IMP_HOST_IMAGE: `imp-host:bench-${plan.arm.name}`,
@@ -75,6 +76,30 @@ export async function runBenchArm(deps: BenchArmDeps, plan: Readonly<ArmPlan>): 
   });
 
   return armRun;
+}
+
+// The hosted comparison alternates releases that cannot read each other's
+// migrations. Override Docker env files too, even for the default XFS job.
+function buildBenchStorage(env: DevEnv, name: string): CommandEnv {
+  const data = env['IMP_BENCH_DATA'];
+
+  if (data === undefined || data === '') {
+    return {};
+  }
+
+  const directory = join(data, name);
+
+  if (env['IMP_STORAGE_BACKEND'] !== 'zfs') {
+    return { IMP_DEV_DATA: directory, IMP_STORAGE_BACKEND: 'xfs' };
+  }
+
+  const pool = env['IMP_ZFS_ROOT'];
+
+  if (pool === undefined || pool === '') {
+    throw new Error('The ZFS benchmark needs IMP_ZFS_ROOT');
+  }
+
+  return { IMP_DEV_DATA: directory, IMP_STORAGE_BACKEND: 'zfs', IMP_ZFS_ROOT: `${pool}/${name}` };
 }
 
 // docker and podman list no line for a missing container, so only a failed

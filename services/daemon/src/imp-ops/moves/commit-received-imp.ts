@@ -20,34 +20,38 @@ export async function commitReceivedImp(
     throw new Error(`the ticket ${row.id} names no imp to commit`);
   }
 
-  await deps.parts.imps.lockImpId(row.imp_id, async (imp) => {
-    if (imp === undefined) {
-      throw new Error(`the received imp of ${row.id} is gone`);
-    }
+  await deps.parts.imps.withImpId(
+    row.imp_id,
+    async (imp) => {
+      if (imp === undefined) {
+        throw new Error(`the received imp of ${row.id} is gone`);
+      }
 
-    invariant(
-      imp.moveState !== 'receiving' || isStagedFor(imp, row.id),
-      `the received imp ${imp.id} is the staged copy of another ticket`,
-    );
+      invariant(
+        imp.moveState !== 'receiving' || isStagedFor(imp, row.id),
+        `the received imp ${imp.id} is the staged copy of another ticket`,
+      );
 
-    const isWarm = row.warm !== null;
+      const isWarm = row.warm !== null;
 
-    if (
-      isWarm &&
-      imp.moveState === 'receiving' &&
-      (await deps.parts.sleepMemory.read(imp.id)) === null
-    ) {
-      throw new Error(`the received memory of ${row.id} is not complete`);
-    }
+      if (
+        isWarm &&
+        imp.moveState === 'receiving' &&
+        (await deps.parts.sleepMemory.read(imp.id)) === null
+      ) {
+        throw new Error(`the received memory of ${row.id} is not complete`);
+      }
 
-    if (imp.moveState === 'receiving') {
-      await updateImpCommitted(deps.db, imp.id, deps.parts.now(), { isWarm });
+      if (imp.moveState === 'receiving') {
+        await updateImpCommitted(deps.db, imp.id, deps.parts.now(), { isWarm });
 
-      deps.parts.onCommitted(row.name);
+        deps.parts.onCommitted(row.name);
 
-      getImpdLogger('move').with({ imp: row.name }).info('committed; it lives here now');
-    }
-  });
+        getImpdLogger('move').with({ imp: row.name }).info('committed; it lives here now');
+      }
+    },
+    { isMove: true },
+  );
 
   await updateMoveTicket(deps.db, row.id, { committed_at: deps.parts.now() });
 }

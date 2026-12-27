@@ -13,6 +13,7 @@ import type { ImpDatabase } from '../../platform/db/open-database';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import { readBrokenInvariants } from '../../test-utils/imps/read-broken-invariants';
 import { buildOperationKiller } from '../../test-utils/platform/build-operation-killer';
+import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { buildStubCpuCgroups } from '../../test-utils/vm/build-stub-cpu-cgroups';
 import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
 import { readSleepFiles } from '../../test-utils/vm/read-sleep-files';
@@ -950,3 +951,24 @@ test('it fails the memory fork of an elastic pool imp whose full snapshot the po
 
   expect(state).toBe('running');
 });
+
+test.each([{ memory: false }, { memory: true }])(
+  'it takes only the expected source turn while forking with memory $memory',
+  async (options) => {
+    const logs = captureImpdLogs();
+
+    const stack = new AsyncDisposableStack();
+
+    try {
+      const ctx = await setupTest(stack);
+
+      await createReadyImp(ctx.client, { name: 'pine' });
+
+      await ctx.client.imps.fork({ source: 'pine', name: 'larch', ...options });
+    } finally {
+      await stack.disposeAsync();
+    }
+
+    expect(logs.filter((line) => line.includes('nested wait'))).toStrictEqual([]);
+  },
+);

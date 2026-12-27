@@ -2,6 +2,11 @@ import { formatImpRef, parseImpRef } from '@impz/api';
 import type { Imp, ImpAttributes, ImpKind, ImpRef } from '@impz/api';
 import { ignoreRejection } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
+import { createImpTurns } from '../../core/turns/create-imp-turns';
+import type { ImpTurns } from '../../core/turns/create-imp-turns';
+import { isHeldRecord } from '../../core/turns/is-held-record';
+import { toHeldRecord } from '../../core/turns/to-held-record';
+import type { HeldRecord } from '../../core/turns/types';
 import { isStagedFor } from '../../platform/db/is-staged-for';
 import { listImps, removeImp, updateImpDisk } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
@@ -23,8 +28,6 @@ import { growNewDisk } from './grow-new-disk';
 import { growStoppedFilesystem } from './grow-stopped-filesystem';
 import type { ImpContext } from './imp-context';
 import type { ImpLeases } from './imp-leases';
-import { isLockedImp, toLockedImp } from './imp-lock';
-import type { ImpLock, LockedImp } from './imp-lock';
 import type { ImpPresenter, ImpUrls } from './imp-presenter';
 import type { ImpVmOps } from './imp-vm-ops';
 import { prepareNewImp } from './prepare-new-imp';
@@ -66,7 +69,7 @@ export interface ImpCommands {
 
   readonly destroyImpId: (id: string, kind?: ImpKind) => Promise<void>;
 
-  // Destroys the imp only if, under its lock, it is still the staged copy of the ticket given
+  // Destroys the imp only if, under its turns, it is still the staged copy of the ticket given
   readonly destroyStagedImp: (id: string, moveTicketId: string | null) => Promise<void>;
   readonly readUrls: (name: ImpTarget) => Promise<ImpUrls>;
 
@@ -82,9 +85,9 @@ export interface ImpCommands {
 }
 
 interface ImpCommandParts {
-  readonly removeParked: (imp: LockedImp) => Promise<void>;
+  readonly removeParked: (imp: HeldRecord) => Promise<void>;
   readonly context: ImpContext;
-  readonly lock: ImpLock;
+  readonly turns: ImpTurns;
   readonly ops: ImpVmOps;
   readonly presenter: ImpPresenter;
   readonly leases: Pick<ImpLeases, 'requireUnleased' | 'endForcedLeases'>;
@@ -92,7 +95,7 @@ interface ImpCommandParts {
 
 export function createImpCommands(parts: ImpCommandParts): ImpCommands {
   const context = parts.context;
-  const lock = parts.lock;
+  const turns = parts.turns;
   const ops = parts.ops;
   const presenter = parts.presenter;
   const leases = parts.leases;
@@ -109,7 +112,7 @@ export function createImpCommands(parts: ImpCommandParts): ImpCommands {
       const held = prepared.image;
       const diskBytes = prepared.diskBytes;
 
-      return lock.withNewImp(prepared.id, prepared.writeRecord, async (imp) => {
+      return turns.withNewImp(prepared.id, prepared.writeRecord, async (imp) => {
         if (input.priorityName !== undefined) {
           context.priorityNames.set(imp.id, input.priorityName);
         }
@@ -260,14 +263,16 @@ export function createImpCommands(parts: ImpCommandParts): ImpCommands {
       const imps = await listImps(context.db);
 
       const fresh = await Promise.all(
-        imps.map((imp) => checkLiveness(context, imp, !lock.isLocked(imp.id), lock.invalidateRead)),
+        imps.map((imp) =>
+          checkLiveness(context, imp, !turns.isTaken(imp.id), turns.invalidateRead),
+        ),
       );
 
       return presenter.readApiList(fresh);
     },
 
     readImp: async (name) => {
-      const imp = await lock.findImp(name);
+      const imp = await turns.findImp(name);
 
       return presenter.readApi(imp);
     },
@@ -281,14 +286,14 @@ export function createImpCommands(parts: ImpCommandParts): ImpCommands {
     readImpRecordByRef: (ref) => readImpByRef(context.db, ref),
 
     startImp: (name) =>
-      lock.withImp(name, async (imp) => {
+      turns.withImp(name, async (imp) => {
         const running = await ops.requireRunningImp(imp);
 
         return presenter.readApi(running);
       }),
 
     stopImp: (name, force = false) =>
-      lock.withImp(name, async (imp) => {
+      turns.withImp(name, async (imp) => {
         if (imp.state === 'stopped') {
           return presenter.readApi(imp);
         }
@@ -310,7 +315,7 @@ export function createImpCommands(parts: ImpCommandParts): ImpCommands {
       }),
 
     destroyImp: async (name, options = {}) => {
-      await lock.withImp(
+      await turns.withImp(
         name,
         (imp) => {
           if (options.id !== undefined && imp.id !== options.id) {
@@ -324,7 +329,7 @@ export function createImpCommands(parts: ImpCommandParts): ImpCommands {
     },
 
     destroyImpId: async (id, kind) => {
-      await lock.withImpId(id, async (imp) => {
+      await turns.withImpId(id, async (imp) => {
         if (imp !== undefined && (kind === undefined || imp.kind === kind)) {
           await removeLockedImp(context, imp);
         }
@@ -332,7 +337,7 @@ export function createImpCommands(parts: ImpCommandParts): ImpCommands {
     },
 
     destroyStagedImp: async (id, moveTicketId) => {
-      await lock.withImpId(
+      await turns.withImpId(
         id,
         async (imp) => {
           if (isStagedFor(imp, moveTicketId)) {
@@ -344,13 +349,13 @@ export function createImpCommands(parts: ImpCommandParts): ImpCommands {
     },
 
     readUrls: async (name) => {
-      const imp = await lock.findImp(name);
+      const imp = await turns.findImp(name);
 
       return presenter.readUrls(imp);
     },
 
     sleepImp: (name, force = false) =>
-      lock.withImp(name, async (imp) => {
+      turns.withImp(name, async (imp) => {
         if (imp.state === 'sleeping') {
           return presenter.readApi(imp);
         }
@@ -368,7 +373,7 @@ export function createImpCommands(parts: ImpCommandParts): ImpCommands {
       }),
 
     wakeImp: (name, restartError = true) =>
-      lock.withImp(name, async (imp) => {
+      turns.withImp(name, async (imp) => {
         if (imp.state === 'error' && !restartError) {
           throw buildInvalidStateError(imp.state, ['running', 'sleeping', 'stopped'], 'wake');
         }
@@ -379,7 +384,7 @@ export function createImpCommands(parts: ImpCommandParts): ImpCommands {
       }),
 
     resizeDisk: (name, diskMib) =>
-      lock.withImp(name, async (imp) => {
+      turns.withImp(name, async (imp) => {
         if (imp.state === 'creating') {
           throw buildInvalidStateError(
             imp.state,
@@ -410,7 +415,7 @@ export function createImpCommands(parts: ImpCommandParts): ImpCommands {
           isGrowPending: imp.state === 'sleeping',
         });
 
-        const grown = toLockedImp(imp, updated);
+        const grown = toHeldRecord(imp, updated);
 
         getImpdLogger('imps')
           .with({ imp: imp.name })
@@ -430,8 +435,14 @@ export function createImpCommands(parts: ImpCommandParts): ImpCommands {
       }),
 
     updateImp: (name, change, approved) =>
-      updateImp({ context, lock, presenter }, name, change, approved),
+      updateImp({ context, turns, presenter }, name, change, approved),
   };
+}
+
+export function wireImpTurns(context: ImpContext) {
+  return createImpTurns(context, (imp, canRepair, invalidate) =>
+    checkLiveness(context, imp, canRepair, invalidate),
+  );
 }
 
 export function buildRemovalSteps(context: ImpContext, ops: Pick<ImpVmOps, 'holdSurvivor'>) {
@@ -439,8 +450,8 @@ export function buildRemovalSteps(context: ImpContext, ops: Pick<ImpVmOps, 'hold
     db: context.db,
     now: context.now,
     listParked: context.listParked,
-    isLockedImp,
-    removeOrdinary: (imp: LockedImp) => removeLockedImp(context, imp),
+    isHeldRecord,
+    removeOrdinary: (imp: HeldRecord) => removeLockedImp(context, imp),
     stop: (id: string, vmIds: readonly string[]) => stopRemovedImp(context, id, vmIds),
     releaseSlot: (id: string, slot: number) => releaseImpSlot(context, { id, slot }),
     removeDisk: (id: string) => removeImpDisk(context, id),

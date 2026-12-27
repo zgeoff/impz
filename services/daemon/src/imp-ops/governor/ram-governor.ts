@@ -1,5 +1,5 @@
 import type { BackgroundWork } from '@zgeoff/std';
-import type { LockFreeSleep } from '../../imps/imps/lock-free-sleep';
+import type { TrySleep } from '../../core/turns/create-try-sleep';
 import type { ImpEventLog } from '../../platform/db/create-imp-event-log';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { createPrioritySemaphore } from '../../platform/process/priority-semaphore';
@@ -67,7 +67,7 @@ export interface RamGovernorDeps {
   // Locked host memory outside any VM, such as boot templates' pages: no sleep frees it.
   readonly readLockedMib?: () => number;
   readonly isBusy: (id: string) => boolean;
-  readonly trySleepImp: LockFreeSleep;
+  readonly trySleepImp: TrySleep;
   readonly readDiskFullError?: () => Error | null;
   readonly now: () => number;
   readonly events?: Pick<ImpEventLog, 'write'>;
