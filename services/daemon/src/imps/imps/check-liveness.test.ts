@@ -158,9 +158,7 @@ async function setupTest(options: TestImpdOptions = {}) {
     createTurns: (probeVm: VmRuntime['probeVm']) => {
       const context = createContext(() => Promise.resolve(), probeVm);
 
-      return createImpTurns(context, (imp, canRepair, invalidate) =>
-        checkLiveness(context, imp, canRepair, invalidate),
-      );
+      return createImpTurns(context, (imp) => checkLiveness(context, imp));
     },
     createSleepingImpWithoutMemory,
   });
@@ -1064,7 +1062,11 @@ test('it stops the group of a VM that the runtime reports gone, and marks its im
     vmId: 'v_gone',
   });
 
-  const repaired = await checkLiveness(context, running, true);
+  const turns = createImpTurns(context, (imp) => checkLiveness(context, imp));
+
+  const repaired = await turns.repairImp(running.id);
+
+  invariant(repaired);
 
   expect({ state: repaired.state, stops }).toStrictEqual({
     state: 'stopped',
@@ -1099,7 +1101,12 @@ test('it lets go of the boot template that a lost VM restored from', async () =>
 
   invariant(running);
 
-  const repaired = await checkLiveness(context, running, true);
+  const turns = createImpTurns(context, (imp) => checkLiveness(context, imp));
+
+  const repaired = await turns.repairImp(running.id);
+
+  invariant(repaired);
+
   const holders = await readArtifactHolders(ctx.db, template.artifact.id);
 
   expect({ state: repaired.state, holders }).toStrictEqual({ state: 'stopped', holders: [] });
@@ -1122,7 +1129,9 @@ test('it sends an imp to error, keeping its handle, when a stray outlives the VM
     vmId: 'v_gone',
   });
 
-  const held = await checkLiveness(context, running, true);
+  const turns = createImpTurns(context, (imp) => checkLiveness(context, imp));
+
+  const held = await turns.repairImp(running.id);
 
   expect(held).toMatchObject({ state: 'error', vmId: 'v_gone' });
 });
@@ -1171,11 +1180,8 @@ test('#withImp refuses a caller whose token goes while the locked probe finds th
 
   const caller = buildMockPrincipal({ credentialId: token.id, revokedBy: [token.id] });
 
-  // the first probe is the read before the lock, the second the read under it
-  const probes = [() => Promise.resolve(), () => removeTokenRecord(ctx.db, token.id)];
-
   const turns = ctx.createTurns(async () => {
-    await probes.shift()?.();
+    await removeTokenRecord(ctx.db, token.id);
 
     return true;
   });
@@ -1260,7 +1266,7 @@ test('#withNewImp holds the ID through insertion and creation, then admits the n
   });
 });
 
-test('#observeTurn invalidates a running read repaired without a turn', async () => {
+test('#repairImp invalidates a running read when it takes the turn', async () => {
   const ctx = await setupTest();
   const image = await ctx.createTestImage('ubuntu');
 
@@ -1274,7 +1280,9 @@ test('#observeTurn invalidates a running read repaired without a turn', async ()
   const turns = ctx.createTurns(() => Promise.resolve(false));
   const read = turns.observeTurn(imp.id, 'now');
 
-  const repaired = await turns.findImp({ kind: 'resolved', imp });
+  const repaired = await turns.repairImp(imp.id);
+
+  invariant(repaired);
 
   const fresh = turns.observeTurn(imp.id, 'now');
 
@@ -1304,4 +1312,218 @@ test("#tryWithImp runs the move's own call on a moving imp", async () => {
   });
 
   expect(result).toStrictEqual({ ran: true, value: 'receiving' });
+});
+
+test('it lists 100 imps without writing any row, even when their VMs have died', async () => {
+  const ctx = await setupTest();
+  const image = await ctx.createTestImage('ubuntu');
+
+  for (let slot = 0; slot < 100; slot++) {
+    const imp = await createImp(
+      ctx.db,
+      buildMockNewImp({
+        name: `grove-${String(slot)}`,
+        imageName: image.name,
+        imageArtifactId: image.id,
+        slot,
+        ip: `10.66.${String(slot)}.2`,
+      }),
+    );
+
+    await updateImpState(ctx.db, imp.id, {
+      reason: 'booted',
+      state: 'running',
+      vmId: `v_${String(slot)}`,
+    });
+  }
+
+  const changes = ctx.db.sqlite.query('SELECT total_changes()');
+  const before = changes.get();
+
+  const listed = await ctx.client.imps.list();
+
+  expect(changes.get()).toStrictEqual(before);
+  expect(listed).toHaveLength(100);
+  expect(new Set(listed.map((imp) => imp.state))).toStrictEqual(new Set(['running']));
+});
+
+test('it takes an event snapshot without writing any row after a VM dies', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const created = await ctx.imps.createImp({ name: 'elm' });
+
+  ctx.fake.alive.clear();
+
+  const changes = ctx.db.sqlite.query('SELECT total_changes()');
+  const before = changes.get();
+
+  const page = await ctx.client.events.list({});
+
+  expect(changes.get()).toStrictEqual(before);
+
+  expect(page.events).toStrictEqual([
+    expect.objectContaining({
+      ev: 'ImpAdded',
+      reason: 'snapshot',
+      imp: expect.objectContaining({ id: created.id, state: 'running' }),
+    }),
+  ]);
+});
+
+test('it repairs a dead guest on the next idle pass without a reader', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const created = await ctx.imps.createImp({ name: 'elm' });
+
+  ctx.fake.alive.clear();
+
+  await ctx.impd.idle.runCheck();
+
+  const after = await readImpById(ctx.db, created.id);
+
+  expect(after?.state).toBe('stopped');
+});
+
+test('it wakes a dead guest on the first connection without waiting for the next idle pass', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const created = await ctx.imps.createImp({ name: 'elm' });
+
+  ctx.fake.alive.clear();
+
+  const guest = await ctx.imps.openGuest(
+    { kind: 'resolved', imp: { id: created.id, name: created.name, project: null } },
+    { mode: 'wake', countAs: 'proxy' },
+  );
+
+  onTestFinished(guest.end);
+
+  expect(guest.wokeMs).not.toBeNull();
+  expect(guest.imp.state).toBe('running');
+});
+
+test('#findImp returns the recorded row without probing a dead VM', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const created = await ctx.imps.createImp({ name: 'cedar' });
+  const imp = await readImpById(ctx.db, created.id);
+
+  invariant(imp);
+
+  const probe = mock(() => Promise.resolve(false));
+  const turns = ctx.createTurns(probe);
+
+  const found = await turns.findImp({ kind: 'resolved', imp });
+
+  expect(found).toStrictEqual(imp);
+  expect(probe).not.toHaveBeenCalled();
+});
+
+test('#repairImp answers with the current row while a turn is held', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const imp = await ctx.imps.createImp({ name: 'cedar' });
+
+  const found = await ctx.imps.withImpId(imp.id, () => {
+    ctx.fake.alive.clear();
+
+    return ctx.imps.repairImp(imp.id);
+  });
+
+  expect(found?.state).toBe('running');
+});
+
+test('#repairImp leaves the row alone after admission closes', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const imp = await ctx.imps.createImp({ name: 'cedar' });
+
+  const probe = mock(() => Promise.resolve(false));
+  const turns = ctx.createTurns(probe);
+
+  turns.stopAdmission();
+
+  const found = await turns.repairImp(imp.id);
+
+  expect(found?.state).toBe('running');
+  expect(probe).not.toHaveBeenCalled();
+});
+
+test('#repairImp returns null when the imp has gone', async () => {
+  const ctx = await setupTest();
+  const found = await ctx.imps.repairImp('gone');
+
+  expect(found).toBeNull();
+});
+
+test('it returns the committed row and logs the cause when a repair fails during cleanup', async () => {
+  const groups = buildStubCpuCgroups();
+
+  const ctx = await setupTest({
+    cgroups: {
+      ...groups.cgroups,
+      remove: () => Promise.reject(new Error('could not remove group')),
+    },
+  });
+
+  await ctx.createTestImage('ubuntu');
+
+  const imp = await ctx.imps.createImp({ name: 'maple' });
+
+  ctx.fake.alive.clear();
+
+  const found = await ctx.client.imps.get({ name: 'maple' });
+
+  expect([found.id, found.state]).toStrictEqual([imp.id, 'stopped']);
+  expect(ctx.logs).toContainEqual(expect.stringContaining('could not remove group'));
+});
+
+test('it reads the recorded row without taking a turn while storage collection runs', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const imp = await ctx.imps.createImp({ name: 'maple' });
+
+  ctx.fake.alive.clear();
+
+  const read = await ctx.storageGate.runAlone(async () => {
+    const found = await ctx.client.imps.get({ name: 'maple' });
+
+    return { state: found.state, queued: ctx.imps.countTurnQueue(imp.id) };
+  }, 0);
+
+  expect(read).toStrictEqual({ ran: true, value: { state: 'running', queued: 0 } });
+});
+
+test('it still fails a lifecycle operation when a repair fails during cleanup', async () => {
+  const groups = buildStubCpuCgroups();
+
+  const ctx = await setupTest({
+    cgroups: {
+      ...groups.cgroups,
+      remove: () => Promise.reject(new Error('could not remove group')),
+    },
+  });
+
+  await ctx.createTestImage('ubuntu');
+  await ctx.imps.createImp({ name: 'maple' });
+
+  ctx.fake.alive.clear();
+
+  const starting = ctx.imps.startImp({ kind: 'name', name: 'maple' });
+
+  await expect(starting).rejects.toThrow('could not remove group');
 });

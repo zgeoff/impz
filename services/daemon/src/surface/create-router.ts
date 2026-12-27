@@ -122,7 +122,7 @@ export function createRouter(deps: RouterDeps) {
       operations: createOperationRoutes(os, deps),
       leases: createLeaseRoutes(os, deps),
       checkpoints: createCheckpointRoutes(os, deps, views),
-      moves: createMoveRoutes(os, deps),
+      moves: createMoveRoutes(os, deps, views.canReadImp),
       backups: createBackupRoutes(os, deps),
       images: createImageRoutes(os, deps),
       exec: createExecRoutes(os, deps),

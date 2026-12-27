@@ -98,9 +98,7 @@ export function createSetMoveReceive(deps: Readonly<SetMoveReceiveDeps>): SetMov
     const row = await readMoveTicket(deps.db, ticketId);
 
     if (row === undefined) {
-      throw new ImpdError('NOT_FOUND', {
-        message: `the set ticket ${ticketId} is gone`,
-      });
+      throw new ImpdError('NOT_FOUND', { message: `the set ticket ${ticketId} is gone` });
     }
 
     return row;
@@ -383,6 +381,8 @@ export function createSetMoveReceive(deps: Readonly<SetMoveReceiveDeps>): SetMov
             const row = await requireRow(ctx.params.ticketId);
             const own = await readStagedImp(deps.db, row.id);
 
+            const header = requireParsedHeader(progress, row);
+
             if (own?.state !== 'stopped') {
               if (own !== undefined) {
                 await parts.imps.destroyStagedImp(own.id, row.id);
@@ -392,16 +392,16 @@ export function createSetMoveReceive(deps: Readonly<SetMoveReceiveDeps>): SetMov
                 progress,
                 writeUndo: () => ctx.writeUndo({}),
               });
+            } else if (row.imp_id === null && own.id === header.imp.id) {
+              // An older receiver wrote the ticket's imp ID only after restoring the grants.
+              await updateMoveTicket(deps.db, row.id, { imp_id: own.id });
             }
 
             await writeSetWarm({ db: deps.db, artifacts: deps.artifacts, parts }, row, progress);
 
-            const header = requireParsedHeader(progress, row);
-
             // each grant write replaces the one before it, so a rerun that finds its imp kept
             // restores the same grants again
             await createSetGrants({ db: deps.db, grants: parts.grants }, header, row.peer_issuer);
-            await updateMoveTicket(deps.db, row.id, { imp_id: header.imp.id });
             await writeMovedBoots(deps.db, header.imp.id, header.imp.coldBoots, parts.now());
 
             return { result: progress };

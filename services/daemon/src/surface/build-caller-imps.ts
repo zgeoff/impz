@@ -1,5 +1,5 @@
 import { publicParts } from '@impz/api';
-import type { Imp } from '@impz/api';
+import type { Imp, ImpAttributes } from '@impz/api';
 import type { Clock } from '@zgeoff/std';
 import { makeImpFieldReader } from '../api/make-imp-field-reader';
 import type { PartAccess } from '../api/types';
@@ -22,9 +22,14 @@ interface Viewer {
 type Sight = Pick<Viewer, 'principal' | 'nowMs'>;
 
 export interface CallerImps {
+  readonly canReadImp: (viewer: Readonly<Sight>, imp: Readonly<ImpAttributes>) => boolean;
   readonly listCallerImps: (sight: Readonly<Sight>, builders?: boolean) => Promise<Imp[]>;
   readonly readCallerImps: (viewer: Readonly<Viewer>, imps: readonly Imp[]) => Promise<Imp[]>;
-  readonly readCallerImp: (viewer: Readonly<Viewer>, imp: Imp | Promise<Imp>) => Promise<Imp>;
+  readonly readCallerImp: (
+    viewer: Readonly<Viewer>,
+    imp: Imp | Promise<Imp>,
+    reference?: string,
+  ) => Promise<Imp>;
 }
 
 interface FieldSources {
@@ -34,15 +39,13 @@ interface FieldSources {
 
 export function buildCallerImps(
   imps: Pick<ImpService, 'listImps' | 'listImpRecords' | 'readLeases'>,
-  deps?: FieldSources,
+  deps: FieldSources,
 ): CallerImps {
-  const readFields = deps && makeImpFieldReader(publicParts, deps.apiParts.parts, deps.clock);
+  const readFields = makeImpFieldReader(publicParts, deps.apiParts.parts, deps.clock);
 
   const listCallerImps = async (sight: Readonly<Sight>, builders = true) => {
     const listed = await imps.listImps(
-      (imp) =>
-        (builders || imp.kind !== 'builder') &&
-        isImpVisible(sight.principal, toImpAttributes(imp), 'read', sight.nowMs),
+      (imp) => (builders || imp.kind !== 'builder') && canReadImp(sight, toImpAttributes(imp)),
     );
 
     // read after the list, so an imp that was destroyed since has no record and drops out
@@ -53,9 +56,7 @@ export function buildCallerImps(
     return listed.filter((imp) => {
       const attributes = byID.get(imp.id);
 
-      return (
-        attributes !== undefined && isImpVisible(sight.principal, attributes, 'read', sight.nowMs)
-      );
+      return attributes !== undefined && canReadImp(sight, attributes);
     });
   };
 
@@ -72,15 +73,21 @@ export function buildCallerImps(
       return { ...imp, leases: toLeaseSummary(lease, imp.name, leases) };
     });
 
-    if (!readFields || views.length === 0) {
+    if (views.length === 0) {
       return views;
     }
 
     const records = await deps.apiParts.readViewImps(views.map((imp) => imp.id));
 
-    const visible = records.filter((imp) =>
-      isImpVisible(viewer.principal, toImpAttributes(imp), 'read', viewer.nowMs),
+    const visible = records.filter(
+      (imp) => imp.claim?.isHidden !== true && canReadImp(viewer, toImpAttributes(imp)),
     );
+
+    if (!readFields) {
+      const ids = new Set<string>(visible.map((imp) => imp.id));
+
+      return views.filter((imp) => ids.has(imp.id));
+    }
 
     return readFields(views, visible, {
       principal: viewer.principal,
@@ -88,16 +95,24 @@ export function buildCallerImps(
     });
   };
 
-  const readCallerImp = async (viewer: Readonly<Viewer>, imp: Imp | Promise<Imp>) => {
+  const readCallerImp = async (
+    viewer: Readonly<Viewer>,
+    imp: Imp | Promise<Imp>,
+    reference?: string,
+  ) => {
     const original = await imp;
     const [shown] = await readCallerImps(viewer, [original]);
 
     if (shown === undefined) {
-      throw buildNotFoundError('imp', original.id);
+      throw buildNotFoundError('imp', reference ?? original.id);
     }
 
     return shown;
   };
 
-  return { listCallerImps, readCallerImps, readCallerImp };
+  return { canReadImp, listCallerImps, readCallerImps, readCallerImp };
+}
+
+function canReadImp(viewer: Readonly<Sight>, imp: Readonly<ImpAttributes>): boolean {
+  return isImpVisible(viewer.principal, imp, 'read', viewer.nowMs);
 }

@@ -88,6 +88,11 @@ async function setupTest() {
 
   const writtenRecords: string[] = [];
 
+  const views = buildCallerImps(harness.impd.imps, {
+    apiParts: harness.impd.apiParts,
+    clock: harness.clock,
+  });
+
   // a stand-in whose record write always fails, as a DNS provider that refuses the token does
   const routes = createImpRoutes(
     os,
@@ -106,13 +111,14 @@ async function setupTest() {
         },
       },
     },
-    buildCallerImps(harness.impd.imps),
+    views,
   );
 
   const auditRoutes = createAuditRoutes(os, harness.impd);
 
   return {
     routes,
+    views,
     impd: harness.impd,
     listCalls: (principal: Principal, input: { readonly name?: string } = {}) =>
       call(auditRoutes.calls, input, {
@@ -1690,4 +1696,27 @@ test('#imps.fork tells the caller about each secret it could not copy', async ()
     { secret: 'archive', reason: 'not-grantable' },
     { secret: 'publish', reason: 'not-grantable' },
   ]);
+});
+
+test('#readCallerImp refuses an imp that left the reader’s project before presentation without extra fields', async () => {
+  const ctx = await setupTest();
+  const imp = await seedProjectImp(ctx, { name: 'ash', project: 'garden' });
+
+  const principal = buildMockPrincipal({
+    revokedBy: [],
+    grants: [{ scope: 'read', on: { projects: ['garden'] } }],
+  });
+
+  const original = await ctx.impd.imps.readImp({ kind: 'resolved', imp });
+
+  await updateImpSettings(ctx.db, imp.id, {
+    cpu: imp.cpu,
+    vcpus: imp.vcpus,
+    httpPort: imp.httpPort,
+    project: 'studio',
+  });
+
+  const shown = ctx.views.readCallerImp({ principal, nowMs: Date.now() }, original);
+
+  await expect(shown).rejects.toMatchObject({ code: 'NOT_FOUND' });
 });

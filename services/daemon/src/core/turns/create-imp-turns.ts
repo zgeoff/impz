@@ -1,4 +1,6 @@
 import { formatImpRef } from '@impz/api';
+import { getErrorMessage } from '@impz/shared';
+import { toSettledResult } from '@zgeoff/std';
 import { readImpById } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
@@ -16,13 +18,17 @@ import { ImpdError, isImpdError } from '../../platform/errors/impd-error';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { TryResult } from '../../platform/process/keyed-mutex';
 import { withImpLogContext } from '../../platform/process/with-imp-log-context';
+import { createImpRepair } from '../repair/create-imp-repair';
 import { createTurns } from './create-turns';
 import type { ForkSource, HeldRecord } from './types';
 
 interface TurnContext {
   readonly db: ImpDatabase;
   readonly now: () => number;
-  readonly storageGate: { readonly join: <T>(task: () => Promise<T>) => Promise<T> };
+  readonly storageGate: {
+    readonly join: <T>(task: () => Promise<T>) => Promise<T>;
+    readonly tryJoin: <T>(task: () => Promise<T>) => Promise<TryResult<T>>;
+  };
   readonly listParked: () => readonly {
     readonly id: string;
     readonly canRetry: boolean;
@@ -31,11 +37,7 @@ interface TurnContext {
   }[];
 }
 
-type CheckLiveness = (
-  imp: ImpRecord,
-  canRepair: boolean,
-  invalidate: (id: string) => void,
-) => Promise<ImpRecord>;
+type CheckLiveness = (imp: HeldRecord) => Promise<ImpRecord>;
 
 const UNAVAILABLE: unique symbol = Symbol('unavailable');
 
@@ -50,10 +52,12 @@ interface WithImpOptions {
 
 export interface ImpTurns {
   readonly stopAdmission: () => void;
+  readonly requireAdmission: () => void;
   readonly withShutdownTurns: (
     imps: readonly ImpRecord[],
     action: (imp: HeldRecord) => Promise<void>,
   ) => Promise<void>;
+  readonly readImpForView: (target: ImpTarget) => Promise<ImpRecord>;
   readonly findImp: (target: ImpTarget) => Promise<ImpRecord>;
 
   // `live` is the caller as the turn's credential check read it, for an action that decides again;
@@ -83,7 +87,7 @@ export interface ImpTurns {
     options?: WithImpOptions,
   ) => Promise<TryResult<T>>;
 
-  readonly invalidateRead: (id: string) => void;
+  readonly repairImp: (id: string) => Promise<ImpRecord | null>;
   readonly requireOutsideTransaction: () => void;
   readonly observeTurn: (
     id: string,
@@ -113,6 +117,18 @@ export function createImpTurns(context: TurnContext, checkLiveness: CheckLivenes
 
   const runJoined = <T>(task: () => Promise<T>) => context.storageGate.join(task);
 
+  const repair = createImpRepair({
+    db: context.db,
+    tryWithImp: turns.tryWithImp,
+    tryJoin: (work) => {
+      turns.requireOutsideTransaction();
+
+      return context.storageGate.tryJoin(work);
+    },
+    withRecord: runAbout,
+    checkLiveness,
+  });
+
   const requireAvailable = (id: string, retryId?: string): void => {
     const entries = context.listParked();
 
@@ -141,15 +157,9 @@ export function createImpTurns(context: TurnContext, checkLiveness: CheckLivenes
       requireAvailable(id, options.retryId);
     }
 
-    const imp = await readImpById(context.db, id);
+    const live = await repair.readUnderTurn(id);
 
-    if (imp === undefined) {
-      return undefined;
-    }
-
-    const live = await checkLiveness(imp, true, turns.invalidate);
-
-    if (live.moveState !== null && options.isMove !== true) {
+    if (live !== undefined && live.moveState !== null && options.isMove !== true) {
       throw buildMovingError(formatImpRef(live));
     }
 
@@ -167,7 +177,7 @@ export function createImpTurns(context: TurnContext, checkLiveness: CheckLivenes
       throw buildNotFoundError('imp', formatImpTarget(target));
     }
 
-    return checkLiveness(imp, !turns.isTaken(imp.id), turns.invalidate);
+    return imp;
   };
 
   const collectRemovalIds = (id: string) =>
@@ -205,6 +215,7 @@ export function createImpTurns(context: TurnContext, checkLiveness: CheckLivenes
   };
 
   return {
+    requireAdmission: turns.requireAdmission,
     stopAdmission: () => {
       turns.stopAdmission(new ImpdError('SERVICE_UNAVAILABLE', { message: 'impd is stopping' }));
     },
@@ -237,6 +248,29 @@ export function createImpTurns(context: TurnContext, checkLiveness: CheckLivenes
       if (failed !== undefined) {
         throw failed.reason;
       }
+    },
+    readImpForView: async (target) => {
+      turns.requireOutsideTransaction();
+
+      const found = await readImp(target);
+      const result = await toSettledResult(repair.repairImp(found.id));
+
+      if (result.status === 'rejected') {
+        getImpdLogger('imps')
+          .with({ imp: found.id })
+          .warning('could not repair imp: {error}', {
+            error: getErrorMessage(result.reason),
+          });
+      }
+
+      const imp =
+        result.status === 'fulfilled' ? result.value : await readImpById(context.db, found.id);
+
+      if (imp === null || imp === undefined) {
+        throw buildNotFoundError('imp', formatImpTarget(target));
+      }
+
+      return imp;
     },
     findImp: readAvailable,
     withImp: async <T>(
@@ -349,7 +383,7 @@ export function createImpTurns(context: TurnContext, checkLiveness: CheckLivenes
       return turns.observe(id);
     },
     requireOutsideTransaction: turns.requireOutsideTransaction,
-    invalidateRead: turns.invalidate,
+    repairImp: repair.repairImp,
     isTaken: turns.isTaken,
     countQueued: turns.countQueued,
     waitForAll: turns.waitForAll,

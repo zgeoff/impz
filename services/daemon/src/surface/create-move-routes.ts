@@ -1,24 +1,55 @@
+import type { ImpAttributes } from '@impz/api';
+import { readImpById } from '../platform/db/list-imps';
 import type { ImpTarget } from '../platform/db/read-imp-by-target';
+import { toImpAttributes } from '../platform/db/to-imp-attributes';
+import { buildNotFoundError } from '../platform/errors/build-not-found-error';
 import type { Principal } from '../platform/principal/types';
 import type { RpcImplementer } from './create-implementer';
 import type { RouterDeps } from './create-router';
 import type { ResolvedImps } from './require-call-access';
 import { requireResolvedTarget, requireWriteTarget } from './require-resolved-imp';
 
-export function createMoveRoutes(os: RpcImplementer, deps: RouterDeps) {
+export function createMoveRoutes(
+  os: RpcImplementer,
+  deps: RouterDeps,
+  canReadImp: (
+    viewer: Readonly<{ principal: Readonly<Principal>; nowMs: number }>,
+    imp: Readonly<ImpAttributes>,
+  ) => boolean,
+) {
   return {
     send: os.moves.send.handler((context) =>
       deps.moves.sendSet(readWriteTarget(context), context.input.to, context.context.requireLive),
     ),
 
     // a status of a reference to no imp reads as no move, as a status of a moved-away imp does
-    status: os.moves.status.handler((context) => {
+    status: os.moves.status.handler(async (context) => {
       const imp = context.context.imps['name'];
 
       const target: ImpTarget =
         imp === undefined ? { kind: 'none', name: context.input.name } : { kind: 'resolved', imp };
 
-      return deps.moves.readStatus(target);
+      const status = await deps.moves.readStatus(target);
+
+      if (imp === undefined || !status.receive) {
+        return status;
+      }
+
+      const current = await readImpById(deps.db, imp.id);
+      const live = await context.context.requireLive();
+
+      if (
+        !current ||
+        current.name !== imp.name ||
+        current.project !== imp.project ||
+        current.moveState !== 'receiving' ||
+        current.moveTicketId !== status.receive.ticketId ||
+        !canReadImp(live, toImpAttributes(current))
+      ) {
+        throw buildNotFoundError('imp', context.input.name);
+      }
+
+      return status;
     }),
     abort: os.moves.abort.handler((context) =>
       deps.moves.abort(readTarget(context), context.context.requireLive),

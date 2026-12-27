@@ -685,7 +685,9 @@ test('it settles imps a restarted impd finds in every state', async () => {
 
   expect(ctx.fake.stops).toContainEqual({ pid: orphanPid, graceful: false });
 
-  await expect(oldImps.listImps()).rejects.toThrow('this impd was replaced');
+  const stale = oldImps.listImps();
+
+  await expect(stale).rejects.toMatchObject({ code: 'SERVICE_UNAVAILABLE' });
 
   expect(broken).toBeEmpty();
 });
@@ -1176,8 +1178,15 @@ test.each([1, 2, 3])(
                 const pinnedSleeps = sleeps.filter((sleep) => sleep.held);
 
                 const quiescent = await readBrokenInvariants(ctx, false);
+                const records = await listImps(ctx.db);
 
                 await client.imps.list();
+
+                const listed = await listImps(ctx.db);
+
+                expect(listed).toStrictEqual(records);
+
+                await Promise.all(records.map((imp) => ctx.imps.repairImp(imp.id)));
 
                 const repaired = await readBrokenInvariants(ctx, true);
                 const afterOps = await listImps(ctx.db);

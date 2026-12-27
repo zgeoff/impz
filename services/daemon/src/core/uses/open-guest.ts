@@ -1,5 +1,4 @@
 interface Guest {
-  readonly state: string;
   readonly vmId: string | null;
 }
 
@@ -13,7 +12,7 @@ interface OpenOptions<T extends Guest> {
   readonly signal?: AbortSignal;
   readonly reserve: () => Use | undefined;
   readonly observe: () => { readonly isFree: () => boolean; readonly end: () => void };
-  readonly read: () => Promise<T>;
+  readonly read: () => Promise<{ readonly imp: T; readonly isRunning: boolean }>;
   readonly check?: ((guest: T) => void) | undefined;
   readonly takeTurn: (
     action: (imp: T) => void,
@@ -52,29 +51,39 @@ export async function openGuest<T extends Guest>(options: OpenOptions<T>) {
   signal?.addEventListener('abort', end, { once: true });
 
   try {
-    const found = await options.read();
+    const read = await options.read();
+
+    const found = read.imp;
 
     signal?.throwIfAborted();
 
     // Bind in the same synchronous step as the last validity check. The timestamp
     // belongs to this accepted use, never to a failed attempt on an older row.
-    if (found.state === 'running' && observation.isFree()) {
+    const isFree = observation.isFree();
+
+    if (read.isRunning && isFree) {
       bind(found);
 
-      return { imp: found, wokeMs: null, available: true, end };
+      return { imp: found, wokeMs: null, available: true as const, end };
     }
 
     if (options.mode === 'now') {
       end();
 
-      return { imp: found, wokeMs: null, available: false, end };
+      return {
+        imp: found,
+        wokeMs: null,
+        available: false as const,
+        isGone: isFree && found.vmId !== null,
+        end,
+      };
     }
 
     const running = await options.takeTurn(bind);
 
     signal?.throwIfAborted();
 
-    return { ...running, available: true, end };
+    return { ...running, available: true as const, end };
   } catch (error) {
     end();
     throw error;

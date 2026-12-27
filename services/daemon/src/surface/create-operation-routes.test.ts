@@ -382,6 +382,19 @@ test('#operations.cancel lets a host manager end unknown host work without runni
   ]);
 });
 
+test('#imps.get shows the recorded state while parked work owns the imp', async () => {
+  const ctx = await setupTest();
+  const imp = await createReadyImp(ctx.client, { name: 'elm' });
+
+  await ctx.queueAndRestart(imp.id);
+
+  ctx.fake.alive.clear();
+
+  const found = await ctx.client.imps.get({ name: 'elm' });
+
+  expect([found.id, found.state]).toStrictEqual([imp.id, 'running']);
+});
+
 test('#imps.wake refuses an imp with parked work even when it is running', async () => {
   const ctx = await setupTest();
   const imp = await createReadyImp(ctx.client, { name: 'fern' });

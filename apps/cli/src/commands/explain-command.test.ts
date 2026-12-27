@@ -105,10 +105,10 @@ async function setupTest() {
   };
 
   // the CLI of a test reads the host that a run names
-  const explainOn = (host: Readonly<{ url: string }>) => {
+  const explainOn = (host: Readonly<{ url: string }>, token = 'test-token') => {
     writeHostConfig(env, {
       current: 'box',
-      hosts: { box: { url: host.url, token: 'test-token' } },
+      hosts: { box: { url: host.url, token } },
     });
 
     return runCLIInProcess({ args: ['explain', 'dev', '--human'], env });
@@ -534,9 +534,60 @@ test('it shows the ticket and sender of the staged imp of a move over a set, on 
     return read;
   });
 
+  await expect(hosts.target.client.imps.get({ name: 'dev' })).rejects.toMatchObject({
+    code: 'NOT_FOUND',
+    message: 'imp dev not found',
+    data: { kind: 'imp', name: 'dev' },
+  });
+
+  hosts.target.advance(25 * 60 * 60 * 1000);
+
   const shown = await ctx.explainOn(hosts.target);
+
+  expect(shown.stdout.trim().split('\n')).toHaveLength(1);
 
   expect(shown.stdout.split('\n')).toContain(
     `move        receiving from ${hosts.sourceIssuer} (ticket ${status.receive?.ticketId ?? ''})`,
   );
+});
+
+test('it keeps a staged move indistinguishable from a missing imp outside the reader’s scope', async () => {
+  const ctx = await setupTest();
+  const hosts = await ctx.startMoveHosts({ isAcceptHeld: true });
+
+  const token = await hosts.target.client.tokens.create({
+    name: 'limited',
+    scope: 'read',
+    imps: ['other-*'],
+  });
+
+  ignoreRejection(
+    hosts.source.client.moves.send({ name: 'dev', to: hosts.targetIssuer }),
+    'the receiver holds the accept while the reader checks the staged copy',
+  );
+
+  await waitFor(async () => {
+    const status = await hosts.target.client.moves.status({ name: 'dev' });
+
+    expect(status.receive).toBeTruthy();
+  });
+
+  const shown = await ctx.explainOn(hosts.target, token.secret);
+
+  expect(shown).toStrictEqual({
+    stdout: '',
+    stderr: 'impz: NOT_FOUND: imp dev not found\n',
+    code: 1,
+  });
+});
+
+test('it preserves an authentication error when explaining an imp', async () => {
+  const ctx = await setupTest();
+  const shown = await ctx.explainOn(ctx.box, 'unrecognized');
+
+  expect(shown).toStrictEqual({
+    stdout: '',
+    stderr: expect.stringContaining('impz: unauthorized: box'),
+    code: 1,
+  });
 });

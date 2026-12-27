@@ -20,7 +20,7 @@ test('it wakes an imp whose forced sleep ended while its row was read', async ()
     read: () => {
       ctx.observe.isFree.mockReturnValue(false);
 
-      return Promise.resolve(stale);
+      return Promise.resolve({ imp: stale, isRunning: true });
     },
     stamp: ctx.stamp,
     takeTurn: (bind) => {
@@ -47,7 +47,7 @@ test('it writes no activity when a forced stop overtakes the read and the wait f
     read: () => {
       ctx.observe.isFree.mockReturnValue(false);
 
-      return Promise.resolve(stale);
+      return Promise.resolve({ imp: stale, isRunning: true });
     },
     stamp: ctx.stamp,
     takeTurn: () => Promise.reject(new Error('guest has stopped')),
@@ -63,14 +63,14 @@ test('it writes no activity when a forced stop overtakes the read and the wait f
 
 test('it opens a running imp while no turn is taken, and waits for nothing', async () => {
   const ctx = setupTest();
-  const row = { state: 'running', vmId: 'current' };
+  const row = { vmId: 'current' };
   const takeTurn = mock(() => Promise.reject(new Error('unexpected wait')));
 
   const guest = await openGuest({
     mode: 'wake',
     reserve: () => ctx.use,
     observe: () => ctx.observe,
-    read: () => Promise.resolve(row),
+    read: () => Promise.resolve({ imp: row, isRunning: true }),
     stamp: ctx.stamp,
     takeTurn,
   });

@@ -157,7 +157,6 @@ export function createTurns(reportWait: (held: string, requested: string) => voi
         },
       };
     },
-    invalidate: mutex.invalidate,
     requireOutsideTransaction,
     checkWait,
     isTaken: mutex.isLocked,

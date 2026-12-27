@@ -581,3 +581,61 @@ test('it stamps the activity of a session kill with the clock', async () => {
 
   expect(record?.lastActiveAt).toStrictEqual(new Date(Date.UTC(2026, 9, 9, 12) + 25_000));
 });
+
+test('it hides cached sessions once a probe confirms the VM is gone', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  const imp = await createReadyImp(ctx.client, { name: 'cedar' });
+
+  const stream = await openExecStream(
+    dialStubAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket),
+    {
+      argv: ['sh'],
+      tty: true,
+      session: 'work',
+    },
+  );
+
+  ctx.stack.defer(() => {
+    stream.close();
+  });
+
+  await ctx.client.sessions.list({ name: 'cedar' });
+
+  ctx.fake.alive.clear();
+
+  const sessions = await ctx.client.sessions.list({ name: 'cedar' });
+
+  expect(sessions).toStrictEqual([]);
+});
+
+test('it keeps cached sessions while a turn has the VM', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  const imp = await createReadyImp(ctx.client, { name: 'cedar' });
+
+  const stream = await openExecStream(
+    dialStubAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket),
+    {
+      argv: ['sh'],
+      tty: true,
+      session: 'work',
+    },
+  );
+
+  ctx.stack.defer(() => {
+    stream.close();
+  });
+
+  const before = await ctx.client.sessions.list({ name: 'cedar' });
+
+  const sessions = await ctx.imps.withImpId(imp.id, () =>
+    ctx.client.sessions.list({ name: 'cedar' }),
+  );
+
+  expect(sessions).toStrictEqual(before);
+});

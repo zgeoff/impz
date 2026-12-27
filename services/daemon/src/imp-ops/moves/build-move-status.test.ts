@@ -40,7 +40,7 @@ test.each([
   },
 ])('#buildMoveStatus reports $name', (row) => {
   const status = buildMoveStatus({
-    imp: { moveState: row.moveState },
+    imp: { id: 'imp-1', name: 'dev', project: null, moveTicketId: null, moveState: row.moveState },
     received: undefined,
     ticket: {
       id: 'ticket-1',
@@ -64,13 +64,50 @@ test.each([
 
 test('#buildMoveStatus reports the receive of a receiving imp', () => {
   const status = buildMoveStatus({
-    imp: { moveState: 'receiving' },
+    imp: { id: 'imp-1', name: 'dev', project: null, moveTicketId: 'r1', moveState: 'receiving' },
     ticket: undefined,
-    received: { id: 'r1', peer_issuer: 'host:sender' },
+    received: {
+      id: 'r1',
+      peer_issuer: 'host:sender',
+      kind: 'set',
+      stream_used_at: 1,
+      committed_at: null,
+      imp_id: 'imp-1',
+      name: 'dev',
+      project: null,
+    },
   });
 
   expect(status).toStrictEqual({
     state: 'receiving',
     receive: { ticketId: 'r1', peer: 'host:sender' },
   });
+});
+
+test.each([
+  { reason: 'a different ticket', change: { id: 'previous' } },
+  { reason: 'a replacement with the same name', change: { imp_id: 'previous' } },
+  { reason: 'a different name', change: { name: 'oak' } },
+  { reason: 'another project', change: { project: 'yard' } },
+  { reason: 'a ticket that expired before the first read', change: { stream_used_at: null } },
+  { reason: 'a finished receipt', change: { committed_at: 2 } },
+  { reason: 'a stream ticket', change: { kind: 'stream' as const } },
+])('#buildMoveStatus shows no receipt for $reason', (row) => {
+  const status = buildMoveStatus({
+    imp: { id: 'imp-1', name: 'elm', project: 'grove', moveTicketId: 'r1', moveState: 'receiving' },
+    ticket: undefined,
+    received: {
+      id: 'r1',
+      peer_issuer: 'host:sender',
+      kind: 'set',
+      stream_used_at: 1,
+      committed_at: null,
+      imp_id: 'imp-1',
+      name: 'elm',
+      project: 'grove',
+      ...row.change,
+    },
+  });
+
+  expect(status).toStrictEqual({ state: 'receiving' });
 });

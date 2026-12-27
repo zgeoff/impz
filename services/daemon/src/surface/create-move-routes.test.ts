@@ -2,6 +2,8 @@ import { expect, test } from 'bun:test';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { TEST_TOKEN } from '@impz/testing/test-token';
 import { call as callProcedure } from '@orpc/server';
+import { ignoreRejection } from '@zgeoff/std';
+import { waitFor } from '@zgeoff/testing';
 import { readImpById } from '../platform/db/list-imps';
 import { removeTokenRecord } from '../platform/db/list-token-records';
 import { buildMockPrincipal } from '../test-utils/identity/build-mock-principal';
@@ -9,8 +11,8 @@ import { buildRemovedAfterAccessPrincipal } from '../test-utils/identity/build-r
 import { createUbuntuImage, setupMoveHosts } from '../test-utils/imp-ops/create-move-hosts';
 import { runSql } from '../test-utils/platform/run-sql';
 
-async function setupTest() {
-  const hosts = await setupMoveHosts();
+async function setupTest(options: Parameters<typeof setupMoveHosts>[0] = {}) {
+  const hosts = await setupMoveHosts(options);
 
   await createUbuntuImage(hosts.source);
   await createUbuntuImage(hosts.target);
@@ -92,3 +94,51 @@ test.each(['prepare', 'facts', 'receive', 'reissue', 'resume'])(
     expect(answer.status).toBe(404);
   },
 );
+
+test('#moves.status refuses a reader removed after the first access check on a staged imp', async () => {
+  const ctx = await setupTest({
+    source: { env: { IMP_MOVE_SETS: 'true' } },
+    target: { env: { IMP_MOVE_SETS: 'true' } },
+    receiverHook: (request, forward) =>
+      new URL(request.url).pathname.endsWith('/accept')
+        ? new Promise<Response>(() => {})
+        : forward(request),
+  });
+
+  await ctx.source.client.imps.stop({ name: 'dev' });
+  await ctx.target.client.tokens.create({ name: 'viewer', scope: 'read', imps: ['dev'] });
+
+  const token = await ctx.target.db
+    .selectFrom('tokens')
+    .select('id')
+    .where('name', '=', 'viewer')
+    .executeTakeFirstOrThrow();
+
+  ignoreRejection(
+    ctx.source.client.moves.send({ name: 'dev', to: ctx.targetIssuer }),
+    'the receiver holds the accept',
+  );
+
+  await waitFor(async () => {
+    const status = await ctx.target.client.moves.status({ name: 'dev' });
+
+    expect(status.receive).toBeTruthy();
+  });
+
+  const principal = buildRemovedAfterAccessPrincipal(
+    buildMockPrincipal({
+      credentialId: token.id,
+      revokedBy: [token.id],
+      grants: [{ scope: 'read', on: { names: ['dev'] } }],
+    }),
+    () => removeTokenRecord(ctx.target.db, token.id),
+  );
+
+  const reading = callProcedure(
+    ctx.target.impd.api.router.moves.status,
+    { name: 'dev' },
+    { context: { principal, ends: null }, path: ['moves', 'status'] },
+  );
+
+  await expect(reading).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+});
