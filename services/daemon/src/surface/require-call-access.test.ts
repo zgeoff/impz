@@ -5,7 +5,7 @@ import { buildMockPrincipal } from '../test-utils/identity/build-mock-principal'
 import { buildMockImpRecord } from '../test-utils/imps/build-mock-imp-record';
 import { buildRamBudgetError } from '../vm/imps-contract/ram-budget-error';
 import { PROCEDURE_ACCESS } from './procedure-access';
-import { requireCallAccess, toCallerError } from './require-call-access';
+import { buildCallerAccess, requireCallAccess, toCallerError } from './require-call-access';
 
 function setupTest(imps: readonly ImpRecord[] = []) {
   const reads: string[] = [];
@@ -408,4 +408,38 @@ test('#toCallerError passes an error with nothing to hide as it is', () => {
   const viewer = { principal: buildMockPrincipal(), nowMs: 1_000_000 };
 
   expect(toCallerError(error, viewer)).toBe(error);
+});
+
+test.each([
+  { title: 'its own imp', id: 'oak', hidden: false, expected: true },
+  { title: 'a hidden claim on its own imp', id: 'oak', hidden: true, expected: false },
+  { title: 'another imp with the same name', id: 'elm', hidden: false, expected: false },
+])('#buildCallerAccess gives a self grant the expected visibility of $title', (row) => {
+  const caller = buildMockPrincipal({ impId: 'oak', grants: [{ scope: 'read', on: 'self' }] });
+  const target = buildMockImpAttributes({ id: row.id, name: 'garden' });
+  const visible = buildCallerAccess(caller).canSee({ ...target, isHidden: row.hidden }, 1);
+
+  expect(visible).toBe(row.expected);
+});
+
+test('#buildCallerAccess preserves the reason and closest grant for a reader denied exec', () => {
+  const caller = buildMockPrincipal({ grants: [{ scope: 'read', on: 'all' }] });
+  const refused = buildCallerAccess(caller).decideImp(buildMockImpAttributes(), 'exec', 1);
+
+  expect(refused).toMatchObject({
+    code: 'FORBIDDEN',
+    data: { reason: 'scope', closest: { scope: 'read', on: 'all' } },
+  });
+});
+
+test.each([
+  { title: 'a host manager', scope: 'manage', on: 'all', nowMs: 1, expected: true },
+  { title: 'a scoped manager', scope: 'manage', on: 'self', nowMs: 1, expected: false },
+  { title: 'a host executor', scope: 'exec', on: 'all', nowMs: 1, expected: false },
+  { title: 'an expired manager', scope: 'manage', on: 'all', nowMs: 2, expected: false },
+] as const)('#buildCallerAccess checks host management for $title', (row) => {
+  const caller = buildMockPrincipal({ expiresAt: 2, grants: [{ scope: row.scope, on: row.on }] });
+  const manager = buildCallerAccess(caller).isHostManager(row.nowMs);
+
+  expect(manager).toBe(row.expected);
 });

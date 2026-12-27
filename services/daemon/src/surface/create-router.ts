@@ -50,7 +50,7 @@ import { createHostRoutes } from './create-host-routes';
 import { createIdentityRoutes } from './create-identity-routes';
 import { createImageRoutes } from './create-image-routes';
 import { createImpRoutes } from './create-imp-routes';
-import { bindProcedures, createImplementer } from './create-implementer';
+import { bindProcedures, buildPartCaller, createImplementer } from './create-implementer';
 import type { RpcContext } from './create-implementer';
 import { createLeaseRoutes } from './create-lease-routes';
 import { createMoveRoutes } from './create-move-routes';
@@ -128,7 +128,11 @@ export function createRouter(deps: RouterDeps) {
     deps.clock,
   );
 
-  const views = buildCallerImps(deps.imps, deps.apiParts.readViewImps, readFields);
+  const views = buildCallerImps(
+    deps.imps,
+    deps.apiParts.readViewImps,
+    readFields && { read: readFields, buildPartCaller },
+  );
 
   // the middleware is on each procedure already, and a router of `os` would add it again
   const legacy = implement(legacyCallerContract)

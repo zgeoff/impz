@@ -1,4 +1,4 @@
-import type { Imp as ImpView, publicParts } from '@impz/api';
+import type { ImpAttributes, Imp as ImpView, publicParts } from '@impz/api';
 import type { AnswerLimit, ProcedureAccess, PublicPart, PublicProcedure } from '@impz/api/public';
 import type * as z from 'zod';
 import type { Refused } from '../core/tables/refused';
@@ -21,6 +21,23 @@ export interface PartAccess {
 export interface Caller {
   readonly principal: LiveCredential['principal'];
   readonly ended: AbortSignal;
+}
+
+// Only a checked call or a caller view carries decisions. An in-process request still
+// goes through the credential check before a handler can use them.
+export interface PartCaller extends Caller {
+  readonly access: {
+    readonly decideImp: (
+      target: ImpAttributes,
+      scope: 'read' | 'exec',
+      nowMs: number,
+    ) => Refused | null;
+    readonly canSee: (
+      target: ImpAttributes & { readonly isHidden: boolean },
+      nowMs: number,
+    ) => boolean;
+    readonly isHostManager: (nowMs: number) => boolean;
+  };
 }
 
 export interface RequestFacts {
@@ -75,7 +92,7 @@ export interface Changed<T> {
 }
 
 export interface AnyCall {
-  readonly caller: Caller;
+  readonly caller: PartCaller;
   readonly holder: string;
   readonly signal: AbortSignal;
   readonly showImp: (id: ImpID) => Promise<ImpView>;
@@ -150,7 +167,7 @@ export type Handlers<
 
 export type ShowRefusal = (
   refused: Refused,
-  caller: Caller,
+  caller: PartCaller,
 ) => Promise<Omit<Refused, 'data'> & { readonly data?: Wire }>;
 
 export interface ApiPart {
@@ -171,7 +188,7 @@ export interface ApiPart {
     ) => Promise<ReadonlyMap<ImpID, Readonly<Record<string, Wire>>>>;
     readonly read: (
       imps: readonly Imp[],
-      caller: Caller,
+      caller: PartCaller,
     ) => Promise<ReadonlyMap<ImpID, Readonly<Record<string, Wire>>>>;
   };
 }

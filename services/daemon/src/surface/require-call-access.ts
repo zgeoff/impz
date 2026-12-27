@@ -10,6 +10,7 @@ import type {
   ImageCall,
   Call as ImpCall,
   PartAccess,
+  PartCaller,
   SecretRef,
 } from '../api/types';
 import { buildRefused } from '../core/tables/refused';
@@ -342,6 +343,29 @@ function isAboutNamedImps(target: Readonly<Target>): boolean {
   return target.on === 'imps' || target.on === 'grant';
 }
 
+function toRefusal(decision: ReturnType<typeof decide>) {
+  return decision.allowed
+    ? null
+    : buildRefused('FORBIDDEN', decision.message, {
+        reason: decision.reason,
+        closest: z.json().parse(decision.closest),
+      });
+}
+
+export function buildCallerAccess(principal: Readonly<Principal>): PartCaller['access'] {
+  const decideImp: PartCaller['access']['decideImp'] = (imp, scope, now) =>
+    toRefusal(
+      decide({ principal, scope, target: { on: 'imps', imps: [imp], becomes: null }, now }),
+    );
+
+  return {
+    decideImp,
+    canSee: (imp, now) => !imp.isHidden && decideImp(imp, 'read', now) === null,
+    isHostManager: (now) =>
+      decide({ principal, scope: 'manage', target: { on: 'host' }, now }).allowed,
+  };
+}
+
 interface AuthorizedCall extends Call {
   readonly resolved: ResolvedImps;
   readonly readCredential: PartAccess['readCredential'];
@@ -394,14 +418,7 @@ export function buildCheckedCall(
       }
     }
 
-    const decision = decide({ ...current, scope: access.scope, target });
-
-    return decision.allowed
-      ? null
-      : buildRefused('FORBIDDEN', decision.message, {
-          reason: decision.reason,
-          closest: z.json().parse(decision.closest),
-        });
+    return toRefusal(decide({ ...current, scope: access.scope, target }));
   };
 
   if (access.on === 'host' || access.on === 'any') {

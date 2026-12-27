@@ -11,9 +11,11 @@ import { resolveRefusal } from '../api/resolve-refusal';
 import { runPartProcedure } from '../api/run-part-procedure';
 import type {
   AnyCall,
+  Caller,
   OpenCall,
   PairedProcedure,
   PartAccess,
+  PartCaller,
   ProcedureRegistry,
 } from '../api/types';
 import { StopRefusalError } from '../core/life/stop/stop-refusal-error';
@@ -31,6 +33,7 @@ import type { RouterDeps } from './create-router';
 import { findDeclaredAccess, isAuditedAccess, isRefusalAuditedAccess } from './procedure-access';
 import { readChangedImps } from './read-changed-imps';
 import {
+  buildCallerAccess,
   buildCheckedCall,
   readAccessCheck,
   requireCallAccess,
@@ -60,6 +63,10 @@ export function createImplementer(deps: ImplementerDeps, registry?: ProcedureReg
   return implement(legacyCallerContract)
     .$context<RpcContext>()
     .use(createAccessMiddleware(deps, registry));
+}
+
+export function buildPartCaller(caller: Caller): PartCaller {
+  return { ...caller, access: buildCallerAccess(caller.principal) };
 }
 
 export interface AuditDetail {
@@ -192,10 +199,10 @@ function createAccessMiddleware(
         path: procedure,
         errors: ErrorMapSchema.parse(options.procedure['~orpc'].errorMap),
         refusals: registry.refusals,
-        caller: {
+        caller: buildPartCaller({
           principal: live.value.principal,
           ended: options.context.ends ?? new AbortController().signal,
-        },
+        }),
       });
 
       return toORPCError(shown);
@@ -386,7 +393,7 @@ function createProcedureCall(
     isRecord(input) && typeof input['waitSeconds'] === 'number' ? input['waitSeconds'] : 0;
 
   const common: AnyCall = {
-    caller: { principal: context.principal, ended },
+    caller: buildPartCaller({ principal: context.principal, ended }),
     holder: context.principal.id.sub,
     signal:
       rules.whenCallerLeaves === 'ends' && call.signal
