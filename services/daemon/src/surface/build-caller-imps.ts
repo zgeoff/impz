@@ -1,6 +1,6 @@
 import type { Imp, ImpAttributes } from '@impz/api';
 import type { makeImpFieldReader } from '../api/make-imp-field-reader';
-import type { PartAccess } from '../api/types';
+import type { Caller, PartAccess, PartCaller } from '../api/types';
 import type { ImpService } from '../imps/imps/imp-service';
 import { toImpAttributes } from '../platform/db/to-imp-attributes';
 import { buildNotFoundError } from '../platform/errors/build-not-found-error';
@@ -29,7 +29,10 @@ export interface CallerImps {
 export function buildCallerImps(
   imps: Pick<ImpService, 'listImps' | 'listImpRecords'>,
   readViewImps: PartAccess['readViewImps'],
-  readFields: ReturnType<typeof makeImpFieldReader>,
+  fields: {
+    readonly read: NonNullable<ReturnType<typeof makeImpFieldReader>>;
+    readonly buildPartCaller: (caller: Caller) => PartCaller;
+  } | null,
 ): CallerImps {
   const listCallerImps = async (sight: Readonly<Sight>, builders = true) => {
     const listed = await imps.listImps(
@@ -72,14 +75,18 @@ export function buildCallerImps(
       return canExec === undefined ? [] : [{ ...imp, canExec }];
     });
 
-    if (!readFields) {
+    if (!fields) {
       return views;
     }
 
-    return readFields(views, visible, {
-      principal: viewer.principal,
-      ended: viewer.ends ?? new AbortController().signal,
-    });
+    return fields.read(
+      views,
+      visible,
+      fields.buildPartCaller({
+        principal: viewer.principal,
+        ended: viewer.ends ?? new AbortController().signal,
+      }),
+    );
   };
 
   const readCallerImp = async (

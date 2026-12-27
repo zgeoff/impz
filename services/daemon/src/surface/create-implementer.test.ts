@@ -831,6 +831,31 @@ test('it hides a moving imp when the live grant no longer reaches it', async () 
   expect(ctx.run).not.toHaveBeenCalled();
 });
 
+test('it checks host management on the refreshed caller for both handler and refusal', async () => {
+  const ctx = await setupTest({
+    run: (_input, request) => {
+      const manager = request.caller.access.isHostManager(1);
+
+      return Promise.resolve(buildRefused('DEFERRED', String(manager)));
+    },
+    tailor: (failure, caller) =>
+      Promise.resolve({
+        ...failure,
+        message: `${failure.message} ${String(caller.access.isHostManager(1))}`,
+        data: { blocked: 1 },
+      }),
+  });
+
+  const token = buildMockTokenRecord({ scope: 'exec' });
+
+  await writeTokenRecord(ctx.db, token, []);
+
+  await expect(ctx.invoke(buildMockPrincipal({ credentialId: token.id }))).rejects.toMatchObject({
+    code: 'DEFERRED',
+    message: 'false false',
+  });
+});
+
 test('it passes current grants to the part and refusal handler', async () => {
   const ctx = await setupTest({
     run: (_input, request) =>

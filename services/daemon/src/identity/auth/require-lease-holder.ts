@@ -1,12 +1,12 @@
 import type { Lease, LeaseSummary } from '@impz/api';
 import { LEGACY_PRINCIPAL } from '../../platform/db/list-leases';
 import type { LeaseRecord } from '../../platform/db/list-leases';
+import { toPrincipalSub } from '../../platform/db/to-principal-id';
 import { buildForbiddenError } from '../../platform/errors/build-not-found-error';
 import { ImpdError } from '../../platform/errors/impd-error';
 import { LeasedError } from '../../platform/errors/leased-error';
 import { formatPrincipal } from '../../platform/principal/format-principal';
 import { isHostManager } from '../../platform/principal/is-host-manager';
-import { toPrincipalSub } from '../../platform/principal/to-principal-id';
 import type { Principal } from '../../platform/principal/types';
 
 // The lease's holder is the principal ID's `sub`; the lease row stores it as the principal string

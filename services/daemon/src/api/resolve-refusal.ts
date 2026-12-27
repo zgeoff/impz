@@ -3,13 +3,13 @@ import * as z from 'zod';
 import type { Refused } from '../core/tables/refused';
 import { buildMovingError, buildNotFoundError } from '../platform/errors/build-not-found-error';
 import { ImpdError } from '../platform/errors/impd-error';
-import type { Caller, ProcedureRegistry } from './types';
+import type { PartCaller, ProcedureRegistry } from './types';
 
 interface RefusalOptions {
   readonly path: string;
   readonly errors: Readonly<Record<string, { readonly data?: unknown } | undefined>>;
   readonly refusals: ProcedureRegistry['refusals'];
-  readonly caller: Caller | undefined;
+  readonly caller: PartCaller | undefined;
   readonly ref?: unknown;
 }
 

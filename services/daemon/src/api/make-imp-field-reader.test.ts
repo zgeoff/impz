@@ -21,7 +21,12 @@ async function setupTest() {
     null,
   );
 
-  const caller = { principal: buildMockPrincipal(), ended: new AbortController().signal };
+  const caller = {
+    principal: buildMockPrincipal(),
+    ended: new AbortController().signal,
+    access: { decideImp: () => null, canSee: () => true, isHostManager: () => true },
+  };
+
   const clock = createFakeClock();
 
   const createView = async (name: string, slot: number) => {

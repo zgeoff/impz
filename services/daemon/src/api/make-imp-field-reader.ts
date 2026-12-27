@@ -7,7 +7,7 @@ import * as z from 'zod';
 import type { ImpID } from '../core/tables/types';
 import type { Imp } from '../core/write-imp/imp';
 import { readShares } from '../platform/process/read-shares';
-import type { ApiPart, Caller } from './types';
+import type { ApiPart, PartCaller } from './types';
 
 export function makeImpFieldReader(
   declarations: Readonly<Record<string, PublicPart>>,
@@ -31,7 +31,7 @@ export function makeImpFieldReader(
     return [
       {
         name,
-        read: async (imps: readonly Imp[], caller: Caller | null, ids: ReadonlySet<string>) => {
+        read: async (imps: readonly Imp[], caller: PartCaller | null, ids: ReadonlySet<string>) => {
           const rows =
             caller === null
               ? await reader.readEvent?.(Array.from(ids, (id) => toTagged<ImpID>(id)))
@@ -66,7 +66,7 @@ export function makeImpFieldReader(
 
   const keys = readers.flatMap((reader) => Object.keys(declarations[reader.name]?.impFields ?? {}));
 
-  return async (views: View[], imps: readonly Imp[], caller: Caller | null) => {
+  return async (views: View[], imps: readonly Imp[], caller: PartCaller | null) => {
     const visible = imps.filter((imp) => imp.claim?.isHidden !== true);
 
     if (caller !== null && visible.length === 0) {
