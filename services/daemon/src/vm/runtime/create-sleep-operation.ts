@@ -3,7 +3,7 @@ import { defineOperation } from '@impz/durable';
 import type { OperationDefinition } from '@impz/durable';
 import { getErrorMessage } from '@impz/shared';
 import * as z from 'zod';
-import { writeImpStateChange } from '../../platform/db/update-imp-state';
+import { writeImpFact } from '../../core/state/write-imp-fact';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { ImpCgroup } from '../backends/firecracker/cpu-cgroups';
@@ -499,11 +499,12 @@ export function createSleepOperation(deps: Readonly<SleepOperationDeps>): SleepO
 
             return {
               write: async (trx) => {
-                const changed = await writeImpStateChange(trx, {
+                const changed = await writeImpFact(trx, {
                   id: params.impId,
                   at: deps.now(),
-                  change: {
-                    reason: 'slept',
+                  fact: {
+                    kind: 'sleeping',
+                    vmID: params.vmId,
                     detail: {
                       trigger: commit.trigger,
                       durationMs: sumMarks(marks),
@@ -511,11 +512,8 @@ export function createSleepOperation(deps: Readonly<SleepOperationDeps>): SleepO
                       steps: marks,
                       memFileMib,
                     },
-                    state: 'sleeping',
-                    vmId: null,
                     sleptAt: new Date(deps.now()),
                   },
-                  expected: { state: 'running', vmId: params.vmId },
                 });
 
                 if (changed === null) {

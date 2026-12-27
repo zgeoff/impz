@@ -38,7 +38,7 @@ interface ImpStateWrite {
 
   // impd's clock as the transaction starts, the time of its events
   readonly at: number;
-  readonly change: Readonly<ImpStateChange>;
+  readonly change: Readonly<ImpStateChange> | ((imp: ImpStateExpected) => ImpStateChange | null);
   readonly expected?: Readonly<ImpStateExpected> | undefined;
 }
 
@@ -89,8 +89,34 @@ export async function writeImpStateChange(
 ): Promise<ImpRecord | null> {
   const id = write.id;
   const at = write.at;
-  const change = write.change;
   const expected = write.expected;
+
+  const current = await trx
+    .selectFrom('imps')
+    .select(['state', 'vm_id'])
+    .where('id', '=', id)
+    .executeTakeFirst();
+
+  if (current === undefined) {
+    return null;
+  }
+
+  if (
+    expected !== undefined &&
+    (current.state !== expected.state || current.vm_id !== expected.vmId)
+  ) {
+    return null;
+  }
+
+  const change =
+    typeof write.change === 'function'
+      ? write.change({ state: current.state, vmId: current.vm_id })
+      : write.change;
+
+  if (change === null) {
+    return null;
+  }
+
   const values: Updateable<DB['imps']> = { state: change.state };
 
   if (change.error !== undefined) {
@@ -115,23 +141,6 @@ export async function writeImpStateChange(
 
   if (change.firecrackerVersion !== undefined) {
     values.firecracker_version = change.firecrackerVersion;
-  }
-
-  const current = await trx
-    .selectFrom('imps')
-    .select(['state', 'vm_id'])
-    .where('id', '=', id)
-    .executeTakeFirst();
-
-  if (current === undefined) {
-    return null;
-  }
-
-  if (
-    expected !== undefined &&
-    (current.state !== expected.state || current.vm_id !== expected.vmId)
-  ) {
-    return null;
   }
 
   if (change.state !== current.state) {

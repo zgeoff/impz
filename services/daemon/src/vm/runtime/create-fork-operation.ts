@@ -3,8 +3,8 @@ import { defineOperation } from '@impz/durable';
 import type { OperationDefinition } from '@impz/durable';
 import { getErrorMessage } from '@impz/shared';
 import * as z from 'zod';
+import { writeImpFact } from '../../core/state/write-imp-fact';
 import { removeMemoryForkPending } from '../../platform/db/list-imps';
-import { writeImpStateChange } from '../../platform/db/update-imp-state';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { ImpCgroup } from '../backends/firecracker/cpu-cgroups';
@@ -512,11 +512,12 @@ export function createForkOperation(deps: Readonly<ForkOperationDeps>): ForkOper
 
             return {
               write: async (trx) => {
-                const changed = await writeImpStateChange(trx, {
+                const changed = await writeImpFact(trx, {
                   id: params.forkId,
                   at: deps.now(),
-                  change: {
-                    reason: 'slept',
+                  fact: {
+                    kind: 'sleeping',
+                    vmID: null,
                     detail: {
                       trigger: params.trigger,
                       durationMs: sumMarks(marks),
@@ -524,12 +525,8 @@ export function createForkOperation(deps: Readonly<ForkOperationDeps>): ForkOper
                       steps: marks,
                       memFileMib,
                     },
-                    state: 'sleeping',
-                    vmId: null,
                     sleptAt: new Date(deps.now()),
-                    via: 'memory fork',
                   },
-                  expected: { state: 'creating', vmId: null },
                 });
 
                 if (changed === null) {

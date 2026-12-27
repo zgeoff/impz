@@ -1,4 +1,4 @@
-import { writeImpStateChange } from '../../platform/db/update-imp-state';
+import { writeImpFact } from '../../core/state/write-imp-fact';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import type { WakeParams } from './wake-params';
 
@@ -21,23 +21,19 @@ export async function writeWakeRunning(
 ): Promise<void> {
   const params = running.params;
 
-  const changed = await writeImpStateChange(trx, {
+  const changed = await writeImpFact(trx, {
     id: params.impId,
     at: running.at,
-    change: {
-      reason: 'woke',
+    fact: {
+      kind: 'running',
       detail: {
         durationMs: Object.values(running.marks).reduce((total, markMs) => total + markMs, 0),
         steps: running.marks,
         ...(running.restoredFrom !== undefined && { restoredFrom: running.restoredFrom }),
       },
-      state: 'running',
-      vmId: params.vmId,
-      error: null,
-      sleptAt: null,
+      vmID: params.vmId,
       firecrackerVersion: running.firecrackerVersion,
     },
-    expected: { state: 'sleeping', vmId: null },
   });
 
   if (changed === null) {
