@@ -53,10 +53,12 @@ import { createStreamRunner, runCommand, runStreamed } from '@impz/process-bun';
 import { createORPCClient } from '@orpc/client';
 import { RPCLink } from '@orpc/client/fetch';
 import type { RouterContractClient } from '@orpc/contract';
+import type { Clock } from '@zgeoff/std';
 import { createFakeClock } from '@zgeoff/testing/clock';
 import { claimFreePorts } from '@zgeoff/testing/process';
 import { $ } from 'bun';
 import invariant from 'tiny-invariant';
+import { createGuestStorage } from '../guest/create-guest-storage';
 import { createTestGuests } from '../guest/create-test-guests';
 import type { TestGuests } from '../guest/create-test-guests';
 import { TEST_TOKEN } from '../test-token';
@@ -143,10 +145,11 @@ export interface TestImpdOptions {
 
   // gives every imp a stand-in guest agent; with none, only the test's own stub agents answer impd
   readonly guest?: TestGuestOptions;
+  readonly guestClock?: Pick<Clock, 'now' | 'schedule'>;
 }
 
 // the first agent release with every feature the stand-in guest has
-const GUEST_AGENT_VERSION = '0.20.0';
+const GUEST_AGENT_VERSION = '0.22.0';
 const FAKE_VM_RAM_MIB = 300;
 const FAKE_VM_RSS_MIB = 340;
 
@@ -159,7 +162,7 @@ const TEST_SYSTEM_FILES = {
   systemDrive: { sha256: 'b'.repeat(64) },
 };
 
-// the fake VMs run no guest agent to freeze the disk
+// Tests that supply their own agent may implement only one request.
 const NO_FREEZER = { freeze: () => Promise.resolve(), thaw: () => Promise.resolve() };
 
 // a kernel release that keeps KSM's merge flag
@@ -540,7 +543,7 @@ export async function startTestImpd(
               releaseVm: (paths: Pick<ImpPaths, 'impId'>) => jails.release(paths.impId),
               removeJail: (paths: Pick<ImpPaths, 'impId'>) => jails.remove(paths.impId),
             },
-      freezer: extra.freezer ?? NO_FREEZER,
+      ...(options.guest === undefined && { freezer: extra.freezer ?? NO_FREEZER }),
       host: { ...buildHost(), ...extra.host },
       tickerTimer: tickers.timer,
       reconcilerTimer: timers.schedule,
@@ -693,10 +696,9 @@ export async function startTestImpd(
   };
 
   const startImpd = async (identity: HostIdentity, runner: VmRunner): Promise<Impd> => {
-    const impd = await createImpd(
-      settings.config,
-      buildBoundaries(identity, runner, createStorage()),
-    );
+    const storage = withGuests(createStorage());
+
+    const impd = await createImpd(settings.config, buildBoundaries(identity, runner, storage));
 
     // a template build still running would write into the data dir after
     // its removal. A hung build is released first; one a replacement parked
@@ -732,6 +734,8 @@ export async function startTestImpd(
 
   const startGuests = (guest: TestGuestOptions): TestGuests => {
     const started = createTestGuests(stack, {
+      // Use one clock for elapsed time and scheduled retries, even when impd also reads wall time.
+      clock: options.guestClock ?? timers,
       readImpName: readGuestImpName,
       exec: guest.exec,
       dial: guest.dial,
@@ -742,6 +746,14 @@ export async function startTestImpd(
     fake.hooks.onUp = started.startOnVm;
     fake.hooks.onDown = started.endOnVm;
 
+    stack.defer(
+      db.log.subscribe((event) => {
+        if (event.ev === 'ImpChanged' && event.imp.state === 'stopped') {
+          started.discardSleep(event.imp.id);
+        }
+      }),
+    );
+
     // deferred before impd's own stop, so it runs after the last handler has ended with impd
     stack.defer(started.throwErrors);
 
@@ -749,6 +761,10 @@ export async function startTestImpd(
   };
 
   const guests = options.guest === undefined ? null : startGuests(options.guest);
+
+  const withGuests =
+    guests === null ? (storage: StorageBackend) => storage : createGuestStorage(guests);
+
   const current = { impd: await startImpd(host.identity, fake.startGeneration()) };
 
   const seededImpds = new WeakMap<Impd, SeededImpd>();

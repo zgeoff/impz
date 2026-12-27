@@ -1,5 +1,6 @@
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
+import { AgentError } from '@impz/daemon/host/vm/agent-client/agent-connection';
 import {
   buildAgentOutdatedError,
   hasFeature,
@@ -142,23 +143,35 @@ export type VmCallMoment = 'before' | 'after';
 
 export type VmOutcome = 'ok' | 'fail' | 'die' | 'hang';
 
-interface StubVmStart {
+interface StubGuestControl {
+  readonly endOldBoot: () => void;
+  readonly probeFrozen: () => boolean;
+}
+
+export interface StubVmStart {
   readonly impId: string;
   readonly vsockSocket: string;
   readonly purpose: LaunchPlan['purpose'];
 
   // unknown until impd has waited for the guest of a boot
   readonly readBootId: () => string | undefined;
+  readonly bindGuestControl: (control: StubGuestControl) => void;
+  readonly reidentifyGuest: (
+    request: Parameters<VmRunner['reidentifyGuest']>[1],
+    endOldBoot: () => void,
+  ) => string | undefined;
+  readonly growDrive: (diskBytes: number) => void;
+  readonly shutdown: () => void;
 }
 
 // What a test harness does as VMs come and go: it starts and ends the stand-in guest that listens
 // on a VM's vsock socket.
 export interface StubVmHooks {
-  // awaited before the launch ends, so the guest listens before impd answers the call
+  // a wake can serve its guest only after resume succeeds
   onUp: ((vm: StubVmStart) => Promise<void>) | null;
 
-  // runs when the imp's last live VM ends; a VM that sleeps is paused by then
-  onDown: ((impId: string, isPaused: boolean) => void) | null;
+  // a VM that never ran its guest leaves any sleeping guest alone
+  onDown: ((impId: string, isSleeping: boolean) => void) | null;
 }
 
 export class StubVmError extends Error {
@@ -196,7 +209,14 @@ export function buildStubVmm() {
 
   const vms = new Map<
     number,
-    { impId: string; apiSocket: string; state: InstanceState; owner: VmOwner }
+    {
+      impId: string;
+      apiSocket: string;
+      state: InstanceState;
+      owner: VmOwner;
+      hasGuest: boolean;
+      control?: StubGuestControl;
+    }
   >();
 
   const hooks: StubVmHooks = { onUp: null, onDown: null };
@@ -409,14 +429,26 @@ export function buildStubVmm() {
   ): void => {
     vsockPaths.set(paths.impId, paths.vsockSocket);
     alive.add(pid);
-    vms.set(pid, { impId: paths.impId, apiSocket: paths.apiSocket, state, owner });
+    vms.set(pid, { impId: paths.impId, apiSocket: paths.apiSocket, state, owner, hasGuest: false });
   };
 
-  const endVm = (pid: number): void => {
+  const endVm = (pid: number, hasSnapshot = false): void => {
     const ended = alive.delete(pid) ? vms.get(pid) : undefined;
 
-    if (ended !== undefined && ![...alive].some((other) => vms.get(other)?.impId === ended.impId)) {
-      hooks.onDown?.(ended.impId, ended.state === 'Paused');
+    if (ended === undefined || !ended.hasGuest) {
+      return;
+    }
+
+    delete ended.control;
+
+    const hasAnotherGuest = [...alive].some((other) => {
+      const vm = vms.get(other);
+
+      return vm?.impId === ended.impId && vm.hasGuest;
+    });
+
+    if (!hasAnotherGuest) {
+      hooks.onDown?.(ended.impId, hasSnapshot && ended.state === 'Paused');
     }
   };
 
@@ -495,6 +527,9 @@ export function buildStubVmm() {
   const launchBootVm = async (plan: LaunchPlan) => {
     await startFakeVm('boot', plan.paths, plan.vmId, plan.jail);
 
+    lastClaims.delete(plan.paths.apiSocket);
+    bootIds.delete(plan.paths.apiSocket);
+
     return { group: requireStubGroup(plan.paths), timings: {} };
   };
 
@@ -554,7 +589,84 @@ export function buildStubVmm() {
 
     await startFakeVm('restore', plan.paths, plan.vmId, plan.jail);
 
+    lastClaims.delete(plan.paths.apiSocket);
+    bootIds.delete(plan.paths.apiSocket);
+
     return { group: requireStubGroup(plan.paths), timings: {} };
+  };
+
+  const reidentifyGuest = (
+    apiSocket: string,
+    request: Parameters<VmRunner['reidentifyGuest']>[1],
+    endOldBoot?: () => void,
+  ): string | undefined => {
+    if (identity.isRefused || !hasFeature(agent.version, 'reidentify')) {
+      return undefined;
+    }
+
+    reidentifies.push({
+      claimId: request.claimId,
+      hostname: request.hostname,
+      machineId: request.machineId,
+      isHostKeyReset: request.isHostKeyReset,
+    });
+
+    const last = lastClaims.get(apiSocket);
+
+    if (last?.claimId === request.claimId) {
+      return last.bootId;
+    }
+
+    endOldBoot?.();
+    identity.nextBootNumber += 1;
+
+    identityRuns.push(request.claimId);
+
+    const bootId = identity.keepsBootId
+      ? bootIds.get(apiSocket)
+      : `00000000-0000-4000-9000-${String(identity.nextBootNumber).padStart(12, '0')}`;
+
+    invariant(bootId !== undefined, 'the guest has no boot ID to keep');
+
+    bootIds.set(apiSocket, bootId);
+    lastClaims.set(apiSocket, { claimId: request.claimId, bootId });
+
+    return bootId;
+  };
+
+  const startGuest = async (pid: number): Promise<void> => {
+    const vm = vms.get(pid);
+    const plan = launchPlans.get(vmIds.get(pid) ?? '');
+
+    if (
+      !alive.has(pid) ||
+      vm === undefined ||
+      vm.hasGuest ||
+      plan === undefined ||
+      hooks.onUp === null
+    ) {
+      return;
+    }
+
+    vm.hasGuest = true;
+
+    await hooks.onUp({
+      impId: plan.paths.impId,
+      vsockSocket: plan.paths.vsockSocket,
+      purpose: plan.purpose,
+      readBootId: () => bootIds.get(plan.paths.apiSocket),
+      bindGuestControl: (control) => {
+        vm.control = control;
+      },
+      reidentifyGuest: (request, endOldBoot) =>
+        reidentifyGuest(plan.paths.apiSocket, request, endOldBoot),
+      growDrive: (diskBytes) => {
+        grows.push({ disk: plan.paths.disk, diskBytes });
+      },
+      shutdown: () => {
+        endVm(pid);
+      },
+    });
   };
 
   const buildRunner = (generation: number): StubVmRunner => {
@@ -611,19 +723,12 @@ export function buildStubVmm() {
             .with('restore', () => launchRestoredVm(plan))
             .exhaustive();
 
-          const onUp = hooks.onUp;
-
           // with no hook, the launch resolves in the same turns as its steps
-          if (onUp === null) {
+          if (hooks.onUp === null || plan.purpose === 'wake') {
             return launched;
           }
 
-          return runBeforeUp(launched, onUp, {
-            impId: plan.paths.impId,
-            vsockSocket: plan.paths.vsockSocket,
-            purpose: plan.purpose,
-            readBootId: () => bootIds.get(plan.paths.apiSocket),
-          });
+          return runBeforeUp(launched, startGuest);
         }),
       configureBoot: (group, _paths, config) =>
         runInGeneration(() => {
@@ -776,6 +881,10 @@ export function buildStubVmm() {
 
           if (wokenVmIds.has(group.vmId)) {
             setStubStage(paths, 'started');
+
+            if (hooks.onUp !== null) {
+              await startGuest(readGroupPid(group));
+            }
           }
         }),
       waitForGuest: (group, paths, expect) =>
@@ -821,38 +930,16 @@ export function buildStubVmm() {
         ),
       reidentifyGuest: (paths, request) =>
         runCall('reidentifyGuest', () => {
-          if (identity.isRefused || !hasFeature(agent.version, 'reidentify')) {
+          const answered = reidentifyGuest(
+            paths.apiSocket,
+            request,
+            findServing(paths)?.control?.endOldBoot,
+          );
+
+          if (answered === undefined) {
             // an agent before 0.22.0 answers UNKNOWN_OP, and the request layer says it is outdated
             throw buildAgentOutdatedError('reidentify');
           }
-
-          reidentifies.push({
-            claimId: request.claimId,
-            hostname: request.hostname,
-            machineId: request.machineId,
-            isHostKeyReset: request.isHostKeyReset,
-          });
-
-          const last = lastClaims.get(paths.apiSocket);
-
-          if (last?.claimId !== request.claimId) {
-            identity.nextBootNumber += 1;
-
-            identityRuns.push(request.claimId);
-
-            const bootId = identity.keepsBootId
-              ? bootIds.get(paths.apiSocket)
-              : `00000000-0000-4000-9000-${String(identity.nextBootNumber).padStart(12, '0')}`;
-
-            invariant(bootId !== undefined, 'the guest has no boot ID to keep');
-
-            bootIds.set(paths.apiSocket, bootId);
-            lastClaims.set(paths.apiSocket, { claimId: request.claimId, bootId });
-          }
-
-          const answered = lastClaims.get(paths.apiSocket)?.bootId;
-
-          invariant(answered !== undefined, 'the claim left no answer');
 
           return Promise.resolve({
             answeredBootId: answered,
@@ -994,7 +1081,7 @@ export function buildStubVmm() {
         runCall('stopVm', async () => {
           // the stop that a sleep ends with is no stop of the VM's own
           if (written.delete(pid)) {
-            endVm(pid);
+            endVm(pid, true);
 
             return;
           }
@@ -1030,6 +1117,10 @@ export function buildStubVmm() {
             throw new StubVmError('grow failed');
           }
 
+          if (findServing(paths)?.control?.probeFrozen() === true) {
+            throw new AgentError('FROZEN', 'the root filesystem is already frozen');
+          }
+
           grows.push({ disk: paths.disk, diskBytes });
         }),
       probeAgentReady: () =>
@@ -1046,7 +1137,7 @@ export function buildStubVmm() {
 
           return outcome === 'ok' ? (findServing(paths)?.state ?? null) : null;
         }),
-      resumeVm: (_pid, paths) =>
+      resumeVm: (pid, paths) =>
         runInGeneration(async () => {
           if ((await chooseOutcome('resume')) !== 'ok') {
             throw new StubVmError('resume failed');
@@ -1056,6 +1147,10 @@ export function buildStubVmm() {
 
           if (vm !== undefined) {
             vm.state = 'Running';
+
+            if (hooks.onUp !== null) {
+              await startGuest(pid);
+            }
           }
         }),
       readPid: (paths) => withGeneration(() => pidFiles.get(paths.pidFile) ?? null),
@@ -1457,25 +1552,24 @@ function requireStubGroup(paths: Readonly<ImpVmPaths>): GroupRecord {
   return record;
 }
 
-async function runBeforeUp<Launched>(
+async function runBeforeUp<Launched extends { readonly group: GroupRecord }>(
   launched: Promise<Launched>,
-  onUp: NonNullable<StubVmHooks['onUp']>,
-  vm: StubVmStart,
+  startGuest: (pid: number) => Promise<void>,
 ): Promise<Launched> {
   const value = await launched;
 
-  await onUp(vm);
+  await startGuest(readGroupPid(value.group));
 
   return value;
-}
-
-// the stage that production writes as a VM moves through its wake
-function setStubStage(paths: Readonly<ImpVmPaths>, stage: NonNullable<GroupRecord['stage']>): void {
-  writeGroupRecord(paths, { ...requireStubGroup(paths), stage });
 }
 
 function readGroupPid(group: Readonly<GroupRecord>): number {
   invariant(group.vmm !== null, 'the group has no VMM');
 
   return group.vmm.pid;
+}
+
+// the stage that production writes as a VM moves through its wake
+function setStubStage(paths: Readonly<ImpVmPaths>, stage: NonNullable<GroupRecord['stage']>): void {
+  writeGroupRecord(paths, { ...requireStubGroup(paths), stage });
 }

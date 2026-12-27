@@ -490,7 +490,7 @@ test('it stops while a handler never settles', async () => {
 test.each([
   { label: 'with a handler', options: { guest: { exec: () => ({ code: 0 }) } } },
   { label: 'with no handler', options: {} },
-])('it refuses a file write and names the guest, $label', async (row) => {
+])('it writes a guest file independently of exec, $label', async (row) => {
   const impd = await startTestImpd(row.options);
 
   onTestFinished(impd.stop);
@@ -501,5 +501,5 @@ test.each([
 
   await expect(
     impd.client.files.write({ name: 'box', path: 'note.txt', content: 'hi' }),
-  ).rejects.toThrow('the test guest holds no files');
+  ).resolves.toStrictEqual({ path: '/run/imp/files/note.txt' });
 });
