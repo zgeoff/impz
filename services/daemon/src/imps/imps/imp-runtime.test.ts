@@ -2653,7 +2653,9 @@ test('#openGuest records no activity when a busy guest declines a now request', 
 
 test('#openGuest refuses to read a name inside a transaction before it can wait on its own database', async () => {
   const ctx = await setupTest();
+
   const transactions = createTransactions(ctx.db);
+
   const open = transactions.transact(() =>
     ctx.imps.openGuest({ kind: 'name', name: 'missing' }, { countAs: 'exec', mode: 'wake' }),
   );
@@ -2663,17 +2665,21 @@ test('#openGuest refuses to read a name inside a transaction before it can wait 
 
 test('#openGuest refuses a nonblocking read of a free guest inside a transaction', async () => {
   const ctx = await setupTest();
+
   await ctx.createTestImage('ubuntu');
   await ctx.imps.createImp({ name: 'poppy' });
+
   const imp = await readImpByName(ctx.db, 'poppy');
 
   invariant(imp);
 
   const transactions = createTransactions(ctx.db);
+
   const open = transactions.transact(() =>
     ctx.imps.openGuest({ kind: 'resolved', imp }, { countAs: 'proxy', mode: 'now' }),
   );
 
   await expect(open).rejects.toThrow('would wait');
+
   expect(ctx.imps.tracker.count(imp.id)).toBe(0);
 });
