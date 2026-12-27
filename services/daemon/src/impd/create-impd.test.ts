@@ -73,10 +73,12 @@ import { openSshChannel } from '../test-utils/surface/open-ssh-channel';
 import { openSshClient } from '../test-utils/surface/open-ssh-client';
 import { buildStubCpuCgroups } from '../test-utils/vm/build-stub-cpu-cgroups';
 import { buildStubHostResources } from '../test-utils/vm/build-stub-host-resources';
+import { buildStubZfs } from '../test-utils/vm/build-stub-zfs';
 import { readArtifactHolders } from '../test-utils/vm/read-artifact-holders';
 import { readArtifacts } from '../test-utils/vm/read-artifacts';
 import { readSleepMeta } from '../test-utils/vm/read-sleep-meta';
 import { seedLegacyTemplateFolder } from '../test-utils/vm/seed-legacy-template-folder';
+import { seedLegacyZfsImage } from '../test-utils/vm/seed-legacy-zfs-image';
 import type { CpuCgroups } from '../vm/backends/firecracker/cpu-cgroups';
 import { readGroupRecord } from '../vm/backends/firecracker/group-record';
 import { SLEEP_KIND } from '../vm/runtime/sleep-params';
@@ -94,10 +96,12 @@ import {
 import { createXfsBackend } from '../vm/storage/create-xfs-backend';
 import type { StorageBackend } from '../vm/storage/storage-backend';
 import { buildImpVmPaths } from '../vm/storage/vm-paths';
+import { createZfsBackend } from '../vm/storage/zfs/zfs-backend';
 import { createImpd } from './create-impd';
 import type { ImpdBoundaries } from './impd-deps';
 
 interface SetupOptions {
+  readonly dataDir?: string;
   readonly env?: Readonly<Record<string, string>>;
   readonly cgroups?: CpuCgroups;
   readonly boundaries?: Pick<
@@ -2474,7 +2478,7 @@ test('it treats a service token as expired once the clock passes its expiry', as
   expect(after).toBeNull();
 });
 
-test('it parks work of a kind it does not know, and starts everything else', async () => {
+test('it parks work of a kind it does not know, keeps its xfs stage and starts everything else', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
@@ -2512,17 +2516,115 @@ test('it parks work of a kind it does not know, and starts everything else', asy
   invariant(queued.kind === 'queued');
 
   const id = queued.operationId;
+  const stage = `op-${id}`;
+  const disk = join(ctx.dataDir, 'staging', stage, 'disk.ext4');
+
+  await Bun.write(disk, 'replacement');
 
   const before = await readOperation(ctx.db, id);
 
   ctx.fake.alive.delete(getStubPid(ctx.fake, fern));
   ctx.fake.alive.delete(getStubPid(ctx.fake, birch));
 
+  await ctx.restartImpd();
+
+  const started = await ctx.restartImpd();
+  const after = await readOperation(ctx.db, id);
+  const parked = await readImpByName(ctx.db, 'fern');
+  const repaired = await readImpByName(ctx.db, 'birch');
+  const content = await Bun.file(disk).text();
+
+  expect(content).toBe('replacement');
+  expect(after).toStrictEqual(before);
+  expect(parked?.state).toBe('running');
+  expect(repaired?.state).toBe('stopped');
+
+  const response = await started.api.app.handle(new Request('http://impd.test/health'));
+  const health: unknown = await response.json();
+
+  expect(health).toStrictEqual({ status: 'ok', ready: true, warnings: ['parked operations: 1'] });
+});
+
+test('it parks work of a kind it does not know, keeps its zfs stage and starts everything else', async () => {
+  const root = 'tank/imp';
+
+  const dataDir = await mkdtemp(join(tmpdir(), 'parked-stage-'));
+
+  onTestFinished(() => rm(dataDir, { recursive: true, force: true }));
+
+  const zfs = buildStubZfs({ root, rootDir: dataDir });
+
+  const ctx = await setupTest({
+    dataDir,
+
+    createStorage: () =>
+      createZfsBackend({
+        dataDir,
+        root,
+        run: zfs.run,
+        streams: zfs.streams,
+        readMounts: zfs.readMounts,
+        readModuleVersion: () => '2.4.4',
+      }),
+  });
+
+  await seedLegacyZfsImage({ root, dataDir, run: zfs.run }, 'sha256:ubuntu', async (directory) => {
+    await writeFile(join(directory, 'rootfs.ext4'), 'rootfs');
+  });
+
+  await ctx.createTestImage('ubuntu');
+
+  await createReadyImp(ctx.client, { name: 'fern' });
+  await createReadyImp(ctx.client, { name: 'birch' });
+
+  const fern = await readImpByName(ctx.db, 'fern');
+  const birch = await readImpByName(ctx.db, 'birch');
+
+  invariant(fern !== undefined && birch !== undefined);
+
+  const shelf = defineOperation({
+    kind: 'shelf.build',
+    parseParams: () => ({ label: 'oak' }),
+    steps: { cut: { onRestart: 'rerun', run: () => Promise.resolve({}) } },
+  });
+
+  const queued = await ctx.db.transaction().execute((trx) =>
+    queueOperation(
+      trx,
+      shelf,
+      {
+        params: { label: 'oak' },
+        principal: 'owner',
+        targetId: fern.id,
+        parentId: null,
+        retryKey: 'shelf-1',
+        now: ctx.now(),
+      },
+      buildTimeSortedIds(),
+    ),
+  );
+
+  invariant(queued.kind === 'queued');
+
+  const id = queued.operationId;
+  const stage = `op-${id}`;
+  const dataset = `${root}/staging/${stage}`;
+
+  await runChecked(['zfs', 'create', dataset], {}, zfs.run);
+
+  const before = await readOperation(ctx.db, id);
+
+  ctx.fake.alive.delete(getStubPid(ctx.fake, fern));
+  ctx.fake.alive.delete(getStubPid(ctx.fake, birch));
+
+  await ctx.restartImpd();
+
   const started = await ctx.restartImpd();
   const after = await readOperation(ctx.db, id);
   const parked = await readImpByName(ctx.db, 'fern');
   const repaired = await readImpByName(ctx.db, 'birch');
 
+  expect(zfs.listDatasets()).toContain(dataset);
   expect(after).toStrictEqual(before);
   expect(parked?.state).toBe('running');
   expect(repaired?.state).toBe('stopped');

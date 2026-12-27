@@ -1,5 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, rmdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { match } from 'ts-pattern';
 import type { CommandRunner, StreamRunner } from '../../../platform/process/command-runner';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import { buildKeyedMutex } from '../../../platform/process/keyed-mutex';
@@ -11,6 +12,7 @@ import {
   buildImpPaths,
   buildSnapshotPaths,
 } from '../build-imp-paths';
+import { parseDiskStage } from '../parse-disk-stage';
 import { parseStorageKey } from '../parse-storage-key';
 import { printSweep } from '../print-sweep';
 import type { DiskSource, StorageBackend } from '../storage-backend';
@@ -197,13 +199,48 @@ export function createZfsBackend(deps: ZfsBackendDeps): ZfsBackend {
     }
   };
 
-  const resolveStaging = async (): Promise<void> => {
+  const removeStageMounts = async (dataset: string): Promise<void> => {
+    for (const [directory, name] of parseZfsMounts(readMounts())) {
+      if (name === dataset) {
+        await zfs.unmount(directory);
+      }
+    }
+  };
+
+  const resolveStaging = async (openOperationIds: ReadonlySet<string>): Promise<void> => {
     const entries = await listAll();
 
     const names = new Set(entries.map((entry) => entry.name));
 
     // Newest first, because ZFS destroys a clone only before its origin.
     for (const staged of listChildren(entries, datasets.staging).toReversed()) {
+      const key = getChildId(staged.name, datasets.staging);
+
+      if (!/^(?:restore|image|bk|bkc|bki|mv)-.+$/u.test(key)) {
+        await match(parseDiskStage(key, openOperationIds))
+          .with(null, () => Promise.resolve())
+          .with('open', () => setupMount(staged.name, buildStagingDir(staged.name)))
+          .with('old', 'replacement', async () => {
+            const tree = entries
+              .filter(
+                (entry) =>
+                  entry.type === 'filesystem' &&
+                  (entry.name === staged.name || entry.name.startsWith(`${staged.name}/`)),
+              )
+              .toSorted((left, right) => right.name.length - left.name.length);
+
+            for (const dataset of tree) {
+              await removeStageMounts(dataset.name);
+              await removeDataset(dataset.name);
+            }
+
+            removeMountDir(buildStagingDir(staged.name));
+          })
+          .exhaustive();
+
+        continue;
+      }
+
       const impId = staged.name.slice(buildRestoreName('').length);
 
       if (staged.name.startsWith(buildRestoreName('')) && !names.has(buildDiskName(impId))) {
@@ -216,11 +253,7 @@ export function createZfsBackend(deps: ZfsBackendDeps): ZfsBackend {
         continue;
       }
 
-      for (const [directory, name] of parseZfsMounts(readMounts())) {
-        if (name === staged.name) {
-          await zfs.unmount(directory);
-        }
-      }
+      await removeStageMounts(staged.name);
 
       await zfs.destroyRecursive(staged.name);
 
@@ -304,7 +337,7 @@ export function createZfsBackend(deps: ZfsBackendDeps): ZfsBackend {
 
         await createMissingDatasets();
         await setupMount(datasets.mem, join(deps.dataDir, 'mem'));
-        await resolveStaging();
+        await resolveStaging(live.openOperationIds);
 
         const swept = await sweep.removeLeftovers(live, { isDryRun: false, isOrphans: false });
 

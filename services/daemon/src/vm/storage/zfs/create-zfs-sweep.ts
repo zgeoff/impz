@@ -33,6 +33,7 @@ interface ZfsSweepContext {
     readonly disks: string;
     readonly images: string;
     readonly artifacts: string;
+    readonly staging: string;
   };
   readonly heldSnapshots: ReadonlySet<string>;
   readonly listAll: () => Promise<ZfsEntry[]>;
@@ -139,7 +140,13 @@ export function createZfsSweep(ctx: ZfsSweepContext) {
       );
     };
 
-    const unmarked = entries.filter((entry) => entry.type === 'snapshot' && !entry.deferDestroy);
+    const unmarked = entries.filter(
+      (entry) =>
+        entry.type === 'snapshot' &&
+        !entry.deferDestroy &&
+        !entry.name.startsWith(`${ctx.datasets.staging}/`),
+    );
+
     const snapshots = unmarked.filter((entry) => isDead(entry));
 
     const orphanCheckpoints = isOrphans

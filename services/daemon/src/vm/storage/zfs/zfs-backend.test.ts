@@ -5622,3 +5622,266 @@ test('#removeArtifact removes the memory files of an imported sleep', async () =
     existsSync(join(directory, 'mem')),
   ]).toStrictEqual([false, false]);
 });
+
+test('#start keeps both disks, their descendants and snapshots between the two swap renames', async () => {
+  const ctx = setupTest();
+  const id = '01934910-0fed-7ed6-93e8-adf6858daa73';
+  const replacement = `tank/imp/staging/op-${id}`;
+  const old = `tank/imp/staging/old-${id}`;
+  const closed = 'tank/imp/staging/op-01934910-0fed-7ed6-93e8-adf6858daa74';
+
+  const live = {
+    impIds: new Set(['a']),
+    checkpointIds: new Set<string>(),
+    imageDigests: new Set<string>(),
+    artifactKeys: new Set<string>(),
+    openOperationIds: new Set([id]),
+    templateKeys: new Set<string>(),
+  };
+
+  await ctx.backend.start(live);
+
+  await runChecked(['zfs', 'create', 'tank/imp/disks/a'], {}, ctx.fake.run);
+
+  const path = join(ctx.dataDir, 'seed');
+
+  mkdirSync(path);
+
+  await runChecked(['mount', '-t', 'zfs', 'tank/imp/disks/a', path], {}, ctx.fake.run);
+
+  writeFileSync(join(path, 'rootfs.ext4'), 'before');
+
+  await runChecked(['umount', path], {}, ctx.fake.run);
+  await runChecked(['zfs', 'snapshot', 'tank/imp/disks/a@fork-source'], {}, ctx.fake.run);
+  await runChecked(['mount', '-t', 'zfs', 'tank/imp/disks/a', path], {}, ctx.fake.run);
+
+  writeFileSync(join(path, 'rootfs.ext4'), 'after');
+
+  await runChecked(['umount', path], {}, ctx.fake.run);
+  await runChecked(['zfs', 'clone', 'tank/imp/disks/a@fork-source', replacement], {}, ctx.fake.run);
+  await runChecked(['zfs', 'create', `${replacement}/child`], {}, ctx.fake.run);
+  await runChecked(['zfs', 'snapshot', `${replacement}/child@cp-unused`], {}, ctx.fake.run);
+  await runChecked(['zfs', 'create', closed], {}, ctx.fake.run);
+  await runChecked(['zfs', 'rename', 'tank/imp/disks/a', old], {}, ctx.fake.run);
+
+  ctx.fake.crashBefore((command) => command.startsWith('zfs rename'));
+
+  await expect(ctx.fake.run(['zfs', 'rename', replacement, 'tank/imp/disks/a'])).rejects.toThrow(
+    StubZfsCrashError,
+  );
+
+  ctx.fake.restart(true);
+
+  const restarted = ctx.startBackend();
+  const before = ctx.fake.readTxg(replacement);
+
+  await restarted.start(live);
+  await restarted.dropUnnamed(live, { isDryRun: false, isOrphans: true });
+  await restarted.waitForReclaim();
+
+  expect(ctx.fake.listDatasets().filter((name) => name.includes('/staging/'))).toStrictEqual([
+    old,
+    replacement,
+    `${replacement}/child`,
+  ]);
+
+  expect(readFileSync(join(ctx.dataDir, 'staging', `old-${id}`, 'rootfs.ext4'), 'utf8')).toBe(
+    'after',
+  );
+
+  expect(readFileSync(join(ctx.dataDir, 'staging', `op-${id}`, 'rootfs.ext4'), 'utf8')).toBe(
+    'before',
+  );
+
+  expect(ctx.fake.readTxg(replacement)).toBe(before);
+  expect(ctx.fake.readOrigin(replacement)).toBe(`${old}@fork-source`);
+
+  expect(ctx.fake.listSnapshots()).toStrictEqual([
+    `${old}@fork-source`,
+    `${replacement}/child@cp-unused`,
+  ]);
+
+  expect(ctx.fake.listDatasets()).not.toContain('tank/imp/disks/a');
+});
+
+test('#start retires a closed operation’s old disk without destroying a checkpoint still in use', async () => {
+  const ctx = setupTest();
+  const old = 'tank/imp/staging/old-01934910-0fed-7ed6-93e8-adf6858daa73';
+
+  const live = {
+    impIds: new Set(['a']),
+    checkpointIds: new Set(['cp-kept']),
+    imageDigests: new Set<string>(),
+    artifactKeys: new Set<string>(),
+    openOperationIds: new Set<string>(),
+    templateKeys: new Set<string>(),
+  };
+
+  await ctx.backend.start(live);
+
+  await runChecked(['zfs', 'create', old], {}, ctx.fake.run);
+  await runChecked(['zfs', 'snapshot', `${old}@cp-kept`], {}, ctx.fake.run);
+  await runChecked(['zfs', 'clone', `${old}@cp-kept`, 'tank/imp/disks/a'], {}, ctx.fake.run);
+
+  await ctx.startBackend().start(live);
+
+  expect(ctx.fake.listDatasets()).not.toContain(old);
+  expect(ctx.fake.readOrigin('tank/imp/disks/a')).toMatch(/^tank\/imp\/retired\/[^/]+@cp-kept$/u);
+});
+
+test.skipIf(readZfsTestPool() === null)(
+  '#start preserves the GUIDs and clone origin of a real ZFS swap cut between renames',
+  async () => {
+    const ctx = setupTest();
+
+    const pool = await ctx.createPoolBackend();
+
+    const id = '01934910-0fed-7ed6-93e8-adf6858daa73';
+    const replacement = `${pool.root}/staging/op-${id}`;
+    const old = `${pool.root}/staging/old-${id}`;
+    const disk = `${pool.root}/disks/a`;
+
+    const live = {
+      impIds: new Set(['a']),
+      checkpointIds: new Set(['cp-one']),
+      imageDigests: new Set<string>(),
+      artifactKeys: new Set<string>(),
+      openOperationIds: new Set([id]),
+      templateKeys: new Set<string>(),
+    };
+
+    await pool.backend.start(live);
+
+    await runChecked(['zfs', 'create', disk], {}, runCommand);
+
+    const path = join(pool.dataDir, 'seed');
+
+    mkdirSync(path);
+
+    await runChecked(['mount', '-t', 'zfs', disk, path], {}, runCommand);
+
+    writeFileSync(join(path, 'rootfs.ext4'), 'before');
+
+    await runChecked(['umount', path], {}, runCommand);
+    await runChecked(['zfs', 'snapshot', `${disk}@cp-one`], {}, runCommand);
+    await runChecked(['mount', '-t', 'zfs', disk, path], {}, runCommand);
+
+    writeFileSync(join(path, 'rootfs.ext4'), 'after');
+
+    await runChecked(['umount', path], {}, runCommand);
+    await runChecked(['zfs', 'clone', `${disk}@cp-one`, replacement], {}, runCommand);
+    await runChecked(['zfs', 'rename', disk, old], {}, runCommand);
+
+    const properties = [
+      'zfs',
+      'get',
+      '-Hp',
+      '-o',
+      'name,property,value',
+      'guid,origin',
+      old,
+      replacement,
+    ];
+
+    const before = await runChecked(properties, {}, runCommand);
+
+    await pool.startBackend().start(live);
+
+    const after = await runChecked(properties, {}, runCommand);
+
+    expect(readFileSync(join(pool.dataDir, 'staging', `old-${id}`, 'rootfs.ext4'), 'utf8')).toBe(
+      'after',
+    );
+
+    expect(readFileSync(join(pool.dataDir, 'staging', `op-${id}`, 'rootfs.ext4'), 'utf8')).toBe(
+      'before',
+    );
+
+    expect(after).toBe(before);
+    expect(before).toContain(`${old}@cp-one`);
+  },
+);
+
+test.each([
+  'op-',
+  'old-incomplete',
+  'op-01934910-0fed-7ed6-93e8-adf6858daa73-more',
+  'future-stage',
+])('#start leaves the unrecognized stage %s and its descendants alone', async (name) => {
+  const ctx = setupTest();
+  const dataset = `tank/imp/staging/${name}`;
+
+  const live = {
+    impIds: new Set<string>(),
+    checkpointIds: new Set<string>(),
+    imageDigests: new Set<string>(),
+    artifactKeys: new Set<string>(),
+    openOperationIds: new Set(['01934910-0fed-7ed6-93e8-adf6858daa73']),
+    templateKeys: new Set<string>(),
+  };
+
+  await ctx.backend.start(live);
+
+  await runChecked(['zfs', 'create', dataset], {}, ctx.fake.run);
+  await runChecked(['zfs', 'create', `${dataset}/child`], {}, ctx.fake.run);
+  await runChecked(['zfs', 'snapshot', `${dataset}/child@bk-source`], {}, ctx.fake.run);
+
+  await ctx.startBackend().start(live);
+
+  expect(ctx.fake.listDatasets()).toContain(`${dataset}/child`);
+  expect(ctx.fake.listSnapshots()).toStrictEqual([`${dataset}/child@bk-source`]);
+});
+
+test('#start keeps an open clone whose origin belongs to a completed replacement', async () => {
+  const ctx = setupTest();
+  const id = '01934910-0fed-7ed6-93e8-adf6858daa73';
+  const clone = `tank/imp/staging/op-${id}`;
+  const source = 'tank/imp/staging/op-01934910-0fed-7ed6-93e8-adf6858daa74';
+
+  const live = {
+    impIds: new Set<string>(),
+    checkpointIds: new Set<string>(),
+    imageDigests: new Set<string>(),
+    artifactKeys: new Set<string>(),
+    openOperationIds: new Set([id]),
+    templateKeys: new Set<string>(),
+  };
+
+  await ctx.backend.start(live);
+
+  await runChecked(['zfs', 'create', source], {}, ctx.fake.run);
+  await runChecked(['zfs', 'snapshot', `${source}@source`], {}, ctx.fake.run);
+  await runChecked(['zfs', 'clone', `${source}@source`, clone], {}, ctx.fake.run);
+
+  await ctx.startBackend().start(live);
+
+  expect(ctx.fake.listDatasets()).not.toContain(source);
+  expect(ctx.fake.readOrigin(clone)).toMatch(/^tank\/imp\/retired\/[^/]+@source$/u);
+});
+
+test('#start reclaims descendants before retiring a completed disk stage', async () => {
+  const ctx = setupTest();
+  const source = 'tank/imp/staging/old-01934910-0fed-7ed6-93e8-adf6858daa74';
+
+  const live = {
+    impIds: new Set<string>(),
+    checkpointIds: new Set<string>(),
+    imageDigests: new Set<string>(),
+    artifactKeys: new Set<string>(),
+    openOperationIds: new Set<string>(),
+    templateKeys: new Set<string>(),
+  };
+
+  await ctx.backend.start(live);
+
+  await runChecked(['zfs', 'create', source], {}, ctx.fake.run);
+  await runChecked(['zfs', 'create', `${source}/child`], {}, ctx.fake.run);
+  await runChecked(['zfs', 'create', `${source}/child/leaf`], {}, ctx.fake.run);
+  await runChecked(['zfs', 'create', 'tank/imp/retired/unrelated'], {}, ctx.fake.run);
+
+  await ctx.startBackend().start(live);
+
+  expect(
+    ctx.fake.listDatasets().filter((name) => /\/(?:staging|retired)\//u.test(name)),
+  ).toStrictEqual([]);
+});
