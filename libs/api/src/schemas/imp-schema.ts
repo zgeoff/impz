@@ -41,7 +41,7 @@ const ImpResourcesSchema = z.object({
     .optional(),
 });
 
-const ImpBaseSchema = z.object({
+export const LegacyImpSchema = z.object({
   canExec: z.boolean().optional(),
   missing: z.array(z.string()).readonly().optional(),
   id: z.string(),
@@ -108,26 +108,16 @@ const ImpBaseSchema = z.object({
   fallback: FallbackSchema.optional(),
 
   agentSilentSince: z.date().optional(),
-});
 
-const remainingFields = {
   outdated: z.array(OutdatedPartSchema).readonly().optional(),
 
   cpu: z.object({ limit: z.number().positive().nullable(), weight: z.int() }).optional(),
   resources: ImpResourcesSchema.optional(),
 
   move: MoveStateSchema.optional(),
-};
+});
 
-export const LegacyImpSchema = ImpBaseSchema.extend(remainingFields);
-
-// The compatibility check compares the generated schemas line by line. Keep
-// the original position of inner when the service declares it.
-const innerField = Object.fromEntries(
-  Object.entries(partFields).filter(([key]) => key === 'inner'),
-);
-
-export const ImpSchema = ImpBaseSchema.extend({ ...innerField, ...remainingFields, ...partFields });
+export const ImpSchema = LegacyImpSchema.extend(partFields);
 
 export type Imp = z.infer<typeof ImpSchema>;
 
