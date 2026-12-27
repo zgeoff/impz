@@ -326,3 +326,70 @@ test('#withImp repairs a sleeping imp whose memory is lost for a call from impd 
 
   expect(state).toBe('stopped');
 });
+
+test('#withNewImp holds the ID through insertion and creation, then admits the next caller after a cancellation', async () => {
+  const ctx = await setupTest();
+  const image = await ctx.createTestImage('ubuntu');
+
+  const id = Bun.randomUUIDv7();
+
+  const record = buildMockNewImp({
+    id,
+    name: 'birch',
+    imageName: image.name,
+    imageArtifactId: image.id,
+  });
+
+  const inserted = Promise.withResolvers<boolean>();
+  const release = Promise.withResolvers<void>();
+  const events: string[] = [];
+
+  onTestFinished(() => {
+    release.resolve();
+  });
+
+  const creating = ctx.lock.withNewImp(
+    id,
+    async () => {
+      const tried = await ctx.lock.tryWithImpId(id, () => Promise.resolve());
+      const imp = await createImp(ctx.db, record);
+
+      inserted.resolve(tried.ran);
+
+      return imp;
+    },
+    async () => {
+      await release.promise;
+
+      events.push('created');
+    },
+  );
+
+  const ranBeforeInsert = await inserted.promise;
+
+  const controller = new AbortController();
+
+  const cancelled = ctx.lock.withImpId(id, () => Promise.resolve(events.push('cancelled')), {
+    signal: controller.signal,
+  });
+
+  const waiting = ctx.lock.withImpId(id, (held) =>
+    Promise.resolve(events.push(held?.name ?? 'missing')),
+  );
+
+  controller.abort(new Error('disconnected'));
+
+  await expect(cancelled).rejects.toThrow('disconnected');
+
+  const queued = ctx.lock.countQueued(id);
+
+  release.resolve();
+
+  await Promise.all([creating, waiting]);
+
+  expect({ ranBeforeInsert, queued, events }).toStrictEqual({
+    ranBeforeInsert: false,
+    queued: 2,
+    events: ['created', 'birch'],
+  });
+});
