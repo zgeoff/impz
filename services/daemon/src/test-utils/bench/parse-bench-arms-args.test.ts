@@ -23,6 +23,7 @@ test('it reads the arms in order, the rounds, and the bench arguments after --',
       { name: 'candidate', checkout: '.' },
     ],
     rounds: 2,
+    pairedWake: { levels: [1, 4], samples: 20 },
     out: 'results',
     benchArgs: ['wake', '--concurrency', '1,4'],
     warmUpArgs: ['bench', 'create', '--concurrency', '1', '--samples', '3'],
@@ -79,3 +80,30 @@ test.each([
 ])('it answers %s with the usage', (_, argv) => {
   expect(parseBenchArmsArgs(argv)).toBe(BENCH_ARMS_USAGE);
 });
+
+test.each(['create', 'restore', 'create,wake,restore'])(
+  'it keeps the ordinary two-build comparison for %s',
+  (scenarios) => {
+    expect(
+      parseBenchArmsArgs([
+        '--out',
+        'results',
+        '--arm',
+        'base=base',
+        '--arm',
+        'trial=.',
+        '--',
+        scenarios,
+      ]),
+    ).toStrictEqual({
+      arms: [
+        { name: 'base', checkout: 'base' },
+        { name: 'trial', checkout: '.' },
+      ],
+      rounds: 1,
+      out: 'results',
+      benchArgs: [scenarios],
+      warmUpArgs: ['bench', 'create', '--concurrency', '1', '--samples', '3'],
+    });
+  },
+);
