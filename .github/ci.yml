@@ -61,6 +61,7 @@ slow-tests:
       - .github/workflows/main.yml
   zfs: *vm-tests
   podman: *vm-tests
+  upgrade: *vm-tests
 
   # Boots the arm64 guest, whose kernel and system drive the release attaches, so every passed
   # run has them.

@@ -1,0 +1,243 @@
+#!/bin/bash
+# A disposable GitHub runner mounts a separate XFS filesystem for each release host.
+set -euo pipefail
+
+[ "$GITHUB_EVENT_NAME" = workflow_dispatch ]
+[ "$RUNNER_ENVIRONMENT" = github-hosted ]
+[ "$GITHUB_REPOSITORY" = zgeoff/impz ]
+[ "$(git rev-parse HEAD)" = "$GITHUB_SHA" ]
+scripts/ci/check-kvm.sh
+
+version=9.0.0-rc.15
+published=ghcr.io/zgeoff/imp-host:$version
+docker pull "$published"
+release=$(docker image inspect -f '{{.Id}}' "$published")
+candidate=$(docker image inspect -f '{{.Id}}' "imp-upgrade:$GITHUB_SHA")
+[ "$release" != "$candidate" ]
+echo "Release $release, candidate $candidate"
+for binary in impd impz; do
+  [ "$(docker run --rm "$release" "$binary" --version)" = "$version" ]
+done
+(cd x86-guest && sha256sum vmlinux imp-system.squashfs) > .cache/ci/guest-sums
+scripts/release/check-release-image.sh "$candidate" "$(jq -r .version package.json)" .cache/ci/guest-sums
+
+root=$(mktemp -d /var/tmp/upgrade.XXXXXXXX)
+network=$(basename "$root")
+sender=$network-a
+receiver=$network-b
+export UPGRADE_NETWORK="$network"
+export UPGRADE_ROOT="$root"
+
+cleanup() {
+  local status=$?
+  trap - EXIT
+  set +e
+  for host in "$sender" "$receiver"; do
+    docker unpause "$host" > /dev/null 2>&1
+    if [ "$status" != 0 ]; then docker logs --tail 80 "$host" >&2; fi
+    docker rm -f "$host" > /dev/null 2>&1
+    if mountpoint -q "$root/$host"; then
+      sudo umount "$root/$host" || exit 1
+    fi
+  done
+  docker network rm "$network" > /dev/null
+  rm -rf --one-file-system "$root"
+  exit "$status"
+}
+trap cleanup EXIT
+
+docker network create --subnet 10.100.0.0/24 "$network"
+for host in "$sender" "$receiver"; do
+  mkdir "$root/$host"
+  truncate -s 64G "$root/$host.xfs"
+  docker run --rm -v "$root:/work" "$release" mkfs.xfs -q -m reflink=1 "/work/$host.xfs"
+  sudo mount -o loop,nosuid "$root/$host.xfs" "$root/$host"
+done
+
+# Keep the boot step open until we cut power. The trigger lives in the old container alone.
+cat > "$root/jailer" << 'EOF'
+#!/bin/bash
+set -eu
+if [ -f /tmp/hold-boot ]; then
+  touch /tmp/boot-entered
+  exec sleep 300
+fi
+exec /usr/local/bin/jailer "$@"
+EOF
+chmod +x "$root/jailer"
+
+start_host() {
+  local host=$1 image=$2 address=10.100.0.10
+  local -a privileges
+  if [ "$host" = "$receiver" ]; then address=10.100.0.11; fi
+  docker run --rm "$image" cat /usr/local/share/imp/deploy/imp-host.seccomp.json > "$root/seccomp"
+  bun testing/e2e-harness/src/upgrade/read-privileges.ts |
+    sed "s|^seccomp=.*|seccomp=$root/seccomp|" > "$root/privileges"
+  mapfile -t privileges < "$root/privileges"
+  [ "${#privileges[@]}" -gt 0 ]
+  docker run -d --name "$host" --hostname "$host" "${privileges[@]}" \
+    --network "$network" --ip "$address" \
+    -v "$root/$host:/var/lib/imp" -v "$root/jailer:/opt/upgrade-jailer:ro" \
+    -e IMP_E2E=1 -e IMP_MOVE_TEST_CIDR=10.100.0.0/24 -e IMP_PEER_URL="http://$address:7070" \
+    -e IMP_DEFAULT_IMAGE=ubuntu -e IMP_DEFAULT_MEMORY_MIB=512 -e IMP_DEFAULT_DISK_GIB=4 \
+    -e IMP_RAM_BUDGET_MIB=4096 -e IMP_IDLE_TIMEOUT_S=3600 -e IMP_BOOT_TEMPLATES=false \
+    -e IMP_JAILER_BIN=/opt/upgrade-jailer "$image"
+  local deadline=$((SECONDS + 300))
+  until docker exec "$host" impz images list 2> /dev/null | jq -e 'any(.[]; .name == "ubuntu")' > /dev/null; do
+    [ "$SECONDS" -lt "$deadline" ] || return 1
+    sleep 2
+  done
+}
+
+stop_sender() {
+  docker stop -t 120 "$sender"
+  docker rm "$sender"
+}
+
+impz() {
+  docker exec "$sender" impz "$@"
+}
+
+check_state() {
+  impz get "$1" | jq -e --arg id "$2" --arg state "$3" '.id == $id and .state == $state' > /dev/null
+}
+
+check_file() {
+  local value
+  value=$(impz exec "$1" -- cat "$2")
+  [ "$value" = "$3" ] || {
+    echo "Unexpected $2 on $1" >&2
+    return 1
+  }
+}
+
+check_guests() {
+  check_state resting "$resting" sleeping
+  check_state active "$active" sleeping
+  check_state halted "$halted" stopped
+  impz checkpoints list active | jq -e --arg id "$checkpoint" 'any(.[]; .id == $id and .label == "saved")' > /dev/null
+  check_file resting /var/lib/rehearsal-marker resting
+  check_file active /var/lib/rehearsal-marker active
+  impz start halted > /dev/null
+  check_file halted /var/lib/rehearsal-marker halted
+  impz stop halted > /dev/null
+}
+
+check_records() {
+  sudo "$(command -v bun)" testing/e2e-harness/src/upgrade/check-records.ts \
+    "$root/$sender" "$active" "$checkpoint" "$@"
+}
+
+echo "Seed the released host"
+start_host "$sender" "$release"
+for name in active resting halted; do
+  impz create "$name" > /dev/null
+  impz exec "$name" -- sh -c "echo $name > /var/lib/rehearsal-marker && sync"
+done
+active=$(impz get active | jq -er .id)
+resting=$(impz get resting | jq -er .id)
+halted=$(impz get halted | jq -er .id)
+impz exec active -- sh -c 'echo earlier > /var/lib/rehearsal-marker && sync'
+checkpoint=$(impz checkpoints create active saved | jq -er .id)
+impz exec active -- sh -c 'echo active > /var/lib/rehearsal-marker && sync'
+active_boot=$(impz exec active -- cat /proc/sys/kernel/random/boot_id)
+resting_boot=$(impz exec resting -- cat /proc/sys/kernel/random/boot_id)
+[ -n "$active_boot" ] && [ -n "$resting_boot" ] || exit 1
+impz sleep resting > /dev/null
+impz stop halted > /dev/null
+check_state active "$active" running
+check_state resting "$resting" sleeping
+check_state halted "$halted" stopped
+
+echo "Sleep the last running guest and take the upgrade copy"
+impz sleep active > /dev/null
+began=$(date +%s)
+impz system copy-database rehearsal | jq -e \
+  '.integrity == "ok" and .path == "/var/lib/imp/db-copies/rehearsal.sqlite"' > /dev/null
+stop_sender
+# Record the legacy database with the candidate's SQLite before it migrates the host.
+docker run --rm --network none -v "$root/$sender:/var/lib/imp" "$candidate" \
+  bash /usr/local/share/imp/deploy/lib/record-upgrade-copy.sh \
+  /var/lib/imp/db-copies/rehearsal.sqlite "$began" "${candidate#sha256:}"
+check_records baseline
+
+echo "Upgrade and exercise retained guests and checkpoint bytes"
+start_host "$sender" "$candidate"
+check_guests
+check_file active /proc/sys/kernel/random/boot_id "$active_boot"
+check_file resting /proc/sys/kernel/random/boot_id "$resting_boot"
+impz checkpoints restore active "$checkpoint" > /dev/null
+check_file active /var/lib/rehearsal-marker earlier
+# Restoring the database leaves disks as the candidate last wrote them.
+impz exec active -- sh -c 'echo active > /var/lib/rehearsal-marker && sync'
+impz create comparison > /dev/null
+impz stop comparison > /dev/null
+check_records candidate
+
+echo "Restore the release image and database before allowing any move"
+stop_sender
+# Run the restore offline in a container with only the disposable data and no service manager.
+docker run --rm --network none -v "$root/$sender:/var/lib/imp" \
+  "$candidate" bash -ec '
+    echo IMP_STORAGE_BACKEND=xfs > /tmp/host.env
+    export IMP_HOST_ENV_FILE=/tmp/host.env
+    systemctl() { [ "$*" = "stop imp-host" ] || [ "$*" = "start imp-host" ]; }
+    source /usr/local/share/imp/deploy/restore-db.sh /var/lib/imp/db-copies/rehearsal.sqlite
+  '
+start_host "$sender" "$release"
+impz list | jq -e 'all(.[]; .name != "comparison")' > /dev/null
+check_guests
+impz checkpoints restore active "$checkpoint" > /dev/null
+check_file active /var/lib/rehearsal-marker earlier
+
+echo "Upgrade with an open move and an unfinished create"
+start_host "$receiver" "$release"
+impz start halted > /dev/null
+impz exec halted -- sh -c 'dd if=/dev/urandom of=/var/lib/rehearsal-fill bs=1M count=512 2>/dev/null && sync'
+impz stop halted > /dev/null
+bun testing/e2e-harness/src/upgrade/cut-sender.ts
+docker rm "$sender"
+check_records interrupted
+start_host "$sender" "$candidate"
+docker unpause "$receiver"
+deadline=$((SECONDS + 240))
+until impz get pending | jq -e '.state == "running"' > /dev/null &&
+  docker exec "$receiver" impz get halted | jq -e --arg id "$halted" '.state == "stopped" and .id == $id' > /dev/null &&
+  impz list | jq -e --arg id "$halted" 'all(.[]; .name != "halted" and .id != $id)' > /dev/null; do
+  if [ "$SECONDS" -ge "$deadline" ]; then
+    echo 'Expected pending running on the sender and halted stopped only on the receiver' >&2
+    for host in "$sender" "$receiver"; do
+      echo "Observed guests on $host" >&2
+      docker exec "$host" impz list | jq 'map({id,name,state})' >&2 || true
+    done
+    check_records diagnose
+    exit 1
+  fi
+  sleep 1
+done
+impz exec pending -- true
+docker exec "$receiver" impz start halted > /dev/null
+received=$(docker exec "$receiver" impz exec halted -- cat /var/lib/rehearsal-marker)
+[ "$received" = halted ]
+check_records recovered
+# A database-only clone has no guest files and no daemon that could boot a second owner.
+stop_sender
+echo "Check whether restore refuses the old sender after handover"
+probe=testing/e2e-harness/src/upgrade/check-refusal.ts
+sudo "$(command -v bun)" "$probe" "$root/$sender" prepare
+docker run --rm --network none -e SAVED_IMP="$halted" -v "$root/$sender/probe:/var/lib/imp" \
+  "$candidate" bash -ec '
+    echo IMP_STORAGE_BACKEND=xfs > /tmp/host.env
+    export IMP_HOST_ENV_FILE=/tmp/host.env
+    systemctl() { [ "$*" = "stop imp-host" ] || [ "$*" = "start imp-host" ]; }
+    export -f systemctl
+    if bash /usr/local/share/imp/deploy/restore-db.sh /var/lib/imp/db-copies/rehearsal.sqlite > /tmp/result 2>&1; then
+      echo "::error::Restore accepted a copy predating handover of $SAVED_IMP"
+      exit 1
+    fi
+    cat /tmp/result
+    # The first restore consumed the receipt. A missing receipt alone cannot pass this test.
+    grep -Fx "restore-db: imp halted ($SAVED_IMP) was handed over after the copy" /tmp/result
+  '
+sudo "$(command -v bun)" "$probe" "$root/$sender" verify
+echo "The upgrade, rollback, recovery and handover refusal passed"
