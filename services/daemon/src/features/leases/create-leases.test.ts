@@ -4,44 +4,78 @@ import { readImpEnv } from '@impz/shared/test-utils/read-imp-env';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { TEST_TOKEN } from '@impz/testing/test-token';
+import { RPCHandler } from '@orpc/server/fetch';
 import { updateEnv, waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
-import type { LoggedImpEvent } from '../../platform/db/imp-log-entry';
-import { readImpByName } from '../../platform/db/list-imps';
-import { listLeases, writeLease } from '../../platform/db/list-leases';
-import { buildMockLeaseRecord } from '../../test-utils/imps/build-mock-lease-record';
-import { buildQueryGate } from '../../test-utils/platform/build-query-gate';
-import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
-import { seedProjectImp } from '../../test-utils/platform/seed-project-imp';
+import { createLeaseReadGate } from './test-utils/create-lease-read-gate';
+import { seedHiddenImp, seedStoredLeases } from './test-utils/seed-leases';
+import type { Principal } from './types';
 
 async function setupTest() {
   const stack = new AsyncDisposableStack();
 
   onTestFinished(() => stack.disposeAsync());
 
-  const leaseReads = buildQueryGate('imp_leases');
+  const reads = createLeaseReadGate();
+
+  onTestFinished(reads.release);
 
   const harness = await startTestImpd(stack, {
     env: readImpEnv(),
     frozenClockMs: Date.UTC(2026, 0, 1),
-    wrapDatabase: leaseReads.wrap,
+    wrapDatabase: (db) => Object.assign(db.withPlugin(reads.plugin), { log: db.log }),
   });
 
-  const events: LoggedImpEvent[] = [];
+  const events: Parameters<Parameters<typeof harness.imps.events.subscribe>[0]>[0][] = [];
 
-  const unsubscribe = harness.imps.events.subscribe((event) => {
-    events.push(event);
-  });
-
-  stack.defer(unsubscribe);
+  stack.defer(
+    harness.imps.events.subscribe((event) => {
+      events.push(event);
+    }),
+  );
 
   const sendToImpd = (request: Request) => harness.impd.api.app.handle(request);
 
   return Object.assign(harness, {
     events,
-    leaseReads,
     sendToImpd,
-    client: createImpClient({ url: 'http://impd.test', token: TEST_TOKEN, fetch: sendToImpd }),
+    gate: reads.gate,
+    reached: reads.reached,
+    release: reads.release,
+    buildCaller: (sub: string, display: string, overrides: Partial<Principal> = {}) => {
+      const handler = new RPCHandler(harness.impd.api.router);
+
+      const principal: Principal = {
+        id: { iss: 'host:testing', sub },
+        kind: 'tailnet',
+        display,
+        leaseDisplay: display,
+        credentialId: sub,
+        revokedBy: [],
+        imageRefPrefix: null,
+        grants: [{ scope: 'exec', on: 'all' }],
+        grantable: [],
+        expiresAt: null,
+        impId: null,
+        canOwn: true,
+        ...overrides,
+      };
+
+      return createImpClient({
+        url: 'http://impd.test',
+        token: TEST_TOKEN,
+        fetch: async (request) => {
+          const result = await handler.handle(request, {
+            prefix: '/rpc',
+            context: { principal, ends: null },
+          });
+
+          invariant(result.matched);
+
+          return result.response;
+        },
+      });
+    },
   });
 }
 
@@ -352,14 +386,14 @@ test('it returns the restored imp without a lease summary when the joined read t
 
   await ctx.client.checkpoints.create({ name: 'elm', label: 'seed' });
 
-  ctx.leaseReads.arm();
+  ctx.gate.armed = true;
 
   const restoring = ctx.client.checkpoints.restore({ name: 'elm', checkpoint: 'seed' });
 
-  await ctx.leaseReads.reached;
+  await ctx.reached;
 
   ctx.advance(2000);
-  ctx.leaseReads.release();
+  ctx.release();
 
   const restored = await restoring;
 
@@ -521,7 +555,7 @@ test('it emits released with the count of leases a forced sleep ended', async ()
   await first.leases.acquire({ name: 'dev', label: 'other', ttlSeconds: 60 });
   await ctx.client.imps.hold({ name: 'dev', seconds: 600 });
 
-  const lines = captureImpdLogs();
+  const lines = ctx.logs;
 
   await ctx.client.imps.sleep({ name: 'dev', force: true });
 
@@ -624,26 +658,26 @@ test('it releases the caller’s hold and a legacy one on hold 0, and keeps the 
 
   const at = ctx.now();
 
-  await writeLease(
-    ctx.db,
-    buildMockLeaseRecord({
-      impId: created.id,
+  await seedStoredLeases(ctx, [
+    {
+      imp_id: created.id,
       principal: 'legacy',
       label: 'hold',
-      until: new Date(at + 300_000),
-    }),
-    { at, reason: null },
-  );
+      display: 'old',
+      until: new Date(at + 300_000).getTime(),
+      created_at: at,
+    },
+  ]);
 
   await first.imps.hold({ name: 'dev', seconds: 0 });
 
-  const left = await listLeases(ctx.db, ctx.now());
+  const left = await ctx.client.leases.list({ name: 'dev' });
 
   const callerB = ctx.impd.tokens.authenticate(madeB.secret);
 
   invariant(callerB);
 
-  expect(left.map((lease) => `${lease.principal}/${lease.label}`)).toStrictEqual([
+  expect(left.map((lease) => `${lease.owner.principal}/${lease.owner.label}`)).toStrictEqual([
     `${callerB.id.sub}/hold`,
     `${callerB.id.sub}/job`,
   ]);
@@ -781,10 +815,10 @@ test('it sleeps a leased imp in the shutdown pass and keeps its lease', async ()
   await ctx.client.leases.acquire({ name: 'dev', label: 'job', ttlSeconds: 60 });
   await ctx.impd.imps.sleepAllImps();
 
-  const leases = await listLeases(ctx.db, ctx.now());
+  const leases = await ctx.client.leases.list({ name: 'dev' });
 
   expect(ctx.fake.alive.size).toBe(0);
-  expect(leases.map((lease) => lease.label)).toStrictEqual(['job']);
+  expect(leases.map((lease) => lease.owner.label)).toStrictEqual(['job']);
 });
 
 test('it names only the protected imps the caller may manage in a RAM refusal', async () => {
@@ -1156,22 +1190,22 @@ test('it answers a stop of a stopped imp another owner leases and keeps the leas
 
   const at = ctx.now();
 
-  await writeLease(
-    ctx.db,
-    buildMockLeaseRecord({
-      impId: created.id,
+  await seedStoredLeases(ctx, [
+    {
+      imp_id: created.id,
       principal: 'token:other',
       label: 'job',
-      until: new Date(at + 600_000),
-    }),
-    { at, reason: null },
-  );
+      display: 'old',
+      until: new Date(at + 600_000).getTime(),
+      created_at: at,
+    },
+  ]);
 
   const stopped = await ctx.client.imps.stop({ name: 'dev' });
-  const leases = await listLeases(ctx.db, ctx.now());
+  const leases = await ctx.client.leases.list({ name: 'dev' });
 
   expect(stopped.state).toBe('stopped');
-  expect(leases.map((lease) => lease.principal)).toStrictEqual(['token:other']);
+  expect(leases.map((lease) => lease.owner.principal)).toStrictEqual(['token:other']);
 });
 
 test('it emits held on hold 0 even when it releases nothing', async () => {
@@ -1205,15 +1239,15 @@ test('it names an imp’s lease owners as of the one read that shows the imp', a
 
   await ctx.client.leases.acquire({ name: 'dev', label: 'job', ttlSeconds: 60 });
 
-  ctx.leaseReads.arm();
+  ctx.gate.armed = true;
 
   const getting = ctx.client.imps.get({ name: 'dev' });
 
-  await ctx.leaseReads.reached;
+  await ctx.reached;
 
   await ctx.client.leases.acquire({ name: 'dev', label: 'late', ttlSeconds: 60 });
 
-  ctx.leaseReads.release();
+  ctx.release();
 
   const imp = await getting;
 
@@ -1267,7 +1301,7 @@ test('it lists a token limited to some imps its own lease on the imp it may reac
 
   await ctx.createTestImage('ubuntu');
 
-  await seedProjectImp(ctx, { name: 'dev-a', project: 'shop' });
+  await createReadyImp(ctx.client, { name: 'dev-a', project: 'shop' });
   await createReadyImp(ctx.client, { name: 'dev-a' });
 
   const made = await ctx.client.tokens.create({ name: 'mine', scope: 'manage', imps: ['dev-*'] });
@@ -1304,26 +1338,24 @@ test('it lets an SSH key’s principal release a lease taken under the old key h
 
   const at = ctx.now();
 
-  await writeLease(
-    ctx.db,
-    buildMockLeaseRecord({
-      impId: created.id,
+  await seedStoredLeases(ctx, [
+    {
+      imp_id: created.id,
       principal: 'key:SHA256:abc',
       label: 'job',
-      until: new Date(at + 600_000),
-    }),
-    { at, reason: null },
-  );
+      display: 'old',
+      until: new Date(at + 600_000).getTime(),
+      created_at: at,
+    },
+  ]);
 
-  const released = await ctx.imps.releaseLease(
-    { kind: 'name', name: 'dev' },
-    { principal: 'ssh:SHA256:abc', display: 'me@desk' },
-    'job',
-  );
+  const result = await ctx
+    .buildCaller('ssh:SHA256:abc', 'me@desk', { kind: 'ssh' })
+    .leases.release({ name: 'dev', label: 'job' });
 
-  const left = await listLeases(ctx.db, ctx.now());
+  const left = await ctx.client.leases.list({ name: 'dev' });
 
-  expect(released).toBeTrue();
+  expect(result.released).toBeTrue();
   expect(left).toStrictEqual([]);
 });
 
@@ -1336,26 +1368,24 @@ test('it refuses another principal the release of a lease taken under the old ke
 
   const at = ctx.now();
 
-  await writeLease(
-    ctx.db,
-    buildMockLeaseRecord({
-      impId: created.id,
+  await seedStoredLeases(ctx, [
+    {
+      imp_id: created.id,
       principal: 'key:SHA256:abc',
       label: 'job',
-      until: new Date(at + 600_000),
-    }),
-    { at, reason: null },
-  );
+      display: 'old',
+      until: new Date(at + 600_000).getTime(),
+      created_at: at,
+    },
+  ]);
 
-  const released = await ctx.imps.releaseLease(
-    { kind: 'name', name: 'dev' },
-    { principal: 'ssh:SHA256:other', display: 'other' },
-    'job',
-  );
+  const result = await ctx
+    .buildCaller('ssh:SHA256:other', 'other', { kind: 'ssh' })
+    .leases.release({ name: 'dev', label: 'job' });
 
-  const left = await listLeases(ctx.db, ctx.now());
+  const left = await ctx.client.leases.list({ name: 'dev' });
 
-  expect(released).toBeFalse();
+  expect(result.released).toBeFalse();
   expect(left).toHaveLength(1);
 });
 
@@ -1368,27 +1398,24 @@ test('it renews a lease taken under the old key holder string for the same key w
 
   const at = ctx.now();
 
-  await writeLease(
-    ctx.db,
-    buildMockLeaseRecord({
-      impId: created.id,
+  await seedStoredLeases(ctx, [
+    {
+      imp_id: created.id,
       principal: 'key:SHA256:abc',
       label: 'job',
-      until: new Date(at + 60_000),
-    }),
-    { at, reason: null },
-  );
+      display: 'old',
+      until: new Date(at + 60_000).getTime(),
+      created_at: at,
+    },
+  ]);
 
-  await ctx.imps.acquireLease(
-    { kind: 'name', name: 'dev' },
-    { principal: 'ssh:SHA256:abc', display: 'me@desk' },
-    'job',
-    600,
-  );
+  await ctx
+    .buildCaller('ssh:SHA256:abc', 'me@desk', { kind: 'ssh' })
+    .leases.acquire({ name: 'dev', label: 'job', ttlSeconds: 600 });
 
-  const left = await listLeases(ctx.db, ctx.now());
+  const left = await ctx.client.leases.list({ name: 'dev' });
 
-  expect(left.map((lease) => lease.principal)).toStrictEqual(['key:SHA256:abc']);
+  expect(left.map((lease) => lease.owner.principal)).toStrictEqual(['key:SHA256:abc']);
 });
 
 test.each([
@@ -1405,24 +1432,22 @@ test.each([
 
     const at = ctx.now();
 
-    await writeLease(
-      ctx.db,
-      buildMockLeaseRecord({
-        impId: created.id,
+    await seedStoredLeases(ctx, [
+      {
+        imp_id: created.id,
         principal: 'tailnet:42',
         label: 'job',
-        until: new Date(at + 600_000),
-      }),
-      { at, reason: null },
-    );
+        display: 'old',
+        until: new Date(at + 600_000).getTime(),
+        created_at: at,
+      },
+    ]);
 
-    const released = await ctx.imps.releaseLease(
-      { kind: 'name', name: 'dev' },
-      { principal: row.sub, display: 'runner' },
-      'job',
-    );
+    const result = await ctx
+      .buildCaller(row.sub, 'runner')
+      .leases.release({ name: 'dev', label: 'job' });
 
-    expect(released).toBe(row.isReleased);
+    expect(result.released).toBe(row.isReleased);
   },
 );
 
@@ -1433,16 +1458,13 @@ test('it stores the lease of a tagged node whose stable ID is 42 under the strin
 
   await createReadyImp(ctx.client, { name: 'dev' });
 
-  await ctx.imps.acquireLease(
-    { kind: 'name', name: 'dev' },
-    { principal: 'tailnet-node:42', display: 'runner' },
-    'job',
-    600,
-  );
+  await ctx
+    .buildCaller('tailnet-node:42', 'runner')
+    .leases.acquire({ name: 'dev', label: 'job', ttlSeconds: 600 });
 
-  const leases = await listLeases(ctx.db, ctx.now());
+  const leases = await ctx.client.leases.list({ name: 'dev' });
 
-  expect(leases.map((lease) => lease.principal)).toStrictEqual(['tailnet:42']);
+  expect(leases.map((lease) => lease.owner.principal)).toStrictEqual(['tailnet:42']);
 });
 
 test('it stamps the activity of a lease acquire with the clock', async () => {
@@ -1458,7 +1480,7 @@ test('it stamps the activity of a lease acquire with the clock', async () => {
 
   await ctx.client.leases.acquire({ name: 'dev', label: 'job', ttlSeconds: 30 });
 
-  const imp = await readImpByName(ctx.db, 'dev');
+  const imp = await ctx.client.imps.get({ name: 'dev' });
 
   expect(imp?.lastActiveAt).toStrictEqual(new Date(Date.UTC(2026, 9, 1, 12) + 20_000));
 });
@@ -1476,7 +1498,393 @@ test('it stamps the activity of a hold with the clock', async () => {
 
   await ctx.client.imps.hold({ name: 'dev', seconds: 600 });
 
-  const imp = await readImpByName(ctx.db, 'dev');
+  const imp = await ctx.client.imps.get({ name: 'dev' });
 
   expect(imp?.lastActiveAt).toStrictEqual(new Date(Date.UTC(2026, 9, 1, 12) + 20_000));
+});
+
+test('it gives the caller ten seconds after a wake that took twelve seconds', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  await createReadyImp(ctx.client, { name: 'pine' });
+
+  await ctx.client.imps.sleep({ name: 'pine' });
+
+  const gate = ctx.fake.hold('wake');
+  const acquiring = ctx.client.leases.acquire({ name: 'pine', label: 'job', ttlSeconds: 10 });
+
+  await gate.reached;
+
+  ctx.advance(12_000);
+  gate.release();
+
+  const lease = await acquiring;
+
+  expect(lease.until).toStrictEqual(new Date(ctx.now() + 10_000));
+});
+
+test('it keeps a hold if memory admission refuses the wake', async () => {
+  updateEnv('IMP_RAM_BUDGET_MIB', '800');
+  updateEnv('IMP_DEFAULT_MEMORY_MIB', '512');
+
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  await createReadyImp(ctx.client, { name: 'pine' });
+
+  await ctx.client.imps.sleep({ name: 'pine' });
+
+  await createReadyImp(ctx.client, { name: 'birch' });
+  await createReadyImp(ctx.client, { name: 'spruce' });
+
+  await ctx.client.leases.acquire({ name: 'birch', label: 'job', ttlSeconds: 600 });
+  await ctx.client.leases.acquire({ name: 'spruce', label: 'job', ttlSeconds: 600 });
+
+  await expect(ctx.client.imps.hold({ name: 'pine', seconds: 60 })).rejects.toMatchObject({
+    code: 'RAM_BUDGET_EXCEEDED',
+  });
+
+  const rows = await ctx.client.leases.list({ name: 'pine' });
+
+  expect(rows.map((row) => row.owner.label)).toStrictEqual(['hold']);
+});
+
+test('it names the node as the lease holder even when its login differs', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  await createReadyImp(ctx.client, { name: 'pine' });
+
+  const client = ctx.buildCaller('tailnet:owner', 'owner', { leaseDisplay: 'runner' });
+
+  const lease = await client.leases.acquire({ name: 'pine', label: 'work', ttlSeconds: 10 });
+
+  expect(lease).toStrictEqual({
+    name: 'pine',
+    owner: { principal: 'tailnet-user:owner', display: 'runner', label: 'work' },
+    until: new Date(ctx.now() + 10_000),
+  });
+});
+
+test('it refuses an unstable holder before taking the turn', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  await createReadyImp(ctx.client, { name: 'pine' });
+
+  const client = ctx.buildCaller('tailnet-node:runner', 'runner', { canOwn: false });
+
+  await expect(
+    client.leases.acquire({ name: 'pine', label: 'work', ttlSeconds: 10 }),
+  ).rejects.toMatchObject({
+    code: 'FORBIDDEN',
+    message: 'tailnet runner has no stable identity, so it cannot hold a lease; use a token',
+  });
+});
+
+test('it removes both stored forms of a service holder while others stay', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  const imp = await createReadyImp(ctx.client, { name: 'pine' });
+
+  const input = {
+    imp_id: imp.id,
+    label: 'work',
+    display: 'batch',
+    until: null,
+    created_at: ctx.now(),
+  };
+
+  await seedStoredLeases(ctx, [
+    { ...input, principal: 'batch' },
+    { ...input, principal: 'service:batch' },
+    { ...input, principal: 'service:other' },
+  ]);
+
+  const client = ctx.buildCaller('service:batch', 'batch', { kind: 'service' });
+
+  await client.leases.release({ name: 'pine', label: 'work' });
+
+  const left = await ctx.client.leases.list({ name: imp.id });
+
+  expect(left.map((row) => row.owner.principal)).toStrictEqual(['service:other']);
+});
+
+test('it shows a host manager the migrated hold alongside another holder’s lease', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  const imp = await createReadyImp(ctx.client, { name: 'pine' });
+  const token = await ctx.client.tokens.create({ name: 'worker', scope: 'exec' });
+
+  await seedStoredLeases(ctx, [
+    {
+      imp_id: imp.id,
+      principal: 'legacy',
+      label: 'hold',
+      display: 'old',
+      until: null,
+      created_at: ctx.now() - 1,
+    },
+  ]);
+
+  const other = await ctx
+    .buildClient(token.secret)
+    .leases.acquire({ name: imp.id, label: 'work', ttlSeconds: 60 });
+
+  const shown = await ctx.client.imps.get({ name: imp.id });
+
+  expect(shown.leases).toStrictEqual({
+    leases: [
+      { name: 'pine', owner: { principal: 'legacy', display: 'old', label: 'hold' }, until: null },
+      other,
+    ],
+    otherCount: 0,
+  });
+});
+
+test('it keeps the migrated hold private from a service named legacy', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  const imp = await createReadyImp(ctx.client, { name: 'pine' });
+
+  await seedStoredLeases(ctx, [
+    {
+      imp_id: imp.id,
+      principal: 'legacy',
+      label: 'hold',
+      display: 'old',
+      until: null,
+      created_at: ctx.now(),
+    },
+  ]);
+
+  const client = ctx.buildCaller('service:legacy', 'legacy', { kind: 'service' });
+
+  const listed = await client.leases.list({ name: imp.id });
+  const released = await client.leases.release({ name: 'pine', label: 'hold' });
+  const visible = await client.imps.get({ name: 'pine' });
+
+  expect({ listed, released, summary: visible.leases }).toStrictEqual({
+    listed: [],
+    released: { released: false },
+    summary: { leases: [], otherCount: 1 },
+  });
+});
+
+test('it returns the joined imp after setting a hold and lets the caller release the hold by label', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  const imp = await createReadyImp(ctx.client, { name: 'pine' });
+  const held = await ctx.client.imps.hold({ name: 'pine', seconds: 60 });
+  const view = await ctx.client.imps.get({ name: imp.id });
+  const listed = await ctx.client.leases.list({ name: imp.id, label: 'hold' });
+  const released = await ctx.client.leases.release({ name: imp.id, label: 'hold' });
+
+  invariant(view.leases);
+
+  expect({ held, listed, released }).toStrictEqual({
+    held: view,
+    listed: [...view.leases.leases],
+    released: { released: true },
+  });
+});
+
+test('it refuses to renew a hold by label', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  await createReadyImp(ctx.client, { name: 'pine' });
+
+  await ctx.client.imps.hold({ name: 'pine', seconds: 60 });
+
+  await expect(
+    ctx.client.leases.renew({ name: 'pine', label: 'hold', ttlSeconds: 10 }),
+  ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+});
+
+test('it hides a claimed imp from a host manager by ID and name and in unfiltered lists', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  const imp = await createReadyImp(ctx.client, { name: 'pine' });
+
+  await ctx.client.leases.acquire({ name: imp.id, label: 'work', ttlSeconds: 60 });
+
+  await seedHiddenImp(ctx, imp.id);
+
+  await expect(ctx.client.leases.list({ name: imp.id })).rejects.toMatchObject({
+    code: 'NOT_FOUND',
+  });
+
+  await expect(ctx.client.leases.list({ name: 'pine' })).rejects.toMatchObject({
+    code: 'NOT_FOUND',
+  });
+
+  const listed = await ctx.client.leases.list({});
+
+  expect(listed).toStrictEqual([]);
+});
+
+test('it refuses the lease list on a visible imp outside the caller’s exec grants', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  const imp = await createReadyImp(ctx.client, { name: 'pine' });
+
+  const client = ctx.buildCaller('tailnet-node:runner', 'runner', {
+    grants: [
+      { scope: 'read', on: 'all' },
+      { scope: 'exec', on: { names: ['bay'] } },
+    ],
+  });
+
+  await expect(client.leases.list({ name: imp.id })).rejects.toMatchObject({ code: 'FORBIDDEN' });
+});
+
+test('it counts the leases of others for a manager limited to some imps', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  const imp = await createReadyImp(ctx.client, { name: 'pine' });
+
+  await ctx.client.leases.acquire({ name: imp.id, label: 'work', ttlSeconds: 60 });
+
+  const client = ctx.buildCaller('tailnet-node:runner', 'runner', {
+    grants: [{ scope: 'manage', on: { names: ['pine'] } }],
+  });
+
+  const shown = await client.imps.get({ name: imp.id });
+
+  expect(shown.leases).toStrictEqual({ leases: [], otherCount: 1 });
+});
+
+test('it shows a key its lease under the original stored principal', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  const imp = await createReadyImp(ctx.client, { name: 'pine' });
+
+  await seedStoredLeases(ctx, [
+    {
+      imp_id: imp.id,
+      principal: 'key:SHA256:abc',
+      label: 'work',
+      display: 'office',
+      until: null,
+      created_at: ctx.now(),
+    },
+  ]);
+
+  const client = ctx.buildCaller('ssh:SHA256:abc', 'office', { kind: 'ssh' });
+
+  const shown = await client.imps.get({ name: imp.id });
+
+  expect(shown.leases).toStrictEqual({
+    leases: [
+      {
+        name: 'pine',
+        owner: { principal: 'key:SHA256:abc', label: 'work', display: 'office' },
+        until: null,
+      },
+    ],
+    otherCount: 0,
+  });
+});
+
+test('it counts its own lease as another holder’s when the caller has no stable identity', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  const imp = await createReadyImp(ctx.client, { name: 'pine' });
+
+  await seedStoredLeases(ctx, [
+    {
+      imp_id: imp.id,
+      principal: 'tailnet:runner',
+      label: 'work',
+      display: 'runner',
+      until: null,
+      created_at: ctx.now(),
+    },
+  ]);
+
+  const client = ctx.buildCaller('tailnet-node:runner', 'runner', { canOwn: false });
+
+  const shown = await client.imps.get({ name: imp.id });
+
+  expect(shown.leases).toStrictEqual({ leases: [], otherCount: 1 });
+});
+
+test('#leases.acquire reaches an imp in a project by its project and name', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  const seeded = await createReadyImp(ctx.client, {
+    name: 'pr-142',
+    project: 'shop',
+  });
+
+  const acquired = await ctx.client.leases.acquire({
+    name: 'shop/pr-142',
+    label: 'build',
+    ttlSeconds: 60,
+  });
+
+  const held = await ctx.client.leases.list({ name: seeded.id });
+
+  expect(acquired).toStrictEqual({
+    name: 'pr-142',
+    owner: { principal: expect.any(String), display: expect.any(String), label: 'build' },
+    until: expect.any(Date),
+  });
+
+  expect(held).toStrictEqual([acquired]);
+});
+
+test('it refuses an acquire when a token disappears during wake', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  await createReadyImp(ctx.client, { name: 'pine' });
+
+  await ctx.client.imps.sleep({ name: 'pine' });
+
+  const made = await ctx.client.tokens.create({ name: 'worker', scope: 'exec' });
+
+  const client = ctx.buildClient(made.secret);
+  const gate = ctx.fake.hold('wake');
+  const acquiring = client.leases.acquire({ name: 'pine', label: 'work', ttlSeconds: 60 });
+
+  await gate.reached;
+
+  await ctx.client.tokens.remove({ name: 'worker' });
+
+  gate.release();
+
+  await expect(acquiring).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+
+  const rows = await ctx.client.leases.list({ name: 'pine' });
+
+  expect(rows).toStrictEqual([]);
 });

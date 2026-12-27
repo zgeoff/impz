@@ -48,7 +48,6 @@ const PublicInfoSchema = z.object({
 const SystemFeaturesSchema = z.object({
   ...partFlagSchemas,
   sessionOffsets: z.boolean(),
-  leases: z.boolean(),
 
   grantableTokens: z.boolean().optional(),
   secretRebind: z.boolean().optional(),

@@ -31,7 +31,6 @@ import { toSha256Digest } from '../../features/moves/sets/to-sha256-digest';
 import { listCheckpoints } from '../../platform/db/checkpoint-record';
 import { listGrants, readSecret, removeCheckedGrant } from '../../platform/db/create-checked-grant';
 import { readImpById, readImpByName } from '../../platform/db/list-imps';
-import { listLeases, writeLease } from '../../platform/db/list-leases';
 import { listTakenSlots } from '../../platform/db/list-taken-slots';
 import {
   readTrustedIssuer,
@@ -52,7 +51,6 @@ import {
 } from '../../test-utils/imp-ops/create-move-hosts';
 import type { FetchHook } from '../../test-utils/imp-ops/create-move-hosts';
 import { requireOneMoveOwner } from '../../test-utils/imp-ops/require-one-move-owner';
-import { buildMockLeaseRecord } from '../../test-utils/imps/build-mock-lease-record';
 import released from '../../test-utils/imps/released-copies.json' with { type: 'json' };
 import { buildKillerChain } from '../../test-utils/platform/build-killer-chain';
 import { buildOperationKiller } from '../../test-utils/platform/build-operation-killer';
@@ -1259,34 +1257,26 @@ test('it publishes a set header that carries the plain and the filtered grants',
 test('it moves no lease, and logs it without a count of grants', async () => {
   const logs = captureImpdLogs();
 
-  const ctx = await setupTest();
+  const ctx = await setupTest({
+    isShared: true,
+    target: { env: { IMP_JAILER: 'true', IMP_GUEST_NETNS: 'true' } },
+  });
 
   await ctx.stockImages();
 
   const created = await ctx.createStopped('dev');
 
-  const sourceNow = ctx.source.now();
-
-  await writeLease(
-    ctx.source.db,
-    buildMockLeaseRecord({
-      impId: created.id,
-      principal: 'tailnet:n1',
-      label: 'job',
-      display: 'laptop',
-      until: new Date(sourceNow + 600_000),
-      createdAt: new Date(sourceNow),
-    }),
-    { at: sourceNow, reason: null },
-  );
+  await ctx.sourceApp.client.imps.hold({ name: created.id, seconds: 600 });
+  await ctx.sourceApp.client.leases.acquire({ name: created.id, label: 'job', ttlSeconds: 600 });
+  await ctx.source.imps.sleepAllImps();
 
   const sent = await ctx.sourceApp.client.moves.send({ name: 'dev', to: ctx.targetIssuer });
-  const leases = await listLeases(ctx.target.db, ctx.target.now(), [created.id]);
+  const leases = await ctx.targetApp.client.leases.list({ name: created.id });
 
   expect(sent).toStrictEqual({ ticketId: expect.any(String), phase: 'committed' });
   expect(leases).toStrictEqual([]);
   expect(logs.some((line) => line.includes('grant(s)'))).toBe(false);
-  expect(logs.some((line) => line.includes('lease(s)'))).toBe(true);
+  expect(logs.some((line) => line.includes('2 lease(s)'))).toBe(true);
 });
 
 test('it keeps no grant, and logs each one with the fix, when the target trusts the sender without --grants', async () => {

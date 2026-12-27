@@ -105,7 +105,7 @@ test('it reads each stream message in the direction it travels', () => {
 test('it keeps a custom error status and leaves a common code to oRPC', () => {
   const errors = buildProtocolSchema().errors;
 
-  expect(errors['LEASED']?.status).toBe(409);
+  expect(errors['INVALID_STATE']?.status).toBe(409);
   expect(errors['NOT_FOUND']?.status).toBeNull();
 });
 

@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test';
+import { partFlagSchemas } from '../generated/public-parts';
 import { buildMockSystemInfo } from '../test-utils/build-mock-system-info';
 import { SystemInfoSchema } from './system-info-schema';
 
@@ -65,7 +66,7 @@ test('it accepts the system info of a host with every part turned on', () => {
     },
     features: {
       sessionOffsets: true,
-      leases: true,
+      ...Object.fromEntries(Object.keys(partFlagSchemas).map((name) => [name, true])),
       grantableTokens: true,
       secretRebind: true,
       tokenUpdate: true,

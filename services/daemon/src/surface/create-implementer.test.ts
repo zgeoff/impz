@@ -66,7 +66,16 @@ async function setupTest(example: Example = {}) {
 
   const core = await createImpdTables(
     db,
-    { countTurnQueue: () => 0, tracker: { count: () => 0 } },
+    {
+      withImp: () => {
+        throw new Error('Unexpected turn.');
+      },
+      requireRunningImp: () => {
+        throw new Error('Unexpected start.');
+      },
+      countTurnQueue: () => 0,
+      tracker: { count: () => 0 },
+    },
     null,
   );
 

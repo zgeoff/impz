@@ -163,6 +163,8 @@ async function startImpdParts(
     db,
     {
       countTurnQueue: (id) => imps.countTurnQueue(id),
+      withImp: (target, work) => imps.withImp(target, work),
+      requireRunningImp: (imp) => imps.requireRunningImp(imp),
       tracker: { count: (id, kind) => imps.tracker.count(id, kind) },
     },
     readReservedName(config.https),

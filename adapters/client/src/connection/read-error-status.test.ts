@@ -5,7 +5,7 @@ import { readErrorStatus } from './read-error-status';
 test('it reads the status of the response an oRPC error was decoded from', () => {
   const response = { status: 409, headers: {}, body: undefined };
 
-  const error = new ORPCError('LEASED', { cause: new ResponseError({ response }) });
+  const error = new ORPCError('INVALID_STATE', { cause: new ResponseError({ response }) });
 
   expect(readErrorStatus(error)).toBe(409);
 });
@@ -27,7 +27,7 @@ test('it reads the status of the response over the one of the code', () => {
 test.each([
   ['NOT_FOUND', 404],
   ['UNAUTHORIZED', 401],
-  ['LEASED', 409],
+  ['INVALID_STATE', 409],
   ['DISK_FULL', 507],
 ])('it reads an oRPC error %s that no response caused as %d', (code, status) => {
   expect(readErrorStatus(new ORPCError(code))).toBe(status);

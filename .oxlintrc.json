@@ -4,10 +4,13 @@
   "settings": {
     "impd": {
       "completedStep": 3,
-      "retiredPaths": ["imps/imps/imp-lock.ts", "imps/imps/lock-free-sleep.ts"],
+      "retiredPaths": [
+        "imps/imps/imp-lock.ts",
+        "imps/imps/lock-free-sleep.ts",
+        "imps/imps/imp-leases.ts",
+        "surface/create-lease-routes.ts"
+      ],
       "oldPaths": {
-        "imps/imps/imp-leases.ts": 4,
-        "surface/create-lease-routes.ts": 4,
         "platform/db/require-transition.ts": 7,
         "imp-ops/governor/": 10,
         "imps/imps/create-consistent-disk.ts": 11,

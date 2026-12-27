@@ -12,7 +12,6 @@ export type ImpdFeature = keyof ImpdFeatures;
 const FEATURE_GAPS = {
   ...partFlagGaps,
   sessionOffsets: 'has no session offsets',
-  leases: 'has no leases',
   grantableTokens: 'is older than 0.27.0',
   secretRebind: 'is older than 0.27.0',
   tokenUpdate: 'is older than 0.34.0',

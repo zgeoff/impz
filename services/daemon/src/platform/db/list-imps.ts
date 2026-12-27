@@ -6,7 +6,6 @@ import type {
   PrincipalId,
   PublicAuth,
 } from '@impz/api';
-import { sql } from 'kysely';
 import { allocateSlot } from './allocate-slot';
 import { appendImpChange } from './append-imp-change';
 import { appendImpEvent } from './append-imp-event';
@@ -501,28 +500,6 @@ export function updateImpDisk(
 
     return appendImpChange(trx, at, sized, { reason: 'resized' });
   });
-}
-
-// A lease with no end counts as one that ends at the last time a Date holds.
-const NO_END_MS = 8_640_000_000_000_000;
-
-// Run it in the lease write's transaction.
-export async function updateImpHold(db: ImpQueries, id: string): Promise<ImpRecord> {
-  await captureImpBefore(db, id);
-
-  const row = await db
-    .updateTable('imps')
-    .set((eb) => ({
-      hold_until: eb
-        .selectFrom('imp_leases')
-        .select((inner) => inner.fn.max(inner.fn.coalesce('until', sql.lit(NO_END_MS))).as('end'))
-        .where('imp_id', '=', id),
-    }))
-    .where('id', '=', id)
-    .returningAll()
-    .executeTakeFirstOrThrow();
-
-  return toImpRecord(row);
 }
 
 export interface StoredPublicAuth {

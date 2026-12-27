@@ -5,7 +5,7 @@ import { connect } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { BUILD_CONTEXT_PATH, BuildContextUploadSchema } from '@impz/api';
-import { waitForOperation } from '@impz/client';
+import { createImpClient, waitForOperation } from '@impz/client';
 import {
   defineOperation,
   queueOperation,
@@ -1024,14 +1024,15 @@ test('it sets a lease end from the wall clock it was given', async () => {
 
   const startedMs = Date.now();
 
-  const acquired = await impd.imps.acquireLease(
-    { kind: 'name', name: 'dev' },
-    { principal: 'root', display: 'root' },
-    'job',
-    30,
-  );
+  const client = createImpClient({
+    url: 'http://impd.test',
+    token: TEST_TOKEN,
+    fetch: (request) => impd.api.app.handle(request),
+  });
 
-  expect(acquired.lease.until?.getTime()).toBeWithin(startedMs + 30_000, Date.now() + 30_001);
+  const acquired = await client.leases.acquire({ name: 'dev', label: 'job', ttlSeconds: 30 });
+
+  expect(acquired.until?.getTime()).toBeWithin(startedMs + 30_000, Date.now() + 30_001);
 });
 
 // The test harness waits for the default image's seed, so this test boots impd itself.

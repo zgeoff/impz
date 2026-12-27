@@ -32,9 +32,9 @@ await client.imps.hold({ name: 'web', seconds: 14_400 }); // the imp; 0 seconds 
 
 - Callers receive `{ name, owner: { principal, display, label }, until }`. The end is a `Date` or
   null for a hold with no end. Keep the
-  [lease schemas](../../../libs/api/src/schemas/lease-schema.ts).
-- Keep the [label rules](../../../libs/api/src/contract/caller-contract.ts). A label has 1 to 64
-  ASCII letters, digits, `_`, `.`, `:` or `-`. Only acquire and renew refuse `hold`. Callers can
+  [lease schemas](../../../services/daemon/src/features/leases/lease-schema.ts).
+- Keep the [label rules](../../../services/daemon/src/features/leases/public.ts). A label has 1 to
+  64 ASCII letters, digits, `_`, `.`, `:` or `-`. Only acquire and renew refuse `hold`. Callers can
   list holds and release their own with `leases.release`.
 - Use the [filtered list rule](../core/public-api.md#answering-it). When the caller gives a name,
   resolve it once. Return `NOT_FOUND` for a hidden claim before checking placement. Call
@@ -46,9 +46,8 @@ await client.imps.hold({ name: 'web', seconds: 14_400 }); // the imp; 0 seconds 
 - With or without a name, list only the caller's leases on visible imps where the caller has `exec`.
   A host manager sees every holder on those imps.
 - For the four writes, keep the
-  [holder check](../../../services/daemon/src/identity/auth/require-lease-holder.ts). Before taking
-  the turn, refuse callers with `canOwn` false, including root, with `FORBIDDEN`. They can still
-  list leases.
+  [holder check](../../../services/daemon/src/features/leases/create-leases.ts). Before taking the
+  turn, return `FORBIDDEN` if the caller's `canOwn` is false. They can still list leases.
 - Each call answers with its result and makes no
   [operation](../core/public-api.md#which-calls-answer-when). The core owns the start inside an
   acquire or a hold.
@@ -85,8 +84,8 @@ export interface LeaseDeps {
   [existing table](../../../services/daemon/src/platform/db/migrations/migration-013-add-imp-leases.ts).
   Map `imp_id`, `principal`, `until` and `created_at` to `impID`, `holder`, `untilMs` and
   `createdAtMs`. Keep `imps.hold_until` for `awakeUntilMs`. For an unbounded hold, use the
-  [last valid date](../../../services/daemon/src/platform/db/list-imps.ts) in that column while
-  older readers still turn it into a `Date`. The lease row keeps the exact end or null.
+  [last valid date](../../../services/daemon/src/core/write-imp/create-imp-writer.ts) in that column
+  while older readers still turn it into a `Date`. The lease row keeps the exact end or null.
 - **The time on the imp.** Each write also sets `awakeUntilMs` to the latest end of the live rows,
   or to null, in the same commit. A row with no end counts as the largest safe integer. Idle sleep,
   host memory and the `holdUntil` of the [imps API](./imps-api.md) read that one time, and none of
@@ -145,10 +144,10 @@ const acquireLease = async (call: Call, input: LeaseInput) => {
 - Every writer takes the imp's turn and returns `held.parked` when present, before any write. A
   caller can't renew between a forced stop and its
   [completion](../core/life.md#the-hooks-around-a-change).
-- Keep the [order of the writes](../../../services/daemon/src/imps/imps/imp-leases.ts). For an
-  acquire, record activity before the wake. Start the duration after the wake, even when the caller
-  waited longer than the duration. For a positive hold, start the duration when writing the hold,
-  then record activity before the wake. Renewal and release leave activity alone.
+- Keep the [order of the writes](../../../services/daemon/src/features/leases/create-leases.ts). For
+  an acquire, record activity before the wake. Start the duration after the wake, even when the
+  caller waited longer than the duration. For a positive hold, start the duration when writing the
+  hold, then record activity before the wake. Renewal and release leave activity alone.
 - A renewal changes the end and the display name, wakes nothing and logs no event. When the lease
   has ended, by itself or by force, it answers `LEASE_NOT_HELD`. The holder then knows that the
   guest may have stopped in between.
@@ -207,10 +206,10 @@ const beforeStop: Hooks['beforeStop'] = async (imp, stop) => {
 const hooks: Hooks = { beforeStop, requiredStopRows: 'forced' };
 ```
 
-- As in [the current lease queries](../../../services/daemon/src/platform/db/list-leases.ts), count
-  only live rows whose label differs from `hold` and whose holder differs from `legacy`. For a
-  forced stop, count them when committing the stop. A lease that expired during the stop ends on its
-  own and adds nothing to the `released` event.
+- [Count only live rows](../../../services/daemon/src/features/leases/create-lease-store.ts) whose
+  label differs from `hold` and whose holder differs from `legacy`. For a forced stop, count them
+  when committing the stop. A lease that expired during the stop ends on its own and adds nothing to
+  the `released` event.
 - For `ifUnused`, the [core checks the awake deadline](../core/life.md) before a sleep. This
   protects holds too. A caller who asks for a stop, a sleep or a move that stops a running imp can
   proceed despite a hold. Route
@@ -231,7 +230,7 @@ the host.
 
 - `impFields` has the name `leases`, and reads the live rows of all imps in one query.
 - `hookCodes` is `{ stop: ['LEASED'] }`, so each call that may stop an imp has the code.
-- Keep the [refusal snapshot](../../../services/daemon/src/platform/errors/leased-error.ts). In
+- Keep the [refusal snapshot](../../../services/daemon/src/features/leases/create-leases.ts). In
   `buildLeased`, save the imp name and the blocking rows privately with the refusal. Give logs and
   callers the same message without any holder names. The public data starts as
   `{ leases: [], otherCount: count }`.
@@ -254,7 +253,7 @@ the host.
 
 ## Today's behaviour
 
-| Behaviour                                     | Here                                   | Held by, in `imp-leases.test.ts`                                                                                     |
+| Behaviour                                     | Here                                   | Held by, in `create-leases.test.ts`                                                                                  |
 | --------------------------------------------- | -------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
 | a lease refuses an asked stop, a hold doesn't | kept                                   | "it refuses the owner’s stop of a leased imp with LEASED naming its lease", "it stops a held imp and keeps the hold" |
 | a renewal never shortens and never wakes      | kept                                   | "it never shortens a lease on a renew with a shorter ttl"                                                            |

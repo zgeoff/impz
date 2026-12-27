@@ -8,15 +8,25 @@ import { buildStatementLog } from '../../test-utils/platform/build-statement-log
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
 import { openTableCore } from './open-table-core';
 import { buildRefused, isRefused } from './refused';
-import { LEASE_COLUMNS } from './table-rows';
-import type { LeaseTables, TableRows } from './table-rows';
+import type { TableRows } from './table-rows';
 import type { ImpID } from './types';
 
 async function setupTest() {
   const database = await createTestDatabase();
 
+  const checkpointColumns = {
+    checkpoints: {
+      impID: 'imp_id',
+      id: 'id',
+      label: 'label',
+      diskBytes: 'disk_bytes',
+      sizeBytes: 'size_bytes',
+      createdAtMs: 'created_at',
+    },
+  } as const;
+
   const columns = {
-    ...LEASE_COLUMNS,
+    ...checkpointColumns,
     networks: { id: 'id', name: 'name', createdAtMs: 'created_at' },
     network_members: { network: 'network_id', impID: 'imp_id' },
   } as const;
@@ -43,18 +53,20 @@ async function setupTest() {
     perImp: { network_members: 'right' },
   });
 
-  const leases = core.openTables<LeaseTables>({
-    feature: 'leases',
-    own: {},
-    perImp: { imp_leases: 'stays' },
-  });
+  const checkpoints = core.openTables<{ own: object; perImp: TableRows<typeof checkpointColumns> }>(
+    {
+      feature: 'checkpoints',
+      own: {},
+      perImp: { checkpoints: 'stays' },
+    },
+  );
 
-  core.requireOwners(new Set(['leases', 'networks']));
+  core.requireOwners(new Set(['checkpoints', 'networks']));
 
-  return { ...database, core, tables, leases };
+  return { ...database, core, tables, checkpoints, checkpointColumns };
 }
 
-test('it projects logical lease fields from the migrated database', async () => {
+test('it projects logical checkpoint fields from the migrated database', async () => {
   const ctx = await setupTest();
   const imp = await createImp(ctx.db, buildMockNewImp());
 
@@ -65,28 +77,28 @@ test('it projects logical lease fields from the migrated database', async () => 
 
     invariant(!isRefused(proof));
 
-    await ctx.leases.putFor(trx, proof, 'imp_leases', {
-      holder: 'tenant',
-      label: 'task',
-      display: 'initial',
+    await ctx.checkpoints.putFor(trx, proof, 'checkpoints', {
+      id: 'first',
+      diskBytes: 24,
+      label: 'initial',
       createdAtMs: 7,
-      untilMs: 12,
+      sizeBytes: 12,
     });
 
-    await ctx.leases.putFor(trx, proof, 'imp_leases', {
-      holder: 'tenant',
-      label: 'task',
-      display: 'replaced',
+    await ctx.checkpoints.putFor(trx, proof, 'checkpoints', {
+      id: 'first',
+      diskBytes: 24,
+      label: 'replaced',
       createdAtMs: 9,
-      untilMs: null,
+      sizeBytes: null,
     });
   });
 
-  const rows = await ctx.leases
+  const rows = await ctx.checkpoints
     .select()
-    .from('imp_leases')
-    .where('untilMs', '=', null)
-    .whereIn('holder', ['tenant'])
+    .from('checkpoints')
+    .where('sizeBytes', '=', null)
+    .whereIn('id', ['first'])
     .where('createdAtMs', '>=', 9)
     .orderBy('label', 'desc')
     .limit(1)
@@ -95,11 +107,11 @@ test('it projects logical lease fields from the migrated database', async () => 
   expect(rows).toStrictEqual([
     {
       impID: id,
-      holder: 'tenant',
-      label: 'task',
-      display: 'replaced',
+      id: 'first',
+      diskBytes: 24,
+      label: 'replaced',
       createdAtMs: 9,
-      untilMs: null,
+      sizeBytes: null,
     },
   ]);
 });
@@ -291,10 +303,10 @@ test('it refuses a revocation on a stays table even when the runtime caller has 
   await ctx.core.transact(async (trx) => {
     const log = buildStatementLog(ctx.db);
 
-    const attempt: unknown = Reflect.apply(ctx.leases.revokeFor, null, [
+    const attempt: unknown = Reflect.apply(ctx.checkpoints.revokeFor, null, [
       trx,
       'forged',
-      'imp_leases',
+      'checkpoints',
       {},
     ]);
 
@@ -326,24 +338,28 @@ test('it rejects an inherited filter before issuing a broader delete', async () 
 test('it refuses to reclassify a scoped table by mutating the original registration', async () => {
   const ctx = await setupTest();
 
-  const rules: { imp_leases: 'stays' } = { imp_leases: 'stays' };
+  const rules: { checkpoints: 'stays' } = { checkpoints: 'stays' };
 
   const core = await openTableCore(ctx.db, {
-    columns: LEASE_COLUMNS,
+    columns: ctx.checkpointColumns,
     existing: [],
     reservedLabels: [],
     activity: { isBusy: () => false, uses: () => ({}) },
   });
 
-  const tables = core.openTables<LeaseTables>({ feature: 'leases', own: {}, perImp: rules });
+  const tables = core.openTables<{ own: object; perImp: TableRows<typeof ctx.checkpointColumns> }>({
+    feature: 'checkpoints',
+    own: {},
+    perImp: rules,
+  });
 
-  Reflect.set(rules, 'imp_leases', 'right');
+  Reflect.set(rules, 'checkpoints', 'right');
 
   await core.transact(async (trx) => {
     const invocation: unknown = Reflect.apply(tables.revokeFor, null, [
       trx,
       'bad',
-      'imp_leases',
+      'checkpoints',
       {},
     ]);
 

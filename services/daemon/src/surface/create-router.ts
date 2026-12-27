@@ -52,7 +52,6 @@ import { createImageRoutes } from './create-image-routes';
 import { createImpRoutes } from './create-imp-routes';
 import { bindProcedures, buildPartCaller, createImplementer } from './create-implementer';
 import type { RpcContext } from './create-implementer';
-import { createLeaseRoutes } from './create-lease-routes';
 import { createMoveRoutes } from './create-move-routes';
 import { createNetworkRoutes } from './create-network-routes';
 import { createOperationRoutes } from './create-operation-routes';
@@ -120,13 +119,7 @@ export function createRouter(deps: RouterDeps) {
   );
 
   const os = createImplementer(deps, registry);
-  const leases = createLeaseRoutes(os, deps);
-
-  const readFields = makeImpFieldReader(
-    { ...publicParts, leases: leases.declaration },
-    [...deps.apiParts.parts, leases.part],
-    deps.clock,
-  );
+  const readFields = makeImpFieldReader(publicParts, deps.apiParts.parts, deps.clock);
 
   const views = buildCallerImps(
     deps.imps,
@@ -140,7 +133,6 @@ export function createRouter(deps: RouterDeps) {
     .router({
       imps: createImpRoutes(os, deps, views),
       operations: createOperationRoutes(os, deps),
-      leases: leases.routes,
       checkpoints: createCheckpointRoutes(os, deps, views),
       moves: createMoveRoutes(os, deps, views.canReadImp),
       backups: createBackupRoutes(os, deps),

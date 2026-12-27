@@ -215,15 +215,15 @@ and the API server. Each gets the parts that were made before it:
 
 ## What you edit to add a feature
 
-Each feature or service has one folder in impd. Names must be unique across both lists. It holds the
-implementation, tests, settings, migrations and a handwritten `README.md`. Its `public.ts` declares
-what clients see and imports any schemas it needs from portable files beside it. A feature with
-nothing public exports an empty declaration.
+Each feature or service has one folder in impd. Names must be unique across both lists. Keep the
+implementation, tests, settings, migrations and a handwritten `DESIGN.md` in that folder. Its
+`public.ts` declares what clients see and imports any schemas it needs from portable files beside
+it. A feature with nothing public exports an empty declaration.
 
 - For a new feature, make one registration in `create-parts.ts`. Construct the part with its
   dependencies and include it in the list once. This is the only shared file to edit by hand.
 - To change an existing feature, edit its folder alone. Adding a procedure to it needs no change to
-  the list. Keep facts about that feature in its README. Shared pages explain the common rules.
+  the list. Keep facts about that feature in its `DESIGN.md`. Shared pages explain the common rules.
 - Regenerate the migration list, row types and
   [public API](./public-api.md#generating-the-client-contract). CI regenerates them in an empty
   directory and compares paths and contents with the committed output. It rejects missing, extra or
@@ -387,7 +387,7 @@ const tables = deps.openTables<ParcelTables, 'parcel_rights'>({
 
 ## Builder decides
 
-- the names of files beside `public.ts` and `README.md`, and how the lint zones are written
+- the names of files beside `public.ts` and `DESIGN.md`, and how the lint zones are written
 - the form of the generated list of migrations
 
 ## Designer's calls and assumptions

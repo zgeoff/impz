@@ -33,7 +33,16 @@ async function setupTest() {
 
   const assembly = await createImpdTables(
     deps.db,
-    { countTurnQueue: () => activity.count, tracker: { count: () => activity.count } },
+    {
+      withImp: () => {
+        throw new Error('Unexpected turn.');
+      },
+      requireRunningImp: () => {
+        throw new Error('Unexpected start.');
+      },
+      countTurnQueue: () => activity.count,
+      tracker: { count: () => activity.count },
+    },
     null,
   );
 

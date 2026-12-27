@@ -29,8 +29,6 @@ import type {
   ImpVms,
   ImpServiceDeps as ServiceDeps,
 } from './imp-context';
-import { buildLeaseStopPart, createImpLeases } from './imp-leases';
-import type { ImpLeases } from './imp-leases';
 import { createImpPresenter } from './imp-presenter';
 import { createImpRuntime } from './imp-runtime';
 import type { ImpRuntime } from './imp-runtime';
@@ -101,7 +99,6 @@ export interface ImpCheckpointHooks {
 }
 
 export type ImpService = ImpCommands &
-  ImpLeases &
   SessionService &
   ServiceApi &
   FileApi &
@@ -152,7 +149,7 @@ export function createImpService(
 ): Imps {
   const context = createImpContext(deps);
   const turns = wireImpTurns(context);
-  const parts = [...deps.registered, buildLeaseStopPart(context)];
+  const parts = deps.registered;
   const ops = createImpVmOps(context, parts);
   const watchdog = createWatchdog(context, turns, ops);
   const presenter = createImpPresenter(context, watchdog.readSilentSince);
@@ -160,7 +157,6 @@ export function createImpService(
 
   const resourceListeners = new Set<ResourceListener>();
 
-  const leases = createImpLeases({ context, turns, ops, presenter });
   const removals = connectRemovals(buildRemovalSteps(context, ops));
   const memoryFork = makeMemoryFork(context, ops);
 
@@ -183,7 +179,6 @@ export function createImpService(
 
   return {
     ...commands,
-    ...leases,
     ...runtime,
     ...sessions,
     ...createServiceApi({

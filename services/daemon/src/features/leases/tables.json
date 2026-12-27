@@ -1,0 +1,14 @@
+[
+  {
+    "name": "imp_leases",
+    "rule": "stays",
+    "columns": {
+      "impID": "imp_id",
+      "holder": "principal",
+      "label": "label",
+      "display": "display",
+      "untilMs": "until",
+      "createdAtMs": "created_at"
+    }
+  }
+]

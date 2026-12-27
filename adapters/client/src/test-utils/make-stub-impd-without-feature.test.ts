@@ -17,7 +17,7 @@ test.each([['/rpc/system/features'], ['/rpc/system/info']])(
           Response.json(
             ctx.serializer.serialize({
               version: '0.40.2',
-              features: { execRequire: true, leases: true },
+              features: { execRequire: true, sessionOffsets: true },
             }),
           ),
         ),
@@ -29,7 +29,7 @@ test.each([['/rpc/system/features'], ['/rpc/system/info']])(
 
     expect(ctx.serializer.deserialize(body)).toStrictEqual({
       version: '0.40.2',
-      features: { leases: true },
+      features: { sessionOffsets: true },
     });
   },
 );
