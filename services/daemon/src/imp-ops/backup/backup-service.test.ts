@@ -2138,20 +2138,42 @@ test('#runBackup leaves out an imp replaced under its name since the database co
   await ctx.imps.createImp({ name: 'dev' });
   await ctx.imps.stopImp({ kind: 'name', name: 'dev' });
 
+  const freezing = Promise.withResolvers<void>();
+  const replaced = Promise.withResolvers<void>();
+
   const backups = createBackupService({
     ...ctx.deps,
     backup: buildMockBackupConfig(),
     freezer: {
-      freeze: async () => {
-        await ctx.imps.destroyImp({ kind: 'name', name: 'dev' });
-        await ctx.imps.createImp({ name: 'dev' });
+      freeze: () => {
+        freezing.resolve();
+
+        return replaced.promise;
       },
       thaw: () => Promise.resolve(),
     },
   });
 
-  const run = await backups.runBackup();
+  const backup = backups.runBackup();
 
+  const first = await Promise.race([freezing.promise, backup]);
+
+  invariant(first === undefined, 'The backup finished before freezing the running imp');
+
+  try {
+    await ctx.imps.destroyImp({ kind: 'name', name: 'dev' });
+    await ctx.imps.createImp({ name: 'dev' });
+  } finally {
+    replaced.resolve();
+
+    // Drain the backup before teardown even if replacement failed. Preserve
+    // the replacement error, or propagate the backup error below.
+    await Promise.allSettled([backup]);
+  }
+
+  const run = await backup;
+
+  expect(ctx.backupLogs.filter((line) => line.includes('nested wait'))).toStrictEqual([]);
   expect(run.imps).toStrictEqual(['a']);
   expect(run.skipped).toStrictEqual([{ name: 'dev', reason: 'removed since the database copy' }]);
 
