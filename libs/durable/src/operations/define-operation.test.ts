@@ -1,6 +1,6 @@
 import { expect, expectTypeOf, test } from 'bun:test';
 import { defineOperation } from './define-operation';
-import type { StepDefinition } from './define-operation';
+import type { OperationStepDefinition, StepDefinition } from './define-operation';
 
 test('it keeps the steps in the order the definition lists them', () => {
   const shelf = defineOperation({
@@ -103,4 +103,27 @@ test('it types resolve only on a step with the unknown rule', () => {
   expectTypeOf<
     Extract<Step, { onRestart: 'rerun' | 'fail' }>['resolve']
   >().toEqualTypeOf<undefined>();
+});
+
+test('it forbids undo on a final or after step', () => {
+  type Step = OperationStepDefinition<{ label: string }, unknown>;
+
+  expectTypeOf<Extract<Step, { kind: 'final' | 'after' }>['undo']>().toEqualTypeOf<undefined>();
+});
+
+test('it refuses an ordinary step after a final step', () => {
+  expect(() =>
+    defineOperation({
+      kind: 'parcel.send',
+      parseParams: () => null,
+      steps: {
+        send: {
+          kind: 'final',
+          onRestart: 'rerun',
+          run: () => Promise.resolve({ kind: 'done' as const }),
+        },
+        pack: { onRestart: 'rerun', run: () => Promise.resolve(undefined) },
+      },
+    }),
+  ).toThrow(/after steps/u);
 });

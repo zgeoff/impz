@@ -155,7 +155,7 @@ of work may start earlier, as the plan says.
 | Step                                                   | Needs  | Stored state                        | Way back |
 | ------------------------------------------------------ | ------ | ----------------------------------- | -------- |
 | 1. Tests that judge the rest                           | none   | none                                | image    |
-| 2. Stored work that can wait                           | 1      | none                                | image    |
+| 2. Stored work that can wait                           | 1      | the final step of each operation    | copy     |
 | 3. Turns and uses                                      | 2      | none                                | image    |
 | 4. The list of parts, with leases                      | 3      | none                                | image    |
 | 5. Reads that change nothing                           | 4      | none                                | image    |
@@ -190,6 +190,8 @@ of work may start earlier, as the plan says.
   kind yet. impd parks work that it doesn't know, and today's lock refuses all but a removal on its
   imp. The start reads the open work before storage clears anything, and both disk drivers leave a
   stage alone when its name holds the ID of such work.
+- When queuing work, store the name of its final step. Leave the column null for existing work. If
+  the final step changes, park the work and refuse cancellation.
 - **Deletes:** the end of unknown work as failed.
 - **You notice:** `parked` in the health answer and on an operation.
 - **Proof:** "it parks work of a kind it does not know, and starts everything else", with a stage of
@@ -271,7 +273,8 @@ of work may start earlier, as the plan says.
   its old disk. The operation can be followed.
 - **Proof:** the kill test at each stored write and driver call, on real XFS and on real ZFS, with a
   cancel at each point and a boot that fails.
-- **Way back:** to step 2 or later. To go further back, let each open restore end first.
+- **Way back:** to step 2 or later. To go back further, finish each open restore and
+  [restore the database copy](#an-upgrade-and-the-way-back).
 
 ### 9. Stops, restarts, growth and removals as stored work
 

@@ -421,7 +421,10 @@ test('it boots cold once a snapshot from an older impd, and keeps the disk', asy
   );
 });
 
-test('it boots cold when the woken agent is not the one the snapshot recorded', async () => {
+test.each([
+  { stops: [], scenario: 'on the first stop' },
+  { stops: ['fail'], scenario: 'after one failed stop' },
+] as const)('it boots cold when the wrong agent stops $scenario', async (row) => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
@@ -437,6 +440,8 @@ test('it boots cold when the woken agent is not the one the snapshot recorded', 
   invariant(meta);
 
   await seedSleepMeta(ctx.db, paths.impId, { ...meta, agentVersion: '0.0.9' });
+
+  ctx.fake.queue('stop', ...row.stops);
 
   const woken = await ctx.client.imps.wake({ name: 'dev' });
 
@@ -466,7 +471,7 @@ test('it keeps the disk to a woken VM with the wrong agent that will not stop', 
 
   await seedSleepMeta(ctx.db, paths.impId, { ...meta, agentVersion: '0.0.9' });
 
-  ctx.fake.queue('stop', 'fail');
+  ctx.fake.queue('stop', 'fail', 'fail', 'fail');
 
   const lines = captureImpdLogs();
   const waking = ctx.client.imps.wake({ name: 'dev' });
@@ -481,7 +486,7 @@ test('it keeps the disk to a woken VM with the wrong agent that will not stop', 
   const survivedPid = String(ctx.fake.wakes[0]);
 
   const undoWarning = new RegExp(
-    `WARNING impd.events imp=dev the undo of step launch of operation .+ failed: firecracker ${survivedPid} survived SIGKILL`,
+    `WARNING impd.events imp=dev operation .+ of kind vm.wake parked: launch: firecracker ${survivedPid} survived SIGKILL`,
     'u',
   );
 

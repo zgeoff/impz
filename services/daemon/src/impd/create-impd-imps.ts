@@ -318,6 +318,7 @@ export function createImpdImps(
         const created = createImpdOperations({
           db: deps.db,
           now,
+          pause: deps.clock.sleep,
           storageGate: parts.storage.storageGate,
           ids: deps.operationIds,
           definitions: [

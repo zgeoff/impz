@@ -1,5 +1,4 @@
 import { getErrorMessage } from '@impz/shared';
-import { ignoreRejection } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import { match } from 'ts-pattern';
 import type { DurableTransaction } from '../durable-tables';
@@ -8,9 +7,15 @@ import type { DurableLog } from '../types';
 import { buildFinishedWrites } from './build-finished-writes';
 import { buildStepWrites } from './build-step-writes';
 import type { StepWrite } from './build-step-writes';
+import { collectUndoable } from './collect-undoable';
 import { createActiveRuns } from './create-active-runs';
 import type { ChangeSignal } from './create-change-signal';
+import { createChildRuns } from './create-child-runs';
+import { createParking } from './create-parking';
+import { createStepEffects } from './create-step-effects';
+import { decideRecovery } from './decide-recovery';
 import type { OperationDefinition, RunnableStep, StepOutput } from './define-operation';
+import { getRunnableStep } from './get-runnable-step';
 import { moveOperation } from './move-operation';
 import { pickNextMove } from './pick-next-move';
 import type { NextMove } from './pick-next-move';
@@ -18,20 +23,21 @@ import { prepareStepStart } from './prepare-step-start';
 import { probeCancelRequested } from './probe-cancel-requested';
 import { queueOperation } from './queue-operation';
 import type { OperationInput, QueueOutcome } from './queue-operation';
-import { readOperation } from './read-operation';
 import type { Operation, OperationError, OperationStep } from './read-operation';
-import { recoverOperations, runDeferredOperations } from './recover-operations';
+import { recoverOperation, recoverOperations, runDeferredOperations } from './recover-operations';
+import { runInBackground } from './run-in-background';
+import { runUndo } from './run-undo';
+import { startStep } from './start-step';
 import type { OperationIdSource } from './types';
-import { writeCancelRequest } from './write-cancel-request';
+import { writeAllowedCancel } from './write-allowed-cancel';
+import { writeFailedFinalStep } from './write-failed-final-step';
 import { writeFinishedStep } from './write-finished-step';
 import type { FinishedStepProgress } from './write-finished-step';
 import { writeOperationEnd } from './write-operation-end';
 import { writeOperationFirstStep } from './write-operation-first-step';
 import { writeOperationStart } from './write-operation-start';
-import { writeStepStart } from './write-step-start';
 import type { WriteFailure } from './write-step-start';
 import { writeStepUndo } from './write-step-undo';
-import { writeStepUndone } from './write-step-undone';
 import { writeStepWrites } from './write-step-writes';
 
 export interface OperationRunnerDeps<TTrx extends DurableTransaction> {
@@ -40,6 +46,7 @@ export interface OperationRunnerDeps<TTrx extends DurableTransaction> {
   readonly changes: ChangeSignal;
   readonly now: () => number;
   readonly ids: OperationIdSource;
+  readonly pause: (delayMs: number) => Promise<void>;
   readonly log: DurableLog;
 }
 
@@ -52,7 +59,11 @@ export interface OperationRunner<TTrx extends DurableTransaction> {
 
   // Asks an open operation to stop. The check runs first in the transaction of the write, and false
   // leaves the operation as it is.
-  readonly cancel: (id: string, check?: (trx: TTrx) => Promise<boolean>) => Promise<void>;
+  readonly cancel: (
+    id: string,
+    check?: (trx: TTrx) => Promise<boolean>,
+  ) => Promise<void | 'TOO_LATE'>;
+  readonly readParked: (id: string) => { readonly why: string } | null;
   readonly recover: () => Promise<void>;
   readonly runDeferred: () => Promise<void>;
 
@@ -80,9 +91,28 @@ export function createOperationRunner<TTrx extends DurableTransaction>(
 
   const runs = createActiveRuns();
 
+  const interrupted = new Set<string>();
+  const deferred = new Map<string, () => Promise<void>>();
+
+  const parking = createParking(deps.log, deps.changes);
+
   // checked again inside, because a transaction can wait for its turn past the stop
   const withTransaction = <T>(work: (trx: TTrx) => Promise<T>): Promise<T> =>
     runs.withRunning(() => deps.withTransaction((trx) => runs.withRunning(() => work(trx))));
+
+  const children = createChildRuns({ withTransaction, runs, park: parking.park });
+
+  const recovery = {
+    ...deps,
+    withTransaction,
+    definitions,
+    deferred,
+    interrupted,
+    ...parking,
+    ...children,
+  };
+
+  const effects = createStepEffects<TTrx>();
 
   const commit = async (write: (trx: TTrx) => Promise<void>): Promise<void> => {
     await withTransaction(write);
@@ -92,33 +122,37 @@ export function createOperationRunner<TTrx extends DurableTransaction>(
 
   const run = (id: string): Promise<void> => runs.run(id, (signal) => runToEnd(id, signal));
 
-  const runInBackground = async (id: string): Promise<void> => {
-    try {
-      await run(id);
-    } catch (error) {
-      deps.log.warning('operation {operationId} stopped: {error}', {
-        operationId: id,
-        error: getErrorMessage(error),
-      });
-    }
-  };
-
   const runToEnd = async (id: string, signal: AbortSignal): Promise<void> => {
-    const attemptedUndos = new Set<number>();
+    let failures = 0;
+
+    parking.resume(id);
 
     for (;;) {
-      const operation = await withTransaction((trx) => readOperation(trx, id));
+      const operation = await children.readReady(id);
 
       if (operation === null) {
+        if (parking.readParked(id) === null) {
+          effects.forget(id);
+        }
+
         return;
       }
 
       const definition = definitions.get(operation.kind);
+      const why = decideRecovery(operation, definition);
 
-      if (definition === undefined) {
-        await endUnknownKind(operation);
+      if (why !== null) {
+        parking.park(operation, why);
 
         return;
+      }
+
+      invariant(definition !== undefined);
+
+      if (interrupted.has(id)) {
+        await recoverOperation(recovery, operation, definition.steps);
+
+        continue;
       }
 
       const move = pickNextMove(operation, collectUndoable(definition.steps));
@@ -127,34 +161,39 @@ export function createOperationRunner<TTrx extends DurableTransaction>(
         return;
       }
 
-      // an undo picked twice in one run failed the first time; the next run or recovery retries it
-      if (move.kind === 'undo-step') {
-        if (attemptedUndos.has(move.step.position)) {
+      try {
+        await applyMove(operation, definition, move, signal);
+
+        if (parking.readParked(id) !== null) {
           return;
         }
 
-        attemptedUndos.add(move.step.position);
+        effects.forget(id);
+
+        failures = 0;
+      } catch (error) {
+        if (runs.isStopped()) {
+          return;
+        }
+
+        if (
+          move.kind !== 'undo-step' &&
+          !(move.kind === 'run-step' && getRunnableStep(definition, move.step).kind !== 'plain')
+        ) {
+          throw error;
+        }
+
+        failures += 1;
+
+        if (failures === 3) {
+          parking.park(operation, `${move.step.name}: ${getErrorMessage(error)}`);
+
+          return;
+        }
+
+        await deps.pause(1000);
       }
-
-      await applyMove(operation, definition, move, signal);
     }
-  };
-
-  const endUnknownKind = async (operation: Operation): Promise<void> => {
-    if (operation.state !== 'queued' && operation.state !== 'running') {
-      return;
-    }
-
-    const error = {
-      code: 'unknown_kind',
-      message: `no operation of kind ${operation.kind} is defined`,
-    };
-
-    const from = operation.state;
-
-    await commit((trx) =>
-      writeOperationEnd(trx, { operation, from, to: 'failed', error, now: deps.now() }),
-    );
   };
 
   const applyMove = (
@@ -187,7 +226,15 @@ export function createOperationRunner<TTrx extends DurableTransaction>(
       )
       .with({ kind: 'run-step' }, (found) => runStep(operation, definition, found.step, signal))
       .with({ kind: 'undo-step' }, (found) =>
-        undoStep(operation, getRunnableStep(definition, found.step), found.step, signal),
+        runUndo(
+          {
+            operation,
+            runnable: getRunnableStep(definition, found.step),
+            step: found.step,
+            signal,
+          },
+          { runs, commit, now: deps.now, readReady: children.readReady },
+        ),
       )
       .with({ kind: 'end' }, (found) =>
         endOperation(operation, 'running', found.state, operation.error),
@@ -271,7 +318,10 @@ export function createOperationRunner<TTrx extends DurableTransaction>(
         : { step: nextStep, runnable: getRunnableStep(definition, nextStep) };
 
     if (step.state === 'queued') {
-      const started = await startStep(operation, runnable, step, signal);
+      const started = await startStep(
+        { withTransaction, changes: deps.changes, now: deps.now },
+        { operation, runnable, step, signal },
+      );
 
       if (started.kind === 'cancelled') {
         // the cancel request is stored, so the next pass ends the operation with the step queued
@@ -279,6 +329,10 @@ export function createOperationRunner<TTrx extends DurableTransaction>(
       }
 
       if (started.kind === 'failed') {
+        if (runnable.kind === 'after') {
+          throw started.error;
+        }
+
         await commitStepWrites(
           operation,
           step,
@@ -294,9 +348,26 @@ export function createOperationRunner<TTrx extends DurableTransaction>(
       }
     }
 
-    const ran = await runEffect(operation, runnable, step, signal);
+    const ran = await effects.run(
+      { operation, runnable, step, signal },
+      {
+        withRunning: runs.withRunning,
+        writeUndo: (record) =>
+          commit((trx) =>
+            writeStepUndo(trx, { operationId: operation.id, position: step.position, record }),
+          ),
+      },
+    );
+
+    if ((await children.readReady(operation.id)) === null) {
+      return;
+    }
 
     if (ran.kind === 'failed') {
+      if (runnable.kind !== 'plain') {
+        throw ran.error;
+      }
+
       await commitStepWrites(
         operation,
         step,
@@ -307,7 +378,38 @@ export function createOperationRunner<TTrx extends DurableTransaction>(
       return;
     }
 
-    await finishStep(operation, { step, output: ran.output, next }, signal);
+    const output = ran.output;
+
+    if (output?.kind === 'unsettled') {
+      throw new Error(output.why);
+    }
+
+    if (output?.kind === 'unchanged') {
+      await commitStepWrites(
+        operation,
+        step,
+        undefined,
+        buildStepWrites({ kind: 'effect-failed', cause: new Error(output.why), isAborted: false }),
+      );
+
+      return;
+    }
+
+    if (output?.kind === 'failed') {
+      await commit((trx) =>
+        writeFailedFinalStep(trx, { operation, step, output, now: deps.now() }),
+      );
+
+      return;
+    }
+
+    if (runnable.kind !== 'plain') {
+      await commitStepWrites(operation, step, output, buildFinishedWrites(output));
+
+      return;
+    }
+
+    await finishStep(operation, { step, output, next }, signal);
   };
 
   // A step's success commits with the next start, or the operation's end after the last step. It
@@ -322,6 +424,7 @@ export function createOperationRunner<TTrx extends DurableTransaction>(
     const isCancelStored = await withTransaction((trx) => probeCancelRequested(trx, operation.id));
 
     const canMerge =
+      next?.runnable.kind !== 'final' &&
       finished.output?.write === undefined &&
       finished.output?.result === undefined &&
       !signal.aborted &&
@@ -407,81 +510,6 @@ export function createOperationRunner<TTrx extends DurableTransaction>(
     }
   };
 
-  // only an error from the start or its write fails the step: a busy database propagates and
-  // leaves the step queued for the next run
-  const startStep = async (
-    operation: Operation,
-    runnable: RunnableStep<TTrx>,
-    step: OperationStep,
-    signal: AbortSignal,
-  ): Promise<
-    | { readonly kind: 'started' }
-    | { readonly kind: 'cancelled' }
-    | { readonly kind: 'failed'; readonly error: unknown }
-  > => {
-    const prepared = await prepareStepStart(operation, runnable);
-
-    if (prepared.kind === 'failed') {
-      return prepared;
-    }
-
-    if (signal.aborted) {
-      return { kind: 'cancelled' };
-    }
-
-    const writeFailure: WriteFailure = { hasFailed: false };
-
-    try {
-      await commit((trx) =>
-        writeStepStart(trx, {
-          operation,
-          step,
-          write: prepared.write,
-          failure: writeFailure,
-          now: deps.now(),
-        }),
-      );
-
-      return { kind: 'started' };
-    } catch (error) {
-      if (writeFailure.hasFailed) {
-        return { kind: 'failed', error: writeFailure.error };
-      }
-
-      throw error;
-    }
-  };
-
-  const runEffect = async (
-    operation: Operation,
-    runnable: RunnableStep<TTrx>,
-    step: OperationStep,
-    signal: AbortSignal,
-  ): Promise<
-    | { readonly kind: 'ran'; readonly output: StepOutput<TTrx> | undefined }
-    | { readonly kind: 'failed'; readonly error: unknown }
-  > => {
-    try {
-      const output = await runs.withRunning(() =>
-        runnable.run({
-          operationId: operation.id,
-          targetId: operation.targetId,
-          params: operation.params,
-          signal,
-          undoRecord: step.undoRecord,
-          writeUndo: (record) =>
-            commit((trx) =>
-              writeStepUndo(trx, { operationId: operation.id, position: step.position, record }),
-            ),
-        }),
-      );
-
-      return { kind: 'ran', output };
-    } catch (error) {
-      return { kind: 'failed', error };
-    }
-  };
-
   const commitStepWrites = (
     operation: Operation,
     step: OperationStep,
@@ -489,45 +517,6 @@ export function createOperationRunner<TTrx extends DurableTransaction>(
     writes: readonly StepWrite[],
   ): Promise<void> =>
     commit((trx) => writeStepWrites(trx, { operation, step, output, writes, now: deps.now() }));
-
-  const undoStep = async (
-    operation: Operation,
-    runnable: RunnableStep<TTrx>,
-    step: OperationStep,
-    signal: AbortSignal,
-  ): Promise<void> => {
-    const undo = runnable.undo;
-
-    invariant(undo !== null, `step ${step.name} has no undo`);
-
-    try {
-      await runs.withRunning(() =>
-        undo({
-          operationId: operation.id,
-          targetId: operation.targetId,
-          params: operation.params,
-          signal,
-          undoRecord: step.undoRecord,
-        }),
-      );
-    } catch (error) {
-      if (runs.isStopped()) {
-        return;
-      }
-
-      deps.log.warning('the undo of step {step} of operation {operationId} failed: {error}', {
-        step: step.name,
-        operationId: operation.id,
-        error: getErrorMessage(error),
-      });
-
-      return;
-    }
-
-    await commit((trx) =>
-      writeStepUndone(trx, { operationId: operation.id, position: step.position, at: deps.now() }),
-    );
-  };
 
   const endOperation = (
     operation: Operation,
@@ -551,40 +540,27 @@ export function createOperationRunner<TTrx extends DurableTransaction>(
       deps.changes.notify();
 
       if (outcome.kind === 'queued') {
-        ignoreRejection(runInBackground(outcome.operationId), 'runInBackground logs the failure');
+        runInBackground(outcome.operationId, run, deps.log);
       }
 
       return outcome;
     },
     run,
+    readParked: parking.readParked,
     cancel: async (id, check) => {
-      const isAsked = await withTransaction((trx) => writeCancelRequest(trx, id, check));
+      const isAsked = await withTransaction((trx) =>
+        writeAllowedCancel(trx, { id, check, definitions }),
+      );
 
-      if (isAsked) {
+      if (isAsked === true) {
         deps.changes.notify();
         runs.abort(id);
       }
+
+      return isAsked === 'TOO_LATE' ? isAsked : undefined;
     },
-    recover: () => recoverOperations({ ...deps, withTransaction, definitions }, run),
-    runDeferred: () => runDeferredOperations({ ...deps, withTransaction, definitions }, run),
+    recover: () => recoverOperations(recovery, run),
+    runDeferred: () => runDeferredOperations(deferred, deps.log),
     stop: runs.stop,
   };
-}
-
-function collectUndoable<TTrx>(steps: readonly RunnableStep<TTrx>[]): ReadonlySet<string> {
-  return new Set(steps.filter((step) => step.undo !== null).map((step) => step.name));
-}
-
-function getRunnableStep<TTrx>(
-  definition: OperationDefinition<JsonValue, TTrx>,
-  step: OperationStep,
-): RunnableStep<TTrx> {
-  const runnable = definition.steps[step.position];
-
-  invariant(
-    runnable?.name === step.name,
-    `operation ${definition.kind} has no step ${step.name} at position ${step.position}`,
-  );
-
-  return runnable;
 }

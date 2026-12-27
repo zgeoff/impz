@@ -86,6 +86,7 @@ async function insertOperation<TParams extends JsonValue, TTrx>(
       params: input.params,
       state: 'queued',
       current_step: null,
+      final_step: definition.steps.find((step) => step.kind === 'final')?.name ?? null,
       result: null,
       error_code: null,
       error_message: null,

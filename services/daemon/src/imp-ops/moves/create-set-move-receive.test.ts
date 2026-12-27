@@ -3625,13 +3625,17 @@ test('it leaves the pinned checkpoint of an earlier life of the imp kept when th
   }).toStrictEqual({ kept: [pinned.id], held: ['kept'] });
 });
 
-test('it removes the staged imp after a restart when the first removal of a failed replay fails, and leaves no working disk', async () => {
+test('it removes the staged imp after a restart when undoing a failed replay exhausts the retries, and leaves no working disk', async () => {
   const logs = captureImpdLogs();
-  const failures = { isReplayFailed: false, isRemovalFailed: false };
+  const failures = { isReplayFailed: false, removals: 0, starts: 0 };
 
   const ctx = await setupTest({
     target: {
       createStorage: (dataDir) => {
+        failures.starts += 1;
+
+        const isFirstStart = failures.starts === 1;
+
         const backend = createXfsBackend({
           run: runCommand,
           now: Date.now,
@@ -3646,7 +3650,7 @@ test('it removes the staged imp after a restart when the first removal of a fail
         return {
           ...backend,
 
-          // the first read of a delta fails, and then the first removal of an imp's disk
+          // Fail the delta read and every removal attempt before the restart.
           openPart: (key, part) => {
             if (part.startsWith('delta-') && !failures.isReplayFailed) {
               failures.isReplayFailed = true;
@@ -3657,8 +3661,8 @@ test('it removes the staged imp after a restart when the first removal of a fail
             return backend.openPart(key, part);
           },
           removeImpDisk: (impId, checkpoints) => {
-            if (!impId.startsWith('replay-') && !failures.isRemovalFailed) {
-              failures.isRemovalFailed = true;
+            if (!impId.startsWith('replay-') && isFirstStart) {
+              failures.removals += 1;
 
               return Promise.reject(new Error('the disk is busy'));
             }
@@ -3679,8 +3683,12 @@ test('it removes the staged imp after a restart when the first removal of a fail
   ignoreRejection(ctx.sendMove('dev'), 'the test reads the outcome of the move from the database');
 
   await waitFor(() => {
-    expect(logs).toSatisfyAny((line: string) => line.includes('the undo of step create'));
+    expect(logs).toSatisfyAny((line: string) => line.includes('parked: create: the disk is busy'));
   });
+
+  const staged = await readImpById(ctx.target.db, created.id);
+
+  expect(staged).toMatchObject({ moveState: 'receiving' });
 
   await ctx.target.restartImpd();
   await ctx.waitForAborted(created.id);
@@ -3688,9 +3696,10 @@ test('it removes the staged imp after a restart when the first removal of a fail
   const imps = readdirSync(dirname(ctx.target.storage.resolveImpPaths(created.id).directory));
 
   expect({
+    failedRemovals: failures.removals,
     staged: await readImpById(ctx.target.db, created.id),
     disks: imps.filter((name) => name.startsWith('replay-') || name === created.id),
-  }).toStrictEqual({ staged: undefined, disks: [] });
+  }).toStrictEqual({ failedRemovals: 3, staged: undefined, disks: [] });
 });
 
 test('it removes the working disk of a replay whose own removal of it failed, when the move aborts', async () => {

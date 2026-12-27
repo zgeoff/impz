@@ -66,6 +66,7 @@ export function createTestVmOperations(): TestVmOperations {
     },
     createRunner: (definitions) =>
       createOperationRunner({
+        pause: () => Promise.resolve(),
         ids: buildTimeSortedIds(),
         withTransaction: runInTransaction,
         definitions,

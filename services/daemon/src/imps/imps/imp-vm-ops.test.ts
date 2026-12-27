@@ -313,7 +313,7 @@ test('it spends the memory, and sends the imp to error, when a wake lands on ano
 
   await seedSleepMeta(ctx.db, paths.impId, { ...meta, agentVersion: '0.0.1' });
 
-  ctx.fake.queue('stop', 'fail');
+  ctx.fake.queue('stop', 'fail', 'fail', 'fail');
 
   await expect(ctx.client.imps.wake({ name: 'dev' })).rejects.toThrow();
 

@@ -54,5 +54,5 @@ function shouldUndo(step: OperationStep, undoable: ReadonlySet<string>): boolean
     return false;
   }
 
-  return step.state === 'succeeded' || step.hasUndoRecord;
+  return step.state === 'succeeded' || step.state === 'running' || step.hasUndoRecord;
 }

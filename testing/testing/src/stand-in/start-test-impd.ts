@@ -278,9 +278,7 @@ export async function startTestImpd(
   // a test sets `on` to make each tap that impd creates fail, or `only` to fail just the tap it names
   const tapFailure: { on: boolean; only: string | null } = { on: false, only: null };
   const removedTaps: string[] = [];
-
-  // a test sets `isArmed` to make the next load of a namespace's closed ruleset fail, once
-  const closedRulesetFailure = { isArmed: false };
+  const closedRulesetFailure = { isArmed: false, retries: 0 };
 
   // the namespaces that impd built and removed, by name
   const netnsBuilt: string[] = [];
@@ -598,7 +596,8 @@ export async function startTestImpd(
           const rules = plan.isOpen ? 'open' : 'claiming';
 
           if (!plan.isOpen && closedRulesetFailure.isArmed) {
-            closedRulesetFailure.isArmed = false;
+            closedRulesetFailure.isArmed = closedRulesetFailure.retries > 0;
+            closedRulesetFailure.retries = Math.max(0, closedRulesetFailure.retries - 1);
 
             return Promise.reject(new Error(`cannot load the closed ruleset of ${plan.netns}`));
           }

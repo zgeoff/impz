@@ -27,6 +27,7 @@ export interface OperationsTable {
   readonly retry_key: string | null;
   readonly params: string;
   readonly state: OperationState;
+  readonly final_step: string | null;
   readonly current_step: string | null;
   readonly result: string | null;
   readonly error_code: string | null;

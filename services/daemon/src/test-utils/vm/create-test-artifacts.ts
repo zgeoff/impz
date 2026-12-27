@@ -125,6 +125,7 @@ export async function createTestArtifacts(
     });
 
     const runner = createOperationRunner({
+      pause: () => Promise.resolve(),
       ids: buildTimeSortedIds(),
       withTransaction: stackOptions.withTransaction ?? ((run) => db.transaction().execute(run)),
       definitions: [operation.definition, ...(stackOptions.definitions ?? [])],

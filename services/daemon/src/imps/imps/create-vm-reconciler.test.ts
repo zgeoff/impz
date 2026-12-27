@@ -272,8 +272,8 @@ test('it puts the imp in error with its VM ID when a rolled back sleep can neith
 
   invariant(typeof running?.vmId === 'string');
 
-  ctx.fake.queue('guestResume', 'fail');
-  ctx.fake.queue('stop', 'fail');
+  ctx.fake.queue('guestResume', 'fail', 'fail', 'fail');
+  ctx.fake.queue('stop', 'fail', 'fail', 'fail');
 
   await ctx.restartImpd();
 

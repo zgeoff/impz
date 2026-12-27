@@ -27,6 +27,7 @@ async function setupTest() {
   const database = await createTestDurableDatabase();
 
   const changes = createChangeSignal();
+  const pauses: number[] = [];
   const warnings: string[] = [];
 
   const withTransaction = <T>(run: (trx: Transaction<DurableTables>) => Promise<T>): Promise<T> =>
@@ -36,10 +37,16 @@ async function setupTest() {
     db: database.db,
     changes,
     warnings,
+    pauses,
     createRunner: (definitions: readonly OperationDefinition<RecordingParams>[]) =>
       createOperationRunner({
         ids: buildTimeSortedIds(),
         withTransaction,
+        pause: (delayMs) => {
+          pauses.push(delayMs);
+
+          return Promise.resolve();
+        },
         definitions,
         changes,
         now: () => 1_800_000_000_000,
@@ -56,6 +63,7 @@ async function setupTest() {
       const gate = { turn: Promise.resolve() };
 
       const runner = createOperationRunner({
+        pause: () => Promise.resolve(),
         ids: buildTimeSortedIds(),
         withTransaction: async <T>(
           run: (trx: Transaction<DurableTables>) => Promise<T>,
@@ -97,6 +105,7 @@ async function setupTest() {
       };
 
       const runner = createOperationRunner({
+        pause: () => Promise.resolve(),
         ids: buildTimeSortedIds(),
         withTransaction: <T>(run: (trx: Transaction<DurableTables>) => Promise<T>): Promise<T> =>
           database.db.transaction().execute(async (trx) => {
@@ -200,6 +209,7 @@ test('it records the ended operation with each step and its times', async () => 
     params: { label: 'oak' },
     state: 'succeeded',
     currentStep: null,
+    finalStep: null,
     result: null,
     error: null,
     ending: null,
@@ -605,12 +615,16 @@ test('it leaves the operation open with its undos unfinished when an undo throws
   expect({
     effects,
     warnings: ctx.warnings,
+    pauses: ctx.pauses,
+    parked: runner.readParked(started.operationId),
     state: operation?.state,
     ending: operation?.ending,
     undone: operation?.steps.map((step) => step.undoneAt),
   }).toStrictEqual({
     effects: ['measure', 'cut'],
-    warnings: ['the undo of step {step} of operation {operationId} failed: {error}'],
+    warnings: ['operation {operationId} of kind {kind} parked: {why}'],
+    pauses: [1000, 1000],
+    parked: { why: 'cut: the undo of cut failed' },
     state: 'running',
     ending: 'failed',
     undone: [null, null, null],
@@ -923,7 +937,7 @@ test('it refuses a retry key with other params as a conflict', async () => {
   expect(second).toStrictEqual({ kind: 'conflict', operationId: first.operationId });
 });
 
-test('it ends an operation of a kind the runner doesn’t define failed', async () => {
+test('it parks an operation of a kind the runner doesn’t define', async () => {
   const ctx = await setupTest();
 
   const shelf = buildRecordingOperation('shelf.build', [buildRecordingStep({ name: 'cut' })], []);
@@ -950,10 +964,14 @@ test('it ends an operation of a kind the runner doesn’t define failed', async 
 
   const operation = await ctx.readOperation(queued.operationId);
 
+  expect(runner.readParked(queued.operationId)).toStrictEqual({
+    why: 'no operation of kind shelf.paint is defined',
+  });
+
   expect(operation).toStrictEqual(
     expect.objectContaining({
-      state: 'failed',
-      error: { code: 'unknown_kind', message: 'no operation of kind shelf.paint is defined' },
+      state: 'queued',
+      error: null,
     }),
   );
 });
@@ -1129,6 +1147,7 @@ test('it leaves the step queued and retries it when the transaction that starts 
   });
 
   const runner = createOperationRunner({
+    pause: () => Promise.resolve(),
     ids: buildTimeSortedIds(),
     withTransaction: <T>(run: (trx: Transaction<DurableTables>) => Promise<T>): Promise<T> => {
       if (fault.armed) {
@@ -1537,7 +1556,7 @@ test('it calls no start when a cancel was recorded during the previous step', as
   });
 });
 
-test('it changes nothing when the definition lost the first step the operation was queued with', async () => {
+test('it parks work when the definition lost the first step the operation was queued with', async () => {
   const ctx = await setupTest();
 
   const queuedAs = buildRecordingOperation(
@@ -1570,7 +1589,11 @@ test('it changes nothing when the definition lost the first step the operation w
 
   const runner = ctx.createRunner([current]);
 
-  await expect(runner.run(queued.operationId)).toReject();
+  await runner.run(queued.operationId);
+
+  expect(runner.readParked(queued.operationId)).toStrictEqual({
+    why: 'the stored steps of shelf.build differ from its definition',
+  });
 
   const operation = await ctx.readOperation(queued.operationId);
   const events = await ctx.readEvents();
@@ -1582,7 +1605,7 @@ test('it changes nothing when the definition lost the first step the operation w
   }).toStrictEqual({ state: 'queued', steps: ['queued', 'queued'], wrote: false });
 });
 
-test('it changes nothing when the definition lost the second step the operation was queued with', async () => {
+test('it parks work when the definition lost the second step the operation was queued with', async () => {
   const ctx = await setupTest();
 
   const effects: string[] = [];
@@ -1617,7 +1640,11 @@ test('it changes nothing when the definition lost the second step the operation 
 
   const runner = ctx.createRunner([current]);
 
-  await expect(runner.run(queued.operationId)).toReject();
+  await runner.run(queued.operationId);
+
+  expect(runner.readParked(queued.operationId)).toStrictEqual({
+    why: 'the stored steps of shelf.build differ from its definition',
+  });
 
   const operation = await ctx.readOperation(queued.operationId);
 
@@ -1909,3 +1936,488 @@ test('it resumes a stopped operation from the step it was on when the next runne
     state: 'succeeded',
   });
 });
+
+test('it refuses a cancel once the final step has started', async () => {
+  const ctx = await setupTest();
+
+  const entered = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+
+  const send = defineOperation({
+    kind: 'parcel.send',
+    parseParams: parseRecordingParams,
+    steps: {
+      dispatch: {
+        kind: 'final',
+        onRestart: 'rerun',
+        run: async () => {
+          entered.resolve();
+
+          await release.promise;
+
+          return { kind: 'done' };
+        },
+      },
+    },
+  });
+
+  const runner = ctx.createRunner([send]);
+
+  const started = await runner.start(send, {
+    params: { label: 'glass' },
+    principal: 'sender',
+    targetId: null,
+    parentId: null,
+    retryKey: null,
+  });
+
+  await entered.promise;
+
+  const refusal = await runner.cancel(started.operationId);
+
+  release.resolve();
+
+  await runner.run(started.operationId);
+
+  const stored = await ctx.readOperation(started.operationId);
+
+  expect({ refusal, cancelled: stored?.cancelRequested, state: stored?.state }).toStrictEqual({
+    refusal: 'TOO_LATE',
+    cancelled: false,
+    state: 'succeeded',
+  });
+});
+
+test('it undoes when the cancel commits first even from another runner', async () => {
+  const ctx = await setupTest();
+
+  const effects: string[] = [];
+  const entered = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<undefined>();
+
+  const send = defineOperation({
+    kind: 'parcel.send',
+    parseParams: parseRecordingParams,
+    steps: {
+      wrap: {
+        onRestart: 'rerun',
+        run: () => {
+          effects.push('wrap');
+
+          return Promise.resolve(undefined);
+        },
+        undo: () => {
+          effects.push('unwrap');
+
+          return Promise.resolve();
+        },
+      },
+      dispatch: {
+        kind: 'final',
+        onRestart: 'rerun',
+        start: () => {
+          entered.resolve();
+
+          return release.promise;
+        },
+        run: () => {
+          effects.push('dispatch');
+
+          return Promise.resolve({ kind: 'done' as const });
+        },
+      },
+    },
+  });
+
+  const runner = ctx.createRunner([send]);
+
+  const started = await runner.start(send, {
+    params: { label: 'glass' },
+    principal: 'sender',
+    targetId: null,
+    parentId: null,
+    retryKey: null,
+  });
+
+  await entered.promise;
+
+  await ctx.createRunner([send]).cancel(started.operationId);
+
+  release.resolve(undefined);
+
+  await runner.run(started.operationId);
+
+  const stored = await ctx.readOperation(started.operationId);
+
+  expect({ effects, state: stored?.state, dispatch: stored?.steps[1]?.state }).toStrictEqual({
+    effects: ['wrap', 'unwrap'],
+    state: 'cancelled',
+    dispatch: 'queued',
+  });
+});
+
+test.each([
+  { phase: 'final', expected: ['dispatch', 'dispatch', 'dispatch', 'dispatch', 'notify'] },
+  { phase: 'after', expected: ['dispatch', 'notify', 'notify', 'notify', 'notify'] },
+  { phase: 'write', expected: ['dispatch', 'notify'] },
+])('it parks after three throws in $phase and retries without undoing', async (row) => {
+  const phase = row.phase;
+
+  const ctx = await setupTest();
+
+  const effects: string[] = [];
+  const issue: { phase: string } = { phase };
+
+  const send = defineOperation({
+    kind: 'parcel.send',
+    parseParams: parseRecordingParams,
+    steps: {
+      wrap: {
+        onRestart: 'rerun',
+        run: () => Promise.resolve(undefined),
+        undo: () => {
+          effects.push('unwrap');
+
+          return Promise.resolve();
+        },
+      },
+      dispatch: {
+        kind: 'final',
+        onRestart: 'rerun',
+        run: () => {
+          effects.push('dispatch');
+
+          if (issue.phase === 'final') {
+            return Promise.reject(new Error('busy'));
+          }
+
+          return Promise.resolve({
+            kind: 'done' as const,
+            write: () => {
+              if (issue.phase === 'write') {
+                return Promise.reject(new Error('busy'));
+              }
+
+              return Promise.resolve();
+            },
+          });
+        },
+      },
+      notify: {
+        kind: 'after',
+        onRestart: 'rerun',
+        run: () => {
+          effects.push('notify');
+
+          if (issue.phase === 'after') {
+            return Promise.reject(new Error('busy'));
+          }
+
+          return Promise.resolve(undefined);
+        },
+      },
+    },
+  });
+
+  const runner = ctx.createRunner([send]);
+
+  const started = await runner.start(send, {
+    params: { label: 'glass' },
+    principal: 'sender',
+    targetId: null,
+    parentId: null,
+    retryKey: null,
+  });
+
+  await runner.run(started.operationId);
+
+  const parked = runner.readParked(started.operationId);
+
+  issue.phase = 'fixed';
+
+  await runner.recover();
+
+  const stored = await ctx.readOperation(started.operationId);
+
+  expect({
+    parked,
+    now: runner.readParked(started.operationId),
+    effects,
+    pauses: ctx.pauses,
+    state: stored?.state,
+  }).toStrictEqual({
+    parked: { why: phase === 'after' ? 'notify: busy' : 'dispatch: busy' },
+    now: null,
+    effects: [...row.expected],
+    pauses: [1000, 1000],
+    state: 'succeeded',
+  });
+});
+
+test('it waits for a child started during a step before moving on', async () => {
+  const ctx = await setupTest();
+
+  const effects: string[] = [];
+  const release = Promise.withResolvers<void>();
+  const entered = Promise.withResolvers<void>();
+
+  const child = defineOperation({
+    kind: 'parcel.wrap',
+    parseParams: parseRecordingParams,
+    steps: {
+      wrap: {
+        onRestart: 'rerun',
+        run: async () => {
+          entered.resolve();
+
+          await release.promise;
+
+          effects.push('wrap');
+        },
+      },
+    },
+  });
+
+  const parent = defineOperation({
+    kind: 'parcel.send',
+    parseParams: parseRecordingParams,
+    steps: {
+      prepare: {
+        onRestart: 'rerun',
+        run: async (context) => {
+          await runner.start(child, {
+            params: { label: 'glass' },
+            principal: 'sender',
+            targetId: null,
+            parentId: context.operationId,
+            retryKey: null,
+          });
+        },
+      },
+      send: {
+        onRestart: 'rerun',
+        run: () => {
+          effects.push('send');
+
+          return Promise.resolve(undefined);
+        },
+      },
+    },
+  });
+
+  const runner = ctx.createRunner([child, parent]);
+
+  const started = await runner.start(parent, {
+    params: { label: 'glass' },
+    principal: 'sender',
+    targetId: null,
+    parentId: null,
+    retryKey: null,
+  });
+
+  await entered.promise;
+
+  release.resolve();
+
+  await runner.run(started.operationId);
+
+  expect(effects).toStrictEqual(['wrap', 'send']);
+});
+
+test.each(['missing', 'changed', 'removed', 'moved'] as const)(
+  'it refuses a cancel when a %s definition hides a completed final step',
+  async (change) => {
+    const ctx = await setupTest();
+
+    const effects: string[] = [];
+    const blocked = { value: true };
+
+    const parcel = defineOperation({
+      kind: 'parcel.send',
+      parseParams: parseRecordingParams,
+      steps: {
+        wrap: {
+          onRestart: 'rerun',
+          run: () => Promise.resolve(undefined),
+          undo: () => {
+            effects.push('unwrap');
+
+            return Promise.resolve();
+          },
+        },
+        send: {
+          kind: 'final',
+          onRestart: 'rerun',
+          run: () => {
+            effects.push('send');
+
+            return Promise.resolve({ kind: 'done' as const });
+          },
+        },
+        notify: {
+          kind: 'after',
+          onRestart: 'rerun',
+          run: () =>
+            blocked.value ? Promise.reject(new Error('busy')) : Promise.resolve(undefined),
+        },
+      },
+    });
+
+    const before = ctx.createRunner([parcel]);
+
+    const started = await before.start(parcel, {
+      params: { label: 'glass' },
+      principal: 'sender',
+      targetId: null,
+      parentId: null,
+      retryKey: null,
+    });
+
+    await before.run(started.operationId);
+
+    const changed = buildRecordingOperation(
+      'parcel.send',
+      [buildRecordingStep({ name: 'notify' })],
+      [],
+    );
+
+    const plain = { onRestart: 'rerun' as const, run: () => Promise.resolve(undefined) };
+
+    const removed = defineOperation({
+      kind: 'parcel.send',
+      parseParams: parseRecordingParams,
+      steps: { wrap: plain, send: plain, notify: plain },
+    });
+
+    const moved = defineOperation({
+      kind: 'parcel.send',
+      parseParams: parseRecordingParams,
+      steps: {
+        wrap: plain,
+        send: plain,
+        notify: {
+          kind: 'final',
+          onRestart: 'rerun',
+          run: () => Promise.resolve({ kind: 'done' as const }),
+        },
+      },
+    });
+
+    const definitions = { missing: [], changed: [changed], removed: [removed], moved: [moved] }[
+      change
+    ];
+
+    const other = ctx.createRunner(definitions);
+
+    await other.recover();
+
+    const refused = await other.cancel(started.operationId);
+
+    blocked.value = false;
+
+    await ctx.createRunner([parcel]).recover();
+
+    const operation = await ctx.readOperation(started.operationId);
+
+    expect({
+      refused,
+      parked: other.readParked(started.operationId),
+      effects,
+      state: operation?.state,
+      cancel: operation?.cancelRequested,
+    }).toStrictEqual({
+      refused: 'TOO_LATE',
+      parked: { why: expect.stringContaining('parcel.send') },
+      effects: ['send'],
+      state: 'succeeded',
+      cancel: false,
+    });
+  },
+);
+
+test.each(['run', 'undo'] as const)(
+  'it parks a parent whose %s queued a child in a separate transaction',
+  async (phase) => {
+    const ctx = await setupTest();
+
+    const effects: string[] = [];
+
+    const child = buildRecordingOperation(
+      'parcel.wrap',
+      [buildRecordingStep({ name: 'wrap' })],
+      effects,
+    );
+
+    const queueChild = async (parentId: string) => {
+      await ctx.db.transaction().execute((trx) =>
+        queueOperation(
+          trx,
+          child,
+          {
+            params: { label: 'glass' },
+            principal: 'sender',
+            targetId: null,
+            parentId,
+            retryKey: null,
+            now: 456,
+          },
+          buildTimeSortedIds(),
+        ),
+      );
+    };
+
+    const parent = defineOperation({
+      kind: 'parcel.send',
+      parseParams: parseRecordingParams,
+      steps: {
+        reserve: {
+          onRestart: 'rerun',
+          run: () => Promise.resolve(undefined),
+          undo: () => {
+            effects.push('release');
+
+            return Promise.resolve();
+          },
+        },
+        prepare: {
+          onRestart: 'rerun',
+          run: async (context): Promise<undefined> => {
+            if (phase === 'run') {
+              await queueChild(context.operationId);
+            }
+          },
+          undo: (context) => queueChild(context.operationId),
+        },
+        send: { onRestart: 'rerun', run: () => Promise.reject(new Error('closed')) },
+      },
+    });
+
+    const runner = ctx.createRunner([parent, child]);
+
+    const started = await runner.start(parent, {
+      params: { label: 'glass' },
+      principal: 'sender',
+      targetId: null,
+      parentId: null,
+      retryKey: null,
+    });
+
+    await runner.run(started.operationId);
+
+    const stored = await ctx.readOperation(started.operationId);
+
+    expect({
+      effects,
+      state: stored?.state,
+      undo: stored?.steps[1]?.undoneAt,
+      step: stored?.steps[1]?.state,
+      reason: runner.readParked(started.operationId),
+    }).toStrictEqual({
+      effects: [],
+      state: 'running',
+      undo: null,
+      step: phase === 'run' ? 'running' : 'succeeded',
+      reason: { why: expect.stringContaining('waiting for child') },
+    });
+  },
+);

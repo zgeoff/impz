@@ -30,6 +30,7 @@ async function setupTest(
   const wrapped = killer.wrap(database.db);
 
   const runner = createOperationRunner<ImpTransaction>({
+    pause: () => Promise.resolve(),
     ids: buildTimeSortedIds(),
     withTransaction: (run) => wrapped.transaction().execute(run),
     definitions: [tidy],

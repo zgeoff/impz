@@ -28,6 +28,7 @@ export interface Operation {
   readonly retryKey: string | null;
   readonly params: unknown;
   readonly state: OperationState;
+  readonly finalStep: string | null;
   readonly currentStep: string | null;
   readonly result: unknown;
   readonly error: OperationError | null;
@@ -104,6 +105,7 @@ function toOperation(row: OperationsTable, steps: readonly JoinedStep[]): Operat
     params: parseJson(row.params),
     state: row.state,
     currentStep: row.current_step,
+    finalStep: row.final_step,
     result: row.result === null ? null : parseJson(row.result),
     error: toOperationError(row.error_code, row.error_message),
     ending: row.ending,

@@ -17,6 +17,7 @@ async function setupTest() {
   const pruner = createEventLogPruner(database.db, () => clock.nowMs);
 
   const operations = createOperationRunner<ImpTransaction>({
+    pause: () => Promise.resolve(),
     ids: buildTimeSortedIds(),
     withTransaction: (run) => database.db.transaction().execute(run),
     definitions: [],

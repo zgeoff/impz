@@ -43,10 +43,14 @@ export interface StepOutput<TTrx> {
   readonly write?: (trx: TTrx) => Promise<void>;
 }
 
-interface StepBase<TParams, TTrx> {
+interface StepStart<TParams, TTrx> {
   readonly start?: (
     ctx: StartContext<TParams>,
   ) => Promise<((trx: TTrx) => Promise<void>) | undefined>;
+}
+
+interface StepBase<TParams, TTrx> extends StepStart<TParams, TTrx> {
+  readonly kind?: never;
   readonly run: (ctx: StepContext<TParams>) => Promise<StepOutput<TTrx> | undefined>;
   readonly undo?: (ctx: UndoContext<TParams>) => Promise<void>;
 }
@@ -61,17 +65,55 @@ interface UnknownRestartStep<TParams, TTrx> extends StepBase<TParams, TTrx> {
   readonly resolve?: (ctx: ResolveContext<TParams>) => Promise<StepResolution>;
 }
 
+export type FinalStepOutput<TTrx> =
+  | (StepOutput<TTrx> & { readonly kind: 'done' })
+  | {
+      readonly kind: 'failed';
+      readonly code: string;
+      readonly why: string;
+      readonly write: (trx: TTrx) => Promise<void>;
+    }
+  | { readonly kind: 'unchanged'; readonly why: string; readonly write?: never }
+  | { readonly kind: 'unsettled'; readonly why: string; readonly write?: never };
+
+interface OneWayStep<TParams, TTrx> extends StepStart<TParams, TTrx> {
+  readonly onRestart: 'rerun';
+  readonly undo?: never;
+  readonly resolve?: never;
+}
+
+interface FinalStep<TParams, TTrx> extends OneWayStep<TParams, TTrx> {
+  readonly kind: 'final';
+  readonly run: (ctx: StepContext<TParams>) => Promise<FinalStepOutput<TTrx>>;
+}
+
+interface AfterStep<TParams, TTrx> extends OneWayStep<TParams, TTrx> {
+  readonly kind: 'after';
+  readonly run: (ctx: StepContext<TParams>) => Promise<StepOutput<TTrx> | undefined>;
+}
+
 export type StepDefinition<TParams, TTrx> =
   | KnownRestartStep<TParams, TTrx>
   | UnknownRestartStep<TParams, TTrx>;
 
+export type OperationStepDefinition<TParams, TTrx> =
+  | StepDefinition<TParams, TTrx>
+  | FinalStep<TParams, TTrx>
+  | AfterStep<TParams, TTrx>;
+
+export type StepResult<TTrx> =
+  | FinalStepOutput<TTrx>
+  | (StepOutput<TTrx> & { readonly kind?: never })
+  | undefined;
+
 export interface RunnableStep<TTrx> {
   readonly name: string;
+  readonly kind: 'plain' | 'final' | 'after';
   readonly onRestart: RestartRule;
   readonly start:
     | ((ctx: StartContext<unknown>) => Promise<((trx: TTrx) => Promise<void>) | undefined>)
     | null;
-  readonly run: (ctx: StepContext<unknown>) => Promise<StepOutput<TTrx> | undefined>;
+  readonly run: (ctx: StepContext<unknown>) => Promise<StepResult<TTrx>>;
   readonly undo: ((ctx: UndoContext<unknown>) => Promise<void>) | null;
   readonly resolve: ((ctx: ResolveContext<unknown>) => Promise<StepResolution>) | null;
 }
@@ -90,7 +132,7 @@ interface OperationSpec<TParams extends JsonValue, TTrx> {
   readonly kind: string;
   readonly isRecoveryDeferred?: boolean;
   readonly parseParams: (value: unknown) => TParams;
-  readonly steps: Readonly<Record<string, StepDefinition<TParams, TTrx>>>;
+  readonly steps: Readonly<Record<string, OperationStepDefinition<TParams, TTrx>>>;
 }
 
 export function defineOperation<TParams extends JsonValue, TTrx = DurableQueries>(
@@ -102,6 +144,17 @@ export function defineOperation<TParams extends JsonValue, TTrx = DurableQueries
 
   invariant(steps.length > 0, `operation ${spec.kind} has no steps`);
 
+  const finalPosition = steps.findIndex((step) => step.kind === 'final');
+
+  for (const [position, step] of steps.entries()) {
+    const followsFinal = finalPosition !== -1 && position > finalPosition;
+
+    invariant(
+      (step.kind === 'after') === followsFinal,
+      `operation ${spec.kind} needs only after steps after its final step`,
+    );
+  }
+
   return {
     kind: spec.kind,
     parseParams: spec.parseParams,
@@ -112,7 +165,7 @@ export function defineOperation<TParams extends JsonValue, TTrx = DurableQueries
 
 function toRunnableStep<TParams extends JsonValue, TTrx>(
   name: string,
-  step: StepDefinition<TParams, TTrx>,
+  step: OperationStepDefinition<TParams, TTrx>,
   parseParams: (value: unknown) => TParams,
 ): RunnableStep<TTrx> {
   const begin = step.start;
@@ -126,6 +179,7 @@ function toRunnableStep<TParams extends JsonValue, TTrx>(
 
   return {
     name,
+    kind: step.kind ?? 'plain',
     onRestart: step.onRestart,
     start: begin === undefined ? null : (ctx) => begin({ ...ctx, params: parseParams(ctx.params) }),
     run: (ctx) => step.run({ ...ctx, params: parseParams(ctx.params) }),

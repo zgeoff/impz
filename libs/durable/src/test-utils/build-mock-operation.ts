@@ -11,6 +11,7 @@ export function buildMockOperation(operation: Partial<Operation> = {}): Operatio
     params: { label: 'oak' },
     state: 'running',
     currentStep: null,
+    finalStep: null,
     result: null,
     error: null,
     ending: null,
