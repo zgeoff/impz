@@ -73,7 +73,7 @@ test('it rejects an optional imp array passed as a list filter', () => {
   const read = ctx.filtered.input(z.strictObject({ name: names })).output('imp');
 
   expect(() => {
-    checkProcedureTargets('leases.list', read);
+    checkProcedureTargets('parcels.list', read);
   }).toThrow('Unreadable imp field');
 });
 
@@ -83,7 +83,7 @@ test('it accepts an optional reference as a list filter', () => {
   const read = ctx.filtered.input(input).output('imp');
 
   expect(() => {
-    checkProcedureTargets('leases.list', read);
+    checkProcedureTargets('parcels.list', read);
   }).not.toThrow();
 });
 

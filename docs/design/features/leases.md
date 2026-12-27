@@ -1,5 +1,8 @@
 # Keeping an imp awake for a caller
 
+Use this migration plan to check the transfer of leases. Maintain current behaviour only in
+[the Leases design](../../../services/daemon/src/features/leases/DESIGN.md).
+
 A build agent that works in an imp for an hour is quiet for minutes at a time. With a lease, the imp
 doesn't sleep under it, and nobody stops the imp by accident. With a hold, a person says "leave it
 on for the evening", and can still stop it whenever they like.

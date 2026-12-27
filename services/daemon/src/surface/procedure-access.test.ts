@@ -4,6 +4,7 @@ import {
   PROCEDURE_ACCESS,
   findDeclaredAccess,
   findField,
+  isAuditedAccess,
   isAuditedProcedure,
   isRefusalAudited,
 } from './procedure-access';
@@ -30,7 +31,7 @@ test.each([
   ['imps.list', false],
   ['events.stream', false],
   ['exec.ticket', false],
-  ['leases.list', false],
+  ['audit.list', false],
   ['tokens.whoami', false],
 ])('#isAuditedProcedure answers %s with %p', (procedure, audited) => {
   expect(isAuditedProcedure(procedure)).toBe(audited);
@@ -54,4 +55,8 @@ test.each([
   [null, 'name', null],
 ])('#findField reads from %p the field %s as %p', (input, field, value) => {
   expect(findField(input, field)).toBe(value);
+});
+
+test('#isAuditedAccess skips an exec call that explicitly suppresses auditing', () => {
+  expect(isAuditedAccess({ scope: 'exec', on: 'any', filter: 'name', audit: false })).toBeFalse();
 });

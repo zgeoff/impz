@@ -35,7 +35,7 @@ test.each([
   ['imps.create', {}, null],
   ['moves.send', { name: 'dev', to: 'https://peer', ticket: 't' }, 'dev'],
   ['services.remove', { name: 'dev', service: 'web' }, 'dev'],
-  ['leases.release', { name: 'dev', label: 'job' }, 'dev'],
+  ['checkpoints.restore', { name: 'dev', checkpoint: 'job' }, 'dev'],
   ['networks.join', { network: 'lan', name: 'dev' }, 'dev'],
   ['networks.create', { name: 'lan' }, null],
   ['images.add', { name: 'snap', imp: 'dev' }, 'dev'],

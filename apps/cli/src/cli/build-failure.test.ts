@@ -57,10 +57,10 @@ test.each<[string, unknown, Failure]>([
   ],
   [
     'a declared refusal with data',
-    Object.assign(new ORPCError('LEASED', { message: 'dev is leased', data: { holder: 'ci' } }), {
+    Object.assign(new ORPCError('MOVING', { message: 'dev is moving', data: { retryAfterS: 5 } }), {
       defined: true,
     }),
-    { kind: 'refused', code: 'LEASED', message: 'dev is leased', data: { holder: 'ci' } },
+    { kind: 'refused', code: 'MOVING', message: 'dev is moving', data: { retryAfterS: 5 } },
   ],
   [
     'an undeclared refusal, without its data',

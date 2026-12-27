@@ -442,6 +442,7 @@ test('it refuses another token’s sleep of a leased imp with LEASED and hides t
 
   await expect(second.imps.sleep({ name: 'dev' })).rejects.toMatchObject({
     code: 'LEASED',
+    cause: { response: { status: 409 } },
     data: { leases: [], otherCount: 1 },
   });
 });
@@ -469,6 +470,7 @@ test('it refuses the owner’s stop of a leased imp with LEASED naming its lease
 
   await expect(first.imps.stop({ name: 'dev' })).rejects.toMatchObject({
     code: 'LEASED',
+    cause: { response: { status: 409 } },
     data: {
       leases: [
         {
@@ -499,6 +501,7 @@ test('it refuses root’s sleep of a leased imp with LEASED and keeps it running
 
   await expect(ctx.client.imps.sleep({ name: 'dev' })).rejects.toMatchObject({
     code: 'LEASED',
+    cause: { response: { status: 409 } },
     data: { otherCount: 0 },
   });
 
@@ -595,6 +598,7 @@ test('it refuses a renew of a lease a forced sleep ended', async () => {
     first.leases.renew({ name: 'dev', label: 'job', ttlSeconds: 60 }),
   ).rejects.toMatchObject({
     code: 'LEASE_NOT_HELD',
+    cause: { response: { status: 409 } },
   });
 });
 
@@ -758,6 +762,7 @@ test('it refuses a renew by a new token of a deleted token’s lease', async () 
     client.leases.renew({ name: 'dev', label: 'job', ttlSeconds: 60 }),
   ).rejects.toMatchObject({
     code: 'LEASE_NOT_HELD',
+    cause: { response: { status: 409 } },
   });
 });
 

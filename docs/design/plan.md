@@ -1,6 +1,6 @@
 # The order of the work
 
-Assign each of the 115 changes to one agent. Keep impd working after each change. This page settles
+Assign each of the 116 changes to one agent. Keep impd working after each change. This page settles
 what waits for what, who owns which files meanwhile, and where work stops until something is
 measured. [The route](./route.md) owns the steps: what each one changes, migrates and deletes, and
 the way back. The tracking issue holds the status.
@@ -168,7 +168,8 @@ Build from [features-and-wiring](./core/features-and-wiring.md), [public-api](./
 | 4.5c Tables, refusals and events    | Read the table owner and column map from each part. Check hook refusals and preserve event views.                   | `libs/api`, `scripts/generate`, `core/tables`, `core/life/stop`, `core/events`, `api`, `impd`, `surface`, `identity/auth`, `imps/imps`             | 4.5b           | medium | Regenerate each part's row types from scratch. A wrong column fails the type check. Reject duplicate owners.                                  |
 | 4.5c.1 Caller access                | Bind placement and host checks to the caller and share the stored principal formats.                                | `api`, `surface`, `platform/db`, `identity/auth`, `imps/imps`                                                                                      | 4.5c           | medium | Check visibility, grants on the caller’s own imp and host management after a credential refresh.                                              |
 | 4.5c.2 Generated empty groups       | Generate row types for a part that declares only one group of tables.                                               | `scripts/generate`                                                                                                                                 | 4.5c           | small  | Both a part with only its own tables and a part with only per-imp tables pass the type check and lint.                                        |
-| 4.5d [Leases](./features/leases.md) | Move the calls, tables, field, flag and refusals into the leases folder together.                                   | `features/leases`, `imps/imps`, `surface`, `impd`, `platform/db`, `platform/errors`, `identity/auth`, `core/tables`, `libs/api`, `adapters/client` | 4.5c.1, 4.5c.2 | medium | Three agents change a procedure, a field and a refusal. Each edits only the leases folder. Generated files match.                             |
+| 4.5c.3 Public contract checks       | Require optional filters and regenerate all public outputs with the parts.                                          | `scripts/generate`, `package.json`                                                                                                                 | 4.5c.2         | small  | Reject a required filter. Regeneration updates the API and CLI schemas with the contract.                                                     |
+| 4.5d [Leases](./features/leases.md) | Move the calls, tables, field, flag and refusals into the leases folder together.                                   | `features/leases`, `imps/imps`, `surface`, `impd`, `platform/db`, `platform/errors`, `identity/auth`, `core/tables`, `libs/api`, `adapters/client` | 4.5c.1, 4.5c.3 | medium | Three agents change a procedure, a field and a refusal. Each edits only the leases folder. Generated files match.                             |
 | 4.5e Table cleanup                  | Remove the column checks for legacy tables that no caller declares.                                                 | `core/tables/open-table-catalog.ts`, `core/tables/open-table-core.ts`                                                                              | 4.5d           | small  | Reject a wrong column in a declared table and a physical table with no owner.                                                                 |
 | 4.7 A start and a stop with names   | The steps of a start and a stop carry the names on their page, parts get their three places, and signals come first | `impd/impd-startup-steps.ts`, `impd/stop-impd.ts`, `main.ts`, `start-impd.ts`                                                                      | 4.3            | small  | The steps that ran are the list on the page, but for long work (8.2) and claims (12.1); a signal at each step ends the start as the page says |
 
@@ -381,8 +382,8 @@ a starting point and still need different work to finish first.
   as well. Staged moves need 12.6.
 
 Give a free agent the next piece on one of **the longest chains of dependencies** first. Each spans
-39 pieces. For example, start with 0.1, 2.1, 2.2, 2.3, 3.1, 4.1, 4.3, 4.4a, 4.4b, 4.4c, 4.6, 4.5a,
-4.5b, 4.5c, 4.5c.1, 4.5d and 4.5e.
+40 pieces. For example, start with 0.1, 2.1, 2.2, 2.3, 3.1, 4.1, 4.3, 4.4a, 4.4b, 4.4c, 4.6, 4.5a,
+4.5b, 4.5c, 4.5c.2, 4.5c.3, 4.5d and 4.5e.
 
 Continue with 7.2b, 7.3, 8.2, 9.1, 9.2, 9.3, 12.1, 12.4, 12.5, 13.1, 13.4, 13.7, 14.3, 15.2, 15.6,
 16.2, 16.3, 16.4, 17.31, 17.29, 18.1 and 18.2.

@@ -4,6 +4,7 @@ import { readErrorStatus } from '@impz/client';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { ORPCError } from '@orpc/client';
+import { waitFor } from '@zgeoff/testing';
 import * as z from 'zod';
 import { PUBLIC } from './public';
 
@@ -216,5 +217,39 @@ test('it gives a blocked stop the same status in the wire schema and the client'
   expect({ schema: schema.errors['LEASED']?.status, status }).toStrictEqual({
     schema: 409,
     status: 409,
+  });
+});
+
+test('it lifts the server idle cutoff for a filtered list and skips audit', () => {
+  expect({
+    liftsIdle: PROCEDURE_LIMITS.get('leases.list')?.liftsIdle,
+    access: callerContract.leases.list['~orpc'].meta['access'],
+  }).toStrictEqual({
+    liftsIdle: true,
+    access: { on: 'any', scope: 'exec', filter: 'name', audit: false },
+  });
+});
+
+test('it records the imp for a release and leaves the filtered list out of the audit log', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  await createReadyImp(ctx.client, { name: 'pine' });
+
+  await ctx.client.leases.acquire({ name: 'pine', label: 'job', ttlSeconds: 60 });
+  await ctx.client.leases.list({ name: 'pine' });
+  await ctx.client.leases.release({ name: 'pine', label: 'job' });
+
+  await waitFor(async () => {
+    const calls = await ctx.client.audit.calls({});
+
+    const seen = calls.filter(
+      (call) => call.procedure === 'leases.list' || call.procedure === 'leases.release',
+    );
+
+    expect(seen.map((call) => [call.procedure, call.imp])).toStrictEqual([
+      ['leases.release', 'pine'],
+    ]);
   });
 });

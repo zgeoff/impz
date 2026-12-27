@@ -9,7 +9,6 @@ test('it reports the imp of every call that changes an imp it names', () => {
   const notAnImp = new Set([
     'imps.create',
     'backups.restore',
-    'leases.list',
     'images.build',
     'images.buildStream',
     'images.remove',
@@ -45,7 +44,14 @@ test('it reports the imp of every call that changes an imp it names', () => {
   });
 
   const missed = procedures
-    .filter((entry) => ['exec', 'manage'].includes(findAccess(entry.procedure)?.scope ?? 'none'))
+    .filter((entry) => {
+      const access = findAccess(entry.procedure);
+
+      return (
+        (access?.scope === 'exec' || access?.scope === 'manage') &&
+        !(access.on === 'any' && access.filter !== undefined)
+      );
+    })
     .filter((entry) => entry.procedure !== 'imps.remove' && !notAnImp.has(entry.procedure))
     .filter(
       (entry): entry is { readonly procedure: string; readonly schema: z.ZodObject } =>
