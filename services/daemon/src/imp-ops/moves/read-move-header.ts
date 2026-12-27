@@ -1,5 +1,6 @@
 import { ColdBootCauseSchema, formatImpRef } from '@impz/api';
-import { buildDefinition } from '../../core/definition/build-definition';
+import { exportImp } from '../../core/definition/export-imp';
+import { toCopyFields } from '../../core/definition/to-copy-fields';
 import { toImpDefinition } from '../../core/definition/to-imp-definition';
 import type { MoveHeader } from '../../features/moves/move-header';
 import type { EgressService } from '../../network/egress/egress-service';
@@ -48,19 +49,16 @@ export async function readMoveHeader(
 ): Promise<MoveHeader> {
   const boots = await listColdBoots(deps.db, imp.id);
 
-  const definition = buildDefinition({
-    path: 'same',
-    from: toImpDefinition(
-      imp,
-      boots.map((boot) => ({
-        bootID: boot.bootId,
-        cause: boot.cause,
-        atMs: Date.parse(boot.at),
-      })),
-    ),
-  });
+  const source = toImpDefinition(
+    imp,
+    boots.map((boot) => ({
+      bootID: boot.bootId,
+      cause: boot.cause,
+      atMs: Date.parse(boot.at),
+    })),
+  );
 
-  const image = await readHeaderImage(deps.db, imp, definition.imageName, parts);
+  const image = await readHeaderImage(deps.db, imp, source.imageName, parts);
 
   const listed = parts.checkpoints === 'listed' ? await listCheckpoints(deps.db, imp.id) : [];
   const checkpoints = parts.checkpoints === 'listed' ? listed.toReversed() : parts.checkpoints;
@@ -81,29 +79,28 @@ export async function readMoveHeader(
 
   const scopedGrants = await readScopedGrants(deps.db, imp.id);
 
+  const rights = { ...collectGrantLists(grants, githubAppSecrets), scopedGrants };
+
+  const copy = exportImp('same', source, {
+    grants: rights,
+    'network-policy': { mode: egress.mode, allow: egress.allow, networks: [] },
+  });
+
+  const definition = copy.definition;
+  const policy = copy.parts['network-policy'];
+
   return {
     version: parts.version,
     imp: {
       id: imp.id,
-      name: definition.name,
-      clonedDigest: definition.imageDigest,
-      vcpus: definition.vcpus,
-      memoryMib: definition.memoryMib,
-      maxMemoryMib: definition.maxMemoryMib,
-      httpPort: definition.httpPort,
-      diskBytes: definition.diskBytes,
+      ...toCopyFields(definition),
       cpu: { limit: definition.cpuLimit, weight: definition.cpuWeight },
-      egress: { mode: egress.mode, allow: [...egress.allow] },
-      ...collectGrantLists(grants, githubAppSecrets),
-      scopedGrants,
+      egress: { mode: policy.mode, allow: [...policy.allow] },
+      ...copy.parts.grants,
       grantsScoped: true,
       isIdentityResetPending: definition.needsNewIdentity,
       isDiskGrowPending: definition.needsDiskGrow,
       isBackedUp: definition.isBackedUp,
-      owner: definition.owner,
-      project: definition.project,
-      labels: definition.labels,
-      servicePorts: definition.servicePorts,
       coldBoots: definition.coldBoots.map((boot) => ({
         bootId: boot.bootID,
         cause: ColdBootCauseSchema.parse(boot.cause),

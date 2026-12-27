@@ -1,0 +1,1043 @@
+{
+  "source": "Tagged cold header and database manifest writer projections with fixed inputs and relocated helper imports. The writer IDs are Git blob prefixes at each commit.",
+  "releases": [
+    {
+      "tag": "v9.0.0-rc",
+      "commit": "e4afbfeec21410cc515b0a669486afbb90b7a8ba",
+      "headerWriter": "a75486f958bc",
+      "manifestWriter": "75ccc7494c27",
+      "header": 0,
+      "manifest": 0,
+      "ports": {},
+      "cpuLimit": null,
+      "cpuWeight": 100,
+      "grants": [],
+      "scope": null,
+      "left": []
+    },
+    {
+      "tag": "v9.0.0-rc.1",
+      "commit": "091d533e1e9a2996868b2557acee7347435e5b63",
+      "headerWriter": "0c046b871717",
+      "manifestWriter": "e69c8978e5e8",
+      "header": 1,
+      "manifest": 0,
+      "ports": {},
+      "cpuLimit": null,
+      "cpuWeight": 100,
+      "grants": ["quartz", "withdrawn"],
+      "scope": null,
+      "left": []
+    },
+    {
+      "tag": "v9.0.0-rc.2",
+      "commit": "d2f8a4ae6f1cff85d5ac90ef7aab0b1aed8522c1",
+      "headerWriter": "33b31d0f9add",
+      "manifestWriter": "15aec42548cf",
+      "header": 2,
+      "manifest": 1,
+      "ports": {},
+      "cpuLimit": null,
+      "cpuWeight": 100,
+      "grants": ["quartz"],
+      "scope": {
+        "kind": "github-app",
+        "owner": "octo-org",
+        "repositories": ["widgets"]
+      },
+      "left": []
+    },
+    {
+      "tag": "v9.0.0-rc.3",
+      "commit": "b98f7974f8ef1bcc1914cb7e790f35e8731e1f28",
+      "headerWriter": "33b31d0f9add",
+      "manifestWriter": "15aec42548cf",
+      "header": 2,
+      "manifest": 1,
+      "ports": {},
+      "cpuLimit": null,
+      "cpuWeight": 100,
+      "grants": ["quartz"],
+      "scope": {
+        "kind": "github-app",
+        "owner": "octo-org",
+        "repositories": ["widgets"]
+      },
+      "left": []
+    },
+    {
+      "tag": "v9.0.0-rc.4",
+      "commit": "e837edff9cf14fdb34b8047c100f449e645c3b09",
+      "headerWriter": "33b31d0f9add",
+      "manifestWriter": "15aec42548cf",
+      "header": 2,
+      "manifest": 1,
+      "ports": {},
+      "cpuLimit": null,
+      "cpuWeight": 100,
+      "grants": ["quartz"],
+      "scope": {
+        "kind": "github-app",
+        "owner": "octo-org",
+        "repositories": ["widgets"]
+      },
+      "left": []
+    },
+    {
+      "tag": "v9.0.0-rc.5",
+      "commit": "ccdfadfc22915c46384a6846abac2469697bed82",
+      "headerWriter": "33b31d0f9add",
+      "manifestWriter": "448d62369241",
+      "header": 2,
+      "manifest": 1,
+      "ports": {},
+      "cpuLimit": null,
+      "cpuWeight": 100,
+      "grants": ["quartz"],
+      "scope": {
+        "kind": "github-app",
+        "owner": "octo-org",
+        "repositories": ["widgets"]
+      },
+      "left": []
+    },
+    {
+      "tag": "v9.0.0-rc.6",
+      "commit": "75cb5ead9232ce1500939dec2a6ebce8ed3508d6",
+      "headerWriter": "9d97de400785",
+      "manifestWriter": "6c6182e23416",
+      "header": 3,
+      "manifest": 2,
+      "ports": {
+        "monitor": 9485
+      },
+      "cpuLimit": null,
+      "cpuWeight": 100,
+      "grants": ["quartz"],
+      "scope": {
+        "kind": "github-app",
+        "owner": "octo-org",
+        "repositories": ["widgets"]
+      },
+      "left": []
+    },
+    {
+      "tag": "v9.0.0-rc.7",
+      "commit": "734624f3fdfe44b7cf4ed82549ce45919260747c",
+      "headerWriter": "9d97de400785",
+      "manifestWriter": "34ff53e44af0",
+      "header": 3,
+      "manifest": 2,
+      "ports": {
+        "monitor": 9485
+      },
+      "cpuLimit": null,
+      "cpuWeight": 100,
+      "grants": ["quartz"],
+      "scope": {
+        "kind": "github-app",
+        "owner": "octo-org",
+        "repositories": ["widgets"]
+      },
+      "left": []
+    },
+    {
+      "tag": "v9.0.0-rc.8",
+      "commit": "af2dc8b5c8bedcb39de732ed10d27ef6127049ba",
+      "headerWriter": "9d97de400785",
+      "manifestWriter": "8fcddd99494e",
+      "header": 3,
+      "manifest": 2,
+      "ports": {
+        "monitor": 9485
+      },
+      "cpuLimit": null,
+      "cpuWeight": 100,
+      "grants": ["quartz"],
+      "scope": {
+        "kind": "github-app",
+        "owner": "octo-org",
+        "repositories": ["widgets"]
+      },
+      "left": []
+    },
+    {
+      "tag": "v9.0.0-rc.9",
+      "commit": "d1100dbd2216f1a5236e7221774b25662d0d7c6d",
+      "headerWriter": "9d97de400785",
+      "manifestWriter": "bb5783dc110b",
+      "header": 3,
+      "manifest": 2,
+      "ports": {
+        "monitor": 9485
+      },
+      "cpuLimit": null,
+      "cpuWeight": 100,
+      "grants": ["quartz"],
+      "scope": {
+        "kind": "github-app",
+        "owner": "octo-org",
+        "repositories": ["widgets"]
+      },
+      "left": []
+    },
+    {
+      "tag": "v9.0.0-rc.10",
+      "commit": "03e9803484cb41cff69895f7ca70bc01edcfb5bd",
+      "headerWriter": "9d97de400785",
+      "manifestWriter": "bb5783dc110b",
+      "header": 3,
+      "manifest": 2,
+      "ports": {
+        "monitor": 9485
+      },
+      "cpuLimit": null,
+      "cpuWeight": 100,
+      "grants": ["quartz"],
+      "scope": {
+        "kind": "github-app",
+        "owner": "octo-org",
+        "repositories": ["widgets"]
+      },
+      "left": []
+    },
+    {
+      "tag": "v9.0.0-rc.11",
+      "commit": "5c850870240e501f3af125d5bc29f307c40c7939",
+      "headerWriter": "9d97de400785",
+      "manifestWriter": "7321f8971191",
+      "header": 3,
+      "manifest": 3,
+      "ports": {
+        "monitor": 9485
+      },
+      "cpuLimit": 1.75,
+      "cpuWeight": 321,
+      "grants": ["quartz"],
+      "scope": {
+        "kind": "github-app",
+        "owner": "octo-org",
+        "repositories": ["widgets"]
+      },
+      "left": [
+        {
+          "what": "exposure",
+          "why": "A restored imp starts private."
+        }
+      ]
+    },
+    {
+      "tag": "v9.0.0-rc.12",
+      "commit": "4c983e3f89402520822f73f94d5bc20129e232a9",
+      "headerWriter": "9d97de400785",
+      "manifestWriter": "7321f8971191",
+      "header": 3,
+      "manifest": 3,
+      "ports": {
+        "monitor": 9485
+      },
+      "cpuLimit": 1.75,
+      "cpuWeight": 321,
+      "grants": ["quartz"],
+      "scope": {
+        "kind": "github-app",
+        "owner": "octo-org",
+        "repositories": ["widgets"]
+      },
+      "left": [
+        {
+          "what": "exposure",
+          "why": "A restored imp starts private."
+        }
+      ]
+    },
+    {
+      "tag": "v9.0.0-rc.13",
+      "commit": "f4f830d25e3cdf6283baaa0a767834919e233b5b",
+      "headerWriter": "9d97de400785",
+      "manifestWriter": "7321f8971191",
+      "header": 3,
+      "manifest": 3,
+      "ports": {
+        "monitor": 9485
+      },
+      "cpuLimit": 1.75,
+      "cpuWeight": 321,
+      "grants": ["quartz"],
+      "scope": {
+        "kind": "github-app",
+        "owner": "octo-org",
+        "repositories": ["widgets"]
+      },
+      "left": [
+        {
+          "what": "exposure",
+          "why": "A restored imp starts private."
+        }
+      ]
+    },
+    {
+      "tag": "v9.0.0-rc.14",
+      "commit": "00ae5ddb45f0e4e28416fb5928cdadda0795e76d",
+      "headerWriter": "9d97de400785",
+      "manifestWriter": "7321f8971191",
+      "header": 3,
+      "manifest": 3,
+      "ports": {
+        "monitor": 9485
+      },
+      "cpuLimit": 1.75,
+      "cpuWeight": 321,
+      "grants": ["quartz"],
+      "scope": {
+        "kind": "github-app",
+        "owner": "octo-org",
+        "repositories": ["widgets"]
+      },
+      "left": [
+        {
+          "what": "exposure",
+          "why": "A restored imp starts private."
+        }
+      ]
+    },
+    {
+      "tag": "v9.0.0-rc.15",
+      "commit": "58c1f3997da69b7e228e6d8d3047a29e749eea70",
+      "headerWriter": "9d97de400785",
+      "manifestWriter": "7321f8971191",
+      "header": 3,
+      "manifest": 3,
+      "ports": {
+        "monitor": 9485
+      },
+      "cpuLimit": 1.75,
+      "cpuWeight": 321,
+      "grants": ["quartz"],
+      "scope": {
+        "kind": "github-app",
+        "owner": "octo-org",
+        "repositories": ["widgets"]
+      },
+      "left": [
+        {
+          "what": "exposure",
+          "why": "A restored imp starts private."
+        }
+      ]
+    }
+  ],
+  "headers": [
+    {
+      "version": 1,
+      "imp": {
+        "id": "01234567-89ab-7def-8345-6789abcdef12",
+        "name": "marble",
+        "clonedDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "vcpus": 3,
+        "memoryMib": 768,
+        "maxMemoryMib": 1536,
+        "httpPort": 8765,
+        "diskBytes": 4294967296,
+        "cpu": {
+          "limit": 1.75,
+          "weight": 321
+        },
+        "egress": {
+          "mode": "none",
+          "allow": []
+        },
+        "grants": [],
+        "filteredGrants": [],
+        "scopedGrants": [],
+        "grantsScoped": true,
+        "isIdentityResetPending": true,
+        "isDiskGrowPending": true,
+        "isBackedUp": false,
+        "owner": {
+          "iss": "https://issuer.invalid",
+          "sub": "subject-7"
+        },
+        "project": "lab",
+        "labels": {
+          "role": "render"
+        },
+        "coldBoots": []
+      },
+      "image": {
+        "name": "isotope",
+        "ref": "isotope",
+        "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "receivedDigest": null,
+        "sizeBytes": 0,
+        "source": "oci",
+        "sourceImp": null,
+        "arch": "x86_64",
+        "isIncluded": false
+      },
+      "checkpoints": [
+        {
+          "label": "seed",
+          "createdAt": "2026-07-08T23:59:59.000Z",
+          "diskBytes": 2147483648
+        }
+      ],
+      "streams": null,
+      "warm": null
+    },
+    {
+      "version": 1,
+      "imp": {
+        "id": "01234567-89ab-7def-8345-6789abcdef12",
+        "name": "marble",
+        "clonedDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "vcpus": 3,
+        "memoryMib": 768,
+        "maxMemoryMib": 1536,
+        "httpPort": 8765,
+        "diskBytes": 4294967296,
+        "cpu": {
+          "limit": 1.75,
+          "weight": 321
+        },
+        "egress": {
+          "mode": "none",
+          "allow": []
+        },
+        "grants": ["quartz", "withdrawn"],
+        "filteredGrants": [],
+        "scopedGrants": [],
+        "grantsScoped": true,
+        "isIdentityResetPending": true,
+        "isDiskGrowPending": true,
+        "isBackedUp": false,
+        "owner": {
+          "iss": "https://issuer.invalid",
+          "sub": "subject-7"
+        },
+        "project": "lab",
+        "labels": {
+          "role": "render"
+        },
+        "coldBoots": []
+      },
+      "image": {
+        "name": "isotope",
+        "ref": "isotope",
+        "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "receivedDigest": null,
+        "sizeBytes": 0,
+        "source": "oci",
+        "sourceImp": null,
+        "arch": "x86_64",
+        "isIncluded": false
+      },
+      "checkpoints": [
+        {
+          "label": "seed",
+          "createdAt": "2026-07-08T23:59:59.000Z",
+          "diskBytes": 2147483648
+        }
+      ],
+      "streams": null,
+      "warm": null
+    },
+    {
+      "version": 1,
+      "imp": {
+        "id": "01234567-89ab-7def-8345-6789abcdef12",
+        "name": "marble",
+        "clonedDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "vcpus": 3,
+        "memoryMib": 768,
+        "maxMemoryMib": 1536,
+        "httpPort": 8765,
+        "diskBytes": 4294967296,
+        "cpu": {
+          "limit": 1.75,
+          "weight": 321
+        },
+        "egress": {
+          "mode": "none",
+          "allow": []
+        },
+        "grants": ["quartz"],
+        "filteredGrants": [],
+        "scopedGrants": [],
+        "grantsScoped": true,
+        "isIdentityResetPending": true,
+        "isDiskGrowPending": true,
+        "isBackedUp": false,
+        "owner": {
+          "iss": "https://issuer.invalid",
+          "sub": "subject-7"
+        },
+        "project": "lab",
+        "labels": {
+          "role": "render"
+        },
+        "coldBoots": []
+      },
+      "image": {
+        "name": "isotope",
+        "ref": "isotope",
+        "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "receivedDigest": null,
+        "sizeBytes": 0,
+        "source": "oci",
+        "sourceImp": null,
+        "arch": "x86_64",
+        "isIncluded": false
+      },
+      "checkpoints": [
+        {
+          "label": "seed",
+          "createdAt": "2026-07-08T23:59:59.000Z",
+          "diskBytes": 2147483648
+        }
+      ],
+      "streams": null,
+      "warm": null
+    },
+    {
+      "version": 1,
+      "imp": {
+        "id": "01234567-89ab-7def-8345-6789abcdef12",
+        "name": "marble",
+        "clonedDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "vcpus": 3,
+        "memoryMib": 768,
+        "maxMemoryMib": 1536,
+        "httpPort": 8765,
+        "diskBytes": 4294967296,
+        "cpu": {
+          "limit": 1.75,
+          "weight": 321
+        },
+        "egress": {
+          "mode": "none",
+          "allow": []
+        },
+        "grants": ["quartz"],
+        "filteredGrants": [],
+        "scopedGrants": [],
+        "grantsScoped": true,
+        "isIdentityResetPending": true,
+        "isDiskGrowPending": true,
+        "isBackedUp": false,
+        "owner": {
+          "iss": "https://issuer.invalid",
+          "sub": "subject-7"
+        },
+        "project": "lab",
+        "labels": {
+          "role": "render"
+        },
+        "servicePorts": {
+          "monitor": 9485
+        },
+        "coldBoots": []
+      },
+      "image": {
+        "name": "isotope",
+        "ref": "isotope",
+        "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "receivedDigest": null,
+        "sizeBytes": 0,
+        "source": "oci",
+        "sourceImp": null,
+        "arch": "x86_64",
+        "isIncluded": false
+      },
+      "checkpoints": [
+        {
+          "label": "seed",
+          "createdAt": "2026-07-08T23:59:59.000Z",
+          "diskBytes": 2147483648
+        }
+      ],
+      "streams": null,
+      "warm": null
+    }
+  ],
+  "manifests": [
+    {
+      "version": 1,
+      "runId": "night-3",
+      "createdAt": "2026-07-09T00:00:00.000Z",
+      "imps": [
+        {
+          "id": "01234567-89ab-7def-8345-6789abcdef12",
+          "name": "marble",
+          "imageDigest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "clonedDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "vcpus": 3,
+          "memoryMib": 768,
+          "maxMemoryMib": 1536,
+          "httpPort": 8765,
+          "state": "sleeping",
+          "synced": true,
+          "dir": "imps/01234567-89ab-7def-8345-6789abcdef12",
+          "egressPolicy": "none",
+          "egressAllow": [],
+          "grants": [],
+          "filteredGrants": [],
+          "scopedGrants": [
+            {
+              "secret": "app",
+              "filter": null,
+              "scope": {
+                "kind": "github-app",
+                "repositories": ["widgets"]
+              },
+              "clientId": "Iv1.fake",
+              "installationId": "4242",
+              "permissions": {
+                "contents": "read"
+              },
+              "repoPins": null
+            }
+          ],
+          "grantsScoped": true,
+          "identityResetPending": true,
+          "owner": {
+            "iss": "https://issuer.invalid",
+            "sub": "subject-7"
+          },
+          "project": "lab",
+          "labels": {
+            "role": "render"
+          },
+          "networks": ["shale"],
+          "disk": "imps/01234567-89ab-7def-8345-6789abcdef12/disk/rootfs.ext4",
+          "diskBytes": 4294967296,
+          "usedBytes": 0,
+          "checkpoints": [
+            {
+              "id": "cp-a",
+              "label": "seed",
+              "createdAt": "2026-07-08T23:59:59.000Z",
+              "disk": "imps/01234567-89ab-7def-8345-6789abcdef12/checkpoints/cp-a/rootfs.ext4",
+              "diskBytes": 2147483648,
+              "usedBytes": 0
+            }
+          ]
+        },
+        {
+          "id": "01234567-89ab-7def-8345-6789abcdef13",
+          "name": "glacier",
+          "imageDigest": "",
+          "clonedDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "absentImageName": "isotope",
+          "vcpus": 3,
+          "memoryMib": 768,
+          "maxMemoryMib": 1536,
+          "httpPort": 8765,
+          "state": "stopped",
+          "synced": false,
+          "dir": "imps/01234567-89ab-7def-8345-6789abcdef13",
+          "egressPolicy": "none",
+          "egressAllow": [],
+          "grants": [],
+          "filteredGrants": [],
+          "scopedGrants": [],
+          "grantsScoped": true,
+          "identityResetPending": true,
+          "owner": {
+            "iss": "https://issuer.invalid",
+            "sub": "subject-7"
+          },
+          "project": "lab",
+          "labels": {
+            "role": "render"
+          },
+          "networks": [],
+          "disk": "imps/01234567-89ab-7def-8345-6789abcdef13/disk/rootfs.ext4",
+          "diskBytes": 4294967296,
+          "usedBytes": 0,
+          "checkpoints": []
+        }
+      ],
+      "excluded": [],
+      "images": [
+        {
+          "name": "isotope",
+          "ref": "isotope:1",
+          "digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "source": "oci",
+          "sourceImp": null,
+          "arch": "x86_64",
+          "sizeBytes": 4096,
+          "dir": "images/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        }
+      ],
+      "database": {
+        "file": "database/impd.sqlite",
+        "sizeBytes": 131072
+      }
+    },
+    {
+      "version": 1,
+      "runId": "night-3",
+      "createdAt": "2026-07-09T00:00:00.000Z",
+      "imps": [
+        {
+          "id": "01234567-89ab-7def-8345-6789abcdef12",
+          "name": "marble",
+          "imageDigest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "clonedDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "vcpus": 3,
+          "memoryMib": 768,
+          "maxMemoryMib": 1536,
+          "httpPort": 8765,
+          "state": "sleeping",
+          "synced": true,
+          "dir": "imps/01234567-89ab-7def-8345-6789abcdef12",
+          "egressPolicy": "none",
+          "egressAllow": [],
+          "grants": [],
+          "filteredGrants": [],
+          "scopedGrants": [
+            {
+              "secret": "app",
+              "filter": null,
+              "scope": {
+                "kind": "github-app",
+                "owner": "octo-org",
+                "repositories": ["widgets"]
+              },
+              "clientId": "Iv1.fake",
+              "permissions": {
+                "contents": "read"
+              },
+              "repoPins": null
+            }
+          ],
+          "grantsScoped": true,
+          "identityResetPending": true,
+          "owner": {
+            "iss": "https://issuer.invalid",
+            "sub": "subject-7"
+          },
+          "project": "lab",
+          "labels": {
+            "role": "render"
+          },
+          "networks": ["shale"],
+          "disk": "imps/01234567-89ab-7def-8345-6789abcdef12/disk/rootfs.ext4",
+          "diskBytes": 4294967296,
+          "usedBytes": 0,
+          "checkpoints": [
+            {
+              "id": "cp-a",
+              "label": "seed",
+              "createdAt": "2026-07-08T23:59:59.000Z",
+              "disk": "imps/01234567-89ab-7def-8345-6789abcdef12/checkpoints/cp-a/rootfs.ext4",
+              "diskBytes": 2147483648,
+              "usedBytes": 0
+            }
+          ]
+        },
+        {
+          "id": "01234567-89ab-7def-8345-6789abcdef13",
+          "name": "glacier",
+          "imageDigest": "",
+          "clonedDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "absentImageName": "isotope",
+          "vcpus": 3,
+          "memoryMib": 768,
+          "maxMemoryMib": 1536,
+          "httpPort": 8765,
+          "state": "stopped",
+          "synced": false,
+          "dir": "imps/01234567-89ab-7def-8345-6789abcdef13",
+          "egressPolicy": "none",
+          "egressAllow": [],
+          "grants": [],
+          "filteredGrants": [],
+          "scopedGrants": [],
+          "grantsScoped": true,
+          "identityResetPending": true,
+          "owner": {
+            "iss": "https://issuer.invalid",
+            "sub": "subject-7"
+          },
+          "project": "lab",
+          "labels": {
+            "role": "render"
+          },
+          "networks": [],
+          "disk": "imps/01234567-89ab-7def-8345-6789abcdef13/disk/rootfs.ext4",
+          "diskBytes": 4294967296,
+          "usedBytes": 0,
+          "checkpoints": []
+        }
+      ],
+      "excluded": [],
+      "images": [
+        {
+          "name": "isotope",
+          "ref": "isotope:1",
+          "digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "source": "oci",
+          "sourceImp": null,
+          "arch": "x86_64",
+          "sizeBytes": 4096,
+          "dir": "images/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        }
+      ],
+      "database": {
+        "file": "database/impd.sqlite",
+        "sizeBytes": 131072
+      }
+    },
+    {
+      "version": 1,
+      "runId": "night-3",
+      "createdAt": "2026-07-09T00:00:00.000Z",
+      "imps": [
+        {
+          "id": "01234567-89ab-7def-8345-6789abcdef12",
+          "name": "marble",
+          "imageDigest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "clonedDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "vcpus": 3,
+          "memoryMib": 768,
+          "maxMemoryMib": 1536,
+          "httpPort": 8765,
+          "state": "sleeping",
+          "synced": true,
+          "dir": "imps/01234567-89ab-7def-8345-6789abcdef12",
+          "egressPolicy": "none",
+          "egressAllow": [],
+          "grants": [],
+          "filteredGrants": [],
+          "scopedGrants": [
+            {
+              "secret": "app",
+              "filter": null,
+              "scope": {
+                "kind": "github-app",
+                "owner": "octo-org",
+                "repositories": ["widgets"]
+              },
+              "clientId": "Iv1.fake",
+              "permissions": {
+                "contents": "read"
+              },
+              "repoPins": null
+            }
+          ],
+          "grantsScoped": true,
+          "identityResetPending": true,
+          "owner": {
+            "iss": "https://issuer.invalid",
+            "sub": "subject-7"
+          },
+          "project": "lab",
+          "labels": {
+            "role": "render"
+          },
+          "servicePorts": {
+            "monitor": 9485
+          },
+          "networks": ["shale"],
+          "disk": "imps/01234567-89ab-7def-8345-6789abcdef12/disk/rootfs.ext4",
+          "diskBytes": 4294967296,
+          "usedBytes": 0,
+          "checkpoints": [
+            {
+              "id": "cp-a",
+              "label": "seed",
+              "createdAt": "2026-07-08T23:59:59.000Z",
+              "disk": "imps/01234567-89ab-7def-8345-6789abcdef12/checkpoints/cp-a/rootfs.ext4",
+              "diskBytes": 2147483648,
+              "usedBytes": 0
+            }
+          ]
+        },
+        {
+          "id": "01234567-89ab-7def-8345-6789abcdef13",
+          "name": "glacier",
+          "imageDigest": "",
+          "clonedDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "absentImageName": "isotope",
+          "vcpus": 3,
+          "memoryMib": 768,
+          "maxMemoryMib": 1536,
+          "httpPort": 8765,
+          "state": "stopped",
+          "synced": false,
+          "dir": "imps/01234567-89ab-7def-8345-6789abcdef13",
+          "egressPolicy": "none",
+          "egressAllow": [],
+          "grants": [],
+          "filteredGrants": [],
+          "scopedGrants": [],
+          "grantsScoped": true,
+          "identityResetPending": true,
+          "owner": {
+            "iss": "https://issuer.invalid",
+            "sub": "subject-7"
+          },
+          "project": "lab",
+          "labels": {
+            "role": "render"
+          },
+          "servicePorts": {
+            "monitor": 9485
+          },
+          "networks": [],
+          "disk": "imps/01234567-89ab-7def-8345-6789abcdef13/disk/rootfs.ext4",
+          "diskBytes": 4294967296,
+          "usedBytes": 0,
+          "checkpoints": []
+        }
+      ],
+      "excluded": [],
+      "images": [
+        {
+          "name": "isotope",
+          "ref": "isotope:1",
+          "digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "source": "oci",
+          "sourceImp": null,
+          "arch": "x86_64",
+          "sizeBytes": 4096,
+          "dir": "images/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        }
+      ],
+      "database": {
+        "file": "database/impd.sqlite",
+        "sizeBytes": 131072
+      }
+    },
+    {
+      "version": 1,
+      "runId": "night-3",
+      "createdAt": "2026-07-09T00:00:00.000Z",
+      "imps": [
+        {
+          "id": "01234567-89ab-7def-8345-6789abcdef12",
+          "name": "marble",
+          "imageDigest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "clonedDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "vcpus": 3,
+          "memoryMib": 768,
+          "maxMemoryMib": 1536,
+          "httpPort": 8765,
+          "state": "sleeping",
+          "synced": true,
+          "dir": "imps/01234567-89ab-7def-8345-6789abcdef12",
+          "egressPolicy": "none",
+          "egressAllow": [],
+          "grants": [],
+          "filteredGrants": [],
+          "scopedGrants": [
+            {
+              "secret": "app",
+              "filter": null,
+              "scope": {
+                "kind": "github-app",
+                "owner": "octo-org",
+                "repositories": ["widgets"]
+              },
+              "clientId": "Iv1.fake",
+              "permissions": {
+                "contents": "read"
+              },
+              "repoPins": null
+            }
+          ],
+          "grantsScoped": true,
+          "identityResetPending": true,
+          "owner": {
+            "iss": "https://issuer.invalid",
+            "sub": "subject-7"
+          },
+          "project": "lab",
+          "labels": {
+            "role": "render"
+          },
+          "servicePorts": {
+            "monitor": 9485
+          },
+          "networks": ["shale"],
+          "cpuLimit": 1.75,
+          "cpuWeight": 321,
+          "isPublic": true,
+          "disk": "imps/01234567-89ab-7def-8345-6789abcdef12/disk/rootfs.ext4",
+          "diskBytes": 4294967296,
+          "usedBytes": 0,
+          "checkpoints": [
+            {
+              "id": "cp-a",
+              "label": "seed",
+              "createdAt": "2026-07-08T23:59:59.000Z",
+              "disk": "imps/01234567-89ab-7def-8345-6789abcdef12/checkpoints/cp-a/rootfs.ext4",
+              "diskBytes": 2147483648,
+              "usedBytes": 0
+            }
+          ]
+        },
+        {
+          "id": "01234567-89ab-7def-8345-6789abcdef13",
+          "name": "glacier",
+          "imageDigest": "",
+          "clonedDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "absentImageName": "isotope",
+          "vcpus": 3,
+          "memoryMib": 768,
+          "maxMemoryMib": 1536,
+          "httpPort": 8765,
+          "state": "stopped",
+          "synced": false,
+          "dir": "imps/01234567-89ab-7def-8345-6789abcdef13",
+          "egressPolicy": "none",
+          "egressAllow": [],
+          "grants": [],
+          "filteredGrants": [],
+          "scopedGrants": [],
+          "grantsScoped": true,
+          "identityResetPending": true,
+          "owner": {
+            "iss": "https://issuer.invalid",
+            "sub": "subject-7"
+          },
+          "project": "lab",
+          "labels": {
+            "role": "render"
+          },
+          "servicePorts": {
+            "monitor": 9485
+          },
+          "networks": [],
+          "cpuLimit": 1.75,
+          "cpuWeight": 321,
+          "isPublic": true,
+          "disk": "imps/01234567-89ab-7def-8345-6789abcdef13/disk/rootfs.ext4",
+          "diskBytes": 4294967296,
+          "usedBytes": 0,
+          "checkpoints": []
+        }
+      ],
+      "excluded": [],
+      "images": [
+        {
+          "name": "isotope",
+          "ref": "isotope:1",
+          "digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "source": "oci",
+          "sourceImp": null,
+          "arch": "x86_64",
+          "sizeBytes": 4096,
+          "dir": "images/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        }
+      ],
+      "database": {
+        "file": "database/impd.sqlite",
+        "sizeBytes": 131072
+      }
+    }
+  ]
+}

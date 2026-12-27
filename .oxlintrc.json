@@ -272,7 +272,7 @@
             "services/daemon/src/core/events/events.ts"
           ],
           "daemon-definition-readers": [
-            "services/daemon/src/core/definition/{build-definition,to-imp-definition}.ts"
+            "services/daemon/src/core/definition/{build-copy-input,export-imp,export-twin,parse-copy,to-copy-fields,to-imp-definition,types}.ts"
           ],
           "daemon-legacy-move-consumers": [
             "services/daemon/src/imp-ops/{artifact-sets,moves}/**",
@@ -550,8 +550,12 @@
             "name": "daemon-copy-reader",
             "from": ["daemon-imp-ops"],
             "to": ["daemon-definition-readers"],
-            "ignore": ["services/daemon/src/imp-ops/moves/read-move-header.ts"],
-            "reason": "Only the current move writer reads the core definition directly."
+            "ignore": [
+              "services/daemon/src/imp-ops/moves/{read-move-header,create-staged-imp,create-set-move-receive.test}.ts",
+              "services/daemon/src/imp-ops/backup/{read-database-copy,create-restored-imp,backup-manifest.test}.ts",
+              "services/daemon/src/imp-ops/checkpoints/checkpoint-service.ts"
+            ],
+            "reason": "Only the copy readers and writers use the definition."
           },
           {
             "name": "daemon-layer-imp-ops",

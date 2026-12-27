@@ -9,13 +9,16 @@ import type {
   PrincipalId,
 } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
+import { buildCopyInput } from '../../core/definition/build-copy-input';
+import { exportTwin } from '../../core/definition/export-twin';
+import type { Left } from '../../core/definition/types';
 import { toHeldRecord } from '../../core/turns/to-held-record';
 import type { HeldRecord } from '../../core/turns/types';
-import type { ImageService } from '../../imps/images/image-service';
 import { createConsistentDisk } from '../../imps/imps/create-consistent-disk';
 import type { DiskFreezer } from '../../imps/imps/create-consistent-disk';
 import type { ImpCheckpointHooks } from '../../imps/imps/imp-service';
 import { updateLockedImpState } from '../../imps/imps/update-locked-imp-state';
+import { readHostGuestArch } from '../../platform/arch/read-host-guest-arch';
 import { buildImpDiskHolder } from '../../platform/db/build-imp-disk-holder';
 import {
   appendCheckpointEvent,
@@ -30,6 +33,7 @@ import {
   toApiKeptCheckpoint,
 } from '../../platform/db/checkpoint-record';
 import type { CheckpointRecord } from '../../platform/db/checkpoint-record';
+import { readImageArtifact } from '../../platform/db/create-image';
 import { writeNextBootCause } from '../../platform/db/list-cold-boots';
 import { updateImpDisk } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
@@ -113,13 +117,13 @@ export interface CheckpointService {
 interface ForkedImp {
   readonly imp: Imp;
   readonly sourceId: string;
+  readonly left: readonly Left[];
 }
 
 export interface CheckpointServiceDeps {
   readonly config: Pick<ImpOpsConfig, 'checkpointMaxCount' | 'checkpointMaxBytes'>;
   readonly db: ImpDatabase;
   readonly imps: ImpCheckpointHooks;
-  readonly images: Pick<ImageService, 'resolveCallerImage'>;
   readonly storage: Pick<
     StorageBackend,
     'kind' | 'resolveImpPaths' | 'restoreImpDisk' | 'createImpDisk'
@@ -460,20 +464,21 @@ export function createCheckpointService(deps: CheckpointServiceDeps): Checkpoint
           await deps.imps.memoryFork.require(imp);
         }
 
-        const api = await deps.imps.toApi(imp);
-
         return {
-          imp: api,
+          id: imp.id,
+          copy: exportTwin(imp, policy),
           policy,
-          isBackedUp: imp.isBackedUp,
-          project: imp.project,
-          labels: imp.labels,
-          servicePorts: imp.servicePorts,
-          imageDigest: imp.imageDigest,
           imageArtifactId: imp.imageArtifactId,
           checkpointArtifactId: checkpoint?.id ?? null,
         };
       });
+
+      const definition = source.copy.definition;
+
+      const artifact =
+        source.imageArtifactId === null
+          ? undefined
+          : await readImageArtifact(deps.db, source.imageArtifactId);
 
       const made: { forkId: string | null; isSourceChanged: boolean } = {
         forkId: null,
@@ -485,14 +490,14 @@ export function createCheckpointService(deps: CheckpointServiceDeps): Checkpoint
       const requireSameSource = (imp: Readonly<ImpRecord> | null): void => {
         if (
           imp === null ||
-          imp.id !== source.imp.id ||
-          imp.project !== source.project ||
-          !isDeepStrictEqual(imp.labels, source.labels)
+          imp.id !== source.id ||
+          imp.project !== definition.project ||
+          !isDeepStrictEqual(imp.labels, definition.labels)
         ) {
           made.isSourceChanged = true;
 
           throw buildSourceChangedError(
-            formatImpRef({ project: source.project, name: source.imp.name }),
+            formatImpRef({ project: definition.project, name: definition.name }),
           );
         }
       };
@@ -506,7 +511,7 @@ export function createCheckpointService(deps: CheckpointServiceDeps): Checkpoint
 
               await deps.imps.memoryFork.run(imp, fork);
             },
-            { fork: { kind: 'memory', sourceID: source.imp.id, destinationID: fork.id } },
+            { fork: { kind: 'memory', sourceID: source.id, destinationID: fork.id } },
           );
         } catch (error) {
           if (isImpNotFound(error)) {
@@ -538,7 +543,7 @@ export function createCheckpointService(deps: CheckpointServiceDeps): Checkpoint
 
               await storage.createImpDisk(impId, { kind: 'artifact', key: checkpoint.storageKey });
             },
-            { fork: { kind: 'disk', sourceID: source.imp.id, destinationID: impId } },
+            { fork: { kind: 'disk', sourceID: source.id, destinationID: impId } },
           );
         } catch (error) {
           if (isImpNotFound(error)) {
@@ -551,37 +556,36 @@ export function createCheckpointService(deps: CheckpointServiceDeps): Checkpoint
 
       try {
         const fork = await deps.imps.createImp({
-          name: input.name,
-          image: await deps.images.resolveCallerImage(source.imp.image),
-          imageDigest: source.imageDigest,
+          ...buildCopyInput({
+            path: 'twin',
+            copy: source.copy,
+            given: {
+              name: input.name,
+              owner: input.owner ?? null,
+              project: input.project === undefined ? definition.project : input.project,
+              labels: input.labels ?? definition.labels,
+            },
+          }),
+          image: {
+            kind: 'absent',
+            name: definition.imageName,
+            digest: definition.imageDigest,
+            arch: artifact?.arch ?? readHostGuestArch(),
+          },
           imageArtifactId: source.imageArtifactId,
 
           // a fork of a checkpoint holds it, so its files stay while the fork's disk needs them
           holdArtifactIds:
             source.checkpointArtifactId === null ? [] : [source.checkpointArtifactId],
-          vcpus: source.imp.vcpus,
-          memoryMib: source.imp.memoryMib,
-          maxMemoryMib: source.imp.maxMemoryMib,
-          httpPort: source.imp.httpPort,
           policy: source.policy,
-          ...(source.imp.cpu !== undefined && {
-            cpuLimit: source.imp.cpu.limit,
-            cpuWeight: source.imp.cpu.weight,
-          }),
-          isIdentityResetPending: true,
-          isBackedUp: source.isBackedUp,
-          ...(input.owner !== undefined && { owner: input.owner }),
-          project: input.project === undefined ? source.project : input.project,
-          labels: input.labels ?? source.labels,
-          servicePorts: source.servicePorts,
           ...(isMemoryFork
-            ? { diskMib: source.imp.diskMib, memoryFork: forkMemory }
+            ? { diskMib: Math.ceil(definition.diskBytes / (1024 * 1024)), memoryFork: forkMemory }
             : { prepareDisk: createForkDisk }),
           ...(caller !== undefined && { caller }),
           ...(input.approved !== undefined && { forkedFrom: input.approved }),
         });
 
-        return { imp: fork, sourceId: source.imp.id };
+        return { imp: fork, sourceId: source.id, left: source.copy.left };
       } catch (error) {
         // a memory fork's own create removes the fork it refused
         if (made.isSourceChanged && !isMemoryFork) {

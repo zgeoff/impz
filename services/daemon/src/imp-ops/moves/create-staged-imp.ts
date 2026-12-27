@@ -1,3 +1,6 @@
+import invariant from 'tiny-invariant';
+import { buildCopyInput } from '../../core/definition/build-copy-input';
+import { parseCopy } from '../../core/definition/parse-copy';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import type { MoveTicketRow } from '../../platform/db/read-move-ticket';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
@@ -27,9 +30,18 @@ export async function createStagedImp(
 
   const checked = await requireSetHeader({ db: deps.db, parts }, row, options.progress);
 
-  await options.writeUndo();
-
   const header = checked.header;
+  const copy = parseCopy('same', { header });
+
+  if ('kind' in copy) {
+    throw new Error(copy.message);
+  }
+
+  const policy = copy.parts['network-policy'];
+
+  invariant(policy);
+
+  await options.writeUndo();
 
   // A restart lets go of the hold, and the create then checks the room itself: the ledger holds
   // nothing of this move any more.
@@ -37,22 +49,15 @@ export async function createStagedImp(
     await parts.imps.createImp({
       isRoomHeld: deps.holds.isHeld(row.id),
       id: header.imp.id,
-      name: header.imp.name,
+      ...buildCopyInput({ path: 'same', copy }),
       image:
         'kind' in checked.image
           ? checked.image
           : await parts.images.resolveImage(checked.image.name),
-      ...(header.imp.clonedDigest !== undefined && {
-        imageDigest: header.imp.clonedDigest,
-      }),
-      vcpus: header.imp.vcpus,
-      memoryMib: header.imp.memoryMib,
-      maxMemoryMib: header.imp.maxMemoryMib,
-      httpPort: header.imp.httpPort,
-      diskMib: Math.ceil(header.imp.diskBytes / MIB),
+      diskMib: Math.ceil(copy.definition.diskBytes / MIB),
       policy: resolveImportedPolicy({
-        mode: header.imp.egress.mode,
-        allow: header.imp.egress.allow,
+        mode: policy.mode,
+        allow: policy.allow,
         onUnknown: (mode) => {
           logger
             .with({ imp: header.imp.name })
@@ -61,27 +66,10 @@ export async function createStagedImp(
             });
         },
       }),
-      cpuLimit: header.imp.cpu.limit,
-      cpuWeight: header.imp.cpu.weight,
       start: false,
       moveTicketId: row.id,
       holdArtifactIds: [checked.diskId],
       ...(header.warm !== null && { slot: header.warm.move.slot }),
-      ...(header.imp.owner !== undefined && {
-        owner: header.imp.owner,
-      }),
-      ...(header.imp.project !== undefined && {
-        project: header.imp.project,
-      }),
-      ...(header.imp.labels !== undefined && {
-        labels: header.imp.labels,
-      }),
-      ...(header.imp.servicePorts !== undefined && {
-        servicePorts: header.imp.servicePorts,
-      }),
-      isIdentityResetPending: header.imp.isIdentityResetPending,
-      isDiskGrowPending: header.imp.isDiskGrowPending,
-      isBackedUp: header.imp.isBackedUp,
       prepareDisk: (impId) =>
         parts.storage.createImpDisk(impId, {
           kind: 'artifact',

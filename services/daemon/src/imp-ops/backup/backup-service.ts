@@ -30,7 +30,7 @@ import type { ImpGrants } from '../imp-grants';
 import type { BackupConfig } from './backup-config';
 import type { BackupManifest } from './backup-manifest';
 import { createBackupState } from './create-backup-state';
-import { readDatabaseCopy } from './read-database-copy';
+import { readDatabaseCopy, toBackupFields } from './read-database-copy';
 import type { DatabaseCopy } from './read-database-copy';
 import { createRestic, isResticLocked } from './restic';
 import type { Restic } from './restic';
@@ -218,58 +218,35 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
       createdAt: readDate(),
       imps: copy.imps
         .filter((imp) => tree.impIds.has(imp.id))
-        .map((imp) => ({
-          id: imp.id,
-          name: imp.name,
-          imageDigest: imp.imageId === null ? '' : (digests.get(imp.imageId) ?? ''),
-          clonedDigest: imp.imageDigest,
-          absentImageName: imp.imageId === null ? (imp.imageName ?? '') : undefined,
-          vcpus: imp.vcpus,
-          memoryMib: imp.memoryMib,
-          maxMemoryMib: imp.maxMemoryMib,
-          httpPort: imp.httpPort,
-          state: copies.get(imp.id)?.state ?? imp.state,
-          synced: copies.get(imp.id)?.synced ?? false,
-          dir: BACKUP_TREE.buildImpDir(imp.id),
-          egressPolicy: parseStoredPolicy(imp.egressPolicy, imp.egressAllow).mode,
-          egressAllow: parseStoredPolicy(imp.egressPolicy, imp.egressAllow).allow,
-          grants: grantLists.get(imp.id)?.grants ?? [],
-          filteredGrants: grantLists.get(imp.id)?.filteredGrants ?? [],
-          scopedGrants: copy.grants.flatMap((grant) => {
-            const githubApp = copy.apps.find((app) => app.name === grant.secretName)?.githubApp;
+        .map((imp) => {
+          const grants = {
+            grants: grantLists.get(imp.id)?.grants ?? [],
+            filteredGrants: grantLists.get(imp.id)?.filteredGrants ?? [],
+            scopedGrants: copy.grants.flatMap((grant) => {
+              const githubApp = copy.apps.find((app) => app.name === grant.secretName)?.githubApp;
 
-            return grant.impId === imp.id && grant.scope !== null && githubApp !== undefined
-              ? [
-                  {
-                    secret: grant.secretName,
-                    filter: grant.filter,
-                    scope: grant.scope,
-                    clientId: githubApp.clientId,
-                    permissions: githubApp.permissions ?? null,
-                    repoPins: grant.repoPins,
-                  },
-                ]
-              : [];
-          }),
-          grantsScoped: true,
-          identityResetPending: imp.identityResetPending === 1,
-          owner:
-            imp.ownerIss === null || imp.ownerSub === null
-              ? null
-              : { iss: imp.ownerIss, sub: imp.ownerSub },
-          project: imp.project,
-          labels: imp.labels,
-          servicePorts: imp.servicePorts,
-          networks: copy.members
+              return grant.impId === imp.id && grant.scope !== null && githubApp !== undefined
+                ? [
+                    {
+                      secret: grant.secretName,
+                      filter: grant.filter,
+                      scope: grant.scope,
+                      clientId: githubApp.clientId,
+                      permissions: githubApp.permissions ?? null,
+                      repoPins: grant.repoPins,
+                    },
+                  ]
+                : [];
+            }),
+          };
+
+          const policy = parseStoredPolicy(imp.egressPolicy, imp.egressAllow);
+
+          const networks = copy.members
             .filter((member) => member.impId === imp.id)
-            .map((member) => member.network),
-          cpuLimit: imp.cpuLimit,
-          cpuWeight: imp.cpuWeight,
-          isPublic: imp.exposure === 'public',
-          disk: BACKUP_TREE.buildDisk(imp.id),
-          diskBytes: imp.diskBytes,
-          usedBytes: readTreeUsedBytes(BACKUP_TREE.buildDisk(imp.id)),
-          checkpoints: copy.checkpoints
+            .map((member) => member.network);
+
+          const checkpoints = copy.checkpoints
             .filter(
               (checkpoint) => checkpoint.impId === imp.id && tree.checkpointIds.has(checkpoint.id),
             )
@@ -280,8 +257,26 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
               disk: BACKUP_TREE.buildCheckpointDisk(imp.id, checkpoint.id),
               diskBytes: checkpoint.diskBytes,
               usedBytes: readTreeUsedBytes(BACKUP_TREE.buildCheckpointDisk(imp.id, checkpoint.id)),
-            })),
-        })),
+            }));
+
+          const fields = toBackupFields(imp, {
+            'network-policy': { ...policy, networks },
+            grants,
+          });
+
+          return Object.assign(fields, {
+            id: imp.id,
+            imageDigest: imp.imageId === null ? '' : (digests.get(imp.imageId) ?? ''),
+            absentImageName: imp.imageId === null ? (imp.imageName ?? '') : undefined,
+            state: copies.get(imp.id)?.state ?? imp.state,
+            synced: copies.get(imp.id)?.synced ?? false,
+            dir: BACKUP_TREE.buildImpDir(imp.id),
+            grantsScoped: true,
+            disk: BACKUP_TREE.buildDisk(imp.id),
+            usedBytes: readTreeUsedBytes(BACKUP_TREE.buildDisk(imp.id)),
+            checkpoints,
+          });
+        }),
       excluded: options.excluded,
       images: copy.images
         .filter((image) => tree.imageDigests.has(image.digest))

@@ -143,6 +143,7 @@ export function createImpCommands(parts: ImpCommandParts): ImpCommands {
             presenter,
             imp,
             memoryFork: input.memoryFork,
+            isDiskGrowPending: input.isDiskGrowPending === true,
             releaseSlot: () => releaseImpSlot(context, imp),
             removeFiles: () => removeImpFiles(context, imp.id, []),
           });

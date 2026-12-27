@@ -972,3 +972,26 @@ test.each([{ memory: false }, { memory: true }])(
     expect(logs.filter((line) => line.includes('nested wait'))).toStrictEqual([]);
   },
 );
+
+test('it retries pending disk growth on the first wake of a memory fork', async () => {
+  await using stack = new AsyncDisposableStack();
+
+  const ctx = await setupTest(stack);
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
+  ctx.fake.queue('grow', 'fail');
+
+  await expect(ctx.impd.imps.resizeDisk({ kind: 'name', name: 'dev' }, 8)).rejects.toThrow(
+    'the disk grew',
+  );
+
+  const fork = await ctx.client.imps.fork({ source: 'dev', name: 'copy', memory: true });
+
+  await ctx.client.imps.wake({ name: 'copy' });
+
+  expect(ctx.fake.grows.at(-1)).toStrictEqual({
+    disk: buildImpPaths(ctx.dataDir, fork.id).disk,
+    diskBytes: 8 * 1024 ** 2,
+  });
+});

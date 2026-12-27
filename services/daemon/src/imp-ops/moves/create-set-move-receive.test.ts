@@ -22,6 +22,7 @@ import { waitFor } from '@zgeoff/testing';
 import { createFakeGitHub } from '@zgeoff/testing/github';
 import invariant from 'tiny-invariant';
 import * as z from 'zod';
+import { parseCopy } from '../../core/definition/parse-copy';
 import { MOVE_HEADER_ANNOTATION } from '../../features/moves/move-header';
 import { parseSetHeader } from '../../features/moves/parse-set-header';
 import { ARTIFACT_FETCH_KIND } from '../../features/moves/sets/constants';
@@ -52,6 +53,7 @@ import {
 import type { FetchHook } from '../../test-utils/imp-ops/create-move-hosts';
 import { requireOneMoveOwner } from '../../test-utils/imp-ops/require-one-move-owner';
 import { buildMockLeaseRecord } from '../../test-utils/imps/build-mock-lease-record';
+import released from '../../test-utils/imps/released-copies.json' with { type: 'json' };
 import { buildKillerChain } from '../../test-utils/platform/build-killer-chain';
 import { buildOperationKiller } from '../../test-utils/platform/build-operation-killer';
 import { buildTransactionFailure } from '../../test-utils/platform/build-transaction-failure';
@@ -4123,5 +4125,50 @@ test('it replays the checkpoints after a restart that cut a replay, with room fo
   expect({ received, isLeftoverGone: !existsSync(room.leftover) }).toStrictEqual({
     received: sentCheckpoints,
     isLeftoverGone: true,
+  });
+});
+
+test.each(released.releases)('it reads the move header written by $tag', (row) => {
+  const parsed = parseSetHeader(
+    { [MOVE_HEADER_ANNOTATION]: JSON.stringify(released.headers[row.header]) },
+    false,
+  );
+
+  invariant('header' in parsed);
+
+  const copy = parseCopy('same', { header: parsed.header });
+
+  invariant(!('kind' in copy));
+
+  expect(copy.toJson()).toStrictEqual({
+    version: 1,
+    path: 'same',
+    definition: {
+      name: 'marble',
+      imageDigest: `sha256:${'a'.repeat(64)}`,
+      imageName: 'isotope',
+      project: 'lab',
+      labels: { role: 'render' },
+      owner: { iss: 'https://issuer.invalid', sub: 'subject-7' },
+      vcpus: 3,
+      memoryMib: 768,
+      maxMemoryMib: 1536,
+      cpuLimit: 1.75,
+      cpuWeight: 321,
+      diskBytes: 4_294_967_296,
+      httpPort: 8765,
+      servicePorts: row.ports,
+      needsNewIdentity: true,
+      needsDiskGrow: true,
+      isBackedUp: false,
+      coldBoots: [],
+    },
+    parts: {
+      grants: { grants: row.grants, filteredGrants: [], scopedGrants: [] },
+      checkpoints: { list: [{ label: 'seed', files: null }], pins: 0 },
+      'network-policy': { mode: 'none', allow: [], networks: [] },
+      leases: 0,
+    },
+    left: [],
   });
 });

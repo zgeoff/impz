@@ -32,7 +32,6 @@ export function createImpdServices(
     config,
     db,
     imps: parts.imps,
-    images: parts.storage.images,
     artifacts: parts.artifacts,
     readRetention: parts.storage.readRetention,
     storage,
