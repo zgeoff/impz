@@ -142,7 +142,11 @@ export async function openTableCatalog(
     return tables;
   };
 
-  const requireOwners = () => {
+  const requireOwners = (registered: ReadonlySet<string>) => {
+    for (const feature of features) {
+      invariant(registered.has(feature), `Unregistered table owner: ${feature}`);
+    }
+
     for (const name of layout.keys()) {
       invariant(
         owners.has(name) || Object.hasOwn(CORE, name) || MIGRATION_TABLES.has(name),

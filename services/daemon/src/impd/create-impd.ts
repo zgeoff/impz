@@ -252,7 +252,7 @@ async function startImpdParts(
   plan.imps = imps;
   plan.operations = { stop: () => stopOperations(governed.operations, background) };
 
-  const tableCore = await createImpdTables(db, imps, readReservedName(config.https));
+  const parts = await createImpdTables(db, imps, readReservedName(config.https), boundaries.parts);
 
   leaseView.network = imps.guestNetwork;
 
@@ -572,7 +572,7 @@ async function startImpdParts(
     ...listeners,
     db,
     rootToken: deps.rootToken,
-    tableCore,
+    ...parts,
     storage,
     systemFiles,
     governed,

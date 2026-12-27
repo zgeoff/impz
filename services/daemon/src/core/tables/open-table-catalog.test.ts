@@ -55,7 +55,9 @@ test('it refuses an existing owner before registering a feature', async () => {
 test('it requires every table to have a known owner', async () => {
   const ctx = await setupTest();
 
-  expect(ctx.catalog.requireOwners).toThrow('No owner');
+  expect(() => {
+    ctx.catalog.requireOwners(new Set());
+  }).toThrow('No owner');
 });
 
 test('it rejects multiple fields mapped to one column', async () => {
@@ -106,4 +108,14 @@ test('it reserves cold boot history to the core', async () => {
   expect(() => ctx.catalog.register('other', {}, { imp_cold_boots: 'right' })).toThrow(
     'already owned',
   );
+});
+
+test('it refuses an owner that is not in the part list', async () => {
+  const ctx = await setupTest();
+
+  ctx.catalog.register('scores', {}, { imp_leases: 'stays' });
+
+  expect(() => {
+    ctx.catalog.requireOwners(new Set(['awards']));
+  }).toThrow('Unregistered table owner: scores');
 });

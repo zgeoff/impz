@@ -4,6 +4,7 @@ import type { LeaseTables } from '../core/tables/table-rows';
 import type { CoreTable, TableColumns } from '../core/tables/tables';
 import type { DB } from '../platform/db/db';
 import type { ImpDatabase } from '../platform/db/open-database';
+import { buildParts } from './build-parts';
 
 type ExistingTable = Exclude<keyof DB, CoreTable>;
 
@@ -57,10 +58,15 @@ interface Counters {
   };
 }
 
-export async function createImpdTables(db: ImpDatabase, imps: Counters, reserved: string | null) {
+export async function createImpdTables(
+  db: ImpDatabase,
+  imps: Counters,
+  reserved: string | null,
+  parts?: 'none',
+) {
   const reservedLabels = reserved === null ? [] : [reserved];
 
-  const core = await openTableCore(db, {
+  const tableCore = await openTableCore(db, {
     columns: {},
     existingColumns: LEASE_COLUMNS satisfies TableColumns<LeaseTables>,
     reservedLabels,
@@ -81,7 +87,5 @@ export async function createImpdTables(db: ImpDatabase, imps: Counters, reserved
     },
   });
 
-  core.requireOwners();
-
-  return core;
+  return { tableCore, parts: buildParts(tableCore, parts) };
 }
