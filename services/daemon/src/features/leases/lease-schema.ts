@@ -1,5 +1,5 @@
+import { NameSchema } from '@impz/api/public';
 import * as z from 'zod';
-import { NameSchema } from './name-schema';
 
 export const LeaseLabelSchema = z
   .string()
