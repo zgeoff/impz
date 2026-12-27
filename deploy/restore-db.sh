@@ -17,7 +17,7 @@
 # 3. Stops imp-host, which sleeps every awake imp. Saves the database it left
 #    in a new directory, db/before-restore-<time>.<random>, then puts the copy
 #    in its place by rename.
-# 4. Starts imp-host, also when step 3 fails with the old database in place.
+# 4. Starts imp-host again unless ownership is uncertain or the swap failed.
 #
 # It can run again after any failure, and with the same copy: it never changes
 # the copy, and each run saves the database it replaces in its own directory.
@@ -37,6 +37,8 @@ data_dir=${IMP_HOST_DATA_DIR:-/var/lib/imp}
 
 mounted=
 staged=
+work=
+checking=
 stopped=
 # set while the database is not whole, when impd must not start on it
 broken=
@@ -55,6 +57,7 @@ env_value() {
 
 # a mount left behind keeps no host down, so imp-host still starts
 unmount_dataset() {
+  exec 9<&-
   [ -n "$mounted" ] || return 0
   if umount "$mounted"; then
     rmdir "$mounted"
@@ -62,6 +65,145 @@ unmount_dataset() {
     echo "restore-db: cannot unmount $mounted; run: umount $mounted" >&2
   fi
   mounted=
+}
+
+# Only the two private copies are visible to SQLite. Opening a WAL database
+# can checkpoint committed pages or remove its sidecars, even on a refusal.
+copy_digest() {
+  local digest journal
+  digest=$(sha256sum < "$1")
+  if [ -f "$1-wal" ]; then
+    journal=$(sha256sum < "$1-wal")
+    digest=${digest%% *}-${journal%% *}
+  fi
+  echo "${digest%% *}"
+}
+
+run_sqlite() {
+  local directory=$1 image
+  shift
+  if command -v sqlite3 > /dev/null; then
+    (cd "$directory" && sqlite3 -batch -bail -init /dev/null "$@")
+  else
+    image=$(cat "$db/restore-image")
+    [[ $image =~ ^[0-9a-f]{64}$ ]] || die "missing checker image ID"
+    podman run --rm -i --network none --pull=never -v "$directory:/work" -w /work "$image" sqlite3 -batch -bail -init /dev/null "$@"
+  fi
+}
+
+check_ownership() {
+  local digest receipt began now host identity expected="" marker="" legacy=0 authentic=0 result formats current="" saved_moves=""
+  digest=$(copy_digest "$staged")
+  [ ! -f "$db/receipts/$digest" ] || authentic=1
+  if [ ! -e "$staged-wal" ]; then
+    receipt=$db/upgrade-${digest%% *}
+    if [ -f "$receipt" ] && [ "$receipt.source" -ef "$db/imp.sqlite" ] && [ -f "$root/tailnet-names/host-id" ]; then
+      read -r began identity expected < "$receipt"
+      host=$(cat "$root/tailnet-names/host-id")
+      now=$(date +%s)
+      if [[ $expected =~ ^[0-9a-f]{32}$ && $identity == "$host" && $host =~ ^[0-9a-f]{32}$ && $began =~ ^[1-9][0-9]{0,9}$ ]] && ((began <= now && now - began < 604800)); then
+        legacy=1
+        marker=$expected
+      fi
+    fi
+  fi
+  formats=$(
+    run_sqlite "$work" copy.sqlite \
+      "ATTACH 'current.sqlite' AS live;
+       SELECT EXISTS(SELECT 1 FROM main.sqlite_schema WHERE name='send_tickets'),
+              EXISTS(SELECT 1 FROM live.sqlite_schema WHERE name='send_tickets');"
+  )
+  [[ $formats =~ ^[01]\|[01]$ ]] || die "unknown ticket format"
+  if [[ $formats == 1* ]]; then
+    saved_moves="UNION SELECT id, imp_id FROM main.send_tickets WHERE phase IN ('moved','removing','removed')"
+  fi
+  if [[ $formats == *1 ]]; then
+    current="UNION SELECT id, imp_id FROM live.send_tickets WHERE phase IN ('moved','removing','removed')"
+  fi
+  result=$(
+    run_sqlite "$work" copy.sqlite << SQL
+ATTACH 'current.sqlite' AS live;
+PRAGMA main.integrity_check;
+PRAGMA live.integrity_check;
+PRAGMA main.foreign_key_check;
+PRAGMA live.foreign_key_check;
+BEGIN;
+CREATE TABLE IF NOT EXISTS live.upgrade_markers (digest text PRIMARY KEY, marker text NOT NULL);
+CREATE TEMP TABLE provenance AS
+  SELECT (SELECT count(*) FROM main.sqlite_schema
+            WHERE name IN ('move_lineage','move_handovers','retain_handover','keep_handover','freeze_handover')) AS markers,
+         EXISTS(SELECT 1 FROM main.kysely_migration WHERE name = '081_retain_handovers') AS migrated;
+CREATE TABLE IF NOT EXISTS main.move_lineage (
+  id integer PRIMARY KEY CHECK (id = 1), lineage text NOT NULL
+);
+CREATE TABLE IF NOT EXISTS main.move_handovers (
+  ticket_id text NOT NULL PRIMARY KEY, imp_id text NOT NULL, at_ms integer NOT NULL
+);
+CREATE TRIGGER IF NOT EXISTS main.keep_handover BEFORE DELETE ON move_handovers
+BEGIN SELECT RAISE(ABORT, 'cannot remove handover history'); END;
+CREATE TRIGGER IF NOT EXISTS main.freeze_handover BEFORE UPDATE ON move_handovers
+BEGIN SELECT RAISE(ABORT, 'cannot edit handover history'); END;
+CREATE TRIGGER IF NOT EXISTS main.retain_handover AFTER INSERT ON move_send_outcomes
+WHEN NEW.outcome = 'moved'
+BEGIN
+  INSERT INTO move_handovers VALUES (
+    NEW.ticket_id, (SELECT imp_id FROM move_send_tickets WHERE id = NEW.ticket_id), NEW.at_ms
+  );
+END;
+CREATE TEMP VIEW handed AS
+  SELECT ticket_id, imp_id FROM live.move_handovers
+  UNION SELECT ticket_id, imp_id FROM live.move_send_outcomes o
+    JOIN live.move_send_tickets t ON t.id = o.ticket_id WHERE outcome = 'moved'
+  $current;
+CREATE TEMP VIEW recorded AS
+  SELECT ticket_id, imp_id FROM main.move_handovers
+  UNION SELECT ticket_id, imp_id FROM main.move_send_outcomes o
+    JOIN main.move_send_tickets t ON t.id = o.ticket_id WHERE outcome = 'moved'
+  $saved_moves;
+SELECT 'restore-db: imp ' || name || ' (' || id || ') was handed over after the copy' FROM main.imps
+ WHERE id IN (SELECT imp_id FROM (SELECT * FROM handed EXCEPT SELECT * FROM recorded));
+SELECT 'restore-db: incomplete handover history' FROM provenance
+WHERE NOT (
+  (SELECT count(*) FROM live.move_lineage) = 1
+  AND EXISTS(SELECT 1 FROM live.move_lineage WHERE id = 1 AND length(lineage) = 32)
+  AND (SELECT count(*) FROM live.sqlite_schema WHERE type='trigger'
+       AND ((name='retain_handover' AND tbl_name='move_send_outcomes')
+         OR (name IN ('keep_handover','freeze_handover') AND tbl_name='move_handovers'))) = 3
+  AND NOT EXISTS(SELECT 1 FROM main.kysely_migration WHERE name > '081_retain_handovers')
+  AND NOT EXISTS(SELECT 1 FROM live.kysely_migration WHERE name > '081_retain_handovers')
+  AND NOT EXISTS(SELECT 1 FROM handed GROUP BY ticket_id HAVING count(*) > 1)
+  AND NOT EXISTS(SELECT 1 FROM recorded GROUP BY ticket_id HAVING count(*) > 1)
+  AND NOT EXISTS(SELECT 1 FROM handed JOIN recorded USING(ticket_id) WHERE handed.imp_id <> recorded.imp_id)
+  AND EXISTS(SELECT 1 FROM main.kysely_migration WHERE name='080_add_imp_service_ports')
+  AND NOT EXISTS (SELECT name,timestamp FROM main.kysely_migration WHERE name <= '080_add_imp_service_ports'
+                   EXCEPT SELECT name,timestamp FROM live.kysely_migration)
+  AND (($legacy = 1 AND EXISTS(SELECT 1 FROM live.upgrade_markers WHERE digest='$digest' AND marker='$marker'))
+       OR ($authentic = 1 AND markers = 5))
+  AND ((markers = 0 AND migrated = 0 AND $legacy = 1)
+       OR (markers = 5 AND (SELECT count(*) FROM main.move_lineage) = 1
+           AND EXISTS (SELECT 1 FROM main.move_lineage JOIN live.move_lineage USING(id,lineage))))
+  AND NOT EXISTS (SELECT 1 FROM live.move_send_tickets t LEFT JOIN live.move_send_outcomes o
+    ON t.id=o.ticket_id WHERE t.phase IN ('accepted','committed') AND o.outcome IS NOT 'moved')
+  AND NOT EXISTS (SELECT 1 FROM main.move_send_tickets t LEFT JOIN main.move_send_outcomes o
+    ON t.id=o.ticket_id WHERE t.phase IN ('accepted','committed') AND o.outcome IS NOT 'moved')
+  AND NOT EXISTS (SELECT 1 FROM main.imps i WHERE i.move_state='moved'
+    AND NOT EXISTS(SELECT 1 FROM recorded r WHERE r.imp_id=i.id AND (i.move_ticket_id IS NULL OR r.ticket_id=i.move_ticket_id)))
+  AND NOT EXISTS (SELECT 1 FROM live.imps i WHERE i.move_state='moved'
+    AND NOT EXISTS(SELECT 1 FROM handed h WHERE h.imp_id=i.id AND (i.move_ticket_id IS NULL OR h.ticket_id=i.move_ticket_id)))
+);
+INSERT INTO main.move_lineage SELECT * FROM live.move_lineage WHERE NOT EXISTS (SELECT 1 FROM main.move_lineage);
+INSERT INTO main.move_handovers SELECT ticket_id, imp_id, at_ms FROM live.move_handovers
+ WHERE ticket_id NOT IN (SELECT ticket_id FROM main.move_handovers);
+INSERT INTO main.move_handovers SELECT ticket_id, imp_id, 0 FROM handed
+ WHERE ticket_id NOT IN (SELECT ticket_id FROM main.move_handovers);
+COMMIT;
+PRAGMA main.journal_mode=DELETE;
+SQL
+  )
+  if [ "$result" != $'ok\nok\ndelete' ]; then
+    echo "$result" >&2
+    die "cannot verify handover history"
+  fi
 }
 
 finish() {
@@ -72,10 +214,13 @@ finish() {
   trap '' HUP INT TERM PIPE
   set +e
   [ "$status" != 0 ] || exit 0
-  [ -z "$staged" ] || rm -f "$staged" "$staged-wal"
+  [ -z "$work" ] || rm -rf "$work"
   unmount_dataset
-  if [ -n "$broken" ]; then
-    echo "restore-db: failed; $container is stopped with no whole database, and the one before is saved in $broken. Fix the cause and run this again" >&2
+  if [ -n "$checking" ]; then
+    status=1
+    echo "restore-db: ownership is uncertain. Keep $container stopped. Prevent every possible owner from starting these imps and reconcile ownership offline before starting one copy of each." >&2
+  elif [ -n "$broken" ]; then
+    echo "restore-db: failed; $container is stopped with the previous database, and the one before is saved in $broken. Fix the cause and run this again" >&2
   elif [ -n "$stopped" ]; then
     if [ -n "$placed" ]; then
       echo "restore-db: failed after it put $copy in place, starting $container on it; the database it replaced is in $placed" >&2
@@ -126,10 +271,13 @@ source=$copy
 case $copy in "$data_dir"/*) source=$root/${copy#"$data_dir"/} ;; esac
 [ -f "$source" ] || die "no $copy on this host, whose storage is ${storage:-xfs}"
 db=$root/db
+[ ! "$source" -ef "$db/imp.sqlite" ] || die "choose a copy outside the active database"
 [ -d "$db" ] || die "no $data_dir/db on this host, whose storage is ${storage:-xfs}"
 
-staged=$db/imp.sqlite.restore
-rm -f "$staged" "$staged-wal"
+exec 9< "$db"
+flock -n 9 || die "another restore is in progress"
+work=$(mktemp -d "$db/.restore.XXXXXX")
+staged=$work/copy.sqlite
 (
   umask 077
   cp "$source" "$staged"
@@ -141,23 +289,46 @@ sync -f "$staged"
 stopped=1
 systemctl stop "$container"
 
+checking=1
+[ ! -e "$source-journal" ] && [ ! -e "$db/imp.sqlite-journal" ] || die "recover the pending SQLite journal first"
+cp "$db/imp.sqlite" "$work/current.sqlite"
+[ ! -e "$db/imp.sqlite-wal" ] || cp "$db/imp.sqlite-wal" "$work/current.sqlite-wal"
+check_ownership
+[ ! -e "$staged-wal" ] || die "cannot checkpoint the copy"
+sync -f "$staged"
+checking=
+
 saved=$(mktemp -d "$db/before-restore-$(date +%Y%m%d-%H%M%S).XXXXXX")
 for file in imp.sqlite imp.sqlite-wal imp.sqlite-shm; do
   [ ! -e "$db/$file" ] || cp -p "$db/$file" "$saved/"
 done
+(umask 077 && mkdir -p "$db/receipts")
+key=$(copy_digest "$saved/imp.sqlite")
+touch "$db/receipts/$key"
 sync -f "$saved"
 shown=$data_dir/db/${saved##*/}
 
-# The old journal goes first: SQLite would read it into the copy. No signal
-# stops the swap halfway.
+# Checkpoint in place with full sync before the atomic rename. A kill
+# anywhere leaves a complete old database or the complete replacement.
+checking=1
+checkpoint=$(run_sqlite "$db" imp.sqlite 'PRAGMA synchronous=FULL; PRAGMA wal_checkpoint(TRUNCATE);')
+[[ $checkpoint == "0|0|0" || $checkpoint == "0|-1|-1" ]] || die "cannot checkpoint the database"
+[ ! -s "$db/imp.sqlite-wal" ] || die "the database still has a journal"
+sync -f "$db/imp.sqlite"
 trap '' HUP INT TERM
 broken=$shown
+checking=
 rm -f "$db/imp.sqlite-wal" "$db/imp.sqlite-shm"
+sync -f "$db/imp.sqlite"
 mv -f "$staged" "$db/imp.sqlite"
-[ ! -f "$staged-wal" ] || mv -f "$staged-wal" "$db/imp.sqlite-wal"
 broken=
 staged=
 placed=$shown
+for anchor in "$db"/upgrade-*.source; do
+  [ ! -e "$anchor" ] || rm -f "$anchor"
+done
+rm -rf "$work"
+work=
 trap_signals
 sync -f "$db"
 

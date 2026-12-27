@@ -64,6 +64,7 @@ case "$*" in
   "run --rm "${formatShellWord(stub.image)}" cat "*${formatShellWord(stub.unreadableFile ?? 'none')}) exit 1 ;;
   "run --rm "${formatShellWord(stub.image)}" cat "*.service) printf '%s' ${formatShellWord(stub.pulledUnit)} ;;
   "run --rm "${formatShellWord(stub.image)}" cat "*.json) echo '{}' ;;
+  "run --rm -i --network none --pull=never -v "*":/var/lib/imp "*" bash -s -- /var/lib/imp/db-copies/"*) ;;
   "exec imp-host impz --version") ${version} ;;
   "exec imp-host ${cli} ls --help") ${oldNameHelp} ;;
   "exec imp-host ${cli} ${list}") echo ${formatShellWord(imps)} ;;

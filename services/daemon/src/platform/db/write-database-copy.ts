@@ -1,4 +1,5 @@
 import { Database } from 'bun:sqlite';
+import { createHash } from 'node:crypto';
 import {
   chmodSync,
   closeSync,
@@ -134,6 +135,20 @@ export async function writeDatabaseCopy(
 
     try {
       await writeScrubbedCopy(db, path, options.now);
+
+      const digest = createHash('sha256');
+
+      for await (const chunk of Bun.file(path).stream()) {
+        digest.update(chunk);
+      }
+
+      const receipts = join(dataDir, 'db', 'receipts');
+
+      mkdirSync(receipts, { recursive: true, mode: 0o700 });
+
+      const receipt = join(receipts, digest.digest('hex'));
+
+      closeSync(openSync(receipt, 'a', 0o600));
 
       return {
         path,

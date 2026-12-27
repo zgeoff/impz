@@ -237,6 +237,17 @@ export interface Imps {
   wake_count: Generated<number>;
 }
 
+export interface MoveHandovers {
+  at_ms: number;
+  imp_id: string;
+  ticket_id: string;
+}
+
+export interface MoveLineage {
+  id: Generated<number>;
+  lineage: string;
+}
+
 export interface MoveSendOutcomes {
   at_ms: number;
   outcome: SendOutcome;
@@ -607,6 +618,8 @@ export interface DB {
   imp_leases: ImpLeases;
   imp_legacy_vms: ImpLegacyVms;
   imps: Imps;
+  move_handovers: MoveHandovers;
+  move_lineage: MoveLineage;
   move_send_outcomes: MoveSendOutcomes;
   move_send_reads: MoveSendReads;
   move_send_tickets: MoveSendTickets;

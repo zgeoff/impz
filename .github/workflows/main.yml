@@ -75,8 +75,8 @@ jobs:
         run: sudo apt-get update
 
       # the tests that read a real SquashFS system drive
-      - name: Install squashfs-tools
-        run: sudo apt-get install -y --no-install-recommends squashfs-tools
+      - name: Install squashfs-tools and sqlite3
+        run: sudo apt-get install -y --no-install-recommends squashfs-tools sqlite3
 
       # the tests that write an image with mke2fs -d <tar>, which the runner's
       # e2fsprogs (1.47.0) cannot do; libarchive-dev is what the build links

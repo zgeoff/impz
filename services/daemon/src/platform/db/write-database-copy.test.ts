@@ -1,9 +1,11 @@
 import { Database } from 'bun:sqlite';
 import { expect, onTestFinished, test } from 'bun:test';
+import { createHash } from 'node:crypto';
 import {
   copyFileSync,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   readdirSync,
   rmSync,
   statSync,
@@ -74,6 +76,10 @@ test('#writeDatabaseCopy returns the copy’s path, size, schema version and int
     name: 'nightly',
     now: () => 1_800_000_000_000,
   });
+
+  const digest = createHash('sha256').update(readFileSync(copy.path)).digest('hex');
+
+  expect(readdirSync(join(ctx.dataDir, 'db/receipts'))).toStrictEqual([digest]);
 
   const lastMigration = Object.keys(MIGRATIONS).toSorted().at(-1);
   const written = statSync(join(ctx.dataDir, 'db-copies', 'nightly.sqlite'));

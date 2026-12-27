@@ -19,7 +19,8 @@ real guests. To reproduce a CI failure, use the failed job's command and setup.
 
 ## Checks
 
-1. From the repo root, run the TypeScript and unit checks. Expect each command to exit zero.
+1. Install `sqlite3` for the database restore tests. Run the TypeScript and unit checks from the
+   repo root.
 
    ```sh
    bun run typecheck

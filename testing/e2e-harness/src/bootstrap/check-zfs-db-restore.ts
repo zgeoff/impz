@@ -1,6 +1,7 @@
 import { join } from 'node:path';
 import invariant from 'tiny-invariant';
 import { BootstrapTestError } from './bootstrap-test-error';
+import { STUB_IMAGE } from './create-stub-images';
 import { expectInContainer } from './expect-in-container';
 import { readInContainer } from './read-in-container';
 import { runInContainer } from './run-in-container';
@@ -26,16 +27,50 @@ export async function checkZfsDbRestore(run: BootstrapRun, target: BootstrapTarg
 
   await runInImpHost(
     run,
-    `mkdir -p /var/lib/imp/db /var/lib/imp/db-copies && printf copy > ${COPY} && printf first > /var/lib/imp/db/imp.sqlite`,
+    `set -e
+    cd /var/lib/imp
+    mkdir -p db/receipts db-copies
+    sqlite3 db/imp.sqlite <<'SQL'
+CREATE TABLE marker(value);
+INSERT INTO marker VALUES('copy');
+CREATE TABLE imps(id,name,move_state,move_ticket_id);
+CREATE TABLE move_send_tickets(id,imp_id,phase);
+CREATE TABLE move_send_outcomes(ticket_id,outcome,at_ms);
+CREATE TABLE move_lineage(id,lineage);
+INSERT INTO move_lineage VALUES(1,'0123456789abcdef0123456789abcdef');
+CREATE TABLE move_handovers(ticket_id,imp_id,at_ms);
+CREATE TRIGGER keep_handover BEFORE DELETE ON move_handovers BEGIN SELECT RAISE(ABORT,'keep'); END;
+CREATE TRIGGER freeze_handover BEFORE UPDATE ON move_handovers BEGIN SELECT RAISE(ABORT,'freeze'); END;
+CREATE TRIGGER retain_handover AFTER INSERT ON move_send_outcomes BEGIN SELECT 1; END;
+CREATE TABLE kysely_migration(name,timestamp);
+INSERT INTO kysely_migration VALUES('080_add_imp_service_ports',1);
+VACUUM INTO '${COPY}';
+UPDATE marker SET value='first';
+SQL
+    touch "db/receipts/$(sha256sum < ${COPY} | cut -d ' ' -f 1)"`,
+  );
+
+  const checker = await runInContainer(run, [
+    'podman',
+    'image',
+    'inspect',
+    '-f',
+    '{{.Id}}',
+    STUB_IMAGE,
+  ]);
+
+  await runInImpHost(
+    run,
+    `echo ${checker.replace(/^sha256:/v, '')} > /var/lib/imp/db/restore-image`,
   );
 
   await restoreCopy(run, target);
-  await runInImpHost(run, 'printf second > /var/lib/imp/db/imp.sqlite');
+  await runInImpHost(run, `sqlite3 /var/lib/imp/db/imp.sqlite "UPDATE marker SET value='second'"`);
   await restoreCopy(run, target);
 
   const saved = await runInImpHost(
     run,
-    'cd /var/lib/imp/db && for f in imp.sqlite before-restore-*/imp.sqlite; do cat "$f"; echo; done | sort',
+    'cd /var/lib/imp/db && for f in imp.sqlite before-restore-*/imp.sqlite; do sqlite3 "$f" "SELECT value FROM marker"; done | sort',
   );
 
   if (saved !== 'copy\nfirst\nsecond') {
