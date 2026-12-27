@@ -1,0 +1,23 @@
+[
+  { "request": { "op": "services.add" }, "code": "BAD_REQUEST" },
+  {
+    "request": { "op": "services.add", "def": { "name": "web", "argv": [] } },
+    "code": "BAD_REQUEST"
+  },
+  {
+    "request": {
+      "op": "services.add",
+      "def": { "name": "web", "argv": ["serve"], "restart": "once" }
+    },
+    "code": "BAD_REQUEST"
+  },
+  { "request": { "op": "services.remove", "service": "../web" }, "code": "BAD_REQUEST" },
+  { "request": { "op": "services.remove", "service": "missing" }, "code": "NO_SERVICE" },
+  { "request": { "op": "services.restart", "service": "missing" }, "code": "NO_SERVICE" },
+  {
+    "request": { "op": "services.logs", "service": "web", "lines": 100001 },
+    "code": "BAD_REQUEST"
+  },
+  { "request": { "op": "services.logs", "service": "missing" }, "code": "NO_SERVICE" },
+  { "request": { "op": "services.logs", "service": "missing", "lines": 10 }, "code": "NO_SERVICE" }
+]
