@@ -38,6 +38,7 @@ import { readLoopHostFreeBytes } from './read-loop-host-free-bytes';
 import { readPartFileState } from './read-part-file-state';
 import { readTemplateLeftovers } from './read-template-leftovers';
 import { removeArtifactFiles } from './remove-artifact-files';
+import { removeXfsStaging } from './remove-xfs-staging';
 import { requireStorageKey } from './require-storage-key';
 import { resolveArtifactPartPath } from './resolve-artifact-part-path';
 import { resolveSleepKeyDirectory } from './resolve-sleep-key-directory';
@@ -370,10 +371,13 @@ export function createXfsBackend(deps: XfsBackendDeps): StorageBackend {
     readWarnings: () => [],
     start: async (live) => {
       const imagesDir = buildImagesDir(deps.dataDir);
+      const staging = join(deps.dataDir, 'staging');
 
       for (const name of listEntries(imagesDir).filter((entry) => entry.startsWith('.'))) {
         rmSync(join(imagesDir, name), { recursive: true, force: true });
       }
+
+      removeXfsStaging(staging, listEntries(staging), live.openOperationIds);
 
       const swept = await removeUnnamed(live, { isDryRun: false, isOrphans: false });
 

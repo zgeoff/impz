@@ -1790,3 +1790,35 @@ test('#removeArtifact removes the folder of a template that an older impd built'
 
   expect(existsSync(folder)).toBeFalse();
 });
+
+test('#start keeps a partial replacement and the old disk of open work through an orphan sweep', async () => {
+  const ctx = await setupTest();
+
+  const id = '01934910-0fed-7ed6-93e8-adf6858daa73';
+  const staging = join(ctx.dataDir, 'staging');
+  const replacement = join(staging, `op-${id}`, 'disk.ext4.part');
+  const old = join(staging, `old-${id}`, 'disk.ext4');
+  const closed = '01934910-0fed-7ed6-93e8-adf6858daa74';
+
+  const live = {
+    impIds: new Set<string>(),
+    checkpointIds: new Set<string>(),
+    imageDigests: new Set<string>(),
+    artifactKeys: new Set<string>(),
+    openOperationIds: new Set([id]),
+    templateKeys: new Set<string>(),
+  };
+
+  await Bun.write(replacement, 'partial');
+  await Bun.write(old, 'original');
+  await Bun.write(join(staging, `op-${closed}`, 'disk.ext4'), 'abandoned');
+  await Bun.write(join(staging, `old-${closed}`, 'disk.ext4'), 'retired');
+  await Bun.write(join(staging, 'unrelated'), 'other');
+  await ctx.backend.start(live);
+  await ctx.backend.dropUnnamed(live, { isDryRun: false, isOrphans: true });
+  await ctx.backend.start(live);
+
+  expect(readdirSync(staging).toSorted()).toStrictEqual([`old-${id}`, `op-${id}`, 'unrelated']);
+  expect(readFileSync(replacement, 'utf8')).toBe('partial');
+  expect(readFileSync(old, 'utf8')).toBe('original');
+});
