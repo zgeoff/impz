@@ -4,6 +4,7 @@ import { buildHugePoolError } from '../../vm/imps-contract/ram-budget-error';
 import type { VmHandle } from '../../vm/imps-contract/vm-handle';
 import type { PriorityRam } from '../../vm/vm-config';
 import { buildHugePoolAdmission } from './build-huge-pool-admission';
+import type { HugePoolAdmission } from './build-huge-pool-admission';
 
 interface PoolGuest {
   readonly id: string;
@@ -35,7 +36,24 @@ interface CheckHugePoolDeps {
 
   readonly survivors: ReadonlyMap<string, PoolSurvivor>;
   readonly onRefused: (refusal: PoolRefusal) => void;
+
+  // the pause before the pool is read again, for a refusal whose reading moved
+  readonly wait: (delayMs: number) => Promise<void>;
 }
+
+interface HugePoolReading {
+  readonly kept: PriorityRam | null;
+  readonly ownHeldMib: number;
+  readonly poolAdmission: HugePoolAdmission;
+
+  // whether a guest's count changed between the two reads around the pool
+  readonly hasMoved: boolean;
+}
+
+// A guest that wakes faults its pages in for a moment, so a refusal on a reading that moved is read
+// again, for about a second, before it stands.
+const SETTLE_ROUNDS = 20;
+const SETTLE_WAIT_MS = 50;
 
 export function makeCheckHugePool(
   deps: CheckHugePoolDeps,
@@ -46,7 +64,10 @@ export function makeCheckHugePool(
 ) => Promise<void> {
   const pendingHugePages = deps.pendingHugePages;
 
-  return async (request, hugePagesMib, readKept) => {
+  const readGuests = async (
+    request: AdmissionRequest,
+    readKept: () => Promise<PriorityRam | null>,
+  ) => {
     const listed = await deps.listAwake();
 
     // Read after the charges: a priority imp that shrinks or sleeps between the two reads then
@@ -92,31 +113,63 @@ export function makeCheckHugePool(
         }),
       );
 
+    return { kept, onPages, counted, readHeld };
+  };
+
+  return async (request, hugePagesMib, readKept) => {
     // Guests fault pages in and give them back while these reads run, so the pool is read between
     // two reads of each guest's count, and the lower one holds: a page that moved shows as taken
     // or as not yet held, never as free pool that the guest's count also leaves out.
-    const heldBefore = await readHeld();
+    const readAdmission = async (): Promise<HugePoolReading> => {
+      const guests = await readGuests(request, readKept);
+      const heldBefore = await guests.readHeld();
 
-    const pool = deps.hugePages?.readPool() ?? null;
+      const pool = deps.hugePages?.readPool() ?? null;
 
-    const heldAfter = await readHeld();
+      const heldAfter = await guests.readHeld();
 
-    const [ownHeldMib = 0, ...held] = heldBefore.map((mib, index) =>
-      Math.min(mib, heldAfter[index] ?? 0),
-    );
+      const [ownHeldMib = 0, ...held] = heldBefore.map((mib, index) =>
+        Math.min(mib, heldAfter[index] ?? 0),
+      );
 
-    const requestedMib = Math.max(0, hugePagesMib - ownHeldMib);
+      return {
+        kept: guests.kept,
+        ownHeldMib,
+        hasMoved: heldBefore.some((mib, index) => mib !== heldAfter[index]),
+        poolAdmission: buildHugePoolAdmission({
+          pool,
+          awake: guests.onPages.map((imp, index) => ({
+            hugePagesMib: imp.hugePagesMib,
+            heldMib: held[index] ?? 0,
+          })),
+          pendingMib: [...pendingHugePages]
+            .filter(([id]) => !guests.counted.has(id))
+            .map(([, mib]) => mib),
+          requested: { hugePagesMib, heldMib: ownHeldMib },
+          keptMib: guests.kept?.mib ?? 0,
+        }),
+      };
+    };
 
-    const poolAdmission = buildHugePoolAdmission({
-      pool,
-      awake: onPages.map((imp, index) => ({
-        hugePagesMib: imp.hugePagesMib,
-        heldMib: held[index] ?? 0,
-      })),
-      pendingMib: [...pendingHugePages].filter(([id]) => !counted.has(id)).map(([, mib]) => mib),
-      requested: { hugePagesMib, heldMib: ownHeldMib },
-      keptMib: kept?.mib ?? 0,
-    });
+    let reading = await readAdmission();
+
+    // A page that moved counts as taken and as not yet held, which may refuse a guest that fits,
+    // so such a refusal reads again; a reading in which no count moved counts each page once.
+    for (
+      let round = 1;
+      !reading.poolAdmission.admitted &&
+      hugePagesMib <= reading.poolAdmission.totalMib &&
+      reading.hasMoved &&
+      round < SETTLE_ROUNDS;
+      round += 1
+    ) {
+      await deps.wait(SETTLE_WAIT_MS);
+
+      reading = await readAdmission();
+    }
+
+    const poolAdmission = reading.poolAdmission;
+    const requestedMib = Math.max(0, hugePagesMib - reading.ownHeldMib);
 
     if (poolAdmission.admitted) {
       return;
@@ -136,7 +189,7 @@ export function makeCheckHugePool(
       totalMib: poolAdmission.totalMib,
       committedMib: poolAdmission.committedMib,
       requestedMib,
-      ...(kept !== null && { kept }),
+      ...(reading.kept !== null && { kept: reading.kept }),
     });
   };
 }
