@@ -67,6 +67,7 @@ jobs:
       IMP_KERNEL: .cache/ci/vmlinux
       IMP_SYSTEM_DRIVE: .cache/ci/imp-system.squashfs
       IMP_STORAGE_GIB: 60
+      IMP_DEV_NAME: imp-bench-${{ github.run_id }}-${{ github.run_attempt }}
       # the candidate's host image; the arms script names each arm's image
       # imp-host:bench-<arm>, so the baseline runs its own page handler
       IMP_HOST_IMAGE: imp-host:bench-candidate
@@ -125,7 +126,7 @@ jobs:
 
       - name: Pick the data dir
         run:
-          bun run --silent ci:pick-data-dir --env IMP_DEV_DATA --mnt /mnt/imp-bench --fallback
+          bun run --silent ci:pick-data-dir --env IMP_BENCH_DATA --mnt /mnt/imp-bench --fallback
           "$GITHUB_WORKSPACE/.data/ci"
 
       - name: Install
@@ -139,7 +140,9 @@ jobs:
 
       - name: Create the pool
         if: env.IS_ZFS == 'true'
-        run: bun run --silent ci:set-up-runner create-zfs-pool benchpool /mnt/imp-bench-pool.img 60
+        run:
+          bun run --silent ci:set-up-runner create-zfs-pool benchpool /mnt/imp-bench-pool.img 60
+          bench
 
       - name: Install the baseline
         working-directory: .cache/baseline
@@ -167,6 +170,8 @@ jobs:
 
       - name: Measure touched pages
         if: env.IS_HUGE_PAGES == 'true'
+        env:
+          IMP_DEV_DATA: ${{ env.IMP_BENCH_DATA }}
         run: bun run --silent ci:touched-pages-bench
 
       - name: Compare with the baseline
@@ -179,7 +184,12 @@ jobs:
       # without a container, so none of them may fail the job.
       - name: Collect logs
         if: always()
-        run: bun run --silent ci:collect-e2e-logs docker imp-dev .cache/bench
+        run: bun run --silent ci:collect-e2e-logs docker "$IMP_DEV_NAME" .cache/bench
+
+      - name: Show both XFS disk sizes
+        if: always() && env.IS_ZFS != 'true' && env.IMP_BENCH_DATA != ''
+        continue-on-error: true
+        run: du -h "$IMP_BENCH_DATA/baseline/imp.xfs" "$IMP_BENCH_DATA/candidate/imp.xfs"
 
       - name: Upload results
         if: always()
@@ -193,4 +203,4 @@ jobs:
       - name: Remove the dev instance
         if: always()
         continue-on-error: true
-        run: docker rm -f imp-dev
+        run: docker rm -f "$IMP_DEV_NAME"
