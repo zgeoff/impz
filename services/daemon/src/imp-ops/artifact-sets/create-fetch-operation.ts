@@ -1,5 +1,12 @@
 import { defineOperation, readOperation } from '@impz/durable';
 import type { OperationDefinition } from '@impz/durable';
+import {
+  ANNOTATION_ARTIFACT_ID,
+  ANNOTATION_ARTIFACT_KIND,
+  ANNOTATION_ARTIFACT_TAGS,
+  ARTIFACT_FETCH_KIND,
+} from '../../features/moves/sets/constants';
+import { OciIndexSchema } from '../../features/moves/sets/oci-index-schema';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import { withImpTransaction } from '../../platform/db/with-imp-transaction';
@@ -18,19 +25,12 @@ import { ArtifactConfigSchema } from './artifact-config-schema';
 import { ArtifactManifestSchema } from './artifact-manifest-schema';
 import { ArtifactSetError } from './artifact-set-error';
 import { collectParentsFirst } from './collect-parents-first';
-import {
-  ANNOTATION_ARTIFACT_ID,
-  ANNOTATION_ARTIFACT_KIND,
-  ANNOTATION_ARTIFACT_TAGS,
-  ARTIFACT_FETCH_KIND,
-} from './constants';
 import { FetchParamsSchema } from './fetch-params-schema';
 import type { FetchParams } from './fetch-params-schema';
 import { FetchPlanSchema } from './fetch-plan-schema';
 import type { FetchPlan } from './fetch-plan-schema';
 import { isFetchableArtifactID } from './is-fetchable-artifact-id';
 import { makeRoomCounter } from './make-room-counter';
-import { OciIndexSchema } from './oci-index-schema';
 import { readDocumentBlob } from './read-document-blob';
 import { receiveFetchStream } from './receive-fetch-stream';
 import { requireHistoryWithin } from './require-history-within';

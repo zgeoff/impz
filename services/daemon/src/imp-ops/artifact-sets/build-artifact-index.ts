@@ -1,5 +1,5 @@
-import { INDEX_MEDIA_TYPE } from './constants';
-import type { OciIndex } from './types';
+import { INDEX_MEDIA_TYPE } from '../../features/moves/sets/constants';
+import type { OciIndex } from '../../features/moves/sets/types';
 
 export interface IndexEntry {
   readonly digest: string;

@@ -1,20 +1,5 @@
+import type { OciIndex } from '../../features/moves/sets/types';
 import type { Artifact, ArtifactHolder } from '../../vm/storage/artifacts/types';
-
-export interface OciIndex {
-  readonly schemaVersion: 2;
-  readonly mediaType: 'application/vnd.oci.image.index.v1+json';
-  readonly manifests: readonly {
-    readonly mediaType: string;
-    readonly digest: string;
-    readonly size: number;
-    readonly artifactType: string;
-
-    // `dev.impz.artifact.id`, `dev.impz.artifact.kind`, and `dev.impz.artifact.tags`, a JSON
-    // list of `{ scope, name }`
-    readonly annotations: Readonly<Record<string, string>>;
-  }[];
-  readonly annotations: Readonly<Record<string, string>>;
-}
 
 // A blob as the repository stores it. A registry keeps a manifest apart from the other blobs,
 // so each call names the media type.

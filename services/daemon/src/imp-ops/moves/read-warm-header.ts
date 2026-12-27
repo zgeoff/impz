@@ -1,4 +1,5 @@
 import type { WarmHost } from '@impz/api';
+import type { MoveHeader } from '../../features/moves/move-header';
 import { deriveSlotAddress } from '../../host-net/net/derive-slot-address';
 import type { SlotAddress } from '../../host-net/net/derive-slot-address';
 import { readTapMac } from '../../host-net/net/tap-devices';
@@ -13,7 +14,6 @@ import type { SnapshotMeta } from '../../vm/sleep/snapshot-meta';
 import { readVmIdentity } from '../../vm/sleep/vm-identity';
 import type { StorageBackend } from '../../vm/storage/storage-backend';
 import type { ImpOpsConfig } from '../imp-ops-config';
-import type { MoveHeader } from './move-header';
 import { pickGatewayTapMismatch } from './pick-gateway-tap-mismatch';
 import { buildWarmMove } from './read-warm-host';
 

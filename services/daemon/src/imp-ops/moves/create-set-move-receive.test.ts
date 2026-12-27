@@ -22,6 +22,11 @@ import { waitFor } from '@zgeoff/testing';
 import { createFakeGitHub } from '@zgeoff/testing/github';
 import invariant from 'tiny-invariant';
 import * as z from 'zod';
+import { MOVE_HEADER_ANNOTATION } from '../../features/moves/move-header';
+import { parseSetHeader } from '../../features/moves/parse-set-header';
+import { ARTIFACT_FETCH_KIND } from '../../features/moves/sets/constants';
+import { OciIndexSchema } from '../../features/moves/sets/oci-index-schema';
+import { toSha256Digest } from '../../features/moves/sets/to-sha256-digest';
 import { listCheckpoints } from '../../platform/db/checkpoint-record';
 import { listGrants, readSecret, removeCheckedGrant } from '../../platform/db/create-checked-grant';
 import { readImpById, readImpByName } from '../../platform/db/list-imps';
@@ -60,14 +65,9 @@ import { runArtifactRetention } from '../../test-utils/vm/run-artifact-retention
 import { readVmIdentity } from '../../vm/sleep/vm-identity';
 import { buildSystemDrivePath, buildSystemDrivesDir } from '../../vm/storage/build-imp-paths';
 import { createXfsBackend } from '../../vm/storage/create-xfs-backend';
-import { ARTIFACT_FETCH_KIND } from '../artifact-sets/constants';
-import { OciIndexSchema } from '../artifact-sets/oci-index-schema';
 import { SET_READ_PATHS } from '../artifact-sets/set-read-paths';
-import { toSha256Digest } from '../artifact-sets/to-sha256-digest';
-import { MOVE_HEADER_ANNOTATION } from './move-header';
 import { MOVE_RECEIVE_KIND } from './move-receive-progress';
 import { MOVE_START_KIND } from './move-start-kind';
-import { parseSetHeader } from './parse-set-header';
 
 type CallHook = (call: string, forward: () => Promise<Response>) => Promise<Response>;
 

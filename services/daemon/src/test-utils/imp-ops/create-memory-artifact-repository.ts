@@ -1,8 +1,5 @@
-import type {
-  ArtifactRepository,
-  BlobDescriptor,
-  OciIndex,
-} from '../../imp-ops/artifact-sets/types';
+import type { OciIndex } from '../../features/moves/sets/types';
+import type { ArtifactRepository, BlobDescriptor } from '../../imp-ops/artifact-sets/types';
 
 // An in-memory registry. It keeps each blob's bytes by digest and each index by name, and checks
 // nothing on a put, as a registry that trusts its writer would.

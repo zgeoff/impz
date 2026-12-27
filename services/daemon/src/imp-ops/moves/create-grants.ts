@@ -1,7 +1,7 @@
+import type { MoveHeader } from '../../features/moves/move-header';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { ImpGrants } from '../imp-grants';
 import { restoreGrants } from '../imp-import/restore-grants';
-import type { MoveHeader } from './move-header';
 
 export async function createGrants(
   deps: Readonly<{ grants: Pick<ImpGrants, 'addGrant'> }>,

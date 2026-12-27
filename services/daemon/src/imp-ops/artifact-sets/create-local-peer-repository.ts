@@ -1,11 +1,11 @@
+import { OciIndexSchema } from '../../features/moves/sets/oci-index-schema';
+import { toSha256Digest } from '../../features/moves/sets/to-sha256-digest';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { withImpTransaction } from '../../platform/db/with-imp-transaction';
 import { ArtifactSetError } from './artifact-set-error';
 import { buildIndexText } from './build-index-text';
-import { OciIndexSchema } from './oci-index-schema';
 import { readServedBlobs } from './read-served-blobs';
 import { removeSetHolds } from './remove-set-holds';
-import { toSha256Digest } from './to-sha256-digest';
 import { toStreamForm } from './to-stream-form';
 import type { ArtifactRepository, BlobDescriptor } from './types';
 

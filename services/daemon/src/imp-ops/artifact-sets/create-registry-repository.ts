@@ -1,7 +1,7 @@
+import { OciIndexSchema } from '../../features/moves/sets/oci-index-schema';
 import type { SpawnProcess } from '../../platform/process/types';
 import { ArtifactSetError } from './artifact-set-error';
 import { buildIndexText } from './build-index-text';
-import { OciIndexSchema } from './oci-index-schema';
 import type { ArtifactRepository, BlobDescriptor } from './types';
 
 // the exit code of oci-fetch for a blob or an index that the registry lacks

@@ -1,7 +1,7 @@
+import { OciIndexSchema } from '../../features/moves/sets/oci-index-schema';
 import type { ImpQueries } from '../../platform/db/open-database';
 import type { SendTicketRecord } from '../../platform/db/read-send-ticket';
 import type { ServedBlob } from '../artifact-sets/build-served-blobs';
-import { OciIndexSchema } from '../artifact-sets/oci-index-schema';
 import { readServedBlobs } from '../artifact-sets/read-served-blobs';
 import { readSetArtifacts } from '../artifact-sets/read-set-blobs';
 

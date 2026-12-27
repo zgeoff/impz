@@ -1,5 +1,5 @@
+import type { MoveHeader } from '../../features/moves/move-header';
 import type { SnapshotMeta } from '../../vm/sleep/snapshot-meta';
-import type { MoveHeader } from './move-header';
 import type { MoveTicketWarm } from './move-ticket-warm';
 
 // What a receiver found out about the warm part of a fetched set, each fact read already

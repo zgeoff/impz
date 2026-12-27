@@ -11,7 +11,7 @@ import {
 import * as z from 'zod';
 import { ServicePortsSchema } from '../../platform/db/service-ports-schema';
 import { LEGACY_DISK_BYTES } from '../../platform/process/legacy-disk-bytes';
-import { ScopedGrantSchema } from '../imp-import/scoped-grant-schema';
+import { ScopedGrantSchema } from '../../platform/secrets/scoped-grant-schema';
 
 const ManifestCheckpointSchema = z
   .object({

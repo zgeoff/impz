@@ -1,4 +1,5 @@
 import { formatImpRef } from '@impz/api';
+import type { MoveHeader } from '../../features/moves/move-header';
 import type { EgressService } from '../../network/egress/egress-service';
 import { readHostGuestArch } from '../../platform/arch/read-host-guest-arch';
 import { listCheckpoints } from '../../platform/db/checkpoint-record';
@@ -7,10 +8,9 @@ import { readImageArtifact } from '../../platform/db/create-image';
 import { listColdBoots } from '../../platform/db/list-cold-boots';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
+import { collectGrantLists } from '../../platform/secrets/collect-grant-lists';
 import type { ImpGrants } from '../imp-grants';
-import { collectGrantLists } from '../imp-import/collect-grant-lists';
 import { readScopedGrants } from '../imp-import/read-scoped-grants';
-import type { MoveHeader } from './move-header';
 
 export interface MoveHeaderDeps {
   readonly db: ImpDatabase;

@@ -1,7 +1,7 @@
+import { OciIndexSchema } from '../../features/moves/sets/oci-index-schema';
 import type { PeerDeps } from '../moves/send-to-peer';
 import { sendToPeer } from '../moves/send-to-peer';
 import { ArtifactSetError } from './artifact-set-error';
-import { OciIndexSchema } from './oci-index-schema';
 import { SET_READ_PATHS } from './set-read-paths';
 import type { ArtifactRepository } from './types';
 

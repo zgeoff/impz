@@ -1,11 +1,11 @@
 import invariant from 'tiny-invariant';
+import type { MoveHeader } from '../../features/moves/move-header';
 import { buildHostTapLink } from '../../host-net/leases/build-host-tap-link';
 import { deriveSlotAddress } from '../../host-net/net/derive-slot-address';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import type { StorageBackend } from '../../vm/storage/storage-backend';
 import type { SetMoveStartParts } from './create-set-move-start';
-import type { MoveHeader } from './move-header';
 import { pickMoveHeaderVersion } from './pick-move-header-version';
 import type { SetWarmPlan } from './read-set-warm-plan';
 import { readWarmHeader } from './read-warm-header';

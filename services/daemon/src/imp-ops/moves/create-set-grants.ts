@@ -1,7 +1,7 @@
+import type { MoveHeader } from '../../features/moves/move-header';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import type { ImpGrants } from '../imp-grants';
 import { createGrants } from './create-grants';
-import type { MoveHeader } from './move-header';
 import { logNotKept, removeUnkeptSetGrants } from './remove-unkept-set-grants';
 
 // A set restores grants only when this host trusts the sender with `--grants`: the move of a set is

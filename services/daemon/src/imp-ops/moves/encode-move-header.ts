@@ -1,5 +1,5 @@
+import type { MoveHeader } from '../../features/moves/move-header';
 import { encodeSnapshotMeta } from '../../vm/sleep/snapshot-meta';
-import type { MoveHeader } from './move-header';
 
 // The header as JSON: the snapshot's meta holds protobuf records that JSON cannot carry as they are
 export function encodeMoveHeader(header: Readonly<MoveHeader>): unknown {

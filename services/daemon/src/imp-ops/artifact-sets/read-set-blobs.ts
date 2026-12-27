@@ -1,10 +1,10 @@
+import { collectIndexArtifactIDs } from '../../features/moves/sets/collect-index-artifact-ids';
+import type { OciIndex } from '../../features/moves/sets/types';
 import type { ArtifactRow } from '../../platform/db/artifact-row';
 import type { ImpQueries } from '../../platform/db/open-database';
 import type { ServedBlob } from './build-served-blobs';
-import { collectIndexArtifactIDs } from './collect-index-artifact-ids';
 import { readServedBlobs } from './read-served-blobs';
 import { toStreamForm } from './to-stream-form';
-import type { OciIndex } from './types';
 
 // The artifacts that a set's index names, each in the form whose manifest digest the index lists:
 // as sealed, or a move-disk as its `zfs-stream` form.

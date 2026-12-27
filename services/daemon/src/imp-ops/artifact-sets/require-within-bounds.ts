@@ -1,5 +1,5 @@
+import { MAX_DOCUMENT_BYTES } from '../../features/moves/sets/constants';
 import { ArtifactSetError } from './artifact-set-error';
-import { MAX_DOCUMENT_BYTES } from './constants';
 
 // A bounded fetch takes this many artifacts at most
 export const MAX_BOUNDED_MANIFESTS = 64;

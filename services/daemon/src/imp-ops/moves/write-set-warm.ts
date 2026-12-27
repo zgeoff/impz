@@ -1,4 +1,5 @@
 import invariant from 'tiny-invariant';
+import { parseSetHeader } from '../../features/moves/parse-set-header';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import type { MoveTicketRow } from '../../platform/db/read-move-ticket';
 import { writeGuestLink } from '../../platform/db/write-guest-link';
@@ -10,7 +11,6 @@ import { buildSystemDrivePath } from '../../vm/storage/build-imp-paths';
 import { installSetDrive } from './install-set-drive';
 import type { MoveReceiveProgress } from './move-receive-progress';
 import { readTicketWarm } from './move-ticket-warm';
-import { parseSetHeader } from './parse-set-header';
 import { requireSetWarm } from './require-set-header';
 import type { SetMoveReceiveParts } from './types';
 

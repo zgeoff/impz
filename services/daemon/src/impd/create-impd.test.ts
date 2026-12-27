@@ -31,12 +31,12 @@ import { createFakeClock } from '@zgeoff/testing/clock';
 import { claimFreePorts } from '@zgeoff/testing/process';
 import invariant from 'tiny-invariant';
 import { loadConfig } from '../config';
-import { pickGuestNic } from '../host-net/leases/pick-guest-nic';
 import {
   ARTIFACT_FETCH_KIND,
   ARTIFACT_PUBLISH_KIND,
   INDEX_MEDIA_TYPE,
-} from '../imp-ops/artifact-sets/constants';
+} from '../features/moves/sets/constants';
+import { pickGuestNic } from '../host-net/leases/pick-guest-nic';
 import { createArtifactSets } from '../imp-ops/artifact-sets/create-artifact-sets';
 import { signPeerAnswer } from '../imp-ops/moves/sign-peer-answer';
 import { DEFAULT_BUILD_IMAGE } from '../imps/docker-contract/default-build-image';

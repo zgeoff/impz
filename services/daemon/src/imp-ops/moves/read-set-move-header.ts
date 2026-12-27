@@ -1,8 +1,8 @@
+import type { MoveHeader } from '../../features/moves/move-header';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import type { StorageBackend } from '../../vm/storage/storage-backend';
 import type { SetMoveStartParts } from './create-set-move-start';
-import type { MoveHeader } from './move-header';
 import { readMoveHeader } from './read-move-header';
 import { readSetWarmHeader } from './read-set-warm-header';
 import type { SetWarmPlan } from './read-set-warm-plan';
