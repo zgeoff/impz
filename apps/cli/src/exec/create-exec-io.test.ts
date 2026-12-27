@@ -13,6 +13,7 @@ import {
   StartedSchema,
   decodeJsonPayload,
   decodeMessageFrame,
+  encodeAgentMessage,
   encodeFrame,
   encodeMessageFrame,
 } from '@impz/agent-protocol';
@@ -28,6 +29,7 @@ import {
 import { buildTestVmPaths } from '@impz/daemon/test-utils/vm/build-test-vm-paths';
 import type { TestExecHandler } from '@impz/testing';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
+import { runLocalCommand } from '@impz/testing/stand-in/run-local-command';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { startStubAgent } from '@impz/testing/stand-in/vm/start-stub-agent';
 import { ignoreRejection, systemClock } from '@zgeoff/std';
@@ -53,8 +55,14 @@ async function setupTest() {
   onTestFinished(() => stack.disposeAsync());
 
   const rootToken = faker.string.alphanumeric(32);
+  const requests: unknown[] = [];
 
   const harness = await startTestImpd(stack, {
+    onGuestRequest: (request) => {
+      if (request.op === 'exec' || request.op === 'exec.outer') {
+        requests.push(encodeAgentMessage(RequestSchema, request));
+      }
+    },
     rootToken,
     guest: { exec: (run) => guest.exec(run) },
   });
@@ -82,6 +90,7 @@ async function setupTest() {
 
   return {
     stack,
+    requests,
     guest,
     rootToken,
     dataDir: harness.dataDir,
@@ -148,34 +157,20 @@ test('it runs an exec in the agent, outside the container, when asked for outer'
 
   ctx.fake.agent.version = '0.18.0';
 
-  const image = buildMockNewImage({ name: 'ubuntu', sizeBytes: 6 });
+  await ctx.createTestImage('ubuntu');
 
-  await Bun.write(buildImagePaths(ctx.dataDir, image.digest).rootfs, 'rootfs');
-
-  await createImage(ctx.db, image);
-
-  const imp = await createReadyImp(ctx.client, { name: 'box', image: 'ubuntu' });
-
-  const agent = await startStubAgent(
-    buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket,
-    (socket) => {
-      socket.write(encodeMessageFrame(FRAME_TYPES.started, StartedSchema, { pid: 7 }));
-      socket.write(encodeMessageFrame(FRAME_TYPES.exit, ExitSchema, { code: 0, signal: 0 }));
-    },
-  );
+  await createReadyImp(ctx.client, { name: 'box' });
 
   const code = await runExec(
     { host: null, name: 'box', argv: ['ls', '/user'], tty: false, outer: true },
     ctx.io,
   );
 
-  const [request] = agent.received;
-
-  invariant(request);
+  const [request] = ctx.requests;
 
   expect(code).toBe(0);
 
-  expect(decodeJsonPayload(request)).toStrictEqual({
+  expect(request).toStrictEqual({
     op: 'exec.outer',
     argv: ['ls', '/user'],
     tty: false,
@@ -185,20 +180,9 @@ test('it runs an exec in the agent, outside the container, when asked for outer'
 test('it names the cause and runs nothing when impd refuses a required broker', async () => {
   const ctx = await setupTest();
 
-  const image = buildMockNewImage({ name: 'ubuntu', sizeBytes: 6 });
+  await ctx.createTestImage('ubuntu');
 
-  await Bun.write(buildImagePaths(ctx.dataDir, image.digest).rootfs, 'rootfs');
-
-  await createImage(ctx.db, image);
-
-  const imp = await createReadyImp(ctx.client, { name: 'box', image: 'ubuntu' });
-
-  const agent = await startStubAgent(
-    buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket,
-    (socket) => {
-      socket.write(encodeMessageFrame(FRAME_TYPES.started, StartedSchema, { pid: 7 }));
-    },
-  );
+  await createReadyImp(ctx.client, { name: 'box' });
 
   const code = await runExec(
     { host: null, name: 'box', argv: ['cmd'], tty: false, require: ['broker'] },
@@ -213,26 +197,15 @@ test('it names the cause and runs nothing when impd refuses a required broker', 
     ),
   ]);
 
-  expect(agent.received).toBeEmpty();
+  expect(ctx.requests).toBeEmpty();
 });
 
 test('it exits 1 from impz exec --require when impd cannot ensure the requirement, and runs nothing', async () => {
   const ctx = await setupTest();
 
-  const image = buildMockNewImage({ name: 'ubuntu', sizeBytes: 6 });
+  await ctx.createTestImage('ubuntu');
 
-  await Bun.write(buildImagePaths(ctx.dataDir, image.digest).rootfs, 'rootfs');
-
-  await createImage(ctx.db, image);
-
-  const imp = await createReadyImp(ctx.client, { name: 'box', image: 'ubuntu' });
-
-  const agent = await startStubAgent(
-    buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket,
-    (socket) => {
-      socket.write(encodeMessageFrame(FRAME_TYPES.started, StartedSchema, { pid: 7 }));
-    },
-  );
+  await createReadyImp(ctx.client, { name: 'box' });
 
   const result: unknown = await runCLIInProcess({
     args: ['exec', 'box', '--require', 'broker', '--', 'cmd'],
@@ -247,7 +220,7 @@ test('it exits 1 from impz exec --require when impd cannot ensure the requiremen
     code: 1,
   });
 
-  expect(agent.received).toBeEmpty();
+  expect(ctx.requests).toBeEmpty();
 });
 
 test.each([
@@ -607,18 +580,9 @@ test('it exits 255 and names the address when nothing listens there', async () =
 test('it keeps the IMP_URL path prefix of an impd behind a proxy', async () => {
   const ctx = await setupTest();
 
-  const image = buildMockNewImage({ name: 'ubuntu', sizeBytes: 6 });
+  await ctx.createTestImage('ubuntu');
 
-  await Bun.write(buildImagePaths(ctx.dataDir, image.digest).rootfs, 'rootfs');
-
-  await createImage(ctx.db, image);
-
-  const imp = await createReadyImp(ctx.client, { name: 'box', image: 'ubuntu' });
-
-  await startStubAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, (socket) => {
-    socket.write(encodeMessageFrame(FRAME_TYPES.started, StartedSchema, { pid: 7 }));
-    socket.write(encodeMessageFrame(FRAME_TYPES.exit, ExitSchema, { code: 0, signal: 0 }));
-  });
+  await createReadyImp(ctx.client, { name: 'box' });
 
   const proxy = startStubPrefixProxy(ctx.stack, { target: ctx.url, prefix: '/imp' });
 
@@ -2254,4 +2218,38 @@ test('it attaches again after the imp sleeps, and sends later keys to the same p
   expect(code).toBe(0);
   expect(ctx.output.join('')).toInclude('lost the connection to session main; attaching again');
   expect(after.map((session) => session.pid)).toStrictEqual(before.map((session) => session.pid));
+});
+
+test.each([
+  {
+    argv: ['wc', '-l'],
+    stdin: 'record\n'.repeat(20_000),
+    expected: { stdout: '20000\n', stderr: '', code: 0 },
+  },
+  {
+    argv: ['sh', '-c', 'echo to-stderr >&2; exit 7'],
+    stdin: '',
+    expected: { stdout: '', stderr: 'to-stderr\n', code: 7 },
+  },
+  {
+    argv: ['sh', '-c', 'kill -TERM $$'],
+    stdin: '',
+    expected: { stdout: '', stderr: '', code: 143 },
+  },
+])('it carries the streams and exit status of $argv through the guest', async (row) => {
+  const ctx = await setupTest();
+
+  ctx.guest.exec = runLocalCommand;
+
+  await ctx.createTestImage('ubuntu');
+
+  await createReadyImp(ctx.client, { name: 'box' });
+
+  const result = await runCLIInProcess({
+    args: ['exec', 'box', '--', ...row.argv],
+    stdin: row.stdin,
+    env: { IMP_URL: ctx.url, IMP_TOKEN: ctx.rootToken },
+  });
+
+  expect(result).toStrictEqual(row.expected);
 });

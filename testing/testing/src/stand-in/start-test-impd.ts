@@ -60,7 +60,7 @@ import { $ } from 'bun';
 import invariant from 'tiny-invariant';
 import { createGuestStorage } from '../guest/create-guest-storage';
 import { createTestGuests } from '../guest/create-test-guests';
-import type { TestGuests } from '../guest/create-test-guests';
+import type { TestGuests, TestGuestsOptions } from '../guest/create-test-guests';
 import { TEST_TOKEN } from '../test-token';
 import type { TestGuest, TestGuestOptions } from '../types';
 import { buildImpsWithResolvedImages } from './build-imps-with-resolved-images';
@@ -145,6 +145,7 @@ export interface TestImpdOptions {
 
   // gives every imp a stand-in guest agent; with none, only the test's own stub agents answer impd
   readonly guest?: TestGuestOptions;
+  readonly onGuestRequest?: TestGuestsOptions['onRequest'];
   readonly guestClock?: Pick<Clock, 'now' | 'schedule'>;
 }
 
@@ -735,6 +736,7 @@ export async function startTestImpd(
   const startGuests = (guest: TestGuestOptions): TestGuests => {
     const started = createTestGuests(stack, {
       // Use one clock for elapsed time and scheduled retries, even when impd also reads wall time.
+      onRequest: options.onGuestRequest,
       clock: options.guestClock ?? timers,
       readImpName: readGuestImpName,
       exec: guest.exec,

@@ -626,65 +626,70 @@ test('it listens again after the retry time when impd closes the tunnel to resta
   ]);
 });
 
-test('it listens again at its socket path once a sleeping imp wakes, and wakes no imp itself', async () => {
-  const ctx = await setupTest();
+test.each([{ target: '/tmp/app.sock' }, { target: 9021 }])(
+  'it listens again at $target after wake without waking the imp itself',
+  async (row) => {
+    const ctx = await setupTest();
 
-  await ctx.createTestImage('ubuntu');
+    await ctx.createTestImage('ubuntu');
 
-  await createReadyImp(ctx.client, { name: 'box', image: 'ubuntu' });
+    await createReadyImp(ctx.client, { name: 'box', image: 'ubuntu' });
 
-  const laptop = createServer((socket) => {
-    socket.end('from the laptop');
-  });
+    const laptop = createServer((socket) => {
+      socket.end('from the laptop');
+    });
 
-  ctx.stack.defer(() => {
-    laptop.close();
-  });
+    ctx.stack.defer(() => {
+      laptop.close();
+    });
 
-  await new Promise<void>((resolve) => {
-    laptop.listen(0, '127.0.0.1', resolve);
-  });
+    await new Promise<void>((resolve) => {
+      laptop.listen(0, '127.0.0.1', resolve);
+    });
 
-  const address = laptop.address();
+    const address = laptop.address();
 
-  invariant(address !== null && typeof address === 'object');
+    invariant(address !== null && typeof address === 'object');
 
-  const local = `localhost:${String(address.port)}`;
-  const stub = buildStubWait();
-  const watched = mock<(state: ImpState) => void>();
-  const writeNotice = mock<(text: string) => void>();
+    const local = `localhost:${String(address.port)}`;
+    const stub = buildStubWait();
+    const watched = mock<(state: ImpState) => void>();
+    const writeNotice = mock<(text: string) => void>();
 
-  const forwarding = await startReverseForward(
-    { url: ctx.url, token: ctx.rootToken, host: null },
-    'box',
-    parseReverse(`/tmp/app.sock:${String(address.port)}`),
-    { writeNotice, wait: stub.wait, onWatchedState: watched },
-  );
+    const forwarding = await startReverseForward(
+      { url: ctx.url, token: ctx.rootToken, host: null },
+      'box',
+      parseReverse(`${String(row.target)}:${String(address.port)}`),
+      { writeNotice, wait: stub.wait, onWatchedState: watched },
+    );
 
-  ctx.stack.defer(() => {
-    forwarding.stop();
-  });
+    ctx.stack.defer(() => {
+      forwarding.stop();
+    });
 
-  const slept = await ctx.client.imps.sleep({ name: 'box' });
+    const slept = await ctx.client.imps.sleep({ name: 'box' });
 
-  await waitFor(() => {
-    expect(watched).toHaveBeenCalledWith('sleeping');
-  });
+    await waitFor(() => {
+      expect(watched).toHaveBeenCalledWith('sleeping');
+    });
 
-  const waiting = await ctx.client.imps.get({ name: 'box' });
+    const waiting = await ctx.client.imps.get({ name: 'box' });
 
-  await ctx.client.imps.start({ name: 'box' });
+    await ctx.client.imps.start({ name: 'box' });
 
-  await waitFor(() => {
-    expect(writeNotice).toHaveBeenLastCalledWith(`forwarding box:/tmp/app.sock -> ${local} again`);
-  });
+    await waitFor(() => {
+      expect(writeNotice).toHaveBeenLastCalledWith(
+        `forwarding box:${String(row.target)} -> ${local} again`,
+      );
+    });
 
-  const guest = await ctx.startGuest('box');
-  const stream = await guest.connect('/tmp/app.sock');
-  const reply = await text(stream);
+    const guest = await ctx.startGuest('box');
+    const stream = await guest.connect(row.target);
+    const reply = await text(stream);
 
-  expect(waiting.state).toBe('sleeping');
-  expect(waiting.resources?.wakeCount).toBe(slept.resources?.wakeCount);
-  expect(writeNotice).toHaveBeenCalledTimes(2);
-  expect(reply).toBe('from the laptop');
-});
+    expect(waiting.state).toBe('sleeping');
+    expect(waiting.resources?.wakeCount).toBe(slept.resources?.wakeCount);
+    expect(writeNotice).toHaveBeenCalledTimes(2);
+    expect(reply).toBe('from the laptop');
+  },
+);

@@ -1,5 +1,7 @@
 import { expect, jest, onTestFinished, test } from 'bun:test';
+import { once } from 'node:events';
 import { create } from '@bufbuild/protobuf';
+import type { Request as AgentRequest } from '@impz/agent-protocol';
 import {
   ExitSchema,
   LogCursorSchema,
@@ -10,6 +12,7 @@ import {
 import { awaitWhileAdvancing } from '@impz/shared/test-utils/await-while-advancing';
 import { fireNextTimer } from '@impz/shared/test-utils/fire-next-timer';
 import { readNextDelayMs } from '@impz/shared/test-utils/read-next-delay-ms';
+import type { TestExec } from '@impz/testing';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
@@ -27,12 +30,36 @@ import { startStubServiceAgent } from '../../../test-utils/vm/start-stub-service
 import { createServicePortStore } from './create-service-port-store';
 import { createServiceApi } from './service-api';
 
-async function setupTest(options: Pick<TestImpdOptions, 'frozenClockMs'> = {}) {
+async function setupTest(
+  options: Pick<TestImpdOptions, 'frozenClockMs'> & { customAgent?: boolean } = {},
+) {
   const stack = new AsyncDisposableStack();
 
   onTestFinished(() => stack.disposeAsync());
 
-  const harness = await startTestImpd(stack, options);
+  const runs: TestExec[] = [];
+
+  const guest = {
+    exec: async (run: TestExec) => {
+      runs.push(run);
+
+      await once(run.closed, 'abort');
+
+      return { code: 0 };
+    },
+  };
+
+  const requests: AgentRequest[] = [];
+
+  const harness = await startTestImpd(stack, {
+    ...options,
+    ...(options.customAgent !== true && { guest }),
+    onGuestRequest: (request) => {
+      if (request.op.startsWith('services.')) {
+        requests.push(request);
+      }
+    },
+  });
 
   const ports = createServicePortStore({
     db: harness.db,
@@ -40,7 +67,15 @@ async function setupTest(options: Pick<TestImpdOptions, 'frozenClockMs'> = {}) {
     lockImp: (target, action) => harness.impd.imps.lockImp(target, (imp) => action(imp, undefined)),
   });
 
-  return Object.assign(harness, { stack, ports });
+  const writeOutput = (chunk: string | Uint8Array) => {
+    const [run] = runs;
+
+    invariant(run);
+
+    run.stdout.write(chunk);
+  };
+
+  return Object.assign(harness, { writeOutput, requests, stack, ports });
 }
 
 test('it sends the agent the service an add names, its env values included', async () => {
@@ -48,21 +83,14 @@ test('it sends the agent the service an add names, its env values included', asy
 
   await ctx.createTestImage('base');
 
-  ctx.fake.agent.version = '0.10.0';
-
-  const imp = await createReadyImp(ctx.client, { name: 'dev' });
-
-  const agent = await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
-    knowsServices: true,
-    stack: ctx.stack,
-  });
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.client.services.add({
     name: 'dev',
     service: { name: 'web', argv: ['node', 'server.js'], env: ['PORT=3000', 'TOKEN=s3cret'] },
   });
 
-  const added = agent.requests
+  const added = ctx.requests
     .filter((request) => request.op === 'services.add')
     .map((request) => request.def);
 
@@ -76,7 +104,7 @@ test('it sends the agent the service an add names, its env values included', asy
 });
 
 test('it lists an added service with its command, its source, and only its env keys', async () => {
-  const ctx = await setupTest();
+  const ctx = await setupTest({ customAgent: true });
 
   await ctx.createTestImage('base');
 
@@ -128,14 +156,7 @@ test('it refuses an add of a service that exists as CONFLICT', async () => {
 
   await ctx.createTestImage('base');
 
-  ctx.fake.agent.version = '0.10.0';
-
-  const imp = await createReadyImp(ctx.client, { name: 'dev' });
-
-  await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
-    knowsServices: true,
-    stack: ctx.stack,
-  });
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.client.services.add({ name: 'dev', service: { name: 'web', argv: ['httpd'] } });
 
@@ -149,14 +170,7 @@ test('it replaces a service that exists when the add replaces', async () => {
 
   await ctx.createTestImage('base');
 
-  ctx.fake.agent.version = '0.10.0';
-
-  const imp = await createReadyImp(ctx.client, { name: 'dev' });
-
-  const agent = await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
-    knowsServices: true,
-    stack: ctx.stack,
-  });
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.client.services.add({ name: 'dev', service: { name: 'web', argv: ['httpd'] } });
 
@@ -166,11 +180,13 @@ test('it replaces a service that exists when the add replaces', async () => {
     replace: true,
   });
 
-  expect(agent.services.map((entry) => entry.def?.argv)).toStrictEqual([['httpd', '-v']]);
+  const current = await ctx.client.services.list({ name: 'dev' });
+
+  expect(current.services.map((entry) => entry.argv)).toStrictEqual([['httpd', '-v']]);
 });
 
 test('it returns the agent’s refusal of a command as BAD_REQUEST', async () => {
-  const ctx = await setupTest();
+  const ctx = await setupTest({ customAgent: true });
 
   await ctx.createTestImage('base');
 
@@ -193,14 +209,7 @@ test('it refuses a remove of a service the agent lacks as NOT_FOUND', async () =
 
   await ctx.createTestImage('base');
 
-  ctx.fake.agent.version = '0.10.0';
-
-  const imp = await createReadyImp(ctx.client, { name: 'dev' });
-
-  await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
-    knowsServices: true,
-    stack: ctx.stack,
-  });
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   await expect(ctx.client.services.remove({ name: 'dev', service: 'web' })).rejects.toMatchObject({
     code: 'NOT_FOUND',
@@ -213,14 +222,7 @@ test('it refuses a restart of a service the agent lacks as NOT_FOUND', async () 
 
   await ctx.createTestImage('base');
 
-  ctx.fake.agent.version = '0.10.0';
-
-  const imp = await createReadyImp(ctx.client, { name: 'dev' });
-
-  await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
-    knowsServices: true,
-    stack: ctx.stack,
-  });
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   await expect(ctx.client.services.restart({ name: 'dev', service: 'web' })).rejects.toMatchObject({
     code: 'NOT_FOUND',
@@ -239,20 +241,13 @@ test.each([
 
   await ctx.createTestImage('base');
 
-  ctx.fake.agent.version = '0.10.0';
-
-  const imp = await createReadyImp(ctx.client, { name: 'dev' });
-
-  const agent = await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
-    knowsServices: true,
-    stack: ctx.stack,
-  });
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   const added = ctx.client.services.add({ name: 'dev', service: { name: service, argv: ['x'] } });
 
   await expect(added).rejects.toMatchObject({ code: 'BAD_REQUEST' });
 
-  expect(agent.requests).toStrictEqual([]);
+  expect(ctx.requests).toStrictEqual([]);
 });
 
 test('it refuses a remove of a service name with a slash before the agent', async () => {
@@ -260,20 +255,13 @@ test('it refuses a remove of a service name with a slash before the agent', asyn
 
   await ctx.createTestImage('base');
 
-  ctx.fake.agent.version = '0.10.0';
-
-  const imp = await createReadyImp(ctx.client, { name: 'dev' });
-
-  const agent = await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
-    knowsServices: true,
-    stack: ctx.stack,
-  });
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   const removed = ctx.client.services.remove({ name: 'dev', service: 'a/b' });
 
   await expect(removed).rejects.toMatchObject({ code: 'BAD_REQUEST' });
 
-  expect(agent.requests).toStrictEqual([]);
+  expect(ctx.requests).toStrictEqual([]);
 });
 
 test('it refuses an exec-scope add of a service that runs as root as FORBIDDEN', async () => {
@@ -281,14 +269,7 @@ test('it refuses an exec-scope add of a service that runs as root as FORBIDDEN',
 
   await ctx.createTestImage('base');
 
-  ctx.fake.agent.version = '0.10.0';
-
-  const imp = await createReadyImp(ctx.client, { name: 'dev' });
-
-  const agent = await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
-    knowsServices: true,
-    stack: ctx.stack,
-  });
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   const token = await ctx.client.tokens.create({ name: 'runner', scope: 'exec' });
 
@@ -298,7 +279,9 @@ test('it refuses an exec-scope add of a service that runs as root as FORBIDDEN',
     exec.services.add({ name: 'dev', service: { name: 'web', argv: ['httpd'], user: 'root' } }),
   ).rejects.toMatchObject({ code: 'FORBIDDEN' });
 
-  expect(agent.services).toStrictEqual([]);
+  const current = await ctx.client.services.list({ name: 'dev' });
+
+  expect(current.services).toStrictEqual([]);
 });
 
 test('it adds, restarts and removes an exec-scope service that runs as the image user', async () => {
@@ -306,14 +289,7 @@ test('it adds, restarts and removes an exec-scope service that runs as the image
 
   await ctx.createTestImage('base');
 
-  ctx.fake.agent.version = '0.10.0';
-
-  const imp = await createReadyImp(ctx.client, { name: 'dev' });
-
-  const agent = await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
-    knowsServices: true,
-    stack: ctx.stack,
-  });
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   const token = await ctx.client.tokens.create({ name: 'runner', scope: 'exec' });
 
@@ -324,9 +300,13 @@ test('it adds, restarts and removes an exec-scope service that runs as the image
   await exec.services.restart({ name: 'dev', service: 'web' });
   await exec.services.remove({ name: 'dev', service: 'job' });
 
-  expect(agent.services.map((service) => service.name)).toStrictEqual(['web']);
+  const requests = [...ctx.requests];
 
-  expect(agent.requests.map((request) => request.op)).toStrictEqual([
+  const current = await ctx.client.services.list({ name: 'dev' });
+
+  expect(current.services.map((service) => service.name)).toStrictEqual(['web']);
+
+  expect(requests.map((request) => request.op)).toStrictEqual([
     'services.list',
     'services.add',
     'services.list',
@@ -343,14 +323,7 @@ test('it refuses an exec-scope remove of a service that runs as root as FORBIDDE
 
   await ctx.createTestImage('base');
 
-  ctx.fake.agent.version = '0.10.0';
-
-  const imp = await createReadyImp(ctx.client, { name: 'dev' });
-
-  const agent = await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
-    knowsServices: true,
-    stack: ctx.stack,
-  });
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.client.services.add({
     name: 'dev',
@@ -365,7 +338,9 @@ test('it refuses an exec-scope remove of a service that runs as root as FORBIDDE
     code: 'FORBIDDEN',
   });
 
-  expect(agent.services.map((service) => service.name)).toStrictEqual(['db']);
+  const current = await ctx.client.services.list({ name: 'dev' });
+
+  expect(current.services.map((service) => service.name)).toStrictEqual(['db']);
 });
 
 test('it refuses an exec-scope restart of a service that runs as root as FORBIDDEN', async () => {
@@ -373,14 +348,7 @@ test('it refuses an exec-scope restart of a service that runs as root as FORBIDD
 
   await ctx.createTestImage('base');
 
-  ctx.fake.agent.version = '0.10.0';
-
-  const imp = await createReadyImp(ctx.client, { name: 'dev' });
-
-  const agent = await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
-    knowsServices: true,
-    stack: ctx.stack,
-  });
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.client.services.add({
     name: 'dev',
@@ -395,7 +363,7 @@ test('it refuses an exec-scope restart of a service that runs as root as FORBIDD
     code: 'FORBIDDEN',
   });
 
-  expect(agent.requests.map((request) => request.op)).not.toContain('services.restart');
+  expect(ctx.requests.map((request) => request.op)).not.toContain('services.restart');
 });
 
 test('it refuses an exec-scope replace of a service that runs as root as FORBIDDEN', async () => {
@@ -403,14 +371,7 @@ test('it refuses an exec-scope replace of a service that runs as root as FORBIDD
 
   await ctx.createTestImage('base');
 
-  ctx.fake.agent.version = '0.10.0';
-
-  const imp = await createReadyImp(ctx.client, { name: 'dev' });
-
-  const agent = await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
-    knowsServices: true,
-    stack: ctx.stack,
-  });
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.client.services.add({
     name: 'dev',
@@ -425,11 +386,13 @@ test('it refuses an exec-scope replace of a service that runs as root as FORBIDD
     exec.services.add({ name: 'dev', service: { name: 'db', argv: ['postgres'] }, replace: true }),
   ).rejects.toMatchObject({ code: 'FORBIDDEN' });
 
-  expect(agent.services.map((service) => service.def?.user)).toStrictEqual(['root']);
+  const current = await ctx.client.services.list({ name: 'dev' });
+
+  expect(current.services.map((service) => service.user)).toStrictEqual(['root']);
 });
 
 test('it refuses an exec-scope restart of a service not started yet as FORBIDDEN', async () => {
-  const ctx = await setupTest();
+  const ctx = await setupTest({ customAgent: true });
 
   await ctx.createTestImage('base');
 
@@ -452,7 +415,7 @@ test('it refuses an exec-scope restart of a service not started yet as FORBIDDEN
 });
 
 test('it refuses an add on an agent from before the services API as AGENT_OUTDATED', async () => {
-  const ctx = await setupTest();
+  const ctx = await setupTest({ customAgent: true });
 
   await ctx.createTestImage('base');
 
@@ -471,7 +434,7 @@ test('it refuses an add on an agent from before the services API as AGENT_OUTDAT
 });
 
 test('it lists the image’s services as root on an agent from before the services API', async () => {
-  const ctx = await setupTest();
+  const ctx = await setupTest({ customAgent: true });
 
   await ctx.createTestImage('base');
 
@@ -513,18 +476,11 @@ test('it sends one service’s log, 100 lines by default', async () => {
 
   await ctx.createTestImage('base');
 
-  ctx.fake.agent.version = '0.10.0';
-
-  const imp = await createReadyImp(ctx.client, { name: 'dev' });
-
-  const agent = await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
-    knowsServices: true,
-    stack: ctx.stack,
-  });
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.client.services.add({ name: 'dev', service: { name: 'web', argv: ['httpd'] } });
 
-  agent.writeLog('web', 'GET /\nGET /favicon.ico\n');
+  ctx.writeOutput('GET /\nGET /favicon.ico\n');
 
   const stream = await ctx.client.services.logs({ name: 'dev', service: 'web' });
   const events = await Array.fromAsync(stream);
@@ -533,7 +489,7 @@ test('it sends one service’s log, 100 lines by default', async () => {
     { type: 'log', service: 'web', text: 'GET /\nGET /favicon.ico\n' },
   ]);
 
-  expect(agent.requests.at(-1)).toStrictEqual(
+  expect(ctx.requests.at(-1)).toStrictEqual(
     create(RequestSchema, { op: 'services.logs', service: 'web', lines: 100, follow: false }),
   );
 });
@@ -543,14 +499,7 @@ test('it shares 10 000 lines among every service’s log', async () => {
 
   await ctx.createTestImage('base');
 
-  ctx.fake.agent.version = '0.10.0';
-
-  const imp = await createReadyImp(ctx.client, { name: 'dev' });
-
-  const agent = await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
-    knowsServices: true,
-    stack: ctx.stack,
-  });
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.client.services.add({ name: 'dev', service: { name: 'web', argv: ['httpd'] } });
   await ctx.client.services.add({ name: 'dev', service: { name: 'db', argv: ['postgres'] } });
@@ -558,14 +507,14 @@ test('it shares 10 000 lines among every service’s log', async () => {
   const stream = await ctx.client.services.logs({ name: 'dev', lines: 100_000 });
   const events = await Array.fromAsync(stream);
 
-  const asked = agent.requests.filter((request) => request.op === 'services.logs');
+  const asked = ctx.requests.filter((request) => request.op === 'services.logs');
 
   expect(events).toStrictEqual([]);
   expect(asked.map((request) => request.lines)).toStrictEqual([5000, 5000]);
 });
 
 test('it merges a follow of every service, and closes each when the reader stops', async () => {
-  const ctx = await setupTest();
+  const ctx = await setupTest({ customAgent: true });
 
   await ctx.createTestImage('base');
 
@@ -608,18 +557,11 @@ test('it waits out a sleep in a follow without a wake, and goes on from its curs
 
   await ctx.createTestImage('base');
 
-  ctx.fake.agent.version = '0.10.0';
-
-  const imp = await createReadyImp(ctx.client, { name: 'dev' });
-
-  const agent = await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
-    knowsServices: true,
-    stack: ctx.stack,
-  });
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.client.services.add({ name: 'dev', service: { name: 'web', argv: ['httpd'] } });
 
-  agent.writeLog('web', 'one\n');
+  ctx.writeOutput('one\n');
 
   const before = await ctx.client.imps.get({ name: 'dev' });
   const stream = await ctx.client.services.logs({ name: 'dev', service: 'web', follow: true });
@@ -630,8 +572,7 @@ test('it waits out a sleep in a follow without a wake, and goes on from its curs
 
   await ctx.client.imps.sleep({ name: 'dev' });
 
-  agent.stopFollows();
-  agent.writeLog('web', 'two\n');
+  ctx.writeOutput('two\n');
 
   // the follow looks again after a retry on impd's clock, which moves only when the test moves it
   const sleeping = await awaitWhileAdvancing(iterator.next(), () => {
@@ -648,13 +589,13 @@ test('it waits out a sleep in a follow without a wake, and goes on from its curs
 
   const two = await iterator.next();
 
-  agent.writeLog('web', 'three\n');
+  ctx.writeOutput('three\n');
 
   const three = await iterator.next();
 
   await iterator.return?.();
 
-  const resumed = agent.requests.findLast((request) => request.op === 'services.logs');
+  const resumed = ctx.requests.findLast((request) => request.op === 'services.logs');
 
   expect(one.value).toStrictEqual({ type: 'log', service: 'web', text: 'one\n' });
   expect(sleeping.value).toStrictEqual({ type: 'sleeping', state: 'sleeping' });
@@ -664,7 +605,7 @@ test('it waits out a sleep in a follow without a wake, and goes on from its curs
   expect(asleep.state).toBe('sleeping');
   expect(asleep.lastActiveAt).toStrictEqual(before.lastActiveAt);
   expect(ctx.fake.wakes).toHaveLength(1);
-  expect(resumed?.cursor).toStrictEqual(create(LogCursorSchema, { inode: 7, offset: 4 }));
+  expect(resumed?.cursor).toStrictEqual(create(LogCursorSchema, { inode: 1, offset: 4 }));
 });
 
 // oRPC's keepalive runs on its own setInterval, so fake timers run 400 s of a
@@ -674,14 +615,7 @@ test('it sends a keepalive comment every 5 s through a silent follow', async () 
 
   await ctx.createTestImage('base');
 
-  ctx.fake.agent.version = '0.10.0';
-
-  const imp = await createReadyImp(ctx.client, { name: 'dev' });
-
-  await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
-    knowsServices: true,
-    stack: ctx.stack,
-  });
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.client.services.add({ name: 'dev', service: { name: 'web', argv: ['httpd'] } });
   await ctx.client.imps.sleep({ name: 'dev' });
@@ -726,7 +660,7 @@ test('it sends a keepalive comment every 5 s through a silent follow', async () 
 });
 
 test('it leaves the imp asleep when a follow that a sleep cut looks again after 5 s', async () => {
-  const ctx = await setupTest();
+  const ctx = await setupTest({ customAgent: true });
 
   await ctx.createTestImage('base');
 
@@ -815,14 +749,7 @@ test('it leaves a sleeping imp asleep through a follow', async () => {
 
   await ctx.createTestImage('base');
 
-  ctx.fake.agent.version = '0.10.0';
-
-  const imp = await createReadyImp(ctx.client, { name: 'dev' });
-
-  await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
-    knowsServices: true,
-    stack: ctx.stack,
-  });
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.client.services.add({ name: 'dev', service: { name: 'web', argv: ['httpd'] } });
   await ctx.client.imps.sleep({ name: 'dev' });
@@ -847,14 +774,7 @@ test('it lists a sleeping imp’s services as its sleep recorded them, and wakes
 
   await ctx.createTestImage('base');
 
-  ctx.fake.agent.version = '0.10.0';
-
-  const imp = await createReadyImp(ctx.client, { name: 'dev' });
-
-  await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
-    knowsServices: true,
-    stack: ctx.stack,
-  });
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.client.services.add({ name: 'dev', service: { name: 'web', argv: ['httpd'] } });
   await ctx.client.imps.sleep({ name: 'dev' });
@@ -876,14 +796,7 @@ test('it refuses a list of a stopped imp’s services as INVALID_STATE', async (
 
   await ctx.createTestImage('base');
 
-  ctx.fake.agent.version = '0.10.0';
-
-  const imp = await createReadyImp(ctx.client, { name: 'dev' });
-
-  await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
-    knowsServices: true,
-    stack: ctx.stack,
-  });
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.client.imps.stop({ name: 'dev' });
 
@@ -893,7 +806,7 @@ test('it refuses a list of a stopped imp’s services as INVALID_STATE', async (
 });
 
 test('it lists no services, and says it recorded none, for a sleep the agent gave no list', async () => {
-  const ctx = await setupTest();
+  const ctx = await setupTest({ customAgent: true });
 
   await ctx.createTestImage('base');
 
@@ -922,18 +835,11 @@ test('it keeps a character that a sleep splits whole in a follow', async () => {
 
   await ctx.createTestImage('base');
 
-  ctx.fake.agent.version = '0.10.0';
-
-  const imp = await createReadyImp(ctx.client, { name: 'dev' });
-
-  const agent = await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
-    knowsServices: true,
-    stack: ctx.stack,
-  });
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.client.services.add({ name: 'dev', service: { name: 'web', argv: ['httpd'] } });
 
-  agent.writeLog('web', new Uint8Array([0x61, 0xc3]));
+  ctx.writeOutput(new Uint8Array([0x61, 0xc3]));
 
   const stream = await ctx.client.services.logs({ name: 'dev', service: 'web', follow: true });
 
@@ -943,8 +849,7 @@ test('it keeps a character that a sleep splits whole in a follow', async () => {
 
   await ctx.client.imps.sleep({ name: 'dev' });
 
-  agent.stopFollows();
-  agent.writeLog('web', new Uint8Array([0xa9, 0x0a]));
+  ctx.writeOutput(new Uint8Array([0xa9, 0x0a]));
 
   // the follow looks again after a retry on impd's clock, which moves only when the test moves it
   const sleeping = await awaitWhileAdvancing(iterator.next(), () => {
@@ -968,7 +873,7 @@ test('it keeps a character that a sleep splits whole in a follow', async () => {
 });
 
 test('it looks again after the short retry, not the long recheck, while a lifecycle step holds a running imp', async () => {
-  const ctx = await setupTest();
+  const ctx = await setupTest({ customAgent: true });
 
   await ctx.createTestImage('base');
 
@@ -1045,7 +950,7 @@ test('it looks again after the short retry, not the long recheck, while a lifecy
 });
 
 test('it says the imp sleeps when it goes to sleep after a step held it running', async () => {
-  const ctx = await setupTest();
+  const ctx = await setupTest({ customAgent: true });
 
   await ctx.createTestImage('base');
 
@@ -1119,7 +1024,7 @@ test('it says the imp sleeps when it goes to sleep after a step held it running'
 });
 
 test('it says the imp stopped when it stops after a step held it running', async () => {
-  const ctx = await setupTest();
+  const ctx = await setupTest({ customAgent: true });
 
   await ctx.createTestImage('base');
 
@@ -1193,7 +1098,7 @@ test('it says the imp stopped when it stops after a step held it running', async
 });
 
 test('it goes on with a follow when the wake’s event comes before the wake lets go', async () => {
-  const ctx = await setupTest();
+  const ctx = await setupTest({ customAgent: true });
 
   await ctx.createTestImage('base');
 
@@ -1278,7 +1183,7 @@ test('it goes on with a follow when the wake’s event comes before the wake let
 });
 
 test('it ends a follow with the error once its log fails to open five times in a row', async () => {
-  const ctx = await setupTest();
+  const ctx = await setupTest({ customAgent: true });
 
   await ctx.createTestImage('base');
 
@@ -1343,18 +1248,9 @@ test('it lets a list wait out a step that holds a running imp', async () => {
 
   await ctx.createTestImage('base');
 
-  ctx.fake.agent.version = '0.10.0';
+  await createReadyImp(ctx.client, { name: 'dev' });
 
-  const imp = await createReadyImp(ctx.client, { name: 'dev' });
-
-  const agent = await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
-    knowsServices: true,
-    stack: ctx.stack,
-  });
-
-  agent.services.push(
-    create(ServiceStatusSchema, { name: 'web', state: 'running', pid: 40, restarts: 0 }),
-  );
+  await ctx.client.services.add({ name: 'dev', service: { name: 'web', argv: ['httpd'] } });
 
   const timers = createFakeClock();
 
@@ -1466,14 +1362,7 @@ test('it ends a follow when the imp is destroyed', async () => {
 
   await ctx.createTestImage('base');
 
-  ctx.fake.agent.version = '0.10.0';
-
-  const imp = await createReadyImp(ctx.client, { name: 'dev' });
-
-  await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
-    knowsServices: true,
-    stack: ctx.stack,
-  });
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.client.services.add({ name: 'dev', service: { name: 'web', argv: ['httpd'] } });
   await ctx.client.imps.sleep({ name: 'dev' });
@@ -1499,18 +1388,11 @@ test('it ends a follow with restarting when impd restarts', async () => {
 
   await ctx.createTestImage('base');
 
-  ctx.fake.agent.version = '0.10.0';
-
-  const imp = await createReadyImp(ctx.client, { name: 'dev' });
-
-  const agent = await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
-    knowsServices: true,
-    stack: ctx.stack,
-  });
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.client.services.add({ name: 'dev', service: { name: 'web', argv: ['httpd'] } });
 
-  agent.writeLog('web', 'one\n');
+  ctx.writeOutput('one\n');
 
   const stream = await ctx.client.services.logs({ name: 'dev', service: 'web', follow: true });
 
@@ -1537,15 +1419,7 @@ test('it gives a service with a port a URL of its own, and leaves the imp’s as
 
   await ctx.createTestImage('base');
 
-  ctx.fake.agent.version = '0.10.0';
-
   const imp = await createReadyImp(ctx.client, { name: 'dev', project: 'shop' });
-
-  await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
-    knowsServices: true,
-    stack: ctx.stack,
-  });
-
   const before = await ctx.client.imps.url({ name: imp.id });
 
   await ctx.client.services.add({
@@ -1574,16 +1448,8 @@ test('it refuses a port whose address an imp holds, and starts no service', asyn
 
   await ctx.createTestImage('base');
 
-  ctx.fake.agent.version = '0.10.0';
-
-  const imp = await createReadyImp(ctx.client, { name: 'dev' });
-
+  await createReadyImp(ctx.client, { name: 'dev' });
   await createReadyImp(ctx.client, { name: 'web--dev' });
-
-  const agent = await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
-    knowsServices: true,
-    stack: ctx.stack,
-  });
 
   const added = ctx.client.services.add({
     name: 'dev',
@@ -1597,7 +1463,9 @@ test('it refuses a port whose address an imp holds, and starts no service', asyn
       'service web of imp dev would share the address web--dev with imp web--dev; choose another service or imp name',
   });
 
-  expect(agent.services).toStrictEqual([]);
+  const current = await ctx.client.services.list({ name: 'dev' });
+
+  expect(current.services).toStrictEqual([]);
 });
 
 test('it refuses a new imp whose address a service holds', async () => {
@@ -1605,14 +1473,7 @@ test('it refuses a new imp whose address a service holds', async () => {
 
   await ctx.createTestImage('base');
 
-  ctx.fake.agent.version = '0.10.0';
-
-  const imp = await createReadyImp(ctx.client, { name: 'dev' });
-
-  await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
-    knowsServices: true,
-    stack: ctx.stack,
-  });
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.client.services.add({
     name: 'dev',
@@ -1632,14 +1493,7 @@ test('it refuses a move to a project whose name makes a service’s address too 
 
   await ctx.createTestImage('base');
 
-  ctx.fake.agent.version = '0.10.0';
-
-  const imp = await createReadyImp(ctx.client, { name: 'dev' });
-
-  await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
-    knowsServices: true,
-    stack: ctx.stack,
-  });
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.client.services.add({
     name: 'dev',
@@ -1660,14 +1514,7 @@ test('it refuses a port to an exec token as FORBIDDEN', async () => {
 
   await ctx.createTestImage('base');
 
-  ctx.fake.agent.version = '0.10.0';
-
-  const imp = await createReadyImp(ctx.client, { name: 'dev' });
-
-  const agent = await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
-    knowsServices: true,
-    stack: ctx.stack,
-  });
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   const token = await ctx.client.tokens.create({ name: 'runner', scope: 'exec' });
 
@@ -1677,11 +1524,13 @@ test('it refuses a port to an exec token as FORBIDDEN', async () => {
     exec.services.add({ name: 'dev', service: { name: 'web', argv: ['httpd'] }, port: 3000 }),
   ).rejects.toMatchObject({ code: 'FORBIDDEN' });
 
-  expect(agent.services).toStrictEqual([]);
+  const current = await ctx.client.services.list({ name: 'dev' });
+
+  expect(current.services).toStrictEqual([]);
 });
 
 test('it keeps the old port when the agent refuses a replace that names another', async () => {
-  const ctx = await setupTest();
+  const ctx = await setupTest({ customAgent: true });
 
   await ctx.createTestImage('base');
 
@@ -1719,14 +1568,7 @@ test('it takes the address away with the service', async () => {
 
   await ctx.createTestImage('base');
 
-  ctx.fake.agent.version = '0.10.0';
-
-  const imp = await createReadyImp(ctx.client, { name: 'dev' });
-
-  await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
-    knowsServices: true,
-    stack: ctx.stack,
-  });
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   await ctx.client.services.add({
     name: 'dev',
@@ -1742,7 +1584,7 @@ test('it takes the address away with the service', async () => {
 });
 
 test('it takes the address away of a service that the guest no longer has', async () => {
-  const ctx = await setupTest();
+  const ctx = await setupTest({ customAgent: true });
 
   await ctx.createTestImage('base');
 
@@ -1775,14 +1617,7 @@ test('it keeps the port of the add that won when two adds of one service race', 
 
   await ctx.createTestImage('base');
 
-  ctx.fake.agent.version = '0.10.0';
-
-  const imp = await createReadyImp(ctx.client, { name: 'dev' });
-
-  const agent = await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
-    knowsServices: true,
-    stack: ctx.stack,
-  });
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   await Promise.allSettled([
     ctx.client.services.add({
@@ -1798,8 +1633,9 @@ test('it keeps the port of the add that won when two adds of one service race', 
   ]);
 
   const urls = await ctx.client.imps.url({ name: 'dev' });
+  const current = await ctx.client.services.list({ name: 'dev' });
 
-  const added = [agent.services[0]?.def?.argv[0], urls.services?.[0]?.port];
+  const added = [current.services[0]?.argv[0], urls.services?.[0]?.port];
 
   expect(added).toBeOneOf([
     ['first', 3000],
@@ -1812,14 +1648,7 @@ test('it refuses a remove of a service named like an object’s own method as NO
 
   await ctx.createTestImage('base');
 
-  ctx.fake.agent.version = '0.10.0';
-
-  const imp = await createReadyImp(ctx.client, { name: 'dev' });
-
-  await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
-    knowsServices: true,
-    stack: ctx.stack,
-  });
+  await createReadyImp(ctx.client, { name: 'dev' });
 
   await expect(
     ctx.client.services.remove({ name: 'dev', service: 'constructor' }),

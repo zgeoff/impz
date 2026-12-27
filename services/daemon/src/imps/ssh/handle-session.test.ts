@@ -1,6 +1,7 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import type { TestExecHandler } from '@impz/testing';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { waitFor } from '@zgeoff/testing';
 import { claimFreePorts } from '@zgeoff/testing/process';
@@ -18,17 +19,18 @@ async function setupTest() {
 
   stack.defer(ports.release);
 
+  const guest: { exec: TestExecHandler } = {
+    exec: (run) => {
+      run.stdout.write(`${run.env['HTTPS_PROXY'] ?? ''} ${run.env['GH_TOKEN'] ?? ''}`);
+
+      return { code: 0 };
+    },
+  };
+
   const harness = await startTestImpd(stack, {
     env: { IMP_SSH_PORT: String(ports.take()) },
 
-    // the program prints the two variables that a grant sets
-    guest: {
-      exec: (run) => {
-        run.stdout.write(`${run.env['HTTPS_PROXY'] ?? ''} ${run.env['GH_TOKEN'] ?? ''}`);
-
-        return { code: 0 };
-      },
-    },
+    guest: { exec: (run) => guest.exec(run) },
   });
 
   const key = generateEd25519Key();
@@ -39,7 +41,10 @@ async function setupTest() {
 
   await harness.createTestImage('ubuntu');
 
-  return { harness, key };
+  const connect = (username: string, privateKey = key.private) =>
+    openSshClient({ host: '127.0.0.1', port: harness.config.sshPort ?? 0, username, privateKey });
+
+  return { harness, key, guest, connect };
 }
 
 test('it gives a program over ssh the broker variables of the imp’s grant', async () => {
@@ -119,5 +124,88 @@ test('it runs no program on an open connection once an update moves the imp out 
       stderr: expect.toInclude('may not exec in imp orchard/dev'),
     },
     outcomes: ['FORBIDDEN'],
+  });
+});
+
+test('it wakes a sleeping imp for an authenticated command after refusing an unknown login and key', async () => {
+  const ctx = await setupTest();
+
+  ctx.guest.exec = (run) => {
+    run.stdout.write('awake\n');
+
+    return { code: 0 };
+  };
+
+  await ctx.harness.client.imps.create({ name: 'dev' });
+  await ctx.harness.client.imps.sleep({ name: 'dev' });
+
+  const unknown = generateEd25519Key();
+
+  await expect(ctx.connect('absent')).rejects.toThrow(
+    'All configured authentication methods failed',
+  );
+
+  await expect(ctx.connect('dev', unknown.private)).rejects.toThrow(
+    'All configured authentication methods failed',
+  );
+
+  const before = await ctx.harness.client.imps.get({ name: 'dev' });
+  const client = await ctx.connect('dev');
+
+  const opened = await openSshChannel((done) => {
+    client.exec('echo awake', done);
+  });
+
+  const result = await opened.result;
+  const after = await ctx.harness.client.imps.get({ name: 'dev' });
+
+  expect([before.state, after.state, result]).toStrictEqual([
+    'sleeping',
+    'running',
+    { code: 0, signal: null, stdout: 'awake\n', stderr: '' },
+  ]);
+});
+
+test('it carries the initial terminal size, a resize and the program exit over ssh', async () => {
+  const ctx = await setupTest();
+
+  const started = Promise.withResolvers<void>();
+
+  ctx.guest.exec = async (run) => {
+    const resized = Promise.withResolvers<void>();
+
+    run.stdout.write(JSON.stringify(run.size));
+
+    run.onResize((size) => {
+      run.stdout.write(JSON.stringify(size));
+      resized.resolve();
+    });
+
+    started.resolve();
+
+    await resized.promise;
+
+    return { code: 3 };
+  };
+
+  await ctx.harness.client.imps.create({ name: 'dev' });
+
+  const client = await ctx.connect('dev');
+
+  const opened = await openSshChannel((done) => {
+    client.exec('stty size', { pty: { cols: 100, rows: 30, term: 'xterm' } }, done);
+  });
+
+  await started.promise;
+
+  opened.channel.setWindow(40, 120, 0, 0);
+
+  const result = await opened.result;
+
+  expect(result).toStrictEqual({
+    code: 3,
+    signal: null,
+    stderr: '',
+    stdout: '{"cols":100,"rows":30}{"cols":120,"rows":40}',
   });
 });

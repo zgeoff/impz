@@ -1,5 +1,7 @@
 import { expect, mock, onTestFinished, test } from 'bun:test';
+import { once } from 'node:events';
 import type { ImpRef } from '@impz/api';
+import type { TestExec } from '@impz/testing';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { call } from '@orpc/server';
@@ -7,8 +9,6 @@ import type { ImpRecord } from '../platform/db/list-imps';
 import { buildMockPrincipal } from '../test-utils/identity/build-mock-principal';
 import { buildMockImpRecord } from '../test-utils/imps/build-mock-imp-record';
 import { seedProjectImp } from '../test-utils/platform/seed-project-imp';
-import { buildTestVmPaths } from '../test-utils/vm/build-test-vm-paths';
-import { startStubServiceAgent } from '../test-utils/vm/start-stub-service-agent';
 import { createImplementer } from './create-implementer';
 import { createServiceRoutes } from './create-service-routes';
 
@@ -17,7 +17,15 @@ async function setupTest() {
 
   onTestFinished(() => stack.disposeAsync());
 
-  const harness = await startTestImpd(stack);
+  const guest = {
+    exec: async (run: TestExec) => {
+      await once(run.closed, 'abort');
+
+      return { code: 0 };
+    },
+  };
+
+  const harness = await startTestImpd(stack, { guest });
 
   // each read of this clock moves it on by its step, so a call that reads it twice can decide at
   // two instants
@@ -98,14 +106,7 @@ test('#services.restart lets a manage token limited to some imps restart a servi
 
   await ctx.createTestImage('base');
 
-  ctx.fake.agent.version = '0.10.0';
-
-  const imp = await createReadyImp(ctx.client, { name: 'dev-a' });
-
-  const agent = await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
-    knowsServices: true,
-    stack: ctx.stack,
-  });
+  await createReadyImp(ctx.client, { name: 'dev-a' });
 
   await ctx.client.services.add({
     name: 'dev-a',
@@ -113,10 +114,13 @@ test('#services.restart lets a manage token limited to some imps restart a servi
   });
 
   const token = await ctx.client.tokens.create({ name: 'dev', scope: 'manage', imps: ['dev-*'] });
+  const before = await ctx.client.services.list({ name: 'dev-a' });
 
   await ctx.buildClient(token.secret).services.restart({ name: 'dev-a', service: 'db' });
 
-  expect(agent.requests.map((request) => request.op)).toContain('services.restart');
+  const after = await ctx.client.services.list({ name: 'dev-a' });
+
+  expect([before.services[0]?.pid, after.services[0]?.pid]).toStrictEqual([101, 102]);
 });
 
 test('#services.restart answers NOT_FOUND to a manage token limited to some imps on an imp it does not reach', async () => {
@@ -124,14 +128,7 @@ test('#services.restart answers NOT_FOUND to a manage token limited to some imps
 
   await ctx.createTestImage('base');
 
-  ctx.fake.agent.version = '0.10.0';
-
-  const imp = await createReadyImp(ctx.client, { name: 'prod-a' });
-
-  await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
-    knowsServices: true,
-    stack: ctx.stack,
-  });
+  await createReadyImp(ctx.client, { name: 'prod-a' });
 
   await ctx.client.services.add({
     name: 'prod-a',
@@ -150,17 +147,10 @@ test('#services.restart answers NOT_FOUND to a manage token limited to some imps
 test('#services.list reaches an imp in a project by its project and name', async () => {
   const ctx = await setupTest();
 
-  ctx.fake.agent.version = '0.10.0';
-
-  const seeded = await seedProjectImp(
+  await seedProjectImp(
     { db: ctx.impd.db, impd: ctx.impd, createTestImage: ctx.createTestImage },
     { name: 'pr-142', project: 'shop', isRunning: true },
   );
-
-  await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, seeded.id).vsockSocket, {
-    knowsServices: true,
-    stack: ctx.stack,
-  });
 
   const listed = await ctx.client.services.list({ name: 'shop/pr-142' });
 
