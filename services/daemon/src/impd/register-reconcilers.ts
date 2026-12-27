@@ -23,6 +23,7 @@ interface OperationDeps {
 }
 
 interface OperationRunnerDeps extends OperationDeps {
+  readonly pause: (delayMs: number) => Promise<void>;
   readonly storageGate: Pick<StorageGate, 'join'>;
   readonly ids: OperationIdSource;
   readonly definitions: readonly OperationDefinition<JsonValue, ImpTransaction>[];
@@ -44,6 +45,7 @@ export function createImpdOperations(deps: OperationRunnerDeps): OperationRunner
   return createOperationRunner({
     withTransaction: (run) => deps.storageGate.join(() => deps.db.transaction().execute(run)),
     definitions: deps.definitions,
+    pause: deps.pause,
     changes: deps.db.log.changes,
     now: deps.now,
     ids: deps.ids,

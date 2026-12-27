@@ -58,6 +58,7 @@ export async function seedOperation(
   }
 
   const runner = createOperationRunner<ImpTransaction>({
+    pause: () => Promise.resolve(),
     ids: buildTimeSortedIds(),
     withTransaction: (run) => db.transaction().execute(run),
     definitions: [definition],

@@ -456,6 +456,7 @@ export interface Operations {
   ending: string | null;
   error_code: string | null;
   error_message: string | null;
+  final_step: string | null;
   id: string;
   kind: string;
   params: string;

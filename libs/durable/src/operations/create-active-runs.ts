@@ -3,6 +3,7 @@
 // stop writes nothing and ends quietly.
 export interface ActiveRuns {
   readonly run: (id: string, runToEnd: (signal: AbortSignal) => Promise<void>) => Promise<void>;
+  readonly findRun: (id: string) => Promise<void> | undefined;
   readonly abort: (id: string) => void;
   readonly withRunning: <T>(work: () => Promise<T>) => Promise<T>;
   readonly isStopped: () => boolean;
@@ -56,6 +57,7 @@ export function createActiveRuns(): ActiveRuns {
 
       return promise;
     },
+    findRun: (id) => active.get(id)?.promise,
     abort: (id) => {
       active.get(id)?.controller.abort();
     },

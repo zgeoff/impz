@@ -20,6 +20,7 @@ async function setupTest() {
     db: database.db,
     createRunner: (definitions: readonly OperationDefinition<RecordingParams>[]) =>
       createOperationRunner({
+        pause: () => Promise.resolve(),
         ids: buildTimeSortedIds(),
         withTransaction: <T>(run: (trx: Transaction<DurableTables>) => Promise<T>) =>
           database.db.transaction().execute(run),

@@ -37,6 +37,7 @@ async function setupTest() {
     db,
     now: () => Date.UTC(2026, 0, 1),
     ids: buildTimeSortedIds(),
+    pause: () => Promise.resolve(),
     storageGate,
     definitions: [move],
   });

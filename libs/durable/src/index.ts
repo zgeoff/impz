@@ -33,7 +33,9 @@ export type { OperationRunner, OperationRunnerDeps } from './operations/create-o
 export { defineOperation } from './operations/define-operation';
 
 export type {
+  FinalStepOutput,
   OperationDefinition,
+  OperationStepDefinition,
   ResolveContext,
   RestartRule,
   StartContext,

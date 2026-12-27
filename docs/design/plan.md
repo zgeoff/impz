@@ -376,9 +376,7 @@ Access (15.1), host identity (15.5), programs (15.4), the wake proxy (17.8), HTT
 (17.12), SSH (17.14), tunnels (17.16), and events and operations (17.22) belong to steps 15 and 17,
 and need nothing from steps 8 to 14. They may merge before their step under these conditions:
 
-- The piece has no migration. Until 11.1 has merged, the way back is the old image, and an older
-  impd refuses a database that has moved on. A piece that turns out to need a migration waits for
-  11.1.
+- The piece has no migration. A piece that turns out to need a migration waits for 11.1.
 - Each answer of the API stays as it is. A change that a page marks as noticed by callers ships with
   the folder's own step, in a later change.
 

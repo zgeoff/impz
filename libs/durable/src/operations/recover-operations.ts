@@ -1,11 +1,11 @@
 import { getErrorMessage } from '@impz/shared';
-import { ignoreRejection } from '@zgeoff/std';
 import { match } from 'ts-pattern';
 import type { DurableTransaction } from '../durable-tables';
 import type { JsonValue } from '../json-value';
 import type { DurableLog } from '../types';
 import { appendOperationEvent } from './append-operation-event';
 import type { ChangeSignal } from './create-change-signal';
+import { decideRecovery } from './decide-recovery';
 import type { OperationDefinition, RunnableStep } from './define-operation';
 import { moveOperation } from './move-operation';
 import { moveStep } from './move-step';
@@ -13,6 +13,8 @@ import { pickRecoveryMove, pickResolutionMove } from './pick-recovery-move';
 import type { RecoveryMove } from './pick-recovery-move';
 import { readOperation } from './read-operation';
 import type { Operation, OperationError, OperationStep } from './read-operation';
+import { runInBackground } from './run-in-background';
+import { writeStepEffectDone } from './write-step-effect-done';
 
 interface RecoveryDeps<TTrx extends DurableTransaction> {
   readonly withTransaction: <T>(run: (trx: TTrx) => Promise<T>) => Promise<T>;
@@ -20,6 +22,11 @@ interface RecoveryDeps<TTrx extends DurableTransaction> {
   readonly changes: ChangeSignal;
   readonly now: () => number;
   readonly log: DurableLog;
+  readonly interrupted: Set<string>;
+  readonly readReady: (id: string) => Promise<Operation | null>;
+  readonly deferred: Map<string, () => Promise<void>>;
+  readonly park: (operation: Operation, why: string) => void;
+  readonly resume: (id: string) => void;
 }
 
 // Writes the recovery move of each open operation, and runs each one whose definition does not
@@ -31,77 +38,129 @@ export async function recoverOperations<TTrx extends DurableTransaction>(
   const open = await deps.withTransaction((trx) =>
     trx
       .selectFrom('operations')
-      .select(['id', 'kind'])
+      .select(['id', 'parent_id'])
       .where('state', 'in', ['queued', 'running'])
       .orderBy('created_at')
       .orderBy('id')
       .execute(),
   );
 
-  for (const row of open) {
-    const operation = await deps.withTransaction((trx) => readOperation(trx, row.id));
+  const children = Map.groupBy(open, (row) => row.parent_id);
 
-    if (operation !== null) {
-      const steps = deps.definitions.get(operation.kind)?.steps ?? [];
+  const ids = new Set(open.map((row) => row.id));
 
-      const restartRules = new Map(steps.map((step) => [step.name, step.onRestart]));
+  deps.deferred.clear();
 
-      const move = await resolveMove(
-        deps,
-        operation,
-        steps,
-        pickRecoveryMove(operation, restartRules),
-      );
-
-      // the one trace of a crash mid-operation that outlives a resumed operation's end
-      deps.log.warning('operation {operationId} of kind {kind} was open at startup: {move}', {
-        operationId: operation.id,
-        kind: operation.kind,
-        move: move.kind,
-      });
-
-      await writeRecoveryMove(deps, operation, move);
-    }
+  for (const id of ids) {
+    deps.interrupted.add(id);
   }
+
+  const resume = async (id: string, mayDefer: boolean): Promise<void> => {
+    const operation = await deps.readReady(id);
+
+    if (operation === null) {
+      return;
+    }
+
+    const definition = deps.definitions.get(operation.kind);
+    const why = decideRecovery(operation, definition);
+
+    if (why !== null) {
+      deps.park(operation, why);
+
+      return;
+    }
+
+    deps.resume(id);
+
+    await recoverOperation(deps, operation, definition?.steps ?? []);
+
+    if (mayDefer && definition?.isRecoveryDeferred === true) {
+      deps.deferred.set(id, () => run(id));
+
+      return;
+    }
+
+    await run(id);
+  };
+
+  const recoverChild = async (id: string, work: () => Promise<void>): Promise<void> => {
+    try {
+      await work();
+    } catch (error) {
+      const stored = await deps.withTransaction((trx) => readOperation(trx, id));
+
+      if (stored?.state === 'queued' || stored?.state === 'running') {
+        deps.park(stored, getErrorMessage(error));
+      }
+    }
+  };
+
+  const recover = async (id: string): Promise<void> => {
+    const descendants = children.get(id) ?? [];
+
+    await Promise.all(descendants.map((child) => recoverChild(child.id, () => recover(child.id))));
+
+    const pending = descendants.flatMap((child) => {
+      const deferred = deps.deferred.get(child.id);
+
+      deps.deferred.delete(child.id);
+
+      return deferred === undefined ? [] : [() => recoverChild(child.id, deferred)];
+    });
+
+    if (pending.length === 0) {
+      await resume(id, true);
+
+      return;
+    }
+
+    deps.deferred.set(id, async () => {
+      await Promise.all(pending.map((start) => start()));
+
+      await resume(id, false);
+    });
+  };
 
   await Promise.all(
     open
-      .filter((row) => deps.definitions.get(row.kind)?.isRecoveryDeferred !== true)
-      .map((row) => run(row.id)),
+      .filter((row) => row.parent_id === null || !ids.has(row.parent_id))
+      .map((row) => recover(row.id)),
   );
 }
 
 // Starts each open operation whose recovery was deferred, without waiting for any to end
-export async function runDeferredOperations<TTrx extends DurableTransaction>(
-  deps: RecoveryDeps<TTrx>,
-  run: (id: string) => Promise<void>,
+export function runDeferredOperations(
+  deferred: Map<string, () => Promise<void>>,
+  log: DurableLog,
 ): Promise<void> {
-  const open = await deps.withTransaction((trx) =>
-    trx
-      .selectFrom('operations')
-      .select(['id', 'kind'])
-      .where('state', 'in', ['queued', 'running'])
-      .orderBy('created_at')
-      .orderBy('id')
-      .execute(),
-  );
-
-  const runQuietly = async (id: string): Promise<void> => {
-    try {
-      await run(id);
-    } catch (error) {
-      deps.log.warning('operation {operationId} stopped: {error}', {
-        operationId: id,
-        error: getErrorMessage(error),
-      });
-    }
-  };
-
-  for (const row of open) {
-    if (deps.definitions.get(row.kind)?.isRecoveryDeferred === true) {
-      ignoreRejection(runQuietly(row.id), 'runQuietly logs the failure');
-    }
+  for (const [id, run] of deferred) {
+    runInBackground(id, run, log);
   }
+
+  deferred.clear();
+
+  return Promise.resolve();
+}
+
+export async function recoverOperation<TTrx extends DurableTransaction>(
+  deps: RecoveryDeps<TTrx>,
+  operation: Operation,
+  steps: readonly RunnableStep<TTrx>[],
+): Promise<void> {
+  const restartRules = new Map(steps.map((step) => [step.name, step.onRestart]));
+
+  const move = await resolveMove(deps, operation, steps, pickRecoveryMove(operation, restartRules));
+
+  deps.log.warning('operation {operationId} of kind {kind} was open at startup: {move}', {
+    operationId: operation.id,
+    kind: operation.kind,
+    move: move.kind,
+  });
+
+  await writeRecoveryMove(deps, operation, move);
+
+  deps.interrupted.delete(operation.id);
 }
 
 async function resolveMove<TTrx extends DurableTransaction>(
@@ -199,6 +258,8 @@ async function writeInterruptedStep(
     code: 'interrupted',
     message: `the process stopped during step ${step.name}`,
   };
+
+  await writeStepEffectDone(trx, { operationId: operation.id, position: step.position });
 
   await moveStep(trx, {
     operationId: operation.id,

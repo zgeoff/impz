@@ -52,6 +52,7 @@ export function createImageArtifactDeps(options: Readonly<ImageArtifactDepsOptio
   });
 
   const runner: OperationRunner<ImpTransaction> = createOperationRunner({
+    pause: () => Promise.resolve(),
     ids: buildTimeSortedIds(),
     withTransaction: (run) => options.db.transaction().execute(run),
     definitions: [operation.definition],

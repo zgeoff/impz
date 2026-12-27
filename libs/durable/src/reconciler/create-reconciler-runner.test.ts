@@ -49,6 +49,7 @@ async function setupTest() {
         reconcilers,
         withTransaction,
         startOperation: createOperationRunner({
+          pause: () => Promise.resolve(),
           ids: buildTimeSortedIds(),
           withTransaction,
           definitions,
