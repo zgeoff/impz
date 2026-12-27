@@ -1,10 +1,10 @@
 import type { Also, Ask, Check } from '@impz/daemon/host/core/ask';
 import type { Claim } from '@impz/daemon/host/core/claim';
+import type { CopyPath, Given } from '@impz/daemon/host/core/field-rules';
 import type { Definition, Imp, Owner, WritableImp } from '@impz/daemon/host/core/imp';
 import type { ImpWriter } from '@impz/daemon/host/core/imp-writer';
 import type { Refused } from '@impz/daemon/host/core/refused';
 import type { FilesID, HostFacts, ImpID, Json, SlotLease, Trx } from '@impz/daemon/host/core/types';
-import type { CopyPath, Given } from './field-rules';
 import type { MemoryNotes } from './files';
 import type { Held, OpenGuest } from './held';
 import type { ImpCopy } from './imp-copy';

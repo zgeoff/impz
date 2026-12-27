@@ -1,4 +1,4 @@
-import type { Definition } from '@impz/daemon/host/core/imp';
+import type { Definition } from '../write-imp/imp';
 
 // What a copy is, and never which feature makes it. twin: a second imp beside the first. same: the one
 // imp, in another place. kept: an imp made again from a copy that was put away.

@@ -1,9 +1,9 @@
 import type { Check } from '@impz/daemon/host/core/ask';
+import type { CopyPath } from '@impz/daemon/host/core/field-rules';
 import type { WritableImp } from '@impz/daemon/host/core/imp';
 import { isRefused } from '@impz/daemon/host/core/refused';
 import type { Refused } from '@impz/daemon/host/core/refused';
 import type { FilesID, ImpID, Json, Trx } from '@impz/daemon/host/core/types';
-import type { CopyPath } from './field-rules';
 
 // what a copy did not bring along, for the caller to pass on
 export interface Left {
