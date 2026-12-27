@@ -48,10 +48,19 @@ async function setupTest() {
 
   const rootToken = faker.string.alphanumeric(32);
 
-  // each server in an imp sends back what it reads
+  const greetings = new Map<number, string>();
+
   const harness = await startTestImpd(stack, {
     rootToken,
-    guest: { dial: () => new PassThrough() },
+    guest: {
+      dial: (dial) => {
+        const stream = new PassThrough();
+
+        stream.write(greetings.get(dial.port ?? 0) ?? '');
+
+        return stream;
+      },
+    },
   });
 
   const server = harness.impd.app.server;
@@ -62,6 +71,7 @@ async function setupTest() {
 
   return {
     stack,
+    greetings,
     rootToken,
     dataDir: harness.dataDir,
     db: harness.db,
@@ -862,6 +872,51 @@ test('#startProxy refuses only the connection past 256 open tunnels, and opens o
   expect(reply).toBe('again');
 });
 
+test('#proxyCommand forwards both mappings to the advertised guest ports', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  await createReadyImp(ctx.client, { name: 'box' });
+
+  await ctx.client.imps.sleep({ name: 'box' });
+
+  ctx.greetings.set(9002, 'north ');
+  ctx.greetings.set(9003, 'south ');
+
+  const ports = claimFreePorts(2);
+  const first = ports.take();
+  const second = ports.take();
+  const log = spyOn(console, 'log').mockImplementation(() => {});
+
+  onTestFinished(() => {
+    log.mockRestore();
+  });
+
+  const proxying = runCLIInProcess({
+    args: ['proxy', 'box', `${String(first)}:9002`, `${String(second)}:9003`],
+    env: { IMP_URL: ctx.url, IMP_TOKEN: ctx.rootToken },
+  });
+
+  try {
+    await waitFor(() => {
+      expect(log).toHaveBeenCalledWith(`forwarding localhost:${String(first)} -> box:9002`);
+      expect(log).toHaveBeenCalledWith(`forwarding localhost:${String(second)} -> box:9003`);
+    });
+
+    const replies = await Promise.all([
+      sendLocalRequest('127.0.0.1', first, new TextEncoder().encode('one')),
+      sendLocalRequest('127.0.0.1', second, new TextEncoder().encode('two')),
+    ]);
+
+    expect(replies).toStrictEqual(['north one', 'south two']);
+  } finally {
+    process.emit('SIGINT');
+
+    await proxying;
+  }
+});
+
 test('#startProxy says that a sleep lost the connection, and wakes the imp for the next one', async () => {
   const ctx = await setupTest();
 
@@ -869,12 +924,20 @@ test('#startProxy says that a sleep lost the connection, and wakes the imp for t
 
   await createReadyImp(ctx.client, { name: 'box' });
 
+  await ctx.client.imps.sleep({ name: 'box' });
+
+  ctx.greetings.set(9002, 'north ');
+  ctx.greetings.set(9003, 'south ');
+
   const writeNotice = mock<(text: string) => void>();
 
   const proxy = await startProxy(
     { url: ctx.url, token: ctx.rootToken, host: null },
     'box',
-    [{ local: 0, remote: 9002 }],
+    [
+      { local: 0, remote: 9002 },
+      { local: 0, remote: 9003 },
+    ],
     { now: () => 0, writeNotice },
   );
 
@@ -882,9 +945,11 @@ test('#startProxy says that a sleep lost the connection, and wakes the imp for t
     proxy.stop();
   });
 
-  const [port] = proxy.ports;
+  const [port, other] = proxy.ports;
 
-  invariant(port !== undefined);
+  invariant(port !== undefined && other !== undefined);
+
+  const first = await sendLocalRequest('127.0.0.1', other, new TextEncoder().encode('one'));
 
   const socket = connect({ host: '127.0.0.1', port });
 
@@ -900,15 +965,17 @@ test('#startProxy says that a sleep lost the connection, and wakes the imp for t
   await ctx.client.imps.sleep({ name: 'box' });
 
   await waitFor(() => {
-    expect(writeNotice).toHaveBeenCalledExactlyOnceWith(
-      'box:9002: the connection in the imp was lost',
-    );
+    expect(socket.closed).toBe(true);
   });
+
+  expect(writeNotice).toHaveBeenCalledExactlyOnceWith(
+    'box:9002: the connection in the imp was lost',
+  );
 
   const reply = await sendLocalRequest('127.0.0.1', port, new TextEncoder().encode('again'));
   const imp = await ctx.client.imps.get({ name: 'box' });
 
-  expect(reply).toBe('again');
+  expect({ first, reply }).toStrictEqual({ first: 'south one', reply: 'north again' });
   expect(imp.state).toBe('running');
 });
 

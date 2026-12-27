@@ -8,22 +8,15 @@ import { waitFor } from '@zgeoff/testing';
 import { claimFreePorts } from '@zgeoff/testing/process';
 import invariant from 'tiny-invariant';
 import * as z from 'zod';
-import { createImage } from '../../platform/db/create-image';
 import { listApiCalls } from '../../platform/db/list-api-calls';
-import { readImpByName } from '../../platform/db/list-imps';
 import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
 import { readServiceToken } from '../../test-utils/identity/read-service-token';
 import { seedOAuthGrant } from '../../test-utils/identity/seed-oauth-grant';
 import { seedServiceFiles } from '../../test-utils/identity/seed-service-files';
 import { seedTokenOAuthGrant } from '../../test-utils/identity/seed-token-oauth-grant';
-import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { seedDeletedUser } from '../../test-utils/platform/seed-deleted-user';
 import { buildStubMcpTransport } from '../../test-utils/surface/build-stub-mcp-transport';
-import { buildStubExecGuest } from '../../test-utils/vm/build-stub-exec-guest';
-import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
-import { startStubExecAgent } from '../../test-utils/vm/start-stub-exec-agent';
-import { buildImagePaths } from '../../vm/storage/build-imp-paths';
 import { createPublicHandler, startPublicListener } from './public-listener';
 
 async function setupTest() {
@@ -40,11 +33,35 @@ async function setupTest() {
     { name: 'constructor', scopes: ['read'], imps: null },
   ]);
 
+  const requests: string[] = [];
+  const signals: string[] = [];
+  const closed: string[] = [];
   const publicPort = claimFreePorts(1).take();
 
   // impd keeps the wall clock, because the OAuth server checks its tokens against it.
   const harness = await startTestImpd(stack, {
     rootToken,
+    guest: {
+      exec: (run) => {
+        const command = run.argv.at(-1) ?? '';
+
+        requests.push(command);
+
+        const exit = Promise.withResolvers<{ code: number; signal: number }>();
+
+        run.onSignal((signal) => {
+          signals.push(`${command}:${String(signal)}`);
+          exit.resolve({ code: 0, signal });
+        });
+
+        run.closed.addEventListener('abort', () => {
+          closed.push(command);
+          exit.resolve({ code: 0, signal: 0 });
+        });
+
+        return exit.promise;
+      },
+    },
     env: {
       IMP_MCP_PUBLIC_URL: 'http://127.0.0.1:7171',
       IMP_MCP_PUBLIC_PORT: String(publicPort),
@@ -102,6 +119,10 @@ async function setupTest() {
   return Object.assign(harness, {
     stack,
     initialize,
+    send,
+    requests,
+    signals,
+    closed,
     readServiceToken: (name: string) => readServiceToken(server, name, service.findSecret(name)),
     callTool: async (bearer: string, name: string, args: Record<string, unknown>) => {
       const opened = await initialize(bearer);
@@ -433,149 +454,75 @@ test('it lists an exec grant’s tools over /mcp, without the manage ones', asyn
 test('it ends a grant’s running command when the grant is revoked', async () => {
   const ctx = await setupTest();
 
-  const guest = buildStubExecGuest();
-  const image = buildMockNewImage({ name: 'ubuntu', sizeBytes: 6 });
+  await ctx.createTestImage('ubuntu');
 
-  await Bun.write(buildImagePaths(ctx.dataDir, image.digest).rootfs, 'rootfs');
-
-  await createImage(ctx.db, image);
   await createReadyImp(ctx.client, { name: 'box' });
 
-  const boxImp = await readImpByName(ctx.db, 'box');
-
-  invariant(boxImp);
-
-  const boxAgent = await startStubExecAgent(
-    buildTestVmPaths(ctx.dataDir, boxImp.id).vsockSocket,
-    guest,
-  );
-
-  ctx.stack.defer(() => {
-    boxAgent.close();
-  });
-
   const tokens = await ctx.seed.grant({ scope: 'exec', imps: ['*'] });
+  const opened = await ctx.initialize(tokens.accessToken);
 
-  const mcpOpened = await ctx.handle(
-    new Request(`http://127.0.0.1:7171/mcp`, {
-      method: 'POST',
-      headers: {
-        host: '127.0.0.1:7171',
-        'content-type': 'application/json',
-        accept: 'application/json, text/event-stream',
-        authorization: `Bearer ${tokens.accessToken}`,
-      },
-      body: JSON.stringify({
-        jsonrpc: '2.0',
-        id: 0,
-        method: 'initialize',
-        params: {
-          protocolVersion: '2025-06-18',
-          capabilities: {},
-          clientInfo: { name: 'test', version: '1.0.0' },
-        },
-      }),
-    }),
-    null,
+  await opened.text();
+
+  const session = opened.headers.get('mcp-session-id');
+
+  invariant(session !== null && session !== '');
+
+  const call = ctx.send(
+    tokens.accessToken,
+    {
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'tools/call',
+      params: { name: 'imp_exec', arguments: { imp: 'box', command: 'sleepy' } },
+    },
+    session,
   );
-
-  await mcpOpened.text();
-
-  const mcpSession = mcpOpened.headers.get('mcp-session-id') ?? '';
-
-  const call = (async () => {
-    const response = await ctx.handle(
-      new Request(`http://127.0.0.1:7171/mcp`, {
-        method: 'POST',
-        headers: {
-          host: '127.0.0.1:7171',
-          'content-type': 'application/json',
-          accept: 'application/json, text/event-stream',
-          authorization: `Bearer ${tokens.accessToken}`,
-          'mcp-session-id': mcpSession,
-        },
-        body: JSON.stringify({
-          jsonrpc: '2.0',
-          id: 1,
-          method: 'tools/call',
-          params: { name: 'imp_exec', arguments: { imp: 'box', command: 'sleepy' } },
-        }),
-      }),
-      null,
-    );
-
-    return response.text();
-  })();
 
   await waitFor(() => {
-    expect(guest.requests).toHaveLength(1);
+    expect(ctx.requests).toStrictEqual(['sleepy']);
   });
 
-  const [listed] = await ctx.impd.oauth.admin.grants.list();
+  const [listed] = await ctx.client.auth.grant.list();
 
   invariant(listed);
 
-  await ctx.impd.oauth.admin.grants.revoke(listed.grantID);
+  await ctx.client.auth.grant.remove({ id: listed.id });
 
-  const text = await call;
+  const response = await call;
+  const text = await response.text();
+
+  const after = await ctx.send(
+    tokens.accessToken,
+    { jsonrpc: '2.0', id: 9, method: 'ping' },
+    session,
+  );
 
   await waitFor(() => {
-    expect(guest.closed).toStrictEqual(['sleepy']);
+    expect(ctx.closed).toStrictEqual(['sleepy']);
   });
 
-  expect(text).toBe('');
+  expect({ text, status: after.status }).toStrictEqual({ text: '', status: 401 });
 });
 
-test('it refuses /mcp to a revoked grant’s session', async () => {
+test('it refuses a revoked grant’s idle session', async () => {
   const ctx = await setupTest();
   const tokens = await ctx.seed.grant({ scope: 'exec', imps: ['*'] });
+  const opened = await ctx.initialize(tokens.accessToken);
 
-  const mcpOpened = await ctx.handle(
-    new Request(`http://127.0.0.1:7171/mcp`, {
-      method: 'POST',
-      headers: {
-        host: '127.0.0.1:7171',
-        'content-type': 'application/json',
-        accept: 'application/json, text/event-stream',
-        authorization: `Bearer ${tokens.accessToken}`,
-      },
-      body: JSON.stringify({
-        jsonrpc: '2.0',
-        id: 0,
-        method: 'initialize',
-        params: {
-          protocolVersion: '2025-06-18',
-          capabilities: {},
-          clientInfo: { name: 'test', version: '1.0.0' },
-        },
-      }),
-    }),
-    null,
-  );
+  await opened.text();
 
-  await mcpOpened.text();
+  const session = opened.headers.get('mcp-session-id');
 
-  const mcpSession = mcpOpened.headers.get('mcp-session-id') ?? '';
+  const [grant] = await ctx.client.auth.grant.list();
 
-  const [listed] = await ctx.impd.oauth.admin.grants.list();
+  invariant(session !== null && session !== '' && grant !== undefined);
 
-  invariant(listed);
+  await ctx.client.auth.grant.remove({ id: grant.id });
 
-  await ctx.impd.oauth.admin.grants.revoke(listed.grantID);
-
-  const after = await ctx.handle(
-    new Request(`http://127.0.0.1:7171/mcp`, {
-      method: 'POST',
-      headers: {
-        host: '127.0.0.1:7171',
-        'content-type': 'application/json',
-        accept: 'application/json, text/event-stream',
-        authorization: `Bearer ${tokens.accessToken}`,
-        'mcp-session-id': mcpSession,
-      },
-      body: JSON.stringify({ jsonrpc: '2.0', id: 9, method: 'ping' }),
-    }),
-    null,
+  const after = await ctx.send(
+    tokens.accessToken,
+    { jsonrpc: '2.0', id: 9, method: 'ping' },
+    session,
   );
 
   expect(after.status).toBe(401);
@@ -586,26 +533,9 @@ test.each([['Bearer'], ['bearer']])(
   async (scheme) => {
     const ctx = await setupTest();
 
-    const guest = buildStubExecGuest();
-    const image = buildMockNewImage({ name: 'ubuntu', sizeBytes: 6 });
+    await ctx.createTestImage('ubuntu');
 
-    await Bun.write(buildImagePaths(ctx.dataDir, image.digest).rootfs, 'rootfs');
-
-    await createImage(ctx.db, image);
     await createReadyImp(ctx.client, { name: 'box' });
-
-    const boxImp = await readImpByName(ctx.db, 'box');
-
-    invariant(boxImp);
-
-    const boxAgent = await startStubExecAgent(
-      buildTestVmPaths(ctx.dataDir, boxImp.id).vsockSocket,
-      guest,
-    );
-
-    ctx.stack.defer(() => {
-      boxAgent.close();
-    });
 
     const tokens = await ctx.seed.grant({ scope: 'exec', imps: ['*'] });
 
@@ -658,7 +588,7 @@ test.each([['Bearer'], ['bearer']])(
     );
 
     await waitFor(() => {
-      expect(guest.requests).toHaveLength(1);
+      expect(ctx.requests).toHaveLength(1);
     });
 
     // A revoke in another process deletes the row and fires no onGrantRevoked here.
@@ -673,26 +603,9 @@ test.each([['Bearer'], ['bearer']])(
 test('it ends the grant a removed token approved, and its running command', async () => {
   const ctx = await setupTest();
 
-  const guest = buildStubExecGuest();
-  const image = buildMockNewImage({ name: 'ubuntu', sizeBytes: 6 });
+  await ctx.createTestImage('ubuntu');
 
-  await Bun.write(buildImagePaths(ctx.dataDir, image.digest).rootfs, 'rootfs');
-
-  await createImage(ctx.db, image);
   await createReadyImp(ctx.client, { name: 'box' });
-
-  const boxImp = await readImpByName(ctx.db, 'box');
-
-  invariant(boxImp);
-
-  const boxAgent = await startStubExecAgent(
-    buildTestVmPaths(ctx.dataDir, boxImp.id).vsockSocket,
-    guest,
-  );
-
-  ctx.stack.defer(() => {
-    boxAgent.close();
-  });
 
   const made = await ctx.impd.tokens.create(
     { name: 'laptop', scope: 'manage', imps: null },
@@ -762,7 +675,7 @@ test('it ends the grant a removed token approved, and its running command', asyn
   })();
 
   await waitFor(() => {
-    expect(guest.requests).toHaveLength(1);
+    expect(ctx.requests).toHaveLength(1);
   });
 
   await ctx.impd.tokens.remove('laptop');
@@ -785,7 +698,7 @@ test('it ends the grant a removed token approved, and its running command', asyn
   const text = await call;
 
   await waitFor(() => {
-    expect(guest.closed).toStrictEqual(['sleepy']);
+    expect(ctx.closed).toStrictEqual(['sleepy']);
   });
 
   expect(after.status).toBe(401);
@@ -795,26 +708,9 @@ test('it ends the grant a removed token approved, and its running command', asyn
 test('it ends the running command of a grant an imp token approved once only that token is revoked', async () => {
   const ctx = await setupTest();
 
-  const guest = buildStubExecGuest();
-  const image = buildMockNewImage({ name: 'ubuntu', sizeBytes: 6 });
+  await ctx.createTestImage('ubuntu');
 
-  await Bun.write(buildImagePaths(ctx.dataDir, image.digest).rootfs, 'rootfs');
-
-  await createImage(ctx.db, image);
   await createReadyImp(ctx.client, { name: 'box' });
-
-  const boxImp = await readImpByName(ctx.db, 'box');
-
-  invariant(boxImp);
-
-  const boxAgent = await startStubExecAgent(
-    buildTestVmPaths(ctx.dataDir, boxImp.id).vsockSocket,
-    guest,
-  );
-
-  ctx.stack.defer(() => {
-    boxAgent.close();
-  });
 
   const made = await ctx.impd.tokens.create(
     { name: 'laptop', scope: 'manage', imps: null },
@@ -884,7 +780,7 @@ test('it ends the running command of a grant an imp token approved once only tha
   })();
 
   await waitFor(() => {
-    expect(guest.requests).toHaveLength(1);
+    expect(ctx.requests).toHaveLength(1);
   });
 
   ctx.impd.revocations.revoke(tokenID);
@@ -892,7 +788,7 @@ test('it ends the running command of a grant an imp token approved once only tha
   const text = await call;
 
   await waitFor(() => {
-    expect(guest.closed).toStrictEqual(['sleepy']);
+    expect(ctx.closed).toStrictEqual(['sleepy']);
   });
 
   expect(text).not.toInclude('"result"');
@@ -1002,41 +898,10 @@ test.each([
   async (scope, imps, name, outcome) => {
     const ctx = await setupTest();
 
-    const guest = buildStubExecGuest();
-    const image = buildMockNewImage({ name: 'ubuntu', sizeBytes: 6 });
+    await ctx.createTestImage('ubuntu');
 
-    await Bun.write(buildImagePaths(ctx.dataDir, image.digest).rootfs, 'rootfs');
-
-    await createImage(ctx.db, image);
     await createReadyImp(ctx.client, { name: 'box' });
-
-    const boxImp = await readImpByName(ctx.db, 'box');
-
-    invariant(boxImp);
-
-    const boxAgent = await startStubExecAgent(
-      buildTestVmPaths(ctx.dataDir, boxImp.id).vsockSocket,
-      guest,
-    );
-
-    ctx.stack.defer(() => {
-      boxAgent.close();
-    });
-
     await createReadyImp(ctx.client, { name: 'dev-a' });
-
-    const devaImp = await readImpByName(ctx.db, 'dev-a');
-
-    invariant(devaImp);
-
-    const devaAgent = await startStubExecAgent(
-      buildTestVmPaths(ctx.dataDir, devaImp.id).vsockSocket,
-      guest,
-    );
-
-    ctx.stack.defer(() => {
-      devaAgent.close();
-    });
 
     const tokens = await ctx.seed.grant({ scope, imps: imps ?? ['*'] });
 
@@ -1100,7 +965,7 @@ test.each([
     const calls = await listApiCalls(ctx.db, null, 100, null);
 
     expect(result.result.content[0]?.text).toStartWith(`${outcome}:`);
-    expect(guest.requests).toStrictEqual([]);
+    expect(ctx.requests).toStrictEqual([]);
 
     expect(
       calls.filter((call) => call.actor === 'oauth').map((call) => [call.procedure, call.outcome]),
@@ -1111,26 +976,9 @@ test.each([
 test('it audits a grant’s change under its client and grant id', async () => {
   const ctx = await setupTest();
 
-  const guest = buildStubExecGuest();
-  const image = buildMockNewImage({ name: 'ubuntu', sizeBytes: 6 });
+  await ctx.createTestImage('ubuntu');
 
-  await Bun.write(buildImagePaths(ctx.dataDir, image.digest).rootfs, 'rootfs');
-
-  await createImage(ctx.db, image);
   await createReadyImp(ctx.client, { name: 'dev-a' });
-
-  const devaImp = await readImpByName(ctx.db, 'dev-a');
-
-  invariant(devaImp);
-
-  const devaAgent = await startStubExecAgent(
-    buildTestVmPaths(ctx.dataDir, devaImp.id).vsockSocket,
-    guest,
-  );
-
-  ctx.stack.defer(() => {
-    devaAgent.close();
-  });
 
   const tokens = await ctx.seed.grant({ scope: 'exec', imps: ['dev-*'] });
 
@@ -1196,26 +1044,9 @@ test('it audits a grant’s change under its client and grant id', async () => {
 test('it audits a grant’s change refused past its patterns as NOT_FOUND', async () => {
   const ctx = await setupTest();
 
-  const guest = buildStubExecGuest();
-  const image = buildMockNewImage({ name: 'ubuntu', sizeBytes: 6 });
+  await ctx.createTestImage('ubuntu');
 
-  await Bun.write(buildImagePaths(ctx.dataDir, image.digest).rootfs, 'rootfs');
-
-  await createImage(ctx.db, image);
   await createReadyImp(ctx.client, { name: 'box' });
-
-  const boxImp = await readImpByName(ctx.db, 'box');
-
-  invariant(boxImp);
-
-  const boxAgent = await startStubExecAgent(
-    buildTestVmPaths(ctx.dataDir, boxImp.id).vsockSocket,
-    guest,
-  );
-
-  ctx.stack.defer(() => {
-    boxAgent.close();
-  });
 
   const tokens = await ctx.seed.grant({ scope: 'exec', imps: ['dev-*'] });
 
@@ -1610,26 +1441,9 @@ test('it reads at most 16 bodies at once for requests past every slot', async ()
 test('it lets a cancel through with every slot held, which stops its tool and frees a slot', async () => {
   const ctx = await setupTest();
 
-  const guest = buildStubExecGuest();
-  const image = buildMockNewImage({ name: 'ubuntu', sizeBytes: 6 });
+  await ctx.createTestImage('ubuntu');
 
-  await Bun.write(buildImagePaths(ctx.dataDir, image.digest).rootfs, 'rootfs');
-
-  await createImage(ctx.db, image);
   await createReadyImp(ctx.client, { name: 'box' });
-
-  const boxImp = await readImpByName(ctx.db, 'box');
-
-  invariant(boxImp);
-
-  const boxAgent = await startStubExecAgent(
-    buildTestVmPaths(ctx.dataDir, boxImp.id).vsockSocket,
-    guest,
-  );
-
-  ctx.stack.defer(() => {
-    boxAgent.close();
-  });
 
   const tokens = await ctx.seed.grant({ scope: 'exec', imps: ['*'] });
 
@@ -1687,7 +1501,7 @@ test('it lets a cancel through with every slot held, which stops its tool and fr
   );
 
   await waitFor(() => {
-    expect(guest.requests).toHaveLength(64);
+    expect(ctx.requests).toHaveLength(64);
   });
 
   const refused = await ctx.handle(
@@ -1725,7 +1539,7 @@ test('it lets a cancel through with every slot held, which stops its tool and fr
   );
 
   await waitFor(() => {
-    expect(guest.signals).toContain('sleepy:15');
+    expect(ctx.signals).toContain('sleepy:15');
   });
 
   const next = await waitFor(async () => {
@@ -1802,26 +1616,9 @@ test('it refuses a request that starts work with every slot held', async () => {
 test('it refuses a signed-in notification too large for the allowance with every slot held', async () => {
   const ctx = await setupTest();
 
-  const guest = buildStubExecGuest();
-  const image = buildMockNewImage({ name: 'ubuntu', sizeBytes: 6 });
+  await ctx.createTestImage('ubuntu');
 
-  await Bun.write(buildImagePaths(ctx.dataDir, image.digest).rootfs, 'rootfs');
-
-  await createImage(ctx.db, image);
   await createReadyImp(ctx.client, { name: 'box' });
-
-  const boxImp = await readImpByName(ctx.db, 'box');
-
-  invariant(boxImp);
-
-  const boxAgent = await startStubExecAgent(
-    buildTestVmPaths(ctx.dataDir, boxImp.id).vsockSocket,
-    guest,
-  );
-
-  ctx.stack.defer(() => {
-    boxAgent.close();
-  });
 
   const tokens = await ctx.seed.grant({ scope: 'exec', imps: ['*'] });
 
@@ -1879,7 +1676,7 @@ test('it refuses a signed-in notification too large for the allowance with every
   );
 
   await waitFor(() => {
-    expect(guest.requests).toHaveLength(64);
+    expect(ctx.requests).toHaveLength(64);
   });
 
   const reason = 'x'.repeat(20 * 1024);
@@ -1904,32 +1701,15 @@ test('it refuses a signed-in notification too large for the allowance with every
   );
 
   expect(large.status).toBe(429);
-  expect(guest.signals).toStrictEqual([]);
+  expect(ctx.signals).toStrictEqual([]);
 });
 
 test('it ends a signed-in session with its DELETE with every slot held', async () => {
   const ctx = await setupTest();
 
-  const guest = buildStubExecGuest();
-  const image = buildMockNewImage({ name: 'ubuntu', sizeBytes: 6 });
+  await ctx.createTestImage('ubuntu');
 
-  await Bun.write(buildImagePaths(ctx.dataDir, image.digest).rootfs, 'rootfs');
-
-  await createImage(ctx.db, image);
   await createReadyImp(ctx.client, { name: 'box' });
-
-  const boxImp = await readImpByName(ctx.db, 'box');
-
-  invariant(boxImp);
-
-  const boxAgent = await startStubExecAgent(
-    buildTestVmPaths(ctx.dataDir, boxImp.id).vsockSocket,
-    guest,
-  );
-
-  ctx.stack.defer(() => {
-    boxAgent.close();
-  });
 
   const tokens = await ctx.seed.grant({ scope: 'exec', imps: ['*'] });
 
@@ -1987,7 +1767,7 @@ test('it ends a signed-in session with its DELETE with every slot held', async (
   );
 
   await waitFor(() => {
-    expect(guest.requests).toHaveLength(64);
+    expect(ctx.requests).toHaveLength(64);
   });
 
   const ended = await ctx.handle(
@@ -2008,11 +1788,8 @@ test('it ends a signed-in session with its DELETE with every slot held', async (
 test('it lists only the imps that the entry of a service client names', async () => {
   const ctx = await setupTest();
 
-  const image = buildMockNewImage({ name: 'ubuntu', sizeBytes: 6 });
+  await ctx.createTestImage('ubuntu');
 
-  await Bun.write(buildImagePaths(ctx.dataDir, image.digest).rootfs, 'rootfs');
-
-  await createImage(ctx.db, image);
   await createReadyImp(ctx.client, { name: 'wringer-a' });
   await createReadyImp(ctx.client, { name: 'dev-1' });
 
@@ -2046,11 +1823,8 @@ test.each([
 ])('it refuses imp_exec to %s on %s, as %s', async (client, imp, _label, code) => {
   const ctx = await setupTest();
 
-  const image = buildMockNewImage({ name: 'ubuntu', sizeBytes: 6 });
+  await ctx.createTestImage('ubuntu');
 
-  await Bun.write(buildImagePaths(ctx.dataDir, image.digest).rootfs, 'rootfs');
-
-  await createImage(ctx.db, image);
   await createReadyImp(ctx.client, { name: imp });
 
   const token = await ctx.readServiceToken(client);

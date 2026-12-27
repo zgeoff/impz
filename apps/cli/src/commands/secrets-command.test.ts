@@ -788,7 +788,13 @@ test('it prints a refreshed oauth secret that is ready', async () => {
   const endpoint = createStubBrokerTokenEndpoint('https://auth.example.com/oauth/token');
 
   network.use(endpoint.handler);
-  endpoint.issue('fake-refresh', { access_token: accessToken, refresh_token: 'fake-refresh-1' });
+
+  endpoint.issue('fake-refresh', {
+    access_token: 'first-access',
+    expires_in: 3600,
+    refresh_token: 'fake-refresh-1',
+  });
+
   endpoint.issue('fake-refresh-1', { access_token: accessToken, refresh_token: 'fake-refresh-2' });
 
   await ctx.client.secrets.add({
@@ -807,6 +813,18 @@ test('it prints a refreshed oauth secret that is ready', async () => {
     args: ['secrets', 'refresh', 'codex', '--human'],
     env: { IMP_URL: ctx.url, IMP_TOKEN: ctx.rootToken },
   });
+
+  const listed = await runCLIInProcess({
+    args: ['secrets', 'list', '--human'],
+    env: { IMP_URL: ctx.url, IMP_TOKEN: ctx.rootToken },
+  });
+
+  expect(endpoint.requests.map((request) => request.refreshToken)).toStrictEqual([
+    'fake-refresh',
+    'fake-refresh-1',
+  ]);
+
+  expect(listed).toStrictEqual(result);
 
   expect(result).toStrictEqual({
     stdout: [

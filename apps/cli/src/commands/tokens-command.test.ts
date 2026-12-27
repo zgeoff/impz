@@ -705,6 +705,8 @@ test('it lists the ssh key of a token, names the token in the audit of its login
     env,
   });
 
+  await createReadyImp(ctx.client, { name: 'prod-a' });
+
   const login = { host: '127.0.0.1', port: ctx.sshPort, username: 'dev-a' };
 
   const client = await openSshClient({ ...login, privateKey: key.private });
@@ -714,6 +716,11 @@ test('it lists the ssh key of a token, names the token in the audit of its login
   });
 
   const ran = await opened.result;
+
+  await expect(
+    openSshClient({ ...login, username: 'prod-a', privateKey: key.private }),
+  ).rejects.toThrow('All configured authentication methods failed');
+
   const bound = await runCLIInProcess({ args: ['tokens', 'list-keys', 'laptop', '--human'], env });
 
   const [fingerprint = ''] = bound.stdout.trim().split(' ');
