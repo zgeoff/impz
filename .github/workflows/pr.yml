@@ -144,14 +144,12 @@ jobs:
         run: bun run test:docker
 
       # the Pulumi provider, run by the pulumi CLI against impd on a file backend
-      # the pinned release through gh, checked by sum: pulumi/actions looks up
-      # even an exact version on raw.githubusercontent.com, which answers 503
-      # under load
+      # the release pinned in ci:install-tool, through gh, checked by sum:
+      # pulumi/actions looks up even an exact version on raw.githubusercontent.com,
+      # which answers 503 under load
       - name: Install Pulumi
         env:
           GH_TOKEN: ${{ github.token }}
-          PULUMI_VERSION: 3.281.0
-          PULUMI_SHA256: 8518ab4ea43bc32825b4c618d80657e201258e16c32f98b745b51cf8ef28a8da
         run: bun run --silent ci:install-tool pulumi
 
       - name: Test Pulumi Provider
@@ -272,10 +270,6 @@ jobs:
     env:
       # ci:install-tool downloads each pinned release through gh, as an authenticated call
       GH_TOKEN: ${{ github.token }}
-      ZIZMOR_VERSION: v1.30.1
-      ZIZMOR_SHA256: e65324f4430c2717591937edcec90ccbefaf14c174f8ec9415e03ca875b46e1a
-      HADOLINT_VERSION: v2.15.1
-      HADOLINT_SHA256: c7187db94eeeeca956519a6af171adc31453941a1e777961f6e680f697c8c507
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

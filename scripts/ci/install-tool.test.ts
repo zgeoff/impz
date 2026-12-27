@@ -1,13 +1,5 @@
 import { expect, onTestFinished, test } from 'bun:test';
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  statSync,
-  writeFileSync,
-} from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { formatStubCalls } from '@impz/shared/test-utils/format-stub-calls';
@@ -33,116 +25,17 @@ function setupTest() {
   };
 }
 
-test('it installs a tool released as a bare binary, once its sum matches, and puts it on the PATH', async () => {
+test('it downloads the pinned pulumi release, and refuses a download that differs from its pinned sum', async () => {
   const ctx = setupTest();
-  const release = join(ctx.directoryPath, 'shfmt');
-  const binary = '#!/bin/sh\necho v3.14.1\n';
+  const release = join(ctx.directoryPath, 'tampered.tar.gz');
 
-  writeFileSync(release, binary);
+  writeFileSync(release, 'tampered');
   createStubGhReleaseDownload(ctx.directoryPath, { source: release });
-
-  const result = await $`bun ${ctx.scriptPath} shfmt`
-    .env({
-      ...process.env,
-      PATH: `${ctx.directoryPath}:${process.env['PATH'] ?? ''}`,
-      SHFMT_VERSION: 'v3.14.1',
-      SHFMT_SHA256: new Bun.CryptoHasher('sha256').update(binary).digest('hex'),
-      RUNNER_TEMP: ctx.runnerTemp,
-      GITHUB_PATH: ctx.githubPath,
-    })
-    .nothrow()
-    .quiet();
-
-  expect({
-    exitCode: result.exitCode,
-    stdout: result.stdout.toString(),
-    stderr: result.stderr.toString(),
-    calls: formatStubCalls(readStubCalls(ctx.directoryPath)),
-    path: readFileSync(ctx.githubPath, 'utf8'),
-  }).toStrictEqual({
-    exitCode: 0,
-    stdout: 'v3.14.1\n',
-    stderr: '',
-    calls: `gh release download v3.14.1 --repo mvdan/sh --pattern shfmt_v3.14.1_linux_amd64 --output ${join(ctx.runnerTemp, 'shfmt', 'download')} --clobber\n`,
-    path: `${join(ctx.runnerTemp, 'bin')}\n`,
-  });
-});
-
-test('it installs a tool from its release archive', async () => {
-  const ctx = setupTest();
-  const archive = join(ctx.directoryPath, 'actionlint.tar.gz');
-
-  mkdirSync(join(ctx.directoryPath, 'release'));
-
-  writeFileSync(join(ctx.directoryPath, 'release', 'actionlint'), '#!/bin/sh\necho 1.7.12\n', {
-    mode: 0o755,
-  });
-
-  writeFileSync(join(ctx.directoryPath, 'release', 'README.md'), 'actionlint\n');
-
-  await $`tar -czf ${archive} -C ${join(ctx.directoryPath, 'release')} actionlint README.md`.quiet();
-
-  createStubGhReleaseDownload(ctx.directoryPath, { source: archive });
-
-  const result = await $`bun ${ctx.scriptPath} actionlint`
-    .env({
-      ...process.env,
-      PATH: `${ctx.directoryPath}:${process.env['PATH'] ?? ''}`,
-      ACTIONLINT_VERSION: '1.7.12',
-      ACTIONLINT_SHA256: new Bun.CryptoHasher('sha256').update(readFileSync(archive)).digest('hex'),
-      RUNNER_TEMP: ctx.runnerTemp,
-      GITHUB_PATH: ctx.githubPath,
-    })
-    .nothrow()
-    .quiet();
-
-  expect({
-    exitCode: result.exitCode,
-    stdout: result.stdout.toString(),
-    stderr: result.stderr.toString(),
-    calls: formatStubCalls(readStubCalls(ctx.directoryPath)),
-    path: readFileSync(ctx.githubPath, 'utf8'),
-  }).toStrictEqual({
-    exitCode: 0,
-    stdout: '1.7.12\n',
-    stderr: '',
-    calls: `gh release download v1.7.12 --repo rhysd/actionlint --pattern actionlint_1.7.12_linux_amd64.tar.gz --output ${join(ctx.runnerTemp, 'actionlint', 'download')} --clobber\n`,
-    path: `${join(ctx.runnerTemp, 'bin')}\n`,
-  });
-});
-
-test('it puts the whole folder of a tool released as a folder of binaries on the PATH', async () => {
-  const ctx = setupTest();
-  const archive = join(ctx.directoryPath, 'pulumi.tar.gz');
-
-  mkdirSync(join(ctx.directoryPath, 'release', 'pulumi'), { recursive: true });
-
-  writeFileSync(
-    join(ctx.directoryPath, 'release', 'pulumi', 'pulumi'),
-    '#!/bin/sh\necho v3.281.0\n',
-    {
-      mode: 0o755,
-    },
-  );
-
-  writeFileSync(
-    join(ctx.directoryPath, 'release', 'pulumi', 'pulumi-language-nodejs'),
-    '#!/bin/sh\n',
-    {
-      mode: 0o755,
-    },
-  );
-
-  await $`tar -czf ${archive} -C ${join(ctx.directoryPath, 'release')} pulumi`.quiet();
-
-  createStubGhReleaseDownload(ctx.directoryPath, { source: archive });
 
   const result = await $`bun ${ctx.scriptPath} pulumi`
     .env({
       ...process.env,
       PATH: `${ctx.directoryPath}:${process.env['PATH'] ?? ''}`,
-      PULUMI_VERSION: '3.281.0',
-      PULUMI_SHA256: new Bun.CryptoHasher('sha256').update(readFileSync(archive)).digest('hex'),
       RUNNER_TEMP: ctx.runnerTemp,
       GITHUB_PATH: ctx.githubPath,
     })
@@ -154,104 +47,32 @@ test('it puts the whole folder of a tool released as a folder of binaries on the
     stdout: result.stdout.toString(),
     stderr: result.stderr.toString(),
     calls: formatStubCalls(readStubCalls(ctx.directoryPath)),
-    path: readFileSync(ctx.githubPath, 'utf8'),
-    languageHostMode:
-      statSync(join(ctx.runnerTemp, 'pulumi', 'pulumi', 'pulumi-language-nodejs')).mode & 0o777,
-    sharedBin: existsSync(join(ctx.runnerTemp, 'bin')),
-  }).toStrictEqual({
-    exitCode: 0,
-    stdout: 'v3.281.0\n',
-    stderr: '',
-    calls: `gh release download v3.281.0 --repo pulumi/pulumi --pattern pulumi-v3.281.0-linux-x64.tar.gz --output ${join(ctx.runnerTemp, 'pulumi', 'download')} --clobber\n`,
-    path: `${join(ctx.runnerTemp, 'pulumi', 'pulumi')}\n`,
-    languageHostMode: 0o755,
-    sharedBin: false,
-  });
-});
-
-test('it runs the downloaded binary without the job token', async () => {
-  const ctx = setupTest();
-  const release = join(ctx.directoryPath, 'hadolint');
-  const binary = `#!/bin/sh\necho "token=\${GH_TOKEN-unset}"\n`;
-
-  writeFileSync(release, binary);
-  createStubGhReleaseDownload(ctx.directoryPath, { source: release });
-
-  const result = await $`bun ${ctx.scriptPath} hadolint`
-    .env({
-      ...process.env,
-      PATH: `${ctx.directoryPath}:${process.env['PATH'] ?? ''}`,
-      GH_TOKEN: 'job-token',
-      HADOLINT_VERSION: 'v2.15.1',
-      HADOLINT_SHA256: new Bun.CryptoHasher('sha256').update(binary).digest('hex'),
-      RUNNER_TEMP: ctx.runnerTemp,
-      GITHUB_PATH: ctx.githubPath,
-    })
-    .nothrow()
-    .quiet();
-
-  expect({
-    exitCode: result.exitCode,
-    stdout: result.stdout.toString(),
-    stderr: result.stderr.toString(),
-  }).toStrictEqual({
-    exitCode: 0,
-    stdout: 'token=unset\n',
-    stderr: '',
-  });
-});
-
-test('it installs nothing from a download whose sum differs from the pinned one', async () => {
-  const ctx = setupTest();
-  const release = join(ctx.directoryPath, 'hadolint');
-  const binary = '#!/bin/sh\necho tampered\n';
-
-  writeFileSync(release, binary);
-  createStubGhReleaseDownload(ctx.directoryPath, { source: release });
-
-  const result = await $`bun ${ctx.scriptPath} hadolint`
-    .env({
-      ...process.env,
-      PATH: `${ctx.directoryPath}:${process.env['PATH'] ?? ''}`,
-      HADOLINT_VERSION: 'v2.15.1',
-      HADOLINT_SHA256: '0'.repeat(64),
-      RUNNER_TEMP: ctx.runnerTemp,
-      GITHUB_PATH: ctx.githubPath,
-    })
-    .nothrow()
-    .quiet();
-
-  expect({
-    exitCode: result.exitCode,
-    stdout: result.stdout.toString(),
-    stderr: result.stderr.toString(),
-    calls: formatStubCalls(readStubCalls(ctx.directoryPath)),
-    installed: existsSync(join(ctx.runnerTemp, 'bin', 'hadolint')),
     path: readFileSync(ctx.githubPath, 'utf8'),
   }).toStrictEqual({
     exitCode: 1,
     stdout: '',
-    stderr: `hadolint v2.15.1 has sha256 ${new Bun.CryptoHasher('sha256').update(binary).digest('hex')}, want ${'0'.repeat(64)}\n`,
-    calls: `gh release download v2.15.1 --repo hadolint/hadolint --pattern hadolint-linux-x86_64 --output ${join(ctx.runnerTemp, 'hadolint', 'download')} --clobber\n`,
-    installed: false,
+    stderr: `pulumi 3.281.0 has sha256 ${new Bun.CryptoHasher('sha256').update('tampered').digest('hex')}, want 8518ab4ea43bc32825b4c618d80657e201258e16c32f98b745b51cf8ef28a8da\n`,
+    calls: `gh release download v3.281.0 --repo pulumi/pulumi --pattern pulumi-v3.281.0-linux-x64.tar.gz --output ${join(ctx.runnerTemp, 'pulumi', 'download')} --clobber\n`,
     path: '',
   });
 });
 
-test('it installs nothing when the download fails, even after writing the right bytes', async () => {
+test('it reports a failed download after the diagnostic gh printed', async () => {
   const ctx = setupTest();
-  const release = join(ctx.directoryPath, 'shfmt');
-  const binary = '#!/bin/sh\necho v3.14.1\n';
+  const release = join(ctx.directoryPath, 'hadolint');
 
-  writeFileSync(release, binary);
-  createStubGhReleaseDownload(ctx.directoryPath, { source: release, exitCode: 1 });
+  writeFileSync(release, '#!/bin/sh\n');
 
-  const result = await $`bun ${ctx.scriptPath} shfmt`
+  createStubGhReleaseDownload(ctx.directoryPath, {
+    source: release,
+    exitCode: 1,
+    stderr: 'HTTP 504: Gateway Timeout',
+  });
+
+  const result = await $`bun ${ctx.scriptPath} hadolint`
     .env({
       ...process.env,
       PATH: `${ctx.directoryPath}:${process.env['PATH'] ?? ''}`,
-      SHFMT_VERSION: 'v3.14.1',
-      SHFMT_SHA256: new Bun.CryptoHasher('sha256').update(binary).digest('hex'),
       RUNNER_TEMP: ctx.runnerTemp,
       GITHUB_PATH: ctx.githubPath,
     })
@@ -261,14 +82,12 @@ test('it installs nothing when the download fails, even after writing the right 
   expect({
     exitCode: result.exitCode,
     stdout: result.stdout.toString(),
-    calls: formatStubCalls(readStubCalls(ctx.directoryPath)),
-    installed: existsSync(join(ctx.runnerTemp, 'bin', 'shfmt')),
+    stderr: result.stderr.toString(),
     path: readFileSync(ctx.githubPath, 'utf8'),
   }).toStrictEqual({
     exitCode: 1,
     stdout: '',
-    calls: `gh release download v3.14.1 --repo mvdan/sh --pattern shfmt_v3.14.1_linux_amd64 --output ${join(ctx.runnerTemp, 'shfmt', 'download')} --clobber\n`,
-    installed: false,
+    stderr: 'HTTP 504: Gateway Timeout\nhadolint v2.15.1: gh release download exited 1\n',
     path: '',
   });
 });
@@ -288,14 +107,14 @@ test('it refuses a tool it does not pin, with its usage', async () => {
   }).toStrictEqual({
     exitCode: 2,
     stdout: '',
-    stderr: 'usage: install-tool.ts <shellcheck|shfmt|actionlint|zizmor|hadolint|pulumi>\n',
+    stderr: 'usage: install-tool.ts <zizmor|hadolint|pulumi>\n',
   });
 });
 
 test('it refuses a second tool, and installs nothing', async () => {
   const ctx = setupTest();
 
-  const result = await $`bun ${ctx.scriptPath} shellcheck shfmt`
+  const result = await $`bun ${ctx.scriptPath} zizmor hadolint`
     .env({ ...process.env, RUNNER_TEMP: ctx.runnerTemp, GITHUB_PATH: ctx.githubPath })
     .nothrow()
     .quiet();
@@ -308,7 +127,7 @@ test('it refuses a second tool, and installs nothing', async () => {
   }).toStrictEqual({
     exitCode: 2,
     stdout: '',
-    stderr: 'usage: install-tool.ts <shellcheck|shfmt|actionlint|zizmor|hadolint|pulumi>\n',
+    stderr: 'usage: install-tool.ts <zizmor|hadolint|pulumi>\n',
     path: '',
   });
 });

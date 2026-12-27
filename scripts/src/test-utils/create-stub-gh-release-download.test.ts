@@ -1,5 +1,5 @@
 import { expect, onTestFinished, test } from 'bun:test';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { formatStubCalls } from '@impz/shared/test-utils/format-stub-calls';
@@ -60,6 +60,74 @@ test('it writes what it had and exits with the code it was given for a failed do
 
   expect(result.exitCode).toBe(1);
   expect(readFileSync(output, 'utf8')).toBe('partial');
+});
+
+test('it prints the diagnostic it was given on stderr', () => {
+  const ctx = setupTest();
+  const source = join(ctx.directoryPath, 'partial');
+
+  writeFileSync(source, 'partial');
+  createStubGhReleaseDownload(ctx.directoryPath, { source, exitCode: 1, stderr: 'HTTP 504' });
+
+  const result = Bun.spawnSync([
+    join(ctx.directoryPath, 'gh'),
+    'release',
+    'download',
+    'v1.2.3',
+    '--output',
+    join(ctx.directoryPath, 'download'),
+  ]);
+
+  expect({ exitCode: result.exitCode, stderr: result.stderr.toString() }).toStrictEqual({
+    exitCode: 1,
+    stderr: 'HTTP 504\n',
+  });
+});
+
+test.each([
+  ['no token', {}],
+  ['another token', { GH_TOKEN: 'other-token' }],
+])('it writes nothing and exits 4 with %s when it requires the job token', (_label, tokenEnv) => {
+  const ctx = setupTest();
+  const source = join(ctx.directoryPath, 'lint');
+  const output = join(ctx.directoryPath, 'download');
+
+  writeFileSync(source, 'binary');
+  createStubGhReleaseDownload(ctx.directoryPath, { source, requiredToken: 'job-token' });
+
+  const result = Bun.spawnSync(
+    [join(ctx.directoryPath, 'gh'), 'release', 'download', 'v1.2.3', '--output', output],
+    { env: { PATH: process.env['PATH'] ?? '', ...tokenEnv } },
+  );
+
+  expect({
+    exitCode: result.exitCode,
+    stderr: result.stderr.toString(),
+    written: existsSync(output),
+  }).toStrictEqual({
+    exitCode: 4,
+    stderr: 'gh: GH_TOKEN is not the job token\n',
+    written: false,
+  });
+});
+
+test('it downloads when it is given the token it requires', () => {
+  const ctx = setupTest();
+  const source = join(ctx.directoryPath, 'lint');
+  const output = join(ctx.directoryPath, 'download');
+
+  writeFileSync(source, 'binary');
+  createStubGhReleaseDownload(ctx.directoryPath, { source, requiredToken: 'job-token' });
+
+  const result = Bun.spawnSync(
+    [join(ctx.directoryPath, 'gh'), 'release', 'download', 'v1.2.3', '--output', output],
+    { env: { PATH: process.env['PATH'] ?? '', GH_TOKEN: 'job-token' } },
+  );
+
+  expect({ exitCode: result.exitCode, written: readFileSync(output, 'utf8') }).toStrictEqual({
+    exitCode: 0,
+    written: 'binary',
+  });
 });
 
 test.each([
