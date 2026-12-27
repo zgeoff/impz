@@ -8,7 +8,9 @@ export type CopyPath = 'twin' | 'same' | 'kept';
 type FieldRule<T> = 'carry' | 'ask' | { readonly set: T };
 
 export type FieldRules = {
-  readonly [Field in keyof Definition]: Readonly<Record<CopyPath, FieldRule<Definition[Field]>>> & {
+  readonly [Field in keyof Definition]-?: Readonly<
+    Record<CopyPath, FieldRule<Definition[Field]>>
+  > & {
     readonly new: Exclude<FieldRule<Definition[Field]>, 'carry'>;
   };
 };
@@ -40,8 +42,14 @@ export const FIELD_RULES = {
 } as const satisfies FieldRules;
 
 // the fields that a path makes the creator give
-export type Given<P extends CopyPath | 'new'> = {
+type Asked<P extends CopyPath | 'new'> = {
   readonly [
     Field in keyof Definition as (typeof FIELD_RULES)[Field][P] extends 'ask' ? Field : never
   ]: Definition[Field];
 };
+
+export type Given<P extends CopyPath | 'new'> = P extends unknown
+  ? keyof Asked<P> extends never
+    ? never
+    : Asked<P>
+  : never;

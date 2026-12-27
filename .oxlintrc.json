@@ -250,10 +250,12 @@
           "daemon-identity": ["services/daemon/src/identity/**"],
           "daemon-parts": ["services/daemon/src/{features,services}/*/**"],
           "daemon-part-contracts": [
-            "services/daemon/src/core/definition/field-rules.ts",
             "services/daemon/src/core/tables/{refused,tables,types}.ts",
             "services/daemon/src/core/write-imp/{ask,claim,imp,imp-writer}.ts",
             "services/daemon/src/core/events/events.ts"
+          ],
+          "daemon-definition-readers": [
+            "services/daemon/src/core/definition/{build-definition,to-imp-definition}.ts"
           ],
           "daemon-legacy-move-consumers": [
             "services/daemon/src/imp-ops/{artifact-sets,moves}/**",
@@ -505,6 +507,13 @@
             "reason": "Keep the grant formats independent of move, backup and broker operations."
           },
           {
+            "name": "daemon-copy-reader",
+            "from": ["daemon-imp-ops"],
+            "to": ["daemon-definition-readers"],
+            "ignore": ["services/daemon/src/imp-ops/moves/read-move-header.ts"],
+            "reason": "Only the current move writer reads the core definition directly."
+          },
+          {
             "name": "daemon-layer-imp-ops",
             "from": ["daemon-imp-ops"],
             "ignore": [
@@ -521,6 +530,7 @@
               "daemon-identity",
               "daemon-move-readers",
               "daemon-grant-formats",
+              "daemon-definition-readers",
               "daemon-imp-ops"
             ],
             "reason": "a daemon layer imports only itself and the layers below it: platform, host-net, vm, imps, network, identity, imp-ops, surface"

@@ -21,8 +21,10 @@ import { waitFor } from '@zgeoff/testing';
 import { claimFreePorts } from '@zgeoff/testing/process';
 import invariant from 'tiny-invariant';
 import { MOVE_HEADER_ANNOTATION, MoveHeaderSchema } from '../../features/moves/move-header';
+import { readSendIndex } from '../../features/moves/read-send-index';
 import { OciIndexSchema } from '../../features/moves/sets/oci-index-schema';
-import { readImpByName, writeImpMove } from '../../platform/db/list-imps';
+import { listColdBoots, writeColdBoot } from '../../platform/db/list-cold-boots';
+import { readImpById, readImpByName, writeImpMove } from '../../platform/db/list-imps';
 import { listMoveTickets } from '../../platform/db/read-move-ticket';
 import { readOpenSendTicket } from '../../platform/db/read-send-ticket';
 import { withImpTransaction } from '../../platform/db/with-imp-transaction';
@@ -299,6 +301,109 @@ test('it rolls back a start that an impd of 9.0.0-rc left open in its mark, and 
   expect({ state: imp?.state, moveState: imp?.moveState }).toStrictEqual({
     state: 'stopped',
     moveState: null,
+  });
+});
+
+test('it carries the cloned digest as the missing name and keeps the actual image reference', async () => {
+  const ctx = await setupTest();
+  const created = await ctx.createImp('clay');
+
+  await ctx.sourceApp.client.imps.stop({ name: 'clay' });
+
+  // Only rows from before the image-name migration can lack a name.
+  await runSql(ctx.source.db, 'UPDATE imps SET image_name = NULL WHERE id = ?', [created.id]);
+
+  await ctx.startMove('clay');
+
+  const ticket = await ctx.readSendTicket(created.id);
+
+  invariant(ticket);
+
+  const saved = await readSendIndex(ctx.source.db, ticket);
+
+  invariant(saved);
+
+  const header = MoveHeaderSchema.parse(
+    JSON.parse(saved.index.annotations[MOVE_HEADER_ANNOTATION] ?? ''),
+  );
+
+  expect({
+    name: header.image.name,
+    ref: header.image.ref,
+    digest: header.imp.clonedDigest,
+  }).toStrictEqual({
+    name: 'sha256:ubuntu',
+    ref: 'ubuntu:latest',
+    digest: 'sha256:ubuntu',
+  });
+});
+
+test('it keeps the original move header keys, ports and boot timestamps for a project imp', async () => {
+  const ctx = await setupTest();
+
+  const created = await createReadyImp(ctx.sourceApp.client, {
+    name: 'clay',
+    project: 'kiln',
+    labels: { zone: 'east' },
+    httpPort: 9234,
+    image: 'ubuntu',
+    backup: false,
+    cpuLimit: 0.5,
+    cpuWeight: 175,
+  });
+
+  await ctx.sourceApp.client.imps.stop({ name: 'kiln/clay' });
+
+  await writeColdBoot(ctx.source.db, created.id, {
+    bootId: 'd2397da2-559b-43f3-8d2f-1bfa46746e9b',
+    cause: 'recovery',
+    at: new Date('2025-01-03T06:07:08.123Z'),
+  });
+
+  const boots = await listColdBoots(ctx.source.db, created.id);
+  const imp = await readImpById(ctx.source.db, created.id);
+
+  invariant(imp);
+
+  await ctx.source.moves.start({ target: { kind: 'resolved', imp }, to: ctx.targetIssuer });
+
+  const ticket = await ctx.readSendTicket(created.id);
+
+  invariant(ticket);
+
+  const saved = await readSendIndex(ctx.source.db, ticket);
+
+  invariant(saved);
+
+  const header: unknown = JSON.parse(saved.index.annotations[MOVE_HEADER_ANNOTATION] ?? '');
+
+  invariant(typeof header === 'object' && header !== null);
+
+  const moved: unknown = Reflect.get(header, 'imp');
+
+  expect(moved).toStrictEqual({
+    id: created.id,
+    name: 'clay',
+    project: 'kiln',
+    labels: { zone: 'east' },
+    owner: imp.owner,
+    httpPort: 9234,
+    servicePorts: {},
+    clonedDigest: imp.imageDigest,
+    vcpus: imp.vcpus,
+    memoryMib: imp.memoryMib,
+    maxMemoryMib: imp.maxMemoryMib,
+    cpu: { limit: 0.5, weight: 175 },
+    diskBytes: imp.diskBytes,
+    isIdentityResetPending: false,
+    isDiskGrowPending: false,
+    isBackedUp: false,
+    coldBoots: boots,
+    egress: { mode: 'open', allow: [] },
+    grants: [],
+    filteredGrants: [],
+    grantsScoped: true,
+    scopedGrants: [],
   });
 });
 

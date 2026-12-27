@@ -2,6 +2,7 @@ import { toTagged } from '@zgeoff/std';
 import { readImpById } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpQueries } from '../../platform/db/open-database';
+import { toImpDefinition } from '../definition/to-imp-definition';
 import type { ImpID } from '../tables/types';
 import { buildMoveClaim } from './build-move-claim';
 import type { Imp } from './imp';
@@ -37,24 +38,7 @@ export async function readCoreImp(db: ImpQueries, id: ImpID, activity: Activity)
 
   const imp: Imp = {
     id: toTagged<ImpID>(row.id),
-    name: row.name,
-    project: row.project,
-    owner: row.owner,
-    labels: row.labels,
-    imageName: row.imageName ?? '',
-    imageDigest: row.imageDigest,
-    vcpus: row.vcpus,
-    memoryMib: row.memoryMib,
-    maxMemoryMib: row.maxMemoryMib,
-    cpuLimit: row.cpu.limit,
-    cpuWeight: row.cpu.weight,
-    diskBytes: row.diskBytes,
-    httpPort: row.httpPort,
-    servicePorts: row.servicePorts,
-    isBackedUp: row.isBackedUp,
-    needsNewIdentity: row.isIdentityResetPending,
-    needsDiskGrow: row.isDiskGrowPending,
-    coldBoots,
+    ...toImpDefinition(row, coldBoots),
     state: row.state,
     error: row.error,
     vmID: row.vmId,
