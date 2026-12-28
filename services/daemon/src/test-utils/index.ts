@@ -72,4 +72,3 @@ export {
 
 export { dockerfileParse, splitNameWords } from '../imps/images/dockerfile/dockerfile-parse';
 export type { Instruction } from '../imps/images/dockerfile/dockerfile-parse';
-export { tunnelChannels as guestChannels } from '../impd/tunnel-channels';
