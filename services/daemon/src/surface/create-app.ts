@@ -23,7 +23,7 @@ import { createDashboardRoutes } from './create-dashboard-routes';
 import { createExecSockets } from './create-exec-sockets';
 import { createRouter } from './create-router';
 import type { RouterDeps } from './create-router';
-import { createTunnelSocketRoute } from './create-tunnel-socket-route';
+import { createLegacyTunnelSocketRoute } from './create-tunnel-socket-route';
 import { ERROR_STATUS_MAP } from './error-status-map';
 import { createReadTicketHolder } from './exec/create-read-ticket-holder';
 import { createExecTickets, isCallerLive } from './exec/exec-tickets';
@@ -182,9 +182,16 @@ export function createApp(deps: AppDeps) {
   };
 
   const execSockets = createExecSockets({ ...socketDeps, execTickets });
-  const tunnelSockets = createTunnelSocketRoute(socketDeps);
+  const tunnelSockets = createLegacyTunnelSocketRoute(socketDeps);
 
   const routes = createPartRoutes(deps.apiParts.parts, {
+    readSocketCaller: async (request, peer) => {
+      const principal = await readCaller(request, null, false, peer);
+
+      return principal === null
+        ? null
+        : { principal, ended: readRevoked(principal) ?? new AbortController().signal };
+    },
     sendRpc: async (request, caller) => {
       const open = await sessionCalls.respond(request, null, caller);
 

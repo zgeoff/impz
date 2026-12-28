@@ -8,6 +8,7 @@ import type { Imp } from '../core/write-imp/imp';
 import type { LiveCredential } from '../platform/db/types';
 
 export interface PartAccess {
+  readonly bindTunnelAccess?: (access: TunnelAccess) => void;
   readonly parts: readonly ApiPart[];
   readonly selection: 'all' | 'inner';
   readonly readViewImps: (ids: readonly string[]) => Promise<readonly Imp[]>;
@@ -41,6 +42,7 @@ export interface PartCaller extends Caller {
 }
 
 export interface RequestFacts {
+  readonly authenticated?: Caller;
   readonly listener: 'api' | 'public';
   readonly bearer: string | null;
   readonly sessionCookies: readonly string[];
@@ -68,6 +70,7 @@ export interface RouteSocket {
 }
 
 export interface SocketRoute extends RouteDetails {
+  readonly requiresCaller?: true;
   readonly accept: (socket: RouteSocket, request: Request, from: RequestFacts) => Promise<void>;
 }
 
@@ -209,3 +212,46 @@ export interface ProcedureRegistry {
   readonly procedures: readonly PairedProcedure[];
   readonly refusals: ReadonlyMap<string, ShowRefusal>;
 }
+
+export interface TunnelStream {
+  readonly write: (data: Uint8Array) => void;
+  readonly drained: () => Promise<void>;
+  readonly end: () => void;
+  readonly events: () => AsyncGenerator<
+    { readonly type: 'data'; readonly data: Uint8Array } | { readonly type: 'eof' },
+    void,
+    undefined
+  >;
+  readonly close: () => void;
+}
+
+export interface TunnelListener {
+  readonly path: string | null;
+  readonly port: number | null;
+  readonly id: string;
+  readonly connections: () => AsyncGenerator<number, void, undefined>;
+  readonly close: () => void;
+}
+
+export type TunnelListenSpec =
+  | { readonly network: 'tcp'; readonly port: number }
+  | { readonly network: 'unix'; readonly path: string | null };
+
+export interface TunnelDialTarget {
+  readonly network: 'tcp';
+  readonly address: string;
+}
+
+export interface TunnelBackend {
+  readonly readImpId: (reference: string) => Promise<string>;
+  readonly openDial: (impId: string, target: TunnelDialTarget) => Promise<TunnelStream>;
+  readonly openListener: (impId: string, spec: TunnelListenSpec) => Promise<TunnelListener>;
+  readonly openAccept: (
+    impId: string,
+    listener: string,
+    connection: number,
+  ) => Promise<TunnelStream>;
+  readonly owner: string;
+}
+
+export type TunnelAccess = (caller: Caller, signal: AbortSignal) => TunnelBackend;

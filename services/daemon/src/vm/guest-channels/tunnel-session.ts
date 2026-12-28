@@ -9,8 +9,8 @@ import {
 import type { TunnelClientMessage, TunnelServerMessage } from '@impz/api';
 import { ignoreRejection } from '@zgeoff/std';
 import { match } from 'ts-pattern';
-import type { DialStream, DialTarget } from '../agent-client/dial-stream';
-import type { GuestListener, ListenSpec } from '../agent-client/open-listener';
+import type { DialStream } from '../agent-client/dial-stream';
+import type { ListenSpec as GuestListenSpec, GuestListener } from '../agent-client/open-listener';
 import type { ReverseForwards } from './reverse-forwards';
 import type { TunnelChannels } from './tunnel-channels';
 
@@ -22,6 +22,13 @@ export interface TunnelPeer {
   readonly sendBinary: (data: Uint8Array) => void;
   readonly close: (code: number, reason: string) => void;
 }
+
+interface DialTarget {
+  readonly network: 'tcp';
+  readonly address: string;
+}
+
+type ListenSpec = Exclude<GuestListenSpec, { readonly network: 'ssh-agent' }>;
 
 export interface TunnelBackend {
   // authorizes the reference the client sent and returns the ID of the imp it named, which every

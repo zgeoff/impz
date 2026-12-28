@@ -1,8 +1,6 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
-import { claimFreePorts } from '@zgeoff/testing/process';
-import { Elysia } from 'elysia';
 import { buildMockPrincipal } from '../test-utils/identity/build-mock-principal';
 import { buildMockImpRecord } from '../test-utils/imps/build-mock-imp-record';
 import { seedProjectImp } from '../test-utils/platform/seed-project-imp';
@@ -130,20 +128,13 @@ test('it refuses a tunnel into an imp in a project for a dev-* token, as it refu
     },
     audit: { record: () => {} },
     now: () => 1_000_000,
-    readCaller: () => Promise.resolve(authenticated),
-    closeOnRevocation: () => () => {},
   });
 
-  const port = claimFreePorts(1).take();
+  const signal = new AbortController().signal;
 
-  const app = new Elysia().use(tunnels.route).listen({ hostname: '127.0.0.1', port });
+  const access = tunnels({ principal: authenticated, ended: signal }, signal);
 
-  onTestFinished(() => app.stop(true));
-
-  const reply = await tryTunnelSocket(String(port), '', {}, 'dev-a');
-
-  expect(JSON.parse(reply)).toMatchObject({
-    type: 'error',
+  await expect(access.readImpId('dev-a')).rejects.toMatchObject({
     code: 'FORBIDDEN',
     message: 'token agent may not open a tunnel into imp dev-a',
   });
