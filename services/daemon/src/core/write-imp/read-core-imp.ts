@@ -123,7 +123,8 @@ function buildCoreImp(
     createdAtMs: row.createdAt.getTime(),
     madeWith:
       row.firecrackerVersion === null ? null : { firecrackerVersion: row.firecrackerVersion },
-    diskChangedAtMs: null,
+    diskChangedAtMs: row.diskChangedAtMs,
+    hasHostFaultHold: row.hasOopsHold,
     hostFaultBootID: row.oopsBootId,
     sleptAtMs: row.sleptAt?.getTime() ?? null,
     wakes: row.wakeCount,

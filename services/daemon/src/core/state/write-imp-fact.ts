@@ -1,5 +1,7 @@
+import invariant from 'tiny-invariant';
 import { appendImpChange } from '../../platform/db/append-imp-change';
 import { writeColdBootRow } from '../../platform/db/list-cold-boots';
+import { readImpById } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import { captureImpBefore } from '../../platform/db/observe-imp-writes';
 import type { ImpDatabase } from '../../platform/db/open-database';
@@ -7,8 +9,52 @@ import { toImpRecord } from '../../platform/db/to-imp-record';
 import type { ImpExpression, ImpUpdate } from '../../platform/db/types';
 import { withImpTransaction } from '../../platform/db/with-imp-transaction';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
+import { KERNEL_OOPS_TRIGGER } from './constants';
 import { decideImpChange } from './decide-imp-change';
-import type { ImpFact, ImpStateChange, ObservedImpFact } from './types';
+import type { FaultWatch, ImpFact, ImpStateChange, ObservedImpFact } from './types';
+
+export async function writeReboot(
+  trx: ImpTransaction,
+  id: string,
+  at: number,
+  watch: FaultWatch,
+): Promise<ImpRecord> {
+  const imp = await readImpById(trx, id);
+
+  invariant(imp);
+
+  if (!imp.hasOopsHold) {
+    return imp;
+  }
+
+  if (watch.readFlag() !== 'clear') {
+    const boot = watch.readCurrentBootId();
+
+    if (boot === null || imp.oopsBootId === null || boot === imp.oopsBootId) {
+      return imp;
+    }
+  }
+
+  const change = decideImpChange(imp, { kind: 'rebooted', observed: imp });
+
+  invariant(change?.reason);
+
+  await captureImpBefore(trx, imp.id);
+
+  const row = await trx
+    .updateTable('imps')
+    .set({
+      oops_hold: 0,
+      oops_boot_id: null,
+      host_fault_boot_id: null,
+      ...(imp.error === KERNEL_OOPS_TRIGGER && { error: null }),
+    })
+    .where('id', '=', imp.id)
+    .returningAll()
+    .executeTakeFirstOrThrow();
+
+  return appendImpChange(trx, at, toImpRecord(row), { reason: change.reason });
+}
 
 export function commitImpFact(
   db: ImpDatabase,
@@ -34,7 +80,7 @@ export async function writeImpFact(
       'state',
       'vm_id',
       'awake_since',
-      'oops_boot_id',
+      'host_fault_boot_id',
       'oops_hold',
       'disk_bytes',
       'disk_grow_pending',
@@ -53,7 +99,7 @@ export async function writeImpFact(
       isDiskGrowPending: current.disk_grow_pending === 1,
       vmId: current.vm_id,
       awakeSince: current.awake_since === null ? null : new Date(current.awake_since),
-      oopsBootId: current.oops_boot_id,
+      oopsBootId: current.host_fault_boot_id,
       hasOopsHold: current.oops_hold === 1,
     },
     fact,
@@ -68,7 +114,13 @@ export async function writeImpFact(
 
     const row = await trx
       .updateTable('imps')
-      .set({ disk_bytes: change.disk.bytes, disk_grow_pending: change.disk.pending ? 1 : 0 })
+      .set({
+        ...((fact.kind === 'disk-written' ||
+          change.disk.bytes !== current.disk_bytes ||
+          (fact.kind === 'disk-fitted' && fact.vmID === null)) && { disk_changed_at_ms: at }),
+        disk_bytes: change.disk.bytes,
+        disk_grow_pending: change.disk.pending ? 1 : 0,
+      })
       .where('id', '=', id)
       .returningAll()
       .executeTakeFirstOrThrow();
@@ -86,12 +138,10 @@ export async function writeImpFact(
     values.error = change.error;
   }
 
-  if (change.hasOopsHold !== undefined) {
-    values.oops_hold = change.hasOopsHold ? 1 : 0;
-  }
-
   if (change.oopsBootId !== undefined) {
+    values.oops_hold = 1;
     values.oops_boot_id = change.oopsBootId;
+    values.host_fault_boot_id = change.oopsBootId;
   }
 
   if (change.vmId !== undefined) {
@@ -136,9 +186,15 @@ export async function writeImpFact(
     }
   }
 
-  if (fact.kind === 'booted' || fact.kind === 'running') {
-    values.oops_hold = 0;
-    values.oops_boot_id = null;
+  if (
+    ((current.vm_id !== null || current.state === 'running') && change.vmId === null) ||
+    (fact.kind === 'fallback' && (fact.vmID !== null || fact.unexpected === true)) ||
+    fact.kind === 'sleeping' ||
+    fact.kind === 'disk-swapped' ||
+    fact.kind === 'received' ||
+    (fact.kind === 'failed' && fact.endedVM !== undefined && fact.survivor === null)
+  ) {
+    values.disk_changed_at_ms = at;
   }
 
   const row = await trx

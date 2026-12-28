@@ -441,17 +441,17 @@ export function createImpCommands(parts: ImpCommandParts): ImpCommands {
   };
 }
 
-export function fitHostDisk(context: ImpContext, imp: HeldRecord): Promise<boolean> {
+export function fitHostDisk(context: ImpContext, imp: HeldRecord): Promise<boolean | 'skipped'> {
   try {
     if (!context.vms.probeDiskFree(imp.id)) {
-      return Promise.resolve(false);
+      return Promise.resolve('skipped');
     }
   } catch (error) {
     getImpdLogger('imps')
       .with({ imp: imp.name })
       .warning('cannot confirm that the disk is free: {error}', { error: String(error) });
 
-    return Promise.resolve(false);
+    return Promise.resolve('skipped');
   }
 
   return growStoppedFilesystem(context, imp.name, context.findPaths(imp.id).disk);

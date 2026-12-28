@@ -13,6 +13,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { join } from 'node:path';
+import { buildMigrationHistory } from '@impz/daemon/test-utils/platform/build-migration-history';
 import { createStubZfsMount } from '@impz/scripts/test-utils/create-stub-zfs-mount';
 import { formatStubCalls } from '@impz/shared/test-utils/format-stub-calls';
 import { createStubBin, readStubCalls } from '@zgeoff/testing/bin';
@@ -119,7 +120,7 @@ function setupTest() {
         db.close();
       }
     },
-    writeDatabase(path: string, text: string) {
+    writeDatabase(path: string, text: string, version: 'legacy' | 'current' = 'legacy') {
       mkdirSync(join(path, '..'), { recursive: true });
       rmSync(path, { force: true });
 
@@ -128,8 +129,7 @@ function setupTest() {
       try {
         db.run(`
         CREATE TABLE marker(text);
-        CREATE TABLE kysely_migration(name, timestamp);
-        INSERT INTO kysely_migration VALUES ('080_add_imp_service_ports', '2026-01-01');
+        ${buildMigrationHistory(version)}
         CREATE TABLE imps(id TEXT PRIMARY KEY, name TEXT, move_state TEXT, move_ticket_id TEXT);
         CREATE TABLE move_send_tickets(id TEXT PRIMARY KEY, imp_id TEXT, phase TEXT);
         CREATE TABLE move_send_outcomes(ticket_id TEXT PRIMARY KEY REFERENCES move_send_tickets(id), outcome TEXT, at_ms INTEGER);
@@ -162,11 +162,11 @@ CREATE TRIGGER retain_handover AFTER INSERT ON move_send_outcomes WHEN NEW.outco
     },
   };
 
-  const writePair = () => {
+  const writePair = (version: 'legacy' | 'current' = 'legacy') => {
     writeFileSync(join(temp.path, 'imp-host.env'), 'IMP_STORAGE_BACKEND=xfs\n');
 
-    database.writeDatabase(current, 'current');
-    database.writeDatabase(copy, 'copy');
+    database.writeDatabase(current, 'current', version);
+    database.writeDatabase(copy, 'copy', version);
     database.change(copy, "INSERT INTO imps VALUES('seed','maple',NULL,NULL)");
 
     seal(dataPath, copy);
@@ -1224,4 +1224,129 @@ test('it refuses a rewind to the bytes from before the receipt even on the same 
   expect(statSync(ctx.current).ino).toBe(inode);
   expect(result.stderr.toString()).toInclude('incomplete handover history');
   expect(ctx.readCalls()).toBe('systemctl stop imp-host\n');
+});
+
+test('it restores two databases with the complete daemon and durable migration histories', () => {
+  const ctx = setupTest();
+
+  ctx.writePair('current');
+
+  const result = ctx.run();
+
+  expect(result.exitCode).toBe(0);
+  expect(ctx.readMarker(ctx.current)).toBe('copy');
+});
+
+test.each([false, true])(
+  'it restores a verified copy onto migration 082 with the new marker in the copy (%s)',
+  (current) => {
+    const ctx = setupTest();
+
+    ctx.writePair();
+
+    const older = "INSERT INTO kysely_migration VALUES('081_retain_handovers','2026-01-02');";
+
+    const next =
+      "INSERT INTO kysely_migration VALUES('082_add_imp_disk_and_fault','2026-01-03'); INSERT INTO kysely_migration_durable VALUES('durable_004_add_final_step','2026-01-02');";
+
+    ctx.change(ctx.current, older + next);
+
+    const saved = current ? older + next : older;
+
+    ctx.change(ctx.copy, saved);
+    ctx.seal(ctx.dataPath, ctx.copy);
+
+    const result = ctx.run();
+
+    expect(result.exitCode).toBe(0);
+    expect(ctx.readMarker(ctx.current)).toBe('copy');
+  },
+);
+
+test.each([
+  { side: 'current', name: '080_aaa' },
+  { side: 'both', name: '080_aaa' },
+  { side: 'current', name: 'durable_999_unreleased' },
+  { side: 'copy', name: 'durable_999_unreleased' },
+  { side: 'both', name: 'durable_002_alternate' },
+  { side: 'copy', name: '080_extra' },
+  { side: 'current', name: '081_extra' },
+  { side: 'copy', name: '081_z' },
+  { side: 'current', name: '082_add_imp_disk_and_fault_extra' },
+  { side: 'copy', name: '083_future' },
+  { side: 'current', name: '083_future' },
+] as const)('it refuses an unrecognized migration $name in $side', (row) => {
+  const ctx = setupTest();
+
+  ctx.writePair('current');
+
+  const table = row.name.startsWith('durable_') ? 'kysely_migration_durable' : 'kysely_migration';
+  const sql = `INSERT INTO ${table} VALUES('${row.name}','2026-01-04')`;
+
+  if (row.side !== 'copy') {
+    ctx.change(ctx.current, sql);
+  }
+
+  if (row.side !== 'current') {
+    ctx.change(ctx.copy, sql);
+  }
+
+  ctx.seal(ctx.dataPath, ctx.copy);
+
+  const result = ctx.run();
+
+  expect(result.exitCode).toBe(1);
+  expect(ctx.readCalls()).toBe('systemctl stop imp-host\n');
+  expect(result.stderr.toString()).toInclude('incomplete handover history');
+  expect(ctx.readMarker(ctx.current)).toBe('current');
+});
+
+test.each(['current', 'copy'] as const)(
+  'it refuses migration 082 without the handover migration in the %s database',
+  (side) => {
+    const ctx = setupTest();
+
+    ctx.writePair();
+
+    const next = "INSERT INTO kysely_migration VALUES('082_add_imp_disk_and_fault','2026-01-03');";
+
+    ctx.change(ctx.current, next);
+    ctx.change(ctx.copy, next);
+
+    const other = side === 'copy' ? ctx.current : ctx.copy;
+
+    ctx.change(other, "INSERT INTO kysely_migration VALUES('081_retain_handovers','2026-01-02')");
+    ctx.seal(ctx.dataPath, ctx.copy);
+
+    const result = ctx.run();
+
+    expect(result.exitCode).toBe(1);
+    expect(ctx.readCalls()).toBe('systemctl stop imp-host\n');
+    expect(result.stderr.toString()).toInclude('incomplete handover history');
+    expect(ctx.readMarker(ctx.current)).toBe('current');
+  },
+);
+
+test('it leaves the older database in place when the copy alone has migration 082', () => {
+  const ctx = setupTest();
+
+  ctx.writePair();
+
+  const earlier = "INSERT INTO kysely_migration VALUES('081_retain_handovers','2026-01-02');";
+
+  ctx.change(ctx.current, earlier);
+
+  ctx.change(
+    ctx.copy,
+    `${earlier}INSERT INTO kysely_migration VALUES('082_add_imp_disk_and_fault','2026-01-03')`,
+  );
+
+  ctx.seal(ctx.dataPath, ctx.copy);
+
+  const result = ctx.run();
+
+  expect(result.exitCode).toBe(1);
+  expect(ctx.readCalls()).toBe('systemctl stop imp-host\n');
+  expect(result.stderr.toString()).toInclude('incomplete handover history');
+  expect(ctx.readMarker(ctx.current)).toBe('current');
 });

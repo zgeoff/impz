@@ -20,6 +20,11 @@ interface Running {
   readonly detail: ImpEventDetail;
 }
 
+export interface FaultWatch {
+  readonly readFlag: () => 'set' | 'clear' | 'unknown';
+  readonly readCurrentBootId: () => string | null;
+}
+
 export interface KernelFault {
   readonly bootID: string | null;
   readonly owners: ReadonlySet<string> | null;
@@ -28,8 +33,9 @@ export interface KernelFault {
 }
 
 export type ObservedImpFact =
+  | { readonly kind: 'disk-written' }
   | { readonly kind: 'disk-grown' | 'disk-measured'; readonly diskBytes: number }
-  | { readonly kind: 'disk-fitted'; readonly vmID: string | null }
+  | { readonly kind: 'disk-fitted'; readonly vmID: string | null; readonly pending?: boolean }
   | {
       readonly kind: 'booted';
       readonly vmID: string;
@@ -77,8 +83,7 @@ export type ObservedImpFact =
       readonly checkpointId: string;
       readonly diskBytes: number;
       readonly needsNewIdentity: boolean;
-    }
-  | { readonly kind: 'rebooted'; readonly bootID: string | null };
+    };
 
 export type ImpFact =
   | Sleeping

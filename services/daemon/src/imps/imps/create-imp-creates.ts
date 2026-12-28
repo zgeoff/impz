@@ -93,7 +93,7 @@ export interface ImpCreateOperations {
 }
 
 interface ImpCreateParts {
-  readonly fitHost: (imp: HeldRecord) => Promise<boolean>;
+  readonly fitHost: (imp: HeldRecord) => Promise<boolean | 'skipped'>;
   readonly snapshot: (imp: HeldRecord, operationId: string) => Promise<void>;
   readonly registered: readonly StopPart[];
   readonly writeForkFailure: (source: HeldRecord, error: unknown) => Promise<void>;

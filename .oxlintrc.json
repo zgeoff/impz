@@ -673,7 +673,8 @@
               "daemon-boot-dependencies",
               "daemon-platform",
               "daemon-state-input",
-              "daemon-held-record"
+              "daemon-held-record",
+              "daemon-turn-commit"
             ],
             "reason": "Record the VM identity before the caller commits the boot."
           },

@@ -16,6 +16,7 @@ import { getStubPid } from '../../test-utils/imps/get-stub-pid';
 import { readBrokenInvariants } from '../../test-utils/imps/read-broken-invariants';
 import { buildOperationKiller } from '../../test-utils/platform/build-operation-killer';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
+import { readLoggedEvents } from '../../test-utils/platform/read-logged-events';
 import { runSql } from '../../test-utils/platform/run-sql';
 import { seedOperationParams } from '../../test-utils/platform/seed-operation-params';
 import { buildStubCpuCgroups } from '../../test-utils/vm/build-stub-cpu-cgroups';
@@ -1134,3 +1135,35 @@ test.each(['minute', 'restart'])(
     expect([after.state, after.vmId]).toStrictEqual(['running', source.vmId]);
   },
 );
+
+test('it dates the copied disk in the fork sleep event before the size update', async () => {
+  await using stack = new AsyncDisposableStack();
+
+  const start = Date.UTC(2026, 5, 2);
+
+  const ctx = await setupTest(stack, { frozenClockMs: start });
+
+  await ctx.createWokenDev();
+
+  const head = await ctx.db.log.readHead();
+
+  const barrier = ctx.fake.hold('sleep');
+  const fork = ctx.forkDev();
+
+  await barrier.reached;
+
+  ctx.advance(100);
+  barrier.release();
+
+  await fork;
+
+  const events = await readLoggedEvents(ctx.db, head);
+
+  const times = events.flatMap((event) =>
+    event.ev === 'ImpChanged' && event.reason === 'slept' && event.imp.name === 'copy'
+      ? [{ created: event.imp.createdAt.getTime(), changed: event.imp.diskChangedAtMs }]
+      : [],
+  );
+
+  expect(times).toStrictEqual([{ created: start, changed: start + 100 }]);
+});

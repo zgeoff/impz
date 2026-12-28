@@ -11,6 +11,9 @@ export interface NewEvent {
   readonly body: Json;
 }
 
+// Older snapshots recorded only a boot ID. Without one the hold is unknown.
+type EventImp = Omit<Imp, 'hasHostFaultHold'> & { readonly hasHostFaultHold: boolean | null };
+
 export interface StoredEvent {
   readonly position: EventPosition;
   readonly atMs: number;
@@ -19,10 +22,10 @@ export interface StoredEvent {
   readonly kind: string;
 
   // the imp as the event left it, for whoever decides who may see the event; null when it is gone
-  readonly imp: Imp | null;
+  readonly imp: EventImp | null;
 
   // the imp before it, for the core's own events; null when there was none
-  readonly was: Imp | null;
+  readonly was: EventImp | null;
   readonly body: Json;
 }
 

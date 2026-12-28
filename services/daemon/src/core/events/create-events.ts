@@ -39,13 +39,17 @@ const ImpSchema = DefinitionSchema.extend({
   createdAtMs: z.number(),
   madeWith: z.record(z.string(), z.json()).nullable(),
   diskChangedAtMs: z.number().nullable(),
+  hasHostFaultHold: z.boolean().optional(),
   hostFaultBootID: z.string().nullable(),
   sleptAtMs: z.number().nullable(),
   wakes: z.number(),
   awakeMs: z.number(),
   isBusy: z.boolean(),
   uses: z.record(z.string(), z.number()),
-});
+}).transform((imp) => ({
+  ...imp,
+  hasHostFaultHold: imp.hasHostFaultHold ?? (imp.hostFaultBootID === null ? null : true),
+}));
 
 const PayloadSchema = z.object({
   imp: ImpSchema.nullable(),

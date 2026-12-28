@@ -41,6 +41,7 @@ const StoredImpSchema = z.object({
   sleptAt: StoredDateSchema.nullable(),
   holdUntil: StoredDateSchema.nullable(),
   error: z.string().nullable(),
+  diskChangedAtMs: z.number().nullable().default(null),
   hasOopsHold: z.boolean(),
   oopsBootId: z.string().nullable(),
   vmId: z.string().nullable().default(null),

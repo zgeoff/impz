@@ -22,6 +22,7 @@ test('it builds a default imp record', () => {
     sleptAt: null,
     holdUntil: null,
     error: null,
+    diskChangedAtMs: null,
     hasOopsHold: false,
     oopsBootId: null,
     vmId: expect.stringMatching(/^v_[0-9a-f]{32}$/v),

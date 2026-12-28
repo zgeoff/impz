@@ -9,6 +9,7 @@ export function createHostFaultReader(watch: KernelOopsWatch) {
   let fault: KernelFault | null = null;
 
   const driver = {
+    readFlag: watch.readFlag,
     readKernelFault: () => fault,
     readBootID: () => {
       const id = watch.readCurrentBootId();
@@ -19,7 +20,7 @@ export function createHostFaultReader(watch: KernelOopsWatch) {
 
       return id;
     },
-  } satisfies Pick<HostDriver, 'readBootID' | 'readKernelFault'>;
+  } satisfies Pick<HostDriver, 'readBootID' | 'readKernelFault' | 'readFlag'>;
 
   const refresh = (listOwners: (threadID: number) => readonly string[]) => {
     const owners = watch.readOopsOwners(listOwners);

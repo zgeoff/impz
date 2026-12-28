@@ -752,3 +752,34 @@ test('it grows a disk restored after admission found no file', async () => {
   expect(done.bytes).toBe(2 * 1024 ** 3);
   expect(done.resized).toHaveLength(1);
 });
+
+test.each([false, true])(
+  'it records when a stopped disk was fitted with success %s',
+  async (success) => {
+    const clock: { advance?: () => void } = {};
+
+    const ctx = await setupTest({
+      growFilesystem: () => {
+        clock.advance?.();
+
+        return Promise.resolve(success);
+      },
+    });
+
+    await ctx.client.imps.stop({ name: ctx.name });
+
+    const start = ctx.now();
+
+    clock.advance = () => {
+      ctx.advance(100);
+    };
+
+    await ctx.resize();
+
+    const done = await ctx.waitForEnd();
+
+    expect(done.row.diskChangedAtMs).toBe(start + 100);
+    expect(done.row.isDiskGrowPending).toBe(!success);
+    expect(done.resized).toStrictEqual([{ bytes: 2 * 1024 ** 3, pending: true }]);
+  },
+);

@@ -1,4 +1,5 @@
 import { join } from 'node:path';
+import { buildMigrationHistory } from '@impz/daemon/test-utils/platform/build-migration-history';
 import invariant from 'tiny-invariant';
 import { BootstrapTestError } from './bootstrap-test-error';
 import { STUB_IMAGE } from './create-stub-images';
@@ -42,8 +43,7 @@ CREATE TABLE move_handovers(ticket_id,imp_id,at_ms);
 CREATE TRIGGER keep_handover BEFORE DELETE ON move_handovers BEGIN SELECT RAISE(ABORT,'keep'); END;
 CREATE TRIGGER freeze_handover BEFORE UPDATE ON move_handovers BEGIN SELECT RAISE(ABORT,'freeze'); END;
 CREATE TRIGGER retain_handover AFTER INSERT ON move_send_outcomes BEGIN SELECT 1; END;
-CREATE TABLE kysely_migration(name,timestamp);
-INSERT INTO kysely_migration VALUES('080_add_imp_service_ports',1);
+${buildMigrationHistory()}
 VACUUM INTO '${COPY}';
 UPDATE marker SET value='first';
 SQL

@@ -175,12 +175,12 @@ const trials: readonly RestoreTrial[] = [
   {
     cut: 'after launch',
     variant: 'normal',
-    second: 'commit 9',
+    second: 'commit 10',
     state: 'error',
     child: 'failed',
     terminal: true,
   },
-  ...recover('after launch', commits(1, 8), { variant: 'normal', state: 'error', child: 'failed' }),
+  ...recover('after launch', commits(1, 9), { variant: 'normal', state: 'error', child: 'failed' }),
 
   ...recover('commit 7', commits(1, 4), { variant: 'cancel', state: 'running' }),
   ...recover('commit 7', ['commit 5'], {

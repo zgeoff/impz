@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test';
 import { appendEvent, pruneEvents } from '@impz/durable';
 import { toTagged } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
+import * as z from 'zod';
 import { createImp } from '../../platform/db/list-imps';
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
@@ -247,4 +248,58 @@ test('it rolls the first event back even when the caller catches a failed second
   const after = await ctx.db.log.readHead();
 
   expect(after).toBe(previous);
+});
+
+test('it preserves historical events with no hold bit and distinguishes a current free disk', async () => {
+  const ctx = await setupTest();
+  const row = await createImp(ctx.db, buildMockNewImp());
+  const [imp] = await ctx.core.readViewImps([row.id]);
+
+  invariant(imp);
+
+  const head = await ctx.core.events.read(null, 0);
+
+  invariant(!isRefused(head));
+
+  const { hasHostFaultHold, ...legacy } = imp;
+
+  expect(hasHostFaultHold).toBe(false);
+
+  await appendEvent(ctx.db, {
+    kind: 'core.event',
+    targetId: row.id,
+    operationId: null,
+    at: 1,
+    payload: z.json().parse({
+      kind: 'old',
+      body: { count: 7 },
+      imp: legacy,
+      was: { ...legacy, hostFaultBootID: 'boot-1' },
+    }),
+  });
+
+  await ctx.core.transact((trx) =>
+    ctx.core.events.append(trx, { kind: 'new', body: { count: 8 }, impID: imp.id }),
+  );
+
+  const page = await ctx.core.events.read(head.next, 2);
+
+  invariant(!isRefused(page));
+
+  expect(
+    page.events.map((event) => ({
+      kind: event.kind,
+      body: event.body,
+      imp: event.imp,
+      was: event.was,
+    })),
+  ).toStrictEqual([
+    {
+      kind: 'old',
+      body: { count: 7 },
+      imp: { ...imp, hasHostFaultHold: null },
+      was: { ...imp, hostFaultBootID: 'boot-1', hasHostFaultHold: true },
+    },
+    { kind: 'new', body: { count: 8 }, imp, was: null },
+  ]);
 });

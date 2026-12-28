@@ -28,6 +28,7 @@ export function buildMockImpRecord(overrides: ImpRecordOverrides = {}): ImpRecor
     sleptAt: null,
     holdUntil: null,
     error: null,
+    diskChangedAtMs: null,
     hasOopsHold: false,
     oopsBootId: null,
     vmId: `v_${faker.string.hexadecimal({ length: 32, casing: 'lower', prefix: '' })}`,

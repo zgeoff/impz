@@ -75,6 +75,7 @@ test('it logs a wake with the new VM and counts that wake once', async () => {
     ...sleeping,
     state: 'running' as const,
     vmId: 'v_second',
+    diskChangedAtMs: null,
     error: null,
     hasOopsHold: false,
     sleptAt: null,
@@ -576,6 +577,7 @@ test('#commitImpFact records only one hold and event for a lost VM', async () =>
     error: 'a kernel oops killed firecracker',
     hasOopsHold: true,
     oopsBootId: 'boot-lime',
+    diskChangedAtMs: 1000,
     awakeMs: 130,
     awakeSince: null,
   };
@@ -595,4 +597,102 @@ test('#commitImpFact records only one hold and event for a lost VM', async () =>
       detail: { trigger: 'a kernel oops killed firecracker' },
     },
   ]);
+});
+
+test('#commitImpFact starts the clock when a surviving VM finally stops and stamps a same-size restore', async () => {
+  const ctx = await setupTest();
+  const running = await ctx.seed.runningImp();
+
+  ctx.clock.advance(100);
+
+  const survivor = await seedImpFact(ctx.db, running.id, {
+    kind: 'failed',
+    error: 'still alive',
+    survivor: running.vmId,
+  });
+
+  ctx.clock.advance(50);
+
+  const stopped = await seedImpFact(ctx.db, running.id, { kind: 'stopped' });
+
+  ctx.clock.advance(50);
+
+  const restored = await seedImpFact(ctx.db, running.id, {
+    kind: 'disk-swapped',
+    checkpointId: 'garden',
+    diskBytes: running.diskBytes,
+    durationMs: 2,
+    needsNewIdentity: false,
+  });
+
+  ctx.clock.advance(50);
+
+  const failed = await seedImpFact(ctx.db, running.id, { kind: 'failed', error: 'missing grant' });
+
+  expect([
+    running.diskChangedAtMs,
+    survivor.diskChangedAtMs,
+    stopped.diskChangedAtMs,
+    restored.diskChangedAtMs,
+    failed.diskChangedAtMs,
+  ]).toStrictEqual([null, null, 150, 200, 200]);
+});
+
+test('#commitImpFact advances the disk time on growth, offline fit and measured size changes', async () => {
+  const ctx = await setupTest();
+  const imp = await ctx.seed.imp();
+  const stopped = await seedImpFact(ctx.db, imp.id, { kind: 'stopped' });
+
+  const diskBytes = stopped.diskBytes + 4096;
+
+  ctx.clock.advance(20);
+
+  const grown = await seedImpFact(ctx.db, imp.id, { kind: 'disk-grown', diskBytes });
+
+  ctx.clock.advance(20);
+
+  const fitted = await seedImpFact(ctx.db, imp.id, { kind: 'disk-fitted', vmID: null });
+
+  ctx.clock.advance(20);
+
+  const unchanged = await seedImpFact(ctx.db, imp.id, { kind: 'disk-measured', diskBytes });
+
+  ctx.clock.advance(20);
+
+  const changed = await seedImpFact(ctx.db, imp.id, {
+    kind: 'disk-measured',
+    diskBytes: diskBytes - 512,
+  });
+
+  expect([
+    stopped.diskChangedAtMs,
+    grown.diskChangedAtMs,
+    fitted.diskChangedAtMs,
+    unchanged.diskChangedAtMs,
+    changed.diskChangedAtMs,
+  ]).toStrictEqual([0, 20, 40, 40, 80]);
+});
+
+test('#commitImpFact stamps a VM end even when the interrupted launch never attached to its row', async () => {
+  const ctx = await setupTest();
+  const imp = await ctx.seed.sleepingImp();
+
+  ctx.clock.advance(10);
+
+  const fallback = await seedImpFact(ctx.db, imp.id, {
+    kind: 'fallback',
+    vmID: 'v_resume',
+    fault: null,
+  });
+
+  ctx.clock.advance(10);
+
+  const failed = await seedImpFact(ctx.db, imp.id, {
+    kind: 'failed',
+    endedVM: 'v_boot',
+    survivor: null,
+    error: 'boot failed',
+  });
+
+  expect([fallback.diskChangedAtMs, failed.diskChangedAtMs]).toStrictEqual([10, 20]);
 });

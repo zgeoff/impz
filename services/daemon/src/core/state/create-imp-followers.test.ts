@@ -1,5 +1,6 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { toTagged } from '@zgeoff/std';
+import invariant from 'tiny-invariant';
 import { createImpdTables } from '../../impd/create-impd-tables';
 import { writeUnknownBoot } from '../../platform/db/list-cold-boots';
 import {
@@ -18,6 +19,7 @@ import { createTestDatabase } from '../../test-utils/platform/create-test-databa
 import { seedImpFact } from '../../test-utils/platform/seed-imp-fact';
 import { buildMockWakeParams } from '../../test-utils/vm/build-mock-wake-params';
 import { writeClaimedGuest } from '../../vm/runtime/write-claimed-guest';
+import { checkReboot } from '../life/boot/check-reboot';
 import { buildRefused } from '../tables/refused';
 import type { ImpID } from '../tables/types';
 import { createTurns } from '../turns/create-turns';
@@ -510,4 +512,148 @@ test('it reads no move ticket for a public snapshot of a sending imp', async () 
 
   expect(ctx.all).toHaveLength(1);
   expect(log.statements.join(' ')).not.toContain('move_send_tickets');
+});
+
+test('it distinguishes a held disk from a free disk when neither has a boot ID', async () => {
+  const ctx = await setupTest();
+  const running = await ctx.seed.runningImp();
+  const free = await ctx.seed.imp({ slot: 1, ip: '10.66.0.3' });
+  const before = await ctx.read(running.id);
+
+  ctx.core.imps.followImps('all', ctx.recordAll);
+  ctx.core.imps.followImps('shown', ctx.recordShown);
+
+  const held = await seedImpFact(ctx.db, running.id, {
+    kind: 'lost',
+    sleptAt: null,
+    awakeUntil: new Date(100),
+    oom: false,
+    fault: { owners: null, seenAt: 100, bootID: null },
+  });
+
+  const after = await ctx.read(held.id);
+  const peer = await ctx.read(free.id);
+
+  invariant(after);
+
+  expect(before).toMatchObject({ diskChangedAtMs: null, hasHostFaultHold: false });
+
+  expect(after).toMatchObject({
+    diskChangedAtMs: 100,
+    hostFaultBootID: null,
+    hasHostFaultHold: true,
+  });
+
+  expect(peer).toMatchObject({
+    diskChangedAtMs: 100,
+    hostFaultBootID: null,
+    hasHostFaultHold: false,
+  });
+
+  const head = await ctx.db.log.readHead();
+
+  await ctx.turns.withImp(held.id, () =>
+    ctx.turns.withRecord(held, (record) =>
+      checkReboot(ctx.db, record, { readFlag: () => 'unknown', readCurrentBootId: () => 'boot-2' }),
+    ),
+  );
+
+  const unchanged = await ctx.db.log.readHead();
+
+  expect(unchanged).toBe(head);
+
+  await ctx.turns.withImp(held.id, () =>
+    ctx.turns.withRecord(held, (record) =>
+      checkReboot(ctx.db, record, { readFlag: () => 'clear', readCurrentBootId: () => null }),
+    ),
+  );
+
+  const cleared = await ctx.read(held.id);
+
+  expect(cleared).toStrictEqual({ ...after, hasHostFaultHold: false, error: null });
+
+  const repaired = await ctx.db.log.readHead();
+
+  expect(repaired).toBe(head + 1);
+
+  expect(ctx.all).toStrictEqual([
+    { before, after },
+    { before: after, after: cleared },
+  ]);
+
+  expect(ctx.shown).toStrictEqual(ctx.all);
+});
+
+test('it changes both fault columns together and checks the current hold inside the turn', async () => {
+  const ctx = await setupTest();
+  const running = await ctx.seed.runningImp();
+
+  const read = () =>
+    ctx.db
+      .selectFrom('imps')
+      .select(['oops_hold', 'oops_boot_id', 'host_fault_boot_id'])
+      .where('id', '=', running.id)
+      .executeTakeFirstOrThrow();
+
+  const held = await seedImpFact(ctx.db, running.id, {
+    kind: 'lost',
+    sleptAt: null,
+    awakeUntil: new Date(100),
+    oom: false,
+    fault: { owners: null, seenAt: 100, bootID: 'boot-1' },
+  });
+
+  const initial = await read();
+
+  expect(initial).toStrictEqual({
+    oops_hold: 1,
+    oops_boot_id: 'boot-1',
+    host_fault_boot_id: 'boot-1',
+  });
+
+  const head = await ctx.db.log.readHead();
+
+  const watch = { readFlag: () => 'set' as const, readCurrentBootId: () => 'boot-2' };
+
+  const stale = await ctx.turns.withImp(held.id, () =>
+    ctx.turns.withRecord(held, async (record) => {
+      await seedImpFact(ctx.db, record.id, {
+        kind: 'failed',
+        survivor: null,
+        error: 'boot timed out',
+        endedVM: 'v_retry',
+        unexpected: true,
+        fault: { owners: null, seenAt: 110, bootID: 'boot-2' },
+      });
+
+      await checkReboot(ctx.db, record, watch);
+
+      return record;
+    }),
+  );
+
+  const later = await read();
+  const after = await ctx.db.log.readHead();
+
+  expect(later).toStrictEqual({
+    oops_hold: 1,
+    oops_boot_id: 'boot-2',
+    host_fault_boot_id: 'boot-2',
+  });
+
+  expect(after).toBe(head + 1);
+
+  await expect(checkReboot(ctx.db, stale, { ...watch, readFlag: () => 'clear' })).rejects.toThrow(
+    "a state write needs the imp's lock",
+  );
+
+  await ctx.turns.withImp(held.id, () =>
+    ctx.turns.withRecord(held, (record) =>
+      checkReboot(ctx.db, record, { ...watch, readCurrentBootId: () => 'boot-3' }),
+    ),
+  );
+
+  const cleared = await read();
+
+  expect(cleared).toStrictEqual({ oops_hold: 0, oops_boot_id: null, host_fault_boot_id: null });
 });
