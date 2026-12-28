@@ -8,10 +8,11 @@ import {
   createSecret,
   removeCheckedGrant,
 } from '../../platform/db/create-checked-grant';
-import { readImpById, updateImpMove } from '../../platform/db/list-imps';
+import { createImp, readImpById, updateImpMove } from '../../platform/db/list-imps';
 import { readSendTicket } from '../../platform/db/read-send-ticket';
 import { writeSendOutcome } from '../../platform/db/write-send-outcome';
 import { createSetPeer } from '../../test-utils/imp-ops/create-set-peer';
+import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
 import { runSql } from '../../test-utils/platform/run-sql';
 import { seedOperation } from '../../test-utils/platform/seed-operation';
 import { readPartDigest } from '../../test-utils/vm/read-part-digest';
@@ -763,6 +764,40 @@ test('it finishes a done that a kill cut after the removal, before it was marked
   expect({ wasDone: cut?.done_at !== null, isDone: ticket?.done_at !== null, asked }).toStrictEqual(
     { wasDone: false, isDone: true, asked: { outcome: 'moved', phase: 'committed' } },
   );
+});
+
+test('it finishes an interrupted done without deleting the imp that returned under the same ID', async () => {
+  const ctx = await setupTest();
+
+  await ctx.peer.readSet();
+
+  const checked = await ctx.requireChecked();
+
+  await ctx.peer.tickets.calls.accept(checked);
+  await ctx.kill('done-mark');
+
+  await expect(ctx.peer.tickets.calls.done(checked)).rejects.toThrow('killed');
+
+  await ctx.revive('kill_at_done_mark');
+
+  const gone = await ctx.readImp();
+
+  expect(gone).toBeUndefined();
+
+  const returned = await createImp(
+    ctx.peer.source.db,
+    buildMockNewImp({ id: ctx.peer.impId, name: 'back' }),
+  );
+
+  await ctx.peer.tickets.recover();
+
+  const kept = await ctx.readImp();
+  const ticket = await ctx.readTicket();
+  const sets = await ctx.readSets();
+
+  expect(kept).toStrictEqual(returned);
+  expect(ticket?.done_at).toBeNumber();
+  expect(sets).toBeEmpty();
 });
 
 test('it records aborted for a ticket past 24 h, frees its imp and releases its set', async () => {

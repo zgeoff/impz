@@ -45,7 +45,7 @@ interface WithImpOptions {
   readonly fork?: ForkSource;
   readonly signal?: AbortSignal;
   readonly isMove?: boolean;
-  readonly isRemoval?: boolean;
+  readonly removal?: 'ordinary' | 'internal';
   readonly isSettings?: boolean;
   readonly retryId?: string;
 }
@@ -154,11 +154,14 @@ export function createImpTurns(context: TurnContext, checkLiveness: CheckLivenes
     id: string,
     options: WithImpOptions,
   ): Promise<ImpRecord | undefined> => {
-    if (options.isRemoval !== true && options.isSettings !== true) {
+    if (options.removal !== 'ordinary' && options.isSettings !== true) {
       requireAvailable(id, options.retryId);
     }
 
-    const live = await repair.readUnderTurn(id);
+    // Removal owns the VM and its memory even between the stop and row commits.
+    const live = await (options.removal === undefined
+      ? repair.readUnderTurn(id)
+      : readImpById(context.db, id));
 
     if (live !== undefined && live.moveState !== null && options.isMove !== true) {
       throw buildMovingError(formatImpRef(live));
@@ -288,7 +291,7 @@ export function createImpTurns(context: TurnContext, checkLiveness: CheckLivenes
       }
 
       const takeTurn = (id: string, task: () => Promise<T>) =>
-        options.isRemoval === true
+        options.removal === 'ordinary'
           ? withRemovalTurns(id, task, options.signal)
           : turns.withImp(id, task, { signal: options.signal, fork: options.fork });
 
@@ -315,7 +318,7 @@ export function createImpTurns(context: TurnContext, checkLiveness: CheckLivenes
           try {
             return await runAbout(imp, (locked) => action(locked, live));
           } catch (error) {
-            if (options.isRemoval !== true && options.isSettings !== true) {
+            if (options.removal !== 'ordinary' && options.isSettings !== true) {
               requireAvailable(imp.id);
             }
 

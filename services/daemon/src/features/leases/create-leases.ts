@@ -223,7 +223,7 @@ export function createLeases(deps: LeaseDeps) {
     hooks: {
       requiredStopRows: 'forced',
       beforeStop: async (imp, stop) => {
-        if (stop.how === 'shutdown' || stop.how === 'restart') {
+        if (stop.to === 'gone' || stop.how === 'shutdown' || stop.how === 'restart') {
           return null;
         }
 

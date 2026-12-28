@@ -2,6 +2,7 @@ import { listImps } from '../../platform/db/list-imps';
 import { listSlotLeases } from '../../platform/db/list-slot-leases';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { readGuestLink } from '../../platform/db/read-guest-link';
+import { readOpenRemovals } from '../../platform/db/read-open-removals';
 import { writeSlotLease } from '../../platform/db/write-slot-lease';
 import type { SlotAddress } from '../net/derive-slot-address';
 import { buildHostTapLink } from './build-host-tap-link';
@@ -22,7 +23,14 @@ export async function writeMissingLeases(deps: Readonly<MissingLeaseDeps>): Prom
   const imps = await listImps(deps.db);
   const leases = await listSlotLeases(deps.db);
 
-  const heldImps = new Set(leases.map((lease) => lease.impId));
+  // After network commits, only the row reserves the slot until deletion.
+  const removals = await readOpenRemovals(deps.db);
+
+  const heldImps = new Set([
+    ...leases.map((lease) => lease.impId),
+    ...removals.map((work) => work.targetId),
+  ]);
+
   const heldSlots = new Set(leases.map((lease) => lease.slot));
 
   let written = 0;

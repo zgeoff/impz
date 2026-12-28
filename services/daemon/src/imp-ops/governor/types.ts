@@ -11,6 +11,9 @@ export interface AwakeImp {
   // what decide() reads to say who may see the imp
   readonly attributes: ImpAttributes;
   readonly handle: VmHandle;
+
+  // During removal the host may lose a reading before it can prove that the VM stopped.
+  readonly unmeasuredMib?: number | undefined;
   readonly lastActiveAt: number;
   readonly holdUntil: number | null;
 

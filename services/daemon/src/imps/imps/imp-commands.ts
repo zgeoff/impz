@@ -12,6 +12,7 @@ import { listImps, removeImp } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import { readImpByRef } from '../../platform/db/read-imp-by-ref';
 import type { ImpTarget } from '../../platform/db/read-imp-by-target';
+import { readOpenSendTicket } from '../../platform/db/read-send-ticket';
 import type { ServicePorts } from '../../platform/db/service-ports-schema';
 import {
   buildIdChangedError,
@@ -33,13 +34,13 @@ import { prepareNewImp } from './prepare-new-imp';
 import type { CreateImpInput } from './prepare-new-imp';
 import { releaseImpSlot } from './release-imp-slot';
 import { removeImpFiles } from './remove-imp-files';
-import { removeImpDisk, removeLockedImp, stopRemovedImp } from './remove-locked-imp';
+import { removeImpDisk, stopRemovedImp } from './remove-locked-imp';
 import { requireFreeName } from './require-free-name';
 import { updateImp } from './update-imp';
 import type { ImpUpdate } from './update-imp';
 
 interface DestroyOptions {
-  readonly isMove?: boolean;
+  readonly sendTicketId?: string;
   readonly id?: string | undefined;
 }
 
@@ -90,7 +91,7 @@ interface ImpCommandParts {
     targetBytes: number,
     caller: ImpTarget['caller'],
   ) => Promise<ImpRecord>;
-  readonly removeParked: (imp: HeldRecord) => Promise<void>;
+  readonly remove: (imp: HeldRecord, caller?: ImpTarget['caller']) => Promise<void>;
   readonly context: ImpContext;
   readonly turns: ImpTurns;
   readonly ops: ImpVmOps;
@@ -316,23 +317,41 @@ export function createImpCommands(parts: ImpCommandParts): ImpCommands {
     destroyImp: async (name, options = {}) => {
       await turns.withImp(
         name,
-        (imp) => {
+        async (imp) => {
           if (options.id !== undefined && imp.id !== options.id) {
             throw buildIdChangedError(formatImpRef(imp), options.id);
           }
 
-          return parts.removeParked(imp);
+          // A delayed done can find the same ID back here, even in another move.
+          if (options.sendTicketId !== undefined) {
+            const ticket = await readOpenSendTicket(context.db, imp.id);
+
+            if (
+              imp.moveState !== 'moved' ||
+              ticket?.id !== options.sendTicketId ||
+              ticket.outcome !== 'moved' ||
+              ticket.done_requested_at === null
+            ) {
+              return;
+            }
+          }
+
+          await parts.remove(imp, name.caller);
         },
-        { ...options, isRemoval: true },
+        { isMove: options.sendTicketId !== undefined, removal: 'ordinary' },
       );
     },
 
     destroyImpId: async (id, kind) => {
-      await turns.withImpId(id, async (imp) => {
-        if (imp !== undefined && (kind === undefined || imp.kind === kind)) {
-          await removeLockedImp(context, imp);
-        }
-      });
+      await turns.withImpId(
+        id,
+        async (imp) => {
+          if (imp !== undefined && (kind === undefined || imp.kind === kind)) {
+            await parts.remove(imp);
+          }
+        },
+        { removal: 'internal' },
+      );
     },
 
     destroyStagedImp: async (id, moveTicketId) => {
@@ -340,10 +359,10 @@ export function createImpCommands(parts: ImpCommandParts): ImpCommands {
         id,
         async (imp) => {
           if (isStagedFor(imp, moveTicketId)) {
-            await removeLockedImp(context, imp);
+            await parts.remove(imp);
           }
         },
-        { isMove: true },
+        { isMove: true, removal: 'internal' },
       );
     },
 
@@ -448,7 +467,6 @@ export function buildRemovalSteps(context: ImpContext, ops: Pick<ImpVmOps, 'hold
     now: context.now,
     listParked: context.listParked,
     isHeldRecord,
-    removeOrdinary: (imp: HeldRecord) => removeLockedImp(context, imp),
     stop: (id: string, vmIds: readonly string[]) => stopRemovedImp(context, id, vmIds),
     releaseSlot: (id: string, slot: number) => releaseImpSlot(context, { id, slot }),
     removeDisk: (id: string) => removeImpDisk(context, id),

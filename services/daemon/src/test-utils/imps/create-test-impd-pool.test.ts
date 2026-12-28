@@ -123,7 +123,14 @@ test('it fails the case and boots a fresh impd when the reset fails', async () =
 
       await createReadyImp(lease.ctx.client, { name: 'a' });
     }),
-  ).rejects.toMatchObject({ code: 'INTERNAL_SERVER_ERROR' });
+  ).rejects.toMatchObject({
+    code: 'PARKED',
+    message: 'The removal needs recovery before it can finish.',
+    data: {
+      operationId: expect.any(String),
+      why: 'The removal needs recovery before it can finish.',
+    },
+  });
 
   const second = await pool.withImpd((lease) => Promise.resolve(lease.ctx.impd));
 

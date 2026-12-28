@@ -1302,3 +1302,90 @@ test('it uses ordinary liveness repair for a guest lost after the restore ended'
 
   expect(imp?.state).toBe('stopped');
 });
+
+test('it keeps an abandoned restore child charged and out of the sweep until removal can stop it', async () => {
+  const cut = buildOperationKiller({
+    step: { kind: 'imp.remove', name: 'stop', state: 'queued' },
+    stopAt: 1,
+    moment: 'after-commit',
+  });
+
+  const setup = await setupTest({
+    env: { IMP_BOOT_TEMPLATES: 'true', IMP_GUEST_NETNS: 'true' },
+    wrapDatabase: cut.wrap,
+  });
+
+  const harness = setup.harness;
+
+  await harness.imps.createImp({ name: 'pine', image: 'cedar' });
+  await harness.imps.bootTemplates?.stop();
+
+  const ctx = await setup.startPaused();
+
+  harness.fake.queue('claim', 'fail');
+  harness.fake.queue('restoreKill', 'fail');
+  ctx.release();
+
+  await waitFor(() => {
+    expect(ctx.runner.readParked(ctx.id)).not.toBeNull();
+  });
+
+  const children = await readOperationsOfKind(harness.db, TEMPLATE_RESTORE_KIND);
+
+  const child = children.find((work) => work.parentId === ctx.id);
+
+  invariant(child);
+
+  const params = WakeParamsSchema.parse(child.params);
+  const pid = harness.fake.findStartedPid(params.vmId);
+
+  invariant(pid !== null);
+
+  const before = await ctx.readImp();
+
+  expect(before?.vmId).not.toBe(params.vmId);
+
+  await Promise.race([cut.stopped, harness.client.imps.remove({ name: ctx.target.name })]);
+
+  expect(existsSync(ctx.stage)).toBeTrue();
+
+  const [work] = await readOperationsOfKind(harness.db, 'imp.remove');
+
+  invariant(work);
+
+  expect(work.params).toMatchObject({
+    stages: [ctx.id],
+    vmIds: expect.arrayContaining([params.vmId]),
+  });
+
+  await harness.restartImpd();
+
+  await waitFor(() => {
+    expect(harness.impd.governed.operations.readParked(work.id)).not.toBeNull();
+  });
+
+  const parked = await ctx.readImp();
+  const held = await harness.governor.readUsage();
+
+  expect(parked).toStrictEqual(before);
+  expect(harness.fake.alive.has(pid)).toBeTrue();
+  expect(existsSync(ctx.disk)).toBeTrue();
+  expect(existsSync(ctx.stage)).toBeTrue();
+
+  harness.fake.alive.delete(pid);
+  harness.advance(60_000);
+
+  await waitFor(async () => {
+    const done = await readOperation(harness.db, work.id);
+
+    expect(done?.state).toBe('succeeded');
+  });
+
+  const released = await harness.governor.readUsage();
+  const gone = await ctx.readImp();
+
+  expect(held.usedMib - released.usedMib).toBe(300);
+  expect(gone).toBeUndefined();
+  expect(existsSync(ctx.disk)).toBeFalse();
+  expect(existsSync(ctx.stage)).toBeFalse();
+});

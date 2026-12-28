@@ -1094,7 +1094,11 @@ test('it logs a refused fork that its cleanup cannot remove', async () => {
 
   await expect(fork).rejects.toMatchObject({ code: 'CONFLICT' });
 
-  expect(lines).toContain('WARNING impd.imps imp=copy a refused fork left the imp: fork rows kept');
+  expect(lines).toContainEqual(expect.toInclude('parked: row: fork rows kept'));
+
+  expect(lines).toContain(
+    'WARNING impd.imps imp=copy a refused fork left the imp: The removal needs recovery before it can finish.',
+  );
 });
 
 test('it refuses a fork whose source is made again under its name before the disk copy', async () => {

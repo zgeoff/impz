@@ -68,6 +68,10 @@ export async function prepareStop(
       throw new Error(`Missing forced stop writes from ${result.name}`);
     }
 
+    if (notice.to === 'gone') {
+      continue;
+    }
+
     if (isRefused(answer)) {
       invariant(
         result.codes?.includes(answer.code) === true,

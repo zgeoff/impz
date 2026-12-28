@@ -19,6 +19,7 @@ import type { TapDevices } from '../../host-net/net/tap-devices';
 import { TEMPLATE_BUILD_UID } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
+import { REMOVE_KIND, REMOVE_RECOVERY } from '../../platform/db/read-open-removals';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import type { CommandRunner } from '../../platform/process/command-runner';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
@@ -297,6 +298,10 @@ export function createImpContext(deps: ImpServiceDeps): ImpContext {
           if (source !== undefined && !impIds.includes(source)) {
             impIds.push(source);
           }
+        }
+
+        if (entry.kind === REMOVE_KIND) {
+          return Object.assign(entry, { why: REMOVE_RECOVERY, impIds });
         }
 
         if (entry.kind === GROW_KIND) {

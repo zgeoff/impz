@@ -5,7 +5,7 @@ import type { Refused } from '../../tables/refused';
 
 export interface StopNotice {
   readonly guest?: { readonly vmId: string; readonly dial: () => Promise<Duplex> } | null;
-  readonly to: 'sleeping' | 'stopped';
+  readonly to: 'sleeping' | 'stopped' | 'gone';
   readonly how: 'asked' | 'forced' | 'ifUnused' | 'shutdown' | 'restart';
 }
 

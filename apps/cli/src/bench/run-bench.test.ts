@@ -414,7 +414,8 @@ test('it fails a run that could not remove an imp it made, names it, and reports
 
   await createImage(ctx.box.db, image);
 
-  ctx.box.fake.queue('stop', 'fail', 'fail');
+  // Both the round's cleanup and the final cleanup exhaust three stop attempts.
+  ctx.box.fake.queue('stop', 'fail', 'fail', 'fail', 'fail', 'fail', 'fail');
 
   const lines: string[] = [];
 
@@ -442,7 +443,31 @@ test('it fails a run that could not remove an imp it made, names it, and reports
     'bench: could not remove bench-feedface0001-1-0, so they are left on the host',
   );
 
-  expect(lines.filter((line) => line.startsWith('bench: could not remove'))).toHaveLength(2);
+  const warning =
+    'bench: could not remove bench-feedface0001-1-0: The removal needs recovery before it can finish.';
+
+  expect(lines.filter((line) => line.startsWith('bench: could not remove'))).toStrictEqual([
+    warning,
+    warning,
+  ]);
+
+  expect(ctx.box.fake.countStopAttempts()).toBe(6);
+
+  const work = await ctx.box.client.operations.list();
+
+  const removals = work.filter((operation) => operation.kind === 'imp.remove');
+
+  const remaining = await ctx.box.client.imps.list();
+
+  expect(remaining.map((imp) => imp.name)).toStrictEqual(['bench-feedface0001-1-0']);
+
+  const [left] = remaining;
+
+  invariant(left);
+
+  expect(
+    removals.map((operation) => [operation.impId, operation.state, operation.currentStep]),
+  ).toStrictEqual([[left.id, 'parked', 'stop']]);
 });
 
 test("it takes impd's figure from the timed step's event, never from its arrange's late event", async () => {

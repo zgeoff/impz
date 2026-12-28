@@ -168,6 +168,7 @@ export interface ImpRuntime {
 }
 
 interface ImpRuntimeParts {
+  readonly removeFailedFork: (imp: HeldRecord) => Promise<void>;
   readonly context: ImpHost &
     ImpClock &
     ImpVms &

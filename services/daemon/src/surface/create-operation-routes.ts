@@ -11,6 +11,8 @@ import {
   CREATE_KIND,
   GROW_KIND,
   GROW_RECOVERY,
+  REMOVE_KIND,
+  REMOVE_RECOVERY,
   RESTART_KIND,
   RESTART_RECOVERY,
   RESTORE_KIND,
@@ -92,6 +94,10 @@ export function createOperationRoutes(os: RpcImplementer, deps: OperationRouteDe
         { why: pickRestoreReason(details ?? { step: operation.currentStep }) },
         kind,
       );
+    }
+
+    if (operation.kind === REMOVE_KIND && parked !== null) {
+      return toApiOperation(operation, { why: REMOVE_RECOVERY }, kind);
     }
 
     if (operation.kind === GROW_KIND && parked !== null) {
@@ -245,6 +251,10 @@ export function createOperationRoutes(os: RpcImplementer, deps: OperationRouteDe
           }
 
           requireAllowed(live, 'manage', { on: 'imps', imps: [seen.imp], becomes: null });
+
+          if (seen.operation.kind === REMOVE_KIND) {
+            return false;
+          }
 
           return seen.operation.kind === RESTORE_KIND || deps.operations.readParked(id) === null;
         });

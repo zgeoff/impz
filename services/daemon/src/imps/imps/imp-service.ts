@@ -150,8 +150,8 @@ export function createImpService(
   deps: ImpServiceDeps,
   createWatchdog: CreateImpWatchdog,
   connectRemovals: (steps: ReturnType<typeof buildRemovalSteps>) => {
-    readonly remove: (imp: HeldRecord) => Promise<void>;
-    readonly removeFailedFork: (imp: HeldRecord) => Promise<void>;
+    readonly remove: (imp: HeldRecord, caller?: ImpTarget['caller']) => Promise<void>;
+    readonly resume: (imp: HeldRecord, id: string) => Promise<void>;
   },
 ): Imps {
   const context = createImpContext(deps);
@@ -185,10 +185,10 @@ export function createImpService(
 
       return creates.startGrow(imp, bytes, caller);
     },
-    removeParked: removals.remove,
+    remove: removals.remove,
   });
 
-  const runtime = createImpRuntime({ context, turns, ops });
+  const runtime = createImpRuntime({ context, turns, ops, removeFailedFork: removals.remove });
 
   const sessions = createSessionService({
     context,
@@ -273,7 +273,8 @@ export function createImpService(
         turns,
         ops,
         operations,
-        removeFailedFork: removals.removeFailedFork,
+        removeFailedFork: removals.remove,
+        resumeRemoval: removals.resume,
         writeForkFailure: memoryFork.writeFailure,
       });
 

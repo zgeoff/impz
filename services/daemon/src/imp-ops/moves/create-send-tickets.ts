@@ -10,6 +10,7 @@ import { toSha256Digest } from '../../features/moves/sets/to-sha256-digest';
 import type { Imps } from '../../imps/imps/imp-service';
 import { readImpById, writeImpMove } from '../../platform/db/list-imps';
 import type { ImpDatabase, ImpQueries } from '../../platform/db/open-database';
+import { readOpenRemovals } from '../../platform/db/read-open-removals';
 import {
   listExpiredSendTickets,
   listUnfinishedSendDones,
@@ -219,9 +220,9 @@ export function createSendTickets(deps: SendTicketsDeps): SendTickets {
   const finishDone = async (ticket: SendTicketRecord): Promise<void> => {
     const imp = await readImpById(deps.db, ticket.imp_id);
 
-    if (imp !== undefined) {
+    if (imp?.moveState === 'moved') {
       try {
-        await deps.imps.destroyImp({ kind: 'resolved', imp }, { isMove: true });
+        await deps.imps.destroyImp({ kind: 'resolved', imp }, { sendTicketId: ticket.id });
       } catch (error) {
         if (!isImpdError(error, 'NOT_FOUND')) {
           throw error;
@@ -388,7 +389,16 @@ export function createSendTickets(deps: SendTicketsDeps): SendTickets {
       ),
 
     recover: async () => {
+      const removals = await readOpenRemovals(deps.db);
+
+      const removing = new Set(removals.map((work) => work.targetId));
+
       for (const ticket of await listUnfinishedSendDones(deps.db)) {
+        // Startup has already given this removal its turn. The receiver retries done.
+        if (removing.has(ticket.imp_id)) {
+          continue;
+        }
+
         try {
           await finishDone(ticket);
         } catch (error) {

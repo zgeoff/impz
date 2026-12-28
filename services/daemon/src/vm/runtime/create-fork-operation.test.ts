@@ -888,6 +888,7 @@ test.each(['network', 'disk'])(
     const [abandoned] = await readOperationsOfKind(ctx.db, FORK_KIND);
 
     await ctx.restartImpd();
+    await ctx.impd.imps.waitForLifecycle();
 
     const source = await readImpByName(ctx.db, 'dev');
     const copy = await readImpByName(ctx.db, 'copy');

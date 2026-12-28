@@ -1844,8 +1844,10 @@ test('#restoreBackup logs an imp that a failed restore cannot remove', async () 
 
   await expect(backups.restoreBackup({ name: 'dev', as: 'copy' })).rejects.toThrow('ENOENT');
 
+  expect(lines).toContainEqual(expect.toInclude('parked: row: imp rows kept'));
+
   expect(lines).toContain(
-    'WARNING impd.backup imp=copy a failed restore left the imp: imp rows kept',
+    'WARNING impd.backup imp=copy a failed restore left the imp: The removal needs recovery before it can finish.',
   );
 });
 

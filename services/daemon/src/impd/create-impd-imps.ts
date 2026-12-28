@@ -43,6 +43,7 @@ import { NO_MEMORY_LIMIT } from '../vm/memory/memory-limit';
 import { createPluggedSizes } from '../vm/memory/plugged-sizes';
 import { createSwapActivity } from '../vm/memory/swap-activity';
 import { createVmRuntime } from '../vm/runtime/create-vm-runtime';
+import { readRemovalVms } from '../vm/runtime/read-held-vm-ids';
 import { readLegacyVmPids } from '../vm/runtime/read-legacy-vm-pids';
 import type { WakeDependencies } from '../vm/runtime/types';
 import type { VmRuntime } from '../vm/runtime/vm-runtime';
@@ -478,28 +479,24 @@ export function createImpdImps(
     priority: config.priorityRam,
     listAwake: async () => {
       const listed = await listImps(deps.db);
+      const removals = await readRemovalVms(deps.db, groups, vms.probeDiskFree);
 
       return listed.flatMap((imp) => {
-        const handle = findImpHandle(imp);
-
-        if (imp.state !== 'running' || handle === null) {
-          return [];
-        }
-
+        const handle = imp.state === 'running' ? findImpHandle(imp) : null;
         const paths = buildImpPaths(config.dataDir, imp.id);
-        const hugePages = readVmIdentity(paths)?.hugePages;
+        const hugePages = handle && readVmIdentity(paths)?.hugePages;
+        const awake = removals.get(imp.id) ?? (handle ? [{ handle, hugePages }] : []);
 
-        return [
-          {
-            id: imp.id,
-            name: imp.name,
-            attributes: toImpAttributes(imp),
-            handle,
-            lastActiveAt: imp.lastActiveAt.getTime(),
-            holdUntil: imp.holdUntil?.getTime() ?? null,
-            hugePagesMib: getPoolChargeMib(imp, hugePages),
-          },
-        ];
+        return awake.map((vm) => ({
+          id: imp.id,
+          name: imp.name,
+          attributes: toImpAttributes(imp),
+          handle: vm.handle,
+          unmeasuredMib: removals.has(imp.id) ? imp.maxMemoryMib : undefined,
+          lastActiveAt: imp.lastActiveAt.getTime(),
+          holdUntil: imp.holdUntil?.getTime() ?? null,
+          hugePagesMib: getPoolChargeMib(imp, vm.hugePages),
+        }));
       });
     },
     host,

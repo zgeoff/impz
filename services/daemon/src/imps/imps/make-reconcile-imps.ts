@@ -10,6 +10,8 @@ import type { HeldRecord } from '../../core/turns/types';
 import { writeUnknownBoot } from '../../platform/db/list-cold-boots';
 import { listImps, readMemoryForkPendingIds } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
+import { REMOVE_KIND } from '../../platform/db/read-open-removals';
+import { isImpdError } from '../../platform/errors/impd-error';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { sendPing } from '../../vm/agent-client/send-agent-request';
 import type { VmHandle } from '../../vm/imps-contract/vm-handle';
@@ -35,10 +37,10 @@ import type {
 import type { ImpVmOps } from './imp-vm-ops';
 import { readOpenCreateImps } from './read-open-create-imps';
 import { startCounting } from './read-running-imp-usage';
-import { removeFailedFork } from './remove-failed-fork';
 import { resumeSlotLeases } from './resume-slot-leases';
 
 interface ReconcileParts {
+  readonly removeFailedFork: (imp: HeldRecord) => Promise<void>;
   readonly context: ImpHost &
     ImpClock &
     ImpVms &
@@ -103,6 +105,11 @@ export function makeReconcileImps(parts: ReconcileParts): () => Promise<void> {
     const restarts = open.filter((work) => work.kind === RESTART_KIND);
 
     const occupied = new Set(open.map((work) => work.targetId));
+
+    const removing = new Set(
+      open.filter((work) => work.kind === REMOVE_KIND).map((work) => work.targetId),
+    );
+
     const restarting = new Set(restarts.map((work) => work.targetId));
 
     const swapping = new Set(
@@ -113,6 +120,7 @@ export function makeReconcileImps(parts: ReconcileParts): () => Promise<void> {
 
     const available = imps.filter(
       (imp) =>
+        !removing.has(imp.id) &&
         !restarting.has(imp.id) &&
         !parked.has(imp.id) &&
         !(imp.state === 'sleeping' && swapping.has(imp.id)),
@@ -174,7 +182,8 @@ export function makeReconcileImps(parts: ReconcileParts): () => Promise<void> {
 
       if (
         owner !== undefined &&
-        (restarting.has(vm.impId) ||
+        (removing.has(vm.impId) ||
+          restarting.has(vm.impId) ||
           (owner.vmId !== vm.handle.vmId &&
             heldByOperations.has(vm.handle.vmId) &&
             restores.some((work) => work.targetId === vm.impId)))
@@ -296,7 +305,13 @@ export function makeReconcileImps(parts: ReconcileParts): () => Promise<void> {
               // a fork that ended, or died before its operation queued, with no memory for its imp
               // leaves nothing of it
               if (pendingForkIds.has(imp.id)) {
-                await removeFailedFork(context, imp);
+                try {
+                  await parts.removeFailedFork(imp);
+                } catch (error) {
+                  if (!isImpdError(error, 'PARKED')) {
+                    throw error;
+                  }
+                }
 
                 return;
               }
@@ -340,7 +355,9 @@ export function makeReconcileImps(parts: ReconcileParts): () => Promise<void> {
     const held = new Set([
       ...rows.flatMap((row) => (row.vmId === null ? [] : [row.vmId])),
       ...heldByOperations,
-      ...adopted.filter((vm) => parked.has(vm.impId)).map((vm) => vm.handle.vmId),
+      ...adopted
+        .filter((vm) => parked.has(vm.impId) || removing.has(vm.impId))
+        .map((vm) => vm.handle.vmId),
     ]);
 
     await reconciler.killUnknownVms(held, adopted);

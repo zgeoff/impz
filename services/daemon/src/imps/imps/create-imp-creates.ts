@@ -22,6 +22,7 @@ import { formatOperationPrincipal } from '../../platform/db/format-operation-pri
 import type { ImpRecord } from '../../platform/db/list-imps';
 import { readImpById, readMemoryForkPendingIds } from '../../platform/db/list-imps';
 import type { ImpTarget } from '../../platform/db/read-imp-by-target';
+import { REMOVE_KIND } from '../../platform/db/read-open-removals';
 import { requireLiveCaller } from '../../platform/db/require-live-caller';
 import { withImpSavepoint, withImpTransaction } from '../../platform/db/with-imp-transaction';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
@@ -96,6 +97,7 @@ interface ImpCreateParts {
   readonly snapshot: (imp: HeldRecord, operationId: string) => Promise<void>;
   readonly registered: readonly StopPart[];
   readonly writeForkFailure: (source: HeldRecord, error: unknown) => Promise<void>;
+  readonly resumeRemoval: (imp: HeldRecord, id: string) => Promise<void>;
   readonly removeFailedFork: (imp: HeldRecord) => Promise<void>;
   readonly context: ImpContext;
   readonly turns: ImpTurns;
@@ -195,6 +197,7 @@ export function createImpCreates(parts: Readonly<ImpCreateParts>): ImpCreates {
 
   const resume = new Map<string, (imp: HeldRecord, id: string) => Promise<void>>([
     [GROW_KIND, (imp, id) => operations.grows.runHeld(imp, id, growCalls)],
+    [REMOVE_KIND, parts.resumeRemoval],
     [RESTART_KIND, runRestart],
     [RESTORE_KIND, runRestore],
     [
@@ -202,6 +205,12 @@ export function createImpCreates(parts: Readonly<ImpCreateParts>): ImpCreates {
       (imp, id) => runHeld(imp, id, { startedAtMs: performance.now(), isResumed: true }),
     ],
   ]);
+
+  const resumeWork = (kind: string, id: string, imp?: HeldRecord) => {
+    const recover = resume.get(kind);
+
+    return imp && recover ? recover(imp, id) : operations.findRunner().run(id);
+  };
 
   const retrying = new Set<string>();
 
@@ -219,10 +228,7 @@ export function createImpCreates(parts: Readonly<ImpCreateParts>): ImpCreates {
         }
       });
     } catch (error) {
-      getImpdLogger('imps').warning('retry of fork cleanup for imp {impId} failed: {error}', {
-        impId: id,
-        error: getErrorMessage(error),
-      });
+      logStopped(id, error);
     }
   };
 
@@ -241,11 +247,7 @@ export function createImpCreates(parts: Readonly<ImpCreateParts>): ImpCreates {
       }
 
       if (id === undefined) {
-        const recover = resume.get(entry.kind);
-
-        await (heldImp && recover
-          ? recover(heldImp, entry.id)
-          : operations.findRunner().run(entry.id));
+        await resumeWork(entry.kind, entry.id, heldImp);
 
         return;
       }
@@ -253,11 +255,9 @@ export function createImpCreates(parts: Readonly<ImpCreateParts>): ImpCreates {
       await turns.tryWithImp(
         id,
         async (imp) => {
-          if (
-            context.tracker.count(id) > 0 &&
-            entry.kind !== RESTART_KIND &&
-            entry.kind !== GROW_KIND
-          ) {
+          const ignoresUses = [REMOVE_KIND, RESTART_KIND, GROW_KIND].includes(entry.kind);
+
+          if (context.tracker.count(id) > 0 && !ignoresUses) {
             // A watchdog stop ends the hung VM's uses. Its capture must be able to finish first.
             const child = await readOperation(context.db, entry.id);
 
@@ -273,7 +273,9 @@ export function createImpCreates(parts: Readonly<ImpCreateParts>): ImpCreates {
 
           await retry(index + 1, heldImp ?? imp);
 
-          if (imp === undefined || context.listParked().some((item) => item.impIds.includes(id))) {
+          const parked = context.listParked().some((item) => item.impIds.includes(id));
+
+          if (entry.kind === REMOVE_KIND || !imp || parked) {
             return;
           }
 
@@ -330,7 +332,7 @@ export function createImpCreates(parts: Readonly<ImpCreateParts>): ImpCreates {
             }
           }
         },
-        { retryId: entry.id },
+        { retryId: entry.id, ...removalTurn(entry.kind) },
       );
     };
 
@@ -408,38 +410,32 @@ export function createImpCreates(parts: Readonly<ImpCreateParts>): ImpCreates {
     return { operationId: await started.promise, isRetry: false };
   };
 
-  const resumeHeld = async (operationId: string, impId: string, kind: string): Promise<void> => {
+  const resumeHeld = async (id: string, impId: string, kind: string) => {
     const begun = Promise.withResolvers<void>();
 
-    const runInBackground = async (): Promise<void> => {
+    const run = async () => {
       try {
-        await turns.withImpId(impId, async (imp) => {
-          begun.resolve();
+        await turns.withImpId(
+          impId,
+          (imp) => {
+            begun.resolve();
 
-          if (imp === undefined) {
-            await operations.findRunner().run(operationId);
-
-            return;
-          }
-
-          const recover = resume.get(kind);
-
-          invariant(recover);
-
-          await recover(imp, operationId);
-        });
+            return resumeWork(kind, id, imp);
+          },
+          removalTurn(kind),
+        );
       } catch (error) {
-        if (kind !== CREATE_KIND) {
-          begun.reject(error);
-        }
-
         logStopped(impId, error);
 
-        begun.resolve();
+        if (kind === CREATE_KIND) {
+          begun.resolve();
+        } else {
+          begun.reject(error);
+        }
       }
     };
 
-    ignoreRejection(runInBackground(), 'runInBackground handles the failure');
+    ignoreRejection(run(), 'run logs recovery failures');
 
     await begun.promise;
   };
@@ -475,12 +471,9 @@ export function createImpCreates(parts: Readonly<ImpCreateParts>): ImpCreates {
       const queued = await withImpTransaction(context.db, async (trx, now) => {
         await requireLiveCaller(trx, caller, now);
 
-        return queueOperation(
-          trx,
-          operations.restores.definition,
-          { ...input, now },
-          operations.ids,
-        );
+        const definition = operations.restores.definition;
+
+        return queueOperation(trx, definition, { ...input, now }, operations.ids);
       });
 
       invariant(queued.kind === 'queued');
@@ -620,4 +613,8 @@ function logStopped(impId: string, error: unknown): void {
     impId,
     error: getErrorMessage(error),
   });
+}
+
+function removalTurn(kind: string) {
+  return kind === REMOVE_KIND ? { isMove: true, removal: 'internal' as const } : {};
 }

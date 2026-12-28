@@ -3,6 +3,7 @@ import type { OperationIdSource, OperationRunner } from '@impz/durable';
 import { toTagged } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import * as z from 'zod';
+import { formatOperationPrincipal } from '../../../platform/db/format-operation-principal';
 import {
   readImpById,
   readMemoryForkPendingIds,
@@ -10,7 +11,15 @@ import {
 } from '../../../platform/db/list-imps';
 import type { ImpRecord } from '../../../platform/db/list-imps';
 import type { ImpDatabase } from '../../../platform/db/open-database';
+import type { ImpTarget } from '../../../platform/db/read-imp-by-target';
+import {
+  REMOVE_KIND,
+  REMOVE_RECOVERY,
+  readOpenRemovals,
+} from '../../../platform/db/read-open-removals';
+import { requireLiveCaller } from '../../../platform/db/require-live-caller';
 import type { ImpTransaction } from '../../../platform/db/with-imp-transaction';
+import { buildStoppingError } from '../../../platform/errors/build-not-found-error';
 import { ImpdError } from '../../../platform/errors/impd-error';
 import { BootChildSchema } from '../../../vm/runtime/boot-params';
 import { FORK_KIND, ForkParamsSchema } from '../../../vm/runtime/fork-params';
@@ -40,7 +49,6 @@ interface RemovalSteps {
 
 interface LockedRemovalSteps<TLocked extends ImpRecord> extends RemovalSteps {
   readonly isHeldRecord: (imp: ImpRecord) => imp is TLocked;
-  readonly removeOrdinary: (imp: TLocked) => Promise<void>;
 }
 
 const RemovalSchema = z.object({
@@ -49,7 +57,10 @@ const RemovalSchema = z.object({
   stages: z.array(z.string()).default([]),
 });
 
+type RemovalRows = (trx: ImpTransaction) => Promise<void>;
+
 interface RemovalDeps {
+  readonly prepareRemoval: (imp: ImpRecord) => Promise<RemovalRows>;
   readonly ids: OperationIdSource;
   readonly findRunner: () => OperationRunner<ImpTransaction>;
 }
@@ -63,8 +74,12 @@ export function createParkedRemovals(deps: RemovalDeps) {
     return holder.context;
   };
 
+  const prepared = new Map<string, RemovalRows>();
+
   const definition = defineOperation<z.infer<typeof RemovalSchema>, ImpTransaction>({
-    kind: 'imp.remove',
+    kind: REMOVE_KIND,
+    isRecoveryDeferred: true,
+    canCancel: false,
     parseParams: (value) => RemovalSchema.parse(value),
     steps: {
       stop: {
@@ -114,6 +129,8 @@ export function createParkedRemovals(deps: RemovalDeps) {
 
           return Promise.resolve({
             write: async (trx: ImpTransaction) => {
+              await prepared.get(ctx.operationId)?.(trx);
+
               await removeImpRow(trx, id, getContext().now());
             },
           });
@@ -125,38 +142,67 @@ export function createParkedRemovals(deps: RemovalDeps) {
   const remove = async <TLocked extends ImpRecord>(
     context: LockedRemovalSteps<TLocked>,
     imp: TLocked,
-    isFailedFork: boolean,
+    caller?: ImpTarget['caller'],
   ) => {
     invariant(context.isHeldRecord(imp), 'removal requires a live imp lock');
 
     const parked = context.listParked().filter((entry) => entry.impIds.includes(imp.id));
-
-    if (parked.length === 0 && !isFailedFork) {
-      await context.removeOrdinary(imp);
-
-      return;
-    }
-
     const runner = deps.findRunner();
     const pending = parked.find((entry) => entry.kind === definition.kind && entry.canRetry);
 
-    const run = async (id: string) => {
-      await runner.run(id);
+    const run = async (
+      id: string,
+      target: ImpRecord,
+      rows: RemovalRows,
+      params?: z.infer<typeof RemovalSchema>,
+    ) => {
+      const guard =
+        params === undefined ? undefined : { kind: REMOVE_KIND, targetId: target.id, params };
+
+      prepared.set(id, rows);
+
+      try {
+        await runner.run(id, guard);
+      } finally {
+        prepared.delete(id);
+      }
 
       const reason = runner.readParked(id);
 
       if (reason !== null) {
         throw new ImpdError('PARKED', {
-          message: reason.why,
-          data: { operationId: id, why: reason.why },
+          message: REMOVE_RECOVERY,
+          data: { operationId: id, why: REMOVE_RECOVERY },
         });
       }
+
+      const work = await readOperation(context.db, id);
+
+      invariant(work);
+
+      if (work.state === 'queued' || work.state === 'running') {
+        throw buildStoppingError();
+      }
+
+      invariant(work.state === 'succeeded', 'Removal did not finish');
     };
 
     if (pending !== undefined) {
-      await run(pending.id);
+      const rows = await deps.prepareRemoval(imp);
+
+      await requireLiveCaller(context.db, caller, context.now());
+      await run(pending.id, imp, rows);
 
       return;
+    }
+
+    // Builder and backup cleanup can run before deferred removals have taken their turns.
+    const open = await readOpenRemovals(context.db);
+
+    if (
+      open.some((work) => work.targetId === imp.id && !parked.some((entry) => entry.id === work.id))
+    ) {
+      throw buildStoppingError();
     }
 
     const targets = new Map<string, ImpRecord>([[imp.id, imp]]);
@@ -198,11 +244,20 @@ export function createParkedRemovals(deps: RemovalDeps) {
       }
     }
 
-    const ids: string[] = [];
+    const planned = await Promise.all(
+      [...targets.values()].map(async (target) => ({
+        target,
+        rows: await deps.prepareRemoval(target),
+      })),
+    );
+
+    const runs: (() => Promise<void>)[] = [];
 
     await runner.failParked(
       parked.map((entry) => entry.id),
       async (trx, at) => {
+        await requireLiveCaller(trx, caller, at);
+
         for (const source of survivors) {
           await writeImpFact(trx, {
             id: source.id,
@@ -216,7 +271,9 @@ export function createParkedRemovals(deps: RemovalDeps) {
           });
         }
 
-        for (const target of targets.values()) {
+        for (const plan of planned) {
+          const target = plan.target;
+
           const vmIds = new Set<string>();
 
           const stages = parked
@@ -251,26 +308,28 @@ export function createParkedRemovals(deps: RemovalDeps) {
             vmIds.add(target.vmId);
           }
 
+          const params = { slot: target.slot, vmIds: [...vmIds], stages };
+
           const queued = await queueOperation(
             trx,
             definition,
             {
               targetId: target.id,
-              params: { slot: target.slot, vmIds: [...vmIds], stages },
+              params,
               parentId: null,
               retryKey: null,
-              principal: 'impd',
+              principal: caller === undefined ? 'impd' : formatOperationPrincipal(caller.id),
               now: at,
             },
             deps.ids,
           );
 
-          ids.push(queued.operationId);
+          runs.push(() => run(queued.operationId, target, plan.rows, params));
         }
       },
     );
 
-    const results = await Promise.allSettled(ids.map((id) => run(id)));
+    const results = await Promise.allSettled(runs.map((start) => start()));
 
     for (const result of results) {
       if (result.status === 'rejected') {
@@ -285,8 +344,20 @@ export function createParkedRemovals(deps: RemovalDeps) {
       holder.context = context;
 
       return {
-        remove: (imp: TLocked) => remove(context, imp, false),
-        removeFailedFork: (imp: TLocked) => remove(context, imp, true),
+        remove: (imp: TLocked, caller?: ImpTarget['caller']) => remove(context, imp, caller),
+        resume: async (imp: TLocked, id: string) => {
+          invariant(context.isHeldRecord(imp));
+
+          const rows = await deps.prepareRemoval(imp);
+
+          prepared.set(id, rows);
+
+          try {
+            await deps.findRunner().run(id);
+          } finally {
+            prepared.delete(id);
+          }
+        },
       };
     },
   };
