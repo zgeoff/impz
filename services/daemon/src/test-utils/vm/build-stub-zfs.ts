@@ -58,7 +58,6 @@ export function buildStubZfs(options: FakeZfsOptions) {
 
   const files = buildStubZfsFiles(options.rootDir, mounts);
   const buildStashDir = files.buildStashDir;
-  const readFilesDir = files.readFilesDir;
   const stashFiles = files.stashFiles;
   const restoreFiles = files.restoreFiles;
 
@@ -133,7 +132,7 @@ export function buildStubZfs(options: FakeZfsOptions) {
 
     snapshots.set(name, { txg: state.txg++, deferDestroy: false, guid: Bun.randomUUIDv7() });
 
-    copyFiles(readFilesDir(dataset), buildStashDir(name));
+    copyFiles(files.readFilesDir(dataset), buildStashDir(name));
 
     return buildSuccess();
   };
@@ -449,6 +448,12 @@ export function buildStubZfs(options: FakeZfsOptions) {
     }
 
     if (verb === 'get') {
+      const dataset = datasets.get(last);
+
+      if (argv.includes('guid') && dataset !== undefined) {
+        return buildSuccess(`${18_446_744_073_709_551_615n - BigInt(dataset.txg)}\n`);
+      }
+
       return snapshots.has(last)
         ? buildSuccess('65536\n')
         : buildFailure(`cannot open '${last}': dataset does not exist`);

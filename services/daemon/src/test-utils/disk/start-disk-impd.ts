@@ -7,9 +7,9 @@ import type { Resource } from './types';
 export async function startDiskImpd(
   stack: AsyncDisposableStack,
   resource: Readonly<Resource>,
-  killBeforeMount = false,
+  cut?: string,
 ) {
-  const backend = createFixtureStorage(resource, undefined, killBeforeMount);
+  const backend = createFixtureStorage(resource, undefined, cut);
 
   const daemon = await startTestImpd(stack, {
     dataDir: resource.directory,

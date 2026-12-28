@@ -1,6 +1,7 @@
 import { onTestFinished } from 'bun:test';
 import { join } from 'node:path';
 import invariant from 'tiny-invariant';
+import type { StageMark } from '../../core/drivers/disk/types';
 import type { createDiskFixture } from './create-disk-fixture';
 import { startDiskImpd } from './start-disk-impd';
 import type { DiskCall } from './types';
@@ -9,13 +10,10 @@ export async function runDiskReplay(
   fixture: Awaited<ReturnType<typeof createDiskFixture>>,
   call: DiskCall,
   afterEffect?: () => void,
+  mark?: StageMark,
 ) {
   const resource = fixture.resource;
-
-  const moments =
-    resource.root !== null && call === 'createDisk'
-      ? ['before', 'cloned', 'after']
-      : ['before', 'after'];
+  const moments = pickMoments(call, resource.root !== null);
 
   for (const moment of moments) {
     const child = Bun.spawn(
@@ -25,6 +23,7 @@ export async function runDiskReplay(
         JSON.stringify(resource),
         call,
         moment,
+        mark ?? '',
       ],
       { env: { ...process.env, TMPDIR: resource.directory }, stderr: 'pipe', stdout: 'ignore' },
     );
@@ -45,4 +44,14 @@ export async function runDiskReplay(
   afterEffect?.();
 
   return startDiskImpd(fixture.stack, resource);
+}
+
+function pickMoments(call: DiskCall, isZFS: boolean) {
+  if (call === 'swapDisk') {
+    return ['before', 'saved', 'after'];
+  }
+
+  return isZFS && (call === 'createDisk' || call === 'stageDisk')
+    ? ['before', 'cloned', 'after']
+    : ['before', 'after'];
 }

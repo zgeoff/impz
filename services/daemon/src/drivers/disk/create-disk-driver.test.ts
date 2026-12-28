@@ -1,13 +1,17 @@
 import { expect, test } from 'bun:test';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { toTagged } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
+import type { WorkID } from '../../core/drivers/disk/types';
+import { runChecked } from '../../platform/process/run-checked';
 import { DISK_ID, FILES_ID, WORK_ID } from '../../test-utils/disk/constants';
 import { createDiskFixture } from '../../test-utils/disk/create-disk-fixture';
 import { createFixtureStorage } from '../../test-utils/disk/create-fixture-storage';
 import { DISK_CALLS } from '../../test-utils/disk/disk-calls';
 import { diskContract } from '../../test-utils/disk/disk-contract';
 import { toStageKey } from '../../vm/storage/artifacts/to-stage-key';
+import { createZfsCommands } from '../../vm/storage/zfs/zfs-commands';
 import { createDiskDriver } from './create-disk-driver';
 
 async function setupTest(kind: 'xfs' | 'stub-zfs', fixture: 'stand-in' | 'stub-zfs') {
@@ -400,3 +404,158 @@ test.each(['snapshot', 'clone'] as const)(
     expect(readFileSync(saved, 'utf8')).toBe('original');
   },
 );
+
+test.each(['stand-in', 'stub-zfs'] as const)(
+  'it restages a disk from another host after a kill on %s',
+  async (kind) => {
+    await diskContract.checkStage(kind);
+  },
+);
+
+test.each(['stand-in', 'stub-zfs'] as const)(
+  'it keeps the old disk and proves the swap after a kill on %s',
+  async (kind) => {
+    await diskContract.checkSwap(kind);
+  },
+);
+
+test.each(['stand-in', 'stub-zfs'] as const)(
+  'it repeats stage removal after a kill without losing the new disk on %s',
+  async (kind) => {
+    await diskContract.checkDrop(kind);
+  },
+);
+
+test.each(['stand-in', 'stub-zfs'] as const)(
+  'it leaves the disk unchanged after losing a stage on %s',
+  async (kind) => {
+    await diskContract.checkLostStage(kind);
+  },
+);
+
+test.each(['stand-in', 'stub-zfs'] as const)(
+  'it reports an unsettled swap when both disks are missing on %s',
+  async (kind) => {
+    await diskContract.checkMissingDisks(kind);
+  },
+);
+
+test.each(['stand-in', 'stub-zfs'] as const)(
+  'it restores a migrated checkpoint by its storage key on %s',
+  async (kind) => {
+    await diskContract.checkMigratedDisk(kind);
+  },
+);
+
+test.each(['first', 'second', 'both', 'reply'] as const)(
+  'it checks which ZFS disk survived a failed rename (%s)',
+  async (failure) => {
+    await diskContract.checkRename('stub-zfs', failure);
+  },
+);
+
+test.each(['stand-in', 'stub-zfs'] as const)(
+  'it refuses a work ID outside the staging directory on %s',
+  async (kind) => {
+    const ctx = await createDiskFixture(kind);
+
+    const work = toTagged<WorkID>('wrong/../other');
+
+    await expect(ctx.driver.dropStage(work)).rejects.toThrow(/invalid disk stage name/u);
+  },
+);
+
+test('it retires a ZFS stage with children and keeps a clone that depends on its snapshot', async () => {
+  const ctx = await createDiskFixture('stub-zfs');
+
+  const root = ctx.resource.root;
+  const stage = `${root}/staging/op-${WORK_ID}`;
+  const child = `${stage}/child`;
+  const clone = `${root}/disks/other`;
+
+  await runChecked(['zfs', 'create', stage], {}, ctx.command);
+  await runChecked(['zfs', 'create', child], {}, ctx.command);
+  await runChecked(['zfs', 'snapshot', `${child}@cp-kept`], {}, ctx.command);
+  await runChecked(['zfs', 'clone', `${child}@cp-kept`, clone], {}, ctx.command);
+
+  await ctx.driver.dropStage(WORK_ID);
+  await ctx.driver.storage.stop();
+
+  const zfs = createZfsCommands(ctx.command);
+
+  await expect(zfs.listIfPresent(stage)).resolves.toStrictEqual([]);
+
+  const entries = await zfs.list(clone);
+
+  expect(entries[0]?.origin).toMatch(/\/retired\/[^/]+@cp-kept$/u);
+});
+
+test.each(['stand-in', 'stub-zfs'] as const)(
+  'it keeps the displaced disk when another disk appears after a swap on %s',
+  async (kind) => {
+    await diskContract.checkConflict(kind);
+  },
+);
+
+test.each(['stand-in', 'stub-zfs'] as const)(
+  'it clears a failed stage after a flush error on %s',
+  async (kind) => {
+    await diskContract.checkFailedStage(kind);
+  },
+);
+
+test.each(['stand-in', 'stub-zfs'] as const)(
+  'it installs and recognizes a disk without a prior imp directory on %s',
+  async (kind) => {
+    await diskContract.checkInstall(kind);
+  },
+);
+
+test.each(['stand-in', 'stub-zfs'] as const)(
+  'it refuses to install a stage with the wrong mark on %s',
+  async (kind) => {
+    await diskContract.checkWrongMark(kind);
+  },
+);
+
+test.each(['stand-in', 'stub-zfs'] as const)(
+  'it refuses to follow a link in place of a staged disk on %s',
+  async (kind) => {
+    await diskContract.checkLink(kind);
+  },
+);
+
+test('it keeps a conflicting old file before a swap on XFS', async () => {
+  await diskContract.checkSavedLink('stand-in');
+});
+
+test('it holds the staged inode through a lost file on XFS', async () => {
+  await diskContract.checkInode('stand-in');
+});
+
+test('it repeats filename normalization on replay on ZFS', async () => {
+  await diskContract.checkFilename('stub-zfs');
+});
+
+test('it removes a partial XFS clone before rejecting a failed stage', async () => {
+  const ctx = await createDiskFixture('stand-in');
+
+  await ctx.driver.storage.writeArtifactTree(FILES_ID, (directory) => {
+    writeFileSync(join(directory, 'disk.ext4'), 'source');
+
+    return Promise.resolve();
+  });
+
+  const storage = createFixtureStorage({ ...ctx.resource, kind: 'xfs' }, (args) => {
+    const target = args.at(-1);
+
+    invariant(target !== undefined && target !== '');
+    writeFileSync(target, 'part');
+
+    return Promise.resolve({ exitCode: 1, stdout: '', stderr: 'disk full' });
+  });
+
+  await expect(storage.stageDisk(WORK_ID, FILES_ID)).rejects.toThrow('disk full');
+
+  expect(existsSync(join(ctx.resource.dataDir, 'staging', `op-${WORK_ID}`))).toBeFalse();
+});

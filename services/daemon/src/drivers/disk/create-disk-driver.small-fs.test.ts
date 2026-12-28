@@ -91,3 +91,94 @@ test.skipIf(process.env['IMP_TEST_SMALL_FS'] === undefined)(
     await diskContract.checkParallelCapture('xfs');
   },
 );
+
+test.skipIf(process.env['IMP_TEST_SMALL_FS'] === undefined)(
+  'it restages a disk from another host after a kill on XFS',
+  async () => {
+    await diskContract.checkStage('xfs');
+  },
+);
+
+test.skipIf(process.env['IMP_TEST_SMALL_FS'] === undefined)(
+  'it keeps the old disk and proves the swap after a kill on XFS',
+  async () => {
+    await diskContract.checkSwap('xfs');
+  },
+);
+
+test.skipIf(process.env['IMP_TEST_SMALL_FS'] === undefined)(
+  'it repeats stage removal after a kill without losing the new disk on XFS',
+  async () => {
+    await diskContract.checkDrop('xfs');
+  },
+);
+
+test.skipIf(process.env['IMP_TEST_SMALL_FS'] === undefined)(
+  'it leaves the disk unchanged after losing a stage on XFS',
+  async () => {
+    await diskContract.checkLostStage('xfs');
+  },
+);
+
+test.skipIf(process.env['IMP_TEST_SMALL_FS'] === undefined)(
+  'it reports an unsettled swap when both disks are missing on XFS',
+  async () => {
+    await diskContract.checkMissingDisks('xfs');
+  },
+);
+
+test.skipIf(process.env['IMP_TEST_SMALL_FS'] === undefined)(
+  'it restores a migrated checkpoint by its storage key on XFS',
+  async () => {
+    await diskContract.checkMigratedDisk('xfs');
+  },
+);
+
+test.skipIf(process.env['IMP_TEST_SMALL_FS'] === undefined)(
+  'it keeps the displaced disk when another disk appears after a swap on XFS',
+  async () => {
+    await diskContract.checkConflict('xfs');
+  },
+);
+
+test.skipIf(process.env['IMP_TEST_SMALL_FS'] === undefined)(
+  'it clears a failed stage after a flush error on XFS',
+  async () => {
+    await diskContract.checkFailedStage('xfs');
+  },
+);
+
+test.skipIf(process.env['IMP_TEST_SMALL_FS'] === undefined)(
+  'it installs and recognizes a disk without a prior imp directory on XFS',
+  async () => {
+    await diskContract.checkInstall('xfs');
+  },
+);
+
+test.skipIf(process.env['IMP_TEST_SMALL_FS'] === undefined)(
+  'it refuses to install a stage with the wrong mark on XFS',
+  async () => {
+    await diskContract.checkWrongMark('xfs');
+  },
+);
+
+test.skipIf(process.env['IMP_TEST_SMALL_FS'] === undefined)(
+  'it refuses to follow a link in place of a staged disk on XFS',
+  async () => {
+    await diskContract.checkLink('xfs');
+  },
+);
+
+test.skipIf(process.env['IMP_TEST_SMALL_FS'] === undefined)(
+  'it keeps a conflicting old file before a swap on XFS',
+  async () => {
+    await diskContract.checkSavedLink('xfs');
+  },
+);
+
+test.skipIf(process.env['IMP_TEST_SMALL_FS'] === undefined)(
+  'it holds the staged inode through a lost file on XFS',
+  async () => {
+    await diskContract.checkInode('xfs');
+  },
+);

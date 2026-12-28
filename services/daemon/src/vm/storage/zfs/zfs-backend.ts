@@ -29,6 +29,7 @@ import { checkZfsVersions } from './check-zfs-versions';
 import { createZfsArtifacts } from './create-zfs-artifacts';
 import { createZfsBackups } from './create-zfs-backups';
 import { createZfsCheckpoints } from './create-zfs-checkpoints';
+import { createZfsDiskStages } from './create-zfs-disk-stages';
 import { createZfsKeys } from './create-zfs-keys';
 import { createZfsMoves } from './create-zfs-moves';
 import { createZfsReclaim } from './create-zfs-reclaim';
@@ -36,6 +37,7 @@ import { createZfsStreams } from './create-zfs-streams';
 import { createZfsSweep } from './create-zfs-sweep';
 import { createZfsUsage } from './create-zfs-usage';
 import { runDiskLane } from './run-disk-lane';
+import type { ZfsEntry } from './zfs-commands';
 import {
   createZfsCommands,
   getChildId,
@@ -50,7 +52,6 @@ const BLOCK_RECORDSIZE = '16K';
 // `zfs set refreservation=none <root>/reserve` frees it.
 const RESERVE_SIZE = '1G';
 const ROOTFS_FILE = 'rootfs.ext4';
-const FETCHED_DISK_FILE = 'disk.ext4';
 
 export interface ZfsBackendDeps {
   readonly dataDir: string;
@@ -217,6 +218,22 @@ export function createZfsBackend(deps: ZfsBackendDeps): ZfsBackend {
     }
   };
 
+  const removeDiskStage = async (name: string, entries: readonly ZfsEntry[]) => {
+    const tree = entries
+      .filter(
+        (entry) =>
+          entry.type === 'filesystem' && (entry.name === name || entry.name.startsWith(`${name}/`)),
+      )
+      .toSorted((left, right) => right.name.length - left.name.length);
+
+    for (const dataset of tree) {
+      await removeStageMounts(dataset.name);
+      await removeDataset(dataset.name);
+    }
+
+    removeMountDir(buildStagingDir(name));
+  };
+
   const resolveStaging = async (openOperationIds: ReadonlySet<string>): Promise<void> => {
     const entries = await listAll();
 
@@ -231,20 +248,7 @@ export function createZfsBackend(deps: ZfsBackendDeps): ZfsBackend {
           .with(null, () => Promise.resolve())
           .with('open', () => setupMount(staged.name, buildStagingDir(staged.name)))
           .with('old', 'replacement', async () => {
-            const tree = entries
-              .filter(
-                (entry) =>
-                  entry.type === 'filesystem' &&
-                  (entry.name === staged.name || entry.name.startsWith(`${staged.name}/`)),
-              )
-              .toSorted((left, right) => right.name.length - left.name.length);
-
-            for (const dataset of tree) {
-              await removeStageMounts(dataset.name);
-              await removeDataset(dataset.name);
-            }
-
-            removeMountDir(buildStagingDir(staged.name));
+            await removeDiskStage(staged.name, entries);
           })
           .exhaustive();
 
@@ -431,17 +435,7 @@ export function createZfsBackend(deps: ZfsBackendDeps): ZfsBackend {
 
         await setupMount(target, directory);
 
-        const fetched = join(directory, FETCHED_DISK_FILE);
-        const disk = join(directory, ROOTFS_FILE);
-        const file = lstatSync(fetched, { throwIfNoEntry: false });
-
-        if (file !== undefined) {
-          if (!file.isFile() || lstatSync(disk, { throwIfNoEntry: false }) !== undefined) {
-            throw new Error(`zfs: ${target} has ambiguous disk files`);
-          }
-
-          renameSync(fetched, disk);
-        }
+        renameFetchedDisk(target, directory);
       });
     },
 
@@ -478,6 +472,28 @@ export function createZfsBackend(deps: ZfsBackendDeps): ZfsBackend {
 
       reclaim.startReclaim();
     },
+
+    ...createZfsDiskStages({
+      zfs,
+      runSerial,
+      buildDiskName,
+      buildDiskDir,
+      buildStagingDir,
+      staging: datasets.staging,
+      readOrigin: keys.readOrigin,
+      setupMount,
+      removeMount,
+      removeStageMounts,
+      removeDiskStage: async (name) => {
+        const entries = await zfs.listIfPresent(name);
+
+        await removeDiskStage(name, entries);
+      },
+      startReclaim: reclaim.startReclaim,
+      writeToDisk: deps.writeToDisk ?? writeToDiskAsync,
+      renameFetchedDisk,
+      rootfsFile: ROOTFS_FILE,
+    }),
 
     ...createZfsCheckpoints({
       zfs,
@@ -561,5 +577,21 @@ function readZfsModuleVersion(): string | null {
 function removeMountDir(directory: string): void {
   if (existsSync(directory)) {
     rmdirSync(directory);
+  }
+}
+
+const FETCHED_DISK_FILE = 'disk.ext4';
+
+function renameFetchedDisk(target: string, directory: string): void {
+  const fetched = join(directory, FETCHED_DISK_FILE);
+  const disk = join(directory, ROOTFS_FILE);
+  const file = lstatSync(fetched, { throwIfNoEntry: false });
+
+  if (file !== undefined) {
+    if (!file.isFile() || lstatSync(disk, { throwIfNoEntry: false }) !== undefined) {
+      throw new Error(`zfs: ${target} has ambiguous disk files`);
+    }
+
+    renameSync(fetched, disk);
   }
 }

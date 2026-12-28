@@ -1,3 +1,4 @@
+import type { DiskDriver } from '../../core/drivers/disk/types';
 import type { StreamedCommand } from '../../platform/process/command-runner';
 import type { StorageBackendKind } from '../vm-config';
 import type { FilePart } from './artifacts/types';
@@ -153,7 +154,9 @@ export interface ArtifactStreams {
   readonly commit: (stageKey: StorageKey, artifactId: string) => Promise<void>;
 }
 
-export interface StorageBackend {
+export type DiskStages = Pick<DiskDriver, 'stageDisk' | 'swapDisk' | 'dropStage'>;
+
+export interface StorageBackend extends DiskStages {
   readonly kind: StorageBackendKind;
   readonly start: (live: LiveStorage) => Promise<void>;
   readonly dropUnnamed: (live: LiveStorage, options: SweepOptions) => Promise<SweepResult>;

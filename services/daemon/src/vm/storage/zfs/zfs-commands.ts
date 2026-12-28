@@ -33,6 +33,7 @@ export interface ZfsCommands {
   readonly destroyDeferred: (snapshot: string) => Promise<void>;
   readonly destroyRecursive: (name: string) => Promise<void>;
   readonly estimateSend: (snapshot: string, base: string | null) => Promise<number>;
+  readonly readGUID: (name: string) => Promise<string | null>;
   readonly readWritten: (snapshot: string) => Promise<number>;
   readonly readUsage: (name: string) => Promise<{ used: number; available: number }>;
 
@@ -107,6 +108,28 @@ export function createZfsCommands(run: CommandRunner): ZfsCommands {
       const stdout = await readStdout(['zfs', 'send', '-nP', ...buildSendArgs(snapshot, base)]);
 
       return parseSendSize(stdout);
+    },
+    readGUID: async (name) => {
+      const argv = ['zfs', 'get', '-Hp', '-o', 'value', 'guid', name];
+
+      const result = await run(argv);
+
+      if (
+        result.exitCode !== 0 &&
+        result.stderr.split('\n').includes(`cannot open '${name}': dataset does not exist`)
+      ) {
+        return null;
+      }
+
+      const stdout = await runChecked(argv, {}, () => Promise.resolve(result));
+
+      const guid = stdout.trim();
+
+      if (!/^[0-9]+$/u.test(guid)) {
+        throw new Error(`invalid dataset guid for ${name}`);
+      }
+
+      return guid;
     },
     readWritten: async (snapshot) => {
       const stdout = await readStdout(['zfs', 'get', '-Hp', '-o', 'value', 'written', snapshot]);

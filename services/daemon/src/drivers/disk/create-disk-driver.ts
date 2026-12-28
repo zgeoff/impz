@@ -114,6 +114,12 @@ export function createDiskDriver(
     storage,
     resolveDisk,
     createDisk,
+    stageDisk: (work, files) =>
+      runDiskMutation(() => backend.stageDisk(work, files), signalAfter(DISK_TIMEOUT_MS)),
+    swapDisk: (id, work, mark) =>
+      runDiskMutation(() => backend.swapDisk(id, work, mark), signalAfter(DISK_TIMEOUT_MS)),
+    dropStage: (work) =>
+      runDiskMutation(() => backend.dropStage(work), signalAfter(DISK_TIMEOUT_MS)),
     readDiskBytes,
     growDisk: (id, bytes) =>
       growDiskFile(resolveDisk(id), bytes, command, signalAfter(DISK_TIMEOUT_MS)),

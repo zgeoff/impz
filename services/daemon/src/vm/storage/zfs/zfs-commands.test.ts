@@ -511,3 +511,41 @@ test('#listIfPresent throws a refusal about a dataset whose name holds the missi
 
   await expect(zfs.listIfPresent(root)).rejects.toThrow('permission denied');
 });
+
+test('#readGUID preserves every digit of the dataset identity', async () => {
+  const run = mock<CommandRunner>(() =>
+    Promise.resolve({ exitCode: 0, stdout: '18446744073709551614\n', stderr: '' }),
+  );
+
+  const guid = await createZfsCommands(run).readGUID('pool/leaf');
+
+  expect(guid).toBe('18446744073709551614');
+
+  expect(run).toHaveBeenCalledExactlyOnceWith([
+    'zfs',
+    'get',
+    '-Hp',
+    '-o',
+    'value',
+    'guid',
+    'pool/leaf',
+  ]);
+});
+
+test('#readGUID refuses a missing property on a present dataset', async () => {
+  const zfs = createZfsCommands(() => Promise.resolve({ exitCode: 0, stdout: '-\n', stderr: '' }));
+
+  await expect(zfs.readGUID('pool/leaf')).rejects.toThrow(/invalid dataset guid/u);
+});
+
+test('#readGUID distinguishes a failed lookup from a missing dataset', async () => {
+  const zfs = createZfsCommands(() =>
+    Promise.resolve({
+      exitCode: 1,
+      stdout: '',
+      stderr: "cannot open 'pool/leaf': permission denied",
+    }),
+  );
+
+  await expect(zfs.readGUID('pool/leaf')).rejects.toThrow('permission denied');
+});
