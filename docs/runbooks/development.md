@@ -181,7 +181,7 @@ real guests. To reproduce a CI failure, use the failed job's command and setup.
 4. For a ZFS failure, look at the shard summary and `zfs-e2e-results-<shard>`. To repeat the backend
    tests, run `scripts/test-zfs.sh` with `IMP_ZFS_RESTORE_SHARD` set to the shard number. All three
    shards run restore tests. Only shard 1 runs the other backend tests. CI splits the ZFS-only VM
-   suites across two shards and runs the lifecycle and disk suites in the first shard. CI runs the
+   suites across shards 1 and 2. Shard 1 also runs the lifecycle and disk suites. CI runs the
    checkpoint, sleep and boot-template suites on ZFS in a third shard. For a VM suite, run
    `scripts/zfs-host-test.sh` with the failing shard's settings from the workflow.
 5. For a Podman failure, compare the Docker and Podman daemon logs in `e2e-results-podman`. Use a
