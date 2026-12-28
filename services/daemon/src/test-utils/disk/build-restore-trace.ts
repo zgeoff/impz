@@ -50,7 +50,8 @@ function buildRecovery(trial: RestoreTrial, xfs: boolean) {
   }
 
   if (trial.cut === 'after launch') {
-    return ['before queue', 7, ...drop, 2];
+    // Undo records when the launched VM could last have written to disk.
+    return ['before queue', 8, ...drop, 2];
   }
 
   if (trial.variant === 'cancel') {
