@@ -222,7 +222,7 @@ test('it holds a VM lost before sleep can record an undo', async () => {
 
     ctx.fake.alive.clear();
 
-    return ops.sleepImpVm(running, 'forced', 'manual', { wait: false });
+    return ops.sleepImpVm(running, 'asked', 'manual', { wait: false });
   });
 
   await expect(sleeping).rejects.toThrow('no sleep');

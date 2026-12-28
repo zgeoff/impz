@@ -107,7 +107,11 @@ export interface VmSteps {
   ) => Promise<StepTimings>;
 
   // puts the snapshot in place of the target, once stop has ended the VM
-  readonly commitMemory: (handle: VmHandle, target: SnapshotPaths) => Promise<StepTimings>;
+  readonly commitMemory: (
+    handle: VmHandle,
+    target: SnapshotPaths,
+    stoppedImpId?: string,
+  ) => Promise<StepTimings>;
 
   // stops every process of the group; leaves its jail and its record to the caller. Throws
   // VmSurvivedError when a process survives

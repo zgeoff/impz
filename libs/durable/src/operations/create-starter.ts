@@ -23,20 +23,25 @@ export function createStarter<TTrx extends DurableTransaction>(
   const withTransaction = deps.withTransaction;
   const run = deps.run;
 
-  return async (definition, input) => {
+  return async (definition, input, check) => {
     invariant(
       definitions.get(definition.kind) === definition,
       `operation ${definition.kind} is not one of the runner's definitions`,
     );
 
-    const outcome = await withTransaction((trx) =>
-      queueOperation(trx, definition, { ...input, now: deps.now() }, deps.ids),
-    );
+    const outcome = await withTransaction(async (trx) => {
+      await check?.(trx);
+
+      return queueOperation(trx, definition, { ...input, now: deps.now() }, deps.ids);
+    });
 
     deps.changes.notify();
 
     if (outcome.kind === 'queued') {
-      if (input.parentStep !== undefined) {
+      if (
+        input.parentStep !== undefined ||
+        definition.steps.some((step) => step.refreshOnRetry === true)
+      ) {
         deps.guard({
           id: outcome.operationId,
           kind: definition.kind,

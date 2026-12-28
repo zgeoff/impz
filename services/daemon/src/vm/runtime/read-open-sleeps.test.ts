@@ -40,25 +40,27 @@ test('#readOpenSleeps returns the params of a sleep that is queued or undoing, a
 test('#readOpenSleeps returns a sleep that an earlier impd queued, which names no base memory', async () => {
   const ctx = await createTestDatabase();
 
-  await seedOperation(ctx.db, {
-    kind: SLEEP_KIND,
-    params: {
-      vmId: 'v_old',
-      impId: 'imp-old',
-      slot: 1,
-      cpu: { limit: null, weight: 100 },
-      memoryMib: 256,
-      jailUid: null,
-      target: {
-        snapshotDir: '/imps/imp-old/snapshot',
-        vmstate: '/imps/imp-old/snapshot/vmstate',
-        memFile: '/imps/imp-old/snapshot/mem',
-        memTouched: '/imps/imp-old/snapshot/mem.touched',
-        snapshotMeta: '/imps/imp-old/snapshot/meta.json',
-      },
-      pluggedMib: null,
-      commit: null,
+  const snapshot = {
+    vmId: 'v_old',
+    impId: 'imp-old',
+    slot: 1,
+    cpu: { limit: null, weight: 100 },
+    memoryMib: 256,
+    jailUid: null,
+    target: {
+      snapshotDir: '/imps/imp-old/snapshot',
+      vmstate: '/imps/imp-old/snapshot/vmstate',
+      memFile: '/imps/imp-old/snapshot/mem',
+      memTouched: '/imps/imp-old/snapshot/mem.touched',
+      snapshotMeta: '/imps/imp-old/snapshot/meta.json',
     },
+    pluggedMib: null,
+    commit: null,
+  };
+
+  await seedOperation(ctx.db, {
+    kind: 'vm.sleep',
+    params: snapshot,
     targetId: 'imp-old',
     state: 'undoing',
     nowMs: 1000,
@@ -66,7 +68,35 @@ test('#readOpenSleeps returns a sleep that an earlier impd queued, which names n
 
   const open = await readOpenSleeps(ctx.db);
 
-  expect(open.map((sleep) => ({ vmId: sleep.vmId, base: sleep.base }))).toStrictEqual([
-    { vmId: 'v_old', base: null },
-  ]);
+  expect(open).toStrictEqual([{ ...snapshot, base: null }]);
+});
+
+test('it keeps the required callbacks of an open forced sleep', async () => {
+  const ctx = await createTestDatabase();
+
+  const forced = {
+    vmId: 'v_ash',
+    impId: 'ash',
+    slot: 2,
+    cpu: { limit: null, weight: 100 },
+    memoryMib: 256,
+    jailUid: null,
+    target: null,
+    base: null,
+    pluggedMib: null,
+    commit: { trigger: 'forced', prepareMs: 14, meta: {} },
+    notice: { to: 'sleeping', how: 'forced', required: ['leases'] },
+  };
+
+  await seedOperation(ctx.db, {
+    kind: 'vm.forced-sleep',
+    params: forced,
+    targetId: forced.impId,
+    state: 'queued',
+    nowMs: 1000,
+  });
+
+  const open = await readOpenSleeps(ctx.db);
+
+  expect(open).toStrictEqual([forced]);
 });

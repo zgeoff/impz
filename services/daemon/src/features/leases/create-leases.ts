@@ -230,15 +230,20 @@ export function createLeases(deps: LeaseDeps) {
         const id = toTagged<ImpID>(imp.id);
 
         if (stop.how === 'forced') {
-          return async () => {
-            const count = await store.removeLeases(id, 'impd', { kind: 'forced' });
+          return async (trx) => {
+            const count = await store.removeLeases(id, 'impd', { kind: 'forced' }, trx);
 
             invariant(!isRefused(count), 'The stopped imp must still be writable.');
 
             if (count > 0) {
-              deps.logInfo(imp.name, 'a forced sleep or stop ended {removed} lease(s)', {
-                removed: String(count),
-              });
+              deps.logInfo(
+                imp.name,
+                'a forced sleep or stop ended {removed} lease(s)',
+                {
+                  removed: String(count),
+                },
+                trx,
+              );
             }
           };
         }

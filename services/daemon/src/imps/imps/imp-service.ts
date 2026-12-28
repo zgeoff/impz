@@ -1,5 +1,6 @@
 import type { Imp } from '@impz/api';
-import type { MoveOmission, StopPart } from '../../core/life/stop/types';
+import type { StopOwner, StoredStops } from '../../core/life/stop/create-stored-stops';
+import type { MoveOmission, StopNotice, StopPart } from '../../core/life/stop/types';
 import type { ImpTurns } from '../../core/turns/create-imp-turns';
 import type { ForkSource, HeldRecord } from '../../core/turns/types';
 import type { ImpEventLog } from '../../platform/db/create-imp-event-log';
@@ -9,6 +10,7 @@ import { requireLiveCaller } from '../../platform/db/require-live-caller';
 import type { TryResult } from '../../platform/process/keyed-mutex';
 import type { ResourceDelta } from '../../platform/telemetry/resource-delta';
 import type { AgentDial } from '../../vm/imps-contract/agent-dial';
+import { buildFirecrackerHandle } from '../../vm/imps-contract/vm-handle';
 import type { WakeDependencies } from '../../vm/runtime/types';
 import type { AgentWatchdog } from '../../vm/watchdog/agent-watchdog';
 import { createFileApi } from '../files/file-api';
@@ -47,6 +49,7 @@ import type { SessionService } from './sessions/session-service';
 
 export interface ImpServiceDeps extends ServiceDeps {
   readonly registered: readonly StopPart[];
+  readonly storedStops: StoredStops;
 }
 
 type ResourceListener = (deltas: readonly ResourceDelta[]) => void;
@@ -84,7 +87,7 @@ export interface ImpCheckpointHooks {
     action: (imp: HeldRecord | undefined) => Promise<T>,
   ) => Promise<TryResult<T>>;
 
-  readonly haltImp: (imp: HeldRecord, how: 'asked' | 'restart') => Promise<HeldRecord>;
+  readonly haltImp: (imp: HeldRecord, how: 'asked', owner?: StopOwner) => Promise<HeldRecord>;
   readonly readMoveOmissions: (id: string) => Promise<readonly MoveOmission[]>;
 
   readonly requireRunningImp: (imp: HeldRecord) => Promise<HeldRecord>;
@@ -131,6 +134,8 @@ export type Imps = ImpService &
   ImpRuntime &
   ImpCheckpointHooks & {
     readonly watchdog: AgentWatchdog;
+    readonly readStopGuest: (imp: ImpRecord, signal: AbortSignal) => Promise<StopNotice['guest']>;
+    readonly observeStop: ImpVmOps['observeStop'];
   };
 
 export type CreateImpWatchdog = (
@@ -150,7 +155,7 @@ export function createImpService(
   const context = createImpContext(deps);
   const turns = wireImpTurns(context);
   const parts = deps.registered;
-  const ops = createImpVmOps(context, parts);
+  const ops = createImpVmOps(context, parts, deps.storedStops);
   const watchdog = createWatchdog(context, turns, ops);
   const presenter = createImpPresenter(context, watchdog.readSilentSince);
   const events = context.db.log;
@@ -210,6 +215,29 @@ export function createImpService(
     withImpId: turns.withImpId,
     tryWithImp: (id, action) => turns.tryWithImp(id, action),
     haltImp: ops.stopImpVm,
+    observeStop: ops.observeStop,
+    readStopGuest: async (imp, signal) => {
+      if (imp.state !== 'running' || imp.vmId === null) {
+        return null;
+      }
+
+      const ready = await context.vms
+        .probeAgent(buildFirecrackerHandle(imp.vmId), 1000)
+        .catch(() => false);
+
+      if (!ready) {
+        return null;
+      }
+
+      return {
+        vmId: imp.vmId,
+        dial: () => {
+          signal.throwIfAborted();
+
+          return dialImpAgent(context.vms, imp).connect(1024, signal);
+        },
+      };
+    },
     readMoveOmissions: async (id) => {
       const reports = await Promise.all(
         parts.map((part) => part.readMoveOmission?.(id) ?? Promise.resolve(null)),

@@ -1,8 +1,9 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import invariant from 'tiny-invariant';
+import { publishAfterCommit } from '../../platform/db/observe-imp-writes';
 import type { ImpDatabase, ImpQueries } from '../../platform/db/open-database';
-import { withImpTransaction } from '../../platform/db/with-imp-transaction';
-import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
+import { joinImpTransaction, withImpTransaction } from '../../platform/db/with-imp-transaction';
+import type { ImpTransaction, JoinedTransaction } from '../../platform/db/with-imp-transaction';
 import type { Imp } from '../write-imp/imp';
 import { readSendingTicket } from '../write-imp/read-sending-ticket';
 import { isRefused } from './refused';
@@ -121,13 +122,14 @@ export function createTransactions(db: ImpDatabase) {
 
   const transact = async <T>(
     work: (trx: Trx, atMs: number) => Promise<T | Refused>,
+    joined?: JoinedTransaction,
   ): Promise<T | Refused> => {
     requireOutsideTransaction();
 
     try {
       let didAppend = false;
 
-      const answer = await withImpTransaction(db, async (connection, atMs) => {
+      const runWork = async (connection: ImpTransaction, atMs: number) => {
         const trx: Trx = { [OPEN]: true };
 
         live.set(
@@ -150,15 +152,24 @@ export function createTransactions(db: ImpDatabase) {
             throw new RollbackError(result);
           }
 
+          if (didAppend && joined !== undefined) {
+            publishAfterCommit(connection, changes.publish);
+          }
+
           return result;
         } finally {
           live.delete(trx);
 
           await tails.get(trx);
         }
-      });
+      };
 
-      if (didAppend) {
+      const answer =
+        joined === undefined
+          ? await withImpTransaction(db, runWork)
+          : await joinImpTransaction(db, joined, (connection) => runWork(connection, db.log.now()));
+
+      if (didAppend && joined === undefined) {
         changes.publish();
       }
 

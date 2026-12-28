@@ -36,10 +36,16 @@ export async function runStop<T extends StopTarget & { readonly state: string }>
   return changed ? request.refresh() : after;
 }
 
+interface StoredNotice {
+  readonly required: readonly string[];
+  readonly recovery: boolean;
+}
+
 export async function prepareStop(
   imp: StopTarget,
   parts: readonly StopPart[],
   notice: StopNotice,
+  stored?: StoredNotice,
 ): Promise<((run?: (write: StopWrite) => Promise<void>) => Promise<boolean>) | null> {
   const target = { id: imp.id, name: imp.name };
 
@@ -47,7 +53,10 @@ export async function prepareStop(
     parts.map(async (part) => ({
       name: part.name,
       codes: part.hookCodes?.stop,
-      required: notice.how === 'forced' && part.hooks?.requiredStopRows === 'forced',
+      required:
+        stored === undefined
+          ? notice.how === 'forced' && part.hooks?.requiredStopRows === 'forced'
+          : stored.required.includes(part.name),
       answer: part.hooks === undefined ? null : await askPart(part.hooks, target, notice),
     })),
   );
@@ -55,7 +64,7 @@ export async function prepareStop(
   for (const result of answers) {
     const answer = result.answer;
 
-    if (result.required && typeof answer !== 'function') {
+    if (stored === undefined && result.required && typeof answer !== 'function') {
       throw new Error(`Missing forced stop writes from ${result.name}`);
     }
 
@@ -67,7 +76,7 @@ export async function prepareStop(
     }
 
     if (answer instanceof Error || isRefused(answer)) {
-      if (notice.how === 'asked') {
+      if (notice.how === 'asked' && stored?.recovery !== true) {
         throw answer instanceof Error ? answer : new StopRefusalError(answer);
       }
 
@@ -79,6 +88,12 @@ export async function prepareStop(
 
   return async (run = (write) => write()) => {
     let changed = false;
+
+    for (const name of stored?.required ?? []) {
+      if (!answers.some((result) => result.name === name && typeof result.answer === 'function')) {
+        throw new Error(`Missing forced stop writes from ${name}`);
+      }
+    }
 
     for (const result of answers) {
       const answer = result.answer;

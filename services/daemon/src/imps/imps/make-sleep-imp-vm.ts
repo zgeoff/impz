@@ -9,6 +9,7 @@ import type { ObservedImpFact } from '../../core/state/types';
 import { toHeldRecord } from '../../core/turns/to-held-record';
 import type { HeldRecord } from '../../core/turns/types';
 import { readImpById } from '../../platform/db/list-imps';
+import { isImpdError } from '../../platform/errors/impd-error';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { toSeenSessions } from '../../vm/agent-client/seen-session';
 import type { SeenSession } from '../../vm/agent-client/seen-session';
@@ -19,6 +20,8 @@ import type { VmHandle } from '../../vm/imps-contract/vm-handle';
 import { VmSurvivedError } from '../../vm/imps-contract/vm-survived-error';
 import { shrinkGuest } from '../../vm/memory/shrink-guest';
 import { dropTouchedBlocks, keepTouchedBlocks } from '../../vm/runtime';
+import { FORCED_SLEEP_KIND } from '../../vm/runtime/sleep-params';
+import type { ForcedSleepRequest } from '../../vm/runtime/types';
 import { buildSnapshotIdentity, encodeSnapshotMeta } from '../../vm/sleep/snapshot-meta';
 import { readVmIdentity } from '../../vm/sleep/vm-identity';
 import type { VmIdentity } from '../../vm/sleep/vm-identity';
@@ -61,11 +64,17 @@ interface SleepWithRoomOptions {
   readonly reason: string;
   readonly waitedMs: number;
   readonly requestedAt: number;
+  readonly forced: ForcedSleepRequest | undefined;
 }
 
 export function makeSleepImpVm(
   deps: SleepDeps,
-): (imp: HeldRecord, reason: string, youngGuest?: YoungGuestWait) => Promise<HeldRecord> {
+): (
+  imp: HeldRecord,
+  reason: string,
+  youngGuest?: YoungGuestWait,
+  forced?: ForcedSleepRequest,
+) => Promise<HeldRecord> {
   const context = deps.context;
   const updateState = deps.updateState;
   const writeIdentity = deps.writeIdentity;
@@ -164,6 +173,7 @@ export function makeSleepImpVm(
       timings = await deps.withSleepSlot(() =>
         context.vms.sleepVm(handle, {
           ...buildPlacement(imp),
+          ...(options.forced !== undefined && { forced: options.forced }),
           ...(base !== null && {
             base: { artifactId: base.artifact.id, storageKey: base.artifact.storageKey },
           }),
@@ -172,6 +182,23 @@ export function makeSleepImpVm(
         }),
       );
     } catch (error) {
+      if (options.forced !== undefined && isImpdError(error, 'SERVICE_UNAVAILABLE')) {
+        throw error;
+      }
+
+      if (options.forced !== undefined && isImpdError(error, 'PARKED')) {
+        const parked = context
+          .listParked()
+          .find((entry) => entry.targetId === imp.id && entry.kind === FORCED_SLEEP_KIND);
+
+        if (parked?.step === 'commitMemory' || parked?.step === 'removeGroup') {
+          context.tracker.endVm(imp.id, handle.vmId);
+          context.admission.release(imp.id);
+        }
+
+        throw error;
+      }
+
       // a VM that neither resumed nor stopped may hold the disk, so the imp goes to error with it
       if (error instanceof VmSurvivedError) {
         const message = error.message.split('\n')[0] ?? '';
@@ -281,6 +308,7 @@ export function makeSleepImpVm(
     imp: HeldRecord,
     reason: string,
     youngGuest: YoungGuestWait = ALWAYS_WAIT,
+    forced?: ForcedSleepRequest,
   ): Promise<HeldRecord> => {
     requireTransition(imp.state, 'sleeping', 'sleep');
 
@@ -315,7 +343,7 @@ export function makeSleepImpVm(
         return imp;
       }
 
-      return sleepWithRoom({ imp, paths, handle, reason, waitedMs, requestedAt });
+      return sleepWithRoom({ imp, paths, handle, reason, waitedMs, requestedAt, forced });
     });
 
     return slept;

@@ -1,4 +1,5 @@
 import type { Call } from '../../api/types';
+import type { StopWrite } from '../../core/life/stop/types';
 import { buildRefused, isRefused } from '../../core/tables/refused';
 import type { ImpID, Trx } from '../../core/tables/types';
 import type { WritableImp } from '../../core/write-imp/imp';
@@ -120,7 +121,12 @@ export function createLeaseStore(deps: LeaseDeps) {
       return { name: imp.name, row: { ...lease, impID: imp.id } };
     });
 
-  const removeLeases = (id: ImpID, by: Call['by'] | 'impd', which: Removal) =>
+  const removeLeases = (
+    id: ImpID,
+    by: Call['by'] | 'impd',
+    which: Removal,
+    joined?: Parameters<StopWrite>[0],
+  ) =>
     deps.transact(async (trx, atMs) => {
       const imp = await deps.writeImp(trx, { id, by }, {});
 
@@ -154,7 +160,7 @@ export function createLeaseStore(deps: LeaseDeps) {
       }
 
       return removed.length;
-    });
+    }, joined);
 
   return { listLive, writeLease, removeLeases, isHeldBy };
 }

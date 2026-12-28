@@ -304,7 +304,7 @@ export function createImpCommands(parts: ImpCommandParts): ImpCommands {
 
         const how = force ? 'forced' : 'asked';
 
-        const stopped = await ops.stopImpVm(imp, how);
+        const stopped = await ops.stopImpVm(imp, how, { caller: name.caller });
 
         return presenter.readApi(stopped);
       }),
@@ -357,7 +357,7 @@ export function createImpCommands(parts: ImpCommandParts): ImpCommands {
 
         requireTransition(imp.state, 'sleeping', 'sleep');
 
-        const how = force ? 'forced' : 'asked';
+        const how = force ? { how: 'forced' as const, caller: name.caller } : 'asked';
 
         const asleep = await ops.sleepImpVm(imp, how, 'requested');
 

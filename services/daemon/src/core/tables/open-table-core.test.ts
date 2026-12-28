@@ -3,6 +3,11 @@ import { toTagged } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import { createImp, updateImpMove } from '../../platform/db/list-imps';
 import { readTableLayout } from '../../platform/db/read-table-layout';
+import {
+  publishJoined,
+  withImpSavepoint,
+  withImpTransaction,
+} from '../../platform/db/with-imp-transaction';
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
 import { buildStatementLog } from '../../test-utils/platform/build-statement-log';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
@@ -422,4 +427,142 @@ test('it refuses a transaction-bound imp read after the callback returns', async
   invariant(!isRefused(captured));
 
   await expect(ctx.core.imps.readImp(id, captured)).rejects.toThrow('outside');
+});
+
+test('it rolls back a joined refusal while the caller keeps its other rows', async () => {
+  const ctx = await setupTest();
+  const before = await ctx.core.events.read(null, 0);
+
+  invariant(!isRefused(before));
+
+  const calls: string[] = [];
+
+  const end = ctx.core.events.follow(() => {
+    calls.push('event');
+  });
+
+  const refusal = buildRefused('DENIED', 'No membership.');
+
+  await withImpTransaction(ctx.db, async (trx) => {
+    await withImpSavepoint(trx, async (joined) => {
+      await ctx.core.transact(
+        (inner) => ctx.tables.put(inner, 'networks', { id: 'left', name: 'red', createdAtMs: 1 }),
+        joined,
+      );
+
+      const result = await ctx.core.transact(async (inner) => {
+        await ctx.tables.put(inner, 'networks', { id: 'middle', name: 'blue', createdAtMs: 2 });
+        await ctx.core.events.append(inner, { kind: 'blocked', impID: null, body: null });
+
+        return refusal;
+      }, joined);
+
+      expect(result).toBe(refusal);
+
+      await ctx.core.transact(
+        (inner) =>
+          ctx.tables.put(inner, 'networks', { id: 'right', name: 'green', createdAtMs: 3 }),
+        joined,
+      );
+    });
+  });
+
+  end();
+
+  const rows = await ctx.tables.select().from('networks').orderBy('id', 'asc').list();
+  const events = await ctx.core.events.read(before.next, 10);
+
+  expect(rows.map((row) => row.id)).toStrictEqual(['left', 'right']);
+  expect(events).toStrictEqual(before);
+  expect(calls).toStrictEqual([]);
+});
+
+test('it discards notifications and logs from a failed hook after its joined transaction succeeds', async () => {
+  const ctx = await setupTest();
+  const before = await ctx.core.events.read(null, 0);
+
+  invariant(!isRefused(before));
+
+  const calls: string[] = [];
+
+  const end = ctx.core.events.follow(() => {
+    calls.push('event');
+  });
+
+  const log = () => {
+    calls.push('kept');
+  };
+
+  await withImpTransaction(ctx.db, async (trx) => {
+    await withImpSavepoint(trx, (joined) => {
+      publishJoined(joined, log);
+
+      return Promise.resolve();
+    });
+
+    const failed = withImpSavepoint(trx, async (joined) => {
+      await ctx.core.transact(
+        (inner) => ctx.core.events.append(inner, { kind: 'partial', impID: null, body: null }),
+        joined,
+      );
+
+      publishJoined(joined, log);
+
+      publishJoined(joined, () => {
+        calls.push('discarded');
+      });
+
+      throw new Error('hook failed');
+    });
+
+    await expect(failed).rejects.toThrow('hook failed');
+
+    expect(calls).toStrictEqual([]);
+  });
+
+  end();
+
+  const events = await ctx.core.events.read(before.next, 10);
+
+  expect(events).toStrictEqual(before);
+  expect(calls).toStrictEqual(['kept']);
+});
+
+test('it rejects a hook token and its query while the next writer still has the transaction', async () => {
+  const ctx = await setupTest();
+
+  const attempts: (() => Promise<unknown>)[] = [];
+
+  await withImpTransaction(ctx.db, async (trx) => {
+    await withImpSavepoint(trx, async (joined) => {
+      expect(joined).not.toHaveProperty('selectFrom');
+
+      const query = await ctx.core.transact(
+        (inner) => Promise.resolve(ctx.tables.select(inner).from('networks')),
+        joined,
+      );
+
+      invariant(!isRefused(query));
+
+      attempts.push(
+        () => query.list(),
+        () =>
+          ctx.core.transact(
+            (inner) =>
+              ctx.tables.put(inner, 'networks', { id: 'late', name: 'blue', createdAtMs: 7 }),
+            joined,
+          ),
+      );
+    });
+
+    await withImpSavepoint(trx, async () => {
+      for (const attempt of attempts) {
+        await expect(attempt()).rejects.toThrow('outside');
+      }
+    });
+  });
+
+  const rows = await ctx.tables.select().from('networks').list();
+
+  expect(rows).toStrictEqual([]);
 });

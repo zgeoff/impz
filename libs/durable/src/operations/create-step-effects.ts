@@ -37,11 +37,17 @@ export function createStepEffects<TTrx>() {
 
     const effect = await runStepEffect(input, deps);
 
-    if (
+    // When an open child parks its parent, keep a failed nonrepeatable step's
+    // original outcome until it can commit the failure and begin undo.
+    const failed = effect.kind === 'failed' && input.runnable.onRestart === 'fail';
+
+    const completed =
       input.runnable.kind !== 'plain' &&
+      input.runnable.refreshOnRetry !== true &&
       effect.kind === 'ran' &&
-      effect.output?.kind !== 'unsettled'
-    ) {
+      effect.output?.kind !== 'unsettled';
+
+    if (failed || completed) {
       settled.set(id, { position: input.step.position, effect });
     }
 

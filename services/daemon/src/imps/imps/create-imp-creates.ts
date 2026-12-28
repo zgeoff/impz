@@ -13,6 +13,7 @@ import type { ImpTurns } from '../../core/turns/create-imp-turns';
 import { toHeldRecord } from '../../core/turns/to-held-record';
 import type { HeldRecord } from '../../core/turns/types';
 import type { CheckpointRecord } from '../../platform/db/checkpoint-record';
+import { formatOperationPrincipal } from '../../platform/db/format-operation-principal';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import { readImpById, readMemoryForkPendingIds } from '../../platform/db/list-imps';
 import type { ImpTarget } from '../../platform/db/read-imp-by-target';
@@ -22,12 +23,12 @@ import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import { buildStoppingError } from '../../platform/errors/build-not-found-error';
 import { buildRetryConflictError } from '../../platform/errors/build-retry-conflict-error';
 import { ImpdError } from '../../platform/errors/impd-error';
-import { formatOperationPrincipal } from '../../platform/principal/format-operation-principal';
 import { formatRetryKey } from '../../platform/principal/format-retry-key';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { buildKeyedMutex } from '../../platform/process/keyed-mutex';
 import { buildFirecrackerHandle } from '../../vm/imps-contract/vm-handle';
 import { FORK_KIND, ForkParamsSchema } from '../../vm/runtime/fork-params';
+import { FORCED_SLEEP_KIND, ForcedSleepParamsSchema } from '../../vm/runtime/sleep-params';
 import { createCreateSteps } from './create-create-steps';
 import type { HeldCreate } from './create-create-steps';
 import { CREATE_KIND } from './create-operation';
@@ -197,6 +198,19 @@ export function createImpCreates(parts: Readonly<ImpCreateParts>): ImpCreates {
 
           if (imp === undefined || context.listParked().some((item) => item.impIds.includes(id))) {
             return;
+          }
+
+          if (entry.kind === FORCED_SLEEP_KIND) {
+            const fresh = await readImpById(context.db, id);
+
+            if (fresh?.state === 'sleeping') {
+              const params = ForcedSleepParamsSchema.parse(entry.params);
+
+              context.tracker.endVm(id, params.vmId);
+              context.admission.release(id);
+              context.sessions.forget(id);
+              context.inners.forget(id);
+            }
           }
 
           if (entry.kind === FORK_KIND) {

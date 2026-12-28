@@ -26,6 +26,7 @@ import { createRestoreBoot } from './create-restore-boot';
 import { createSleepOperation } from './create-sleep-operation';
 import { createWakeOperation } from './create-wake-operation';
 import { makeForkVm } from './make-fork-vm';
+import { makeSleepVm } from './make-sleep-vm';
 import { makeWakeVm } from './make-wake-vm';
 import { NoJailCgroupError } from './no-jail-cgroup-error';
 import { pickPhase } from './pick-phase';
@@ -35,11 +36,9 @@ import type { ReadLease } from './read-step-lease';
 import { removeDeadGroup } from './remove-dead-group';
 import { requireLeasePlacement } from './require-lease-placement';
 import { resumeAdoptedVm } from './resume-adopted-vm';
-import { settleSleep } from './settle-sleep';
-import { SleepParamsSchema } from './sleep-params';
 import { stopStrays } from './stop-strays';
 import { trackAgentStreams } from './track-agent-streams';
-import type { WakeDependencies } from './types';
+import type { PrepareForcedSleep, WakeDependencies } from './types';
 import type { VmOperations } from './vm-operations';
 import type { AdoptedVm, VmPlacement, VmRuntime } from './vm-runtime';
 import type { RuntimeDriver, VmStepsDeps } from './vm-steps';
@@ -50,6 +49,7 @@ interface ImpRow {
 }
 
 export interface VmRuntimeDeps {
+  readonly prepareForcedSleep?: PrepareForcedSleep;
   readonly createDriver: (deps: VmStepsDeps) => RuntimeDriver;
   readonly runner: VmRunner;
   readonly backend: VmBackend;
@@ -224,6 +224,7 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
 
   const sleep = createSleepOperation({
     ...snapshotDeps,
+    prepareForcedSleep: deps.prepareForcedSleep,
     probeSharedSocket: (handle) => {
       const group = findGroup(handle);
 
@@ -267,6 +268,7 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
     wake.claimDefinition,
     wake.templateDefinition,
     sleep.definition,
+    sleep.forcedDefinition,
     fork.definition,
   ];
 
@@ -447,56 +449,15 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
     },
     readHostIdentity: deps.backend.readHostIdentity,
     findIncompatibility: deps.backend.findIncompatibility,
-    sleepVm: async (handle, plan) => {
-      const group = requireGroup(handle);
-
-      if (group.pid === null) {
-        throw new Error(`VM ${handle.vmId} has no firecracker process`);
-      }
-
-      const params = SleepParamsSchema.parse({
-        vmId: handle.vmId,
-        impId: plan.impId,
-        slot: plan.slot,
-        cpu: plan.cpu,
-        memoryMib: plan.memoryMib,
-        jailUid: plan.jailUid,
-        target: plan.target ?? null,
-        base: plan.base ?? null,
-        pluggedMib: plan.pluggedMib ?? null,
-        commit: plan.commit ?? null,
-      });
-
-      sleep.markLive(plan.impId, deps.cgroups.setup(plan.impId, plan.cpu, plan.memoryMib));
-
-      try {
-        const queued = await operations.start(sleep.definition, {
-          params,
-          principal: 'impd',
-          targetId: plan.impId,
-          parentId: null,
-          retryKey: null,
-        });
-
-        try {
-          await operations.run(queued.operationId);
-
-          return await settleSleep(
-            {
-              operations: deps.operations,
-              groups: deps.groups,
-              sleep,
-              wake: deps.wake,
-            },
-            { operationId: queued.operationId, handle, group },
-          );
-        } finally {
-          sleep.removeRecords(queued.operationId);
-        }
-      } finally {
-        sleep.forgetLive(plan.impId);
-      }
-    },
+    sleepVm: makeSleepVm({
+      sleep,
+      runner: operations,
+      operations: deps.operations,
+      cgroups: deps.cgroups,
+      groups: deps.groups,
+      wake: deps.wake,
+      requireGroup,
+    }),
     removeJail: (impId) => runner.removeJail(findVmPaths(impId)),
     stopVm: driver.stopVm,
     adoptVms: async () => {

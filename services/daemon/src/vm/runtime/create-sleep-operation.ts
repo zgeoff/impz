@@ -21,16 +21,18 @@ import { buildSleepStageKey } from '../storage/build-sleep-stage-key';
 import type { StorageBackend } from '../storage/storage-backend';
 import type { ImpVmPaths } from '../storage/vm-paths';
 import { baseLostFile } from './base-lost-file';
+import { defineForcedSleep } from './define-forced-sleep';
 import { findSurvivor } from './find-survivor';
 import { readBaseLost } from './read-base-lost';
 import { SLEEP_KIND, SleepParamsSchema } from './sleep-params';
 import type { SleepParams } from './sleep-params';
 import { snapshotTypeFile } from './snapshot-type-file';
-import type { WakeDependencies } from './types';
+import type { ForcedSleepParams, PrepareForcedSleep, WakeDependencies } from './types';
 import type { VmPlacement } from './vm-runtime';
 import type { VmSteps } from './vm-steps';
 
 export interface SleepOperationDeps {
+  readonly prepareForcedSleep?: PrepareForcedSleep | undefined;
   readonly steps: VmSteps;
   readonly probeSharedSocket: (handle: VmHandle) => boolean;
   readonly isStopped: (vmID: string) => boolean;
@@ -58,6 +60,7 @@ export interface SleepOperationDeps {
 
 interface SleepOperation {
   readonly definition: OperationDefinition<SleepParams, ImpTransaction>;
+  readonly forcedDefinition: OperationDefinition<ForcedSleepParams, ImpTransaction>;
 
   // what the sleep that ran in this process measured, by operation
   readonly readTimings: (operationId: string) => Readonly<Record<string, number>>;
@@ -99,17 +102,11 @@ export function createSleepOperation(deps: Readonly<SleepOperationDeps>): SleepO
   };
 
   const readTimer = (operationId: string): ReturnType<typeof createMarks> => {
-    const found = timers.get(operationId);
+    const timer = timers.get(operationId) ?? createMarks();
 
-    if (found !== undefined) {
-      return found;
-    }
+    timers.set(operationId, timer);
 
-    const made = createMarks();
-
-    timers.set(operationId, made);
-
-    return made;
+    return timer;
   };
 
   const takeCgroup = async (
@@ -220,7 +217,7 @@ export function createSleepOperation(deps: Readonly<SleepOperationDeps>): SleepO
     dropFiles(params.target);
   };
 
-  const definition = defineOperation<SleepParams, ImpTransaction>({
+  const sleep = {
     kind: SLEEP_KIND,
     parseParams: (value) => SleepParamsSchema.parse(value),
     steps: {
@@ -436,7 +433,9 @@ export function createSleepOperation(deps: Readonly<SleepOperationDeps>): SleepO
         onRestart: 'rerun',
         run: (ctx) =>
           keepFailure(ctx.operationId, async () => {
-            await ctx.writeUndo({});
+            if (!('notice' in ctx.params)) {
+              await ctx.writeUndo({});
+            }
 
             await stopVm(ctx.operationId, ctx.params);
 
@@ -468,9 +467,12 @@ export function createSleepOperation(deps: Readonly<SleepOperationDeps>): SleepO
             if (isStaged) {
               const target = await openTarget(ctx.operationId, params);
 
+              const stoppedImpId = 'notice' in params ? params.impId : undefined;
+
               const committed = await deps.steps.commitMemory(
                 buildFirecrackerHandle(params.vmId),
                 target,
+                stoppedImpId,
               );
 
               timer.addMarks(committed);
@@ -556,10 +558,11 @@ export function createSleepOperation(deps: Readonly<SleepOperationDeps>): SleepO
         },
       },
     },
-  });
+  } satisfies Parameters<typeof defineOperation<SleepParams, ImpTransaction>>[0];
 
   return {
-    definition,
+    definition: defineOperation<SleepParams, ImpTransaction>(sleep),
+    forcedDefinition: defineForcedSleep(sleep.steps, deps.prepareForcedSleep),
     readTimings: (operationId) => ({ ...timers.get(operationId)?.marks }),
     findSurvivor: (operationId) => survivors.get(operationId),
     findFailure: (operationId) => failures.get(operationId),

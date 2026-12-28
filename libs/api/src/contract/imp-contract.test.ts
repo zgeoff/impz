@@ -41,6 +41,9 @@ test('it lets callers distinguish missing files, a live VM and a late restore ca
     message: 'VM_ALIVE',
   });
 
+  expect(impContract.moves.send['~orpc'].errorMap.VM_ALIVE).toStrictEqual({ message: 'VM_ALIVE' });
+  expect(impContract.imps.stop['~orpc'].errorMap.VM_ALIVE).toStrictEqual({ message: 'VM_ALIVE' });
+
   const restore = impContract.checkpoints.restore['~orpc'].errorMap;
   const cancel = impContract.operations.cancel['~orpc'].errorMap;
 
