@@ -167,37 +167,6 @@ test('it fails an exec that requires the broker on an imp read before its name m
   expect(ctx.dialed).toStrictEqual([]);
 });
 
-test('#startFreshImpVm asks the restart hook before the VM stop fails', async () => {
-  const ctx = await setupTest();
-
-  await ctx.createTestImage('ubuntu');
-
-  await createReadyImp(ctx.client, { name: 'shore' });
-
-  const seen: string[] = [];
-
-  const ops = createImpVmOps(ctx.parts.context, [
-    {
-      name: 'example',
-      hooks: {
-        beforeStop: (target, notice) => {
-          seen.push([target.name, notice.how, notice.to].join(' '));
-
-          return Promise.resolve(new Error('ignored on restart'));
-        },
-      },
-    },
-  ]);
-
-  const started = ctx.imps.withImp({ kind: 'name', name: 'shore' }, (imp) =>
-    ops.startFreshImpVm(imp, 'restart'),
-  );
-
-  await expect(started).rejects.toThrow('no stop');
-
-  expect(seen).toStrictEqual(['shore restart stopped']);
-});
-
 test('it holds a VM lost before sleep can record an undo', async () => {
   const ctx = await setupTest();
 

@@ -309,6 +309,7 @@
           "daemon-core-stop": ["services/daemon/src/core/life/stop/**"],
           "daemon-core-remove": ["services/daemon/src/core/life/remove/**"],
           "daemon-core-restore": ["services/daemon/src/core/life/restore/**"],
+          "daemon-core-restart": ["services/daemon/src/core/life/restart/**"],
           "daemon-core-boot": ["services/daemon/src/core/life/boot/**"],
           "daemon-boot-dependencies": [
             "services/daemon/src/vm/runtime/{boot-params,wake-params,types}.ts",
@@ -609,10 +610,24 @@
               "daemon-core-remove",
               "daemon-removal-dependencies",
               "daemon-state-writer",
+              "daemon-core-restart",
               "daemon-core-restore",
               "daemon-disk-contract"
             ],
             "reason": "Inject the host operations for removal at the composition root."
+          },
+          {
+            "name": "daemon-layer-core-restart",
+            "from": ["daemon-core-restart"],
+            "ignore": ["**/*.test.ts"],
+            "allow": [
+              "daemon-core-restart",
+              "daemon-core-boot",
+              "daemon-held-record",
+              "daemon-stop-input",
+              "daemon-state-input"
+            ],
+            "reason": "Pass the capture and VM operations to a restart under its imp turn."
           },
           {
             "name": "daemon-layer-core-boot",
@@ -661,6 +676,7 @@
               "daemon-core-uses",
               "daemon-core-stop",
               "daemon-core-boot",
+              "daemon-core-restart",
               "daemon-core-restore",
               "daemon-turn-commit",
               "daemon-turn-entry",
@@ -1180,6 +1196,7 @@
               "daemon-core-stop",
               "daemon-core-remove",
               "daemon-core-boot",
+              "daemon-core-restart",
               "daemon-core-restore",
               "daemon-core-repair",
               "daemon-core-turns",

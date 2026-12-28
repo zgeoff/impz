@@ -14,8 +14,6 @@ interface Transitions<Wait> {
     youngGuest?: Wait,
     notice?: ForceSleep,
   ) => Promise<HeldRecord>;
-  readonly haltForWatchdog: (imp: HeldRecord, reason: string) => Promise<HeldRecord>;
-  readonly bootForWatchdog: (imp: HeldRecord, reason: string) => Promise<HeldRecord>;
 }
 
 interface ForcedBy {
@@ -24,7 +22,6 @@ interface ForcedBy {
 }
 
 export interface StopOperations<Wait> {
-  readonly startFreshImpVm: (imp: HeldRecord, reason: string) => Promise<HeldRecord>;
   readonly stopImpVm: (
     imp: HeldRecord,
     how: 'asked' | 'forced',
@@ -54,17 +51,6 @@ export function buildStopOperations<Wait>(
   };
 
   return {
-    startFreshImpVm: async (imp, reason) => {
-      const stopped = await runStop({
-        imp,
-        parts,
-        notice: { to: 'stopped', how: 'restart' },
-        transition: () => transitions.haltForWatchdog(imp, reason),
-        refresh: () => refresh(imp),
-      });
-
-      return transitions.bootForWatchdog(stopped, reason);
-    },
     stopImpVm: (imp, how, owner) => {
       invariant(stored);
 

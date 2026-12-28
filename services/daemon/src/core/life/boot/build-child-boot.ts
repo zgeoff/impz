@@ -33,18 +33,19 @@ export interface BootDependencies {
   readonly findPaths: (id: string) => { readonly snapshotDir: string };
 }
 
-export interface RestoreVmOps {
-  readonly holdRestoreVm: (imp: HeldRecord, handle: VmHandle) => void;
+export interface ChildVmOps {
+  readonly holdChildVm: (imp: HeldRecord, handle: VmHandle) => void;
   readonly haltForRestore: (imp: HeldRecord) => Promise<ObservedImpFact>;
-  readonly prepareRestoreBoot: (
+  readonly prepareChildBoot: (
     imp: HeldRecord,
     parent: BootParent,
     skipTemplate: boolean,
   ) => Promise<() => Promise<RunningVm>>;
-  readonly finishRestoreBoot: (
+  readonly finishChildBoot: (
     imp: HeldRecord,
     vm: RunningVm,
-    cause: 'restore' | 'start',
+    cause: 'restore' | 'start' | 'watchdog',
+    reason?: string,
   ) => Promise<ObservedImpFact>;
 }
 
@@ -53,14 +54,19 @@ export interface ChildBoot {
     imp: HeldRecord,
     parent: BootParent,
     record: unknown,
+    watchdogReason?: string,
   ) => Promise<ObservedImpFact | null>;
-  readonly settleRestoredGuest: (imp: HeldRecord) => Promise<ObservedImpFact | null>;
+  readonly settleRestoredGuest: (
+    imp: HeldRecord,
+    reason?: string,
+  ) => Promise<ObservedImpFact | null>;
 }
 
-export function buildChildBoot(context: BootDependencies, ops: RestoreVmOps): ChildBoot {
+export function buildChildBoot(context: BootDependencies, ops: ChildVmOps): ChildBoot {
   return {
-    boot: async (imp, parent, record) => {
-      const cause = parent.step === 'boot' ? 'restore' : 'start';
+    boot: async (imp, parent, record, watchdogReason) => {
+      const fallback = parent.step === 'boot' ? 'restore' : 'start';
+      const cause = watchdogReason === undefined ? fallback : 'watchdog';
       const saved = record === null ? undefined : BootChildSchema.parse(record);
       const child = saved === undefined ? null : await readOperation(context.db, saved.childId);
       const vmId = saved?.record.vmId ?? imp.vmId;
@@ -117,9 +123,9 @@ export function buildChildBoot(context: BootDependencies, ops: RestoreVmOps): Ch
         const params = (template ? WakeParamsSchema : BootParamsSchema).parse(child.params);
         const guest = (template ? WakeResultSchema : BootResultSchema).parse(child.result);
 
-        ops.holdRestoreVm(imp, handle);
+        ops.holdChildVm(imp, handle);
 
-        return ops.finishRestoreBoot(
+        return ops.finishChildBoot(
           imp,
           {
             handle,
@@ -133,6 +139,7 @@ export function buildChildBoot(context: BootDependencies, ops: RestoreVmOps): Ch
             ...(template && { restoredFrom: 'template' }),
           },
           cause,
+          watchdogReason,
         );
       }
 
@@ -141,7 +148,7 @@ export function buildChildBoot(context: BootDependencies, ops: RestoreVmOps): Ch
       if (action === 'survivor') {
         invariant(handle !== null);
 
-        ops.holdRestoreVm(imp, handle);
+        ops.holdChildVm(imp, handle);
 
         return { kind: 'failed', survivor: vmId, error: reason };
       }
@@ -152,7 +159,7 @@ export function buildChildBoot(context: BootDependencies, ops: RestoreVmOps): Ch
         try {
           await ops.haltForRestore(imp);
         } catch (error) {
-          ops.holdRestoreVm(imp, handle);
+          ops.holdChildVm(imp, handle);
 
           return { kind: 'failed', survivor: imp.vmId, error: getErrorMessage(error) };
         }
@@ -162,7 +169,14 @@ export function buildChildBoot(context: BootDependencies, ops: RestoreVmOps): Ch
       // its replacement. A cut before queueing the child can also leave this hold.
       await context.sleepMemory.releaseTemplates(imp.id);
 
-      if (action === 'fail' || action === 'refused') {
+      // The template's undo may have found a kernel fault after its last launch.
+      // A retry must obey that observation before attempting a kernel fallback.
+      const ended = context.faults.findEnd(imp.id);
+
+      const heldBoot =
+        action === 'kernel' && (imp.hasOopsHold || (ended?.kind === 'boot' && ended.vmID === vmId));
+
+      if (action === 'fail' || action === 'refused' || heldBoot) {
         context.admission.release(imp.id);
 
         if (action === 'refused') {
@@ -173,10 +187,15 @@ export function buildChildBoot(context: BootDependencies, ops: RestoreVmOps): Ch
       }
 
       const skipTemplate = action === 'kernel';
+
+      if (skipTemplate) {
+        context.admission.release(imp.id);
+      }
+
       let launch: () => Promise<RunningVm>;
 
       try {
-        launch = await ops.prepareRestoreBoot(imp, parent, skipTemplate);
+        launch = await ops.prepareChildBoot(imp, parent, skipTemplate);
       } catch (error) {
         return { kind: 'stopped', error: getErrorMessage(error) };
       }
@@ -216,11 +235,12 @@ export function buildChildBoot(context: BootDependencies, ops: RestoreVmOps): Ch
         });
       }
 
-      return ops.finishRestoreBoot(imp, vm, cause);
+      return ops.finishChildBoot(imp, vm, cause, watchdogReason);
     },
-    settleRestoredGuest: async (imp) => {
-      const reason = 'the restored guest exited before the restore finished';
-
+    settleRestoredGuest: async (
+      imp,
+      reason = 'the restored guest exited before the restore finished',
+    ) => {
       if (imp.state === 'error') {
         return null;
       }
@@ -242,7 +262,7 @@ export function buildChildBoot(context: BootDependencies, ops: RestoreVmOps): Ch
       try {
         await ops.haltForRestore(imp);
       } catch (error) {
-        ops.holdRestoreVm(imp, handle);
+        ops.holdChildVm(imp, handle);
 
         return {
           kind: 'failed',

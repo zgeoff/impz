@@ -8,7 +8,7 @@ import { readHeldArtifacts } from '../../../vm/storage/artifacts/read-held-artif
 import type { ArtifactService } from '../../../vm/storage/artifacts/types';
 import type { DiskOperations } from '../../drivers/disk/types';
 import type { FilesID } from '../../tables/types';
-import type { BootDependencies, RestoreVmOps } from '../boot/build-child-boot';
+import type { BootDependencies, ChildVmOps } from '../boot/build-child-boot';
 import { buildChildBoot } from '../boot/build-child-boot';
 import type { RestoreCalls } from './create-restore-operation';
 
@@ -19,7 +19,7 @@ interface RestoreDependencies extends Pick<RestoreCalls, 'now'>, BootDependencie
 
 export function buildRestoreCalls(
   context: RestoreDependencies,
-  ops: RestoreVmOps,
+  ops: ChildVmOps,
   prepareRestart: RestoreCalls['prepareRestart'],
 ): RestoreCalls {
   const artifacts = context.artifacts;
