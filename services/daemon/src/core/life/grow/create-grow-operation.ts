@@ -144,7 +144,7 @@ export function createGrowOperation() {
           let failure: string | undefined;
 
           try {
-            await disk.growDisk(id, target);
+            await disk.growDisk(id, target, 'resize');
           } catch (error) {
             failure = getErrorMessage(error);
           }

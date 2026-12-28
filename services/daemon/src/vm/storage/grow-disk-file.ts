@@ -4,17 +4,19 @@ import { readDiskSize } from './read-disk-size';
 
 export async function growDiskFile(
   path: string,
-  bytes: number,
+  target: Readonly<{ bytes: number; purpose: 'create' | 'resize' }>,
   run: CommandRunner,
   signal: AbortSignal,
 ): Promise<void> {
+  const bytes = target.bytes;
+
   const current = await readDiskSize(path, signal);
 
   if (current === null) {
     throw new Error(`missing disk ${path}`);
   }
 
-  if (current === 0) {
+  if (current === 0 && target.purpose === 'resize') {
     throw new Error('The disk is empty.');
   }
 

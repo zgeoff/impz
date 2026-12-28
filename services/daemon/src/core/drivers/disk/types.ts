@@ -106,7 +106,9 @@ export interface DiskDriver {
 
   // null when the disk is missing
   readonly readDiskBytes: (id: ImpID) => Promise<number | null>;
-  readonly growDisk: (id: ImpID, bytes: number) => Promise<void>;
+
+  // Creation can extend a blank file. An empty disk on an existing imp means data loss.
+  readonly growDisk: (id: ImpID, bytes: number, purpose?: 'create' | 'resize') => Promise<void>;
 
   // the guest may be frozen, so this never queues behind a sweep
   readonly captureDisk: (id: ImpID, work: WorkID) => Promise<void>;
