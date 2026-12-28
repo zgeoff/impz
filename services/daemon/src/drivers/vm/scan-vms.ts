@@ -5,8 +5,8 @@ import { isImpVm } from '../../vm/backends/firecracker/start-firecracker';
 import type { VmStepsDeps } from '../../vm/runtime/vm-steps';
 import { isTemplateSocket, readSocketImpId } from '../../vm/storage/read-imp-ids';
 
-export function scanVms(deps: Readonly<VmStepsDeps>) {
-  const processes = deps.runner.listVms();
+export function scanVms(deps: Readonly<VmStepsDeps>, strict = false) {
+  const processes = deps.runner.listVms(strict);
   const records = deps.groups.list();
   let hasUnidentified = false;
 

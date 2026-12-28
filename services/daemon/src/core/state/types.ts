@@ -28,6 +28,8 @@ export interface KernelFault {
 }
 
 export type ObservedImpFact =
+  | { readonly kind: 'disk-grown' | 'disk-measured'; readonly diskBytes: number }
+  | { readonly kind: 'disk-fitted'; readonly vmID: string | null }
   | {
       readonly kind: 'booted';
       readonly vmID: string;
@@ -86,7 +88,8 @@ export type ImpFact =
 
 export interface ImpStateChange {
   readonly vmId?: string | null;
-  readonly reason: ImpChangeReason;
+  readonly reason: ImpChangeReason | null;
+  readonly disk?: { readonly bytes: number; readonly pending: boolean };
   readonly detail?: ImpEventDetail;
   readonly state: ImpState;
   readonly error?: string | null;

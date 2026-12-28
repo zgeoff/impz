@@ -2,6 +2,7 @@ import { formatImpRef } from '@impz/api';
 import type { ColdBootCause } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
 import { ignoreRejection } from '@zgeoff/std';
+import invariant from 'tiny-invariant';
 import type { ChildVmOps } from '../../core/life/boot/build-child-boot';
 import { writeBootIdentity, writeIdentity } from '../../core/life/boot/write-boot-identity';
 import type { ColdBootRecord } from '../../core/life/boot/write-boot-identity';
@@ -12,11 +13,11 @@ import type { StopPart } from '../../core/life/stop/types';
 import { hasKernelFault } from '../../core/state/decide-imp-change';
 import { requireTransition } from '../../core/state/require-transition';
 import type { ObservedImpFact } from '../../core/state/types';
+import { commitImpFact } from '../../core/state/write-imp-fact';
 import { toHeldRecord } from '../../core/turns/to-held-record';
 import type { HeldRecord } from '../../core/turns/types';
 import { pickColdBootLink } from '../../host-net/leases/pick-cold-boot-link';
 import type { SlotAddress } from '../../host-net/net/derive-slot-address';
-import { updateImpDisk } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import {
   buildAgentOutdatedApiError,
@@ -96,7 +97,7 @@ export interface ImpVmOps extends ChildVmOps, StopOperations<YoungGuestWait> {
 
   readonly requireRunningImp: (imp: HeldRecord) => Promise<HeldRecord>;
 
-  readonly growGuestDisk: (imp: HeldRecord) => Promise<HeldRecord>;
+  readonly fitGuest: (imp: HeldRecord) => Promise<void>;
 
   readonly withSleepSlot: <T>(task: () => Promise<T>) => Promise<T>;
 
@@ -473,16 +474,7 @@ export function createImpVmOps(
     withSleepSlot: sleepSlots.run,
   });
 
-  const setGrowPending = async (imp: HeldRecord, isGrowPending: boolean): Promise<HeldRecord> => {
-    const updated = await updateImpDisk(context.db, imp.id, {
-      diskBytes: imp.diskBytes,
-      isGrowPending,
-    });
-
-    return toHeldRecord(imp, updated);
-  };
-
-  const growGuestDisk = async (imp: HeldRecord): Promise<HeldRecord> => {
+  const fitGuest = async (imp: HeldRecord): Promise<void> => {
     try {
       const handle = findImpHandle(imp);
 
@@ -498,8 +490,6 @@ export function createImpVmOps(
         .with({ imp: imp.name })
         .warning('the guest did not grow into its disk: {message}', { message });
 
-      await setGrowPending(imp, true);
-
       if (isAgentError(error, 'AGENT_OUTDATED')) {
         throw buildAgentOutdatedApiError(
           "the disk grew, but the imp's agent is too old to grow its filesystem while it runs; its next boot does (stop and start the imp)",
@@ -511,8 +501,16 @@ export function createImpVmOps(
         cause: error,
       });
     }
+  };
 
-    return imp.isDiskGrowPending ? setGrowPending(imp, false) : imp;
+  const growGuestDisk = async (imp: HeldRecord) => {
+    await fitGuest(imp);
+
+    const updated = await commitImpFact(context.db, imp, { kind: 'disk-fitted', vmID: imp.vmId });
+
+    invariant(updated);
+
+    return toHeldRecord(imp, updated);
   };
 
   const startWake = makeWakeImpVm({
@@ -602,7 +600,7 @@ export function createImpVmOps(
       stored,
     ),
     requireRunningImp,
-    growGuestDisk,
+    fitGuest,
     withSleepSlot: sleepSlots.run,
     stopVmStarts: () => {
       isStopping = true;

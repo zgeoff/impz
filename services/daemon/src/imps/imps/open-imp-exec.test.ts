@@ -66,6 +66,7 @@ async function setupTest() {
     },
     probeAgent: () => Promise.resolve(true),
     readGuestUptimeMs: () => Promise.resolve(null),
+    probeDiskFree: () => true,
     growDisk: () => Promise.resolve(),
     hotplug: null,
     forks: null,

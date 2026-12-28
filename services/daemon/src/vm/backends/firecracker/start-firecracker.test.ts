@@ -674,3 +674,17 @@ test('#startFirecracker starts the command through the spawn it is given', async
     calls: [['setsid', '/opt/firecracker', '--api-sock', '/i1/api.sock']],
   });
 });
+
+test('it refuses to certify an incomplete process scan before fitting a disk', () => {
+  const ctx = setupTest();
+  const root = join(ctx.directoryPath, 'proc');
+
+  mkdirSync(join(root, '42'), { recursive: true });
+
+  expect(listFirecrackers(root)).toBeEmpty();
+  expect(() => listFirecrackers(root, true)).toThrow();
+
+  writeFileSync(join(root, '42', 'cmdline'), 'firecracker');
+
+  expect(() => listFirecrackers(root, true)).toThrow();
+});

@@ -1,5 +1,6 @@
-import { mkdirSync, readFileSync, readdirSync, renameSync, rmdirSync } from 'node:fs';
+import { mkdirSync, readFileSync, readdirSync, renameSync, rmdirSync, truncateSync } from 'node:fs';
 import { join } from 'node:path';
+import { runCommand } from '@impz/process-bun';
 import { openSharedDatabase } from '@impz/testing/stand-in/platform/open-shared-database';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { toSettledResult } from '@zgeoff/std';
@@ -12,6 +13,7 @@ import { createImp, readImpById } from '../../platform/db/list-imps';
 import { createCpuCgroups } from '../../vm/backends/firecracker/cpu-cgroups';
 import { createGroupIndex } from '../../vm/backends/firecracker/create-group-index';
 import { createKernelOopsWatch } from '../../vm/host/create-kernel-oops-watch';
+import { createXfsBackend } from '../../vm/storage/create-xfs-backend';
 import { buildMockNewImp } from '../imps/build-mock-new-imp';
 import { seedImpFact } from '../platform/seed-imp-fact';
 import { buildTestVmPaths } from '../vm/build-test-vm-paths';
@@ -67,16 +69,24 @@ async function runImpd() {
   const ctx = await startTestImpd(stack, {
     dataDir: stateDir,
     survivingVM: { paths, vmId: 'v_leaf' },
-    openDatabase: async () => {
+    openDatabase: async (now) => {
       const db = await openSharedDatabase(join(dataDir, 'host.sqlite'));
 
       if (moment !== 'replay') {
+        const diskBytes = 1024 ** 2;
+        const storage = createXfsBackend({ dataDir: stateDir, run: runCommand, now });
+
+        await storage.createImpDisk('birch', { kind: 'empty' });
+
+        truncateSync(storage.resolveImpPaths('birch').disk, diskBytes);
+
         await createImp(
           db,
           buildMockNewImp({
             id: 'birch',
             name: 'birch',
             memoryMib: 1024,
+            diskBytes,
             cpu: { limit: 1, weight: 100 },
           }),
         );

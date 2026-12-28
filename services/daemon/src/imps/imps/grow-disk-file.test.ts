@@ -1,21 +1,38 @@
 import { expect, onTestFinished, test } from 'bun:test';
-import { mkdtempSync, rmSync, statSync, truncateSync, writeFileSync } from 'node:fs';
+import {
+  closeSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  openSync,
+  rmSync,
+  statSync,
+  truncateSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
+import { readOperationsOfKind } from '@impz/durable';
 import { runCommand } from '@impz/process-bun';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
+import { waitFor } from '@zgeoff/testing';
+import invariant from 'tiny-invariant';
 import { createImp, readImpByName } from '../../platform/db/list-imps';
 import { runChecked } from '../../platform/process/run-checked';
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
 import { buildStubDiskTools } from '../../test-utils/imps/build-stub-disk-tools';
+import { getStubPid } from '../../test-utils/imps/get-stub-pid';
+import { buildOperationKiller } from '../../test-utils/platform/build-operation-killer';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
+import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
 import { buildImpPaths } from '../../vm/storage/build-imp-paths';
 import { growFilesystem } from './grow-disk-file';
 
 async function setupTest(
   config: Readonly<{
     growFilesystem?: (disk: string) => Promise<boolean>;
+    boundaries?: NonNullable<Parameters<typeof startTestImpd>[1]>['boundaries'];
   }> = {},
 ) {
   const stack = new AsyncDisposableStack();
@@ -23,6 +40,7 @@ async function setupTest(
   onTestFinished(() => stack.disposeAsync());
 
   const harness = await startTestImpd(stack, {
+    ...(config.boundaries !== undefined && { boundaries: config.boundaries }),
     cloneDisk: async (source, target) => {
       await runChecked(['cp', '--sparse=always', source, target], {}, runCommand);
     },
@@ -154,7 +172,9 @@ test('it grows a stopped disk at a resize, and logs why, when the host cannot gr
   const lines = captureImpdLogs();
 
   const grown = await ctx.client.imps.resizeDisk({ name: 'dev', diskMib: 4096 });
+  const row = await readImpByName(ctx.db, 'dev');
 
+  expect(row?.isDiskGrowPending).toBeTrue();
   expect(grown.diskMib).toBe(4096);
   expect(statSync(buildImpPaths(ctx.dataDir, created.id).disk).size).toBe(4 * 1024 ** 3);
 
@@ -588,3 +608,386 @@ test.skipIf(Bun.which('mkfs.ext4') === null || Bun.which('resize2fs') === null)(
     expect(header).toMatch(/^Block count:\s+16384$/mu);
   },
 );
+
+test('it returns the same size without another operation or fitting a pending guest', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const name = 'pine';
+
+  await createReadyImp(ctx.client, { name, diskMib: 1024 });
+
+  ctx.fake.queue('grow', 'fail');
+
+  await expect(ctx.client.imps.resizeDisk({ name, diskMib: 2048 })).rejects.toMatchObject({
+    code: 'INTERNAL_SERVER_ERROR',
+  });
+
+  ctx.diskUsage.availableBytes = 0;
+
+  const current = await ctx.client.imps.resizeDisk({ name, diskMib: 2048 });
+  const work = await readOperationsOfKind(ctx.db, 'imp.grow');
+  const row = await readImpByName(ctx.db, name);
+
+  expect(current.diskMib).toBe(2048);
+  expect(row?.isDiskGrowPending).toBeTrue();
+  expect(work).toHaveLength(1);
+  expect(work[0]?.state).toBe('succeeded');
+});
+
+test('it rejects a resize before allocating work if the stopped VM survived', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const name = 'birch';
+
+  const created = await createReadyImp(ctx.client, { name, diskMib: 1024 });
+
+  ctx.fake.queue('stop', 'fail');
+
+  await expect(ctx.client.imps.stop({ name })).rejects.toMatchObject({ code: 'VM_ALIVE' });
+
+  await expect(ctx.client.imps.resizeDisk({ name, diskMib: 2048 })).rejects.toMatchObject({
+    code: 'VM_ALIVE',
+  });
+
+  const work = await readOperationsOfKind(ctx.db, 'imp.grow');
+
+  expect(work).toBeEmpty();
+  expect(statSync(ctx.storage.resolveImpPaths(created.id).disk).size).toBe(1024 ** 3);
+  expect(ctx.filesystemGrows).toHaveLength(1);
+});
+
+test('it leaves the fit pending when an unrecorded VM owns a stopped disk', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const name = 'birch';
+
+  const created = await createReadyImp(ctx.client, { name, diskMib: 1024 });
+
+  await ctx.client.imps.stop({ name });
+
+  const paths = buildTestVmPaths(ctx.dataDir, created.id);
+  const pid = ctx.fake.spawnOrphan({ paths, pidFile: false });
+
+  await ctx.client.imps.resizeDisk({ name, diskMib: 2048 });
+
+  const row = await readImpByName(ctx.db, name);
+
+  expect(row).toMatchObject({
+    state: 'stopped',
+    isDiskGrowPending: true,
+    diskBytes: 2 * 1024 ** 3,
+  });
+
+  expect(ctx.fake.alive.has(pid)).toBeTrue();
+  expect(ctx.filesystemGrows).toHaveLength(1);
+});
+
+test.each(['missing', 'unchanged', 'lost reply'] as const)(
+  'it reads back the actual size after truncate reports %s',
+  async (outcome) => {
+    let resize = false;
+
+    const ctx = await setupTest({
+      boundaries: {
+        runCommand: (argv, options) => {
+          if (resize && argv[0] === 'truncate') {
+            const file = argv.at(-1);
+
+            invariant(file !== undefined);
+
+            if (outcome === 'missing') {
+              rmSync(file);
+            }
+
+            if (outcome === 'lost reply') {
+              truncateSync(file, 3 * 1024 ** 3);
+            }
+
+            return Promise.reject(new Error('no reply'));
+          }
+
+          return runCommand(argv, options);
+        },
+      },
+    });
+
+    await ctx.createTestImage('ubuntu');
+
+    const name = 'cedar';
+
+    const created = await createReadyImp(ctx.client, { name, diskMib: 1024 });
+    const original = await readImpByName(ctx.db, name);
+
+    invariant(original);
+
+    resize = true;
+
+    const request = ctx.client.imps.resizeDisk({ name, diskMib: 2048 });
+
+    await (outcome === 'lost reply'
+      ? expect(request).resolves.toMatchObject({ diskMib: 3072 })
+      : expect(request).rejects.toMatchObject({ code: 'INTERNAL_SERVER_ERROR' }));
+
+    const row = await readImpByName(ctx.db, name);
+    const [work] = await readOperationsOfKind(ctx.db, 'imp.grow');
+
+    expect(ctx.fake.alive.has(getStubPid(ctx.fake, original))).toBeTrue();
+
+    if (outcome === 'lost reply') {
+      expect(work?.state).toBe('succeeded');
+
+      expect(ctx.fake.grows).toStrictEqual([
+        { disk: ctx.storage.resolveImpPaths(created.id).disk, diskBytes: 3 * 1024 ** 3 },
+      ]);
+    } else {
+      const state = outcome === 'missing' ? 'error' : 'running';
+
+      expect(row).toMatchObject({ vmId: original.vmId, state, diskBytes: original.diskBytes });
+      expect(work?.state).toBe('failed');
+      expect(ctx.fake.grows).toBeEmpty();
+    }
+  },
+);
+
+test('it rechecks the caller at queue time after waiting for the disk budget', async () => {
+  const reached = Promise.withResolvers<void>();
+  const resume = Promise.withResolvers<void>();
+
+  onTestFinished(() => {
+    resume.resolve();
+  });
+
+  let resize = false;
+
+  const ctx = await setupTest({
+    boundaries: {
+      readDiskSpace: async () => {
+        if (resize) {
+          reached.resolve();
+
+          await resume.promise;
+        }
+
+        return { usedBytes: 0, availableBytes: 1024 ** 4 };
+      },
+    },
+  });
+
+  await ctx.createTestImage('ubuntu');
+
+  const name = 'maple';
+
+  await createReadyImp(ctx.client, { name, diskMib: 1024 });
+
+  const token = await ctx.client.tokens.create({ name: 'manager', scope: 'manage' });
+
+  const client = ctx.buildClient(token.secret);
+
+  resize = true;
+
+  const request = client.imps.resizeDisk({ name, diskMib: 2048 });
+
+  await Promise.race([request, reached.promise]);
+  await ctx.client.tokens.remove({ name: 'manager' });
+
+  resume.resolve();
+
+  await expect(request).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+
+  const work = await readOperationsOfKind(ctx.db, 'imp.grow');
+
+  expect(work).toBeEmpty();
+});
+
+test.each([
+  'Filesystem state: clean',
+  'Filesystem state: clean\nFilesystem features:\nJournal inode: 8',
+  'Filesystem state: clean\nFilesystem features: needs_recovery extent',
+  'Filesystem state: clean\nFilesystem features: ???',
+])('it never runs resize2fs after this incomplete or unsafe header %s', async (header) => {
+  const calls: string[] = [];
+
+  const fitted = await growFilesystem('/disk', (argv) => {
+    calls.push(argv.join(' '));
+
+    return Promise.resolve({ exitCode: 0, stdout: header, stderr: '' });
+  });
+
+  expect(fitted).toBeFalse();
+  expect(calls).toStrictEqual(['dumpe2fs -h /disk']);
+});
+
+test('it refuses to fit a stopped disk when its VM group file is corrupt', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const name = 'fir';
+
+  const created = await createReadyImp(ctx.client, { name, diskMib: 1024 });
+
+  await ctx.client.imps.stop({ name });
+
+  const group = buildTestVmPaths(ctx.dataDir, created.id).groupFile;
+
+  mkdirSync(dirname(group), { recursive: true });
+  writeFileSync(group, '{');
+
+  await ctx.client.imps.resizeDisk({ name, diskMib: 2048 });
+
+  const row = await readImpByName(ctx.db, name);
+
+  expect(row?.isDiskGrowPending).toBeTrue();
+  expect(ctx.filesystemGrows).toHaveLength(1);
+});
+
+test('it holds the turn before reading a dirty header while an orphaned filesystem writer lives', async () => {
+  const cut = buildOperationKiller({
+    step: { kind: 'imp.grow', name: 'fit', state: 'running' },
+    moment: 'after-commit',
+    stopAt: 1,
+  });
+
+  const waiting = Promise.withResolvers<void>();
+  let recovering = false;
+  let headers = 0;
+
+  const stack = new AsyncDisposableStack();
+
+  onTestFinished(() => stack.disposeAsync());
+
+  const ctx = await startTestImpd(stack, {
+    wrapDatabase: cut.wrap,
+    boundaries: {
+      runCommand: (argv, options) => {
+        const command = runCommand(argv, options);
+
+        if (recovering && argv[0] === 'sh' && argv[2]?.includes('flock') === true) {
+          waiting.resolve();
+        }
+
+        return command;
+      },
+    },
+    growFilesystem: (disk) => {
+      if (!recovering) {
+        return Promise.resolve(true);
+      }
+
+      return growFilesystem(disk, (argv) => {
+        headers += 1;
+
+        expect(argv[0]).toBe('dumpe2fs');
+
+        return Promise.resolve({
+          exitCode: 0,
+          stdout: 'Filesystem state: dirty\nFilesystem features: needs_recovery\n',
+          stderr: '',
+        });
+      });
+    },
+  });
+
+  await ctx.createTestImage('ubuntu');
+
+  const name = 'aspen';
+
+  const imp = await createReadyImp(ctx.client, { name, diskMib: 1024 });
+
+  const disk = ctx.storage.resolveImpPaths(imp.id).disk;
+
+  await ctx.client.imps.stop({ name });
+  await Promise.race([ctx.client.imps.resizeDisk({ name, diskMib: 2048 }), cut.stopped]);
+
+  const entered = join(ctx.dataDir, 'entered');
+  const release = join(ctx.dataDir, 'release');
+
+  await runChecked(['mkfifo', release], {}, runCommand);
+
+  const gate = openSync(release, 'r+');
+
+  // Use the real host lock and subprocess adapter. Only the filesystem tool is a stand-in.
+  writeFileSync(
+    join(ctx.dataDir, 'resize2fs'),
+    ['#!/bin/sh', 'exec 8< "$RELEASE"', 'touch "$ENTERED"', 'timeout 10 cat <&8 >/dev/null'].join(
+      '\n',
+    ),
+    { mode: 0o700 },
+  );
+
+  const child = Bun.spawn(
+    [
+      process.execPath,
+      '-e',
+      [
+        "import {runCommand} from '@impz/process-bun';",
+        "import {resizeFilesystem} from '../../vm/storage/wait-for-disk-writer.ts';",
+        'await resizeFilesystem(process.env.DISK,runCommand);',
+      ].join('\n'),
+    ],
+    {
+      cwd: import.meta.dir,
+      env: {
+        PATH: [ctx.dataDir, process.env['PATH']].join(':'),
+        DISK: disk,
+        ENTERED: entered,
+        RELEASE: release,
+      },
+      stderr: 'inherit',
+    },
+  );
+
+  try {
+    await waitFor(() => {
+      expect(existsSync(entered)).toBeTrue();
+    });
+
+    child.kill('SIGKILL');
+
+    await child.exited;
+
+    recovering = true;
+
+    await ctx.restartImpd();
+
+    await waiting.promise;
+
+    const probe = await runCommand([
+      'sh',
+      '-c',
+      'exec 9< "$(dirname "$1")" && flock -n 9',
+      'sh',
+      disk,
+    ]);
+
+    expect(probe.exitCode).toBe(1);
+
+    const turn = await ctx.impd.imps.tryWithImp(imp.id, () => Promise.resolve(null));
+
+    expect(turn.ran).toBeFalse();
+    expect(headers).toBe(0);
+  } finally {
+    closeSync(gate);
+
+    if (child.exitCode === null && child.signalCode === null) {
+      child.kill();
+    }
+  }
+
+  await waitFor(async () => {
+    const [work] = await readOperationsOfKind(ctx.db, 'imp.grow');
+
+    expect(work?.state).toBe('succeeded');
+  });
+
+  const row = await readImpByName(ctx.db, name);
+
+  expect(row?.isDiskGrowPending).toBeTrue();
+  expect(headers).toBe(1);
+});
