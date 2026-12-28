@@ -1,4 +1,6 @@
+import { readOpenOperations } from '@impz/durable';
 import { toTagged } from '@zgeoff/std';
+import { RESTART_KIND } from '../../core/life/restart/create-restart-operation';
 import { KERNEL_OOPS_TRIGGER, OOM_KILL_TRIGGER } from '../../core/state/constants';
 import { hasKernelFault } from '../../core/state/decide-imp-change';
 import { commitImpFact } from '../../core/state/write-imp-fact';
@@ -158,6 +160,17 @@ export function createWakeDependencies(context: ImpContext): WakeDependencies {
         }
 
         return held;
+      }
+
+      if (source && end.kind === 'sleep') {
+        const restarts = await readOpenOperations(context.db, { kind: RESTART_KIND });
+
+        if (restarts.some((work) => work.targetId === imp.id)) {
+          // The restart owns the stopped fact and commits it with the hook writes.
+          context.faults.rememberEnd(imp.id, { vmID: end.vmID, kind: end.kind, unexpected, fault });
+
+          return held;
+        }
       }
 
       if (imp.hasOopsHold) {

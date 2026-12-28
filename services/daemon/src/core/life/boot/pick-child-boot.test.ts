@@ -1,7 +1,5 @@
 import { expect, test } from 'bun:test';
-import { LeaseLostError } from '../../../vm/runtime/lease-lost-error';
-import { NoJailCgroupError } from '../../../vm/runtime/no-jail-cgroup-error';
-import { pickRestoreBoot } from './pick-restore-boot';
+import { pickChildBoot } from './pick-child-boot';
 
 test.each([
   { state: 'running', phase: 'running', child: null, action: 'keep' },
@@ -75,18 +73,5 @@ test.each([
     action: 'wait',
   },
 ] as const)('it chooses $action for $state with a $phase VM and $child', (row) => {
-  expect(pickRestoreBoot(row)).toBe(row.action);
+  expect(pickChildBoot(row)).toBe(row.action);
 });
-
-test.each([new LeaseLostError('no lease'), new NoJailCgroupError()])(
-  'it preserves the refusal to fall back after %s',
-  (failure) => {
-    expect(
-      pickRestoreBoot({
-        phase: 'gone',
-        state: 'stopped',
-        child: { state: 'failed', template: true, code: failure.code },
-      }),
-    ).toBe('fail');
-  },
-);

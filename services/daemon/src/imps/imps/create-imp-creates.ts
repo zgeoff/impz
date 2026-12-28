@@ -4,6 +4,9 @@ import type { OperationIdSource, OperationRunner } from '@impz/durable';
 import { getErrorMessage } from '@impz/shared';
 import { ignoreRejection } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
+import { buildChildBoot } from '../../core/life/boot/build-child-boot';
+import { RESTART_KIND } from '../../core/life/restart/create-restart-operation';
+import type { createRestartOperation } from '../../core/life/restart/create-restart-operation';
 import { buildRestoreCalls } from '../../core/life/restore/build-restore-calls';
 import { RESTORE_KIND } from '../../core/life/restore/create-restore-operation';
 import type { createRestoreOperation } from '../../core/life/restore/create-restore-operation';
@@ -56,6 +59,7 @@ interface StartedCreate {
 }
 
 export interface ImpCreates {
+  readonly startRestart: (imp: HeldRecord, action: 'restart' | 'snapshot') => Promise<void>;
   readonly startRestore: (
     imp: HeldRecord,
     checkpoint: CheckpointRecord,
@@ -73,12 +77,14 @@ export interface ImpCreates {
 
 export interface ImpCreateOperations {
   readonly definition: CreateOperation;
+  readonly restarts: ReturnType<typeof createRestartOperation>;
   readonly restores: ReturnType<typeof createRestoreOperation>;
   readonly ids: OperationIdSource;
   readonly findRunner: () => Pick<OperationRunner<ImpTransaction>, 'run' | 'takeDeferred'>;
 }
 
 interface ImpCreateParts {
+  readonly snapshot: (imp: HeldRecord, operationId: string) => Promise<void>;
   readonly registered: readonly StopPart[];
   readonly writeForkFailure: (source: HeldRecord, error: unknown) => Promise<void>;
   readonly removeFailedFork: (imp: HeldRecord) => Promise<void>;
@@ -102,6 +108,38 @@ export function createImpCreates(parts: Readonly<ImpCreateParts>): ImpCreates {
   };
 
   const restoreCalls = buildRestoreCalls(context, parts.ops, prepareRestart);
+
+  const restartCalls = {
+    ...buildChildBoot(context, parts.ops),
+    db: context.db,
+    snapshot: parts.snapshot,
+    prepareRestart,
+    halt: parts.ops.observeStop,
+    rememberStartup: context.faults.rememberStartup,
+    hasStrays: (imp: HeldRecord) => {
+      const adopted = context.adoptedHandles.get(imp.id);
+
+      return adopted?.vmId === imp.vmId && adopted?.hasLiveStrays === true;
+    },
+  };
+
+  const runRestart = async (
+    imp: HeldRecord,
+    id: string,
+    guard?: Parameters<OperationRunner<ImpTransaction>['run']>[1],
+  ) => {
+    const runner = operations.findRunner();
+
+    await operations.restarts.runHeld(
+      { imp, calls: restartCalls, recovering: guard === undefined },
+      id,
+      { run: (operationId) => runner.run(operationId, guard) },
+    );
+
+    if (!context.listParked().some((entry) => entry.id === id)) {
+      context.faults.forgetEnd(imp.id);
+    }
+  };
 
   const runRestore = async (imp: HeldRecord, id: string) => {
     await operations.restores.runHeld(imp, id, restoreCalls, operations.findRunner());
@@ -174,6 +212,12 @@ export function createImpCreates(parts: Readonly<ImpCreateParts>): ImpCreates {
       }
 
       if (id === undefined) {
+        if (heldImp !== undefined && entry.kind === RESTART_KIND) {
+          await runRestart(heldImp, entry.id);
+
+          return;
+        }
+
         if (heldImp !== undefined && entry.kind === RESTORE_KIND) {
           await runRestore(heldImp, entry.id);
 
@@ -190,8 +234,18 @@ export function createImpCreates(parts: Readonly<ImpCreateParts>): ImpCreates {
       await turns.tryWithImp(
         id,
         async (imp) => {
-          if (context.tracker.count(id) > 0) {
-            return;
+          if (context.tracker.count(id) > 0 && entry.kind !== RESTART_KIND) {
+            // A watchdog stop ends the hung VM's uses. Its capture must be able to finish first.
+            const child = await readOperation(context.db, entry.id);
+
+            const parent =
+              typeof child?.parentId === 'string'
+                ? await readOperation(context.db, child.parentId)
+                : null;
+
+            if (parent?.kind !== RESTART_KIND || parent.targetId !== id) {
+              return;
+            }
           }
 
           await retry(index + 1, heldImp ?? imp);
@@ -345,6 +399,12 @@ export function createImpCreates(parts: Readonly<ImpCreateParts>): ImpCreates {
             return;
           }
 
+          if (kind === RESTART_KIND) {
+            await runRestart(imp, operationId);
+
+            return;
+          }
+
           if (kind === RESTORE_KIND) {
             await runRestore(imp, operationId);
 
@@ -354,7 +414,7 @@ export function createImpCreates(parts: Readonly<ImpCreateParts>): ImpCreates {
           await runHeld(imp, operationId, { startedAtMs: performance.now(), isResumed: true });
         });
       } catch (error) {
-        if (kind === RESTORE_KIND) {
+        if (kind === RESTORE_KIND || kind === RESTART_KIND) {
           begun.reject(error);
         }
 
@@ -370,6 +430,11 @@ export function createImpCreates(parts: Readonly<ImpCreateParts>): ImpCreates {
   };
 
   return {
+    startRestart: async (imp, action) => {
+      const queued = await operations.restarts.queue(imp, action, context.db, operations.ids);
+
+      await runRestart(imp, queued.id, queued.guard);
+    },
     startRestore: async (imp, checkpoint, caller) => {
       invariant(imp.state !== 'creating');
 
@@ -486,6 +551,7 @@ export function createImpCreates(parts: Readonly<ImpCreateParts>): ImpCreates {
       const open = [
         ...(await readOpenOperations(context.db, { kind: CREATE_KIND })),
         ...(await readOpenOperations(context.db, { kind: RESTORE_KIND })),
+        ...(await readOpenOperations(context.db, { kind: RESTART_KIND })),
       ];
 
       const parked = context.listParked();

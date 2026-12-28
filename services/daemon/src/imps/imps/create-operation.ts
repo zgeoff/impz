@@ -3,6 +3,7 @@ import type { JsonValue, OperationDefinition, StepContext, UndoContext } from '@
 import * as z from 'zod';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 
+export { RESTART_KIND, RESTART_RECOVERY } from '../../core/life/restart/create-restart-operation';
 export { RESTORE_KIND } from '../../core/life/restore/create-restore-operation';
 export { pickRestoreReason } from '../../core/life/restore/pick-restore-reason';
 

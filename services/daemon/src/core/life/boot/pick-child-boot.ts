@@ -12,7 +12,7 @@ interface BootEvidence {
   } | null;
 }
 
-export function pickRestoreBoot(evidence: BootEvidence) {
+export function pickChildBoot(evidence: BootEvidence) {
   const child = evidence.child;
   const phase = evidence.phase;
 

@@ -107,6 +107,7 @@ interface SleepCommit {
 }
 
 interface SleepPlan extends VmPlacement {
+  readonly parent?: BootParent;
   readonly forced?: ForcedSleepRequest | undefined;
 
   // where a sleep that commits no artifact writes its snapshot

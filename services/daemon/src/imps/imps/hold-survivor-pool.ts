@@ -11,8 +11,11 @@ export function holdSurvivorPool(
   context: Pick<ImpVms, 'findPaths'> & Pick<ImpMemory, 'admission'>,
   imp: Pick<HeldRecord, 'id' | 'memoryMib' | 'maxMemoryMib'>,
   handle: VmHandle | null,
+  pages?: Parameters<typeof findElasticPoolMib>[1],
 ): boolean {
-  const hugePages = readVmIdentity(context.findPaths(imp.id))?.hugePages;
+  const hugePages =
+    pages === undefined ? readVmIdentity(context.findPaths(imp.id))?.hugePages : pages;
+
   const wholeMib = findElasticPoolMib(imp, hugePages, undefined);
 
   return context.admission.holdPool({ id: imp.id, handle, wholeMib: wholeMib ?? null });

@@ -1,6 +1,7 @@
 import { readOpenOperations } from '@impz/durable';
 import { getErrorMessage } from '@impz/shared';
 import { toSettledResult } from '@zgeoff/std';
+import { RESTART_KIND } from '../../core/life/restart/create-restart-operation';
 import { RESTORE_KIND } from '../../core/life/restore/create-restore-operation';
 import { commitImpFact } from '../../core/state/write-imp-fact';
 import type { ImpTurns } from '../../core/turns/create-imp-turns';
@@ -96,6 +97,9 @@ export function makeReconcileImps(parts: ReconcileParts): () => Promise<void> {
 
     // A cut swap may have marked the old memory used before its transaction could remove the tag.
     const restores = await readOpenOperations(context.db, { kind: RESTORE_KIND });
+    const restarts = await readOpenOperations(context.db, { kind: RESTART_KIND });
+
+    const restarting = new Set(restarts.map((work) => work.targetId));
 
     const swapping = new Set(
       restores
@@ -104,7 +108,10 @@ export function makeReconcileImps(parts: ReconcileParts): () => Promise<void> {
     );
 
     const available = imps.filter(
-      (imp) => !parked.has(imp.id) && !(imp.state === 'sleeping' && swapping.has(imp.id)),
+      (imp) =>
+        !restarting.has(imp.id) &&
+        !parked.has(imp.id) &&
+        !(imp.state === 'sleeping' && swapping.has(imp.id)),
     );
 
     const bootId = context.kernelOops.readCurrentBootId();
@@ -147,17 +154,22 @@ export function makeReconcileImps(parts: ReconcileParts): () => Promise<void> {
     const adopted = await context.vms.adoptVms();
 
     for (const vm of adopted) {
-      context.adoptedHandles.set(vm.impId, vm.handle);
+      context.adoptedHandles.set(vm.impId, { ...vm.handle, hasLiveStrays: vm.hasLiveStrays });
 
       const owner = imps.find((row) => row.id === vm.impId);
 
       if (
         owner !== undefined &&
-        owner.vmId !== vm.handle.vmId &&
-        heldByOperations.has(vm.handle.vmId) &&
-        restores.some((work) => work.targetId === vm.impId)
+        (restarting.has(vm.impId) ||
+          (owner.vmId !== vm.handle.vmId &&
+            heldByOperations.has(vm.handle.vmId) &&
+            restores.some((work) => work.targetId === vm.impId)))
       ) {
         vm.adoptCgroup(owner);
+
+        if (restarting.has(vm.impId) && owner.vmId === vm.handle.vmId) {
+          ops.holdSurvivor({ ...owner, vmId: vm.handle.vmId });
+        }
       }
     }
 

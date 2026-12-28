@@ -4,6 +4,7 @@ import type { Clock } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import { match } from 'ts-pattern';
 import type { DiskOperations } from '../../core/drivers/disk/types';
+import { RESTART_KIND, RESTART_RECOVERY } from '../../core/life/restart/create-restart-operation';
 import { RESTORE_KIND } from '../../core/life/restore/create-restore-operation';
 import { pickRestoreReason } from '../../core/life/restore/pick-restore-reason';
 import { createKernelFaultReader } from '../../core/state/create-kernel-fault-reader';
@@ -199,7 +200,7 @@ export interface ImpVms {
 
   // the VMs that the startup adoption found, by imp ID: a row that an older impd wrote has no VM ID
   // until the adoption ends, so its liveness reads the handle here
-  readonly adoptedHandles: Map<string, VmHandle>;
+  readonly adoptedHandles: Map<string, VmHandle & { readonly hasLiveStrays?: boolean }>;
   readonly faults: ReturnType<typeof createKernelFaultReader>;
   readonly findAddress: (slot: number) => SlotAddress;
   readonly findUsageInterface: (imp: Readonly<{ id: string; slot: number }>) => string | null;
@@ -277,7 +278,7 @@ export function createImpContext(deps: ImpServiceDeps): ImpContext {
       const parked = deps.operations.listParked();
 
       const ordered = parked.toSorted(
-        (left, right) => Number(right.kind === RESTORE_KIND) - Number(left.kind === RESTORE_KIND),
+        (left, right) => Number(isParent(right.kind)) - Number(isParent(left.kind)),
       );
 
       return ordered.map((entry) => {
@@ -293,6 +294,10 @@ export function createImpContext(deps: ImpServiceDeps): ImpContext {
           if (source !== undefined && !impIds.includes(source)) {
             impIds.push(source);
           }
+        }
+
+        if (entry.kind === RESTART_KIND) {
+          return Object.assign(entry, { why: RESTART_RECOVERY, impIds });
         }
 
         const why =
@@ -431,6 +436,10 @@ export function createImpContext(deps: ImpServiceDeps): ImpContext {
   };
 
   return { ...records, ...clock, ...vms, ...memory, ...guest, ...disk, ...network };
+}
+
+function isParent(kind: string) {
+  return kind === RESTART_KIND || kind === RESTORE_KIND;
 }
 
 function createDefaultTemplates(

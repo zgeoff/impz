@@ -1,4 +1,5 @@
 import type { Imp } from '@impz/api';
+import invariant from 'tiny-invariant';
 import type { StopOwner, StoredStops } from '../../core/life/stop/create-stored-stops';
 import type { MoveOmission, StopNotice, StopPart } from '../../core/life/stop/types';
 import type { ImpTurns } from '../../core/turns/create-imp-turns';
@@ -142,7 +143,8 @@ export type CreateImpWatchdog = (
   context: ImpHost & ImpClock & ImpVms & ImpDisk,
   turns: ImpTurns,
   ops: ImpVmOps,
-) => AgentWatchdog;
+  startRestart: ImpCreates['startRestart'],
+) => { watchdog: AgentWatchdog; snapshot: (imp: HeldRecord, operationId: string) => Promise<void> };
 
 export function createImpService(
   deps: ImpServiceDeps,
@@ -156,7 +158,15 @@ export function createImpService(
   const turns = wireImpTurns(context);
   const parts = deps.registered;
   const ops = createImpVmOps(context, parts, deps.storedStops);
-  const watchdog = createWatchdog(context, turns, ops);
+  let creates: ImpCreates | undefined;
+
+  const recovery = createWatchdog(context, turns, ops, (imp, action) => {
+    invariant(creates);
+
+    return creates.startRestart(imp, action);
+  });
+
+  const watchdog = recovery.watchdog;
   const presenter = createImpPresenter(context, watchdog.readSilentSince);
   const events = context.db.log;
 
@@ -249,8 +259,9 @@ export function createImpService(
     memoryFork,
     dialImp: (imp) => dialImpAgent(context.vms, imp),
     toApi: presenter.readApi,
-    connectCreates: (operations) =>
-      createImpCreates({
+    connectCreates: (operations) => {
+      creates = createImpCreates({
+        snapshot: recovery.snapshot,
         registered: parts,
         context,
         turns,
@@ -258,7 +269,10 @@ export function createImpService(
         operations,
         removeFailedFork: removals.removeFailedFork,
         writeForkFailure: memoryFork.writeFailure,
-      }),
+      });
+
+      return creates;
+    },
     events,
     sampleResources: async () => {
       const deltas = await readRunningImpUsage(context);
