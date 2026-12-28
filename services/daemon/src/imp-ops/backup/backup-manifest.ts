@@ -9,6 +9,7 @@ import {
   isProjectImpName,
 } from '@impz/api';
 import * as z from 'zod';
+import { CheckpointIdentitySchema } from '../../platform/db/checkpoint-identity-schema';
 import { ServicePortsSchema } from '../../platform/db/service-ports-schema';
 import { LEGACY_DISK_BYTES } from '../../platform/process/legacy-disk-bytes';
 import { ScopedGrantSchema } from '../../platform/secrets/scoped-grant-schema';
@@ -20,6 +21,7 @@ const ManifestCheckpointSchema = z
     createdAt: z.coerce.date(),
     disk: z.string(),
 
+    identity: CheckpointIdentitySchema,
     diskBytes: z.int().positive().default(LEGACY_DISK_BYTES),
     usedBytes: z.int().nonnegative().optional(),
   })

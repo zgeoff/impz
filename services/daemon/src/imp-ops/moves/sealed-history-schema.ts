@@ -1,8 +1,10 @@
 import * as z from 'zod';
+import { CheckpointIdentitySchema } from '../../platform/db/checkpoint-identity-schema';
 
 const SealedCheckpointSchema = z.object({
   label: z.string().nullable(),
   createdAtMs: z.int(),
+  identity: CheckpointIdentitySchema,
   diskBytes: z.int().positive(),
 });
 

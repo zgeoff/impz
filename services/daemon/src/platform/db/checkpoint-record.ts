@@ -2,12 +2,14 @@ import type { Checkpoint, CheckpointDetail, KeptCheckpoint } from '@impz/api';
 import * as z from 'zod';
 import { appendImpEvent } from './append-imp-event';
 import { buildImpDiskHolder } from './build-imp-disk-holder';
+import { CheckpointIdentitySchema } from './checkpoint-identity-schema';
 import type { ImpDatabase, ImpQueries } from './open-database';
 import type { LiveCheck } from './types';
 import { withImpTransaction } from './with-imp-transaction';
 
 export interface CheckpointRecord {
   readonly id: string;
+  readonly identity?: z.infer<typeof CheckpointIdentitySchema>;
   readonly impId: string;
   readonly label: string | null;
   readonly createdAt: Date;
@@ -30,7 +32,21 @@ export interface NewCheckpoint {
 }
 
 const DEFAULT_DISK_BYTES = 34_359_738_368;
-const CheckpointMetaSchema = z.object({ diskBytes: z.number().optional() });
+
+const CheckpointMetaSchema = z.object({
+  diskBytes: z.number().optional(),
+  identity: CheckpointIdentitySchema,
+});
+
+export function parseCheckpointMeta(json: string | null) {
+  const raw: unknown = json === null ? {} : JSON.parse(json);
+  const meta = CheckpointMetaSchema.parse(raw);
+
+  return {
+    diskBytes: meta.diskBytes ?? DEFAULT_DISK_BYTES,
+    ...(meta.identity !== undefined && { identity: meta.identity }),
+  };
+}
 
 // Adopts a checkpoint whose files are in place already, at the key `<impId>/<id>` that a move or a
 // restore writes them under: its artifact row, the imp's holder, the label's tag, and the event.
@@ -145,16 +161,13 @@ interface CheckpointRow {
 }
 
 function toCheckpointRecord(row: Readonly<CheckpointRow>): CheckpointRecord {
-  const rawMeta: unknown = row.meta === null ? {} : JSON.parse(row.meta);
-  const meta = CheckpointMetaSchema.parse(rawMeta);
-
   return {
     id: row.id,
     impId: row.origin_imp_id ?? '',
     label: row.label,
     createdAt: new Date(row.created_at),
     sizeBytes: row.size_bytes,
-    diskBytes: meta.diskBytes ?? DEFAULT_DISK_BYTES,
+    ...parseCheckpointMeta(row.meta),
     storageKey: row.storage_key,
   };
 }

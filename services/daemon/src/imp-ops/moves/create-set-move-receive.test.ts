@@ -67,6 +67,7 @@ import { readVmIdentity } from '../../vm/sleep/vm-identity';
 import { buildSystemDrivePath, buildSystemDrivesDir } from '../../vm/storage/build-imp-paths';
 import { createXfsBackend } from '../../vm/storage/create-xfs-backend';
 import { SET_READ_PATHS } from '../artifact-sets/set-read-paths';
+import { createCheckpointArtifact } from '../checkpoints/create-checkpoint-artifact';
 import { MOVE_RECEIVE_KIND } from './move-receive-progress';
 import { MOVE_START_KIND } from './move-start-kind';
 
@@ -3946,6 +3947,51 @@ test.each(
     await expect(ctx.requireOneOwner('dev')).resolves.toBeUndefined();
   },
 );
+
+test('it moves each checkpoint with the identity held before and after the first reset', async () => {
+  const ctx = await setupTest();
+
+  await ctx.stockImages();
+
+  const image = await ctx.source.images.resolveImage('ubuntu');
+
+  const created = await ctx.source.imps.createImp({
+    name: 'birch',
+    image,
+    diskMib: 1,
+    start: false,
+    isIdentityResetPending: true,
+  });
+
+  await createCheckpointArtifact(ctx.source, {
+    impId: created.id,
+    diskBytes: 1024 ** 2,
+    label: 'early',
+    identity: { origin: created.id, wasPending: true },
+  });
+
+  await ctx.sourceApp.client.imps.start({ name: 'birch' });
+  await ctx.sourceApp.client.imps.stop({ name: 'birch' });
+
+  await createCheckpointArtifact(ctx.source, {
+    impId: created.id,
+    diskBytes: 1024 ** 2,
+    label: 'late',
+    identity: { origin: created.id, wasPending: false },
+  });
+
+  await ctx.sourceApp.client.moves.send({ name: 'birch', to: ctx.targetIssuer });
+  await ctx.waitForCommitted(created.id);
+
+  const received = await listCheckpoints(ctx.target.db, created.id);
+
+  expect(
+    Object.fromEntries(received.map((checkpoint) => [checkpoint.label, checkpoint.identity])),
+  ).toStrictEqual({
+    early: { origin: created.id, wasPending: true },
+    late: { origin: created.id, wasPending: false },
+  });
+});
 
 test('it finishes the move with every checkpoint when impd restarts before the replay commits and retention runs before it resumes', async () => {
   const killer = buildOperationKiller({

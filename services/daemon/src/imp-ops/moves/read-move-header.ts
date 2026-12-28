@@ -112,6 +112,7 @@ export async function readMoveHeader(
     checkpoints: checkpoints.map((checkpoint) => ({
       label: checkpoint.label,
       createdAt: checkpoint.createdAt,
+      identity: checkpoint.identity,
       diskBytes: checkpoint.diskBytes,
     })),
     streams: parts.streams,

@@ -254,6 +254,7 @@ export function createCheckpointService(deps: CheckpointServiceDeps): Checkpoint
         const checkpoint = await withConsistentDisk(imp, 'checkpoint', () =>
           createCheckpointArtifact(deps, {
             impId: imp.id,
+            identity: undefined,
             label: label ?? null,
             diskBytes: imp.diskBytes,
           }),

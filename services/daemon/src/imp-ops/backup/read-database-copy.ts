@@ -14,6 +14,7 @@ import { exportImp } from '../../core/definition/export-imp';
 import { toCopyFields } from '../../core/definition/to-copy-fields';
 import type { CopyParts } from '../../core/definition/types';
 import { readHostGuestArch } from '../../platform/arch/read-host-guest-arch';
+import { parseCheckpointMeta } from '../../platform/db/checkpoint-record';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { parseRepoPins } from '../../platform/db/parse-repo-pins';
 import { parseServicePorts } from '../../platform/db/service-ports-schema';
@@ -35,7 +36,6 @@ const CopyImpSchema = z.object({
   egressPolicy: z.string(),
   diskBytes: z.int(),
   egressAllow: z.string(),
-  identityResetPending: z.int(),
   backup: z.int(),
   ownerIss: z.string().nullable(),
   ownerSub: z.string().nullable(),
@@ -71,15 +71,27 @@ const CopyAppSchema = z.object({
 });
 
 const CopyMemberSchema = z.object({ impId: z.string(), network: z.string() });
+const CheckpointDiskBytesSchema = z.int().positive();
 
-const CopyCheckpointSchema = z.object({
-  id: z.string(),
-  impId: z.string(),
-  label: z.string().nullable(),
-  createdAt: z.int(),
-  diskBytes: z.int(),
-  key: z.string(),
-});
+const CopyCheckpointSchema = z
+  .object({
+    id: z.string(),
+    impId: z.string(),
+    label: z.string().nullable(),
+    createdAt: z.int(),
+    meta: z.string().nullable(),
+    key: z.string(),
+  })
+  .transform((checkpoint) => {
+    const { meta, ...row } = checkpoint;
+    const checkpointMeta = parseCheckpointMeta(meta);
+
+    return {
+      ...row,
+      ...checkpointMeta,
+      diskBytes: CheckpointDiskBytesSchema.parse(checkpointMeta.diskBytes),
+    };
+  });
 
 const CopyImageSchema = z.object({
   id: z.string(),
@@ -137,7 +149,7 @@ export async function readDatabaseCopy(
            memory_mib AS memoryMib,
            max_memory_mib AS maxMemoryMib, http_port AS httpPort, egress_policy AS egressPolicy,
            egress_allow AS egressAllow, disk_bytes AS diskBytes,
-           identity_reset_pending AS identityResetPending, backup,
+           backup,
            owner_iss AS ownerIss, owner_sub AS ownerSub, project, labels,
            service_ports AS servicePorts, cpu_limit AS cpuLimit, cpu_weight AS cpuWeight, exposure
            FROM imps WHERE kind = 'user' ORDER BY name`,
@@ -148,7 +160,7 @@ export async function readDatabaseCopy(
       .query(
         `SELECT artifacts.id AS id, artifacts.origin_imp_id AS impId, artifact_tags.name AS label,
            artifacts.created_at AS createdAt, artifacts.storage_key AS key,
-           COALESCE(json_extract(artifacts.meta, '$.diskBytes'), 34359738368) AS diskBytes
+           artifacts.meta AS meta
            FROM artifacts
            LEFT JOIN artifact_tags ON artifact_tags.artifact_id = artifacts.id
              AND artifact_tags.scope LIKE 'imp:%'
@@ -234,6 +246,7 @@ export async function readDatabaseCopy(
 
 export function toBackupFields(
   imp: CopyImp,
+  needsNewIdentity: boolean,
   parts: {
     readonly [Key in 'network-policy' | 'grants']: NonNullable<CopyParts[Key]>;
   },
@@ -251,7 +264,7 @@ export function toBackupFields(
         imp.ownerIss === null || imp.ownerSub === null
           ? null
           : { iss: imp.ownerIss, sub: imp.ownerSub },
-      needsNewIdentity: imp.identityResetPending === 1,
+      needsNewIdentity,
       needsDiskGrow: false,
       isBackedUp: imp.backup === 1,
       coldBoots: [],

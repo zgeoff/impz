@@ -46,8 +46,10 @@ import { seedImageLastUsed } from '../../test-utils/platform/seed-image-last-use
 import { seedImageName } from '../../test-utils/platform/seed-image-name';
 import { buildStubPressureSwitch } from '../../test-utils/vm/build-stub-pressure-switch';
 import { runArtifactRetention } from '../../test-utils/vm/run-artifact-retention';
+import { seedLegacyImageFiles } from '../../test-utils/vm/seed-legacy-image-files';
 import { BACKUP_TREE, buildImpPaths } from '../../vm/storage/build-imp-paths';
 import { createXfsBackend } from '../../vm/storage/create-xfs-backend';
+import { createCheckpointArtifact } from '../checkpoints/create-checkpoint-artifact';
 import { BackupManifestSchema } from './backup-manifest';
 import { buildBackupsOffError, createBackupService } from './backup-service';
 import type { BackupServiceDeps } from './backup-service';
@@ -753,6 +755,148 @@ test('#restoreBackup gives an imp from a manifest with no cloned digest its imag
   const restored = await readImpByName(ctx.db, 'dev');
 
   expect(restored?.imageDigest).toBe('sha256:base');
+});
+
+test('#restoreBackup keeps each checkpoint’s capture identity when a different imp owns the replay', async () => {
+  const ctx = await setupTest();
+
+  const backups = createBackupService({ ...ctx.deps, backup: buildMockBackupConfig() });
+
+  await ctx.createTestImage('base');
+
+  seedLegacyImageFiles(ctx.dataDir, 'base', { 'config.json': '{}' });
+
+  const original = await ctx.imps.createImp({
+    name: 'orchard',
+    start: false,
+    isIdentityResetPending: true,
+  });
+
+  await createCheckpointArtifact(ctx, {
+    impId: original.id,
+    diskBytes: 1024 ** 2,
+    label: 'inherited',
+    identity: { origin: original.id, wasPending: true },
+  });
+
+  ctx.advance(1000);
+
+  await ctx.client.imps.start({ name: 'orchard' });
+  await ctx.client.imps.stop({ name: 'orchard' });
+
+  await createCheckpointArtifact(ctx, {
+    impId: original.id,
+    diskBytes: 1024 ** 2,
+    label: 'settled',
+    identity: { origin: original.id, wasPending: false },
+  });
+
+  await backups.runBackup();
+  await backups.restoreBackup({ name: 'orchard', as: 'grove' });
+
+  const copy = await readImpByName(ctx.db, 'grove');
+
+  invariant(copy);
+
+  const checkpoints = await listCheckpoints(ctx.db, copy.id);
+
+  expect(copy.id).not.toBe(original.id);
+
+  expect(
+    checkpoints.map((checkpoint) => ({
+      impId: checkpoint.impId,
+      label: checkpoint.label,
+      identity: checkpoint.identity,
+    })),
+  ).toStrictEqual([
+    { impId: copy.id, label: 'settled', identity: { origin: original.id, wasPending: false } },
+    { impId: copy.id, label: 'inherited', identity: { origin: original.id, wasPending: true } },
+  ]);
+});
+
+test('#restoreBackup keeps identity unknown after a legacy restore and recapture before boot', async () => {
+  const ctx = await setupTest();
+
+  const backups = createBackupService({ ...ctx.deps, backup: buildMockBackupConfig() });
+
+  await ctx.createTestImage('base');
+
+  seedLegacyImageFiles(ctx.dataDir, 'base', { 'config.json': '{}' });
+
+  await ctx.imps.createImp({ name: 'hazel', start: false, isIdentityResetPending: true });
+  await ctx.client.checkpoints.create({ name: 'hazel', label: 'before' });
+  await ctx.client.imps.start({ name: 'hazel' });
+  await ctx.client.imps.stop({ name: 'hazel' });
+  await ctx.client.checkpoints.restore({ name: 'hazel', checkpoint: 'before' });
+
+  ctx.advance(1000);
+
+  await ctx.client.checkpoints.create({ name: 'hazel', label: 'again' });
+  await backups.runBackup();
+  await backups.restoreBackup({ name: 'hazel', as: 'willow' });
+
+  const copy = await readImpByName(ctx.db, 'willow');
+
+  invariant(copy);
+
+  const checkpoints = await listCheckpoints(ctx.db, copy.id);
+
+  expect(checkpoints.map((checkpoint) => [checkpoint.label, checkpoint.identity])).toStrictEqual([
+    ['again', undefined],
+    ['before', undefined],
+  ]);
+});
+
+test('#runBackup records an identity reset completed between the database snapshot and the disk copy', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  seedLegacyImageFiles(ctx.dataDir, 'base', { 'config.json': '{}' });
+
+  await ctx.imps.createImp({ name: 'amber' });
+  await ctx.imps.createImp({ name: 'birch', start: false, isIdentityResetPending: true });
+
+  const freezing = Promise.withResolvers<void>();
+  const restarted = Promise.withResolvers<void>();
+
+  const backups = createBackupService({
+    ...ctx.deps,
+    backup: buildMockBackupConfig(),
+    freezer: {
+      freeze: () => {
+        freezing.resolve();
+
+        return restarted.promise;
+      },
+      thaw: () => Promise.resolve(),
+    },
+  });
+
+  const backup = backups.runBackup();
+
+  const first = await Promise.race([freezing.promise, backup]);
+
+  invariant(first === undefined);
+
+  try {
+    await ctx.client.imps.start({ name: 'birch' });
+    await ctx.client.imps.stop({ name: 'birch' });
+  } finally {
+    restarted.resolve();
+
+    await Promise.allSettled([backup]);
+  }
+
+  const run = await backup;
+
+  const manifestText = readFileSync(join(ctx.repoDir, run.snapshotId, 'manifest.json'), 'utf8');
+  const manifest = BackupManifestSchema.parse(JSON.parse(manifestText));
+
+  expect(manifest.imps.map((imp) => [imp.name, imp.identityResetPending])).toStrictEqual([
+    ['amber', false],
+    ['birch', false],
+  ]);
 });
 
 test('#restoreBackup gives a copy restored beside its imp a new ID and guest identity', async () => {

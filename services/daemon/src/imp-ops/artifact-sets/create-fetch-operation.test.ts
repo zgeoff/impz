@@ -107,6 +107,39 @@ async function setupTest() {
   return { memory, source, target, request, publish, putCraftedSet, signal };
 }
 
+test('it fetches checkpoint identity without assigning the source imp as its owner', async () => {
+  const ctx = await setupTest();
+
+  const origin = Bun.randomUUIDv7();
+
+  await ctx.source.seed.impDisk(origin, 'snapshot');
+
+  const created = await ctx.source.artifacts.createArtifact({
+    kind: 'checkpoint',
+    origin: { impId: origin },
+    source: { kind: 'imp-disk', impId: origin },
+    holder: 'pin:test',
+    meta: { diskBytes: 8, identity: { origin, wasPending: true } },
+  });
+
+  const published = ctx.source.requireCreated(created);
+
+  await ctx.publish([published.id]);
+  await ctx.target.sets.fetchSet(ctx.request);
+
+  const fetched = await readArtifacts(ctx.target.db);
+
+  expect(
+    fetched.map((artifact) => ({ id: artifact.id, origin: artifact.origin, meta: artifact.meta })),
+  ).toStrictEqual([
+    {
+      id: published.id,
+      origin: null,
+      meta: { diskBytes: 8, identity: { origin, wasPending: true } },
+    },
+  ]);
+});
+
 test.each([
   ['an image with no part', 'img-0197a2b4c6d87e9f8a1b2c3d4e5f6071', [], 'names parts []'],
   [

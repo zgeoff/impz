@@ -15,6 +15,7 @@ interface CheckpointArtifactInput {
   readonly impId: string;
   readonly label: string | null;
   readonly diskBytes: number;
+  readonly identity: CheckpointRecord['identity'];
 
   // the time the checkpoint had where it came from
   readonly createdAt?: Date;
@@ -33,7 +34,10 @@ export async function createCheckpointArtifact(
     kind: 'checkpoint',
     origin: { impId: input.impId },
     source: { kind: 'imp-disk', impId: input.diskImpId ?? input.impId },
-    meta: { diskBytes: input.diskBytes },
+    meta: {
+      diskBytes: input.diskBytes,
+      ...(input.identity !== undefined && { identity: input.identity }),
+    },
     ...(input.createdAt !== undefined && { createdAtMs: input.createdAt.getTime() }),
     ...(input.label !== null && { tag: { scope: { imp: input.impId }, name: input.label } }),
     holder: `imp:${input.impId}`,
