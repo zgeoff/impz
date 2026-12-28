@@ -1,5 +1,6 @@
-import { defineOperation, queueOperation } from '@impz/durable';
+import { defineOperation, queueOperation, readOperation } from '@impz/durable';
 import type { OperationIdSource, OperationRunner } from '@impz/durable';
+import { toTagged } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import * as z from 'zod';
 import {
@@ -11,8 +12,11 @@ import type { ImpRecord } from '../../../platform/db/list-imps';
 import type { ImpDatabase } from '../../../platform/db/open-database';
 import type { ImpTransaction } from '../../../platform/db/with-imp-transaction';
 import { ImpdError } from '../../../platform/errors/impd-error';
+import { BootChildSchema } from '../../../vm/runtime/boot-params';
 import { FORK_KIND, ForkParamsSchema } from '../../../vm/runtime/fork-params';
+import type { WorkID } from '../../drivers/disk/types';
 import { writeImpFact } from '../../state/write-imp-fact';
+import { RESTORE_KIND } from '../restore/create-restore-operation';
 
 interface RemovalSteps {
   readonly now: () => number;
@@ -27,6 +31,7 @@ interface RemovalSteps {
   }[];
   readonly stop: (id: string, vmIds: readonly string[]) => Promise<void>;
   readonly releaseSlot: (id: string, slot: number) => Promise<void>;
+  readonly dropStage: (id: WorkID) => Promise<void>;
   readonly removeDisk: (id: string) => Promise<void>;
   readonly findAdoptedVmId: (id: string) => string | undefined;
   readonly probeSurvivor: (source: ImpRecord) => Promise<boolean>;
@@ -37,7 +42,11 @@ interface LockedRemovalSteps<TLocked extends ImpRecord> extends RemovalSteps {
   readonly removeOrdinary: (imp: TLocked) => Promise<void>;
 }
 
-const RemovalSchema = z.object({ slot: z.number(), vmIds: z.array(z.string()) });
+const RemovalSchema = z.object({
+  slot: z.number(),
+  vmIds: z.array(z.string()),
+  stages: z.array(z.string()).default([]),
+});
 
 interface RemovalDeps {
   readonly ids: OperationIdSource;
@@ -84,6 +93,10 @@ export function createParkedRemovals(deps: RemovalDeps) {
         onRestart: 'rerun',
         run: async (ctx) => {
           invariant(ctx.targetId !== null);
+
+          for (const id of ctx.params.stages) {
+            await getContext().dropStage(toTagged<WorkID>(id));
+          }
 
           await getContext().removeDisk(ctx.targetId);
 
@@ -205,6 +218,24 @@ export function createParkedRemovals(deps: RemovalDeps) {
         for (const target of targets.values()) {
           const vmIds = new Set<string>();
 
+          const stages = parked
+            .filter((entry) => entry.targetId === target.id && entry.kind === RESTORE_KIND)
+            .map((entry) => entry.id);
+
+          for (const id of stages) {
+            const restore = await readOperation(trx, id);
+
+            invariant(restore !== null);
+
+            for (const step of restore.steps) {
+              const child = BootChildSchema.safeParse(step.undoRecord);
+
+              if (child.success) {
+                vmIds.add(child.data.record.vmId);
+              }
+            }
+          }
+
           const adopted = context.findAdoptedVmId(target.id);
 
           if (adopted !== undefined) {
@@ -220,7 +251,7 @@ export function createParkedRemovals(deps: RemovalDeps) {
             definition,
             {
               targetId: target.id,
-              params: { slot: target.slot, vmIds: [...vmIds] },
+              params: { slot: target.slot, vmIds: [...vmIds], stages },
               parentId: null,
               retryKey: null,
               principal: 'impd',

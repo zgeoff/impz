@@ -127,3 +127,14 @@ test('it refuses an ordinary step after a final step', () => {
     }),
   ).toThrow(/after steps/u);
 });
+
+test('it requires a final step for a success check so the last ordinary step cannot skip it', () => {
+  expect(() =>
+    defineOperation({
+      kind: 'shelf.build',
+      parseParams: () => ({ label: 'oak' }),
+      steps: { cut: { onRestart: 'rerun', run: () => Promise.resolve({}) } },
+      prepareSuccess: () => Promise.resolve({}),
+    }),
+  ).toThrow('a success check requires a final step');
+});

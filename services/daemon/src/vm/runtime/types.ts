@@ -21,9 +21,15 @@ interface WakeMemoryFiles {
   readonly memFile: string;
 }
 
+export interface BootParent {
+  readonly operationId: string;
+  readonly step: string;
+}
+
 // A wake of one imp's sleep memory. The runtime decides every fallback: the callbacks hold what
 // only the caller can do, at the point in the wake that each names.
 export interface WakeRequest extends VmPlacement {
+  readonly parent?: BootParent;
   readonly readOnlyFiles: readonly string[];
 
   // 2M restores through a page handler, None restores a 2 MiB snapshot on the host's pages, and a

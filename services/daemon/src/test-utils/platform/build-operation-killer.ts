@@ -2,7 +2,8 @@ import type { KyselyPlugin, RootOperationNode } from 'kysely';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 
-interface StepEnd {
+interface StepMatch {
+  readonly state?: 'queued' | 'running' | 'succeeded' | 'failed';
   readonly kind: string;
   readonly name: string;
 }
@@ -19,9 +20,9 @@ type OperationKillerOptions = Readonly<{
         step?: never;
       }>
     | Readonly<{
-        // the transactions that end this step of an operation of this kind count, in place of
+        // the transactions that put the named step into its expected state count, in place of
         // the writes of a table
-        step: StepEnd;
+        step: StepMatch;
         table?: never;
       }>
   );
@@ -66,12 +67,14 @@ export function buildOperationKiller(options: OperationKillerOptions) {
     try {
       const result = await db.transaction().execute(async (trx) => {
         const step = options.step;
-        const endedBefore = step === undefined ? 0 : await countStepEnds(trx, step);
+        const matchesBefore = step === undefined ? 0 : await countMatchingSteps(trx, step);
 
         const value = await run(trx.withPlugin(buildSpy(touched, written)));
 
         const isCounted =
-          step === undefined ? touched.hasWritten : (await countStepEnds(trx, step)) > endedBefore;
+          step === undefined
+            ? touched.hasWritten
+            : (await countMatchingSteps(trx, step)) > matchesBefore;
 
         if (isCounted) {
           state.writes += 1;
@@ -128,15 +131,15 @@ export function buildOperationKiller(options: OperationKillerOptions) {
   };
 }
 
-// how many steps of that name, in operations of that kind, have succeeded as the transaction sees
-async function countStepEnds(trx: ImpTransaction, step: StepEnd): Promise<number> {
+// count matching steps as the transaction sees them
+async function countMatchingSteps(trx: ImpTransaction, step: StepMatch): Promise<number> {
   const found = await trx
     .selectFrom('operation_steps')
     .innerJoin('operations', 'operations.id', 'operation_steps.operation_id')
     .select((eb) => eb.fn.countAll<number>().as('count'))
     .where('operations.kind', '=', step.kind)
     .where('operation_steps.name', '=', step.name)
-    .where('operation_steps.state', '=', 'succeeded')
+    .where('operation_steps.state', '=', step.state ?? 'succeeded')
     .executeTakeFirstOrThrow();
 
   return found.count;

@@ -9,6 +9,7 @@ import type { HostLoad } from '../../platform/process/read-host-load';
 import { VmSurvivedError } from '../../vm/imps-contract/vm-survived-error';
 import type { HugePages } from '../../vm/runtime';
 import { findSurvivor } from '../../vm/runtime/find-survivor';
+import type { BootParent } from '../../vm/runtime/types';
 import { UnusableMemoryError } from '../../vm/runtime/unusable-memory-error';
 import type { RunningVm } from '../../vm/runtime/vm-runtime';
 import type { ImpPaths } from '../../vm/storage/build-imp-paths';
@@ -20,6 +21,7 @@ import type { ImpHost, ImpVms } from './imp-context';
 import { pickTemplateFault } from './pick-template-fault';
 
 interface ColdVmStart {
+  readonly parent?: BootParent;
   readonly imp: HeldRecord;
   readonly paths: ImpPaths;
 
@@ -141,6 +143,7 @@ export async function startColdVm(
     .bootVm(
       {
         ...buildPlacement(imp),
+        ...(start.parent && { parent: start.parent }),
         arch: context.identity.arch,
         kernelPath: context.config.kernelPath,
         systemDrivePath: context.identity.systemDrivePath,
@@ -218,6 +221,7 @@ async function restoreTemplate(
 
   const outcome = await context.vms.wakeVm({
     ...buildPlacement(imp),
+    ...(start.parent && { parent: start.parent }),
     readOnlyFiles: [template.systemDrivePath],
     hugePages: template.hugePages,
     memory: undefined,

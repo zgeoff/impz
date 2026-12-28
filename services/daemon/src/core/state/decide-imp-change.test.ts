@@ -159,3 +159,34 @@ test('it ignores a reused thread ID when the VM started after the host fault', (
 
   expect(changed).toStrictEqual({ state: 'stopped', reason: 'stopped', vmId: null });
 });
+
+test.each([
+  { state: 'sleeping', vmId: null, allowed: true },
+  { state: 'stopped', vmId: null, allowed: true },
+  { state: 'error', vmId: null, allowed: true },
+  { state: 'error', vmId: 'v_survivor', allowed: false },
+  { state: 'running', vmId: 'v_live', allowed: false },
+  { state: 'creating', vmId: null, allowed: false },
+] as const)('it checks the disk swap from $state with $vmId', (row) => {
+  const change = decideImpChange(row, {
+    kind: 'disk-swapped',
+    durationMs: 420,
+    expected: row,
+    checkpointId: 'older',
+    diskBytes: 4096,
+    needsNewIdentity: true,
+  });
+
+  const expected = row.allowed
+    ? ({
+        state: 'stopped',
+        reason: 'restored',
+        error: null,
+        sleptAt: null,
+        nextBootCause: 'restore',
+        detail: { trigger: 'older', durationMs: 420 },
+      } as const)
+    : null;
+
+  expect(change).toStrictEqual(expected);
+});

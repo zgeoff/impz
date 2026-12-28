@@ -5,6 +5,15 @@ import { GuestLinkSchema } from '../../platform/guest-link-schema';
 // the kind of the durable operation that boots a VM
 export const BOOT_KIND = 'vm.boot';
 
+// An older daemon must park the child too. Its ordinary boot may relaunch a vanished VM.
+export const RESTORE_BOOT_KIND = 'vm.restore-boot';
+
+// The parent keeps this record even if an older daemon prunes a completed child.
+export const BootChildSchema = z.object({
+  childId: z.string(),
+  record: z.object({ vmId: z.string() }),
+});
+
 // What a boot's steps need to rebuild the launch plan after a restart. Every field is JSON: the
 // steps make the cgroup and the jail from it, and no live object sits here.
 export const BootParamsSchema = z.object({

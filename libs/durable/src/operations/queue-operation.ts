@@ -11,6 +11,9 @@ export interface OperationInput<TParams extends JsonValue> {
   readonly principal: string;
   readonly targetId: string | null;
   readonly parentId: string | null;
+
+  // Keep the child's identity in the parent's own record, even after retention removes the child.
+  readonly parentStep?: { readonly name: string; readonly record: JsonValue };
   readonly retryKey: string | null;
 
   // What the caller's own transaction claims for the operation. The first step's undo gets it, even
@@ -59,6 +62,22 @@ export async function queueOperation<TParams extends JsonValue, TTrx>(
     { ...input, params: toCanonicalJson(input.params) },
     ids,
   );
+
+  if (input.parentStep !== undefined) {
+    const step = input.parentStep;
+
+    if (input.parentId === null) {
+      throw new Error('a child must name its parent');
+    }
+
+    await trx
+      .updateTable('operation_steps')
+      .set({ undo_record: JSON.stringify({ childId: operationId, record: step.record }) })
+      .where('operation_id', '=', input.parentId)
+      .where('name', '=', step.name)
+      .returning('position')
+      .executeTakeFirstOrThrow();
+  }
 
   return { kind: 'queued', operationId };
 }

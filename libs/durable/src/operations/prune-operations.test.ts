@@ -191,3 +191,58 @@ test('it lets a retry key whose operation ended 24 hours ago start a new operati
     isNew: true,
   });
 });
+
+test('it keeps a finished child until its parent ends', async () => {
+  const ctx = await setupTest();
+
+  const shelf = buildRecordingOperation('shelf.build', [buildRecordingStep({ name: 'cut' })], []);
+  const runner = ctx.createRunner([shelf]);
+
+  const parent = await ctx.db.transaction().execute((trx) =>
+    queueOperation(
+      trx,
+      shelf,
+      {
+        params: { label: 'plank' },
+        principal: 'owner',
+        targetId: null,
+        parentId: null,
+        retryKey: null,
+        now: 123,
+      },
+      buildTimeSortedIds(),
+    ),
+  );
+
+  const child = await runner.start(shelf, {
+    params: { label: 'rail' },
+    principal: 'owner',
+    targetId: null,
+    parentId: parent.operationId,
+    retryKey: null,
+    parentStep: { name: 'cut', record: { part: 'rail' } },
+  });
+
+  await runner.run(child.operationId);
+
+  const kept = await ctx.db.transaction().execute((trx) => pruneOperations(trx, 1_900_000_000_000));
+  const stored = await ctx.readOperation(parent.operationId);
+  const result = await ctx.readOperation(child.operationId);
+
+  expect(kept).toBe(0);
+
+  expect(stored?.steps[0]?.undoRecord).toStrictEqual({
+    childId: child.operationId,
+    record: { part: 'rail' },
+  });
+
+  expect(result?.state).toBe('succeeded');
+
+  await runner.run(parent.operationId);
+
+  const removed = await ctx.db
+    .transaction()
+    .execute((trx) => pruneOperations(trx, 1_900_000_000_000));
+
+  expect(removed).toBe(2);
+});

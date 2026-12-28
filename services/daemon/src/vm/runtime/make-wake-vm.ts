@@ -227,7 +227,10 @@ async function runRestoreOrFallback(
       params,
       principal: 'impd',
       targetId: request.impId,
-      parentId: null,
+      parentId: request.parent?.operationId ?? null,
+      ...(request.parent !== undefined && {
+        parentStep: { name: request.parent.step, record: { vmId: params.vmId } },
+      }),
       retryKey: null,
     });
 

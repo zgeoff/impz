@@ -57,6 +57,7 @@ export function decideImpChange(
       vmId: null,
       ...(stop.trigger !== undefined && { detail: { trigger: stop.trigger } }),
 
+      ...(stop.error !== undefined && { error: stop.error }),
       ...(stop.oom === true && { error: OOM_KILL_TRIGGER }),
       ...buildFaultHold(
         stop.fault,
@@ -98,6 +99,18 @@ export function decideImpChange(
         firecrackerVersion: adopt.firecrackerVersion,
       }),
     }))
+    .with({ kind: 'disk-swapped' }, (swap) =>
+      imp.vmId !== null || imp.state === 'creating' || imp.state === 'running'
+        ? null
+        : {
+            state: 'stopped',
+            reason: 'restored',
+            error: null,
+            sleptAt: null,
+            nextBootCause: 'restore',
+            detail: { trigger: swap.checkpointId, durationMs: swap.durationMs },
+          },
+    )
     .with({ kind: 'restored' }, (restore) => ({
       state: imp.state,
       reason: 'restored',

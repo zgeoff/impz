@@ -16,7 +16,9 @@ import { createTestDatabase } from './create-test-database';
 
 async function setupTest(
   moment: 'before-commit' | 'after-commit',
-  counted: Readonly<{ table?: string } | { step: { kind: string; name: string } }> = {},
+  counted: Readonly<
+    { table?: string } | { step: { kind: string; name: string; state?: 'queued' | 'running' } }
+  > = {},
 ) {
   const database = await createTestDatabase();
 
@@ -261,4 +263,18 @@ test('it counts no transaction that ends a step of that name in another kind of 
   });
 
   expect(ctx.killer.countWrites()).toBe(0);
+});
+
+test.each(['queued', 'running'] as const)('it stops after a step becomes %s', async (state) => {
+  const ctx = await setupTest('after-commit', {
+    step: { kind: 'room.tidy', name: 'sweep', state },
+  });
+
+  ignoreRejection(ctx.startTidy(), 'the transaction stays at the cut');
+
+  await ctx.killer.stopped;
+
+  const steps = await ctx.readStepStates();
+
+  expect(steps).toStrictEqual([state]);
 });

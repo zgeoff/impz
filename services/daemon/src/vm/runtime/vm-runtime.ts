@@ -9,7 +9,7 @@ import type { MemoryIdentity, UnusableMemory } from '../imps-contract/types';
 import type { VmHandle, Vmm } from '../imps-contract/vm-handle';
 import type { SnapshotMetaJson } from '../sleep/snapshot-meta';
 import type { SnapshotPaths } from '../storage/build-imp-paths';
-import type { WakeOutcome, WakeRequest } from './types';
+import type { BootParent, WakeOutcome, WakeRequest } from './types';
 
 // Facts about a hypervisor that no method sits behind. A feature with methods, such as hotplug, is
 // a null field of the runtime.
@@ -75,6 +75,7 @@ export interface VmPlacement {
 }
 
 export interface BootPlan extends VmPlacement {
+  readonly parent?: BootParent;
   readonly arch: GuestArch;
   readonly kernelPath: string;
   readonly systemDrivePath: string;

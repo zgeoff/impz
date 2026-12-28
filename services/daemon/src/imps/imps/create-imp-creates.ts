@@ -4,6 +4,9 @@ import type { OperationIdSource, OperationRunner } from '@impz/durable';
 import { getErrorMessage } from '@impz/shared';
 import { ignoreRejection } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
+import { buildRestoreCalls } from '../../core/life/restore/build-restore-calls';
+import { RESTORE_KIND } from '../../core/life/restore/create-restore-operation';
+import type { createRestoreOperation } from '../../core/life/restore/create-restore-operation';
 import type { ImpTurns } from '../../core/turns/create-imp-turns';
 import { toHeldRecord } from '../../core/turns/to-held-record';
 import type { HeldRecord } from '../../core/turns/types';
@@ -54,6 +57,7 @@ export interface ImpCreates {
 
 export interface ImpCreateOperations {
   readonly definition: CreateOperation;
+  readonly restores: ReturnType<typeof createRestoreOperation>;
   readonly ids: OperationIdSource;
   readonly findRunner: () => Pick<OperationRunner<ImpTransaction>, 'run' | 'takeDeferred'>;
 }
@@ -71,6 +75,10 @@ export function createImpCreates(parts: Readonly<ImpCreateParts>): ImpCreates {
   const context = parts.context;
   const turns = parts.turns;
   const operations = parts.operations;
+  const restoreCalls = buildRestoreCalls(context, parts.ops);
+
+  const runRestore = (imp: HeldRecord, id: string) =>
+    operations.restores.runHeld(imp, id, restoreCalls, operations.findRunner());
 
   // two calls with one key at once would both find it free
   const retries = buildKeyedMutex();
@@ -131,6 +139,12 @@ export function createImpCreates(parts: Readonly<ImpCreateParts>): ImpCreates {
       }
 
       if (id === undefined) {
+        if (heldImp !== undefined && entry.kind === RESTORE_KIND) {
+          await runRestore(heldImp, entry.id);
+
+          return;
+        }
+
         await (heldImp !== undefined && entry.kind === CREATE_KIND
           ? runHeld(heldImp, entry.id, { startedAtMs: performance.now(), isResumed: true })
           : operations.findRunner().run(entry.id));
@@ -269,22 +283,33 @@ export function createImpCreates(parts: Readonly<ImpCreateParts>): ImpCreates {
     return { operationId: await started.promise, isRetry: false };
   };
 
-  const resumeCreate = async (operationId: string, impId: string): Promise<void> => {
+  const resumeHeld = async (operationId: string, impId: string, kind: string): Promise<void> => {
     const begun = Promise.withResolvers<void>();
 
     const runInBackground = async (): Promise<void> => {
       try {
         await turns.withImpId(impId, async (imp) => {
-          const running =
-            imp === undefined
-              ? operations.findRunner().run(operationId)
-              : runHeld(imp, operationId, { startedAtMs: performance.now(), isResumed: true });
-
           begun.resolve();
 
-          await running;
+          if (imp === undefined) {
+            await operations.findRunner().run(operationId);
+
+            return;
+          }
+
+          if (kind === RESTORE_KIND) {
+            await runRestore(imp, operationId);
+
+            return;
+          }
+
+          await runHeld(imp, operationId, { startedAtMs: performance.now(), isResumed: true });
         });
       } catch (error) {
+        if (kind === RESTORE_KIND) {
+          begun.reject(error);
+        }
+
         logStopped(impId, error);
 
         begun.resolve();
@@ -327,13 +352,16 @@ export function createImpCreates(parts: Readonly<ImpCreateParts>): ImpCreates {
       });
     },
     resumeCreates: async () => {
-      const open = await readOpenOperations(context.db, { kind: CREATE_KIND });
+      const open = [
+        ...(await readOpenOperations(context.db, { kind: CREATE_KIND })),
+        ...(await readOpenOperations(context.db, { kind: RESTORE_KIND })),
+      ];
 
       const parked = context.listParked();
 
       await Promise.all(
         open.map(async (operation) => {
-          invariant(operation.targetId !== null, 'a create names the imp it makes');
+          invariant(operation.targetId !== null, 'an imp operation names its target');
 
           const impId = operation.targetId;
           const blocker = parked.find((entry) => entry.impIds.includes(impId));
@@ -341,7 +369,7 @@ export function createImpCreates(parts: Readonly<ImpCreateParts>): ImpCreates {
           operations.findRunner().takeDeferred(operation, blocker?.id);
 
           if (blocker === undefined) {
-            await resumeCreate(operation.id, impId);
+            await resumeHeld(operation.id, impId, operation.kind);
           }
         }),
       );
@@ -374,7 +402,7 @@ export function createImpCreates(parts: Readonly<ImpCreateParts>): ImpCreates {
 }
 
 function logStopped(impId: string, error: unknown): void {
-  getImpdLogger('imps').warning('the create of imp {impId} stopped: {error}', {
+  getImpdLogger('imps').warning('operation on imp {impId} stopped: {error}', {
     impId,
     error: getErrorMessage(error),
   });
