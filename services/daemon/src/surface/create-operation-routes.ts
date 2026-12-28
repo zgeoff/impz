@@ -7,12 +7,13 @@ import {
 } from '@impz/durable';
 import type { Operation } from '@impz/durable';
 import invariant from 'tiny-invariant';
-import { CREATE_KIND } from '../imps/imps/create-operation';
+import { CREATE_KIND, RESTORE_KIND, pickRestoreReason } from '../imps/imps/create-operation';
 import { readImpById } from '../platform/db/list-imps';
 import type { ImpQueries } from '../platform/db/open-database';
 import { toImpAttributes } from '../platform/db/to-imp-attributes';
 import { buildCredentialGoneError } from '../platform/errors/build-credential-gone-error';
 import { buildNotFoundError } from '../platform/errors/build-not-found-error';
+import { ImpdError } from '../platform/errors/impd-error';
 import { parseOperationPrincipal } from '../platform/principal/parse-operation-principal';
 import { requireAllowed } from '../platform/principal/require-allowed';
 import type { Principal } from '../platform/principal/types';
@@ -45,9 +46,17 @@ export function createOperationRoutes(os: RpcImplementer, deps: OperationRouteDe
 
     if (
       operation === null ||
-      (operation.kind !== CREATE_KIND && deps.operations.readParked(id) === null)
+      (pickPublicKind(operation.kind) === 'other' && deps.operations.readParked(id) === null)
     ) {
       throw buildNotFoundError('operation', id);
+    }
+
+    if (operation.parentId !== null) {
+      const parent = await readOperation(queries, operation.parentId);
+
+      if (parent?.kind === RESTORE_KIND) {
+        throw buildNotFoundError('operation', id);
+      }
     }
 
     const record =
@@ -63,12 +72,22 @@ export function createOperationRoutes(os: RpcImplementer, deps: OperationRouteDe
     return { operation, imp };
   };
 
-  const readPublic = (operation: Operation) =>
-    toApiOperation(
-      operation,
-      deps.operations.readParked(operation.id),
-      operation.kind === CREATE_KIND,
-    );
+  const readPublic = (operation: Operation) => {
+    const parked = deps.operations.readParked(operation.id);
+    const kind = pickPublicKind(operation.kind);
+
+    if (kind === 'restore' && parked !== null) {
+      const details = deps.operations.listParked().find((entry) => entry.id === operation.id);
+
+      return toApiOperation(
+        operation,
+        { why: pickRestoreReason(details ?? { step: operation.currentStep }) },
+        kind,
+      );
+    }
+
+    return toApiOperation(operation, parked, kind);
+  };
 
   // Returns the operation once the check passes, or as it is when the time is up
   const waitUntil = async (
@@ -107,17 +126,25 @@ export function createOperationRoutes(os: RpcImplementer, deps: OperationRouteDe
 
     list: os.operations.list.handler(async (context) => {
       const creates = await readOperationsOfKind(deps.db, CREATE_KIND);
+      const restores = await readOperationsOfKind(deps.db, RESTORE_KIND);
 
       const open =
         deps.operations.listParked().length === 0 ? [] : await readOpenOperations(deps.db);
 
+      const restoreIDs = new Set(restores.map((restore) => restore.id));
+
       const others = open.filter(
         (operation) =>
-          operation.kind !== CREATE_KIND && deps.operations.readParked(operation.id) !== null,
+          (operation.parentId === null || !restoreIDs.has(operation.parentId)) &&
+          pickPublicKind(operation.kind) === 'other' &&
+          deps.operations.readParked(operation.id) !== null,
       );
 
-      const operations = [...creates, ...others].toSorted(
-        (left, right) => left.createdAt - right.createdAt || left.id.localeCompare(right.id),
+      const operations = [...creates, ...restores, ...others].toSorted(
+        (left, right) =>
+          Number(isOpen(right)) - Number(isOpen(left)) ||
+          right.createdAt - left.createdAt ||
+          right.id.localeCompare(left.id),
       );
 
       const records = await deps.imps.listImpRecords();
@@ -125,7 +152,6 @@ export function createOperationRoutes(os: RpcImplementer, deps: OperationRouteDe
       const imps = new Map(records.map((record) => [record.id, toImpAttributes(record)]));
 
       return operations
-        .toReversed()
         .filter((operation) =>
           isOperationVisible(
             context.context.principal,
@@ -184,19 +210,39 @@ export function createOperationRoutes(os: RpcImplementer, deps: OperationRouteDe
           requireAllowed(live, 'manage', { on: 'host' });
         });
       } else {
-        await deps.operations.cancel(id, async (trx) => {
+        const answer = await deps.operations.cancel(id, async (trx) => {
           const live = await context.context.requireLive(trx);
           const seen = await readSeen(trx, live.principal, id, live.nowMs);
 
           // an operation whose imp is gone has ended, or is ending
           if (seen.imp === null) {
+            if (seen.operation.kind === RESTORE_KIND) {
+              requireAllowed(live, 'manage', { on: 'host' });
+              throw buildTooLateError();
+            }
+
             return false;
           }
 
           requireAllowed(live, 'manage', { on: 'imps', imps: [seen.imp], becomes: null });
 
-          return deps.operations.readParked(id) === null;
+          return seen.operation.kind === RESTORE_KIND || deps.operations.readParked(id) === null;
         });
+
+        if (answer === 'TOO_LATE' && found.operation.kind === RESTORE_KIND) {
+          const current = await readOperation(deps.db, id);
+
+          if (
+            current !== null &&
+            deps.operations.readParked(id) !== null &&
+            isOpen(current) &&
+            !current.steps.some((step) => step.name === 'swap' && step.state !== 'queued')
+          ) {
+            return readPublic(current);
+          }
+
+          throw buildTooLateError();
+        }
       }
 
       // The caller may see the operation, as the check found. A cancel that has removed the imp by
@@ -210,6 +256,20 @@ export function createOperationRoutes(os: RpcImplementer, deps: OperationRouteDe
   };
 }
 
+function pickPublicKind(kind: string): 'create' | 'restore' | 'other' {
+  if (kind === CREATE_KIND) {
+    return 'create';
+  }
+
+  return kind === RESTORE_KIND ? 'restore' : 'other';
+}
+
 function isOpen(operation: Operation): boolean {
   return operation.state === 'queued' || operation.state === 'running';
+}
+
+function buildTooLateError() {
+  return new ImpdError('TOO_LATE', {
+    message: 'The restore has ended or the disk swap has started.',
+  });
 }

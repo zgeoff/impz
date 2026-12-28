@@ -28,7 +28,7 @@ import type { Operation, OperationError, OperationStep } from './read-operation'
 import { recoverOperation, recoverOperations, runDeferredOperations } from './recover-operations';
 import { runUndo } from './run-undo';
 import { startStep } from './start-step';
-import type { OperationIdSource, ParkedOperation } from './types';
+import type { OperationGuard, OperationIdSource, ParkedOperation } from './types';
 import { writeAllowedCancel } from './write-allowed-cancel';
 import { writeFailedFinalStep } from './write-failed-final-step';
 import { writeFinishedStep } from './write-finished-step';
@@ -55,7 +55,7 @@ export interface OperationRunner<TTrx extends DurableTransaction> {
     definition: OperationDefinition<TParams, TTrx>,
     input: OperationInput<TParams>,
   ) => Promise<QueueOutcome>;
-  readonly run: (id: string) => Promise<void>;
+  readonly run: (id: string, guard?: OperationGuard) => Promise<void>;
 
   // Asks an open operation to stop. The check runs first in the transaction of the write, and false
   // leaves the operation as it is.
@@ -126,10 +126,10 @@ export function createOperationRunner<TTrx extends DurableTransaction>(
     deps.changes.notify();
   };
 
-  const run = (id: string): Promise<void> =>
+  const run: OperationRunner<TTrx>['run'] = (id, guard) =>
     runs.run(id, (signal) =>
       parking.runGuarded(
-        id,
+        { id, guard },
         () => runToEnd(id, signal),
         () => withTransaction((trx) => readOperation(trx, id)),
         interrupted,

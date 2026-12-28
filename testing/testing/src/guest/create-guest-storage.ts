@@ -7,6 +7,7 @@ export function createGuestStorage(
   guests: TestGuests,
 ): (storage: StorageBackend) => StorageBackend {
   const artifacts = new Map<string, GuestServicesSnapshot>();
+  const stages = new Map<string, string>();
 
   return (storage) => ({
     ...storage,
@@ -42,12 +43,28 @@ export function createGuestStorage(
 
       guests.restoreServices(impId, snapshot);
     },
-    restoreImpDisk: async (impId, key, halt) => {
-      const result = await storage.restoreImpDisk(impId, key, halt);
+    stageDisk: async (work, key) => {
+      const mark = await storage.stageDisk(work, key);
 
-      guests.restoreServices(impId, artifacts.get(key));
+      stages.set(work, key);
+
+      return mark;
+    },
+    swapDisk: async (id, work, mark) => {
+      const result = await storage.swapDisk(id, work, mark);
+
+      const key = stages.get(work);
+
+      if (result.kind === 'swapped' && key !== undefined) {
+        guests.restoreServices(id, artifacts.get(key));
+      }
 
       return result;
+    },
+    dropStage: async (work) => {
+      await storage.dropStage(work);
+
+      stages.delete(work);
     },
     removeArtifact: async (key) => {
       await storage.removeArtifact(key);

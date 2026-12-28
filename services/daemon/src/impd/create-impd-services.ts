@@ -1,7 +1,7 @@
 import type { Config } from '../config';
 import { createCheckpointService } from '../imp-ops/checkpoints/checkpoint-service';
 import { createTemplateService } from '../imps/images/template-service';
-import type { Imps } from '../imps/imps/imp-service';
+import type { Imps, StartRestore } from '../imps/imps/imp-service';
 import type { SecretFiles } from '../network/broker/secrets/secret-files';
 import type { EgressService } from '../network/egress/egress-service';
 import { createNetworkService } from '../network/networks/network-service';
@@ -19,6 +19,7 @@ export function createImpdServices(
   parts: Readonly<{
     storage: Pick<ImpdStorage, 'storageGate' | 'diskBudget' | 'images' | 'readRetention'>;
     imps: Imps;
+    startRestore: StartRestore;
     artifacts: ArtifactService;
     egress: EgressService;
     secretFiles: SecretFiles;
@@ -32,6 +33,7 @@ export function createImpdServices(
     config,
     db,
     imps: parts.imps,
+    startRestore: parts.startRestore,
     artifacts: parts.artifacts,
     readRetention: parts.storage.readRetention,
     storage,

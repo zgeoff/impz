@@ -173,8 +173,11 @@ test('#commitImpFact keeps the oops hold through a change that writes no error',
   });
 
   const restored = await commitImpFact(ctx.db, held, {
-    kind: 'restored',
-    detail: { trigger: 'checkpoint' },
+    kind: 'disk-swapped',
+    checkpointId: 'checkpoint',
+    diskBytes: 4096,
+    durationMs: 0,
+    needsNewIdentity: true,
   });
 
   expect(restored).toMatchObject({ hasOopsHold: true, error: 'a kernel oops killed firecracker' });

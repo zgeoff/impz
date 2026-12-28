@@ -1,6 +1,5 @@
 import { isDeepStrictEqual } from 'node:util';
 import {
-  LEGACY_ERRORS,
   LegacyImpSchema,
   collectProcedureAccess,
   legacyCallerContract,
@@ -44,7 +43,7 @@ export function checkPublicContract(projection: unknown) {
 
   const owners = new Map<string, string>();
   const fields = new Set(Object.keys(LegacyImpSchema.shape));
-  const codes = new Set(Object.keys(LEGACY_ERRORS));
+  const codes = new Set(legacyInventory.errors);
   const statuses = new Map<string, number>();
 
   for (const code of codes) {

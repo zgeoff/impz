@@ -444,7 +444,12 @@ test('it publishes the set with the header of the imp in its index, with its che
   }).toStrictEqual({
     imp: { id: created.id, name: 'dev', project: null },
     checkpoints: [
-      { label: 'before', createdAt: new Date(checkpoint.createdAt), diskBytes: expect.any(Number) },
+      {
+        label: 'before',
+        createdAt: new Date(checkpoint.createdAt),
+        diskBytes: expect.any(Number),
+        identity: { origin: created.id, wasPending: false },
+      },
     ],
     image: false,
     streams: null,

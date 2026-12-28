@@ -100,6 +100,55 @@ test('it restores the disk of a running imp from its checkpoint, within the limi
   expect(later).toBe('none');
 });
 
+test('it restores synced bytes and keeps the same imp’s machine ID and SSH host key', async () => {
+  const ctx = await setupTest();
+
+  const name = `${ctx.prefix}identity`;
+  const machineId = 'cd695fed45c94fa8ac9db520364110c8';
+
+  await runImp(
+    'create',
+    name,
+    '--image',
+    resolveImageName('e2e-git'),
+    '--memory',
+    '512',
+    '--human',
+  );
+
+  registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
+
+  await waitForExec(name);
+  await holdImp(name);
+
+  await runShellInImp(
+    name,
+    `echo ${machineId} | sudo tee /etc/machine-id >/dev/null && sudo ssh-keygen -A >/dev/null`,
+  );
+
+  const identity = await readGuestIdentity(name);
+
+  await writeGuestFile(name, '/home/dev/note', 'early');
+  await runImp('checkpoints', 'create', name, 'settled', '--human');
+  await writeGuestFile(name, '/home/dev/note', 'late');
+
+  const changed = await readGuestFile(name, '/home/dev/note');
+
+  await runImp('checkpoints', 'restore', name, 'settled', '--human');
+  await waitForExec(name);
+
+  const restored = await readGuestFile(name, '/home/dev/note');
+  const after = await readGuestIdentity(name);
+
+  expect(identity).toStrictEqual({ machineId, hostKey: expect.stringMatching(/^SHA256:.+/u) });
+
+  expect({ changed, restored, after }).toStrictEqual({
+    changed: 'late',
+    restored: 'early',
+    after: identity,
+  });
+});
+
 test('it makes a fork from a checkpoint and a fork from the live disk independent imps with their own identity, which outlive their source', async () => {
   const ctx = await setupTest();
 

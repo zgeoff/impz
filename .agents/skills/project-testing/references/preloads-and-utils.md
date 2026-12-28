@@ -23,9 +23,8 @@ helper does.
 The [root preload](../../../../libs/shared/src/test-utils/preload.ts) runs before every test file
 but the end-to-end suites', which have [a preload of their own](#shared-test-utils):
 
-- It deletes every `IMP_*` variable the shell passed in, so your own settings never reach a test. It
-  keeps the four that turn on the host networking, small filesystem and real ZFS pool tests:
-  `IMP_HOST_TESTS`, `IMP_TEST_SMALL_FS`, `IMP_TEST_ZFS_ROOT` and `IMP_TEST_ZFS_DIR`.
+- It removes your shell's `IMP_*` settings except the
+  [variables that select or require tests](../SKILL.md#the-root-preload).
 - The [test network](../../../../libs/shared/src/test-utils/network.ts), a preload of its own, fails
   each request no handler answers, and resets the handlers after each test.
 - After each test, the `@zgeoff/testing` preload puts back every variable that `updateEnv` changed,

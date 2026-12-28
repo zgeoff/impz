@@ -17,7 +17,7 @@ import { createPoolRunner } from './create-pool-runner';
 import { createStubPool } from './create-stub-pool';
 import type { DiskFixture } from './types';
 
-export async function createDiskFixture(kind: DiskFixture) {
+export async function createDiskResource(kind: DiskFixture) {
   const stack = new AsyncDisposableStack();
 
   onTestFinished(() => stack.disposeAsync());
@@ -31,6 +31,17 @@ export async function createDiskFixture(kind: DiskFixture) {
   createStubPool(resource, stack);
 
   const command = kind === 'stub-zfs' ? createPoolRunner(resource) : runCommand;
+
+  return { stack, resource, command };
+}
+
+export async function createDiskFixture(kind: DiskFixture) {
+  const fixture = await createDiskResource(kind);
+
+  const stack = fixture.stack;
+  const resource = fixture.resource;
+  const command = fixture.command;
+  const directory = resource.directory;
   const run: { command: CommandRunner } = { command };
 
   const driver = createDiskDriver(

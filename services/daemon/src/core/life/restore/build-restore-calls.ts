@@ -57,13 +57,18 @@ export interface RestoreVmOps {
   ) => Promise<ObservedImpFact>;
 }
 
-export function buildRestoreCalls(context: RestoreDependencies, ops: RestoreVmOps): RestoreCalls {
+export function buildRestoreCalls(
+  context: RestoreDependencies,
+  ops: RestoreVmOps,
+  prepareRestart: RestoreCalls['prepareRestart'],
+): RestoreCalls {
   const artifacts = context.artifacts;
 
   return {
     db: context.db,
     disk: context.disk,
     now: context.now,
+    prepareRestart,
     halt: ops.haltForRestore,
     boot: async (imp, parent, record) => {
       const cause = parent.step === 'boot' ? 'restore' : 'start';
@@ -102,6 +107,18 @@ export function buildRestoreCalls(context: RestoreDependencies, ops: RestoreVmOp
       }
 
       if (action === 'keep') {
+        const operation = await readOperation(context.db, parent.operationId);
+
+        const failure = operation?.steps.find((step) => step.name === 'halt')?.error;
+
+        if (failure) {
+          return {
+            kind: 'failed',
+            survivor: imp.vmId,
+            error: `could not stop: ${failure.message}`,
+          };
+        }
+
         return null;
       }
 
@@ -163,7 +180,7 @@ export function buildRestoreCalls(context: RestoreDependencies, ops: RestoreVmOp
           return { kind: 'stopped', error: reason };
         }
 
-        return { kind: 'failed', survivor: null, error: reason };
+        return context.faults.readVMEndFact(imp, { kind: 'failed', survivor: null, error: reason });
       }
 
       const skipTemplate = action === 'kernel';
@@ -220,7 +237,7 @@ export function buildRestoreCalls(context: RestoreDependencies, ops: RestoreVmOp
       }
 
       if (imp.vmId === null) {
-        return { kind: 'failed', survivor: null, error: reason };
+        return context.faults.readVMEndFact(imp, { kind: 'failed', survivor: null, error: reason });
       }
 
       const handle = buildFirecrackerHandle(imp.vmId);

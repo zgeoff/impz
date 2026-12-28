@@ -178,11 +178,12 @@ real guests. To reproduce a CI failure, use the failed job's command and setup.
    `gh run download <run-id> -n e2e-results-1`, substituting the group number. Check the suite
    results, metrics and impd log. For the dashboard, check the Playwright failure traces and
    screenshots. Group 2 also runs the host networking tests and reserves huge pages.
-4. For a ZFS failure, look at the shard summary and `zfs-e2e-results-<shard>`. CI splits the
-   ZFS-only tests across two shards and runs `scripts/test-zfs.sh` and the lifecycle and disk suites
-   in the first shard. CI runs the checkpoint, sleep and boot-template suites on ZFS in a third
-   shard. To reproduce the failure, run `scripts/zfs-host-test.sh` with the failing shard's settings
-   from the workflow.
+4. For a ZFS failure, look at the shard summary and `zfs-e2e-results-<shard>`. To repeat the backend
+   tests, run `scripts/test-zfs.sh` with `IMP_ZFS_RESTORE_SHARD` set to the shard number. All three
+   shards run restore tests. Only shard 1 runs the other backend tests. CI splits the ZFS-only VM
+   suites across shards 1 and 2. Shard 1 also runs the lifecycle and disk suites. CI runs the
+   checkpoint, sleep and boot-template suites on ZFS in a third shard. For a VM suite, run
+   `scripts/zfs-host-test.sh` with the failing shard's settings from the workflow.
 5. For a Podman failure, compare the Docker and Podman daemon logs in `e2e-results-podman`. Use a
    disposable runner to reproduce the failure because `scripts/run-podman-proof.sh` masks the Docker
    service and socket. Follow the workflow's root setup with `CI=true`. Expect the script to verify

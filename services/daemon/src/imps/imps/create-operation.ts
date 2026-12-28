@@ -3,6 +3,9 @@ import type { JsonValue, OperationDefinition, StepContext, UndoContext } from '@
 import * as z from 'zod';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 
+export { RESTORE_KIND } from '../../core/life/restore/create-restore-operation';
+export { pickRestoreReason } from '../../core/life/restore/pick-restore-reason';
+
 // the kind of the durable operation behind a create that a caller asks for
 export const CREATE_KIND = 'imp.create';
 

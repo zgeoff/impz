@@ -116,11 +116,10 @@ job, because it builds the host image that job boots.
 
 - Set an `IMP_*` variable, which impd reads as a setting, with `updateEnv` from `@zgeoff/testing`
   before `setupTest()`. The [root preload](../../../libs/shared/src/test-utils/preload.ts) deletes
-  each `IMP_*` variable the shell passed, except the four that run a lane's tests or turn their skip
-  into a failure:
-  - `IMP_HOST_TESTS`;
-  - `IMP_TEST_SMALL_FS`;
-  - `IMP_TEST_ZFS_ROOT` and `IMP_TEST_ZFS_DIR`.
+  each `IMP_*` variable the shell passed except those that select tests or require them to run.
+  - `IMP_HOST_TESTS`
+  - `IMP_TEST_SMALL_FS`
+  - `IMP_TEST_ZFS_ROOT`, `IMP_TEST_ZFS_DIR` and `IMP_TEST_ZFS_RESTORE_SHARD`
 - Expect every child process to inherit `NO_PROXY=*` from the root preload. That setting keeps Bun's
   `fetch` from sending a loopback request through the shell's `HTTPS_PROXY`. To send a child's
   requests through a proxy, clear `NO_PROXY` in that child's environment, or pass curl

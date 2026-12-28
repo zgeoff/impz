@@ -173,11 +173,12 @@ const imp = await held.restore(filesID);
 4. `boot` starts the imp, if it ran or slept.
 5. `clear` removes the old disk. A failure here is only logged, and the next clean-up removes it.
 
-The code is in [`restore-steps.ts`](../contract/core/inside/restore-steps.ts). The stage is named
-for the work. At a start, the core reads the [list of open work](./start-and-stop.md#start) before
-storage clears anything, and the driver keeps the stages of that work. This holds for every step
-that leaves files behind. One commit after the swap writes the new size, the files that the disk
-needs, whether the next boot
+The code is in
+[the restore operation](../../../services/daemon/src/core/life/restore/create-restore-operation.ts).
+The stage is named for the work. At a start, the core reads the
+[list of open work](./start-and-stop.md#start) before storage clears anything, and the driver keeps
+the stages of that work. This holds for every step that leaves files behind. One commit after the
+swap writes the new size, the files that the disk needs, whether the next boot
 [makes a new identity](./files-and-checkpoints.md#whose-identity-a-disk-holds), and that the old
 memory is gone.
 

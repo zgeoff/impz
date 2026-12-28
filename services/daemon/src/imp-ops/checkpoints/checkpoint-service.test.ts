@@ -1,8 +1,17 @@
 import { expect, onTestFinished, spyOn, test } from 'bun:test';
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { copyFile, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { readOpenOperations, readOperationsOfKind } from '@impz/durable';
 import { runCommand } from '@impz/process-bun';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { peek } from 'bun';
@@ -29,6 +38,7 @@ import { readSleepMeta } from '../../test-utils/vm/read-sleep-meta';
 import { readStoredArtifactKeys } from '../../test-utils/vm/read-stored-artifact-keys';
 import { runArtifactRetention } from '../../test-utils/vm/run-artifact-retention';
 import { seedLegacyCheckpointFiles } from '../../test-utils/vm/seed-legacy-checkpoint-files';
+import { seedLegacyZfsImage } from '../../test-utils/vm/seed-legacy-zfs-image';
 import { buildImpPaths } from '../../vm/storage/build-imp-paths';
 import { createXfsBackend } from '../../vm/storage/create-xfs-backend';
 import { createZfsBackend } from '../../vm/storage/zfs/zfs-backend';
@@ -114,6 +124,7 @@ async function setupTest(options: SetupOptions) {
   };
 
   const checkpoints = createCheckpointService({
+    startRestore: harness.impd.governed.creates.startRestore,
     config: harness.config,
     db: harness.db,
     artifacts: harness.artifacts,
@@ -908,7 +919,7 @@ test('it rejects a fork of the live disk of an imp still being created', async (
   expect(copy).toBeUndefined();
 });
 
-test('it leaves a sleeping imp asleep with its memory when a restore’s clone fails', async () => {
+test('it refuses a missing checkpoint disk before staging and keeps sleeping memory', async () => {
   const ctx = await setupTest({ storage: 'xfs' });
 
   await Bun.write(join(ctx.dataDir, 'images', 'base', 'rootfs.ext4'), 'rootfs');
@@ -932,10 +943,12 @@ test('it leaves a sleeping imp asleep with its memory when a restore’s clone f
 
   const restore = ctx.impd.checkpoints.restoreCheckpoint({ kind: 'name', name: 'dev' }, 'v1');
 
-  await expect(restore).rejects.toMatchObject({ code: 'ENOENT' });
+  await expect(restore).rejects.toMatchObject({ code: 'FILES_MISSING' });
 
   const record = await readImpByName(ctx.db, 'dev');
+  const restores = await readOperationsOfKind(ctx.db, 'imp.restore');
 
+  expect(restores).toBeEmpty();
   expect(record?.state).toBe('sleeping');
 
   const sleptMeta = await readSleepMeta(ctx.db, imp.id);
@@ -944,7 +957,7 @@ test('it leaves a sleeping imp asleep with its memory when a restore’s clone f
   expect(existsSync(`${paths.disk}.new`)).toBe(false);
 });
 
-test('it leaves a running imp running on its own disk when a restore’s clone fails', async () => {
+test('it refuses a missing checkpoint disk before staging and keeps the running guest', async () => {
   const ctx = await setupTest({ storage: 'xfs' });
 
   await Bun.write(join(ctx.dataDir, 'images', 'base', 'rootfs.ext4'), 'rootfs');
@@ -969,7 +982,7 @@ test('it leaves a running imp running on its own disk when a restore’s clone f
   await expect(
     ctx.impd.checkpoints.restoreCheckpoint({ kind: 'name', name: 'dev' }, 'v1'),
   ).rejects.toMatchObject({
-    code: 'ENOENT',
+    code: 'FILES_MISSING',
   });
 
   const record = await readImpByName(ctx.db, 'dev');
@@ -980,7 +993,7 @@ test('it leaves a running imp running on its own disk when a restore’s clone f
   expect(readFileSync(paths.disk, 'utf8')).toBe('changed');
 });
 
-test('it leaves the imp stopped on its old disk when a restore’s swap fails after the kill', async () => {
+test('it restarts the old disk when the staged copy disappears while the guest stops', async () => {
   const ctx = await setupTest({ storage: 'xfs' });
 
   await Bun.write(join(ctx.dataDir, 'images', 'base', 'rootfs.ext4'), 'rootfs');
@@ -1002,16 +1015,20 @@ test('it leaves the imp stopped on its old disk when a restore’s swap fails af
 
   await kill.reached;
 
-  rmSync(`${paths.disk}.new`);
+  const [open] = await readOpenOperations(ctx.db, { kind: 'imp.restore' });
+
+  invariant(open);
+  rmSync(join(ctx.dataDir, 'staging', `op-${open.id}`), { recursive: true });
 
   kill.release();
 
-  await expect(restore).rejects.toMatchObject({ code: 'ENOENT' });
+  await expect(restore).rejects.toMatchObject({ code: 'INTERNAL_SERVER_ERROR' });
 
   const record = await readImpByName(ctx.db, 'dev');
 
   expect(ctx.fake.stops).toStrictEqual([{ pid: 1001, graceful: false }]);
-  expect(record).toMatchObject({ state: 'stopped', vmId: null });
+  expect(record?.state).toBe('running');
+  expect(record?.vmId).not.toBeNull();
   expect(existsSync(paths.snapshotDir)).toBe(false);
   expect(readFileSync(paths.disk, 'utf8')).toBe('changed');
 });
@@ -1136,6 +1153,7 @@ test('it leaves an imp that took a refused fork’s name before the fork’s cle
   });
 
   const checkpoints = createCheckpointService({
+    startRestore: ctx.impd.governed.creates.startRestore,
     config: ctx.config,
     db: ctx.db,
     artifacts: ctx.artifacts,
@@ -1832,4 +1850,228 @@ test('it refuses a fork whose retained artifact belongs to another architecture'
   const copy = await readImpByName(ctx.db, 'copy');
 
   expect(copy).toBeUndefined();
+});
+
+test.each(['xfs', 'zfs'] as const)(
+  'it records the settled identity on %s and preserves it only on its own disk',
+  async (storage) => {
+    const ctx = await setupTest({ storage });
+
+    const target = { kind: 'name', name: 'orchard' } as const;
+
+    if (storage === 'zfs') {
+      await seedLegacyZfsImage(
+        { run: ctx.zfs.run, dataDir: ctx.dataDir, root: 'tank/imp' },
+        'sha256:cedar',
+        (directory) => {
+          writeFileSync(join(directory, 'rootfs.ext4'), 'rootfs');
+
+          return Promise.resolve();
+        },
+      );
+    }
+
+    await ctx.createTestImage('cedar');
+
+    const source = await ctx.imps.createImp({
+      name: target.name,
+      image: 'cedar',
+      start: false,
+      isIdentityResetPending: true,
+    });
+
+    await ctx.impd.checkpoints.createCheckpoint(target, 'inherited');
+    await ctx.imps.startImp(target);
+    await ctx.impd.checkpoints.createCheckpoint(target, 'own');
+    await ctx.impd.checkpoints.restoreCheckpoint(target, 'own');
+    await ctx.impd.checkpoints.restoreCheckpoint(target, 'inherited');
+
+    const checkpoints = await listCheckpoints(ctx.db, source.id);
+    const restored = await readOperationsOfKind(ctx.db, 'imp.restore');
+
+    expect(checkpoints.find((entry) => entry.label === 'own')?.identity).toStrictEqual({
+      origin: source.id,
+      wasPending: false,
+    });
+
+    expect(checkpoints.find((entry) => entry.label === 'inherited')?.identity).toStrictEqual({
+      origin: source.id,
+      wasPending: true,
+    });
+
+    expect(restored.map((entry) => entry.params)).toMatchObject([
+      { needsNewIdentity: false },
+      { needsNewIdentity: true },
+    ]);
+
+    expect(ctx.fake.boots.map((boot) => boot.isIdentityReset)).toStrictEqual([true, false, true]);
+  },
+);
+
+test('it uses a migrated checkpoint’s physical key and treats its identity as unknown', async () => {
+  const ctx = await setupTest({ storage: 'xfs' });
+
+  const target = { kind: 'name', name: 'ridge' } as const;
+
+  await ctx.createTestImage('cedar');
+
+  const source = await ctx.imps.createImp({ name: target.name, image: 'cedar' });
+
+  seedLegacyCheckpointFiles(ctx.storage, source.id, 'cp-stone');
+
+  const checkpoint = await adoptCheckpoint(
+    ctx.db,
+    buildMockNewCheckpoint({ id: 'cp-stone', impId: source.id, label: 'old' }),
+  );
+
+  const disk = ctx.storage.resolveImpPaths(source.id).disk;
+
+  writeFileSync(disk, 'changed');
+
+  await ctx.impd.checkpoints.restoreCheckpoint(target, 'old');
+
+  const [work] = await readOperationsOfKind(ctx.db, 'imp.restore');
+
+  expect(work?.params).toStrictEqual({
+    before: 'running',
+    checkpointId: checkpoint.id,
+    storageKey: `${source.id}/cp-stone`,
+    needsNewIdentity: true,
+  });
+
+  expect(ctx.fake.boots.at(-1)?.isIdentityReset).toBeTrue();
+  expect(readFileSync(disk, 'utf8')).toBe('rootfs');
+});
+
+test('it requests a new identity when an imported checkpoint belongs to this imp but came from another', async () => {
+  const ctx = await setupTest({ storage: 'xfs' });
+
+  await ctx.createTestImage('cedar');
+
+  const target = { kind: 'name', name: 'ridge' } as const;
+
+  const original = await ctx.imps.createImp({ name: 'copse', image: 'cedar', start: false });
+  const copy = await ctx.imps.createImp({ name: target.name, image: 'cedar', start: false });
+
+  await ctx.artifacts.createArtifact({
+    kind: 'checkpoint',
+    origin: { impId: copy.id },
+    source: { kind: 'imp-disk', impId: original.id },
+    holder: `imp:${copy.id}`,
+    tag: { scope: { imp: copy.id }, name: 'imported' },
+    meta: { diskBytes: 6, identity: { origin: original.id, wasPending: false } },
+  });
+
+  await ctx.impd.checkpoints.restoreCheckpoint(target, 'imported');
+
+  const pending = await readImpById(ctx.db, copy.id);
+
+  expect(pending?.isIdentityResetPending).toBeTrue();
+});
+
+test('it refuses a restore before queuing when a surviving VM holds the disk', async () => {
+  const ctx = await setupTest({ storage: 'xfs' });
+
+  const target = { kind: 'name', name: 'ridge' } as const;
+
+  await ctx.createTestImage('cedar');
+  await ctx.imps.createImp({ name: target.name, image: 'cedar' });
+  await ctx.impd.checkpoints.createCheckpoint(target, 'older');
+
+  ctx.fake.queue('stop', 'fail');
+
+  await expect(ctx.imps.stopImp(target, true)).rejects.toThrow();
+
+  await expect(
+    ctx.client.checkpoints.create({ name: target.name, label: 'unsafe' }),
+  ).rejects.toMatchObject({ code: 'VM_ALIVE' });
+
+  const kept = await ctx.impd.checkpoints.listCheckpoints(target);
+
+  expect(kept.map((checkpoint) => checkpoint.label)).toStrictEqual(['older']);
+
+  await expect(ctx.impd.checkpoints.restoreCheckpoint(target, 'older')).rejects.toMatchObject({
+    code: 'VM_ALIVE',
+  });
+
+  const work = await readOperationsOfKind(ctx.db, 'imp.restore');
+
+  expect(work).toBeEmpty();
+});
+
+test('it refuses a directory where the disk should be before queuing a restore', async () => {
+  const ctx = await setupTest({ storage: 'xfs' });
+
+  const target = { kind: 'name', name: 'ridge' } as const;
+
+  await ctx.createTestImage('cedar');
+  await ctx.imps.createImp({ name: target.name, image: 'cedar' });
+
+  const saved = await ctx.impd.checkpoints.createCheckpoint(target, 'before');
+  const disk = await ctx.storage.openPart(saved.id, 'disk');
+
+  rmSync(disk);
+  mkdirSync(disk);
+
+  await expect(ctx.impd.checkpoints.restoreCheckpoint(target, 'before')).rejects.toMatchObject({
+    code: 'FILES_MISSING',
+  });
+
+  const work = await readOperationsOfKind(ctx.db, 'imp.restore');
+
+  expect(work).toBeEmpty();
+});
+
+test('it distinguishes an unreadable checkpoint from a missing disk without queuing work', async () => {
+  const ctx = await setupTest({ storage: 'xfs' });
+
+  const target = { kind: 'name', name: 'ridge' } as const;
+
+  await ctx.createTestImage('cedar');
+  await ctx.imps.createImp({ name: target.name, image: 'cedar' });
+
+  const checkpoint = await ctx.impd.checkpoints.createCheckpoint(target, 'older');
+  const disk = await ctx.storage.openPart(checkpoint.id, 'disk');
+
+  rmSync(disk);
+  symlinkSync(disk, disk);
+
+  await expect(ctx.impd.checkpoints.restoreCheckpoint(target, 'older')).rejects.toMatchObject({
+    code: 'INTERNAL_SERVER_ERROR',
+  });
+
+  const work = await readOperationsOfKind(ctx.db, 'imp.restore');
+
+  expect(work).toBeEmpty();
+});
+
+test('it leaves a caller’s restore under its own turn when the request disconnects', async () => {
+  const ctx = await setupTest({ storage: 'xfs' });
+
+  const controller = new AbortController();
+
+  const caller = buildMockPrincipal({ revokedBy: [] });
+  const target = { kind: 'name', name: 'ridge', caller, signal: controller.signal } as const;
+
+  await ctx.createTestImage('cedar');
+  await ctx.imps.createImp({ name: target.name, image: 'cedar' });
+  await ctx.impd.checkpoints.createCheckpoint(target, 'older');
+
+  const stop = ctx.fake.hold('stop');
+
+  onTestFinished(stop.release);
+
+  const result = ctx.impd.checkpoints.restoreCheckpoint(target, 'older');
+
+  await stop.reached;
+
+  controller.abort();
+  stop.release();
+
+  const imp = await result;
+  const [work] = await readOperationsOfKind(ctx.db, 'imp.restore');
+
+  expect(work?.principal).toBe(JSON.stringify([caller.id.iss, caller.id.sub]));
+  expect(work?.state).toBe('succeeded');
+  expect(imp.state).toBe('running');
 });

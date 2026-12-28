@@ -496,17 +496,8 @@ export function createZfsBackend(deps: ZfsBackendDeps): ZfsBackend {
     }),
 
     ...createZfsCheckpoints({
-      zfs,
       runSerial,
       listAll,
-      setupMount,
-      removeMount,
-      removeDataset,
-      readOrigin: keys.readOrigin,
-      startReclaim: reclaim.startReclaim,
-      buildDiskName,
-      buildDiskDir,
-      buildRestoreName,
       disksDataset: datasets.disks,
     }),
 

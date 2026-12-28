@@ -1,3 +1,4 @@
+import { sql } from 'kysely';
 import type { Transaction } from 'kysely';
 import type { DB } from './db';
 import { commitImpWrites } from './observe-imp-writes';
@@ -17,4 +18,23 @@ export async function withImpTransaction<T>(
   db.log.changes.notify();
 
   return result;
+}
+
+// A failing optional writer loses only its own rows. A later rollback of the outer step
+// also rolls back successful writers.
+export async function withImpSavepoint(
+  trx: ImpTransaction,
+  write: (trx: ImpTransaction) => Promise<void>,
+) {
+  await sql`savepoint optional_rows`.execute(trx);
+
+  try {
+    await write(trx);
+  } catch (error) {
+    await sql`rollback to optional_rows`.execute(trx);
+
+    throw error;
+  } finally {
+    await sql`release optional_rows`.execute(trx);
+  }
 }

@@ -563,8 +563,8 @@ jobs:
   # and 2 split the ZFS lane: every *.zfs.test.ts journey, which runs nowhere
   # else, split by its suite's recorded time. The `suites` rows run VM e2e
   # suites on the ZFS backend, a backend matrix and not a lane, placed so the
-  # shards end together. Shard 1 also runs scripts/test-zfs.sh on a throwaway
-  # pool of its own.
+  # shards end together. Each runner uses a separate throwaway pool for
+  # scripts/test-zfs.sh. Shard 1 also runs the other backend tests.
   zfs:
     name: zfs (shard ${{ matrix.shard }})
     needs: [pick-tests, checks, host-image]
@@ -580,14 +580,11 @@ jobs:
           - shard: 1
             lane: 1/2
             suites: lifecycle,disks
-            unit: true
           - shard: 2
             lane: 2/2
-            unit: false
           # sleep and boot-templates share the e2e-ws image
           - shard: 3
             suites: checkpoints,sleep,boot-templates
-            unit: false
     env:
       # as the e2e job: reduced sizes for a 4-core, 16 GB runner
       E2E_RAM_BUDGET_MIB: 4096
@@ -636,11 +633,13 @@ jobs:
       # run to run, a slow run took the tests that write real data 10 times as
       # long, past the 15 s each test gets. TMPDIR goes after sudo, since glibc
       # drops it from the environment of setuid sudo.
+      # Split the restore cuts across the three runners.
       - name: ZFS backend tests
-        if: matrix.unit
+        env:
+          IMP_ZFS_RESTORE_SHARD: ${{ matrix.shard }}
         run:
           sudo env "PATH=$PATH" TMPDIR=/dev/shm IMP_ZFS_TEST_DIR=/dev/shm/imp-zfs
-          scripts/test-zfs.sh
+          "IMP_ZFS_RESTORE_SHARD=$IMP_ZFS_RESTORE_SHARD" scripts/test-zfs.sh
 
       - name: Download the e2e inputs
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2

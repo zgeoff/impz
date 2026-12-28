@@ -17,8 +17,10 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { createStreamRunner, runCommand } from '@impz/process-bun';
-import { ignoreRejection } from '@zgeoff/std';
+import { ignoreRejection, toTagged } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
+import type { WorkID } from '../../../core/drivers/disk/types';
+import type { FilesID, ImpID } from '../../../core/tables/types';
 import type { CommandRunner } from '../../../platform/process/command-runner';
 import { runChecked } from '../../../platform/process/run-checked';
 import { writeToDiskAsync } from '../../../platform/process/write-to-disk-async';
@@ -69,6 +71,20 @@ function setupTest(options: { readonly flush?: (paths: readonly string[]) => Pro
     const flush = options.flush ?? writeToDiskAsync;
 
     await flush(paths);
+  };
+
+  const work = toTagged<WorkID>(Bun.randomUUIDv7());
+  const id = toTagged<ImpID>('a');
+  const stage = `tank/imp/staging/op-${work}`;
+  const old = `tank/imp/staging/old-${work}`;
+
+  const restoreDisk = async (backend: ReturnType<typeof createZfsBackend>, key: string) => {
+    const mark = await backend.stageDisk(work, toTagged<FilesID>(key));
+    const result = await backend.swapDisk(id, work, mark);
+
+    expect(result.kind).toBe('swapped');
+
+    await backend.dropStage(work);
   };
 
   const startBackend = () => {
@@ -137,6 +153,11 @@ function setupTest(options: { readonly flush?: (paths: readonly string[]) => Pro
 
   return {
     stack,
+    work,
+    id,
+    stage,
+    old,
+    restoreDisk,
     dataDir,
     fake,
     host: { run: fake.run, dataDir, root: 'tank/imp' },
@@ -1310,7 +1331,7 @@ test('#createImpDisk refuses a checkpoint that no snapshot holds', async () => {
   ).rejects.toThrowWithMessage(Error, 'zfs: expected one snapshot named cp-gone, found 0');
 });
 
-test('#restoreImpDisk stages a clone before the halt and keeps every other checkpoint', async () => {
+test('#stageDisk stages a clone before the halt and keeps every other checkpoint', async () => {
   const ctx = setupTest();
 
   await ctx.backend.start({
@@ -1322,27 +1343,32 @@ test('#restoreImpDisk stages a clone before the halt and keeps every other check
     templateKeys: new Set(),
   });
 
-  await seedLegacyZfsImage(ctx.host, 'sha256:9f2c', () => Promise.resolve());
+  await seedLegacyZfsImage(ctx.host, 'sha256:9f2c', (directory) => {
+    writeFileSync(join(directory, 'rootfs.ext4'), 'image');
+
+    return Promise.resolve();
+  });
 
   await ctx.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:9f2c' });
 
   await seedLegacyZfsCheckpoint(ctx.host, 'a', 'cp-old');
   await seedLegacyZfsCheckpoint(ctx.host, 'a', 'cp-new');
 
-  const atHalt = { lastCommand: '' };
+  const mark = await ctx.backend.stageDisk(ctx.work, toTagged<FilesID>('a/cp-old'));
 
-  const halted = await ctx.backend.restoreImpDisk('a', 'a/cp-old', () => {
-    atHalt.lastCommand = ctx.fake.commands.at(-1) ?? '';
+  expect(ctx.fake.listDatasets()).toContain(ctx.stage);
+  expect(ctx.fake.readOrigin('tank/imp/disks/a')).toBe('tank/imp/images/9f2c@base');
 
-    return Promise.resolve('halted');
-  });
+  const swap = await ctx.backend.swapDisk(ctx.id, ctx.work, mark);
+
+  expect(swap.kind).toBe('swapped');
+
+  await ctx.backend.dropStage(ctx.work);
 
   const retired = ctx.fake.listDatasets().find((name) => name.startsWith('tank/imp/retired/'));
 
   invariant(retired !== undefined);
 
-  expect(halted).toBe('halted');
-  expect(atHalt.lastCommand).toBe('zfs clone tank/imp/disks/a@cp-old tank/imp/staging/restore-a');
   expect(ctx.fake.readOrigin('tank/imp/disks/a')).toBe(`${retired}@cp-old`);
   expect(ctx.fake.readMountedAt(join(ctx.dataDir, 'imps', 'a', 'disk'))).toBe('tank/imp/disks/a');
 
@@ -1353,7 +1379,7 @@ test('#restoreImpDisk stages a clone before the halt and keeps every other check
   ]);
 });
 
-test('#restoreImpDisk lists only the datasets it needs, and so does the reclaim after it', async () => {
+test('#swapDisk lists only the datasets it needs, and so does the reclaim after it', async () => {
   const ctx = setupTest();
 
   await ctx.backend.start({
@@ -1367,12 +1393,12 @@ test('#restoreImpDisk lists only the datasets it needs, and so does the reclaim 
 
   await ctx.backend.createImpDisk('a', { kind: 'empty' });
   await ctx.backend.captureArtifactDisk('cp-one', 'a');
-  await ctx.backend.restoreImpDisk('a', 'cp-one', () => Promise.resolve());
+  await ctx.restoreDisk(ctx.backend, 'cp-one');
   await ctx.backend.waitForReclaim();
 
   const before = ctx.fake.commands.length;
 
-  await ctx.backend.restoreImpDisk('a', 'cp-one', () => Promise.resolve());
+  await ctx.restoreDisk(ctx.backend, 'cp-one');
   await ctx.backend.waitForReclaim();
 
   const listed = ctx.fake.commands
@@ -1386,7 +1412,9 @@ test('#restoreImpDisk lists only the datasets it needs, and so does the reclaim 
   }).toStrictEqual({
     listed: [
       'tank/imp/artifacts/cp-one',
-      'tank/imp/staging/restore-a',
+      ctx.stage,
+      ctx.stage,
+      ctx.old,
       'tank/imp/retired',
       'tank/imp/retired',
     ],
@@ -1394,7 +1422,7 @@ test('#restoreImpDisk lists only the datasets it needs, and so does the reclaim 
   });
 });
 
-test('#restoreImpDisk restores a newer checkpoint that an earlier restore retired', async () => {
+test('#swapDisk restores a newer checkpoint that an earlier restore retired', async () => {
   const ctx = setupTest();
 
   await ctx.backend.start({
@@ -1406,26 +1434,30 @@ test('#restoreImpDisk restores a newer checkpoint that an earlier restore retire
     templateKeys: new Set(),
   });
 
-  await seedLegacyZfsImage(ctx.host, 'sha256:9f2c', () => Promise.resolve());
+  await seedLegacyZfsImage(ctx.host, 'sha256:9f2c', (directory) => {
+    writeFileSync(join(directory, 'rootfs.ext4'), 'image');
+
+    return Promise.resolve();
+  });
 
   await ctx.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:9f2c' });
 
   await seedLegacyZfsCheckpoint(ctx.host, 'a', 'cp-old');
   await seedLegacyZfsCheckpoint(ctx.host, 'a', 'cp-new');
 
-  await ctx.backend.restoreImpDisk('a', 'a/cp-old', () => Promise.resolve());
+  await ctx.restoreDisk(ctx.backend, 'a/cp-old');
 
   const retired = ctx.fake.listDatasets().find((name) => name.startsWith('tank/imp/retired/'));
 
   invariant(retired !== undefined);
 
-  await ctx.backend.restoreImpDisk('a', 'a/cp-new', () => Promise.resolve());
+  await ctx.restoreDisk(ctx.backend, 'a/cp-new');
   await ctx.backend.waitForReclaim();
 
   expect(ctx.fake.readOrigin('tank/imp/disks/a')).toBe(`${retired}@cp-new`);
 });
 
-test('#restoreImpDisk drops the staged clone and keeps the disk when the halt fails', async () => {
+test('#swapDisk drops the staged clone and keeps the disk when the halt fails', async () => {
   const ctx = setupTest();
 
   await ctx.backend.start({
@@ -1437,22 +1469,25 @@ test('#restoreImpDisk drops the staged clone and keeps the disk when the halt fa
     templateKeys: new Set(),
   });
 
-  await seedLegacyZfsImage(ctx.host, 'sha256:9f2c', () => Promise.resolve());
+  await seedLegacyZfsImage(ctx.host, 'sha256:9f2c', (directory) => {
+    writeFileSync(join(directory, 'rootfs.ext4'), 'image');
+
+    return Promise.resolve();
+  });
 
   await ctx.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:9f2c' });
 
   await seedLegacyZfsCheckpoint(ctx.host, 'a', 'cp-one');
 
-  await expect(
-    ctx.backend.restoreImpDisk('a', 'a/cp-one', () => Promise.reject(new Error('stop failed'))),
-  ).rejects.toThrowWithMessage(Error, 'stop failed');
+  await ctx.backend.stageDisk(ctx.work, toTagged<FilesID>('a/cp-one'));
+  await ctx.backend.dropStage(ctx.work);
 
-  expect(ctx.fake.listDatasets()).not.toContain('tank/imp/staging/restore-a');
+  expect(ctx.fake.listDatasets()).not.toContain(ctx.stage);
   expect(ctx.fake.readOrigin('tank/imp/disks/a')).toBe('tank/imp/images/9f2c@base');
   expect(ctx.fake.readMountedAt(join(ctx.dataDir, 'imps', 'a', 'disk'))).toBe('tank/imp/disks/a');
 });
 
-test('#restoreImpDisk throws the failed halt even when dropping the clone fails, and logs it', async () => {
+test('#dropStage can retry when retiring the staged clone fails', async () => {
   const ctx = setupTest();
 
   await ctx.backend.start({
@@ -1464,21 +1499,27 @@ test('#restoreImpDisk throws the failed halt even when dropping the clone fails,
     templateKeys: new Set(),
   });
 
-  await seedLegacyZfsImage(ctx.host, 'sha256:9f2c', () => Promise.resolve());
+  await seedLegacyZfsImage(ctx.host, 'sha256:9f2c', (directory) => {
+    writeFileSync(join(directory, 'rootfs.ext4'), 'image');
+
+    return Promise.resolve();
+  });
 
   await ctx.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:9f2c' });
 
   await seedLegacyZfsCheckpoint(ctx.host, 'a', 'cp-one');
 
-  ctx.fake.failOnce((command) => command === 'zfs destroy tank/imp/staging/restore-a');
+  await ctx.backend.stageDisk(ctx.work, toTagged<FilesID>('a/cp-one'));
 
-  await expect(
-    ctx.backend.restoreImpDisk('a', 'a/cp-one', () => Promise.reject(new Error('stop failed'))),
-  ).rejects.toThrowWithMessage(Error, 'stop failed');
+  ctx.fake.failOnce((command) => command.startsWith(`zfs rename ${ctx.stage} `));
 
-  expect(ctx.logs).toContain(
-    'WARNING impd.zfs could not drop tank/imp/staging/restore-a: zfs destroy tank/imp/staging/restore-a exited 1: fake zfs: zfs destroy tank/imp/staging/restore-a failed',
-  );
+  await expect(ctx.backend.dropStage(ctx.work)).rejects.toThrow(/zfs rename/u);
+
+  expect(ctx.fake.listDatasets()).toContain(ctx.stage);
+
+  await ctx.backend.dropStage(ctx.work);
+
+  expect(ctx.fake.listDatasets()).not.toContain(ctx.stage);
 });
 
 test('#start drops the clone a restore whose halt failed could not drop', async () => {
@@ -1493,19 +1534,21 @@ test('#start drops the clone a restore whose halt failed could not drop', async 
     templateKeys: new Set(),
   });
 
-  await seedLegacyZfsImage(ctx.host, 'sha256:9f2c', () => Promise.resolve());
+  await seedLegacyZfsImage(ctx.host, 'sha256:9f2c', (directory) => {
+    writeFileSync(join(directory, 'rootfs.ext4'), 'image');
+
+    return Promise.resolve();
+  });
 
   await ctx.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:9f2c' });
 
   await seedLegacyZfsCheckpoint(ctx.host, 'a', 'cp-one');
 
-  ctx.fake.failOnce((command) => command === 'zfs destroy tank/imp/staging/restore-a');
+  await ctx.backend.stageDisk(ctx.work, toTagged<FilesID>('a/cp-one'));
 
-  const restoring = ctx.backend.restoreImpDisk('a', 'a/cp-one', () =>
-    Promise.reject(new Error('stop failed')),
-  );
+  ctx.fake.failOnce((command) => command.startsWith(`zfs rename ${ctx.stage} `));
 
-  await expect(restoring).rejects.toMatchObject({ message: 'stop failed' });
+  await expect(ctx.backend.dropStage(ctx.work)).rejects.toThrow(/zfs rename/u);
 
   ctx.fake.restart(true);
 
@@ -1520,10 +1563,10 @@ test('#start drops the clone a restore whose halt failed could not drop', async 
     templateKeys: new Set(),
   });
 
-  expect(ctx.fake.listDatasets()).not.toContain('tank/imp/staging/restore-a');
+  expect(ctx.fake.listDatasets()).not.toContain(ctx.stage);
 });
 
-test('#restoreImpDisk remounts the old disk when the swap fails to retire it', async () => {
+test('#swapDisk remounts the old disk when the swap fails to retire it', async () => {
   const ctx = setupTest();
 
   await ctx.backend.start({
@@ -1535,24 +1578,32 @@ test('#restoreImpDisk remounts the old disk when the swap fails to retire it', a
     templateKeys: new Set(),
   });
 
-  await seedLegacyZfsImage(ctx.host, 'sha256:9f2c', () => Promise.resolve());
+  await seedLegacyZfsImage(ctx.host, 'sha256:9f2c', (directory) => {
+    writeFileSync(join(directory, 'rootfs.ext4'), 'image');
+
+    return Promise.resolve();
+  });
 
   await ctx.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:9f2c' });
 
   await seedLegacyZfsCheckpoint(ctx.host, 'a', 'cp-one');
+
+  const mark = await ctx.backend.stageDisk(ctx.work, toTagged<FilesID>('a/cp-one'));
 
   ctx.fake.failOnce((command) => command.startsWith('zfs rename tank/imp/disks/a '));
 
-  await expect(
-    ctx.backend.restoreImpDisk('a', 'a/cp-one', () => Promise.resolve()),
-  ).rejects.toThrow(/^zfs rename tank\/imp\/disks\/a tank\/imp\/retired\/\S+ exited 1: /u);
+  const result = await ctx.backend.swapDisk(ctx.id, ctx.work, mark);
+
+  expect(result.kind).toBe('unchanged');
+
+  await ctx.backend.dropStage(ctx.work);
 
   expect(ctx.fake.readOrigin('tank/imp/disks/a')).toBe('tank/imp/images/9f2c@base');
   expect(ctx.fake.readMountedAt(join(ctx.dataDir, 'imps', 'a', 'disk'))).toBe('tank/imp/disks/a');
-  expect(ctx.fake.listDatasets()).not.toContain('tank/imp/staging/restore-a');
+  expect(ctx.fake.listDatasets()).not.toContain(ctx.stage);
 });
 
-test('#restoreImpDisk finishes the swap when its last rename fails', async () => {
+test('#swapDisk undoes the swap when its last rename fails', async () => {
   const ctx = setupTest();
 
   await ctx.backend.start({
@@ -1564,23 +1615,28 @@ test('#restoreImpDisk finishes the swap when its last rename fails', async () =>
     templateKeys: new Set(),
   });
 
-  await seedLegacyZfsImage(ctx.host, 'sha256:9f2c', () => Promise.resolve());
+  await seedLegacyZfsImage(ctx.host, 'sha256:9f2c', (directory) => {
+    writeFileSync(join(directory, 'rootfs.ext4'), 'image');
+
+    return Promise.resolve();
+  });
 
   await ctx.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:9f2c' });
 
   await seedLegacyZfsCheckpoint(ctx.host, 'a', 'cp-one');
 
-  ctx.fake.failOnce((command) => command.startsWith('zfs rename tank/imp/staging/restore-a'));
+  const mark = await ctx.backend.stageDisk(ctx.work, toTagged<FilesID>('a/cp-one'));
 
-  await expect(
-    ctx.backend.restoreImpDisk('a', 'a/cp-one', () => Promise.resolve()),
-  ).rejects.toThrow(/^zfs rename tank\/imp\/staging\/restore-a tank\/imp\/disks\/a exited 1: /u);
+  ctx.fake.failOnce((command) => command.startsWith(`zfs rename ${ctx.stage} `));
 
-  expect(ctx.fake.readOrigin('tank/imp/disks/a')).toEndWith('@cp-one');
+  const result = await ctx.backend.swapDisk(ctx.id, ctx.work, mark);
+
+  expect(result.kind).toBe('unchanged');
+  expect(ctx.fake.readOrigin('tank/imp/disks/a')).toBe('tank/imp/images/9f2c@base');
   expect(ctx.fake.readMountedAt(join(ctx.dataDir, 'imps', 'a', 'disk'))).toBe('tank/imp/disks/a');
 });
 
-test('#restoreImpDisk logs a swap whose repair fails too', async () => {
+test('#swapDisk reports unsettled when repair fails too', async () => {
   const ctx = setupTest();
 
   await ctx.backend.start({
@@ -1592,24 +1648,28 @@ test('#restoreImpDisk logs a swap whose repair fails too', async () => {
     templateKeys: new Set(),
   });
 
-  await seedLegacyZfsImage(ctx.host, 'sha256:9f2c', () => Promise.resolve());
+  await seedLegacyZfsImage(ctx.host, 'sha256:9f2c', (directory) => {
+    writeFileSync(join(directory, 'rootfs.ext4'), 'image');
+
+    return Promise.resolve();
+  });
 
   await ctx.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:9f2c' });
 
   await seedLegacyZfsCheckpoint(ctx.host, 'a', 'cp-one');
 
-  ctx.fake.failOnce((command) => command.startsWith('zfs rename tank/imp/staging/restore-a'));
-  ctx.fake.failOnce((command) => command.startsWith('zfs rename tank/imp/staging/restore-a'));
+  const mark = await ctx.backend.stageDisk(ctx.work, toTagged<FilesID>('a/cp-one'));
 
-  const lines = captureImpdLogs();
+  ctx.fake.failOnce((command) => command.startsWith(`zfs rename ${ctx.stage} `));
+  ctx.fake.failOnce((command) => command.startsWith(`zfs rename ${ctx.old} `));
 
-  await expect(
-    ctx.backend.restoreImpDisk('a', 'a/cp-one', () => Promise.resolve()),
-  ).rejects.toThrow(/^zfs rename tank\/imp\/staging\/restore-a tank\/imp\/disks\/a exited 1: /u);
+  const result = await ctx.backend.swapDisk(ctx.id, ctx.work, mark);
 
-  expect(lines).toContain(
-    'WARNING impd.zfs a: the disk swap failed and so did its repair: zfs rename tank/imp/staging/restore-a tank/imp/disks/a exited 1: fake zfs: zfs rename tank/imp/staging/restore-a tank/imp/disks/a failed',
-  );
+  expect(result.kind).toBe('unsettled');
+
+  const retry = await ctx.backend.swapDisk(ctx.id, ctx.work, mark);
+
+  expect(retry.kind).toBe('swapped');
 });
 
 test.each([
@@ -1652,13 +1712,27 @@ test.each([
 
     await seedLegacyZfsCheckpoint(ctx.host, 'a', 'cp-one');
 
-    await expect(
-      ctx.backend.restoreImpDisk('a', 'a/cp-one', () => {
-        ctx.fake.crashBefore((command) => before.test(command));
+    const directory = join(ctx.dataDir, 'imps', 'a', 'disk');
+    const legacy = 'tank/imp/staging/restore-a';
 
-        return Promise.resolve();
-      }),
-    ).rejects.toThrow(StubZfsCrashError);
+    await runChecked(['zfs', 'clone', 'tank/imp/disks/a@cp-one', legacy], {}, ctx.fake.run);
+
+    ctx.fake.crashBefore((command) => before.test(command));
+
+    const complete = async () => {
+      await runChecked(['umount', directory], {}, ctx.fake.run);
+
+      await runChecked(
+        ['zfs', 'rename', 'tank/imp/disks/a', 'tank/imp/retired/legacy'],
+        {},
+        ctx.fake.run,
+      );
+
+      await runChecked(['zfs', 'rename', legacy, 'tank/imp/disks/a'], {}, ctx.fake.run);
+      await runChecked(['mount', '-t', 'zfs', 'tank/imp/disks/a', directory], {}, ctx.fake.run);
+    };
+
+    await expect(complete()).rejects.toThrow(StubZfsCrashError);
 
     ctx.fake.restart(true);
 
@@ -1694,7 +1768,11 @@ test('#start leaves the disk as it was after a crash before the restore clone', 
     templateKeys: new Set(),
   });
 
-  await seedLegacyZfsImage(ctx.host, 'sha256:9f2c', () => Promise.resolve());
+  await seedLegacyZfsImage(ctx.host, 'sha256:9f2c', (directory) => {
+    writeFileSync(join(directory, 'rootfs.ext4'), 'image');
+
+    return Promise.resolve();
+  });
 
   await ctx.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:9f2c' });
 
@@ -1702,9 +1780,9 @@ test('#start leaves the disk as it was after a crash before the restore clone', 
 
   ctx.fake.crashBefore((command) => command.startsWith('zfs clone'));
 
-  await expect(
-    ctx.backend.restoreImpDisk('a', 'a/cp-one', () => Promise.resolve()),
-  ).rejects.toThrow(StubZfsCrashError);
+  await expect(ctx.backend.stageDisk(ctx.work, toTagged<FilesID>('a/cp-one'))).rejects.toThrow(
+    StubZfsCrashError,
+  );
 
   ctx.fake.restart(true);
 
@@ -1740,13 +1818,11 @@ test('#start drops the staged clone and keeps the disk after impd died during th
 
   await seedLegacyZfsCheckpoint(ctx.host, 'a', 'cp-one');
 
-  await expect(
-    ctx.backend.restoreImpDisk('a', 'a/cp-one', () => {
-      ctx.fake.crashBefore(() => true);
-
-      return Promise.reject(new Error('impd died'));
-    }),
-  ).rejects.toThrowWithMessage(Error, 'impd died');
+  await runChecked(
+    ['zfs', 'clone', 'tank/imp/disks/a@cp-one', 'tank/imp/staging/restore-a'],
+    {},
+    ctx.fake.run,
+  );
 
   ctx.fake.restart(true);
 
@@ -1777,14 +1853,18 @@ test('#removeArtifact of a legacy checkpoint frees the disk a restore retired on
     templateKeys: new Set(),
   });
 
-  await seedLegacyZfsImage(ctx.host, 'sha256:9f2c', () => Promise.resolve());
+  await seedLegacyZfsImage(ctx.host, 'sha256:9f2c', (directory) => {
+    writeFileSync(join(directory, 'rootfs.ext4'), 'image');
+
+    return Promise.resolve();
+  });
 
   await ctx.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:9f2c' });
 
   await seedLegacyZfsCheckpoint(ctx.host, 'a', 'cp-old');
   await seedLegacyZfsCheckpoint(ctx.host, 'a', 'cp-new');
 
-  await ctx.backend.restoreImpDisk('a', 'a/cp-old', () => Promise.resolve());
+  await ctx.restoreDisk(ctx.backend, 'a/cp-old');
   await ctx.backend.waitForReclaim();
   await ctx.backend.removeArtifact('a/cp-new');
   await ctx.backend.waitForReclaim();
@@ -2182,14 +2262,18 @@ test('#start after a lost database keeps the checkpoints a restore left in retir
     templateKeys: new Set(),
   });
 
-  await seedLegacyZfsImage(ctx.host, 'sha256:9f2c', () => Promise.resolve());
+  await seedLegacyZfsImage(ctx.host, 'sha256:9f2c', (directory) => {
+    writeFileSync(join(directory, 'rootfs.ext4'), 'image');
+
+    return Promise.resolve();
+  });
 
   await ctx.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:9f2c' });
 
   await seedLegacyZfsCheckpoint(ctx.host, 'a', 'cp-old');
   await seedLegacyZfsCheckpoint(ctx.host, 'a', 'cp-new');
 
-  await ctx.backend.restoreImpDisk('a', 'a/cp-old', () => Promise.resolve());
+  await ctx.restoreDisk(ctx.backend, 'a/cp-old');
   await ctx.backend.waitForReclaim();
 
   const retired = ctx.fake.listDatasets().find((name) => name.startsWith('tank/imp/retired/'));
@@ -2246,14 +2330,18 @@ test('#dropUnnamed with orphans retires what a restore left in retired after a l
     templateKeys: new Set(),
   });
 
-  await seedLegacyZfsImage(ctx.host, 'sha256:9f2c', () => Promise.resolve());
+  await seedLegacyZfsImage(ctx.host, 'sha256:9f2c', (directory) => {
+    writeFileSync(join(directory, 'rootfs.ext4'), 'image');
+
+    return Promise.resolve();
+  });
 
   await ctx.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:9f2c' });
 
   await seedLegacyZfsCheckpoint(ctx.host, 'a', 'cp-old');
   await seedLegacyZfsCheckpoint(ctx.host, 'a', 'cp-new');
 
-  await ctx.backend.restoreImpDisk('a', 'a/cp-old', () => Promise.resolve());
+  await ctx.restoreDisk(ctx.backend, 'a/cp-old');
   await ctx.backend.waitForReclaim();
 
   ctx.fake.restart(true);
@@ -3503,14 +3591,18 @@ test('#measureUsage counts the checkpoints a restore retired against the imp', a
     templateKeys: new Set(),
   });
 
-  await seedLegacyZfsImage(ctx.host, 'sha256:9f2c', () => Promise.resolve());
+  await seedLegacyZfsImage(ctx.host, 'sha256:9f2c', (directory) => {
+    writeFileSync(join(directory, 'rootfs.ext4'), 'image');
+
+    return Promise.resolve();
+  });
 
   await ctx.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:9f2c' });
 
   await seedLegacyZfsCheckpoint(ctx.host, 'a', 'cp-old');
   await seedLegacyZfsCheckpoint(ctx.host, 'a', 'cp-new');
 
-  await ctx.backend.restoreImpDisk('a', 'a/cp-old', () => Promise.resolve());
+  await ctx.restoreDisk(ctx.backend, 'a/cp-old');
   await ctx.backend.createImpDisk('c', { kind: 'artifact', key: 'sha256:9f2c' });
 
   const usage = await ctx.backend.measureUsage([
@@ -3543,14 +3635,18 @@ test('#measureUsage gives an upper bound for an imp a fork shares blocks with', 
     templateKeys: new Set(),
   });
 
-  await seedLegacyZfsImage(ctx.host, 'sha256:9f2c', () => Promise.resolve());
+  await seedLegacyZfsImage(ctx.host, 'sha256:9f2c', (directory) => {
+    writeFileSync(join(directory, 'rootfs.ext4'), 'image');
+
+    return Promise.resolve();
+  });
 
   await ctx.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:9f2c' });
 
   await seedLegacyZfsCheckpoint(ctx.host, 'a', 'cp-old');
   await seedLegacyZfsCheckpoint(ctx.host, 'a', 'cp-new');
 
-  await ctx.backend.restoreImpDisk('a', 'a/cp-old', () => Promise.resolve());
+  await ctx.restoreDisk(ctx.backend, 'a/cp-old');
   await ctx.backend.createImpDisk('c', { kind: 'artifact', key: 'sha256:9f2c' });
   await ctx.backend.createImpDisk('b', { kind: 'artifact', key: 'a/cp-new' });
 
@@ -3894,7 +3990,7 @@ test.skipIf(readZfsTestPool() === null)(
 
     writeSyncedFile(pool.backend.resolveImpPaths('a').disk, 'three');
 
-    await pool.backend.restoreImpDisk('a', 'a/cp-one', () => Promise.resolve());
+    await ctx.restoreDisk(pool.backend, 'a/cp-one');
 
     expect(readFileSync(pool.backend.resolveImpPaths('a').disk, 'utf8')).toBe('one');
   },
@@ -3934,8 +4030,8 @@ test.skipIf(readZfsTestPool() === null)(
 
     writeSyncedFile(pool.backend.resolveImpPaths('a').disk, 'three');
 
-    await pool.backend.restoreImpDisk('a', 'a/cp-one', () => Promise.resolve());
-    await pool.backend.restoreImpDisk('a', 'a/cp-two', () => Promise.resolve());
+    await ctx.restoreDisk(pool.backend, 'a/cp-one');
+    await ctx.restoreDisk(pool.backend, 'a/cp-two');
 
     expect(readFileSync(pool.backend.resolveImpPaths('a').disk, 'utf8')).toBe('two');
   },
@@ -3975,8 +4071,8 @@ test.skipIf(readZfsTestPool() === null)(
 
     writeSyncedFile(pool.backend.resolveImpPaths('a').disk, 'three');
 
-    await pool.backend.restoreImpDisk('a', 'a/cp-one', () => Promise.resolve());
-    await pool.backend.restoreImpDisk('a', 'a/cp-two', () => Promise.resolve());
+    await ctx.restoreDisk(pool.backend, 'a/cp-one');
+    await ctx.restoreDisk(pool.backend, 'a/cp-two');
     await pool.backend.createImpDisk('b', { kind: 'imp', impId: 'a' });
     await pool.backend.createImpDisk('c', { kind: 'artifact', key: 'a/cp-one' });
 
@@ -4017,7 +4113,7 @@ test.skipIf(readZfsTestPool() === null)(
     await seedLegacyZfsCheckpoint(pool.host, 'a', 'cp-one');
     await seedLegacyZfsCheckpoint(pool.host, 'a', 'cp-two');
 
-    await pool.backend.restoreImpDisk('a', 'a/cp-one', () => Promise.resolve());
+    await ctx.restoreDisk(pool.backend, 'a/cp-one');
     await pool.backend.createImpDisk('b', { kind: 'imp', impId: 'a' });
     await pool.backend.createImpDisk('c', { kind: 'artifact', key: 'a/cp-one' });
 
@@ -4184,30 +4280,25 @@ test.skipIf(readZfsTestPool() === null)(
 
     writeFileSync(pool.backend.resolveImpPaths('a').disk, 'two');
 
-    const dying = pool.startBackend((argv) =>
-      argv.join(' ').startsWith(`zfs rename ${pool.root}/staging/`)
-        ? Promise.reject(new Error('impd died'))
-        : runCommand(argv),
+    await runChecked(
+      ['zfs', 'clone', `${pool.root}/disks/a@cp-one`, `${pool.root}/staging/restore-a`],
+      {},
+      runCommand,
     );
 
-    await dying.start({
-      impIds: new Set(['a']),
-      checkpointIds: new Set(['cp-one']),
-      imageDigests: new Set(['sha256:real']),
-      artifactKeys: new Set(),
-      openOperationIds: new Set(),
-      templateKeys: new Set(),
-    });
+    await runChecked(['umount', join(pool.dataDir, 'imps', 'a', 'disk')], {}, runCommand);
 
-    const restoring = dying.restoreImpDisk('a', 'a/cp-one', () => Promise.resolve());
-
-    await expect(restoring).rejects.toMatchObject({ message: 'impd died' });
+    await runChecked(
+      ['zfs', 'rename', `${pool.root}/disks/a`, `${pool.root}/retired/legacy`],
+      {},
+      runCommand,
+    );
 
     // A container restart drops every mount but the root.
     await runChecked(['umount', join(pool.dataDir, 'mem')], {}, runCommand);
     await runChecked(['umount', join(pool.dataDir, 'images', 'real')], {}, runCommand);
 
-    await dying.waitForReclaim();
+    await pool.backend.waitForReclaim();
 
     const restarted = pool.startBackend();
 

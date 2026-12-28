@@ -136,4 +136,9 @@ export const LEGACY_ERRORS = {
   },
 } satisfies ErrorMap;
 
-export const IMP_ERRORS = { ...LEGACY_ERRORS, ...partErrors } satisfies ErrorMap;
+export const RESTORE_ERRORS = {
+  FILES_MISSING: { message: 'The checkpoint files are missing' },
+  TOO_LATE: { message: 'The operation can no longer be cancelled' },
+} satisfies ErrorMap;
+
+export const IMP_ERRORS = { ...LEGACY_ERRORS, ...RESTORE_ERRORS, ...partErrors } satisfies ErrorMap;

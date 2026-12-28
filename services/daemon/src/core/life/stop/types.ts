@@ -1,4 +1,5 @@
 import type { PublicPart } from '@impz/api/public';
+import type { ImpQueries } from '../../../platform/db/open-database';
 import type { Refused } from '../../tables/refused';
 
 export interface StopNotice {
@@ -11,7 +12,8 @@ export interface StopTarget {
   readonly name: string;
 }
 
-export type StopWrite = () => Promise<void>;
+// A stored restart supplies the transaction of the step that stops the imp.
+export type StopWrite = (trx?: ImpQueries) => Promise<void>;
 
 export interface StopHooks {
   readonly requiredStopRows?: 'forced';

@@ -46,17 +46,21 @@ of a script, pass them in the env you hand the script, as
 fake module version. Mind the order of the words: `IMP_ZFS_TEST_DIR` is the scripts' work folder,
 and `IMP_TEST_ZFS_DIR` is a test's parent folder.
 
-| Setting                       | Script             | What it does                                                                                   |
-| ----------------------------- | ------------------ | ---------------------------------------------------------------------------------------------- |
-| `IMP_ZFS_TEST_DIR`            | both               | The work folder for the pool files. Unset or empty, the script makes a new temporary one       |
-| `IMP_ZFS_TEST_GIB`            | `test-zfs.sh`      | The size of the pool file                                                                      |
-| `IMP_ZFS_BENCH_GIB`           | `zfs-host-test.sh` | The size of the suites' pool file                                                              |
-| `IMP_ZFS_E2E_SUITES`          | `zfs-host-test.sh` | VM suites to run on the ZFS backend, as `e2e/test-e2e.sh --only` takes them                    |
-| `IMP_ZFS_SHARD`               | `zfs-host-test.sh` | The share of the ZFS suites to run, as `<n>/<count>`. With neither this nor the suites, all    |
-| `IMP_ZFS_TEST_UNIT`           | `zfs-host-test.sh` | `0` skips the first `test-zfs.sh` run. CI sets it, and runs `test-zfs.sh` as a step of shard 1 |
-| `IMP_DEV_PORT_OFFSET`         | `zfs-host-test.sh` | The port offset of the `imp-zfs` dev instance                                                  |
-| `IMP_ZFS_ALLOW_UIOMOVE_BUG`   | `zfs-host-test.sh` | `0` refuses a module without the zfs_uiomove fix                                               |
-| `IMP_ZFS_MODULE_VERSION_FILE` | both               | Where the loaded module's version is read, so a test can fake a loaded module                  |
+| Setting                       | Script             | What it does                                                                                |
+| ----------------------------- | ------------------ | ------------------------------------------------------------------------------------------- |
+| `IMP_ZFS_TEST_DIR`            | both               | The work folder for the pool files. Unset or empty, the script makes a new temporary one    |
+| `IMP_ZFS_TEST_GIB`            | `test-zfs.sh`      | The size of the pool file                                                                   |
+| `IMP_ZFS_BENCH_GIB`           | `zfs-host-test.sh` | The size of the suites' pool file                                                           |
+| `IMP_ZFS_E2E_SUITES`          | `zfs-host-test.sh` | VM suites to run on the ZFS backend, as `e2e/test-e2e.sh --only` takes them                 |
+| `IMP_ZFS_SHARD`               | `zfs-host-test.sh` | The share of the ZFS suites to run, as `<n>/<count>`. With neither this nor the suites, all |
+| `IMP_ZFS_RESTORE_SHARD`       | `test-zfs.sh`      | Set to 1, 2 or 3 to select a restore shard. Leave unset to run every backend test           |
+| `IMP_ZFS_TEST_UNIT`           | `zfs-host-test.sh` | `0` skips `test-zfs.sh`. CI runs it separately on each shard                                |
+| `IMP_DEV_PORT_OFFSET`         | `zfs-host-test.sh` | The port offset of the `imp-zfs` dev instance                                               |
+| `IMP_ZFS_ALLOW_UIOMOVE_BUG`   | `zfs-host-test.sh` | `0` refuses a module without the zfs_uiomove fix                                            |
+| `IMP_ZFS_MODULE_VERSION_FILE` | both               | Where the loaded module's version is read, so a test can fake a loaded module               |
+
+Only shard 1 runs the other backend tests. `test-zfs.sh` passes the restore shard to Bun as
+`IMP_TEST_ZFS_RESTORE_SHARD`.
 
 When a CI row sets both `IMP_ZFS_SHARD` and `IMP_ZFS_E2E_SUITES`, the script runs that share of the
 ZFS suites and the named VM suites.
@@ -112,7 +116,7 @@ Find the check that runs a test this host cannot:
 | Tests                              | Workflow                                             | Check                                             |
 | ---------------------------------- | ---------------------------------------------------- | ------------------------------------------------- |
 | End-to-end suites, host networking | [`main.yml`](../../../../.github/workflows/main.yml) | `e2e`; only group 2 runs the host networking lane |
-| ZFS suites and `test-zfs.sh`       | `main.yml`                                           | `zfs`; only shard 1 runs `test-zfs.sh`            |
+| ZFS suites and `test-zfs.sh`       | `main.yml`                                           | `zfs`, all three shards                           |
 | Agent Go, root-only included       | [`pr.yml`](../../../../.github/workflows/pr.yml)     | `go`                                              |
 | NixOS module evaluation            | `pr.yml`                                             | `eval`                                            |
 | NixOS VMs                          | `main.yml`                                           | `nix-vm`                                          |
