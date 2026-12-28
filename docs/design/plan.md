@@ -1,6 +1,6 @@
 # The order of the work
 
-Assign each of the 127 changes to one agent. Keep impd working after each change. This page settles
+Assign each of the 128 changes to one agent. Keep impd working after each change. This page settles
 what waits for what, who owns which files meanwhile, and where work stops until something is
 measured. [The route](./route.md) owns the steps: what each one changes, migrates and deletes, and
 the way back. The tracking issue holds the status.
@@ -247,7 +247,7 @@ Repeat each supported call with the same IDs. Kill impd before and after the eff
 the same resources and check the [result on replay](./core/drivers.md#every-call-may-come-twice).
 
 From 8.1 on, update the adapter and its suite in the same piece that adds each call. Finish restore
-stages and swaps in 8.1, stored growth in 9.2 and memory admission and charging in 10.1 and 10.2.
+stages and swaps in 8.1, stored growth in 9.2 and memory admission and charging in 10.1–10.2b.
 Finish saved files and streams in 11.1c, checkpoint capture in 11.2 and cleanup by holds in 12.7.
 Move templates behind the driver in 14.2 and lease management into the core in 15.3. Before removing
 the old wiring in 17.29, check all four interfaces in full against the
@@ -353,8 +353,8 @@ Keep the stored inputs readable by `v9.0.0-rc.16`. Preserve its step order and f
 **After 9.3 merges and passes the [restart trial](#where-work-stops)**, give 11.1a the schema,
 migration list and imp row readers first. When 11.1a lands, hand them to 12.1a. When 12.1a lands,
 return them to 11.1b. Let 10.1 proceed alongside all three. Give overlapping files in
-`core/write-imp`, `core/state`, `core/turns` and `imps/imps` to one agent at a time. Rebase at each
-handoff. These handoffs do not add dependencies between pieces.
+`core/write-imp`, `core/state`, `core/turns`, `imps/imps` and the host driver to one agent at a
+time. Rebase at each handoff. These handoffs do not add dependencies between pieces.
 
 Give each migration its [own change](./route.md#stored-state). Test each piece from the preceding
 build. Interrupt each migration and compare the result with a direct upgrade from the preceding
@@ -363,13 +363,13 @@ Roll back with the previous image and the pre-upgrade database copy.
 
 ### 10. Host memory in the core
 
-Build from [host memory](./core/host-memory.md).
+Build from [host memory](./core/host-memory.md). One imp can have several live VMs. Identify them
+before changing how the core charges them.
 
-In 10.1, move the governor behind `MemoryDeps`. Keep today's admission interface, grants,
-reservations and releases until 10.2. Use temporary adapters for host readings, the clock, events,
-policy and locked template memory. Preserve the separate
-[cold boot request](../architecture/guests/memory.md#boot-and-wake-reservations) for an eligible
-fixed guest when a wake lacks ordinary RAM.
+In 10.1, move the governor behind `MemoryDeps`. Keep today's admission interface. Use temporary
+adapters for host readings, the clock, events, policy and locked template memory. Preserve the
+separate [cold boot request](../architecture/guests/memory.md#boot-and-wake-reservations) for an
+eligible fixed guest when a wake lacks ordinary RAM.
 
 Keep `readRemovalVms` in the inventory that `impd/create-impd-imps.ts` gives the governor. Count
 every VM an open or parked removal may own, including a restore child absent from the imp row. For
@@ -379,17 +379,42 @@ inventory even if the row still says running.
 Keep the separate pool lock. Never wait for a victim's turn or put another guest to sleep during
 recovery. When a start puts another guest to sleep, return the start operation to the caller.
 
-In 10.2, charge by VM with `follow` and `rebuild` first. Then reject nested grants.
+In 10.2a, choose the VM ID before asking for memory. Carry it through launch and stored work. Reuse
+the stored ID on replay and the live ID on a grow. Give a replacement VM its own ID, including a
+kernel boot after a failed template restore. Keep the imp ID for turns and priority.
+
+Build and test the [startup inventory](./core/host-memory.md#after-a-restart) without changing
+adoption or cleanup order. Update the host driver and its replay suite to measure processes without
+group records. Return verified ID changes from adoption. Keep today's grants, reservations and
+releases until 10.2b.
+
+In 10.2b, switch grants and releases together. Run `rebuild` before recovering cut work and `follow`
+after commit, before other followers. Test
+[each change of ownership](./core/host-memory.md#when-a-charge-begins-and-ends), rollback, repeated
+exit reports and a survivor through restart. Remove the releases these replace, the public
+`RamAdmission` type and the wake's admission callbacks.
+
+Implement `capPoolMib` and update the host replay suite. Test replacement while a grow waits and
+after it sends the plug but before the reply arrives. Check that neither the old grow nor its
+cleanup can touch the replacement's charge or limits. Repeat with two VMs sharing one imp.
+
+Then reject nested grants. Test cancellation while queued and during a victim's sleep. Let a sleep
+already under way finish before the next grant.
 [Time ten sleeps on spinning disks](./core/host-memory.md#designers-calls-and-assumptions) before
 adopting the 60 s limit. With a test clock, check that impd refuses the request and tries no new
-victim at the limit. If the caller leaves, end its wait without granting memory. Let a sleep already
-under way finish before the next grant.
+victim at the limit.
 
-| Piece                     | Outcome                                                                                            | Files it owns                                                                                                                                                                                                                                   | Waits for      | Size   | Finished when                                                                                                                                       |
-| ------------------------- | -------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------- | ------ | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 10.1 The queue for memory | The core grants memory in one queue that waits for no imp                                          | `core/host-memory`, `imp-ops/governor`, `vm/memory`, `core/turns` (try sleep), `platform/process/priority-semaphore.ts`, `vm/imps-contract/ram-admission.ts`, `imps/imps` (admission), `impd/start-impd-tickers.ts`, `surface/create-router.ts` | 9.3, 5.2, 7.4b | medium | Two competing boots skip held turns and make progress when eligible victims exist. On a full KVM host, a boot puts an idle imp to sleep and starts. |
-| 10.2 Charges by VM        | The state writer ends each charge. Remove the releases it replaces.                                | `core/host-memory`, `core/state` (charges), `core/turns` (grant guard), `imps/imps` (releases), `vm/runtime`                                                                                                                                    | 10.1           | medium | Reject a nested grant. After a day on a host, the charges equal the VMs that run.                                                                   |
-| 10.3 Would it fit         | `system.fits` answers from the core and from each part with a rule, and the sums in the clients go | `core/fits`, `libs/api/src/contract` (fits), `apps/cli/src/hosts/create-placed.ts`                                                                                                                                                              | 10.2           | small  | "It gives every reason that an imp doesn't fit"; its answer and a grant of memory agree                                                             |
+After a day on a host, independently match VM IDs to processes. Recompute RAM and pool charges from
+host and guest readings. Check reservation amounts and expiries against timed requests. Use the same
+observations for both calculations. Repeat a sample if the VM changed. Include templates and parked
+survivors. Match outstanding grants to their starts and grows.
+
+| Piece                           | Outcome                                                                                            | Files it owns                                                                                                                                                                                                                                              | Waits for      | Size   | Finished when                                                                                                                                       |
+| ------------------------------- | -------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------- | ------ | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 10.1 The queue for memory       | The core grants memory in one queue that waits for no imp                                          | `core/host-memory`, `imp-ops/governor`, `vm/memory`, `core/turns` (try sleep), `platform/process/priority-semaphore.ts`, `vm/imps-contract/ram-admission.ts`, `imps/imps` (admission), `impd/start-impd-tickers.ts`, `surface/create-router.ts`            | 9.3, 5.2, 7.4b | medium | Two competing boots skip held turns and make progress when eligible victims exist. On a full KVM host, a boot puts an idle imp to sleep and starts. |
+| 10.2a VM identity and inventory | Name each VM before admission and match the VMs found at startup.                                  | `core/host-memory`, `core/life/boot`, `core/drivers` and `drivers` (VM and host), `test-utils/host`, `vm/host`, `vm/imps-contract`, `vm/runtime`, `vm/backends/firecracker`, `vm/templates`, `vm/memory`, `imps/imps` (starts)                             | 10.1           | medium | Test replay, adoption under a new ID, two VMs for one imp and a VM no row names.                                                                    |
+| 10.2b Charges by VM             | Switch to VM grants. End charges on committed changes.                                             | `core/host-memory`, `core/state`, `core/turns`, `core/life` (boot and removal), `core/drivers/host`, `drivers/host`, `test-utils/host`, `imps/imps`, `vm` (admission, adoption and cleanup), `platform/process/priority-semaphore.ts`, `surface` (signals) | 10.2a          | medium | Reject a nested grant. Pass the replacement and shared cap tests and the day-long check.                                                            |
+| 10.3 Would it fit               | `system.fits` answers from the core and from each part with a rule, and the sums in the clients go | `core/fits`, `libs/api/src/contract` (fits), `apps/cli/src/hosts/create-placed.ts`                                                                                                                                                                         | 10.2b          | small  | "It gives every reason that an imp doesn't fit"; its answer and a grant of memory agree                                                             |
 
 ### 11. Saved files and holds
 
@@ -452,14 +477,14 @@ checks from 12.1b, 12.3 and 12.4 at conversion.
 Build from [the-imp](./core/the-imp.md), [forks](./features/forks.md),
 [backups](./features/backups.md).
 
-| Piece                        | Outcome                                                                                                                                                                                                                                                     | Files it owns                                             | Waits for        | Size   | Finished when                                                                                                     |
-| ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------- | ---------------- | ------ | ----------------------------------------------------------------------------------------------------------------- |
-| 13.1 Create, for the API     | `imp.new` makes each imp that the API asks for                                                                                                                                                                                                              | `core/create`, `imps/imps` (create)                       | 10.2, 11.2, 12.5 | medium | The kill test for a create; a create that the release before stored is finished                                   |
-| 13.2 Disk forks              | A disk fork is a capture and a create, and its exemption from the guard goes                                                                                                                                                                                | `imp-ops/checkpoints`, `core/turns`                       | 13.1, 12.5       | medium | A cut fork leaves no half-made imp                                                                                |
-| 13.3 Templates and builders  | Both make their imps with the one create                                                                                                                                                                                                                    | `imps/images/template-service.ts`, `imps/images/builders` | 13.1, 11.4, 12.2 | small  | The suites of builds and templates                                                                                |
-| 13.4 Restored backups        | A restored imp comes from the one create; a backup of version 1 brings its images too, and its tokens and secrets when it has a copy of the database                                                                                                        | `imp-ops/backup`                                          | 13.1, 11.4, 12.5 | medium | A restore cut at each imp; a backup of each release since 9.0.0 is restored                                       |
-| 13.7 Backups of the new form | A run writes the new copy with its parts, the imps that it skipped and why, and the part of images and templates. When the setting asks for them, it adds the parts of secrets and tokens and a copy of the database. All of it is read from today's tables | `imp-ops/backup`, `core/copy-database`                    | 13.4             | medium | A run is restored on an empty host with its templates, secrets and tokens, and the restore names each skipped imp |
-| 13.5 Staged moves            | A receiving host makes its imp with the one create                                                                                                                                                                                                          | `imp-ops/moves`                                           | 13.1, 12.6       | medium | The kill points of the receiving host                                                                             |
+| Piece                        | Outcome                                                                                                                                                                                                                                                     | Files it owns                                             | Waits for         | Size   | Finished when                                                                                                     |
+| ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------- | ----------------- | ------ | ----------------------------------------------------------------------------------------------------------------- |
+| 13.1 Create, for the API     | `imp.new` makes each imp that the API asks for                                                                                                                                                                                                              | `core/create`, `imps/imps` (create)                       | 10.2b, 11.2, 12.5 | medium | The kill test for a create; a create that the release before stored is finished                                   |
+| 13.2 Disk forks              | A disk fork is a capture and a create, and its exemption from the guard goes                                                                                                                                                                                | `imp-ops/checkpoints`, `core/turns`                       | 13.1, 12.5        | medium | A cut fork leaves no half-made imp                                                                                |
+| 13.3 Templates and builders  | Both make their imps with the one create                                                                                                                                                                                                                    | `imps/images/template-service.ts`, `imps/images/builders` | 13.1, 11.4, 12.2  | small  | The suites of builds and templates                                                                                |
+| 13.4 Restored backups        | A restored imp comes from the one create; a backup of version 1 brings its images too, and its tokens and secrets when it has a copy of the database                                                                                                        | `imp-ops/backup`                                          | 13.1, 11.4, 12.5  | medium | A restore cut at each imp; a backup of each release since 9.0.0 is restored                                       |
+| 13.7 Backups of the new form | A run writes the new copy with its parts, the imps that it skipped and why, and the part of images and templates. When the setting asks for them, it adds the parts of secrets and tokens and a copy of the database. All of it is read from today's tables | `imp-ops/backup`, `core/copy-database`                    | 13.4              | medium | A run is restored on an empty host with its templates, secrets and tokens, and the restore names each skipped imp |
+| 13.5 Staged moves            | A receiving host makes its imp with the one create                                                                                                                                                                                                          | `imp-ops/moves`                                           | 13.1, 12.6        | medium | The kill points of the receiving host                                                                             |
 
 ### 14. Memory forks
 
@@ -522,10 +547,10 @@ Each name links to the page it builds from.
 | 17.14 [SSH](./features/ssh.md)                                     | SSH in one folder                                                                              | `features/ssh`, `imps/ssh`, `surface/ssh`                                                                                   | 15.4, 15.1                                                                                                 | medium | The SSH suites                                                           |
 | 17.15 [Guest services](./features/guest-services.md)               | Programs a guest keeps running, in one folder                                                  | `features/guest-services`, `imps/imps/services`, `surface/create-service-routes.ts`                                         | 5.2, 11.1c                                                                                                 | small  | The services suite                                                       |
 | 17.16 [Tunnels](./features/tunnels.md)                             | Move the API socket and both directions of port forwarding together.                           | `features/tunnels`, `surface/create-tunnel-socket-route.ts`, `surface/create-app.ts`, `api` (sockets), `vm/guest-channels`  | 4.5e                                                                                                       | medium | Keep HTTP 401 before upgrade for missing or invalid credentials.         |
-| 17.17 [Idle sleep](./features/idle-sleep.md)                       | A loop that tries to sleep, and is refused by any part that objects                            | `features/idle-sleep`, `imp-ops/idle`                                                                                       | 10.2                                                                                                       | small  | A lease, a use and a busy guest each keep an imp awake                   |
+| 17.17 [Idle sleep](./features/idle-sleep.md)                       | A loop that tries to sleep, and is refused by any part that objects                            | `features/idle-sleep`, `imp-ops/idle`                                                                                       | 10.2b                                                                                                      | small  | A lease, a use and a busy guest each keep an imp awake                   |
 | 17.18 [The watchdog](./features/watchdog.md)                       | A silent guest is found, and its fault can be read                                             | `features/watchdog`, `imp-ops/watchdog`, `imps/imps/kernel-oops-watch.ts`                                                   | 11.2, 5.2                                                                                                  | small  | The chaos watchdog suite                                                 |
 | 17.19 [Sign-in](./features/sign-in.md)                             | Browser sessions, passkeys and OAuth clients, in one folder                                    | `features/sign-in`, `identity/oauth`, `surface/oauth`, `surface/auth`                                                       | 15.1, 11.1c                                                                                                | medium | An ended session stays ended after a restart                             |
-| 17.20 [Telemetry](./features/telemetry.md)                         | Metrics and traces, in one folder                                                              | `features/telemetry`, `platform/telemetry`                                                                                  | 10.2, 11.1c                                                                                                | small  | Each metric of today is still there under its name                       |
+| 17.20 [Telemetry](./features/telemetry.md)                         | Metrics and traces, in one folder                                                              | `features/telemetry`, `platform/telemetry`                                                                                  | 10.2b, 11.1c                                                                                               | small  | Each metric of today is still there under its name                       |
 | 17.21 [Host upkeep](./features/host-upkeep.md)                     | Host facts, clean-up and upgrades, in one folder                                               | `features/host-upkeep`, `surface/create-system-routes.ts`, `deploy`                                                         | 12.7, 15.1, 10.3, 13.7                                                                                     | medium | An agent finds and clears a planted fault through the API                |
 | 17.22 [Events and operations](./features/events-and-operations.md) | What clients follow, in one folder                                                             | `features/events-and-operations`, `platform/events`, `surface/create-event-routes.ts`, `surface/create-operation-routes.ts` | 15.1, 7.2b                                                                                                 | medium | A client that reconnects misses nothing                                  |
 | 17.23 [The dashboard's pages](./features/dashboard.md)             | The dashboard is served by a part with routes                                                  | `features/dashboard`, `surface/dashboard`                                                                                   | 17.19                                                                                                      | small  | The dashboard suite                                                      |

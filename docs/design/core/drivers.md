@@ -74,7 +74,12 @@ impd can die between a driver's work and the commit that records it. So for each
   the last thing that `stop` removes, so a cut launch and a cut stop are both found again.
 - `listVMs` finds every VM of this impd from those records and from the processes that run, even
   when no row names them. It resumes nothing. When it can't tell whose a process is, it lists the
-  VM, and `inspect` says `unresponsive`.
+  VM, and `inspect` says `unresponsive`. A failed scan throws. A record alone can precede launch or
+  outlast the process.
+- Give an unrecorded process a temporary VM ID that the host driver can measure. On adoption, return
+  `{ previousVMID, vmID }` with the adopted VM only when the PID and start time prove the same
+  process changed IDs. A socket alone cannot join two records. Keep distinct sightings separate
+  until verified.
 - `inspect` tells `loaded` from `paused`: the first has never run since its memory was read.
 - `resume` starts a VM that is launched, loaded or paused, and does nothing to one that runs. Before
   the guest runs, the driver takes back everything that the VM could have written on the host, and
@@ -168,10 +173,13 @@ core stops that VM and boots cold.
 - A reading belongs to a VM ID. When that VM is gone, or its process now belongs to another one, the
   answer is `null`.
 - `readVmMemory` is `cheap` for a tick. `exact` leaves out the pages that VMs share, and costs more.
-- `capPoolMib` answers `false` when the pages can't be had.
-- Raise a limit before the guest grows, and lower it after the guest has shrunk.
-- A limit that can't be written stops the start of a VM that depends on it, such as one on huge
-  pages.
+- For `setLimits` and `capPoolMib`, check the expected VM ID and keep ownership exclusive through
+  the write. Before launch, the reserved cgroup must belong to that start alone. Never change a
+  shared limit for one VM. Raise a limit before growth and lower it only after shrinkage settles.
+- A start that requires a limit fails if the write fails. For an optional pool cap, `capPoolMib`
+  returns `false` if it cannot enforce the cap. Admission must then fit the
+  [full pool charge](../../architecture/guests/memory.md#the-cap-on-pool-pages). Passing `null`
+  lifts only that VM's cap.
 - `readBootID` gives another ID after each boot of the host.
 - `readKernelFault` answers from memory at once, because the core asks it inside a commit. The
   driver looks at the kernel's log every 5 s, since the owner of a killed thread can be found only
