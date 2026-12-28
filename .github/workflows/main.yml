@@ -45,12 +45,12 @@ jobs:
     permissions:
       contents: read
       actions: read # reads past runs to find the base
-    uses: zgeoff/tools/.github/workflows/pick-tests.yml@dd9d4d48abcaec71a21dd3f0ef8d81fed98d7cea # main
+    uses: zgeoff/tools/.github/workflows/pick-tests.yml@412b3d4e375a32998cb598b31946ee7c99687416 # main
     with:
       only: ${{ inputs.tests }}
 
   checks:
-    uses: zgeoff/tools/.github/workflows/checks.yml@dd9d4d48abcaec71a21dd3f0ef8d81fed98d7cea # main
+    uses: zgeoff/tools/.github/workflows/checks.yml@412b3d4e375a32998cb598b31946ee7c99687416 # main
 
   bun:
     needs: [pick-tests, checks]
@@ -1436,7 +1436,7 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
-    uses: zgeoff/tools/.github/workflows/release-please.yml@dd9d4d48abcaec71a21dd3f0ef8d81fed98d7cea # main
+    uses: zgeoff/tools/.github/workflows/release-please.yml@412b3d4e375a32998cb598b31946ee7c99687416 # main
     with:
       app-id: ${{ vars.RELEASE_APP_ID }}
       # a person merges the release PR, so one release can hold several breaking changes
@@ -1467,7 +1467,7 @@ jobs:
       contents: write
       id-token: write
       attestations: write
-    uses: zgeoff/tools/.github/workflows/release-assets.yml@dd9d4d48abcaec71a21dd3f0ef8d81fed98d7cea # main
+    uses: zgeoff/tools/.github/workflows/release-assets.yml@412b3d4e375a32998cb598b31946ee7c99687416 # main
     with:
       artifact: release-assets-${{ github.sha }}
       sums-sha256: ${{ needs.release-assets.outputs.sums-sha256 }}
@@ -1495,7 +1495,7 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    uses: zgeoff/tools/.github/workflows/npm-publish.yml@dd9d4d48abcaec71a21dd3f0ef8d81fed98d7cea # main
+    uses: zgeoff/tools/.github/workflows/npm-publish.yml@412b3d4e375a32998cb598b31946ee7c99687416 # main
     with:
       artifact: npm-tarballs-${{ github.sha }}
       packed: ${{ needs.release-build.outputs.packed }}
