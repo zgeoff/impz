@@ -1,6 +1,6 @@
 # The order of the work
 
-Assign each of the 119 changes to one agent. Keep impd working after each change. This page settles
+Assign each of the 121 changes to one agent. Keep impd working after each change. This page settles
 what waits for what, who owns which files meanwhile, and where work stops until something is
 measured. [The route](./route.md) owns the steps: what each one changes, migrates and deletes, and
 the way back. The tracking issue holds the status.
@@ -95,7 +95,7 @@ merge a branch.
 | 2.1                         | `proto/restore-operation` | `libs/durable`: the final step, the refused cancel, unknown work that stays open     | the other rules of the life page, and `parked`                       |
 | 2.2 and 2.3                 | `proto/restore-operation` | the lock that lets a removal pass, and the start that keeps the stages of open work  | the same for work of any kind                                        |
 | 4.1, 4.4a–c, 4.5a–d and 4.6 | `proto/sealed-leases`     | the lease handlers, portable declarations and refusal messages                       | generated row types and lists generated from declarations            |
-| 8.1 and 8.2                 | `proto/restore-operation` | the stages of both disk drivers, and the four steps of a restore                     | the mark that proves a swap, and facts in place of writes to the row |
+| 8.1 and 8.2a                | `proto/restore-operation` | the stages of both disk drivers and the restore prototype                            | the mark that proves a swap, and facts in place of writes to the row |
 | 12.1 to 12.5, 16.3 and 16.4 | `proto/move-through-core` | the claims, the kill trial for two hosts, and the sender and receiver of a cold move | memory, networks, ZFS, and the names of the paths                    |
 
 ## The pieces
@@ -171,7 +171,7 @@ Build from [features-and-wiring](./core/features-and-wiring.md), [public-api](./
 | 4.5c.3 Public contract checks       | Require optional filters and regenerate all public outputs with the parts.                                          | `scripts/generate`, `package.json`                                                                                                                 | 4.5c.2         | small  | Reject a required filter. Regeneration updates the API and CLI schemas with the contract.                                                     |
 | 4.5d [Leases](./features/leases.md) | Move the calls, tables, field, flag and refusals into the leases folder together.                                   | `features/leases`, `imps/imps`, `surface`, `impd`, `platform/db`, `platform/errors`, `identity/auth`, `core/tables`, `libs/api`, `adapters/client` | 4.5c.1, 4.5c.3 | medium | Three agents change a procedure, a field and a refusal. Each edits only the leases folder. Generated files match.                             |
 | 4.5e Table cleanup                  | Remove the column checks for legacy tables that no caller declares.                                                 | `core/tables/open-table-catalog.ts`, `core/tables/open-table-core.ts`                                                                              | 4.5d           | small  | Reject a wrong column in a declared table and a physical table with no owner.                                                                 |
-| 4.7 A start and a stop with names   | The steps of a start and a stop carry the names on their page, parts get their three places, and signals come first | `impd/impd-startup-steps.ts`, `impd/stop-impd.ts`, `main.ts`, `start-impd.ts`                                                                      | 4.3            | small  | The steps that ran are the list on the page, but for long work (8.2) and claims (12.1); a signal at each step ends the start as the page says |
+| 4.7 A start and a stop with names   | The steps of a start and a stop carry the names on their page, parts get their three places, and signals come first | `impd/impd-startup-steps.ts`, `impd/stop-impd.ts`, `main.ts`, `start-impd.ts`                                                                      | 4.3            | small  | The startup steps match the list on the page, except for long work (8.2a) and claims (12.1). A signal at each step ends startup as documented |
 
 - In 4.5a, check output and cancellation on
   [claimed and parked imps](./core/features-and-wiring.md#done-when). Test a changed ID and loss of
@@ -255,12 +255,37 @@ the old wiring in 17.29, check all four interfaces in full against the
 
 ### 8. Checkpoint restore as stored work
 
-Build from [life](./core/life.md), [drivers](./core/drivers.md).
+Build from [the five restore steps](./core/life.md#a-restore-killed-anywhere),
+[the disk driver](./core/drivers.md#the-disk-driver) and
+[the identity on a disk](./core/files-and-checkpoints.md#whose-identity-a-disk-holds).
 
-| Piece                           | Outcome                                                                                                                                            | Files it owns                                                                         | Waits for            | Size   | Finished when                                                                                                                                         |
-| ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- | -------------------- | ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 8.1 Stages named for their work | Both disk drivers make, keep and swap a stage that carries the ID of its work, and a swap proves that the disk in place is the one that was staged | `vm/storage/zfs`, `vm/storage/create-xfs-backend.ts`, `vm/storage/storage-backend.ts` | 7.3a                 | medium | All [swap cases](./core/drivers.md#the-disk-driver) pass, including a failed rename and a disk named by another host. Old stages follow the old rule. |
-| 8.2 Restore                     | A checkpoint restore is stored work, a cut one goes on in the background of a start, and the old path goes                                         | `core/life/restore`, `imp-ops/checkpoints`, `impd/impd-startup-steps.ts`              | 8.1, 7.3b, 4.5e, 4.7 | medium | The kill test at each point, on XFS and real ZFS, with a cancel and with a boot that fails                                                            |
+Run 8.2a and 8.2b in parallel only while they own separate files. Keep public requests on the
+existing path until 8.2c. Hand the checkpoint service, VM hooks and disk adapters to 8.2c after both
+merge. If 17.22 merges first, 8.2c owns the operation handlers in `features/events-and-operations`.
+
+Until 17.27, a restore returns an imp. In 8.2c, authorized callers find the `imp.restore` entry for
+their imp in `operations.list` and use its ID to follow or cancel it.
+
+| Piece                                     | Outcome                                                                                                                                                                                              | Files it owns                                                                                                                                       | Waits for            | Size   | Finished when                                                                                                                                                                                                    |
+| ----------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------- | ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 8.1 Stages named for their work           | Use `op-<operationID>` for the replacement and `old-<operationID>` for the retired disk. Both drivers keep open stages and prove the swap by its mark.                                               | `vm/storage/zfs`, `vm/storage/create-xfs-backend.ts`, `vm/storage/storage-backend.ts`                                                               | 7.3a                 | medium | All [swap cases](./core/drivers.md#the-disk-driver) pass, including a failed rename and a disk named by another host. Old stages follow the old rule.                                                            |
+| 8.2a Recover a stored restore             | At startup, take the imp's turn and resume `imp.restore` in the background. Measure from the stored start time. Commit swap and its facts together. Commit undo facts with `undone_at`.              | `core/life/restore`, `core/state`, `imps/imps`, `vm/runtime`, `impd/impd-startup-steps.ts`, `libs/durable` (undo)                                   | 8.1, 7.3b, 4.5e, 4.7 | medium | Queue restores in tests. Interrupt recovery and undo, check retry timing and parking, and cancel on either side of the start of `swap`. Recover each child boot before its parent, including a boot during undo. |
+| 8.2b Keep the identity of each checkpoint | Carry the original imp ID and pending reset flag from each capture in optional metadata through fetches, moves and backups.                                                                          | `imp-ops/checkpoints`, `platform/db/checkpoint-record.ts`, `features/moves/move-header.ts`, `imp-ops/moves`, `imp-ops/backup`, `imp-ops/imp-import` | 8.1, 7.3b, 4.5e, 4.7 | medium | Test old and new readers. Replay fixtures from before and after the first reset under a new owner. Keep both values without a migration or rewriting old artifacts.                                              |
+| 8.2c Start and follow a restore           | In the checkpoint handler, check the disk with `readPartState(storageKey, 'disk')`. Queue the restore with its identity decision. Delete the callback path and keep startup recovery for old stages. | `imp-ops/checkpoints`, `surface`, `libs/api`, `imps/imps`, `vm/runtime`, `vm/storage`, `testing/testing`, `testing/e2e-harness`                     | 8.2a, 8.2b           | medium | Return `FILES_MISSING` before queuing if the files are gone. Refuse late cancellation with `TOO_LATE`.                                                                                                           |
+
+The callback can replace a disk without updating the pending reset flag. In 8.2b, restore a
+checkpoint from before the first reset and take another before boot. Check that the new checkpoint
+claims no identity. Start recording both values on local captures only when 8.2c replaces the
+callback.
+
+In 8.2c, kill impd at each stored write and driver call on real XFS and ZFS. Repeat with a second
+kill during recovery or undo. Try cancellation at every point and repeat with a failed boot. Check
+the [failure cases](./core/life.md#a-restore-killed-anywhere), the disk, the imp record, the guest's
+identity and the child operations. Include the gap between ZFS renames.
+
+With a restore open on each backend, roll back only the image to `v9.0.0-rc.16`, the first release
+with the recovery protections from step 2. Check that impd parks the restore, keeps the stages and
+recovers known children. Upgrade again and finish the restore without launching a second VM.
 
 ### 9. Stops, growth and removals as stored work
 
@@ -268,7 +293,7 @@ Build from [life](./core/life.md), [start-and-stop](./core/start-and-stop.md).
 
 | Piece                            | Outcome                                                                                    | Files it owns                                                                                                     | Waits for | Size   | Finished when                                                                          |
 | -------------------------------- | ------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------- | --------- | ------ | -------------------------------------------------------------------------------------- |
-| 9.1 Stops and restarts           | A stop and a cold restart are stored work, and a forced stop ends leases in its own commit | `core/life/stop`, `core/life/restart`, `imps/imps/imp-vm-ops.ts`, `imps/imps/imp-commands.ts`, `imp-ops/watchdog` | 8.2, 5.2  | medium | The kill test for a stop and for a restart; a restart by the watchdog keeps the leases |
+| 9.1 Stops and restarts           | A stop and a cold restart are stored work, and a forced stop ends leases in its own commit | `core/life/stop`, `core/life/restart`, `imps/imps/imp-vm-ops.ts`, `imps/imps/imp-commands.ts`, `imp-ops/watchdog` | 8.2c, 5.2 | medium | The kill test for a stop and for a restart; a restart by the watchdog keeps the leases |
 | 9.2 Growth, and disks that match | A grow is stored work, and each start compares every disk with its row                     | `core/life/grow`, `imps/imps/imp-commands.ts`, `imps/imps/update-imp.ts`, `vm/storage`                            | 9.1       | medium | The kill test for a grow; a row with a wrong size is put right                         |
 | 9.3 Removals                     | A removal is stored work, and goes on by itself                                            | `core/life/remove`, `imps/imps/imp-commands.ts`, `imps/imps/remove-locked-imp.ts`                                 | 9.2       | medium | The kill test for a removal                                                            |
 
@@ -414,17 +439,17 @@ a starting point and still need different work to finish first.
 
 - After 0.1, start 1.1, 1.3, 1.6, 1.7, 1.8 and 2.1 independently.
 - After 3.1, work on turns alongside the list of parts.
-- After 7.2b, start disk and network together. Restore needs both 8.1 and 7.3b.
+- After 7.2b, start disk and network together. Both 8.2a and 8.2b need 8.1 and 7.3b.
 - After 9.3, work on memory, files and claims in parallel until they meet at 12.5.
 - After 13.1, start disk forks. Templates and restored backups also need 11.4. Templates need 12.3
   as well. Staged moves need 12.6.
 
 Give a free agent the next piece on one of **the longest chains of dependencies** first. Each spans
-41 pieces. For example, start with 0.1, 2.1, 2.2, 2.3, 3.1, 4.1, 4.3, 4.4a, 4.4b, 4.4c, 4.6, 4.5a,
+42 pieces. For example, start with 0.1, 2.1, 2.2, 2.3, 3.1, 4.1, 4.3, 4.4a, 4.4b, 4.4c, 4.6, 4.5a,
 4.5b, 4.5c, 4.5c.2, 4.5c.3, 4.5d and 4.5e.
 
-Continue with 7.2b, 7.3a, 8.1, 8.2, 9.1, 9.2, 9.3, 12.1, 12.4, 12.5, 13.1, 13.4, 13.7, 14.3, 15.2,
-15.6, 16.2, 16.3, 16.4, 17.31, 17.29, 18.1 and 18.2.
+Continue with 7.2b, 7.3a, 8.1, 8.2a, 8.2c, 9.1, 9.2, 9.3, 12.1, 12.4, 12.5, 13.1, 13.4, 13.7, 14.3,
+15.2, 15.6, 16.2, 16.3, 16.4, 17.31, 17.29, 18.1 and 18.2.
 
 ### Folders that move early
 
@@ -447,8 +472,8 @@ At each of these points, the pieces named wait until the measure is good. Other 
 | step 1       | each test fails on its planted fault, and the noise of the wake comparison is known                                      | 3.1                              |
 | 2.3          | every host runs a release that has it                                                                                    | the rebuild release              |
 | 3.3b         | a trial host logs no nested wait, and wakes are within 10%                                                               | 3.4                              |
-| 4.2 and 4.5e | the proof needs no exceptions, the leases edits stay local, the packed client works alone and impd starts without leases | 5.2, 8.2, and every early folder |
-| 7.2b         | wakes are within 10%, and one file writes the state                                                                      | 8.2                              |
+| 4.2 and 4.5e | the proof needs no exceptions, the leases edits stay local, the packed client works alone and impd starts without leases | 5.2, 8.2a, 8.2b, all early moves |
+| 7.2b         | wakes are within 10%, and one file writes the state                                                                      | 8.2a and 8.2b                    |
 | 9.3          | one host has run the stored restore, stop, restart and removal through restarts, and each imp matches its record         | 10.1, 11.1, 12.1                 |
 | 12.7         | the list of files to remove is right on a real host                                                                      | the release that removes them    |
 | 12.2         | the trial migration preserves each claim, including open moves at every phase                                            | 13.5 and the rebuild release     |

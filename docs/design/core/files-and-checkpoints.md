@@ -221,17 +221,21 @@ bring those of another one.
 
 ```ts
 // the core, when a restore is stored
-const needsNewIdentity = shouldMakeIdentity(saved, impID); // wasPending, or another imp's disk
+const needsNewIdentity = shouldMakeIdentity(saved, impID);
 ```
 
-- `origin` is the imp whose disk it was. A fetch and a restored backup keep the origin of the files.
-- `wasPending` is written at the capture: the imp's `needsNewIdentity` was set, so its guest had not
-  yet had an identity of its own. The disk then has the machine ID of the image or of another imp.
-- A checkpoint that comes from another host or a backup brings both with it. Without them, a
-  rollback to a checkpoint from before the first boot would give two imps one machine ID.
-- Files with no known origin always get a new identity.
-- The commit of the swap writes the answer on the imp, and the next boot clears it. So a guest that
-  is rolled back to its own checkpoint keeps its keys, and nobody is asked.
+- At capture, record the original imp ID as `origin` and its `needsNewIdentity` flag as
+  `wasPending`. A guest still waiting for a reset can have the machine ID and keys of another imp.
+- Keep both values through fetches, moves and backups, even when the checkpoint changes owners.
+- Trust only a valid imp ID and a boolean recorded together for this capture. Never infer either
+  value from the current owner or the live imp. If either is missing, invalid or conflicts with the
+  capture record, set `origin: null` before calling `shouldMakeIdentity`.
+- Keep the identity only when `origin` matches the target imp and `wasPending` is `false`. Otherwise
+  request a fresh identity. Rolling back to an older checkpoint can change the machine ID and SSH
+  host keys.
+- Store the decision with the queued restore. Write it to the imp in the swap commit. Clear a
+  pending reset only when the guest confirms success. If the reset fails or the guest sends no
+  report, retry at the next boot.
 
 ## When something arrives in the middle
 
@@ -293,9 +297,10 @@ is dropped, the files stay for the fork. When the fork is removed too, the next 
 - [ ] `it sends a disk between two ZFS hosts as one stream, and between other hosts as blocks`
 - [ ] `it uploads a backup for an hour while clean-up runs, and loses nothing`, with a test clock
 - [ ] `it makes an identity for a guest that is restored from another imp's disk`, and
-      `it keeps the identity of a guest that is rolled back`
+      `it keeps an established identity on rollback to the same imp`
 - [ ] `it makes an identity for a guest that is rolled back to a checkpoint from before its first boot`,
       also when a move or a backup brought that checkpoint
+- [ ] `it requests a fresh identity when either capture value is missing or unreliable`
 - [ ] `it takes a system drive that it lacks, and refuses one with other bytes`
 - [ ] `it refuses memory notes of a version it does not know, and writes nothing`
 - [ ] `it drops the holds of a dead owner at start, and keeps one whose row is there`
