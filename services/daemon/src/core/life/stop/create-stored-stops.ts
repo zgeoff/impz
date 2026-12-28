@@ -19,7 +19,7 @@ import type { HeldRecord } from '../../turns/types';
 import { prepareStop } from './run-stop';
 import type { StopNotice, StopPart } from './types';
 
-export const STOP_KIND = 'imp.stop';
+const STOP_KIND = 'imp.stop';
 const RequiredNames = z.array(z.string());
 
 const StopParams = z.strictObject({
