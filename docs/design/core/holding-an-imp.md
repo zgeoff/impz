@@ -303,10 +303,13 @@ claim.
 1. Put today's lock, counts and "running and free" test behind `withImp`, `tryWithImp` and
    `openGuest`. Change nothing else.
 2. Add the guard, logging only, and then throwing with the list of exemptions.
-3. Add the claim columns. Turn the move mark and the builder kind into claims in one migration, and
-   keep the ticket's ID in the token.
-4. Give policy, exposure and grants `writeImp` with the proof.
-5. Remove the forks' exemptions when forks ([`features/forks`](../features/forks.md)) capture first
+3. Add nullable claim columns, then enforce and recover claims. Keep the old checks for moves and
+   builders until conversion.
+4. Give policy, exposure and grants `writeImp` with the proof. Prepare images to recover builder
+   claims before [conversion](../plan.md#12-claims).
+5. Convert move marks and builder kinds to claims in one migration. Keep the ticket's ID in the
+   token. Stop using the old columns and leave them in place until step 18.
+6. Remove the forks' exemptions when forks ([`features/forks`](../features/forks.md)) capture first
    and create after.
 
 ## Done when

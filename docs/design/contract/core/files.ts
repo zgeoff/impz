@@ -1,4 +1,9 @@
-import type { DiskUse, SweepRequest, Swept } from '@impz/daemon/host/core/disk-driver';
+import type {
+  DiskUse,
+  ReceiveLimits,
+  SweepRequest,
+  Swept,
+} from '@impz/daemon/host/core/disk-driver';
 import type { Refused } from '@impz/daemon/host/core/refused';
 import type { Bytes, FilesID, ImpID, Json, Stop, Trx } from '@impz/daemon/host/core/types';
 
@@ -81,9 +86,9 @@ export interface NewFiles {
 }
 
 export interface StagePaths extends FilePaths {
-  // Takes a stream that Files.streams gave on a host with the same form, in place of writing the
-  // disk. null when this disk driver has no such form.
-  readonly receive: ((body: Bytes, maxBytes: number) => Promise<void>) | null;
+  // When both drivers use the same form, pass the stream and the disk length from the checked
+  // metadata. A driver without a stream form gives null.
+  readonly receive: ((body: Bytes, limits: ReceiveLimits) => Promise<void>) | null;
 }
 
 export interface FilesFilter {

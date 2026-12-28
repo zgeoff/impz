@@ -207,8 +207,8 @@ An add isn't stored work: a caller whose add was cut adds again.
 ## Build steps
 
 1. Put names, pins and image rows behind `Images`, over today's tables, changing nothing.
-2. Make helpers through `createImp` with a claim. Remove the column for the kind of an imp with its
-   last reader.
+2. Make helpers through `createImp` with a claim. Stop reading the builder kind at
+   [conversion](../plan.md#12-claims). Leave its column in place until step 18.
 3. Write disks through `createFiles` and `publishImage`. Delete the call from storage into image
    code.
 4. Turn alias tags into rows, and stop holding files for imps whose disk doesn't need them.

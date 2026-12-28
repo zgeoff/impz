@@ -26,7 +26,8 @@ export interface ImpStatus {
   // why the next boot will be a cold one, for "coldBoots"
   readonly nextBootCause: string | null;
 
-  // see Imp.hostFaultBootID
+  // A held imp may have no known boot ID. Readers and followers see both values.
+  readonly hasHostFaultHold: boolean;
   readonly hostFaultBootID: string | null;
   readonly claim: Claim | null;
 }
@@ -62,7 +63,9 @@ interface Stopped {
 
   // null for an imp that was made stopped
   readonly cause: string | null;
-  readonly hostFaultBootID?: string;
+
+  // Omitted for no new fault. Null records a fault with an unknown boot ID.
+  readonly hostFaultBootID?: string | null;
 }
 
 interface DiskMade {
@@ -101,7 +104,9 @@ interface Failed {
   readonly vmID: string | null;
   readonly error: string;
   readonly isVmGone: boolean;
-  readonly hostFaultBootID?: string;
+
+  // Omitted for no new fault. Null records a fault with an unknown boot ID.
+  readonly hostFaultBootID?: string | null;
 }
 
 // "from" is the token that the caller holds, and null takes a free imp
@@ -109,6 +114,13 @@ interface Claimed {
   readonly kind: 'claim';
   readonly from: ClaimToken | null;
   readonly to: Claim | null;
+}
+
+// The writer checks the host and applies this fact in the same turn and transaction.
+// Only that read's status object matches. Two different holds can have the same boot ID.
+interface Rebooted {
+  readonly kind: 'rebooted';
+  readonly observed: ImpStatus;
 }
 
 interface Removed {
@@ -129,6 +141,7 @@ export type ImpFact =
   | DiskFitted
   | Failed
   | Claimed
+  | Rebooted
   | Removed;
 
 interface WriteStatus {
@@ -141,7 +154,8 @@ interface DeleteRow {
   readonly kind: 'delete';
 }
 
-export type ImpDecision = WriteStatus | DeleteRow | Refused;
+// null skips both the write and its event.
+export type ImpDecision = WriteStatus | DeleteRow | Refused | null;
 
 type FactKind = ImpFact['kind'];
 
@@ -196,6 +210,10 @@ const FACT_RULES: FactRules = {
       ? write(imp, { needsDiskGrow: false })
       : buildRefused('NOT_RUNNING', 'the imp cannot fit its file system in this state');
   },
+  rebooted: (imp, fact) =>
+    imp.hasHostFaultHold && imp === fact.observed
+      ? write(imp, { hasHostFaultHold: false, hostFaultBootID: null })
+      : null,
   claim: decideClaim,
   removed: (imp) =>
     imp.vmID === null
@@ -231,7 +249,6 @@ function decideRunning(imp: ImpStatus, fact: Running): ImpDecision {
     // A cold boot clears the flag even when the agent logs a failed resize and boots anyway.
     needsDiskGrow: imp.needsDiskGrow && fact.how !== 'booted' && !fact.isDiskFitted,
     nextBootCause: null,
-    hostFaultBootID: null,
   });
 }
 
@@ -274,9 +291,14 @@ function decideEnd(
     return refuseOtherVm();
   }
 
-  const hostFaultBootID = fact.hostFaultBootID ?? imp.hostFaultBootID;
-
-  return write(imp, { ...change, memory: null, hostFaultBootID });
+  return write(imp, {
+    ...change,
+    memory: null,
+    ...(fact.hostFaultBootID !== undefined && {
+      hasHostFaultHold: true,
+      hostFaultBootID: fact.hostFaultBootID,
+    }),
+  });
 }
 
 function decideSwapped(imp: ImpStatus, fact: DiskSwapped): ImpDecision {

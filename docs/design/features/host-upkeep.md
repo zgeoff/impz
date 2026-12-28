@@ -145,7 +145,7 @@ are in `system.info`.
 | `WORK_PARKED`       | this feature: open work with the state `parked`                              | install a release that knows the work, or remove the imp |
 | `DISK_LOW`          | this feature: less free than the reserve and 5% of the disk                  | clean up, or remove checkpoints and images               |
 | `FILES_MISSING`     | images, and [checkpoints](./checkpoints.md)                                  | remove the named entry, or bring its files back          |
-| `HOST_NEEDS_REBOOT` | the [watchdog](./watchdog.md): an imp's `hostFaultBootID` is the host's boot | put the imps to sleep and reboot the host                |
+| `HOST_NEEDS_REBOOT` | the [watchdog](./watchdog.md) reports a host fault that keeps an imp stopped | put the imps to sleep and reboot the host                |
 | `FIREWALL_OFF`      | network policy                                                               | fix the reason it gives                                  |
 | `BACKUP_OVERDUE`    | [backups](./backups.md)                                                      | the code of the last failure says                        |
 | `MOVE_WAITS`        | [moves](./moves.md#a-wait-that-doesnt-end)                                   | bring back the host that `moves.list` names              |

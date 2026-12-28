@@ -80,7 +80,6 @@ export const createParts = ({ core, drivers, host, settings, nowMs, log }: PartD
     files: core.files,
     holds: core.openHolds('watchdog'),
     probe: drivers.probe,
-    hostBootID: drivers.host.readBootID(),
   });
 
   // …every other part, made in the same way

@@ -32,10 +32,10 @@ export interface HostDriver {
   readonly capPoolMib: ((vmID: string, mib: number) => Promise<boolean>) | null;
   readonly readOomKills: (id: ImpID) => number | null;
 
-  // another ID after each boot of the host
+  // A different ID after each boot. If unavailable, it throws and the hold keeps a null ID.
   readonly readBootID: () => string;
 
-  // From memory, at once, since a writer asks it inside a commit. The driver looks every 5 s: the
-  // owner of a killed thread can be found only while its VM lives.
+  // Read from memory during a commit. Sample every 5 s while the VM still owns its threads.
+  // A missing sample cannot clear a hold. Check the watcher's clear/set/unknown flag separately.
   readonly readKernelFault: () => KernelFault | null;
 }
