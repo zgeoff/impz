@@ -1,6 +1,6 @@
 # The order of the work
 
-Assign each of the 121 changes to one agent. Keep impd working after each change. This page settles
+Assign each of the 122 changes to one agent. Keep impd working after each change. This page settles
 what waits for what, who owns which files meanwhile, and where work stops until something is
 measured. [The route](./route.md) owns the steps: what each one changes, migrates and deletes, and
 the way back. The tracking issue holds the status.
@@ -177,7 +177,7 @@ Build from [features-and-wiring](./core/features-and-wiring.md), [public-api](./
   [claimed and parked imps](./core/features-and-wiring.md#done-when). Test a changed ID and loss of
   exec access during a wait. Leave `allowedActions` for 17.25.
 - In 4.5b, preserve the existing write order. Use the current lease owner for move reports until
-  4.5d. Commit lease changes with the forced stop in 9.1.
+  4.5d. Commit lease changes with the forced stop in 9.1a.
 - In 4.5c, move RAM redaction out of the lease holder check. Reject invalid refusal data. Show event
   readers the counts without holder names. Leave the five calls and the lease table with their
   existing owner.
@@ -287,15 +287,34 @@ With a restore open on each backend, roll back only the image to `v9.0.0-rc.16`,
 with the recovery protections from step 2. Check that impd parks the restore, keeps the stages and
 recovers known children. Upgrade again and finish the restore without launching a second VM.
 
-### 9. Stops, growth and removals as stored work
+### 9. Stops, restarts, growth and removals as stored work
 
-Build from [life](./core/life.md), [start-and-stop](./core/start-and-stop.md).
+Build from [life](./core/life.md) and [start-and-stop](./core/start-and-stop.md).
 
-| Piece                            | Outcome                                                                                    | Files it owns                                                                                                     | Waits for | Size   | Finished when                                                                          |
-| -------------------------------- | ------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------- | --------- | ------ | -------------------------------------------------------------------------------------- |
-| 9.1 Stops and restarts           | A stop and a cold restart are stored work, and a forced stop ends leases in its own commit | `core/life/stop`, `core/life/restart`, `imps/imps/imp-vm-ops.ts`, `imps/imps/imp-commands.ts`, `imp-ops/watchdog` | 8.2c, 5.2 | medium | The kill test for a stop and for a restart; a restart by the watchdog keeps the leases |
-| 9.2 Growth, and disks that match | A grow is stored work, and each start compares every disk with its row                     | `core/life/grow`, `imps/imps/imp-commands.ts`, `imps/imps/update-imp.ts`, `vm/storage`                            | 9.1       | medium | The kill test for a grow; a row with a wrong size is put right                         |
-| 9.3 Removals                     | A removal is stored work, and goes on by itself                                            | `core/life/remove`, `imps/imps/imp-commands.ts`, `imps/imps/remove-locked-imp.ts`                                 | 9.2       | medium | The kill test for a removal                                                            |
+Ship 9.1a and 9.1b together in the [rebuild release](./route.md#releases-and-hosts). Keep the
+current stop and sleep responses until 17.26. After 9.1a merges, hand the shared VM and recovery
+files to 9.1b.
+
+In 9.1a, keep recovering existing `vm.sleep` operations. Give forced sleeps with required hook
+writes a distinct operation kind so `v9.0.0-rc.16` parks them on rollback. Interrupt a forced sleep
+during its commit, roll back the image, then upgrade. Check that recovery commits the sleep and
+lease releases together, once.
+
+For a move, record the undo before staging checkpoint history. Stop a running imp under the move's
+existing turn. Then replace the undo record before marking the imp as `sending`. Recover an
+interrupted stop before undoing the move. If the move fails after the stop,
+[leave the source stopped](./features/moves.md#what-a-caller-gets).
+
+In 9.1b, use the existing watchdog snapshot path. Run the snapshot as a child of `imp.restart` and
+recover it before continuing the restart. Keep leases even when the watchdog has to kill the VM. Add
+no public restart command.
+
+| Piece                                | Outcome                                                                                                                                                    | Files it owns                                                                                                                                | Waits for | Size   | Finished when                                                                                                                                                                                                    |
+| ------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- | --------- | ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 9.1a Stops and forced lease releases | Store `imp.stop`. For forced stops and sleeps, commit [required hook writes](./core/life.md#the-hooks-around-a-change) with the state and step completion. | `core/life/stop`, `features/leases`, `imps/imps`, `imp-ops/moves` (halt), `vm/runtime` (sleep), `impd` (recovery), `libs/durable` (recovery) | 8.2c, 5.2 | medium | Pass the kill tests for stops and forced sleeps. Retry a missing or failed required write even after the VM is gone. Park after three failed attempts. On recovery, release blocking leases once and keep holds. |
+| 9.1b Watchdog restarts               | Store `imp.restart` before the watchdog stops the VM or takes a snapshot. Capture itself can stop the VM.                                                  | `core/life/restart`, `core/life/stop`, `imps/imps`, `imp-ops/watchdog`, `vm/runtime` (capture and boot), `impd` (recovery)                   | 9.1a      | medium | Pass the restart kill test through capture, stop and child boot. If the old VM survives, record the failure and never launch a second VM.                                                                        |
+| 9.2 Growth, and disks that match     | A grow is stored work, and each start compares every disk with its row                                                                                     | `core/life/grow`, `imps/imps/imp-commands.ts`, `imps/imps/update-imp.ts`, `vm/storage`                                                       | 9.1b      | medium | The kill test for a grow; a row with a wrong size is put right                                                                                                                                                   |
+| 9.3 Removals                         | A removal is stored work, and goes on by itself                                                                                                            | `core/life/remove`, `imps/imps/imp-commands.ts`, `imps/imps/remove-locked-imp.ts`                                                            | 9.2       | medium | The kill test for a removal                                                                                                                                                                                      |
 
 ### 10. Host memory in the core
 
@@ -445,11 +464,11 @@ a starting point and still need different work to finish first.
   as well. Staged moves need 12.6.
 
 Give a free agent the next piece on one of **the longest chains of dependencies** first. Each spans
-42 pieces. For example, start with 0.1, 2.1, 2.2, 2.3, 3.1, 4.1, 4.3, 4.4a, 4.4b, 4.4c, 4.6, 4.5a,
+43 pieces. For example, start with 0.1, 2.1, 2.2, 2.3, 3.1, 4.1, 4.3, 4.4a, 4.4b, 4.4c, 4.6, 4.5a,
 4.5b, 4.5c, 4.5c.2, 4.5c.3, 4.5d and 4.5e.
 
-Continue with 7.2b, 7.3a, 8.1, 8.2a, 8.2c, 9.1, 9.2, 9.3, 12.1, 12.4, 12.5, 13.1, 13.4, 13.7, 14.3,
-15.2, 15.6, 16.2, 16.3, 16.4, 17.31, 17.29, 18.1 and 18.2.
+Continue with 7.2b, 7.3a, 8.1, 8.2a, 8.2c, 9.1a, 9.1b, 9.2, 9.3, 12.1, 12.4, 12.5, 13.1, 13.4, 13.7,
+14.3, 15.2, 15.6, 16.2, 16.3, 16.4, 17.31, 17.29, 18.1 and 18.2.
 
 ### Folders that move early
 
