@@ -630,10 +630,13 @@ jobs:
       - name: Install ZFS
         run: bun run --silent ci:set-up-runner install-zfs 1073741824
 
-      # the unit part runs here, in its own temp dir, so a failure names it
+      # the unit part runs here, in its own work dir, so a failure names it.
+      # Its pool file goes on tmpfs: on the runner's root disk, whose write
+      # speed swings from run to run, a slow run took the tests that write
+      # real data 10 times as long, past the 15 s each test gets.
       - name: ZFS backend tests
         if: matrix.unit
-        run: sudo env "PATH=$PATH" IMP_ZFS_TEST_DIR= scripts/test-zfs.sh
+        run: sudo env "PATH=$PATH" IMP_ZFS_TEST_DIR=/dev/shm/imp-zfs scripts/test-zfs.sh
 
       - name: Download the e2e inputs
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
