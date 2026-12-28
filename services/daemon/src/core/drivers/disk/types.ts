@@ -136,6 +136,9 @@ export type DiskOperations = Pick<
   DiskDriver,
   | 'resolveDisk'
   | 'createDisk'
+  | 'stageDisk'
+  | 'swapDisk'
+  | 'dropStage'
   | 'readDiskBytes'
   | 'growDisk'
   | 'captureDisk'

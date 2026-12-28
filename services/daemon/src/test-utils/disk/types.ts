@@ -10,6 +10,9 @@ export const ResourceSchema = z.object({
 export type Resource = z.infer<typeof ResourceSchema>;
 
 export const DiskCallSchema = z.enum([
+  'stageDisk',
+  'swapDisk',
+  'dropStage',
   'createDisk',
   'growDisk',
   'captureDisk',

@@ -5994,3 +5994,115 @@ test.skipIf(readZfsTestPool() === null)(
     await diskContract.checkParallelCapture('zfs');
   },
 );
+
+test.skipIf(readZfsTestPool() === null)(
+  'it restages a disk from another host after a kill on ZFS',
+  async () => {
+    await diskContract.checkStage('zfs');
+  },
+);
+
+test.skipIf(readZfsTestPool() === null)(
+  'it keeps the old disk and proves the swap after a kill on ZFS',
+  async () => {
+    await diskContract.checkSwap('zfs');
+  },
+);
+
+test.skipIf(readZfsTestPool() === null)(
+  'it repeats stage removal after a kill without losing the new disk on ZFS',
+  async () => {
+    await diskContract.checkDrop('zfs');
+  },
+);
+
+test.skipIf(readZfsTestPool() === null)(
+  'it leaves the disk unchanged after losing a stage on ZFS',
+  async () => {
+    await diskContract.checkLostStage('zfs');
+  },
+);
+
+test.skipIf(readZfsTestPool() === null)(
+  'it reports an unsettled swap when both disks are missing on ZFS',
+  async () => {
+    await diskContract.checkMissingDisks('zfs');
+  },
+);
+
+test.skipIf(readZfsTestPool() === null)(
+  'it restores a migrated checkpoint by its storage key on ZFS',
+  async () => {
+    await diskContract.checkMigratedDisk('zfs');
+  },
+);
+
+test.skipIf(readZfsTestPool() === null)(
+  'it remounts the old disk after the first rename fails on ZFS',
+  async () => {
+    await diskContract.checkRename('zfs', 'first');
+  },
+);
+
+test.skipIf(readZfsTestPool() === null)(
+  'it puts the old disk back after the second rename fails on ZFS',
+  async () => {
+    await diskContract.checkRename('zfs', 'second');
+  },
+);
+
+test.skipIf(readZfsTestPool() === null)(
+  'it leaves the swap unsettled after the replacement and repair both fail on ZFS',
+  async () => {
+    await diskContract.checkRename('zfs', 'both');
+  },
+);
+
+test.skipIf(readZfsTestPool() === null)(
+  'it finds the new disk after losing the second rename reply on ZFS',
+  async () => {
+    await diskContract.checkRename('zfs', 'reply');
+  },
+);
+
+test.skipIf(readZfsTestPool() === null)(
+  'it keeps the displaced disk when another disk appears after a swap on ZFS',
+  async () => {
+    await diskContract.checkConflict('zfs');
+  },
+);
+
+test.skipIf(readZfsTestPool() === null)(
+  'it clears a failed stage after a flush error on ZFS',
+  async () => {
+    await diskContract.checkFailedStage('zfs');
+  },
+);
+
+test.skipIf(readZfsTestPool() === null)(
+  'it installs and recognizes a disk without a prior imp directory on ZFS',
+  async () => {
+    await diskContract.checkInstall('zfs');
+  },
+);
+
+test.skipIf(readZfsTestPool() === null)(
+  'it refuses to install a stage with the wrong mark on ZFS',
+  async () => {
+    await diskContract.checkWrongMark('zfs');
+  },
+);
+
+test.skipIf(readZfsTestPool() === null)(
+  'it refuses to follow a link in place of a staged disk on ZFS',
+  async () => {
+    await diskContract.checkLink('zfs');
+  },
+);
+
+test.skipIf(readZfsTestPool() === null)(
+  'it repeats filename normalization on replay on ZFS',
+  async () => {
+    await diskContract.checkFilename('zfs');
+  },
+);
