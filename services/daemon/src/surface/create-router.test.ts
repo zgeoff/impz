@@ -13,7 +13,7 @@ import { updateEnv, waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import * as z from 'zod';
 import { runWhois } from '../identity/auth/create-tailnet-identities';
-import { loadOrCreateHostId } from '../impd/create-parts';
+import { readHostIdentity } from '../impd/create-parts';
 import { PEER_HEADER } from '../network/proxy/forwarded-peers';
 import { createImage } from '../platform/db/create-image';
 import { listApiCalls, writeApiCall } from '../platform/db/list-api-calls';
@@ -476,7 +476,7 @@ test('#imps.create makes the caller the owner, with no project and no labels', a
   const imp = await readImpByName(ctx.db, 'dev');
 
   expect(imp).toMatchObject({
-    owner: { iss: `host:${loadOrCreateHostId(ctx.dataDir)}`, sub: 'token:root' },
+    owner: { iss: readHostIdentity(ctx.dataDir).issuer, sub: 'token:root' },
     project: null,
     labels: {},
   });
@@ -532,7 +532,7 @@ test('#imps.create makes a tagged node with a stable ID the owner by its node ID
   const imp = await readImpByName(ctx.db, 'dev');
 
   expect(imp?.owner).toStrictEqual({
-    iss: `host:${loadOrCreateHostId(ctx.dataDir)}`,
+    iss: readHostIdentity(ctx.dataDir).issuer,
     sub: 'tailnet-node:42',
   });
 });
@@ -553,7 +553,7 @@ test('#imps.fork makes the caller the owner of the fork', async () => {
   const imp = await readImpByName(ctx.db, 'copy');
 
   expect(imp).toMatchObject({
-    owner: { iss: `host:${loadOrCreateHostId(ctx.dataDir)}`, sub: 'token:root' },
+    owner: { iss: readHostIdentity(ctx.dataDir).issuer, sub: 'token:root' },
   });
 });
 

@@ -24,7 +24,7 @@ function setupTest() {
 
   return {
     dataDir,
-    hostId: '0123456789abcdef0123456789abcdef',
+    issuer: 'host:0123456789abcdef0123456789abcdef',
     path: join(dataDir, 'identity', 'host-key.pem'),
   };
 }
@@ -32,7 +32,7 @@ function setupTest() {
 test('it makes a key document whose kid is the host issuer', async () => {
   const ctx = setupTest();
 
-  const keyLoaded = await loadOrCreateHostKey(ctx.dataDir, ctx.hostId);
+  const keyLoaded = await loadOrCreateHostKey(ctx.dataDir, ctx.issuer);
 
   const key = keyLoaded.key;
 
@@ -42,18 +42,18 @@ test('it makes a key document whose kid is the host issuer', async () => {
     x: expect.stringMatching(/^[\w\-]{43}$/v),
     alg: 'EdDSA',
     use: 'sig',
-    kid: `host:${ctx.hostId}`,
+    kid: ctx.issuer,
   });
 });
 
 test('it reads the same key on a second start', async () => {
   const ctx = setupTest();
 
-  const firstLoaded = await loadOrCreateHostKey(ctx.dataDir, ctx.hostId);
+  const firstLoaded = await loadOrCreateHostKey(ctx.dataDir, ctx.issuer);
 
   const first = firstLoaded.key;
 
-  const secondLoaded = await loadOrCreateHostKey(ctx.dataDir, ctx.hostId);
+  const secondLoaded = await loadOrCreateHostKey(ctx.dataDir, ctx.issuer);
 
   const second = secondLoaded.key;
 
@@ -63,7 +63,7 @@ test('it reads the same key on a second start', async () => {
 test('it keeps the key file readable by its owner only, in a folder of the owner', async () => {
   const ctx = setupTest();
 
-  await loadOrCreateHostKey(ctx.dataDir, ctx.hostId);
+  await loadOrCreateHostKey(ctx.dataDir, ctx.issuer);
 
   expect({
     file: statSync(ctx.path).mode & 0o777,
@@ -74,7 +74,7 @@ test('it keeps the key file readable by its owner only, in a folder of the owner
 test('it stores the private key as PKCS8 PEM', async () => {
   const ctx = setupTest();
 
-  await loadOrCreateHostKey(ctx.dataDir, ctx.hostId);
+  await loadOrCreateHostKey(ctx.dataDir, ctx.issuer);
 
   expect(readFileSync(ctx.path, 'utf8')).toStartWith('-----BEGIN PRIVATE KEY-----');
 });
@@ -82,7 +82,7 @@ test('it stores the private key as PKCS8 PEM', async () => {
 test('it fails the start for a file that holds an EC key, and names the file', async () => {
   const ctx = setupTest();
 
-  await loadOrCreateHostKey(ctx.dataDir, ctx.hostId);
+  await loadOrCreateHostKey(ctx.dataDir, ctx.issuer);
 
   writeFileSync(
     ctx.path,
@@ -92,7 +92,7 @@ test('it fails the start for a file that holds an EC key, and names the file', a
     }),
   );
 
-  await expect(loadOrCreateHostKey(ctx.dataDir, ctx.hostId)).rejects.toThrowWithMessage(
+  await expect(loadOrCreateHostKey(ctx.dataDir, ctx.issuer)).rejects.toThrowWithMessage(
     Error,
     /identity\/host-key\.pem is not an Ed25519 private key/v,
   );
@@ -101,11 +101,11 @@ test('it fails the start for a file that holds an EC key, and names the file', a
 test('it fails the start for a file that holds no key', async () => {
   const ctx = setupTest();
 
-  await loadOrCreateHostKey(ctx.dataDir, ctx.hostId);
+  await loadOrCreateHostKey(ctx.dataDir, ctx.issuer);
 
   writeFileSync(ctx.path, 'not a key');
 
-  await expect(loadOrCreateHostKey(ctx.dataDir, ctx.hostId)).rejects.toThrowWithMessage(
+  await expect(loadOrCreateHostKey(ctx.dataDir, ctx.issuer)).rejects.toThrowWithMessage(
     Error,
     /not an Ed25519 private key/v,
   );
@@ -114,13 +114,13 @@ test('it fails the start for a file that holds no key', async () => {
 test('it closes an existing key file that others can read, and keeps its key', async () => {
   const ctx = setupTest();
 
-  const firstLoaded = await loadOrCreateHostKey(ctx.dataDir, ctx.hostId);
+  const firstLoaded = await loadOrCreateHostKey(ctx.dataDir, ctx.issuer);
 
   const first = firstLoaded.key;
 
   chmodSync(ctx.path, 0o644);
 
-  const secondLoaded = await loadOrCreateHostKey(ctx.dataDir, ctx.hostId);
+  const secondLoaded = await loadOrCreateHostKey(ctx.dataDir, ctx.issuer);
 
   const second = secondLoaded.key;
 
@@ -141,11 +141,11 @@ test('it makes a whole key after a start that died half way through writing one'
     '-----BEGIN PRIVATE KEY-----\nMC4',
   );
 
-  const firstLoaded = await loadOrCreateHostKey(ctx.dataDir, ctx.hostId);
+  const firstLoaded = await loadOrCreateHostKey(ctx.dataDir, ctx.issuer);
 
   const first = firstLoaded.key;
 
-  const secondLoaded = await loadOrCreateHostKey(ctx.dataDir, ctx.hostId);
+  const secondLoaded = await loadOrCreateHostKey(ctx.dataDir, ctx.issuer);
 
   const second = secondLoaded.key;
 
@@ -158,7 +158,7 @@ test('it makes a whole key after a start that died half way through writing one'
 test('it leaves no stray file beside the key it makes', async () => {
   const ctx = setupTest();
 
-  await loadOrCreateHostKey(ctx.dataDir, ctx.hostId);
+  await loadOrCreateHostKey(ctx.dataDir, ctx.issuer);
 
   expect(readdirSync(join(ctx.dataDir, 'identity'))).toStrictEqual(['host-key.pem']);
 });
@@ -176,7 +176,7 @@ test('it leaves no key file when the write of the key is cut off, and the next s
       process.execPath,
       loader,
       ctx.dataDir,
-      ctx.hostId,
+      ctx.issuer,
     ],
     stdout: 'ignore',
     stderr: 'pipe',
@@ -186,7 +186,7 @@ test('it leaves no key file when the write of the key is cut off, and the next s
 
   const keyFileAfterCutOff = existsSync(ctx.path);
 
-  const keyLoaded = await loadOrCreateHostKey(ctx.dataDir, ctx.hostId);
+  const keyLoaded = await loadOrCreateHostKey(ctx.dataDir, ctx.issuer);
 
   const key = keyLoaded.key;
 
@@ -194,6 +194,6 @@ test('it leaves no key file when the write of the key is cut off, and the next s
   expect({ childError, keyFileAfterCutOff, kid: key.kid }).toStrictEqual({
     childError: expect.stringMatching(/EFBIG/v),
     keyFileAfterCutOff: false,
-    kid: `host:${ctx.hostId}`,
+    kid: ctx.issuer,
   });
 });

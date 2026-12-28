@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { buildMockHostKey } from '@impz/api/test-utils/build-mock-host-key';
 import { createImpClient } from '@impz/client';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
-import { loadOrCreateHostId } from '../impd/create-parts';
+import { readHostIdentity } from '../impd/create-parts';
 import { runSql } from '../test-utils/platform/run-sql';
 
 async function setupTest() {
@@ -23,7 +23,7 @@ async function setupTest() {
 
   return Object.assign(harness, {
     createCaller,
-    hostId: loadOrCreateHostId(harness.dataDir),
+    hostID: readHostIdentity(harness.dataDir).hostID,
   });
 }
 
@@ -32,14 +32,14 @@ test('#readKey answers this host’s issuer, its key with the issuer as kid, and
   const answer = await ctx.client.hosts.readKey();
 
   expect(answer).toStrictEqual({
-    issuer: `host:${ctx.hostId}`,
+    issuer: `host:${ctx.hostID}`,
     key: {
       kty: 'OKP',
       crv: 'Ed25519',
       x: expect.stringMatching(/^[\w\-]{43}$/v),
       alg: 'EdDSA',
       use: 'sig',
-      kid: `host:${ctx.hostId}`,
+      kid: `host:${ctx.hostID}`,
     },
     thumbprint: createHash('sha256')
       .update(`{"crv":"Ed25519","kty":"OKP","x":"${answer.key.x}"}`)

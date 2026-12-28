@@ -18,7 +18,7 @@ import type { PART_COLUMNS } from './generated-parts/part-columns';
 import { requireRegisteredParts } from './require-registered-parts';
 import type { Part } from './types';
 
-export { readValue as loadOrCreateHostId } from '../services/host-identity/read-value';
+export { readValue as readHostIdentity } from '../services/host-identity/read-value';
 
 type Tables = Awaited<ReturnType<typeof openTableCore<typeof PART_COLUMNS>>>;
 

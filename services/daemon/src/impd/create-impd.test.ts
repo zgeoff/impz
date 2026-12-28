@@ -1,3 +1,4 @@
+import { Database } from 'bun:sqlite';
 import { expect, onTestFinished, test } from 'bun:test';
 import { existsSync, readdirSync, writeFileSync } from 'node:fs';
 import { copyFile, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
@@ -44,7 +45,8 @@ import { createImage } from '../platform/db/create-image';
 import { listApiCalls } from '../platform/db/list-api-calls';
 import { createImp, listImps, readImpByName } from '../platform/db/list-imps';
 import { writeTrustedIssuer } from '../platform/db/list-trusted-issuers';
-import type { ImpDatabase } from '../platform/db/open-database';
+import { openDatabase } from '../platform/db/open-database';
+import type { DirectImpDatabase, ImpDatabase } from '../platform/db/open-database';
 import { writeMoveTicket } from '../platform/db/read-move-ticket';
 import { runChecked } from '../platform/process/run-checked';
 import { generateEd25519Key } from '../surface/ssh/load-or-create-host-key';
@@ -101,6 +103,7 @@ import { createImpd } from './create-impd';
 import type { ImpdBoundaries } from './impd-deps';
 
 interface SetupOptions {
+  readonly openDatabase?: (now: () => number) => Promise<DirectImpDatabase>;
   readonly dataDir?: string;
   readonly env?: Readonly<Record<string, string>>;
   readonly cgroups?: CpuCgroups;
@@ -130,6 +133,31 @@ function setupTest(options: SetupOptions = {}) {
     ...options,
   });
 }
+
+test('it makes the ID once, and reads it back after a restart', async () => {
+  const ctx = await setupTest();
+  const first = await ctx.client.hosts.readKey();
+
+  await ctx.restartImpd();
+
+  await expect(ctx.client.hosts.readKey()).resolves.toStrictEqual(first);
+});
+
+test('it gives a daemon started from a database copy an ID of its own', async () => {
+  const ctx = await setupTest();
+  const original = await ctx.client.hosts.readKey();
+
+  const bytes = ctx.db.sqlite.serialize();
+
+  const copy = await setupTest({
+    openDatabase: (now) => openDatabase(Database.deserialize(bytes), now),
+  });
+
+  const answer = await copy.client.hosts.readKey();
+
+  expect(answer.issuer).not.toBe(original.issuer);
+  expect(answer.key.kid).toBe(answer.issuer);
+});
 
 test('it creates a running imp through the API it serves', async () => {
   const ctx = await setupTest();

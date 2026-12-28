@@ -1,33 +1,15 @@
 # Which host this is
 
-A host has one ID for life. This service reads it, or makes it on the first start. It decides
-nothing about an imp, and knows no other host.
-
-[Access](./access.md) and [`features/sign-in`](../features/sign-in.md) name the ID as the issuer of
-each caller. [`features/tailnet-names`](../features/tailnet-names.md) marks its entries with it, and
-[`features/moves`](../features/moves.md) sends it. Moves alone calls other hosts, so the host's
-signing key and the list of trusted hosts are [its own](../features/moves.md).
-
-## The value
-
-```ts
-const host = await readHostIdentity(dataFolder); // before the database opens
-
-host.issuer; // host:4f1c0b9a2e7d4c55a1b2c3d4e5f60718
-```
-
-The type is in [`contract/services/host-identity.ts`](../contract/services/host-identity.ts). The
-composition root reads it, and hands the `issuer` or the `hostID` to each part that needs one. The
-service has no table, loop, hook or procedure, so it isn't a part of the
-[feature list](../core/features-and-wiring.md#the-list).
-
-The ID is in the file `tailnet-names/host-id` of the data folder. It isn't in the database, so a
-copy of the database never makes a second host with this one's identity.
+The [host ID](../../../services/daemon/src/services/host-identity/DESIGN.md) survives a restart and
+stays out of a database copy. At startup, impd reads
+[the ID and issuer](../../../services/daemon/src/services/host-identity/read-value.ts) before it
+opens the database. In step 15.5b, protect the ID against interrupted writes and move the signing
+key and trust list to [moves](../features/moves.md).
 
 `HostFacts`, which say whether memory can wake here, are the core's. See
 [drivers](../core/drivers.md).
 
-## Rules
+## Rules for 15.5b
 
 - The ID never changes. It is half of every owner stored on an imp, so a new one would leave each
   imp without its owner.
@@ -65,18 +47,16 @@ copy of the database never makes a second host with this one's identity.
 
 - The file keeps its path in `tailnet-names/`, though that feature doesn't own it. Moving it would
   risk every stored owner for a tidier folder.
-- The signing key and the trust list are in moves, their only user. Turned down: keeping them here
-  for a second feature that calls other hosts, which doesn't exist.
+- Move the signing key and trust list to moves, their only user.
 
 ## Build steps
 
-1. Move the ID into `services/host-identity`, changing nothing. Move the key and the trust list to
-   moves.
-2. Check the ID when it is read, and write it whole.
+1. In 15.5b, move the key and the trust list from `identity/trust` to `features/moves/trust`.
+2. In a separate commit, check the ID when it is read and write it whole.
 
 ## Done when
 
-- [ ] `it makes the ID once, and reads it back after a restart`
+- [x] `it makes the ID once, and reads it back after a restart`
 - [ ] `it leaves a whole ID or none when impd is killed during the first start`
 - [ ] `it stops the start for an ID it can't read, and names the file`
-- [ ] `it gives a daemon started from a database copy an ID of its own`
+- [x] `it gives a daemon started from a database copy an ID of its own`
