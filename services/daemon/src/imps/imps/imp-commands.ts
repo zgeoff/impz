@@ -1,16 +1,14 @@
 import { formatImpRef, parseImpRef } from '@impz/api';
 import type { Imp, ImpAttributes, ImpKind, ImpRef } from '@impz/api';
-import { ignoreRejection, toTagged } from '@zgeoff/std';
+import { ignoreRejection } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import { requireTransition } from '../../core/state/require-transition';
-import type { ImpID } from '../../core/tables/types';
 import { createImpTurns } from '../../core/turns/create-imp-turns';
 import type { ImpTurns } from '../../core/turns/create-imp-turns';
 import { isHeldRecord } from '../../core/turns/is-held-record';
-import { toHeldRecord } from '../../core/turns/to-held-record';
 import type { HeldRecord } from '../../core/turns/types';
 import { isStagedFor } from '../../platform/db/is-staged-for';
-import { listImps, removeImp, updateImpDisk } from '../../platform/db/list-imps';
+import { listImps, removeImp } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import { readImpByRef } from '../../platform/db/read-imp-by-ref';
 import type { ImpTarget } from '../../platform/db/read-imp-by-target';
@@ -19,6 +17,7 @@ import {
   buildIdChangedError,
   buildInvalidStateError,
 } from '../../platform/errors/build-not-found-error';
+import { ImpdError } from '../../platform/errors/impd-error';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { isRamBudgetError } from '../../vm/imps-contract/ram-budget-error';
 import { buildFirecrackerHandle } from '../../vm/imps-contract/vm-handle';
@@ -86,6 +85,11 @@ export interface ImpCommands {
 }
 
 interface ImpCommandParts {
+  readonly startGrow: (
+    imp: HeldRecord,
+    targetBytes: number,
+    caller: ImpTarget['caller'],
+  ) => Promise<ImpRecord>;
   readonly removeParked: (imp: HeldRecord) => Promise<void>;
   readonly context: ImpContext;
   readonly turns: ImpTurns;
@@ -385,7 +389,17 @@ export function createImpCommands(parts: ImpCommandParts): ImpCommands {
           );
         }
 
+        if (imp.state !== 'running' && imp.vmId !== null) {
+          throw new ImpdError('VM_ALIVE', {
+            message: 'Stop the surviving VM before resizing its disk.',
+          });
+        }
+
         const diskBytes = diskMib * MIB;
+
+        if (!Number.isSafeInteger(diskBytes)) {
+          throw new ImpdError('BAD_REQUEST', { message: 'The requested disk size is too large.' });
+        }
 
         if (diskBytes < imp.diskBytes) {
           throw buildDiskTooSmallError(diskBytes, imp.diskBytes, 'the disk now; a disk only grows');
@@ -395,32 +409,10 @@ export function createImpCommands(parts: ImpCommandParts): ImpCommands {
           return presenter.readApi(imp);
         }
 
-        const paths = context.findPaths(imp.id);
-
-        // The disk file is sparse, so the grow needs only room past the reserve.
+        // The disk is sparse. Only admission checks the reserve, never replay.
         await context.diskBudget.requireRoom(0);
-        await context.disk.growDisk(toTagged<ImpID>(imp.id), diskBytes);
 
-        const updated = await updateImpDisk(context.db, imp.id, {
-          diskBytes,
-          isGrowPending: imp.state === 'sleeping',
-        });
-
-        const grown = toHeldRecord(imp, updated);
-
-        getImpdLogger('imps')
-          .with({ imp: imp.name })
-          .info('disk grown to {diskMib} MiB', { diskMib: String(diskMib) });
-
-        if (grown.vmId === null && grown.state !== 'sleeping') {
-          await growStoppedFilesystem(context, imp.name, paths.disk);
-        }
-
-        if (grown.state !== 'running') {
-          return presenter.readApi(grown);
-        }
-
-        const resized = await ops.growGuestDisk(grown);
+        const resized = await parts.startGrow(imp, diskBytes, name.caller);
 
         return presenter.readApi(resized);
       }),
@@ -428,6 +420,22 @@ export function createImpCommands(parts: ImpCommandParts): ImpCommands {
     updateImp: (name, change, approved) =>
       updateImp({ context, turns, presenter }, name, change, approved),
   };
+}
+
+export function fitHostDisk(context: ImpContext, imp: HeldRecord): Promise<boolean> {
+  try {
+    if (!context.vms.probeDiskFree(imp.id)) {
+      return Promise.resolve(false);
+    }
+  } catch (error) {
+    getImpdLogger('imps')
+      .with({ imp: imp.name })
+      .warning('cannot confirm that the disk is free: {error}', { error: String(error) });
+
+    return Promise.resolve(false);
+  }
+
+  return growStoppedFilesystem(context, imp.name, context.findPaths(imp.id).disk);
 }
 
 export function wireImpTurns(context: ImpContext) {

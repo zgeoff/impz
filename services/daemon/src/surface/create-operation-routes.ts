@@ -9,6 +9,8 @@ import type { Operation } from '@impz/durable';
 import invariant from 'tiny-invariant';
 import {
   CREATE_KIND,
+  GROW_KIND,
+  GROW_RECOVERY,
   RESTART_KIND,
   RESTART_RECOVERY,
   RESTORE_KIND,
@@ -90,6 +92,10 @@ export function createOperationRoutes(os: RpcImplementer, deps: OperationRouteDe
         { why: pickRestoreReason(details ?? { step: operation.currentStep }) },
         kind,
       );
+    }
+
+    if (operation.kind === GROW_KIND && parked !== null) {
+      return toApiOperation(operation, { why: GROW_RECOVERY }, kind);
     }
 
     if (operation.kind === RESTART_KIND && parked !== null) {

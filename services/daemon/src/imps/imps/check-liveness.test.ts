@@ -89,6 +89,7 @@ async function setupTest(options: TestImpdOptions = {}) {
       dialAgent: () => ({ connect: () => Promise.reject(new Error('no dial')) }),
       probeAgent: () => Promise.resolve(false),
       readGuestUptimeMs: () => Promise.resolve(null),
+      probeDiskFree: () => true,
       growDisk: () => Promise.resolve(),
       hotplug: null,
       forks: null,

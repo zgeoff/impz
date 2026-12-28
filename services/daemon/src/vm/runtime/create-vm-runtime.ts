@@ -1,4 +1,4 @@
-import { mkdirSync } from 'node:fs';
+import { lstatSync, mkdirSync } from 'node:fs';
 import type { Clock } from '@zgeoff/std';
 import type { SlotAddress } from '../../host-net/net/derive-slot-address';
 import type { SlotLease } from '../../platform/db/slot-lease';
@@ -517,6 +517,17 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
       return group === null || !finder.probeGroupVm(group)
         ? Promise.resolve(null)
         : runner.readGuestUptimeMs(group.paths);
+    },
+    probeDiskFree: (impId) => {
+      const scan = driver.scan(true);
+      const paths = findVmPaths(impId);
+
+      return (
+        lstatSync(paths.groupFile, { throwIfNoEntry: false }) === undefined &&
+        !scan.hasUnidentified &&
+        !scan.vms.some((vm) => vm.impID === impId) &&
+        !scan.processes.some((vm) => vm.apiSocket === paths.apiSocket)
+      );
     },
     growDisk: driver.growDisk,
     hotplug: driver.hotplug,

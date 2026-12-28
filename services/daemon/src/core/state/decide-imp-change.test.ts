@@ -190,3 +190,45 @@ test.each([
 
   expect(change).toStrictEqual(expected);
 });
+
+test.each([
+  { state: 'running', vmId: 'a', vmID: 'a', allowed: true },
+  { state: 'running', vmId: 'a', vmID: 'b', allowed: false },
+  { state: 'running', vmId: null, vmID: null, allowed: false },
+  { state: 'sleeping', vmId: null, vmID: null, allowed: false },
+  { state: 'error', vmId: 'a', vmID: 'a', allowed: false },
+  { state: 'error', vmId: null, vmID: null, allowed: true },
+  { state: 'stopped', vmId: null, vmID: null, allowed: true },
+] as const)('it checks a fitted disk on $state with $vmId and $vmID', (row) => {
+  const current = { ...row, diskBytes: 128, isDiskGrowPending: true };
+
+  const change = decideImpChange(current, {
+    kind: 'disk-fitted',
+    expected: current,
+    vmID: row.vmID,
+  });
+
+  if (row.allowed) {
+    expect(change).toMatchObject({
+      state: row.state,
+      reason: null,
+      disk: { bytes: 128, pending: false },
+    });
+  } else {
+    expect(change).toBeNull();
+  }
+});
+
+test('it accepts a smaller measurement but rejects shrinking as a growth', () => {
+  const imp = { state: 'sleeping', vmId: null, diskBytes: 128, isDiskGrowPending: true } as const;
+  const grown = decideImpChange(imp, { kind: 'disk-grown', expected: imp, diskBytes: 64 });
+  const measured = decideImpChange(imp, { kind: 'disk-measured', expected: imp, diskBytes: 64 });
+
+  expect(grown).toBeNull();
+
+  expect(measured).toMatchObject({
+    state: 'sleeping',
+    reason: null,
+    disk: { bytes: 64, pending: true },
+  });
+});

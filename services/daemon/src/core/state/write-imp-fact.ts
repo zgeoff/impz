@@ -30,7 +30,15 @@ export async function writeImpFact(
 
   const current = await trx
     .selectFrom('imps')
-    .select(['state', 'vm_id', 'awake_since', 'oops_boot_id', 'oops_hold'])
+    .select([
+      'state',
+      'vm_id',
+      'awake_since',
+      'oops_boot_id',
+      'oops_hold',
+      'disk_bytes',
+      'disk_grow_pending',
+    ])
     .where('id', '=', id)
     .executeTakeFirst();
 
@@ -41,6 +49,8 @@ export async function writeImpFact(
   const change = decideImpChange(
     {
       state: current.state,
+      diskBytes: current.disk_bytes,
+      isDiskGrowPending: current.disk_grow_pending === 1,
       vmId: current.vm_id,
       awakeSince: current.awake_since === null ? null : new Date(current.awake_since),
       oopsBootId: current.oops_boot_id,
@@ -51,6 +61,23 @@ export async function writeImpFact(
 
   if (change === null) {
     return null;
+  }
+
+  if (change.disk !== undefined) {
+    await captureImpBefore(trx, id);
+
+    const row = await trx
+      .updateTable('imps')
+      .set({ disk_bytes: change.disk.bytes, disk_grow_pending: change.disk.pending ? 1 : 0 })
+      .where('id', '=', id)
+      .returningAll()
+      .executeTakeFirstOrThrow();
+
+    const sized = toImpRecord(row);
+
+    return change.reason === null
+      ? sized
+      : appendImpChange(trx, at, sized, { reason: change.reason });
   }
 
   const values: ImpUpdate = { state: change.state };
@@ -128,7 +155,11 @@ export async function writeImpFact(
     .returningAll()
     .executeTakeFirstOrThrow();
 
-  return appendImpChange(trx, at, toImpRecord(row), change);
+  const record = toImpRecord(row);
+
+  return change.reason === null
+    ? record
+    : appendImpChange(trx, at, record, { ...change, reason: change.reason });
 }
 
 function buildAwakeValues(eb: ImpExpression, change: Readonly<ImpStateChange>, now: number) {

@@ -11,7 +11,7 @@ export function createVmDriver(deps: Readonly<VmStepsDeps>): RuntimeDriver {
   const runner = deps.runner;
   const finder = createGroupFinder(deps);
   const steps = createVmSteps(deps);
-  const scan = () => scanVms(deps);
+  const scan = (strict = false) => scanVms(deps, strict);
 
   const stopVm: RuntimeDriver['stopVm'] = async (handle, options) => {
     const group = finder.findGroup(handle);

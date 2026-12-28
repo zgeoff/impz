@@ -192,7 +192,7 @@ export interface VmRunner {
   readonly readVmState: (paths: ImpVmPaths) => Promise<InstanceState | null>;
   readonly resumeVm: (pid: number, paths: ImpVmPaths) => Promise<void>;
   readonly readPid: (paths: ImpVmPaths) => number | null;
-  readonly listVms: () => readonly FoundVm[];
+  readonly listVms: (strict?: boolean) => readonly FoundVm[];
   readonly readVmOwner: (pid: number) => VmOwner;
   readonly finishWake: (paths: ImpVmPaths) => Promise<FinishedWake>;
 
@@ -549,7 +549,7 @@ export function createVmRunner(jails: Jails, options: Readonly<VmRunnerOptions>)
       await createClient(paths.apiSocket).resume();
     },
     readPid: (paths) => readPidFile(paths.pidFile),
-    listVms: () => listFirecrackers(procRoot),
+    listVms: (strict) => listFirecrackers(procRoot, strict),
     readVmOwner: (pid) => readVmOwner(pid, procRoot),
     finishWake: async (paths) => {
       const woken = await waitForWokenGuest({ createClient, clock, readFile }, paths, false);

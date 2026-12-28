@@ -14,6 +14,10 @@ export async function growDiskFile(
     throw new Error(`missing disk ${path}`);
   }
 
+  if (current === 0) {
+    throw new Error('The disk is empty.');
+  }
+
   if (bytes <= current) {
     return;
   }

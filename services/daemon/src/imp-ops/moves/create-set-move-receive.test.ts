@@ -7,6 +7,7 @@ import {
   readdirSync,
   rmSync,
   statSync,
+  truncateSync,
   writeFileSync,
 } from 'node:fs';
 import { dirname } from 'node:path';
@@ -1055,12 +1056,17 @@ test('it asks after a lost accept answer, keeps the imp received through a resta
 
   const commitsBeforeRestart = [...ctx.commits];
 
+  // The receive owns this disk until the sender's answer arrives, even without a target ID.
+  invariant(beforeRestart);
+  truncateSync(ctx.target.storage.resolveImpPaths(created.id).disk, beforeRestart.diskBytes + 4096);
+
   await ctx.target.restartImpd();
 
   const sent = await sending;
   const after = await readImpById(ctx.target.db, created.id);
 
   expect(beforeRestart).toMatchObject({ moveState: 'receiving', state: 'stopped' });
+  expect(after?.diskBytes).toBe(beforeRestart.diskBytes);
   expect(commitsBeforeRestart).toStrictEqual([]);
   expect(sent).toStrictEqual({ ticketId: expect.any(String), phase: 'committed' });
   expect(after).toMatchObject({ moveState: null });
