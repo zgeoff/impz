@@ -122,6 +122,7 @@ export async function writeCheckpointHistory(
     checkpoints: checkpoints.map((checkpoint, index) => ({
       label: checkpoint.label,
       createdAtMs: checkpoint.createdAt.getTime(),
+      identity: checkpoint.identity,
       diskBytes: diskBytes[index] ?? checkpoint.diskBytes,
     })),
     checkpointBytes: layerBytes.reduce((sum, bytes) => sum + roundToBlocks(bytes), 0),

@@ -2,6 +2,7 @@ import { chmodSync, copyFileSync, mkdirSync, rmSync, statSync, writeFileSync } f
 import { dirname, join } from 'node:path';
 import type { BackupRestore, BackupRun, BackupStatus, ImpState } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
+import invariant from 'tiny-invariant';
 import type { HeldRecord } from '../../core/turns/types';
 import type { TokenStore } from '../../identity/auth/token-store';
 import type { ImageService } from '../../imps/images/image-service';
@@ -53,6 +54,7 @@ const RETRY_FIRST_MS = 5 * 60 * 1000;
 const BUSY_REASON = 'busy with another job';
 
 interface DiskCopy {
+  readonly needsNewIdentity: boolean;
   readonly state: ImpState;
   readonly synced: boolean;
 }
@@ -151,10 +153,12 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
   const restoreDeps = { ...deps, restic, paths, state: stateFile, now: readDate };
 
   const createCopy = async (imp: HeldRecord, runId: string): Promise<DiskCopy> => {
+    const disk = { state: imp.state, needsNewIdentity: imp.isIdentityResetPending };
+
     if (imp.state !== 'running') {
       await storage.createBackupCopy(imp.id, runId, { isReusable: true });
 
-      return { state: imp.state, synced: imp.state === 'stopped' };
+      return { ...disk, synced: imp.state === 'stopped' };
     }
 
     const dial = deps.imps.dialImp(imp);
@@ -168,7 +172,7 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
 
       await storage.createBackupCopy(imp.id, runId, { isReusable: false });
 
-      return { state: imp.state, synced: false };
+      return { ...disk, synced: false };
     }
 
     try {
@@ -183,7 +187,7 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
       });
     }
 
-    return { state: imp.state, synced: true };
+    return { ...disk, synced: true };
   };
 
   // restic restores a sparse disk sparse again, so its blocks measure the room
@@ -255,11 +259,16 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
               label: checkpoint.label,
               createdAt: new Date(checkpoint.createdAt),
               disk: BACKUP_TREE.buildCheckpointDisk(imp.id, checkpoint.id),
+              identity: checkpoint.identity,
               diskBytes: checkpoint.diskBytes,
               usedBytes: readTreeUsedBytes(BACKUP_TREE.buildCheckpointDisk(imp.id, checkpoint.id)),
             }));
 
-          const fields = toBackupFields(imp, {
+          const disk = copies.get(imp.id);
+
+          invariant(disk);
+
+          const fields = toBackupFields(imp, disk.needsNewIdentity, {
             'network-policy': { ...policy, networks },
             grants,
           });
@@ -268,8 +277,8 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
             id: imp.id,
             imageDigest: imp.imageId === null ? '' : (digests.get(imp.imageId) ?? ''),
             absentImageName: imp.imageId === null ? (imp.imageName ?? '') : undefined,
-            state: copies.get(imp.id)?.state ?? imp.state,
-            synced: copies.get(imp.id)?.synced ?? false,
+            state: disk.state,
+            synced: disk.synced,
             dir: BACKUP_TREE.buildImpDir(imp.id),
             grantsScoped: true,
             disk: BACKUP_TREE.buildDisk(imp.id),

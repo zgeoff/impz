@@ -12,6 +12,7 @@ import {
   isProjectImpName,
 } from '@impz/api';
 import * as z from 'zod';
+import { CheckpointIdentitySchema } from '../../platform/db/checkpoint-identity-schema';
 import { ServicePortsSchema } from '../../platform/db/service-ports-schema';
 import { GuestLinkSchema } from '../../platform/guest-link-schema';
 import { ScopedGrantSchema } from '../../platform/secrets/scoped-grant-schema';
@@ -28,6 +29,7 @@ const CheckpointSchema = z
   .object({
     label: z.string().nullable(),
     createdAt: z.coerce.date(),
+    identity: CheckpointIdentitySchema,
     diskBytes: z.int().positive(),
   })
   .readonly();

@@ -345,7 +345,7 @@
           ],
           "daemon-move-inputs": [
             "services/daemon/src/platform/guest-link-schema.ts",
-            "services/daemon/src/platform/db/{create-checked-grant,list-scoped-grants,open-database,pick-scope-for-grant,read-send-ticket,service-ports-schema,with-imp-transaction}.ts",
+            "services/daemon/src/platform/db/{checkpoint-identity-schema,create-checked-grant,list-scoped-grants,open-database,pick-scope-for-grant,read-send-ticket,service-ports-schema,with-imp-transaction}.ts",
             "services/daemon/src/vm/sleep/{snapshot-meta,vm-identity}.ts",
             "services/daemon/src/vm/storage/artifacts/constants.ts"
           ],

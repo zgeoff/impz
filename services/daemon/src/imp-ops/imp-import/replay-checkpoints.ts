@@ -1,3 +1,4 @@
+import type { CheckpointRecord } from '../../platform/db/checkpoint-record';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import type { ArtifactService } from '../../vm/storage/artifacts/types';
 import type { StorageBackend } from '../../vm/storage/storage-backend';
@@ -13,6 +14,7 @@ interface ReplayedCheckpoint {
   readonly label: string | null;
   readonly createdAt: Date;
   readonly diskBytes: number;
+  readonly identity?: CheckpointRecord['identity'];
 }
 
 interface ReplayCheckpointsOptions<T extends ReplayedCheckpoint> {
@@ -44,6 +46,7 @@ export async function replayCheckpoints<T extends ReplayedCheckpoint>(
       impId,
       label: checkpoint.label === RESERVED_LABEL ? null : checkpoint.label,
       createdAt: checkpoint.createdAt,
+      identity: checkpoint.identity,
       diskBytes: checkpoint.diskBytes,
     });
   }

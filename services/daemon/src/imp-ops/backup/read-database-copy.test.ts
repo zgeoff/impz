@@ -85,7 +85,6 @@ test('it copies the user imps and leaves out image builders', async () => {
       egressPolicy: 'box',
       diskBytes: 4096,
       egressAllow: '["github.com"]',
-      identityResetPending: 1,
       backup: 0,
       ownerIss: 'host:h1',
       ownerSub: 'token:tok-1',
@@ -98,6 +97,25 @@ test('it copies the user imps and leaves out image builders', async () => {
     },
   ]);
 });
+
+test.each([4096.5, 0, -1])(
+  'it rejects a checkpoint size of %p bytes before writing a backup manifest',
+  async (diskBytes) => {
+    const ctx = await setupTest();
+    const image = await createImage(ctx.db, buildMockNewImage());
+
+    const imp = await createImp(
+      ctx.db,
+      buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }),
+    );
+
+    await adoptCheckpoint(ctx.db, buildMockNewCheckpoint({ impId: imp.id, diskBytes }));
+
+    const reading = readDatabaseCopy(ctx.db, join(ctx.directoryPath, 'copy.sqlite'), Date.now);
+
+    await expect(reading).rejects.toThrow();
+  },
+);
 
 test('it copies the checkpoints oldest first', async () => {
   const ctx = await setupTest();

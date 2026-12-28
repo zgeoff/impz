@@ -3947,6 +3947,55 @@ test.each(
   },
 );
 
+test('it moves each checkpoint with the identity held before and after the first reset', async () => {
+  const ctx = await setupTest();
+
+  await ctx.stockImages();
+
+  const image = await ctx.source.images.resolveImage('ubuntu');
+
+  const created = await ctx.source.imps.createImp({
+    name: 'birch',
+    image,
+    diskMib: 1,
+    start: false,
+    isIdentityResetPending: true,
+  });
+
+  await ctx.source.artifacts.createArtifact({
+    kind: 'checkpoint',
+    origin: { impId: created.id },
+    source: { kind: 'imp-disk', impId: created.id },
+    holder: `imp:${created.id}`,
+    tag: { scope: { imp: created.id }, name: 'early' },
+    meta: { diskBytes: 1024 ** 2, identity: { origin: created.id, wasPending: true } },
+  });
+
+  await ctx.sourceApp.client.imps.start({ name: 'birch' });
+  await ctx.sourceApp.client.imps.stop({ name: 'birch' });
+
+  await ctx.source.artifacts.createArtifact({
+    kind: 'checkpoint',
+    origin: { impId: created.id },
+    source: { kind: 'imp-disk', impId: created.id },
+    holder: `imp:${created.id}`,
+    tag: { scope: { imp: created.id }, name: 'late' },
+    meta: { diskBytes: 1024 ** 2, identity: { origin: created.id, wasPending: false } },
+  });
+
+  await ctx.sourceApp.client.moves.send({ name: 'birch', to: ctx.targetIssuer });
+  await ctx.waitForCommitted(created.id);
+
+  const received = await listCheckpoints(ctx.target.db, created.id);
+
+  expect(
+    Object.fromEntries(received.map((checkpoint) => [checkpoint.label, checkpoint.identity])),
+  ).toStrictEqual({
+    early: { origin: created.id, wasPending: true },
+    late: { origin: created.id, wasPending: false },
+  });
+});
+
 test('it finishes the move with every checkpoint when impd restarts before the replay commits and retention runs before it resumes', async () => {
   const killer = buildOperationKiller({
     stopAt: 1,

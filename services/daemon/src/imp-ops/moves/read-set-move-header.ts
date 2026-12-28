@@ -23,6 +23,7 @@ export async function readSetMoveHeader(
   const checkpoints = (progress.history?.checkpoints ?? []).map((checkpoint) => ({
     label: checkpoint.label,
     createdAt: new Date(checkpoint.createdAtMs),
+    identity: checkpoint.identity,
     diskBytes: checkpoint.diskBytes,
   }));
 

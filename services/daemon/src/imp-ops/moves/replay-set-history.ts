@@ -52,6 +52,7 @@ export async function replaySetHistory(
         diskImpId: workingId,
         label: checkpoint.label === RESERVED_LABEL ? null : checkpoint.label,
         createdAt: checkpoint.createdAt,
+        identity: checkpoint.identity,
         diskBytes: checkpoint.diskBytes,
       });
     }
