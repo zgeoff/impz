@@ -22,6 +22,7 @@ import { createBootOperation } from './create-boot-operation';
 import { createForkOperation } from './create-fork-operation';
 import { createGroupFinder } from './create-group-finder';
 import { createLaunchSteps } from './create-launch-steps';
+import { createRestoreBoot } from './create-restore-boot';
 import { createSleepOperation } from './create-sleep-operation';
 import { createWakeOperation } from './create-wake-operation';
 import { makeForkVm } from './make-fork-vm';
@@ -255,8 +256,13 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
     copyIdentity: deps.copyIdentity,
   });
 
+  const admitted = new Set<string>();
+
+  const restoreBoot = createRestoreBoot(boot.definition, admitted);
+
   const definitions = [
     boot.definition,
+    restoreBoot.definition,
     wake.definition,
     wake.claimDefinition,
     wake.templateDefinition,
@@ -407,13 +413,7 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
       boots.markLive(plan.impId);
 
       try {
-        const queued = await operations.start(boot.definition, {
-          params,
-          principal: 'impd',
-          targetId: plan.impId,
-          parentId: null,
-          retryKey: null,
-        });
+        const queued = await restoreBoot.start(operations, params, plan.parent);
 
         try {
           await operations.run(queued.operationId);
@@ -427,6 +427,7 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
           boot.removeRecords(queued.operationId);
         }
       } finally {
+        admitted.delete(params.vmId);
         boots.forgetLive(plan.impId);
         pendingDisks.delete(plan.impId);
         preparedCgroups.delete(plan.impId);

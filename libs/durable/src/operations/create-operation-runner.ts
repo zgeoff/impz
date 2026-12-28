@@ -12,6 +12,7 @@ import { createActiveRuns } from './create-active-runs';
 import type { ChangeSignal } from './create-change-signal';
 import { createChildRuns } from './create-child-runs';
 import { createParking } from './create-parking';
+import { createStarter } from './create-starter';
 import { createStepEffects } from './create-step-effects';
 import { decideRecovery } from './decide-recovery';
 import type { OperationDefinition, RunnableStep, StepOutput } from './define-operation';
@@ -21,11 +22,10 @@ import { pickNextMove } from './pick-next-move';
 import type { NextMove } from './pick-next-move';
 import { prepareStepStart } from './prepare-step-start';
 import { probeCancelRequested } from './probe-cancel-requested';
-import { queueOperation } from './queue-operation';
 import type { OperationInput, QueueOutcome } from './queue-operation';
+import { readOperation } from './read-operation';
 import type { Operation, OperationError, OperationStep } from './read-operation';
 import { recoverOperation, recoverOperations, runDeferredOperations } from './recover-operations';
-import { runInBackground } from './run-in-background';
 import { runUndo } from './run-undo';
 import { startStep } from './start-step';
 import type { OperationIdSource, ParkedOperation } from './types';
@@ -33,7 +33,7 @@ import { writeAllowedCancel } from './write-allowed-cancel';
 import { writeFailedFinalStep } from './write-failed-final-step';
 import { writeFinishedStep } from './write-finished-step';
 import type { FinishedStepProgress } from './write-finished-step';
-import { writeOperationEnd } from './write-operation-end';
+import { commitSuccess, writeOperationEnd } from './write-operation-end';
 import { writeOperationFirstStep } from './write-operation-first-step';
 import { writeOperationStart } from './write-operation-start';
 import type { WriteFailure } from './write-step-start';
@@ -126,7 +126,15 @@ export function createOperationRunner<TTrx extends DurableTransaction>(
     deps.changes.notify();
   };
 
-  const run = (id: string): Promise<void> => runs.run(id, (signal) => runToEnd(id, signal));
+  const run = (id: string): Promise<void> =>
+    runs.run(id, (signal) =>
+      parking.runGuarded(
+        id,
+        () => runToEnd(id, signal),
+        () => withTransaction((trx) => readOperation(trx, id)),
+        interrupted,
+      ),
+    );
 
   const runToEnd = async (id: string, signal: AbortSignal): Promise<void> => {
     let failures = 0;
@@ -243,7 +251,9 @@ export function createOperationRunner<TTrx extends DurableTransaction>(
         ),
       )
       .with({ kind: 'end' }, (found) =>
-        endOperation(operation, 'running', found.state, operation.error),
+        found.state === 'succeeded' && definition.prepareSuccess !== undefined
+          ? commitSuccess(operation, definition.prepareSuccess, commit, deps.now)
+          : endOperation(operation, 'running', found.state, operation.error),
       )
       .exhaustive();
 
@@ -533,24 +543,7 @@ export function createOperationRunner<TTrx extends DurableTransaction>(
     commit((trx) => writeOperationEnd(trx, { operation, from, to, error, now: deps.now() }));
 
   return {
-    start: async (definition, input) => {
-      invariant(
-        definitions.get(definition.kind) === definition,
-        `operation ${definition.kind} is not one of the runner's definitions`,
-      );
-
-      const outcome = await withTransaction((trx) =>
-        queueOperation(trx, definition, { ...input, now: deps.now() }, deps.ids),
-      );
-
-      deps.changes.notify();
-
-      if (outcome.kind === 'queued') {
-        runInBackground(outcome.operationId, run, deps.log);
-      }
-
-      return outcome;
-    },
+    start: createStarter({ ...deps, definitions, withTransaction, run, guard: parking.guard }),
     run,
     readParked: parking.readParked,
     listParked: parking.listParked,
@@ -584,7 +577,13 @@ export function createOperationRunner<TTrx extends DurableTransaction>(
     },
     recover: () => recoverOperations(recovery, run),
     takeDeferred: (operation, blocker) => {
-      if (deferred.delete(operation.id) && blocker !== undefined) {
+      if (!deferred.delete(operation.id)) {
+        return;
+      }
+
+      if (blocker === undefined) {
+        parking.guard(operation);
+      } else {
         parking.parkWaiting(operation, blocker, false);
       }
     },

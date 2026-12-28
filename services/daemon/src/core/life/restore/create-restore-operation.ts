@@ -1,0 +1,303 @@
+import { defineOperation, readOperation } from '@impz/durable';
+import type { OperationRunner, UndoContext } from '@impz/durable';
+import { getErrorMessage } from '@impz/shared';
+import { toTagged } from '@zgeoff/std';
+import invariant from 'tiny-invariant';
+import * as z from 'zod';
+import { readImpById } from '../../../platform/db/list-imps';
+import type { ImpDatabase } from '../../../platform/db/open-database';
+import type { ImpTransaction } from '../../../platform/db/with-imp-transaction';
+import { getImpdLogger } from '../../../platform/process/get-impd-logger';
+import type { DiskOperations, StageMark, WorkID } from '../../drivers/disk/types';
+import type { ObservedImpFact } from '../../state/types';
+import { writeImpFact } from '../../state/write-imp-fact';
+import type { FilesID, ImpID } from '../../tables/types';
+import { toHeldRecord } from '../../turns/to-held-record';
+import type { HeldRecord } from '../../turns/types';
+
+export const RESTORE_KIND = 'imp.restore';
+
+const Params = z.object({
+  checkpointId: z.string().min(1),
+  storageKey: z.string().min(1),
+  needsNewIdentity: z.boolean(),
+  before: z.enum(['running', 'sleeping', 'stopped', 'error']),
+});
+
+type RestoreContext = UndoContext<z.infer<typeof Params>>;
+
+type RestoreTarget = Pick<RestoreContext, 'operationId' | 'targetId'>;
+
+interface RestoreParent {
+  readonly operationId: string;
+  readonly step: 'boot' | 'halt';
+}
+
+export interface RestoreCalls {
+  readonly db: ImpDatabase;
+  readonly disk: Pick<
+    DiskOperations,
+    'stageDisk' | 'swapDisk' | 'dropStage' | 'markMemoryUsed' | 'clearMemoryMark'
+  >;
+  readonly now: () => number;
+  readonly halt: (imp: HeldRecord) => Promise<ObservedImpFact | null>;
+  readonly boot: (
+    imp: HeldRecord,
+    parent: RestoreParent,
+    record: unknown,
+  ) => Promise<ObservedImpFact | null>;
+  readonly settleRestoredGuest: (imp: HeldRecord) => Promise<ObservedImpFact | null>;
+  readonly readUnusedMemory: (id: string) => Promise<FilesID | null>;
+  readonly writeHolds: (trx: ImpTransaction, id: string, needs: string | null) => Promise<void>;
+  readonly clearMemory: (id: string) => Promise<void>;
+}
+
+export function createRestoreOperation() {
+  const held = new Map<string, { imp: HeldRecord; calls: RestoreCalls }>();
+
+  const findHeld = (ctx: RestoreTarget) => {
+    const current = held.get(ctx.operationId);
+
+    invariant(current && current.imp.id === ctx.targetId, 'a restore needs its imp turn');
+
+    return current;
+  };
+
+  const readHeld = async (ctx: RestoreTarget) => {
+    const current = findHeld(ctx);
+    const imp = current.imp;
+    const calls = current.calls;
+
+    const row = await readImpById(calls.db, imp.id);
+
+    invariant(row);
+
+    return { imp: toHeldRecord(imp, row), calls };
+  };
+
+  const createWrite =
+    (imp: HeldRecord, calls: RestoreCalls, fact: ObservedImpFact | null) =>
+    async (trx: ImpTransaction) => {
+      if (fact !== null) {
+        const written = await writeImpFact(trx, {
+          id: imp.id,
+          at: calls.now(),
+          fact: { ...fact, expected: imp },
+        });
+
+        invariant(written, 'the imp changed during a restore');
+      }
+    };
+
+  const boot = async (ctx: RestoreContext, step: 'boot' | 'halt') => {
+    const current = await readHeld(ctx);
+
+    const imp = current.imp;
+    const calls = current.calls;
+
+    const fact = await calls.boot(imp, { operationId: ctx.operationId, step }, ctx.undoRecord);
+
+    if (step === 'halt' && (fact?.kind === 'failed' || fact?.kind === 'stopped')) {
+      const operation = await readOperation(calls.db, ctx.operationId);
+
+      const reason = operation?.error?.message ?? 'restore cancelled';
+
+      return {
+        write: createWrite(imp, calls, {
+          ...fact,
+          error: `${reason}. Could not restart the old disk: ${fact.error ?? 'boot refused'}`,
+        }),
+        result: null,
+      };
+    }
+
+    return {
+      write: createWrite(imp, calls, fact),
+      result: fact?.kind === 'booted' ? ('running' as const) : null,
+    };
+  };
+
+  const undoHalt = async (ctx: RestoreContext) => {
+    const output = await boot(ctx, 'halt');
+
+    return output.write;
+  };
+
+  const definition = defineOperation<z.infer<typeof Params>, ImpTransaction>({
+    kind: RESTORE_KIND,
+    isRecoveryDeferred: true,
+    parseParams: (value) => Params.parse(value),
+    prepareSuccess: async (operation) => {
+      if (operation.result !== 'running') {
+        return { result: null };
+      }
+
+      const current = await readHeld({ operationId: operation.id, targetId: operation.targetId });
+      const loss = await current.calls.settleRestoredGuest(current.imp);
+
+      return { result: null, write: createWrite(current.imp, current.calls, loss) };
+    },
+    steps: {
+      stage: {
+        onRestart: 'rerun',
+        run: async (ctx) => {
+          const calls = findHeld(ctx).calls;
+
+          await ctx.writeUndo(null);
+
+          const mark = await calls.disk.stageDisk(
+            toTagged<WorkID>(ctx.operationId),
+            toTagged<FilesID>(ctx.params.storageKey),
+          );
+
+          return { result: mark };
+        },
+        undo: (ctx) => findHeld(ctx).calls.disk.dropStage(toTagged<WorkID>(ctx.operationId)),
+      },
+      halt: {
+        onRestart: 'rerun',
+        run: async (ctx) => {
+          const current = await readHeld(ctx);
+
+          const imp = current.imp;
+          const calls = current.calls;
+
+          if (imp.vmId === null) {
+            return {};
+          }
+
+          await ctx.writeUndo(null);
+
+          const fact = await calls.halt(imp);
+
+          return { write: createWrite(imp, calls, fact) };
+        },
+        undo: (ctx) =>
+          ctx.params.before === 'running' ? undoHalt(ctx) : Promise.resolve(undefined),
+      },
+      swap: {
+        kind: 'final',
+        onRestart: 'rerun',
+        run: async (ctx) => {
+          const current = await readHeld(ctx);
+
+          const imp = current.imp;
+          const calls = current.calls;
+
+          if (imp.vmId !== null || imp.state === 'running' || imp.state === 'creating') {
+            return { kind: 'unchanged', why: 'a VM may still hold the old disk' };
+          }
+
+          const operation = await readOperation(calls.db, ctx.operationId);
+
+          const mark = z.string().min(1).parse(operation?.result);
+
+          invariant(operation?.startedAt !== null && operation !== null);
+
+          const memory =
+            ctx.undoRecord === null
+              ? await calls.readUnusedMemory(imp.id)
+              : toTagged<FilesID>(z.string().parse(ctx.undoRecord));
+
+          if (memory !== null) {
+            if (ctx.undoRecord === null) {
+              await ctx.writeUndo(memory);
+            }
+
+            await calls.disk.markMemoryUsed(memory);
+          }
+
+          const swap = await calls.disk.swapDisk(
+            toTagged<ImpID>(imp.id),
+            toTagged<WorkID>(ctx.operationId),
+            toTagged<StageMark>(mark),
+          );
+
+          if (swap.kind === 'unchanged' && memory !== null) {
+            await calls.disk.clearMemoryMark(memory);
+          }
+
+          if (swap.kind !== 'swapped') {
+            return swap;
+          }
+
+          const write = createWrite(imp, calls, {
+            kind: 'disk-swapped',
+            durationMs: Math.max(0, calls.now() - operation.startedAt),
+            diskBytes: swap.diskBytes,
+            needsNewIdentity: ctx.params.needsNewIdentity,
+            checkpointId: ctx.params.checkpointId,
+          });
+
+          return {
+            kind: 'done',
+            result: null,
+            write: async (trx) => {
+              const needs = swap.needsFiles ? ctx.params.checkpointId : null;
+
+              await calls.writeHolds(trx, imp.id, needs);
+
+              await write(trx);
+            },
+          };
+        },
+      },
+      boot: {
+        kind: 'after',
+        onRestart: 'rerun',
+        run: (ctx) => {
+          if (ctx.params.before !== 'running' && ctx.params.before !== 'sleeping') {
+            return Promise.resolve({});
+          }
+
+          return boot(ctx, 'boot');
+        },
+      },
+      clear: {
+        kind: 'after',
+        onRestart: 'rerun',
+        run: async (ctx) => {
+          const current = findHeld(ctx);
+          const imp = current.imp;
+          const calls = current.calls;
+
+          const results = await Promise.allSettled([
+            calls.disk.dropStage(toTagged<WorkID>(ctx.operationId)),
+            calls.clearMemory(imp.id),
+          ]);
+
+          for (const result of results) {
+            if (result.status === 'rejected') {
+              getImpdLogger('imps')
+                .with({ imp: imp.id })
+                .warning('could not clear restore {operationId}: {error}', {
+                  operationId: ctx.operationId,
+                  error: getErrorMessage(result.reason),
+                });
+            }
+          }
+
+          return {};
+        },
+      },
+    },
+  });
+
+  return {
+    definition,
+    runHeld: async (
+      imp: HeldRecord,
+      operationId: string,
+      calls: RestoreCalls,
+      runner: Pick<OperationRunner<ImpTransaction>, 'run'>,
+    ) => {
+      held.set(operationId, { imp, calls });
+
+      try {
+        await runner.run(operationId);
+      } finally {
+        held.delete(operationId);
+      }
+    },
+  };
+}

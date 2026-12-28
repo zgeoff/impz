@@ -49,6 +49,7 @@ export type ObservedImpFact =
   | {
       readonly kind: 'stopped';
       readonly trigger?: string;
+      readonly error?: string;
       readonly oom?: boolean;
       readonly fault?: KernelFault | null;
       readonly unexpected?: boolean;
@@ -67,6 +68,13 @@ export type ObservedImpFact =
       readonly vmID: string | null;
       readonly trigger?: string;
       readonly fault: KernelFault | null;
+    }
+  | {
+      readonly kind: 'disk-swapped';
+      readonly durationMs: number;
+      readonly checkpointId: string;
+      readonly diskBytes: number;
+      readonly needsNewIdentity: boolean;
     }
   | { readonly kind: 'restored'; readonly detail: ImpEventDetail }
   | { readonly kind: 'rebooted'; readonly bootID: string | null };
@@ -93,7 +101,7 @@ export interface ImpStateChange {
 
   readonly awakeUntil?: Date;
 
-  readonly nextBootCause?: Extract<ColdBootCause, 'recovery' | 'wake_fallback'>;
+  readonly nextBootCause?: Extract<ColdBootCause, 'recovery' | 'wake_fallback' | 'restore'>;
 
   // the kind of action that makes an edge legal, when the state change is not an ordinary one
   readonly via?: TransitionVia;

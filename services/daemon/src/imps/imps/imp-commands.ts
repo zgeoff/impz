@@ -444,6 +444,7 @@ export function buildRemovalSteps(context: ImpContext, ops: Pick<ImpVmOps, 'hold
     stop: (id: string, vmIds: readonly string[]) => stopRemovedImp(context, id, vmIds),
     releaseSlot: (id: string, slot: number) => releaseImpSlot(context, { id, slot }),
     removeDisk: (id: string) => removeImpDisk(context, id),
+    dropStage: context.disk.dropStage,
     probeSurvivor: async (source: ImpRecord) => {
       invariant(source.vmId !== null);
 

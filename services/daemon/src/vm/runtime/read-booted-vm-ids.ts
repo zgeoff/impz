@@ -1,7 +1,7 @@
 import { readOperationsOfKind } from '@impz/durable';
 import type { DurableQueries } from '@impz/durable';
 import * as z from 'zod';
-import { BOOT_KIND } from './boot-params';
+import { BOOT_KIND, RESTORE_BOOT_KIND } from './boot-params';
 import { TEMPLATE_RESTORE_KIND } from './wake-params';
 
 const BootedParamsSchema = z.object({ vmId: z.string() });
@@ -12,6 +12,7 @@ const BootedParamsSchema = z.object({ vmId: z.string() });
 export async function readBootedVmIds(db: DurableQueries): Promise<ReadonlySet<string>> {
   const boots = [
     ...(await readOperationsOfKind(db, BOOT_KIND)),
+    ...(await readOperationsOfKind(db, RESTORE_BOOT_KIND)),
     ...(await readOperationsOfKind(db, TEMPLATE_RESTORE_KIND)),
   ];
 

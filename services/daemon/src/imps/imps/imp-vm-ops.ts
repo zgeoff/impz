@@ -2,6 +2,9 @@ import { formatImpRef } from '@impz/api';
 import type { ColdBootCause } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
 import { ignoreRejection } from '@zgeoff/std';
+import { writeBootIdentity, writeIdentity } from '../../core/life/boot/write-boot-identity';
+import type { ColdBootRecord } from '../../core/life/boot/write-boot-identity';
+import type { RestoreVmOps } from '../../core/life/restore/build-restore-calls';
 import { buildStopOperations } from '../../core/life/stop/build-stop-operations';
 import type { StopOperations } from '../../core/life/stop/build-stop-operations';
 import type { StopPart } from '../../core/life/stop/types';
@@ -25,12 +28,10 @@ import { createSemaphore } from '../../platform/process/semaphore';
 import { isAgentError } from '../../vm/agent-client/is-agent-error';
 import { buildUffdDeviceError } from '../../vm/imps-contract/build-uffd-device-error';
 import { isHugePoolError } from '../../vm/imps-contract/ram-budget-error';
-import type { Fallback } from '../../vm/imps-contract/types';
 import { VmSurvivedError } from '../../vm/imps-contract/vm-survived-error';
 import type { HugePages } from '../../vm/runtime';
+import type { BootParent } from '../../vm/runtime/types';
 import type { RunningVm } from '../../vm/runtime/vm-runtime';
-import { writeVmIdentity } from '../../vm/sleep/vm-identity';
-import type { VmIdentity } from '../../vm/sleep/vm-identity';
 import type { ImpPaths } from '../../vm/storage/build-imp-paths';
 import { checkMergeFlag } from './check-merge-flag';
 import { dropSleepMemory } from './drop-sleep-memory';
@@ -69,17 +70,11 @@ interface AdmittedColdBoot {
   readonly admitStarted: number;
 }
 
-interface ColdBootRecord {
-  readonly cause: Exclude<ColdBootCause, 'recovery' | 'unknown'>;
-  readonly reason: string | null;
-  readonly fallback: Fallback | null;
-}
-
 interface NewBootOptions {
   readonly isRefusalKept?: boolean;
 }
 
-export interface ImpVmOps extends StopOperations<YoungGuestWait> {
+export interface ImpVmOps extends RestoreVmOps, StopOperations<YoungGuestWait> {
   readonly holdSurvivor: (source: ImpRecord) => void;
   readonly updateState: (imp: HeldRecord, change: Readonly<ObservedImpFact>) => Promise<HeldRecord>;
 
@@ -242,6 +237,7 @@ export function createImpVmOps(context: ImpContext, parts: readonly StopPart[]):
     imp: HeldRecord,
     admitted: Readonly<AdmittedColdBoot>,
     diskReady: Promise<unknown>,
+    restore?: BootParent & { skipTemplate: boolean },
   ): Promise<RunningVm> => {
     const setupStarted = performance.now();
     const loadBefore = context.host.hostLoad?.read() ?? null;
@@ -252,7 +248,10 @@ export function createImpVmOps(context: ImpContext, parts: readonly StopPart[]):
     const link = pickColdBootLink(isNetnsOn, admitted.address.guestIp6 !== null, admitted.address);
 
     // the template is chosen before the lease, because a restore needs a `claiming` one
-    const template = await holdColdTemplate(context, imp, admitted.hugePages);
+    const template =
+      restore?.skipTemplate === true
+        ? null
+        : await holdColdTemplate(context, imp, admitted.hugePages);
 
     const setUpLease = (purpose: ColdBootLeasePurpose) =>
       setUpColdBootLease(context, imp, { purpose, link, address: admitted.address });
@@ -275,6 +274,7 @@ export function createImpVmOps(context: ImpContext, parts: readonly StopPart[]):
     };
 
     return startColdVm(context, {
+      ...(restore && { parent: restore }),
       imp,
       paths: admitted.paths,
       lease: booting.lease,
@@ -294,42 +294,24 @@ export function createImpVmOps(context: ImpContext, parts: readonly StopPart[]):
     });
   };
 
+  const prepareBootFact = async (
+    imp: HeldRecord,
+    vm: RunningVm,
+    boot: Readonly<ColdBootRecord>,
+  ): Promise<ObservedImpFact> => {
+    await startCounting(context, imp, vm.handle);
+    await checkMergeFlag(context, imp, vm.handle);
+
+    return writeBootIdentity(imp, context, vm, boot);
+  };
+
   const writeColdBootRecord = async (
     imp: HeldRecord,
     vm: RunningVm,
     boot: Readonly<ColdBootRecord>,
   ): Promise<HeldRecord> => {
-    const cause = boot.cause;
-    const reason = boot.reason;
-    const fallback = boot.fallback;
-    const paths = context.findPaths(imp.id);
-
-    await startCounting(context, imp, vm.handle);
-    await checkMergeFlag(context, imp, vm.handle);
-
-    writeIdentity(imp, paths, {
-      ...context.identity,
-      agentVersion: vm.agentVersion,
-      bootReason: reason,
-      ...(fallback !== null && { fallback }),
-      ...(vm.hugePages !== 'None' && { hugePages: vm.hugePages }),
-    });
-
-    const running = await updateState(imp, {
-      kind: 'booted',
-      cause,
-      bootID: vm.bootId ?? null,
-      identityReset: vm.identityReset === 'ok',
-      detail: {
-        durationMs: countStepsMs(vm.timings),
-        steps: vm.timings,
-        ...(reason !== null && { coldBootReason: reason }),
-        ...(fallback !== null && { fallback }),
-        ...(vm.restoredFrom !== undefined && { restoredFrom: vm.restoredFrom }),
-      },
-      vmID: vm.handle.vmId,
-      firecrackerVersion: vm.firecrackerVersion,
-    });
+    const fact = await prepareBootFact(imp, vm, boot);
+    const running = await updateState(imp, fact);
 
     if (running.isIdentityResetPending) {
       getImpdLogger('imps')
@@ -567,6 +549,46 @@ export function createImpVmOps(context: ImpContext, parts: readonly StopPart[]):
   };
 
   return {
+    holdRestoreVm: (imp, handle) => {
+      holdSurvivorPool(context, imp, handle);
+    },
+    haltForRestore: async (imp) => {
+      await context.memoryWarm?.stop(imp.id, 'stopped');
+
+      await stopImpGroup(imp, false);
+
+      await context.cgroups.remove(imp.id);
+
+      context.admission.release(imp.id);
+      context.faults.sampleKernelFault(imp);
+
+      const fact = context.faults.readVMEndFact(imp, { kind: 'stopped', trigger: 'restore' });
+
+      if (imp.vmId !== null) {
+        context.tracker.endVm(imp.id, imp.vmId);
+      }
+
+      context.sessions.forget(imp.id);
+      context.inners.forget(imp.id);
+
+      ignoreRejection(
+        context.sessionLogs.endImp(findSessionLogImp(context, imp)),
+        'closeImpLogs logs each of its failures',
+      );
+
+      return fact;
+    },
+    prepareRestoreBoot: async (imp, parent, skipTemplate) => {
+      const admitted = await runColdBootAdmission(imp);
+
+      return () => runAdmittedBoot(imp, admitted, Promise.resolve(), { ...parent, skipTemplate });
+    },
+    finishRestoreBoot: (imp, vm, cause) =>
+      prepareBootFact(imp, vm, {
+        cause,
+        reason: pickTemplatesOffReason(context.config),
+        fallback: null,
+      }),
     holdSurvivor: (source) => {
       holdSurvivorPool(context, source, findImpHandle(source));
     },
@@ -587,18 +609,4 @@ export function createImpVmOps(context: ImpContext, parts: readonly StopPart[]):
       isStopping = true;
     },
   };
-}
-
-function writeIdentity(imp: HeldRecord, paths: ImpPaths, identity: VmIdentity): void {
-  try {
-    writeVmIdentity(paths, identity);
-  } catch (error) {
-    getImpdLogger('imps')
-      .with({ imp: imp.name })
-      .warning('could not write vm.json: {error}', { error: getErrorMessage(error) });
-  }
-}
-
-function countStepsMs(timings: Readonly<Record<string, number>>): number {
-  return Object.values(timings).reduce((total, durationMs) => total + durationMs, 0);
 }

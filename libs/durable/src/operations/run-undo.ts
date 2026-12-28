@@ -30,7 +30,7 @@ export async function runUndo<TTrx extends DurableTransaction>(
 
   invariant(undo !== null, `step ${step.name} has no undo`);
 
-  await deps.runs.withRunning(() =>
+  const write = await deps.runs.withRunning(() =>
     undo({
       operationId: operation.id,
       targetId: operation.targetId,
@@ -44,7 +44,13 @@ export async function runUndo<TTrx extends DurableTransaction>(
     return;
   }
 
-  await deps.commit((trx) =>
-    writeStepUndone(trx, { operationId: operation.id, position: step.position, at: deps.now() }),
-  );
+  await deps.commit(async (trx) => {
+    await write?.(trx);
+
+    await writeStepUndone(trx, {
+      operationId: operation.id,
+      position: step.position,
+      at: deps.now(),
+    });
+  });
 }

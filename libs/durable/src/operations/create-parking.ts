@@ -1,3 +1,5 @@
+import { getErrorMessage } from '@impz/shared';
+import { toSettledResult } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import type { DurableTransaction } from '../durable-tables';
 import type { DurableLog } from '../types';
@@ -9,6 +11,9 @@ import type { Operation } from './read-operation';
 import type { ParkedOperation } from './types';
 import { writeOperationEnd } from './write-operation-end';
 
+type ParkTarget = Pick<Operation, 'id' | 'kind' | 'targetId' | 'params'> &
+  Partial<Pick<Operation, 'currentStep'>>;
+
 export function createParking(
   log: DurableLog,
   changes: ChangeSignal,
@@ -16,8 +21,9 @@ export function createParking(
 ) {
   const parked = new Map<string, Omit<ParkedOperation, 'id'>>();
   const waiting = new Map<string, string>();
+  const guarded = new Map<string, ParkTarget>();
 
-  const park = (operation: Operation, why: string, canRetry = false): void => {
+  const park = (operation: ParkTarget, why: string, canRetry = false): void => {
     parked.set(operation.id, {
       why,
       targetId: operation.targetId,
@@ -48,6 +54,41 @@ export function createParking(
 
   return {
     park,
+    guard: (operation: ParkTarget) => {
+      guarded.set(operation.id, operation);
+    },
+    runGuarded: async (
+      id: string,
+      work: () => Promise<void>,
+      read: () => Promise<Operation | null>,
+      interrupted: Set<string>,
+    ) => {
+      const target = guarded.get(id) ?? parked.get(id);
+
+      guarded.delete(id);
+
+      try {
+        await work();
+      } catch (error) {
+        if (target === undefined) {
+          throw error;
+        }
+
+        const current = await toSettledResult(read());
+
+        if (
+          current.status === 'fulfilled' &&
+          current.value?.state !== 'queued' &&
+          current.value?.state !== 'running'
+        ) {
+          return;
+        }
+
+        interrupted.add(id);
+
+        park({ ...target, id }, getErrorMessage(error), true);
+      }
+    },
     parkWaiting: (operation: Operation, blocker: string, isChild = true) => {
       waiting.set(operation.id, blocker);
 
@@ -65,6 +106,8 @@ export function createParking(
       runs: ActiveRuns,
     ) => {
       for (const id of ids) {
+        guarded.delete(id);
+
         const entry = parked.get(id);
 
         const operation = await readOperation(trx, id);

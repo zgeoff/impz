@@ -81,6 +81,12 @@ export async function writeImpFact(
 
   await captureImpBefore(trx, id);
 
+  if (fact.kind === 'disk-swapped') {
+    values.disk_bytes = fact.diskBytes;
+    values.disk_grow_pending = 0;
+    values.identity_reset_pending = fact.needsNewIdentity ? 1 : 0;
+  }
+
   if (fact.kind === 'received') {
     values.move_state = null;
     values.move_ticket_id = null;

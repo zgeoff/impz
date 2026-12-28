@@ -4,7 +4,7 @@ import { buildTimeSortedIds } from '@impz/shared/test-utils/build-time-sorted-id
 import { waitFor } from '@zgeoff/testing';
 import { sql } from 'kysely';
 import type { Transaction } from 'kysely';
-import type { DurableTables } from '../durable-tables';
+import type { DurableQueries, DurableTables } from '../durable-tables';
 import { appendEvent } from '../events/append-event';
 import { readEventsAfter } from '../events/read-events-after';
 import {
@@ -2419,5 +2419,114 @@ test.each(['run', 'undo'] as const)(
       step: phase === 'run' ? 'running' : 'succeeded',
       reason: { why: expect.stringContaining('waiting for child') },
     });
+  },
+);
+
+test('it commits the undo write with the undone step and retries both on rollback', async () => {
+  const ctx = await setupTest();
+
+  const attempts = { count: 0 };
+
+  const shelf = defineOperation({
+    kind: 'shelf.build',
+    parseParams: parseRecordingParams,
+    steps: {
+      cut: {
+        onRestart: 'rerun',
+        run: () => Promise.resolve({}),
+        undo: () =>
+          Promise.resolve(async (trx: DurableQueries) => {
+            attempts.count += 1;
+
+            await appendEvent(trx, {
+              kind: 'rail.freed',
+              at: 456,
+              operationId: null,
+              targetId: null,
+              payload: {},
+            });
+
+            if (attempts.count === 1) {
+              throw new Error('storage busy');
+            }
+          }),
+      },
+      fit: { onRestart: 'rerun', run: () => Promise.reject(new Error('too wide')) },
+    },
+  });
+
+  const runner = ctx.createRunner([shelf]);
+
+  const queued = await runner.start(shelf, {
+    params: { label: 'rail' },
+    principal: 'owner',
+    targetId: null,
+    parentId: null,
+    retryKey: null,
+  });
+
+  await runner.run(queued.operationId);
+
+  const result = await ctx.readOperation(queued.operationId);
+  const events = await ctx.readEvents();
+
+  expect(attempts.count).toBe(2);
+  expect(result?.steps[0]?.undoneAt).toBe(1_800_000_000_000);
+
+  const freed =
+    events.kind === 'events' ? events.events.filter((event) => event.kind === 'rail.freed') : [];
+
+  expect(freed).toHaveLength(1);
+});
+
+test.each(['success', 'unchanged'] as const)(
+  'it samples the outcome only for a successful final step ending in %s',
+  async (outcome) => {
+    const ctx = await setupTest();
+
+    const records: string[] = [];
+
+    const shelf = defineOperation<RecordingParams>({
+      kind: 'shelf.build',
+      parseParams: parseRecordingParams,
+      steps: {
+        install: {
+          kind: 'final',
+          onRestart: 'rerun',
+          run: () => {
+            if (outcome === 'unchanged') {
+              return Promise.resolve({ kind: 'unchanged', why: 'missing pin' } as const);
+            }
+
+            return Promise.resolve({ kind: 'done', result: 'installed' } as const);
+          },
+        },
+      },
+      prepareSuccess: (operation) => {
+        records.push(String(operation.result));
+
+        return Promise.resolve({ result: 'checked' });
+      },
+    });
+
+    const runner = ctx.createRunner([shelf]);
+
+    const started = await runner.start(shelf, {
+      params: { label: 'rail' },
+      principal: 'owner',
+      targetId: null,
+      parentId: null,
+      retryKey: null,
+    });
+
+    await runner.run(started.operationId);
+
+    const result = await ctx.readOperation(started.operationId);
+
+    const expected = outcome === 'success' ? ['installed'] : [];
+    const value = outcome === 'success' ? 'checked' : null;
+
+    expect(records).toStrictEqual(expected);
+    expect(result?.result).toBe(value);
   },
 );

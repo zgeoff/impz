@@ -1,5 +1,7 @@
+import { readOpenOperations } from '@impz/durable';
 import { getErrorMessage } from '@impz/shared';
 import { toSettledResult } from '@zgeoff/std';
+import { RESTORE_KIND } from '../../core/life/restore/create-restore-operation';
 import { commitImpFact } from '../../core/state/write-imp-fact';
 import type { ImpTurns } from '../../core/turns/create-imp-turns';
 import type { HeldRecord } from '../../core/turns/types';
@@ -92,7 +94,19 @@ export function makeReconcileImps(parts: ReconcileParts): () => Promise<void> {
 
     const parked = new Set(context.listParked().flatMap((entry) => entry.impIds));
 
-    const available = imps.filter((imp) => !parked.has(imp.id));
+    // A cut swap may have marked the old memory used before its transaction could remove the tag.
+    const restores = await readOpenOperations(context.db, { kind: RESTORE_KIND });
+
+    const swapping = new Set(
+      restores
+        .filter((work) => work.currentStep === 'swap' && work.ending === null)
+        .map((work) => work.targetId),
+    );
+
+    const available = imps.filter(
+      (imp) => !parked.has(imp.id) && !(imp.state === 'sleeping' && swapping.has(imp.id)),
+    );
+
     const bootId = context.kernelOops.readCurrentBootId();
 
     await removeStaleOopsHolds(
@@ -134,6 +148,17 @@ export function makeReconcileImps(parts: ReconcileParts): () => Promise<void> {
 
     for (const vm of adopted) {
       context.adoptedHandles.set(vm.impId, vm.handle);
+
+      const owner = imps.find((row) => row.id === vm.impId);
+
+      if (
+        owner !== undefined &&
+        owner.vmId !== vm.handle.vmId &&
+        heldByOperations.has(vm.handle.vmId) &&
+        restores.some((work) => work.targetId === vm.impId)
+      ) {
+        vm.adoptCgroup(owner);
+      }
     }
 
     for (const impId of context.cgroups.removeOrphans(impIds)) {

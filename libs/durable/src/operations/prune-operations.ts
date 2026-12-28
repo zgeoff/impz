@@ -14,13 +14,26 @@ export async function pruneOperations(trx: DurableTransaction, now: number): Pro
   const ended = trx
     .selectFrom('operations')
     .select('id')
+    .where((eb) =>
+      eb.or([
+        eb('parent_id', 'is', null),
+        eb(
+          'parent_id',
+          'not in',
+          eb
+            .selectFrom('operations as parent')
+            .select('parent.id')
+            .where('parent.ended_at', 'is', null),
+        ),
+      ]),
+    )
     .where('ended_at', '<=', now - OPERATION_KEEP_MS);
 
   await trx.deleteFrom('operation_steps').where('operation_id', 'in', ended).execute();
 
   const removed = await trx
     .deleteFrom('operations')
-    .where('ended_at', '<=', now - OPERATION_KEEP_MS)
+    .where('id', 'in', ended)
     .executeTakeFirstOrThrow();
 
   return Number(removed.numDeletedRows);

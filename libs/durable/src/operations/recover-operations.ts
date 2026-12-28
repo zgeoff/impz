@@ -25,7 +25,7 @@ interface RecoveryDeps<TTrx extends DurableTransaction> {
   readonly interrupted: Set<string>;
   readonly readReady: (id: string) => Promise<Operation | null>;
   readonly deferred: Map<string, () => Promise<void>>;
-  readonly park: (operation: Operation, why: string) => void;
+  readonly park: (operation: Operation, why: string, canRetry?: boolean) => void;
   readonly resume: (id: string) => void;
 }
 
@@ -91,7 +91,8 @@ export async function recoverOperations<TTrx extends DurableTransaction>(
       const stored = await deps.withTransaction((trx) => readOperation(trx, id));
 
       if (stored?.state === 'queued' || stored?.state === 'running') {
-        deps.park(stored, getErrorMessage(error));
+        deps.interrupted.add(id);
+        deps.park(stored, getErrorMessage(error), true);
       }
     }
   };

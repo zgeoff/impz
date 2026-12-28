@@ -1,6 +1,7 @@
 import invariant from 'tiny-invariant';
 import type { DurableQueries } from '../durable-tables';
 import type { JsonValue } from '../json-value';
+import type { Operation } from './read-operation';
 
 export type RestartRule = 'rerun' | 'fail' | 'unknown';
 
@@ -38,6 +39,8 @@ export interface ResolveContext<TParams> {
 
 export type StepResolution = 'rerun' | 'succeeded' | 'fail';
 
+type UndoOutput<TTrx> = void | ((trx: TTrx) => Promise<void>);
+
 export interface StepOutput<TTrx> {
   readonly result?: JsonValue;
   readonly write?: (trx: TTrx) => Promise<void>;
@@ -52,7 +55,7 @@ interface StepStart<TParams, TTrx> {
 interface StepBase<TParams, TTrx> extends StepStart<TParams, TTrx> {
   readonly kind?: never;
   readonly run: (ctx: StepContext<TParams>) => Promise<StepOutput<TTrx> | undefined>;
-  readonly undo?: (ctx: UndoContext<TParams>) => Promise<void>;
+  readonly undo?: (ctx: UndoContext<TParams>) => Promise<UndoOutput<TTrx>>;
 }
 
 interface KnownRestartStep<TParams, TTrx> extends StepBase<TParams, TTrx> {
@@ -114,7 +117,7 @@ export interface RunnableStep<TTrx> {
     | ((ctx: StartContext<unknown>) => Promise<((trx: TTrx) => Promise<void>) | undefined>)
     | null;
   readonly run: (ctx: StepContext<unknown>) => Promise<StepResult<TTrx>>;
-  readonly undo: ((ctx: UndoContext<unknown>) => Promise<void>) | null;
+  readonly undo: ((ctx: UndoContext<unknown>) => Promise<UndoOutput<TTrx>>) | null;
   readonly resolve: ((ctx: ResolveContext<unknown>) => Promise<StepResolution>) | null;
 }
 
@@ -122,6 +125,10 @@ export interface OperationDefinition<TParams extends JsonValue, TTrx = DurableQu
   readonly kind: string;
   readonly parseParams: (value: unknown) => TParams;
   readonly steps: readonly RunnableStep<TTrx>[];
+
+  // After all steps have committed, sample the last external state before the success transaction.
+  // A cut before that commit repeats the observation, including when no step remains to run.
+  readonly prepareSuccess?: (operation: Operation) => Promise<StepOutput<TTrx>>;
 
   // whether a recovery writes the recovery move of an open operation and leaves it unrun, for the
   // program to start with `runDeferred` once what its steps need exists
@@ -131,6 +138,7 @@ export interface OperationDefinition<TParams extends JsonValue, TTrx = DurableQu
 interface OperationSpec<TParams extends JsonValue, TTrx> {
   readonly kind: string;
   readonly isRecoveryDeferred?: boolean;
+  readonly prepareSuccess?: (operation: Operation) => Promise<StepOutput<TTrx>>;
   readonly parseParams: (value: unknown) => TParams;
   readonly steps: Readonly<Record<string, OperationStepDefinition<TParams, TTrx>>>;
 }
@@ -146,6 +154,11 @@ export function defineOperation<TParams extends JsonValue, TTrx = DurableQueries
 
   const finalPosition = steps.findIndex((step) => step.kind === 'final');
 
+  invariant(
+    spec.prepareSuccess === undefined || finalPosition !== -1,
+    'a success check requires a final step',
+  );
+
   for (const [position, step] of steps.entries()) {
     const followsFinal = finalPosition !== -1 && position > finalPosition;
 
@@ -159,6 +172,7 @@ export function defineOperation<TParams extends JsonValue, TTrx = DurableQueries
     kind: spec.kind,
     parseParams: spec.parseParams,
     steps,
+    ...(spec.prepareSuccess !== undefined && { prepareSuccess: spec.prepareSuccess }),
     isRecoveryDeferred: spec.isRecoveryDeferred ?? false,
   };
 }

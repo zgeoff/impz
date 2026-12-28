@@ -1,6 +1,7 @@
 import type { OperationIdSource, OperationRunner } from '@impz/durable';
 import invariant from 'tiny-invariant';
 import { createParkedRemovals } from '../core/life/remove/create-parked-removals';
+import { createRestoreOperation } from '../core/life/restore/create-restore-operation';
 import type { ImpCreates } from '../imps/imps/create-imp-creates';
 import { defineCreateOperation } from '../imps/imps/create-operation';
 import type { CreateOperation } from '../imps/imps/create-operation';
@@ -16,6 +17,7 @@ interface CreatesLink {
   readonly removals: ReturnType<typeof createParkedRemovals>;
   readonly definitions: readonly [
     CreateOperation,
+    ReturnType<typeof createRestoreOperation>['definition'],
     ReturnType<typeof createParkedRemovals>['definition'],
   ];
 
@@ -32,13 +34,14 @@ export function createCreatesLink(deps: Readonly<CreatesLinkDeps>): CreatesLink 
     return holder.creates.steps;
   });
 
+  const restores = createRestoreOperation();
   const removals = createParkedRemovals(deps);
 
   return {
-    definitions: [definition, removals.definition],
+    definitions: [definition, restores.definition, removals.definition],
     removals,
     connect: (imps) => {
-      const creates = imps.connectCreates({ ...deps, definition });
+      const creates = imps.connectCreates({ ...deps, definition, restores });
 
       holder.creates = creates;
 
