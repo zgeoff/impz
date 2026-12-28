@@ -31,9 +31,14 @@ await client.imps.explain({ name: 'web' }); // why it is awake, or why it will b
 | `imps.start`, `imps.wake` | `exec`   | `held.start`                               | `Changed`                                 | `INVALID_STATE`; may start                                                          |
 | `imps.stop`, `imps.sleep` | `exec`   | `held.stop`, `held.sleep`                  | `Changed`                                 | `INVALID_STATE`; may stop                                                           |
 | `imps.update`             | `manage` | `writeImp`, or `held.resize(size, change)` | `Changed`                                 | `CONFLICT`, `NAME_RESERVED`, `INVALID_STATE`, `VM_ALIVE`                            |
-| `imps.resizeDisk`         | `manage` | `held.resize`                              | `Changed`                                 | `DISK_FULL`, `INVALID_STATE`, `VM_ALIVE`                                            |
+| `imps.resizeDisk`         | `manage` | `held.resize`                              | `Imp` in 9.2, `Changed` later             | `AGENT_OUTDATED`, `BAD_REQUEST`, `DISK_FULL`, `INVALID_STATE`, `VM_ALIVE`           |
 | `imps.remove`             | `manage` | `held.remove`                              | `Changed`, with `result: null` at the end |                                                                                     |
 
+- In 9.2, `imps.resizeDisk` stays separate from `imps.update`. After the access and state checks,
+  the core converts the requested MiB to bytes. An exact match with the size on the row returns the
+  imp without retrying [`fit`](../core/life.md#disk-growth). For growth, the caller waits for `fit`.
+  If the running guest cannot grow its file system, the caller gets `AGENT_OUTDATED` for an old
+  agent or `INTERNAL_SERVER_ERROR` otherwise, even though the stored resize succeeded.
 - "May start" and "may stop" are the [`may`](../core/public-api.md#refusals-on-the-wire) of the
   procedure. It adds the core's codes for a start or a stop, and those of other features' hooks,
   such as `LEASED`.
