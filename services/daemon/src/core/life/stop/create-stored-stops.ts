@@ -152,6 +152,7 @@ export function createStoredStops(deps: StopDeps) {
 
   return {
     definition,
+    prepareRemoval: (imp: ImpRecord) => ask(imp, { to: 'gone', how: 'asked' }, [], false),
     stop: async (
       imp: HeldRecord,
       how: 'asked' | 'forced',

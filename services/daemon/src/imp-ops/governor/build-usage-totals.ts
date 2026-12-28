@@ -1,6 +1,7 @@
 import type { VmRam } from '../../vm/host/host-resources';
 
 interface MeasuredImp {
+  readonly unmeasuredMib?: number | undefined;
   readonly id: string;
   readonly hugePagesMib: number;
   readonly isPriority: boolean;
@@ -64,7 +65,7 @@ export function buildUsageTotals(
 
   for (const [index, imp] of input.awake.entries()) {
     const reading = input.readings[index] ?? null;
-    const measured = reading?.ramMib ?? 0;
+    const measured = reading?.ramMib ?? imp.unmeasuredMib ?? 0;
     const effective = Math.max(measured, reserved.get(imp.id)?.mib ?? 0);
 
     // A guest on 2 MiB pages reserves its memory in the pool, so only what it holds beside its

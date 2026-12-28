@@ -91,7 +91,12 @@ export const SUITES: readonly Suite[] = [
     // Long enough that only the governor sleeps imps, or the budget never fills.
     settings: () => ({ IMP_IDLE_TIMEOUT_S: '600' }),
   },
-  { name: 'restart', prefix: 'e2e-rs-', images: ['e2e-tiny', 'e2e-bare'] },
+  {
+    name: 'restart',
+    prefix: 'e2e-rs-',
+    images: ['e2e-tiny', 'e2e-bare'],
+    journeys: ['restart', 'restart-removal'],
+  },
   {
     name: 'tailscale',
     prefix: 'e2e-ts-',

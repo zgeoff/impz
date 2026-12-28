@@ -74,7 +74,7 @@ export function createCreatesLink(
   const grows = createGrowOperation();
   const restores = createRestoreOperation();
   const restarts = createRestartOperation();
-  const removals = createParkedRemovals(deps);
+  const removals = createParkedRemovals({ ...deps, prepareRemoval: stops.prepareRemoval });
 
   return {
     stops,

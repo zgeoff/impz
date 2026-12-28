@@ -3,6 +3,7 @@ import type { Imps } from '../../imps/imps/imp-service';
 import { listImps } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { listMoveTickets } from '../../platform/db/read-move-ticket';
+import { readOpenRemovals } from '../../platform/db/read-open-removals';
 import { writePeerNonce } from '../../platform/db/write-peer-nonce';
 import type { PeerNonceOutcome } from '../../platform/db/write-peer-nonce';
 import { parseOpaqueToken } from '../../platform/secrets/parse-opaque-token';
@@ -98,7 +99,9 @@ export function createMoveReceiver(deps: MoveReceiverDeps): MoveReceiver {
     // move-receive operation owns each ticket and the imp it names.
     recover: async () => {
       const left = await listMoveTickets(deps.db);
+      const removals = await readOpenRemovals(deps.db);
 
+      const removing = new Set(removals.map((work) => work.targetId));
       const ticketIds = new Set(left.map((row) => row.id));
       const namedImpIds = new Set(left.map((row) => row.imp_id));
 
@@ -106,7 +109,7 @@ export function createMoveReceiver(deps: MoveReceiverDeps): MoveReceiver {
         const isTicketed =
           imp.moveTicketId === null ? namedImpIds.has(imp.id) : ticketIds.has(imp.moveTicketId);
 
-        if (imp.moveState === 'receiving' && !isTicketed) {
+        if (imp.moveState === 'receiving' && !isTicketed && !removing.has(imp.id)) {
           // a failure is logged, and the next start's sweep removes the imp again
           await Promise.allSettled([
             removeStagedImp(deps, { id: imp.id, name: imp.name, ticketId: imp.moveTicketId }),

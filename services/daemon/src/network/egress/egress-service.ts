@@ -17,6 +17,7 @@ import { listEgressSlots, readEgressPolicy } from '../../platform/db/read-egress
 import type { EgressSlot } from '../../platform/db/read-egress-policy';
 import { formatImpTarget, readImpByTarget } from '../../platform/db/read-imp-by-target';
 import type { ImpTarget } from '../../platform/db/read-imp-by-target';
+import { readReleasedSlots } from '../../platform/db/read-open-removals';
 import { buildNotFoundError } from '../../platform/errors/build-not-found-error';
 import { ImpdError } from '../../platform/errors/impd-error';
 import type { BucketSpec } from '../../platform/process/create-token-buckets';
@@ -170,6 +171,8 @@ export function createEgressService(deps: EgressDeps): EgressService {
     }
   };
 
+  let released = new Set<number>();
+
   const state: {
     slots: Map<number, SlotView>;
     restrictions: Map<number, AllowRules>;
@@ -178,7 +181,6 @@ export function createEgressService(deps: EgressDeps): EgressService {
     networkNames: ReadonlySet<string>;
 
     peerAcceptMissing: boolean;
-    released: Set<number>;
     unenforced: string | null;
     server: ResolverServer | null;
     handle: LeaseQueryHandler | null;
@@ -194,7 +196,6 @@ export function createEgressService(deps: EgressDeps): EgressService {
     members: [],
     networkNames: new Set(),
     peerAcceptMissing: false,
-    released: new Set(),
     unenforced: null,
     server: null,
     handle: null,
@@ -249,7 +250,7 @@ export function createEgressService(deps: EgressDeps): EgressService {
       const slots = new Map<number, SlotView>();
 
       for (const entry of rows) {
-        if (!state.released.has(entry.slot)) {
+        if (!released.has(entry.slot)) {
           slots.set(entry.slot, { entry, rules: buildAllowRules(entry.policy.allow) });
         }
       }
@@ -476,6 +477,8 @@ export function createEgressService(deps: EgressDeps): EgressService {
 
   return {
     start: async () => {
+      released = await readReleasedSlots(deps.db);
+
       try {
         await applyTable();
       } catch (error) {
@@ -558,7 +561,7 @@ export function createEgressService(deps: EgressDeps): EgressService {
 
     addSlot: (slot) =>
       mutex.runExclusive('policy', async () => {
-        state.released.delete(slot);
+        released.delete(slot);
         sets.clear(slot);
 
         await applyTable();
@@ -570,7 +573,7 @@ export function createEgressService(deps: EgressDeps): EgressService {
 
     releaseSlot: (slot) =>
       mutex.runExclusive('policy', async () => {
-        state.released.add(slot);
+        released.add(slot);
         sets.clear(slot);
 
         await applyTable();

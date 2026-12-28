@@ -654,7 +654,7 @@ test('it keeps the build of a builder that survives its removal, and logs the su
     pickBuilderName: () => 'imp-build-survivor',
   });
 
-  ctx.fake.queue('stop', 'fail');
+  ctx.fake.queue('stop', 'fail', 'fail', 'fail');
 
   const built = await builders.withBuilder(
     { signal: new AbortController().signal, imageName: 'box' },
@@ -663,6 +663,10 @@ test('it keeps the build of a builder that survives its removal, and logs the su
 
   const survivors = await listImps(ctx.db);
 
+  expect(logs).toContainEqual(
+    expect.stringMatching(/imp\.remove.*parked: stop: firecracker \d+ survived SIGKILL$/v),
+  );
+
   expect(built).toBe('built');
   expect(survivors.map((imp) => imp.kind)).toStrictEqual(['builder']);
   expect(timers.countPending()).toBe(1);
@@ -670,7 +674,7 @@ test('it keeps the build of a builder that survives its removal, and logs the su
 
   expect(logs).toContainEqual(
     expect.stringMatching(
-      /^ERROR impd\.image imp=imp-build-survivor image build: the builder survives its removal, tried again every 30 s: firecracker \d+ survived SIGKILL$/v,
+      /^ERROR impd\.image imp=imp-build-survivor image build: the builder survives its removal, tried again every 30 s: The removal needs recovery before it can finish\.$/v,
     ),
   );
 });
@@ -697,13 +701,21 @@ test('it removes a builder that survived its removal on a later retry', async ()
     pickBuilderName: () => 'imp-build-survivor',
   });
 
-  ctx.fake.queue('stop', 'fail');
+  ctx.fake.queue('stop', 'fail', 'fail', 'fail');
 
   await builders.withBuilder({ signal: new AbortController().signal, imageName: 'box' }, () =>
     Promise.resolve(),
   );
 
   const survivors = await listImps(ctx.db);
+
+  ctx.advance(60_000);
+
+  await waitFor(async () => {
+    const listed = await listImps(ctx.db);
+
+    expect(listed).toBeEmpty();
+  });
 
   fireNextTimer(timers);
 
@@ -747,7 +759,7 @@ test('it retries the removal of a leftover builder that survives it at start', a
 
   await ctx.impd.imps.createImp({ name: 'imp-build-left', image: 'base', kind: 'builder' });
 
-  ctx.fake.queue('stop', 'fail', 'fail');
+  ctx.fake.queue('stop', 'fail', 'fail', 'fail');
 
   await builders.removeLeftovers();
 
@@ -756,6 +768,14 @@ test('it retries the removal of a leftover builder that survives it at start', a
   await waitFor(() => {
     expect(timers.countPending()).toBe(1);
     expect(readNextDelayMs(timers)).toBe(30_000);
+  });
+
+  ctx.advance(60_000);
+
+  await waitFor(async () => {
+    const listed = await listImps(ctx.db);
+
+    expect(listed).toBeEmpty();
   });
 
   fireNextTimer(timers);
@@ -812,10 +832,10 @@ test('it never removes a user imp that took the id of a removed builder on a ret
 
   const id = record.id;
 
-  ctx.fake.queue('stop', 'fail');
+  ctx.fake.queue('stop', 'fail', 'fail', 'fail');
 
   await builders.removeLeftovers();
-  await ctx.impd.imps.destroyImpId(id);
+  await ctx.impd.imps.destroyImp({ kind: 'name', name: builder.name }, { id });
   await ctx.impd.imps.createImp({ id, name: 'mine', image: 'base' });
 
   fireNextTimer(timers);

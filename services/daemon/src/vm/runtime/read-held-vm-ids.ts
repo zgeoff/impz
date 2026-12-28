@@ -1,8 +1,15 @@
 import { readOpenOperations } from '@impz/durable';
 import type { DurableQueries } from '@impz/durable';
 import * as z from 'zod';
-import { BootChildSchema } from './boot-params';
+import type { ImpDatabase } from '../../platform/db/open-database';
+import { REMOVE_KIND, readOpenRemovals } from '../../platform/db/read-open-removals';
+import type { GroupIndex } from '../backends/firecracker/create-group-index';
+import { buildFirecrackerHandle } from '../imps-contract/vm-handle';
+import type { VmHandle } from '../imps-contract/vm-handle';
+import { BOOT_KIND, BootChildSchema, RESTORE_BOOT_KIND } from './boot-params';
+import { CLAIM_WAKE_KIND, TEMPLATE_RESTORE_KIND, WAKE_KIND } from './wake-params';
 
+const RemovedVms = z.object({ vmIds: z.array(z.string()) });
 const HeldParamsSchema = z.object({ vmId: z.string() });
 
 // The VM IDs that an open operation holds in its params. An operation that is undoing is open, so a
@@ -25,6 +32,12 @@ export async function readHeldVmIds(db: DurableQueries): Promise<ReadonlySet<str
       }
     }
 
+    if (operation.kind === REMOVE_KIND) {
+      for (const id of RemovedVms.safeParse(operation.params).data?.vmIds ?? []) {
+        ids.add(id);
+      }
+    }
+
     const held = HeldParamsSchema.safeParse(operation.params);
 
     if (held.success) {
@@ -34,3 +47,97 @@ export async function readHeldVmIds(db: DurableQueries): Promise<ReadonlySet<str
 
   return ids;
 }
+
+// An abandoned restore can leave a live guest that the imp row never named.
+// Charge the VM that still owns the disk, even after its parent stopped running.
+export async function readRemovalVms(
+  db: ImpDatabase,
+  groups: Pick<GroupIndex, 'list'>,
+  probeDiskFree: (id: string) => boolean,
+) {
+  const removals = await readOpenRemovals(db);
+
+  const live = new Map<
+    string,
+    { handle: VmHandle; hugePages: '2M' | 'None' | 'Transparent' | null }[]
+  >();
+
+  const records = removals.length === 0 ? [] : groups.list();
+
+  for (const removal of removals) {
+    const id = removal.targetId;
+    const params = RemovedVms.safeParse(removal.params).data;
+
+    if (id === null || !params) {
+      continue;
+    }
+
+    const guests = [];
+
+    // A negative liveness probe cannot distinguish an unreadable owner from a dead VM.
+    // Charge the current group (including a new adoption ID) until stop or proven absence.
+    const stopped = removal.steps.some(
+      (step) => step.name === 'stop' && step.state === 'succeeded',
+    );
+
+    if (stopped) {
+      live.set(id, []);
+      continue;
+    }
+
+    const current = records.filter((record) => record.impId === id);
+
+    const candidates = new Set(current.map((record) => record.vmId));
+
+    if (current.length === 0) {
+      try {
+        if (probeDiskFree(id)) {
+          live.set(id, []);
+          continue;
+        }
+      } catch {
+        // An incomplete scan cannot release the charge.
+      }
+
+      for (const saved of params.vmIds) {
+        candidates.add(saved);
+      }
+    }
+
+    for (const vmId of candidates) {
+      const handle = buildFirecrackerHandle(vmId);
+
+      const launch = await db
+        .selectFrom('operations')
+        .select('params')
+        .where('target_id', '=', id)
+        .where('kind', 'in', [
+          BOOT_KIND,
+          RESTORE_BOOT_KIND,
+          TEMPLATE_RESTORE_KIND,
+          WAKE_KIND,
+          CLAIM_WAKE_KIND,
+        ])
+        .where((eb) => eb(eb.fn<string>('json_extract', ['params', eb.val('$.vmId')]), '=', vmId))
+        .executeTakeFirst();
+
+      const saved = launch && Launch.safeParse(JSON.parse(launch.params)).data;
+
+      // A pruned child cannot prove the VM used ordinary pages.
+      const hugePages =
+        saved?.impId === id && saved.vmId === vmId ? saved.hugePages : ('2M' as const);
+
+      guests.push({ handle, hugePages });
+    }
+
+    live.set(id, guests);
+  }
+
+  return live;
+}
+
+const Launch = z.object({
+  impId: z.string(),
+  vmId: z.string(),
+  hugePages: z.enum(['2M', 'None', 'Transparent']).nullable(),
+});

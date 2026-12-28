@@ -3,7 +3,7 @@
   "extends": ["./node_modules/@zgeoff/oxlint-config/oxlintrc.json"],
   "settings": {
     "impd": {
-      "completedStep": 8,
+      "completedStep": 9,
       "retiredPaths": [
         "platform/db/require-transition.ts",
         "imps/imps/imp-lock.ts",
@@ -324,8 +324,8 @@
             "services/daemon/src/vm/storage/artifacts/{types,read-held-artifacts}.ts"
           ],
           "daemon-removal-dependencies": [
-            "services/daemon/src/platform/db/{list-imps,open-database,with-imp-transaction}.ts",
-            "services/daemon/src/platform/errors/impd-error.ts",
+            "services/daemon/src/platform/db/{list-imps,open-database,with-imp-transaction,read-imp-by-target,require-live-caller,format-operation-principal,read-open-removals}.ts",
+            "services/daemon/src/platform/errors/{impd-error,build-not-found-error}.ts",
             "services/daemon/src/vm/runtime/{boot-params,fork-params}.ts"
           ],
           "daemon-imps": ["services/daemon/src/imps/**"],
@@ -606,6 +606,7 @@
           },
           {
             "name": "daemon-layer-core-remove",
+            "ignore": ["**/*.test.ts"],
             "from": ["daemon-core-remove"],
             "allow": [
               "daemon-core-remove",

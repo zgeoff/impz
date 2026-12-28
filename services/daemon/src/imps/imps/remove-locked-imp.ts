@@ -28,11 +28,22 @@ export async function stopRemovedImp(
 ): Promise<void> {
   await context.memoryWarm?.stop(id, 'destroyed');
 
-  for (const vmId of vmIds) {
+  // Adoption replaces a lost group record with a new VM ID. Its process still owns this disk.
+  const adopted = context.adoptedHandles.get(id);
+
+  const handles = new Set(vmIds);
+
+  if (adopted) {
+    handles.add(adopted.vmId);
+  }
+
+  for (const vmId of handles) {
     await context.vms.stopVm(buildFirecrackerHandle(vmId), { isGraceful: false });
 
     context.tracker.endVm(id, vmId);
   }
+
+  context.admission.release(id);
 
   await context.vms.removeJail(id);
   await context.cgroups.remove(id);
@@ -59,6 +70,5 @@ export async function removeImpDisk(context: ImpContext, id: string): Promise<vo
     })),
   );
 
-  context.admission.release(id);
   context.priorityNames.delete(id);
 }

@@ -962,6 +962,7 @@ test.each([
     const cut = await readOperation(ctx.db, id);
 
     await ctx.restartImpd();
+    await ctx.imps.waitForLifecycle();
 
     const [removal] = await readOperationsOfKind(ctx.db, 'imp.remove');
     const gone = await readImpByName(ctx.db, 'fern');

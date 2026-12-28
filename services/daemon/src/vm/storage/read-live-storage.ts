@@ -1,8 +1,12 @@
+import * as z from 'zod';
 import { listImps } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
+import { readOpenRemovals } from '../../platform/db/read-open-removals';
 import { parseStorageKey } from './parse-storage-key';
 import type { LiveStorage } from './storage-backend';
 import { toReplayDiskId } from './to-replay-disk-id';
+
+const RemovalStages = z.object({ stages: z.array(z.string()) });
 
 // An artifact row of any state names its files, so the sweep never takes the files of a `removing`
 // row before retention has.
@@ -41,6 +45,13 @@ export async function readLiveStorage(db: ImpDatabase): Promise<LiveStorage> {
     .where('state', 'in', ['queued', 'running'])
     .execute();
 
+  // A failed restore passes its stage to removal. The removal must stop the VM first.
+  const removals = await readOpenRemovals(db);
+
+  const stages = removals.flatMap(
+    (work) => RemovalStages.safeParse(work.params).data?.stages ?? [],
+  );
+
   // the working disk of a set move's checkpoint replay lives as long as its ticket
   const replays = await db
     .selectFrom('move_tickets')
@@ -58,6 +69,6 @@ export async function readLiveStorage(db: ImpDatabase): Promise<LiveStorage> {
     imageDigests,
     artifactKeys,
     templateKeys,
-    openOperationIds: new Set(open.map((row) => row.id)),
+    openOperationIds: new Set([...open.map((row) => row.id), ...stages]),
   };
 }

@@ -3797,7 +3797,13 @@ test('it removes the staged imp after a restart when undoing a failed replay exh
   ignoreRejection(ctx.sendMove('dev'), 'the test reads the outcome of the move from the database');
 
   await waitFor(() => {
-    expect(logs).toSatisfyAny((line: string) => line.includes('parked: create: the disk is busy'));
+    expect(logs).toSatisfyAny((line: string) => line.includes('parked: disk: the disk is busy'));
+
+    const parked = ctx.target.impd.governed.operations.listParked();
+
+    expect(parked.map((entry) => entry.kind).toSorted()).toStrictEqual(
+      ['imp.remove', MOVE_RECEIVE_KIND].toSorted(),
+    );
   });
 
   const staged = await readImpById(ctx.target.db, created.id);
@@ -3806,6 +3812,10 @@ test('it removes the staged imp after a restart when undoing a failed replay exh
 
   await ctx.target.restartImpd();
   await ctx.waitForAborted(created.id);
+
+  const removals = await readOperationsOfKind(ctx.target.db, 'imp.remove');
+
+  expect(removals).toMatchObject([{ targetId: created.id, state: 'succeeded' }]);
 
   const imps = readdirSync(dirname(ctx.target.storage.resolveImpPaths(created.id).directory));
 
