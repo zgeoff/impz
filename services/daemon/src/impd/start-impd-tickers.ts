@@ -1,7 +1,7 @@
 import type { Config } from '../config';
+import { ENFORCE_INTERVAL_MS } from '../core/host-memory/ram-governor';
+import type { RamGovernor } from '../core/host-memory/ram-governor';
 import type { BackupService } from '../imp-ops/backup/backup-service';
-import { ENFORCE_INTERVAL_MS } from '../imp-ops/governor/ram-governor';
-import type { RamGovernor } from '../imp-ops/governor/ram-governor';
 import type { IdleLoop } from '../imp-ops/idle/idle-loop';
 import type { Imps } from '../imps/imps/imp-service';
 import type { BrokerService } from '../network/broker/broker-service';

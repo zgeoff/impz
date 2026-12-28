@@ -1,5 +1,4 @@
 import type { BackgroundWork } from '@zgeoff/std';
-import type { TrySleep } from '../../core/turns/create-try-sleep';
 import type { ImpEventLog } from '../../platform/db/create-imp-event-log';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { createPrioritySemaphore } from '../../platform/process/priority-semaphore';
@@ -14,6 +13,7 @@ import {
   buildRamBudgetError,
 } from '../../vm/imps-contract/ram-budget-error';
 import type { PriorityRam } from '../../vm/vm-config';
+import type { TrySleep } from '../turns/create-try-sleep';
 import { buildBudgets, buildGuestBudgets } from './build-budgets';
 import type { Budgets } from './build-budgets';
 import { buildUsageTotals } from './build-usage-totals';

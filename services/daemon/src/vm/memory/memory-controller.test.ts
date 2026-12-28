@@ -1,5 +1,5 @@
 import { expect, mock, test } from 'bun:test';
-import { createPoolCommitments } from '../../imp-ops/governor/create-pool-commitments';
+import { createPoolCommitments } from '../../core/host-memory/create-pool-commitments';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { buildMockElasticImp } from '../../test-utils/vm/build-mock-elastic-imp';
 import { buildStubGuestMemory } from '../../test-utils/vm/build-stub-guest-memory';

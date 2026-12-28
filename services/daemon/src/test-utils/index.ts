@@ -57,7 +57,7 @@ export { MIGRATIONS } from '../platform/db/run-migrations';
 export { loadConfig } from '../config';
 export { openDialStream } from '../vm/agent-client/dial-stream';
 export { openAccept, openListener } from '../vm/agent-client/open-listener';
-export { ENFORCE_INTERVAL_MS, ENFORCE_TRIGGER } from '../imp-ops/governor/ram-governor';
+export { ENFORCE_INTERVAL_MS, ENFORCE_TRIGGER } from '../core/host-memory/ram-governor';
 export { VmIdentitySchema, readVmIdentity, writeVmIdentity } from '../vm/sleep/vm-identity';
 export { buildTemplateKey } from '../vm/templates/build-template-key';
 export { createSecretFiles } from '../network/broker/secrets/secret-files';

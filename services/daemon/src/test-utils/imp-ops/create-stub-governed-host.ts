@@ -1,7 +1,7 @@
 import { match } from 'ts-pattern';
+import type { RamGovernor, RamGovernorDeps } from '../../core/host-memory/ram-governor';
 import { createTrySleep } from '../../core/turns/create-try-sleep';
 import type { SleepOutcome } from '../../core/turns/create-try-sleep';
-import type { RamGovernor, RamGovernorDeps } from '../../imp-ops/governor/ram-governor';
 import { buildKeyedMutex } from '../../platform/process/keyed-mutex';
 import type { HugePagePool } from '../../vm/backends/firecracker/read-huge-page-pool';
 import type { VmRam } from '../../vm/backends/firecracker/read-vm-memory';
