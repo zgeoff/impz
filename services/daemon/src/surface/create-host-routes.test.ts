@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { buildMockHostKey } from '@impz/api/test-utils/build-mock-host-key';
 import { createImpClient } from '@impz/client';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
-import { loadOrCreateHostId } from '../platform/host/load-or-create-host-id';
+import { loadOrCreateHostId } from '../impd/create-parts';
 import { runSql } from '../test-utils/platform/run-sql';
 
 async function setupTest() {

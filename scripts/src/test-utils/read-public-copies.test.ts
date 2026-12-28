@@ -1,5 +1,5 @@
 import { expect, onTestFinished, test } from 'bun:test';
-import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { publicParts } from '@impz/api';
@@ -85,4 +85,36 @@ test('it includes a sibling referenced only by a nested type re-export', async (
     'notes/inner.ts',
     'notes/stamp.ts',
   ]);
+});
+
+test.each(['services', 'features'])(
+  'it refuses a startup value beside a public declaration in %s',
+  async (tree) => {
+    const ctx = setupTest();
+
+    await Bun.write(join(ctx.root, tree, 'notes/public.ts'), 'export {};');
+    await Bun.write(join(ctx.root, tree, 'notes/read-value.ts'), 'export {};');
+
+    expect(() => readPublicCopies(ctx.root)).toThrow('notes/read-value.ts');
+  },
+);
+
+test('it refuses a feature with the same name as a startup service', async () => {
+  const ctx = setupTest();
+
+  await Bun.write(join(ctx.root, 'services/notes/read-value.ts'), 'export {};');
+  await Bun.write(join(ctx.root, 'features/notes/public.ts'), 'export {};');
+
+  expect(() => readPublicCopies(ctx.root)).toThrow('Duplicate declaration in notes');
+});
+
+test('it refuses a service folder linked to a startup reader outside the tree', async () => {
+  const ctx = setupTest();
+
+  await Bun.write(join(ctx.root, 'outside/read-value.ts'), 'export {};');
+  await Bun.write(join(ctx.root, 'services/notes/public.ts'), 'export {};');
+
+  symlinkSync('../outside', join(ctx.root, 'services/region'));
+
+  expect(() => readPublicCopies(ctx.root)).toThrow('Expected a part folder: services/region');
 });

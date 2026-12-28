@@ -2,9 +2,11 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { Visitor, parseSync } from 'oxc-parser';
 import invariant from 'tiny-invariant';
+import { probeStartupValue } from '../../generate/probe-startup-value';
 
 export function readPublicCopies(source: string) {
   const sources = new Map<string, string>();
+  const names = new Set<string>();
 
   for (const tree of ['services', 'features']) {
     const root = join(source, tree);
@@ -13,7 +15,14 @@ export function readPublicCopies(source: string) {
       continue;
     }
 
-    for (const name of readdirSync(root)) {
+    for (const folder of readdirSync(root, { withFileTypes: true })) {
+      const name = folder.name;
+
+      invariant(folder.isDirectory(), `Expected a part folder: ${tree}/${name}`);
+      invariant(!names.has(name), `Duplicate declaration in ${name}`);
+
+      names.add(name);
+
       const base = join(root, name);
       const entry = join(base, 'public.ts');
 
@@ -21,7 +30,10 @@ export function readPublicCopies(source: string) {
         continue;
       }
 
-      invariant(!sources.has(`${name}/public.ts`), `Duplicate declaration in ${name}`);
+      if (probeStartupValue(tree, base)) {
+        continue;
+      }
+
       readClosure(root, name, sources);
     }
   }

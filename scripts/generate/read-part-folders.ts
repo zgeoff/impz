@@ -1,6 +1,7 @@
 import { existsSync, lstatSync, readdirSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import invariant from 'tiny-invariant';
+import { probeStartupValue } from './probe-startup-value';
 
 export function readPartFolders(source: string): Readonly<Record<string, string>> {
   const folders = new Map<string, string>();
@@ -23,6 +24,10 @@ export function readPartFolders(source: string): Readonly<Record<string, string>
       names.add(name);
 
       const declaration = join(root, name, 'public.ts');
+
+      if (probeStartupValue(tree, join(root, name))) {
+        continue;
+      }
 
       // Only the old sender's readers have moved here. The move feature follows in step 16.
       if (

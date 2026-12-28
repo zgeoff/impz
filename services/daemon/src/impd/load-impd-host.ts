@@ -1,6 +1,6 @@
 import type { HostKey } from '@impz/api';
 import { loadOrCreateHostKey } from '../identity/trust/load-or-create-host-key';
-import { loadOrCreateHostId } from '../platform/host/load-or-create-host-id';
+import { loadOrCreateHostId } from './create-parts';
 
 export interface ImpdHost {
   readonly id: string;
