@@ -27,7 +27,7 @@ export interface HostSigner {
 // Reads this host's Ed25519 signing key from the data dir, or makes it on the first start, and
 // returns its public key as a document whose `kid` is the host's issuer, and a function that signs
 // with it. Nothing else holds the private key. The broker's key is another key.
-export async function loadOrCreateHostKey(dataDir: string, hostId: string): Promise<HostSigner> {
+export async function loadOrCreateHostKey(dataDir: string, issuer: string): Promise<HostSigner> {
   const directory = join(dataDir, 'identity');
   const path = join(directory, 'host-key.pem');
 
@@ -44,7 +44,7 @@ export async function loadOrCreateHostKey(dataDir: string, hostId: string): Prom
     ...(await exportJWK(createPublicKey(privateKey))),
     alg: 'EdDSA',
     use: 'sig',
-    kid: `host:${hostId}`,
+    kid: issuer,
   });
 
   return { key, sign: (bytes) => new Uint8Array(sign(null, bytes, privateKey)) };

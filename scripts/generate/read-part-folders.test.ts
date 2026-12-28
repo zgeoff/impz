@@ -11,8 +11,8 @@ function setupTest() {
     rmSync(source, { recursive: true, force: true });
   });
 
-  const declare = (folder: string) => {
-    const path = join(source, folder, 'public.ts');
+  const declare = (folder: string, file = 'public.ts') => {
+    const path = join(source, folder, file);
 
     mkdirSync(dirname(path), { recursive: true });
     writeFileSync(path, 'export {};\n');
@@ -93,4 +93,50 @@ test('it counts moves once it has a public declaration', () => {
   ctx.declare('features/moves');
 
   expect(readPartFolders(ctx.source)).toStrictEqual({ moves: 'features' });
+});
+
+test('it leaves a service that supplies a startup value out of the list of parts', () => {
+  const ctx = setupTest();
+
+  ctx.declare('services/region', 'read-value.ts');
+  ctx.declare('features/notes');
+
+  expect(readPartFolders(ctx.source)).toStrictEqual({ notes: 'features' });
+});
+
+test('it rejects a startup value in a feature', () => {
+  const ctx = setupTest();
+
+  ctx.declare('features/notes', 'read-value.ts');
+
+  expect(() => readPartFolders(ctx.source)).toThrow('features/notes/read-value.ts');
+});
+
+test.each(['public.ts', 'tables.json'])('it rejects %s beside a startup value', (file) => {
+  const ctx = setupTest();
+
+  ctx.declare('services/region', 'read-value.ts');
+  ctx.declare('services/region', file);
+
+  expect(() => readPartFolders(ctx.source)).toThrow('services/region');
+});
+
+test('it rejects a startup value declared outside its own folder', () => {
+  const ctx = setupTest();
+
+  ctx.declare('services/notes');
+
+  mkdirSync(join(ctx.source, 'services/region'));
+  symlinkSync('../notes/public.ts', join(ctx.source, 'services/region/read-value.ts'));
+
+  expect(() => readPartFolders(ctx.source)).toThrow('services/region');
+});
+
+test('it refuses to hide a declared feature behind a service with the same name', () => {
+  const ctx = setupTest();
+
+  ctx.declare('features/notes');
+  ctx.declare('services/notes', 'read-value.ts');
+
+  expect(() => readPartFolders(ctx.source)).toThrow('Duplicate part name: notes');
 });

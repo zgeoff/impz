@@ -1,6 +1,6 @@
 import type { HostKey } from '@impz/api';
 import { loadOrCreateHostKey } from '../identity/trust/load-or-create-host-key';
-import { loadOrCreateHostId } from '../platform/host/load-or-create-host-id';
+import { readHostIdentity } from './create-parts';
 
 export interface ImpdHost {
   readonly id: string;
@@ -10,9 +10,9 @@ export interface ImpdHost {
 
 // This host's ID and its signing key, both read from the data dir or made on the first start.
 export async function loadImpdHost(dataDir: string): Promise<ImpdHost> {
-  const id = loadOrCreateHostId(dataDir);
+  const identity = readHostIdentity(dataDir);
 
-  const signer = await loadOrCreateHostKey(dataDir, id);
+  const signer = await loadOrCreateHostKey(dataDir, identity.issuer);
 
-  return { id, key: signer.key, sign: signer.sign };
+  return { id: identity.hostID, ...signer };
 }

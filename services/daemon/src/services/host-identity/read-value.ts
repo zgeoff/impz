@@ -2,9 +2,18 @@ import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-export function loadOrCreateHostId(dataDir: string): string {
-  // kept in the data dir: a re-registered ephemeral key replaces the tailnet
-  // node, and the ID must outlive it
+export interface HostIdentity {
+  readonly hostID: string;
+  readonly issuer: string;
+}
+
+export function readValue(dataDir: string): HostIdentity {
+  const hostID = readHostID(dataDir);
+
+  return { hostID, issuer: `host:${hostID}` };
+}
+
+function readHostID(dataDir: string): string {
   const directory = join(dataDir, 'tailnet-names');
   const path = join(directory, 'host-id');
 

@@ -188,3 +188,15 @@ test.each(['check', 'write'] as const)(
     ]);
   },
 );
+
+test.each(['services', 'features'])(
+  'it refuses to drop a declared part in %s when a startup reader appears',
+  async (tree) => {
+    const ctx = setupTest();
+
+    await Bun.write(join(ctx.source, tree, 'notes/public.ts'), 'export {};');
+    await Bun.write(join(ctx.source, tree, 'notes/read-value.ts'), 'export {};');
+
+    await expect(generateParts(ctx.source, ctx.output)).rejects.toThrow('notes/read-value.ts');
+  },
+);

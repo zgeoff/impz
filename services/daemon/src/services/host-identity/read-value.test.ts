@@ -2,7 +2,7 @@ import { expect, onTestFinished, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { loadOrCreateHostId } from './load-or-create-host-id';
+import { readValue } from './read-value';
 
 function setupTest() {
   const dataDir = mkdtempSync(join(tmpdir(), 'imp-host-id-'));
@@ -17,12 +17,12 @@ function setupTest() {
 test('it makes a random 32-hex-digit ID on first use', () => {
   const ctx = setupTest();
 
-  expect(loadOrCreateHostId(ctx.dataDir)).toMatch(/^[\da-f]{32}$/v);
+  expect(readValue(ctx.dataDir).hostID).toMatch(/^[\da-f]{32}$/v);
 });
 
 test('it keeps a new ID in the data dir, readable by its owner only', () => {
   const ctx = setupTest();
-  const id = loadOrCreateHostId(ctx.dataDir);
+  const id = readValue(ctx.dataDir).hostID;
   const path = join(ctx.dataDir, 'tailnet-names', 'host-id');
 
   expect(readFileSync(path, 'utf8')).toBe(`${id}\n`);
@@ -31,9 +31,9 @@ test('it keeps a new ID in the data dir, readable by its owner only', () => {
 
 test('it reads back the same ID on a later call', () => {
   const ctx = setupTest();
-  const first = loadOrCreateHostId(ctx.dataDir);
+  const first = readValue(ctx.dataDir);
 
-  expect(loadOrCreateHostId(ctx.dataDir)).toBe(first);
+  expect(readValue(ctx.dataDir)).toStrictEqual(first);
 });
 
 test('it reads an ID a restart finds on disk without its surrounding whitespace', () => {
@@ -46,7 +46,10 @@ test('it reads an ID a restart finds on disk without its surrounding whitespace'
     '  0123456789abcdef0123456789abcdef\n\n',
   );
 
-  expect(loadOrCreateHostId(ctx.dataDir)).toBe('0123456789abcdef0123456789abcdef');
+  expect(readValue(ctx.dataDir)).toStrictEqual({
+    hostID: '0123456789abcdef0123456789abcdef',
+    issuer: 'host:0123456789abcdef0123456789abcdef',
+  });
 });
 
 test('it returns an ID already in the data dir unchanged', () => {
@@ -59,5 +62,19 @@ test('it returns an ID already in the data dir unchanged', () => {
     'fedcba9876543210fedcba9876543210\n',
   );
 
-  expect(loadOrCreateHostId(ctx.dataDir)).toBe('fedcba9876543210fedcba9876543210');
+  expect(readValue(ctx.dataDir)).toStrictEqual({
+    hostID: 'fedcba9876543210fedcba9876543210',
+    issuer: 'host:fedcba9876543210fedcba9876543210',
+  });
+});
+
+test('it keeps a malformed ID on disk and uses its trimmed contents', () => {
+  const ctx = setupTest();
+  const path = join(ctx.dataDir, 'tailnet-names', 'host-id');
+
+  mkdirSync(join(ctx.dataDir, 'tailnet-names'));
+  writeFileSync(path, ' slate\n');
+
+  expect(readValue(ctx.dataDir)).toStrictEqual({ hostID: 'slate', issuer: 'host:slate' });
+  expect(readFileSync(path, 'utf8')).toBe(' slate\n');
 });
