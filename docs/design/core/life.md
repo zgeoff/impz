@@ -146,11 +146,11 @@ the VM of a start that is being undone, no row names it yet. The undo throws, an
 with its memory charge.
 
 **A fault in the host's kernel** can kill a VM, and the next one too. When the core records the end
-of a VM, it asks `HostDriver.readKernelFault()` first, and writes the host's boot ID on the row in
-the same commit. It does so on every path that finds a VM gone, the match at start-up included. A
-fault that names no VM counts only for one that the core didn't stop. While the row has the ID of
-the boot that the host is in, a start is refused with `HOST_NEEDS_REBOOT`. A reboot ends that by
-itself.
+of a VM, it asks `HostDriver.readKernelFault()` first. On a fault, the core records
+[the hold](./the-imp.md#the-status-of-an-imp) and any known host boot ID in the same commit. It
+checks every time it finds a VM gone, including at startup. A fault that names no VM counts only for
+one that the core didn't stop. While the hold lasts, the core refuses starts with
+`HOST_NEEDS_REBOOT`.
 
 ### Disk growth
 

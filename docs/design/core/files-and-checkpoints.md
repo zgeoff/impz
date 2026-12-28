@@ -112,20 +112,26 @@ The types are in [`contract/core/files.ts`](../contract/core/files.ts).
 A feature sends the disk's data blocks, read through `openFiles`. For a file set with a `base` it
 sends the blocks that differ, and writes them over the clone of that base at the other end.
 
-Two hosts whose drivers share a form of their own send that in place of the blocks. Today that is a
-`zfs send` between ZFS hosts:
+Use a native stream only when both drivers share its form. Today that means `zfs send` between ZFS
+hosts. Otherwise send blocks. If the receiver cannot accept an agreed stream, refuse the transfer.
 
 ```ts
 const form = files.streams?.form === peer.form ? files.streams : null;
 const sent = form === null ? null : await form.open(filesID); // { maxBytes, body }
 
-// on the other host, in the "write" of createFiles
-await to.receive?.(body, maxBytes);
+// On the receiving host, for a native stream in the write of createFiles.
+if (to.receive === null) {
+  throw new Error('The disk driver cannot receive this stream');
+}
+
+await to.receive(body, { maxBytes, diskBytes });
 ```
 
-- `maxBytes` is the bound for the room to reserve. A stream that is longer is refused.
-- `receive` checks the stream's head before it writes, and the disk after. It leaves a whole stage
-  or none.
+- Reserve `maxBytes` for the stream. Refuse a longer stream.
+- Take `diskBytes` from the checked metadata, such as the move ticket. A sparse disk can be much
+  larger than its stream.
+- Check the stream's header before writing. Afterward, require the disk to be exactly `diskBytes`
+  long. Leave a whole stage or none.
 - The digest of the files is checked as for any other fetch.
 
 ## What holds files
@@ -280,9 +286,11 @@ is dropped, the files stay for the fork. When the fork is removed too, the next 
 ## Build steps
 
 1. Put `Files` over the store of saved files that exists, changing nothing for a caller.
-2. Move each user to `openHolds`, and turn its tags into labelled holds in a migration.
-3. Store the `arriving` row, and name each stage for its work.
-4. Move each user of the storage gate to a hold or a stage. Delete the gate with the last one.
+2. Migrate tags to labelled holds. Keep the old readers and writers working.
+3. Add storage for arrivals in a separate migration. Then finish `Files` and `openHolds`, write the
+   `arriving` row and name each stage for its work.
+4. Move callers to `openHolds` one at a time. Replace each use of the storage gate with a hold or a
+   stage. Delete the gate with the last one.
 
 ## Done when
 

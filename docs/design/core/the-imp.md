@@ -92,20 +92,21 @@ them.
 A fact is something that has happened. `decideImpChange` is pure, and refuses a fact that doesn't
 fit:
 
-| Fact            | Accepted when                                                        | Writes                                                                                                                           |
-| --------------- | -------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| `disk-made`     | the imp is new                                                       | the size, and the files that the disk needs                                                                                      |
-| `running`       | the claim lets its owner run the imp, and no other VM is on the row  | the VM; the memory, the need of an identity and the host's fault go; a cold boot adds its boot ID, cause and time to `coldBoots` |
-| `memory-spent`  | the imp sleeps with that memory                                      | no memory, and why the next boot is cold                                                                                         |
-| `sleeping`      | the imp ran, is new, or was woken by a guest that never ran          | the memory; the VM goes                                                                                                          |
-| `stopped`       | it names the VM on the row                                           | no VM, no memory, and the cause                                                                                                  |
-| `failed`        | it names the VM on the row                                           | the error; the VM stays named when it won't die                                                                                  |
-| `disk-swapped`  | there is no VM                                                       | size, needed files, whether to make an identity; no memory; asleep becomes stopped                                               |
-| `disk-grown`    | the size isn't smaller                                               | the size, and that the next start fits the file system to it                                                                     |
-| `disk-measured` | always                                                               | the size, and that the next start fits the file system when the disk is larger than the row says; the state and the memory stay  |
-| `disk-fitted`   | the running VM matches, or both IDs are null in `stopped` or `error` | the file system fits the disk                                                                                                    |
-| `claim`         | the token fits, as [the claim rules](./holding-an-imp.md#claims) say | the claim                                                                                                                        |
-| `removed`       | there is no VM                                                       | nothing: the row is deleted                                                                                                      |
+| Fact            | Accepted when                                                        | Writes                                                                                                                          |
+| --------------- | -------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `rebooted`      | the same status object still carries the fault hold                  | clear the host fault hold and the boot ID                                                                                       |
+| `disk-made`     | the imp is new                                                       | the size, and the files that the disk needs                                                                                     |
+| `running`       | the claim lets its owner run the imp, and no other VM is on the row  | the VM and no memory or pending identity reset. A cold boot adds its boot ID, cause and time to `coldBoots`                     |
+| `memory-spent`  | the imp sleeps with that memory                                      | no memory, and why the next boot is cold                                                                                        |
+| `sleeping`      | the imp ran, is new, or was woken by a guest that never ran          | the memory; the VM goes                                                                                                         |
+| `stopped`       | it names the VM on the row                                           | no VM, no memory, and the cause                                                                                                 |
+| `failed`        | it names the VM on the row                                           | the error; the VM stays named when it won't die                                                                                 |
+| `disk-swapped`  | there is no VM                                                       | size, needed files, whether to make an identity; no memory; asleep becomes stopped                                              |
+| `disk-grown`    | the size isn't smaller                                               | the size, and that the next start fits the file system to it                                                                    |
+| `disk-measured` | always                                                               | the size, and that the next start fits the file system when the disk is larger than the row says; the state and the memory stay |
+| `disk-fitted`   | the running VM matches, or both IDs are null in `stopped` or `error` | the file system fits the disk                                                                                                   |
+| `claim`         | the token fits, as [the claim rules](./holding-an-imp.md#claims) say | the claim                                                                                                                       |
+| `removed`       | there is no VM                                                       | nothing: the row is deleted                                                                                                     |
 
 A fact about the end of a VM names that VM, so one that comes late never touches the VM that came
 after. It names `null` when the row names none: a first boot that failed is `failed`, an imp made
@@ -117,8 +118,17 @@ stopped is `stopped` with no cause, and a missing disk is `failed`. A row is nev
   the flag. A cold boot clears the flag even if the agent logs a failed resize.
 - `madeWith` has the versions that the VM or the sleeping memory was made with. Compare it with
   `readHostFacts` to learn that an imp needs a restart after an upgrade.
-- `diskChangedAtMs` is when the disk last could have changed: the last VM ended, or a restore or a
-  growth was done. It is null while a VM runs. A backup made after it still has the same disk.
+- `diskChangedAtMs` is when the disk last could have changed. Start it when the disk is created and
+  update it when the last VM ends, a restore or growth changes the disk, or impd finds a different
+  size at startup. A fit that can write to an offline disk also advances it. Return null while the
+  imp has a VM, even in `error`. A backup made after the last change has the same disk.
+- Readers and followers see `Imp.hasHostFaultHold` independently of `Imp.hostFaultBootID`. Keep the
+  hold even when impd cannot read the boot ID. A null ID alone tells impd nothing about the hold. In
+  one imp turn and one write transaction, read the held row, check the host and apply `rebooted`
+  only for a clear kernel fault flag or a known change of boot ID. An unreadable flag cannot prove a
+  reboot. Pass the same status object to the fact and the decision. Never queue or replay the
+  observation. If the hold is absent or the status object differs, the decision is `null`. Skip both
+  the write and the event.
 
 ## Every column has one place
 
@@ -142,7 +152,7 @@ const COLUMN_PLACES: Record<keyof ImpRow, Place> = {
 | `id`, `slot`, `created_at`, `last_active_at`, `last_request_at`, `slept_at`, `wake_count`, `awake_ms` | `Imp`, written by the core                                                                                                                |
 | `awake_since`, `next_boot_cause`                                                                      | the core only                                                                                                                             |
 | `firecracker_version`                                                                                 | `Imp.madeWith`                                                                                                                            |
-| the two `oops` columns, which become the new `host_fault_boot_id`                                     | `Imp.hostFaultBootID`, written by the core                                                                                                |
+| the `oops` hold, boot ID and new `host_fault_boot_id`                                                 | the core keeps the hold separately from `Imp.hostFaultBootID`                                                                             |
 | `identity_reset_pending`, `disk_grow_pending`                                                         | the definition, still columns                                                                                                             |
 | `move_state`, `move_ticket_id`, `kind`                                                                | a [claim](./holding-an-imp.md#claims)                                                                                                     |
 | `ip`, `guest_link`, `jail_uid`                                                                        | the slot lease, the notes of saved memory and the VM driver: see [drivers](./drivers.md)                                                  |

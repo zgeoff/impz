@@ -32,7 +32,6 @@ export interface WatchdogDeps {
   readonly nowMs: () => number;
   readonly log: Log;
   readonly probe: (dial: Guest['dial'], limitMs: number) => Promise<boolean>; // the agent's ping
-  readonly hostBootID: string; // from the host driver, through the feature list
   readonly silentAfterMs: number;
   readonly action: 'report' | 'restart' | 'snapshot';
 }
@@ -159,17 +158,17 @@ const keepMemory = async (held: Held) => {
 | Member         | What it gives                                                                                                                                            |
 | -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `impFields`    | `agentSilentSince`, once the silence has been reported. `keptMemory`, the ID of the kept files: one `listFiles({ kind: 'watchdog' })` for the whole list |
-| `listWarnings` | `HOST_NEEDS_REBOOT`, while an imp has the `hostFaultBootID` of the boot that the host is in                                                              |
+| `listWarnings` | `HOST_NEEDS_REBOOT`, while the core holds an imp for a host fault                                                                                        |
 | `listGauges`   | `imp.host.reboot_needed`, 1 when it gives that warning and else 0, with no label                                                                         |
 
 - The core decides which imps a fault of the host's kernel holds back, and refuses their start: see
   [life](../core/life.md). This feature only tells the operator.
-- Warnings are read from memory. Fill the set of held imps in `afterImps` from `listImps('all')`,
-  and keep it right with `followImps('all')`.
+- Read `hasHostFaultHold` even when the boot ID is null. Fill the set of held imps in `afterImps`
+  from `listImps('all')`, and keep it right with `followImps('all')`.
 - The warning says: "The host's kernel failed under 2 imps, which can't start until it reboots. Put
   the other imps to sleep, and reboot the host." It names no imp.
-- The core's `hostFaultBootID` takes the values of the two `oops` columns, in the step that builds
-  it. This feature has no migration.
+- The core migrates [the hold and its boot ID](../core/the-imp.md#the-status-of-an-imp) together.
+  This feature has no migration.
 
 ## What an agent can read and do
 
