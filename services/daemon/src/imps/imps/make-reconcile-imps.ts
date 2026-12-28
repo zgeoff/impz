@@ -1,6 +1,7 @@
 import { readOpenOperations } from '@impz/durable';
 import { getErrorMessage } from '@impz/shared';
 import { toSettledResult } from '@zgeoff/std';
+import { checkReboot } from '../../core/life/boot/check-reboot';
 import { measureImpDisk } from '../../core/life/grow/measure-imp-disk';
 import { RESTART_KIND } from '../../core/life/restart/create-restart-operation';
 import { RESTORE_KIND } from '../../core/life/restore/create-restore-operation';
@@ -37,7 +38,6 @@ import type { ImpVmOps } from './imp-vm-ops';
 import { readOpenCreateImps } from './read-open-create-imps';
 import { startCounting } from './read-running-imp-usage';
 import { resumeSlotLeases } from './resume-slot-leases';
-import { checkReboot } from './update-locked-imp-state';
 
 interface ReconcileParts {
   readonly removeFailedFork: (imp: HeldRecord) => Promise<void>;

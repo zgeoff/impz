@@ -11,12 +11,7 @@ import { withImpTransaction } from '../../platform/db/with-imp-transaction';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import { KERNEL_OOPS_TRIGGER } from './constants';
 import { decideImpChange } from './decide-imp-change';
-import type { ImpFact, ImpStateChange, ObservedImpFact } from './types';
-
-interface FaultWatch {
-  readonly readFlag: () => 'set' | 'clear' | 'unknown';
-  readonly readCurrentBootId: () => string | null;
-}
+import type { FaultWatch, ImpFact, ImpStateChange, ObservedImpFact } from './types';
 
 export async function writeReboot(
   trx: ImpTransaction,

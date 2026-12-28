@@ -20,6 +20,11 @@ interface Running {
   readonly detail: ImpEventDetail;
 }
 
+export interface FaultWatch {
+  readonly readFlag: () => 'set' | 'clear' | 'unknown';
+  readonly readCurrentBootId: () => string | null;
+}
+
 export interface KernelFault {
   readonly bootID: string | null;
   readonly owners: ReadonlySet<string> | null;
