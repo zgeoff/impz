@@ -1,6 +1,8 @@
 import { readOpenOperations } from '@impz/durable';
 import { getErrorMessage } from '@impz/shared';
 import { toSettledResult } from '@zgeoff/std';
+import { measureImpDisk } from '../../core/life/grow/measure-imp-disk';
+import { RESTART_KIND } from '../../core/life/restart/create-restart-operation';
 import { RESTORE_KIND } from '../../core/life/restore/create-restore-operation';
 import { commitImpFact } from '../../core/state/write-imp-fact';
 import type { ImpTurns } from '../../core/turns/create-imp-turns';
@@ -95,7 +97,13 @@ export function makeReconcileImps(parts: ReconcileParts): () => Promise<void> {
     const parked = new Set(context.listParked().flatMap((entry) => entry.impIds));
 
     // A cut swap may have marked the old memory used before its transaction could remove the tag.
-    const restores = await readOpenOperations(context.db, { kind: RESTORE_KIND });
+    const open = await readOpenOperations(context.db);
+
+    const restores = open.filter((work) => work.kind === RESTORE_KIND);
+    const restarts = open.filter((work) => work.kind === RESTART_KIND);
+
+    const occupied = new Set(open.map((work) => work.targetId));
+    const restarting = new Set(restarts.map((work) => work.targetId));
 
     const swapping = new Set(
       restores
@@ -104,7 +112,10 @@ export function makeReconcileImps(parts: ReconcileParts): () => Promise<void> {
     );
 
     const available = imps.filter(
-      (imp) => !parked.has(imp.id) && !(imp.state === 'sleeping' && swapping.has(imp.id)),
+      (imp) =>
+        !restarting.has(imp.id) &&
+        !parked.has(imp.id) &&
+        !(imp.state === 'sleeping' && swapping.has(imp.id)),
     );
 
     const bootId = context.kernelOops.readCurrentBootId();
@@ -138,6 +149,16 @@ export function makeReconcileImps(parts: ReconcileParts): () => Promise<void> {
     const forksByOperations = new Set(openForks.map((fork) => fork.forkId));
     const forkSourceVms = new Set(openForks.map((fork) => fork.vmId));
 
+    for (const fork of openForks) {
+      occupied.add(fork.impId);
+    }
+
+    const measure = async (imp: HeldRecord) => {
+      if (!occupied.has(imp.id) && imp.moveState === null && imp.state !== 'creating') {
+        await measureImpDisk(context, imp, ops);
+      }
+    };
+
     // a create that a restart cut goes on once impd can boot an imp
     const createsByOperations = await readOpenCreateImps(context.db);
     const pendingForkIds = await readMemoryForkPendingIds(context.db);
@@ -147,17 +168,22 @@ export function makeReconcileImps(parts: ReconcileParts): () => Promise<void> {
     const adopted = await context.vms.adoptVms();
 
     for (const vm of adopted) {
-      context.adoptedHandles.set(vm.impId, vm.handle);
+      context.adoptedHandles.set(vm.impId, { ...vm.handle, hasLiveStrays: vm.hasLiveStrays });
 
       const owner = imps.find((row) => row.id === vm.impId);
 
       if (
         owner !== undefined &&
-        owner.vmId !== vm.handle.vmId &&
-        heldByOperations.has(vm.handle.vmId) &&
-        restores.some((work) => work.targetId === vm.impId)
+        (restarting.has(vm.impId) ||
+          (owner.vmId !== vm.handle.vmId &&
+            heldByOperations.has(vm.handle.vmId) &&
+            restores.some((work) => work.targetId === vm.impId)))
       ) {
         vm.adoptCgroup(owner);
+
+        if (restarting.has(vm.impId) && owner.vmId === vm.handle.vmId) {
+          ops.holdSurvivor({ ...owner, vmId: vm.handle.vmId });
+        }
       }
     }
 
@@ -247,13 +273,17 @@ export function makeReconcileImps(parts: ReconcileParts): () => Promise<void> {
 
                 const stored = found.vmId === null && found.state === 'running' ? found : imp;
 
-                await ops.updateState(stored, {
+                const running = await ops.updateState(stored, {
                   kind: 'adopted',
                   vmID: imp.vmId,
                 });
 
+                await measure(running);
+
                 return;
               }
+
+              await measure(imp);
 
               if (
                 imp.state !== 'creating' ||

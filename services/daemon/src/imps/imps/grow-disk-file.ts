@@ -6,6 +6,7 @@ import type { ImpID } from '../../core/tables/types';
 import { ImpdError } from '../../platform/errors/impd-error';
 import type { CommandRunner } from '../../platform/process/command-runner';
 import { runChecked } from '../../platform/process/run-checked';
+import { resizeFilesystem } from '../../vm/storage/wait-for-disk-writer';
 
 export const MIB = 1024 * 1024;
 
@@ -30,14 +31,24 @@ export async function growDiskFile(
 export async function growFilesystem(disk: string, run: CommandRunner): Promise<boolean> {
   const header = await runChecked(['dumpe2fs', '-h', disk], {}, run);
 
-  const state = /^Filesystem state:\s+(?<state>.+)$/mu.exec(header)?.groups?.['state']?.trim();
-  const features = /^Filesystem features:\s+(?<features>.+)$/mu.exec(header)?.groups?.['features'];
+  const state = /^Filesystem state:[ \t]*(?<state>[^\r\n]+)$/mu
+    .exec(header)
+    ?.groups?.['state']?.trim();
 
-  if (state !== 'clean' || features === undefined || features.includes('needs_recovery')) {
+  const features = /^Filesystem features:[ \t]*(?<features>[^\r\n]+)$/mu
+    .exec(header)
+    ?.groups?.['features']?.trim();
+
+  if (
+    state !== 'clean' ||
+    features === undefined ||
+    !/^[\w-]+(?:[ \t]+[\w-]+)*$/u.test(features) ||
+    features.includes('needs_recovery')
+  ) {
     return false;
   }
 
-  await runChecked(['resize2fs', '-f', disk], {}, run);
+  await resizeFilesystem(disk, run);
 
   return true;
 }

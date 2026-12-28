@@ -4,6 +4,8 @@ import type { Clock } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import { match } from 'ts-pattern';
 import type { DiskOperations } from '../../core/drivers/disk/types';
+import { GROW_KIND, GROW_RECOVERY } from '../../core/life/grow/create-grow-operation';
+import { RESTART_KIND, RESTART_RECOVERY } from '../../core/life/restart/create-restart-operation';
 import { RESTORE_KIND } from '../../core/life/restore/create-restore-operation';
 import { pickRestoreReason } from '../../core/life/restore/pick-restore-reason';
 import { createKernelFaultReader } from '../../core/state/create-kernel-fault-reader';
@@ -48,6 +50,7 @@ import type { CachedDiskUsage } from '../../vm/storage/disk-usage-cache';
 import type { StorageBackend } from '../../vm/storage/storage-backend';
 import { createStorageGate } from '../../vm/storage/storage-gate';
 import type { StorageGate } from '../../vm/storage/storage-gate';
+import { waitForDiskWriter } from '../../vm/storage/wait-for-disk-writer';
 import { createBootTemplates } from '../../vm/templates/boot-templates';
 import type { BootTemplates } from '../../vm/templates/boot-templates';
 import { createMemoryLock } from '../../vm/templates/create-memory-lock';
@@ -199,13 +202,14 @@ export interface ImpVms {
 
   // the VMs that the startup adoption found, by imp ID: a row that an older impd wrote has no VM ID
   // until the adoption ends, so its liveness reads the handle here
-  readonly adoptedHandles: Map<string, VmHandle>;
+  readonly adoptedHandles: Map<string, VmHandle & { readonly hasLiveStrays?: boolean }>;
   readonly faults: ReturnType<typeof createKernelFaultReader>;
   readonly findAddress: (slot: number) => SlotAddress;
   readonly findUsageInterface: (imp: Readonly<{ id: string; slot: number }>) => string | null;
 
   readonly findJailUser: (imp: Readonly<ImpRecord>) => JailUser | null;
   readonly growFilesystem: (disk: string) => Promise<boolean>;
+  readonly waitForWriter: (impId: string) => Promise<void>;
   readonly kernelOops: KernelOopsWatch;
 }
 
@@ -277,7 +281,7 @@ export function createImpContext(deps: ImpServiceDeps): ImpContext {
       const parked = deps.operations.listParked();
 
       const ordered = parked.toSorted(
-        (left, right) => Number(right.kind === RESTORE_KIND) - Number(left.kind === RESTORE_KIND),
+        (left, right) => Number(isParent(right.kind)) - Number(isParent(left.kind)),
       );
 
       return ordered.map((entry) => {
@@ -293,6 +297,14 @@ export function createImpContext(deps: ImpServiceDeps): ImpContext {
           if (source !== undefined && !impIds.includes(source)) {
             impIds.push(source);
           }
+        }
+
+        if (entry.kind === GROW_KIND) {
+          return Object.assign(entry, { why: GROW_RECOVERY, impIds });
+        }
+
+        if (entry.kind === RESTART_KIND) {
+          return Object.assign(entry, { why: RESTART_RECOVERY, impIds });
         }
 
         const why =
@@ -367,6 +379,8 @@ export function createImpContext(deps: ImpServiceDeps): ImpContext {
         ? null
         : { uid: imp.jailUid, gid: imp.jailUid },
     growFilesystem: deps.growFilesystem,
+    waitForWriter: (id) =>
+      waitForDiskWriter(deps.storage.resolveImpPaths(id).disk, deps.runCommand),
     kernelOops: deps.kernelOops,
   };
 
@@ -431,6 +445,10 @@ export function createImpContext(deps: ImpServiceDeps): ImpContext {
   };
 
   return { ...records, ...clock, ...vms, ...memory, ...guest, ...disk, ...network };
+}
+
+function isParent(kind: string) {
+  return kind === RESTART_KIND || kind === RESTORE_KIND;
 }
 
 function createDefaultTemplates(

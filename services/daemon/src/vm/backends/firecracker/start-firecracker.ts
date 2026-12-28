@@ -221,19 +221,27 @@ export function readPidFile(pidFile: string): number | null {
   }
 }
 
-export function listFirecrackers(procRoot = '/proc'): FoundVm[] {
+export function listFirecrackers(procRoot = '/proc', strict = false): FoundVm[] {
   const found: FoundVm[] = [];
 
   for (const pid of listPids(procRoot)) {
-    const argv = readCommandLine(pid, procRoot);
+    const argv = readCommandLine(pid, procRoot, strict);
     const flag = argv.indexOf('--api-sock');
     const apiSocket = argv[flag + 1];
+
+    if (
+      strict &&
+      basename(argv[0] ?? '') === 'firecracker' &&
+      (flag === -1 || apiSocket === undefined || apiSocket === '')
+    ) {
+      throw new Error('Cannot identify a Firecracker process.');
+    }
 
     if (
       basename(argv[0] ?? '') === 'firecracker' &&
       flag !== -1 &&
       apiSocket !== undefined &&
-      probeProcessAlive(pid, apiSocket, procRoot)
+      (strict || probeProcessAlive(pid, apiSocket, procRoot))
     ) {
       // A jailed process can put any socket in its command line, so only its owner shows whose VM
       // it is.
@@ -248,10 +256,14 @@ export function readVmOwner(pid: number, procRoot = '/proc'): VmOwner {
   return { uid: readProcessUid(pid, procRoot), cgroup: readProcessCgroup(pid, procRoot) };
 }
 
-function readCommandLine(pid: number, procRoot: string): string[] {
+function readCommandLine(pid: number, procRoot: string, strict = false): string[] {
   try {
     return readFileSync(`${procRoot}/${String(pid)}/cmdline`, 'utf8').split('\0');
-  } catch {
+  } catch (error) {
+    if (strict) {
+      throw error;
+    }
+
     return [];
   }
 }

@@ -16,6 +16,7 @@ import { BootChildSchema } from '../../../vm/runtime/boot-params';
 import { FORK_KIND, ForkParamsSchema } from '../../../vm/runtime/fork-params';
 import type { WorkID } from '../../drivers/disk/types';
 import { writeImpFact } from '../../state/write-imp-fact';
+import { RESTART_KIND } from '../restart/create-restart-operation';
 import { RESTORE_KIND } from '../restore/create-restore-operation';
 
 interface RemovalSteps {
@@ -222,12 +223,16 @@ export function createParkedRemovals(deps: RemovalDeps) {
             .filter((entry) => entry.targetId === target.id && entry.kind === RESTORE_KIND)
             .map((entry) => entry.id);
 
-          for (const id of stages) {
-            const restore = await readOperation(trx, id);
+          const restarts = parked
+            .filter((entry) => entry.targetId === target.id && entry.kind === RESTART_KIND)
+            .map((entry) => entry.id);
 
-            invariant(restore !== null);
+          for (const id of [...stages, ...restarts]) {
+            const work = await readOperation(trx, id);
 
-            for (const step of restore.steps) {
+            invariant(work !== null);
+
+            for (const step of work.steps) {
               const child = BootChildSchema.safeParse(step.undoRecord);
 
               if (child.success) {

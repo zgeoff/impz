@@ -103,7 +103,7 @@ fit:
 | `disk-swapped`  | there is no VM                                                       | size, needed files, whether to make an identity; no memory; asleep becomes stopped                                               |
 | `disk-grown`    | the size isn't smaller                                               | the size, and that the next start fits the file system to it                                                                     |
 | `disk-measured` | always                                                               | the size, and that the next start fits the file system when the disk is larger than the row says; the state and the memory stay  |
-| `disk-fitted`   | it names the VM on the row                                           | the file system fits the disk                                                                                                    |
+| `disk-fitted`   | the running VM matches, or both IDs are null in `stopped` or `error` | the file system fits the disk                                                                                                    |
 | `claim`         | the token fits, as [the claim rules](./holding-an-imp.md#claims) say | the claim                                                                                                                        |
 | `removed`       | there is no VM                                                       | nothing: the row is deleted                                                                                                      |
 
@@ -113,6 +113,8 @@ stopped is `stopped` with no cause, and a missing disk is `failed`. A row is nev
 `creating`. The same writer keeps `awakeMs`, `wakes`, `sleptAtMs`, `coldBoots`, `madeWith` and
 `diskChangedAtMs`, since each follows from the fact.
 
+- `needsDiskGrow` asks the guest to retry on wake. The agent tries on every cold boot, regardless of
+  the flag. A cold boot clears the flag even if the agent logs a failed resize.
 - `madeWith` has the versions that the VM or the sleeping memory was made with. Compare it with
   `readHostFacts` to learn that an imp needs a restart after an upgrade.
 - `diskChangedAtMs` is when the disk last could have changed: the last VM ended, or a restore or a

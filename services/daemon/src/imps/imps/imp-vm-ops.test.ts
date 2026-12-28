@@ -1,6 +1,8 @@
 import { expect, onTestFinished, test } from 'bun:test';
-import { existsSync, readFileSync, rmSync } from 'node:fs';
+import { AsyncLocalStorage } from 'node:async_hooks';
+import { existsSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { waitForOperation } from '@impz/client';
+import { readOperationsOfKind } from '@impz/durable';
 import { readImpEnv } from '@impz/shared/test-utils/read-imp-env';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
@@ -41,13 +43,14 @@ import { readSleepFiles } from '../../test-utils/vm/read-sleep-files';
 import { readSleepMeta } from '../../test-utils/vm/read-sleep-meta';
 import { seedSleepMemory } from '../../test-utils/vm/seed-sleep-memory';
 import { seedSleepMeta } from '../../test-utils/vm/seed-sleep-meta';
-import { removeGroupRecord } from '../../vm/backends/firecracker/group-record';
+import { readGroupRecord, removeGroupRecord } from '../../vm/backends/firecracker/group-record';
 import {
   removeUffdFiles,
   startUffdHandler,
 } from '../../vm/backends/firecracker/start-uffd-handler';
 import type { PoolCap } from '../../vm/host/host-resources';
 import { buildFirecrackerHandle } from '../../vm/imps-contract/vm-handle';
+import { SLEEP_KIND, SleepParamsSchema } from '../../vm/runtime/sleep-params';
 import { buildSleepTag } from '../../vm/sleep/build-sleep-tag';
 import { readVmIdentity } from '../../vm/sleep/vm-identity';
 import { readTaggedArtifact } from '../../vm/storage/artifacts/read-tagged-artifact';
@@ -944,11 +947,19 @@ test('it finishes a create on the next impd, with one VM, when impd dies mid-cre
   expect(imp?.state).toBe('running');
 });
 
-// a case takes about 250 ms, most of it building 3 imps through impd, so the 15 cases run 5 to a
-// test, each test far inside the time limit
-test.each([1, 2, 3])(
-  'it leaves consistent records after concurrent lifecycle calls on a few imps, part %i of 3',
-  async () => {
+// Building the three guests takes most of each 200 ms case. Five cases per batch keep a
+// slow host inside the unit lane's time limit.
+test.each([
+  { part: 'random 1', seed: null },
+  { part: 'random 2', seed: null },
+  { part: 'random 3', seed: null },
+  { part: 'stop survivor', seed: -20_447_741, path: '3' },
+  { part: 'sleep crash', seed: 2_052_977_741, path: '3' },
+  { part: 'restore after a failed stop', seed: 100, path: '4' },
+  { part: 'restore after a refused restart', seed: 285_839_780, path: '1' },
+])(
+  'it leaves consistent records after concurrent lifecycle calls on a few imps, $part',
+  async (batch) => {
     const nameArb = fc.constantFrom('a', 'b', 'c', 'd');
 
     const opArb = fc.oneof(
@@ -987,8 +998,41 @@ test.each([1, 2, 3])(
 
     onTestFinished(() => poolStack.disposeAsync());
 
+    // Restore reads the "base" checkpoint inside its turn just before checking for a survivor.
+    // Waiting for the client response would let the next hold replace the VM first.
+    const inspectRestore = new AsyncLocalStorage<() => Promise<void>>();
+    const lookups = new WeakMap<object, () => Promise<void>>();
+
     const pool = createTestImpdPool(poolStack, {
       impd: {
+        wrapDatabase: (db) =>
+          Object.assign(
+            db.withPlugin({
+              transformQuery: (args) => {
+                const inspect = inspectRestore.getStore();
+
+                if (
+                  inspect !== undefined &&
+                  args.node.kind === 'SelectQueryNode' &&
+                  JSON.stringify(args.node).includes('"base"')
+                ) {
+                  lookups.set(args.queryId, inspect);
+                }
+
+                return args.node;
+              },
+              transformResult: async (args) => {
+                const inspect = lookups.get(args.queryId);
+
+                if (inspect && args.result.rows.length > 0) {
+                  await inspect();
+                }
+
+                return args.result;
+              },
+            }),
+            { log: db.log },
+          ),
         env: {
           IMP_RAM_BUDGET_MIB: '900',
           IMP_DEFAULT_MEMORY_MIB: '512',
@@ -1029,12 +1073,41 @@ test.each([1, 2, 3])(
 
                 await client.checkpoints.create({ name: 'b', label: 'base' });
 
+                const crashed = new Map<string, string>();
+
+                const head = await ctx.db.log.readHead();
+
                 ctx.fake.queue('boot', ...script.boot);
                 ctx.fake.queue('wake', ...script.wake);
                 ctx.fake.queue('sleep', ...script.sleep);
                 ctx.fake.queue('stop', ...script.stop);
                 ctx.fake.queue('agentReady', ...script.agentReady);
-                ctx.fake.setPace(() => scheduler.schedule(Promise.resolve()));
+
+                const prepared = await listImps(ctx.db);
+
+                const disks = new Map(
+                  prepared.map((imp) => [imp.name, buildTestVmPaths(ctx.dataDir, imp.id)]),
+                );
+
+                const owners = new Map<string, { impId: string; pid: number; inode: number }>();
+
+                ctx.fake.setPace((step) => {
+                  if (step === 'stop') {
+                    for (const paths of disks.values()) {
+                      const group = readGroupRecord(paths);
+
+                      if (group?.vmm && !owners.has(group.vmId)) {
+                        owners.set(group.vmId, {
+                          impId: group.impId,
+                          pid: group.vmm.pid,
+                          inode: statSync(paths.disk).ino,
+                        });
+                      }
+                    }
+                  }
+
+                  return scheduler.schedule(Promise.resolve());
+                });
 
                 const runOp = async (op: (typeof ops)[number]): Promise<void> => {
                   await match(op)
@@ -1058,7 +1131,23 @@ test.each([1, 2, 3])(
                     .with({ kind: 'crash' }, async (crash) => {
                       const imp = await readImpByName(ctx.db, crash.name);
 
-                      ctx.fake.alive.delete(ctx.fake.findStartedPid(imp?.vmId ?? '') ?? 0);
+                      if (
+                        imp &&
+                        imp.vmId !== null &&
+                        ctx.fake.alive.delete(getStubPid(ctx.fake, imp))
+                      ) {
+                        // No await between deleting the PID and reading the step start. A crash
+                        // after a sleep began cannot explain its earlier liveness observation.
+                        const started = ctx.db.sqlite
+                          .query(
+                            "select 1 from operations where kind = 'vm.sleep' and json_extract(params,'$.vmId') = ? and started_at is not null",
+                          )
+                          .get(imp.vmId);
+
+                        if (started === null) {
+                          crashed.set(imp.vmId, imp.id);
+                        }
+                      }
                     })
                     .with({ kind: 'outdate' }, async (outdate) => {
                       const imp = await readImpByName(ctx.db, outdate.name);
@@ -1091,13 +1180,94 @@ test.each([1, 2, 3])(
                     .exhaustive();
                 };
 
+                const probeFailedStop = async (name: string): Promise<boolean> => {
+                  const imp = await readImpByName(ctx.db, name);
+
+                  if (imp === undefined || imp.state !== 'error' || imp.vmId === null) {
+                    return false;
+                  }
+
+                  const paths = disks.get(name);
+                  const owner = owners.get(imp.vmId);
+                  const pid = ctx.fake.findStartedPid(imp.vmId);
+
+                  if (
+                    !paths ||
+                    owner?.impId !== imp.id ||
+                    owner.pid !== pid ||
+                    owner.inode !== statSync(paths.disk).ino
+                  ) {
+                    return false;
+                  }
+
+                  // A restart can stop the survivor before admission fails. The error row
+                  // still owns the disk, even though stopping the VM removed its group.
+                  const group = readGroupRecord(paths);
+
+                  const conflict =
+                    group === null
+                      ? existsSync(paths.groupFile) || ctx.fake.alive.has(pid)
+                      : group.impId !== imp.id || group.vmId !== imp.vmId || group.vmm?.pid !== pid;
+
+                  if (conflict) {
+                    return false;
+                  }
+
+                  const message = `could not stop: firecracker ${String(pid)} survived SIGKILL`;
+
+                  const prior = await readLoggedEvents(ctx.db, head);
+
+                  return (
+                    imp.error === message &&
+                    prior.some(
+                      (event) =>
+                        event.ev === 'ImpChanged' &&
+                        event.reason === 'failed' &&
+                        event.imp.id === imp.id &&
+                        event.imp.state === 'error' &&
+                        event.imp.vmId === imp.vmId &&
+                        event.imp.error === message,
+                    )
+                  );
+                };
+
                 const all = Promise.all(
                   ops.map(async (op) => {
                     await scheduler.schedule(Promise.resolve());
 
-                    const result = await toSettledResult(runOp(op));
+                    let hadFailedStop = false;
 
-                    return result.status === 'rejected' ? result.reason : null;
+                    const call =
+                      op.kind === 'restore'
+                        ? inspectRestore.run(
+                            async () => {
+                              hadFailedStop = await probeFailedStop(op.name);
+                            },
+                            () => runOp(op),
+                          )
+                        : runOp(op);
+
+                    const result = await toSettledResult(call);
+
+                    const error = result.status === 'rejected' ? result.reason : null;
+
+                    if (!hadFailedStop) {
+                      return error;
+                    }
+
+                    if (
+                      error instanceof Error &&
+                      'code' in error &&
+                      error.code === 'VM_ALIVE' &&
+                      error.message === 'Stop the surviving VM before restoring its disk.'
+                    ) {
+                      return null;
+                    }
+
+                    return new Error(
+                      'Expected restore to refuse a disk still held after a failed stop',
+                      { cause: result },
+                    );
                   }),
                 );
 
@@ -1133,8 +1303,54 @@ test.each([1, 2, 3])(
 
                 await ctx.imps.waitForLifecycle();
 
-                const unknown = errors.filter(
-                  (error) =>
+                // A later command may already have stopped or removed the survivor. Match each
+                // refusal to its committed error row and the process the stand-in failed to kill.
+                const changes = await readLoggedEvents(ctx.db, head);
+
+                const survivors = changes.flatMap((event) => {
+                  if (
+                    event.ev !== 'ImpChanged' ||
+                    event.reason !== 'failed' ||
+                    event.imp.state !== 'error' ||
+                    event.imp.vmId === null
+                  ) {
+                    return [];
+                  }
+
+                  const pid = ctx.fake.findStartedPid(event.imp.vmId);
+
+                  const message = [
+                    'could not stop: firecracker',
+                    String(pid),
+                    'survived SIGKILL',
+                  ].join(' ');
+
+                  return pid !== null && event.imp.error === message
+                    ? [{ name: event.imp.name, message }]
+                    : [];
+                });
+
+                const unknown = errors.filter((error, index) => {
+                  const op = ops[index];
+
+                  if (
+                    op?.kind === 'stop' &&
+                    error instanceof Error &&
+                    'code' in error &&
+                    error.code === 'VM_ALIVE'
+                  ) {
+                    const matchIndex = survivors.findIndex(
+                      (vm) => vm.name === op.name && vm.message === error.message,
+                    );
+
+                    if (matchIndex !== -1) {
+                      survivors.splice(matchIndex, 1);
+
+                      return false;
+                    }
+                  }
+
+                  return (
                     error !== null &&
                     !(
                       typeof error === 'object' &&
@@ -1150,12 +1366,69 @@ test.each([1, 2, 3])(
                         // a create's operation fails with it when the scripted boot fails
                         'CREATE_FAILED',
                       ].includes(String(error.code))
-                    ),
-                );
+                    )
+                  );
+                });
 
                 const realErrors = ctx.rpcFailures.filter(
                   (error) => !(error instanceof StubVmError),
                 );
+
+                // A crash between the turn's liveness check and the snapshot can reach the
+                // client as a failed sleep. Account for that exact VM and failure only once.
+                if (realErrors.length > 0 && crashed.size > 0) {
+                  const work = await readOperationsOfKind(ctx.db, SLEEP_KIND);
+
+                  for (const sleep of work) {
+                    const params = SleepParamsSchema.parse(sleep.params);
+                    const message = ['VM', params.vmId, 'is no longer running'].join(' ');
+
+                    if (
+                      crashed.get(params.vmId) !== params.impId ||
+                      sleep.targetId !== params.impId ||
+                      sleep.state !== 'failed' ||
+                      sleep.currentStep !== 'checkMemory' ||
+                      sleep.error?.code !== 'step_failed' ||
+                      sleep.error.message !== message
+                    ) {
+                      continue;
+                    }
+
+                    const stopped = changes.find(
+                      (event) =>
+                        event.ev === 'ImpChanged' &&
+                        event.reason === 'stopped' &&
+                        event.imp.id === params.impId &&
+                        event.imp.state === 'stopped' &&
+                        event.imp.vmId === null,
+                    );
+
+                    if (stopped?.ev !== 'ImpChanged') {
+                      continue;
+                    }
+
+                    const rejected = ops.some((op, index) => {
+                      const error = errors[index];
+
+                      return (
+                        op.kind === 'sleep' &&
+                        op.name === stopped.imp.name &&
+                        error instanceof Error &&
+                        'code' in error &&
+                        error.code === 'INTERNAL_SERVER_ERROR'
+                      );
+                    });
+
+                    const failure = realErrors.findIndex(
+                      (error) => error instanceof Error && error.message === message,
+                    );
+
+                    if (rejected && failure !== -1) {
+                      realErrors.splice(failure, 1);
+                      crashed.delete(params.vmId);
+                    }
+                  }
+                }
 
                 const sleeps = await Promise.all(governorSleeps);
 
@@ -1226,7 +1499,13 @@ test.each([1, 2, 3])(
           );
         },
       ),
-      { numRuns: 5 },
+
+      // Shrinking the restore replay takes over 5 s and hides the original seed behind a timeout.
+      {
+        numRuns: 5,
+        endOnFailure: true,
+        ...(batch.seed !== null && { seed: batch.seed, path: batch.path }),
+      },
     );
   },
 );
@@ -3404,15 +3683,20 @@ test('it leaves the error row alone when admission refuses a restart after stopp
 
   await createReadyImp(ctx.client, { name: 'spruce' });
 
+  await ctx.client.checkpoints.create({ name: 'spruce', label: 'saved' });
+
+  const running = await readImpByName(ctx.db, 'spruce');
+
+  invariant(typeof running?.vmId === 'string' && running.vmId !== '');
+
+  const pid = getStubPid(ctx.fake, running);
+  const paths = buildTestVmPaths(ctx.dataDir, running.id);
+  const inode = statSync(paths.disk).ino;
+
   ctx.fake.queue('stop', 'fail');
 
-  await toSettledResult(ctx.client.imps.stop({ name: 'spruce' }));
-
+  const stop = await toSettledResult(ctx.client.imps.stop({ name: 'spruce' }));
   const previous = await readImpByName(ctx.db, 'spruce');
-
-  invariant(typeof previous?.vmId === 'string' && previous.state === 'error');
-
-  const pid = getStubPid(ctx.fake, previous);
 
   await createReadyImp(ctx.client, { name: 'reed' });
   await createReadyImp(ctx.client, { name: 'pine' });
@@ -3423,14 +3707,38 @@ test('it leaves the error row alone when admission refuses a restart after stopp
 
   ctx.advance(30_000);
 
-  const start = ctx.client.imps.start({ name: 'spruce' });
-
-  await expect(start).rejects.toMatchObject({ code: 'RAM_BUDGET_EXCEEDED' });
-
+  const start = await toSettledResult(ctx.client.imps.start({ name: 'spruce' }));
   const after = await readImpByName(ctx.db, 'spruce');
 
+  const alive = ctx.fake.alive.has(pid);
+  const hasGroup = existsSync(paths.groupFile);
+
+  const restore = await toSettledResult(
+    ctx.client.checkpoints.restore({ name: 'spruce', checkpoint: 'saved' }),
+  );
+
+  const refused = await readImpByName(ctx.db, 'spruce');
+
+  const refusedInode = statSync(paths.disk).ino;
+
+  const retry = await toSettledResult(ctx.client.imps.stop({ name: 'spruce' }));
+  const stopped = await readImpByName(ctx.db, 'spruce');
+
+  expect([stop, start, restore, retry]).toMatchObject([
+    { status: 'rejected', reason: { code: 'VM_ALIVE' } },
+    { status: 'rejected', reason: { code: 'RAM_BUDGET_EXCEEDED' } },
+    { status: 'rejected', reason: { code: 'VM_ALIVE' } },
+    { status: 'fulfilled' },
+  ]);
+
+  expect(previous).toMatchObject({ state: 'error', vmId: running.vmId });
   expect(after).toStrictEqual(previous);
-  expect(ctx.fake.alive.has(pid)).toBeFalse();
+  expect(alive).toBeFalse();
+  expect(hasGroup).toBeFalse();
+  expect(refused).toStrictEqual(previous);
+  expect(refusedInode).toBe(inode);
+  expect(stopped).toMatchObject({ state: 'stopped', vmId: null });
+  expect(statSync(paths.disk).ino).toBe(inode);
 });
 
 test('it leaves the replacement VM and its memory untouched on a stale OOM recovery', async () => {

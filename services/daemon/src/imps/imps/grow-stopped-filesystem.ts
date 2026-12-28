@@ -6,7 +6,7 @@ export async function growStoppedFilesystem(
   context: ImpHost & ImpVms,
   name: string,
   disk: string,
-): Promise<void> {
+): Promise<boolean> {
   try {
     const isGrown = await context.growFilesystem(disk);
 
@@ -15,11 +15,15 @@ export async function growStoppedFilesystem(
         .with({ imp: name })
         .info('the filesystem was not unmounted cleanly; its boot grows it');
     }
+
+    return isGrown;
   } catch (error) {
     getImpdLogger('imps')
       .with({ imp: name })
       .warning('the host could not grow the filesystem: {error}', {
         error: getErrorMessage(error),
       });
+
+    return false;
   }
 }

@@ -13,6 +13,7 @@ interface KillTrial<T> {
     wrapCall: ReturnType<typeof buildKillPoints>['wrapCall'],
   ) => Promise<{
     readonly run: () => Promise<unknown>;
+    readonly beforeRestart?: (db: ImpDatabase) => Promise<void>;
     readonly read: () => Promise<T>;
   }>;
 }
@@ -24,6 +25,8 @@ export function runKillTrial<T>(trial: KillTrial<T>) {
     const harness = await startTestImpd(stack, { wrapDatabase: points.wrapDatabase });
 
     // The stand-in normally exposes its original connection separately from impd's database.
+    const original = harness.db;
+
     const ctx: TrialImpd = Object.defineProperty(harness, 'db', {
       get: () => harness.impd.db,
     });
@@ -39,6 +42,7 @@ export function runKillTrial<T>(trial: KillTrial<T>) {
     if (killed) {
       await points.stopped;
 
+      await action.beforeRestart?.(original);
       await ctx.restartImpd();
     }
 

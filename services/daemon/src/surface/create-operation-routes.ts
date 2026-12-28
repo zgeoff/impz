@@ -7,7 +7,15 @@ import {
 } from '@impz/durable';
 import type { Operation } from '@impz/durable';
 import invariant from 'tiny-invariant';
-import { CREATE_KIND, RESTORE_KIND, pickRestoreReason } from '../imps/imps/create-operation';
+import {
+  CREATE_KIND,
+  GROW_KIND,
+  GROW_RECOVERY,
+  RESTART_KIND,
+  RESTART_RECOVERY,
+  RESTORE_KIND,
+  pickRestoreReason,
+} from '../imps/imps/create-operation';
 import { readImpById } from '../platform/db/list-imps';
 import type { ImpQueries } from '../platform/db/open-database';
 import { toImpAttributes } from '../platform/db/to-imp-attributes';
@@ -54,7 +62,7 @@ export function createOperationRoutes(os: RpcImplementer, deps: OperationRouteDe
     if (operation.parentId !== null) {
       const parent = await readOperation(queries, operation.parentId);
 
-      if (parent?.kind === RESTORE_KIND) {
+      if (parent?.kind === RESTORE_KIND || parent?.kind === RESTART_KIND) {
         throw buildNotFoundError('operation', id);
       }
     }
@@ -84,6 +92,14 @@ export function createOperationRoutes(os: RpcImplementer, deps: OperationRouteDe
         { why: pickRestoreReason(details ?? { step: operation.currentStep }) },
         kind,
       );
+    }
+
+    if (operation.kind === GROW_KIND && parked !== null) {
+      return toApiOperation(operation, { why: GROW_RECOVERY }, kind);
+    }
+
+    if (operation.kind === RESTART_KIND && parked !== null) {
+      return toApiOperation(operation, { why: RESTART_RECOVERY }, kind);
     }
 
     return toApiOperation(operation, parked, kind);
@@ -131,11 +147,15 @@ export function createOperationRoutes(os: RpcImplementer, deps: OperationRouteDe
       const open =
         deps.operations.listParked().length === 0 ? [] : await readOpenOperations(deps.db);
 
-      const restoreIDs = new Set(restores.map((restore) => restore.id));
+      const parents = new Set(
+        open
+          .filter((work) => work.kind === RESTART_KIND || work.kind === RESTORE_KIND)
+          .map((work) => work.id),
+      );
 
       const others = open.filter(
         (operation) =>
-          (operation.parentId === null || !restoreIDs.has(operation.parentId)) &&
+          (operation.parentId === null || !parents.has(operation.parentId)) &&
           pickPublicKind(operation.kind) === 'other' &&
           deps.operations.readParked(operation.id) !== null,
       );

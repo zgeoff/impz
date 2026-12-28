@@ -1,6 +1,8 @@
 import type { OperationIdSource, OperationRunner } from '@impz/durable';
 import invariant from 'tiny-invariant';
+import { createGrowOperation } from '../core/life/grow/create-grow-operation';
 import { createParkedRemovals } from '../core/life/remove/create-parked-removals';
+import { createRestartOperation } from '../core/life/restart/create-restart-operation';
 import { createRestoreOperation } from '../core/life/restore/create-restore-operation';
 import { createStoredStops } from '../core/life/stop/create-stored-stops';
 import type { StopPart } from '../core/life/stop/types';
@@ -22,7 +24,9 @@ interface CreatesLink {
   readonly definitions: readonly [
     CreateOperation,
     ReturnType<typeof createStoredStops>['definition'],
+    ReturnType<typeof createGrowOperation>['definition'],
     ReturnType<typeof createRestoreOperation>['definition'],
+    ReturnType<typeof createRestartOperation>['definition'],
     ReturnType<typeof createParkedRemovals>['definition'],
   ];
 
@@ -67,15 +71,24 @@ export function createCreatesLink(
     return holder.creates.steps;
   });
 
+  const grows = createGrowOperation();
   const restores = createRestoreOperation();
+  const restarts = createRestartOperation();
   const removals = createParkedRemovals(deps);
 
   return {
     stops,
-    definitions: [definition, stops.definition, restores.definition, removals.definition],
+    definitions: [
+      definition,
+      stops.definition,
+      grows.definition,
+      restores.definition,
+      restarts.definition,
+      removals.definition,
+    ],
     removals,
     connect: (imps) => {
-      const creates = imps.connectCreates({ ...deps, definition, restores });
+      const creates = imps.connectCreates({ ...deps, definition, grows, restores, restarts });
 
       holder.creates = creates;
       holder.stop = imps.observeStop;

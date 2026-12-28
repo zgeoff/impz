@@ -1,5 +1,7 @@
+import { readOpenOperations } from '@impz/durable';
 import { getErrorMessage } from '@impz/shared';
 import invariant from 'tiny-invariant';
+import { RESTART_KIND } from '../../core/life/restart/create-restart-operation';
 import { KERNEL_OOPS_TRIGGER, OOM_KILL_TRIGGER } from '../../core/state/constants';
 import { hasKernelFault } from '../../core/state/decide-imp-change';
 import type { ObservedImpFact } from '../../core/state/types';
@@ -72,6 +74,16 @@ export async function checkLiveness(
 
   if (!lostSnapshot && !lostVm) {
     return imp;
+  }
+
+  // The watchdog can lose its VM during capture or between the boot and terminal commits.
+  // Its restart owns both observations, including the first turn after impd restarts.
+  if (lostVm) {
+    const restarts = await readOpenOperations(context.db, { kind: RESTART_KIND });
+
+    if (restarts.some((work) => work.targetId === imp.id)) {
+      return imp;
+    }
   }
 
   // A stray can outlive the VM the row names, so the group stops before the row lets go of its

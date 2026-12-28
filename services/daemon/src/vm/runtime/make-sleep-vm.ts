@@ -46,7 +46,10 @@ export function makeSleepVm(deps: Readonly<SleepDeps>): VmRuntime['sleepVm'] {
       const input = {
         principal: 'impd',
         targetId: plan.impId,
-        parentId: null,
+        parentId: plan.parent?.operationId ?? null,
+        ...(plan.parent && {
+          parentStep: { name: plan.parent.step, record: { vmId: handle.vmId } },
+        }),
         retryKey: null,
       };
 

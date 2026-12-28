@@ -6,7 +6,12 @@ import type { ImpFact, ImpStateChange, KernelFault } from './types';
 
 export function decideImpChange(
   imp: Pick<ImpRecord, 'state' | 'vmId'> &
-    Partial<Pick<ImpRecord, 'awakeSince' | 'oopsBootId' | 'hasOopsHold'>>,
+    Partial<
+      Pick<
+        ImpRecord,
+        'awakeSince' | 'oopsBootId' | 'hasOopsHold' | 'diskBytes' | 'isDiskGrowPending'
+      >
+    >,
   fact: ImpFact,
 ): ImpStateChange | null {
   if (
@@ -18,6 +23,43 @@ export function decideImpChange(
 
   const change = match(fact)
     .returnType<ImpStateChange | null>()
+    .with({ kind: 'disk-grown' }, (grow) => {
+      if (imp.diskBytes === undefined || grow.diskBytes < imp.diskBytes) {
+        return null;
+      }
+
+      return {
+        state: imp.state,
+        reason: grow.diskBytes === imp.diskBytes ? null : 'resized',
+        disk: { bytes: grow.diskBytes, pending: true },
+      };
+    })
+    .with({ kind: 'disk-measured' }, (measurement) => {
+      if (imp.diskBytes === undefined || imp.isDiskGrowPending === undefined) {
+        return null;
+      }
+
+      return {
+        state: imp.state,
+        reason: null,
+        disk: {
+          bytes: measurement.diskBytes,
+          pending: imp.isDiskGrowPending || measurement.diskBytes > imp.diskBytes,
+        },
+      };
+    })
+    .with({ kind: 'disk-fitted' }, (fit) => {
+      const allowed =
+        fit.vmID === null
+          ? imp.state === 'stopped' || imp.state === 'error'
+          : imp.state === 'running';
+
+      if (!allowed || imp.vmId !== fit.vmID || imp.diskBytes === undefined) {
+        return null;
+      }
+
+      return { state: imp.state, reason: null, disk: { bytes: imp.diskBytes, pending: false } };
+    })
     .with({ kind: 'sleeping' }, (sleep) => {
       const isFork = sleep.vmID === null;
 

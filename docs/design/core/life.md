@@ -77,7 +77,7 @@ no fact.
 | `imp.stop`      | **stop**                           | stops again                                                           | `error`, with the VM named                |
 | `imp.restart`   | **stop**, boot                     | goes on                                                               | `error`, and says why                     |
 | `imp.restore`   | stage, halt, **swap**, boot, clear | goes on                                                               | see below                                 |
-| `imp.grow`      | **grow**, fit                      | grows again, to the same size; `fit` ends with the fact `disk-fitted` | the guest's part waits for the next start |
+| `imp.grow`      | **grow**, fit                      | grows again to the same size, then tries to fit the file system to it | the guest's part waits for the next start |
 | `imp.remove`    | **stop**, network, disk, row       | goes on until the row is gone                                         | parked                                    |
 | `files.capture` | stage, **commit**                  | a cut `stage` is undone; a cut `commit` is finished                   | the guest runs on, and no files stay      |
 
@@ -151,6 +151,34 @@ the same commit. It does so on every path that finds a VM gone, the match at sta
 fault that names no VM counts only for one that the core didn't stop. While the row has the ID of
 the boot that the host is in, a start is refused with `HOST_NEEDS_REBOOT`. A reboot ends that by
 itself.
+
+### Disk growth
+
+After the reserve check, the core stores the measured size before growth and the target, both in
+bytes. Each attempt uses those same sizes. `grow` reads the disk size back even after a driver
+error.
+
+- At or above the target, `grow` commits the measured size and marks the file system for growth,
+  even if the reserve has since filled.
+- Only a size below target that matches the original measurement gives `unchanged`. A missing disk
+  gives `failed` and leaves the imp in `error`.
+- If the size changed but fell short of the target, or the outcome is uncertain, `grow` returns
+  `unsettled`. Keep the original measurement, target and row for the retry. Never shrink the disk.
+
+Under the imp's turn, `fit` uses the committed size. It records
+[`disk-fitted`](./the-imp.md#the-status-of-an-imp) only when the guest or host confirms the fit.
+
+- If the running guest cannot grow its file system, `fit` finishes with the error as its result. The
+  [caller](../features/imps-api.md#the-calls) gets the error without a retry. Growth stays pending.
+- A sleeping imp keeps its memory. The guest tries to grow its file system on wake.
+- In `stopped` or `error`, the host must first confirm that no VM owns the disk. It tries only if
+  the file system is clean and the features are readable and exclude `needs_recovery`. A skipped or
+  failed attempt leaves growth pending for boot.
+
+At [startup](./start-and-stop.md#start), the core skips disk measurement for imps with open or
+parked work and for staged receivers. To recover a resize, the core checks the disk and its VM under
+the imp's turn. A read error alone cannot establish that the disk is missing. The host never fits a
+disk whose ownership is uncertain.
 
 ### A young guest
 

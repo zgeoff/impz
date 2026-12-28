@@ -121,8 +121,8 @@ export function createDiskDriver(
     dropStage: (work) =>
       runDiskMutation(() => backend.dropStage(work), signalAfter(DISK_TIMEOUT_MS)),
     readDiskBytes,
-    growDisk: (id, bytes) =>
-      growDiskFile(resolveDisk(id), bytes, command, signalAfter(DISK_TIMEOUT_MS)),
+    growDisk: (id, bytes, purpose = 'create') =>
+      growDiskFile(resolveDisk(id), { bytes, purpose }, command, signalAfter(DISK_TIMEOUT_MS)),
     captureDisk: async (id, work) => {
       await capture(id, work);
     },

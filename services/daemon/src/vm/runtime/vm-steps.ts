@@ -133,7 +133,8 @@ export interface VmStepsDeps {
 export interface RuntimeDriver
   extends VmOperations, Pick<VmRuntime, 'growDisk' | 'hotplug' | 'dialAgent' | 'stopVm'> {
   readonly steps: VmSteps;
-  readonly scan: () => {
+  readonly scan: (strict?: boolean) => {
+    readonly hasUnidentified: boolean;
     readonly vms: Awaited<ReturnType<VmDriver['listVMs']>>;
     readonly processes: ReturnType<VmRunner['listVms']>;
   };

@@ -3,15 +3,16 @@ import { stat, truncate } from 'node:fs/promises';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { readImpById, updateImpDisk } from '../../platform/db/list-imps';
 import { buildImpPaths } from '../../vm/storage/build-imp-paths';
+import { readLoggedEvents } from './read-logged-events';
 import { runKillTrial } from './run-kill-trial';
 
 test.each([
-  { stopAt: 1, rowBytes: 6, diskBytes: 6, restarted: true },
-  { stopAt: 2, rowBytes: 4096, diskBytes: 6, restarted: true },
-  { stopAt: 3, rowBytes: 4096, diskBytes: 6, restarted: true },
-  { stopAt: 4, rowBytes: 4096, diskBytes: 4096, restarted: true },
-  { stopAt: 5, rowBytes: 4096, diskBytes: 4096, restarted: false },
-])('it exposes a row written before its disk when the kill point is $stopAt', async (row) => {
+  { stopAt: 1, before: 6, events: [], rowBytes: 6, diskBytes: 6, restarted: true },
+  { stopAt: 2, before: 4096, events: [4096], rowBytes: 6, diskBytes: 6, restarted: true },
+  { stopAt: 3, before: 4096, events: [4096], rowBytes: 6, diskBytes: 6, restarted: true },
+  { stopAt: 4, before: 4096, events: [4096], rowBytes: 4096, diskBytes: 4096, restarted: true },
+  { stopAt: 5, before: 4096, events: [4096], rowBytes: 4096, diskBytes: 4096, restarted: false },
+])('it rechecks a row written before its disk at kill point $stopAt', async (row) => {
   const trial = await runKillTrial({
     stopAt: row.stopAt,
     arrange: async (ctx, wrapCall) => {
@@ -22,14 +23,32 @@ test.each([
       const disk = buildImpPaths(ctx.dataDir, created.id).disk;
       const first = ctx.impd;
 
+      const head = await ctx.db.log.readHead();
+
       return {
         run: async () => {
           await updateImpDisk(ctx.db, created.id, { diskBytes: 4096, isGrowPending: true });
           await wrapCall('grow', () => truncate(disk, 4096));
         },
+        beforeRestart: async (db) => {
+          const imp = await readImpById(db, created.id);
+          const file = await stat(disk);
+
+          expect(imp?.diskBytes).toBe(row.before);
+          expect(file.size).toBe(row.diskBytes);
+        },
         read: async () => {
           const imp = await readImpById(ctx.impd.db, created.id);
           const file = await stat(disk);
+
+          // The event still exposes the write made before the interrupted disk call.
+          const log = await readLoggedEvents(ctx.impd.db, head);
+
+          const resized: readonly number[] = log.flatMap((event) =>
+            event.ev === 'ImpChanged' && event.reason === 'resized' ? [event.imp.diskBytes] : [],
+          );
+
+          expect(resized).toStrictEqual(row.events);
 
           return {
             restarted: ctx.impd !== first,

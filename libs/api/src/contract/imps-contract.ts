@@ -63,6 +63,7 @@ export const impsContract = {
 
   // a bigger disk spends the host's disk budget, as a create does
   resizeDisk: base
+    .errors({ VM_ALIVE: IMP_ERRORS.VM_ALIVE })
     .meta(ACCESS.manageImp)
     .input(z.strictObject({ name: ImpRefSchema, diskMib: z.int().min(1024) }))
     .output(ImpSchema),

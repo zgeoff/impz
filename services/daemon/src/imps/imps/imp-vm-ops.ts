@@ -2,9 +2,10 @@ import { formatImpRef } from '@impz/api';
 import type { ColdBootCause } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
 import { ignoreRejection } from '@zgeoff/std';
+import invariant from 'tiny-invariant';
+import type { ChildVmOps } from '../../core/life/boot/build-child-boot';
 import { writeBootIdentity, writeIdentity } from '../../core/life/boot/write-boot-identity';
 import type { ColdBootRecord } from '../../core/life/boot/write-boot-identity';
-import type { RestoreVmOps } from '../../core/life/restore/build-restore-calls';
 import { buildStopOperations } from '../../core/life/stop/build-stop-operations';
 import type { StopOperations } from '../../core/life/stop/build-stop-operations';
 import type { StoredStops } from '../../core/life/stop/create-stored-stops';
@@ -12,11 +13,11 @@ import type { StopPart } from '../../core/life/stop/types';
 import { hasKernelFault } from '../../core/state/decide-imp-change';
 import { requireTransition } from '../../core/state/require-transition';
 import type { ObservedImpFact } from '../../core/state/types';
+import { commitImpFact } from '../../core/state/write-imp-fact';
 import { toHeldRecord } from '../../core/turns/to-held-record';
 import type { HeldRecord } from '../../core/turns/types';
 import { pickColdBootLink } from '../../host-net/leases/pick-cold-boot-link';
 import type { SlotAddress } from '../../host-net/net/derive-slot-address';
-import { updateImpDisk } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import {
   buildAgentOutdatedApiError,
@@ -75,8 +76,12 @@ interface NewBootOptions {
   readonly isRefusalKept?: boolean;
 }
 
-export interface ImpVmOps extends RestoreVmOps, StopOperations<YoungGuestWait> {
-  readonly observeStop: (imp: ImpRecord, recovering: boolean) => Promise<ObservedImpFact>;
+export interface ImpVmOps extends ChildVmOps, StopOperations<YoungGuestWait> {
+  readonly observeStop: (
+    imp: ImpRecord,
+    recovering: boolean,
+    trigger?: string,
+  ) => Promise<ObservedImpFact>;
   readonly holdSurvivor: (source: ImpRecord) => void;
   readonly updateState: (imp: HeldRecord, change: Readonly<ObservedImpFact>) => Promise<HeldRecord>;
 
@@ -92,7 +97,7 @@ export interface ImpVmOps extends RestoreVmOps, StopOperations<YoungGuestWait> {
 
   readonly requireRunningImp: (imp: HeldRecord) => Promise<HeldRecord>;
 
-  readonly growGuestDisk: (imp: HeldRecord) => Promise<HeldRecord>;
+  readonly fitGuest: (imp: HeldRecord) => Promise<void>;
 
   readonly withSleepSlot: <T>(task: () => Promise<T>) => Promise<T>;
 
@@ -414,7 +419,11 @@ export function createImpVmOps(
     }
   };
 
-  const observeStop = async (imp: ImpRecord, recovering: boolean): Promise<ObservedImpFact> => {
+  const observeStop = async (
+    imp: ImpRecord,
+    recovering: boolean,
+    trigger?: string,
+  ): Promise<ObservedImpFact> => {
     if (recovering) {
       context.faults.rememberStartup(imp);
       context.faults.sampleKernelFault(imp);
@@ -423,7 +432,7 @@ export function createImpVmOps(
     await context.memoryWarm?.stop(imp.id, 'stopped');
 
     try {
-      await stopImpGroup(imp, true);
+      await stopImpGroup(imp, trigger === undefined);
     } catch (error) {
       holdSurvivorPool(context, imp, findImpHandle(imp));
       endSessions({ ...imp, state: 'error' });
@@ -435,7 +444,7 @@ export function createImpVmOps(
 
     await dropSleepMemory(context, imp.id);
 
-    return finishStop(imp);
+    return finishStop(imp, trigger);
   };
 
   const finishStop = async (imp: ImpRecord, trigger?: string) => {
@@ -465,16 +474,7 @@ export function createImpVmOps(
     withSleepSlot: sleepSlots.run,
   });
 
-  const setGrowPending = async (imp: HeldRecord, isGrowPending: boolean): Promise<HeldRecord> => {
-    const updated = await updateImpDisk(context.db, imp.id, {
-      diskBytes: imp.diskBytes,
-      isGrowPending,
-    });
-
-    return toHeldRecord(imp, updated);
-  };
-
-  const growGuestDisk = async (imp: HeldRecord): Promise<HeldRecord> => {
+  const fitGuest = async (imp: HeldRecord): Promise<void> => {
     try {
       const handle = findImpHandle(imp);
 
@@ -490,8 +490,6 @@ export function createImpVmOps(
         .with({ imp: imp.name })
         .warning('the guest did not grow into its disk: {message}', { message });
 
-      await setGrowPending(imp, true);
-
       if (isAgentError(error, 'AGENT_OUTDATED')) {
         throw buildAgentOutdatedApiError(
           "the disk grew, but the imp's agent is too old to grow its filesystem while it runs; its next boot does (stop and start the imp)",
@@ -503,8 +501,16 @@ export function createImpVmOps(
         cause: error,
       });
     }
+  };
 
-    return imp.isDiskGrowPending ? setGrowPending(imp, false) : imp;
+  const growGuestDisk = async (imp: HeldRecord) => {
+    await fitGuest(imp);
+
+    const updated = await commitImpFact(context.db, imp, { kind: 'disk-fitted', vmID: imp.vmId });
+
+    invariant(updated);
+
+    return toHeldRecord(imp, updated);
   };
 
   const startWake = makeWakeImpVm({
@@ -556,19 +562,8 @@ export function createImpVmOps(
     return startColdImpVm(imp, 'start', null);
   };
 
-  const haltForWatchdog = async (imp: HeldRecord, reason: string): Promise<HeldRecord> => {
-    await stopImpGroup(imp, false);
-
-    context.admission.release(imp.id);
-
-    return updateState(imp, {
-      kind: 'stopped',
-      trigger: reason,
-    });
-  };
-
   return {
-    holdRestoreVm: (imp, handle) => {
+    holdChildVm: (imp, handle) => {
       holdSurvivorPool(context, imp, handle);
     },
     haltForRestore: async (imp) => {
@@ -578,15 +573,15 @@ export function createImpVmOps(
 
       return finishStop(imp, 'restore');
     },
-    prepareRestoreBoot: async (imp, parent, skipTemplate) => {
+    prepareChildBoot: async (imp, parent, skipTemplate) => {
       const admitted = await runColdBootAdmission(imp);
 
       return () => runAdmittedBoot(imp, admitted, Promise.resolve(), { ...parent, skipTemplate });
     },
-    finishRestoreBoot: (imp, vm, cause) =>
+    finishChildBoot: (imp, vm, cause, reason) =>
       prepareBootFact(imp, vm, {
         cause,
-        reason: pickTemplatesOffReason(context.config),
+        reason: reason ?? pickTemplatesOffReason(context.config),
         fallback: null,
       }),
     holdSurvivor: (source) => {
@@ -601,13 +596,11 @@ export function createImpVmOps(
       parts,
       {
         sleepImpVm,
-        haltForWatchdog,
-        bootForWatchdog: (imp, reason) => startColdImpVm(imp, 'watchdog', reason),
       },
       stored,
     ),
     requireRunningImp,
-    growGuestDisk,
+    fitGuest,
     withSleepSlot: sleepSlots.run,
     stopVmStarts: () => {
       isStopping = true;

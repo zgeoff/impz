@@ -1,11 +1,11 @@
 import { getErrorMessage } from '@impz/shared';
 import type { ImpTurns } from '../../core/turns/create-imp-turns';
+import type { HeldRecord } from '../../core/turns/types';
 import { findImpHandle } from '../../imps/imps/find-imp-handle';
 import type { ImpClock, ImpDisk, ImpHost, ImpVms } from '../../imps/imps/imp-context';
 import type { ImpVmOps } from '../../imps/imps/imp-vm-ops';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { createAgentWatchdog } from '../../vm/watchdog/agent-watchdog';
-import type { AgentWatchdog } from '../../vm/watchdog/agent-watchdog';
 import { writeWatchdogSnapshot } from './write-watchdog-snapshot';
 
 const CONFIRM_MS = 5000;
@@ -15,8 +15,9 @@ export function createImpWatchdog(
   context: ImpHost & ImpClock & ImpVms & ImpDisk,
   turns: ImpTurns,
   ops: ImpVmOps,
-): AgentWatchdog {
-  return createAgentWatchdog({
+  startRestart: (imp: HeldRecord, action: 'restart' | 'snapshot') => Promise<void>,
+) {
+  const watchdog = createAgentWatchdog({
     timeoutMs: context.config.watchdogTimeoutS * 1000,
     action: context.config.watchdogAction,
     now: context.now,
@@ -42,17 +43,8 @@ export function createImpWatchdog(
           return false;
         }
 
-        if (action === 'snapshot') {
-          await writeWatchdogSnapshot(context, ops, fresh);
-        }
-
         try {
-          await ops.startFreshImpVm(
-            fresh,
-            'the watchdog restarted it: its agent stopped answering',
-          );
-
-          getImpdLogger('imps').with({ imp: fresh.name }).info('the watchdog booted it cold');
+          await startRestart(fresh, action);
         } catch (error) {
           getImpdLogger('imps')
             .with({ imp: fresh.name })
@@ -65,4 +57,10 @@ export function createImpWatchdog(
       return result.ran && result.value;
     },
   });
+
+  return {
+    watchdog,
+    snapshot: (imp: HeldRecord, operationId: string) =>
+      writeWatchdogSnapshot(context, ops, imp, operationId),
+  };
 }

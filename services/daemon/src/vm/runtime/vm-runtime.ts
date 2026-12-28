@@ -107,6 +107,7 @@ interface SleepCommit {
 }
 
 interface SleepPlan extends VmPlacement {
+  readonly parent?: BootParent;
   readonly forced?: ForcedSleepRequest | undefined;
 
   // where a sleep that commits no artifact writes its snapshot
@@ -201,6 +202,7 @@ export interface VmRuntime {
   readonly probeAgent: (handle: VmHandle, deadlineMs?: number) => Promise<boolean>;
   readonly dialAgent: (handle: VmHandle) => AgentDial;
   readonly readGuestUptimeMs: (handle: VmHandle) => Promise<number | null>;
+  readonly probeDiskFree: (impId: string) => boolean;
   readonly growDisk: (handle: VmHandle, bytes: number) => Promise<void>;
   readonly hotplug: MemoryHotplug | null;
   readonly forks: MemoryForks | null;

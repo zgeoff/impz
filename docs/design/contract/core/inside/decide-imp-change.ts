@@ -89,10 +89,10 @@ interface DiskMeasured {
   readonly diskBytes: number;
 }
 
-// the file system of a running guest fills its disk now
+// vmID is null when the host grew the file system under the imp's turn
 interface DiskFitted {
   readonly kind: 'disk-fitted';
-  readonly vmID: string;
+  readonly vmID: string | null;
 }
 
 // the VM is known to be gone, or it stays named because it won't die
@@ -182,8 +182,20 @@ const FACT_RULES: FactRules = {
       diskBytes: fact.diskBytes,
       needsDiskGrow: imp.needsDiskGrow || fact.diskBytes > imp.diskBytes,
     }),
-  'disk-fitted': (imp, fact) =>
-    imp.vmID === fact.vmID ? write(imp, { needsDiskGrow: false }) : refuseOtherVm(),
+  'disk-fitted': (imp, fact) => {
+    if (imp.vmID !== fact.vmID) {
+      return refuseOtherVm();
+    }
+
+    const canFit =
+      fact.vmID === null
+        ? imp.state === 'stopped' || imp.state === 'error'
+        : imp.state === 'running';
+
+    return canFit
+      ? write(imp, { needsDiskGrow: false })
+      : buildRefused('NOT_RUNNING', 'the imp cannot fit its file system in this state');
+  },
   claim: decideClaim,
   removed: (imp) =>
     imp.vmID === null
@@ -215,7 +227,9 @@ function decideRunning(imp: ImpStatus, fact: Running): ImpDecision {
     memory: null,
     error: null,
     needsNewIdentity: false,
-    needsDiskGrow: imp.needsDiskGrow && !fact.isDiskFitted,
+
+    // A cold boot clears the flag even when the agent logs a failed resize and boots anyway.
+    needsDiskGrow: imp.needsDiskGrow && fact.how !== 'booted' && !fact.isDiskFitted,
     nextBootCause: null,
     hostFaultBootID: null,
   });

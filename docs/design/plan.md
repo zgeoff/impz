@@ -309,12 +309,46 @@ In 9.1b, use the existing watchdog snapshot path. Run the snapshot as a child of
 recover it before continuing the restart. Keep leases even when the watchdog has to kill the VM. Add
 no public restart command.
 
+In 9.3, resume interrupted removals without another request. Use `imp.remove` for ordinary removals
+and removals by ID or move ticket. Keep each entry point's checks. Refuse parked work on both
+internal paths. An ordinary removal resumes a retryable removal or ends
+[other parked work](./core/life.md#parked-work). A create still undoes its own work.
+
+Removal cancels nothing and cannot be cancelled. For a parked removal, `operations.cancel` still
+returns the operation unchanged. Until 17.30, keep the current operation visibility and return `{}`
+only after removal succeeds.
+
+At [startup](./core/start-and-stop.md#start), skip matching and repair for each imp with an open
+removal, even when parked. Protect every VM ID in the removal from the orphan sweep, including a
+parked restore's child VM. Keep each live VM's memory charge.
+
+Start deferred removals in the background before moves take the remaining deferred work. Hold each
+imp's turn until removal ends or parks. On retry, take the turn again and resume the same removal,
+including for a staged move.
+
+For an imp that never booted, interrupt removal just after `network` commits. Check that startup
+does not recreate the released slot lease. The imp's row reserves the slot until deletion. Then
+reuse the slot and check that another restart leaves the new owner's lease and network intact.
+
+Apply the [optional removal hooks](./core/life.md#the-hooks-around-a-change) with `to: 'gone'`.
+Leave `afterSlotFreed` for 15.3. Include the removal guards in `core/turns` and `surface` and the
+restart test in `e2e` and `testing/e2e-harness` in 9.3.
+
+Keep the stored inputs readable by `v9.0.0-rc.16`. Preserve its step order and final `stop` step.
+
+1. Recover an open removal from that release.
+2. Interrupt a new removal after the VM stops and roll back only the image. Check that the old
+   release reads the slot and VM IDs and finishes the removal without the new optional hooks or list
+   of restore stages.
+3. Upgrade again. Check for one `ImpRemoved` event and intact pinned checkpoints. Check that startup
+   leaves no temporary restore stages from finished work.
+
 | Piece                                | Outcome                                                                                                                                                    | Files it owns                                                                                                                                | Waits for | Size   | Finished when                                                                                                                                                                                                    |
 | ------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- | --------- | ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 9.1a Stops and forced lease releases | Store `imp.stop`. For forced stops and sleeps, commit [required hook writes](./core/life.md#the-hooks-around-a-change) with the state and step completion. | `core/life/stop`, `features/leases`, `imps/imps`, `imp-ops/moves` (halt), `vm/runtime` (sleep), `impd` (recovery), `libs/durable` (recovery) | 8.2c, 5.2 | medium | Pass the kill tests for stops and forced sleeps. Retry a missing or failed required write even after the VM is gone. Park after three failed attempts. On recovery, release blocking leases once and keep holds. |
 | 9.1b Watchdog restarts               | Store `imp.restart` before the watchdog stops the VM or takes a snapshot. Capture itself can stop the VM.                                                  | `core/life/restart`, `core/life/stop`, `imps/imps`, `imp-ops/watchdog`, `vm/runtime` (capture and boot), `impd` (recovery)                   | 9.1a      | medium | Pass the restart kill test through capture, stop and child boot. If the old VM survives, record the failure and never launch a second VM.                                                                        |
-| 9.2 Growth, and disks that match     | A grow is stored work, and each start compares every disk with its row                                                                                     | `core/life/grow`, `imps/imps/imp-commands.ts`, `imps/imps/update-imp.ts`, `vm/storage`                                                       | 9.1b      | medium | The kill test for a grow; a row with a wrong size is put right                                                                                                                                                   |
-| 9.3 Removals                         | A removal is stored work, and goes on by itself                                                                                                            | `core/life/remove`, `imps/imps/imp-commands.ts`, `imps/imps/remove-locked-imp.ts`                                                            | 9.2       | medium | The kill test for a removal                                                                                                                                                                                      |
+| 9.2 Growth, and disks that match     | Store [disk growth](./core/life.md#disk-growth). At startup, compare each settled imp's disk with its row.                                                 | `core/life/grow`, `core/state`, `imps/imps` (resize, wake and recovery), `impd` (recovery), `vm/storage`                                     | 9.1b      | medium | Pass the growth kill test. Correct stale sizes in both directions. Preserve sleeping memory, defer unsafe fits and skip imps with open work or staged moves.                                                     |
+| 9.3 Removals                         | Resume interrupted removals under their turns.                                                                                                             | `core/life/remove`, `core/life/stop`, `features/leases`, `imps/imps`, `impd`, `vm/runtime` (held VMs), `host-net/leases` (repair)            | 9.2       | medium | Kill at each step. Check that successful hook writes commit once with deletion. Test slot reuse and a parked restore's child VM. Run the [restart test](#where-work-stops).                                      |
 
 ### 10. Host memory in the core
 
@@ -511,6 +545,13 @@ over.
 For the 4.2 trial, follow [when to stop](./route.md#when-to-stop).
 
 At each of these points, the pieces named wait until the measure is good. Other pieces go on.
+
+For 9.3, keep one disposable KVM host and its data through a restore, a stop, a watchdog restart and
+a removal. In each case, read the operation ID from the journal and kill impd while the work is
+open. Check that a new impd finishes that operation without another request. Compare each imp's row
+with its VM, disk, leases and memory charge. Check that the removed imp has no row, live resources
+or holds left. Keep files held by others. Leave unheld artifacts for
+[retention](./core/files-and-checkpoints.md#what-removes-files).
 
 | After        | Measure                                                                                                                  | Until then, hold                 |
 | ------------ | ------------------------------------------------------------------------------------------------------------------------ | -------------------------------- |
