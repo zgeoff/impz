@@ -22,7 +22,7 @@ import { getSuitePrefix } from '@impz/e2e-harness/suites';
 import { waitFor } from '@impz/e2e-harness/wait-for';
 import { holdImp, waitForExec } from '@impz/e2e-harness/wait-for-exec';
 import { writeMetric } from '@impz/e2e-harness/write-metric';
-import { ENFORCE_INTERVAL_MS } from '../src/imp-ops/governor/ram-governor';
+import { ENFORCE_INTERVAL_MS } from '../src/core/host-memory/ram-governor';
 
 async function setupTest() {
   const stack = new AsyncDisposableStack();

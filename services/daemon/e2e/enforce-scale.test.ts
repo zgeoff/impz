@@ -31,7 +31,7 @@ import { waitForExec } from '@impz/e2e-harness/wait-for-exec';
 import { writeMetric } from '@impz/e2e-harness/write-metric';
 import invariant from 'tiny-invariant';
 import { loadConfig } from '../src/config';
-import { ENFORCE_INTERVAL_MS } from '../src/imp-ops/governor/ram-governor';
+import { ENFORCE_INTERVAL_MS } from '../src/core/host-memory/ram-governor';
 
 // One stack for every release, so the monitor stops and the holds go before
 // the imps they name.

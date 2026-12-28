@@ -37,12 +37,44 @@ import { createSleepMemory } from '../../vm/sleep/create-sleep-memory';
 import { usedMemoryFile } from '../../vm/sleep/used-memory-file';
 import { buildSleepStageKey } from '../../vm/storage/build-sleep-stage-key';
 
-function setupTest(options: TestImpdOptions = {}) {
+async function setupTest(options: TestImpdOptions = {}) {
   const stack = new AsyncDisposableStack();
 
   onTestFinished(() => stack.disposeAsync());
 
-  return startTestImpd(stack, options);
+  const ctx = await startTestImpd(stack, options);
+
+  const interruptSleep = async () => {
+    await ctx.createTestImage('ubuntu');
+
+    await createReadyImp(ctx.client, { name: 'peer', memoryMib: 512 });
+    await createReadyImp(ctx.client, { name: 'dev', memoryMib: 512 });
+
+    const sleeping = ctx.fake.hold('sleep');
+
+    ignoreRejection(ctx.client.imps.sleep({ name: 'dev' }), 'the test replaces impd during sleep');
+
+    await sleeping.reached;
+
+    const running = await readImpByName(ctx.db, 'dev');
+
+    invariant(typeof running?.vmId === 'string');
+
+    const pid = getStubPid(ctx.fake, running);
+
+    await ctx.restartImpd(undefined, {
+      env: {
+        IMP_RAM_BUDGET_MIB: '700',
+        IMP_WAKE_RESERVE_MIB: '512',
+        IMP_WATCHDOG_ACTION: 'restart',
+        IMP_WATCHDOG_TIMEOUT_S: '10',
+      },
+    });
+
+    return { running, pid };
+  };
+
+  return Object.assign(ctx, { interruptSleep });
 }
 
 test('it keeps the snapshot of a sleeping imp whose group record a cut sleep left behind', async () => {
@@ -1428,6 +1460,90 @@ test('it keeps the imp running, and logs why, when the VM that an older impd’s
 
   expect(ctx.fake.readState(getStubPid(ctx.fake, running))).toBe('Paused');
   expect(imp).toMatchObject({ state: 'running', vmId: running.vmId });
+});
+
+test('it resumes a paused guest once its peer releases RAM without another impd restart', async () => {
+  const ctx = await setupTest({ frozenClockMs: Date.UTC(2026, 3, 21) });
+  const trial = await ctx.interruptSleep();
+
+  expect(ctx.fake.readState(trial.pid)).toBe('Paused');
+  expect(ctx.imps.isImpBusy(trial.running.id)).toBeTrue();
+
+  const admit = spyOn(ctx.governor, 'admit');
+
+  onTestFinished(() => {
+    admit.mockRestore();
+  });
+
+  ctx.imps.watchdog.observe(trial.running, false);
+
+  await ctx.tickers.fire('governor');
+  await ctx.tickers.fire('idle');
+
+  ctx.advance(11_000);
+
+  await ctx.tickers.fire('governor');
+  await ctx.tickers.fire('idle');
+  await ctx.imps.watchdog.settle();
+
+  expect(ctx.fake.readState(trial.pid)).toBe('Paused');
+  expect(admit).toHaveBeenCalledTimes(2);
+  expect(ctx.imps.watchdog.readSilentSince(trial.running)).toBeNull();
+
+  const peer = await readImpByName(ctx.db, 'peer');
+
+  expect(peer?.state).toBe('running');
+
+  await ctx.client.imps.stop({ name: 'peer', force: true });
+  await ctx.tickers.fire('governor');
+  await ctx.tickers.fire('governor');
+
+  expect(admit).toHaveBeenCalledTimes(3);
+  expect(ctx.fake.readState(trial.pid)).toBe('Running');
+  expect(ctx.imps.isImpBusy(trial.running.id)).toBeFalse();
+
+  const resumed = await readImpByName(ctx.db, 'dev');
+
+  expect(resumed?.vmId).toBe(trial.running.vmId);
+});
+
+test('it forgets a paused guest replaced before the next admission pass', async () => {
+  const ctx = await setupTest({ frozenClockMs: Date.UTC(2026, 3, 21) });
+  const trial = await ctx.interruptSleep();
+
+  expect(ctx.imps.isImpBusy(trial.running.id)).toBeTrue();
+
+  await ctx.client.imps.stop({ name: 'dev', force: true });
+  await ctx.client.imps.stop({ name: 'peer', force: true });
+  await ctx.client.imps.start({ name: 'dev' });
+
+  const next = await readImpByName(ctx.db, 'dev');
+
+  invariant(typeof next?.vmId === 'string');
+
+  await ctx.tickers.fire('governor');
+
+  expect(ctx.fake.alive.has(trial.pid)).toBeFalse();
+  expect(next.vmId).not.toBe(trial.running.vmId);
+  expect(ctx.fake.readState(getStubPid(ctx.fake, next))).toBe('Running');
+  expect(ctx.imps.isImpBusy(trial.running.id)).toBeFalse();
+});
+
+test('it forgets a paused guest removed before the next admission pass', async () => {
+  const ctx = await setupTest({ frozenClockMs: Date.UTC(2026, 3, 21) });
+  const trial = await ctx.interruptSleep();
+
+  expect(ctx.imps.isImpBusy(trial.running.id)).toBeTrue();
+
+  await ctx.client.imps.remove({ name: 'dev' });
+  await ctx.tickers.fire('governor');
+
+  expect(ctx.fake.alive.has(trial.pid)).toBeFalse();
+
+  const removed = await readImpByName(ctx.db, 'dev');
+
+  expect(removed).toBeUndefined();
+  expect(ctx.imps.isImpBusy(trial.running.id)).toBeFalse();
 });
 
 test('it keeps the VM a cut sleep left paused, paused, when admission refuses its RAM', async () => {

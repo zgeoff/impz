@@ -1,0 +1,243 @@
+import { expect, onTestFinished, test } from 'bun:test';
+import { AsyncLocalStorage } from 'node:async_hooks';
+import { waitForOperation } from '@impz/client';
+import { readOperation, readOperationsOfKind } from '@impz/durable';
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
+import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
+import { waitFor } from '@zgeoff/testing';
+import invariant from 'tiny-invariant';
+import { readImpById } from '../../platform/db/list-imps';
+import { buildOperationKiller } from '../../test-utils/platform/build-operation-killer';
+import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
+import { runInTransaction } from '../tables/require-outside-transaction';
+import { createMemoryQueue } from './create-memory-queue';
+
+async function setupTest(options: Parameters<typeof startTestImpd>[1] = {}) {
+  const stack = new AsyncDisposableStack();
+
+  onTestFinished(() => stack.disposeAsync());
+
+  const ctx = await startTestImpd(stack, {
+    env: {
+      IMP_RAM_BUDGET_MIB: '1360',
+      IMP_BOOT_RESERVE_PERCENT: '100',
+      IMP_DEFAULT_MEMORY_MIB: '256',
+    },
+    ...options,
+  });
+
+  await ctx.createTestImage('ubuntu');
+
+  return ctx;
+}
+
+test('it runs work on victims outside the requesting operation', async () => {
+  const operation = new AsyncLocalStorage<string>();
+
+  const queue = createMemoryQueue();
+  const calls: (string | undefined)[] = [];
+
+  await operation.run('create', async () => {
+    await queue.run('foreground', async () => {
+      calls.push(operation.getStore());
+
+      await Promise.resolve();
+
+      calls.push(operation.getStore());
+    });
+
+    calls.push(operation.getStore());
+  });
+
+  expect(calls).toStrictEqual([undefined, undefined, 'create']);
+});
+
+test('it refuses to enter admission inside a transaction', async () => {
+  const queue = createMemoryQueue();
+  const work = runInTransaction({}, () => queue.run('foreground', () => Promise.resolve()));
+
+  await expect(work).rejects.toThrow('would wait for this transaction');
+});
+
+test('it admits two competing boots without waiting on a held victim or returning a sleep operation', async () => {
+  const ctx = await setupTest();
+
+  const logs = captureImpdLogs();
+
+  const busy = await createReadyImp(ctx.client, { name: 'willow' });
+  const first = await createReadyImp(ctx.client, { name: 'hazel' });
+  const second = await createReadyImp(ctx.client, { name: 'birch' });
+
+  const release = Promise.withResolvers<void>();
+  const sleep = ctx.fake.hold('sleep');
+
+  onTestFinished(() => {
+    release.resolve();
+    sleep.release();
+  });
+
+  const holding = ctx.imps.withImp({ kind: 'name', name: 'willow' }, () => release.promise);
+
+  await waitFor(() => {
+    expect(ctx.imps.isImpBusy(busy.id)).toBeTrue();
+  });
+
+  // Each guest uses 300 MiB. Neither 512 MiB boot fits until another idle imp sleeps.
+  const left = await ctx.client.imps.create({ name: 'alder', memoryMib: 512 });
+
+  await sleep.reached;
+
+  const right = await ctx.client.imps.create({ name: 'pine', memoryMib: 512 });
+
+  await waitFor(async () => {
+    const pending = await readOperation(ctx.db, right.id);
+
+    expect(pending?.currentStep).toBe('boot');
+  });
+
+  sleep.release();
+
+  const completed = await Promise.all([
+    waitForOperation(ctx.client, left.id),
+    waitForOperation(ctx.client, right.id),
+  ]);
+
+  expect(completed).toMatchObject([
+    { id: left.id, kind: 'imp.create', state: 'succeeded', impId: left.impId },
+    { id: right.id, kind: 'imp.create', state: 'succeeded', impId: right.impId },
+  ]);
+
+  const slept = await readOperationsOfKind(ctx.db, 'vm.sleep');
+  const kept = await readImpById(ctx.db, busy.id);
+
+  expect(slept).toHaveLength(2);
+  expect(new Set(slept.map((work) => work.targetId))).toStrictEqual(new Set([first.id, second.id]));
+  expect(slept.every((work) => work.parentId === null && work.state === 'succeeded')).toBeTrue();
+  expect(kept?.state).toBe('running');
+  expect(ctx.imps.isImpBusy(busy.id)).toBeTrue();
+  expect(logs.join('\n')).not.toContain('nested wait');
+
+  release.resolve();
+
+  await holding;
+});
+
+test('it refuses a recovered create instead of evicting a running peer', async () => {
+  const cut = buildOperationKiller({
+    moment: 'after-commit',
+    stopAt: 2,
+    step: { kind: 'imp.create', name: 'boot', state: 'running' },
+  });
+
+  const ctx = await setupTest({ wrapDatabase: cut.wrap });
+  const peer = await createReadyImp(ctx.client, { name: 'pine' });
+  const request = await ctx.client.imps.create({ name: 'ash', memoryMib: 512 });
+
+  await cut.stopped;
+
+  await ctx.restartImpd(undefined, { env: { IMP_RAM_BUDGET_MIB: '600' } });
+
+  const ended = await waitFor(async () => {
+    const work = await readOperation(ctx.db, request.id);
+
+    expect(work?.endedAt).toBeNumber();
+
+    return work;
+  });
+
+  expect(ended?.state).toBe('failed');
+
+  const kept = await readImpById(ctx.db, peer.id);
+  const sleeps = await readOperationsOfKind(ctx.db, 'vm.sleep');
+
+  expect(kept?.state).toBe('running');
+  expect(sleeps).toBeEmpty();
+});
+
+test('it leaves the restored disk stopped when recovery would need to sleep another guest', async () => {
+  const cut = buildOperationKiller({
+    moment: 'after-commit',
+    stopAt: 1,
+    step: { kind: 'imp.restore', name: 'boot', state: 'running' },
+  });
+
+  const ctx = await setupTest({ wrapDatabase: cut.wrap });
+  const peer = await createReadyImp(ctx.client, { name: 'aspen', memoryMib: 256 });
+  const imp = await createReadyImp(ctx.client, { name: 'sequoia', memoryMib: 512 });
+  const checkpoint = await ctx.client.checkpoints.create({ name: imp.name });
+
+  await Promise.race([
+    cut.stopped,
+    ctx.client.checkpoints.restore({ name: imp.name, checkpoint: checkpoint.id }),
+  ]);
+
+  expect(cut.countWrites()).toBe(1);
+
+  await ctx.restartImpd(undefined, { env: { IMP_RAM_BUDGET_MIB: '600' } });
+
+  await waitFor(async () => {
+    const work = await readOperationsOfKind(ctx.db, 'imp.restore');
+
+    expect(work).toMatchObject([{ state: 'succeeded', targetId: imp.id }]);
+  });
+
+  const kept = await readImpById(ctx.db, peer.id);
+  const stopped = await readImpById(ctx.db, imp.id);
+  const sleeps = await readOperationsOfKind(ctx.db, 'vm.sleep');
+
+  expect(stopped).toMatchObject({ state: 'stopped', vmId: null });
+  expect(kept?.state).toBe('running');
+  expect(sleeps).toBeEmpty();
+});
+
+test('it leaves the watchdog replacement stopped when recovery would need to sleep another guest', async () => {
+  const cut = buildOperationKiller({
+    moment: 'after-commit',
+    stopAt: 1,
+    step: { kind: 'imp.restart', name: 'boot', state: 'running' },
+  });
+
+  const ctx = await setupTest({
+    wrapDatabase: cut.wrap,
+    frozenClockMs: Date.UTC(2026, 6, 1),
+    env: {
+      IMP_RAM_BUDGET_MIB: '1360',
+      IMP_BOOT_RESERVE_PERCENT: '100',
+      IMP_WATCHDOG_ACTION: 'restart',
+      IMP_WATCHDOG_TIMEOUT_S: '10',
+    },
+  });
+
+  const peer = await createReadyImp(ctx.client, { name: 'aspen', memoryMib: 256 });
+  const imp = await createReadyImp(ctx.client, { name: 'sequoia', memoryMib: 512 });
+  const original = await readImpById(ctx.db, imp.id);
+
+  invariant(original);
+
+  const watchdog = ctx.imps.watchdog;
+
+  watchdog.observe(original, false);
+  ctx.advance(11_000);
+  ctx.fake.queue('agentReady', 'fail', 'fail');
+  watchdog.observe(original, false);
+
+  await Promise.race([cut.stopped, watchdog.settle()]);
+
+  expect(cut.countWrites()).toBe(1);
+
+  await ctx.restartImpd(undefined, { env: { IMP_RAM_BUDGET_MIB: '600' } });
+
+  await waitFor(async () => {
+    const work = await readOperationsOfKind(ctx.db, 'imp.restart');
+
+    expect(work).toMatchObject([{ state: 'succeeded', targetId: imp.id }]);
+  });
+
+  const kept = await readImpById(ctx.db, peer.id);
+  const stopped = await readImpById(ctx.db, imp.id);
+  const sleeps = await readOperationsOfKind(ctx.db, 'vm.sleep');
+
+  expect(stopped).toMatchObject({ state: 'stopped', vmId: null });
+  expect(kept?.state).toBe('running');
+  expect(sleeps).toBeEmpty();
+});

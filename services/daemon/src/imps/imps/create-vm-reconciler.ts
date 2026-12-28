@@ -2,6 +2,7 @@ import { rmSync } from 'node:fs';
 import { getErrorMessage } from '@impz/shared';
 import { toTagged } from '@zgeoff/std';
 import type { FilesID } from '../../core/tables/types';
+import type { ImpTurns } from '../../core/turns/create-imp-turns';
 import { toHeldRecord } from '../../core/turns/to-held-record';
 import type { HeldRecord } from '../../core/turns/types';
 import { writeUnknownBoot } from '../../platform/db/list-cold-boots';
@@ -31,6 +32,8 @@ interface OperationVms {
 }
 
 export interface VmReconciler {
+  readonly isWaitingForRam: (id: string) => boolean;
+  readonly retryPausedVms: () => Promise<void>;
   readonly reconcileImp: (
     imp: HeldRecord,
     adopted: AdoptedVm | undefined,
@@ -47,6 +50,7 @@ export interface VmReconciler {
 export function createVmReconciler(
   context: ImpHost & Pick<ImpClock, 'now'> & ImpVms & ImpMemory & Pick<ImpDisk, 'sleepMemory'>,
   ops: ImpVmOps,
+  turns: Pick<ImpTurns, 'tryWithImp'>,
 ): VmReconciler {
   const stopOrphan = async (name: string, vm: AdoptedVm): Promise<boolean> => {
     try {
@@ -82,6 +86,8 @@ export function createVmReconciler(
     });
   };
 
+  const waiting = new Map<string, AdoptedVm>();
+
   const resumeAdmitted = async (imp: HeldRecord, vm: AdoptedVm): Promise<void> => {
     const paths = context.findPaths(imp.id);
     const recorded = readVmIdentity(paths);
@@ -93,11 +99,18 @@ export function createVmReconciler(
         id: imp.id,
         name: imp.name,
         reserveMib: context.config.wakeReserveMib,
+        maySleepImps: false,
         memoryMib: imp.maxMemoryMib,
         hugePagesMib: getPoolChargeMib(imp, recorded?.hugePages),
         ...(elasticPoolMib !== undefined && { elasticPoolMib }),
       });
     } catch (error) {
+      if (waiting.get(imp.id) === vm) {
+        return;
+      }
+
+      waiting.set(imp.id, vm);
+
       getImpdLogger('imps')
         .with({ imp: imp.name })
         .warning('could not admit its paused VM: {error}; it stays paused', {
@@ -107,7 +120,9 @@ export function createVmReconciler(
       return;
     }
 
-    await vm.resume();
+    if ((await vm.resume()) === 'running') {
+      waiting.delete(imp.id);
+    }
   };
 
   const leaveAsleep = async (
@@ -165,6 +180,7 @@ export function createVmReconciler(
             id: imp.id,
             name: imp.name,
             reserveMib: Math.max(meta?.ramMib ?? 0, context.config.wakeReserveMib),
+            maySleepImps: false,
             memoryMib: imp.maxMemoryMib,
             hugePagesMib: getPoolChargeMib(imp, meta?.hugePages),
             ...(elasticPoolMib !== undefined && { elasticPoolMib }),
@@ -270,7 +286,38 @@ export function createVmReconciler(
   };
 
   return {
+    isWaitingForRam: (id) => waiting.has(id),
+
+    retryPausedVms: async () => {
+      for (const [id, vm] of waiting) {
+        await turns.tryWithImp(id, async (imp) => {
+          const adopted = context.adoptedHandles.get(id);
+
+          if (
+            imp?.state !== 'running' ||
+            imp.vmId !== vm.handle.vmId ||
+            adopted?.vmId !== imp.vmId ||
+            adopted.hasLiveStrays === true
+          ) {
+            waiting.delete(id);
+
+            return;
+          }
+
+          const phase = await context.vms.readVmPhase(vm.handle);
+
+          if (phase === 'paused') {
+            await resumeAdmitted(imp, vm);
+          } else if (phase !== 'unresponsive') {
+            waiting.delete(id);
+          }
+        });
+      }
+    },
+
     reconcileImp: async (found, vm, operationVms) => {
+      waiting.delete(found.id);
+
       const paths = context.findPaths(found.id);
       const imp = adoptLegacyVm(found, vm);
 

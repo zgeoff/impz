@@ -5,6 +5,7 @@
     "impd": {
       "completedStep": 9,
       "retiredPaths": [
+        "imp-ops/governor/",
         "platform/db/require-transition.ts",
         "imps/imps/imp-lock.ts",
         "imps/imps/lock-free-sleep.ts",
@@ -12,7 +13,6 @@
         "surface/create-lease-routes.ts"
       ],
       "oldPaths": {
-        "imp-ops/governor/": 10,
         "imps/imps/create-consistent-disk.ts": 11,
         "platform/db/is-staged-for.ts": 12,
         "platform/db/move-transitions.ts": 12,
@@ -280,6 +280,11 @@
           "daemon-state-writer": ["services/daemon/src/core/state/write-imp-fact.ts"],
           "daemon-core-uses": ["services/daemon/src/core/uses/**"],
           "daemon-core-repair": ["services/daemon/src/core/repair/**"],
+          "daemon-memory-input": [
+            "services/daemon/src/core/turns/create-try-sleep.ts",
+            "services/daemon/src/core/tables/refused.ts"
+          ],
+          "daemon-core-host-memory": ["services/daemon/src/core/host-memory/**"],
           "daemon-core-turns": ["services/daemon/src/core/turns/**"],
           "daemon-trx-guard": ["services/daemon/src/core/tables/require-outside-transaction.ts"],
           "daemon-turn-test-row": ["services/daemon/src/test-utils/imps/build-mock-imp-record.ts"],
@@ -581,6 +586,21 @@
             "reason": "A turn carries an imp record. Read it through the caller."
           },
           {
+            "name": "daemon-layer-core-host-memory",
+            "from": ["daemon-core-host-memory"],
+            "ignore": ["**/*.test.ts"],
+            "allow": [
+              "daemon-core-host-memory",
+              "daemon-platform",
+              "daemon-memory-input",
+              "daemon-trx-guard",
+              "daemon-vm-imps-contract",
+              "daemon-vm-host",
+              "daemon-vm-config"
+            ],
+            "reason": "Memory admission can only try a victim. The queue cannot import a blocking turn or a caller."
+          },
+          {
             "name": "daemon-layer-core-turns",
             "ignore": ["services/daemon/src/core/turns/create-imp-turns{,.test}.ts"],
             "from": ["daemon-core-turns"],
@@ -839,6 +859,7 @@
               "daemon-identity",
               "daemon-imp-ops",
               "daemon-surface",
+              "daemon-core-host-memory",
               "daemon-api",
               "daemon-part-contracts",
               "daemon-stop-refusal",
@@ -1218,6 +1239,7 @@
               "daemon-core-restore",
               "daemon-core-repair",
               "daemon-core-turns",
+              "daemon-core-host-memory",
               "daemon-core-data",
               "daemon-core-uses",
               "daemon-platform",

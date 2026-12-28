@@ -104,9 +104,9 @@ interface ImpState {
 
 export interface MemoryController {
   readonly runTick: () => Promise<void>;
-  readonly reclaimIdle: (excludeId: string | null) => Promise<number>;
+  readonly tryUnplug: (ids: readonly string[]) => Promise<number>;
 
-  // reclaimIdle over the guests on the pool alone
+  // A pool grow can only reclaim pool pages, never its own.
   readonly reclaimIdlePool: (excludeId: string) => Promise<number>;
 }
 
@@ -606,8 +606,13 @@ export function createMemoryController(deps: MemoryControllerDeps): MemoryContro
         }
       }
     },
-    reclaimIdle: (excludeId) => reclaimIdle(excludeId),
-    reclaimIdlePool: (excludeId) => reclaimIdle(excludeId, true),
+    tryUnplug: (ids) => {
+      const candidates = new Set(ids);
+
+      return reclaimIdle((imp) => candidates.has(imp.id));
+    },
+    reclaimIdlePool: (excludeId) =>
+      reclaimIdle((imp) => imp.id !== excludeId && imp.isOnPool === true),
   };
 }
 

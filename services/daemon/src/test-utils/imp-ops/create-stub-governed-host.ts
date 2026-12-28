@@ -1,7 +1,8 @@
 import { match } from 'ts-pattern';
+import { createMemorySleep } from '../../core/host-memory/create-memory-sleep';
+import type { MemoryDeps, RamGovernor } from '../../core/host-memory/ram-governor';
 import { createTrySleep } from '../../core/turns/create-try-sleep';
 import type { SleepOutcome } from '../../core/turns/create-try-sleep';
-import type { RamGovernor, RamGovernorDeps } from '../../imp-ops/governor/ram-governor';
 import { buildKeyedMutex } from '../../platform/process/keyed-mutex';
 import type { HugePagePool } from '../../vm/backends/firecracker/read-huge-page-pool';
 import type { VmRam } from '../../vm/backends/firecracker/read-vm-memory';
@@ -185,7 +186,7 @@ export function createStubGovernedHost(options: Readonly<StubGovernedHostOptions
 
   const deps = {
     budgetMib: options.budgetMib,
-    listAwake: async (): ReturnType<RamGovernorDeps['listAwake']> => {
+    listAwake: async (): ReturnType<MemoryDeps['listAwake']> => {
       await pacer.pace();
 
       return [...imps]
@@ -240,12 +241,12 @@ export function createStubGovernedHost(options: Readonly<StubGovernedHostOptions
       readResidentRam: readRss,
     }),
     isBusy: (id: string): boolean => getImp(id).busy,
-    trySleepImp,
+    trySleep: createMemorySleep(trySleepImp),
 
-    reclaim: async (excludeId: string | null): Promise<number> => {
+    tryUnplug: async (ids: readonly string[]): Promise<number> => {
       await pacer.pace();
 
-      const givers = [...imps].filter(([id, imp]) => imp.awake && !imp.busy && id !== excludeId);
+      const givers = [...imps].filter(([id, imp]) => imp.awake && !imp.busy && ids.includes(id));
 
       return givers.reduce((freedMib, [, imp]) => {
         const mib = Math.min(imp.spareMib, imp.rssMib);
@@ -263,13 +264,14 @@ export function createStubGovernedHost(options: Readonly<StubGovernedHostOptions
       return Promise.resolve();
     },
     background: createTestBackground(),
-  } satisfies Omit<RamGovernorDeps, 'log'>;
+  } satisfies MemoryDeps;
 
   return {
     imps,
     pacer,
     poolCaps,
     sleepCalls,
+    trySleepImp,
     deps,
     findImp: getImp,
 

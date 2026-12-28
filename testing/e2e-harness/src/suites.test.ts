@@ -10,6 +10,7 @@ import {
   HOST_TESTS_GROUP,
   SUITES,
   SUITE_SETS,
+  buildAdmissionSettings,
   buildJourneyArgv,
   buildJourneyEnv,
   buildKsmSettings,
@@ -262,6 +263,7 @@ test('#SUITE_SETS builds the fast set from the groups, in run order', () => {
     'moves-tailnet',
     'jail',
     'memory-forks',
+    'admission',
     'memory',
     'ksm',
     'huge-pages',
@@ -409,4 +411,11 @@ test('#pickZfsShard gets a lane share, suites, or both from each zfs shard in ma
     (row: unknown) =>
       findYamlValue(row, ['lane']) !== undefined || findYamlValue(row, ['suites']) !== undefined,
   );
+});
+
+test.each([0, 1024])('it leaves 512 MiB for admission with %i MiB of huge pages', (poolMib) => {
+  expect(buildAdmissionSettings(poolMib)).toMatchObject({
+    IMP_RAM_BUDGET_MIB: String(512 + poolMib),
+    IMP_HUGE_PAGES: 'off',
+  });
 });

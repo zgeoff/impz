@@ -40,6 +40,7 @@ export interface ChildVmOps {
     imp: HeldRecord,
     parent: BootParent,
     skipTemplate: boolean,
+    isResumed: boolean,
   ) => Promise<() => Promise<RunningVm>>;
   readonly finishChildBoot: (
     imp: HeldRecord,
@@ -62,7 +63,11 @@ export interface ChildBoot {
   ) => Promise<ObservedImpFact | null>;
 }
 
-export function buildChildBoot(context: BootDependencies, ops: ChildVmOps): ChildBoot {
+export function buildChildBoot(
+  context: BootDependencies,
+  ops: ChildVmOps,
+  isResumed = false,
+): ChildBoot {
   return {
     boot: async (imp, parent, record, watchdogReason) => {
       const fallback = parent.step === 'boot' ? 'restore' : 'start';
@@ -195,7 +200,7 @@ export function buildChildBoot(context: BootDependencies, ops: ChildVmOps): Chil
       let launch: () => Promise<RunningVm>;
 
       try {
-        launch = await ops.prepareChildBoot(imp, parent, skipTemplate);
+        launch = await ops.prepareChildBoot(imp, parent, skipTemplate, isResumed);
       } catch (error) {
         return { kind: 'stopped', error: getErrorMessage(error) };
       }

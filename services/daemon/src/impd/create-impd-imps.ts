@@ -4,6 +4,10 @@ import { readOperation } from '@impz/durable';
 import type { OperationRunner } from '@impz/durable';
 import invariant from 'tiny-invariant';
 import type { Config } from '../config';
+import { buildDeferredAdmission } from '../core/host-memory/build-deferred-admission';
+import { createMemorySleep } from '../core/host-memory/create-memory-sleep';
+import { createRamGovernor } from '../core/host-memory/ram-governor';
+import type { RamGovernor } from '../core/host-memory/ram-governor';
 import { createVmDriver } from '../drivers/vm/create-vm-driver';
 import { deriveSlotAddress, formatSubnet } from '../host-net/net/derive-slot-address';
 import type { Ipv6Plan } from '../host-net/net/ipv6-plan';
@@ -11,9 +15,6 @@ import type { TailscaleStatus } from '../host-net/net/tailscale-status';
 import { createArtifactSets } from '../imp-ops/artifact-sets/create-artifact-sets';
 import { createRegistryRepository } from '../imp-ops/artifact-sets/create-registry-repository';
 import type { ArtifactSets } from '../imp-ops/artifact-sets/types';
-import { buildDeferredAdmission } from '../imp-ops/governor/build-deferred-admission';
-import { createRamGovernor } from '../imp-ops/governor/ram-governor';
-import type { RamGovernor } from '../imp-ops/governor/ram-governor';
 import { createSetMoveReceive } from '../imp-ops/moves/create-set-move-receive';
 import type { SetMoveReceive } from '../imp-ops/moves/create-set-move-receive';
 import { createSetMoveStart } from '../imp-ops/moves/create-set-move-start';
@@ -502,9 +503,9 @@ export function createImpdImps(
     host,
     readLockedMib: () => imps.bootTemplates?.readLockedMib() ?? 0,
     isBusy,
-    trySleepImp: imps.trySleepImp,
+    trySleep: createMemorySleep(imps.trySleepImp),
     readDiskFullError: imps.readDiskFullError,
-    reclaim: memory.reclaimIdle,
+    tryUnplug: memory.tryUnplug,
     reclaimPool: memory.reclaimIdlePool,
     events: imps.events,
     now: deps.clock.now,

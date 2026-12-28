@@ -52,11 +52,11 @@ interface ReconcileParts {
   readonly ops: ImpVmOps;
 }
 
-export function makeReconcileImps(parts: ReconcileParts): () => Promise<void> {
+export function makeReconcileImps(parts: ReconcileParts) {
   const context = parts.context;
   const turns = parts.turns;
   const ops = parts.ops;
-  const reconciler = createVmReconciler(context, ops);
+  const reconciler = createVmReconciler(context, ops, turns);
 
   const setAdoptedMemoryLimit = async (imp: HeldRecord, handle: VmHandle): Promise<void> => {
     if (imp.maxMemoryMib <= imp.memoryMib || context.vms.hotplug === null) {
@@ -73,7 +73,7 @@ export function makeReconcileImps(parts: ReconcileParts): () => Promise<void> {
     context.host.memoryLimit?.setGuestMib(imp.id, imp.memoryMib + pluggedMib);
   };
 
-  return async () => {
+  const reconcileImps = async () => {
     const hostTaps: { imp: HeldRecord; handle: VmHandle }[] = [];
     const flag = context.kernelOops.readFlag();
 
@@ -234,11 +234,16 @@ export function makeReconcileImps(parts: ReconcileParts): () => Promise<void> {
 
               // A loaded guest may answer late, and killing it would lose its memory.
               if (imp.state === 'running') {
-                const agentAnswered =
-                  handle === null ? false : await context.vms.probeAgent(handle);
+                const waiting = reconciler.isWaitingForRam(imp.id);
 
-                const ready = agentAnswered;
-                const note = ready ? '' : ' (the agent does not answer yet)';
+                const ready =
+                  waiting || handle === null ? false : await context.vms.probeAgent(handle);
+
+                const reason = waiting
+                  ? 'paused until RAM is available'
+                  : 'the agent does not answer yet';
+
+                const note = ready ? '' : ` (${reason})`;
 
                 const jailed =
                   imp.vmId !== null && imp.jailUid !== null && context.config.jailerBin !== null
@@ -278,6 +283,12 @@ export function makeReconcileImps(parts: ReconcileParts): () => Promise<void> {
 
                 if (ready) {
                   await writeAdoptedBoot(context, imp);
+                }
+
+                if (waiting && found.vmId !== null) {
+                  await measure(imp);
+
+                  return;
                 }
 
                 const stored = found.vmId === null && found.state === 'running' ? found : imp;
@@ -371,6 +382,12 @@ export function makeReconcileImps(parts: ReconcileParts): () => Promise<void> {
       await context.guestNetwork.ensureSlots();
       await Promise.all(hostTaps.map((tap) => startCounting(context, tap.imp, tap.handle)));
     }
+  };
+
+  return {
+    reconcileImps,
+    retryPausedVms: reconciler.retryPausedVms,
+    isWaitingForRam: reconciler.isWaitingForRam,
   };
 }
 
