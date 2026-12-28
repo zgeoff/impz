@@ -1,7 +1,6 @@
 import type { BackgroundWork } from '@zgeoff/std';
 import type { ImpEventLog } from '../../platform/db/create-imp-event-log';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
-import { createPrioritySemaphore } from '../../platform/process/priority-semaphore';
 import { VM_DEADLINES } from '../../platform/process/vm-deadlines';
 import type { HostResources } from '../../vm/host/host-resources';
 import type { GrowRequest } from '../../vm/imps-contract/grow-request';
@@ -13,13 +12,14 @@ import {
   buildRamBudgetError,
 } from '../../vm/imps-contract/ram-budget-error';
 import type { PriorityRam } from '../../vm/vm-config';
-import type { TrySleep } from '../turns/create-try-sleep';
+import type { Refused } from '../tables/refused';
 import { buildBudgets, buildGuestBudgets } from './build-budgets';
 import type { Budgets } from './build-budgets';
 import { buildUsageTotals } from './build-usage-totals';
 import type { UsageTotals } from './build-usage-totals';
 import { collectProtectedImps } from './collect-protected-imps';
 import { createGovernorEvents } from './create-governor-events';
+import { createMemoryQueue } from './create-memory-queue';
 import { createPoolClaims } from './create-pool-claims';
 import type { PoolClaims } from './create-pool-claims';
 import { pickEffectiveShortfall } from './pick-effective-shortfall';
@@ -53,7 +53,7 @@ export interface RamGovernor extends RamAdmission {
   readonly enforce: () => Promise<void>;
 }
 
-export interface RamGovernorDeps {
+export interface MemoryDeps {
   readonly budgetMib: number;
   readonly listAwake: () => Promise<AwakeImp[]>;
 
@@ -67,12 +67,12 @@ export interface RamGovernorDeps {
   // Locked host memory outside any VM, such as boot templates' pages: no sleep frees it.
   readonly readLockedMib?: () => number;
   readonly isBusy: (id: string) => boolean;
-  readonly trySleepImp: TrySleep;
+  readonly trySleep: (id: string, reason: string) => Promise<Refused | null>;
   readonly readDiskFullError?: () => Error | null;
   readonly now: () => number;
   readonly events?: Pick<ImpEventLog, 'write'>;
   readonly background: Pick<BackgroundWork, 'run'>;
-  readonly reclaim?: (excludeId: string | null) => Promise<number>;
+  readonly tryUnplug: (ids: readonly string[]) => Promise<number>;
 
   // unplugs spare memory from idle guests on the pool, for a grow that the pool has no room for
   readonly reclaimPool?: (excludeId: string) => Promise<number>;
@@ -85,8 +85,8 @@ interface Reservation {
   readonly until: number;
 }
 
-export function createRamGovernor(deps: RamGovernorDeps): RamGovernor {
-  const admission = createPrioritySemaphore(1);
+export function createRamGovernor(deps: MemoryDeps): RamGovernor {
+  const admission = createMemoryQueue();
 
   const reservations = new Map<
     string,
@@ -276,10 +276,14 @@ export function createRamGovernor(deps: RamGovernorDeps): RamGovernor {
         };
       }
 
-      if (!reclaim.isDone && deps.reclaim !== undefined) {
+      if (!reclaim.isDone) {
         reclaim.isDone = true;
 
-        const freedMib = await deps.reclaim(excludeId ?? protectedId);
+        // The controller checks for activity after listing elastic guests. A connection
+        // that kept a guest busy during the memory reading may already have closed.
+        const candidates = usage.awake.filter((imp) => imp.id !== protectedId);
+
+        const freedMib = await deps.tryUnplug(candidates.map((imp) => imp.id));
 
         if (freedMib > 0) {
           getImpdLogger('governor').info('unplugged {freedMib} MiB from idle imps ({reason})', {
@@ -317,9 +321,9 @@ export function createRamGovernor(deps: RamGovernorDeps): RamGovernor {
         };
       }
 
-      const outcome = await deps.trySleepImp(victim.id, reason, { by: 'governor' });
+      const refused = await deps.trySleep(victim.id, reason);
 
-      if (outcome === 'slept') {
+      if (refused === null) {
         reservations.delete(victim.id);
 
         slept += 1;
@@ -334,7 +338,7 @@ export function createRamGovernor(deps: RamGovernorDeps): RamGovernor {
       } else {
         passed.add(victim.id);
 
-        diskFull ||= outcome === 'diskFull';
+        diskFull ||= refused.code === 'DISK_FULL';
       }
     }
   };

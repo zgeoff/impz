@@ -1092,7 +1092,7 @@ test('it reclaims from idle guests only, and counts what they gave back', async 
     isBusy: (id) => id === 'busy',
   });
 
-  const freed = await controller.reclaimIdle('asker');
+  const freed = await controller.tryUnplug(['dev', 'busy']);
 
   expect(freed).toBe(1024 - 496);
   expect(idleGuest.pluggedMib).toBe(496);
@@ -1129,7 +1129,7 @@ test('it counts no part of a plug that a reclaim stopped in the grow after it', 
   guest.pluggedMib = 128;
   guest.usedMib = 100;
 
-  await controller.reclaimIdle(null);
+  await controller.tryUnplug(['dev']);
 
   guest.isSlow = false;
   guest.usedMib = 600;
@@ -1176,7 +1176,7 @@ test('it counts what a reclaim unplugs from a plug that moves after its first re
   guest.isSlow = false;
   guest.pluggedOnReads = [64, 256];
 
-  const freed = await controller.reclaimIdle(null);
+  const freed = await controller.tryUnplug(['dev']);
 
   await controller.runTick();
 
@@ -1851,7 +1851,7 @@ test('it takes no memory back from a guest that swapped in, when the governor re
 
   await swap.controller.runTick();
 
-  const freed = await swap.controller.reclaimIdle(null);
+  const freed = await swap.controller.tryUnplug(['dev']);
 
   expect(freed).toBe(0);
   expect(ctx.guests.requests).toStrictEqual([]);
@@ -1867,7 +1867,7 @@ test('it takes no memory back, when the governor reclaims, from a guest whose sw
 
   swap.guest.swap = { inMib: 0.25 };
 
-  const freed = await swap.controller.reclaimIdle(null);
+  const freed = await swap.controller.tryUnplug(['dev']);
 
   expect(freed).toBe(0);
   expect(ctx.guests.requests).toStrictEqual([]);

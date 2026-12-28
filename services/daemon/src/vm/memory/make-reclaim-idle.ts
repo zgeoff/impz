@@ -19,17 +19,14 @@ interface ReclaimIdleParts {
 // that came back.
 export function makeReclaimIdle(
   parts: ReclaimIdleParts,
-): (excludeId: string | null, isPoolOnly?: boolean) => Promise<number> {
+): (accept: (imp: ElasticImp) => boolean) => Promise<number> {
   const deps = parts.deps;
   const now = deps.now;
 
-  return async (excludeId, isPoolOnly = false) => {
+  return async (accept) => {
     const imps = await deps.listElastic();
 
-    const idle = imps.filter(
-      (imp) =>
-        imp.id !== excludeId && !deps.isBusy(imp.id) && (!isPoolOnly || imp.isOnPool === true),
-    );
+    const idle = imps.filter((imp) => accept(imp) && !deps.isBusy(imp.id));
 
     const shrinkIdleImp = async (imp: ElasticImp): Promise<number> => {
       const freed = { mib: 0 };

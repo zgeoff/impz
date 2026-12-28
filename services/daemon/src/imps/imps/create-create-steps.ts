@@ -102,7 +102,10 @@ export function createCreateSteps(deps: Readonly<CreateStepDeps>): CreateSteps {
     ignoreRejection(sizing, 'the boot reads the same promise');
 
     try {
-      await deps.ops.startNewImpVm(imp, sizing, { isRefusalKept: false });
+      await deps.ops.startNewImpVm(imp, sizing, {
+        isRefusalKept: false,
+        isResumed: create.isResumed,
+      });
     } finally {
       const [sized] = await Promise.allSettled([sizing]);
 

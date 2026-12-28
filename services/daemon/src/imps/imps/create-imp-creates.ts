@@ -129,9 +129,10 @@ export function createImpCreates(parts: Readonly<ImpCreateParts>): ImpCreates {
   };
 
   const restoreCalls = buildRestoreCalls(context, parts.ops, prepareRestart);
+  const resumedRestore = { ...restoreCalls, ...buildChildBoot(context, parts.ops, true) };
 
-  const restartCalls = {
-    ...buildChildBoot(context, parts.ops),
+  const restartCalls = (recovering: boolean) => ({
+    ...buildChildBoot(context, parts.ops, recovering),
     db: context.db,
     snapshot: parts.snapshot,
     prepareRestart,
@@ -142,20 +143,18 @@ export function createImpCreates(parts: Readonly<ImpCreateParts>): ImpCreates {
 
       return adopted?.vmId === imp.vmId && adopted?.hasLiveStrays === true;
     },
-  };
+  });
 
   const runRestart = async (
     imp: HeldRecord,
     id: string,
     guard?: Parameters<OperationRunner<ImpTransaction>['run']>[1],
   ) => {
-    const runner = operations.findRunner();
+    const recovering = guard === undefined;
 
-    await operations.restarts.runHeld(
-      { imp, calls: restartCalls, recovering: guard === undefined },
-      id,
-      { run: (operationId) => runner.run(operationId, guard) },
-    );
+    await operations.restarts.runHeld({ imp, calls: restartCalls(recovering), recovering }, id, {
+      run: (operationId) => operations.findRunner().run(operationId, guard),
+    });
 
     if (!context.listParked().some((entry) => entry.id === id)) {
       context.faults.forgetEnd(imp.id);
@@ -163,7 +162,7 @@ export function createImpCreates(parts: Readonly<ImpCreateParts>): ImpCreates {
   };
 
   const runRestore = async (imp: HeldRecord, id: string) => {
-    await operations.restores.runHeld(imp, id, restoreCalls, operations.findRunner());
+    await operations.restores.runHeld(imp, id, resumedRestore, operations.findRunner());
 
     if (context.faults.findEnd(imp.id) !== undefined) {
       const work = await readOperation(context.db, id);

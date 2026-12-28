@@ -73,6 +73,7 @@ interface AdmittedColdBoot {
 }
 
 interface NewBootOptions {
+  readonly isResumed?: boolean;
   readonly isRefusalKept?: boolean;
 }
 
@@ -174,7 +175,7 @@ export function createImpVmOps(
   // gates a cold boot and asks for its RAM, and takes nothing back when it is refused
   const runColdBootAdmission = async (
     imp: HeldRecord,
-    isRefusalKept = true,
+    options: NewBootOptions = {},
   ): Promise<AdmittedColdBoot> => {
     try {
       if (isStopping) {
@@ -183,7 +184,7 @@ export function createImpVmOps(
 
       requireNoOopsHold(context, imp);
     } catch (error) {
-      if (imp.state === 'creating' && isRefusalKept) {
+      if (imp.state === 'creating' && options.isRefusalKept !== false) {
         await writeFailure(imp, error);
       }
 
@@ -194,14 +195,14 @@ export function createImpVmOps(
     const address = context.findAddress(imp.slot);
     const admitStarted = performance.now();
 
-    const hugePages = await runPagedAdmission(imp);
+    const hugePages = await runPagedAdmission(imp, options.isResumed !== true);
 
     return { paths, address, hugePages, admitStarted };
   };
 
   // Admits a cold boot on the pages it may have. An elastic imp that the pool has no room for
   // boots on the pages it would have with IMP_ELASTIC_POOL_PAGES off; a fixed imp is refused.
-  const runPagedAdmission = async (imp: HeldRecord): Promise<HugePages> => {
+  const runPagedAdmission = async (imp: HeldRecord, maySleepImps: boolean): Promise<HugePages> => {
     const settings = readPageSettings(context);
     const picked = pickHugePages(settings, imp);
 
@@ -216,6 +217,7 @@ export function createImpVmOps(
       return context.admission.admit({
         id: imp.id,
         name: imp.name,
+        maySleepImps,
         reserveMib: Math.ceil((imp.memoryMib * context.config.bootReservePercent) / 100),
         memoryMib: imp.maxMemoryMib,
         hugePagesMib: getPoolChargeMib(imp, hugePages),
@@ -355,7 +357,7 @@ export function createImpVmOps(
     reason: string | null,
     options: Readonly<{ diskReady?: Promise<unknown> } & NewBootOptions> = {},
   ): Promise<HeldRecord> => {
-    const admitted = await runColdBootAdmission(imp, options.isRefusalKept);
+    const admitted = await runColdBootAdmission(imp, options);
 
     try {
       // A memory snapshot loads only with the disk it was taken with. It goes
@@ -573,8 +575,8 @@ export function createImpVmOps(
 
       return finishStop(imp, 'restore');
     },
-    prepareChildBoot: async (imp, parent, skipTemplate) => {
-      const admitted = await runColdBootAdmission(imp);
+    prepareChildBoot: async (imp, parent, skipTemplate, isResumed) => {
+      const admitted = await runColdBootAdmission(imp, { isResumed });
 
       return () => runAdmittedBoot(imp, admitted, Promise.resolve(), { ...parent, skipTemplate });
     },

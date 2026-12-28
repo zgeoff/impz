@@ -1,5 +1,6 @@
 import { readdirSync } from 'node:fs';
 import { join, relative } from 'node:path';
+import { readHugePagePool } from '@impz/daemon/host/vm/backends/firecracker/read-huge-page-pool';
 import { SEAWEEDFS_IMAGE, readBackupSuiteSettings } from './backup-drill';
 import { buildHugePageSettings, checkHostHasHugePagePool } from './build-huge-page-settings';
 import { config } from './config';
@@ -272,6 +273,12 @@ export const SUITES: readonly Suite[] = [
     journeys: ['memory-forks'],
   },
   {
+    name: 'admission',
+    prefix: 'e2e-admit-',
+    images: ['e2e-tiny'],
+    settings: () => buildAdmissionSettings(readHugePagePool()?.totalMib ?? 0),
+  },
+  {
     name: 'memory',
     prefix: 'e2e-mem-',
     images: ['e2e-tiny'],
@@ -339,7 +346,18 @@ export const FAST_GROUPS: readonly (readonly string[])[] = [
     'socket',
   ],
   ['sleep', 'reverse', 'cp', 'jail', 'memory-forks', 'huge-pages'],
-  ['mcp', 'mcp-oauth', 'proxy-wake', 'connectors', 'identity', 'tokens', 'inner', 'memory', 'ksm'],
+  [
+    'mcp',
+    'mcp-oauth',
+    'proxy-wake',
+    'connectors',
+    'identity',
+    'tokens',
+    'inner',
+    'admission',
+    'memory',
+    'ksm',
+  ],
   ['tailscale', 'egress', 'cpu', 'guest-link', 'moves-tailnet'],
 ];
 
@@ -393,6 +411,17 @@ export function buildJourneyEnv(
   const idleTimeoutS = settings?.['IMP_IDLE_TIMEOUT_S'];
 
   return idleTimeoutS === undefined ? {} : { E2E_IDLE_TIMEOUT_S: idleTimeoutS };
+}
+
+export function buildAdmissionSettings(poolMib: number): Readonly<Record<string, string>> {
+  // The governor subtracts reserved pages even when our guests use ordinary pages.
+  return {
+    IMP_RAM_BUDGET_MIB: String(512 + poolMib),
+    IMP_HUGE_PAGES: 'off',
+    IMP_BOOT_RESERVE_PERCENT: '100',
+    IMP_BOOT_TEMPLATES: 'false',
+    IMP_IDLE_TIMEOUT_S: '600',
+  };
 }
 
 export function buildKsmSettings(isKsmRunning: boolean): Readonly<Record<string, string>> | null {

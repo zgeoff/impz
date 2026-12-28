@@ -1257,20 +1257,20 @@ test('it asks the idle guests other than the grower to give back memory before a
     ],
   });
 
-  const reclaims: (string | null)[] = [];
+  const reclaims: (readonly string[])[] = [];
 
   const governor = createRamGovernor({
     ...host.deps,
-    reclaim: (excludeId) => {
-      reclaims.push(excludeId);
+    tryUnplug: (ids) => {
+      reclaims.push(ids);
 
-      return host.deps.reclaim(excludeId);
+      return host.deps.tryUnplug(ids);
     },
   });
 
   await governor.admitGrow({ id: 'grower', name: 'grower', mib: 260 });
 
-  expect(reclaims).toStrictEqual(['grower']);
+  expect(reclaims).toStrictEqual([['old', 'new']]);
 });
 
 test('it counts a grow as reserved until the grower measures it', async () => {
@@ -1307,7 +1307,7 @@ test('it sleeps no imp when an unplug the reclaim did not count made room', asyn
 
   const governor = createRamGovernor({
     ...host.deps,
-    reclaim: () => {
+    tryUnplug: () => {
       host.applyChange({ kind: 'rss', id: 'old', mib: 300 }, governor);
 
       return Promise.resolve(0);
@@ -1435,14 +1435,14 @@ test('it makes no room and reserves nothing for a grow of an imp that is no long
     ],
   });
 
-  const reclaims: (string | null)[] = [];
+  const reclaims: (readonly string[])[] = [];
 
   const governor = createRamGovernor({
     ...host.deps,
-    reclaim: (excludeId) => {
-      reclaims.push(excludeId);
+    tryUnplug: (ids) => {
+      reclaims.push(ids);
 
-      return host.deps.reclaim(excludeId);
+      return host.deps.tryUnplug(ids);
     },
   });
 
@@ -1496,14 +1496,14 @@ test('it lets idle guests unplug instead of sleeping an imp for a boot', async (
     ],
   });
 
-  const reclaims: (string | null)[] = [];
+  const reclaims: (readonly string[])[] = [];
 
   const governor = createRamGovernor({
     ...host.deps,
-    reclaim: (excludeId) => {
-      reclaims.push(excludeId);
+    tryUnplug: (ids) => {
+      reclaims.push(ids);
 
-      return host.deps.reclaim(excludeId);
+      return host.deps.tryUnplug(ids);
     },
   });
 
@@ -1513,7 +1513,7 @@ test('it lets idle guests unplug instead of sleeping an imp for a boot', async (
 
   await governor.admit({ id: 'x', name: 'x', reserveMib: 250, memoryMib: 512 });
 
-  expect(reclaims).toStrictEqual(['x']);
+  expect(reclaims).toStrictEqual([['grower', 'old', 'new']]);
   expect(host.sleepCalls).toStrictEqual([]);
 
   expect(logs).toContain(
@@ -1532,14 +1532,14 @@ test('it lets idle guests unplug before enforcement sleeps an imp', async () => 
     ],
   });
 
-  const reclaims: (string | null)[] = [];
+  const reclaims: (readonly string[])[] = [];
 
   const governor = createRamGovernor({
     ...host.deps,
-    reclaim: (excludeId) => {
-      reclaims.push(excludeId);
+    tryUnplug: (ids) => {
+      reclaims.push(ids);
 
-      return host.deps.reclaim(excludeId);
+      return host.deps.tryUnplug(ids);
     },
   });
 
@@ -1551,7 +1551,11 @@ test('it lets idle guests unplug before enforcement sleeps an imp', async () => 
 
   await governor.enforce();
 
-  expect(reclaims).toStrictEqual(['x', null]);
+  expect(reclaims).toStrictEqual([
+    ['grower', 'old', 'new'],
+    ['grower', 'old', 'new'],
+  ]);
+
   expect(host.sleepCalls.map((call) => call.id)).toStrictEqual(['grower']);
 });
 
@@ -3117,4 +3121,65 @@ test('it charges a guest whose VM outlived its stop until the release', async ()
     heldCap: 256,
     cap: null,
   });
+});
+
+test('it charges every VM of a parked removal until the host proves them gone', async () => {
+  const host = createStubGovernedHost({
+    budgetMib: 1000,
+    ids: ['willow', 'alder'],
+    awake: [{ id: 'willow', rssMib: 300 }],
+  });
+
+  const governor = createRamGovernor({
+    ...host.deps,
+    listAwake: async () => {
+      const rows = await host.deps.listAwake();
+
+      // A restore child has its own handle even when the row still names the old VM.
+      return rows.flatMap((imp) => [
+        imp,
+        { ...imp, handle: buildFirecrackerHandle('child'), unmeasuredMib: 512 },
+      ]);
+    },
+    isBusy: () => true,
+  });
+
+  const usage = await governor.readUsage();
+
+  const request = { id: 'alder', name: 'alder', reserveMib: 256, memoryMib: 512 };
+
+  expect(usage.usedMib).toBe(812);
+
+  await expect(governor.admit(request)).rejects.toMatchObject({ code: 'RAM_BUDGET_EXCEEDED' });
+
+  expect(host.sleepCalls).toBeEmpty();
+
+  host.applyChange({ kind: 'stop', id: 'willow' }, governor);
+
+  await expect(governor.admit(request)).resolves.toBeUndefined();
+});
+
+test('it unplugs a guest that becomes idle while the controller lists elastic guests', async () => {
+  const host = createStubGovernedHost({
+    budgetMib: 1000,
+    ids: ['maple', 'elm'],
+    awake: [{ id: 'maple', rssMib: 700 }],
+  });
+
+  const governor = createRamGovernor({
+    ...host.deps,
+    tryUnplug: (ids) => {
+      host.applyChange({ kind: 'busy', id: 'maple', on: false }, governor);
+
+      return host.deps.tryUnplug(ids);
+    },
+  });
+
+  host.applyChange({ kind: 'busy', id: 'maple', on: true }, governor);
+  host.applyChange({ kind: 'spare', id: 'maple', mib: 300 }, governor);
+
+  await governor.admit({ id: 'elm', name: 'elm', reserveMib: 500, memoryMib: 600 });
+
+  expect(host.sleepCalls).toBeEmpty();
+  expect(host.findImp('maple').rssMib).toBe(400);
 });

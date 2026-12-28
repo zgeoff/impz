@@ -280,6 +280,10 @@
           "daemon-state-writer": ["services/daemon/src/core/state/write-imp-fact.ts"],
           "daemon-core-uses": ["services/daemon/src/core/uses/**"],
           "daemon-core-repair": ["services/daemon/src/core/repair/**"],
+          "daemon-memory-input": [
+            "services/daemon/src/core/turns/create-try-sleep.ts",
+            "services/daemon/src/core/tables/refused.ts"
+          ],
           "daemon-core-host-memory": ["services/daemon/src/core/host-memory/**"],
           "daemon-core-turns": ["services/daemon/src/core/turns/**"],
           "daemon-trx-guard": ["services/daemon/src/core/tables/require-outside-transaction.ts"],
@@ -588,7 +592,8 @@
             "allow": [
               "daemon-core-host-memory",
               "daemon-platform",
-              "daemon-turn-entry",
+              "daemon-memory-input",
+              "daemon-trx-guard",
               "daemon-vm-imps-contract",
               "daemon-vm-host",
               "daemon-vm-config"

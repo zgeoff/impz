@@ -146,6 +146,7 @@ export interface ImpRuntime {
   // operation resumes; with them off, only checks that no lease holds a namespace
   readonly restoreNetwork: () => Promise<void>;
 
+  readonly retryPausedVms: () => Promise<void>;
   readonly reconcileImps: () => Promise<void>;
 
   // before anything asks the pool for pages after a restart
@@ -194,6 +195,7 @@ export function createImpRuntime(parts: ImpRuntimeParts): ImpRuntime {
   const context = parts.context;
   const turns = parts.turns;
   const ops = parts.ops;
+  const recovery = makeReconcileImps(parts);
   const lastDiskFull: { error: Error | null } = { error: null };
 
   const youngGuestWaits = new Set<string>();
@@ -555,12 +557,15 @@ export function createImpRuntime(parts: ImpRuntimeParts): ImpRuntime {
 
     restoreNetwork: () => restoreNetworkEarly(context),
 
-    reconcileImps: makeReconcileImps(parts),
+    reconcileImps: recovery.reconcileImps,
+    retryPausedVms: recovery.retryPausedVms,
     rebuildPoolCharges: makeRebuildPoolCharges(context),
 
     waitForLifecycle: () => turns.waitForAll(),
     isImpBusy: (id) =>
-      turns.isTaken(id) || context.listParked().some((entry) => entry.impIds.includes(id)),
+      recovery.isWaitingForRam(id) ||
+      turns.isTaken(id) ||
+      context.listParked().some((entry) => entry.impIds.includes(id)),
     countTurnQueue: (id) => turns.countQueued(id),
     isWaitingForYoungGuest: (id) => youngGuestWaits.has(id),
 

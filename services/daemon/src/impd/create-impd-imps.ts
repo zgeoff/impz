@@ -5,6 +5,7 @@ import type { OperationRunner } from '@impz/durable';
 import invariant from 'tiny-invariant';
 import type { Config } from '../config';
 import { buildDeferredAdmission } from '../core/host-memory/build-deferred-admission';
+import { createMemorySleep } from '../core/host-memory/create-memory-sleep';
 import { createRamGovernor } from '../core/host-memory/ram-governor';
 import type { RamGovernor } from '../core/host-memory/ram-governor';
 import { createVmDriver } from '../drivers/vm/create-vm-driver';
@@ -502,9 +503,9 @@ export function createImpdImps(
     host,
     readLockedMib: () => imps.bootTemplates?.readLockedMib() ?? 0,
     isBusy,
-    trySleepImp: imps.trySleepImp,
+    trySleep: createMemorySleep(imps.trySleepImp),
     readDiskFullError: imps.readDiskFullError,
-    reclaim: memory.reclaimIdle,
+    tryUnplug: memory.tryUnplug,
     reclaimPool: memory.reclaimIdlePool,
     events: imps.events,
     now: deps.clock.now,
