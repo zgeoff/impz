@@ -1,16 +1,16 @@
 import { TUNNEL_CLOSE_RESTARTING, TUNNEL_PATH } from '@impz/api';
 import { ignoreRejection } from '@zgeoff/std';
-import invariant from 'tiny-invariant';
-import type { RouteSocket, SocketRoute, TunnelAccess } from '../../api/types';
-import type { createTunnelChannels } from './tunnel-channels';
+import type { RouteSocket, SocketRoute } from '../../api/types';
+import { buildTunnelOwner, createReverseForwards } from './reverse-forwards';
+import type { TunnelChannels } from './tunnel-channels';
+import { createTunnelLimits, createTunnelSession } from './tunnel-session';
 
-export function createTunnels(channels: ReturnType<typeof createTunnelChannels>) {
-  const limits = channels.createTunnelLimits();
-  const forwards = channels.createReverseForwards();
+export function createTunnels(channels: TunnelChannels) {
+  const limits = createTunnelLimits(channels);
+  const forwards = createReverseForwards(channels);
 
-  const sockets = new Set<RouteSocket>();
+  const sockets = new Set<Pick<RouteSocket, 'close'>>();
 
-  let access: TunnelAccess | undefined;
   let stopping = false;
 
   const route: SocketRoute = {
@@ -18,16 +18,12 @@ export function createTunnels(channels: ReturnType<typeof createTunnelChannels>)
     on: ['api'],
     requiresCaller: true,
     answersWithin: { hours: 24 },
-    accept: async (socket, _request, from) => {
+    accept: (socket, caller) => {
       if (stopping) {
         socket.close(TUNNEL_CLOSE_RESTARTING, 'impd is restarting');
 
-        return;
+        return null;
       }
-
-      const caller = from.authenticated;
-
-      invariant(caller && access);
 
       const lifetime = new AbortController();
 
@@ -38,10 +34,11 @@ export function createTunnels(channels: ReturnType<typeof createTunnelChannels>)
       if (caller.ended.aborted) {
         revoke();
 
-        return;
+        return null;
       }
 
-      const session = channels.createTunnelSession(
+      const session = createTunnelSession(
+        channels,
         {
           sendText: (text) => {
             ignoreRejection(socket.send(text), 'A failed send closes the socket.');
@@ -49,26 +46,26 @@ export function createTunnels(channels: ReturnType<typeof createTunnelChannels>)
           sendBinary: socket.send,
           close: socket.close,
         },
-        access(caller, lifetime.signal),
-        limits,
-        forwards,
+        { ...caller.openTunnel(lifetime.signal), owner: buildTunnelOwner(caller.principal) },
+        { limits, forwards },
       );
 
       sockets.add(socket);
       caller.ended.addEventListener('abort', revoke, { once: true });
 
-      try {
-        for await (const frame of socket.messages) {
+      return {
+        receive: (frame) => {
           const message = typeof frame === 'string' ? parseControl(frame) : frame;
 
           session.handleMessage(message);
-        }
-      } finally {
-        sockets.delete(socket);
-        caller.ended.removeEventListener('abort', revoke);
-        lifetime.abort();
-        session.handleClose();
-      }
+        },
+        close: () => {
+          sockets.delete(socket);
+          caller.ended.removeEventListener('abort', revoke);
+          lifetime.abort();
+          session.handleClose();
+        },
+      };
     },
   };
 
@@ -82,12 +79,7 @@ export function createTunnels(channels: ReturnType<typeof createTunnelChannels>)
     return Promise.resolve();
   };
 
-  return {
-    bindAccess: (backend: TunnelAccess) => {
-      access = backend;
-    },
-    part: { name: 'tunnels', routes: [route], open: () => Promise.resolve(close) },
-  } as const;
+  return { name: 'tunnels', routes: [route], open: () => Promise.resolve(close) } as const;
 }
 
 function parseControl(text: string): unknown {

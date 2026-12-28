@@ -8,7 +8,6 @@ import type { Imp } from '../core/write-imp/imp';
 import type { LiveCredential } from '../platform/db/types';
 
 export interface PartAccess {
-  readonly bindTunnelAccess?: (access: TunnelAccess) => void;
   readonly parts: readonly ApiPart[];
   readonly selection: 'all' | 'inner';
   readonly readViewImps: (ids: readonly string[]) => Promise<readonly Imp[]>;
@@ -42,7 +41,7 @@ export interface PartCaller extends Caller {
 }
 
 export interface RequestFacts {
-  readonly authenticated?: Caller;
+  readonly authenticated?: SocketCaller;
   readonly listener: 'api' | 'public';
   readonly bearer: string | null;
   readonly sessionCookies: readonly string[];
@@ -69,10 +68,33 @@ export interface RouteSocket {
   readonly close: (code: number, reason: string) => void;
 }
 
-export interface SocketRoute extends RouteDetails {
-  readonly requiresCaller?: true;
-  readonly accept: (socket: RouteSocket, request: Request, from: RequestFacts) => Promise<void>;
+export interface SocketCaller extends Caller {
+  readonly openTunnel: (signal: AbortSignal) => Omit<TunnelBackend, 'owner'>;
 }
+
+export interface FrameSession {
+  readonly receive: (frame: string | Uint8Array) => void;
+  readonly close: () => void;
+}
+
+export type SocketRoute = RouteDetails &
+  (
+    | {
+        readonly requiresCaller?: never;
+        readonly accept: (
+          socket: RouteSocket,
+          request: Request,
+          from: RequestFacts,
+        ) => Promise<void>;
+      }
+    | {
+        readonly requiresCaller: true;
+        readonly accept: (
+          socket: Pick<RouteSocket, 'send' | 'close'>,
+          caller: SocketCaller,
+        ) => FrameSession | null;
+      }
+  );
 
 export type Route = HttpRoute | SocketRoute;
 
@@ -243,6 +265,7 @@ export interface TunnelDialTarget {
 }
 
 export interface TunnelBackend {
+  readonly recordRefusal: (procedure: string, reference: string, error: unknown) => void;
   readonly readImpId: (reference: string) => Promise<string>;
   readonly openDial: (impId: string, target: TunnelDialTarget) => Promise<TunnelStream>;
   readonly openListener: (impId: string, spec: TunnelListenSpec) => Promise<TunnelListener>;
@@ -251,7 +274,7 @@ export interface TunnelBackend {
     listener: string,
     connection: number,
   ) => Promise<TunnelStream>;
-  readonly owner: string;
+  readonly owner: string | null;
 }
 
-export type TunnelAccess = (caller: Caller, signal: AbortSignal) => TunnelBackend;
+export type TunnelAccess = (caller: Caller, signal: AbortSignal) => Omit<TunnelBackend, 'owner'>;

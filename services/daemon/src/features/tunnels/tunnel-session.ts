@@ -139,9 +139,10 @@ export function createTunnelSession(
         return;
       }
 
-      await peer.sendBinary(event.data);
-
+      // A peer may acknowledge this frame while the socket waits for its buffer to drain.
       outputWindow.countSent(event.data.byteLength);
+
+      await peer.sendBinary(event.data);
     }
 
     // The agent ends a relay once both sides have sent eof, so any other end is a lost connection.
@@ -160,14 +161,29 @@ export function createTunnelSession(
     }
   };
 
-  const readOpeningImp = async (name: string): Promise<string | null> => {
+  const readOpeningImp = async (
+    name: string,
+    reserve: (impId: string) => () => void,
+    procedure?: string,
+  ): Promise<string | null> => {
     state.phase = 'opening';
 
     try {
       const impId = await backend.readImpId(name);
 
-      return state.phase === 'opening' ? impId : null;
+      if (state.phase !== 'opening') {
+        throw new Error('The client left before the imp lookup finished.');
+      }
+
+      state.release = reserve(impId);
+
+      return impId;
     } catch (error) {
+      // The guest open records its own outcome. This rejection came before that call.
+      if (procedure !== undefined) {
+        backend.recordRefusal(procedure, name, error);
+      }
+
       stopWithError(error);
 
       return null;
@@ -184,8 +200,9 @@ export function createTunnelSession(
     name: string,
     reserve: (impId: string) => () => void,
     open: (impId: string) => Promise<DialStream>,
+    procedure?: string,
   ): Promise<void> => {
-    const impId = await readOpeningImp(name);
+    const impId = await readOpeningImp(name, reserve, procedure);
 
     if (impId === null) {
       return;
@@ -194,8 +211,6 @@ export function createTunnelSession(
     let stream: DialStream;
 
     try {
-      state.release = reserve(impId);
-
       stream = await open(impId);
     } catch (error) {
       stopWithError(error);
@@ -269,9 +284,25 @@ export function createTunnelSession(
   };
 
   const openForward = async (control: TunnelListen): Promise<void> => {
-    const impId = await readOpeningImp(control.name);
+    const where = control.network === 'tcp' ? String(control.port ?? 0) : (control.path ?? 'auto');
+    const owner = backend.owner;
 
-    if (impId === null) {
+    const impId = await readOpeningImp(
+      control.name,
+      (id) => {
+        if (owner === null) {
+          throw channels.buildError(
+            'FORBIDDEN',
+            'A tagged tailnet node needs a stable ID to open a reverse forward.',
+          );
+        }
+
+        return allocateTunnel(control.name, id);
+      },
+      `reverse:${where}`,
+    );
+
+    if (impId === null || owner === null) {
       return;
     }
 
@@ -283,8 +314,6 @@ export function createTunnelSession(
     let listener: GuestListener;
 
     try {
-      state.release = allocateTunnel(control.name, impId);
-
       listener = await backend.openListener(impId, spec);
     } catch (error) {
       stopWithError(error);
@@ -299,7 +328,7 @@ export function createTunnelSession(
     }
 
     const releaseTunnel = state.release;
-    const releaseForward = forwards.register(listener.id, impId, backend.owner);
+    const releaseForward = forwards.register(listener.id, impId, owner);
 
     state.listener = listener;
 
@@ -367,6 +396,7 @@ export function createTunnelSession(
             open.name,
             (impId) => allocateTunnel(open.name, impId),
             (impId) => backend.openDial(impId, target),
+            `tunnel:${String(open.port)}`,
           ),
           'the client gets the error of a failed open',
         );

@@ -116,9 +116,6 @@ export async function createImpdTables(
     },
     parts: registered.parts,
     apiParts: {
-      ...(registered.bindTunnelAccess !== undefined && {
-        bindTunnelAccess: registered.bindTunnelAccess,
-      }),
       parts: registered.parts,
       selection: options?.parts === 'none' ? ('inner' as const) : ('all' as const),
       readViewImps: tableCore.readViewImps,

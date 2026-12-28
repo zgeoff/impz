@@ -1,11 +1,11 @@
 import { parseImpRef } from '@impz/api';
 import type { TunnelAccess } from '../api/types';
 import type { ImpService } from '../imps/imps/imp-service';
-import type { ApiAudit } from '../platform/audit/api-audit';
+import { toAuditedImp } from '../platform/audit/api-audit';
+import type { ApiAudit, AuditedImp } from '../platform/audit/api-audit';
 import { withAuditedImpOpen } from '../platform/audit/with-audited-imp-open';
 import type { ImpTarget } from '../platform/db/read-imp-by-target';
 import { buildForbiddenError, buildNotFoundError } from '../platform/errors/build-not-found-error';
-import { findTokenID } from '../platform/principal/find-token-id';
 import { formatPrincipal } from '../platform/principal/format-principal';
 import { isImpVisible } from '../platform/principal/is-imp-visible';
 import type { ListenSpec } from '../vm/agent-client/open-listener';
@@ -26,10 +26,22 @@ export function createTunnelSocketRoute(deps: TunnelSocketDeps): TunnelAccess {
 
   return (caller, signal) => {
     const principal = caller.principal;
+    let audited: AuditedImp | null = null;
+    let startedAt = 0;
 
     return {
+      recordRefusal: (procedure, name, error) => {
+        deps.audit.record(
+          { procedure, actor: principal, imp: audited ?? toAuditedImp(name, undefined), startedAt },
+          error,
+        );
+      },
       readImpId: async (name) => {
+        startedAt = deps.now();
+
         const record = await deps.imps.readImpRecord(name);
+
+        audited = toAuditedImp(name, record);
 
         const isAllowed = isImpVisible(
           principal,
@@ -85,7 +97,6 @@ export function createTunnelSocketRoute(deps: TunnelSocketDeps): TunnelAccess {
 
         return deps.imps.openAccept({ ...imp, signal }, listener, connection, 'tunnel');
       },
-      owner: `${principal.kind}:${principal.display}:${findTokenID(principal) ?? ''}`,
     };
   };
 }

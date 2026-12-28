@@ -6,13 +6,21 @@ import { createRouteRegistry } from './create-route-registry';
 import { createRouteSessions } from './create-route-sessions';
 import { openInnerSocket } from './open-inner-socket';
 import { readRequestFacts } from './read-request-facts';
-import type { ApiPart, Caller, HttpRoute, RequestFacts, Route, SocketRoute } from './types';
+import type {
+  ApiPart,
+  Caller,
+  HttpRoute,
+  RequestFacts,
+  Route,
+  SocketCaller,
+  SocketRoute,
+} from './types';
 
 interface LegacyDispatch {
-  readonly readSocketCaller?: (
+  readonly readSocketCaller: (
     request: Request,
     peerAddress: string | null,
-  ) => Promise<Caller | null>;
+  ) => Promise<SocketCaller | null>;
   readonly sendRpc: (request: Request, caller: Caller) => Promise<Response>;
   readonly upload: (request: Request, caller: Caller) => Promise<Response>;
   readonly connectExec: (url: string) => ExecSocket;
@@ -64,9 +72,9 @@ export function createPartRoutes(parts: readonly ApiPart[], legacy: LegacyDispat
           return { handshake, facts };
         }
 
-        const authenticated = await legacy.readSocketCaller?.(handshake, facts.peerAddress || null);
+        const authenticated = await legacy.readSocketCaller(handshake, facts.peerAddress || null);
 
-        if (authenticated === undefined || authenticated === null) {
+        if (authenticated === null) {
           return status(401, { error: 'unauthorized' });
         }
 
@@ -96,6 +104,7 @@ export function createPartRoutes(parts: readonly ApiPart[], legacy: LegacyDispat
   return {
     api,
     close: sessions.close,
+    closeCurrent: sessions.closeCurrent,
     send: (request: Request, caller: Caller): Promise<Response> => {
       const path = new URL(request.url).pathname;
 

@@ -488,7 +488,10 @@ async function startImpdParts(
     ...(deps.keepaliveMs !== undefined && { keepaliveMs: deps.keepaliveMs }),
   });
 
-  plan.closeExecSessions = api.closeExecSessions;
+  plan.closeExecSessions = () => {
+    api.closeExecSessions('shutdown');
+  };
+
   plan.releaseBuildUploads = api.releaseBuildUploads;
 
   const listeners = await startImpdListeners(

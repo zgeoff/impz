@@ -125,6 +125,10 @@ exec access on a tunnel socket when resolving an imp for a new open. On an SSH c
 exec access against the imp's current project and labels before each program, each forward, and each
 connection a guest program makes through a forward. What is already running keeps running.
 
+To accept a reverse tunnel connection, use the same principal and credential that opened the
+listener. If your tagged tailnet node has no stable ID, you can still forward a local port into an
+imp. You get `FORBIDDEN` on reverse listen and `NOT_FOUND` on accept.
+
 impd closes exec and tunnel sockets and token-bound SSH connections when any credential they watch
 is revoked. impd records removals in the revocation signals so it can close a connection even if it
 finishes opening after revocation. Dashboard event streams end on logout, token removal, or session

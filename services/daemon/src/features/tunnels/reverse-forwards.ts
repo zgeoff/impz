@@ -1,3 +1,4 @@
+import type { Caller } from '../../api/types';
 import type { TunnelChannels } from './tunnel-channels';
 
 export interface ReverseForwards {
@@ -5,9 +6,20 @@ export interface ReverseForwards {
   readonly tryAccept: (
     listener: string,
     impId: string,
-    owner: string,
+    owner: string | null,
   ) => { readonly release: () => void } | { readonly refused: 'unknown' | 'full' };
   readonly isFull: (listener: string) => boolean;
+}
+
+// A tagged tailnet node can have the same display name as an earlier node.
+export function buildTunnelOwner(
+  principal: Pick<Caller['principal'], 'id' | 'credentialId' | 'kind' | 'canOwn'>,
+): string | null {
+  if (principal.kind === 'tailnet' && !principal.canOwn) {
+    return null;
+  }
+
+  return JSON.stringify([principal.id.iss, principal.id.sub, principal.credentialId]);
 }
 
 interface ForwardEntry {

@@ -1,8 +1,4 @@
-import type { TunnelBackend, TunnelListener, TunnelStream } from '../../api/types';
-import type { ReverseForwards } from './reverse-forwards';
-import { createReverseForwards } from './reverse-forwards';
-import type { TunnelLimits, TunnelPeer } from './tunnel-session';
-import { createTunnelLimits, createTunnelSession } from './tunnel-session';
+import type { TunnelListener, TunnelStream } from '../../api/types';
 
 interface ListenerHandlers {
   readonly deliver: (id: number) => Promise<void>;
@@ -15,7 +11,7 @@ export interface TunnelChannels {
     readonly code?: string;
     readonly message: string;
   };
-  readonly buildError: (code: 'TUNNEL_LIMIT' | 'NOT_FOUND', message: string) => Error;
+  readonly buildError: (code: 'TUNNEL_LIMIT' | 'NOT_FOUND' | 'FORBIDDEN', message: string) => Error;
   readonly createAckSender: (
     isOpen: () => boolean,
     sendAck: (bytes: number) => void,
@@ -42,17 +38,4 @@ export interface TunnelChannels {
   ) => Promise<void>;
   readonly stopGuestClient: (open: () => Promise<TunnelStream>) => Promise<void>;
   readonly maxRelays: number;
-}
-
-export function createTunnelChannels(channels: TunnelChannels) {
-  return {
-    createTunnelSession: (
-      peer: TunnelPeer,
-      backend: TunnelBackend,
-      limits: TunnelLimits,
-      forwards: ReverseForwards,
-    ) => createTunnelSession(channels, peer, backend, { limits, forwards }),
-    createTunnelLimits: createTunnelLimits.bind(null, channels),
-    createReverseForwards: createReverseForwards.bind(null, channels),
-  };
 }

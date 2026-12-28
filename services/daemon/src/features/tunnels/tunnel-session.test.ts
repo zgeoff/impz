@@ -6,17 +6,22 @@ import {
   TUNNEL_MAX_FRAME_BYTES,
   TUNNEL_WINDOW_BYTES,
 } from '@impz/api';
+import {
+  AgentError,
+  buildStubDialStream,
+  buildStubGuestListener,
+  guestChannels,
+} from '@impz/testing/stand-in/vm/guest-channels';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
-import type { TunnelBackend } from '../api/types';
-import { ImpdError } from '../platform/errors/impd-error';
-import { buildStubTunnelPeer } from '../test-utils/imps/build-stub-tunnel-peer';
-import { buildStubDialStream } from '../test-utils/vm/build-stub-dial-stream';
-import { buildStubGuestListener } from '../test-utils/vm/build-stub-guest-listener';
-import { AgentError } from '../vm/agent-client/agent-connection';
-import type { DialStream } from '../vm/agent-client/dial-stream';
-import type { GuestListener } from '../vm/agent-client/open-listener';
-import { createReverseForwards, createTunnelLimits, createTunnelSession } from './create-parts';
+import type {
+  TunnelStream as DialStream,
+  TunnelListener as GuestListener,
+  TunnelBackend,
+} from '../../api/types';
+import { createReverseForwards } from './reverse-forwards';
+import { buildStubTunnelPeer } from './test-utils/build-stub-tunnel-peer';
+import { createTunnelLimits, createTunnelSession } from './tunnel-session';
 
 test('it dials the port on the guest loopback for an open', async () => {
   const dial = buildStubDialStream();
@@ -24,16 +29,17 @@ test('it dials the port on the guest loopback for an open', async () => {
   const tunnel = buildStubTunnelPeer();
 
   const session = createTunnelSession(
+    guestChannels,
     tunnel.peer,
     {
       readImpId: () => Promise.resolve('imp-1'),
       openDial,
       openListener: mock(),
       openAccept: mock(),
+      recordRefusal: mock<() => void>(),
       owner: 'token:me:1',
     },
-    createTunnelLimits(),
-    createReverseForwards(),
+    { limits: createTunnelLimits(guestChannels), forwards: createReverseForwards(guestChannels) },
   );
 
   session.handleMessage({ type: 'open', name: 'box', port: 5432 });
@@ -53,16 +59,17 @@ test('it writes the client bytes to the guest and acks them', async () => {
   const tunnel = buildStubTunnelPeer();
 
   const session = createTunnelSession(
+    guestChannels,
     tunnel.peer,
     {
       readImpId: () => Promise.resolve('imp-1'),
       openDial: () => Promise.resolve(dial.stream),
       openListener: mock(),
       openAccept: mock(),
+      recordRefusal: mock<() => void>(),
       owner: 'token:me:1',
     },
-    createTunnelLimits(),
-    createReverseForwards(),
+    { limits: createTunnelLimits(guestChannels), forwards: createReverseForwards(guestChannels) },
   );
 
   session.handleMessage({ type: 'open', name: 'box', port: 5432 });
@@ -86,16 +93,17 @@ test("it half-closes the guest connection on the client's eof", async () => {
   const tunnel = buildStubTunnelPeer();
 
   const session = createTunnelSession(
+    guestChannels,
     tunnel.peer,
     {
       readImpId: () => Promise.resolve('imp-1'),
       openDial: () => Promise.resolve(dial.stream),
       openListener: mock(),
       openAccept: mock(),
+      recordRefusal: mock<() => void>(),
       owner: 'token:me:1',
     },
-    createTunnelLimits(),
-    createReverseForwards(),
+    { limits: createTunnelLimits(guestChannels), forwards: createReverseForwards(guestChannels) },
   );
 
   session.handleMessage({ type: 'open', name: 'box', port: 5432 });
@@ -115,16 +123,17 @@ test('it relays the guest bytes and its eof to the client', async () => {
   const tunnel = buildStubTunnelPeer();
 
   const session = createTunnelSession(
+    guestChannels,
     tunnel.peer,
     {
       readImpId: () => Promise.resolve('imp-1'),
       openDial: () => Promise.resolve(dial.stream),
       openListener: mock(),
       openAccept: mock(),
+      recordRefusal: mock<() => void>(),
       owner: 'token:me:1',
     },
-    createTunnelLimits(),
-    createReverseForwards(),
+    { limits: createTunnelLimits(guestChannels), forwards: createReverseForwards(guestChannels) },
   );
 
   session.handleMessage({ type: 'open', name: 'box', port: 5432 });
@@ -149,16 +158,17 @@ test('it closes as done once both sides sent their eof and the relay ends', asyn
   const tunnel = buildStubTunnelPeer();
 
   const session = createTunnelSession(
+    guestChannels,
     tunnel.peer,
     {
       readImpId: () => Promise.resolve('imp-1'),
       openDial: () => Promise.resolve(dial.stream),
       openListener: mock(),
       openAccept: mock(),
+      recordRefusal: mock<() => void>(),
       owner: 'token:me:1',
     },
-    createTunnelLimits(),
-    createReverseForwards(),
+    { limits: createTunnelLimits(guestChannels), forwards: createReverseForwards(guestChannels) },
   );
 
   session.handleMessage({ type: 'open', name: 'box', port: 5432 });
@@ -181,16 +191,17 @@ test('it closes as lost when the relay ends without both eofs', async () => {
   const tunnel = buildStubTunnelPeer();
 
   const session = createTunnelSession(
+    guestChannels,
     tunnel.peer,
     {
       readImpId: () => Promise.resolve('imp-1'),
       openDial: () => Promise.resolve(dial.stream),
       openListener: mock(),
       openAccept: mock(),
+      recordRefusal: mock<() => void>(),
       owner: 'token:me:1',
     },
-    createTunnelLimits(),
-    createReverseForwards(),
+    { limits: createTunnelLimits(guestChannels), forwards: createReverseForwards(guestChannels) },
   );
 
   session.handleMessage({ type: 'open', name: 'box', port: 5432 });
@@ -212,16 +223,17 @@ test('it closes as lost when the agent connection breaks mid-relay', async () =>
   const tunnel = buildStubTunnelPeer();
 
   const session = createTunnelSession(
+    guestChannels,
     tunnel.peer,
     {
       readImpId: () => Promise.resolve('imp-1'),
       openDial: () => Promise.resolve(dial.stream),
       openListener: mock(),
       openAccept: mock(),
+      recordRefusal: mock<() => void>(),
       owner: 'token:me:1',
     },
-    createTunnelLimits(),
-    createReverseForwards(),
+    { limits: createTunnelLimits(guestChannels), forwards: createReverseForwards(guestChannels) },
   );
 
   session.handleMessage({ type: 'open', name: 'box', port: 5432 });
@@ -245,16 +257,17 @@ test.each(['DIAL_FAILED', 'AGENT_OUTDATED'])(
     const tunnel = buildStubTunnelPeer();
 
     const session = createTunnelSession(
+      guestChannels,
       tunnel.peer,
       {
         readImpId: () => Promise.resolve('imp-1'),
         openDial: () => Promise.reject(new AgentError(code, 'the detail')),
         openListener: mock(),
         openAccept: mock(),
+        recordRefusal: mock<() => void>(),
         owner: 'token:me:1',
       },
-      createTunnelLimits(),
-      createReverseForwards(),
+      { limits: createTunnelLimits(guestChannels), forwards: createReverseForwards(guestChannels) },
     );
 
     session.handleMessage({ type: 'open', name: 'box', port: 9 });
@@ -271,16 +284,17 @@ test('it closes the socket normally after a failed open', async () => {
   const tunnel = buildStubTunnelPeer();
 
   const session = createTunnelSession(
+    guestChannels,
     tunnel.peer,
     {
       readImpId: () => Promise.resolve('imp-1'),
       openDial: () => Promise.reject(new AgentError('DIAL_FAILED', 'the detail')),
       openListener: mock(),
       openAccept: mock(),
+      recordRefusal: mock<() => void>(),
       owner: 'token:me:1',
     },
-    createTunnelLimits(),
-    createReverseForwards(),
+    { limits: createTunnelLimits(guestChannels), forwards: createReverseForwards(guestChannels) },
   );
 
   session.handleMessage({ type: 'open', name: 'box', port: 9 });
@@ -294,16 +308,17 @@ test('it sends the client an uncoded error for a failure that carries no code', 
   const tunnel = buildStubTunnelPeer();
 
   const session = createTunnelSession(
+    guestChannels,
     tunnel.peer,
     {
       readImpId: () => Promise.resolve('imp-1'),
       openDial: () => Promise.reject(new Error('socket gone')),
       openListener: mock(),
       openAccept: mock(),
+      recordRefusal: mock<() => void>(),
       owner: 'token:me:1',
     },
-    createTunnelLimits(),
-    createReverseForwards(),
+    { limits: createTunnelLimits(guestChannels), forwards: createReverseForwards(guestChannels) },
   );
 
   session.handleMessage({ type: 'open', name: 'box', port: 9 });
@@ -320,16 +335,17 @@ test('it sends the client NOT_FOUND for an imp that does not exist', async () =>
   const tunnel = buildStubTunnelPeer();
 
   const session = createTunnelSession(
+    guestChannels,
     tunnel.peer,
     {
-      readImpId: () => Promise.reject(new ImpdError('NOT_FOUND', { message: 'no imp named box' })),
+      readImpId: () => Promise.reject(guestChannels.buildError('NOT_FOUND', 'no imp named box')),
       openDial,
       openListener: mock(),
       openAccept: mock(),
+      recordRefusal: mock<() => void>(),
       owner: 'token:me:1',
     },
-    createTunnelLimits(),
-    createReverseForwards(),
+    { limits: createTunnelLimits(guestChannels), forwards: createReverseForwards(guestChannels) },
   );
 
   session.handleMessage({ type: 'open', name: 'box', port: 80 });
@@ -350,16 +366,17 @@ test('it holds the guest output past the window while the client has not acked',
   const tunnel = buildStubTunnelPeer();
 
   const session = createTunnelSession(
+    guestChannels,
     tunnel.peer,
     {
       readImpId: () => Promise.resolve('imp-1'),
       openDial: () => Promise.resolve(dial.stream),
       openListener: mock(),
       openAccept: mock(),
+      recordRefusal: mock<() => void>(),
       owner: 'token:me:1',
     },
-    createTunnelLimits(),
-    createReverseForwards(),
+    { limits: createTunnelLimits(guestChannels), forwards: createReverseForwards(guestChannels) },
   );
 
   session.handleMessage({ type: 'open', name: 'box', port: 5432 });
@@ -384,16 +401,17 @@ test('it sends the held guest output once the client acks', async () => {
   const tunnel = buildStubTunnelPeer();
 
   const session = createTunnelSession(
+    guestChannels,
     tunnel.peer,
     {
       readImpId: () => Promise.resolve('imp-1'),
       openDial: () => Promise.resolve(dial.stream),
       openListener: mock(),
       openAccept: mock(),
+      recordRefusal: mock<() => void>(),
       owner: 'token:me:1',
     },
-    createTunnelLimits(),
-    createReverseForwards(),
+    { limits: createTunnelLimits(guestChannels), forwards: createReverseForwards(guestChannels) },
   );
 
   session.handleMessage({ type: 'open', name: 'box', port: 5432 });
@@ -424,16 +442,17 @@ test('it holds the ack of the client bytes until the guest has taken them', asyn
   const tunnel = buildStubTunnelPeer();
 
   const session = createTunnelSession(
+    guestChannels,
     tunnel.peer,
     {
       readImpId: () => Promise.resolve('imp-1'),
       openDial: () => Promise.resolve(dial.stream),
       openListener: mock(),
       openAccept: mock(),
+      recordRefusal: mock<() => void>(),
       owner: 'token:me:1',
     },
-    createTunnelLimits(),
-    createReverseForwards(),
+    { limits: createTunnelLimits(guestChannels), forwards: createReverseForwards(guestChannels) },
   );
 
   session.handleMessage({ type: 'open', name: 'box', port: 5432 });
@@ -481,16 +500,17 @@ test('it keeps a client that sends up to one frame past the window unacked', asy
   const tunnel = buildStubTunnelPeer();
 
   const session = createTunnelSession(
+    guestChannels,
     tunnel.peer,
     {
       readImpId: () => Promise.resolve('imp-1'),
       openDial: () => Promise.resolve(dial.stream),
       openListener: mock(),
       openAccept: mock(),
+      recordRefusal: mock<() => void>(),
       owner: 'token:me:1',
     },
-    createTunnelLimits(),
-    createReverseForwards(),
+    { limits: createTunnelLimits(guestChannels), forwards: createReverseForwards(guestChannels) },
   );
 
   session.handleMessage({ type: 'open', name: 'box', port: 5432 });
@@ -516,16 +536,17 @@ test('it closes a client that ignores the window past one frame over it', async 
   const tunnel = buildStubTunnelPeer();
 
   const session = createTunnelSession(
+    guestChannels,
     tunnel.peer,
     {
       readImpId: () => Promise.resolve('imp-1'),
       openDial: () => Promise.resolve(dial.stream),
       openListener: mock(),
       openAccept: mock(),
+      recordRefusal: mock<() => void>(),
       owner: 'token:me:1',
     },
-    createTunnelLimits(),
-    createReverseForwards(),
+    { limits: createTunnelLimits(guestChannels), forwards: createReverseForwards(guestChannels) },
   );
 
   session.handleMessage({ type: 'open', name: 'box', port: 5432 });
@@ -553,16 +574,17 @@ test('it closes a client that sends a binary message larger than a frame', async
   const tunnel = buildStubTunnelPeer();
 
   const session = createTunnelSession(
+    guestChannels,
     tunnel.peer,
     {
       readImpId: () => Promise.resolve('imp-1'),
       openDial: () => Promise.resolve(dial.stream),
       openListener: mock(),
       openAccept: mock(),
+      recordRefusal: mock<() => void>(),
       owner: 'token:me:1',
     },
-    createTunnelLimits(),
-    createReverseForwards(),
+    { limits: createTunnelLimits(guestChannels), forwards: createReverseForwards(guestChannels) },
   );
 
   session.handleMessage({ type: 'open', name: 'box', port: 5432 });
@@ -578,50 +600,53 @@ test('it closes a client that sends a binary message larger than a frame', async
 });
 
 test('it names the imp limit it was given in the TUNNEL_LIMIT message', async () => {
-  const limits = createTunnelLimits(2);
+  const limits = createTunnelLimits(guestChannels, 2);
   const first = buildStubTunnelPeer();
 
   const firstSession = createTunnelSession(
+    guestChannels,
     first.peer,
     {
       readImpId: () => Promise.resolve('imp-1'),
       openDial: () => Promise.resolve(buildStubDialStream().stream),
       openListener: mock(),
       openAccept: mock(),
+      recordRefusal: mock<() => void>(),
       owner: 'token:me:1',
     },
-    limits,
-    createReverseForwards(),
+    { limits, forwards: createReverseForwards(guestChannels) },
   );
 
   const second = buildStubTunnelPeer();
 
   const secondSession = createTunnelSession(
+    guestChannels,
     second.peer,
     {
       readImpId: () => Promise.resolve('imp-1'),
       openDial: () => Promise.resolve(buildStubDialStream().stream),
       openListener: mock(),
       openAccept: mock(),
+      recordRefusal: mock<() => void>(),
       owner: 'token:me:1',
     },
-    limits,
-    createReverseForwards(),
+    { limits, forwards: createReverseForwards(guestChannels) },
   );
 
   const third = buildStubTunnelPeer();
 
   const thirdSession = createTunnelSession(
+    guestChannels,
     third.peer,
     {
       readImpId: () => Promise.resolve('imp-1'),
       openDial: () => Promise.resolve(buildStubDialStream().stream),
       openListener: mock(),
       openAccept: mock(),
+      recordRefusal: mock<() => void>(),
       owner: 'token:me:1',
     },
-    limits,
-    createReverseForwards(),
+    { limits, forwards: createReverseForwards(guestChannels) },
   );
 
   firstSession.handleMessage({ type: 'open', name: 'box', port: 80 });
@@ -644,40 +669,43 @@ test('it names the imp limit it was given in the TUNNEL_LIMIT message', async ()
 });
 
 test('it refuses the 257th tunnel to an imp under the default limit', async () => {
-  const limits = createTunnelLimits();
+  const limits = createTunnelLimits(guestChannels);
 
   const open = Array.from({ length: 256 }, () => {
     const tunnel = buildStubTunnelPeer();
 
     const session = createTunnelSession(
+      guestChannels,
       tunnel.peer,
       {
         readImpId: () => Promise.resolve('imp-1'),
         openDial: () => Promise.resolve(buildStubDialStream().stream),
         openListener: mock(),
         openAccept: mock(),
+        recordRefusal: mock<() => void>(),
         owner: 'token:me:1',
       },
-      limits,
-      createReverseForwards(),
+      { limits, forwards: createReverseForwards(guestChannels) },
     );
 
     return { ...tunnel, session };
   });
 
   const last = buildStubTunnelPeer();
+  const recordRefusal = mock<TunnelBackend['recordRefusal']>();
 
   const lastSession = createTunnelSession(
+    guestChannels,
     last.peer,
     {
       readImpId: () => Promise.resolve('imp-1'),
       openDial: () => Promise.resolve(buildStubDialStream().stream),
       openListener: mock(),
       openAccept: mock(),
+      recordRefusal,
       owner: 'token:me:1',
     },
-    limits,
-    createReverseForwards(),
+    { limits, forwards: createReverseForwards(guestChannels) },
   );
 
   for (const tunnel of open) {
@@ -701,41 +729,49 @@ test('it refuses the 257th tunnel to an imp under the default limit', async () =
     (sent: readonly unknown[]) => sent.length === 1 && Bun.deepEquals(sent[0], { type: 'opened' }),
   );
 
+  expect(recordRefusal).toHaveBeenCalledExactlyOnceWith(
+    'tunnel:80',
+    'box',
+    expect.objectContaining({ code: 'TUNNEL_LIMIT' }),
+  );
+
   expect(last.sent).toStrictEqual([
     { type: 'error', code: 'TUNNEL_LIMIT', message: 'box has 256 tunnels open already' },
   ]);
 });
 
 test('it refuses a tunnel past the limit of its imp with TUNNEL_LIMIT', async () => {
-  const limits = createTunnelLimits(1);
+  const limits = createTunnelLimits(guestChannels, 1);
   const first = buildStubTunnelPeer();
 
   const firstSession = createTunnelSession(
+    guestChannels,
     first.peer,
     {
       readImpId: () => Promise.resolve('imp-1'),
       openDial: () => Promise.resolve(buildStubDialStream().stream),
       openListener: mock(),
       openAccept: mock(),
+      recordRefusal: mock<() => void>(),
       owner: 'token:me:1',
     },
-    limits,
-    createReverseForwards(),
+    { limits, forwards: createReverseForwards(guestChannels) },
   );
 
   const second = buildStubTunnelPeer();
 
   const secondSession = createTunnelSession(
+    guestChannels,
     second.peer,
     {
       readImpId: () => Promise.resolve('imp-1'),
       openDial: () => Promise.resolve(buildStubDialStream().stream),
       openListener: mock(),
       openAccept: mock(),
+      recordRefusal: mock<() => void>(),
       owner: 'token:me:1',
     },
-    limits,
-    createReverseForwards(),
+    { limits, forwards: createReverseForwards(guestChannels) },
   );
 
   firstSession.handleMessage({ type: 'open', name: 'box', port: 80 });
@@ -756,35 +792,37 @@ test('it refuses a tunnel past the limit of its imp with TUNNEL_LIMIT', async ()
 });
 
 test('it frees the place of a tunnel once its socket closes', async () => {
-  const limits = createTunnelLimits(1);
+  const limits = createTunnelLimits(guestChannels, 1);
   const first = buildStubTunnelPeer();
 
   const firstSession = createTunnelSession(
+    guestChannels,
     first.peer,
     {
       readImpId: () => Promise.resolve('imp-1'),
       openDial: () => Promise.resolve(buildStubDialStream().stream),
       openListener: mock(),
       openAccept: mock(),
+      recordRefusal: mock<() => void>(),
       owner: 'token:me:1',
     },
-    limits,
-    createReverseForwards(),
+    { limits, forwards: createReverseForwards(guestChannels) },
   );
 
   const second = buildStubTunnelPeer();
 
   const secondSession = createTunnelSession(
+    guestChannels,
     second.peer,
     {
       readImpId: () => Promise.resolve('imp-1'),
       openDial: () => Promise.resolve(buildStubDialStream().stream),
       openListener: mock(),
       openAccept: mock(),
+      recordRefusal: mock<() => void>(),
       owner: 'token:me:1',
     },
-    limits,
-    createReverseForwards(),
+    { limits, forwards: createReverseForwards(guestChannels) },
   );
 
   firstSession.handleMessage({ type: 'open', name: 'box', port: 80 });
@@ -802,35 +840,37 @@ test('it frees the place of a tunnel once its socket closes', async () => {
 });
 
 test('it counts the limit by imp id, so an imp recreated under the same name starts at zero', async () => {
-  const limits = createTunnelLimits(1);
+  const limits = createTunnelLimits(guestChannels, 1);
   const old = buildStubTunnelPeer();
 
   const oldSession = createTunnelSession(
+    guestChannels,
     old.peer,
     {
       readImpId: () => Promise.resolve('old-id'),
       openDial: () => Promise.resolve(buildStubDialStream().stream),
       openListener: mock(),
       openAccept: mock(),
+      recordRefusal: mock<() => void>(),
       owner: 'token:me:1',
     },
-    limits,
-    createReverseForwards(),
+    { limits, forwards: createReverseForwards(guestChannels) },
   );
 
   const recreated = buildStubTunnelPeer();
 
   const recreatedSession = createTunnelSession(
+    guestChannels,
     recreated.peer,
     {
       readImpId: () => Promise.resolve('new-id'),
       openDial: () => Promise.resolve(buildStubDialStream().stream),
       openListener: mock(),
       openAccept: mock(),
+      recordRefusal: mock<() => void>(),
       owner: 'token:me:1',
     },
-    limits,
-    createReverseForwards(),
+    { limits, forwards: createReverseForwards(guestChannels) },
   );
 
   oldSession.handleMessage({ type: 'open', name: 'box', port: 80 });
@@ -853,16 +893,17 @@ test('it closes the dial of a client that goes while the imp wakes', async () =>
   const tunnel = buildStubTunnelPeer();
 
   const session = createTunnelSession(
+    guestChannels,
     tunnel.peer,
     {
       readImpId: () => Promise.resolve('imp-1'),
       openDial,
       openListener: mock(),
       openAccept: mock(),
+      recordRefusal: mock<() => void>(),
       owner: 'token:me:1',
     },
-    createTunnelLimits(),
-    createReverseForwards(),
+    { limits: createTunnelLimits(guestChannels), forwards: createReverseForwards(guestChannels) },
   );
 
   session.handleMessage({ type: 'open', name: 'box', port: 80 });
@@ -885,16 +926,17 @@ test('it closes a client that sends data before the tunnel opened', () => {
   const tunnel = buildStubTunnelPeer();
 
   const session = createTunnelSession(
+    guestChannels,
     tunnel.peer,
     {
       readImpId: () => Promise.resolve('imp-1'),
       openDial: mock(),
       openListener: mock(),
       openAccept: mock(),
+      recordRefusal: mock<() => void>(),
       owner: 'token:me:1',
     },
-    createTunnelLimits(),
-    createReverseForwards(),
+    { limits: createTunnelLimits(guestChannels), forwards: createReverseForwards(guestChannels) },
   );
 
   session.handleMessage(new TextEncoder().encode('too soon'));
@@ -912,16 +954,17 @@ test.each([
   const tunnel = buildStubTunnelPeer();
 
   const session = createTunnelSession(
+    guestChannels,
     tunnel.peer,
     {
       readImpId: () => Promise.resolve('imp-1'),
       openDial: mock(),
       openListener: mock(),
       openAccept: mock(),
+      recordRefusal: mock<() => void>(),
       owner: 'token:me:1',
     },
-    createTunnelLimits(),
-    createReverseForwards(),
+    { limits: createTunnelLimits(guestChannels), forwards: createReverseForwards(guestChannels) },
   );
 
   session.handleMessage(message);
@@ -936,16 +979,17 @@ test('it closes a client that sends a second open', async () => {
   const tunnel = buildStubTunnelPeer();
 
   const session = createTunnelSession(
+    guestChannels,
     tunnel.peer,
     {
       readImpId: () => Promise.resolve('imp-1'),
       openDial: () => Promise.resolve(buildStubDialStream().stream),
       openListener: mock(),
       openAccept: mock(),
+      recordRefusal: mock<() => void>(),
       owner: 'token:me:1',
     },
-    createTunnelLimits(),
-    createReverseForwards(),
+    { limits: createTunnelLimits(guestChannels), forwards: createReverseForwards(guestChannels) },
   );
 
   session.handleMessage({ type: 'open', name: 'box', port: 80 });
@@ -967,16 +1011,17 @@ test('it closes a client that sends data after its own eof', async () => {
   const tunnel = buildStubTunnelPeer();
 
   const session = createTunnelSession(
+    guestChannels,
     tunnel.peer,
     {
       readImpId: () => Promise.resolve('imp-1'),
       openDial: () => Promise.resolve(dial.stream),
       openListener: mock(),
       openAccept: mock(),
+      recordRefusal: mock<() => void>(),
       owner: 'token:me:1',
     },
-    createTunnelLimits(),
-    createReverseForwards(),
+    { limits: createTunnelLimits(guestChannels), forwards: createReverseForwards(guestChannels) },
   );
 
   session.handleMessage({ type: 'open', name: 'box', port: 80 });
@@ -1000,16 +1045,17 @@ test('it closes a client that sends a control message the protocol rejects', () 
   const tunnel = buildStubTunnelPeer();
 
   const session = createTunnelSession(
+    guestChannels,
     tunnel.peer,
     {
       readImpId: () => Promise.resolve('imp-1'),
       openDial: mock(),
       openListener: mock(),
       openAccept: mock(),
+      recordRefusal: mock<() => void>(),
       owner: 'token:me:1',
     },
-    createTunnelLimits(),
-    createReverseForwards(),
+    { limits: createTunnelLimits(guestChannels), forwards: createReverseForwards(guestChannels) },
   );
 
   session.handleMessage({ type: 'open', name: 'box', port: 0 });
@@ -1023,16 +1069,17 @@ test('it answers a listen with where the guest listens', async () => {
   const tunnel = buildStubTunnelPeer();
 
   const session = createTunnelSession(
+    guestChannels,
     tunnel.peer,
     {
       readImpId: () => Promise.resolve('imp-1'),
       openDial: mock(),
       openListener,
       openAccept: mock(),
+      recordRefusal: mock<() => void>(),
       owner: 'token:me:1',
     },
-    createTunnelLimits(),
-    createReverseForwards(),
+    { limits: createTunnelLimits(guestChannels), forwards: createReverseForwards(guestChannels) },
   );
 
   session.handleMessage({
@@ -1060,16 +1107,17 @@ test('it asks the guest for a socket of its choosing for a unix listen with no p
   const tunnel = buildStubTunnelPeer();
 
   const session = createTunnelSession(
+    guestChannels,
     tunnel.peer,
     {
       readImpId: () => Promise.resolve('imp-1'),
       openDial: mock(),
       openListener,
       openAccept: mock(),
+      recordRefusal: mock<() => void>(),
       owner: 'token:me:1',
     },
-    createTunnelLimits(),
-    createReverseForwards(),
+    { limits: createTunnelLimits(guestChannels), forwards: createReverseForwards(guestChannels) },
   );
 
   session.handleMessage({ type: 'listen', name: 'box', network: 'unix' });
@@ -1094,16 +1142,17 @@ test('it listens on the guest port a tcp listen names', async () => {
   const tunnel = buildStubTunnelPeer();
 
   const session = createTunnelSession(
+    guestChannels,
     tunnel.peer,
     {
       readImpId: () => Promise.resolve('imp-1'),
       openDial: mock(),
       openListener,
       openAccept: mock(),
+      recordRefusal: mock<() => void>(),
       owner: 'token:me:1',
     },
-    createTunnelLimits(),
-    createReverseForwards(),
+    { limits: createTunnelLimits(guestChannels), forwards: createReverseForwards(guestChannels) },
   );
 
   session.handleMessage({ type: 'listen', name: 'box', network: 'tcp', port: 8080 });
@@ -1127,16 +1176,17 @@ test('it names each guest client of a forward to the client', async () => {
   const tunnel = buildStubTunnelPeer();
 
   const session = createTunnelSession(
+    guestChannels,
     tunnel.peer,
     {
       readImpId: () => Promise.resolve('imp-1'),
       openDial: mock(),
       openListener: () => Promise.resolve(guest.listener),
       openAccept: mock(),
+      recordRefusal: mock<() => void>(),
       owner: 'token:me:1',
     },
-    createTunnelLimits(),
-    createReverseForwards(),
+    { limits: createTunnelLimits(guestChannels), forwards: createReverseForwards(guestChannels) },
   );
 
   session.handleMessage({
@@ -1165,16 +1215,17 @@ test('it reports a listener the agent cannot open', async () => {
   const tunnel = buildStubTunnelPeer();
 
   const session = createTunnelSession(
+    guestChannels,
     tunnel.peer,
     {
       readImpId: () => Promise.resolve('imp-1'),
       openDial: mock(),
       openListener: () => Promise.reject(new AgentError('LISTEN_FAILED', 'address in use')),
       openAccept: mock(),
+      recordRefusal: mock<() => void>(),
       owner: 'token:me:1',
     },
-    createTunnelLimits(),
-    createReverseForwards(),
+    { limits: createTunnelLimits(guestChannels), forwards: createReverseForwards(guestChannels) },
   );
 
   session.handleMessage({ type: 'listen', name: 'box', network: 'tcp', port: 8080 });
@@ -1195,16 +1246,17 @@ test('it closes a listener that opens after the client went', async () => {
   const tunnel = buildStubTunnelPeer();
 
   const session = createTunnelSession(
+    guestChannels,
     tunnel.peer,
     {
       readImpId: () => Promise.resolve('imp-1'),
       openDial: mock(),
       openListener,
       openAccept: mock(),
+      recordRefusal: mock<() => void>(),
       owner: 'token:me:1',
     },
-    createTunnelLimits(),
-    createReverseForwards(),
+    { limits: createTunnelLimits(guestChannels), forwards: createReverseForwards(guestChannels) },
   );
 
   session.handleMessage({ type: 'listen', name: 'box', network: 'unix' });
@@ -1233,14 +1285,24 @@ test('it opens a relay for an accept from the caller that listened', async () =>
     openDial: mock(),
     openListener: () => Promise.resolve(guest.listener),
     openAccept,
+    recordRefusal: mock<() => void>(),
     owner: 'token:me:1',
   };
 
-  const forwards = createReverseForwards();
+  const forwards = createReverseForwards(guestChannels);
   const control = buildStubTunnelPeer();
-  const controlSession = createTunnelSession(control.peer, backend, createTunnelLimits(), forwards);
+
+  const controlSession = createTunnelSession(guestChannels, control.peer, backend, {
+    limits: createTunnelLimits(guestChannels),
+    forwards,
+  });
+
   const relay = buildStubTunnelPeer();
-  const relaySession = createTunnelSession(relay.peer, backend, createTunnelLimits(), forwards);
+
+  const relaySession = createTunnelSession(guestChannels, relay.peer, backend, {
+    limits: createTunnelLimits(guestChannels),
+    forwards,
+  });
 
   controlSession.handleMessage({
     type: 'listen',
@@ -1272,14 +1334,24 @@ test('it relays both ways through an accepted client, as through an open', async
     openDial: mock(),
     openListener: () => Promise.resolve(guest.listener),
     openAccept: () => Promise.resolve(accepted.stream),
+    recordRefusal: mock<() => void>(),
     owner: 'token:me:1',
   };
 
-  const forwards = createReverseForwards();
+  const forwards = createReverseForwards(guestChannels);
   const control = buildStubTunnelPeer();
-  const controlSession = createTunnelSession(control.peer, backend, createTunnelLimits(), forwards);
+
+  const controlSession = createTunnelSession(guestChannels, control.peer, backend, {
+    limits: createTunnelLimits(guestChannels),
+    forwards,
+  });
+
   const relay = buildStubTunnelPeer();
-  const relaySession = createTunnelSession(relay.peer, backend, createTunnelLimits(), forwards);
+
+  const relaySession = createTunnelSession(guestChannels, relay.peer, backend, {
+    limits: createTunnelLimits(guestChannels),
+    forwards,
+  });
 
   controlSession.handleMessage({
     type: 'listen',
@@ -1311,35 +1383,37 @@ test('it relays both ways through an accepted client, as through an open', async
 test('it refuses an accept from another caller with NOT_FOUND', async () => {
   const guest = buildStubGuestListener('fwd1', { network: 'unix', path: '/tmp/app.sock' });
   const openAccept = mock();
-  const forwards = createReverseForwards();
+  const forwards = createReverseForwards(guestChannels);
   const control = buildStubTunnelPeer();
 
   const controlSession = createTunnelSession(
+    guestChannels,
     control.peer,
     {
       readImpId: () => Promise.resolve('imp-1'),
       openDial: mock(),
       openListener: () => Promise.resolve(guest.listener),
       openAccept,
+      recordRefusal: mock<() => void>(),
       owner: 'token:me:1',
     },
-    createTunnelLimits(),
-    forwards,
+    { limits: createTunnelLimits(guestChannels), forwards },
   );
 
   const other = buildStubTunnelPeer();
 
   const otherSession = createTunnelSession(
+    guestChannels,
     other.peer,
     {
       readImpId: () => Promise.resolve('imp-1'),
       openDial: mock(),
       openListener: mock(),
       openAccept,
+      recordRefusal: mock<() => void>(),
       owner: 'token:someone-else:2',
     },
-    createTunnelLimits(),
-    forwards,
+    { limits: createTunnelLimits(guestChannels), forwards },
   );
 
   controlSession.handleMessage({
@@ -1369,35 +1443,37 @@ test('it refuses an accept from another caller with NOT_FOUND', async () => {
 test('it refuses an accept for another imp with NOT_FOUND', async () => {
   const guest = buildStubGuestListener('fwd1', { network: 'unix', path: '/tmp/app.sock' });
   const openAccept = mock();
-  const forwards = createReverseForwards();
+  const forwards = createReverseForwards(guestChannels);
   const control = buildStubTunnelPeer();
 
   const controlSession = createTunnelSession(
+    guestChannels,
     control.peer,
     {
       readImpId: () => Promise.resolve('imp-1'),
       openDial: mock(),
       openListener: () => Promise.resolve(guest.listener),
       openAccept,
+      recordRefusal: mock<() => void>(),
       owner: 'token:me:1',
     },
-    createTunnelLimits(),
-    forwards,
+    { limits: createTunnelLimits(guestChannels), forwards },
   );
 
   const otherImp = buildStubTunnelPeer();
 
   const otherImpSession = createTunnelSession(
+    guestChannels,
     otherImp.peer,
     {
       readImpId: () => Promise.resolve('imp-2'),
       openDial: mock(),
       openListener: mock(),
       openAccept,
+      recordRefusal: mock<() => void>(),
       owner: 'token:me:1',
     },
-    createTunnelLimits(),
-    forwards,
+    { limits: createTunnelLimits(guestChannels), forwards },
   );
 
   controlSession.handleMessage({
@@ -1437,16 +1513,31 @@ test('it refuses an accept past the most relays of a forward with TUNNEL_LIMIT',
     openDial: mock(),
     openListener: () => Promise.resolve(guest.listener),
     openAccept: () => Promise.resolve(buildStubDialStream().stream),
+    recordRefusal: mock<() => void>(),
     owner: 'token:me:1',
   };
 
-  const forwards = createReverseForwards(1);
+  const forwards = createReverseForwards(guestChannels, 1);
   const control = buildStubTunnelPeer();
-  const controlSession = createTunnelSession(control.peer, backend, createTunnelLimits(), forwards);
+
+  const controlSession = createTunnelSession(guestChannels, control.peer, backend, {
+    limits: createTunnelLimits(guestChannels),
+    forwards,
+  });
+
   const first = buildStubTunnelPeer();
-  const firstSession = createTunnelSession(first.peer, backend, createTunnelLimits(), forwards);
+
+  const firstSession = createTunnelSession(guestChannels, first.peer, backend, {
+    limits: createTunnelLimits(guestChannels),
+    forwards,
+  });
+
   const second = buildStubTunnelPeer();
-  const secondSession = createTunnelSession(second.peer, backend, createTunnelLimits(), forwards);
+
+  const secondSession = createTunnelSession(guestChannels, second.peer, backend, {
+    limits: createTunnelLimits(guestChannels),
+    forwards,
+  });
 
   controlSession.handleMessage({
     type: 'listen',
@@ -1494,14 +1585,24 @@ test('it closes a guest client at once while the forward has its most relays ope
     openDial: mock(),
     openListener: () => Promise.resolve(guest.listener),
     openAccept,
+    recordRefusal: mock<() => void>(),
     owner: 'token:me:1',
   };
 
-  const forwards = createReverseForwards(1);
+  const forwards = createReverseForwards(guestChannels, 1);
   const control = buildStubTunnelPeer();
-  const controlSession = createTunnelSession(control.peer, backend, createTunnelLimits(), forwards);
+
+  const controlSession = createTunnelSession(guestChannels, control.peer, backend, {
+    limits: createTunnelLimits(guestChannels),
+    forwards,
+  });
+
   const relay = buildStubTunnelPeer();
-  const relaySession = createTunnelSession(relay.peer, backend, createTunnelLimits(), forwards);
+
+  const relaySession = createTunnelSession(guestChannels, relay.peer, backend, {
+    limits: createTunnelLimits(guestChannels),
+    forwards,
+  });
 
   controlSession.handleMessage({
     type: 'listen',
@@ -1542,14 +1643,24 @@ test('it keeps the forward listening when a refused guest client is gone already
     openDial: mock(),
     openListener: () => Promise.resolve(guest.listener),
     openAccept,
+    recordRefusal: mock<() => void>(),
     owner: 'token:me:1',
   };
 
-  const forwards = createReverseForwards(1);
+  const forwards = createReverseForwards(guestChannels, 1);
   const control = buildStubTunnelPeer();
-  const controlSession = createTunnelSession(control.peer, backend, createTunnelLimits(), forwards);
+
+  const controlSession = createTunnelSession(guestChannels, control.peer, backend, {
+    limits: createTunnelLimits(guestChannels),
+    forwards,
+  });
+
   const relay = buildStubTunnelPeer();
-  const relaySession = createTunnelSession(relay.peer, backend, createTunnelLimits(), forwards);
+
+  const relaySession = createTunnelSession(guestChannels, relay.peer, backend, {
+    limits: createTunnelLimits(guestChannels),
+    forwards,
+  });
 
   controlSession.handleMessage({
     type: 'listen',
@@ -1586,17 +1697,32 @@ test('it counts every relay against the tunnel limit of its imp', async () => {
     openDial: mock(),
     openListener: () => Promise.resolve(guest.listener),
     openAccept: () => Promise.resolve(buildStubDialStream().stream),
+    recordRefusal: mock<() => void>(),
     owner: 'token:me:1',
   };
 
-  const forwards = createReverseForwards();
-  const limits = createTunnelLimits(1);
+  const forwards = createReverseForwards(guestChannels);
+  const limits = createTunnelLimits(guestChannels, 1);
   const control = buildStubTunnelPeer();
-  const controlSession = createTunnelSession(control.peer, backend, createTunnelLimits(), forwards);
+
+  const controlSession = createTunnelSession(guestChannels, control.peer, backend, {
+    limits: createTunnelLimits(guestChannels),
+    forwards,
+  });
+
   const first = buildStubTunnelPeer();
-  const firstSession = createTunnelSession(first.peer, backend, limits, forwards);
+
+  const firstSession = createTunnelSession(guestChannels, first.peer, backend, {
+    limits,
+    forwards,
+  });
+
   const second = buildStubTunnelPeer();
-  const secondSession = createTunnelSession(second.peer, backend, limits, forwards);
+
+  const secondSession = createTunnelSession(guestChannels, second.peer, backend, {
+    limits,
+    forwards,
+  });
 
   controlSession.handleMessage({
     type: 'listen',
@@ -1627,10 +1753,11 @@ test('it counts every relay against the tunnel limit of its imp', async () => {
 });
 
 test('it refuses a listen past the tunnel limit of its imp, since a listener holds a tunnel', async () => {
-  const limits = createTunnelLimits(1);
+  const limits = createTunnelLimits(guestChannels, 1);
   const first = buildStubTunnelPeer();
 
   const firstSession = createTunnelSession(
+    guestChannels,
     first.peer,
     {
       readImpId: () => Promise.resolve('imp-1'),
@@ -1638,15 +1765,16 @@ test('it refuses a listen past the tunnel limit of its imp, since a listener hol
       openListener: () =>
         Promise.resolve(buildStubGuestListener('fwd1', { network: 'unix', path: null }).listener),
       openAccept: mock(),
+      recordRefusal: mock<() => void>(),
       owner: 'token:me:1',
     },
-    limits,
-    createReverseForwards(),
+    { limits, forwards: createReverseForwards(guestChannels) },
   );
 
   const second = buildStubTunnelPeer();
 
   const secondSession = createTunnelSession(
+    guestChannels,
     second.peer,
     {
       readImpId: () => Promise.resolve('imp-1'),
@@ -1654,10 +1782,10 @@ test('it refuses a listen past the tunnel limit of its imp, since a listener hol
       openListener: () =>
         Promise.resolve(buildStubGuestListener('fwd2', { network: 'unix', path: null }).listener),
       openAccept: mock(),
+      recordRefusal: mock<() => void>(),
       owner: 'token:me:1',
     },
-    limits,
-    createReverseForwards(),
+    { limits, forwards: createReverseForwards(guestChannels) },
   );
 
   firstSession.handleMessage({ type: 'listen', name: 'box', network: 'unix' });
@@ -1678,10 +1806,11 @@ test('it refuses a listen past the tunnel limit of its imp, since a listener hol
 });
 
 test('it frees the tunnel of a listener once its socket closes', async () => {
-  const limits = createTunnelLimits(1);
+  const limits = createTunnelLimits(guestChannels, 1);
   const first = buildStubTunnelPeer();
 
   const firstSession = createTunnelSession(
+    guestChannels,
     first.peer,
     {
       readImpId: () => Promise.resolve('imp-1'),
@@ -1689,15 +1818,16 @@ test('it frees the tunnel of a listener once its socket closes', async () => {
       openListener: () =>
         Promise.resolve(buildStubGuestListener('fwd1', { network: 'unix', path: null }).listener),
       openAccept: mock(),
+      recordRefusal: mock<() => void>(),
       owner: 'token:me:1',
     },
-    limits,
-    createReverseForwards(),
+    { limits, forwards: createReverseForwards(guestChannels) },
   );
 
   const second = buildStubTunnelPeer();
 
   const secondSession = createTunnelSession(
+    guestChannels,
     second.peer,
     {
       readImpId: () => Promise.resolve('imp-1'),
@@ -1705,10 +1835,10 @@ test('it frees the tunnel of a listener once its socket closes', async () => {
       openListener: () =>
         Promise.resolve(buildStubGuestListener('fwd2', { network: 'unix', path: null }).listener),
       openAccept: mock(),
+      recordRefusal: mock<() => void>(),
       owner: 'token:me:1',
     },
-    limits,
-    createReverseForwards(),
+    { limits, forwards: createReverseForwards(guestChannels) },
   );
 
   firstSession.handleMessage({ type: 'listen', name: 'box', network: 'unix' });
@@ -1732,16 +1862,17 @@ test('it ends the forward as lost when its guest listener ends', async () => {
   const tunnel = buildStubTunnelPeer();
 
   const session = createTunnelSession(
+    guestChannels,
     tunnel.peer,
     {
       readImpId: () => Promise.resolve('imp-1'),
       openDial: mock(),
       openListener: () => Promise.resolve(guest.listener),
       openAccept: mock(),
+      recordRefusal: mock<() => void>(),
       owner: 'token:me:1',
     },
-    createTunnelLimits(),
-    createReverseForwards(),
+    { limits: createTunnelLimits(guestChannels), forwards: createReverseForwards(guestChannels) },
   );
 
   session.handleMessage({
@@ -1767,16 +1898,17 @@ test('it closes the guest listener when the client closes the socket', async () 
   const tunnel = buildStubTunnelPeer();
 
   const session = createTunnelSession(
+    guestChannels,
     tunnel.peer,
     {
       readImpId: () => Promise.resolve('imp-1'),
       openDial: mock(),
       openListener: () => Promise.resolve(guest.listener),
       openAccept: mock(),
+      recordRefusal: mock<() => void>(),
       owner: 'token:me:1',
     },
-    createTunnelLimits(),
-    createReverseForwards(),
+    { limits: createTunnelLimits(guestChannels), forwards: createReverseForwards(guestChannels) },
   );
 
   session.handleMessage({
@@ -1793,4 +1925,63 @@ test('it closes the guest listener when the client closes the socket', async () 
   session.handleClose();
 
   expect(guest.state.isClosed).toBeTrue();
+});
+
+test('it returns a busy listener to service as soon as one of its 64 relays ends', () => {
+  const forwards = createReverseForwards(guestChannels);
+  const close = forwards.register('fern', 'guest', 'holder');
+  const relays = Array.from({ length: 64 }, () => forwards.tryAccept('fern', 'guest', 'holder'));
+  const [first] = relays;
+
+  invariant(first && 'release' in first);
+
+  expect(forwards.isFull('fern')).toBe(true);
+  expect(forwards.tryAccept('fern', 'guest', 'holder')).toStrictEqual({ refused: 'full' });
+
+  first.release();
+
+  expect(forwards.tryAccept('fern', 'guest', 'holder')).toHaveProperty('release');
+
+  close();
+
+  expect(forwards.tryAccept('fern', 'guest', 'holder')).toStrictEqual({ refused: 'unknown' });
+});
+
+test.each([
+  { type: 'open', procedure: 'tunnel:7100' },
+  { type: 'listen', procedure: 'reverse:7100' },
+])('it records a disconnected $type once after a successful lookup', async (row) => {
+  const peer = buildStubTunnelPeer();
+  const lookup = Promise.withResolvers<string>();
+  const recordRefusal = mock<TunnelBackend['recordRefusal']>();
+  const open = mock();
+
+  const session = createTunnelSession(
+    guestChannels,
+    peer.peer,
+    {
+      readImpId: () => lookup.promise,
+      openDial: open,
+      openListener: open,
+      openAccept: open,
+      recordRefusal,
+      owner: 'holder',
+    },
+    { limits: createTunnelLimits(guestChannels), forwards: createReverseForwards(guestChannels) },
+  );
+
+  session.handleMessage({ type: row.type, network: 'tcp', name: 'meadow', port: 7100 });
+  session.handleClose();
+  lookup.resolve('imp-2');
+
+  await waitFor(() => {
+    expect(recordRefusal).toHaveBeenCalledExactlyOnceWith(
+      row.procedure,
+      'meadow',
+      expect.any(Error),
+    );
+  });
+
+  expect(open).not.toHaveBeenCalled();
+  expect(peer.sent).toBeEmpty();
 });
