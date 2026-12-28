@@ -11,7 +11,7 @@ import {
   buildStubDialStream,
   buildStubGuestListener,
   guestChannels,
-} from '@impz/testing/stand-in/vm/guest-channels';
+} from '@impz/testing/test-utils/guest-channels';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import type {

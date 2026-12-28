@@ -5,7 +5,7 @@ import { PassThrough } from 'node:stream';
 import { TUNNEL_MAX_FRAME_BYTES, TUNNEL_WINDOW_BYTES, TunnelServerMessageSchema } from '@impz/api';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
-import { buildStubDialStream } from '@impz/testing/stand-in/vm/guest-channels';
+import { buildStubDialStream } from '@impz/testing/test-utils/guest-channels';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 
