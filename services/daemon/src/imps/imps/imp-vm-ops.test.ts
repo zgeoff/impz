@@ -956,6 +956,7 @@ test.each([
   { part: 'stop survivor', seed: -20_447_741, path: '3' },
   { part: 'sleep crash', seed: 2_052_977_741, path: '3' },
   { part: 'restore after a failed stop', seed: 100, path: '4' },
+  { part: 'restore after a refused restart', seed: 285_839_780, path: '1' },
 ])(
   'it leaves consistent records after concurrent lifecycle calls on a few imps, $part',
   async (batch) => {
@@ -1088,15 +1089,19 @@ test.each([
                   prepared.map((imp) => [imp.name, buildTestVmPaths(ctx.dataDir, imp.id)]),
                 );
 
-                const heldDisks = new Map<string, number>();
+                const owners = new Map<string, { impId: string; pid: number; inode: number }>();
 
                 ctx.fake.setPace((step) => {
                   if (step === 'stop') {
                     for (const paths of disks.values()) {
                       const group = readGroupRecord(paths);
 
-                      if (group !== null && !heldDisks.has(group.vmId)) {
-                        heldDisks.set(group.vmId, statSync(paths.disk).ino);
+                      if (group?.vmm && !owners.has(group.vmId)) {
+                        owners.set(group.vmId, {
+                          impId: group.impId,
+                          pid: group.vmm.pid,
+                          inode: statSync(paths.disk).ino,
+                        });
                       }
                     }
                   }
@@ -1175,7 +1180,7 @@ test.each([
                     .exhaustive();
                 };
 
-                const probeSurvivingVM = async (name: string): Promise<boolean> => {
+                const probeFailedStop = async (name: string): Promise<boolean> => {
                   const imp = await readImpByName(ctx.db, name);
 
                   if (imp === undefined || imp.state !== 'error' || imp.vmId === null) {
@@ -1183,22 +1188,28 @@ test.each([
                   }
 
                   const paths = disks.get(name);
-                  const group = paths && readGroupRecord(paths);
+                  const owner = owners.get(imp.vmId);
+                  const pid = ctx.fake.findStartedPid(imp.vmId);
 
                   if (
-                    paths === undefined ||
-                    group === undefined ||
-                    group === null ||
-                    group.impId !== imp.id ||
-                    group.vmId !== imp.vmId ||
-                    heldDisks.get(group.vmId) !== statSync(paths.disk).ino
+                    !paths ||
+                    owner?.impId !== imp.id ||
+                    owner.pid !== pid ||
+                    owner.inode !== statSync(paths.disk).ino
                   ) {
                     return false;
                   }
 
-                  const pid = ctx.fake.findStartedPid(group.vmId);
+                  // A restart can stop the survivor before admission fails. The error row
+                  // still owns the disk, even though stopping the VM removed its group.
+                  const group = readGroupRecord(paths);
 
-                  if (pid === null || group.vmm?.pid !== pid) {
+                  const conflict =
+                    group === null
+                      ? existsSync(paths.groupFile) || ctx.fake.alive.has(pid)
+                      : group.impId !== imp.id || group.vmId !== imp.vmId || group.vmm?.pid !== pid;
+
+                  if (conflict) {
                     return false;
                   }
 
@@ -1214,7 +1225,7 @@ test.each([
                         event.reason === 'failed' &&
                         event.imp.id === imp.id &&
                         event.imp.state === 'error' &&
-                        event.imp.vmId === group.vmId &&
+                        event.imp.vmId === imp.vmId &&
                         event.imp.error === message,
                     )
                   );
@@ -1224,13 +1235,13 @@ test.each([
                   ops.map(async (op) => {
                     await scheduler.schedule(Promise.resolve());
 
-                    let hadSurvivor = false;
+                    let hadFailedStop = false;
 
                     const call =
                       op.kind === 'restore'
                         ? inspectRestore.run(
                             async () => {
-                              hadSurvivor = await probeSurvivingVM(op.name);
+                              hadFailedStop = await probeFailedStop(op.name);
                             },
                             () => runOp(op),
                           )
@@ -1240,18 +1251,23 @@ test.each([
 
                     const error = result.status === 'rejected' ? result.reason : null;
 
+                    if (!hadFailedStop) {
+                      return error;
+                    }
+
                     if (
-                      op.kind === 'restore' &&
                       error instanceof Error &&
                       'code' in error &&
                       error.code === 'VM_ALIVE' &&
-                      error.message === 'Stop the surviving VM before restoring its disk.' &&
-                      hadSurvivor
+                      error.message === 'Stop the surviving VM before restoring its disk.'
                     ) {
                       return null;
                     }
 
-                    return error;
+                    return new Error(
+                      'Expected restore to refuse a disk still held after a failed stop',
+                      { cause: result },
+                    );
                   }),
                 );
 
@@ -3667,15 +3683,20 @@ test('it leaves the error row alone when admission refuses a restart after stopp
 
   await createReadyImp(ctx.client, { name: 'spruce' });
 
+  await ctx.client.checkpoints.create({ name: 'spruce', label: 'saved' });
+
+  const running = await readImpByName(ctx.db, 'spruce');
+
+  invariant(typeof running?.vmId === 'string' && running.vmId !== '');
+
+  const pid = getStubPid(ctx.fake, running);
+  const paths = buildTestVmPaths(ctx.dataDir, running.id);
+  const inode = statSync(paths.disk).ino;
+
   ctx.fake.queue('stop', 'fail');
 
-  await toSettledResult(ctx.client.imps.stop({ name: 'spruce' }));
-
+  const stop = await toSettledResult(ctx.client.imps.stop({ name: 'spruce' }));
   const previous = await readImpByName(ctx.db, 'spruce');
-
-  invariant(typeof previous?.vmId === 'string' && previous.state === 'error');
-
-  const pid = getStubPid(ctx.fake, previous);
 
   await createReadyImp(ctx.client, { name: 'reed' });
   await createReadyImp(ctx.client, { name: 'pine' });
@@ -3686,14 +3707,38 @@ test('it leaves the error row alone when admission refuses a restart after stopp
 
   ctx.advance(30_000);
 
-  const start = ctx.client.imps.start({ name: 'spruce' });
-
-  await expect(start).rejects.toMatchObject({ code: 'RAM_BUDGET_EXCEEDED' });
-
+  const start = await toSettledResult(ctx.client.imps.start({ name: 'spruce' }));
   const after = await readImpByName(ctx.db, 'spruce');
 
+  const alive = ctx.fake.alive.has(pid);
+  const hasGroup = existsSync(paths.groupFile);
+
+  const restore = await toSettledResult(
+    ctx.client.checkpoints.restore({ name: 'spruce', checkpoint: 'saved' }),
+  );
+
+  const refused = await readImpByName(ctx.db, 'spruce');
+
+  const refusedInode = statSync(paths.disk).ino;
+
+  const retry = await toSettledResult(ctx.client.imps.stop({ name: 'spruce' }));
+  const stopped = await readImpByName(ctx.db, 'spruce');
+
+  expect([stop, start, restore, retry]).toMatchObject([
+    { status: 'rejected', reason: { code: 'VM_ALIVE' } },
+    { status: 'rejected', reason: { code: 'RAM_BUDGET_EXCEEDED' } },
+    { status: 'rejected', reason: { code: 'VM_ALIVE' } },
+    { status: 'fulfilled' },
+  ]);
+
+  expect(previous).toMatchObject({ state: 'error', vmId: running.vmId });
   expect(after).toStrictEqual(previous);
-  expect(ctx.fake.alive.has(pid)).toBeFalse();
+  expect(alive).toBeFalse();
+  expect(hasGroup).toBeFalse();
+  expect(refused).toStrictEqual(previous);
+  expect(refusedInode).toBe(inode);
+  expect(stopped).toMatchObject({ state: 'stopped', vmId: null });
+  expect(statSync(paths.disk).ino).toBe(inode);
 });
 
 test('it leaves the replacement VM and its memory untouched on a stale OOM recovery', async () => {
