@@ -3,6 +3,7 @@ const RUN_GATES = new Set([
   'IMP_TEST_SMALL_FS',
   'IMP_TEST_ZFS_ROOT',
   'IMP_TEST_ZFS_DIR',
+  'IMP_TEST_ZFS_RESTORE_SHARD',
 ]);
 
 export function removeAmbientImpEnv(): void {

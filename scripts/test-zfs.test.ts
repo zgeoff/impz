@@ -16,6 +16,7 @@ import { waitFor } from '@zgeoff/testing';
 import { createStubBin, readStubCalls } from '@zgeoff/testing/bin';
 import { createStubZfs } from './src/test-utils/create-stub-zfs';
 import { createStubZpool } from './src/test-utils/create-stub-zpool';
+import { pickZfsSuite } from './test-zfs';
 
 function setupTest() {
   const directory = mkdtempSync(join(tmpdir(), 'imp-test-zfs-'));
@@ -36,7 +37,29 @@ function setupTest() {
   };
 }
 
-test('it creates the pool, runs the tests on it, then releases all it made', () => {
+test.each([
+  { shard: undefined, suite: 'services/daemon/src/vm/storage/zfs' },
+  { shard: '', suite: 'services/daemon/src/vm/storage/zfs' },
+  { shard: '1', suite: 'services/daemon/src/vm/storage/zfs' },
+  { shard: '2', suite: 'services/daemon/src/vm/storage/zfs/create-zfs-disk-stages.test.ts' },
+  { shard: '3', suite: 'services/daemon/src/vm/storage/zfs/create-zfs-disk-stages.test.ts' },
+])('#pickZfsSuite selects the ZFS tests for shard $shard', (row) => {
+  expect(pickZfsSuite(row.shard)).toBe(row.suite);
+});
+
+test('#pickZfsSuite rejects an unknown shard', () => {
+  expect(() => pickZfsSuite('4')).toThrow('Unknown ZFS restore shard');
+});
+
+test.each([
+  { name: 'manual', env: {}, expected: '', suite: 'services/daemon/src/vm/storage/zfs' },
+  {
+    name: 'second shard',
+    env: { IMP_ZFS_RESTORE_SHARD: '2' },
+    expected: '2',
+    suite: 'services/daemon/src/vm/storage/zfs/create-zfs-disk-stages.test.ts',
+  },
+])('it passes the $name selection to Bun and releases the pool', (row) => {
   const ctx = setupTest();
 
   writeFileSync(ctx.moduleVersion, '2.3.4-1\n');
@@ -49,12 +72,16 @@ test('it creates the pool, runs the tests on it, then releases all it made', () 
   createStubZfs(ctx.stubs);
   createStubBin(ctx.stubs, 'mount');
   createStubBin(ctx.stubs, 'umount');
-  createStubBin(ctx.stubs, 'bun', { recordEnv: ['IMP_TEST_ZFS_ROOT', 'IMP_TEST_ZFS_DIR'] });
+
+  const recordEnv = ['IMP_TEST_ZFS_ROOT', 'IMP_TEST_ZFS_DIR', 'IMP_TEST_ZFS_RESTORE_SHARD'];
+
+  createStubBin(ctx.stubs, 'bun', { recordEnv });
 
   const result = Bun.spawnSync(ctx.run, {
     env: {
       PATH: `${ctx.stubs}:${process.env['PATH'] ?? ''}`,
       IMP_ZFS_TEST_DIR: work,
+      ...row.env,
       IMP_ZFS_TEST_GIB: '1',
       IMP_ZFS_MODULE_VERSION_FILE: ctx.moduleVersion,
     },
@@ -71,8 +98,8 @@ test('it creates the pool, runs the tests on it, then releases all it made', () 
     `zpool create -o ashift=12 -O compression=lz4 -O atime=off -O xattr=sa -O mountpoint=none imptestPID ${work}/pool.img`,
     'zfs create -o mountpoint=legacy imptestPID/imp',
     `mount -t zfs imptestPID/imp ${work}/mnt`,
-    'bun test --timeout=15000 services/daemon/src/vm/storage/zfs',
-    `  IMP_TEST_ZFS_ROOT=imptestPID/imp IMP_TEST_ZFS_DIR=${work}/mnt`,
+    `bun test --timeout=15000 ${row.suite}`,
+    `  IMP_TEST_ZFS_ROOT=imptestPID/imp IMP_TEST_ZFS_DIR=${work}/mnt IMP_TEST_ZFS_RESTORE_SHARD=${row.expected}`,
     `umount -R ${work}/mnt`,
     'zpool list -H -o name',
     'zpool status -P imptestPID',

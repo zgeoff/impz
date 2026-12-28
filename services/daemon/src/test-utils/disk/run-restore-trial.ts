@@ -53,6 +53,10 @@ export async function runRestoreTrial(kind: DiskFixture, trial: RestoreTrial) {
 
   const storage = createFixtureStorage(resource);
 
+  // The stand-in stops impd with a zero deadline. Wait for the backend's reclaim pass
+  // before the fixture unmounts its datasets and destroys the tree of clones.
+  fixture.stack.defer(storage.stop);
+
   if ((second ?? cut) === 'memory removed before dropStage') {
     const journal = await openSharedDatabase(path);
 

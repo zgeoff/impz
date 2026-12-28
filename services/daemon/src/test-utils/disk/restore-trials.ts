@@ -230,6 +230,23 @@ export const RESTORE_TRIALS = trials.map((trial) => {
   return { trial, description: `${trial.variant}${failure} at ${trial.cut}${second}` };
 });
 
+export const ZFS_RESTORE_SHARDS = ['1', '2', '3'];
+
+export function pickZfsRestoreTrials(shard: string | undefined) {
+  if (shard === undefined || shard === '') {
+    return RESTORE_TRIALS;
+  }
+
+  const shards = ZFS_RESTORE_SHARDS;
+  const index = shards.indexOf(shard);
+
+  if (index === -1) {
+    throw new Error(`Unknown ZFS restore shard ${shard}`);
+  }
+
+  return RESTORE_TRIALS.filter((_, position) => position % shards.length === index);
+}
+
 function cases(cuts: readonly string[], withOutcome: Omit<RestoreTrial, 'cut'>): RestoreTrial[] {
   return cuts.map((cut) => ({ cut, ...withOutcome }));
 }

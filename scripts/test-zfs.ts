@@ -176,9 +176,17 @@ async function runTests(run: PoolRun): Promise<number> {
 
   guard.throwIfStopped();
 
-  const child = io.spawn(['bun', 'test', '--timeout=15000', 'services/daemon/src/vm/storage/zfs'], {
+  const shard = pickSetting(run.options.env, 'IMP_ZFS_RESTORE_SHARD');
+  const suite = pickZfsSuite(shard);
+
+  const child = io.spawn(['bun', 'test', '--timeout=15000', suite], {
     cwd: run.options.root,
-    env: { ...run.options.env, IMP_TEST_ZFS_ROOT: `${pool}/imp`, IMP_TEST_ZFS_DIR: run.mnt },
+    env: {
+      ...run.options.env,
+      IMP_TEST_ZFS_ROOT: `${pool}/imp`,
+      IMP_TEST_ZFS_DIR: run.mnt,
+      IMP_TEST_ZFS_RESTORE_SHARD: shard ?? '',
+    },
     output: 'inherit',
   });
 
@@ -187,6 +195,21 @@ async function runTests(run: PoolRun): Promise<number> {
   guard.throwIfStopped();
 
   return exitCode;
+}
+
+/* @internal */
+export function pickZfsSuite(shard: string | undefined) {
+  const directory = 'services/daemon/src/vm/storage/zfs';
+
+  if (shard === undefined || shard === '' || shard === '1') {
+    return directory;
+  }
+
+  if (shard === '2' || shard === '3') {
+    return `${directory}/create-zfs-disk-stages.test.ts`;
+  }
+
+  throw new DevError(`Unknown ZFS restore shard ${shard}`);
 }
 
 // The tests mount datasets under the mount point, and a test that fails can leave them. A pool
