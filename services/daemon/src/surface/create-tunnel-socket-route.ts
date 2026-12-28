@@ -11,9 +11,8 @@ import { formatPrincipal } from '../platform/principal/format-principal';
 import { isImpVisible } from '../platform/principal/is-imp-visible';
 import type { Principal } from '../platform/principal/types';
 import type { ListenSpec } from '../vm/agent-client/open-listener';
-import { createReverseForwards } from '../vm/guest-channels/reverse-forwards';
-import { createTunnelLimits, createTunnelSession } from '../vm/guest-channels/tunnel-session';
 import type { TunnelSession } from '../vm/guest-channels/tunnel-session';
+import { tunnelTools } from '../vm/guest-channels/tunnel-tools';
 import { createSocketRegistry } from './create-socket-registry';
 import { getRawSocket } from './get-raw-socket';
 import { buildNamedAttributes } from './require-call-access';
@@ -41,8 +40,8 @@ interface TunnelSocketDeps {
 
 export function createTunnelSocketRoute(deps: TunnelSocketDeps) {
   const tunnels = createSocketRegistry<TunnelSession>();
-  const tunnelLimits = createTunnelLimits();
-  const reverseForwards = createReverseForwards();
+  const tunnelLimits = tunnelTools.createTunnelLimits();
+  const reverseForwards = tunnelTools.createReverseForwards();
 
   // Elysia runs a WebSocket route's beforeHandle again on each message, and a
   // derive only at the upgrade.
@@ -69,7 +68,7 @@ export function createTunnelSocketRoute(deps: TunnelSocketDeps) {
 
       const auditDeps = { audit: deps.audit, readImp: deps.imps.readImpRecord, now: deps.now };
 
-      const session = createTunnelSession(
+      const session = tunnelTools.createTunnelSession(
         {
           sendText: (text) => {
             raw.send(text);

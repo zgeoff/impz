@@ -1,5 +1,4 @@
-import { createCountedLimit } from '../../platform/process/counted-limit';
-import { MAX_RELAYS_PER_FORWARD } from './run-guest-listener';
+import type { TunnelChannels } from './tunnel-channels';
 
 export interface ReverseForwards {
   readonly register: (listener: string, impId: string, owner: string) => () => void;
@@ -16,10 +15,13 @@ interface ForwardEntry {
   readonly owner: string;
 }
 
-export function createReverseForwards(max = MAX_RELAYS_PER_FORWARD): ReverseForwards {
+export function createReverseForwards(
+  channels: TunnelChannels,
+  max = channels.maxRelays,
+): ReverseForwards {
   const entries = new Map<string, ForwardEntry>();
 
-  const relays = createCountedLimit(max);
+  const relays = channels.createCountedLimit(max);
 
   return {
     register: (listener, impId, owner) => {

@@ -15,9 +15,8 @@ import { buildStubGuestListener } from '../../test-utils/vm/build-stub-guest-lis
 import { AgentError } from '../agent-client/agent-connection';
 import type { DialStream } from '../agent-client/dial-stream';
 import type { GuestListener } from '../agent-client/open-listener';
-import { createReverseForwards } from './reverse-forwards';
-import { createTunnelLimits, createTunnelSession } from './tunnel-session';
 import type { TunnelBackend } from './tunnel-session';
+import { createReverseForwards, createTunnelLimits, createTunnelSession } from './tunnel-tools';
 
 test('it dials the port on the guest loopback for an open', async () => {
   const dial = buildStubDialStream();

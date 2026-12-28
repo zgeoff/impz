@@ -9,16 +9,10 @@ import {
 import type { TunnelClientMessage, TunnelServerMessage } from '@impz/api';
 import { ignoreRejection } from '@zgeoff/std';
 import { match } from 'ts-pattern';
-import { ImpdError } from '../../platform/errors/impd-error';
-import { createCountedLimit } from '../../platform/process/counted-limit';
 import type { DialStream, DialTarget } from '../agent-client/dial-stream';
 import type { GuestListener, ListenSpec } from '../agent-client/open-listener';
-import { buildGuestFailure } from './build-guest-failure';
-import { createAckSender } from './create-ack-sender';
-import { createAckWindow } from './create-ack-window';
 import type { ReverseForwards } from './reverse-forwards';
-import { runGuestListener } from './run-guest-listener';
-import { stopGuestClient } from './stop-guest-client';
+import type { TunnelChannels } from './tunnel-channels';
 
 const MAX_TUNNELS_PER_IMP = 256;
 const MAX_PENDING_BYTES = TUNNEL_WINDOW_BYTES + TUNNEL_MAX_FRAME_BYTES;
@@ -53,14 +47,17 @@ export interface TunnelLimits {
   readonly tryOpen: (impId: string) => (() => void) | null;
 }
 
-export function createTunnelLimits(max = MAX_TUNNELS_PER_IMP): TunnelLimits {
-  const counts = createCountedLimit(max);
+export function createTunnelLimits(
+  channels: TunnelChannels,
+  max = MAX_TUNNELS_PER_IMP,
+): TunnelLimits {
+  const counts = channels.createCountedLimit(max);
 
   return { max, tryOpen: counts.tryClaim };
 }
 
-function buildErrorMessage(error: unknown): TunnelServerMessage {
-  const failure = buildGuestFailure(error);
+function buildErrorMessage(channels: TunnelChannels, error: unknown): TunnelServerMessage {
+  const failure = channels.buildGuestFailure(error);
 
   return {
     type: 'error',
@@ -69,12 +66,20 @@ function buildErrorMessage(error: unknown): TunnelServerMessage {
   };
 }
 
+interface Reservations {
+  readonly limits: TunnelLimits;
+  readonly forwards: ReverseForwards;
+}
+
 export function createTunnelSession(
+  channels: TunnelChannels,
   peer: TunnelPeer,
   backend: TunnelBackend,
-  limits: TunnelLimits,
-  forwards: ReverseForwards,
+  reservations: Reservations,
 ): TunnelSession {
+  const limits = reservations.limits;
+  const forwards = reservations.forwards;
+
   const state: {
     phase: 'waiting' | 'opening' | 'open' | 'listening' | 'closed';
     stream: DialStream | null;
@@ -96,9 +101,9 @@ export function createTunnelSession(
   };
 
   const isOpen = (): boolean => state.phase === 'open';
-  const outputWindow = createAckWindow(TUNNEL_WINDOW_BYTES, isOpen);
+  const outputWindow = channels.createAckWindow(TUNNEL_WINDOW_BYTES, isOpen);
 
-  const peerAcks = createAckSender(isOpen, (bytes) => {
+  const peerAcks = channels.createAckSender(isOpen, (bytes) => {
     send({ type: 'ack', bytes });
   });
 
@@ -120,7 +125,7 @@ export function createTunnelSession(
       return;
     }
 
-    send(buildErrorMessage(error));
+    send(buildErrorMessage(channels, error));
     stopTunnel(TUNNEL_CLOSE_NORMAL, 'tunnel failed');
   };
 
@@ -173,10 +178,11 @@ export function createTunnelSession(
     }
   };
 
-  const buildLimitError = (name: string): ImpdError<'TUNNEL_LIMIT'> =>
-    new ImpdError('TUNNEL_LIMIT', {
-      message: `${name} has ${String(limits.max)} ${limits.max === 1 ? 'tunnel' : 'tunnels'} open already`,
-    });
+  const buildLimitError = (name: string): Error =>
+    channels.buildError(
+      'TUNNEL_LIMIT',
+      `${name} has ${String(limits.max)} ${limits.max === 1 ? 'tunnel' : 'tunnels'} open already`,
+    );
 
   const openTunnel = async (
     name: string,
@@ -229,12 +235,11 @@ export function createTunnelSession(
 
     if ('refused' in relay) {
       throw relay.refused === 'full'
-        ? new ImpdError('TUNNEL_LIMIT', {
-            message: `the reverse forward has its most relays open already`,
-          })
-        : new ImpdError('NOT_FOUND', {
-            message: `no reverse forward ${listener} of yours on ${name}`,
-          });
+        ? channels.buildError(
+            'TUNNEL_LIMIT',
+            `the reverse forward has its most relays open already`,
+          )
+        : channels.buildError('NOT_FOUND', `no reverse forward ${listener} of yours on ${name}`);
     }
 
     try {
@@ -253,13 +258,13 @@ export function createTunnelSession(
 
   const runForward = async (impId: string, listener: GuestListener): Promise<void> => {
     try {
-      await runGuestListener(listener, {
+      await channels.runGuestListener(listener, {
         deliver: (id) => {
           send({ type: 'connection', id });
 
           return Promise.resolve();
         },
-        refuse: (id) => stopGuestClient(() => backend.openAccept(impId, listener.id, id)),
+        refuse: (id) => channels.stopGuestClient(() => backend.openAccept(impId, listener.id, id)),
         isFull: () => forwards.isFull(listener.id),
       });
     } catch {}
