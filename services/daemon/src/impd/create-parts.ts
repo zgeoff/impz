@@ -6,6 +6,7 @@ import { buildRefused } from '../core/tables/refused';
 import { toHeldRecord } from '../core/turns/to-held-record';
 import type { HeldRecord } from '../core/turns/types';
 import { createLeases } from '../features/leases/create-leases';
+import { createTunnels } from '../features/tunnels/create-tunnels';
 import { listImps, readImpById } from '../platform/db/list-imps';
 import type { ImpDatabase } from '../platform/db/open-database';
 import type { ImpTarget } from '../platform/db/read-imp-by-target';
@@ -17,6 +18,7 @@ import { createGuestActivity } from '../services/guest-activity/create-guest-act
 import folders from './generated-parts/folders.json' with { type: 'json' };
 import type { PART_COLUMNS } from './generated-parts/part-columns';
 import { requireRegisteredParts } from './require-registered-parts';
+import { tunnelChannels } from './tunnel-channels';
 import type { Part } from './types';
 
 export { readValue as readHostIdentity } from '../services/host-identity/read-value';
@@ -56,6 +58,7 @@ export function createParts(
 
   const parts: readonly RegisteredPart<typeof publicParts, Part>[] = [
     activity,
+    createTunnels(tunnelChannels),
     createLeases({
       openTables: core.openTables,
       writeImp: core.imps.writeImp,

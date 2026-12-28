@@ -1,14 +1,26 @@
 import { BUILD_CONTEXT_PATH, EXEC_PATH } from '@impz/api';
 import type { ExecSocket } from '@impz/client';
-import { Elysia } from 'elysia';
+import { Elysia, status } from 'elysia';
 import { websocket } from 'elysia/websocket';
 import { createRouteRegistry } from './create-route-registry';
 import { createRouteSessions } from './create-route-sessions';
 import { openInnerSocket } from './open-inner-socket';
 import { readRequestFacts } from './read-request-facts';
-import type { ApiPart, Caller, HttpRoute, RequestFacts, Route, SocketRoute } from './types';
+import type {
+  ApiPart,
+  Caller,
+  HttpRoute,
+  RequestFacts,
+  Route,
+  SocketCaller,
+  SocketRoute,
+} from './types';
 
 interface LegacyDispatch {
+  readonly readSocketCaller: (
+    request: Request,
+    peerAddress: string | null,
+  ) => Promise<SocketCaller | null>;
   readonly sendRpc: (request: Request, caller: Caller) => Promise<Response>;
   readonly upload: (request: Request, caller: Caller) => Promise<Response>;
   readonly connectExec: (url: string) => ExecSocket;
@@ -51,10 +63,23 @@ export function createPartRoutes(parts: readonly ApiPart[], legacy: LegacyDispat
         route.handle(context.request, source(context.request, route, context.server, 'api')),
       );
     } else {
-      const plugin = new Elysia().use(websocket()).derive((context) => ({
-        handshake: context.request,
-        facts: source(context.request, route, context.server, 'api'),
-      }));
+      // Authenticate once, before the upgrade. Message handlers only see the verified caller.
+      const plugin = new Elysia().use(websocket()).derive(async (context) => {
+        const handshake = context.request;
+        const facts = source(handshake, route, context.server, 'api');
+
+        if (route.requiresCaller !== true) {
+          return { handshake, facts };
+        }
+
+        const authenticated = await legacy.readSocketCaller(handshake, facts.peerAddress || null);
+
+        if (authenticated === null) {
+          return status(401, { error: 'unauthorized' });
+        }
+
+        return { handshake, facts: Object.freeze({ ...facts, authenticated }) };
+      });
 
       api.use(
         plugin.ws(route.path, {
@@ -79,6 +104,7 @@ export function createPartRoutes(parts: readonly ApiPart[], legacy: LegacyDispat
   return {
     api,
     close: sessions.close,
+    closeCurrent: sessions.closeCurrent,
     send: (request: Request, caller: Caller): Promise<Response> => {
       const path = new URL(request.url).pathname;
 
@@ -107,7 +133,7 @@ export function createPartRoutes(parts: readonly ApiPart[], legacy: LegacyDispat
 
       const route = registry.find('api', path);
 
-      if (route === null || !('accept' in route)) {
+      if (route === null || !('accept' in route) || route.requiresCaller === true) {
         throw new Error('unknown socket route');
       }
 

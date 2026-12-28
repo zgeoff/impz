@@ -13,6 +13,7 @@
     ".": "./src/index.ts",
     "./identity": "./src/identity/index.ts",
     "./test-token": "./src/test-token.ts",
+    "./test-utils/guest-channels": "./src/test-utils/guest-channels.ts",
     "./stand-in/*": "./src/stand-in/*.ts"
   },
   "dependencies": {

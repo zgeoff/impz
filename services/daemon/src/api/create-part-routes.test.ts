@@ -31,6 +31,7 @@ function setupTest() {
   };
 
   const legacy = {
+    readSocketCaller: () => Promise.resolve(null),
     sendRpc: () => Promise.resolve(new Response('RPC')),
     upload: () => Promise.resolve(new Response('upload')),
     connectExec: () => {

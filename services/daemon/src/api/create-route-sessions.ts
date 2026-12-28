@@ -1,6 +1,6 @@
 import { ignoreRejection } from '@zgeoff/std';
 import { createRouteMessages } from './create-route-messages';
-import type { RequestFacts, RouteSocket, SocketRoute } from './types';
+import type { FrameSession, RequestFacts, RouteSocket, SocketRoute } from './types';
 
 interface Output {
   readonly getBufferedAmount: () => number;
@@ -24,6 +24,12 @@ export function createRouteSessions() {
       return;
     }
 
+    if (route.requiresCaller === true) {
+      socket.close(1008, 'caller required');
+
+      return;
+    }
+
     sessions.add(socket);
 
     const run = async (): Promise<void> => {
@@ -40,14 +46,19 @@ export function createRouteSessions() {
   };
 
   const open = (raw: Output, route: SocketRoute, request: Request, from: RequestFacts) => {
+    let direct: FrameSession | null = null;
     const input = createRouteMessages();
     let writable = Promise.withResolvers<void>();
     const state = { ended: false, blocked: false };
     const isBlocked = () => state.blocked || raw.getBufferedAmount() >= 1024 ** 2;
 
     const close = (): void => {
-      state.ended = true;
+      if (state.ended) {
+        return;
+      }
 
+      state.ended = true;
+      direct?.close();
       sessions.delete(socket);
       input.close();
       writable.resolve();
@@ -86,11 +97,36 @@ export function createRouteSessions() {
       },
     };
 
-    accept(socket, route, request, from);
+    if (route.requiresCaller !== true) {
+      accept(socket, route, request, from);
+    } else if (shutdown.signal.aborted) {
+      socket.close(1012, 'impd is restarting');
+    } else if (from.authenticated === undefined) {
+      socket.close(1008, 'caller required');
+    } else {
+      sessions.add(socket);
+
+      try {
+        direct = route.accept(socket, from.authenticated);
+      } catch {
+        socket.close(1011, 'route failed');
+      }
+    }
 
     return {
       receive: (data: string | Uint8Array) => {
         if (state.ended) {
+          return;
+        }
+
+        // Protocols that account for every frame receive it before the next one arrives.
+        if (direct !== null) {
+          try {
+            direct.receive(data);
+          } catch {
+            socket.close(1011, 'route failed');
+          }
+
           return;
         }
 
@@ -113,17 +149,22 @@ export function createRouteSessions() {
     };
   };
 
+  const closeCurrent = () => {
+    for (const socket of sessions) {
+      socket.close(1012, 'impd is restarting');
+    }
+  };
+
   return {
     stopping: shutdown.signal,
+    closeCurrent,
     open,
     accept,
     remove: (socket: RouteSocket) => sessions.delete(socket),
     close: () => {
       shutdown.abort();
 
-      for (const socket of sessions) {
-        socket.close(1012, 'impd is restarting');
-      }
+      closeCurrent();
     },
   };
 }

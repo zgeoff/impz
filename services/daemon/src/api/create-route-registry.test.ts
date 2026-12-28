@@ -71,7 +71,6 @@ test.each([
   ['api', '/rpc/new'],
   ['api', '/rpcorphan'],
   ['api', '/exec'],
-  ['api', '/tunnel'],
   ['api', '/images/build-context'],
   ['api', '/ui/help'],
   ['api', '/move/send/status'],
@@ -106,5 +105,19 @@ test('it reserves the root of the public listener for the existing OAuth transpo
 
   expect(() => createRouteRegistry([{ name: 'catalog', routes: [route] }])).toThrow(
     /public: catalog .*public OAuth/u,
+  );
+});
+
+test('it refuses a protected socket on a listener that cannot authenticate the upgrade', () => {
+  const route = {
+    path: '/catalog',
+    on: ['api', 'public'],
+    requiresCaller: true,
+    answersWithin: { hours: 1 },
+    accept: () => null,
+  } as const;
+
+  expect(() => createRouteRegistry([{ name: 'fir', routes: [route] }])).toThrow(
+    'Only the API listener authenticates upgrades',
   );
 });

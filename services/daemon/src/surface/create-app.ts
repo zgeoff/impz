@@ -182,9 +182,20 @@ export function createApp(deps: AppDeps) {
   };
 
   const execSockets = createExecSockets({ ...socketDeps, execTickets });
-  const tunnelSockets = createTunnelSocketRoute(socketDeps);
+  const openTunnel = createTunnelSocketRoute(socketDeps);
 
   const routes = createPartRoutes(deps.apiParts.parts, {
+    readSocketCaller: async (request, peer) => {
+      const principal = await readCaller(request, null, false, peer);
+
+      if (principal === null) {
+        return null;
+      }
+
+      const caller = { principal, ended: readRevoked(principal) ?? new AbortController().signal };
+
+      return { ...caller, openTunnel: (signal) => openTunnel(caller, signal) };
+    },
     sendRpc: async (request, caller) => {
       const open = await sessionCalls.respond(request, null, caller);
 
@@ -341,7 +352,6 @@ export function createApp(deps: AppDeps) {
     })
 
     .use(execSockets.route)
-    .use(tunnelSockets.route)
     .use(routes.api);
 
   return {
@@ -351,11 +361,16 @@ export function createApp(deps: AppDeps) {
     publicMcp,
     routes,
 
-    closeExecSessions: () => {
+    closeExecSessions: (reason: 'disconnect' | 'shutdown' = 'disconnect') => {
       deps.imps.endLogFollows();
-      routes.close();
+
+      if (reason === 'shutdown') {
+        routes.close();
+      } else {
+        routes.closeCurrent();
+      }
+
       execSockets.closeSessions();
-      tunnelSockets.closeTunnels();
     },
 
     releaseBuildUploads: deps.buildContexts.releaseUploads,

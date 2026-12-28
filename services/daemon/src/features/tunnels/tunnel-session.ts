@@ -9,34 +9,23 @@ import {
 import type { TunnelClientMessage, TunnelServerMessage } from '@impz/api';
 import { ignoreRejection } from '@zgeoff/std';
 import { match } from 'ts-pattern';
-import { ImpdError } from '../../platform/errors/impd-error';
-import { createCountedLimit } from '../../platform/process/counted-limit';
-import type { DialStream, DialTarget } from '../agent-client/dial-stream';
-import type { GuestListener, ListenSpec } from '../agent-client/open-listener';
-import { buildGuestFailure } from './build-guest-failure';
-import { createAckSender } from './create-ack-sender';
-import { createAckWindow } from './create-ack-window';
+import type {
+  TunnelStream as DialStream,
+  TunnelDialTarget as DialTarget,
+  TunnelListener as GuestListener,
+  TunnelListenSpec as ListenSpec,
+  TunnelBackend,
+} from '../../api/types';
 import type { ReverseForwards } from './reverse-forwards';
-import { runGuestListener } from './run-guest-listener';
-import { stopGuestClient } from './stop-guest-client';
+import type { TunnelChannels } from './tunnel-channels';
 
 const MAX_TUNNELS_PER_IMP = 256;
 const MAX_PENDING_BYTES = TUNNEL_WINDOW_BYTES + TUNNEL_MAX_FRAME_BYTES;
 
 export interface TunnelPeer {
   readonly sendText: (text: string) => void;
-  readonly sendBinary: (data: Uint8Array) => void;
+  readonly sendBinary: (data: Uint8Array) => void | Promise<void>;
   readonly close: (code: number, reason: string) => void;
-}
-
-export interface TunnelBackend {
-  // authorizes the reference the client sent and returns the ID of the imp it named, which every
-  // later call of the tunnel acts on, so a name that moves to another imp changes nothing
-  readonly readImpId: (reference: string) => Promise<string>;
-  readonly openDial: (impId: string, target: DialTarget) => Promise<DialStream>;
-  readonly openListener: (impId: string, spec: ListenSpec) => Promise<GuestListener>;
-  readonly openAccept: (impId: string, listener: string, connection: number) => Promise<DialStream>;
-  readonly owner: string;
 }
 
 export interface TunnelSession {
@@ -53,14 +42,17 @@ export interface TunnelLimits {
   readonly tryOpen: (impId: string) => (() => void) | null;
 }
 
-export function createTunnelLimits(max = MAX_TUNNELS_PER_IMP): TunnelLimits {
-  const counts = createCountedLimit(max);
+export function createTunnelLimits(
+  channels: TunnelChannels,
+  max = MAX_TUNNELS_PER_IMP,
+): TunnelLimits {
+  const counts = channels.createCountedLimit(max);
 
   return { max, tryOpen: counts.tryClaim };
 }
 
-function buildErrorMessage(error: unknown): TunnelServerMessage {
-  const failure = buildGuestFailure(error);
+function buildErrorMessage(channels: TunnelChannels, error: unknown): TunnelServerMessage {
+  const failure = channels.buildGuestFailure(error);
 
   return {
     type: 'error',
@@ -69,12 +61,20 @@ function buildErrorMessage(error: unknown): TunnelServerMessage {
   };
 }
 
+interface Reservations {
+  readonly limits: TunnelLimits;
+  readonly forwards: ReverseForwards;
+}
+
 export function createTunnelSession(
+  channels: TunnelChannels,
   peer: TunnelPeer,
   backend: TunnelBackend,
-  limits: TunnelLimits,
-  forwards: ReverseForwards,
+  reservations: Reservations,
 ): TunnelSession {
+  const limits = reservations.limits;
+  const forwards = reservations.forwards;
+
   const state: {
     phase: 'waiting' | 'opening' | 'open' | 'listening' | 'closed';
     stream: DialStream | null;
@@ -96,9 +96,9 @@ export function createTunnelSession(
   };
 
   const isOpen = (): boolean => state.phase === 'open';
-  const outputWindow = createAckWindow(TUNNEL_WINDOW_BYTES, isOpen);
+  const outputWindow = channels.createAckWindow(TUNNEL_WINDOW_BYTES, isOpen);
 
-  const peerAcks = createAckSender(isOpen, (bytes) => {
+  const peerAcks = channels.createAckSender(isOpen, (bytes) => {
     send({ type: 'ack', bytes });
   });
 
@@ -120,7 +120,7 @@ export function createTunnelSession(
       return;
     }
 
-    send(buildErrorMessage(error));
+    send(buildErrorMessage(channels, error));
     stopTunnel(TUNNEL_CLOSE_NORMAL, 'tunnel failed');
   };
 
@@ -139,8 +139,10 @@ export function createTunnelSession(
         return;
       }
 
-      peer.sendBinary(event.data);
+      // A peer may acknowledge this frame while the socket waits for its buffer to drain.
       outputWindow.countSent(event.data.byteLength);
+
+      await peer.sendBinary(event.data);
     }
 
     // The agent ends a relay once both sides have sent eof, so any other end is a lost connection.
@@ -159,31 +161,48 @@ export function createTunnelSession(
     }
   };
 
-  const readOpeningImp = async (name: string): Promise<string | null> => {
+  const readOpeningImp = async (
+    name: string,
+    reserve: (impId: string) => () => void,
+    procedure?: string,
+  ): Promise<string | null> => {
     state.phase = 'opening';
 
     try {
       const impId = await backend.readImpId(name);
 
-      return state.phase === 'opening' ? impId : null;
+      if (state.phase !== 'opening') {
+        throw new Error('The client left before the imp lookup finished.');
+      }
+
+      state.release = reserve(impId);
+
+      return impId;
     } catch (error) {
+      // The guest open records its own outcome. This rejection came before that call.
+      if (procedure !== undefined) {
+        backend.recordRefusal(procedure, name, error);
+      }
+
       stopWithError(error);
 
       return null;
     }
   };
 
-  const buildLimitError = (name: string): ImpdError<'TUNNEL_LIMIT'> =>
-    new ImpdError('TUNNEL_LIMIT', {
-      message: `${name} has ${String(limits.max)} ${limits.max === 1 ? 'tunnel' : 'tunnels'} open already`,
-    });
+  const buildLimitError = (name: string): Error =>
+    channels.buildError(
+      'TUNNEL_LIMIT',
+      `${name} has ${String(limits.max)} ${limits.max === 1 ? 'tunnel' : 'tunnels'} open already`,
+    );
 
   const openTunnel = async (
     name: string,
     reserve: (impId: string) => () => void,
     open: (impId: string) => Promise<DialStream>,
+    procedure?: string,
   ): Promise<void> => {
-    const impId = await readOpeningImp(name);
+    const impId = await readOpeningImp(name, reserve, procedure);
 
     if (impId === null) {
       return;
@@ -192,8 +211,6 @@ export function createTunnelSession(
     let stream: DialStream;
 
     try {
-      state.release = reserve(impId);
-
       stream = await open(impId);
     } catch (error) {
       stopWithError(error);
@@ -229,12 +246,11 @@ export function createTunnelSession(
 
     if ('refused' in relay) {
       throw relay.refused === 'full'
-        ? new ImpdError('TUNNEL_LIMIT', {
-            message: `the reverse forward has its most relays open already`,
-          })
-        : new ImpdError('NOT_FOUND', {
-            message: `no reverse forward ${listener} of yours on ${name}`,
-          });
+        ? channels.buildError(
+            'TUNNEL_LIMIT',
+            `the reverse forward has its most relays open already`,
+          )
+        : channels.buildError('NOT_FOUND', `no reverse forward ${listener} of yours on ${name}`);
     }
 
     try {
@@ -253,13 +269,13 @@ export function createTunnelSession(
 
   const runForward = async (impId: string, listener: GuestListener): Promise<void> => {
     try {
-      await runGuestListener(listener, {
+      await channels.runGuestListener(listener, {
         deliver: (id) => {
           send({ type: 'connection', id });
 
           return Promise.resolve();
         },
-        refuse: (id) => stopGuestClient(() => backend.openAccept(impId, listener.id, id)),
+        refuse: (id) => channels.stopGuestClient(() => backend.openAccept(impId, listener.id, id)),
         isFull: () => forwards.isFull(listener.id),
       });
     } catch {}
@@ -268,9 +284,25 @@ export function createTunnelSession(
   };
 
   const openForward = async (control: TunnelListen): Promise<void> => {
-    const impId = await readOpeningImp(control.name);
+    const where = control.network === 'tcp' ? String(control.port ?? 0) : (control.path ?? 'auto');
+    const owner = backend.owner;
 
-    if (impId === null) {
+    const impId = await readOpeningImp(
+      control.name,
+      (id) => {
+        if (owner === null) {
+          throw channels.buildError(
+            'FORBIDDEN',
+            'A tagged tailnet node needs a stable ID to open a reverse forward.',
+          );
+        }
+
+        return allocateTunnel(control.name, id);
+      },
+      `reverse:${where}`,
+    );
+
+    if (impId === null || owner === null) {
       return;
     }
 
@@ -282,8 +314,6 @@ export function createTunnelSession(
     let listener: GuestListener;
 
     try {
-      state.release = allocateTunnel(control.name, impId);
-
       listener = await backend.openListener(impId, spec);
     } catch (error) {
       stopWithError(error);
@@ -298,7 +328,7 @@ export function createTunnelSession(
     }
 
     const releaseTunnel = state.release;
-    const releaseForward = forwards.register(listener.id, impId, backend.owner);
+    const releaseForward = forwards.register(listener.id, impId, owner);
 
     state.listener = listener;
 
@@ -366,6 +396,7 @@ export function createTunnelSession(
             open.name,
             (impId) => allocateTunnel(open.name, impId),
             (impId) => backend.openDial(impId, target),
+            `tunnel:${String(open.port)}`,
           ),
           'the client gets the error of a failed open',
         );

@@ -1,0 +1,89 @@
+# Which port forwards keep an imp awake?
+
+When you forward a local port into an imp, each connection wakes the imp and keeps it awake until
+the connection ends. A reverse forward lets a program in the imp connect back to you. Opening its
+listener wakes the imp, but an idle listener lets it sleep. Accepting a client keeps the imp awake
+from the start of the wait until the connection ends.
+
+## When a reverse connection waits
+
+```mermaid
+sequenceDiagram
+  participant CLI
+  participant impd
+  participant Guest
+  CLI->>impd: Listen
+  impd->>Guest: Wake if needed and listen
+  Guest-->>impd: A client is waiting
+  impd-->>CLI: Offer the client
+  CLI->>impd: Accept on a separate socket
+  impd->>impd: Wait for the imp’s turn
+  alt The same VM still owns the listener
+    impd->>Guest: Accept the client
+  else The listener is gone
+    impd-->>CLI: Refuse the accept
+  end
+```
+
+A waiting guest client alone adds nothing to `uses.tunnel`. When you accept, impd counts a use
+before waiting for the imp’s turn, so a later idle check cannot put the imp to sleep. An accept
+never wakes a sleeping imp.
+
+After a wait, such as for a checkpoint, impd checks that the listener still belongs to the original
+VM. Each listener gets a fresh handle because a replacement VM can reuse a guest listener ID.
+
+If you disconnect during the wait, impd cancels the request and releases the use. If the guest
+answers too late, impd closes the new connection. Closing the listener leaves each accepted
+connection on its own socket with its own use.
+
+When the imp sleeps, the CLI loses the listener and waits until the imp runs again to reopen it.
+Waking the imp to replace an idle listener would defeat idle sleep.
+
+## Who can connect
+
+Use the API listener for `/tunnel`. You cannot open it through the in-process dispatcher. Without a
+valid bearer token or an authorised tailnet identity, you get HTTP 401 before the WebSocket opens.
+An exec ticket or a dashboard cookie cannot open a tunnel.
+
+On the first request on each socket, impd checks permission to run commands using the grants from
+the upgrade. An unauthorised request gets `FORBIDDEN` before impd looks for a listener. A forward
+reaches only the guest’s loopback interface.
+
+To accept a reverse connection, use the principal and credential that opened the listener. With
+permission to run commands but a different identity or credential, you get `NOT_FOUND`.
+
+If you connect from a tagged tailnet node, you need a stable node ID for reverse forwarding because
+another node can reuse the same name. Without a stable ID, you can still forward a local port into
+an imp, but you get `FORBIDDEN` on listen and `NOT_FOUND` on accept. Impd refuses the listener
+before waking the guest.
+
+If you narrow a caller’s grants, existing connections stay open. Remove the credential to close all
+its sockets.
+
+Run `impz audit --kind api` to find each forward and reverse listen, including a refused attempt.
+Look for `tunnel:<port>` or `reverse:<port or path>`. An accept shares its listener’s audit row.
+
+## How to read the limits
+
+Each imp ID has 256 places for connections and listeners. Each listener has 64 places for clients. A
+pending accept takes a place in both counts until failure or close. An idle listener takes one imp
+place but adds nothing to `uses.tunnel`.
+
+When a listener is full, impd takes and closes new guest clients without offering them to you. If
+you try to accept an offered client after either limit fills, you get `TUNNEL_LIMIT` before impd
+takes the client.
+
+Follow the [tunnel protocol](../../../../../libs/api/src/protocols/tunnel-client-message-schema.ts)
+for the opening messages, errors and acknowledgements. Each side can send 1 MiB before it needs an
+acknowledgement. A sender can cross that boundary by one frame of up to 64 KiB. Impd rejects a
+larger frame or more than 1 MiB plus 64 KiB of unacknowledged input.
+
+## When a socket ends
+
+| Close code | What the caller sees                                                                |
+| ---------- | ----------------------------------------------------------------------------------- |
+| 1000       | The connection ended normally, or impd sent an error message and closed the socket. |
+| 1002       | The caller sent an invalid message or exceeded the window.                          |
+| 1008       | The operator removed the credential.                                                |
+| 1012       | Impd closed the socket for a restart. The CLI retries a reverse forward.            |
+| 4000       | The caller lost the guest connection or listener.                                   |

@@ -1,8 +1,9 @@
 import * as z from 'zod';
 import { PUBLIC as part0 } from './guest-activity/public';
 import { PUBLIC as part1 } from './leases/public';
+import { PUBLIC as part2 } from './tunnels/public';
 
-export const publicParts = { 'guest-activity': part0, leases: part1 } as const;
+export const publicParts = { 'guest-activity': part0, leases: part1, tunnels: part2 } as const;
 export const partFlagSchemas = { leases: z.boolean().optional() };
 export const partFlagGaps = { leases: publicParts.leases.flags.leases } as const;
 

@@ -1,4 +1,4 @@
-import { BUILD_CONTEXT_PATH, EXEC_PATH, MCP_PATH, TUNNEL_PATH } from '@impz/api';
+import { BUILD_CONTEXT_PATH, EXEC_PATH, MCP_PATH } from '@impz/api';
 import { DEFAULT_PATHS } from '@zgeoff/mcp-auth';
 import invariant from 'tiny-invariant';
 import type { ApiPart, RequestFacts, Route } from './types';
@@ -18,7 +18,6 @@ const API_PATHS = [
   '/ui/*',
   '/rpc*',
   EXEC_PATH,
-  TUNNEL_PATH,
   MCP_PATH,
   BUILD_CONTEXT_PATH,
   '/move/:step',
@@ -62,6 +61,11 @@ export function createRouteRegistry(parts: readonly ApiPart[]) {
       invariant(Number.isSafeInteger(duration) && duration > 0, `Bad route limit for ${path}`);
 
       for (const listener of route.on) {
+        invariant(
+          !('accept' in route) || route.requiresCaller !== true || listener === 'api',
+          `Only the API listener authenticates upgrades for ${path}`,
+        );
+
         const origin = entries[listener].find((entry) => hasOverlap(entry.path, path));
 
         invariant(

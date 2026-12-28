@@ -41,6 +41,7 @@ export interface PartCaller extends Caller {
 }
 
 export interface RequestFacts {
+  readonly authenticated?: SocketCaller;
   readonly listener: 'api' | 'public';
   readonly bearer: string | null;
   readonly sessionCookies: readonly string[];
@@ -67,9 +68,33 @@ export interface RouteSocket {
   readonly close: (code: number, reason: string) => void;
 }
 
-export interface SocketRoute extends RouteDetails {
-  readonly accept: (socket: RouteSocket, request: Request, from: RequestFacts) => Promise<void>;
+export interface SocketCaller extends Caller {
+  readonly openTunnel: (signal: AbortSignal) => Omit<TunnelBackend, 'owner'>;
 }
+
+export interface FrameSession {
+  readonly receive: (frame: string | Uint8Array) => void;
+  readonly close: () => void;
+}
+
+export type SocketRoute = RouteDetails &
+  (
+    | {
+        readonly requiresCaller?: never;
+        readonly accept: (
+          socket: RouteSocket,
+          request: Request,
+          from: RequestFacts,
+        ) => Promise<void>;
+      }
+    | {
+        readonly requiresCaller: true;
+        readonly accept: (
+          socket: Pick<RouteSocket, 'send' | 'close'>,
+          caller: SocketCaller,
+        ) => FrameSession | null;
+      }
+  );
 
 export type Route = HttpRoute | SocketRoute;
 
@@ -209,3 +234,47 @@ export interface ProcedureRegistry {
   readonly procedures: readonly PairedProcedure[];
   readonly refusals: ReadonlyMap<string, ShowRefusal>;
 }
+
+export interface TunnelStream {
+  readonly write: (data: Uint8Array) => void;
+  readonly drained: () => Promise<void>;
+  readonly end: () => void;
+  readonly events: () => AsyncGenerator<
+    { readonly type: 'data'; readonly data: Uint8Array } | { readonly type: 'eof' },
+    void,
+    undefined
+  >;
+  readonly close: () => void;
+}
+
+export interface TunnelListener {
+  readonly path: string | null;
+  readonly port: number | null;
+  readonly id: string;
+  readonly connections: () => AsyncGenerator<number, void, undefined>;
+  readonly close: () => void;
+}
+
+export type TunnelListenSpec =
+  | { readonly network: 'tcp'; readonly port: number }
+  | { readonly network: 'unix'; readonly path: string | null };
+
+export interface TunnelDialTarget {
+  readonly network: 'tcp';
+  readonly address: string;
+}
+
+export interface TunnelBackend {
+  readonly recordRefusal: (procedure: string, reference: string, error: unknown) => void;
+  readonly readImpId: (reference: string) => Promise<string>;
+  readonly openDial: (impId: string, target: TunnelDialTarget) => Promise<TunnelStream>;
+  readonly openListener: (impId: string, spec: TunnelListenSpec) => Promise<TunnelListener>;
+  readonly openAccept: (
+    impId: string,
+    listener: string,
+    connection: number,
+  ) => Promise<TunnelStream>;
+  readonly owner: string | null;
+}
+
+export type TunnelAccess = (caller: Caller, signal: AbortSignal) => Omit<TunnelBackend, 'owner'>;
