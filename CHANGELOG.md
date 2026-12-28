@@ -1,5 +1,102 @@
 # Changelog
 
+## [9.0.0-rc.16](https://github.com/zgeoff/impz/compare/v9.0.0-rc.15...v9.0.0-rc.16) (2026-12-27)
+
+### ⚠ BREAKING CHANGES
+
+- **daemon:** share periodic guest activity readings
+  ([#1653](https://github.com/zgeoff/impz/issues/1653))
+- **daemon:** move leases and holds into one feature
+  ([#1651](https://github.com/zgeoff/impz/issues/1651))
+
+### Features
+
+- **api:** generate the contract from part declarations
+  ([#1631](https://github.com/zgeoff/impz/issues/1631))
+  ([884fa71](https://github.com/zgeoff/impz/commit/884fa716e9d3e0e9018b8cc9f4f8afad8531268a))
+- **core:** bind imp writes to the current transaction
+  ([#1624](https://github.com/zgeoff/impz/issues/1624))
+  ([d805b93](https://github.com/zgeoff/impz/commit/d805b932944332d1800b5447bda5bea89c74f2a7))
+- **daemon:** apply one definition to each copy of an imp
+  ([#1632](https://github.com/zgeoff/impz/issues/1632))
+  ([e180986](https://github.com/zgeoff/impz/commit/e1809864e354b802184e40d0b7e73d456a22fb93))
+- **daemon:** bind part procedures and tailor refusals to callers
+  ([#1633](https://github.com/zgeoff/impz/issues/1633))
+  ([ee5e8a0](https://github.com/zgeoff/impz/commit/ee5e8a01c86c220e6ff4eaf37f3861994c16925b))
+- **daemon:** bound waits for imp and host answers
+  ([#1637](https://github.com/zgeoff/impz/issues/1637))
+  ([65c48f3](https://github.com/zgeoff/impz/commit/65c48f317f3211c44b74a1b838090e3449584a80))
+- **daemon:** count guest uses before waiting for a wake
+  ([#1625](https://github.com/zgeoff/impz/issues/1625))
+  ([cd20bf7](https://github.com/zgeoff/impz/commit/cd20bf796bd9ded6a52f5807670e62c379db4a34))
+- **daemon:** deliver imp changes after commit outside the writing turn
+  ([#1647](https://github.com/zgeoff/impz/issues/1647))
+  ([22d4a32](https://github.com/zgeoff/impz/commit/22d4a32ecf735fdd599729577a34693f6627893b))
+- **daemon:** dispatch part routes and apply call limits
+  ([#1634](https://github.com/zgeoff/impz/issues/1634))
+  ([1e4f088](https://github.com/zgeoff/impz/commit/1e4f0880a6418b9a67fcbf492cfd231dd0d52e10))
+- **daemon:** order startup and drain work on the first signal
+  ([#1639](https://github.com/zgeoff/impz/issues/1639))
+  ([4b977e5](https://github.com/zgeoff/impz/commit/4b977e59323c5b9a9dd7e172c4bdaa16c9e362df))
+- **daemon:** protect imps while operations are parked
+  ([#1614](https://github.com/zgeoff/impz/issues/1614))
+  ([ccda8b3](https://github.com/zgeoff/impz/commit/ccda8b3e45b360d0db49750af1ddf09f889a8067))
+- **daemon:** serialize imp turns and report nested waits
+  ([#1621](https://github.com/zgeoff/impz/issues/1621))
+  ([6826281](https://github.com/zgeoff/impz/commit/6826281b1dccb184aad4d050aa992268468ddae7))
+- **daemon:** validate part registrations and seal feature folders
+  ([#1626](https://github.com/zgeoff/impz/issues/1626))
+  ([d9647e5](https://github.com/zgeoff/impz/commit/d9647e5c185ef4a81571ea52d122ea6fc094b759))
+- **durable:** park unsettled work and protect final steps
+  ([#1609](https://github.com/zgeoff/impz/issues/1609))
+  ([b98807f](https://github.com/zgeoff/impz/commit/b98807f307af7b37f0f82b997ac4b0de08061bc4))
+- **storage:** preserve disk stages while operations are open
+  ([#1619](https://github.com/zgeoff/impz/issues/1619))
+  ([20d59e2](https://github.com/zgeoff/impz/commit/20d59e215e27da14ab390c5ea4b61d543543775a))
+- **testing:** preserve guest files and services across sleep and wake
+  ([#1603](https://github.com/zgeoff/impz/issues/1603))
+  ([959153b](https://github.com/zgeoff/impz/commit/959153bf43a94cd5d489de03ad99345ae41624b7))
+
+### Bug Fixes
+
+- **ci:** install the pinned pulumi cli through gh, by its sum
+  ([158da2a](https://github.com/zgeoff/impz/commit/158da2a9c40ebb7e1610b712a60b81dfad9cef1f))
+- **daemon:** keep imp lists and event snapshots read-only
+  ([#1640](https://github.com/zgeoff/impz/issues/1640))
+  ([832ba49](https://github.com/zgeoff/impz/commit/832ba497a7f226a948583ef6c3de2a7d0f73514b))
+- **daemon:** preserve kernel fault holds when the host clock moves back
+  ([#1657](https://github.com/zgeoff/impz/issues/1657))
+  ([84064cf](https://github.com/zgeoff/impz/commit/84064cffe5860f0c2c5ecfbff38171b0c5a470ca))
+- **daemon:** reject nested waits for imp turns
+  ([#1636](https://github.com/zgeoff/impz/issues/1636))
+  ([bb6b41d](https://github.com/zgeoff/impz/commit/bb6b41d3ca48b79ea30b235e3bf598613843fbdd))
+- **generator:** check filters and refresh both schemas
+  ([#1650](https://github.com/zgeoff/impz/issues/1650))
+  ([2a556e6](https://github.com/zgeoff/impz/commit/2a556e62f5815257d03205b575b15c1777a6b180))
+- **generator:** omit row mappings for empty table groups
+  ([#1649](https://github.com/zgeoff/impz/issues/1649))
+  ([de679de](https://github.com/zgeoff/impz/commit/de679de77abe92cb19a6772fcdf72cf417b437bd))
+- **moves:** recheck offered grants before handover
+  ([#1618](https://github.com/zgeoff/impz/issues/1618))
+  ([315b3e1](https://github.com/zgeoff/impz/commit/315b3e115c62d37587b543f10b6b9d394191894c))
+- **restore:** preserve handovers across database rollback
+  ([#1615](https://github.com/zgeoff/impz/issues/1615))
+  ([b56e39c](https://github.com/zgeoff/impz/commit/b56e39c59f29cfd0adb80e3e3527d89305fa74e1))
+- **testing:** restore the package declaration build
+  ([#1607](https://github.com/zgeoff/impz/issues/1607))
+  ([93ca885](https://github.com/zgeoff/impz/commit/93ca88546f36c9fbab7c2970b8b97c310d50d5c9))
+- **verify:** report the rejected scopes field ([#1623](https://github.com/zgeoff/impz/issues/1623))
+  ([fbd9a86](https://github.com/zgeoff/impz/commit/fbd9a86e49c47d02213acbb0614bd9e324bba439))
+
+### Code Refactoring
+
+- **daemon:** move leases and holds into one feature
+  ([#1651](https://github.com/zgeoff/impz/issues/1651))
+  ([a984d73](https://github.com/zgeoff/impz/commit/a984d733dfa9c28c5342a5bd6e4ff67557fb1554))
+- **daemon:** share periodic guest activity readings
+  ([#1653](https://github.com/zgeoff/impz/issues/1653))
+  ([2378ad2](https://github.com/zgeoff/impz/commit/2378ad24b04aef67c31553885bece5afb9e415d7))
+
 ## [9.0.0-rc.15](https://github.com/zgeoff/impz/compare/v9.0.0-rc.14...v9.0.0-rc.15) (2026-12-27)
 
 ### Bug Fixes
