@@ -24,7 +24,7 @@ permissions:
 jobs:
   # runs on every edit: a skipped run would replace a failed one, and GitHub counts skipped as passed
   breaking-change:
-    uses: zgeoff/tools/.github/workflows/breaking-change.yml@ef8f6c7e9f008cb9524a35d7c55ab641b59074b7 # main
+    uses: zgeoff/tools/.github/workflows/breaking-change.yml@dd9d4d48abcaec71a21dd3f0ef8d81fed98d7cea # main
     with:
       # sed drops the comma at the end of each line, so a new last entry or key changes no line. A
       # base from before the move to libs/ and apps/ keeps both files under packages/.
