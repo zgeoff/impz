@@ -49,7 +49,6 @@ import { runArtifactRetention } from '../../test-utils/vm/run-artifact-retention
 import { seedLegacyImageFiles } from '../../test-utils/vm/seed-legacy-image-files';
 import { BACKUP_TREE, buildImpPaths } from '../../vm/storage/build-imp-paths';
 import { createXfsBackend } from '../../vm/storage/create-xfs-backend';
-import { createCheckpointArtifact } from '../checkpoints/create-checkpoint-artifact';
 import { BackupManifestSchema } from './backup-manifest';
 import { buildBackupsOffError, createBackupService } from './backup-service';
 import type { BackupServiceDeps } from './backup-service';
@@ -772,11 +771,13 @@ test('#restoreBackup keeps each checkpoint’s capture identity when a different
     isIdentityResetPending: true,
   });
 
-  await createCheckpointArtifact(ctx, {
-    impId: original.id,
-    diskBytes: 1024 ** 2,
-    label: 'inherited',
-    identity: { origin: original.id, wasPending: true },
+  await ctx.artifacts.createArtifact({
+    kind: 'checkpoint',
+    origin: { impId: original.id },
+    source: { kind: 'imp-disk', impId: original.id },
+    holder: `imp:${original.id}`,
+    tag: { scope: { imp: original.id }, name: 'inherited' },
+    meta: { diskBytes: 1024 ** 2, identity: { origin: original.id, wasPending: true } },
   });
 
   ctx.advance(1000);
@@ -784,11 +785,13 @@ test('#restoreBackup keeps each checkpoint’s capture identity when a different
   await ctx.client.imps.start({ name: 'orchard' });
   await ctx.client.imps.stop({ name: 'orchard' });
 
-  await createCheckpointArtifact(ctx, {
-    impId: original.id,
-    diskBytes: 1024 ** 2,
-    label: 'settled',
-    identity: { origin: original.id, wasPending: false },
+  await ctx.artifacts.createArtifact({
+    kind: 'checkpoint',
+    origin: { impId: original.id },
+    source: { kind: 'imp-disk', impId: original.id },
+    holder: `imp:${original.id}`,
+    tag: { scope: { imp: original.id }, name: 'settled' },
+    meta: { diskBytes: 1024 ** 2, identity: { origin: original.id, wasPending: false } },
   });
 
   await backups.runBackup();

@@ -67,7 +67,6 @@ import { readVmIdentity } from '../../vm/sleep/vm-identity';
 import { buildSystemDrivePath, buildSystemDrivesDir } from '../../vm/storage/build-imp-paths';
 import { createXfsBackend } from '../../vm/storage/create-xfs-backend';
 import { SET_READ_PATHS } from '../artifact-sets/set-read-paths';
-import { createCheckpointArtifact } from '../checkpoints/create-checkpoint-artifact';
 import { MOVE_RECEIVE_KIND } from './move-receive-progress';
 import { MOVE_START_KIND } from './move-start-kind';
 
@@ -3963,21 +3962,25 @@ test('it moves each checkpoint with the identity held before and after the first
     isIdentityResetPending: true,
   });
 
-  await createCheckpointArtifact(ctx.source, {
-    impId: created.id,
-    diskBytes: 1024 ** 2,
-    label: 'early',
-    identity: { origin: created.id, wasPending: true },
+  await ctx.source.artifacts.createArtifact({
+    kind: 'checkpoint',
+    origin: { impId: created.id },
+    source: { kind: 'imp-disk', impId: created.id },
+    holder: `imp:${created.id}`,
+    tag: { scope: { imp: created.id }, name: 'early' },
+    meta: { diskBytes: 1024 ** 2, identity: { origin: created.id, wasPending: true } },
   });
 
   await ctx.sourceApp.client.imps.start({ name: 'birch' });
   await ctx.sourceApp.client.imps.stop({ name: 'birch' });
 
-  await createCheckpointArtifact(ctx.source, {
-    impId: created.id,
-    diskBytes: 1024 ** 2,
-    label: 'late',
-    identity: { origin: created.id, wasPending: false },
+  await ctx.source.artifacts.createArtifact({
+    kind: 'checkpoint',
+    origin: { impId: created.id },
+    source: { kind: 'imp-disk', impId: created.id },
+    holder: `imp:${created.id}`,
+    tag: { scope: { imp: created.id }, name: 'late' },
+    meta: { diskBytes: 1024 ** 2, identity: { origin: created.id, wasPending: false } },
   });
 
   await ctx.sourceApp.client.moves.send({ name: 'birch', to: ctx.targetIssuer });
