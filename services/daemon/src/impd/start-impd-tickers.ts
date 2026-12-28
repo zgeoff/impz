@@ -23,7 +23,10 @@ export interface ImpdTickerParts {
   readonly tailnetNames: Pick<TailnetNames, 'runSync'> | null;
   readonly broker: Pick<BrokerService, 'applyGrants'>;
   readonly services: Pick<ImpdServices, 'gc' | 'vmLogs'>;
-  readonly diskUsage: Pick<DiskUsageCache, 'runPass' | 'requestRefresh'>;
+  readonly storage: {
+    readonly diskUsage: Pick<DiskUsageCache, 'runPass' | 'requestRefresh'>;
+    readonly images: { readonly runImageEviction: () => Promise<void> };
+  };
   readonly backups: Pick<BackupService, 'runScheduled'> | null;
 }
 
@@ -60,7 +63,12 @@ export function startImpdTickers(
   start('gc', 3_600_000, parts.services.gc.runScheduled);
 
   // a pass runs FIEMAP over every file on XFS, so it runs rarely
-  start('disk-usage', 300_000, parts.diskUsage.runPass);
+  start('disk-usage', 300_000, parts.storage.diskUsage.runPass);
+
+  // a guest that writes to its disk calls nothing in impd, so only a timer sees that growth
+  if (config.imageEviction !== null) {
+    start('image-eviction', 60_000, parts.storage.images.runImageEviction);
+  }
 
   if (parts.backups !== null) {
     start(
@@ -73,5 +81,5 @@ export function startImpdTickers(
     );
   }
 
-  parts.diskUsage.requestRefresh();
+  parts.storage.diskUsage.requestRefresh();
 }

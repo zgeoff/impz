@@ -141,9 +141,11 @@ doesn't end it.
 - Removing the last name removes the pins.
 - Eviction drops the image used longest ago, while the disk is over the high mark and until it is
   under the low one. It keeps an image that was used in the last hour, that has a pin or an alias,
-  that an imp names, that is a template, or that is a default. It runs after each add and build,
-  also a failed one, and after each publish, and is off until both marks are set. The hour and the
-  rules are today's.
+  that an imp names, that is a template, or that is a default. It runs a minute after its last timed
+  pass ended, because imp disks and sleeps fill the disk with no call to this service. It also runs
+  after each add and build, even a failed one, and after each publish. It is off until both marks
+  are set. The hour and the rules are today's.
+- When the disk is over the high mark and no image is left that may go, eviction logs one warning.
 - With no name given, the image is the configured default, then `ubuntu`. Either may be an alias.
 - An image whose architecture isn't the host's is refused when it is added, when it is brought back,
   and in `beforeStart` for an imp made from it. The code is `WRONG_ARCH`, which `hookCodes` has for
@@ -169,7 +171,7 @@ doesn't end it.
 | ------------------ | ------------------------------------------------------------------------------------------------------- | ----------------------------------- | ----------------------------------------------- |
 | impd is killed     | the add is lost, and the start removes the helper                                                       | the core drops the staging folder   | the image is there                              |
 | the client leaves  | `signal` ends the work, and the helper goes                                                             | the same                            | the image stays                                 |
-| the disk is full   | the pull fails in the helper's own disk                                                                 | `growRoom` throws, and the files go | the next add evicts                             |
+| the disk is full   | the pull fails in the helper's own disk                                                                 | `growRoom` throws, and the files go | the next pass evicts what may go                |
 | impd stops         | `signal` ends the work. A helper that is still there may be put to sleep, and the next start removes it | the same                            | nothing                                         |
 | the same add twice | two helpers; the later one to publish gets the name                                                     | the same                            | the older files go when nothing else holds them |
 
