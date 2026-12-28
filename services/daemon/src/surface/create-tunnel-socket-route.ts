@@ -1,6 +1,4 @@
-import { TUNNEL_CLOSE_RESTARTING, TUNNEL_PATH, parseImpRef } from '@impz/api';
-import { Elysia, status } from 'elysia';
-import { websocket } from 'elysia/websocket';
+import { parseImpRef } from '@impz/api';
 import type { TunnelAccess } from '../api/types';
 import type { ImpService } from '../imps/imps/imp-service';
 import type { ApiAudit } from '../platform/audit/api-audit';
@@ -10,28 +8,8 @@ import { buildForbiddenError, buildNotFoundError } from '../platform/errors/buil
 import { findTokenID } from '../platform/principal/find-token-id';
 import { formatPrincipal } from '../platform/principal/format-principal';
 import { isImpVisible } from '../platform/principal/is-imp-visible';
-import type { Principal } from '../platform/principal/types';
 import type { ListenSpec } from '../vm/agent-client/open-listener';
-import type { TunnelSession } from '../vm/guest-channels/tunnel-session';
-import { tunnelTools } from '../vm/guest-channels/tunnel-tools';
-import { createSocketRegistry } from './create-socket-registry';
-import { getRawSocket } from './get-raw-socket';
 import { buildNamedAttributes } from './require-call-access';
-
-// WebSocket's close code for a policy violation.
-const CLOSE_REVOKED = 1008;
-
-interface PeerServer {
-  readonly requestIP: (request: Request) => { readonly address: string } | null;
-}
-
-interface LegacySocketDeps extends TunnelSocketDeps {
-  readonly readCaller: (request: Request, server: PeerServer | null) => Promise<Principal | null>;
-  readonly closeOnRevocation: (
-    principal: Readonly<Principal> | undefined,
-    close: () => void,
-  ) => () => void;
-}
 
 interface TunnelSocketDeps {
   readonly imps: Pick<
@@ -124,79 +102,4 @@ async function readAcceptTarget(
   const record = await imps.readImpRecord(impId);
 
   return record === undefined ? { kind: 'none', name: impId } : { kind: 'resolved', imp: record };
-}
-
-export function createLegacyTunnelSocketRoute(deps: LegacySocketDeps) {
-  const tunnels = createSocketRegistry<TunnelSession>();
-  const tunnelLimits = tunnelTools.createTunnelLimits();
-  const reverseForwards = tunnelTools.createReverseForwards();
-
-  // Elysia runs a WebSocket route's beforeHandle again on each message, and a
-  // derive only at the upgrade.
-  const authorized = new Elysia().use(websocket()).derive(async (context) => {
-    const principal = await deps.readCaller(context.request, context.server);
-
-    if (principal === null) {
-      return status(401, { error: 'unauthorized' });
-    }
-
-    return { principal };
-  });
-
-  const route = authorized.ws(TUNNEL_PATH, {
-    open: (ws) => {
-      const principal = ws.principal;
-      const raw = getRawSocket(ws);
-
-      const lifetime = new AbortController();
-
-      const close = (code: number, reason: string): void => {
-        raw.close(code, reason);
-      };
-
-      const access = createTunnelSocketRoute(deps);
-
-      const session = tunnelTools.createTunnelSession(
-        {
-          sendText: (text) => {
-            raw.send(text);
-          },
-          sendBinary: (data) => {
-            raw.send(data);
-          },
-          close,
-        },
-        access({ principal, ended: lifetime.signal }, lifetime.signal),
-        tunnelLimits,
-        reverseForwards,
-      );
-
-      const forget = deps.closeOnRevocation(principal, () => {
-        close(CLOSE_REVOKED, 'the token was removed');
-      });
-
-      tunnels.add(ws.id, {
-        session,
-        close,
-        forget: () => {
-          lifetime.abort();
-
-          forget();
-        },
-      });
-    },
-    message: (ws, message) => {
-      tunnels.findSession(ws.id)?.handleMessage(message);
-    },
-    close: (ws) => {
-      tunnels.remove(ws.id)?.session.handleClose();
-    },
-  });
-
-  return {
-    route,
-    closeTunnels: () => {
-      tunnels.closeAll(TUNNEL_CLOSE_RESTARTING, 'impd is restarting');
-    },
-  };
 }

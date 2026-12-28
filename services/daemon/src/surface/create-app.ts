@@ -23,7 +23,7 @@ import { createDashboardRoutes } from './create-dashboard-routes';
 import { createExecSockets } from './create-exec-sockets';
 import { createRouter } from './create-router';
 import type { RouterDeps } from './create-router';
-import { createLegacyTunnelSocketRoute } from './create-tunnel-socket-route';
+import { createTunnelSocketRoute } from './create-tunnel-socket-route';
 import { ERROR_STATUS_MAP } from './error-status-map';
 import { createReadTicketHolder } from './exec/create-read-ticket-holder';
 import { createExecTickets, isCallerLive } from './exec/exec-tickets';
@@ -182,7 +182,8 @@ export function createApp(deps: AppDeps) {
   };
 
   const execSockets = createExecSockets({ ...socketDeps, execTickets });
-  const tunnelSockets = createLegacyTunnelSocketRoute(socketDeps);
+
+  deps.apiParts.bindTunnelAccess?.(createTunnelSocketRoute(socketDeps));
 
   const routes = createPartRoutes(deps.apiParts.parts, {
     readSocketCaller: async (request, peer) => {
@@ -348,7 +349,6 @@ export function createApp(deps: AppDeps) {
     })
 
     .use(execSockets.route)
-    .use(tunnelSockets.route)
     .use(routes.api);
 
   return {
@@ -362,7 +362,6 @@ export function createApp(deps: AppDeps) {
       deps.imps.endLogFollows();
       routes.close();
       execSockets.closeSessions();
-      tunnelSockets.closeTunnels();
     },
 
     releaseBuildUploads: deps.buildContexts.releaseUploads,

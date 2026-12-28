@@ -1,8 +1,7 @@
-import type { DialStream as TunnelStream } from '../agent-client/dial-stream';
-import type { GuestListener as TunnelListener } from '../agent-client/open-listener';
+import type { TunnelBackend, TunnelListener, TunnelStream } from '../../api/types';
 import type { ReverseForwards } from './reverse-forwards';
 import { createReverseForwards } from './reverse-forwards';
-import type { TunnelBackend, TunnelLimits, TunnelPeer } from './tunnel-session';
+import type { TunnelLimits, TunnelPeer } from './tunnel-session';
 import { createTunnelLimits, createTunnelSession } from './tunnel-session';
 
 interface ListenerHandlers {

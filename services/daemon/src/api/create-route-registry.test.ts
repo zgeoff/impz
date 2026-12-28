@@ -71,7 +71,6 @@ test.each([
   ['api', '/rpc/new'],
   ['api', '/rpcorphan'],
   ['api', '/exec'],
-  ['api', '/tunnel'],
   ['api', '/images/build-context'],
   ['api', '/ui/help'],
   ['api', '/move/send/status'],

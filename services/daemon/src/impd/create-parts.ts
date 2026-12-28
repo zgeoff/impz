@@ -1,11 +1,14 @@
 import type { publicParts } from '@impz/api';
 import invariant from 'tiny-invariant';
 import type { RegisteredPart } from '../api/registered-part';
+import type { TunnelAccess } from '../api/types';
 import type { openTableCore } from '../core/tables/open-table-core';
 import { buildRefused } from '../core/tables/refused';
 import { toHeldRecord } from '../core/turns/to-held-record';
 import type { HeldRecord } from '../core/turns/types';
 import { createLeases } from '../features/leases/create-leases';
+import { createTunnels } from '../features/tunnels/create-tunnels';
+import { createTunnelChannels } from '../features/tunnels/tunnel-channels';
 import { listImps, readImpById } from '../platform/db/list-imps';
 import type { ImpDatabase } from '../platform/db/open-database';
 import type { ImpTarget } from '../platform/db/read-imp-by-target';
@@ -17,6 +20,7 @@ import { createGuestActivity } from '../services/guest-activity/create-guest-act
 import folders from './generated-parts/folders.json' with { type: 'json' };
 import type { PART_COLUMNS } from './generated-parts/part-columns';
 import { requireRegisteredParts } from './require-registered-parts';
+import { tunnelChannels } from './tunnel-channels';
 import type { Part } from './types';
 
 export { readValue as readHostIdentity } from '../services/host-identity/read-value';
@@ -38,10 +42,17 @@ interface PartCore extends Pick<
   readonly turns: PartTurns;
 }
 
+const tunnelTools = createTunnelChannels(tunnelChannels);
+
+export const createReverseForwards = tunnelTools.createReverseForwards;
+export const createTunnelLimits = tunnelTools.createTunnelLimits;
+export const createTunnelSession = tunnelTools.createTunnelSession;
+
 export function createParts(
   core: PartCore,
   selection?: 'none',
 ): {
+  readonly bindTunnelAccess?: (access: TunnelAccess) => void;
   readonly parts: readonly Part[];
   readonly activity: ReturnType<typeof createGuestActivity> | null;
 } {
@@ -53,9 +64,11 @@ export function createParts(
   }
 
   const activity = createGuestActivity();
+  const tunnels = createTunnels(tunnelTools);
 
   const parts: readonly RegisteredPart<typeof publicParts, Part>[] = [
     activity,
+    tunnels.part,
     createLeases({
       openTables: core.openTables,
       writeImp: core.imps.writeImp,
@@ -110,5 +123,5 @@ export function createParts(
   core.checkList();
   core.requireOwners(requireRegisteredParts(folders, parts));
 
-  return { parts, activity };
+  return { parts, activity, bindTunnelAccess: tunnels.bindAccess };
 }

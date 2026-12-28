@@ -9,8 +9,13 @@ import {
 import type { TunnelClientMessage, TunnelServerMessage } from '@impz/api';
 import { ignoreRejection } from '@zgeoff/std';
 import { match } from 'ts-pattern';
-import type { DialStream } from '../agent-client/dial-stream';
-import type { ListenSpec as GuestListenSpec, GuestListener } from '../agent-client/open-listener';
+import type {
+  TunnelStream as DialStream,
+  TunnelDialTarget as DialTarget,
+  TunnelListener as GuestListener,
+  TunnelListenSpec as ListenSpec,
+  TunnelBackend,
+} from '../../api/types';
 import type { ReverseForwards } from './reverse-forwards';
 import type { TunnelChannels } from './tunnel-channels';
 
@@ -19,25 +24,8 @@ const MAX_PENDING_BYTES = TUNNEL_WINDOW_BYTES + TUNNEL_MAX_FRAME_BYTES;
 
 export interface TunnelPeer {
   readonly sendText: (text: string) => void;
-  readonly sendBinary: (data: Uint8Array) => void;
+  readonly sendBinary: (data: Uint8Array) => void | Promise<void>;
   readonly close: (code: number, reason: string) => void;
-}
-
-interface DialTarget {
-  readonly network: 'tcp';
-  readonly address: string;
-}
-
-type ListenSpec = Exclude<GuestListenSpec, { readonly network: 'ssh-agent' }>;
-
-export interface TunnelBackend {
-  // authorizes the reference the client sent and returns the ID of the imp it named, which every
-  // later call of the tunnel acts on, so a name that moves to another imp changes nothing
-  readonly readImpId: (reference: string) => Promise<string>;
-  readonly openDial: (impId: string, target: DialTarget) => Promise<DialStream>;
-  readonly openListener: (impId: string, spec: ListenSpec) => Promise<GuestListener>;
-  readonly openAccept: (impId: string, listener: string, connection: number) => Promise<DialStream>;
-  readonly owner: string;
 }
 
 export interface TunnelSession {
@@ -151,7 +139,8 @@ export function createTunnelSession(
         return;
       }
 
-      peer.sendBinary(event.data);
+      await peer.sendBinary(event.data);
+
       outputWindow.countSent(event.data.byteLength);
     }
 

@@ -1,4 +1,5 @@
 {
   "guest-activity": "services",
-  "leases": "features"
+  "leases": "features",
+  "tunnels": "features"
 }

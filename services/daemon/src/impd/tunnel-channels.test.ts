@@ -8,15 +8,15 @@ import {
 } from '@impz/api';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
-import { ImpdError } from '../../platform/errors/impd-error';
-import { buildStubTunnelPeer } from '../../test-utils/imps/build-stub-tunnel-peer';
-import { buildStubDialStream } from '../../test-utils/vm/build-stub-dial-stream';
-import { buildStubGuestListener } from '../../test-utils/vm/build-stub-guest-listener';
-import { AgentError } from '../agent-client/agent-connection';
-import type { DialStream } from '../agent-client/dial-stream';
-import type { GuestListener } from '../agent-client/open-listener';
-import type { TunnelBackend } from './tunnel-session';
-import { createReverseForwards, createTunnelLimits, createTunnelSession } from './tunnel-tools';
+import type { TunnelBackend } from '../api/types';
+import { ImpdError } from '../platform/errors/impd-error';
+import { buildStubTunnelPeer } from '../test-utils/imps/build-stub-tunnel-peer';
+import { buildStubDialStream } from '../test-utils/vm/build-stub-dial-stream';
+import { buildStubGuestListener } from '../test-utils/vm/build-stub-guest-listener';
+import { AgentError } from '../vm/agent-client/agent-connection';
+import type { DialStream } from '../vm/agent-client/dial-stream';
+import type { GuestListener } from '../vm/agent-client/open-listener';
+import { createReverseForwards, createTunnelLimits, createTunnelSession } from './create-parts';
 
 test('it dials the port on the guest loopback for an open', async () => {
   const dial = buildStubDialStream();

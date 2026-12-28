@@ -1,4 +1,4 @@
-import { BUILD_CONTEXT_PATH, EXEC_PATH, MCP_PATH, TUNNEL_PATH } from '@impz/api';
+import { BUILD_CONTEXT_PATH, EXEC_PATH, MCP_PATH } from '@impz/api';
 import { DEFAULT_PATHS } from '@zgeoff/mcp-auth';
 import invariant from 'tiny-invariant';
 import type { ApiPart, RequestFacts, Route } from './types';
@@ -18,7 +18,6 @@ const API_PATHS = [
   '/ui/*',
   '/rpc*',
   EXEC_PATH,
-  TUNNEL_PATH,
   MCP_PATH,
   BUILD_CONTEXT_PATH,
   '/move/:step',
