@@ -26,10 +26,12 @@ export interface HostDriver {
   readonly readHeadroomMib: () => number;
   readonly readUsage: (vmID: string) => Promise<VmCounters | null>;
   readonly readPoolMib: () => PoolMemory | null;
-  readonly setLimits: (id: ImpID, limits: VmLimits) => Promise<void>;
 
-  // false when the pages can't be had; null on a host with no pool
-  readonly capPoolMib: ((vmID: string, mib: number) => Promise<boolean>) | null;
+  // Verify the named VM owns the cgroup through the write.
+  readonly setLimits: (id: ImpID, vmID: string, limits: VmLimits) => Promise<void>;
+
+  // Null lifts this VM's cap. False means the cap could not be enforced.
+  readonly capPoolMib: ((vmID: string, mib: number | null) => Promise<boolean>) | null;
   readonly readOomKills: (id: ImpID) => number | null;
 
   // A different ID after each boot. If unavailable, it throws and the hold keeps a null ID.

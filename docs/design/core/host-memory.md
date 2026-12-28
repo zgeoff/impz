@@ -24,8 +24,8 @@ const grant = await memory.ask(
 ```
 
 The types are in [`host-memory.ts`](../contract/core/inside/host-memory.ts), and nothing outside the
-core sees them. A `MemoryGrant` is ended by hand only when the VM never came to be, or when a grow
-wasn't sent.
+core sees them. Call `grant.end()` only if the VM never launched or the plug is known not to have
+taken effect.
 
 | Asked for                         | `nowMib`                                                             | May others sleep?                 | Place in the queue |
 | --------------------------------- | -------------------------------------------------------------------- | --------------------------------- | ------------------ |
@@ -35,19 +35,21 @@ wasn't sent.
 | a grow                            | one step, and what the kernel needs to manage it                     | yes, but never the one that grows | back               |
 | a boot template                   | half of its shape's memory, by default                               | no                                | back               |
 
-- An ask for a VM that has a charge already replaces that charge when it is granted.
+- A grant replaces only the requesting VM's charge. A refusal leaves it intact.
+- A start reserves `nowMib`. A grow adds `nowMib` to the larger of measured usage and the unexpired
+  reservation. For example, a 128 MiB step including bookkeeping on 1,024 MiB reserves 1,152 MiB.
 - Requests in front go first, each in the order it came. A grant is one step: the check and the
   charge happen together, so two requests never count the same free memory.
 - Refuse an imp whose `mostMib` is over the budget before anybody sleeps for it. Refuse a request
   for huge pages that the pool can't hold in the same way.
-- An elastic imp that the pool has no room for boots on ordinary pages. A wake never changes its
-  pages.
+- If the pool cannot fit an elastic boot, ask again for ordinary pages. Record and launch with the
+  pages granted. A wake never changes its pages.
 - When a wake is refused, the imp stays asleep and keeps its memory.
 - For a helper imp, `chargeAs` gives the name for the priority patterns, so an image built for a
   priority imp uses the memory kept for it. It isn't stored. A helper imp never outlives a restart.
-- For 25 s, count the larger of `nowMib` and what the host measures. The guest has
+- For 25 s, count the larger of the resulting reservation and what the host measures. The guest has
   [15 s to answer](./drivers.md#every-call-may-come-twice), and a measurement lags behind it. After
-  that, the measurement counts alone.
+  that, use measured RAM. Keep any unsettled pool commitment.
 
 ## Making room
 
@@ -62,6 +64,10 @@ async function makeRoom(deps: MemoryDeps, ask: MemoryAsk, limit: Stop): Promise<
       passed,
       await readShortfall(deps, ask),
     );
+
+    if (limit.aborted) {
+      break;
+    }
 
     if (victim === 'enough') {
       return null;
@@ -100,13 +106,19 @@ async function makeRoom(deps: MemoryDeps, ask: MemoryAsk, limit: Stop): Promise<
   helps.
 
 **A slow feature.** [The hooks of one victim](./life.md#the-hooks-around-a-change) cost at most 10 s
-of silence before it is passed over. The queue waits for that. No new victim is tried after 60 s,
-and the request is refused. A caller who leaves ends its own wait through `signal`, also in the
-middle of making room.
+of silence before it is passed over. The queue waits for that. Count the
+[proposed 60 s](#designers-calls-and-assumptions) from the start of making room. At the limit,
+refuse the request and try no new victim.
+
+Use the signal of the work that asks. A disconnect leaves
+[work that goes on](./public-api.md#which-calls-answer-when) running. Cancellation ends the work's
+wait without a grant, even while queued. Check cancellation and the deadline again before starting a
+victim and in the same step that installs the grant. Let a sleep already under way finish before the
+next grant.
 
 **Enforcement.** Every 5 s, a pass of the core's own enters the queue at the back. It isn't a
-`MemoryAsk`, since it asks for nothing. It has the same 60 s, and the log says when it couldn't make
-room. It compares what is measured with the budget, leaves reservations out, and lets idle imps
+`MemoryAsk`, since it asks for nothing. It has the same limit, and the log says when it couldn't
+make room. It compares what is measured with the budget, leaves reservations out, and lets idle imps
 sleep until the host fits, priority imps too.
 
 ## Why nothing here can wait in a circle
@@ -129,12 +141,13 @@ A caller may hold one imp's turn when it enters the queue. This is what each par
   one.
 - Asking from inside a grant or a transaction throws at once. A feature's `beforeStop` could try to
   start another imp, which would wait for the request that waits for the hook. The turn guard marks
-  a grant (`runInGrant`) as it marks a turn.
+  a grant (`runInGrant`) as it marks a turn. Guard the work at the head of the queue, including the
+  victim's hooks even when they run apart. The guard ends before the caller uses the grant.
 
 ## When a charge begins and ends
 
-`decideImpChange` is the one place that knows whether an imp has a VM, so its facts end charges.
-Facts that aren't in this table change no charge:
+After commit, `follow` compares the old and new VM IDs. A rollback changes no charge. The stops and
+failures below record a known outcome. A change of ID or row deletion alone cannot prove exit.
 
 | Fact in the commit             | The charge                                                       |
 | ------------------------------ | ---------------------------------------------------------------- |
@@ -146,20 +159,46 @@ Facts that aren't in this table change no charge:
 Until the row says `running`, the start holds the grant, and undoing it ends the grant. When the VM
 of an undone start won't die, the undo doesn't finish. Its work is parked and keeps the charge.
 
+Some exits change no imp row. Report the exact VM ID to `observeExit` after a removal's stop commits
+or a template, undo or orphan cleanup proves the VM gone. Keep a survivor charged even if its work
+failed.
+
 The core's own tick for elastic guests starts each grow. A grow asks before it takes the turn, so
-nobody waits for the imp while the grow waits for memory. Then it tries for the turn. When somebody
-has the imp, it ends the grant and asks again at the next tick. When the answer to a plug is lost,
-the larger charge stays until the guest can be read.
+nobody waits for the imp while the grow waits for memory. Then it tries for the turn. Check that the
+original VM still runs and owns the limit before raising it or sending the plug.
+
+- If the turn is busy, the VM changed or the plug cannot be sent, end that grant. Do the same if a
+  failed plug's readback proves the target didn't change. Restore the previous reservation and its
+  expiry, allowance and commitment only for the same owner. If the old cap cannot be restored, keep
+  the larger commitment.
+- Until `end` or `keepGrow`, no reading can lower the pending grant. Call `grant.keepGrow()` if the
+  plug succeeded or may have landed. A lost reply keeps the larger allowance and pool commitment
+  until a fresh reading settles them. Call `beginPoolReading` before sampling. Ignore a result if
+  the commitment changed meanwhile.
+- Check [ownership through every limit write](./drivers.md#the-host-driver), including admission,
+  adjustment and release. When a separate pool cap cannot be enforced, count the
+  [full region](../../architecture/guests/memory.md#the-cap-on-pool-pages) for each VM. Lower a
+  commitment only after the plug or unplug settles and all held pages fit under the smaller cap.
 
 ## After a restart
 
-Charges live in memory. `rebuild` runs after the disks are mounted and before any cut work goes on:
+Charges live in memory. After mounting disks, match the VM driver's list to rows and stored work,
+including parked children, templates and VMs no row names. Run `rebuild` before cut work asks for
+memory. Count each VM once.
 
-1. Count each VM that the VM driver finds, at what the host measures for it. One that no row names
-   counts too, with no imp.
-2. Count a guest on huge pages at what it holds or has asked for. When it can't be read, or its imp
-   is in error, count the most that it may use.
-3. Then let the cut work ask, with nobody else put to sleep for it.
+- Give `rebuild` the RAM to count. Use the host's measurement. Count a survivor of a failed stop or
+  parked undo at its maximum, even after a restart.
+- Use the VM's recorded page type. For huge pages, supply the full region and the commitment a
+  verified cap can enforce. Count at least the pages held and the base plus the larger of plugged
+  and requested memory. Use the full region if the guest is in error, its size is unreadable or the
+  cap cannot be enforced.
+- A failed reading proves no exit. Keep the last reliable charge or a known maximum. Without either,
+  propagate the failure and retry the reading before using that space or sleeping another guest. A
+  successful stop or a complete check that rules out the owner can prove absence.
+
+Then let the cut work ask, with nobody else put to sleep for it. On adoption, pass the
+[driver's verified ID pair](./drivers.md#the-vm-driver) to `observeAdoption` before any ask under
+the new ID. Transfer the charge once.
 
 A guest that runs stays running, even when there is no room for it. A guest that hasn't run yet
 stays asleep with its memory. A paused one stays paused until the next pass finds room.
@@ -182,13 +221,14 @@ Without an argument, the call gives the figures for host info and telemetry, and
 
 ## When something arrives in the middle
 
-| Event                                      | What happens                                                                       |
-| ------------------------------------------ | ---------------------------------------------------------------------------------- |
-| the caller leaves while it waits           | its place goes, and nothing was charged                                            |
-| the imp is destroyed while its start waits | the destroy waits for the turn                                                     |
-| impd stops                                 | `stopping` ends every wait with a refusal, and victims already on their way finish |
-| a VM dies                                  | repair records `stopped`, which ends the charge                                    |
-| a VM can't be measured                     | the VM counts at its last charge, or the most it may use                           |
+| Event                                       | What happens                                                                       |
+| ------------------------------------------- | ---------------------------------------------------------------------------------- |
+| the work cancels while waiting              | it loses its place and receives no grant                                           |
+| a client disconnects during a start or wake | the operation keeps its place                                                      |
+| the imp is destroyed while its start waits  | the destroy waits for the turn                                                     |
+| impd stops                                  | `stopping` ends every wait with a refusal, and victims already on their way finish |
+| a VM dies                                   | repair records `stopped`, which ends the charge                                    |
+| a VM can't be measured                      | the VM counts at its last charge, or the most it may use                           |
 
 ## What stays as it is, and what changes
 

@@ -5,7 +5,7 @@ import type { HostDriver } from '../host-driver';
 import type { Imps } from '../imps';
 import type { ImpStatus } from './decide-imp-change';
 
-export interface MemoryAsk {
+interface MemoryRequest {
   // null for a boot template
   readonly impID: ImpID | null;
   readonly vmID: string;
@@ -14,24 +14,49 @@ export interface MemoryAsk {
   readonly name: string | null;
   readonly why: 'boot' | 'wake' | 'recover' | 'grow' | 'template';
 
-  // counted until the host has measured the VM
+  // A grow adds this to current usage. A start reserves this much.
   readonly nowMib: number;
 
   // refused at once when this is over the budget
   readonly mostMib: number;
-  readonly pages: 'host' | 'huge';
 }
+
+type MemoryPages =
+  | { readonly pages: 'host' }
+
+  // Charge the full region unless the host enforces the smaller commitment.
+  | { readonly pages: 'huge'; readonly wholeMib: number; readonly cappedMib: number | null };
+
+export type MemoryAsk = MemoryRequest & MemoryPages;
 
 export interface MemoryGrant {
-  // the VM never came to be, or the grow was not sent
+  // The VM never launched, the plug was never sent, or readback ruled it out.
   readonly end: () => void;
+
+  // The plug succeeded or may have landed. Allow fresh readings to settle this grant.
+  readonly keepGrow: () => void;
 }
 
-export interface FoundCharge {
+export type FoundCharge = MemoryPages & {
   readonly vmID: string;
-
-  // null for a VM that no row names
   readonly imp: Imp | null;
+
+  // The RAM to count at startup, including any required fallback for this VM.
+  readonly ramMib: number;
+};
+
+export interface AdoptedIdentity {
+  readonly previousVMID: string;
+  readonly vmID: string;
+}
+
+export interface PoolReading {
+  readonly baseMib: number;
+  readonly pluggedMib: number;
+  readonly requestedMib: number;
+
+  // null unless the cap covers this VM and every page it holds
+  readonly heldMib: number | null;
 }
 
 // what grants memory can only try things on another imp, and never waits for a turn or for memory
@@ -49,14 +74,19 @@ export interface HostMemory {
   // An ask for a VM that is charged already replaces its charge. It never adds a second one.
   readonly ask: (ask: MemoryAsk, signal: Stop) => Promise<MemoryGrant | Refused>;
 
-  // The core's one writer of an imp's status calls this after each commit. It ends the charge of a VM
-  // that "before" names and "after" doesn't.
+  // The core's one writer of an imp's status calls this after each commit.
   readonly follow: (before: ImpStatus | null, after: ImpStatus | null) => void;
 
-  // Before a snapshot that reads more than the VM holds, and after a plug or an unplug has settled.
-  // Neither enters the queue.
+  // The VM driver's verified change of ID. Ignore a repeated observation.
+  readonly observeAdoption: (change: AdoptedIdentity) => void;
+
+  // Proven exit without a row change. A stale or repeated report cannot end another charge.
+  readonly observeExit: (vmID: string) => void;
+
+  // Neither enters the queue. Start a reading before sampling the VM. Its result applies
+  // only if the commitment has not changed since then and no grow was pending.
   readonly raisePool: (vmID: string, mib: number) => Promise<Refused | null>;
-  readonly settlePool: (vmID: string, mib: number) => Promise<void>;
+  readonly beginPoolReading: (vmID: string) => (reading: PoolReading) => Promise<void>;
 
   // from what runs on this host, before any cut work goes on
   readonly rebuild: (vms: readonly FoundCharge[]) => Promise<void>;
