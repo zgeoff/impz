@@ -311,6 +311,8 @@
           "daemon-core-restore": ["services/daemon/src/core/life/restore/**"],
           "daemon-core-boot": ["services/daemon/src/core/life/boot/**"],
           "daemon-boot-dependencies": [
+            "services/daemon/src/vm/runtime/{boot-params,wake-params,types}.ts",
+            "services/daemon/src/vm/{imps-contract/vm-handle,sleep/types}.ts",
             "services/daemon/src/vm/{imps-contract/types,runtime/vm-runtime,sleep/vm-identity,storage/build-imp-paths}.ts"
           ],
           "daemon-restore-dependencies": [
@@ -629,6 +631,7 @@
             "from": ["daemon-core-restore"],
             "ignore": ["**/*.test.ts"],
             "allow": [
+              "daemon-core-boot",
               "daemon-core-restore",
               "daemon-restore-dependencies",
               "daemon-platform",

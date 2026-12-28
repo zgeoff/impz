@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { LeaseLostError } from '../../../vm/runtime/lease-lost-error';
 import { NoJailCgroupError } from '../../../vm/runtime/no-jail-cgroup-error';
-import { pickRestoreBoot } from './pick-restore-boot';
+import { pickChildBoot as pickRestoreBoot } from '../boot/pick-child-boot';
 
 test.each([
   { state: 'running', phase: 'running', child: null, action: 'keep' },
