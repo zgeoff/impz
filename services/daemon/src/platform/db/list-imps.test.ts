@@ -82,6 +82,7 @@ test('#createImp returns a creating imp with the defaults for what it leaves out
     sleptAt: null,
     holdUntil: null,
     error: null,
+    diskChangedAtMs: imp.createdAt.getTime(),
     hasOopsHold: false,
     oopsBootId: null,
     vmId: null,

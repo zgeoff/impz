@@ -191,6 +191,7 @@ export interface Imps {
   cpu_weight: Generated<number>;
   created_at: number;
   disk_bytes: Generated<number>;
+  disk_changed_at_ms: Generated<number>;
   disk_grow_pending: Generated<number>;
   egress_allow: Generated<string>;
   egress_policy: Generated<string>;
@@ -199,6 +200,7 @@ export interface Imps {
   firecracker_version: string | null;
   guest_link: string | null;
   hold_until: number | null;
+  host_fault_boot_id: string | null;
   http_port: Generated<number>;
   id: string;
   identity_reset_pending: Generated<number>;

@@ -63,6 +63,7 @@ export interface ImpRecord {
   readonly firecrackerVersion: string | null;
   readonly httpPort: number;
   readonly diskBytes: number;
+  readonly diskChangedAtMs: number | null;
   readonly isDiskGrowPending: boolean;
 
   readonly publicAuth: PublicAuth | null;
@@ -226,6 +227,7 @@ async function writeImpRow(
       ...(imp.labels !== undefined && { labels: JSON.stringify(imp.labels) }),
       ...(imp.servicePorts !== undefined && { service_ports: JSON.stringify(imp.servicePorts) }),
       created_at: at,
+      disk_changed_at_ms: at,
       last_active_at: at,
       jail_uid: jailUid,
     })
@@ -447,7 +449,11 @@ export function updateImpDisk(
 
     const row = await trx
       .updateTable('imps')
-      .set({ disk_bytes: disk.diskBytes, disk_grow_pending: disk.isGrowPending ? 1 : 0 })
+      .set({
+        disk_bytes: disk.diskBytes,
+        disk_changed_at_ms: at,
+        disk_grow_pending: disk.isGrowPending ? 1 : 0,
+      })
       .where('id', '=', id)
       .returningAll()
       .executeTakeFirstOrThrow();

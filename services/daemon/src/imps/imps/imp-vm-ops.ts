@@ -182,7 +182,7 @@ export function createImpVmOps(
         throw buildStoppingError();
       }
 
-      requireNoOopsHold(context, imp);
+      await requireNoOopsHold(context, imp);
     } catch (error) {
       if (imp.state === 'creating' && options.isRefusalKept !== false) {
         await writeFailure(imp, error);
@@ -555,7 +555,7 @@ export function createImpVmOps(
 
         context.admission.release(imp.id);
 
-        requireNoOopsHold(context, held);
+        await requireNoOopsHold(context, held);
       }
 
       context.admission.release(imp.id);

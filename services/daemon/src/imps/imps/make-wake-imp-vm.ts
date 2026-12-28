@@ -61,8 +61,7 @@ export function makeWakeImpVm(deps: WakeDeps): (imp: HeldRecord) => Promise<Held
       throw buildStoppingError();
     }
 
-    requireNoOopsHold(context, imp);
-
+    await requireNoOopsHold(context, imp);
     await requireImpImageArch(context, imp);
 
     await context.memoryWarm?.stop(imp.id, 'woke');
@@ -128,7 +127,7 @@ export function makeWakeImpVm(deps: WakeDeps): (imp: HeldRecord) => Promise<Held
 
         current = toHeldRecord(imp, end.committed);
 
-        requireNoOopsHold(context, current);
+        await requireNoOopsHold(context, current);
       }
 
       let fault = end?.fault ?? null;

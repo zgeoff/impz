@@ -4,7 +4,6 @@ import { toSettledResult } from '@zgeoff/std';
 import { measureImpDisk } from '../../core/life/grow/measure-imp-disk';
 import { RESTART_KIND } from '../../core/life/restart/create-restart-operation';
 import { RESTORE_KIND } from '../../core/life/restore/create-restore-operation';
-import { commitImpFact } from '../../core/state/write-imp-fact';
 import type { ImpTurns } from '../../core/turns/create-imp-turns';
 import type { HeldRecord } from '../../core/turns/types';
 import { writeUnknownBoot } from '../../platform/db/list-cold-boots';
@@ -38,6 +37,7 @@ import type { ImpVmOps } from './imp-vm-ops';
 import { readOpenCreateImps } from './read-open-create-imps';
 import { startCounting } from './read-running-imp-usage';
 import { resumeSlotLeases } from './resume-slot-leases';
+import { checkReboot } from './update-locked-imp-state';
 
 interface ReconcileParts {
   readonly removeFailedFork: (imp: HeldRecord) => Promise<void>;
@@ -126,17 +126,6 @@ export function makeReconcileImps(parts: ReconcileParts) {
         !(imp.state === 'sleeping' && swapping.has(imp.id)),
     );
 
-    const bootId = context.kernelOops.readCurrentBootId();
-
-    await removeStaleOopsHolds(
-      context,
-      available.filter(
-        (imp) =>
-          flag === 'clear' ||
-          (bootId !== null && imp.oopsBootId !== null && imp.oopsBootId !== bootId),
-      ),
-    );
-
     const impIds = new Set(imps.map((imp) => imp.id));
 
     // recovery has run every open operation as far as it goes, so these VMs belong to operations
@@ -215,9 +204,19 @@ export function makeReconcileImps(parts: ReconcileParts) {
         available.map((listed) =>
           turns.withImpId(
             listed.id,
-            async (found) => {
-              if (found === undefined) {
+            async (held) => {
+              if (held === undefined) {
                 return;
+              }
+
+              const found = held.hasOopsHold
+                ? await checkReboot(context.db, held, context.kernelOops)
+                : held;
+
+              if (held.hasOopsHold && !found.hasOopsHold) {
+                getImpdLogger('imps')
+                  .with({ imp: held.name })
+                  .info('the host rebooted since a kernel oops held its disk');
               }
 
               const adoptedVm = adopted.find((vm) => vm.impId === found.id);
@@ -389,23 +388,6 @@ export function makeReconcileImps(parts: ReconcileParts) {
     retryPausedVms: reconciler.retryPausedVms,
     isWaitingForRam: reconciler.isWaitingForRam,
   };
-}
-
-async function removeStaleOopsHolds(context: ImpHost, imps: readonly ImpRecord[]): Promise<void> {
-  for (const imp of imps.filter((listed) => listed.hasOopsHold)) {
-    const cleared = await commitImpFact(context.db, imp, {
-      kind: 'rebooted',
-      bootID: imp.oopsBootId,
-    });
-
-    if (!cleared) {
-      continue;
-    }
-
-    getImpdLogger('imps')
-      .with({ imp: imp.name })
-      .info('the host rebooted since a kernel oops held its disk');
-  }
 }
 
 async function writeAdoptedBoot(

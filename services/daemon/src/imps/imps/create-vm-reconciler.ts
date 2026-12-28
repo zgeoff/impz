@@ -1,6 +1,7 @@
 import { rmSync } from 'node:fs';
 import { getErrorMessage } from '@impz/shared';
 import { toTagged } from '@zgeoff/std';
+import { commitImpFact } from '../../core/state/write-imp-fact';
 import type { FilesID } from '../../core/tables/types';
 import type { ImpTurns } from '../../core/turns/create-imp-turns';
 import { toHeldRecord } from '../../core/turns/to-held-record';
@@ -460,6 +461,14 @@ export function createVmReconciler(
       // a wake that a restart cut before its resume left its hold on memory that the tag keeps
       if (isAsleep) {
         await context.sleepMemory.release(imp.id);
+      }
+
+      if (orphan !== undefined && imp.vmId === null) {
+        const stamped = await commitImpFact(context.db, imp, { kind: 'disk-written' });
+
+        if (stamped !== null) {
+          return toHeldRecord(imp, stamped);
+        }
       }
 
       return imp;

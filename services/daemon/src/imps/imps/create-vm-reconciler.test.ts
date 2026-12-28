@@ -1124,7 +1124,7 @@ test('it never kills a VM on a socket outside the data dir', async () => {
 });
 
 test('it leaves the imp stopped, never on the old snapshot, after a wake of an older impd cut during its load with no VM left', async () => {
-  const ctx = await setupTest();
+  const ctx = await setupTest({ frozenClockMs: Date.UTC(2026, 4, 8) });
 
   await ctx.createTestImage('ubuntu');
 
@@ -1133,6 +1133,8 @@ test('it leaves the imp stopped, never on the old snapshot, after a wake of an o
   await ctx.client.imps.sleep({ name: 'dev' });
 
   await seedSpentSleepMemory(ctx, created.id);
+
+  ctx.advance(100);
 
   const lines = captureImpdLogs();
 
@@ -1146,6 +1148,7 @@ test('it leaves the imp stopped, never on the old snapshot, after a wake of an o
   );
 
   expect(imp?.state).toBe('stopped');
+  expect(imp?.diskChangedAtMs).toBe(ctx.now());
 
   const sleptFiles = await readSleepFiles(ctx, created.id);
 
@@ -2790,4 +2793,56 @@ test('it resumes a cut sleep on an exclusive socket when the state API times out
   const state = ctx.fake.readState(getStubPid(ctx.fake, running));
 
   expect(state).toBe('Running');
+});
+
+test('it records a disk change when startup stops a boot VM before the row saw it', async () => {
+  const ctx = await setupTest({ frozenClockMs: Date.UTC(2026, 4, 8) });
+
+  await ctx.createTestImage('base');
+
+  const imp = await createReadyImp(ctx.client, { name: 'grove' });
+
+  await ctx.client.imps.stop({ name: 'grove' });
+
+  const orphan = ctx.fake.spawnOrphan({
+    paths: buildTestVmPaths(ctx.dataDir, imp.id),
+    vmId: 'v_orphan',
+  });
+
+  ctx.advance(500);
+
+  await ctx.imps.reconcileImps();
+
+  const row = await readImpByName(ctx.db, 'grove');
+
+  expect(ctx.fake.alive.has(orphan)).toBeFalse();
+  expect(row).toMatchObject({ state: 'stopped', vmId: null, diskChangedAtMs: ctx.now() });
+});
+
+test('it records a failed cold boot that ended without a kernel fault', async () => {
+  const ctx = await setupTest({ frozenClockMs: Date.UTC(2026, 4, 8) });
+
+  await ctx.createTestImage('base');
+
+  await createReadyImp(ctx.client, { name: 'grove' });
+
+  await ctx.client.imps.stop({ name: 'grove' });
+
+  const before = ctx.fake.boots.length;
+
+  ctx.advance(400);
+  ctx.fake.queue('guestResume', 'fail');
+
+  await expect(ctx.client.imps.start({ name: 'grove' })).rejects.toThrow();
+
+  const row = await readImpByName(ctx.db, 'grove');
+
+  expect(ctx.fake.boots.length).toBeGreaterThan(before);
+
+  expect(row).toMatchObject({
+    state: 'error',
+    vmId: null,
+    diskChangedAtMs: ctx.now(),
+    hasOopsHold: false,
+  });
 });

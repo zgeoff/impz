@@ -154,6 +154,11 @@ export function createWakeDependencies(context: ImpContext): WakeDependencies {
       const fault = context.faults.readVMFault(imp, end.vmID, end);
       const held = hasKernelFault(fault, end.vmID, unexpected, imp.awakeSince);
 
+      // An unsuccessful launch can still have run a guest before its VM reached the imp row.
+      if (end.kind === 'boot' && !held && imp.vmId === null) {
+        await commitImpFact(context.db, imp, { kind: 'disk-written' });
+      }
+
       if (!end.recovered && !(end.kind === 'wake' && held)) {
         if (held || source || end.kind === 'wake') {
           context.faults.rememberEnd(imp.id, { vmID: end.vmID, kind: end.kind, unexpected, fault });

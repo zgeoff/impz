@@ -45,7 +45,7 @@ interface GrowCalls {
   readonly disk: Pick<DiskOperations, 'readDiskBytes' | 'growDisk'>;
   readonly fitGuest: (imp: HeldRecord) => Promise<void>;
   readonly waitForWriter: (id: string) => Promise<void>;
-  readonly fitHost: (imp: HeldRecord) => Promise<boolean>;
+  readonly fitHost: (imp: HeldRecord) => Promise<boolean | 'skipped'>;
 }
 
 interface GrowTurn {
@@ -220,15 +220,22 @@ export function createGrowOperation() {
 
               return { result: { code, message: getErrorMessage(error) } };
             }
-          } else if (
-            imp.vmId !== null ||
-            (imp.state !== 'stopped' && imp.state !== 'error') ||
-            !(await current.calls.fitHost(imp))
-          ) {
+
+            return { write: current.write({ kind: 'disk-fitted', vmID: imp.vmId }) };
+          }
+
+          if (imp.vmId !== null || (imp.state !== 'stopped' && imp.state !== 'error')) {
             return {};
           }
 
-          return { write: current.write({ kind: 'disk-fitted', vmID: imp.vmId }) };
+          const fitted = await current.calls.fitHost(imp);
+
+          if (fitted === 'skipped') {
+            return {};
+          }
+
+          // Even a failed filesystem resize may have written to the disk.
+          return { write: current.write({ kind: 'disk-fitted', vmID: null, pending: !fitted }) };
         },
       },
     },

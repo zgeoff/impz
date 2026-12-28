@@ -232,3 +232,19 @@ test('it accepts a smaller measurement but rejects shrinking as a growth', () =>
     disk: { bytes: 64, pending: true },
   });
 });
+
+test('it releases only the exact held status that the host check observed', () => {
+  const held = { state: 'stopped', vmId: null, hasOopsHold: true, oopsBootId: null } as const;
+  const free = { ...held, hasOopsHold: false };
+  const fact = { kind: 'rebooted', observed: held } as const;
+
+  expect(decideImpChange(held, fact)).toStrictEqual({
+    state: 'stopped',
+    reason: 'repaired',
+    hasOopsHold: false,
+    oopsBootId: null,
+  });
+
+  expect(decideImpChange({ ...held }, fact)).toBeNull();
+  expect(decideImpChange(free, { kind: 'rebooted', observed: free })).toBeNull();
+});

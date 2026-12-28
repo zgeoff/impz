@@ -38,6 +38,7 @@ export interface HostDriver {
   readonly capPoolMib: ((vmID: string, mib: number) => Promise<boolean>) | null;
   readonly readOomKills: (id: ImpID) => number | null;
 
+  readonly readFlag: () => 'clear' | 'set' | 'unknown';
   readonly readBootID: () => string;
 
   readonly readKernelFault: () => KernelFault | null;

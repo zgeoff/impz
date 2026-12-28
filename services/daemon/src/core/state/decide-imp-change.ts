@@ -12,7 +12,9 @@ export function decideImpChange(
         'awakeSince' | 'oopsBootId' | 'hasOopsHold' | 'diskBytes' | 'isDiskGrowPending'
       >
     >,
-  fact: ImpFact,
+  fact:
+    | ImpFact
+    | { readonly kind: 'rebooted'; readonly observed: Pick<ImpRecord, 'state' | 'vmId'> },
 ): ImpStateChange | null {
   if (
     'expected' in fact &&
@@ -23,6 +25,17 @@ export function decideImpChange(
 
   const change = match(fact)
     .returnType<ImpStateChange | null>()
+    .with({ kind: 'disk-written' }, () => {
+      if (imp.vmId !== null || imp.diskBytes === undefined || imp.isDiskGrowPending === undefined) {
+        return null;
+      }
+
+      return {
+        state: imp.state,
+        reason: null,
+        disk: { bytes: imp.diskBytes, pending: imp.isDiskGrowPending },
+      };
+    })
     .with({ kind: 'disk-grown' }, (grow) => {
       if (imp.diskBytes === undefined || grow.diskBytes < imp.diskBytes) {
         return null;
@@ -58,7 +71,11 @@ export function decideImpChange(
         return null;
       }
 
-      return { state: imp.state, reason: null, disk: { bytes: imp.diskBytes, pending: false } };
+      return {
+        state: imp.state,
+        reason: null,
+        disk: { bytes: imp.diskBytes, pending: fit.pending ?? false },
+      };
     })
     .with({ kind: 'sleeping' }, (sleep) => {
       const isFork = sleep.vmID === null;
@@ -168,13 +185,12 @@ export function decideImpChange(
         : { state: imp.state, reason: 'updated' };
     })
     .with({ kind: 'rebooted' }, (reboot) =>
-      imp.hasOopsHold === true && imp.oopsBootId === reboot.bootID
+      imp.hasOopsHold === true && imp === reboot.observed
         ? {
             state: imp.state,
             reason: 'repaired',
             hasOopsHold: false,
             oopsBootId: null,
-            error: null,
           }
         : null,
     )

@@ -70,3 +70,24 @@ test('it distinguishes a missing boot ID from an observed reboot', () => {
     '19657661-c8c0-42d3-a0f9-32f46019fc3b',
   ]);
 });
+
+test('it reads the taint flag separately from a missing fault sample', () => {
+  const ctx = setupTest();
+  const reader = ctx.createReader();
+  const missing = reader.driver.readFlag();
+
+  writeFileSync(ctx.taint, '0');
+
+  const clear = reader.driver.readFlag();
+
+  writeFileSync(ctx.taint, '128');
+
+  const set = reader.driver.readFlag();
+
+  expect([missing, clear, set, reader.driver.readKernelFault()]).toStrictEqual([
+    'unknown',
+    'clear',
+    'set',
+    null,
+  ]);
+});

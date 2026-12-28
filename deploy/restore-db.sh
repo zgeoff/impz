@@ -91,6 +91,25 @@ run_sqlite() {
   fi
 }
 
+# Every supported copy shares impd 001–080 and durable 001–003. Compare their full names,
+# including any extra name that sorts before the last one. Hex keeps each name on its own line.
+# The restore tests build both histories from the daemon's migration registries.
+check_migrations() {
+  local history
+  history=$(
+    run_sqlite "$work" "$1" "
+      SELECT hex(name) FROM kysely_migration
+       WHERE name IS NULL OR name NOT IN ('081_retain_handovers','082_add_imp_disk_and_fault')
+       ORDER BY name;
+      SELECT hex('-');
+      SELECT hex(name) FROM kysely_migration_durable
+       WHERE name IS NULL OR name <> 'durable_004_add_final_step'
+       ORDER BY name;" | sha256sum
+  ) || die "incomplete handover history"
+  [ "${history%% *}" = eb037b7f60daca8ad220f5a2534487f2a83b5ee0a0912b10aa118b0afde2085d ] ||
+    die "incomplete handover history"
+}
+
 check_ownership() {
   local digest receipt began now host identity expected="" marker="" legacy=0 authentic=0 result formats current="" saved_moves=""
   digest=$(copy_digest "$staged")
@@ -107,6 +126,8 @@ check_ownership() {
       fi
     fi
   fi
+  check_migrations copy.sqlite
+  check_migrations current.sqlite
   formats=$(
     run_sqlite "$work" copy.sqlite \
       "ATTACH 'current.sqlite' AS live;
@@ -169,8 +190,12 @@ WHERE NOT (
   AND (SELECT count(*) FROM live.sqlite_schema WHERE type='trigger'
        AND ((name='retain_handover' AND tbl_name='move_send_outcomes')
          OR (name IN ('keep_handover','freeze_handover') AND tbl_name='move_handovers'))) = 3
-  AND NOT EXISTS(SELECT 1 FROM main.kysely_migration WHERE name > '081_retain_handovers')
-  AND NOT EXISTS(SELECT 1 FROM live.kysely_migration WHERE name > '081_retain_handovers')
+  AND (NOT EXISTS(SELECT 1 FROM main.kysely_migration WHERE name='082_add_imp_disk_and_fault')
+    OR EXISTS(SELECT 1 FROM main.kysely_migration WHERE name='081_retain_handovers'))
+  AND (NOT EXISTS(SELECT 1 FROM live.kysely_migration WHERE name='082_add_imp_disk_and_fault')
+    OR EXISTS(SELECT 1 FROM live.kysely_migration WHERE name='081_retain_handovers'))
+  AND (NOT EXISTS(SELECT 1 FROM main.kysely_migration WHERE name='082_add_imp_disk_and_fault')
+    OR EXISTS(SELECT 1 FROM live.kysely_migration WHERE name='082_add_imp_disk_and_fault'))
   AND NOT EXISTS(SELECT 1 FROM handed GROUP BY ticket_id HAVING count(*) > 1)
   AND NOT EXISTS(SELECT 1 FROM recorded GROUP BY ticket_id HAVING count(*) > 1)
   AND NOT EXISTS(SELECT 1 FROM handed JOIN recorded USING(ticket_id) WHERE handed.imp_id <> recorded.imp_id)

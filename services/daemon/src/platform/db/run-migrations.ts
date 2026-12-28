@@ -85,6 +85,7 @@ import { MIGRATION_078_END_STREAM_MOVES } from './migrations/migration-078-end-s
 import { MIGRATION_079_NAME_GITHUB_APP_OWNERS } from './migrations/migration-079-name-github-app-owners';
 import { MIGRATION_080_ADD_IMP_SERVICE_PORTS } from './migrations/migration-080-add-imp-service-ports';
 import { MIGRATION_081_RETAIN_HANDOVERS } from './migrations/migration-081-retain-handovers';
+import { MIGRATION_082_ADD_IMP_DISK_AND_FAULT } from './migrations/migration-082-add-imp-disk-and-fault';
 
 export const MIGRATIONS: Record<string, Migration> = {
   '001_create_initial_schema': MIGRATION_001_CREATE_INITIAL_SCHEMA,
@@ -169,6 +170,7 @@ export const MIGRATIONS: Record<string, Migration> = {
   '079_name_github_app_owners': MIGRATION_079_NAME_GITHUB_APP_OWNERS,
   '080_add_imp_service_ports': MIGRATION_080_ADD_IMP_SERVICE_PORTS,
   '081_retain_handovers': MIGRATION_081_RETAIN_HANDOVERS,
+  '082_add_imp_disk_and_fault': MIGRATION_082_ADD_IMP_DISK_AND_FAULT,
 };
 
 // the durable package numbers its migrations apart from impd's, so they keep a table of their own:
@@ -188,11 +190,7 @@ export async function runMigrations<T>(db: Kysely<T>): Promise<void> {
     return;
   }
 
-  const impd = new Migrator({ db, provider: buildProvider(MIGRATIONS) });
-
-  const impdResult = await impd.migrateToLatest();
-
-  requireMigrated(impdResult);
+  await runImpMigrations(db, MIGRATIONS, impdRan);
 
   const durable = new Migrator({
     db,
@@ -273,6 +271,58 @@ async function requireKnownMigrations<T>(
   );
 }
 
+async function runImpMigrations<T>(
+  db: Kysely<T>,
+  migrations: Readonly<Record<string, Migration>>,
+  ran: readonly RanMigration[],
+  target?: string,
+): Promise<void> {
+  const legacy = '081_retain_handovers';
+
+  if (target !== undefined && target <= legacy) {
+    const migrator = new Migrator({ db, provider: buildProvider(migrations) });
+
+    const result = await migrator.migrateTo(target);
+
+    requireMigrated(result);
+
+    return;
+  }
+
+  // Older migrations start their own transactions. Give Kysely only those names here so it
+  // cannot roll back a newer migration that another connection finished in the meantime.
+  if (!ran.some((row) => row.name >= legacy)) {
+    const earlier = Object.entries(migrations).filter(([name]) => name <= legacy);
+
+    const migrator = new Migrator({ db, provider: buildProvider(Object.fromEntries(earlier)) });
+
+    const result = await migrator.migrateToLatest();
+
+    requireMigrated(result);
+  }
+
+  // On SQLite Kysely commits each migration separately from its marker. Keep both on one
+  // connection and commit them together so an older daemon cannot open a half-upgraded database.
+  await db.connection().execute(async (connection) => {
+    await sql`BEGIN IMMEDIATE`.execute(connection);
+
+    try {
+      const migrator = new Migrator({ db: connection, provider: buildProvider(migrations) });
+
+      const result =
+        target === undefined ? await migrator.migrateToLatest() : await migrator.migrateTo(target);
+
+      requireMigrated(result);
+
+      await sql`COMMIT`.execute(connection);
+    } catch (error) {
+      await sql`ROLLBACK`.execute(connection);
+
+      throw error;
+    }
+  });
+}
+
 function buildProvider(migrations: Readonly<Record<string, Migration>>): MigrationProvider {
   return { getMigrations: () => Promise.resolve({ ...migrations }) };
 }
@@ -283,11 +333,9 @@ export async function runMigrationsTo<T>(
   name: string,
   migrations: Readonly<Record<string, Readonly<Migration>>> = MIGRATIONS,
 ): Promise<void> {
-  const migrator = new Migrator({ db, provider: buildProvider(migrations) });
+  const ran = await requireKnownMigrations(db, 'kysely_migration', migrations);
 
-  const result = await migrator.migrateTo(name);
-
-  requireMigrated(result);
+  await runImpMigrations(db, migrations, ran, name);
 }
 
 function requireMigrated(result: MigrationResultSet): void {

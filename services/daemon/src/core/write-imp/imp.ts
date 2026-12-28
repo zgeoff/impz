@@ -64,8 +64,8 @@ export interface Imp extends Definition {
   // the same disk.
   readonly diskChangedAtMs: number | null;
 
-  // The boot of the host in which the host's kernel failed under this imp's VM. The core starts no VM
-  // of the imp until the host has booted again.
+  // A kernel fault holds the disk until the host reboots, even if the boot ID was unavailable.
+  readonly hasHostFaultHold: boolean;
   readonly hostFaultBootID: string | null;
   readonly sleptAtMs: number | null;
   readonly wakes: number;
