@@ -5,6 +5,10 @@ import { defineRig } from '@zgeoff/rig';
 export default defineRig({
   // the dashboard's component tests need a DOM, so test:dashboard runs them from its own package
   ignore: ['apps/dashboard/**'],
+
+  // The restart trials retain about 450 MiB across interrupted daemon generations. A fresh
+  // process with the same preload keeps the rest of each unit shard under its 1792 MiB cap.
+  bunfigs: [{ path: 'bunfig.toml', files: ['services/daemon/src/core/life/**/*.test.ts'] }],
   lanes: {
     e2e: { limit: '60s' },
     zfs: { limit: '60s' },
