@@ -1,8 +1,10 @@
+import type { Duplex } from 'node:stream';
 import type { PublicPart } from '@impz/api/public';
-import type { ImpQueries } from '../../../platform/db/open-database';
+import type { JoinedTransaction } from '../../../platform/db/with-imp-transaction';
 import type { Refused } from '../../tables/refused';
 
 export interface StopNotice {
+  readonly guest?: { readonly vmId: string; readonly dial: () => Promise<Duplex> } | null;
   readonly to: 'sleeping' | 'stopped';
   readonly how: 'asked' | 'forced' | 'ifUnused' | 'shutdown' | 'restart';
 }
@@ -12,8 +14,8 @@ export interface StopTarget {
   readonly name: string;
 }
 
-// A stored restart supplies the transaction of the step that stops the imp.
-export type StopWrite = (trx?: ImpQueries) => Promise<void>;
+// A stored stop supplies the transaction of the step that stops the imp.
+export type StopWrite = (trx?: JoinedTransaction) => Promise<void>;
 
 export interface StopHooks {
   readonly requiredStopRows?: 'forced';

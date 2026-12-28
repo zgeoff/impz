@@ -54,6 +54,7 @@ export interface OperationRunner<TTrx extends DurableTransaction> {
   readonly start: <TParams extends JsonValue>(
     definition: OperationDefinition<TParams, TTrx>,
     input: OperationInput<TParams>,
+    check?: (trx: TTrx) => Promise<void>,
   ) => Promise<QueueOutcome>;
   readonly run: (id: string, guard?: OperationGuard) => Promise<void>;
 
@@ -110,12 +111,12 @@ export function createOperationRunner<TTrx extends DurableTransaction>(
 
   const recovery = {
     ...deps,
+    ...parking,
+    ...children,
     withTransaction,
     definitions,
     deferred,
     interrupted,
-    ...parking,
-    ...children,
   };
 
   const effects = createStepEffects<TTrx>();

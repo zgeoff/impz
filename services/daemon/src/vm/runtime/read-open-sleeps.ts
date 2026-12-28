@@ -1,15 +1,24 @@
 import { readOpenOperations } from '@impz/durable';
 import type { DurableQueries } from '@impz/durable';
-import { SLEEP_KIND, SleepParamsSchema } from './sleep-params';
+import {
+  FORCED_SLEEP_KIND,
+  ForcedSleepParamsSchema,
+  SLEEP_KIND,
+  SleepParamsSchema,
+} from './sleep-params';
 import type { SleepParams } from './sleep-params';
 
-// The params of the sleeps that are open, an undoing one included: after recovery, each is a sleep
-// whose undo could neither resume nor stop its VM.
 export async function readOpenSleeps(db: DurableQueries): Promise<readonly SleepParams[]> {
-  const open = await readOpenOperations(db, { kind: SLEEP_KIND });
+  const open = [
+    ...(await readOpenOperations(db, { kind: SLEEP_KIND })),
+    ...(await readOpenOperations(db, { kind: FORCED_SLEEP_KIND })),
+  ];
 
   return open.flatMap((operation) => {
-    const params = SleepParamsSchema.safeParse(operation.params);
+    const schema =
+      operation.kind === FORCED_SLEEP_KIND ? ForcedSleepParamsSchema : SleepParamsSchema;
+
+    const params = schema.safeParse(operation.params);
 
     return params.success ? [params.data] : [];
   });

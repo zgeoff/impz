@@ -1,5 +1,6 @@
 import type { ImpAttributes } from '@impz/api';
 import type { Caller } from '../../api/types';
+import type { StopWrite } from '../../core/life/stop/types';
 import type { Refused } from '../../core/tables/refused';
 import type { OpenTables } from '../../core/tables/tables';
 import type { ImpID, Trx } from '../../core/tables/types';
@@ -20,6 +21,7 @@ export interface LeaseDeps {
   readonly openTables: OpenTables<Rows['perImp']>;
   readonly transact: <T>(
     work: (trx: Trx, atMs: number) => Promise<T | Refused>,
+    joined?: Parameters<StopWrite>[0],
   ) => Promise<T | Refused>;
   readonly writeImp: ImpWriter['writeImp'];
   readonly appendChange: (
@@ -40,5 +42,6 @@ export interface LeaseDeps {
     name: string,
     message: string,
     fields: Readonly<Record<string, string>>,
+    joined?: Parameters<StopWrite>[0],
   ) => void;
 }

@@ -2,6 +2,7 @@ import * as z from 'zod';
 
 // the kind of the durable operation that puts a VM to sleep
 export const SLEEP_KIND = 'vm.sleep';
+export const FORCED_SLEEP_KIND = 'vm.forced-sleep';
 
 // What a sleep that puts the imp to sleep commits with its row, which the imps layer reads before
 // the sleep. A sleep that only writes a snapshot, such as the watchdog's, has none and commits no
@@ -49,3 +50,15 @@ export const SleepParamsSchema = z.object({
 });
 
 export type SleepParams = z.infer<typeof SleepParamsSchema>;
+
+const RequiredSchema = z.array(z.string().min(1));
+
+export const ForcedSleepParamsSchema = SleepParamsSchema.extend({
+  target: z.null(),
+  commit: SleepCommitSchema,
+  notice: z.object({
+    to: z.literal('sleeping'),
+    how: z.literal('forced'),
+    required: RequiredSchema,
+  }),
+});

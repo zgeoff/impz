@@ -10,7 +10,15 @@ type Finish = () => Promise<AtCommit>;
 type Observe = (trx: ImpTransaction, id: string) => Promise<Finish>;
 
 const observers = new WeakMap<ImpDatabase['log'], Set<Observe>>();
-const pending = new WeakMap<ImpQueries, (id: string) => Promise<void>>();
+
+interface Pending {
+  readonly trx: ImpTransaction;
+  readonly log: ImpDatabase['log'];
+  readonly captures: Map<string, Promise<Finish[]>>;
+  readonly afterCommit: Set<Publish>;
+}
+
+const pending = new WeakMap<ImpQueries, Pending>();
 
 export function observeImpWrites(db: ImpDatabase, observe: Observe) {
   const listeners = observers.get(db.log) ?? new Set<Observe>();
@@ -19,9 +27,66 @@ export function observeImpWrites(db: ImpDatabase, observe: Observe) {
   listeners.add(observe);
 }
 
+function requirePending(trx: ImpTransaction) {
+  const changes = pending.get(trx);
+
+  if (changes === undefined) {
+    throw new Error('Feature writes require an imp transaction');
+  }
+
+  return changes;
+}
+
+export function publishAfterCommit(trx: ImpTransaction, publish: Publish) {
+  requirePending(trx).afterCommit.add(publish);
+}
+
+export function requireSameDatabase(trx: ImpTransaction, db: ImpDatabase) {
+  if (requirePending(trx).log !== db.log) {
+    throw new Error('Expected a transaction from this database.');
+  }
+}
+
+// Rollback also discards callbacks and before-images first queued in the savepoint.
+export function buildImpRollback(trx: ImpTransaction) {
+  const changes = requirePending(trx);
+  const captures = changes.captures;
+  const afterCommit = changes.afterCommit;
+
+  const ids = new Set(captures.keys());
+  const callbacks = new Set(afterCommit);
+
+  return () => {
+    for (const id of captures.keys()) {
+      if (!ids.has(id)) {
+        captures.delete(id);
+      }
+    }
+
+    for (const publish of afterCommit) {
+      if (!callbacks.has(publish)) {
+        afterCommit.delete(publish);
+      }
+    }
+  };
+}
+
 // Capture only the first write to each imp. The last write can be in a different part of the step.
-export function captureImpBefore(db: ImpQueries, id: string) {
-  return pending.get(db)?.(id);
+export async function captureImpBefore(db: ImpQueries, id: string) {
+  const changes = pending.get(db);
+  const listeners = changes && observers.get(changes.log);
+
+  if (changes === undefined || listeners === undefined || listeners.size === 0) {
+    return;
+  }
+
+  const capture =
+    changes.captures.get(id) ??
+    Promise.all([...listeners].map((observe) => observe(changes.trx, id)));
+
+  changes.captures.set(id, capture);
+
+  await capture;
 }
 
 // A standalone write and a durable step can use the same writer. Never nest a transaction.
@@ -50,23 +115,12 @@ export async function commitImpWrites<T>(
 ): Promise<T> {
   const atCommit: AtCommit[] = [];
 
+  const afterCommit = new Set<Publish>();
+
   const result = await db.transaction().execute(async (trx) => {
-    const listeners = observers.get(db.log);
-
-    if (listeners === undefined || listeners.size === 0) {
-      return run(trx);
-    }
-
     const captures = new Map<string, Promise<Finish[]>>();
 
-    pending.set(trx, async (id) => {
-      const capture =
-        captures.get(id) ?? Promise.all([...listeners].map((observe) => observe(trx, id)));
-
-      captures.set(id, capture);
-
-      await capture;
-    });
+    pending.set(trx, { trx, log: db.log, captures, afterCommit });
 
     try {
       const answer = await run(trx);
@@ -90,6 +144,10 @@ export async function commitImpWrites<T>(
 
   for (const notify of publish) {
     notify();
+  }
+
+  for (const publishChange of afterCommit) {
+    publishChange();
   }
 
   return result;

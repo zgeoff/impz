@@ -302,8 +302,8 @@
           ],
           "daemon-stop-input": [
             "services/daemon/src/core/tables/refused.ts",
-            "services/daemon/src/platform/errors/impd-error.ts",
-            "services/daemon/src/platform/db/{list-imps,open-database}.ts",
+            "services/daemon/src/platform/errors/{build-not-found-error,impd-error}.ts",
+            "services/daemon/src/platform/db/{format-operation-principal,list-imps,open-database,with-imp-transaction,read-imp-by-target,require-live-caller}.ts",
             "services/daemon/src/platform/process/get-impd-logger.ts"
           ],
           "daemon-core-stop": ["services/daemon/src/core/life/stop/**"],
@@ -591,8 +591,14 @@
           {
             "name": "daemon-layer-core-stop",
             "from": ["daemon-core-stop"],
-            "allow": ["daemon-core-stop", "daemon-held-record", "daemon-stop-input"],
-            "reason": "A stop asks each part through its hooks and leaves the transition to its caller."
+            "ignore": ["**/*.test.ts"],
+            "allow": [
+              "daemon-core-stop",
+              "daemon-held-record",
+              "daemon-stop-input",
+              "daemon-state-input"
+            ],
+            "reason": "A stored stop commits its state and the participating features’ rows with the final step. Inject the VM calls."
           },
           {
             "name": "daemon-layer-core-remove",

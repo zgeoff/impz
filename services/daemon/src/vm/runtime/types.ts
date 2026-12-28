@@ -1,9 +1,25 @@
+import type * as z from 'zod';
 import type { SlotLease } from '../../platform/db/slot-lease';
+import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import type { HugePages } from '../backends/firecracker/firecracker-client';
 import type { Fallback, MemoryIdentity } from '../imps-contract/types';
 import type { VmHandle } from '../imps-contract/vm-handle';
+import type { ForcedSleepParamsSchema } from './sleep-params';
 import type { RunningVm, VmPlacement } from './vm-runtime';
 import type { GuestClaim } from './wake-params';
+
+export type ForcedSleepParams = z.infer<typeof ForcedSleepParamsSchema>;
+
+export interface ForcedSleepRequest {
+  readonly notice: ForcedSleepParams['notice'];
+  readonly principal: string;
+  readonly check: (trx: ImpTransaction) => Promise<void>;
+}
+
+export type PrepareForcedSleep = (
+  impId: string,
+  required: readonly string[],
+) => Promise<(trx: ImpTransaction) => Promise<void>>;
 
 export type WakeOutcome =
   | { readonly kind: 'restored'; readonly vm: RunningVm }

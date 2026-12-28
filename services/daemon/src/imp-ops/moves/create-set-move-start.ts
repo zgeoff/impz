@@ -233,7 +233,7 @@ export function createSetMoveStart(deps: Readonly<SetMoveStartDeps>): SetMoveSta
                   ? await readSetWarmPlan({ ...parts, db: deps.db }, imp)
                   : undefined;
 
-              const stopped = await haltRunning(parts.imps, imp);
+              const stopped = await haltRunning(parts.imps, imp, ctx.operationId);
 
               // the undo is on record before the mark, so a restart between them is undone
               await ctx.writeUndo({} satisfies MarkUndo);

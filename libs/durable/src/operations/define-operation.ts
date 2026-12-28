@@ -87,11 +87,15 @@ interface OneWayStep<TParams, TTrx> extends StepStart<TParams, TTrx> {
 
 interface FinalStep<TParams, TTrx> extends OneWayStep<TParams, TTrx> {
   readonly kind: 'final';
+
+  // A repeatable effect can need a fresh answer from a participant after a failed commit.
+  readonly refreshOnRetry?: true;
   readonly run: (ctx: StepContext<TParams>) => Promise<FinalStepOutput<TTrx>>;
 }
 
 interface AfterStep<TParams, TTrx> extends OneWayStep<TParams, TTrx> {
   readonly kind: 'after';
+  readonly refreshOnRetry?: true;
   readonly run: (ctx: StepContext<TParams>) => Promise<StepOutput<TTrx> | undefined>;
 }
 
@@ -112,6 +116,7 @@ export type StepResult<TTrx> =
 export interface RunnableStep<TTrx> {
   readonly name: string;
   readonly kind: 'plain' | 'final' | 'after';
+  readonly refreshOnRetry?: true;
   readonly onRestart: RestartRule;
   readonly start:
     | ((ctx: StartContext<unknown>) => Promise<((trx: TTrx) => Promise<void>) | undefined>)
@@ -194,6 +199,7 @@ function toRunnableStep<TParams extends JsonValue, TTrx>(
   return {
     name,
     kind: step.kind ?? 'plain',
+    ...(step.kind !== undefined && step.refreshOnRetry && { refreshOnRetry: true as const }),
     onRestart: step.onRestart,
     start: begin === undefined ? null : (ctx) => begin({ ...ctx, params: parseParams(ctx.params) }),
     run: (ctx) => step.run({ ...ctx, params: parseParams(ctx.params) }),

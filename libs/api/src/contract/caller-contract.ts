@@ -108,6 +108,7 @@ export const callerContract = {
   // a move hands the whole imp, its disk, memory and checkpoints, to another host over a set
   moves: {
     send: stopContractBase
+      .errors({ VM_ALIVE: IMP_ERRORS.VM_ALIVE })
       .meta(ACCESS.manageImpNoGrantable)
       .input(MoveSendInputSchema)
       .output(MoveSetSentSchema),

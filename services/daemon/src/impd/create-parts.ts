@@ -11,6 +11,7 @@ import type { ImpDatabase } from '../platform/db/open-database';
 import type { ImpTarget } from '../platform/db/read-imp-by-target';
 import { toLegacyPrincipal } from '../platform/db/to-legacy-principal';
 import { toPrincipalSub } from '../platform/db/to-principal-id';
+import { publishJoined } from '../platform/db/with-imp-transaction';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
 import { createGuestActivity } from '../services/guest-activity/create-guest-activity';
 import folders from './generated-parts/folders.json' with { type: 'json' };
@@ -92,8 +93,16 @@ export function createParts(
           }),
         );
       },
-      logInfo: (name, message, fields) => {
-        getImpdLogger('imps').with({ imp: name }).info(message, fields);
+      logInfo: (name, message, fields, joined) => {
+        const publish = () => {
+          getImpdLogger('imps').with({ imp: name }).info(message, fields);
+        };
+
+        if (joined === undefined) {
+          publish();
+        } else {
+          publishJoined(joined, publish);
+        }
       },
     }),
   ];

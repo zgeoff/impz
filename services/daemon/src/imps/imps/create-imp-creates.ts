@@ -28,6 +28,7 @@ import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { buildKeyedMutex } from '../../platform/process/keyed-mutex';
 import { buildFirecrackerHandle } from '../../vm/imps-contract/vm-handle';
 import { FORK_KIND, ForkParamsSchema } from '../../vm/runtime/fork-params';
+import { FORCED_SLEEP_KIND, ForcedSleepParamsSchema } from '../../vm/runtime/sleep-params';
 import { createCreateSteps } from './create-create-steps';
 import type { HeldCreate } from './create-create-steps';
 import { CREATE_KIND } from './create-operation';
@@ -197,6 +198,19 @@ export function createImpCreates(parts: Readonly<ImpCreateParts>): ImpCreates {
 
           if (imp === undefined || context.listParked().some((item) => item.impIds.includes(id))) {
             return;
+          }
+
+          if (entry.kind === FORCED_SLEEP_KIND) {
+            const fresh = await readImpById(context.db, id);
+
+            if (fresh?.state === 'sleeping') {
+              const params = ForcedSleepParamsSchema.parse(entry.params);
+
+              context.tracker.endVm(id, params.vmId);
+              context.admission.release(id);
+              context.sessions.forget(id);
+              context.inners.forget(id);
+            }
           }
 
           if (entry.kind === FORK_KIND) {

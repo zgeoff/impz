@@ -13,7 +13,7 @@ import invariant from 'tiny-invariant';
 import { readNextBootCause } from '../../../platform/db/list-cold-boots';
 import { readImpById } from '../../../platform/db/list-imps';
 import type { ImpDatabase } from '../../../platform/db/open-database';
-import { withImpTransaction } from '../../../platform/db/with-imp-transaction';
+import { joinImpTransaction, withImpTransaction } from '../../../platform/db/with-imp-transaction';
 import { getStubPid } from '../../../test-utils/imps/get-stub-pid';
 import { buildKillPoints } from '../../../test-utils/platform/build-kill-points';
 import { buildOperationKiller } from '../../../test-utils/platform/build-operation-killer';
@@ -281,13 +281,15 @@ test.each(['running', 'sleeping'] as const)(
                   return Promise.resolve(null);
                 }
 
-                return Promise.resolve(async (trx) => {
-                  invariant(trx);
+                return Promise.resolve(async (joined) => {
+                  invariant(joined);
 
-                  const stopped = await readImpById(trx, imp.id);
-                  const [work] = await readOperationsOfKind(trx, 'imp.restore');
+                  await joinImpTransaction(harness.db, joined, async (trx) => {
+                    const stopped = await readImpById(trx, imp.id);
+                    const [work] = await readOperationsOfKind(trx, 'imp.restore');
 
-                  outputs.push(`${stopped?.state} during ${work?.currentStep}`);
+                    outputs.push(`${stopped?.state} during ${work?.currentStep}`);
+                  });
                 });
               },
             },

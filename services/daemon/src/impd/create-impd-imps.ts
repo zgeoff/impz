@@ -174,7 +174,7 @@ export function createImpdImps(
     return operationsHolder.runner;
   };
 
-  const createsLink = createCreatesLink({ ids: deps.operationIds, findRunner });
+  const createsLink = createCreatesLink(deps, findRunner, parts.registered);
   const joinedStorage = createJoinedArtifactStorage(deps.storage, parts.storage.storageGate);
 
   const artifactCreate = createArtifactOperation({
@@ -279,6 +279,7 @@ export function createImpdImps(
   const requireWake = (): WakeDependencies => requireService().wakeDependencies;
 
   const vms = createVmRuntime({
+    prepareForcedSleep: createsLink.stops.prepareForcedSleep,
     createDriver: createVmDriver,
     clock: deps.clock,
     openLease: (lease) => requireService().guestNetwork.openLease(lease),
@@ -374,6 +375,7 @@ export function createImpdImps(
 
   const serviceDeps: ImpServiceDeps = {
     disk: deps.disk,
+    storedStops: createsLink.stops,
     registered: parts.registered,
     inners: parts.inners,
     readVMStart: (impID, vmID) => {

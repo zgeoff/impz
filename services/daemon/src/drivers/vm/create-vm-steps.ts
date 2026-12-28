@@ -180,7 +180,18 @@ export function createVmSteps(deps: Readonly<VmStepsDeps>): VmSteps {
 
       return runner.finishMemory(group.paths, target, gid);
     },
-    commitMemory: (handle, target) => {
+    commitMemory: (handle, target, stoppedImpId) => {
+      // Startup can remove a dead VM's group while its forced sleep still owns staged memory.
+      if (stoppedImpId !== undefined && finder.findGroup(handle) === null) {
+        const paths = deps.findVmPaths(stoppedImpId);
+
+        if (readGroupRecord(paths) !== null || finder.probeSharedSocket(null, paths)) {
+          throw new Error('another VM holds the sleep paths');
+        }
+
+        return runner.commitMemory(paths, target);
+      }
+
       const group = finder.requireGroup(handle);
 
       return runner.commitMemory(group.paths, target);

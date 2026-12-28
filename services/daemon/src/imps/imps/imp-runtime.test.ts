@@ -1335,91 +1335,103 @@ test("it removes an imp's session logs when the imp is destroyed", async () => {
   expect(existsSync(paths.sessionLogsDir)).toBeFalse();
 });
 
-test('it waits for a session log still closing before it removes the folder of an imp', async () => {
-  const gate = buildStubGenerationLogGate({ operation: 'finish', call: 1 });
+test.each([
+  { outcome: 'fail', status: 'rejected' },
+  { outcome: 'ok', status: 'fulfilled' },
+] as const)(
+  'it waits for a session log still closing after a $status stop before removing the imp folder',
+  async (row) => {
+    const gate = buildStubGenerationLogGate({ operation: 'finish', call: 1 });
 
-  const ctx = await setupTest({ imps: { createLog: gate.createLog } });
+    const ctx = await setupTest({ imps: { createLog: gate.createLog } });
 
-  await ctx.createTestImage('ubuntu');
+    await ctx.createTestImage('ubuntu');
 
-  const imp = await ctx.imps.createImp({ name: 'dev' });
+    const imp = await ctx.imps.createImp({ name: 'dev' });
 
-  const paths = buildTestVmPaths(ctx.dataDir, imp.id);
-  const identity = readVmIdentity(paths);
+    const paths = buildTestVmPaths(ctx.dataDir, imp.id);
+    const identity = readVmIdentity(paths);
 
-  invariant(identity);
-  writeVmIdentity(paths, { ...identity, agentVersion: '0.18.0' });
+    invariant(identity);
+    writeVmIdentity(paths, { ...identity, agentVersion: '0.18.0' });
 
-  const taps: string[] = [];
+    const taps: string[] = [];
 
-  await startStubAgent(
-    paths.vsockSocket,
-    (socket, request, frames) => {
-      if (frames.length !== 1) {
-        return;
-      }
+    await startStubAgent(
+      paths.vsockSocket,
+      (socket, request, frames) => {
+        if (frames.length !== 1) {
+          return;
+        }
 
-      const isTap = decodeMessageFrame(RequestSchema, request).op === 'session.tap';
+        const isTap = decodeMessageFrame(RequestSchema, request).op === 'session.tap';
 
-      if (isTap) {
-        taps.push('main');
-      }
+        if (isTap) {
+          taps.push('main');
+        }
 
-      socket.write(
-        encodeMessageFrame(FRAME_TYPES.started, StartedSchema, {
-          pid: 9,
-          session: 'main',
-          created: !isTap,
-          output: {
-            bootId: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
-            executionGeneration: 'c'.repeat(32),
-            bufferStart: 0,
-            end: 0,
-            offset: 0,
-            prelude: 0,
-            log: true,
-          },
-        }),
-      );
-    },
-    { stack: ctx.stack },
-  );
+        socket.write(
+          encodeMessageFrame(FRAME_TYPES.started, StartedSchema, {
+            pid: 9,
+            session: 'main',
+            created: !isTap,
+            output: {
+              bootId: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
+              executionGeneration: 'c'.repeat(32),
+              bufferStart: 0,
+              end: 0,
+              offset: 0,
+              prelude: 0,
+              log: true,
+            },
+          }),
+        );
+      },
+      { stack: ctx.stack },
+    );
 
-  const stream = await ctx.imps.openExec(
-    'dev',
-    { argv: ['sh'], tty: true, session: 'main', log: true },
-    'session-log',
-  );
+    const stream = await ctx.imps.openExec(
+      'dev',
+      { argv: ['sh'], tty: true, session: 'main', log: true },
+      'session-log',
+    );
 
-  // impd taps a session once its log is live, and a stop closes only a live log
-  await waitFor(() => {
-    expect(taps).toStrictEqual(['main']);
-  });
+    // impd taps a session once its log is live, and a stop closes only a live log
+    await waitFor(() => {
+      expect(taps).toStrictEqual(['main']);
+    });
 
-  stream.close();
+    stream.close();
 
-  await ctx.imps.stopImp({ kind: 'name', name: 'dev' });
+    onTestFinished(gate.release);
 
-  await gate.reached;
+    ctx.fake.queue('stop', row.outcome);
 
-  const destroying = ctx.imps.destroyImp({ kind: 'name', name: 'dev' });
+    const [result] = await Promise.allSettled([ctx.imps.stopImp({ kind: 'name', name: 'dev' })]);
 
-  // another imp's whole life: a destroy that does not wait has ended long before it does
-  await ctx.imps.createImp({ name: 'other' });
-  await ctx.imps.destroyImp({ kind: 'name', name: 'other' });
+    expect(result?.status).toBe(row.status);
 
-  const whileClosing = {
-    destroy: Bun.peek.status(destroying),
-    hasLogs: existsSync(paths.sessionLogsDir),
-  };
+    await gate.reached;
 
-  gate.release();
+    const destroying = ctx.imps.destroyImp({ kind: 'name', name: 'dev' });
 
-  await destroying;
+    // another imp's whole life: a destroy that does not wait has ended long before it does
+    await ctx.imps.createImp({ name: 'other' });
+    await ctx.imps.destroyImp({ kind: 'name', name: 'other' });
 
-  expect(whileClosing).toStrictEqual({ destroy: 'pending', hasLogs: true });
-  expect(existsSync(paths.sessionLogsDir)).toBeFalse();
-});
+    const whileClosing = {
+      destroy: Bun.peek.status(destroying),
+      hasLogs: existsSync(paths.sessionLogsDir),
+    };
+
+    gate.release();
+
+    await destroying;
+
+    expect(whileClosing).toStrictEqual({ destroy: 'pending', hasLogs: true });
+    expect(existsSync(paths.sessionLogsDir)).toBeFalse();
+  },
+);
 
 test('it logs again for an imp made again under the id of one destroyed, as on a move home', async () => {
   const ctx = await setupTest();
@@ -1845,7 +1857,7 @@ test('it runs the CA bundle step again after a reboot', async () => {
   first.close();
 
   await ctx.imps.withImp({ kind: 'name', name: 'dev' }, async (locked) => {
-    const halted = await ctx.imps.haltImp(locked, 'restart');
+    const halted = await ctx.imps.haltImp(locked, 'asked');
 
     await ctx.imps.requireRunningImp(halted);
   });
@@ -2117,7 +2129,7 @@ test('it boots the imp again and checks again when a stop takes the lock before 
   const stopping = ctx.imps.withImp({ kind: 'name', name: 'dev' }, async (locked) => {
     await stopGate.promise;
 
-    await ctx.imps.haltImp(locked, 'restart');
+    await ctx.imps.haltImp(locked, 'asked');
 
     order.push('stopped');
   });

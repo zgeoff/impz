@@ -2895,3 +2895,111 @@ test('it refuses a sleeping imp that sits on a private network, naming the netwo
     moveState: null,
   });
 });
+
+test.each(['before-commit', 'after-commit'] as const)(
+  'it settles the stop child before undoing a move interrupted %s',
+  async (moment) => {
+    const killer = buildOperationKiller({
+      moment,
+      stopAt: 1,
+      step: { kind: 'imp.stop', name: 'stop' },
+    });
+
+    const ctx = await setupTest({ source: { wrapDatabase: killer.wrap } });
+    const imp = await ctx.createImp('elm');
+
+    await ctx.sourceApp.client.checkpoints.create({ name: 'elm', label: 'kept' });
+
+    const moving = ctx.startMove('elm');
+
+    ignoreRejection(moving, 'the daemon dies while stopping the source');
+
+    await Promise.race([killer.stopped, moving]);
+
+    const [move] = await readOperationsOfKind(ctx.source.db, 'move-start');
+    const [child] = await readOperationsOfKind(ctx.source.db, 'imp.stop');
+
+    invariant(child && move);
+
+    expect(child.parentId).toBe(move.id);
+    expect(move.steps[0]?.undoRecord).toStrictEqual({ isBeforeMark: true });
+
+    await ctx.source.restartImpd();
+    await ctx.source.moves.waitForRecovery();
+
+    await waitFor(async () => {
+      const [ended] = await readOperationsOfKind(ctx.source.db, 'move-start');
+
+      expect(ended?.state).toBe('failed');
+    });
+
+    const [stop] = await readOperationsOfKind(ctx.source.db, 'imp.stop');
+    const source = await readImpById(ctx.source.db, imp.id);
+    const staged = await ctx.source.storage.readArtifactKeys('new-');
+
+    expect(stop).toMatchObject({ id: child.id, state: 'succeeded' });
+    expect(source).toMatchObject({ state: 'stopped', vmId: null, moveState: null });
+    expect(staged).toBeEmpty();
+  },
+);
+
+test('it undoes a move whose stop parks and retries in the same daemon', async () => {
+  const ctx = await setupTest();
+  const source = await ctx.createImp('lime');
+
+  await ctx.sourceApp.client.checkpoints.create({ name: 'lime', label: 'first' });
+
+  ctx.source.db.sqlite.run(
+    "CREATE TRIGGER wait_stop BEFORE UPDATE OF state ON imps WHEN new.state='stopped' BEGIN SELECT RAISE(ABORT,'stop delayed'); END",
+  );
+
+  await expect(ctx.startMove('lime')).rejects.toMatchObject({ code: 'PARKED' });
+
+  const [move] = await readOperationsOfKind(ctx.source.db, 'move-start');
+  const [stop] = await readOperationsOfKind(ctx.source.db, 'imp.stop');
+
+  invariant(move && stop);
+
+  expect(stop.parentId).toBe(move.id);
+
+  ctx.source.db.sqlite.run('DROP TRIGGER wait_stop');
+  ctx.source.advance(60_000);
+
+  await waitFor(async () => {
+    const [ended] = await readOperationsOfKind(ctx.source.db, 'imp.stop');
+
+    expect(ended?.state).toBe('succeeded');
+  });
+
+  ctx.source.advance(60_000);
+
+  await waitFor(async () => {
+    const [ended] = await readOperationsOfKind(ctx.source.db, 'move-start');
+
+    expect(ended?.state).toBe('failed');
+    expect(ended?.error?.message).not.toContain('the mark ran with no target');
+    expect(ended?.steps[0]?.undoneAt).toBeNumber();
+  });
+
+  const after = await readImpById(ctx.source.db, source.id);
+
+  expect(after).toMatchObject({ state: 'stopped', moveState: null });
+
+  const stages = await ctx.source.storage.readArtifactKeys('new-');
+
+  expect(stages).toBeEmpty();
+});
+
+test('it reports VM_ALIVE when a move cannot stop its source', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createImp('lime');
+
+  ctx.source.fake.queue('stop', 'fail');
+
+  await expect(ctx.startMove('lime')).rejects.toMatchObject({ code: 'VM_ALIVE' });
+
+  const source = await ctx.readImp('lime');
+
+  expect(source).toMatchObject({ state: 'error', moveState: null, vmId: expect.any(String) });
+});
