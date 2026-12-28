@@ -60,6 +60,8 @@ interface MoveTurn {
   readonly isMove: true;
 }
 
+export type StartRestore = ImpCreates['startRestore'];
+
 export interface ImpCheckpointHooks {
   readonly createImp: ImpCommands['createImp'];
 
@@ -84,8 +86,6 @@ export interface ImpCheckpointHooks {
 
   readonly haltImp: (imp: HeldRecord, how: 'asked' | 'restart') => Promise<HeldRecord>;
   readonly readMoveOmissions: (id: string) => Promise<readonly MoveOmission[]>;
-
-  readonly bootImp: (imp: HeldRecord) => Promise<HeldRecord>;
 
   readonly requireRunningImp: (imp: HeldRecord) => Promise<HeldRecord>;
 
@@ -217,13 +217,13 @@ export function createImpService(
 
       return reports.filter((report) => report !== null);
     },
-    bootImp: (imp) => ops.startImpVm(imp, 'restore'),
     requireRunningImp: ops.requireRunningImp,
     memoryFork,
     dialImp: (imp) => dialImpAgent(context.vms, imp),
     toApi: presenter.readApi,
     connectCreates: (operations) =>
       createImpCreates({
+        registered: parts,
         context,
         turns,
         ops,

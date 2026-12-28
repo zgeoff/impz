@@ -1,11 +1,11 @@
 import { expect, test } from 'bun:test';
 import { COMMON_ERROR_STATUSES } from '@orpc/client';
 import { IMP_ERROR_STATUS_MAP } from './imp-error-status-map';
-import { IMP_ERRORS, LEGACY_ERRORS } from './imp-errors';
+import { IMP_ERRORS, LEGACY_ERRORS, RESTORE_ERRORS } from './imp-errors';
 
 test('it gives each code of impz its HTTP status', () => {
-  const existing = Object.entries(IMP_ERROR_STATUS_MAP).filter(([code]) =>
-    Object.hasOwn(LEGACY_ERRORS, code),
+  const existing = Object.entries(IMP_ERROR_STATUS_MAP).filter(
+    ([code]) => Object.hasOwn(LEGACY_ERRORS, code) || Object.hasOwn(RESTORE_ERRORS, code),
   );
 
   expect(Object.fromEntries(existing)).toStrictEqual({
@@ -18,6 +18,8 @@ test('it gives each code of impz its HTTP status', () => {
     MOVING: 409,
     PARKED: 409,
     MINT_FAILED: 502,
+    FILES_MISSING: 409,
+    TOO_LATE: 409,
   });
 });
 

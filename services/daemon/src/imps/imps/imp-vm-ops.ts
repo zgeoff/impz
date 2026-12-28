@@ -80,11 +80,6 @@ export interface ImpVmOps extends RestoreVmOps, StopOperations<YoungGuestWait> {
 
   readonly writeFailure: (imp: HeldRecord, error: unknown) => Promise<void>;
 
-  readonly startImpVm: (
-    imp: HeldRecord,
-    cause: Extract<ColdBootCause, 'start' | 'restore'>,
-  ) => Promise<HeldRecord>;
-
   // A boot that is refused before it starts writes `error` on the new imp, unless its caller takes
   // the imp away again.
   readonly startNewImpVm: (
@@ -397,8 +392,6 @@ export function createImpVmOps(context: ImpContext, parts: readonly StopPart[]):
     }
   };
 
-  const startImpVm: ImpVmOps['startImpVm'] = (imp, cause) => startColdImpVm(imp, cause, null);
-
   const startNewImpVm: ImpVmOps['startNewImpVm'] = (imp, diskReady, options = {}) =>
     startColdImpVm(imp, 'start', null, { ...options, diskReady });
 
@@ -534,7 +527,7 @@ export function createImpVmOps(context: ImpContext, parts: readonly StopPart[]):
       context.admission.release(imp.id);
     }
 
-    return startImpVm(imp, 'start');
+    return startColdImpVm(imp, 'start', null);
   };
 
   const haltForWatchdog = async (imp: HeldRecord, reason: string): Promise<HeldRecord> => {
@@ -594,7 +587,6 @@ export function createImpVmOps(context: ImpContext, parts: readonly StopPart[]):
     },
     updateState,
     writeFailure,
-    startImpVm,
     startNewImpVm,
     ...buildStopOperations(context.db, parts, {
       stopImpVm,

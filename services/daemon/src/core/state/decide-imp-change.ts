@@ -105,17 +105,12 @@ export function decideImpChange(
         : {
             state: 'stopped',
             reason: 'restored',
-            error: null,
+            ...(imp.hasOopsHold !== true && { error: null }),
             sleptAt: null,
             nextBootCause: 'restore',
             detail: { trigger: swap.checkpointId, durationMs: swap.durationMs },
           },
     )
-    .with({ kind: 'restored' }, (restore) => ({
-      state: imp.state,
-      reason: 'restored',
-      detail: restore.detail,
-    }))
     .with({ kind: 'received' }, (receive) => {
       if (receive.isWarm) {
         requireTransition(imp.state, 'sleeping', 'commit a warm move', 'warm move');

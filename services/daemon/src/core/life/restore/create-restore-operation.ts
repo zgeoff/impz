@@ -40,6 +40,7 @@ export interface RestoreCalls {
     'stageDisk' | 'swapDisk' | 'dropStage' | 'markMemoryUsed' | 'clearMemoryMark'
   >;
   readonly now: () => number;
+  readonly prepareRestart: (imp: HeldRecord) => Promise<(trx: ImpTransaction) => Promise<boolean>>;
   readonly halt: (imp: HeldRecord) => Promise<ObservedImpFact | null>;
   readonly boot: (
     imp: HeldRecord,
@@ -97,7 +98,11 @@ export function createRestoreOperation() {
 
     const fact = await calls.boot(imp, { operationId: ctx.operationId, step }, ctx.undoRecord);
 
-    if (step === 'halt' && (fact?.kind === 'failed' || fact?.kind === 'stopped')) {
+    if (
+      step === 'halt' &&
+      (fact?.kind === 'stopped' ||
+        (fact?.kind === 'failed' && (imp.vmId === null || fact.survivor !== imp.vmId)))
+    ) {
       const operation = await readOperation(calls.db, ctx.operationId);
 
       const reason = operation?.error?.message ?? 'restore cancelled';
@@ -168,9 +173,17 @@ export function createRestoreOperation() {
 
           await ctx.writeUndo(null);
 
+          const finish = await calls.prepareRestart(imp);
           const fact = await calls.halt(imp);
 
-          return { write: createWrite(imp, calls, fact) };
+          const write = createWrite(imp, calls, fact);
+
+          return {
+            write: async (trx) => {
+              await write(trx);
+              await finish(trx);
+            },
+          };
         },
         undo: (ctx) =>
           ctx.params.before === 'running' ? undoHalt(ctx) : Promise.resolve(undefined),
@@ -207,6 +220,9 @@ export function createRestoreOperation() {
             await calls.disk.markMemoryUsed(memory);
           }
 
+          // A sleeping guest keeps its state and memory until this step installs the disk.
+          const finish = imp.state === 'stopped' ? null : await calls.prepareRestart(imp);
+
           const swap = await calls.disk.swapDisk(
             toTagged<ImpID>(imp.id),
             toTagged<WorkID>(ctx.operationId),
@@ -238,6 +254,7 @@ export function createRestoreOperation() {
               await calls.writeHolds(trx, imp.id, needs);
 
               await write(trx);
+              await finish?.(trx);
             },
           };
         },

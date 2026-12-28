@@ -2,6 +2,7 @@ import * as z from 'zod';
 import { OperationSchema } from '../schemas/operation-schema';
 import { ACCESS } from './access';
 import { contractBase as base } from './contract-base';
+import { IMP_ERRORS } from './imp-errors';
 
 const OperationIDSchema = z.string().min(1).max(64);
 
@@ -13,7 +14,7 @@ export const operationsContract = {
     .input(z.strictObject({ id: OperationIDSchema }))
     .output(OperationSchema),
 
-  // the newest first
+  // Open operations come first, newest first in each group.
   list: base
     .meta(ACCESS.readAny)
     .input(z.strictObject({ limit: z.int().min(1).max(1000).optional() }).optional())
@@ -28,6 +29,7 @@ export const operationsContract = {
   // Asks for the end of the operation and returns it. The operation ends once the step that runs
   // now does, and what it made is removed first.
   cancel: base
+    .errors({ TOO_LATE: IMP_ERRORS.TOO_LATE })
     .meta(ACCESS.manageAny)
     .input(z.strictObject({ id: OperationIDSchema }))
     .output(OperationSchema),

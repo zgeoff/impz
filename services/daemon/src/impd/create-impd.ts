@@ -211,6 +211,7 @@ async function startImpdParts(
 
   const governed = createImpdImps(config, deps, {
     ...parts.forImps,
+    registered: [...parts.forImps.registered, ...(boundaries.stopParts ?? [])],
     storage: stored,
     host: hostParts,
     broker,
@@ -362,6 +363,7 @@ async function startImpdParts(
   await removeCutOffRestore({ dataDir: config.dataDir, db, imps });
 
   const services = createImpdServices(config, deps, {
+    startRestore: governed.creates.startRestore,
     storage: stored,
     imps,
     artifacts: governed.artifacts,

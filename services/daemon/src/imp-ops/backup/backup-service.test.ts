@@ -817,7 +817,7 @@ test('#restoreBackup keeps each checkpoint’s capture identity when a different
   ]);
 });
 
-test('#restoreBackup keeps identity unknown after a legacy restore and recapture before boot', async () => {
+test('#restoreBackup keeps the pending identity after a restore and recapture before boot', async () => {
   const ctx = await setupTest();
 
   const backups = createBackupService({ ...ctx.deps, backup: buildMockBackupConfig() });
@@ -826,7 +826,12 @@ test('#restoreBackup keeps identity unknown after a legacy restore and recapture
 
   seedLegacyImageFiles(ctx.dataDir, 'base', { 'config.json': '{}' });
 
-  await ctx.imps.createImp({ name: 'hazel', start: false, isIdentityResetPending: true });
+  const original = await ctx.imps.createImp({
+    name: 'hazel',
+    start: false,
+    isIdentityResetPending: true,
+  });
+
   await ctx.client.checkpoints.create({ name: 'hazel', label: 'before' });
   await ctx.client.imps.start({ name: 'hazel' });
   await ctx.client.imps.stop({ name: 'hazel' });
@@ -845,8 +850,8 @@ test('#restoreBackup keeps identity unknown after a legacy restore and recapture
   const checkpoints = await listCheckpoints(ctx.db, copy.id);
 
   expect(checkpoints.map((checkpoint) => [checkpoint.label, checkpoint.identity])).toStrictEqual([
-    ['again', undefined],
-    ['before', undefined],
+    ['again', { origin: original.id, wasPending: true }],
+    ['before', { origin: original.id, wasPending: true }],
   ]);
 });
 

@@ -4,6 +4,8 @@ export interface OperationIdSource {
   readonly next: (nowMs: number) => string;
 }
 
+export type OperationGuard = Pick<ParkedOperation, 'kind' | 'targetId' | 'params'>;
+
 export interface ParkedOperation {
   readonly id: string;
   readonly targetId: string | null;
@@ -12,4 +14,7 @@ export interface ParkedOperation {
   readonly params: unknown;
   readonly isUnknown: boolean;
   readonly why: string;
+  readonly step?: string | null;
+  readonly undoing?: boolean;
+  readonly waitingForChild?: boolean;
 }

@@ -177,13 +177,6 @@ export interface StorageBackend extends DiskStages {
   // cloned its files has no origin to name.
   readonly readDiskOrigins: () => Promise<readonly DiskOrigin[]>;
 
-  // replaces the imp's disk with a clone of an artifact; `halt` stops the guest in between
-  readonly restoreImpDisk: <T>(
-    impId: string,
-    key: StorageKey,
-    halt: () => Promise<T>,
-  ) => Promise<T>;
-
   // The caller holds the imp's lock and freezes a running guest only around this call, so the
   // copy is crash-consistent.
   readonly createBackupCopy: (

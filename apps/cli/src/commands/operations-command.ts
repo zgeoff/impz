@@ -12,7 +12,7 @@ const operationArg = {
 
 const listCommand = defineCommand({
   name: 'list',
-  description: 'List the creates that impd runs or ran in the last 30 days, newest first',
+  description: 'List creates, checkpoint restores and parked work, with open operations first',
   args: {},
   run: (ctx) =>
     runAction(ctx.extensions.impz, async (client) => {

@@ -4,6 +4,8 @@ import type { Clock } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import { match } from 'ts-pattern';
 import type { DiskOperations } from '../../core/drivers/disk/types';
+import { RESTORE_KIND } from '../../core/life/restore/create-restore-operation';
+import { pickRestoreReason } from '../../core/life/restore/pick-restore-reason';
 import { createKernelFaultReader } from '../../core/state/create-kernel-fault-reader';
 import type { HostTapGuestNetwork } from '../../host-net/leases/create-host-tap-guest-network';
 import { deriveSlotAddress } from '../../host-net/net/derive-slot-address';
@@ -31,8 +33,10 @@ import { createSwapActivity } from '../../vm/memory/swap-activity';
 import type { SwapActivity } from '../../vm/memory/swap-activity';
 import { createMemoryWarm } from '../../vm/runtime';
 import type { CpuCgroups, JailUser, MemoryWarm } from '../../vm/runtime';
+import { RESTORE_BOOT_KIND } from '../../vm/runtime/boot-params';
 import { FORK_KIND, ForkParamsSchema } from '../../vm/runtime/fork-params';
 import type { VmRuntime } from '../../vm/runtime/vm-runtime';
+import { TEMPLATE_RESTORE_KIND } from '../../vm/runtime/wake-params';
 import { createSleepMemory } from '../../vm/sleep/create-sleep-memory';
 import type { SleepMemory } from '../../vm/sleep/types';
 import type { HostIdentity } from '../../vm/sleep/vm-identity';
@@ -269,8 +273,14 @@ export function createImpContext(deps: ImpServiceDeps): ImpContext {
 
   const records: ImpHost = {
     operations: deps.operations,
-    listParked: () =>
-      deps.operations.listParked().map((entry) => {
+    listParked: () => {
+      const parked = deps.operations.listParked();
+
+      const ordered = parked.toSorted(
+        (left, right) => Number(right.kind === RESTORE_KIND) - Number(left.kind === RESTORE_KIND),
+      );
+
+      return ordered.map((entry) => {
         const impIds: string[] = [];
 
         if (entry.targetId !== null && deps.featureKinds?.includes(entry.kind) !== true) {
@@ -285,8 +295,16 @@ export function createImpContext(deps: ImpServiceDeps): ImpContext {
           }
         }
 
-        return Object.assign(entry, { impIds });
-      }),
+        const why =
+          entry.kind === RESTORE_KIND ||
+          entry.kind === RESTORE_BOOT_KIND ||
+          entry.kind === TEMPLATE_RESTORE_KIND
+            ? pickRestoreReason(entry)
+            : entry.why;
+
+        return Object.assign(entry, { why, impIds });
+      });
+    },
     config: deps.config,
     db: deps.db,
     identity: deps.identity,

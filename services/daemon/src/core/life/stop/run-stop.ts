@@ -18,10 +18,33 @@ export async function runStop<T extends StopTarget & { readonly state: string }>
 ): Promise<T> {
   const imp = request.imp;
   const notice = request.notice;
+
+  const finish = await prepareStop(imp, request.parts, notice);
+
+  if (finish === null) {
+    return imp;
+  }
+
+  const after = await request.transition();
+
+  if (after.state !== notice.to || imp.state === notice.to) {
+    return after;
+  }
+
+  const changed = await finish();
+
+  return changed ? request.refresh() : after;
+}
+
+export async function prepareStop(
+  imp: StopTarget,
+  parts: readonly StopPart[],
+  notice: StopNotice,
+): Promise<((run?: (write: StopWrite) => Promise<void>) => Promise<boolean>) | null> {
   const target = { id: imp.id, name: imp.name };
 
   const answers = await Promise.all(
-    request.parts.map(async (part) => ({
+    parts.map(async (part) => ({
       name: part.name,
       codes: part.hookCodes?.stop,
       required: notice.how === 'forced' && part.hooks?.requiredStopRows === 'forced',
@@ -49,40 +72,36 @@ export async function runStop<T extends StopTarget & { readonly state: string }>
       }
 
       if (notice.how === 'ifUnused') {
-        return imp;
+        return null;
       }
     }
   }
 
-  const after = await request.transition();
+  return async (run = (write) => write()) => {
+    let changed = false;
 
-  if (after.state !== notice.to || imp.state === notice.to) {
-    return after;
-  }
+    for (const result of answers) {
+      const answer = result.answer;
 
-  let changed = false;
+      if (typeof answer === 'function') {
+        changed = true;
 
-  for (const result of answers) {
-    const answer = result.answer;
+        try {
+          await run(answer);
+        } catch (error) {
+          if (result.required) {
+            throw error;
+          }
 
-    if (typeof answer === 'function') {
-      changed = true;
-
-      try {
-        await answer();
-      } catch (error) {
-        if (result.required) {
-          throw error;
+          getImpdLogger('imps')
+            .with({ imp: imp.name })
+            .warning('could not write stop rows for {part}', { part: result.name });
         }
-
-        getImpdLogger('imps')
-          .with({ imp: imp.name })
-          .warning('could not write stop rows for {part}', { part: result.name });
       }
     }
-  }
 
-  return changed ? request.refresh() : after;
+    return changed;
+  };
 }
 
 async function askPart(

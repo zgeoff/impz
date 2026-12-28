@@ -271,16 +271,18 @@ export function createZfsArtifacts(ctx: ZfsArtifactContext): ZfsArtifacts {
         // A migrated checkpoint is a snapshot with no folder, and the disk it holds is intact
         // while its snapshot is listed.
         if (parsed.kind === 'legacy-checkpoint') {
-          const entries = await ctx.listAll();
+          const entries = await ctx.listAll().catch(() => null);
+
+          if (entries === null) {
+            return 'unreadable';
+          }
 
           return listCheckpointSnapshots(entries, parsed.checkpointId).length === 1
             ? 'present'
             : 'missing';
         }
 
-        return await readPartFileState(
-          resolveArtifactPartPath(keys.resolveKeyDirectory(key), part),
-        );
+        return await readPartFileState(keys.resolveKeyDirectory(key), part);
       } catch {
         return 'missing';
       }

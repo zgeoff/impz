@@ -8,11 +8,16 @@ import type { ChangeSignal } from './create-change-signal';
 import { decideRecovery } from './decide-recovery';
 import { readOperation } from './read-operation';
 import type { Operation } from './read-operation';
-import type { ParkedOperation } from './types';
+import type { OperationGuard, ParkedOperation } from './types';
 import { writeOperationEnd } from './write-operation-end';
 
 type ParkTarget = Pick<Operation, 'id' | 'kind' | 'targetId' | 'params'> &
-  Partial<Pick<Operation, 'currentStep'>>;
+  Partial<Pick<Operation, 'currentStep' | 'ending'>>;
+
+interface ActiveTarget {
+  readonly id: string;
+  readonly guard: OperationGuard | undefined;
+}
 
 export function createParking(
   log: DurableLog,
@@ -20,12 +25,14 @@ export function createParking(
   definitions: ReadonlyMap<string, Parameters<typeof decideRecovery>[1]>,
 ) {
   const parked = new Map<string, Omit<ParkedOperation, 'id'>>();
-  const waiting = new Map<string, string>();
+  const waiting = new Map<string, { id: string; isChild: boolean }>();
   const guarded = new Map<string, ParkTarget>();
 
   const park = (operation: ParkTarget, why: string, canRetry = false): void => {
     parked.set(operation.id, {
       why,
+      step: operation.currentStep ?? null,
+      undoing: operation.ending !== null && operation.ending !== undefined,
       targetId: operation.targetId,
       isUnknown: !definitions.has(operation.kind),
       kind: operation.kind,
@@ -58,12 +65,13 @@ export function createParking(
       guarded.set(operation.id, operation);
     },
     runGuarded: async (
-      id: string,
+      currentRun: ActiveTarget,
       work: () => Promise<void>,
       read: () => Promise<Operation | null>,
       interrupted: Set<string>,
     ) => {
-      const target = guarded.get(id) ?? parked.get(id);
+      const id = currentRun.id;
+      const target = currentRun.guard ?? guarded.get(id) ?? parked.get(id);
 
       guarded.delete(id);
 
@@ -86,11 +94,16 @@ export function createParking(
 
         interrupted.add(id);
 
-        park({ ...target, id }, getErrorMessage(error), true);
+        const guardedTarget =
+          current.status === 'fulfilled' && current.value !== null
+            ? current.value
+            : { ...target, id };
+
+        park(guardedTarget, getErrorMessage(error), true);
       }
     },
     parkWaiting: (operation: Operation, blocker: string, isChild = true) => {
-      waiting.set(operation.id, blocker);
+      waiting.set(operation.id, { id: blocker, isChild });
 
       park(
         operation,
@@ -135,7 +148,8 @@ export function createParking(
         return {
           id,
           ...entry,
-          canRetry: entry.canRetry && (blocker === undefined || !parked.has(blocker)),
+          waitingForChild: blocker?.isChild === true,
+          canRetry: entry.canRetry && (blocker === undefined || !parked.has(blocker.id)),
         };
       }),
     readParked: (id: string) => {

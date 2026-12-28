@@ -85,6 +85,7 @@ type UncheckedClient<Client> = Client extends (...rest: never[]) => infer Result
 export interface TestImpdOptions {
   readonly env?: Readonly<Record<string, string>>;
   readonly dataDir?: string;
+  readonly vmm?: ReturnType<typeof buildStubVmm>;
   readonly survivingVM?: NonNullable<Parameters<ReturnType<typeof buildStubVmm>['spawnOrphan']>[0]>;
 
   // a plain copy by default, because the test tmpdir is not XFS
@@ -269,7 +270,7 @@ export async function startTestImpd(
   };
 
   const registry = options.hasStubRegistry === true ? createStubImageRegistry() : null;
-  const fake = buildStubVmm();
+  const fake = options.vmm ?? buildStubVmm();
   const tickers = buildStubTickerTimer();
   const taps: string[] = [];
 

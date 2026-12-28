@@ -451,6 +451,32 @@ test('it refuses a checkpoint past the disk reserve', async () => {
   });
 });
 
+test('it refuses a restore past the disk reserve while the guest is still running', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  await createReadyImp(ctx.client, { name: 'reed', diskMib: 2048 });
+
+  await ctx.client.checkpoints.create({ name: 'reed', label: 'older' });
+
+  ctx.diskUsage.usedBytes = 96 * 1024 ** 3;
+  ctx.diskUsage.availableBytes = 4 * 1024 ** 3;
+
+  await expect(
+    ctx.client.checkpoints.restore({ name: 'reed', checkpoint: 'older' }),
+  ).rejects.toMatchObject({
+    code: 'DISK_FULL',
+    data: { availableBytes: 4 * 1024 ** 3, requestedBytes: 0 },
+  });
+
+  const imp = await ctx.client.imps.get({ name: 'reed' });
+  const operations = await ctx.client.operations.list();
+
+  expect(imp.state).toBe('running');
+  expect(operations.some((work) => work.kind === 'imp.restore')).toBeFalse();
+});
+
 test('it wakes a sleeping imp past the disk reserve', async () => {
   const ctx = await setupTest();
 

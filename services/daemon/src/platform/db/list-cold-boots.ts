@@ -67,6 +67,7 @@ export async function writeMovedBoots(
   });
 }
 
+/* @internal */
 export async function writeNextBootCause(
   db: ImpDatabase,
   impId: string,

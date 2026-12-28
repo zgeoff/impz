@@ -41,7 +41,7 @@ test('it skips a victim whose lock another boot holds instead of waiting for it'
   const restoring = ctx.imps.withImp({ kind: 'name', name: 'b' }, async (imp) => {
     const halted = await ctx.imps.haltImp(imp, 'restart');
 
-    return ctx.imps.bootImp(halted);
+    return ctx.imps.requireRunningImp(halted);
   });
 
   await waitFor(() => {

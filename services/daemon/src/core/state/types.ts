@@ -76,7 +76,6 @@ export type ObservedImpFact =
       readonly diskBytes: number;
       readonly needsNewIdentity: boolean;
     }
-  | { readonly kind: 'restored'; readonly detail: ImpEventDetail }
   | { readonly kind: 'rebooted'; readonly bootID: string | null };
 
 export type ImpFact =

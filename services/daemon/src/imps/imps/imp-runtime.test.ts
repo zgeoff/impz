@@ -1847,7 +1847,7 @@ test('it runs the CA bundle step again after a reboot', async () => {
   await ctx.imps.withImp({ kind: 'name', name: 'dev' }, async (locked) => {
     const halted = await ctx.imps.haltImp(locked, 'restart');
 
-    await ctx.imps.bootImp(halted);
+    await ctx.imps.requireRunningImp(halted);
   });
 
   const second = await ctx.imps.openExec('dev', {

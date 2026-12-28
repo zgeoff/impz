@@ -7,8 +7,11 @@ import { parseRetryKey } from '../platform/principal/parse-retry-key';
 export function toApiOperation(
   operation: Readonly<Operation>,
   parked: { readonly why: string } | null,
-  isCreate: boolean,
+  kind: 'create' | 'restore' | 'other',
 ): ApiOperation {
+  const isCreate = kind === 'create';
+  const error = kind === 'restore' ? toRestoreError(operation.error) : operation.error;
+
   return {
     id: operation.id,
     kind: operation.kind,
@@ -27,11 +30,22 @@ export function toApiOperation(
       ...(isCreate && step.error !== null && { error: step.error }),
     })),
     result: isCreate ? z.json().parse(operation.result) : null,
-    error: parked === null ? operation.error : { code: 'PARKED', message: parked.why },
+    error: parked === null ? error : { code: 'PARKED', message: parked.why },
     cancelRequested: operation.cancelRequested,
     revision: operation.revision,
     createdAt: new Date(operation.createdAt),
     startedAt: operation.startedAt === null ? null : new Date(operation.startedAt),
     endedAt: operation.endedAt === null ? null : new Date(operation.endedAt),
+  };
+}
+
+function toRestoreError(error: Operation['error']) {
+  if (error === null) {
+    return null;
+  }
+
+  return {
+    code: error.code,
+    message: error.code === 'cancelled' ? 'The restore was cancelled.' : 'The restore failed.',
   };
 }

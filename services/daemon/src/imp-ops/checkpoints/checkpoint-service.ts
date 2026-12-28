@@ -12,21 +12,17 @@ import { getErrorMessage } from '@impz/shared';
 import { buildCopyInput } from '../../core/definition/build-copy-input';
 import { exportTwin } from '../../core/definition/export-twin';
 import type { Left } from '../../core/definition/types';
-import { toHeldRecord } from '../../core/turns/to-held-record';
 import type { HeldRecord } from '../../core/turns/types';
 import { createConsistentDisk } from '../../imps/imps/create-consistent-disk';
 import type { DiskFreezer } from '../../imps/imps/create-consistent-disk';
-import type { ImpCheckpointHooks } from '../../imps/imps/imp-service';
-import { updateLockedImpState } from '../../imps/imps/update-locked-imp-state';
+import type { ImpCheckpointHooks, StartRestore } from '../../imps/imps/imp-service';
 import { readHostGuestArch } from '../../platform/arch/read-host-guest-arch';
-import { buildImpDiskHolder } from '../../platform/db/build-imp-disk-holder';
 import {
   appendCheckpointEvent,
   listCheckpoints,
   listKeptCheckpoints,
   readCheckpoint,
   readCheckpointDetails,
-  readDiskHeldArtifactIds,
   removeCheckpointPins,
   toApiCheckpoint,
   toApiCheckpointDetail,
@@ -34,8 +30,6 @@ import {
 } from '../../platform/db/checkpoint-record';
 import type { CheckpointRecord } from '../../platform/db/checkpoint-record';
 import { readImageArtifact } from '../../platform/db/create-image';
-import { writeNextBootCause } from '../../platform/db/list-cold-boots';
-import { updateImpDisk } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { readEgressPolicy } from '../../platform/db/read-egress-policy';
@@ -124,10 +118,8 @@ export interface CheckpointServiceDeps {
   readonly config: Pick<ImpOpsConfig, 'checkpointMaxCount' | 'checkpointMaxBytes'>;
   readonly db: ImpDatabase;
   readonly imps: ImpCheckpointHooks;
-  readonly storage: Pick<
-    StorageBackend,
-    'kind' | 'resolveImpPaths' | 'restoreImpDisk' | 'createImpDisk'
-  >;
+  readonly startRestore: StartRestore;
+  readonly storage: Pick<StorageBackend, 'readPartState' | 'createImpDisk'>;
   readonly artifacts: Pick<ArtifactService, 'createArtifact' | 'holdArtifact' | 'releaseArtifact'>;
 
   // runs the retention reconciler and waits for its pass to end
@@ -183,34 +175,6 @@ export function createCheckpointService(deps: CheckpointServiceDeps): Checkpoint
     return checkpoint;
   };
 
-  // On ZFS the restored disk is a clone of the checkpoint's snapshot, so the imp holds the
-  // checkpoint for as long as that disk needs it, and lets go of the one its disk came from before.
-  const holdRestoredDisk = async (imp: ImpRecord, checkpointId: string): Promise<void> => {
-    const impId = imp.id;
-
-    const previous = await readDiskHeldArtifactIds(deps.db, impId);
-
-    await withImpTransaction(deps.db, async (trx) => {
-      const held = await deps.artifacts.holdArtifact(
-        checkpointId,
-        { holder: buildImpDiskHolder(impId) },
-        trx,
-      );
-
-      if (held.kind === 'refused') {
-        throw new Error(`imp ${impId} cannot hold ${checkpointId}: ${held.refusal.code}`);
-      }
-
-      for (const artifactId of previous.filter((id) => id !== checkpointId)) {
-        await deps.artifacts.releaseArtifact(
-          artifactId,
-          { holder: buildImpDiskHolder(impId) },
-          trx,
-        );
-      }
-    });
-  };
-
   return {
     createCheckpoint: (target, label) =>
       deps.imps.withImp(target, async (imp) => {
@@ -251,10 +215,10 @@ export function createCheckpointService(deps: CheckpointServiceDeps): Checkpoint
 
         await deps.diskBudget.requireRoom(0);
 
-        const checkpoint = await withConsistentDisk(imp, 'checkpoint', () =>
+        const checkpoint = await withConsistentDisk(imp, 'checkpoint', (source) =>
           createCheckpointArtifact(deps, {
             impId: imp.id,
-            identity: undefined,
+            identity: { origin: source.id, wasPending: source.isIdentityResetPending },
             label: label ?? null,
             diskBytes: imp.diskBytes,
           }),
@@ -382,46 +346,29 @@ export function createCheckpointService(deps: CheckpointServiceDeps): Checkpoint
           );
         }
 
-        const wasAwake = imp.state === 'running' || imp.state === 'sleeping';
-        const started = performance.now();
-
-        const halted = await storage.restoreImpDisk(imp.id, checkpoint.storageKey, async () => {
-          const stopped = await deps.imps.haltImp(imp, 'restart');
-
-          // The halt dropped the imp's sleep memory, which holds the old disk's page cache and
-          // must never pair with the new disk.
-          return stopped;
-        });
-
-        if (storage.kind === 'zfs') {
-          await holdRestoredDisk(imp, checkpoint.id);
-        }
-
-        const resized = await updateImpDisk(deps.db, imp.id, {
-          diskBytes: checkpoint.diskBytes,
-          isGrowPending: false,
-        });
-
-        const sized = toHeldRecord(halted, resized);
-
-        if (!wasAwake) {
-          await writeNextBootCause(deps.db, imp.id, 'restore');
-        }
-
-        const booted = wasAwake ? await deps.imps.bootImp(sized) : sized;
-        const durationMs = Math.round(performance.now() - started);
-
-        const restored = await updateLockedImpState(deps.db, booted, {
-          kind: 'restored',
-          detail: { durationMs, trigger: checkpoint.id },
-        });
-
-        getImpdLogger('imps')
-          .with({ imp: imp.name })
-          .info('restored {id} in {durationMs}ms', {
-            id: checkpoint.id,
-            durationMs: String(durationMs),
+        if (imp.state !== 'running' && imp.vmId !== null) {
+          throw new ImpdError('VM_ALIVE', {
+            message: 'Stop the surviving VM before restoring its disk.',
           });
+        }
+
+        const state = await storage.readPartState(checkpoint.storageKey, 'disk');
+
+        if (state === 'missing') {
+          throw new ImpdError('FILES_MISSING', {
+            message: `Checkpoint ${checkpoint.id} has no disk to restore.`,
+          });
+        }
+
+        if (state === 'unreadable') {
+          throw new ImpdError('INTERNAL_SERVER_ERROR', {
+            message: `Could not read the disk of checkpoint ${checkpoint.id}.`,
+          });
+        }
+
+        await deps.diskBudget.requireRoom(0);
+
+        const restored = await deps.startRestore(imp, checkpoint, target.caller);
 
         return deps.imps.toApi(restored);
       }),

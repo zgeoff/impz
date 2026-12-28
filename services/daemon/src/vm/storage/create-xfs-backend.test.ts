@@ -13,6 +13,9 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { runCommand } from '@impz/process-bun';
+import { toTagged } from '@zgeoff/std';
+import type { WorkID } from '../../core/drivers/disk/types';
+import type { FilesID, ImpID } from '../../core/tables/types';
 import { writeToDisk } from '../../platform/process/write-file-durably';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { buildStubFiemap } from '../../test-utils/vm/build-stub-fiemap';
@@ -66,6 +69,31 @@ async function setupTest(
 
   return { dataDir, logs, backend, flushes };
 }
+
+test('#start removes a legacy disk clone and leaves the live disk and open stage intact', async () => {
+  const ctx = await setupTest();
+
+  const disk = ctx.backend.resolveImpPaths('fir').disk;
+  const old = `${disk}.new`;
+  const stage = join(ctx.dataDir, 'staging', 'op-work', 'disk.ext4');
+
+  await Bun.write(disk, 'live');
+  await Bun.write(old, 'legacy');
+  await Bun.write(stage, 'open');
+
+  await ctx.backend.start({
+    impIds: new Set(['fir']),
+    checkpointIds: new Set(),
+    imageDigests: new Set(),
+    artifactKeys: new Set(),
+    openOperationIds: new Set(['work']),
+    templateKeys: new Set(),
+  });
+
+  expect(existsSync(old)).toBeFalse();
+  expect(readFileSync(disk, 'utf8')).toBe('live');
+  expect(readFileSync(stage, 'utf8')).toBe('open');
+});
 
 test('#start removes image builds a crash cut short', async () => {
   const ctx = await setupTest();
@@ -586,7 +614,7 @@ test('#removeImpDisk removes the disk and its checkpoints', async () => {
   expect(existsSync(ctx.backend.resolveImpPaths('a').checkpointsDir)).toBeFalse();
 });
 
-test('#restoreImpDisk swaps the checkpoint in once halt returns, and returns what halt did', async () => {
+test('#swapDisk installs the checkpoint only after staging', async () => {
   const ctx = await setupTest();
 
   await ctx.backend.createImpDisk('a', { kind: 'empty' });
@@ -595,21 +623,23 @@ test('#restoreImpDisk swaps the checkpoint in once halt returns, and returns wha
   seedLegacyCheckpointFiles(ctx.backend, 'a', 'cp-1');
   writeFileSync(ctx.backend.resolveImpPaths('a').disk, 'since cp-1');
 
-  const seen: string[] = [];
+  const work = toTagged<WorkID>(Bun.randomUUIDv7());
 
-  const halted = await ctx.backend.restoreImpDisk('a', 'a/cp-1', () => {
-    seen.push(readFileSync(ctx.backend.resolveImpPaths('a').disk, 'utf8'));
+  const mark = await ctx.backend.stageDisk(work, toTagged<FilesID>('a/cp-1'));
 
-    return Promise.resolve('stopped');
-  });
+  const before = readFileSync(ctx.backend.resolveImpPaths('a').disk, 'utf8');
 
-  expect(halted).toBe('stopped');
-  expect(seen).toStrictEqual(['since cp-1']);
+  const result = await ctx.backend.swapDisk(toTagged<ImpID>('a'), work, mark);
+
+  await ctx.backend.dropStage(work);
+
+  expect(before).toBe('since cp-1');
+  expect(result.kind).toBe('swapped');
   expect(readFileSync(ctx.backend.resolveImpPaths('a').disk, 'utf8')).toBe('at cp-1');
-  expect(existsSync(`${ctx.backend.resolveImpPaths('a').disk}.new`)).toBeFalse();
+  expect(existsSync(join(ctx.dataDir, 'staging', `op-${work}`))).toBeFalse();
 });
 
-test('#restoreImpDisk keeps the disk and removes the staged copy when halt fails', async () => {
+test('#dropStage keeps the disk when halt fails', async () => {
   const ctx = await setupTest();
 
   await ctx.backend.createImpDisk('a', { kind: 'empty' });
@@ -618,14 +648,13 @@ test('#restoreImpDisk keeps the disk and removes the staged copy when halt fails
   seedLegacyCheckpointFiles(ctx.backend, 'a', 'cp-1');
   writeFileSync(ctx.backend.resolveImpPaths('a').disk, 'since cp-1');
 
-  const restored = ctx.backend.restoreImpDisk('a', 'a/cp-1', () =>
-    Promise.reject(new Error('the VM would not stop')),
-  );
+  const work = toTagged<WorkID>(Bun.randomUUIDv7());
 
-  await expect(restored).rejects.toThrowWithMessage(Error, 'the VM would not stop');
+  await ctx.backend.stageDisk(work, toTagged<FilesID>('a/cp-1'));
+  await ctx.backend.dropStage(work);
 
   expect(readFileSync(ctx.backend.resolveImpPaths('a').disk, 'utf8')).toBe('since cp-1');
-  expect(existsSync(`${ctx.backend.resolveImpPaths('a').disk}.new`)).toBeFalse();
+  expect(existsSync(join(ctx.dataDir, 'staging', `op-${work}`))).toBeFalse();
 });
 
 test('#openMoveSource names the files of the checkpoints a move sends, in the order asked', async () => {

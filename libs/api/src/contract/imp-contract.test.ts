@@ -36,6 +36,24 @@ test('it preserves the full imp error map on unmigrated procedures', () => {
   expect(procedures.filter((entry) => entry.missingErrors.length > 0)).toStrictEqual([]);
 });
 
+test('it lets callers distinguish missing files, a live VM and a late restore cancellation', () => {
+  expect(impContract.checkpoints.create['~orpc'].errorMap.VM_ALIVE).toStrictEqual({
+    message: 'VM_ALIVE',
+  });
+
+  const restore = impContract.checkpoints.restore['~orpc'].errorMap;
+  const cancel = impContract.operations.cancel['~orpc'].errorMap;
+
+  expect(impContract.operations.get['~orpc'].errorMap).not.toHaveProperty('FILES_MISSING');
+  expect(impContract.checkpoints.list['~orpc'].errorMap).not.toHaveProperty('TOO_LATE');
+
+  expect([restore.FILES_MISSING, restore.VM_ALIVE, cancel.TOO_LATE]).toStrictEqual([
+    { message: 'The checkpoint files are missing' },
+    { message: 'VM_ALIVE' },
+    { message: 'The operation can no longer be cancelled' },
+  ]);
+});
+
 test('it keeps the sign-in calls beside the calls that manage who signs in', () => {
   expect(Object.keys(impContract.auth).toSorted()).toStrictEqual([
     'client',

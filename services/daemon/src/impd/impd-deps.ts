@@ -143,6 +143,7 @@ export type ImpdBoundaries = Omit<
   Partial<Pick<ImpdDeps, 'db' | 'rootToken' | 'storage' | 'systemFiles'>> & {
     readonly openHostDatabase?: OpenImpDatabase;
     readonly parts?: 'none';
+    readonly stopParts?: ImpServiceDeps['registered'];
     readonly shutdown?: ImpdShutdown;
     readonly onStartupStep?: (step: ImpdStartupStep) => void;
   };

@@ -1,6 +1,7 @@
 import { expect, onTestFinished, spyOn, test } from 'bun:test';
 import { existsSync } from 'node:fs';
-import { copyFile, link, rename, rm } from 'node:fs/promises';
+import { copyFile, link, mkdtemp, rename, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { queueOperation, readOperation, readOperationsOfKind } from '@impz/durable';
 import { runCommand } from '@impz/process-bun';
@@ -197,6 +198,118 @@ test.each(['running', 'sleeping', 'stopped'] as const)(
       expect(cause).toBe('restore');
       expect(imp?.isIdentityResetPending).toBe(true);
     }
+  },
+);
+
+test.each(['swap', 'undo'] as const)(
+  'it keeps the kernel fault hold after a failed %s boot',
+  async (path) => {
+    const directory = await mkdtemp(join(tmpdir(), 'restore-oops-'));
+
+    onTestFinished(() => rm(directory, { recursive: true, force: true }));
+
+    const files = {
+      taintPath: join(directory, 'taint'),
+      bootIdPath: join(directory, 'boot'),
+      kmsgPath: join(directory, 'messages'),
+      pidNamespacePath: join(directory, 'namespace'),
+    };
+
+    await Bun.write(files.taintPath, '0');
+    await Bun.write(files.bootIdPath, '018d1322-8907-7ab9-b1ec-000001dcce63');
+
+    const setup = await setupTest({ kernelFiles: files });
+    const ctx = await setup.startPaused();
+
+    if (path === 'undo') {
+      await rm(ctx.stage, { recursive: true });
+    }
+
+    const fake = ctx.harness.fake;
+    const hold = fake.holdCall('launch', 'after');
+
+    onTestFinished(hold.release);
+
+    ctx.release();
+
+    await hold.reached;
+
+    const children = await ctx.readBoots();
+
+    const params = BootParamsSchema.parse(children[0]?.params);
+    const pid = fake.findStartedPid(params.vmId);
+
+    invariant(pid !== null);
+
+    await Bun.write(files.taintPath, '128');
+
+    fake.alive.delete(pid);
+    hold.release();
+
+    const expected = path === 'swap' ? 'succeeded' : 'failed';
+
+    await ctx.waitForEnd(expected);
+
+    const row = await ctx.readImp();
+
+    expect(row).toMatchObject({
+      state: 'error',
+      vmId: null,
+      hasOopsHold: true,
+      oopsBootId: '018d1322-8907-7ab9-b1ec-000001dcce63',
+    });
+
+    await expect(ctx.harness.imps.startImp(ctx.target)).rejects.toMatchObject({
+      code: 'PRECONDITION_FAILED',
+    });
+  },
+);
+
+test.each(['running', 'sleeping'] as const)(
+  'it writes restart rows with the stop of a %s imp',
+  async (before) => {
+    const outputs: string[] = [];
+
+    const setup = await setupTest({
+      boundaries: {
+        stopParts: [
+          {
+            name: 'ledger',
+            hooks: {
+              beforeStop: (imp, notice) => {
+                if (notice.how !== 'restart') {
+                  return Promise.resolve(null);
+                }
+
+                return Promise.resolve(async (trx) => {
+                  invariant(trx);
+
+                  const stopped = await readImpById(trx, imp.id);
+                  const [work] = await readOperationsOfKind(trx, 'imp.restore');
+
+                  outputs.push(`${stopped?.state} during ${work?.currentStep}`);
+                });
+              },
+            },
+          },
+        ],
+      },
+    });
+
+    const harness = setup.harness;
+    const target = { kind: 'name', name: 'larch' } as const;
+
+    if (before === 'sleeping') {
+      await harness.imps.sleepImp(target);
+    }
+
+    setup.release();
+
+    await harness.impd.checkpoints.restoreCheckpoint(target, 'saved');
+
+    const expected = before === 'running' ? 'stopped during halt' : 'stopped during swap';
+
+    expect(outputs).toStrictEqual([expected]);
   },
 );
 
@@ -536,8 +649,13 @@ test('it leaves the disk and the VM alone when a VM survives the halt', async ()
   const boots = await ctx.readBoots();
 
   expect(imp?.vmId).toBe(before?.vmId);
+  expect(imp?.state).toBe('error');
   expect(bytes).toBe('summer');
   expect(boots).toBeEmpty();
+
+  await expect(
+    ctx.harness.impd.checkpoints.restoreCheckpoint(ctx.target, 'saved'),
+  ).rejects.toMatchObject({ code: 'VM_ALIVE' });
 });
 
 test('it never launches again when impd dies after the child spawned and the guest exits', async () => {
@@ -617,6 +735,14 @@ test('it parks the restore behind a surviving template guest, then boots once wh
 
   expect(before).toBeEmpty();
   expect(ctx.runner.listParked().find((work) => work.id === ctx.id)?.canRetry).toBe(false);
+
+  await expect(harness.imps.stopImp(ctx.target)).rejects.toMatchObject({
+    code: 'PARKED',
+    data: {
+      operationId: ctx.id,
+      why: 'Recovery must finish the child boot before the restore can continue.',
+    },
+  });
 
   harness.fake.alive.delete(pid);
   harness.advance(60_000);

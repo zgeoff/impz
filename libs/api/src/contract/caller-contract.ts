@@ -76,6 +76,7 @@ import { accessMeta } from './access-meta';
 import { contractBase as base, stopContractBase } from './contract-base';
 import { grantsContract } from './grants-contract';
 import { hostsContract } from './hosts-contract';
+import { IMP_ERRORS } from './imp-errors';
 import { impsContract } from './imps-contract';
 import { operationsContract } from './operations-contract';
 import { tokensContract } from './tokens-contract';
@@ -123,11 +124,16 @@ export const callerContract = {
   },
 
   checkpoints: {
-    create: base.meta(ACCESS.manageImp).input(CheckpointCreateInputSchema).output(CheckpointSchema),
+    create: base
+      .errors({ VM_ALIVE: IMP_ERRORS.VM_ALIVE })
+      .meta(ACCESS.manageImp)
+      .input(CheckpointCreateInputSchema)
+      .output(CheckpointSchema),
 
     list: base.meta(ACCESS.readImp).input(ImpRefInputSchema).output(z.array(CheckpointSchema)),
 
     restore: base
+      .errors({ FILES_MISSING: IMP_ERRORS.FILES_MISSING, VM_ALIVE: IMP_ERRORS.VM_ALIVE })
       .meta(ACCESS.manageImp)
       .input(z.strictObject({ name: ImpRefSchema, checkpoint: CheckpointRefSchema }))
       .output(ImpSchema),

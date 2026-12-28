@@ -371,6 +371,12 @@ export function createXfsBackend(deps: XfsBackendDeps): StorageBackend {
         rmSync(join(imagesDir, name), { recursive: true, force: true });
       }
 
+      // Older hosts cloned a replacement beside the live disk, then renamed it into place.
+      // A leftover clone never became the live disk and has no operation to resume.
+      for (const id of live.impIds) {
+        rmSync(`${resolveImpPaths(id).disk}.new`, { force: true });
+      }
+
       removeXfsStaging(staging, listEntries(staging), live.openOperationIds);
 
       const swept = await removeUnnamed(live, { isDryRun: false, isOrphans: false });
@@ -449,7 +455,7 @@ export function createXfsBackend(deps: XfsBackendDeps): StorageBackend {
 
     readPartState: async (key, part) => {
       try {
-        return await readPartFileState(resolveArtifactPartPath(resolveKeyDirectory(key), part));
+        return await readPartFileState(resolveKeyDirectory(key), part);
       } catch {
         return 'missing';
       }
@@ -510,25 +516,6 @@ export function createXfsBackend(deps: XfsBackendDeps): StorageBackend {
       resolveSource: (key) => getSourceFile({ kind: 'artifact', key }),
       writeToDisk: flushToDisk,
     }),
-
-    restoreImpDisk: async (impId, key, halt) => {
-      const disk = resolveImpPaths(impId).disk;
-      const staged = `${disk}.new`;
-
-      rmSync(staged, { force: true });
-
-      try {
-        await cloneFile(getSourceFile({ kind: 'artifact', key }), staged);
-
-        const halted = await halt();
-
-        renameSync(staged, disk);
-
-        return halted;
-      } finally {
-        rmSync(staged, { force: true });
-      }
-    },
 
     ...createXfsBackups({
       dataDir: deps.dataDir,

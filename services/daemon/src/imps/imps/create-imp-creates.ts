@@ -7,12 +7,21 @@ import invariant from 'tiny-invariant';
 import { buildRestoreCalls } from '../../core/life/restore/build-restore-calls';
 import { RESTORE_KIND } from '../../core/life/restore/create-restore-operation';
 import type { createRestoreOperation } from '../../core/life/restore/create-restore-operation';
+import { prepareStop } from '../../core/life/stop/run-stop';
+import type { StopPart } from '../../core/life/stop/types';
 import type { ImpTurns } from '../../core/turns/create-imp-turns';
 import { toHeldRecord } from '../../core/turns/to-held-record';
 import type { HeldRecord } from '../../core/turns/types';
+import type { CheckpointRecord } from '../../platform/db/checkpoint-record';
+import type { ImpRecord } from '../../platform/db/list-imps';
 import { readImpById, readMemoryForkPendingIds } from '../../platform/db/list-imps';
+import type { ImpTarget } from '../../platform/db/read-imp-by-target';
+import { requireLiveCaller } from '../../platform/db/require-live-caller';
+import { withImpSavepoint, withImpTransaction } from '../../platform/db/with-imp-transaction';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
+import { buildStoppingError } from '../../platform/errors/build-not-found-error';
 import { buildRetryConflictError } from '../../platform/errors/build-retry-conflict-error';
+import { ImpdError } from '../../platform/errors/impd-error';
 import { formatOperationPrincipal } from '../../platform/principal/format-operation-principal';
 import { formatRetryKey } from '../../platform/principal/format-retry-key';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
@@ -46,6 +55,12 @@ interface StartedCreate {
 }
 
 export interface ImpCreates {
+  readonly startRestore: (
+    imp: HeldRecord,
+    checkpoint: CheckpointRecord,
+    caller: ImpTarget['caller'],
+  ) => Promise<ImpRecord>;
+
   // Returns once the imp's row and the operation are stored, and goes on with the work
   readonly startCreate: (request: Readonly<CreateRequest>) => Promise<StartedCreate>;
 
@@ -63,6 +78,7 @@ export interface ImpCreateOperations {
 }
 
 interface ImpCreateParts {
+  readonly registered: readonly StopPart[];
   readonly writeForkFailure: (source: HeldRecord, error: unknown) => Promise<void>;
   readonly removeFailedFork: (imp: HeldRecord) => Promise<void>;
   readonly context: ImpContext;
@@ -75,10 +91,28 @@ export function createImpCreates(parts: Readonly<ImpCreateParts>): ImpCreates {
   const context = parts.context;
   const turns = parts.turns;
   const operations = parts.operations;
-  const restoreCalls = buildRestoreCalls(context, parts.ops);
 
-  const runRestore = (imp: HeldRecord, id: string) =>
-    operations.restores.runHeld(imp, id, restoreCalls, operations.findRunner());
+  const prepareRestart = async (imp: HeldRecord) => {
+    const finish = await prepareStop(imp, parts.registered, { to: 'stopped', how: 'restart' });
+
+    invariant(finish !== null);
+
+    return (trx: ImpTransaction) => finish((write) => withImpSavepoint(trx, write));
+  };
+
+  const restoreCalls = buildRestoreCalls(context, parts.ops, prepareRestart);
+
+  const runRestore = async (imp: HeldRecord, id: string) => {
+    await operations.restores.runHeld(imp, id, restoreCalls, operations.findRunner());
+
+    if (context.faults.findEnd(imp.id) !== undefined) {
+      const work = await readOperation(context.db, id);
+
+      if (work !== null && work.endedAt !== null) {
+        context.faults.forgetEnd(imp.id);
+      }
+    }
+  };
 
   // two calls with one key at once would both find it free
   const retries = buildKeyedMutex();
@@ -322,6 +356,89 @@ export function createImpCreates(parts: Readonly<ImpCreateParts>): ImpCreates {
   };
 
   return {
+    startRestore: async (imp, checkpoint, caller) => {
+      invariant(imp.state !== 'creating');
+
+      const identity = checkpoint.identity;
+
+      const input = {
+        params: {
+          checkpointId: checkpoint.id,
+          storageKey: checkpoint.storageKey,
+          needsNewIdentity: identity?.origin !== imp.id || identity.wasPending,
+          before: imp.state,
+        },
+        targetId: imp.id,
+        principal: caller === undefined ? 'impd' : formatOperationPrincipal(caller.id),
+        parentId: null,
+        retryKey: null,
+      };
+
+      const finish = await prepareRestart(imp);
+
+      const queued = await withImpTransaction(context.db, async (trx, now) => {
+        await requireLiveCaller(trx, caller, now);
+
+        return queueOperation(
+          trx,
+          operations.restores.definition,
+          { ...input, now },
+          operations.ids,
+        );
+      });
+
+      invariant(queued.kind === 'queued');
+
+      const runner = operations.findRunner();
+      const id = queued.operationId;
+
+      await operations.restores.runHeld(
+        imp,
+        id,
+        { ...restoreCalls, prepareRestart: () => Promise.resolve(finish) },
+        {
+          run: (operationId) =>
+            runner.run(operationId, { kind: RESTORE_KIND, targetId: imp.id, params: input.params }),
+        },
+      );
+
+      const work = await readOperation(context.db, id);
+
+      invariant(work !== null);
+
+      const parked = context.listParked().find((entry) => entry.id === id);
+
+      if (parked !== undefined) {
+        throw new ImpdError('PARKED', {
+          message: `restore ${id} is parked`,
+          data: { operationId: id, why: parked.why },
+        });
+      }
+
+      if (work.state === 'running' || work.state === 'queued') {
+        throw buildStoppingError();
+      }
+
+      context.faults.forgetEnd(imp.id);
+
+      if (work.state === 'cancelled') {
+        throw new ImpdError('PRECONDITION_FAILED', {
+          message: 'The checkpoint restore was cancelled before the disk changed.',
+        });
+      }
+
+      if (work.state !== 'succeeded') {
+        throw new ImpdError('INTERNAL_SERVER_ERROR', {
+          message: `Could not restore checkpoint ${checkpoint.id} on ${imp.name}.`,
+        });
+      }
+
+      const restored = await readImpById(context.db, imp.id);
+
+      invariant(restored);
+
+      return restored;
+    },
     startCreate: (request) => {
       const callerKey = request.retryKey;
 

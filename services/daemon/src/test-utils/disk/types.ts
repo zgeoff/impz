@@ -29,3 +29,34 @@ export const DiskCallSchema = z.enum([
 export type DiskCall = z.infer<typeof DiskCallSchema>;
 
 export type DiskFixture = Resource['kind'];
+
+export interface RestoreTrial {
+  readonly cut: string;
+  readonly variant:
+    | 'normal'
+    | 'cancel'
+    | 'fail'
+    | 'sleep'
+    | 'lost'
+    | 'reset'
+    | 'confirmed'
+    | 'running-loss'
+    | 'stage-failure'
+    | 'refused'
+    | 'parked'
+    | 'cleanup';
+  readonly second?: string;
+  readonly state: 'running' | 'stopped' | 'error' | 'sleeping';
+  readonly terminal?: boolean;
+  readonly failBoot?: boolean;
+  readonly survive?: boolean;
+  readonly child?: 'succeeded' | 'failed' | 'none';
+  readonly attempts?: number;
+}
+
+export const RestoreSeed = z.object({
+  imp: z.string(),
+  checkpoint: z.string(),
+  vmId: z.string().nullable(),
+  attachment: z.object({ netns: z.string().nullable(), tap: z.string().nullable() }).optional(),
+});

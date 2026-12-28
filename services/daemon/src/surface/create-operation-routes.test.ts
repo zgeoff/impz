@@ -1,4 +1,5 @@
 import { expect, onTestFinished, test } from 'bun:test';
+import { copyFile } from 'node:fs/promises';
 import { waitForOperation } from '@impz/client';
 import {
   defineOperation,
@@ -6,6 +7,7 @@ import {
   readOperation,
   readOperationsOfKind,
 } from '@impz/durable';
+import { runCommand } from '@impz/process-bun';
 import { buildTimeSortedIds } from '@impz/shared/test-utils/build-time-sorted-ids';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
@@ -19,6 +21,8 @@ import { removeTokenRecord, writeTokenRecord } from '../platform/db/list-token-r
 import { buildMockPrincipal } from '../test-utils/identity/build-mock-principal';
 import { buildMockTokenRecord } from '../test-utils/identity/build-mock-token-record';
 import { buildOperationKiller } from '../test-utils/platform/build-operation-killer';
+import { seedOperation } from '../test-utils/platform/seed-operation';
+import { createXfsBackend } from '../vm/storage/create-xfs-backend';
 import { createImplementer } from './create-implementer';
 import { createOperationRoutes } from './create-operation-routes';
 
@@ -39,7 +43,11 @@ async function setupTest(options: TestImpdOptions = {}) {
     get imps() {
       return ctx.imps;
     },
-    queueAndRestart: async (targetId: string | null, kind = 'wood.join') => {
+    queueAndRestart: async (
+      targetId: string | null,
+      kind = 'wood.join',
+      parentId: string | null = null,
+    ) => {
       const definition = defineOperation({
         kind,
         parseParams: () => ({}),
@@ -54,8 +62,8 @@ async function setupTest(options: TestImpdOptions = {}) {
             params: {},
             principal: 'impd',
             targetId,
-            parentId: null,
-            retryKey: kind === 'imp.create' ? null : 'internal-key',
+            parentId,
+            retryKey: kind === 'imp.create' ? null : `internal-${kind}`,
             now: ctx.now(),
           },
           buildTimeSortedIds(),
@@ -349,6 +357,403 @@ test('#operations.wait shows parked work and ends the wait even at the current r
     state: 'parked',
     parked: { why },
     error: { code: 'PARKED', message: why },
+  });
+});
+
+test('#operations.cancel refuses a restore once swap starts and keeps its result private through completion', async () => {
+  const swapping = Promise.withResolvers<void>();
+  const finish = Promise.withResolvers<void>();
+
+  const ctx = await setupTest({
+    createStorage: (dataDir) => {
+      const backend = createXfsBackend({
+        dataDir,
+        run: runCommand,
+        now: Date.now,
+        cloneFile: copyFile,
+      });
+
+      return {
+        ...backend,
+        swapDisk: async (id, work, mark) => {
+          swapping.resolve();
+
+          await finish.promise;
+
+          return backend.swapDisk(id, work, mark);
+        },
+      };
+    },
+  });
+
+  const imp = await createReadyImp(ctx.client, { name: 'hazel' });
+
+  await ctx.client.checkpoints.create({ name: 'hazel', label: 'dawn' });
+
+  const reader = await ctx.createCaller('observer', 'read', ['hazel']);
+  const stranger = await ctx.createCaller('visitor', 'manage', ['spruce']);
+
+  ctx.advance(1000);
+
+  const restoring = ctx.client.checkpoints.restore({ name: 'hazel', checkpoint: 'dawn' });
+
+  onTestFinished(async () => {
+    finish.resolve();
+
+    await Promise.allSettled([restoring]);
+  });
+
+  await Promise.race([swapping.promise, restoring]);
+
+  ctx.advance(1000);
+
+  await createReadyImp(ctx.client, { name: 'fir' });
+
+  const [active] = await ctx.client.operations.list({ limit: 1 });
+
+  invariant(active);
+
+  const id = active.id;
+
+  const seen = await reader.operations.get({ id });
+
+  const waiting = reader.operations.wait({ id });
+
+  await expect(stranger.operations.get({ id })).rejects.toMatchObject({ code: 'NOT_FOUND' });
+
+  await expect(ctx.client.operations.cancel({ id })).rejects.toMatchObject({
+    code: 'TOO_LATE',
+    defined: true,
+  });
+
+  finish.resolve();
+
+  const restored = await restoring;
+  const ended = await waiting;
+  const [listed] = await reader.operations.list({ limit: 1 });
+  const detail = await reader.operations.get({ id });
+
+  expect(seen).toStrictEqual(active);
+
+  expect([
+    active.kind,
+    active.impId,
+    active.state,
+    active.currentStep,
+    active.result,
+  ]).toStrictEqual(['imp.restore', imp.id, 'running', 'swap', null]);
+
+  expect([restored.id, ended.id, ended.state, ended.result, ended.cancelRequested]).toStrictEqual([
+    imp.id,
+    id,
+    'succeeded',
+    null,
+    false,
+  ]);
+
+  expect(listed).toStrictEqual(ended);
+  expect(detail).toStrictEqual(ended);
+
+  await expect(ctx.client.operations.cancel({ id })).rejects.toMatchObject({ code: 'TOO_LATE' });
+});
+
+test('#operations.cancel checks manage on the restore target and accepts a repeat during undo', async () => {
+  const staging = Promise.withResolvers<void>();
+  const staged = Promise.withResolvers<void>();
+  const undoing = Promise.withResolvers<void>();
+  const finish = Promise.withResolvers<void>();
+
+  const ctx = await setupTest({
+    createStorage: (dataDir) => {
+      const backend = createXfsBackend({
+        dataDir,
+        run: runCommand,
+        now: Date.now,
+        cloneFile: copyFile,
+      });
+
+      return {
+        ...backend,
+        stageDisk: async (work, files) => {
+          const mark = await backend.stageDisk(work, files);
+
+          staging.resolve();
+
+          await staged.promise;
+
+          return mark;
+        },
+        dropStage: async (work) => {
+          undoing.resolve();
+
+          await finish.promise;
+
+          return backend.dropStage(work);
+        },
+      };
+    },
+  });
+
+  await createReadyImp(ctx.client, { name: 'cedar' });
+
+  await ctx.client.checkpoints.create({ name: 'cedar', label: 'sprout' });
+
+  const token = await ctx.client.tokens.create({
+    name: 'observer',
+    grants: [
+      { scope: 'read', on: { names: ['cedar'] } },
+      { scope: 'manage', on: { names: ['elm'] } },
+    ],
+  });
+
+  const reader = ctx.buildClient(token.secret);
+  const restoring = ctx.client.checkpoints.restore({ name: 'cedar', checkpoint: 'sprout' });
+
+  onTestFinished(async () => {
+    staged.resolve();
+    finish.resolve();
+
+    await Promise.allSettled([restoring]);
+  });
+
+  await Promise.race([staging.promise, restoring]);
+
+  const operations = await reader.operations.list();
+
+  const restore = operations.find((operation) => operation.kind === 'imp.restore');
+
+  invariant(restore);
+
+  const id = restore.id;
+
+  await expect(reader.operations.cancel({ id })).rejects.toMatchObject({ code: 'FORBIDDEN' });
+
+  const before = await reader.operations.get({ id });
+  const first = await ctx.client.operations.cancel({ id });
+
+  staged.resolve();
+
+  await Promise.race([undoing.promise, restoring]);
+
+  const undo = await reader.operations.get({ id });
+  const repeated = await ctx.client.operations.cancel({ id });
+
+  finish.resolve();
+
+  await expect(restoring).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' });
+
+  const ended = await reader.operations.wait({ id });
+
+  expect([before.cancelRequested, first.cancelRequested, ended.state]).toStrictEqual([
+    false,
+    true,
+    'cancelled',
+  ]);
+
+  expect(repeated).toStrictEqual(undo);
+});
+
+test('#operations.wait hides a restore after a token loses its read grant', async () => {
+  const ctx = await setupTest();
+  const imp = await createReadyImp(ctx.client, { name: 'larch' });
+
+  const id = await seedOperation(ctx.db, {
+    kind: 'imp.restore',
+    params: {},
+    targetId: imp.id,
+    state: 'ended',
+    nowMs: ctx.now(),
+  });
+
+  const token = buildMockTokenRecord({ grants: [{ scope: 'read', on: { names: ['spruce'] } }] });
+
+  await writeTokenRecord(ctx.db, token, []);
+
+  const caller = buildMockPrincipal({
+    credentialId: token.id,
+    revokedBy: [token.id],
+    grants: [{ scope: 'read', on: 'all' }],
+  });
+
+  const deps = {
+    ...ctx.impd,
+    db: ctx.db,
+    clock: ctx.clock,
+    now: ctx.now,
+    operations: ctx.impd.governed.operations,
+  };
+
+  const routes = createOperationRoutes(createImplementer(deps), deps);
+
+  const waiting = call(
+    routes.wait,
+    { id },
+    { context: { principal: caller, ends: null }, path: ['operations', 'wait'] },
+  );
+
+  await expect(waiting).rejects.toMatchObject({ code: 'NOT_FOUND' });
+});
+
+test('#operations.wait and the next wake explain a failed undo without publishing paths', async () => {
+  const ctx = await setupTest({
+    createStorage: (dataDir) => ({
+      ...createXfsBackend({ dataDir, run: runCommand, now: Date.now, cloneFile: copyFile }),
+      stageDisk: () => Promise.reject(new Error('Read failed at /private/disk')),
+      dropStage: () => Promise.reject(new Error('Remove failed at /private/stage')),
+    }),
+  });
+
+  await createReadyImp(ctx.client, { name: 'sedge' });
+
+  await ctx.client.checkpoints.create({ name: 'sedge', label: 'older' });
+
+  const why = 'Recovery must finish undoing the restore before you can use this imp.';
+
+  await expect(
+    ctx.client.checkpoints.restore({ name: 'sedge', checkpoint: 'older' }),
+  ).rejects.toMatchObject({ code: 'PARKED', data: { why } });
+
+  const operations = await ctx.client.operations.list();
+
+  const work = operations.find((entry) => entry.kind === 'imp.restore');
+
+  invariant(work);
+
+  const waiting = await ctx.client.operations.wait({ id: work.id });
+
+  expect(waiting.parked).toStrictEqual({ why });
+
+  await expect(ctx.client.imps.wake({ name: 'sedge' })).rejects.toMatchObject({
+    code: 'PARKED',
+    data: { operationId: work.id, why },
+  });
+});
+
+test('#operations.wait explains a parked swap without publishing the disk path', async () => {
+  const ctx = await setupTest({
+    createStorage: (dataDir) => ({
+      ...createXfsBackend({ dataDir, run: runCommand, now: Date.now, cloneFile: copyFile }),
+      swapDisk: () => Promise.resolve({ kind: 'unsettled', why: 'Cannot find /private/disk' }),
+    }),
+  });
+
+  await createReadyImp(ctx.client, { name: 'beech' });
+
+  await ctx.client.checkpoints.create({ name: 'beech', label: 'dawn' });
+
+  const why = 'The disk swap could not finish. Recovery must establish which disk is in place.';
+  const parked = { code: 'PARKED', data: { why } };
+
+  await expect(
+    ctx.client.checkpoints.restore({ name: 'beech', checkpoint: 'dawn' }),
+  ).rejects.toMatchObject(parked);
+
+  await expect(ctx.client.imps.wake({ name: 'beech' })).rejects.toMatchObject(parked);
+
+  const operations = await ctx.client.operations.list();
+
+  const active = operations.find((operation) => operation.kind === 'imp.restore');
+
+  invariant(active);
+
+  const answer = await ctx.client.operations.wait({ id: active.id, revision: active.revision });
+
+  expect(answer).toStrictEqual({
+    ...active,
+    result: null,
+    state: 'parked',
+    parked: { why },
+    error: { code: 'PARKED', message: why },
+  });
+
+  await expect(ctx.client.operations.cancel({ id: active.id })).rejects.toMatchObject({
+    code: 'TOO_LATE',
+  });
+});
+
+test('#operations.list lists a parked restore once and hides it from a caller without read access', async () => {
+  const ctx = await setupTest();
+  const imp = await createReadyImp(ctx.client, { name: 'ash' });
+  const id = await ctx.queueAndRestart(imp.id, 'imp.restore');
+  const reader = await ctx.createCaller('observer', 'read', ['ash']);
+  const stranger = await ctx.createCaller('visitor', 'manage', ['spruce']);
+  const visible = await reader.operations.list();
+  const hidden = await stranger.operations.list();
+  const waited = await reader.operations.wait({ id });
+
+  expect(visible.filter((operation) => operation.id === id)).toStrictEqual([waited]);
+  expect(hidden).toStrictEqual([]);
+
+  expect(waited.parked).toStrictEqual({
+    why: 'The restore needs recovery before it can continue.',
+  });
+
+  expect(waited.retryKey).toBeNull();
+
+  const cancelled = await ctx.client.operations.cancel({ id });
+
+  expect(cancelled).toStrictEqual(waited);
+
+  await expect(stranger.operations.wait({ id })).rejects.toMatchObject({ code: 'NOT_FOUND' });
+});
+
+test.each(['vm.restore-boot', 'vm.template-restore'])(
+  '#operations.list hides a parked restore child of kind %s from every operation route',
+  async (kind) => {
+    const ctx = await setupTest();
+    const imp = await createReadyImp(ctx.client, { name: 'maple' });
+    const parentId = await ctx.queueAndRestart(imp.id, 'imp.restore');
+    const id = await ctx.queueAndRestart(imp.id, kind, parentId);
+    const visible = await ctx.client.operations.list();
+
+    expect(visible.filter((item) => item.state === 'parked').map((item) => item.id)).toStrictEqual([
+      parentId,
+    ]);
+
+    await expect(ctx.client.operations.get({ id })).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    await expect(ctx.client.operations.wait({ id })).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    await expect(ctx.client.operations.cancel({ id })).rejects.toMatchObject({ code: 'NOT_FOUND' });
+  },
+);
+
+test.each(['vm.restore-boot', 'vm.template-restore'])(
+  '#imps.wake withholds the driver error when only a %s child is parked',
+  async (kind) => {
+    const ctx = await setupTest();
+    const imp = await createReadyImp(ctx.client, { name: 'hazel' });
+    const id = await ctx.queueAndRestart(imp.id, kind);
+
+    await expect(ctx.client.imps.wake({ name: 'hazel' })).rejects.toMatchObject({
+      code: 'PARKED',
+      data: { operationId: id, why: 'The restore needs recovery before it can continue.' },
+    });
+  },
+);
+
+test('#operations.get hides internal failure details for a completed restore', async () => {
+  const ctx = await setupTest();
+  const imp = await createReadyImp(ctx.client, { name: 'larch' });
+
+  const id = await seedOperation(ctx.db, {
+    kind: 'imp.restore',
+    params: { storageKey: '/private/disk' },
+    targetId: imp.id,
+    state: 'ended',
+    nowMs: ctx.now(),
+  });
+
+  const seen = await ctx.client.operations.get({ id });
+
+  expect({
+    state: seen.state,
+    result: seen.result,
+    error: seen.error,
+    step: seen.steps[0]?.error,
+  }).toStrictEqual({
+    state: 'failed',
+    result: null,
+    error: { code: 'step_failed', message: 'The restore failed.' },
+    step: undefined,
   });
 });
 
