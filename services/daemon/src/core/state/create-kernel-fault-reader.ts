@@ -21,6 +21,7 @@ interface FaultSample {
 interface VMEnd {
   readonly kind: 'boot' | 'wake' | 'fork' | 'sleep';
   readonly vmID: string;
+  readonly rowVMID: string | null;
   readonly fault: KernelFault | null;
   readonly unexpected: boolean;
   readonly committed?: ImpRecord;
@@ -114,8 +115,14 @@ export function createKernelFaultReader(watch: FaultReaderDependencies) {
     }
 
     if (change.kind === 'failed' && change.survivor === null) {
-      if (end?.kind === 'boot') {
-        fact = { ...change, endedVM: end.vmID, unexpected: end.unexpected, fault: end.fault };
+      if (end?.kind === 'boot' && end.rowVMID === imp.vmId) {
+        fact = {
+          ...change,
+          endedVM: end.vmID,
+          ...(end.rowVMID !== null && end.rowVMID !== end.vmID && { replacedVM: end.rowVMID }),
+          unexpected: end.unexpected,
+          fault: end.fault,
+        };
       } else if (imp.vmId !== null) {
         fact = { ...change, fault: readVMFault(imp, imp.vmId) };
       }

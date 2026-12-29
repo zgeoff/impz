@@ -21,10 +21,10 @@ interface LaunchDependencies {
 }
 
 interface LiveLaunch {
-  vmID: string | null;
+  readonly replacedVM: string | undefined;
   held: boolean;
   template: boolean;
-  startedAtMs: number;
+  startedAtMs: number | undefined;
 }
 
 export function createLaunchSteps(deps: Readonly<LaunchDependencies>) {
@@ -34,8 +34,8 @@ export function createLaunchSteps(deps: Readonly<LaunchDependencies>) {
   const missing = new Set<string>();
 
   const writeEnd = async (impID: string, vmID: string, stopped: boolean): Promise<void> => {
-    const current = live.get(impID);
-    const caller = current?.vmID === vmID ? current : undefined;
+    const current = live.get(vmID);
+    const caller = current?.startedAtMs === undefined ? undefined : current;
 
     const template =
       caller === undefined && deps.kind === 'wake'
@@ -43,6 +43,7 @@ export function createLaunchSteps(deps: Readonly<LaunchDependencies>) {
         : caller?.template === true;
 
     const startedAtMs = deps.groups.read(vmID)?.launchedAtMs ?? caller?.startedAtMs;
+    const replacedVM = caller?.replacedVM;
 
     const held = await deps.wake.writeVmEnd({
       impID,
@@ -51,6 +52,7 @@ export function createLaunchSteps(deps: Readonly<LaunchDependencies>) {
       how: stopped ? 'stopped' : 'lost',
       recovered: caller === undefined,
       ...(startedAtMs !== undefined && { startedAtMs }),
+      ...(replacedVM !== undefined && { replacedVM }),
     });
 
     if (caller !== undefined) {
@@ -85,10 +87,9 @@ export function createLaunchSteps(deps: Readonly<LaunchDependencies>) {
       return phase;
     },
     launch: async (plan) => {
-      const caller = live.get(plan.impId);
+      const caller = live.get(plan.vmId);
 
-      if (caller?.vmID === null) {
-        caller.vmID = plan.vmId;
+      if (caller !== undefined && caller.startedAtMs === undefined) {
         caller.template = plan.purpose === 'restore';
       } else {
         const handle = buildFirecrackerHandle(plan.vmId);
@@ -131,11 +132,11 @@ export function createLaunchSteps(deps: Readonly<LaunchDependencies>) {
 
   return {
     steps: wrapped,
-    markLive: (impID: string) => {
-      live.set(impID, { vmID: null, held: false, template: false, startedAtMs: deps.clock.now() });
+    markLive: (vmID: string, replacedVM?: string) => {
+      live.set(vmID, { replacedVM, held: false, template: false, startedAtMs: undefined });
     },
-    forgetLive: (impID: string) => {
-      live.delete(impID);
+    forgetLive: (vmID: string) => {
+      live.delete(vmID);
     },
   };
 }

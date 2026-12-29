@@ -249,7 +249,7 @@ export function createImpVmOps(
   const runAdmittedBoot = async (
     imp: HeldRecord,
     admitted: Readonly<AdmittedColdBoot>,
-    diskReady: Promise<unknown>,
+    options: Readonly<{ diskReady?: Promise<unknown>; replacedVM?: string }> = {},
     restore?: BootParent & { skipTemplate: boolean },
   ): Promise<RunningVm> => {
     const setupStarted = performance.now();
@@ -288,6 +288,7 @@ export function createImpVmOps(
 
     return startColdVm(context, {
       ...(restore && { parent: restore }),
+      ...(options.replacedVM !== undefined && { replacedVM: options.replacedVM }),
       imp,
       paths: admitted.paths,
       lease: booting.lease,
@@ -303,7 +304,7 @@ export function createImpVmOps(
       hugePages: admitted.hugePages,
       hostSteps,
       loadBefore,
-      diskReady,
+      diskReady: options.diskReady ?? Promise.resolve(),
     });
   };
 
@@ -355,7 +356,7 @@ export function createImpVmOps(
     imp: HeldRecord,
     cause: Exclude<ColdBootCause, 'recovery' | 'unknown' | 'wake_fallback'>,
     reason: string | null,
-    options: Readonly<{ diskReady?: Promise<unknown> } & NewBootOptions> = {},
+    options: Readonly<{ diskReady?: Promise<unknown>; replacedVM?: string } & NewBootOptions> = {},
   ): Promise<HeldRecord> => {
     const admitted = await runColdBootAdmission(imp, options);
 
@@ -364,7 +365,7 @@ export function createImpVmOps(
       // after admission, so a sleeping imp the budget turns away keeps it.
       await dropSleepMemory(context, imp.id);
 
-      const vm = await runAdmittedBoot(imp, admitted, options.diskReady ?? Promise.resolve());
+      const vm = await runAdmittedBoot(imp, admitted, options);
 
       return await writeColdBootRecord(imp, vm, {
         cause,
@@ -388,7 +389,7 @@ export function createImpVmOps(
       // never gets here, so its imp keeps the memory.
       await dropSleepMemory(context, imp.id);
 
-      return await runAdmittedBoot(imp, admitted, Promise.resolve());
+      return await runAdmittedBoot(imp, admitted);
     } catch (error) {
       await writeColdBootFailure(imp, error);
 
@@ -561,7 +562,9 @@ export function createImpVmOps(
       context.admission.release(imp.id);
     }
 
-    return startColdImpVm(imp, 'start', null);
+    const replacement = imp.vmId === null ? {} : { replacedVM: imp.vmId };
+
+    return startColdImpVm(imp, 'start', null, replacement);
   };
 
   return {
@@ -578,7 +581,7 @@ export function createImpVmOps(
     prepareChildBoot: async (imp, parent, skipTemplate, isResumed) => {
       const admitted = await runColdBootAdmission(imp, { isResumed });
 
-      return () => runAdmittedBoot(imp, admitted, Promise.resolve(), { ...parent, skipTemplate });
+      return () => runAdmittedBoot(imp, admitted, {}, { ...parent, skipTemplate });
     },
     finishChildBoot: (imp, vm, cause, reason) =>
       prepareBootFact(imp, vm, {

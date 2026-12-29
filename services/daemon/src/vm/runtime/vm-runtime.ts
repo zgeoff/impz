@@ -76,6 +76,7 @@ export interface VmPlacement {
 
 export interface BootPlan extends VmPlacement {
   readonly parent?: BootParent;
+  readonly replacedVM?: string;
   readonly arch: GuestArch;
   readonly kernelPath: string;
   readonly systemDrivePath: string;

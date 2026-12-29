@@ -22,6 +22,7 @@ import { pickTemplateFault } from './pick-template-fault';
 
 interface ColdVmStart {
   readonly parent?: BootParent;
+  readonly replacedVM?: string;
   readonly imp: HeldRecord;
   readonly paths: ImpPaths;
 
@@ -144,6 +145,7 @@ export async function startColdVm(
       {
         ...buildPlacement(imp),
         ...(start.parent && { parent: start.parent }),
+        ...(start.replacedVM !== undefined && { replacedVM: start.replacedVM }),
         arch: context.identity.arch,
         kernelPath: context.config.kernelPath,
         systemDrivePath: context.identity.systemDrivePath,
@@ -234,7 +236,11 @@ async function restoreTemplate(
       dns: [...context.config.dns],
       isIdentityReset: imp.isIdentityResetPending,
     },
-    template: { placeholderPath: template.placeholderPath, diskReady: diskBytes },
+    template: {
+      placeholderPath: template.placeholderPath,
+      diskReady: diskBytes,
+      ...(start.replacedVM !== undefined && { replacedVM: start.replacedVM }),
+    },
 
     // the cold boot admitted the imp's RAM already
     admit: () => Promise.resolve({ kind: 'admitted' }),
