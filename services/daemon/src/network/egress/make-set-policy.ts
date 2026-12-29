@@ -1,12 +1,14 @@
-import { EGRESS_MODE_TRAITS, formatImpRef } from '@impz/api';
+import { EGRESS_MODE_TRAITS } from '@impz/api';
 import type { EgressPolicy } from '@impz/api';
-import { ignoreRejection } from '@zgeoff/std';
+import { getErrorMessage } from '@impz/shared';
+import { ignoreRejection, toSettledResult } from '@zgeoff/std';
+import type { ImpRightsWriter } from '../../platform/db/imp-rights-writer';
 import type { ImpDatabase } from '../../platform/db/open-database';
-import { readEgressPolicy, writeEgressPolicy } from '../../platform/db/read-egress-policy';
 import { formatImpTarget, readImpByTarget } from '../../platform/db/read-imp-by-target';
 import type { ImpTarget } from '../../platform/db/read-imp-by-target';
-import { requireLiveCaller } from '../../platform/db/require-live-caller';
-import { buildMovingError, buildNotFoundError } from '../../platform/errors/build-not-found-error';
+import { buildNotFoundError } from '../../platform/errors/build-not-found-error';
+import { ImpdError, isImpdError } from '../../platform/errors/impd-error';
+import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { KeyedMutex } from '../../platform/process/keyed-mutex';
 import { buildAllowRules, isNameAllowed, isTunnelAllowed } from './build-allow-rules';
 import type { AllowRules } from './build-allow-rules';
@@ -14,19 +16,17 @@ import type { EgressSets } from './egress-sets';
 
 interface SetPolicyDeps {
   readonly db: ImpDatabase;
+  readonly writeImpRights: ImpRightsWriter;
   readonly now: () => number;
   readonly mutex: KeyedMutex;
   readonly sets: EgressSets;
   readonly requireFirewall: (policy: EgressPolicy) => void;
   readonly requirePolicy: (policy: EgressPolicy) => void;
   readonly applyTable: () => Promise<void>;
-  readonly tryApplyTable: () => Promise<void>;
   readonly closeTunnels: (impId: string, keep: (host: string) => boolean) => void;
   readonly flushConnections: (guestIp: string) => Promise<void>;
   readonly findGuestIp6: (guestIp: string) => string | null;
 
-  // Refuses each answer that the rules don't allow, on top of the policy in force, until the
-  // release it returns is called.
   readonly restrictAnswers: (slot: number, rules: AllowRules) => () => void;
   readonly resolveExactNames: (slot: number) => Promise<void>;
 }
@@ -34,25 +34,29 @@ interface SetPolicyDeps {
 export function makeSetPolicy(
   deps: SetPolicyDeps,
 ): (target: ImpTarget, policy: EgressPolicy) => Promise<EgressPolicy> {
+  const applyPolicy = async (policy: EgressPolicy | undefined): Promise<void> => {
+    await deps.applyTable();
+
+    if (policy !== undefined) {
+      deps.requirePolicy(policy);
+    }
+  };
+
   return (target, policy) =>
     deps.mutex.runExclusive('policy', async () => {
       deps.requireFirewall(policy);
 
       const imp = await readImpByTarget(deps.db, target);
 
-      const previous = imp === undefined ? undefined : await readEgressPolicy(deps.db, imp.id);
-
-      if (imp === undefined || previous === undefined) {
+      if (imp === undefined) {
         throw buildNotFoundError('imp', formatImpTarget(target));
       }
 
-      if (imp.moveState !== null) {
-        throw buildMovingError(formatImpRef(imp));
-      }
-
-      await writeEgressPolicy(deps.db, imp.id, policy, (trx) =>
-        requireLiveCaller(trx, target.caller, deps.now()),
-      );
+      const previous = await deps.writeImpRights.writePolicy(imp, policy, {
+        caller: target.caller,
+        checkHeld: target.checkHeld,
+        now: deps.now,
+      });
 
       const rules = buildAllowRules(policy.allow);
 
@@ -67,13 +71,45 @@ export function makeSetPolicy(
       }
 
       try {
-        await deps.applyTable();
-
-        deps.requirePolicy(policy);
+        await applyPolicy(policy);
       } catch (error) {
-        await writeEgressPolicy(deps.db, imp.id, previous);
+        const rollback = await toSettledResult(deps.writeImpRights.writePolicy(imp, previous));
 
-        await deps.tryApplyTable();
+        const restored = rollback.status === 'fulfilled' ? previous : undefined;
+
+        const rebuilt = await toSettledResult(applyPolicy(restored));
+
+        if (rebuilt.status === 'rejected') {
+          getImpdLogger('egress').warning('rebuilding the table: {error}', {
+            error: getErrorMessage(rebuilt.reason),
+          });
+        }
+
+        if (rollback.status === 'rejected') {
+          getImpdLogger('egress').warning(
+            'could not restore the previous policy of {imp}: {error}',
+            {
+              imp: imp.name,
+              error: getErrorMessage(rollback.reason),
+            },
+          );
+
+          if (isImpdError(rollback.reason, 'NOT_FOUND')) {
+            throw rollback.reason;
+          }
+
+          throw new ImpdError('POLICY_NOT_IN_FORCE', {
+            message: `the new policy is stored and could not be rolled back: ${getErrorMessage(error)}`,
+            cause: error,
+          });
+        }
+
+        if (rebuilt.status === 'rejected') {
+          throw new ImpdError('POLICY_NOT_IN_FORCE', {
+            message: `the old policy is stored but its enforcement could not be confirmed: ${getErrorMessage(rebuilt.reason)}`,
+            cause: rebuilt.reason,
+          });
+        }
 
         throw error;
       } finally {

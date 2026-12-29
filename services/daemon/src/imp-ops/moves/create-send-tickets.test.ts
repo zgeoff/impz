@@ -3,17 +3,17 @@ import fc from 'fast-check';
 import invariant from 'tiny-invariant';
 import { match } from 'ts-pattern';
 import { ARTIFACT_PUBLISH_KIND } from '../../features/moves/sets/constants';
-import {
-  createCheckedGrant,
-  createSecret,
-  removeCheckedGrant,
-} from '../../platform/db/create-checked-grant';
+import { createSecret } from '../../platform/db/create-checked-grant';
 import { createImp, readImpById, updateImpMove } from '../../platform/db/list-imps';
 import { readSendTicket } from '../../platform/db/read-send-ticket';
 import { writeSendOutcome } from '../../platform/db/write-send-outcome';
 import { createSetPeer } from '../../test-utils/imp-ops/create-set-peer';
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
 import { buildStubLiveGuard } from '../../test-utils/platform/build-stub-live-guard';
+import {
+  createCheckedGrant,
+  removeCheckedGrant,
+} from '../../test-utils/platform/create-checked-grant';
 import { runSql } from '../../test-utils/platform/run-sql';
 import { seedOperation } from '../../test-utils/platform/seed-operation';
 import { readPartDigest } from '../../test-utils/vm/read-part-digest';

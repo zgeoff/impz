@@ -712,15 +712,32 @@ test('#url prints the https URL first when impd has a domain', async () => {
   });
 });
 
-test('#sleep sleeps an imp that holds a lease and ends the lease', async () => {
+test('#sleep sleeps an imp even when a stop hook refuses an ordinary sleep', async () => {
   const ctx = await setupTest();
-  const box = await startImpdHost(ctx.stack, { env: {} });
+
+  const asked: string[] = [];
+
+  const box = await startImpdHost(ctx.stack, {
+    env: {},
+    boundaries: {
+      stopParts: [
+        {
+          name: 'approval',
+          hooks: {
+            beforeStop: (_imp, notice) => {
+              asked.push(notice.how);
+
+              return Promise.resolve(new Error('Work is active.'));
+            },
+          },
+        },
+      ],
+    },
+  });
 
   await box.createTestImage('base');
 
   await createReadyImp(box.client, { name: 'dev' });
-
-  await box.client.leases.acquire({ name: 'dev', label: 'job', ttlSeconds: 600 });
 
   writeHostConfig(ctx.home, {
     current: 'box',
@@ -729,7 +746,6 @@ test('#sleep sleeps an imp that holds a lease and ends the lease', async () => {
 
   const slept = await runCLIInProcess({ args: ['sleep', 'dev'], env: ctx.home });
   const [imp] = await box.client.imps.list();
-  const leases = await box.client.leases.list({ name: 'dev' });
 
   // oxlint-disable-next-line unicorn/prefer-structured-clone -- the wire turns dates into strings, as JSON does
   const sent: unknown = JSON.parse(JSON.stringify(imp));
@@ -742,7 +758,7 @@ test('#sleep sleeps an imp that holds a lease and ends the lease', async () => {
   });
 
   expect(imp?.state).toBe('sleeping');
-  expect(leases).toStrictEqual([]);
+  expect(asked).toStrictEqual(['forced']);
 });
 
 test('#sleep exits 1 with DISK_FULL on stderr when the disk has no room for the memory', async () => {
@@ -1049,56 +1065,6 @@ test('#remove prints impd’s refusal as one line of JSON and exits 1 for an imp
     stderr:
       '{"error":{"kind":"refused","code":"NOT_FOUND","message":"imp ghost not found","data":{"kind":"imp","name":"ghost"}}}\n',
     code: 1,
-  });
-});
-
-test('#hold prints the held imp as impd returns it', async () => {
-  const ctx = await setupTest();
-  const box = await startImpdHost(ctx.stack, { env: {} });
-
-  await box.createTestImage('base');
-
-  await createReadyImp(box.client, { name: 'dev' });
-
-  const result = await runCLIInProcess({
-    args: ['hold', 'dev', '2h'],
-    env: { ...ctx.home, IMP_URL: box.url, IMP_TOKEN: box.rootToken },
-  });
-
-  const imp = await box.client.imps.get({ name: 'dev' });
-
-  const stdout: unknown = JSON.parse(result.stdout);
-
-  invariant(imp.holdUntil);
-
-  expect({ ...result, stdout }).toStrictEqual({
-    stdout: expect.objectContaining({ name: 'dev', holdUntil: imp.holdUntil.toISOString() }),
-    stderr: '',
-    code: 0,
-  });
-});
-
-test('#hold says how long the imp is held for --human', async () => {
-  const ctx = await setupTest();
-  const box = await startImpdHost(ctx.stack, { env: {} });
-
-  await box.createTestImage('base');
-
-  await createReadyImp(box.client, { name: 'dev' });
-
-  const result = await runCLIInProcess({
-    args: ['hold', 'dev', '2h', '--human'],
-    env: { ...ctx.home, IMP_URL: box.url, IMP_TOKEN: box.rootToken },
-  });
-
-  const imp = await box.client.imps.get({ name: 'dev' });
-
-  invariant(imp.holdUntil);
-
-  expect(result).toStrictEqual({
-    stdout: `dev held until ${imp.holdUntil.toISOString()}\n`,
-    stderr: '',
-    code: 0,
   });
 });
 

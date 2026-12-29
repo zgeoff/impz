@@ -16,11 +16,7 @@ import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { waitFor } from '@zgeoff/testing';
 import { HttpResponse, http } from 'msw';
 import invariant from 'tiny-invariant';
-import {
-  listGrantNames,
-  readSecret,
-  removeCheckedGrant,
-} from '../../../platform/db/create-checked-grant';
+import { listGrantNames, readSecret } from '../../../platform/db/create-checked-grant';
 import { readImpByName } from '../../../platform/db/list-imps';
 import { listAuditEntries, listRefusedRequests } from '../../../platform/db/write-audit-entry';
 import { writeGrant } from '../../../platform/db/write-grant';
@@ -39,6 +35,7 @@ import { startStubBrokerTlsUpstream } from '../../../test-utils/network/start-st
 import { startStubBrokerTunnel } from '../../../test-utils/network/start-stub-broker-tunnel';
 import { buildQueryGate } from '../../../test-utils/platform/build-query-gate';
 import { buildStubHeldAnswer } from '../../../test-utils/platform/build-stub-held-answer';
+import { removeCheckedGrant } from '../../../test-utils/platform/create-checked-grant';
 import { buildStubDial } from '../../../test-utils/vm/build-stub-dial';
 import { loadOrCreateBrokerCa } from '../tls/broker-ca';
 

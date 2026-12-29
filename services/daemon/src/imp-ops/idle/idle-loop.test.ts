@@ -15,6 +15,7 @@ import { readImpByName } from '../../platform/db/list-imps';
 import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
 import { seedLoopbackImp } from '../../test-utils/imps/seed-loopback-imp';
 import { startStubHeaderEcho } from '../../test-utils/network/start-stub-header-echo';
+import { seedAwakeUntil } from '../../test-utils/platform/seed-awake-until';
 import { buildStubHostResources } from '../../test-utils/vm/build-stub-host-resources';
 import { buildImagePaths } from '../../vm/storage/build-imp-paths';
 import { createIdleLoop } from './idle-loop';
@@ -44,7 +45,7 @@ async function setupTest() {
   return Object.assign(harness, { stack, createCheck });
 }
 
-test('it holds the imp until the end of its earlier lease once the later lease is released', async () => {
+test('it keeps an idle imp awake before its awake deadline', async () => {
   const ctx = await setupTest();
 
   const image = buildMockNewImage({ name: 'ubuntu', sizeBytes: 6 });
@@ -55,47 +56,7 @@ test('it holds the imp until the end of its earlier lease once the later lease i
 
   const imp = await ctx.impd.imps.createImp({ name: 'dev' });
 
-  await ctx.client.leases.acquire({ name: imp.name, label: 'early', ttlSeconds: 60 });
-  await ctx.client.leases.acquire({ name: imp.name, label: 'late', ttlSeconds: 600 });
-  await ctx.client.leases.release({ name: imp.name, label: 'late' });
-
-  const held = await readImpByName(ctx.db, 'dev');
-
-  expect(held?.holdUntil).toStrictEqual(new Date(ctx.now() + 60_000));
-});
-
-test('it reports that it released a lease the caller held', async () => {
-  const ctx = await setupTest();
-
-  const image = buildMockNewImage({ name: 'ubuntu', sizeBytes: 6 });
-
-  await Bun.write(buildImagePaths(ctx.dataDir, image.digest).rootfs, 'rootfs');
-
-  await createImage(ctx.db, image);
-
-  const imp = await ctx.impd.imps.createImp({ name: 'dev' });
-
-  await ctx.client.leases.acquire({ name: imp.name, label: 'late', ttlSeconds: 600 });
-
-  const result = await ctx.client.leases.release({ name: imp.name, label: 'late' });
-
-  expect(result.released).toBeTrue();
-});
-
-test('it keeps an idle imp awake while the earlier of its leases runs', async () => {
-  const ctx = await setupTest();
-
-  const image = buildMockNewImage({ name: 'ubuntu', sizeBytes: 6 });
-
-  await Bun.write(buildImagePaths(ctx.dataDir, image.digest).rootfs, 'rootfs');
-
-  await createImage(ctx.db, image);
-
-  const imp = await ctx.impd.imps.createImp({ name: 'dev' });
-
-  await ctx.client.leases.acquire({ name: imp.name, label: 'early', ttlSeconds: 60 });
-  await ctx.client.leases.acquire({ name: imp.name, label: 'late', ttlSeconds: 600 });
-  await ctx.client.leases.release({ name: imp.name, label: 'late' });
+  await seedAwakeUntil(ctx.impd.tableCore, imp.id, ctx.now() + 60_000);
 
   ctx.advance(30_000);
 
@@ -108,7 +69,7 @@ test('it keeps an idle imp awake while the earlier of its leases runs', async ()
   expect(checked?.state).toBe('running');
 });
 
-test('it sleeps an idle imp once the earlier of its leases has ended', async () => {
+test('it sleeps an idle imp after its awake deadline', async () => {
   const ctx = await setupTest();
 
   const image = buildMockNewImage({ name: 'ubuntu', sizeBytes: 6 });
@@ -119,9 +80,7 @@ test('it sleeps an idle imp once the earlier of its leases has ended', async () 
 
   const imp = await ctx.impd.imps.createImp({ name: 'dev' });
 
-  await ctx.client.leases.acquire({ name: imp.name, label: 'early', ttlSeconds: 60 });
-  await ctx.client.leases.acquire({ name: imp.name, label: 'late', ttlSeconds: 600 });
-  await ctx.client.leases.release({ name: imp.name, label: 'late' });
+  await seedAwakeUntil(ctx.impd.tableCore, imp.id, ctx.now() + 60_000);
 
   const idle = ctx.createCheck({ ...ctx.config, idleTimeoutS: 1 });
 

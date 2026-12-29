@@ -74,7 +74,10 @@ export function createImpWriter(
         );
       }
 
-      const current = await readCoreImp(active.db, id, activity);
+      const isProofOnly = Object.keys(change).length === 0;
+      const proofToken = isProofOnly ? ask?.token : undefined;
+
+      const current = await readCoreImp(active.db, id, activity, proofToken);
 
       if (current === null) {
         return buildRefused('NOT_FOUND', 'The imp no longer exists.');
@@ -119,7 +122,7 @@ export function createImpWriter(
         }
       }
 
-      if (Object.keys(change).length === 0) {
+      if (isProofOnly) {
         return active.issue(imp, ticket);
       }
 

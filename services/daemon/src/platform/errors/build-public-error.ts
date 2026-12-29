@@ -1,4 +1,4 @@
-import { ImpdError } from '../../platform/errors/impd-error';
+import { ImpdError } from './impd-error';
 
 export function buildPublicError(name: string): ImpdError {
   return new ImpdError('PRECONDITION_FAILED', {

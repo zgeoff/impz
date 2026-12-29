@@ -141,4 +141,13 @@ export const RESTORE_ERRORS = {
   TOO_LATE: { message: 'The operation can no longer be cancelled' },
 } satisfies ErrorMap;
 
-export const IMP_ERRORS = { ...LEGACY_ERRORS, ...RESTORE_ERRORS, ...partErrors } satisfies ErrorMap;
+export const POLICY_ERRORS = {
+  POLICY_NOT_IN_FORCE: { message: 'The stored network policy may not be in force' },
+} satisfies ErrorMap;
+
+export const IMP_ERRORS = {
+  ...LEGACY_ERRORS,
+  ...RESTORE_ERRORS,
+  ...POLICY_ERRORS,
+  ...partErrors,
+} satisfies ErrorMap;

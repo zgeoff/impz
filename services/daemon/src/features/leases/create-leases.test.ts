@@ -1,17 +1,23 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { createImpClient } from '@impz/client';
+import { readOperationsOfKind } from '@impz/durable';
 import { readImpEnv } from '@impz/shared/test-utils/read-imp-env';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { TEST_TOKEN } from '@impz/testing/test-token';
 import { RPCHandler } from '@orpc/server/fetch';
+import { ignoreRejection, isRecord } from '@zgeoff/std';
 import { updateEnv, waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
+import { buildRefused, isRefused } from '../../core/tables/refused';
+import { createUbuntuImage, setupMoveHosts } from '../../test-utils/imp-ops/create-move-hosts';
+import { buildOperationKiller } from '../../test-utils/platform/build-operation-killer';
+import { seedImpClaim } from '../../test-utils/platform/seed-imp-claim';
 import { createLeaseReadGate } from './test-utils/create-lease-read-gate';
-import { seedHiddenImp, seedStoredLeases } from './test-utils/seed-leases';
+import { seedHiddenImp, seedSendingImp, seedStoredLeases } from './test-utils/seed-leases';
 import type { Principal } from './types';
 
-async function setupTest() {
+async function setupTest(options: Parameters<typeof startTestImpd>[1] = {}) {
   const stack = new AsyncDisposableStack();
 
   onTestFinished(() => stack.disposeAsync());
@@ -21,9 +27,14 @@ async function setupTest() {
   onTestFinished(reads.release);
 
   const harness = await startTestImpd(stack, {
-    env: readImpEnv(),
+    ...options,
+    env: { ...readImpEnv(), ...options.env },
     frozenClockMs: Date.UTC(2026, 0, 1),
-    wrapDatabase: (db) => Object.assign(db.withPlugin(reads.plugin), { log: db.log }),
+    wrapDatabase: (db) => {
+      const withReadGate = Object.assign(db.withPlugin(reads.plugin), { log: db.log });
+
+      return options.wrapDatabase?.(withReadGate) ?? withReadGate;
+    },
   });
 
   const events: Parameters<Parameters<typeof harness.imps.events.subscribe>[0]>[0][] = [];
@@ -34,10 +45,52 @@ async function setupTest() {
     }),
   );
 
+  const readLeaseRows = (id: string) =>
+    harness.db
+      .selectFrom('imp_leases')
+      .select(['label', 'until'])
+      .where('imp_id', '=', id)
+      .orderBy('label')
+      .execute();
+
+  const readRelease = async (id: string, after: number) => {
+    const logged = await harness.db.log.readAfter(after, 1000);
+
+    invariant(logged.kind === 'events');
+
+    return {
+      rows: await readLeaseRows(id),
+      releases: logged.events.flatMap((event) =>
+        event.ev === 'ImpChanged' && event.imp.id === id && event.reason === 'released'
+          ? [event.detail?.released]
+          : [],
+      ),
+      logs: harness.logs.filter((line) => line.includes('a forced sleep or stop ended')),
+    };
+  };
+
+  const observeSilentAgent = async (id: string) => {
+    const imp = await harness.imps.withImpId(id, (held) => Promise.resolve(held));
+
+    invariant(imp);
+
+    const watchdog = harness.impd.imps.watchdog;
+
+    watchdog.observe(imp, false);
+    harness.advance(11_000);
+    harness.fake.queue('agentReady', 'fail', 'fail');
+    watchdog.observe(imp, false);
+
+    await watchdog.settle();
+  };
+
   const sendToImpd = (request: Request) => harness.impd.api.app.handle(request);
 
   return Object.assign(harness, {
     events,
+    observeSilentAgent,
+    readLeaseRows,
+    readRelease,
     sendToImpd,
     gate: reads.gate,
     reached: reads.reached,
@@ -2027,4 +2080,902 @@ test('it refuses an acquire when a token disappears during wake', async () => {
   const rows = await ctx.client.leases.list({ name: 'pine' });
 
   expect(rows).toStrictEqual([]);
+});
+
+test('it ends a lease once its clock passes the lease end', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
+  await ctx.client.leases.acquire({ name: 'dev', label: 'job', ttlSeconds: 30 });
+
+  const held = await ctx.client.leases.list({});
+
+  ctx.advance(30_001);
+
+  const left = await ctx.client.leases.list({});
+
+  expect(held.map((lease) => lease.owner.label)).toStrictEqual(['job']);
+  expect(left).toStrictEqual([]);
+});
+
+test('it stamps a lease end from the daemon’s wall clock', async () => {
+  await using stack = new AsyncDisposableStack();
+
+  const ctx = await startTestImpd(stack);
+
+  await ctx.createTestImage('ubuntu');
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
+  const started = ctx.now();
+
+  const acquired = await ctx.client.leases.acquire({ name: 'dev', label: 'job', ttlSeconds: 30 });
+
+  expect(acquired.until?.getTime()).toBeWithin(started + 30_000, ctx.now() + 30_001);
+});
+
+test('it removes its rows when the imp is removed', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const imp = await createReadyImp(ctx.client, { name: 'dev' });
+
+  await ctx.client.leases.acquire({ name: imp.id, label: 'job', ttlSeconds: 30 });
+  await ctx.client.imps.remove({ name: imp.id });
+
+  const rows = await ctx.db
+    .selectFrom('imp_leases')
+    .select('label')
+    .where('imp_id', '=', imp.id)
+    .execute();
+
+  expect(rows).toStrictEqual([]);
+});
+
+test('it wakes a sleeping imp it holds, until the hold ends', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
+  await ctx.client.imps.sleep({ name: 'dev' });
+
+  const held = await ctx.client.imps.hold({ name: 'dev', seconds: 60 });
+
+  expect(held.state).toBe('running');
+  expect(held.holdUntil?.getTime()).toBe(ctx.now() + 60_000);
+});
+
+test('it releases a hold with seconds 0', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
+  await ctx.client.imps.hold({ name: 'dev', seconds: 60 });
+
+  const released = await ctx.client.imps.hold({ name: 'dev', seconds: 0 });
+
+  expect(released.holdUntil).toBeUndefined();
+});
+
+test('it refuses a lease acquire on a marked imp with MOVING', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const imp = await createReadyImp(ctx.client, { name: 'dev' });
+
+  await ctx.client.imps.stop({ name: imp.id });
+
+  await seedSendingImp(ctx, imp.id);
+
+  await expect(
+    ctx.client.leases.acquire({ name: 'dev', label: 'job', ttlSeconds: 60 }),
+  ).rejects.toMatchObject({ code: 'MOVING' });
+});
+
+test('it refuses a lease renew on a marked imp with MOVING', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const imp = await createReadyImp(ctx.client, { name: 'dev' });
+
+  await ctx.client.imps.stop({ name: imp.id });
+
+  await seedSendingImp(ctx, imp.id);
+
+  await expect(
+    ctx.client.leases.renew({ name: 'dev', label: 'job', ttlSeconds: 60 }),
+  ).rejects.toMatchObject({ code: 'MOVING' });
+});
+
+test('it refuses a lease release on a marked imp with MOVING', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const imp = await createReadyImp(ctx.client, { name: 'dev' });
+
+  await ctx.client.imps.stop({ name: imp.id });
+
+  await seedSendingImp(ctx, imp.id);
+
+  await expect(ctx.client.leases.release({ name: 'dev', label: 'job' })).rejects.toMatchObject({
+    code: 'MOVING',
+  });
+});
+
+test('it refuses a hold on a marked imp with MOVING', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const imp = await createReadyImp(ctx.client, { name: 'dev' });
+
+  await ctx.client.imps.stop({ name: imp.id });
+
+  await seedSendingImp(ctx, imp.id);
+
+  await expect(ctx.client.imps.hold({ name: 'dev', seconds: 60 })).rejects.toMatchObject({
+    code: 'MOVING',
+  });
+});
+
+test('it commits a claim owner’s forced stop with its lease cleanup', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const imp = await createReadyImp(ctx.client, { name: 'dev' });
+
+  await ctx.client.leases.acquire({ name: imp.id, label: 'build', ttlSeconds: 900 });
+  await ctx.client.imps.hold({ name: imp.id, seconds: 600 });
+
+  const core = ctx.impd.tableCore;
+  const owner = core.openClaims({ feature: 'fixture', recover: () => Promise.resolve() });
+  const token = owner.buildToken('work-item');
+
+  await ctx.imps.withImpId(imp.id, async (held) => {
+    invariant(held);
+
+    const written = await core.transact((trx) =>
+      core.imps.claimImp(trx, held, 'impd', {
+        token,
+        ownerMay: 'keep',
+        isHidden: false,
+        refusal: buildRefused('MOVING', 'The imp is held.'),
+      }),
+    );
+
+    invariant(!isRefused(written));
+  });
+
+  await ctx.imps.withImpId(
+    imp.id,
+    async (held) => {
+      invariant(held);
+
+      await ctx.imps.haltImp(held, 'forced');
+    },
+    { token },
+  );
+
+  const stopped = await ctx.client.imps.get({ name: imp.id });
+  const leases = await ctx.client.leases.list({ name: imp.id });
+
+  expect({ state: stopped.state, labels: leases.map((row) => row.owner.label) }).toStrictEqual({
+    state: 'stopped',
+    labels: ['hold'],
+  });
+});
+
+test('it reports only the moving imp’s live leases and holds', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const imp = await createReadyImp(ctx.client, { name: 'grove' });
+  const other = await createReadyImp(ctx.client, { name: 'coast' });
+
+  await ctx.client.leases.acquire({ name: other.id, label: 'other', ttlSeconds: 600 });
+  await ctx.client.leases.acquire({ name: imp.id, label: 'live', ttlSeconds: 600 });
+  await ctx.client.leases.acquire({ name: imp.id, label: 'short', ttlSeconds: 60 });
+  await ctx.client.imps.hold({ name: imp.id, seconds: 600 });
+
+  ctx.advance(61_000);
+
+  const leases = ctx.impd.parts.find((part) => part.name === 'leases');
+
+  invariant(leases?.readMoveOmission);
+
+  const omission = await leases.readMoveOmission(imp.id);
+
+  expect(omission).toStrictEqual({ count: 2, what: 'lease(s)' });
+});
+
+test.each([
+  {
+    command: 'stop',
+    kind: 'imp.stop',
+    step: 'stop',
+    state: 'stopped',
+    moment: 'before-commit',
+    cutState: 'running',
+    cutReleased: [],
+    cutLabels: ['build', 'hold'],
+    logs: 1,
+  },
+  {
+    command: 'stop',
+    kind: 'imp.stop',
+    step: 'stop',
+    state: 'stopped',
+    moment: 'after-commit',
+    cutState: 'stopped',
+    cutReleased: [1],
+    cutLabels: ['hold'],
+    logs: 0,
+  },
+  {
+    command: 'sleep',
+    kind: 'vm.forced-sleep',
+    step: 'commitMemory',
+    state: 'sleeping',
+    moment: 'before-commit',
+    cutState: 'running',
+    cutReleased: [],
+    cutLabels: ['build', 'hold'],
+    logs: 1,
+  },
+  {
+    command: 'sleep',
+    kind: 'vm.forced-sleep',
+    step: 'commitMemory',
+    state: 'sleeping',
+    moment: 'after-commit',
+    cutState: 'sleeping',
+    cutReleased: [1],
+    cutLabels: ['hold'],
+    logs: 0,
+  },
+] as const)(
+  'it commits lease cleanup once when a forced $command is interrupted $moment',
+  async (row) => {
+    const killer = buildOperationKiller({
+      moment: row.moment,
+      stopAt: 1,
+      step: { kind: row.kind, name: row.step },
+    });
+
+    const ctx = await setupTest({ wrapDatabase: killer.wrap });
+
+    await ctx.createTestImage('ubuntu');
+
+    const imp = await createReadyImp(ctx.client, { name: 'willow' });
+
+    await ctx.client.leases.acquire({ name: imp.id, label: 'build', ttlSeconds: 900 });
+
+    const holdUntil = ctx.now() + 600_000;
+
+    await ctx.client.imps.hold({ name: imp.id, seconds: 600 });
+
+    const head = await ctx.db.log.readHead();
+
+    const stopping = ctx.client.imps[row.command]({ name: imp.id, force: true });
+
+    ignoreRejection(stopping, 'the restarted daemon finishes the forced stop');
+
+    await Promise.race([killer.stopped, stopping]);
+
+    const cut = await ctx.readRelease(imp.id, head);
+    const [cutImp] = await ctx.impd.tableCore.readViewImps([imp.id]);
+
+    expect({
+      state: cutImp?.state,
+      labels: cut.rows.map((lease) => lease.label),
+      releases: cut.releases,
+      logs: cut.logs,
+    }).toStrictEqual({
+      state: row.cutState,
+      labels: [...row.cutLabels],
+      releases: [...row.cutReleased],
+      logs: [],
+    });
+
+    await ctx.restartImpd();
+    await ctx.restartImpd();
+
+    const [work] = await readOperationsOfKind(ctx.db, row.kind);
+    const ended = await ctx.readRelease(imp.id, head);
+    const result = await ctx.client.imps.get({ name: imp.id });
+
+    expect({
+      work: work?.state,
+      state: result.state,
+      holdUntil: result.holdUntil,
+      rows: ended.rows,
+      releases: ended.releases,
+    }).toStrictEqual({
+      work: 'succeeded',
+      state: row.state,
+      holdUntil: new Date(holdUntil),
+      rows: [{ label: 'hold', until: holdUntil }],
+      releases: [1],
+    });
+
+    expect(ended.logs).toHaveLength(row.logs);
+  },
+);
+
+test('it finishes the lease cleanup when a forced sleep resumes under a claim', async () => {
+  const killer = buildOperationKiller({
+    moment: 'before-commit',
+    stopAt: 1,
+    step: { kind: 'vm.forced-sleep', name: 'commitMemory' },
+  });
+
+  const ctx = await setupTest({ wrapDatabase: killer.wrap });
+
+  await ctx.createTestImage('ubuntu');
+
+  const imp = await createReadyImp(ctx.client, { name: 'willow' });
+
+  await ctx.client.leases.acquire({ name: imp.id, label: 'build', ttlSeconds: 900 });
+
+  const holdUntil = ctx.now() + 600_000;
+
+  await ctx.client.imps.hold({ name: imp.id, seconds: 600 });
+
+  const head = await ctx.db.log.readHead();
+
+  const sleeping = ctx.client.imps.sleep({ name: imp.id, force: true });
+
+  ignoreRejection(sleeping, 'the restarted daemon finishes the forced sleep');
+
+  await Promise.race([killer.stopped, sleeping]);
+
+  const cut = await ctx.readRelease(imp.id, head);
+
+  expect(cut).toStrictEqual({
+    rows: [
+      { label: 'build', until: holdUntil + 300_000 },
+      { label: 'hold', until: holdUntil },
+    ],
+    releases: [],
+    logs: [],
+  });
+
+  await seedImpClaim(ctx, imp.id);
+
+  await ctx.restartImpd();
+  await ctx.restartImpd();
+
+  const [impAfter] = await ctx.impd.tableCore.readViewImps([imp.id]);
+  const [work] = await readOperationsOfKind(ctx.db, 'vm.forced-sleep');
+  const ended = await ctx.readRelease(imp.id, head);
+
+  expect({
+    state: impAfter?.state,
+    awakeUntilMs: impAfter?.awakeUntilMs,
+    ownerMay: impAfter?.claim?.ownerMay,
+    work: work?.state,
+    rows: ended.rows,
+    releases: ended.releases,
+  }).toStrictEqual({
+    state: 'sleeping',
+    awakeUntilMs: holdUntil,
+    ownerMay: 'keep',
+    work: 'succeeded',
+    rows: [{ label: 'hold', until: holdUntil }],
+    releases: [1],
+  });
+
+  expect(ended.logs).toHaveLength(1);
+});
+
+test.each([
+  { command: 'stop', kind: 'imp.stop', state: 'stopped' },
+  { command: 'sleep', kind: 'vm.forced-sleep', state: 'sleeping' },
+] as const)(
+  'it retries a forced $command after a lease write fails and publishes the release once',
+  async (row) => {
+    const ctx = await setupTest();
+
+    await ctx.createTestImage('ubuntu');
+
+    const imp = await createReadyImp(ctx.client, { name: 'willow' });
+
+    await ctx.client.leases.acquire({ name: imp.id, label: 'build', ttlSeconds: 900 });
+
+    const holdUntil = ctx.now() + 600_000;
+
+    await ctx.client.imps.hold({ name: imp.id, seconds: 600 });
+
+    const before = await ctx.readLeaseRows(imp.id);
+    const head = await ctx.db.log.readHead();
+
+    ctx.db.sqlite.run(
+      "CREATE TRIGGER fail_lease_cleanup BEFORE DELETE ON imp_leases WHEN old.label = 'build' BEGIN SELECT RAISE(ABORT, 'lease cleanup failed'); END",
+    );
+
+    await expect(ctx.client.imps[row.command]({ name: imp.id, force: true })).rejects.toMatchObject(
+      { code: 'PARKED' },
+    );
+
+    const parked = await ctx.readRelease(imp.id, head);
+    const [current] = await ctx.impd.tableCore.readViewImps([imp.id]);
+
+    expect({ state: current?.state, ...parked }).toStrictEqual({
+      state: 'running',
+      rows: before,
+      releases: [],
+      logs: [],
+    });
+
+    ctx.db.sqlite.run('DROP TRIGGER fail_lease_cleanup');
+
+    await ctx.restartImpd();
+    await ctx.restartImpd();
+
+    const [work] = await readOperationsOfKind(ctx.db, row.kind);
+    const ended = await ctx.readRelease(imp.id, head);
+    const result = await ctx.client.imps.get({ name: imp.id });
+
+    expect({
+      work: work?.state,
+      state: result.state,
+      holdUntil: result.holdUntil,
+      rows: ended.rows,
+      releases: ended.releases,
+    }).toStrictEqual({
+      work: 'succeeded',
+      state: row.state,
+      holdUntil: new Date(holdUntil),
+      rows: [{ label: 'hold', until: holdUntil }],
+      releases: [1],
+    });
+
+    expect(ended.logs).toHaveLength(1);
+  },
+);
+
+test.each(['restart', 'snapshot'] as const)(
+  'it keeps the lease and hold through a watchdog %s',
+  async (action) => {
+    const ctx = await setupTest({
+      env: { IMP_WATCHDOG_ACTION: action, IMP_WATCHDOG_TIMEOUT_S: '10' },
+    });
+
+    await ctx.createTestImage('ubuntu');
+
+    const imp = await createReadyImp(ctx.client, { name: 'willow' });
+
+    await ctx.client.leases.acquire({ name: imp.id, label: 'build', ttlSeconds: 900 });
+    await ctx.client.imps.hold({ name: imp.id, seconds: 600 });
+
+    const before = await ctx.readLeaseRows(imp.id);
+
+    await ctx.observeSilentAgent(imp.id);
+
+    const [work] = await readOperationsOfKind(ctx.db, 'imp.restart');
+    const rows = await ctx.readLeaseRows(imp.id);
+    const result = await ctx.client.imps.get({ name: imp.id });
+
+    expect({ action: work?.params, work: work?.state, state: result.state, rows }).toMatchObject({
+      action: { action },
+      work: 'succeeded',
+      state: 'running',
+      rows: before,
+    });
+
+    expect(rows).toStrictEqual(before);
+  },
+);
+
+test.each([
+  { budget: '8192', state: 'running', boots: 1 },
+  { budget: '128', state: 'stopped', boots: 0 },
+] as const)(
+  'it keeps lease rows when stored restart resumes at a RAM budget of $budget MiB',
+  async (row) => {
+    const killer = buildOperationKiller({
+      moment: 'after-commit',
+      stopAt: 1,
+      step: { kind: 'imp.restart', name: 'stop' },
+    });
+
+    const ctx = await setupTest({
+      env: { IMP_WATCHDOG_ACTION: 'snapshot', IMP_WATCHDOG_TIMEOUT_S: '10' },
+      wrapDatabase: killer.wrap,
+    });
+
+    await ctx.createTestImage('ubuntu');
+
+    const imp = await createReadyImp(ctx.client, { name: 'willow' });
+
+    const lease = await ctx.client.leases.acquire({
+      name: imp.id,
+      label: 'build',
+      ttlSeconds: 900,
+    });
+
+    await ctx.client.imps.hold({ name: imp.id, seconds: 600 });
+
+    invariant(lease.until);
+
+    const before = await ctx.readLeaseRows(imp.id);
+
+    const restarting = ctx.observeSilentAgent(imp.id);
+
+    ignoreRejection(restarting, 'the restarted daemon finishes the restart');
+
+    await Promise.race([killer.stopped, restarting]);
+
+    const cut = await ctx.readLeaseRows(imp.id);
+
+    await ctx.restartImpd(undefined, {
+      env: { IMP_RAM_BUDGET_MIB: row.budget, IMP_BOOT_RESERVE_PERCENT: '100' },
+    });
+
+    await waitFor(async () => {
+      const [work] = await readOperationsOfKind(ctx.db, 'imp.restart');
+
+      expect(work?.state).toBe('succeeded');
+    });
+
+    const result = await ctx.client.imps.get({ name: imp.id });
+    const ended = await ctx.readLeaseRows(imp.id);
+
+    expect({
+      cut,
+      ended,
+      state: result.state,
+      deadline: result.holdUntil,
+      boots: ctx.fake.alive.size,
+    }).toStrictEqual({
+      cut: before,
+      ended: before,
+      state: row.state,
+      deadline: lease.until,
+      boots: row.boots,
+    });
+  },
+);
+
+test.each([
+  { moment: 'before-commit', cutLabels: ['build'] },
+  { moment: 'after-commit', cutLabels: [] },
+] as const)(
+  'it removes leases with the imp row when removal is interrupted $moment',
+  async (row) => {
+    const killer = buildOperationKiller({
+      moment: row.moment,
+      stopAt: 1,
+      step: { kind: 'imp.remove', name: 'row' },
+    });
+
+    const ctx = await setupTest({ wrapDatabase: killer.wrap });
+
+    await ctx.createTestImage('ubuntu');
+
+    const imp = await createReadyImp(ctx.client, { name: 'willow' });
+
+    await ctx.client.leases.acquire({ name: imp.id, label: 'build', ttlSeconds: 900 });
+
+    const removing = ctx.client.imps.remove({ name: imp.id });
+
+    ignoreRejection(removing, 'the restarted daemon finishes the removal');
+
+    await Promise.race([killer.stopped, removing]);
+
+    const cut = await ctx.readLeaseRows(imp.id);
+    const [record] = await ctx.impd.tableCore.readViewImps([imp.id]);
+
+    expect({ exists: record !== undefined, labels: cut.map((lease) => lease.label) }).toStrictEqual(
+      {
+        exists: row.moment === 'before-commit',
+        labels: [...row.cutLabels],
+      },
+    );
+
+    await ctx.restartImpd();
+
+    await waitFor(async () => {
+      const [work] = await readOperationsOfKind(ctx.db, 'imp.remove');
+
+      expect(work?.state).toBe('succeeded');
+    });
+
+    const rows = await ctx.readLeaseRows(imp.id);
+
+    expect(rows).toStrictEqual([]);
+  },
+);
+
+test('it finishes a hold-triggered wake before a competing stop and keeps the hold', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const imp = await createReadyImp(ctx.client, { name: 'willow' });
+
+  await ctx.client.imps.sleep({ name: imp.id });
+
+  const loading = ctx.fake.holdCall('loadMemory', 'before');
+
+  onTestFinished(loading.release);
+
+  const holding = ctx.client.imps.hold({ name: imp.id, seconds: 600 });
+
+  await Promise.race([loading.reached, holding]);
+
+  const stopping = ctx.client.imps.stop({ name: imp.id });
+
+  await waitFor(() => {
+    expect(ctx.imps.countTurnQueue(imp.id)).toBe(2);
+  });
+
+  loading.release();
+
+  const held = await holding;
+  const stopped = await stopping;
+  const rows = await ctx.readLeaseRows(imp.id);
+
+  expect({
+    held: held.state,
+    stopped: stopped.state,
+    rows,
+    running: ctx.fake.alive.size,
+  }).toStrictEqual({
+    held: 'running',
+    stopped: 'stopped',
+    rows: [{ label: 'hold', until: ctx.now() + 600_000 }],
+    running: 0,
+  });
+});
+
+test('it keeps the hold write and wake in one turn when restore is queued', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const imp = await createReadyImp(ctx.client, { name: 'willow' });
+  const checkpoint = await ctx.client.checkpoints.create({ name: imp.id });
+
+  await ctx.client.imps.sleep({ name: imp.id });
+
+  const gate = Promise.withResolvers<void>();
+  const entered = Promise.withResolvers<void>();
+  const loading = ctx.fake.holdCall('loadMemory', 'before');
+
+  onTestFinished(() => {
+    gate.resolve();
+    loading.release();
+  });
+
+  // Queue both RPCs before hold starts so restore can take the turn if hold yields it.
+  const holder = ctx.imps.withImpId(imp.id, () => {
+    entered.resolve();
+
+    return gate.promise;
+  });
+
+  await Promise.race([entered.promise, holder]);
+
+  const holding = ctx.client.imps.hold({ name: imp.id, seconds: 600 });
+
+  await waitFor(() => {
+    expect(ctx.imps.countTurnQueue(imp.id)).toBe(2);
+  });
+
+  const restoring = ctx.client.checkpoints.restore({ name: imp.id, checkpoint: checkpoint.id });
+
+  await waitFor(() => {
+    expect(ctx.imps.countTurnQueue(imp.id)).toBe(3);
+  });
+
+  gate.resolve();
+
+  const first = await Promise.race([
+    loading.reached.then(() => 'hold wake'),
+    holding.then(() => 'hold finished'),
+    restoring.then(() => 'restore finished'),
+  ]);
+
+  const rows = await ctx.readLeaseRows(imp.id);
+  const restoreWork = await readOperationsOfKind(ctx.db, 'imp.restore');
+
+  loading.release();
+
+  const [held, restored] = await Promise.all([holding, restoring, holder]);
+
+  const holdUntil = ctx.now() + 600_000;
+
+  expect(first).toBe('hold wake');
+
+  expect({
+    rows,
+    restoreWork,
+    heldUntil: held.holdUntil,
+    restoredUntil: restored.holdUntil,
+  }).toStrictEqual({
+    rows: [{ label: 'hold', until: holdUntil }],
+    restoreWork: [],
+    heldUntil: new Date(holdUntil),
+    restoredUntil: new Date(holdUntil),
+  });
+
+  expect(restored.state).toBe('running');
+});
+
+test('it leaves live leases and holds behind when an already sleeping imp moves', async () => {
+  const ctx = await setupMoveHosts({
+    isShared: true,
+    target: { env: { IMP_MOVE_SETS: 'true', IMP_JAILER: 'true', IMP_GUEST_NETNS: 'true' } },
+  });
+
+  await createUbuntuImage(ctx.source);
+  await createUbuntuImage(ctx.target);
+
+  const source = ctx.sourceApp.client;
+
+  const imp = await createReadyImp(source, { name: 'willow', image: 'ubuntu' });
+
+  await source.leases.acquire({ name: imp.id, label: 'build', ttlSeconds: 900 });
+  await source.imps.hold({ name: imp.id, seconds: 600 });
+  await ctx.source.imps.sleepAllImps();
+
+  const sleeping = await source.imps.get({ name: imp.id });
+
+  invariant(sleeping.state === 'sleeping');
+
+  const sent = await ctx.runMove('willow');
+
+  const target = ctx.targetApp.client;
+
+  const received = await target.imps.get({ name: imp.id });
+  const leases = await target.leases.list({ name: imp.id });
+
+  const rows = await ctx.target.db
+    .selectFrom('imp_leases')
+    .select('label')
+    .where('imp_id', '=', imp.id)
+    .execute();
+
+  expect({
+    phase: sent.phase,
+    id: received.id,
+    view: received.leases,
+    holdUntil: received.holdUntil,
+    leases,
+    rows,
+  }).toStrictEqual({
+    phase: 'committed',
+    id: imp.id,
+    view: { leases: [], otherCount: 0 },
+    holdUntil: undefined,
+    leases: [],
+    rows: [],
+  });
+
+  expect(ctx.source.logs.filter((line) => line.includes('do not travel'))).toStrictEqual([
+    'WARNING impd.move imp=willow 2 lease(s) do not travel in a move over a set',
+  ]);
+});
+
+test('it keeps lease rows when a watchdog restart cannot stop the VM', async () => {
+  const ctx = await setupTest({
+    env: { IMP_WATCHDOG_ACTION: 'restart', IMP_WATCHDOG_TIMEOUT_S: '10' },
+  });
+
+  await ctx.createTestImage('ubuntu');
+
+  const imp = await createReadyImp(ctx.client, { name: 'willow' });
+
+  await ctx.client.leases.acquire({ name: imp.id, label: 'build', ttlSeconds: 900 });
+  await ctx.client.imps.hold({ name: imp.id, seconds: 600 });
+
+  const before = await ctx.readLeaseRows(imp.id);
+
+  ctx.fake.queue('stop', 'fail');
+
+  await ctx.observeSilentAgent(imp.id);
+
+  const [work] = await readOperationsOfKind(ctx.db, 'imp.restart');
+  const rows = await ctx.readLeaseRows(imp.id);
+  const result = await ctx.client.imps.get({ name: imp.id });
+
+  expect({
+    work: work?.state,
+    state: result.state,
+    rows,
+    survivors: ctx.fake.alive.size,
+  }).toStrictEqual({
+    work: 'failed',
+    state: 'error',
+    rows: before,
+    survivors: 1,
+  });
+});
+
+test.each([
+  { kind: 'imp.restart', name: 'stop', state: 'running', expected: 'stopped' },
+  { kind: 'vm.restore-boot', name: 'launch', state: 'succeeded', expected: 'error' },
+  { kind: 'imp.restart', name: 'boot', state: 'succeeded', expected: 'error' },
+  { kind: 'vm.sleep', name: 'writeMemory', state: 'running', expected: 'stopped' },
+] as const)('it keeps lease rows when a kernel fault interrupts $kind at $name', async (row) => {
+  const killer = buildOperationKiller({ moment: 'after-commit', stopAt: 1, step: row });
+
+  const faulted = new Set<string>();
+
+  const boot = '4139d5fe-7cfd-4d5c-bfd7-f181776def53';
+
+  const ctx = await setupTest({
+    env: { IMP_WATCHDOG_ACTION: 'snapshot', IMP_WATCHDOG_TIMEOUT_S: '10' },
+    wrapDatabase: killer.wrap,
+    boundaries: {
+      imps: {
+        kernelOops: {
+          readFlag: () => (faulted.size === 0 ? 'clear' : 'set'),
+          isOopsed: () => faulted.size > 0,
+          readOopsSeenAt: (baseline) =>
+            baseline === true && faulted.size > 0 ? Date.UTC(2026, 0, 1, 1) : null,
+          readCurrentBootId: () => boot,
+          readOopsOwners: () => faulted,
+        },
+      },
+    },
+  });
+
+  await ctx.createTestImage('ubuntu');
+
+  const imp = await createReadyImp(ctx.client, { name: 'willow' });
+
+  await ctx.client.leases.acquire({ name: imp.id, label: 'build', ttlSeconds: 900 });
+  await ctx.client.imps.hold({ name: imp.id, seconds: 600 });
+
+  const before = await ctx.readLeaseRows(imp.id);
+
+  const restarting = ctx.observeSilentAgent(imp.id);
+
+  ignoreRejection(restarting, 'the next daemon recovers the kernel fault');
+
+  await Promise.race([killer.stopped, restarting]);
+
+  const [cut] = await ctx.impd.tableCore.readViewImps([imp.id]);
+  const [child] = await readOperationsOfKind(ctx.db, 'vm.restore-boot');
+
+  const params = child?.params;
+  const vmID = row.kind === 'vm.restore-boot' && isRecord(params) ? params['vmId'] : cut?.vmID;
+
+  invariant(typeof vmID === 'string');
+
+  faulted.add(vmID);
+  ctx.fake.alive.clear();
+
+  await ctx.restartImpd();
+
+  await waitFor(async () => {
+    const [work] = await readOperationsOfKind(ctx.db, 'imp.restart');
+
+    expect(work?.state).toBe('succeeded');
+  });
+
+  const [ended] = await ctx.impd.tableCore.readViewImps([imp.id]);
+  const rows = await ctx.readLeaseRows(imp.id);
+
+  expect({
+    state: ended?.state,
+    fault: ended?.hasHostFaultHold,
+    boot: ended?.hostFaultBootID,
+    rows,
+  }).toStrictEqual({ state: row.expected, fault: true, boot, rows: before });
 });

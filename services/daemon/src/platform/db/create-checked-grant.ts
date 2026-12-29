@@ -26,7 +26,8 @@ import {
 import { pickScopeForGrant } from './pick-scope-for-grant';
 import type { GrantBinding, ScopeRefusal } from './pick-scope-for-grant';
 import { requireGrantAllowed } from './require-grant-allowed';
-import type { LiveCheck, LiveGuard, RepoPin } from './types';
+import type { LiveCheck, LiveCredential, LiveGuard, RepoPin } from './types';
+import type { ImpTransaction } from './with-imp-transaction';
 import { writeGrant } from './write-grant';
 
 export type SecretRow = Selectable<DB['secrets']>;
@@ -85,8 +86,7 @@ export interface GrantOptions {
   // the repo IDs a restored grant had seen under that binding
   readonly repoPins?: readonly RepoPin[] | null | undefined;
 
-  // reads the caller's credential in the grant's transaction
-  readonly guard?: LiveGuard | undefined;
+  readonly receivingTicket?: string | undefined;
 }
 
 export type GrantOutcome =
@@ -288,6 +288,7 @@ interface WrittenGrant {
 
 export interface CreateCheckedGrantOptions {
   readonly impId: string;
+  readonly live?: LiveCredential | undefined;
   readonly secretName: string;
   readonly authority: Readonly<GrantAuthority> | null;
 
@@ -306,63 +307,57 @@ export interface CreateCheckedGrantOptions {
   // the repo IDs a restored grant had seen under that binding
   readonly repoPins?: readonly RepoPin[] | null | undefined;
 
-  // runs first in the transaction; a throw rolls it back
-  readonly guard?: LiveGuard | undefined;
-
   // runs after the write and before the commit, so nothing reads the grant before it returns
   readonly onGranted?: ((written: Readonly<WrittenGrant>) => void) | undefined;
 }
 
-export function createCheckedGrant(
-  db: ImpDatabase,
+export async function createCheckedGrant(
+  trx: ImpTransaction,
   options: CreateCheckedGrantOptions,
 ): Promise<GrantOutcome> {
   const impId = options.impId;
 
-  return db.transaction().execute(async (trx) => {
-    const live = await options.guard?.(trx);
-    const secret = await readSecret(trx, options.secretName);
-    const refusal = await checkAuthority(trx, options.authority, secret);
+  const secret = await readSecret(trx, options.secretName);
+  const refusal = await checkAuthority(trx, options.authority, secret);
 
-    if (refusal !== null) {
-      return { kind: refusal };
-    }
+  if (refusal !== null) {
+    return { kind: refusal };
+  }
 
-    await requireGrantAllowed(trx, live, impId, {
-      name: options.secretName,
-      generation: secret?.generation ?? null,
-    });
-
-    if (options.generation !== undefined && options.generation !== secret?.generation) {
-      return { kind: 'generation-changed' };
-    }
-
-    if (secret === undefined) {
-      return { kind: 'no-secret' };
-    }
-
-    const picked = pickScopeForGrant(secret, options);
-
-    if (picked.kind !== 'picked') {
-      return picked;
-    }
-
-    const clash = await readClash(trx, impId, secret.name, secret.rules);
-
-    if (clash !== null) {
-      return { kind: 'clash', clash };
-    }
-
-    await writeGrant(trx, impId, secret, {
-      filter: options.filter,
-      scope: picked.scope,
-      repoPins: options.repoPins,
-    });
-
-    options.onGranted?.({ generation: secret.generation, scope: picked.scope });
-
-    return { kind: 'granted' };
+  await requireGrantAllowed(trx, options.live, impId, {
+    name: options.secretName,
+    generation: secret?.generation ?? null,
   });
+
+  if (options.generation !== undefined && options.generation !== secret?.generation) {
+    return { kind: 'generation-changed' };
+  }
+
+  if (secret === undefined) {
+    return { kind: 'no-secret' };
+  }
+
+  const picked = pickScopeForGrant(secret, options);
+
+  if (picked.kind !== 'picked') {
+    return picked;
+  }
+
+  const clash = await readClash(trx, impId, secret.name, secret.rules);
+
+  if (clash !== null) {
+    return { kind: 'clash', clash };
+  }
+
+  await writeGrant(trx, impId, secret, {
+    filter: options.filter,
+    scope: picked.scope,
+    repoPins: options.repoPins,
+  });
+
+  options.onGranted?.({ generation: secret.generation, scope: picked.scope });
+
+  return { kind: 'granted' };
 }
 
 /* @internal */
@@ -380,46 +375,43 @@ export async function createFileRemoval(
 
 interface RemoveCheckedGrantOptions {
   readonly authority: Readonly<GrantAuthority> | null;
-  readonly guard?: LiveGuard;
+  readonly live?: LiveCredential | undefined;
 
   // runs after the delete and before the commit, so nothing reads the grant's absence before it
   readonly onRevoked?: () => void;
 }
 
-export function removeCheckedGrant(
-  db: ImpDatabase,
+export async function removeCheckedGrant(
+  trx: ImpTransaction,
   impId: string,
   secretName: string,
   options: RemoveCheckedGrantOptions,
 ): Promise<RevokeOutcome> {
-  return db.transaction().execute(async (trx) => {
-    const live = await options.guard?.(trx);
-    const secret = await readSecret(trx, secretName);
-    const refusal = await checkAuthority(trx, options.authority, secret);
+  const secret = await readSecret(trx, secretName);
+  const refusal = await checkAuthority(trx, options.authority, secret);
 
-    if (refusal !== null) {
-      return { kind: refusal };
-    }
+  if (refusal !== null) {
+    return { kind: refusal };
+  }
 
-    await requireGrantAllowed(trx, live, impId, {
-      name: secretName,
-      generation: secret?.generation ?? null,
-    });
-
-    const result = await trx
-      .deleteFrom('grants')
-      .where('imp_id', '=', impId)
-      .where('secret_name', '=', secretName)
-      .executeTakeFirst();
-
-    if (result.numDeletedRows === 0n) {
-      return { kind: 'no-grant' };
-    }
-
-    options.onRevoked?.();
-
-    return { kind: 'revoked' };
+  await requireGrantAllowed(trx, options.live, impId, {
+    name: secretName,
+    generation: secret?.generation ?? null,
   });
+
+  const result = await trx
+    .deleteFrom('grants')
+    .where('imp_id', '=', impId)
+    .where('secret_name', '=', secretName)
+    .executeTakeFirst();
+
+  if (result.numDeletedRows === 0n) {
+    return { kind: 'no-grant' };
+  }
+
+  options.onRevoked?.();
+
+  return { kind: 'revoked' };
 }
 
 export async function listGrantNames(db: ImpQueries, impId: string): Promise<string[]> {

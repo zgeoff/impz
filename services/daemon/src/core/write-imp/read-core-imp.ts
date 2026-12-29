@@ -7,6 +7,7 @@ import { toImpRecord } from '../../platform/db/to-imp-record';
 import { toImpDefinition } from '../definition/to-imp-definition';
 import type { ImpID } from '../tables/types';
 import { buildMoveClaim } from './build-move-claim';
+import type { ClaimToken } from './claim';
 import type { ColdBoot, Imp } from './imp';
 import { readSendingTicket } from './read-sending-ticket';
 
@@ -15,14 +16,19 @@ export interface Activity {
   readonly uses: (id: string) => Readonly<Record<string, number>>;
 }
 
-export async function readCoreImp(db: ImpQueries, id: ImpID, activity: Activity) {
+export async function readCoreImp(
+  db: ImpQueries,
+  id: ImpID,
+  activity: Activity,
+  proofToken?: ClaimToken,
+) {
   const row = await readImpById(db, id);
 
   if (row === undefined) {
     return null;
   }
 
-  const ticket = await readMoveTicket(db, row);
+  const ticket = await readMoveTicket(db, row, proofToken);
 
   const move = row.moveState === null ? null : buildMoveClaim(row.moveState, ticket ?? '');
 
@@ -36,9 +42,26 @@ export async function readCoreImp(db: ImpQueries, id: ImpID, activity: Activity)
   };
 }
 
-function readMoveTicket(db: ImpQueries, row: ImpRecord) {
+async function readMoveTicket(db: ImpQueries, row: ImpRecord, proofToken: ClaimToken | undefined) {
   if (row.moveState === 'receiving') {
-    return row.moveTicketId;
+    if (row.moveTicketId !== null || proofToken === undefined) {
+      return row.moveTicketId;
+    }
+
+    // An older receiving imp is linked from its ticket instead of recording the ticket itself.
+    const tickets = await db
+      .selectFrom('move_tickets')
+      .select('id')
+      .where('kind', '=', 'set')
+      .where('imp_id', '=', row.id)
+      .where('committed_at', 'is', null)
+      .execute();
+
+    const matching = tickets.find(
+      (ticket) => buildMoveClaim('receiving', ticket.id).token === proofToken,
+    );
+
+    return matching?.id ?? null;
   }
 
   if (row.moveState === null) {

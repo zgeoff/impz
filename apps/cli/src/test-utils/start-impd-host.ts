@@ -7,6 +7,7 @@ interface ImpdHostOptions {
   readonly env: Readonly<Record<string, string>>;
   readonly cgroups?: TestImpdOptions['cgroups'];
   readonly cloneDisk?: TestImpdOptions['cloneDisk'];
+  readonly boundaries?: TestImpdOptions['boundaries'];
 }
 
 export async function startImpdHost(
@@ -22,6 +23,7 @@ export async function startImpdHost(
     env: options.env,
     ...(options.cgroups !== undefined && { cgroups: options.cgroups }),
     ...(options.cloneDisk !== undefined && { cloneDisk: options.cloneDisk }),
+    ...(options.boundaries !== undefined && { boundaries: options.boundaries }),
     rootToken,
 
     // held a minute past every span a test opens, so an imp's awake time
@@ -45,6 +47,8 @@ export async function startImpdHost(
     rootToken,
     dataDir: harness.dataDir,
     db: harness.db,
+    tableCore: harness.impd.tableCore,
+    now: harness.now,
     ksm,
     sendRequest,
     fake: harness.fake,

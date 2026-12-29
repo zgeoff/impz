@@ -3,8 +3,8 @@ import { createFakeClock } from '@zgeoff/testing/clock';
 import { buildMockPublicImp } from '../../../test-utils/network/build-mock-public-imp';
 import { buildMockStoredPublicAuth } from '../../../test-utils/network/build-mock-stored-public-auth';
 import { createTestDatabase } from '../../../test-utils/platform/create-test-database';
+import { seedImpExposure } from '../../../test-utils/platform/seed-imp-exposure';
 import { seedProjectImp } from '../../../test-utils/platform/seed-project-imp';
-import { updateImpExposure } from '../../db/list-imps';
 import { readPublicImp } from '../../db/read-public-imp';
 import { buildCredentialHash, createPublicRoute } from './build-credential-hash';
 import { createPublicLimits } from './public-limits';
@@ -473,7 +473,7 @@ test('#createPublicRoute routes the host label of a public imp in a project to i
   const ctx = await createTestDatabase();
   const imp = await seedProjectImp(ctx, { name: 'pr-142', project: 'shop' });
 
-  await updateImpExposure(ctx.db, imp.id, {
+  await seedImpExposure(ctx.db, imp.id, {
     auth: 'token',
     user: null,
     hash: buildCredentialHash('secret'),
@@ -497,7 +497,7 @@ test('#createPublicRoute routes an authorized request for the host label of a pu
   const ctx = await createTestDatabase();
   const imp = await seedProjectImp(ctx, { name: 'pr-142', project: 'shop' });
 
-  await updateImpExposure(ctx.db, imp.id, {
+  await seedImpExposure(ctx.db, imp.id, {
     auth: 'token',
     user: null,
     hash: buildCredentialHash('secret'),

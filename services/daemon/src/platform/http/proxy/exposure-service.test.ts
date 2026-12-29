@@ -1,6 +1,7 @@
 import { expect, mock, test } from 'bun:test';
 import { createFakeClock } from '@zgeoff/testing/clock';
 import { loadConfig } from '../../../config';
+import { requireImpChange } from '../../../services/access/principal/require-imp-change';
 import { writeTokenRecord } from '../../../services/access/storage/list-token-records';
 import { buildMockPrincipal } from '../../../test-utils/identity/build-mock-principal';
 import { buildMockTokenRecord } from '../../../test-utils/identity/build-mock-token-record';
@@ -9,10 +10,15 @@ import { buildMockNewImp } from '../../../test-utils/imps/build-mock-new-imp';
 import { buildQueryGate } from '../../../test-utils/platform/build-query-gate';
 import { buildStatementLog } from '../../../test-utils/platform/build-statement-log';
 import { createTestDatabase } from '../../../test-utils/platform/create-test-database';
+import { createTestImpRightsWriter } from '../../../test-utils/platform/create-test-imp-rights-writer';
+import { runSql } from '../../../test-utils/platform/run-sql';
+import { seedImpExposure } from '../../../test-utils/platform/seed-imp-exposure';
 import { seedProjectImp } from '../../../test-utils/platform/seed-project-imp';
 import { createImage } from '../../db/create-image';
-import { createImp, readImpById, updateImpExposure, updateImpMove } from '../../db/list-imps';
+import { createImp, readImpById, updateImpMove } from '../../db/list-imps';
+import type { ImpTarget } from '../../db/read-imp-by-target';
 import { readPublicImp } from '../../db/read-public-imp';
+import { toImpAttributes } from '../../db/to-imp-attributes';
 import { buildCredentialHash } from './build-credential-hash';
 import { createExposureService } from './exposure-service';
 
@@ -27,6 +33,7 @@ test('#expose refuses when the host has no domain', async () => {
 
   const exposure = createExposureService({
     db: ctx.db,
+    writeImpRights: createTestImpRightsWriter(ctx.db),
     https: loadConfig({}).https,
     updateRecords: () => Promise.resolve(null),
     now: createFakeClock().now,
@@ -52,6 +59,7 @@ test('#expose refuses when the host has a domain but no public IP', async () => 
 
   const exposure = createExposureService({
     db: ctx.db,
+    writeImpRights: createTestImpRightsWriter(ctx.db),
     https: loadConfig({
       IMP_DOMAIN: 'imp.example.com',
       IMP_DNS_PROVIDER: 'cloudflare',
@@ -80,6 +88,7 @@ test('#expose refuses an imp that does not exist', async () => {
 
   const exposure = createExposureService({
     db: ctx.db,
+    writeImpRights: createTestImpRightsWriter(ctx.db),
     https: loadConfig({
       IMP_DOMAIN: 'imp.example.com',
       IMP_DNS_PROVIDER: 'cloudflare',
@@ -103,6 +112,7 @@ test('#expose refuses an imp that is moving', async () => {
 
   const exposure = createExposureService({
     db: ctx.db,
+    writeImpRights: createTestImpRightsWriter(ctx.db),
     https: loadConfig({
       IMP_DOMAIN: 'imp.example.com',
       IMP_DNS_PROVIDER: 'cloudflare',
@@ -136,6 +146,7 @@ test('#expose refuses an imp a move marks between its read and its write', async
 
   const exposure = createExposureService({
     db: gate.wrap(ctx.db),
+    writeImpRights: createTestImpRightsWriter(ctx.db),
     https: loadConfig({
       IMP_DOMAIN: 'imp.example.com',
       IMP_DNS_PROVIDER: 'cloudflare',
@@ -165,11 +176,121 @@ test('#expose refuses an imp a move marks between its read and its write', async
   await expect(exposed).rejects.toMatchObject({ code: 'MOVING' });
 });
 
+test.each(['expose', 'unexpose'] as const)(
+  'it rechecks a caller whose live imp scope narrows before %s writes',
+  async (action) => {
+    const ctx = await setupTest();
+
+    const gate = buildQueryGate('imps');
+
+    const exposure = createExposureService({
+      db: gate.wrap(ctx.db),
+      writeImpRights: createTestImpRightsWriter(ctx.db),
+      https: loadConfig({
+        IMP_DOMAIN: 'imp.example.com',
+        IMP_DNS_PROVIDER: 'cloudflare',
+        IMP_DNS_API_TOKEN: 'unused',
+        IMP_PUBLIC_IP: '203.0.113.7',
+      }).https,
+      updateRecords: () => Promise.resolve(null),
+      now: createFakeClock().now,
+    });
+
+    const image = await createImage(ctx.db, buildMockNewImage({ name: 'ubuntu' }));
+
+    const imp = await createImp(
+      ctx.db,
+      buildMockNewImp({ name: 'web', imageName: image.name, imageArtifactId: image.id }),
+    );
+
+    const before = action === 'unexpose' ? { auth: 'none' as const, user: null, hash: null } : null;
+
+    await seedImpExposure(ctx.db, imp.id, before);
+
+    const token = buildMockTokenRecord();
+
+    await writeTokenRecord(ctx.db, token, []);
+
+    const caller = buildMockPrincipal({ credentialId: token.id, revokedBy: [token.id] });
+
+    const target: ImpTarget = {
+      kind: 'name',
+      name: 'web',
+      caller,
+      checkHeld: (live, current) => {
+        requireImpChange(live, {
+          current: toImpAttributes(current),
+          becomes: null,
+          reference: 'web',
+          scope: 'manage',
+        });
+      },
+    };
+
+    gate.arm();
+
+    const changed =
+      action === 'expose'
+        ? exposure.expose({ name: target, auth: 'none' })
+        : exposure.unexpose(target);
+
+    await gate.reached;
+
+    await runSql(ctx.db, 'UPDATE tokens SET grants = ? WHERE id = ?', [
+      JSON.stringify([{ on: { projects: ['elsewhere'] }, scope: 'manage' }]),
+      token.id,
+    ]);
+
+    gate.release();
+
+    await expect(changed).rejects.toMatchObject({ code: 'NOT_FOUND' });
+
+    const current = await readPublicImp(ctx.db, 'web');
+
+    expect(current?.stored ?? null).toStrictEqual(before);
+  },
+);
+
+test('#expose prevents a later move mark once the public exposure commits', async () => {
+  const ctx = await setupTest();
+
+  const exposure = createExposureService({
+    db: ctx.db,
+    writeImpRights: createTestImpRightsWriter(ctx.db),
+    https: loadConfig({
+      IMP_DOMAIN: 'imp.example.com',
+      IMP_DNS_PROVIDER: 'cloudflare',
+      IMP_DNS_API_TOKEN: 'unused',
+      IMP_PUBLIC_IP: '203.0.113.7',
+    }).https,
+    updateRecords: () => Promise.resolve(null),
+    now: createFakeClock().now,
+  });
+
+  const image = await createImage(ctx.db, buildMockNewImage({ name: 'ubuntu' }));
+
+  const imp = await createImp(
+    ctx.db,
+    buildMockNewImp({ name: 'web', imageName: image.name, imageArtifactId: image.id }),
+  );
+
+  await exposure.expose({ name: { kind: 'name', name: 'web' }, auth: 'none' });
+
+  await expect(updateImpMove(ctx.db, imp.id, 'sending')).rejects.toMatchObject({
+    code: 'PRECONDITION_FAILED',
+  });
+
+  const publicImp = await readPublicImp(ctx.db, 'web');
+
+  expect(publicImp?.id).toBe(imp.id);
+});
+
 test('#expose makes a token imp public with a fresh credential shown once', async () => {
   const ctx = await setupTest();
 
   const exposure = createExposureService({
     db: ctx.db,
+    writeImpRights: createTestImpRightsWriter(ctx.db),
     https: loadConfig({
       IMP_DOMAIN: 'imp.example.com',
       IMP_DNS_PROVIDER: 'cloudflare',
@@ -202,6 +323,7 @@ test('#expose stores only the hash of the credential it shows', async () => {
 
   const exposure = createExposureService({
     db: ctx.db,
+    writeImpRights: createTestImpRightsWriter(ctx.db),
     https: loadConfig({
       IMP_DOMAIN: 'imp.example.com',
       IMP_DNS_PROVIDER: 'cloudflare',
@@ -234,6 +356,7 @@ test('#expose gives basic auth the user imp when the request names none', async 
 
   const exposure = createExposureService({
     db: ctx.db,
+    writeImpRights: createTestImpRightsWriter(ctx.db),
     https: loadConfig({
       IMP_DOMAIN: 'imp.example.com',
       IMP_DNS_PROVIDER: 'cloudflare',
@@ -261,6 +384,7 @@ test('#expose gives basic auth the user the request names', async () => {
 
   const exposure = createExposureService({
     db: ctx.db,
+    writeImpRights: createTestImpRightsWriter(ctx.db),
     https: loadConfig({
       IMP_DOMAIN: 'imp.example.com',
       IMP_DNS_PROVIDER: 'cloudflare',
@@ -292,6 +416,7 @@ test('#expose makes an imp public with no credential for no auth', async () => {
 
   const exposure = createExposureService({
     db: ctx.db,
+    writeImpRights: createTestImpRightsWriter(ctx.db),
     https: loadConfig({
       IMP_DOMAIN: 'imp.example.com',
       IMP_DNS_PROVIDER: 'cloudflare',
@@ -326,6 +451,7 @@ test('#expose updates the records once', async () => {
 
   const exposure = createExposureService({
     db: ctx.db,
+    writeImpRights: createTestImpRightsWriter(ctx.db),
     https: loadConfig({
       IMP_DOMAIN: 'imp.example.com',
       IMP_DNS_PROVIDER: 'cloudflare',
@@ -353,6 +479,7 @@ test('#expose warns when the record write fails', async () => {
 
   const exposure = createExposureService({
     db: ctx.db,
+    writeImpRights: createTestImpRightsWriter(ctx.db),
     https: loadConfig({
       IMP_DOMAIN: 'imp.example.com',
       IMP_DNS_PROVIDER: 'cloudflare',
@@ -382,6 +509,7 @@ test('#expose still makes the imp public when the record write fails', async () 
 
   const exposure = createExposureService({
     db: ctx.db,
+    writeImpRights: createTestImpRightsWriter(ctx.db),
     https: loadConfig({
       IMP_DOMAIN: 'imp.example.com',
       IMP_DNS_PROVIDER: 'cloudflare',
@@ -411,6 +539,7 @@ test('#expose names an unknown error when the failed record write gives none', a
 
   const exposure = createExposureService({
     db: ctx.db,
+    writeImpRights: createTestImpRightsWriter(ctx.db),
     https: loadConfig({
       IMP_DOMAIN: 'imp.example.com',
       IMP_DNS_PROVIDER: 'cloudflare',
@@ -440,6 +569,7 @@ test('#expose gives no warning when there is no HTTPS service to write records',
 
   const exposure = createExposureService({
     db: ctx.db,
+    writeImpRights: createTestImpRightsWriter(ctx.db),
     https: loadConfig({
       IMP_DOMAIN: 'imp.example.com',
       IMP_DNS_PROVIDER: 'cloudflare',
@@ -467,6 +597,7 @@ test('#unexpose takes the imp off the internet', async () => {
 
   const exposure = createExposureService({
     db: ctx.db,
+    writeImpRights: createTestImpRightsWriter(ctx.db),
     https: loadConfig({}).https,
     updateRecords: () => Promise.resolve(null),
     now: createFakeClock().now,
@@ -479,7 +610,7 @@ test('#unexpose takes the imp off the internet', async () => {
     buildMockNewImp({ name: 'web', imageName: image.name, imageArtifactId: image.id }),
   );
 
-  await updateImpExposure(ctx.db, imp.id, { auth: 'none', user: null, hash: null });
+  await seedImpExposure(ctx.db, imp.id, { auth: 'none', user: null, hash: null });
 
   const unexposed = await exposure.unexpose({ kind: 'name', name: 'web' });
 
@@ -493,6 +624,7 @@ test('#unexpose updates the records once', async () => {
 
   const exposure = createExposureService({
     db: ctx.db,
+    writeImpRights: createTestImpRightsWriter(ctx.db),
     https: loadConfig({}).https,
     updateRecords,
     now: createFakeClock().now,
@@ -505,7 +637,7 @@ test('#unexpose updates the records once', async () => {
     buildMockNewImp({ name: 'web', imageName: image.name, imageArtifactId: image.id }),
   );
 
-  await updateImpExposure(ctx.db, imp.id, { auth: 'none', user: null, hash: null });
+  await seedImpExposure(ctx.db, imp.id, { auth: 'none', user: null, hash: null });
 
   await exposure.unexpose({ kind: 'name', name: 'web' });
 
@@ -517,6 +649,7 @@ test('#unexpose refuses an imp that does not exist', async () => {
 
   const exposure = createExposureService({
     db: ctx.db,
+    writeImpRights: createTestImpRightsWriter(ctx.db),
     https: loadConfig({}).https,
     updateRecords: () => Promise.resolve(null),
     now: createFakeClock().now,
@@ -532,6 +665,7 @@ test('#unexpose refuses an imp that is moving', async () => {
 
   const exposure = createExposureService({
     db: ctx.db,
+    writeImpRights: createTestImpRightsWriter(ctx.db),
     https: loadConfig({}).https,
     updateRecords: () => Promise.resolve(null),
     now: createFakeClock().now,
@@ -558,6 +692,7 @@ test('#unexpose refuses an imp a move marks between its read and its write', asy
 
   const exposure = createExposureService({
     db: gate.wrap(ctx.db),
+    writeImpRights: createTestImpRightsWriter(ctx.db),
     https: loadConfig({}).https,
     updateRecords: () => Promise.resolve(null),
     now: createFakeClock().now,
@@ -587,6 +722,7 @@ test('#expose serves an imp in a project at its host label and warns by that hos
 
   const exposure = createExposureService({
     db: ctx.db,
+    writeImpRights: createTestImpRightsWriter(ctx.db),
     https: loadConfig({
       IMP_DOMAIN: 'imp.example.com',
       IMP_DNS_PROVIDER: 'cloudflare',
@@ -619,6 +755,7 @@ test('#expose refuses a caller whose token was removed and leaves the imp as it 
 
   const exposure = createExposureService({
     db: ctx.db,
+    writeImpRights: createTestImpRightsWriter(ctx.db),
     https: loadConfig({
       IMP_DOMAIN: 'imp.example.com',
       IMP_DNS_PROVIDER: 'cloudflare',
@@ -652,6 +789,7 @@ test('#unexpose refuses a caller whose token was removed and leaves the imp as i
 
   const exposure = createExposureService({
     db: ctx.db,
+    writeImpRights: createTestImpRightsWriter(ctx.db),
     https: loadConfig({
       IMP_DOMAIN: 'imp.example.com',
       IMP_DNS_PROVIDER: 'cloudflare',
@@ -685,6 +823,7 @@ test('#expose reads the caller first in the transaction that writes the exposure
 
   const exposure = createExposureService({
     db: ctx.db,
+    writeImpRights: createTestImpRightsWriter(ctx.db),
     https: loadConfig({
       IMP_DOMAIN: 'imp.example.com',
       IMP_DNS_PROVIDER: 'cloudflare',
@@ -723,6 +862,7 @@ test('#unexpose reads the caller first in the transaction that writes the exposu
 
   const exposure = createExposureService({
     db: ctx.db,
+    writeImpRights: createTestImpRightsWriter(ctx.db),
     https: loadConfig({}).https,
     updateRecords: () => Promise.resolve(null),
     now: createFakeClock().now,
@@ -735,7 +875,7 @@ test('#unexpose reads the caller first in the transaction that writes the exposu
     buildMockNewImp({ name: 'web', imageName: image.name, imageArtifactId: image.id }),
   );
 
-  await updateImpExposure(ctx.db, imp.id, { auth: 'none', user: null, hash: null });
+  await seedImpExposure(ctx.db, imp.id, { auth: 'none', user: null, hash: null });
 
   const token = buildMockTokenRecord();
 
@@ -772,6 +912,7 @@ test.each([
 
   const exposure = createExposureService({
     db: ctx.db,
+    writeImpRights: createTestImpRightsWriter(ctx.db),
     https: loadConfig({
       IMP_DOMAIN: 'imp.example.com',
       IMP_DNS_PROVIDER: 'cloudflare',
@@ -794,6 +935,7 @@ test('#writeRecords writes nothing on a host with no public IP', async () => {
 
   const exposure = createExposureService({
     db: ctx.db,
+    writeImpRights: createTestImpRightsWriter(ctx.db),
     https: loadConfig({
       IMP_DOMAIN: 'imp.example.com',
       IMP_DNS_PROVIDER: 'cloudflare',

@@ -1,7 +1,7 @@
 import type { GithubAppConfig, GrantScope } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
-import { checkRepoPins } from '../../../platform/db/check-repo-pins';
 import { listGrantedRules, readSecret } from '../../../platform/db/create-checked-grant';
+import type { ImpRightsWriter } from '../../../platform/db/imp-rights-writer';
 import { isSameGrantScope } from '../../../platform/db/is-same-grant-scope';
 import type { ImpDatabase } from '../../../platform/db/open-database';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
@@ -80,6 +80,7 @@ export interface InstallationTokenCache extends InstallationTokens {
 
 interface InstallationTokenDeps {
   readonly db: ImpDatabase;
+  readonly checkRepoPins: ImpRightsWriter['checkRepoPins'];
   readonly files: Pick<SecretFiles, 'read' | 'rewrite'>;
   readonly target: AnswerTarget;
   readonly now: () => number;
@@ -224,11 +225,18 @@ export function createInstallationTokens(deps: InstallationTokenDeps): Installat
       return result;
     }
 
-    const pinned = await checkRepoPins(
-      deps.db,
+    const pinned = await deps.checkRepoPins(
       { impId, secretName: secret.name, generation: secret.generation, scope },
       result.repositories ?? [],
     );
+
+    if (pinned.kind === 'blocked') {
+      return buildFailure(
+        null,
+        pinned.message,
+        'the imp could not store the token’s repository IDs',
+      );
+    }
 
     if (pinned.kind !== 'moved') {
       return result;

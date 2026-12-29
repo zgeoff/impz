@@ -211,8 +211,9 @@ async function startImpdParts(
 
   // the guest network exists once the imps do, and the firewall's services read leases from it
   const leaseView: LeaseView = { network: null };
+  const core = parts.tableCore;
 
-  const firewall = await createImpdFirewall(config, deps, { secretFiles, plan, leaseView });
+  const firewall = await createImpdFirewall(config, deps, { secretFiles, plan, leaseView }, core);
 
   const broker = firewall.broker;
   const egress = firewall.egress;
@@ -250,7 +251,7 @@ async function startImpdParts(
 
   const savedFiles = await createImpdFiles(config, deps, {
     stored,
-    transactions: parts.tableCore.transactions,
+    transactions: core.transactions,
     seal: governed.artifacts.waitForSeals,
   });
 
@@ -286,8 +287,6 @@ async function startImpdParts(
     },
   };
 
-  const operations = governed.operations;
-
   // the leases and their namespaces come first, as an operation that a restart cut can resume a
   // wake, and the wake needs its guest's namespace; the reconcile then reads the imps it left
   await lifecycle.runPhase('beforeImps', parts.earlyParts);
@@ -312,7 +311,7 @@ async function startImpdParts(
   const recoverySeals = registerSealReconciler({
     db,
     now,
-    operations,
+    operations: governed.operations,
     artifactSealer: governed.artifactSealer,
     startTimer: deps.reconcilerTimer ?? startRealTimer,
   });
@@ -322,14 +321,14 @@ async function startImpdParts(
 
     reconcilerHolder.runner = recoverySeals;
 
-    await operations.recover();
+    await governed.operations.recover();
   } finally {
     reconcilerHolder.runner = null;
 
     await recoverySeals.stop();
   }
 
-  await matchImpdImps(deps, lifecycle, imps, parts.tableCore);
+  await matchImpdImps(deps, lifecycle, imps, core);
 
   const builders = createBuilders({
     config,
@@ -360,14 +359,12 @@ async function startImpdParts(
 
   const listedDrives = await imps.bootTemplates?.listDrivePaths();
 
-  const removed = await removeUnusedDrives(db, {
+  for (const name of await removeUnusedDrives(db, {
     dataDir: config.dataDir,
     findPaths: storage.resolveImpPaths,
     currentDrivePath: systemFiles.systemDrivePath,
     templateDrivePaths: listedDrives ?? [],
-  });
-
-  for (const name of removed) {
+  })) {
     getImpdLogger('storage').info('removed system drive {name}: no imp uses it', { name });
   }
 
@@ -475,6 +472,7 @@ async function startImpdParts(
 
   const api = createImpdApp(config, deps, {
     apiParts: runtime.apiParts,
+    writeImpRights: core.writeImpRights,
     storage: stored,
     access,
     services,
@@ -553,7 +551,7 @@ async function startImpdParts(
     retryParked: governed.creates.retryParked,
     db,
     now,
-    operations,
+    operations: governed.operations,
     retention,
     artifactSealer: governed.artifactSealer,
     moveExpirers: [moves.sendExpirer, moves.ticketExpirer, governed.moveReceive.reconciler],

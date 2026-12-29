@@ -1,6 +1,18 @@
 // impd keeps each address's expiry and sweeps what is due: before kernel
 // 6.10, nftables does not refresh an element's timeout on a second add.
 
+export function restrictPolicyAnswers<Rules>(
+  restrictions: Map<number, Rules>,
+  slot: number,
+  rules: Rules,
+) {
+  restrictions.set(slot, rules);
+
+  return () => {
+    restrictions.delete(slot);
+  };
+}
+
 export interface AddressAnswer {
   readonly address: string;
   readonly ttlS: number;

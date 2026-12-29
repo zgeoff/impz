@@ -26,9 +26,9 @@ import { loadOrCreateIdentity } from '../../network/broker/identity/load-or-crea
 import { createNetworkService } from '../../network/networks/network-service';
 import { readHostGuestArch } from '../../platform/arch/read-host-guest-arch';
 import { listCheckpoints } from '../../platform/db/checkpoint-record';
-import { readSecret, removeCheckedGrant } from '../../platform/db/create-checked-grant';
+import { readSecret } from '../../platform/db/create-checked-grant';
 import { readImageByName } from '../../platform/db/create-image';
-import { createImp, listImps, readImpByName, updateImpExposure } from '../../platform/db/list-imps';
+import { createImp, listImps, readImpByName } from '../../platform/db/list-imps';
 import { readImpByRef } from '../../platform/db/read-imp-by-ref';
 import { writeGrant } from '../../platform/db/write-grant';
 import { buildCredentialGoneError } from '../../platform/errors/build-credential-gone-error';
@@ -40,9 +40,11 @@ import { seedLegacyCheckpoint } from '../../test-utils/imp-ops/seed-legacy-check
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
 import { buildQueryGate } from '../../test-utils/platform/build-query-gate';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
+import { removeCheckedGrant } from '../../test-utils/platform/create-checked-grant';
 import { runSql } from '../../test-utils/platform/run-sql';
 import { seedImageLastUsed } from '../../test-utils/platform/seed-image-last-used';
 import { seedImageName } from '../../test-utils/platform/seed-image-name';
+import { seedImpExposure } from '../../test-utils/platform/seed-imp-exposure';
 import { buildStubPressureSwitch } from '../../test-utils/vm/build-stub-pressure-switch';
 import { runArtifactRetention } from '../../test-utils/vm/run-artifact-retention';
 import { seedLegacyImageFiles } from '../../test-utils/vm/seed-legacy-image-files';
@@ -574,7 +576,7 @@ test('#restoreBackup says which imps were public, and leaves them off the intern
 
   await ctx.imps.createImp({ name: 'dev' });
 
-  await updateImpExposure(ctx.db, web.id, { auth: 'none', user: null, hash: null });
+  await seedImpExposure(ctx.db, web.id, { auth: 'none', user: null, hash: null });
 
   await backups.runBackup();
   await ctx.imps.destroyImpId(web.id);

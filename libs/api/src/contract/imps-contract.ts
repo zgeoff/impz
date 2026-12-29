@@ -19,7 +19,7 @@ import { VcpusSchema } from '../schemas/vcpus-schema';
 import { ACCESS } from './access';
 import { accessMeta } from './access-meta';
 import { contractBase as base, stopContractBase } from './contract-base';
-import { IMP_ERRORS } from './imp-errors';
+import { IMP_ERRORS, POLICY_ERRORS } from './imp-errors';
 
 const ForceInputSchema = z.strictObject({ name: ImpRefSchema, force: z.boolean().optional() });
 
@@ -90,6 +90,7 @@ export const impsContract = {
   policy: base.meta(ACCESS.readImp).input(ImpRefInputSchema).output(EgressPolicySchema),
 
   setPolicy: base
+    .errors(POLICY_ERRORS)
     .meta(ACCESS.manageImp)
     .input(z.strictObject({ name: ImpRefSchema, policy: EgressPolicyInputSchema }))
     .output(EgressPolicySchema),

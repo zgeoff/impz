@@ -29,6 +29,7 @@ import { buildStubBrokerJwt } from '../../../test-utils/network/build-stub-broke
 import { createStubBrokerTokenEndpoint } from '../../../test-utils/network/create-stub-broker-token-endpoint';
 import { buildStatementLog } from '../../../test-utils/platform/build-statement-log';
 import { buildStubLiveGuard } from '../../../test-utils/platform/build-stub-live-guard';
+import { createTestImpRightsWriter } from '../../../test-utils/platform/create-test-imp-rights-writer';
 import { runSql } from '../../../test-utils/platform/run-sql';
 import { seedGrantGeneration } from '../../../test-utils/platform/seed-grant-generation';
 import { createBroker } from '../broker-service';
@@ -1048,6 +1049,7 @@ test('it refreshes a pending secret when the broker starts', async () => {
     ...createStubGuestNetwork().deps,
     config: ctx.config,
     db: ctx.db,
+    writeImpRights: createTestImpRightsWriter(ctx.db),
     reach: ctx.reach,
     resolveUpstream: resolvePublicUpstream,
   });
@@ -1461,6 +1463,7 @@ test('it keeps aside a new file whose row never came, on the next start', async 
     ...createStubGuestNetwork().deps,
     config: ctx.config,
     db: ctx.db,
+    writeImpRights: createTestImpRightsWriter(ctx.db),
     timer: ctx.tickers.timer,
     reach: ctx.reach,
     resolveUpstream: resolvePublicUpstream,
@@ -1493,6 +1496,7 @@ test('it removes the old file of a committed replace, on the next start', async 
     ...createStubGuestNetwork().deps,
     config: ctx.config,
     db: ctx.db,
+    writeImpRights: createTestImpRightsWriter(ctx.db),
     timer: ctx.tickers.timer,
     reach: ctx.reach,
     resolveUpstream: resolvePublicUpstream,
@@ -1572,6 +1576,7 @@ test('it removes on the next start the old file a replace could not, not keeping
     ...createStubGuestNetwork().deps,
     config: ctx.config,
     db: ctx.db,
+    writeImpRights: createTestImpRightsWriter(ctx.db),
     timer: ctx.tickers.timer,
     reach: ctx.reach,
     resolveUpstream: resolvePublicUpstream,

@@ -9,11 +9,13 @@ import { buildMockTokenRecord } from '../../test-utils/identity/build-mock-token
 import { buildStatementLog } from '../../test-utils/platform/build-statement-log';
 import {
   createCheckedGrant,
+  removeCheckedGrant,
+} from '../../test-utils/platform/create-checked-grant';
+import {
   listGrantNames,
   listGrantedRules,
   readSecret,
   readSecretGeneration,
-  removeCheckedGrant,
   removeSecret,
   upsertSecret,
 } from './create-checked-grant';

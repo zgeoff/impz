@@ -20,6 +20,7 @@ import { ignoreRejection } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import { claimFreePorts } from '@zgeoff/testing/process';
 import invariant from 'tiny-invariant';
+import { buildRefused } from '../../core/tables/refused';
 import { MOVE_HEADER_ANNOTATION, MoveHeaderSchema } from '../../features/moves/move-header';
 import { readSendIndex } from '../../features/moves/read-send-index';
 import { OciIndexSchema } from '../../features/moves/sets/oci-index-schema';
@@ -39,7 +40,9 @@ import {
 } from '../../test-utils/imp-ops/create-move-hosts';
 import type { MoveHostsOptions } from '../../test-utils/imp-ops/create-move-hosts';
 import { buildOperationKiller } from '../../test-utils/platform/build-operation-killer';
+import { buildQueryGate } from '../../test-utils/platform/build-query-gate';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
+import { createTestImpRightsWriter } from '../../test-utils/platform/create-test-imp-rights-writer';
 import { runSql } from '../../test-utils/platform/run-sql';
 import { buildPausedHistorySeal } from '../../test-utils/vm/build-paused-history-seal';
 import { buildPausedMoveSource } from '../../test-utils/vm/build-paused-move-source';
@@ -1756,13 +1759,24 @@ test('it removes the history of a start that the mark refuses for a move under w
   });
 });
 
-test('it refuses a move before halting or marking a running imp with a live lease', async () => {
-  const ctx = await setupTest();
+test('it refuses a move before halting or marking a running imp when a stop hook refuses', async () => {
+  const ctx = await setupTest({
+    source: {
+      boundaries: {
+        stopParts: [
+          {
+            name: 'approval',
+            hookCodes: { stop: ['BUSY'] },
+            hooks: { beforeStop: () => Promise.resolve(buildRefused('BUSY', 'Work is active.')) },
+          },
+        ],
+      },
+    },
+  });
 
   await ctx.createImp('grove');
-  await ctx.sourceApp.client.leases.acquire({ name: 'grove', label: 'job', ttlSeconds: 600 });
 
-  await expect(ctx.startMove('grove')).rejects.toMatchObject({ code: 'LEASED' });
+  await expect(ctx.startMove('grove')).rejects.toMatchObject({ code: 'BUSY' });
 
   const imp = await ctx.readImp('grove');
 
@@ -1773,36 +1787,45 @@ test('it refuses a move before halting or marking a running imp with a live leas
   });
 });
 
-test('it reports only the moving imp’s live leases and holds when it already sleeps', async () => {
+test('it logs a part’s omission for the moving imp when it already sleeps', async () => {
+  const checked: string[] = [];
+
   const ctx = await setupTest({
     isShared: true,
+    source: {
+      boundaries: {
+        stopParts: [
+          {
+            name: 'catalog',
+            readMoveOmission: (id) => {
+              checked.push(id);
+
+              return Promise.resolve({ count: 2, what: 'catalog item(s)' });
+            },
+          },
+        ],
+      },
+    },
     target: { env: { IMP_MOVE_SETS: 'true', IMP_JAILER: 'true', IMP_GUEST_NETNS: 'true' } },
   });
 
-  await ctx.createImp('grove');
+  const grove = await ctx.createImp('grove');
+
   await ctx.createImp('coast');
-
-  const client = ctx.sourceApp.client;
-
-  await client.leases.acquire({ name: 'coast', label: 'other', ttlSeconds: 600 });
-  await client.leases.acquire({ name: 'grove', label: 'job', ttlSeconds: 600 });
-  await client.leases.acquire({ name: 'grove', label: 'short', ttlSeconds: 60 });
-  await client.imps.hold({ name: 'grove', seconds: 600 });
   await ctx.source.imps.sleepAllImps();
-
-  ctx.source.advance(61_000);
-  ctx.target.advance(61_000);
 
   const lines = captureImpdLogs();
 
   await ctx.startMove('grove');
 
+  expect(checked).toStrictEqual([grove.id]);
+
   expect(lines.filter((line) => line.includes('do not travel'))).toStrictEqual([
-    'WARNING impd.move imp=grove 2 lease(s) do not travel in a move over a set',
+    'WARNING impd.move imp=grove 2 catalog item(s) do not travel in a move over a set',
   ]);
 });
 
-test('it stops a running imp before it marks it sending', async () => {
+test('it stops a running imp before offering it to the receiver', async () => {
   const ctx = await setupTest();
 
   await ctx.createImp('dev');
@@ -1813,6 +1836,51 @@ test('it stops a running imp before it marks it sending', async () => {
   expect({ state: imp?.state, moveState: imp?.moveState }).toStrictEqual({
     state: 'stopped',
     moveState: 'sending',
+  });
+});
+
+test('it leaves the guest running when exposure commits while a move is checking its start', async () => {
+  const gate = buildQueryGate('move_send_tickets');
+
+  const ctx = await setupTest({ source: { wrapDatabase: gate.wrap } });
+
+  await ctx.createImp('dev');
+
+  const imp = await ctx.readImp('dev');
+
+  invariant(imp);
+
+  const starting = ctx.source.moves.start({
+    target: {
+      kind: 'resolved',
+      imp,
+      caller: buildMockPrincipal({ revokedBy: [] }),
+      checkHeld: () => {
+        gate.arm();
+      },
+    },
+    to: ctx.targetIssuer,
+  });
+
+  ignoreRejection(starting, 'the test releases the paused move before reading its refusal');
+
+  await gate.reached;
+
+  const writeRights = createTestImpRightsWriter(ctx.source.db);
+
+  await writeRights.writeExposure(imp, { auth: 'none', hash: null, user: null });
+
+  gate.release();
+
+  await expect(starting).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' });
+
+  const current = await ctx.readImp('dev');
+
+  expect(current).toMatchObject({
+    state: 'running',
+    vmId: imp.vmId,
+    moveState: null,
+    publicAuth: 'none',
   });
 });
 
@@ -3013,7 +3081,7 @@ test.each(['before-commit', 'after-commit'] as const)(
     invariant(child && move);
 
     expect(child.parentId).toBe(move.id);
-    expect(move.steps[0]?.undoRecord).toStrictEqual({ isBeforeMark: true });
+    expect(move.steps[0]?.undoRecord).toStrictEqual({});
 
     await ctx.source.restartImpd();
     await ctx.source.moves.waitForRecovery();
@@ -3045,6 +3113,10 @@ test('it undoes a move whose stop parks and retries in the same daemon', async (
   );
 
   await expect(ctx.startMove('lime')).rejects.toMatchObject({ code: 'PARKED' });
+
+  await expect(ctx.source.moves.abort({ kind: 'name', name: 'lime' })).rejects.toMatchObject({
+    code: 'CONFLICT',
+  });
 
   const [move] = await readOperationsOfKind(ctx.source.db, 'move-start');
   const [stop] = await readOperationsOfKind(ctx.source.db, 'imp.stop');
