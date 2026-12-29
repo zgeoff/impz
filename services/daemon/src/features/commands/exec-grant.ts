@@ -3,7 +3,10 @@ import { formatPrincipal } from '../../platform/caller/format-principal';
 import type { Principal } from '../../platform/caller/types';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpTarget } from '../../platform/db/read-imp-by-target';
-import { buildForbiddenError } from '../../platform/errors/build-not-found-error';
+import {
+  buildForbiddenError,
+  buildNotFoundError,
+} from '../../platform/errors/build-not-found-error';
 import { buildNamedAttributes } from '../../services/access/build-named-attributes';
 import { checkAccess } from '../../services/access/check-access';
 import { isHostManager } from '../../services/access/principal/is-host-manager';
@@ -11,8 +14,7 @@ import { isImpVisible } from '../../services/access/principal/is-imp-visible';
 import { toCallerError } from '../../services/access/to-caller-error';
 import type { ExecBackend } from '../../vm/guest-channels/exec-session';
 
-// Each start checks the scope, so a client reads FORBIDDEN on the socket
-// instead of a refused upgrade it cannot read.
+// Each start checks the scope so a client can read the refusal on the socket.
 export interface ExecGrant {
   readonly principal: Principal;
 
@@ -57,7 +59,18 @@ export function buildGrantedBackend(
 
     const record = await readOpenedImp(name, target);
 
-    if (grant.impId !== null && record?.id !== grant.impId) {
+    const now = view.now();
+
+    if (
+      record === undefined ||
+      record.moveState === 'receiving' ||
+      record.moveState === 'moved' ||
+      !isImpVisible(principal, buildNamedAttributes(name, parseImpRef(name), record), 'read', now)
+    ) {
+      return buildNotFoundError('imp', name);
+    }
+
+    if (grant.impId !== null && record.id !== grant.impId) {
       return buildForbiddenError('the exec ticket is for another imp');
     }
 
@@ -65,7 +78,7 @@ export function buildGrantedBackend(
       principal,
       buildNamedAttributes(name, parseImpRef(name), record),
       'exec',
-      view.now(),
+      now,
     );
 
     return isAllowed

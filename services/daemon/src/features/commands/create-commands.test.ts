@@ -151,13 +151,48 @@ test('it opens an exec socket for a valid bearer token', async () => {
   expect(JSON.parse(reply)).toMatchObject({ type: 'error', code: 'NOT_FOUND' });
 });
 
+test('it gives a hidden imp and the same absent imp identical exec refusals', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  await createReadyImp(ctx.client, { name: 'prod' });
+
+  const made = await ctx.client.tokens.create({ name: 'agent', scope: 'exec', imps: ['dev-*'] });
+
+  const headers = { authorization: `Bearer ${made.secret}` };
+
+  const hidden = await tryExecSocket(ctx.port, '', 'prod', headers);
+
+  await ctx.client.imps.remove({ name: 'prod' });
+
+  await expect(ctx.client.imps.get({ name: 'prod' })).rejects.toMatchObject({ code: 'NOT_FOUND' });
+
+  const missing = await tryExecSocket(ctx.port, '', 'prod', headers);
+
+  expect([JSON.parse(hidden), JSON.parse(missing)]).toStrictEqual([
+    {
+      type: 'error',
+      code: 'NOT_FOUND',
+      message: 'imp prod not found',
+      data: { kind: 'imp', name: 'prod' },
+    },
+    {
+      type: 'error',
+      code: 'NOT_FOUND',
+      message: 'imp prod not found',
+      data: { kind: 'imp', name: 'prod' },
+    },
+  ]);
+});
+
 test.each([
-  ['prod', 'exec'],
-  ['ghost', 'exec'],
-  ['dev-a', 'read'],
+  ['prod', 'exec', 'NOT_FOUND', 'imp prod not found'],
+  ['ghost', 'exec', 'NOT_FOUND', 'imp ghost not found'],
+  ['dev-a', 'read', 'FORBIDDEN', 'token agent may not exec in imp dev-a'],
 ] as const)(
   'it refuses a exec socket into %s on a %s token outside its grant',
-  async (name, scope) => {
+  async (name, scope, code, message) => {
     const ctx = await setupTest();
 
     await ctx.createTestImage('ubuntu');
@@ -173,8 +208,8 @@ test.each([
 
     expect(JSON.parse(reply)).toMatchObject({
       type: 'error',
-      code: 'FORBIDDEN',
-      message: `token agent may not exec in imp ${name}`,
+      code,
+      message,
     });
   },
 );

@@ -1264,7 +1264,7 @@ test('it refuses an exec socket to an exec token for dev-* on another imp', asyn
     authorization: `Bearer ${made.secret}`,
   });
 
-  expect(JSON.parse(outcome)).toMatchObject({ type: 'error', code: 'FORBIDDEN' });
+  expect(JSON.parse(outcome)).toMatchObject({ type: 'error', code: 'NOT_FOUND' });
 });
 
 test('it refuses a tunnel to an exec token for dev-* on another imp', async () => {
