@@ -97,6 +97,7 @@ export function createVmReconciler(
 
     try {
       await context.admission.admit({
+        vmId: vm.handle.vmId,
         id: imp.id,
         name: imp.name,
         reserveMib: context.config.wakeReserveMib,
@@ -178,6 +179,7 @@ export function createVmReconciler(
 
         try {
           await context.admission.admit({
+            vmId: handle.vmId,
             id: imp.id,
             name: imp.name,
             reserveMib: Math.max(meta?.ramMib ?? 0, context.config.wakeReserveMib),

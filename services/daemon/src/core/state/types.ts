@@ -51,6 +51,7 @@ export type ObservedImpFact =
       readonly error: string;
       readonly survivor?: string | null;
       readonly endedVM?: string;
+      readonly replacedVM?: string;
       readonly fault?: KernelFault | null;
       readonly unexpected?: boolean;
     }

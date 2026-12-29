@@ -16,8 +16,8 @@ import type { KernelFault, ObservedImpFact } from '../../state/types';
 import { writeImpFact } from '../../state/write-imp-fact';
 import { toHeldRecord } from '../../turns/to-held-record';
 import type { HeldRecord } from '../../turns/types';
-import { prepareStop } from './run-stop';
-import type { StopNotice, StopPart } from './types';
+import { prepareStop } from './prepare-stop';
+import type { OptionalSleepHow, StopNotice, StopPart } from './types';
 
 const STOP_KIND = 'imp.stop';
 const RequiredNames = z.array(z.string());
@@ -46,11 +46,13 @@ export interface StopOwner {
   readonly caller?: ImpTarget['caller'];
 }
 
-export interface ForceSleep {
+interface ForceSleep {
   readonly notice: { readonly to: 'sleeping'; readonly how: 'forced'; readonly required: string[] };
   readonly principal: string;
   readonly check: (trx: ImpTransaction) => Promise<void>;
 }
+
+export type SleepRequest = OptionalSleepHow | ForceSleep;
 
 type StopRows = (trx: ImpTransaction) => Promise<void>;
 
@@ -75,14 +77,26 @@ export function createStoredStops(deps: StopDeps) {
 
     const request = { to: notice.to, how: notice.how, guest: guest ?? null };
 
-    const finish = await prepareStop(imp, deps.parts, request, {
-      required: names,
-      recovery,
-    }).finally(() => {
+    const rows = await prepareRows(imp, request, names, recovery).finally(() => {
       scope.abort();
     });
 
-    invariant(finish !== null);
+    invariant(rows !== null);
+
+    return rows;
+  };
+
+  const prepareRows = async (
+    imp: ImpRecord,
+    notice: StopNotice,
+    names: readonly string[],
+    recovery: boolean,
+  ): Promise<StopRows | null> => {
+    const finish = await prepareStop(imp, deps.parts, notice, { required: names, recovery });
+
+    if (finish === null) {
+      return null;
+    }
 
     return async (trx) => {
       await finish((write) => withImpSavepoint(trx, write));
@@ -230,20 +244,33 @@ export function createStoredStops(deps: StopDeps) {
 
       return toHeldRecord(imp, stopped);
     },
-    forceSleep: async (
+    sleep: async (
       imp: HeldRecord,
-      transition: (request: ForceSleep) => Promise<HeldRecord>,
+      how: OptionalSleepHow | 'forced',
+      transition: (request: SleepRequest) => Promise<HeldRecord>,
       caller?: ImpTarget['caller'],
     ) => {
-      const notice: ForceSleep['notice'] = { to: 'sleeping', how: 'forced', required: required() };
+      const notice = { to: 'sleeping' as const, how };
+      const names = how === 'forced' ? required() : [];
 
-      const rows = await ask(imp, notice, notice.required, false);
+      const rows =
+        how === 'forced'
+          ? await ask(imp, notice, names, false)
+          : await prepareRows(imp, notice, names, false);
+
+      if (rows === null) {
+        return imp;
+      }
 
       sleepRows.set(imp.id, rows);
 
       try {
+        if (how !== 'forced') {
+          return await transition(how);
+        }
+
         return await transition({
-          notice,
+          notice: { to: 'sleeping', how, required: names },
           principal: caller === undefined ? 'impd' : formatOperationPrincipal(caller.id),
           check: async (trx) => {
             await requireLiveCaller(trx, caller, deps.db.log.now());
@@ -253,7 +280,11 @@ export function createStoredStops(deps: StopDeps) {
         sleepRows.delete(imp.id);
       }
     },
-    prepareForcedSleep: async (id: string, names: readonly string[]) => {
+    prepareSleepRows: async (
+      id: string,
+      how: OptionalSleepHow | 'forced',
+      names: readonly string[] = [],
+    ): Promise<StopRows> => {
       const rows = sleepRows.get(id);
 
       if (rows !== undefined) {
@@ -266,7 +297,15 @@ export function createStoredStops(deps: StopDeps) {
 
       invariant(imp);
 
-      return ask(imp, { to: 'sleeping', how: 'forced' }, names, true);
+      if (how === 'forced') {
+        return ask(imp, { to: 'sleeping', how }, names, true);
+      }
+
+      const recovered = await prepareRows(imp, { to: 'sleeping', how, guest: null }, names, true);
+
+      invariant(recovered !== null);
+
+      return recovered;
     },
   };
 }

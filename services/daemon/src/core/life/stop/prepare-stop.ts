@@ -5,37 +5,6 @@ import type { Refused } from '../../tables/refused';
 import { StopRefusalError } from './stop-refusal-error';
 import type { StopHooks, StopNotice, StopPart, StopTarget, StopWrite } from './types';
 
-interface StopRequest<T> {
-  readonly imp: T;
-  readonly parts: readonly StopPart[];
-  readonly notice: StopNotice;
-  readonly transition: () => Promise<T>;
-  readonly refresh: () => Promise<T>;
-}
-
-export async function runStop<T extends StopTarget & { readonly state: string }>(
-  request: StopRequest<T>,
-): Promise<T> {
-  const imp = request.imp;
-  const notice = request.notice;
-
-  const finish = await prepareStop(imp, request.parts, notice);
-
-  if (finish === null) {
-    return imp;
-  }
-
-  const after = await request.transition();
-
-  if (after.state !== notice.to || imp.state === notice.to) {
-    return after;
-  }
-
-  const changed = await finish();
-
-  return changed ? request.refresh() : after;
-}
-
 interface StoredNotice {
   readonly required: readonly string[];
   readonly recovery: boolean;
@@ -46,7 +15,7 @@ export async function prepareStop(
   parts: readonly StopPart[],
   notice: StopNotice,
   stored?: StoredNotice,
-): Promise<((run?: (write: StopWrite) => Promise<void>) => Promise<boolean>) | null> {
+): Promise<((run: (write: StopWrite) => Promise<void>) => Promise<void>) | null> {
   const target = { id: imp.id, name: imp.name };
 
   const answers = await Promise.all(
@@ -72,15 +41,24 @@ export async function prepareStop(
       continue;
     }
 
-    if (isRefused(answer)) {
+    if (isRefused(answer) && result.codes?.includes(answer.code) !== true) {
       invariant(
-        result.codes?.includes(answer.code) === true,
+        stored?.recovery === true && !result.required,
         `${result.name}: undeclared stop refusal ${answer.code}`,
       );
+
+      getImpdLogger('imps')
+        .with({ imp: imp.name })
+        .warning('{part}: undeclared stop refusal {code} during recovery', {
+          part: result.name,
+          code: answer.code,
+        });
+
+      continue;
     }
 
-    if (answer instanceof Error || isRefused(answer)) {
-      if (notice.how === 'asked' && stored?.recovery !== true) {
+    if (stored?.recovery !== true && (answer instanceof Error || isRefused(answer))) {
+      if (notice.how === 'asked') {
         throw answer instanceof Error ? answer : new StopRefusalError(answer);
       }
 
@@ -90,9 +68,7 @@ export async function prepareStop(
     }
   }
 
-  return async (run = (write) => write()) => {
-    let changed = false;
-
+  return async (run) => {
     for (const name of stored?.required ?? []) {
       if (!answers.some((result) => result.name === name && typeof result.answer === 'function')) {
         throw new Error(`Missing forced stop writes from ${name}`);
@@ -103,8 +79,6 @@ export async function prepareStop(
       const answer = result.answer;
 
       if (typeof answer === 'function') {
-        changed = true;
-
         try {
           await run(answer);
         } catch (error) {
@@ -118,8 +92,6 @@ export async function prepareStop(
         }
       }
     }
-
-    return changed;
   };
 }
 

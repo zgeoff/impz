@@ -24,6 +24,7 @@ import { toTagged } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import { createFakeClock } from '@zgeoff/testing/clock';
 import invariant from 'tiny-invariant';
+import { commitImpFact } from '../../core/state/write-imp-fact';
 import { createTransactions } from '../../core/tables/create-transactions';
 import type { ImpID } from '../../core/tables/types';
 import { listColdBoots } from '../../platform/db/list-cold-boots';
@@ -35,6 +36,7 @@ import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { runSql } from '../../test-utils/platform/run-sql';
 import { seedImpBeforeColdBoots } from '../../test-utils/platform/seed-imp-before-cold-boots';
 import { seedImpTrustPending } from '../../test-utils/platform/seed-imp-trust-pending';
+import { buildStubExecAgent } from '../../test-utils/vm/build-stub-exec-agent';
 import { buildStubMounts } from '../../test-utils/vm/build-stub-mounts';
 import { buildStubUidProcesses } from '../../test-utils/vm/build-stub-uid-processes';
 import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
@@ -42,6 +44,7 @@ import { startHoldingVsock } from '../../test-utils/vm/start-holding-vsock';
 import { startStubInnerAgent } from '../../test-utils/vm/start-stub-inner-agent';
 import { startStubSessionAgent } from '../../test-utils/vm/start-stub-session-agent';
 import { createJails } from '../../vm/backends/firecracker/create-jails';
+import { buildVmId } from '../../vm/imps-contract/vm-handle';
 import { readVmIdentity, writeVmIdentity } from '../../vm/sleep/vm-identity';
 
 async function setupTest(
@@ -1039,37 +1042,176 @@ test('it opens an exec with the ID of the imp it opened in', async () => {
   expect(stream.impId).toBe(imp.id);
 });
 
-test('it fails an exec on an imp read before its name moved to another imp as not found, and runs nothing in the other', async () => {
+test('it runs an exec through the agent for the resolved VM', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.imps.createImp({ name: 'dev' });
 
-  const read = await ctx.imps.readImpRecord('dev');
+  const imp = await createReadyImp(ctx.client, { name: 'dev' });
 
-  await ctx.imps.destroyImp({ kind: 'name', name: 'dev' });
+  const agent = buildStubExecAgent();
 
-  const after = await ctx.imps.createImp({ name: 'dev' });
+  await startStubAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, agent.readFrame, {
+    stack: ctx.stack,
+  });
 
-  const agent = await startStubAgent(
-    buildTestVmPaths(ctx.dataDir, after.id).vsockSocket,
+  const stream = await ctx.imps.openExec(imp.name, { argv: ['fail'], tty: false });
+
+  onTestFinished(stream.close);
+
+  const events = await Array.fromAsync(stream.events());
+
+  expect({ impID: stream.impId, exit: events.at(-1) }).toStrictEqual({
+    impID: imp.id,
+    exit: { type: 'exit', code: 3, signal: 0 },
+  });
+});
+
+test('it releases an exec use when the agent closes before the caller reads output', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const imp = await ctx.imps.createImp({ name: 'dev' });
+
+  const started = Promise.withResolvers<Socket>();
+
+  await startStubAgent(
+    buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket,
     (socket) => {
+      socket.write(encodeMessageFrame(FRAME_TYPES.started, StartedSchema, { pid: 9 }));
+      started.resolve(socket);
+    },
+    { stack: ctx.stack },
+  );
+
+  const stream = await ctx.imps.openExec(imp.name, { argv: ['true'], tty: false });
+
+  onTestFinished(stream.close);
+
+  const socket = await started.promise;
+
+  socket.end();
+
+  await waitFor(
+    () => {
+      expect(ctx.imps.tracker.count(imp.id, 'exec')).toBe(0);
+    },
+    { timeoutMs: 1000 },
+  );
+});
+
+test('it closes an open exec when its caller disconnects', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const imp = await ctx.imps.createImp({ name: 'dev' });
+
+  const closed: { value: boolean } = { value: false };
+
+  await startStubAgent(
+    buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket,
+    (socket) => {
+      socket.once('close', () => {
+        closed.value = true;
+      });
+
       socket.write(encodeMessageFrame(FRAME_TYPES.started, StartedSchema, { pid: 9 }));
     },
     { stack: ctx.stack },
   );
 
-  invariant(read !== undefined, 'the read found the first imp');
+  const controller = new AbortController();
 
-  const opening = ctx.imps.openExec('dev', { argv: ['sh'], tty: false }, undefined, {
-    kind: 'resolved',
-    imp: read,
+  const stream = await ctx.imps.openExec(imp.name, { argv: ['true'], tty: false }, undefined, {
+    kind: 'name',
+    name: imp.name,
+    signal: controller.signal,
   });
 
-  await expect(opening).rejects.toMatchObject({ code: 'NOT_FOUND', message: 'imp dev not found' });
+  onTestFinished(stream.close);
 
-  expect(agent.received).toStrictEqual([]);
+  controller.abort();
+
+  await waitFor(
+    () => {
+      expect({ closed: closed.value, count: ctx.imps.tracker.count(imp.id, 'exec') }).toStrictEqual(
+        {
+          closed: true,
+          count: 0,
+        },
+      );
+    },
+    { timeoutMs: 1000 },
+  );
 });
+
+test('it opens a second program while the first program still has a use', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const imp = await ctx.imps.createImp({ name: 'dev' });
+
+  const agent = await startStubSessionAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
+    stack: ctx.stack,
+  });
+
+  const first = await ctx.imps.openExec(imp.name, { argv: ['first'], tty: false });
+
+  onTestFinished(first.close);
+
+  const second = await ctx.imps.openExec(imp.name, { argv: ['second'], tty: false });
+
+  onTestFinished(second.close);
+
+  expect({
+    starts: agent.readExecs().map((request) => request.argv),
+    uses: ctx.imps.tracker.count(imp.id, 'exec'),
+  }).toStrictEqual({ starts: [['first'], ['second']], uses: 2 });
+});
+
+test.each([
+  { label: 'plain', request: { argv: ['true'], tty: false } },
+  { label: 'broker', request: { argv: ['true'], tty: false, require: ['broker'] as const } },
+])(
+  'it fails a $label exec on an imp read before its name moved, and runs nothing in the other',
+  async (example) => {
+    const ctx = await setupTest();
+
+    await ctx.createTestImage('ubuntu');
+    await ctx.imps.createImp({ name: 'dev' });
+
+    const read = await ctx.imps.readImpRecord('dev');
+
+    await ctx.imps.destroyImp({ kind: 'name', name: 'dev' });
+
+    const after = await ctx.imps.createImp({ name: 'dev' });
+
+    const agent = await startStubAgent(
+      buildTestVmPaths(ctx.dataDir, after.id).vsockSocket,
+      (socket) => {
+        socket.write(encodeMessageFrame(FRAME_TYPES.started, StartedSchema, { pid: 9 }));
+      },
+      { stack: ctx.stack },
+    );
+
+    invariant(read !== undefined, 'the read found the first imp');
+
+    const opening = ctx.imps.openExec('dev', example.request, undefined, {
+      kind: 'resolved',
+      imp: read,
+    });
+
+    await expect(opening).rejects.toMatchObject({
+      code: 'NOT_FOUND',
+      message: 'imp dev not found',
+    });
+
+    expect(agent.received).toStrictEqual([]);
+  },
+);
 
 test('it fails an exec on a name read as holding no imp as not found, and runs nothing in an imp made under it since', async () => {
   const ctx = await setupTest();
@@ -1262,6 +1404,32 @@ test('it refuses an attach without a wake to an image builder', async () => {
     code: 'PRECONDITION_FAILED',
     message: 'imp-build-x is an image builder that impd made for one build; only remove reaches it',
   });
+});
+
+test('it starts nothing and leaves the imp asleep when an attach has wake disabled', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const imp = await ctx.imps.createImp({ name: 'dev' });
+
+  await ctx.imps.sleepImp({ kind: 'name', name: imp.name });
+
+  const agent = await startStubSessionAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
+    stack: ctx.stack,
+  });
+
+  await expect(
+    ctx.imps.openAttach(imp.name, { session: 'main', wake: false }),
+  ).rejects.toMatchObject({ code: 'INVALID_STATE', data: { state: 'sleeping' } });
+
+  const record = await ctx.imps.readImpRecord(imp.name);
+
+  expect({
+    state: record?.state,
+    run: agent.readRun('main'),
+    uses: ctx.imps.tracker.count(imp.id, 'exec'),
+  }).toStrictEqual({ state: 'sleeping', run: undefined, uses: 0 });
 });
 
 test('it refuses to find the agent of an image builder', async () => {
@@ -1720,6 +1888,38 @@ test('it refuses the exec when the CA bundle step fails', async () => {
   });
 
   expect(agent.readExecs()).toBeEmpty();
+});
+
+test('it logs one CA warning and keeps the requested environment for an optional setup failure', async () => {
+  const ctx = await setupTest({ installBundle: () => Promise.reject(new Error('no /bin/sh')) });
+
+  await ctx.createTestImage('ubuntu');
+
+  const imp = await ctx.imps.createImp({ name: 'dev' });
+
+  const agent = await startStubSessionAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
+    stack: ctx.stack,
+  });
+
+  await ctx.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_SECRET' });
+  await ctx.broker.addGrant({ kind: 'name', name: imp.name }, 'gh');
+
+  const logs = captureImpdLogs();
+
+  const stream = await ctx.imps.openExec(imp.name, {
+    argv: ['true'],
+    tty: false,
+    env: ['KEEP=yes'],
+  });
+
+  onTestFinished(stream.close);
+
+  expect({ logs, env: agent.readExecs().at(0)?.env }).toStrictEqual({
+    logs: [
+      'WARNING impd.imps imp=dev broker CA not installed, so this exec gets no broker variables: no /bin/sh',
+    ],
+    env: ['KEEP=yes'],
+  });
 });
 
 test('it tries the CA bundle step again at the next exec after one failed', async () => {
@@ -2619,13 +2819,206 @@ test('#openExec never sends the start frame when the caller leaves during broker
 
   await reached.promise;
 
-  controller.abort(new Error('client ended'));
-  gate.resolve();
+  const cancelled = expect(opening).rejects.toThrow('client ended');
 
-  await expect(opening).rejects.toThrow('client ended');
+  controller.abort(new Error('client ended'));
+
+  try {
+    await waitFor(
+      async () => {
+        const acquired = await ctx.imps.tryWithImp(imp.id, () => Promise.resolve('free'));
+
+        expect(acquired).toStrictEqual({
+          ran: true,
+          value: 'free',
+        });
+      },
+      { timeoutMs: 500 },
+    );
+  } finally {
+    gate.resolve();
+
+    await cancelled;
+  }
 
   expect(agent.readExecs()).toBeEmpty();
   expect(ctx.imps.tracker.count(imp.id)).toBe(0);
+});
+
+test('it releases the imp turn at the required setup deadline even if the install has not answered', async () => {
+  const install = Promise.withResolvers<void>();
+  const ready = Promise.withResolvers<void>();
+
+  onTestFinished(() => {
+    install.resolve();
+  });
+
+  const ctx = await setupTest({
+    installBundle: () => {
+      ready.resolve();
+
+      return install.promise;
+    },
+  });
+
+  await ctx.createTestImage('ubuntu');
+
+  const imp = await ctx.imps.createImp({ name: 'paint' });
+
+  const agent = await startStubSessionAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
+    stack: ctx.stack,
+  });
+
+  await ctx.broker.addSecret({ name: 'repository', kind: 'github', value: 'ghp_EXAMPLE' });
+  await ctx.broker.addGrant({ kind: 'name', name: imp.name }, 'repository');
+
+  const opening = ctx.imps.openExec(imp.name, { argv: ['true'], tty: false, require: ['broker'] });
+
+  await ready.promise;
+
+  ctx.advance(10_000);
+
+  const outcome = await waitForOutcome(opening, 500);
+
+  expect(outcome).toBe('failed');
+
+  await expect(opening).rejects.toMatchObject({
+    code: 'PRECONDITION_FAILED',
+    data: { detail: 'the broker CA setup did not finish within 10000 ms' },
+  });
+
+  await expect(ctx.imps.tryWithImp(imp.id, () => Promise.resolve('free'))).resolves.toStrictEqual({
+    ran: true,
+    value: 'free',
+  });
+
+  expect(agent.readExecs()).toBeEmpty();
+});
+
+test('it shares one required open deadline between the guest dial and STARTED', async () => {
+  const install = Promise.withResolvers<void>();
+  const installing = Promise.withResolvers<void>();
+
+  const controller = new AbortController();
+
+  onTestFinished(() => {
+    install.resolve();
+    controller.abort(new Error('test ended'));
+  });
+
+  const ctx = await setupTest({
+    installBundle: () => {
+      installing.resolve();
+
+      return install.promise;
+    },
+  });
+
+  await ctx.createTestImage('ubuntu');
+
+  const imp = await ctx.imps.createImp({ name: 'paint' });
+
+  const vsock = await startHoldingVsock(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
+    connections: 1,
+    stack: ctx.stack,
+  });
+
+  await ctx.broker.addSecret({ name: 'repository', kind: 'github', value: 'ghp_EXAMPLE' });
+  await ctx.broker.addGrant({ kind: 'name', name: imp.name }, 'repository');
+
+  const opening = ctx.imps.openExec(
+    imp.name,
+    { argv: ['true'], tty: false, require: ['broker'] },
+    undefined,
+    { kind: 'name', name: imp.name, signal: controller.signal },
+  );
+
+  await installing.promise;
+
+  ctx.advance(9000);
+  install.resolve();
+
+  const [socket] = await vsock.connected;
+
+  invariant(socket);
+
+  const sent = Promise.withResolvers<void>();
+
+  socket.once('data', () => {
+    sent.resolve();
+  });
+
+  ctx.advance(9000);
+  socket.write('OK 1\n');
+
+  await sent.promise;
+
+  ctx.advance(1000);
+
+  const outcome = await waitForOutcome(opening, 500);
+
+  expect(outcome).toBe('failed');
+
+  await expect(opening).rejects.toMatchObject({
+    code: 'BAD_GATEWAY',
+    message: 'paint: exec did not open within 10000 ms after setup',
+  });
+
+  await expect(ctx.imps.tryWithImp(imp.id, () => Promise.resolve('free'))).resolves.toStrictEqual({
+    ran: true,
+    value: 'free',
+  });
+
+  expect(ctx.imps.tracker.count(imp.id)).toBe(0);
+});
+
+test('it refuses a required program when the VM changes during set-up', async () => {
+  const install = Promise.withResolvers<void>();
+  const ready = Promise.withResolvers<void>();
+
+  onTestFinished(() => {
+    install.resolve();
+  });
+
+  const ctx = await setupTest({
+    installBundle: () => {
+      ready.resolve();
+
+      return install.promise;
+    },
+  });
+
+  await ctx.createTestImage('ubuntu');
+
+  const imp = await ctx.imps.createImp({ name: 'paint' });
+
+  const agent = await startStubSessionAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
+    stack: ctx.stack,
+  });
+
+  const original = await ctx.imps.readImpRecord(imp.name);
+
+  invariant(original);
+
+  await ctx.broker.addSecret({ name: 'repository', kind: 'github', value: 'ghp_EXAMPLE' });
+  await ctx.broker.addGrant({ kind: 'name', name: imp.name }, 'repository');
+
+  const opening = ctx.imps.openExec(imp.name, { argv: ['true'], tty: false, require: ['broker'] });
+
+  await ready.promise;
+  await commitImpFact(ctx.db, original, { kind: 'adopted', vmID: buildVmId() });
+
+  install.resolve();
+
+  await expect(opening).rejects.toMatchObject({
+    code: 'PRECONDITION_FAILED',
+    data: { detail: 'the imp booted again after the broker CA step' },
+  });
+
+  expect({ starts: agent.readExecs(), uses: ctx.imps.tracker.count(imp.id) }).toStrictEqual({
+    starts: [],
+    uses: 0,
+  });
 });
 
 test('#openGuest releases the old VM’s uses on a completed sleep', async () => {

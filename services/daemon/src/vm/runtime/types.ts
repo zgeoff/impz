@@ -4,7 +4,7 @@ import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import type { HugePages } from '../backends/firecracker/firecracker-client';
 import type { Fallback, MemoryIdentity } from '../imps-contract/types';
 import type { VmHandle } from '../imps-contract/vm-handle';
-import type { ForcedSleepParamsSchema } from './sleep-params';
+import type { ForcedSleepParamsSchema, OptionalSleepHow } from './sleep-params';
 import type { RunningVm, VmPlacement } from './vm-runtime';
 import type { GuestClaim } from './wake-params';
 
@@ -16,9 +16,10 @@ export interface ForcedSleepRequest {
   readonly check: (trx: ImpTransaction) => Promise<void>;
 }
 
-export type PrepareForcedSleep = (
+export type PrepareSleepRows = (
   impId: string,
-  required: readonly string[],
+  how: OptionalSleepHow | 'forced',
+  required?: readonly string[],
 ) => Promise<(trx: ImpTransaction) => Promise<void>>;
 
 export type WakeOutcome =
@@ -45,6 +46,7 @@ export interface BootParent {
 // A wake of one imp's sleep memory. The runtime decides every fallback: the callbacks hold what
 // only the caller can do, at the point in the wake that each names.
 export interface WakeRequest extends VmPlacement {
+  readonly vmId: string;
   readonly parent?: BootParent;
   readonly readOnlyFiles: readonly string[];
 
@@ -81,6 +83,7 @@ export interface WakeRequest extends VmPlacement {
   readonly template?: {
     readonly placeholderPath: string;
     readonly diskReady: Promise<number>;
+    readonly replacedVM?: string;
   } | null;
 
   // runs once the memory is compatible, before anything launches: it makes the imp's cgroup and
@@ -113,6 +116,7 @@ export interface WakeDependencies {
       how: 'lost' | 'stopped';
       recovered: boolean;
       startedAtMs?: number;
+      replacedVM?: string;
     }>,
   ) => Promise<boolean>;
   readonly sampleKernelFault: () => void;
@@ -167,9 +171,6 @@ export interface WakeDependencies {
 interface AdmitImpOptions {
   readonly hugePages: HugePages | null;
 
-  // whether admission may sleep other imps to make room
-  readonly maySleepImps: boolean;
-
-  // a VM that is loaded already and that no running imp's row names
-  readonly handle?: VmHandle;
+  // The exact VM stored by a cut wake, fork or sleep.
+  readonly handle: VmHandle;
 }

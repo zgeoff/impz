@@ -40,7 +40,7 @@ export interface RestoreCalls {
     'stageDisk' | 'swapDisk' | 'dropStage' | 'markMemoryUsed' | 'clearMemoryMark'
   >;
   readonly now: () => number;
-  readonly prepareRestart: (imp: HeldRecord) => Promise<(trx: ImpTransaction) => Promise<boolean>>;
+  readonly prepareRestart: (imp: HeldRecord) => Promise<(trx: ImpTransaction) => Promise<void>>;
   readonly halt: (imp: HeldRecord) => Promise<ObservedImpFact | null>;
   readonly boot: (
     imp: HeldRecord,

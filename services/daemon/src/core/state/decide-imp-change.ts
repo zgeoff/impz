@@ -125,19 +125,27 @@ export function decideImpChange(
         imp.awakeSince,
       ),
     }))
-    .with({ kind: 'failed' }, (failure) => ({
-      state: 'error',
-      reason: 'failed',
-      error: failure.error,
-      ...(failure.survivor === null &&
-        buildFaultHold(
-          failure.fault,
-          failure.endedVM ?? imp.vmId,
-          failure.unexpected === true,
-          imp.awakeSince,
-        )),
-      ...(failure.survivor !== undefined && { vmId: failure.survivor }),
-    }))
+    .with({ kind: 'failed' }, (failure) => {
+      const clearedVM = failure.replacedVM ?? (imp.vmId === null ? null : failure.endedVM);
+
+      if (failure.survivor === null && clearedVM !== undefined && imp.vmId !== clearedVM) {
+        return null;
+      }
+
+      return {
+        state: 'error',
+        reason: 'failed',
+        error: failure.error,
+        ...(failure.survivor === null &&
+          buildFaultHold(
+            failure.fault,
+            failure.endedVM ?? imp.vmId,
+            failure.unexpected === true,
+            imp.awakeSince,
+          )),
+        ...(failure.survivor !== undefined && { vmId: failure.survivor }),
+      };
+    })
     .with({ kind: 'booted' }, (boot) => ({
       state: 'running',
       reason: 'booted',

@@ -17,6 +17,7 @@ import type { JailUser } from '../backends/firecracker/create-jails';
 import type { TemplateBuildPlan, TemplateFault } from '../backends/firecracker/create-template-vm';
 import type { HugePages } from '../backends/firecracker/firecracker-client';
 import type { RamAdmission } from '../imps-contract/ram-admission';
+import { buildVmId } from '../imps-contract/vm-handle';
 import type { HostIdentity } from '../sleep/vm-identity';
 import { readBootTemplates } from '../storage/artifacts/read-boot-templates';
 import type { Artifact, ArtifactService } from '../storage/artifacts/types';
@@ -230,9 +231,10 @@ export function createBootTemplates(deps: BootTemplateDeps): BootTemplates {
   const writeTemplate = async (
     shape: Readonly<TemplateShape>,
     key: string,
-    work: string,
     buildId: string,
+    vmId: string,
   ): Promise<TemplateFiles> => {
+    const work = buildTemplateWorkDirectory(deps.dataDir, buildId);
     const runDir = join(work, 'run');
 
     mkdirSync(runDir, { recursive: true });
@@ -256,6 +258,7 @@ export function createBootTemplates(deps: BootTemplateDeps): BootTemplates {
       }
 
       await deps.buildVm({
+        vmId,
         firecrackerBin: deps.firecrackerBin,
         kernelPath: deps.kernelPath,
         systemDrivePath: deps.identity.systemDrivePath,
@@ -344,6 +347,7 @@ export function createBootTemplates(deps: BootTemplateDeps): BootTemplates {
 
   const runBuild = async (shape: Readonly<TemplateShape>, key: string): Promise<TemplateFiles> => {
     const buildId = Bun.randomUUIDv7();
+    const vmId = buildVmId();
     const work = buildTemplateWorkDirectory(deps.dataDir, buildId);
     const id = `template-${key.slice(0, 12)}`;
     const progress = { isBuilding: false };
@@ -351,11 +355,12 @@ export function createBootTemplates(deps: BootTemplateDeps): BootTemplates {
     const writeAdmitted = (): Promise<TemplateFiles> => {
       progress.isBuilding = true;
 
-      return deps.gate.join(() => writeTemplate(shape, key, work, buildId));
+      return deps.gate.join(() => writeTemplate(shape, key, buildId, vmId));
     };
 
     try {
       await deps.admission.admit({
+        vmId,
         id,
         name: null,
         reserveMib: Math.ceil((shape.memoryMib * deps.bootReservePercent) / 100),

@@ -24,8 +24,8 @@ import {
   sendServicesRemove,
   sendServicesRestart,
 } from '../../../vm/agent-client/send-services-list';
+import { getSignalName } from '../../../vm/guest-channels/get-signal-name';
 import type { AgentDial } from '../../../vm/imps-contract/agent-dial';
-import { getSignalName } from '../../exec/get-signal-name';
 import type { ImpRuntime } from '../imp-runtime';
 import { createLogDecoders } from './create-log-decoders';
 import type { ServicePortStore } from './create-service-port-store';

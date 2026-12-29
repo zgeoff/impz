@@ -2,13 +2,15 @@ import * as z from 'zod';
 import { PUBLIC as part0 } from './access/public';
 import { PUBLIC as part1 } from './guest-activity/public';
 import { PUBLIC as part2 } from './leases/public';
-import { PUBLIC as part3 } from './tunnels/public';
+import { PUBLIC as part3 } from './programs/public';
+import { PUBLIC as part4 } from './tunnels/public';
 
 export const publicParts = {
   access: part0,
   'guest-activity': part1,
   leases: part2,
-  tunnels: part3,
+  programs: part3,
+  tunnels: part4,
 } as const;
 
 export const partFlagSchemas = { leases: z.boolean().optional() };

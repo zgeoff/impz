@@ -8,6 +8,7 @@ import { buildMockTemplateWakeParams } from '../../test-utils/vm/build-mock-temp
 import { buildMockWakeParams } from '../../test-utils/vm/build-mock-wake-params';
 import { buildStubWakeDependencies } from '../../test-utils/vm/build-stub-wake-dependencies';
 import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
+import { createGroupIndex } from '../backends/firecracker/create-group-index';
 import type { GroupIndex } from '../backends/firecracker/create-group-index';
 import type { JailUser } from '../backends/firecracker/create-jails';
 import type { GroupRecord } from '../backends/firecracker/group-record';
@@ -30,6 +31,7 @@ function setupTest(
   jails?: TestJails,
 ) {
   const calls: string[] = [];
+  const admitted: string[] = [];
 
   // whether the caller of a boot template restore still makes the imp's disk
   const disk = { isPending: true };
@@ -76,11 +78,7 @@ function setupTest(
   };
 
   const groups: GroupIndex = {
-    list: () => [],
-    readCurrent: () => null,
-    write: () => {},
-    hold: () => {},
-    read: () => null,
+    ...createGroupIndex(null),
     remove: () => {
       calls.push('remove record');
     },
@@ -130,6 +128,11 @@ function setupTest(
     }),
     describeFailure: () => ({ reason: 'stubbed', logTail: '' }),
     wake: buildStubWakeDependencies({
+      admitImp: (_id, options) => {
+        admitted.push(options.handle.vmId);
+
+        return Promise.resolve();
+      },
       writeMemoryUsed: (memFile) => {
         calls.push(`mark ${memFile}`);
 
@@ -187,7 +190,7 @@ function setupTest(
     return step.start({ operationId: 'op-1', targetId: 'imp-1', params: buildMockWakeParams() });
   };
 
-  return { calls, launchPlans, loadPlans, held, disk, resolve, run, start, operation };
+  return { admitted, calls, launchPlans, loadPlans, held, disk, resolve, run, start, operation };
 }
 
 test.each([
@@ -436,6 +439,17 @@ test.each([
   await expect(resuming).rejects.toBeInstanceOf(LeaseLostError);
 
   expect(ctx.calls).toStrictEqual([]);
+});
+
+test('it admits a recovered wake by its stored VM ID despite a different live wake of the same imp', async () => {
+  const ctx = setupTest('loaded');
+
+  ctx.operation.markAdmitted('v_other');
+
+  await ctx.run('resume', null, buildMockWakeParams({ vmId: 'v_cut' }));
+  await ctx.run('resume', null, buildMockWakeParams({ vmId: 'v_other' }));
+
+  expect(ctx.admitted).toStrictEqual(['v_cut']);
 });
 
 test('it marks the memory as used before it resumes the guest', async () => {

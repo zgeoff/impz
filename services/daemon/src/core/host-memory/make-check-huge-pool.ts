@@ -58,14 +58,14 @@ const SETTLE_WAIT_MS = 50;
 export function makeCheckHugePool(
   deps: CheckHugePoolDeps,
 ): (
-  request: AdmissionRequest,
+  request: Omit<AdmissionRequest, 'vmId'>,
   hugePagesMib: number,
   readKept: () => Promise<PriorityRam | null>,
 ) => Promise<void> {
   const pendingHugePages = deps.pendingHugePages;
 
   const readGuests = async (
-    request: AdmissionRequest,
+    request: Omit<AdmissionRequest, 'vmId'>,
     readKept: () => Promise<PriorityRam | null>,
   ) => {
     const listed = await deps.listAwake();

@@ -2,5 +2,6 @@
   "access": "services",
   "guest-activity": "services",
   "leases": "features",
+  "programs": "services",
   "tunnels": "features"
 }

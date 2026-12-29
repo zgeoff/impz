@@ -10,7 +10,6 @@ import { writeToDisk } from '../../../platform/process/write-file-durably';
 import { sendPing } from '../../agent-client/send-agent-request';
 import { waitForAgent } from '../../agent-client/wait-for-agent';
 import { createOwnedFile } from '../../files/write-regular-file';
-import { buildVmId } from '../../imps-contract/vm-handle';
 import { waitForGuestAge } from '../../sleep/wait-for-guest-age';
 import { GROUP_RUN_FILE } from '../../storage/vm-paths';
 import type { ImpCgroup } from './cpu-cgroups';
@@ -32,6 +31,7 @@ import {
 import type { SpawnVm } from './types';
 
 export interface TemplateBuildPlan {
+  readonly vmId: string;
   readonly firecrackerBin: string;
   readonly kernelPath: string;
   readonly systemDrivePath: string;
@@ -96,7 +96,7 @@ async function runBuildVm(
 ): Promise<void> {
   // the build's jail ID stands for the imp ID, and its work directory holds the temporary file
   const group = createGroupLaunch(options.groups ?? createGroupIndex(null), buildGroupPaths(plan), {
-    vmId: buildVmId(),
+    vmId: plan.vmId,
     jailUid: plan.jail?.uid ?? null,
     isJailed: plan.jail !== null,
   });

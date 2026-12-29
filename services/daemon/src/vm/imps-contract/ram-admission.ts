@@ -1,6 +1,7 @@
 import type { VmHandle } from './vm-handle';
 
 export interface AdmissionRequest {
+  readonly vmId: string;
   readonly id: string;
   readonly name: string | null;
   readonly priorityName?: string | undefined;

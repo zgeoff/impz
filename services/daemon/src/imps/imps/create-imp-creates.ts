@@ -12,7 +12,7 @@ import type { createRestartOperation } from '../../core/life/restart/create-rest
 import { buildRestoreCalls } from '../../core/life/restore/build-restore-calls';
 import { RESTORE_KIND } from '../../core/life/restore/create-restore-operation';
 import type { createRestoreOperation } from '../../core/life/restore/create-restore-operation';
-import { prepareStop } from '../../core/life/stop/run-stop';
+import { prepareStop } from '../../core/life/stop/prepare-stop';
 import type { StopPart } from '../../core/life/stop/types';
 import type { ImpTurns } from '../../core/turns/create-imp-turns';
 import { toHeldRecord } from '../../core/turns/to-held-record';

@@ -1,5 +1,4 @@
 import { parseImpRef } from '@impz/api';
-import type { ExecBackend } from '../../imps/exec/exec-session';
 import type { ImpService } from '../../imps/imps/imp-service';
 import { formatPrincipal } from '../../platform/caller/format-principal';
 import type { Principal } from '../../platform/caller/types';
@@ -10,6 +9,7 @@ import { buildNamedAttributes } from '../../services/access/build-named-attribut
 import { checkAccess } from '../../services/access/check-access';
 import { isHostManager } from '../../services/access/principal/is-host-manager';
 import { isImpVisible } from '../../services/access/principal/is-imp-visible';
+import type { ExecBackend } from '../../vm/guest-channels/exec-session';
 import { toCallerError } from '../require-call-access';
 
 // Each start checks the scope, so a client reads FORBIDDEN on the socket

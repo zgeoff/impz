@@ -104,6 +104,21 @@ test.each([
   expect(change).toBeNull();
 });
 
+test('it refuses to clear a survivor when the failure names an earlier VM', () => {
+  const current = { state: 'error', vmId: 'v_survivor' } as const;
+
+  const change = decideImpChange(current, {
+    kind: 'failed',
+    expected: current,
+    survivor: null,
+    endedVM: 'v_earlier',
+    error: 'gone',
+    fault: { owners: new Set(['v_earlier']), seenAt: 42, bootID: 'host-1' },
+  });
+
+  expect(change).toBeNull();
+});
+
 test('it leaves a new VM of the same imp free of a previous VM’s fault', () => {
   const current = { state: 'running', vmId: 'v_new' } as const;
 

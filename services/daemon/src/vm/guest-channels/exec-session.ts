@@ -13,17 +13,17 @@ import type { DetachReason, ExecChannel, ExecServerMessage, SessionOutput } from
 import { ignoreRejection } from '@zgeoff/std';
 import { match } from 'ts-pattern';
 import type { ImpTarget } from '../../platform/db/read-imp-by-target';
-import type { AgentFeature } from '../../vm/agent-client/build-agent-outdated-error';
+import type { AgentFeature } from '../agent-client/build-agent-outdated-error';
 import type {
   AgentAttachRequest,
   AgentExecRequest,
   ExecEvent,
   ExecStream,
-} from '../../vm/agent-client/exec-stream';
-import { buildGuestFailure } from '../../vm/guest-channels/build-guest-failure';
-import { createAckSender } from '../../vm/guest-channels/create-ack-sender';
-import { createAckWindow } from '../../vm/guest-channels/create-ack-window';
+} from '../agent-client/exec-stream';
+import { buildGuestFailure } from './build-guest-failure';
 import { TOOL_FEATURES, buildToolRequest } from './build-tool-request';
+import { createAckSender } from './create-ack-sender';
+import { createAckWindow } from './create-ack-window';
 import { findSignalNumber, getSignalName } from './get-signal-name';
 
 export interface ExecPeer {

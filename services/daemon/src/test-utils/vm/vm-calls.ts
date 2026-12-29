@@ -59,6 +59,7 @@ export const VM_CALLS = {
   },
   launch: (fixture: Fixture) => fixture.launch('v_reed'),
   inspect: (fixture: Fixture) => fixture.driver.inspect('v_reed'),
+  listMemoryVMs: (fixture: Fixture) => fixture.driver.listMemoryVMs(),
   listVMs: (fixture: Fixture) => fixture.driver.listVMs(),
   pause: (fixture: Fixture) => fixture.driver.pause('v_reed'),
   resume: (fixture: Fixture) => fixture.driver.resume('v_reed'),

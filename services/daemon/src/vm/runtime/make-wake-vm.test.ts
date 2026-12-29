@@ -14,7 +14,7 @@ import { seedImpFact } from '../../test-utils/platform/seed-imp-fact';
 import { seedOperationParams } from '../../test-utils/platform/seed-operation-params';
 import { readSleepMeta } from '../../test-utils/vm/read-sleep-meta';
 import type { Fallback } from '../imps-contract/types';
-import { buildFirecrackerHandle } from '../imps-contract/vm-handle';
+import { buildFirecrackerHandle, buildVmId } from '../imps-contract/vm-handle';
 import { VmSurvivedError } from '../imps-contract/vm-survived-error';
 import { buildSleepTag } from '../sleep/build-sleep-tag';
 import { toMemoryIdentity } from '../sleep/to-memory-identity';
@@ -71,6 +71,7 @@ async function setupTest(stack: AsyncDisposableStack, options: Readonly<TestOpti
     const memFile = await harness.storage.openPart(tagged.storageKey, 'mem');
 
     return {
+      vmId: buildVmId(),
       impId: imp.id,
       slot: imp.slot,
       cpu: imp.cpu,

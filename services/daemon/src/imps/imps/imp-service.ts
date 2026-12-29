@@ -10,6 +10,7 @@ import type { ImpTarget } from '../../platform/db/read-imp-by-target';
 import { requireLiveCaller } from '../../platform/db/require-live-caller';
 import type { TryResult } from '../../platform/process/keyed-mutex';
 import type { ResourceDelta } from '../../platform/telemetry/resource-delta';
+import type { CreateProgramBackend } from '../../vm/guest-channels/types';
 import type { AgentDial } from '../../vm/imps-contract/agent-dial';
 import { buildFirecrackerHandle } from '../../vm/imps-contract/vm-handle';
 import type { WakeDependencies } from '../../vm/runtime/types';
@@ -49,6 +50,7 @@ import { createSessionService } from './sessions/session-service';
 import type { SessionService } from './sessions/session-service';
 
 export interface ImpServiceDeps extends ServiceDeps {
+  readonly createPrograms: CreateProgramBackend;
   readonly registered: readonly StopPart[];
   readonly storedStops: StoredStops;
 }
@@ -157,7 +159,7 @@ export function createImpService(
   const context = createImpContext(deps);
   const turns = wireImpTurns(context);
   const parts = deps.registered;
-  const ops = createImpVmOps(context, parts, deps.storedStops);
+  const ops = createImpVmOps(context, deps.storedStops);
   let creates: ImpCreates | undefined;
 
   const recovery = createWatchdog(context, turns, ops, (imp, action) => {
@@ -188,7 +190,13 @@ export function createImpService(
     remove: removals.remove,
   });
 
-  const runtime = createImpRuntime({ context, turns, ops, removeFailedFork: removals.remove });
+  const runtime = createImpRuntime({
+    context,
+    turns,
+    ops,
+    createPrograms: deps.createPrograms,
+    removeFailedFork: removals.remove,
+  });
 
   const sessions = createSessionService({
     context,

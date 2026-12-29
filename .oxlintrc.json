@@ -12,6 +12,7 @@
         "imps/imps/lock-free-sleep.ts",
         "imps/imps/imp-leases.ts",
         "surface/create-lease-routes.ts",
+        "imps/exec/",
         "platform/principal/",
         "surface/create-token-routes.ts"
       ],
@@ -27,7 +28,6 @@
         "imp-ops/imp-import/": 14,
         "identity/auth/": 15,
         "identity/trust/": 15,
-        "imps/exec/": 15,
         "network/broker/": 15,
         "network/egress/": 15,
         "network/networks/": 15,

@@ -9,6 +9,8 @@ export interface StopNotice {
   readonly how: 'asked' | 'forced' | 'ifUnused' | 'shutdown' | 'restart';
 }
 
+export type OptionalSleepHow = Extract<StopNotice['how'], 'asked' | 'shutdown' | 'ifUnused'>;
+
 export interface StopTarget {
   readonly id: string;
   readonly name: string;

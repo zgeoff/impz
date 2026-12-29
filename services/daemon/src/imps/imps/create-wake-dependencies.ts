@@ -37,22 +37,20 @@ export function createWakeDependencies(context: ImpContext): WakeDependencies {
       const meta = memory?.meta;
 
       // the VM of a resume is what it reports, where the memory it woke from may be long stale
-      const handle = options.handle ?? findImpHandle(imp);
+      const handle = options.handle;
 
-      const elasticPoolMib =
-        handle === null
-          ? findElasticPoolMib(imp, options.hugePages, meta?.pluggedMib)
-          : await readElasticPoolMib(context, imp, options.hugePages, handle);
+      const elasticPoolMib = await readElasticPoolMib(context, imp, options.hugePages, handle);
 
       await context.admission.admit({
+        vmId: handle.vmId,
         id: imp.id,
         name: imp.name,
         reserveMib: Math.max(meta?.ramMib ?? 0, context.config.wakeReserveMib),
         memoryMib: imp.maxMemoryMib,
         hugePagesMib: getPoolChargeMib(imp, options.hugePages),
         ...(elasticPoolMib !== undefined && { elasticPoolMib }),
-        maySleepImps: options.maySleepImps,
-        ...(options.handle !== undefined && { handle: options.handle }),
+        maySleepImps: false,
+        handle,
       });
     },
     readHugePages: (impId) => readVmIdentity(context.findPaths(impId))?.hugePages ?? null,
@@ -138,13 +136,18 @@ export function createWakeDependencies(context: ImpContext): WakeDependencies {
     writeVmEnd: async (end) => {
       const unexpected = end.how === 'lost';
       const source = end.kind === 'sleep' || end.kind === 'fork';
+      const replacedVM = end.kind === 'boot' ? end.replacedVM : undefined;
 
       const imp = await readImpById(context.db, end.impID);
 
       if (
         !imp ||
         (source && (imp.state !== 'running' || imp.vmId !== end.vmID)) ||
-        (!source && imp.vmId !== null && (end.recovered || imp.state !== 'error'))
+        (!source &&
+          imp.vmId !== null &&
+          (end.recovered ||
+            imp.state !== 'error' ||
+            (imp.vmId !== end.vmID && imp.vmId !== replacedVM)))
       ) {
         return false;
       }
@@ -153,6 +156,7 @@ export function createWakeDependencies(context: ImpContext): WakeDependencies {
 
       const fault = context.faults.readVMFault(imp, end.vmID, end);
       const held = hasKernelFault(fault, end.vmID, unexpected, imp.awakeSince);
+      const observed = { vmID: end.vmID, rowVMID: imp.vmId, kind: end.kind, unexpected, fault };
 
       // An unsuccessful launch can still have run a guest before its VM reached the imp row.
       if (end.kind === 'boot' && !held && imp.vmId === null) {
@@ -161,7 +165,7 @@ export function createWakeDependencies(context: ImpContext): WakeDependencies {
 
       if (!end.recovered && !(end.kind === 'wake' && held)) {
         if (held || source || end.kind === 'wake') {
-          context.faults.rememberEnd(imp.id, { vmID: end.vmID, kind: end.kind, unexpected, fault });
+          context.faults.rememberEnd(imp.id, observed);
         }
 
         return held;
@@ -172,7 +176,7 @@ export function createWakeDependencies(context: ImpContext): WakeDependencies {
 
         if (restarts.some((work) => work.targetId === imp.id)) {
           // The restart owns the stopped fact and commits it with the hook writes.
-          context.faults.rememberEnd(imp.id, { vmID: end.vmID, kind: end.kind, unexpected, fault });
+          context.faults.rememberEnd(imp.id, observed);
 
           return held;
         }
@@ -226,13 +230,7 @@ export function createWakeDependencies(context: ImpContext): WakeDependencies {
         });
 
         if (!end.recovered && changed !== null) {
-          context.faults.rememberEnd(imp.id, {
-            vmID: end.vmID,
-            kind: end.kind,
-            unexpected,
-            fault,
-            committed: changed,
-          });
+          context.faults.rememberEnd(imp.id, { ...observed, committed: changed });
         }
 
         return changed?.hasOopsHold ?? false;

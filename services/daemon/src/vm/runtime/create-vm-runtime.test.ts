@@ -61,7 +61,7 @@ import { readHandlerState, startUffdHandler } from '../backends/firecracker/star
 import { createVmRunner } from '../backends/firecracker/vm-runner';
 import type { VmRunner, VmRunnerOptions } from '../backends/firecracker/vm-runner';
 import type { Fallback } from '../imps-contract/types';
-import { buildFirecrackerHandle } from '../imps-contract/vm-handle';
+import { buildFirecrackerHandle, buildVmId } from '../imps-contract/vm-handle';
 import { VmSurvivedError } from '../imps-contract/vm-survived-error';
 import { buildImpsDir, buildSnapshotPaths } from '../storage/build-imp-paths';
 import { cloneMemoryFile } from '../storage/clone-memory-file';
@@ -406,6 +406,7 @@ function setupTest(options: Readonly<SetupOptions> = {}) {
 
     const booted = await runtime.bootVm(
       {
+        vmId: buildVmId(),
         ...placement,
         arch: 'x86_64',
         kernelPath: '/data/system/vmlinux',
@@ -427,6 +428,7 @@ function setupTest(options: Readonly<SetupOptions> = {}) {
   // a wake of a memory that the host can load, which fails in place of booting fresh unless a test
   // says otherwise
   const buildWake = (overrides: Partial<WakeRequest> = {}): WakeRequest => ({
+    vmId: buildVmId(),
     ...placement,
     setUpLease: () => Promise.resolve(lease),
     readOnlyFiles: [],
@@ -602,6 +604,51 @@ test('#stopVm does nothing for a VM that no record names', async () => {
 
   await expect(ctx.runtime.probeVm(buildFirecrackerHandle('v_unknown'))).resolves.toBeFalse();
 });
+
+test.each([
+  { startTicks: 31, matches: true },
+  { startTicks: 32, matches: false },
+])(
+  'it links adoption to the earlier process only with matching start ticks ($startTicks)',
+  async (row) => {
+    const ctx = setupTest({
+      runner: (findPaths, owner) => ({
+        listVms: () => [{ pid: 70, apiSocket: findPaths('elm').apiSocket, owner }],
+        readVmStartTicks: () => 31,
+        adoptVm: (paths, pid) => {
+          writeGroupRecord(paths, {
+            impId: 'elm',
+            vmId: 'v_adopted',
+            apiSocket: paths.apiSocket,
+            vmm: { pid, startTicks: row.startTicks },
+            jailUid: null,
+            jailer: null,
+            pageHandler: null,
+          });
+
+          return buildFirecrackerHandle('v_adopted');
+        },
+      }),
+    });
+
+    const paths = ctx.createImpDir('elm');
+
+    const [before] = await ctx.runtime.listMemoryVMs();
+
+    invariant(before);
+
+    expect(readGroupRecord(paths)).toBeNull();
+    expect(before.impID).toBeNull();
+
+    const [adopted] = await ctx.runtime.adoptVms();
+
+    expect(adopted?.handle.vmId).toBe('v_adopted');
+
+    const previous = row.matches ? before.vmID : undefined;
+
+    expect(adopted?.previousVMID).toBe(previous);
+  },
+);
 
 test('#adoptVms returns the group of a VM whose imp row never committed', async () => {
   const adopted: string[] = [];
@@ -1410,6 +1457,7 @@ test('#bootVm returns the steps the guest reports for its boot', async () => {
 
   const starting = ctx.createRuntime(buildStubJails({ argv }).jails, {}).bootVm(
     {
+      vmId: buildVmId(),
       ...ctx.placement,
       arch: 'x86_64',
       kernelPath: '/data/system/vmlinux',
@@ -1486,6 +1534,7 @@ test('#bootVm fails a boot whose Firecracker API refuses every call, and leaves 
 
   const starting = runner.bootVm(
     {
+      vmId: buildVmId(),
       ...ctx.placement,
       arch: 'x86_64',
       kernelPath: '/data/system/vmlinux',
@@ -1522,6 +1571,7 @@ test('#bootVm returns a handle that names the VM in its group record', async () 
     })
     .bootVm(
       {
+        vmId: buildVmId(),
         ...ctx.placement,
         arch: 'x86_64',
         kernelPath: '/data/system/vmlinux',
@@ -2096,6 +2146,7 @@ test('it runs boot, wake and sleep as steps in a fixed order', async () => {
 
   const booted = await ctx.runtime.bootVm(
     {
+      vmId: buildVmId(),
       ...ctx.placement,
       arch: 'x86_64',
       kernelPath: '/data/system/vmlinux',
@@ -2154,6 +2205,7 @@ test('#sleepVm times the pause from the end of a base preparation that reports n
 
   const booted = await ctx.runtime.bootVm(
     {
+      vmId: buildVmId(),
       ...ctx.placement,
       arch: 'x86_64',
       kernelPath: '/data/system/vmlinux',
@@ -2252,6 +2304,7 @@ test('#bootVm fails a boot whose version read fails before it starts the guest',
 
   const starting = ctx.createRuntime(buildStubJails({ argv }).jails, {}).bootVm(
     {
+      vmId: buildVmId(),
       ...ctx.placement,
       arch: 'x86_64',
       kernelPath: '/data/system/vmlinux',
@@ -2287,6 +2340,7 @@ test('#bootVm throws the VmSurvivedError that the cleanup of a failed boot finds
 
   const starting = ctx.createRuntime(stub.jails, {}).bootVm(
     {
+      vmId: buildVmId(),
       ...ctx.placement,
       arch: 'x86_64',
       kernelPath: '/data/system/vmlinux',
@@ -2452,6 +2506,7 @@ test('it reports the VM that exited before the boot socket opened', async () => 
   await expect(
     ctx.createRuntime(stub.jails, {}).bootVm(
       {
+        vmId: buildVmId(),
         ...ctx.placement,
         arch: 'x86_64',
         kernelPath: '/kernel',
@@ -3018,6 +3073,7 @@ test('#bootVm configures the VM only after the disk that its caller is still mak
 
   const booting = ctx.runtime.bootVm(
     {
+      vmId: buildVmId(),
       ...ctx.placement,
       arch: 'x86_64',
       kernelPath: '/data/system/vmlinux',
@@ -3086,6 +3142,7 @@ test('#bootVm fails a boot whose disk fails with the disk error, and stops the V
 
   const booting = ctx.runtime.bootVm(
     {
+      vmId: buildVmId(),
       ...ctx.placement,
       arch: 'x86_64',
       kernelPath: '/data/system/vmlinux',

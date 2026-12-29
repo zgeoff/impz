@@ -2,7 +2,7 @@ import { expect, onTestFinished, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { listPids, readStatFields, stopPid } from './read-stat-fields';
+import { listPids, readStartTicks, readStatFields, stopPid } from './read-stat-fields';
 
 function setupTest() {
   const procRoot = mkdtempSync(join(tmpdir(), 'proc-'));
@@ -31,6 +31,29 @@ test('#readStatFields reads null for a process that is gone', () => {
 
 test('#readStatFields reads this process from the real /proc', () => {
   expect(readStatFields(process.pid)?.[0]).toBeOneOf(['R', 'S']);
+});
+
+test('#readStartTicks returns null for an exited process on a strict scan', () => {
+  const ctx = setupTest();
+
+  expect(readStartTicks(42, ctx.procRoot, true)).toBeNull();
+});
+
+test('#readStartTicks rejects an unreadable stat file on a strict scan', () => {
+  const ctx = setupTest();
+
+  mkdirSync(join(ctx.procRoot, '42', 'stat'), { recursive: true });
+
+  expect(() => readStartTicks(42, ctx.procRoot, true)).toThrow(/EISDIR/u);
+});
+
+test('#readStartTicks rejects a malformed stat file on a strict scan', () => {
+  const ctx = setupTest();
+
+  mkdirSync(join(ctx.procRoot, '42'));
+  writeFileSync(join(ctx.procRoot, '42', 'stat'), '42 (firecracker) R');
+
+  expect(() => readStartTicks(42, ctx.procRoot, true)).toThrow('Cannot read start time');
 });
 
 test('#listPids lists only the numeric entries', () => {

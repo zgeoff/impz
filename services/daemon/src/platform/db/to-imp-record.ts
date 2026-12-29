@@ -8,6 +8,8 @@ import { parseServicePorts } from './service-ports-schema';
 type ImpRow = Selectable<DB['imps']>;
 
 export function toImpRecord(row: Readonly<ImpRow>): ImpRecord {
+  requireUnclaimed(row);
+
   return {
     id: row.id,
     name: row.name,
@@ -51,6 +53,22 @@ export function toImpRecord(row: Readonly<ImpRow>): ImpRecord {
     labels: LabelsSchema.parse(JSON.parse(row.labels)),
     servicePorts: parseServicePorts(row.service_ports),
   };
+}
+
+// This impd neither writes nor enforces claims. A claimed row comes from a newer impd, and reading it
+// as a free imp would let anyone change what its owner holds.
+function requireUnclaimed(row: Readonly<ImpRow>): void {
+  if (
+    row.claim_feature !== null ||
+    row.claim_key !== null ||
+    row.claim_owner_may !== null ||
+    row.claim_hidden !== null ||
+    row.claim_refusal !== null
+  ) {
+    throw new Error(
+      `imp ${row.id} is claimed, and this impd cannot enforce a claim: start the impd that claimed it or a newer one`,
+    );
+  }
 }
 
 function toDate(durationMs: number | null): Date | null {

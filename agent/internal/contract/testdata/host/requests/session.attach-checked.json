@@ -1,0 +1,8 @@
+{
+  "op": "session.attach-checked",
+  "session": "build",
+  "cols": 120,
+  "rows": 40,
+  "resume_from": { "execution_generation": "0123456789abcdef0123456789abcdef", "offset": 4096 },
+  "expected_execution_generation": "0123456789abcdef0123456789abcdef"
+}

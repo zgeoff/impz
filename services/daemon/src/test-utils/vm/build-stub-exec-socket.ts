@@ -1,5 +1,5 @@
 import { decodeExecFrame } from '@impz/api';
-import type { ExecPeer } from '../../imps/exec/exec-session';
+import type { ExecPeer } from '../../vm/guest-channels/exec-session';
 
 interface StubExecSocketOptions {
   readonly keeps?: number;

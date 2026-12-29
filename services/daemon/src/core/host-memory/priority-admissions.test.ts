@@ -2,9 +2,13 @@ import { expect, test } from 'bun:test';
 import { createPriorityAdmissions } from './priority-admissions';
 
 test.each([
-  { request: { id: 'a', name: 'chat-a', reserveMib: 100, memoryMib: 200 }, isPriority: true },
+  {
+    request: { vmId: 'v_a', id: 'a', name: 'chat-a', reserveMib: 100, memoryMib: 200 },
+    isPriority: true,
+  },
   {
     request: {
+      vmId: 'v_a',
       id: 'a',
       name: 'imp-build-a',
       priorityName: 'chat-notes',
@@ -14,10 +18,20 @@ test.each([
     isPriority: true,
   },
   {
-    request: { id: 'a', name: 'chat-a', priorityName: 'box', reserveMib: 100, memoryMib: 200 },
+    request: {
+      vmId: 'v_a',
+      id: 'a',
+      name: 'chat-a',
+      priorityName: 'box',
+      reserveMib: 100,
+      memoryMib: 200,
+    },
     isPriority: false,
   },
-  { request: { id: 'a', name: 'imp-build-a', reserveMib: 100, memoryMib: 200 }, isPriority: false },
+  {
+    request: { vmId: 'v_a', id: 'a', name: 'imp-build-a', reserveMib: 100, memoryMib: 200 },
+    isPriority: false,
+  },
 ])(
   '#isPriorityRequest matches priority name $request.priorityName, else name $request.name: $isPriority',
   (row) => {
@@ -31,6 +45,7 @@ test('it counts an imp admitted under a priority name as a priority imp', () => 
   const admissions = createPriorityAdmissions({ mib: 400, patterns: ['chat-*'] });
 
   admissions.recordAdmission({
+    vmId: 'v_a',
     id: 'a',
     name: 'imp-build-a',
     priorityName: 'chat-notes',
@@ -45,6 +60,7 @@ test('it no longer counts an imp admitted under a priority name once it is relea
   const admissions = createPriorityAdmissions({ mib: 400, patterns: ['chat-*'] });
 
   admissions.recordAdmission({
+    vmId: 'v_a',
     id: 'a',
     name: 'imp-build-a',
     priorityName: 'chat-notes',
@@ -61,6 +77,7 @@ test('it no longer counts an imp as priority after an admission outside the patt
   const admissions = createPriorityAdmissions({ mib: 400, patterns: ['chat-*'] });
 
   admissions.recordAdmission({
+    vmId: 'v_a',
     id: 'a',
     name: 'imp-build-a',
     priorityName: 'chat-notes',
@@ -68,7 +85,13 @@ test('it no longer counts an imp as priority after an admission outside the patt
     memoryMib: 200,
   });
 
-  admissions.recordAdmission({ id: 'a', name: 'imp-build-a', reserveMib: 100, memoryMib: 200 });
+  admissions.recordAdmission({
+    vmId: 'v_a',
+    id: 'a',
+    name: 'imp-build-a',
+    reserveMib: 100,
+    memoryMib: 200,
+  });
 
   expect(admissions.isPriorityImp({ id: 'a', name: 'imp-build-a' })).toBeFalse();
 });

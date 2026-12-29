@@ -18,6 +18,7 @@ invariant(
       'launch',
       'inspect',
       'listVMs',
+      'listMemoryVMs',
       'pause',
       'resume',
       'stop',
