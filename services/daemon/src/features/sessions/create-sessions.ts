@@ -1,4 +1,4 @@
-import type { Activity, SessionInfo } from '@impz/agent-protocol';
+import type { SessionInfo } from '@impz/agent-protocol';
 import type { SessionLogDeleteInputSchema } from '@impz/api/public';
 import { getErrorMessage } from '@impz/shared';
 import { ignoreRejection, toSettledResult, toTagged } from '@zgeoff/std';
@@ -42,8 +42,10 @@ interface GuestUse {
   readonly mode: 'now' | 'wake';
 }
 
+type SessionReading = Readonly<{ sessions: readonly SessionInfo[]; hasSessionList?: false }>;
+
 type GuestReading =
-  | { readonly kind: 'answered'; readonly reading: { readonly sessions: readonly SessionInfo[] } }
+  | { readonly kind: 'answered'; readonly reading: SessionReading }
   | { readonly kind: 'silent' | 'skipped' };
 
 export interface SessionsDeps extends SessionStoreDeps {
@@ -56,7 +58,6 @@ export interface SessionsDeps extends SessionStoreDeps {
     ) => ReturnType<typeof openGuest<ImpRecord>>;
   };
   readonly followImps: (which: 'all', listener: (change: ImpNews) => void) => () => void;
-  readonly readLegacySnapshot: (id: ImpID) => Promise<readonly SeenSession[] | undefined>;
   readonly withRoom: Files['withRoom'];
   readonly dataDir: string;
   readonly limits: SessionLogLimits;
@@ -64,7 +65,7 @@ export interface SessionsDeps extends SessionStoreDeps {
   readonly startTimer?: StartTimer;
   readonly openTap?: NonNullable<SessionLogDeps['openTap']>;
   readonly createLog?: NonNullable<SessionLogDeps['createLog']>;
-  readonly askSessions: (dial: AgentDial, signal?: AbortSignal) => Promise<Activity>;
+  readonly askSessions: (dial: AgentDial, signal?: AbortSignal) => Promise<SessionReading>;
   readonly endSession: (dial: AgentDial, name: string) => Promise<void>;
   readonly checkExec: (reference: string) => NonNullable<ImpTarget['checkHeld']>;
 }
@@ -234,7 +235,7 @@ export function createSessions(deps: SessionsDeps) {
         deps.askSessions(deps.runtime.dial(guest.imp), call.signal),
       );
 
-      if (reply.status === 'rejected') {
+      if (reply.status === 'rejected' || reply.value.hasSessionList === false) {
         return null;
       }
 
@@ -390,7 +391,7 @@ export function createSessions(deps: SessionsDeps) {
 
       const answer = await toSettledResult(deps.askSessions(dial, signal));
 
-      if (answer.status === 'rejected') {
+      if (answer.status === 'rejected' || answer.value.hasSessionList === false) {
         return null;
       }
 
@@ -470,10 +471,7 @@ export function createSessions(deps: SessionsDeps) {
           folder = folders.adopt(deps.runtime.findPaths(imp.id).sessionLogsDir, row.folder);
 
           if (imp.claim === null) {
-            const sessions =
-              imp.state === 'sleeping' ? await deps.readLegacySnapshot(imp.id) : undefined;
-
-            await store.finishImport(row, folder, sessions);
+            await store.finishImport(row, folder);
           }
         } catch (error) {
           logError(imp.id, error);
@@ -533,10 +531,14 @@ export function createSessions(deps: SessionsDeps) {
   let unfollow: (() => void) | undefined;
 
   const follow = (imp: ImpRecord, reading: GuestReading): void => {
-    if (reading.kind === 'answered' && imp.vmId !== null) {
+    if (
+      reading.kind === 'answered' &&
+      reading.reading.hasSessionList !== false &&
+      imp.vmId !== null
+    ) {
       record(imp.vmId, reading.reading.sessions);
       watchLogs(imp, reading.reading.sessions);
-    } else if (reading.kind === 'silent' && imp.vmId !== null) {
+    } else if (reading.kind !== 'skipped' && imp.vmId !== null) {
       observations.delete(imp.vmId);
     }
   };

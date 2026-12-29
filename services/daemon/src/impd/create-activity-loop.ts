@@ -93,6 +93,7 @@ export function createActivityLoop(
       return {
         tcpConnections: answer.tcpEstablished,
         sessions: answer.sessions,
+        ...(answer.hasSessionList === false && { hasSessionList: false }),
         inner:
           inner === undefined
             ? null

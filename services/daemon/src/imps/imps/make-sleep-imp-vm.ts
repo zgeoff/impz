@@ -83,7 +83,7 @@ export function makeSleepImpVm(
     const activity = await toSettledResult(sendActivity(dialImpAgent(context.vms, imp)));
 
     const seen =
-      activity.status === 'fulfilled'
+      activity.status === 'fulfilled' && activity.value.hasSessionList !== false
         ? toSeenSessions(activity.value.sessions, new Date(context.now()))
         : (context.readLegacySessions?.(imp.vmId) ?? []);
 

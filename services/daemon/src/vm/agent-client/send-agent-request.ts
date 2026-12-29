@@ -11,7 +11,7 @@ import {
   decodeJsonPayload,
   encodeAgentMessage,
 } from '@impz/agent-protocol';
-import type { Activity, AgentFrame, ErrorResponse, Ping } from '@impz/agent-protocol';
+import type { AgentFrame, ErrorResponse, Ping } from '@impz/agent-protocol';
 import { requireWithin } from '../../platform/process/require-within';
 import type { StartTimer } from '../../platform/process/start-timer';
 import type { AgentDial } from '../imps-contract/agent-dial';
@@ -20,6 +20,7 @@ import type { AgentConnection } from './agent-connection';
 import { AgentWaitError } from './agent-wait-error';
 import { handleUnknownOp } from './build-agent-outdated-error';
 import { parseAgentActivity } from './parse-agent-activity';
+import type { AgentActivity } from './parse-agent-activity';
 
 const CLAIM_TIMEOUT_MS = 5000;
 
@@ -200,7 +201,7 @@ export async function sendActivity(
   dial: AgentDial,
   timeoutMs: RequestTimeout = 1000,
   signal?: AbortSignal,
-): Promise<Activity> {
+): Promise<AgentActivity> {
   const response = await sendAgentRequest(dial, { op: 'activity' }, timeoutMs, signal);
 
   return parseAgentActivity(response);

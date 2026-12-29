@@ -13,11 +13,17 @@ import { SnapshotMetaSchema, encodeSeenSession } from '../../vm/sleep/snapshot-m
 import { GENERATED_TABLES } from './generated-tables';
 import type { Rows } from './generated-tables';
 
+interface SavedMemory {
+  readonly id: string;
+  readonly meta: unknown;
+}
+
 export interface SessionStoreDeps {
   readonly openTables: OpenTables<Rows['perImp']>;
   readonly transact: Transactions['transact'];
   readonly writeImp: ImpWriter['writeImp'];
   readonly readImp: (id: ImpID, trx: Trx) => Promise<Imp | null>;
+  readonly readSleep: (id: ImpID, trx: Trx) => Promise<SavedMemory | undefined>;
 }
 
 type Folder = Rows['perImp']['session_log_folders'];
@@ -39,18 +45,21 @@ export function createSessionStore(deps: SessionStoreDeps) {
     return row;
   };
 
-  const writeSnapshot = (
+  const writeSnapshot = async (
     trx: Trx,
     imp: WritableImp,
     sessions: readonly SeenSession[],
     sleepVMID?: string,
-  ) =>
-    tables.putFor(trx, imp, 'saved_sessions', {
-      run: sleepVMID === undefined ? getRun(imp) : JSON.stringify([getRun(imp), sleepVMID]),
-      sessions: JSON.stringify(
-        sessions.map((entry) => encodeSeenSession({ ...entry, attached: false })),
-      ),
-    });
+  ) => {
+    const memory = await deps.readSleep(imp.id, trx);
+
+    if (memory !== undefined) {
+      await tables.putFor(trx, imp, 'saved_sessions', {
+        run: JSON.stringify([getRun(imp), sleepVMID ?? null, memory.id]),
+        sessions: JSON.stringify(sessions.map((entry) => encodeSeenSession(detachSession(entry)))),
+      });
+    }
+  };
 
   const readLiveImp = async (target: Pick<Imp, 'id' | 'vmID'>, trx: Trx) => {
     const imp = await deps.readImp(target.id, trx);
@@ -58,7 +67,7 @@ export function createSessionStore(deps: SessionStoreDeps) {
     return imp?.state === 'running' && imp.vmID === target.vmID ? imp : null;
   };
 
-  const readSnapshot = async (imp: Imp, trx?: Trx, sleepVMID?: string | null) => {
+  const readSnapshot = async (imp: Imp, trx: Trx, sleepVMID?: string | null) => {
     const [row] = await tables
       .select(trx)
       .from('saved_sessions')
@@ -67,10 +76,17 @@ export function createSessionStore(deps: SessionStoreDeps) {
 
     const saved = row === undefined ? null : readRun(row.run);
 
-    return row !== undefined &&
-      saved?.[0] === getRun(imp) &&
-      (sleepVMID === undefined || saved[1] === sleepVMID)
-      ? SnapshotMetaSchema.shape.sessions.parse(JSON.parse(row.sessions))
+    const memory =
+      saved === null || sleepVMID === null ? undefined : await deps.readSleep(imp.id, trx);
+
+    if (row !== undefined && saved?.[2] !== undefined) {
+      return memory?.id === saved[2] && (sleepVMID === undefined || saved[1] === sleepVMID)
+        ? SnapshotMetaSchema.shape.sessions.parse(JSON.parse(row.sessions))
+        : undefined;
+    }
+
+    return row !== undefined && sleepVMID === undefined && saved?.[0] === getRun(imp)
+      ? readLegacyObservation(memory, row.sessions)
       : undefined;
   };
 
@@ -151,7 +167,7 @@ export function createSessionStore(deps: SessionStoreDeps) {
 
         return { impID: imp.id, ...row, claimed: false };
       }),
-    finishImport: (row: Folder, folder: string, sessions: readonly SeenSession[] | undefined) =>
+    finishImport: (row: Folder, folder: string) =>
       deps.transact(async (trx) => {
         const proof = await deps.writeImp(trx, { id: row.impID, by: 'impd' }, {});
 
@@ -165,8 +181,14 @@ export function createSessionStore(deps: SessionStoreDeps) {
           return null;
         }
 
-        if (sessions !== undefined && proof.state === 'sleeping') {
-          await writeSnapshot(trx, proof, sessions);
+        if (proof.state === 'sleeping') {
+          const memory = await deps.readSleep(proof.id, trx);
+
+          const sessions = readLegacySessions(memory);
+
+          if (sessions !== undefined) {
+            await writeSnapshot(trx, proof, sessions);
+          }
         }
 
         await tables.putFor(trx, proof, 'session_log_folders', { folder, legacy: 0 });
@@ -180,9 +202,15 @@ function getRun(imp: Imp): string {
   return `${String(imp.wakes)}/${imp.coldBoots.at(-1)?.bootID ?? ''}`;
 }
 
-const CapturedRunSchema = z.tuple([z.string(), z.string()]);
+function detachSession(session: SeenSession): SeenSession {
+  return { ...session, attached: false };
+}
 
-function readRun(value: string): readonly [string, string | undefined] | null {
+const CapturedRunSchema = z.tuple([z.string(), z.string().nullable(), z.string().optional()]);
+
+function readRun(
+  value: string,
+): readonly [string, string | null | undefined, (string | undefined)?] | null {
   if (!value.startsWith('[')) {
     return [value, undefined];
   }
@@ -194,4 +222,31 @@ function readRun(value: string): readonly [string, string | undefined] | null {
   } catch {
     return null;
   }
+}
+
+function readLegacyObservation(memory: SavedMemory | undefined, stored: string) {
+  const legacy = readLegacySessions(memory);
+
+  const saved =
+    legacy === undefined ? undefined : SnapshotMetaSchema.shape.sessions.parse(JSON.parse(stored));
+
+  return Bun.deepEquals(
+    saved?.map((session) => toDetachedSessionInfo(session)),
+    legacy?.map((session) => toDetachedSessionInfo(session)),
+  )
+    ? legacy?.map((session) => detachSession(session))
+    : undefined;
+}
+
+function readLegacySessions(memory: SavedMemory | undefined) {
+  const parsed = SnapshotMetaSchema.safeParse(memory?.meta);
+  const sessions = parsed.success ? parsed.data.sessions : undefined;
+
+  return sessions !== undefined && sessions.length > 0 ? sessions : undefined;
+}
+
+function toDetachedSessionInfo(session: SeenSession) {
+  const { observedUnixMs: _, ...info } = detachSession(session);
+
+  return info;
 }

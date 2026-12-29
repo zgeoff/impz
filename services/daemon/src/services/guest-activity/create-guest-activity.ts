@@ -13,6 +13,7 @@ interface Guest {
 interface GuestReading {
   readonly tcpConnections: number;
   readonly sessions: Readonly<Activity['sessions']>;
+  readonly hasSessionList?: false;
   readonly inner: {
     readonly up: boolean;
     readonly restarts: number;

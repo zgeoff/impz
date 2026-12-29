@@ -11,7 +11,6 @@ import type { ImpTarget } from '../../platform/db/read-imp-by-target';
 import { requireLiveCaller } from '../../platform/db/require-live-caller';
 import type { TryResult } from '../../platform/process/keyed-mutex';
 import type { ResourceDelta } from '../../platform/telemetry/resource-delta';
-import type { SeenSession } from '../../vm/agent-client/seen-session';
 import type { CreateProgramBackend } from '../../vm/guest-channels/types';
 import type { AgentDial } from '../../vm/imps-contract/agent-dial';
 import { buildFirecrackerHandle } from '../../vm/imps-contract/vm-handle';
@@ -113,7 +112,6 @@ export type ImpService = ImpCommands &
     'openExec' | 'openBuilderExec' | 'openAttach' | 'openDial' | 'openListener' | 'openAccept'
   > & {
     readonly countSessions: (imp: ImpRecord) => Promise<number | undefined>;
-    readonly readLegacySessionSnapshot: (id: string) => Promise<readonly SeenSession[] | undefined>;
     readonly readBootStatus: (imp: ImpRecord) => Promise<BootStatus>;
 
     // the network services register a drain of their own on it
@@ -226,11 +224,6 @@ export function createImpService(
       },
     }),
     countSessions,
-    readLegacySessionSnapshot: async (id) => {
-      const meta = await context.sleepMemory.readMeta(id);
-
-      return meta?.sessions;
-    },
     readBootStatus: async (imp) => {
       const meta = imp.state === 'sleeping' ? await context.sleepMemory.readMeta(imp.id) : null;
 

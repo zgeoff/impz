@@ -48,10 +48,15 @@ test('it parses the counts and the sessions the agent lists', () => {
   );
 });
 
-test('it lists no sessions for an agent from before sessions', () => {
-  expect(
-    parseAgentActivity({ tcp_established: 0, exec_sessions: 0, load1: 0 }).sessions,
-  ).toStrictEqual([]);
+test('it distinguishes a missing session list from an explicit empty list', () => {
+  const counts = { tcp_established: 0, exec_sessions: 0, load1: 0 };
+  const missing = parseAgentActivity(counts);
+  const empty = parseAgentActivity({ ...counts, sessions: [] });
+
+  expect({ missing, empty }).toStrictEqual({
+    missing: { ...create(ActivitySchema), hasSessionList: false },
+    empty: create(ActivitySchema),
+  });
 });
 
 test.each([

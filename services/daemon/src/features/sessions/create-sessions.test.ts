@@ -10,6 +10,7 @@ import {
   StartedSchema,
   decodeMessageFrame,
   encodeFrame,
+  encodeJsonFrame,
   encodeMessageFrame,
 } from '@impz/agent-protocol';
 import type { TestExec } from '@impz/testing';
@@ -742,6 +743,140 @@ test.each([
   },
 );
 
+test.each([
+  { reply: 'silent', payload: null, olderRow: false, count: undefined },
+  { reply: 'silent after an old saved row', payload: null, olderRow: true, count: undefined },
+  { reply: 'missing its list', payload: {}, olderRow: false, count: undefined },
+  {
+    reply: 'missing its list after an old saved row',
+    payload: {},
+    olderRow: true,
+    count: undefined,
+  },
+  { reply: 'explicitly empty', payload: { sessions: [] }, olderRow: false, count: 0 },
+])('it keeps observations within their VM when a same-clock sleeper is $reply', async (row) => {
+  const ctx = await setupTest({ customAgent: true, frozenClockMs: Date.UTC(2026, 0, 1) });
+
+  await ctx.createTestImage('base');
+
+  const imp = await createReadyImp(ctx.client, { name: 'cedar' });
+
+  const paths = buildTestVmPaths(ctx.dataDir, imp.id);
+
+  const firstAgent = await startStubSessionAgent(paths.vsockSocket, { stack: ctx.stack });
+
+  const previous = await openExecStream(dialStubAgent(paths.vsockSocket), {
+    argv: ['sh'],
+    tty: true,
+    session: 'old',
+  });
+
+  previous.close();
+
+  const cursor = await ctx.client.events.list({});
+
+  await ctx.client.imps.sleep({ name: imp.name });
+
+  const first = await readImpByName(ctx.db, imp.name);
+  const [boot] = await listColdBoots(ctx.db, imp.id);
+
+  invariant(first?.sleptAt && boot);
+
+  await runSql(
+    ctx.db,
+    "UPDATE saved_sessions SET run = json_extract(run, '$[0]') WHERE imp_id = ? AND ? = 1",
+    [imp.id, Number(row.olderRow)],
+  );
+
+  const firstSessions = await ctx.client.sessions.list({ name: imp.name });
+
+  const priorCapture = await ctx.db
+    .selectFrom('saved_sessions')
+    .selectAll()
+    .executeTakeFirstOrThrow();
+
+  await ctx.client.imps.stop({ name: imp.name });
+
+  firstAgent.close();
+
+  const stopped = await ctx.client.imps.get({ name: imp.name });
+  const stoppedSessions = await ctx.client.sessions.list({ name: imp.name });
+
+  ctx.fake.setGuestBootId(false);
+
+  await ctx.client.imps.wake({ name: imp.name });
+
+  await startStubAgent(
+    paths.vsockSocket,
+    (socket, request) => {
+      if (decodeMessageFrame(RequestSchema, request).op === 'activity' && row.payload !== null) {
+        socket.end(encodeJsonFrame(FRAME_TYPES.response, row.payload));
+      } else {
+        socket.end();
+      }
+    },
+    { stack: ctx.stack },
+  );
+
+  const runningSessions = await ctx.client.sessions.list({ name: imp.name });
+  const running = await ctx.client.imps.get({ name: imp.name });
+
+  ctx.setClock(first.sleptAt.getTime());
+
+  await ctx.client.imps.sleep({ name: imp.name });
+  await ctx.restartImpd();
+
+  const second = await readImpByName(ctx.db, imp.name);
+  const [lastBoot] = await listColdBoots(ctx.db, imp.id);
+  const current = await ctx.client.imps.get({ name: imp.name });
+  const all = await ctx.client.imps.list();
+
+  const listed = all.find((view) => view.id === imp.id);
+
+  const currentSessions = await ctx.client.sessions.list({ name: imp.name });
+
+  const savedCapture = await ctx.db
+    .selectFrom('saved_sessions')
+    .selectAll()
+    .executeTakeFirstOrThrow();
+
+  const events = await ctx.client.events.list({ after: cursor.after, logId: cursor.logId });
+
+  const changes = events.events.flatMap((event) =>
+    event.ev === 'ImpChanged' &&
+    event.imp.id === imp.id &&
+    (event.imp.state === 'sleeping' || event.imp.state === 'stopped')
+      ? [[event.imp.state, event.imp.sessions]]
+      : [],
+  );
+
+  expect({
+    sameSleepTime: second?.sleptAt,
+    knownBoot: lastBoot?.bootId,
+    wakeCounts: [first.wakeCount, second?.wakeCount],
+    first: firstSessions.map((session) => session.name),
+    stopped: [stopped.sessions, stoppedSessions],
+    running: [running.sessions, runningSessions],
+    current: [current.state, current.sessions, listed?.sessions, currentSessions],
+    retainedCapture: savedCapture.run === priorCapture.run,
+    changes,
+  }).toStrictEqual({
+    sameSleepTime: first.sleptAt,
+    knownBoot: boot.bootId,
+    wakeCounts: [0, 0],
+    first: ['old'],
+    stopped: [0, []],
+    running: [row.count, []],
+    current: ['sleeping', row.count, row.count, []],
+    retainedCapture: row.count === undefined,
+    changes: [
+      ['sleeping', undefined],
+      ['stopped', 0],
+      ['sleeping', row.count],
+    ],
+  });
+});
+
 test('it leaves a historical count out when the event has only a guest boot ID', async () => {
   const ctx = await setupTest();
 
@@ -785,36 +920,46 @@ test('it leaves a historical count out when the event has only a guest boot ID',
   });
 });
 
-test('it keeps the current session count for a saved list written before VM proof', async () => {
-  const ctx = await setupTest();
+test.each([{ label: 'run only' }, { label: 'run and VM' }])(
+  'it reads an older saved list with $label when the active memory corroborates it',
+  async (row) => {
+    const ctx = await setupTest();
 
-  await ctx.createTestImage('base');
+    await ctx.createTestImage('base');
 
-  const imp = await createReadyImp(ctx.client, { name: 'cedar' });
-  const stream = await ctx.imps.openExec(imp.name, { argv: ['sh'], tty: true, session: 'work' });
+    const imp = await createReadyImp(ctx.client, { name: 'cedar' });
+    const stream = await ctx.imps.openExec(imp.name, { argv: ['sh'], tty: true, session: 'work' });
 
-  stream.close();
+    stream.close();
 
-  await ctx.client.imps.sleep({ name: imp.name });
+    const cursor = await ctx.client.events.list({});
 
-  const found = await readImpByName(ctx.db, imp.name);
-  const [boot] = await listColdBoots(ctx.db, imp.id);
+    await ctx.client.imps.sleep({ name: imp.name });
 
-  invariant(found && boot);
+    await runSql(
+      ctx.db,
+      `UPDATE saved_sessions SET run = CASE WHEN ? = 'run only'
+          THEN json_extract(run, '$[0]') ELSE json_remove(run, '$[2]') END WHERE imp_id = ?`,
+      [row.label, imp.id],
+    );
 
-  await runSql(ctx.db, 'UPDATE saved_sessions SET run = ? WHERE imp_id = ?', [
-    `${String(found.wakeCount)}/${boot.bootId}`,
-    imp.id,
-  ]);
+    const view = await ctx.client.imps.get({ name: imp.name });
+    const sessions = await ctx.client.sessions.list({ name: imp.name });
+    const replay = await ctx.client.events.list({ after: cursor.after, logId: cursor.logId });
 
-  const view = await ctx.client.imps.get({ name: imp.name });
-  const sessions = await ctx.client.sessions.list({ name: imp.name });
+    const slept = replay.events.find(
+      (event) => event.ev === 'ImpChanged' && event.reason === 'slept',
+    );
 
-  expect({ count: view.sessions, names: sessions.map((session) => session.name) }).toStrictEqual({
-    count: 1,
-    names: ['work'],
-  });
-});
+    invariant(slept?.ev === 'ImpChanged');
+
+    expect({
+      count: view.sessions,
+      names: sessions.map((session) => session.name),
+      replayed: slept.imp.sessions,
+    }).toStrictEqual({ count: 1, names: ['work'], replayed: undefined });
+  },
+);
 
 test('it lists no sessions for a stopped imp', async () => {
   const ctx = await setupTest();

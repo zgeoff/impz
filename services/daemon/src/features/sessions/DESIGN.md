@@ -5,8 +5,9 @@ and attach. Opening a tap streams raw bytes without taking terminal control or r
 use.
 
 The last live observation belongs to a VM ID. A busy guest can use that observation. When impd sees
-the VM leave, it discards the observation. A sleeping imp uses a detached list only when its wake
-count and latest cold boot ID match the saved run.
+the VM leave, it discards the observation. A sleeping imp uses a detached list bound to its active
+memory artifact. Event replay also checks the VM that supplied the observation. For older saved
+rows, the current view uses a list corroborated by the active artifact’s legacy metadata.
 
 The stop hook reads the list while the guest can still answer. The sleep operation writes the list
 with the commit that publishes sleeping memory. When a part refuses sleep or the snapshot fails, the

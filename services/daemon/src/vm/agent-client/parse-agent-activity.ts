@@ -4,7 +4,9 @@ import type { Activity, SessionInfo } from '@impz/agent-protocol';
 import { hasAgentNameForms } from './has-agent-name-forms';
 import { isAgentSessionState } from './is-agent-session-state';
 
-export function parseAgentActivity(json: JsonValue): Activity {
+export type AgentActivity = Activity & { readonly hasSessionList?: false };
+
+export function parseAgentActivity(json: JsonValue): AgentActivity {
   if (typeof json !== 'object' || json === null || Array.isArray(json)) {
     return decodeAgentMessage(ActivitySchema, json);
   }
@@ -14,9 +16,11 @@ export function parseAgentActivity(json: JsonValue): Activity {
 
   // A bad session is dropped rather than the whole answer, because the watchdog reads any answer as
   // a sign of life.
-  activity.sessions = Array.isArray(sessions)
-    ? sessions.flatMap((entry) => parseSession(entry))
-    : [];
+  if (!Array.isArray(sessions)) {
+    return { ...activity, hasSessionList: false };
+  }
+
+  activity.sessions = sessions.flatMap((entry) => parseSession(entry));
 
   return activity;
 }
