@@ -1,0 +1,43 @@
+import { expect, test } from 'bun:test';
+import { publicParts } from '@impz/api';
+import { createFakeClock } from '@zgeoff/testing/clock';
+import { readShares } from '../platform/process/read-shares';
+import { buildMockImpRecord } from '../test-utils/imps/build-mock-imp-record';
+import { collectImpFieldPresenters } from './collect-imp-field-presenters';
+import { createProcedureRegistry } from './create-procedure-registry';
+import type { ApiPart } from './types';
+
+test.each([
+  { issue: 'an undeclared key', fields: { name: 'pear', inner: { up: true, restarts: 1 } } },
+  { issue: 'an invalid value', fields: { inner: { up: true, restarts: -1 } } },
+])('it discards a presenter’s entire share for $issue', async (example) => {
+  const imps = [buildMockImpRecord({ id: 'original' }), buildMockImpRecord({ id: 'other' })];
+
+  const parts: readonly ApiPart[] = [
+    {
+      name: 'guest-activity',
+      impFields: {
+        names: ['inner'],
+        present: (imp) =>
+          imp.id === 'original' ? { inner: { up: true, restarts: 0 } } : example.fields,
+      },
+    },
+  ];
+
+  createProcedureRegistry(publicParts, parts, {}, 'inner');
+
+  const presenters = collectImpFieldPresenters(publicParts, parts);
+
+  const shares = await readShares(createFakeClock(), [
+    ...presenters.map((provider) => ({
+      name: provider.name,
+      read: () => Promise.all(imps.map((imp) => provider.present(imp))),
+    })),
+    { name: 'boot', read: () => Promise.resolve([{}, { outdated: ['agent'] }]) },
+  ]);
+
+  expect(shares).toStrictEqual({
+    values: [[{}, { outdated: ['agent'] }]],
+    missing: ['guest-activity'],
+  });
+});

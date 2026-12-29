@@ -1,3 +1,4 @@
+import { publicParts } from '@impz/api';
 import { collectImpFieldPresenters } from '../api/collect-imp-field-presenters';
 import type { StopPart } from '../core/life/stop/types';
 import { openTableCore } from '../core/tables/open-table-core';
@@ -113,7 +114,7 @@ export async function createImpdTables(
     forImps: {
       impParts: {
         stop: [...registered.parts, ...(options?.stopParts ?? [])],
-        fieldPresenters: collectImpFieldPresenters(registered.parts),
+        fieldPresenters: collectImpFieldPresenters(publicParts, registered.parts),
       },
       inners: {
         forget: registered.activity?.forget ?? (() => {}),

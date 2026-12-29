@@ -3,10 +3,10 @@ import type { PublicPart } from '@impz/api/public';
 import { toTagged } from '@zgeoff/std';
 import type { Clock } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
-import * as z from 'zod';
 import type { ImpID } from '../core/tables/types';
 import type { Imp } from '../core/write-imp/imp';
 import { readShares } from '../platform/process/read-shares';
+import { makeImpFieldValidator } from './make-imp-field-validator';
 import type { ApiPart, PartCaller } from './types';
 
 export function makeImpFieldReader(
@@ -27,7 +27,7 @@ export function makeImpFieldReader(
 
     invariant(fields);
 
-    const schema = z.strictObject(fields);
+    const validate = makeImpFieldValidator(name, fields);
 
     return [
       {
@@ -44,12 +44,7 @@ export function makeImpFieldReader(
             [...(rows ?? [])].map(async ([id, value]) => {
               invariant(ids.has(id), `Unknown imp ${id} from ${name}`);
 
-              invariant(
-                Object.keys(value).every((key) => Object.hasOwn(fields, key)),
-                `Unexpected field from ${name} for ${id}`,
-              );
-
-              const parsed = await schema.parseAsync(value);
+              const parsed = await validate(id, value);
 
               checked.set(id, parsed);
             }),

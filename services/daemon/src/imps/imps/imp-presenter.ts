@@ -42,7 +42,7 @@ export function createImpPresenter(
   readSilentSince: (imp: ImpRecord) => Date | null,
   fieldPresenters: readonly {
     readonly name: string;
-    readonly present: (imp: Readonly<ImpRecord>) => Partial<Imp>;
+    readonly present: (imp: Readonly<ImpRecord>) => Promise<object>;
   }[],
 ): ImpPresenter {
   const buildLocalUrl = (label: string): string =>
@@ -207,7 +207,7 @@ export function createImpPresenter(
       { name: 'watchdog', read: () => Promise.resolve(imps.map((imp) => readWatchdog(imp))) },
       ...fieldPresenters.map((provider) => ({
         name: provider.name,
-        read: () => Promise.resolve(imps.map((imp) => provider.present(imp))),
+        read: () => Promise.all(imps.map((imp) => provider.present(imp))),
       })),
       { name: 'boot', read: () => Promise.all(imps.map((imp) => readBoot(imp))) },
     ]);

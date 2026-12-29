@@ -1,9 +1,27 @@
+import type { PublicPart } from '@impz/api/public';
+import invariant from 'tiny-invariant';
+import type { ImpRecord } from '../platform/db/list-imps';
+import { makeImpFieldValidator } from './make-imp-field-validator';
 import type { ApiPart } from './types';
 
-export function collectImpFieldPresenters(parts: readonly ApiPart[]) {
+export function collectImpFieldPresenters(
+  declarations: Readonly<Record<string, PublicPart>>,
+  parts: readonly ApiPart[],
+) {
   return parts.flatMap((part) => {
     const present = part.impFields?.present;
 
-    return typeof present === 'function' ? [{ name: part.name, present }] : [];
+    if (typeof present !== 'function') {
+      return [];
+    }
+
+    const name = part.name;
+    const fields = declarations[name]?.impFields;
+
+    invariant(fields, `${name} has no imp field declaration for its presenter`);
+
+    const validate = makeImpFieldValidator(name, fields);
+
+    return [{ name, present: (imp: Readonly<ImpRecord>) => validate(imp.id, present(imp)) }];
   });
 }
