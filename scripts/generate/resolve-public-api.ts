@@ -17,20 +17,22 @@ export interface PublicApi {
   readonly flags: ReadonlyMap<string, string>;
   readonly fields: ReadonlyMap<string, string>;
   readonly procedures: readonly PathOwner[];
-  readonly implicit: ReadonlyMap<string, number>;
+  readonly implicit: ReadonlyMap<string, number | null>;
   readonly branches: ReadonlySet<string>;
   readonly groups: readonly string[];
 }
 
-const SHARED = new Map([
+export const PUBLISHED_SHARED_ERROR_STATUSES = new Map<string, number | null>([
+  ['UNAUTHORIZED', null],
   ['BUSY', 409],
   ['HOST_NEEDS_REBOOT', 503],
   ['VM_ALIVE', 409],
-  ['UNAUTHORIZED', 401],
   ['START_FAILED', 500],
-  ['IN_USE', 409],
   ['HOOK_SILENT', 504],
 ]);
+
+// The published contract has no generated procedure that may stop an imp yet.
+export const SHARED_ERROR_STATUSES = new Map([...PUBLISHED_SHARED_ERROR_STATUSES, ['IN_USE', 409]]);
 
 export function resolvePublicApi(parts: readonly PublicSource[], legacy: LegacyApi): PublicApi {
   const errors = new Map<string, string>();
@@ -39,7 +41,7 @@ export function resolvePublicApi(parts: readonly PublicSource[], legacy: LegacyA
 
   const procedures: PathOwner[] = [];
 
-  const implicit = new Map<string, number>();
+  const implicit = new Map(PUBLISHED_SHARED_ERROR_STATUSES);
   const groups = new Set(legacy.groups);
   const paths = new Set<string>();
   const prefixes = new Set<string>();
@@ -92,7 +94,7 @@ export function resolvePublicApi(parts: readonly PublicSource[], legacy: LegacyA
         !legacy.errors.includes(code) &&
           !reserved.has(code) &&
           !errors.has(code) &&
-          !SHARED.has(code),
+          !SHARED_ERROR_STATUSES.has(code),
         `Duplicate error: ${code}`,
       );
 
@@ -121,7 +123,7 @@ export function resolvePublicApi(parts: readonly PublicSource[], legacy: LegacyA
 
   const checkCode = (code: string): void => {
     invariant(
-      legacy.errors.includes(code) || errors.has(code) || SHARED.has(code),
+      legacy.errors.includes(code) || errors.has(code) || SHARED_ERROR_STATUSES.has(code),
       `Unknown error: ${code}`,
     );
   };
@@ -168,7 +170,7 @@ export function resolvePublicApi(parts: readonly PublicSource[], legacy: LegacyA
       for (const code of codes) {
         checkCode(code);
 
-        const status = SHARED.get(code);
+        const status = SHARED_ERROR_STATUSES.get(code);
 
         if (status !== undefined) {
           implicit.set(code, status);

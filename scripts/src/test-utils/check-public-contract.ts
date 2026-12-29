@@ -16,6 +16,10 @@ import { isRecord } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import * as z from 'zod';
 import { PublicPartSchema } from '../../generate/public-part-schema';
+import {
+  PUBLISHED_SHARED_ERROR_STATUSES,
+  SHARED_ERROR_STATUSES,
+} from '../../generate/resolve-public-api';
 
 const entries = z.record(z.string(), z.unknown());
 
@@ -27,16 +31,6 @@ const ProjectionSchema = z.object({
   IMP_ERRORS: z.record(z.string(), entries),
   IMP_ERROR_STATUS_MAP: z.record(z.string(), z.number()),
 });
-
-const SHARED = new Map<string, number | undefined>([
-  ['UNAUTHORIZED', undefined],
-  ['BUSY', 409],
-  ['HOOK_SILENT', 504],
-  ['IN_USE', 409],
-  ['START_FAILED', 500],
-  ['VM_ALIVE', 409],
-  ['HOST_NEEDS_REBOOT', 503],
-]);
 
 export function checkPublicContract(projection: unknown) {
   const api = ProjectionSchema.parse(projection);
@@ -52,6 +46,14 @@ export function checkPublicContract(projection: unknown) {
 
       invariant(status !== undefined, `Missing legacy status ${code}`);
 
+      statuses.set(code, status);
+    }
+  }
+
+  for (const [code, status] of PUBLISHED_SHARED_ERROR_STATUSES) {
+    codes.add(code);
+
+    if (status !== null) {
       statuses.set(code, status);
     }
   }
@@ -108,12 +110,12 @@ export function checkPublicContract(projection: unknown) {
       invariant(isDeepStrictEqual(boundCodes, required), `Wrong refusals on ${key}`);
 
       for (const code of required) {
-        if (SHARED.has(code)) {
+        const status = SHARED_ERROR_STATUSES.get(code);
+
+        if (status !== undefined) {
           codes.add(code);
 
-          const status = SHARED.get(code);
-
-          if (status !== undefined) {
+          if (status !== null) {
             statuses.set(code, status);
           }
         }
@@ -142,6 +144,7 @@ export function checkPublicContract(projection: unknown) {
     for (const [code, error] of Object.entries(part.errors ?? {})) {
       invariant(
         !codes.has(code) &&
+          !SHARED_ERROR_STATUSES.has(code) &&
           api.IMP_ERRORS[code]?.['data'] === error.data &&
           api.IMP_ERRORS[code]?.['message'] === error.message &&
           api.IMP_ERROR_STATUS_MAP[code] === error.status,

@@ -11,6 +11,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join, relative } from 'node:path';
+import { legacyInventory } from '@impz/api/legacy';
 import { buildMockSystemInfo } from '@impz/api/test-utils/build-mock-system-info';
 import invariant from 'tiny-invariant';
 import * as z from 'zod';
@@ -185,6 +186,31 @@ test('it regenerates from packages with no previous output', () => {
     'caller-contract.ts',
     'collect-client-groups.ts',
     'public-parts.ts',
+  ]);
+});
+
+test('it keeps published shared refusals when no part declares a procedure', async () => {
+  const ctx = setupTest();
+
+  ctx.install();
+
+  await generatePublicApi(ctx.source, ctx.output);
+
+  const projection: unknown = await import(join(ctx.root, 'api/src/index.ts'));
+
+  const client = checkPublicContract(projection);
+
+  const codes = Object.keys(client.IMP_ERRORS).filter(
+    (code) => !legacyInventory.errors.includes(code),
+  );
+
+  expect(codes.map((code) => [code, client.IMP_ERROR_STATUS_MAP[code] ?? null])).toStrictEqual([
+    ['UNAUTHORIZED', null],
+    ['BUSY', 409],
+    ['HOST_NEEDS_REBOOT', 503],
+    ['VM_ALIVE', 409],
+    ['START_FAILED', 500],
+    ['HOOK_SILENT', 504],
   ]);
 });
 
