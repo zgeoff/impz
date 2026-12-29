@@ -268,30 +268,32 @@ test('#operations.wait hides a restore when the caller loses its read grant whil
 
   invariant(token);
 
-  const changes = ctx.impd.db.log.changes;
-  const next = changes.next;
-  const following = Promise.withResolvers<undefined>();
+  const runner = ctx.impd.governed.operations;
+  const readParked = runner.readParked;
+  const waitingOnRestore = Promise.withResolvers<undefined>();
 
-  const follow = spyOn(changes, 'next').mockImplementation((signal) => {
-    const changed = next(signal);
+  const parkingCheck = spyOn(runner, 'readParked').mockImplementation((operationID) => {
+    const parked = readParked(operationID);
 
-    following.resolve(undefined);
+    if (operationID === id) {
+      waitingOnRestore.resolve(undefined);
+    }
 
-    return changed;
+    return parked;
   });
 
   const controller = new AbortController();
 
   onTestFinished(() => {
     controller.abort();
-    follow.mockRestore();
+    parkingCheck.mockRestore();
   });
 
   const waiting = ctx
     .buildClient(made.secret)
     .operations.wait({ id }, { signal: controller.signal });
 
-  const started = await Promise.race([following.promise, waiting]);
+  const started = await Promise.race([waitingOnRestore.promise, waiting]);
 
   expect(started).toBeUndefined();
 
