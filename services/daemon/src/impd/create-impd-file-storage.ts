@@ -11,10 +11,10 @@ import { buildArtifactManifest } from '../vm/storage/artifacts/build-artifact-ma
 import { buildPartDigests } from '../vm/storage/artifacts/build-part-digests';
 import { runPartHashes } from '../vm/storage/artifacts/run-part-hashes';
 import { buildSystemDrivePath } from '../vm/storage/build-imp-paths';
-import { isDiskFullError } from '../vm/storage/disk-full-error';
 import { parseStorageKey } from '../vm/storage/parse-storage-key';
 import type { ArtifactStreams, StorageBackend } from '../vm/storage/storage-backend';
 import { deriveFileSha256 } from '../vm/storage/system-file-info';
+import { createStageRoomGrower } from './create-stage-room-grower';
 import { openSavedFilePaths } from './open-saved-file-paths';
 
 interface FileStorageDeps {
@@ -180,38 +180,24 @@ async function writeStage(
 
   const baselineBytes = await readAllocatedBytes(stagePaths);
 
-  const readCloneWrittenBytes = async () => {
-    const cloneBytes =
-      baselineCloneBytes === null ? null : await readCloneAllocation?.(request.key, stagePaths);
+  const grow = createStageRoomGrower({
+    roomBytes: request.roomBytes,
+    growRoom,
+    readWrittenBytes: async () =>
+      Math.max(0, (await readAllocatedBytes(stagePaths)) - baselineBytes),
+    readCloneWrittenBytes:
+      baselineCloneBytes === null || readCloneAllocation === undefined
+        ? null
+        : async () => {
+            const allocated = await readCloneAllocation(request.key, stagePaths);
 
-    return cloneBytes === null || cloneBytes === undefined || baselineCloneBytes === null
-      ? null
-      : Math.max(0, cloneBytes - baselineCloneBytes);
-  };
+            const addedBytes = allocated === null ? null : allocated - baselineCloneBytes;
 
-  const grow = async (bytes: number) => {
-    const cloneWrittenBytes = await readCloneWrittenBytes();
-
-    const writtenBytes =
-      cloneWrittenBytes ?? Math.max(0, (await readAllocatedBytes(stagePaths)) - baselineBytes);
-
-    try {
-      await growRoom(bytes, writtenBytes);
-    } catch (error) {
-      if (cloneWrittenBytes === null || !isDiskFullError(error)) {
-        throw error;
-      }
-
-      // ZFS can commit the clone's writes between reading its allocation and checking pool space.
-      const latest = await readCloneWrittenBytes();
-
-      if (latest === null || latest <= cloneWrittenBytes) {
-        throw error;
-      }
-
-      await growRoom(bytes, latest);
-    }
-  };
+            return addedBytes === null || !Number.isSafeInteger(addedBytes)
+              ? null
+              : Math.max(0, addedBytes);
+          },
+  });
 
   await write(
     {

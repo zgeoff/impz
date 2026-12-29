@@ -238,6 +238,7 @@ export function createFileArrivals(deps: Readonly<ArrivalDeps>) {
                 finalKey: arrival.storage_key,
                 key: arrival.stage_key,
                 kind: request.kind,
+                roomBytes: request.roomBytes,
                 baseKey: base?.storage_key ?? null,
                 parentDigest: base === undefined ? null : deps.readDigest(base),
                 hasMemory: memory !== null,

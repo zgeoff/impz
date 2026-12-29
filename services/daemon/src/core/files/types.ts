@@ -26,7 +26,7 @@ export interface StagePaths extends FilePaths {
 
 export type WriteStage = (
   paths: StagePaths,
-  growRoom: (bytes: number) => Promise<void>,
+  growRoom: (bytes: number, signal?: AbortSignal) => Promise<void>,
 ) => Promise<void>;
 
 export interface SavedHold {
@@ -116,6 +116,7 @@ export interface StoredFilePaths {
 
 export interface StageFileRequest extends StoredFilePaths {
   readonly id: FilesID;
+  readonly roomBytes: number;
   readonly finalKey: string;
   readonly baseKey: string | null;
   readonly kind: Artifacts['kind'];

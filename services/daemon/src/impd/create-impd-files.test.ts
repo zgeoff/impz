@@ -792,32 +792,104 @@ test('it credits private XFS extents when a clone overwrite keeps the same block
 });
 
 test.each([
-  { timing: 'before sampling', commitsOnPoolRead: false, otherBytes: 0, saved: true, checks: 1 },
-  { timing: 'between samples', commitsOnPoolRead: true, otherBytes: 0, saved: true, checks: 2 },
+  {
+    timing: 'before sampling',
+    roomBytes: 4096,
+    initialUsedBytes: 4096,
+    usedByRead: [],
+    otherBytes: 0,
+    cancels: false,
+    saved: true,
+    checks: 1,
+  },
+  {
+    timing: 'between samples',
+    roomBytes: 4096,
+    initialUsedBytes: 0,
+    usedByRead: [4096],
+    otherBytes: 0,
+    cancels: false,
+    saved: true,
+    checks: 2,
+  },
+  {
+    timing: 'across two transaction groups',
+    roomBytes: 8192,
+    initialUsedBytes: 0,
+    usedByRead: [4096, 8192],
+    otherBytes: 0,
+    cancels: false,
+    saved: true,
+    checks: 3,
+  },
   {
     timing: 'between samples with less space on retry',
-    commitsOnPoolRead: true,
+    roomBytes: 4096,
+    initialUsedBytes: 0,
+    usedByRead: [4096],
     otherBytes: 4096,
+    cancels: false,
     saved: false,
     checks: 2,
+  },
+  {
+    timing: 'once before the measured credit stops below the reservation',
+    roomBytes: 8192,
+    initialUsedBytes: 0,
+    usedByRead: [4096],
+    otherBytes: 4096,
+    cancels: false,
+    saved: false,
+    checks: 2,
+  },
+  {
+    timing: 'past the reservation without any usable credit increase',
+    roomBytes: 4096,
+    initialUsedBytes: 8192,
+    usedByRead: [12_288],
+    otherBytes: 0,
+    cancels: false,
+    saved: false,
+    checks: 1,
+  },
+  {
+    timing: 'between samples when the writer cancels',
+    roomBytes: 4096,
+    initialUsedBytes: 0,
+    usedByRead: [4096],
+    otherBytes: 0,
+    cancels: true,
+    saved: false,
+    checks: 1,
   },
 ])('it checks current ZFS clone headroom when its overwrite commits $timing', async (row) => {
   let usedBytes = 0;
   let isOverwritten = false;
   let poolReads = 0;
 
+  const controller = new AbortController();
+
+  const freeBeforeWriteBytes = row.roomBytes + 4096;
+
   const ctx = await setupTest({
     env: { IMP_DISK_RESERVE_GIB: '1', IMP_STORAGE_BACKEND: 'zfs', IMP_ZFS_ROOT: 'tank/review' },
     boundaries: {
       readDiskSpace: () => {
         if (isOverwritten) {
+          usedBytes = row.usedByRead[poolReads] ?? usedBytes;
           poolReads += 1;
-          usedBytes = 4096;
+
+          if (row.cancels) {
+            controller.abort(new Error('writer canceled growth'));
+          }
         }
 
         const used = usedBytes + (poolReads > 1 ? row.otherBytes : 0);
 
-        return Promise.resolve({ usedBytes: used, availableBytes: 1024 ** 3 + 8192 - used });
+        return Promise.resolve({
+          usedBytes: used,
+          availableBytes: 1024 ** 3 + freeBeforeWriteBytes - used,
+        });
       },
     },
     createStorage: (dataDir) => {
@@ -843,26 +915,37 @@ test.each([
   const id = toTagged<FilesID>('f-zfs-clone-space-child');
 
   await ctx.impd.files.createFiles({ id: base, kind: 'image', hold, roomBytes: 0 }, (paths) =>
-    writeFile(paths.disk, Buffer.alloc(4096, 1)),
+    writeFile(paths.disk, Buffer.alloc(row.roomBytes, 1)),
   );
 
-  const saved = await ctx.impd.files.createFiles(
-    { id, base, kind: 'image', hold, roomBytes: 4096 },
-    async (paths, grow) => {
-      await writeFile(paths.disk, Buffer.alloc(4096, 2), { flag: 'r+' });
+  const result = await toSettledResult(
+    ctx.impd.files.createFiles(
+      { id, base, kind: 'image', hold, roomBytes: row.roomBytes },
+      async (paths, grow) => {
+        await writeFile(paths.disk, Buffer.alloc(row.roomBytes, 2), { flag: 'r+' });
 
-      isOverwritten = true;
-      usedBytes = row.commitsOnPoolRead ? 0 : 4096;
+        isOverwritten = true;
+        usedBytes = row.initialUsedBytes;
 
-      await grow(8192);
-    },
+        await grow(freeBeforeWriteBytes, controller.signal);
+      },
+    ),
   );
 
-  const expected = row.saved
-    ? { id, diskBytes: 4096 }
-    : buildRefused('DISK_FULL', `Not enough disk room to save ${id}.`);
+  const expected = row.cancels
+    ? { status: 'rejected', reason: { message: 'writer canceled growth' } }
+    : {
+        status: 'fulfilled',
+        value: row.saved
+          ? { id, diskBytes: row.roomBytes }
+          : buildRefused('DISK_FULL', `Not enough disk room to save ${id}.`),
+      };
 
-  expect({ saved, poolReads }).toMatchObject({ saved: expected, poolReads: row.checks });
+  expect({
+    result,
+    poolReads,
+    stageKeys: await ctx.impd.storage.readArtifactKeys('new-'),
+  }).toMatchObject({ result: expected, poolReads: row.checks, stageKeys: [] });
 });
 
 test('it protects an unheld existing file while waiting for its digest', async () => {
