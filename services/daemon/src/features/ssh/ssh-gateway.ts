@@ -4,28 +4,20 @@ import { parseImpRef } from '@impz/api';
 import type { BackgroundWork } from '@zgeoff/std';
 import { Server } from 'ssh2';
 import type { AuthContext, ClientInfo, Connection } from 'ssh2';
-import { createAgentForwarding } from '../../imps/ssh/agent-forwarding';
-import { buildConnectionBackend } from '../../imps/ssh/build-connection-backend';
-import { buildSshTarget } from '../../imps/ssh/build-ssh-target';
-import {
-  handleForward,
-  resolveSocketTarget,
-  resolveTcpTarget,
-} from '../../imps/ssh/handle-forward';
-import { handleSession } from '../../imps/ssh/handle-session';
-import { createRemoteForwarding } from '../../imps/ssh/remote-forwarding';
-import type { RemoteForwardRequest } from '../../imps/ssh/remote-forwarding';
-import type { SshBackend, SshConnectionContext } from '../../imps/ssh/ssh-connection-context';
 import type { Principal } from '../../platform/caller/types';
 import type { ImpRecord } from '../../platform/db/list-imps';
-import { toImpAttributes } from '../../platform/db/to-imp-attributes';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { startRealTimer } from '../../platform/process/start-real-timer';
 import type { StartTimer } from '../../platform/process/start-timer';
-import type { LoginKeys } from '../../services/access/auth/login-keys';
-import { buildNamedAttributes } from '../../services/access/build-named-attributes';
-import { isImpVisible } from '../../services/access/principal/is-imp-visible';
 import { formatGuestFailure } from '../../vm/guest-channels/format-guest-failure';
+import { createAgentForwarding } from './agent-forwarding';
+import { buildConnectionBackend } from './build-connection-backend';
+import { buildSshTarget } from './build-ssh-target';
+import { handleForward, resolveSocketTarget, resolveTcpTarget } from './handle-forward';
+import { handleSession } from './handle-session';
+import { createRemoteForwarding } from './remote-forwarding';
+import type { RemoteForwardRequest } from './remote-forwarding';
+import type { SshAccess, SshBackend, SshConnectionContext } from './types';
 
 interface SshGatewayLimits {
   readonly authTimeoutMs: number;
@@ -50,10 +42,9 @@ export const DEFAULT_LIMITS: SshGatewayLimits = {
 
 export interface SshGatewayDeps {
   readonly hostKey: string;
-  readonly keys: LoginKeys;
+  readonly access: SshAccess;
   readonly backend: SshBackend;
   readonly background: Pick<BackgroundWork, 'run'>;
-  readonly readRevocation: (id: string | null) => AbortSignal | null;
   readonly now: () => number;
   readonly limits?: Partial<SshGatewayLimits>;
   readonly startTimer?: StartTimer;
@@ -270,7 +261,7 @@ async function checkLogin(ctx: AuthContext, deps: SshGatewayDeps): Promise<Login
     return 'rejected';
   }
 
-  const found = deps.keys.readLoginKey(ctx.key.data);
+  const found = deps.access.readLoginKey(ctx.key.data);
 
   if (found === null) {
     return 'rejected';
@@ -295,16 +286,13 @@ async function checkLogin(ctx: AuthContext, deps: SshGatewayDeps): Promise<Login
 
   // An ID names no project, so the grants that a project limits can only be checked on the imp the
   // ID reads.
-  if (
-    ref.kind === 'name' &&
-    !isImpVisible(principal, buildNamedAttributes(ctx.username, ref, undefined), 'exec', deps.now())
-  ) {
+  if (ref.kind === 'name' && !deps.access.couldReach(principal, ctx.username, ref, deps.now())) {
     return 'rejected';
   }
 
   const imp = await deps.backend.readImp(ctx.username);
 
-  if (imp === undefined || !isImpVisible(principal, toImpAttributes(imp), 'exec', deps.now())) {
+  if (imp === undefined || !deps.access.canExec(principal, imp, deps.now())) {
     return 'rejected';
   }
 
@@ -326,6 +314,7 @@ function handleLogin(
     backend: deps.backend,
     imp,
     principal: granted.principal,
+    canExec: deps.access.canExec,
     now: deps.now,
   });
 
@@ -465,7 +454,9 @@ function handleRevocations(
   ids: readonly string[],
   deps: SshGatewayDeps,
 ): () => void {
-  const signals = ids.map((id) => deps.readRevocation(id)).filter((signal) => signal !== null);
+  const signals = ids
+    .map((id) => deps.access.readRevocation(id))
+    .filter((signal) => signal !== null);
 
   const stopClient = (): void => {
     client.end();

@@ -7,7 +7,7 @@ import { formatGuestFailure } from '../../vm/guest-channels/format-guest-failure
 import { IMP_RUN_DIR } from '../../vm/guest-channels/imp-run-dir';
 import { buildSshTarget } from './build-ssh-target';
 import { runChannelRelay } from './run-channel-relay';
-import type { SshConnectionContext } from './ssh-connection-context';
+import type { SshConnectionContext } from './types';
 
 const ADMINISTRATIVELY_PROHIBITED = 1;
 

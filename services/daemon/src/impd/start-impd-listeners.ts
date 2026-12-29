@@ -14,7 +14,6 @@ import type { AuthorizedKeys } from '../platform/ssh/authorized-keys';
 import type { ApiAudit } from '../services/access/audit/api-audit';
 import { buildApiListenOptions } from '../surface/build-api-listen-options';
 import { startPublicListener } from '../surface/oauth/public-listener';
-import { startSsh } from '../surface/ssh/start-ssh';
 import type { createImpdApp } from './create-impd-app';
 import { createWakeProxy } from './create-parts';
 import type { createParts } from './create-parts';
@@ -22,6 +21,7 @@ import { createProxyRequestHandler } from './create-proxy-request-handler';
 import type { ImpdDeps } from './impd-deps';
 import type { ImpdAccess } from './load-impd-access';
 import type { ImpdStopParts } from './stop-impd';
+import { wireSsh } from './wire-ssh';
 
 export interface ImpdListenerParts {
   readonly api: ReturnType<typeof createImpdApp>;
@@ -40,6 +40,7 @@ export interface ImpdListenerParts {
 }
 
 interface ImpdListenerDeps extends ImpdDeps {
+  readonly ssh: ReturnType<typeof createParts>['ssh'];
   readonly wakeProxy: ReturnType<typeof createParts>['wakeProxy'];
 }
 
@@ -151,7 +152,7 @@ export async function startImpdListeners(
     port: brokerPort,
   });
 
-  const ssh = await startSsh({
+  const ssh = await wireSsh(deps.ssh, {
     config,
     imps: parts.imps,
     hostId: parts.hostId,

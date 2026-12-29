@@ -9,6 +9,7 @@ import { createTurnQueue } from '../core/turns/create-turn-queue';
 import { toHeldRecord } from '../core/turns/to-held-record';
 import type { HeldRecord } from '../core/turns/types';
 import { createLeases } from '../features/leases/create-leases';
+import { createSsh } from '../features/ssh/create-ssh';
 import { createTunnels } from '../features/tunnels/create-tunnels';
 import { listColdBoots } from '../platform/db/list-cold-boots';
 import { listImps, readImpById } from '../platform/db/list-imps';
@@ -93,6 +94,7 @@ export function createParts(
   readonly parts: readonly Part[];
   readonly activity: ReturnType<typeof createGuestActivity> | null;
   readonly access: ReturnType<typeof openAccessTables>;
+  readonly ssh: ReturnType<typeof createSsh>;
   readonly wakeProxy: ReturnType<typeof createWakeProxy>;
   readonly wirePrograms: (
     readExecEnv: ReadBrokerExecEnv,
@@ -105,6 +107,7 @@ export function createParts(
   });
 
   const wakeProxy = createWakeProxy();
+  const ssh = createSsh();
   const sessionTurns = createTurnQueue();
 
   const programs = createPrograms<ImpRecord, ConnectedExecStream>({
@@ -133,7 +136,7 @@ export function createParts(
     core.checkList();
     core.requireOwners(new Set(['access']));
 
-    return { parts: [], activity: null, access, wakeProxy, wirePrograms };
+    return { parts: [], activity: null, access, ssh, wakeProxy, wirePrograms };
   }
 
   const activity = createGuestActivity();
@@ -143,6 +146,7 @@ export function createParts(
     activity,
     programs,
     wakeProxy,
+    ssh.part,
     createTunnels(tunnelChannels),
     createLeases({
       openTables: core.openTables,
@@ -198,7 +202,7 @@ export function createParts(
   core.checkList();
   core.requireOwners(requireRegisteredParts(folders, parts));
 
-  return { parts, activity, access, wakeProxy, wirePrograms };
+  return { parts, activity, access, ssh, wakeProxy, wirePrograms };
 }
 
 function wireProgramBackend(

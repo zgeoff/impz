@@ -1,17 +1,16 @@
 import { formatImpRef } from '@impz/api';
 import { formatPrincipal } from '../../platform/caller/format-principal';
 import type { Principal } from '../../platform/caller/types';
-import { toImpAttributes } from '../../platform/db/to-imp-attributes';
 import { buildForbiddenError } from '../../platform/errors/build-not-found-error';
-import { isImpVisible } from '../../services/access/principal/is-imp-visible';
 import { stopGuestClient } from '../../vm/guest-channels/stop-guest-client';
 import { buildSshTarget } from './build-ssh-target';
-import type { SshBackend, SshConnectionBackend, SshImp } from './ssh-connection-context';
+import type { SshAccess, SshBackend, SshConnectionBackend, SshImp } from './types';
 
 interface ConnectionBackendDeps {
   readonly backend: SshBackend;
   readonly imp: SshImp;
   readonly principal: Readonly<Principal>;
+  readonly canExec: SshAccess['canExec'];
   readonly now: () => number;
   readonly signal: AbortSignal;
 }
@@ -28,10 +27,7 @@ export function buildConnectionBackend(deps: ConnectionBackendDeps): SshConnecti
 
     deps.signal.throwIfAborted();
 
-    if (
-      current === undefined ||
-      !isImpVisible(principal, toImpAttributes(current), 'exec', deps.now())
-    ) {
+    if (current === undefined || !deps.canExec(principal, current, deps.now())) {
       // the name the login used, because the caller may not see the project the imp moved to
       throw buildForbiddenError(
         `${formatPrincipal(principal)} may not exec in imp ${formatImpRef(imp)}`,
