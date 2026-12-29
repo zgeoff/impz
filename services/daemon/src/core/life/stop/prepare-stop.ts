@@ -15,7 +15,7 @@ export async function prepareStop(
   parts: readonly StopPart[],
   notice: StopNotice,
   stored?: StoredNotice,
-): Promise<((run: (write: StopWrite) => Promise<void>) => Promise<boolean>) | null> {
+): Promise<((run: (write: StopWrite) => Promise<void>) => Promise<void>) | null> {
   const target = { id: imp.id, name: imp.name };
 
   const answers = await Promise.all(
@@ -69,8 +69,6 @@ export async function prepareStop(
   }
 
   return async (run) => {
-    let changed = false;
-
     for (const name of stored?.required ?? []) {
       if (!answers.some((result) => result.name === name && typeof result.answer === 'function')) {
         throw new Error(`Missing forced stop writes from ${name}`);
@@ -81,8 +79,6 @@ export async function prepareStop(
       const answer = result.answer;
 
       if (typeof answer === 'function') {
-        changed = true;
-
         try {
           await run(answer);
         } catch (error) {
@@ -96,8 +92,6 @@ export async function prepareStop(
         }
       }
     }
-
-    return changed;
   };
 }
 
