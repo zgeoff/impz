@@ -8,8 +8,8 @@ import {
   updateImpExposure,
   updateImpMove,
 } from '../../platform/db/list-imps';
-import { writeTokenRecord } from '../../platform/db/list-token-records';
 import { readPublicImp } from '../../platform/db/read-public-imp';
+import { writeTokenRecord } from '../../services/access/storage/list-token-records';
 import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
 import { buildMockTokenRecord } from '../../test-utils/identity/build-mock-token-record';
 import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';

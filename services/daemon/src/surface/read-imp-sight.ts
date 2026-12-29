@@ -1,7 +1,7 @@
 import type { ImpService } from '../imps/imps/imp-service';
+import type { Principal } from '../platform/caller/types';
 import { toImpAttributes } from '../platform/db/to-imp-attributes';
-import { isImpVisible } from '../platform/principal/is-imp-visible';
-import type { Principal } from '../platform/principal/types';
+import { isImpVisible } from '../services/access/principal/is-imp-visible';
 
 // What a list of an imp's memberships may show the principal: whether it may see the imp with a
 // given ID. A list holds an imp, not a name, because imps in different projects share a name.

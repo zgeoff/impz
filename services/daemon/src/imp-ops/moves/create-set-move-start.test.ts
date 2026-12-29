@@ -27,8 +27,11 @@ import { listColdBoots, writeColdBootRow } from '../../platform/db/list-cold-boo
 import { readImpById, readImpByName, writeImpMove } from '../../platform/db/list-imps';
 import { listMoveTickets } from '../../platform/db/read-move-ticket';
 import { readOpenSendTicket } from '../../platform/db/read-send-ticket';
+import { toImpAttributes } from '../../platform/db/to-imp-attributes';
 import { withImpTransaction } from '../../platform/db/with-imp-transaction';
 import { writeArtifactHold } from '../../platform/db/write-artifact-hold';
+import { requireImpChange } from '../../services/access/principal/require-imp-change';
+import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
 import {
   createUbuntuImage,
   createZfsUbuntuImage,
@@ -1813,7 +1816,7 @@ test('it stops a running imp before it marks it sending', async () => {
   });
 });
 
-test('it refuses a start whose approved placement the imp has left, before it stops the imp', async () => {
+test('it refuses a move outside the caller’s current project before it stops the imp', async () => {
   const ctx = await setupTest();
 
   await ctx.createImp('dev');
@@ -1826,12 +1829,23 @@ test('it refuses a start whose approved placement the imp has left, before it st
     target: {
       kind: 'resolved',
       imp,
-      approved: { project: 'elsewhere', labels: {} },
+      caller: buildMockPrincipal({
+        revokedBy: [],
+        grants: [{ on: { projects: ['elsewhere'] }, scope: 'manage' }],
+      }),
+      checkHeld: (live, current) => {
+        requireImpChange(live, {
+          current: toImpAttributes(current),
+          becomes: null,
+          reference: 'dev',
+          scope: 'manage',
+        });
+      },
     },
     to: ctx.targetIssuer,
   });
 
-  await expect(starting).rejects.toMatchObject({ code: 'CONFLICT' });
+  await expect(starting).rejects.toMatchObject({ code: 'NOT_FOUND' });
 
   const after = await ctx.readImp('dev');
 

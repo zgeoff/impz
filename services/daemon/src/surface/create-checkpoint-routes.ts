@@ -1,5 +1,5 @@
-import { isHostManager } from '../platform/principal/is-host-manager';
-import type { Principal } from '../platform/principal/types';
+import type { Principal } from '../platform/caller/types';
+import { isHostManager } from '../services/access/principal/is-host-manager';
 import type { CallerImps } from './build-caller-imps';
 import type { RpcImplementer } from './create-implementer';
 import type { RouterDeps } from './create-router';

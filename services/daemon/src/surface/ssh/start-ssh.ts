@@ -1,16 +1,16 @@
 import { getErrorMessage } from '@impz/shared';
 import type { BackgroundWork } from '@zgeoff/std';
-import type { Revocations } from '../../identity/auth/revocations';
-import type { TokenStore } from '../../identity/auth/token-store';
 import type { ImpRuntime } from '../../imps/imps/imp-runtime';
 import type { ImpService } from '../../imps/imps/imp-service';
-import type { AuthorizedKeys } from '../../imps/ssh/authorized-keys';
-import type { ApiAudit } from '../../platform/audit/api-audit';
-import { withAuditedImpOpen } from '../../platform/audit/with-audited-imp-open';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
+import type { AuthorizedKeys } from '../../platform/ssh/authorized-keys';
+import type { ApiAudit } from '../../services/access/audit/api-audit';
+import { withAuditedImpOpen } from '../../services/access/audit/with-audited-imp-open';
+import { createLoginKeys } from '../../services/access/auth/login-keys';
+import type { Revocations } from '../../services/access/auth/revocations';
+import type { TokenStore } from '../../services/access/auth/token-store';
 import type { SurfaceConfig } from '../surface-config';
 import { loadOrCreateHostKey, readFingerprint, setupSshDir } from './load-or-create-host-key';
-import { createLoginKeys } from './login-keys';
 import { startSshGateway } from './ssh-gateway';
 import type { SshGateway } from './ssh-gateway';
 

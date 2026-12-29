@@ -5,8 +5,8 @@ import type { ImpTarget } from '../../../platform/db/read-imp-by-target';
 import { toImpAttributes } from '../../../platform/db/to-imp-attributes';
 import { updateServicePort } from '../../../platform/db/update-service-port';
 import { isImpdError } from '../../../platform/errors/impd-error';
-import { requireAllowed } from '../../../platform/principal/require-allowed';
 import { buildKeyedMutex } from '../../../platform/process/keyed-mutex';
+import { requireAllowed } from '../../../services/access/principal/require-allowed';
 import type { ImpHttpsConfig } from '../../imps-config';
 import { requireFreeName } from '../require-free-name';
 

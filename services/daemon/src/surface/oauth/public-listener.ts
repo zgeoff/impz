@@ -5,7 +5,7 @@ import { readRequestFacts } from '../../api/read-request-facts';
 import type { SocketRoute } from '../../api/types';
 import type { ImpdMcpAuth } from '../../identity/oauth/create-impd-mcp-auth';
 import type { PublicMcpConfig } from '../../identity/oauth/public-mcp-config';
-import type { Principal } from '../../platform/principal/types';
+import type { Principal } from '../../platform/caller/types';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { startRealTimer } from '../../platform/process/start-real-timer';
 import { tapStream } from '../../platform/process/tap-stream';

@@ -21,6 +21,7 @@ interface TableCoreOptions<Columns extends ColumnMaps> {
   readonly existing: readonly string[];
   readonly declaredOwners?: DeclaredOwners;
   readonly parts?: 'none' | undefined;
+  readonly requiredOwners?: ReadonlySet<string>;
   readonly activity: Activity;
 }
 
@@ -56,6 +57,7 @@ export async function openTableCore<const Columns extends ColumnMaps & TableMaps
     openTables,
     files: createFiles(transactions),
     requireOwners: catalog.requireOwners,
+    readLegacyQueries: (trx: Trx) => transactions.read(trx),
     transact: transactions.transact,
     events: stream.events,
     appendChange: stream.appendChange,

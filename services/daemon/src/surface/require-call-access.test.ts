@@ -1,11 +1,12 @@
 import { expect, test } from 'bun:test';
 import type { ImpRecord } from '../platform/db/list-imps';
+import { buildCallerAccess } from '../services/access/build-caller-access';
 import { buildMockImpAttributes } from '../test-utils/identity/build-mock-imp-attributes';
 import { buildMockPrincipal } from '../test-utils/identity/build-mock-principal';
 import { buildMockImpRecord } from '../test-utils/imps/build-mock-imp-record';
 import { buildRamBudgetError } from '../vm/imps-contract/ram-budget-error';
 import { PROCEDURE_ACCESS } from './procedure-access';
-import { buildCallerAccess, requireCallAccess, toCallerError } from './require-call-access';
+import { requireCallAccess, toCallerError } from './require-call-access';
 
 function setupTest(imps: readonly ImpRecord[] = []) {
   const reads: string[] = [];

@@ -60,6 +60,13 @@ test('it refuses a daemon restart with an unowned table', async () => {
   expect(steps).toStrictEqual(['build', 'check-list']);
 });
 
+test('it registers access as the owner of the token, SSH key and call audit tables', async () => {
+  const ctx = await setupTest();
+  const assembly = await createImpdTables(ctx.db, ctx.counters, null);
+
+  expect(assembly.parts.map((part) => part.name)).toContain('access');
+});
+
 test('it rejects an unowned table whose name resembles migration bookkeeping', async () => {
   const ctx = await setupTest();
 

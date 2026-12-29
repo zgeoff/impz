@@ -1,13 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
 import { formatImpRef } from '@impz/api';
-import type {
-  Checkpoint,
-  CheckpointDetail,
-  Imp,
-  ImpAttributes,
-  KeptCheckpoint,
-  PrincipalId,
-} from '@impz/api';
+import type { Checkpoint, CheckpointDetail, Imp, KeptCheckpoint, PrincipalId } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
 import { buildCopyInput } from '../../core/definition/build-copy-input';
 import { exportTwin } from '../../core/definition/export-twin';
@@ -30,12 +23,13 @@ import {
 } from '../../platform/db/checkpoint-record';
 import type { CheckpointRecord } from '../../platform/db/checkpoint-record';
 import { readImageArtifact } from '../../platform/db/create-image';
+import { readImpById } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { readEgressPolicy } from '../../platform/db/read-egress-policy';
 import { formatImpTarget, readImpByTarget } from '../../platform/db/read-imp-by-target';
 import type { ImpTarget } from '../../platform/db/read-imp-by-target';
-import { requireApprovedPlacement } from '../../platform/db/require-approved-placement';
+import { toImpAttributes } from '../../platform/db/to-imp-attributes';
 import type { LiveGuard } from '../../platform/db/types';
 import { withImpTransaction } from '../../platform/db/with-imp-transaction';
 import {
@@ -45,6 +39,7 @@ import {
 } from '../../platform/errors/build-not-found-error';
 import { ImpdError } from '../../platform/errors/impd-error';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
+import { requireImpChange } from '../../services/access/principal/require-imp-change';
 import type { ArtifactService } from '../../vm/storage/artifacts/types';
 import type { DiskBudget } from '../../vm/storage/disk-budget';
 import type { StorageBackend } from '../../vm/storage/storage-backend';
@@ -68,11 +63,6 @@ interface ForkInput {
   // the fork's project and labels; the source's when left out, and none for a null project
   readonly project?: string | null | undefined;
   readonly labels?: Readonly<Record<string, string>> | undefined;
-
-  // the source as the access check read it; the fork fails when the source's project or labels no
-  // longer match, so a fork never inherits a placement the check did not see. None when impd
-  // itself forks.
-  readonly approved?: Readonly<ImpAttributes> | undefined;
 
   // the caller, who owns the fork; none when impd itself forks
   readonly owner?: PrincipalId | null;
@@ -374,10 +364,8 @@ export function createCheckpointService(deps: CheckpointServiceDeps): Checkpoint
       }),
 
     forkImp: async (input) => {
-      // The fork's one credential check runs first in the transaction that writes the fork's row,
-      // so the source's locks here name no caller: the first only reads, and a check in the second
-      // would leave a fork half made.
       const { caller, ...sourceTarget } = input.source;
+      const reference = formatImpTarget(sourceTarget);
       const isMemoryFork = input.memory === true;
 
       if (isMemoryFork && input.checkpoint !== undefined) {
@@ -386,11 +374,22 @@ export function createCheckpointService(deps: CheckpointServiceDeps): Checkpoint
         });
       }
 
-      const source = await deps.imps.withImp(sourceTarget, async (imp) => {
-        if (input.approved !== undefined) {
-          requireApprovedPlacement(imp, input.approved);
-        }
+      const checkedSource: ImpTarget = {
+        ...input.source,
+        checkHeld: (live, imp) => {
+          input.source.checkHeld?.(live, imp);
 
+          requireImpChange(live, {
+            current: toImpAttributes(imp),
+            becomes: null,
+            reference,
+            scope: 'manage',
+            forksOrMoves: true,
+          });
+        },
+      };
+
+      const source = await deps.imps.withImp(checkedSource, async (imp) => {
         const policy = await readEgressPolicy(deps.db, imp.id);
 
         const checkpoint =
@@ -413,6 +412,7 @@ export function createCheckpointService(deps: CheckpointServiceDeps): Checkpoint
 
         return {
           id: imp.id,
+          place: toImpAttributes(imp),
           copy: exportTwin(imp, policy),
           policy,
           imageArtifactId: imp.imageArtifactId,
@@ -432,15 +432,11 @@ export function createCheckpointService(deps: CheckpointServiceDeps): Checkpoint
         isSourceChanged: false,
       };
 
-      // a source that moved or was relabelled since the first lock is not the one the fork's
-      // project, labels and access check came from
+      let approvedSource = source.place;
+
+      // The copy must still read the source that the write approved.
       const requireSameSource = (imp: Readonly<ImpRecord> | null): void => {
-        if (
-          imp === null ||
-          imp.id !== source.id ||
-          imp.project !== definition.project ||
-          !isDeepStrictEqual(imp.labels, definition.labels)
-        ) {
+        if (imp === null || !isDeepStrictEqual(toImpAttributes(imp), approvedSource)) {
           made.isSourceChanged = true;
 
           throw buildSourceChangedError(
@@ -528,8 +524,39 @@ export function createCheckpointService(deps: CheckpointServiceDeps): Checkpoint
           ...(isMemoryFork
             ? { diskMib: Math.ceil(definition.diskBytes / (1024 * 1024)), memoryFork: forkMemory }
             : { prepareDisk: createForkDisk }),
-          ...(caller !== undefined && { caller }),
-          ...(input.approved !== undefined && { forkedFrom: input.approved }),
+          ...(caller !== undefined && {
+            caller,
+            checkForkSource: async (trx, live) => {
+              const current = await readImpById(trx, source.id);
+
+              if (
+                current === undefined ||
+                current.moveState === 'receiving' ||
+                current.moveState === 'moved'
+              ) {
+                throw buildNotFoundError('imp', reference);
+              }
+
+              const place = toImpAttributes(current);
+
+              requireImpChange(live, {
+                current: place,
+                becomes: null,
+                reference,
+                scope: 'manage',
+                forksOrMoves: true,
+              });
+
+              if (
+                place.project !== definition.project ||
+                !isDeepStrictEqual(place.labels, definition.labels)
+              ) {
+                throw buildSourceChangedError(reference);
+              }
+
+              approvedSource = place;
+            },
+          }),
         });
 
         return { imp: fork, sourceId: source.id, left: source.copy.left };

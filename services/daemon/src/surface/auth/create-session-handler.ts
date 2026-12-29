@@ -7,7 +7,7 @@ import { ResponseHeadersHandlerPlugin } from '@orpc/server/plugins';
 import invariant from 'tiny-invariant';
 import { readRequestFacts } from '../../api/read-request-facts';
 import type { Caller, OpenCall } from '../../api/types';
-import type { TokenStore } from '../../identity/auth/token-store';
+import { findTokenID } from '../../platform/caller/find-token-id';
 import { buildForbiddenError } from '../../platform/errors/build-not-found-error';
 import { isAllowedOrigin } from '../../platform/http/is-allowed-origin';
 import {
@@ -17,7 +17,7 @@ import {
   buildSessionValue,
 } from '../../platform/http/session-cookie';
 import type { SessionCookie } from '../../platform/http/session-cookie';
-import { findTokenID } from '../../platform/principal/find-token-id';
+import type { TokenStore } from '../../services/access/auth/token-store';
 import { ERROR_STATUS_MAP } from '../error-status-map';
 import { toORPCError } from '../to-orpc-error';
 import { withInternalErrors } from '../with-internal-errors';

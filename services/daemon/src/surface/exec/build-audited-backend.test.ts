@@ -1,5 +1,5 @@
 import { expect, mock, test } from 'bun:test';
-import type { ApiAudit } from '../../platform/audit/api-audit';
+import type { ApiAudit } from '../../services/access/audit/api-audit';
 import { buildMockImpRecord } from '../../test-utils/imps/build-mock-imp-record';
 import { buildStubExecBackend } from '../../test-utils/imps/build-stub-exec-backend';
 import { buildStubEventWriter } from '../../test-utils/platform/build-stub-event-writer';

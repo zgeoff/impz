@@ -2,7 +2,7 @@ import { formatHostLabel } from '@impz/api';
 import { appendImpChange } from './append-imp-change';
 import type { CpuSettings, ImpRecord } from './list-imps';
 import { captureImpBefore } from './observe-imp-writes';
-import type { ImpDatabase } from './open-database';
+import type { ImpDatabase, ImpQueries } from './open-database';
 import { requireFreeHostLabel } from './require-free-host-label';
 import { parseServicePorts } from './service-ports-schema';
 import { toImpClash } from './to-imp-clash';
@@ -17,6 +17,7 @@ interface ImpSettings {
   // where the imp sits afterwards; left out, the imp stays where it is
   readonly project?: string | null;
   readonly labels?: Readonly<Record<string, string>>;
+  readonly check?: (trx: ImpQueries, current: ImpRecord, atMs: number) => Promise<void>;
 }
 
 // An update that changes the project checks the host label in the same transaction as the write,
@@ -31,9 +32,13 @@ export function updateImpSettings(
   return withImpTransaction(db, async (trx, at) => {
     const current = await trx
       .selectFrom('imps')
-      .select(['name', 'project', 'service_ports'])
+      .selectAll()
       .where('id', '=', id)
       .executeTakeFirstOrThrow();
+
+    if (settings.check !== undefined) {
+      await settings.check(trx, toImpRecord(current), at);
+    }
 
     if (settings.project !== undefined) {
       await requireFreeHostLabel(trx, {

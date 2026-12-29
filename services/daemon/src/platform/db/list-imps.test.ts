@@ -3,6 +3,7 @@ import { createFakeClock } from '@zgeoff/testing/clock';
 import { sql } from 'kysely';
 import { updateImpCommitted } from '../../core/state/update-imp-committed';
 import { commitImpFact } from '../../core/state/write-imp-fact';
+import { writeTokenRecord } from '../../services/access/storage/list-token-records';
 import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
 import { buildMockTokenRecord } from '../../test-utils/identity/build-mock-token-record';
 import { buildMockMoveTicketRow } from '../../test-utils/imp-ops/build-mock-move-ticket-row';
@@ -32,7 +33,6 @@ import {
   updateImpMove,
   updateImpRequest,
 } from './list-imps';
-import { writeTokenRecord } from './list-token-records';
 import { writeMoveTicket } from './read-move-ticket';
 import { requireLiveCredential } from './require-live-credential';
 import { SlotTakenError } from './slot-taken-error';

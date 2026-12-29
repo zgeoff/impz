@@ -1,7 +1,7 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import invariant from 'tiny-invariant';
-import { createRevocations } from '../../identity/auth/revocations';
 import { createImpdMcpAuth } from '../../identity/oauth/create-impd-mcp-auth';
+import { createRevocations } from '../../services/access/auth/revocations';
 import { createTestDatabase } from '../platform/create-test-database';
 import { seedOAuthGrant } from './seed-oauth-grant';
 

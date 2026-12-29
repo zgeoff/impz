@@ -1,4 +1,4 @@
-import type { Principal } from '../principal/types';
+import type { Principal } from '../caller/types';
 import type { ImpQueries } from './open-database';
 import { requireLiveCredential } from './require-live-credential';
 

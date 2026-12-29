@@ -1,5 +1,5 @@
 import { faker } from '@faker-js/faker';
-import type { Principal } from '../../platform/principal/types';
+import type { Principal } from '../../platform/caller/types';
 
 export function buildMockPrincipal(overrides: Partial<Principal> = {}): Principal {
   const tokenId = overrides.credentialId ?? faker.string.uuid();

@@ -5,8 +5,8 @@ import type { HttpTransport } from '@impz/mcp';
 import type { Clock } from '@zgeoff/std';
 import packageJson from '../../../package.json' with { type: 'json' };
 import type { Caller } from '../../api/types';
+import type { Principal } from '../../platform/caller/types';
 import { isAllowedOrigin } from '../../platform/http/is-allowed-origin';
-import type { Principal } from '../../platform/principal/types';
 
 const IN_PROCESS_URL = 'http://impd.internal';
 

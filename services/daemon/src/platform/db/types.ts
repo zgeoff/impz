@@ -1,5 +1,5 @@
 import type { ExpressionBuilder, Updateable } from 'kysely';
-import type { Principal } from '../principal/types';
+import type { Principal } from '../caller/types';
 import type { DB } from './db';
 import type { ImpQueries } from './open-database';
 

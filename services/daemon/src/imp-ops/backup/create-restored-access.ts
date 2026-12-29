@@ -1,11 +1,14 @@
 import { SecretNameSchema } from '@impz/api';
 import type { BackupRestore } from '@impz/api';
-import type { TokenStore } from '../../identity/auth/token-store';
 import { listSecretRows } from '../../platform/db/create-checked-grant';
 import type { SecretRow } from '../../platform/db/create-checked-grant';
 import { createRestoredSecrets } from '../../platform/db/create-restored-secrets';
-import { listTokenRecords, listTokenSshKeyRecords } from '../../platform/db/list-token-records';
 import type { ImpDatabase, OpenImpDatabase } from '../../platform/db/open-database';
+import type { TokenStore } from '../../services/access/auth/token-store';
+import {
+  listTokenRecords,
+  listTokenSshKeyRecords,
+} from '../../services/access/storage/list-token-records';
 
 type RestoredAccess = NonNullable<BackupRestore['database']>;
 

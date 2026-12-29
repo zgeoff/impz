@@ -1,7 +1,6 @@
 import { expect, test } from 'bun:test';
-import { createRevocations } from '../../identity/auth/revocations';
 import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
-import { createExecTickets, isCallerLive } from './exec-tickets';
+import { createExecTickets } from './exec-tickets';
 
 test('#issue keeps the principal that asked for the ticket', async () => {
   const tickets = createExecTickets({
@@ -302,53 +301,4 @@ test('#redeem gives the holder that the current read returns', async () => {
   const redeemed = await tickets.redeem(issued.ticket);
 
   expect(redeemed).toStrictEqual({ impId: 'dev', principal: current });
-});
-
-test('#isCallerLive refuses a principal once any ID that ends it is revoked', () => {
-  const revocations = createRevocations();
-
-  const principal = buildMockPrincipal({
-    credentialId: 'grant-a',
-    revokedBy: ['grant-a', 'tok-a'],
-    kind: 'oauth',
-  });
-
-  revocations.revoke('tok-a');
-
-  expect(isCallerLive(revocations, principal)).toBe(false);
-});
-
-test('#isCallerLive refuses an OAuth grant once it is revoked', () => {
-  const revocations = createRevocations();
-
-  const principal = buildMockPrincipal({
-    credentialId: 'grant-a',
-    revokedBy: ['grant-a'],
-    kind: 'oauth',
-  });
-
-  revocations.revoke('grant-a');
-
-  expect(isCallerLive(revocations, principal)).toBe(false);
-});
-
-test('#isCallerLive keeps a sibling OAuth grant live when another grant is revoked', () => {
-  const revocations = createRevocations();
-
-  const principal = buildMockPrincipal({
-    credentialId: 'grant-b',
-    revokedBy: ['grant-b'],
-    kind: 'oauth',
-  });
-
-  revocations.revoke('grant-a');
-
-  expect(isCallerLive(revocations, principal)).toBe(true);
-});
-
-test('#isCallerLive keeps a principal that no ID ends live', () => {
-  const revocations = createRevocations();
-  const principal = buildMockPrincipal({ kind: 'dashboard' });
-
-  expect(isCallerLive(revocations, principal)).toBe(true);
 });

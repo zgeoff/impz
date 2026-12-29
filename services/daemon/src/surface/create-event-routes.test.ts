@@ -12,11 +12,11 @@ import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { P, match } from 'ts-pattern';
 import { makeImpFieldReader } from '../api/make-imp-field-reader';
-import { listApiCalls } from '../platform/db/list-api-calls';
+import { ROOT_TOKEN_ID } from '../platform/caller/constants';
 import { readImpByName } from '../platform/db/list-imps';
 import { withImpTransaction } from '../platform/db/with-imp-transaction';
 import { buildSessionValue } from '../platform/http/session-cookie';
-import { ROOT_TOKEN_ID } from '../platform/principal/constants';
+import { listApiCalls } from '../services/access/storage/list-api-calls';
 import { buildMockPrincipal } from '../test-utils/identity/build-mock-principal';
 import { buildMockCheckpointRecord } from '../test-utils/imp-ops/build-mock-checkpoint-record';
 import { buildMockImpRecord } from '../test-utils/imps/build-mock-imp-record';
@@ -359,6 +359,76 @@ test('it ends a dashboard stream at the session’s expiry', async () => {
   const ended = await stream.ended;
 
   expect(ended).toBeNull();
+});
+
+test('it ends an event stream when its token is removed', async () => {
+  const ctx = await setupTest();
+
+  const token = await ctx.client.tokens.create({
+    name: 'watcher',
+    scope: 'read',
+    imps: ['dev-*'],
+  });
+
+  const caller: RouterContractClient<ImpContract> = createORPCClient(
+    new RPCLink({
+      origin: 'http://impd.test',
+      url: '/rpc',
+      headers: { authorization: `Bearer ${token.secret}` },
+      fetch: (url, init) => ctx.impd.api.app.handle(new Request(url, init)),
+    }),
+  );
+
+  const controller = new AbortController();
+
+  onTestFinished(() => {
+    controller.abort();
+  });
+
+  const events = await caller.events.stream(undefined, { signal: controller.signal });
+
+  const stream = readInBackground(events);
+
+  await ctx.client.tokens.remove({ name: 'watcher' });
+
+  const ended = await stream.ended;
+
+  expect(ended).toBeNull();
+});
+
+test('it ends an event stream after a token loses a grantable secret and accepts the token again', async () => {
+  const ctx = await setupTest();
+
+  await ctx.client.secrets.add({ name: 'registry', kind: 'npm', value: 'synthetic-npm-value' });
+
+  const token = await ctx.client.tokens.create({
+    name: 'watcher',
+    scope: 'manage',
+    imps: ['dev-*'],
+    grantable: ['registry'],
+  });
+
+  const caller = ctx.buildClient(token.secret);
+
+  const controller = new AbortController();
+
+  onTestFinished(() => {
+    controller.abort();
+  });
+
+  const events = await caller.events.stream(undefined, { signal: controller.signal });
+
+  const stream = readInBackground(events);
+
+  const updated = await ctx.client.tokens.update({ name: 'watcher', grantable: [] });
+  const ended = await stream.ended;
+  const identity = await caller.tokens.whoami();
+
+  expect({ ended, grantable: updated.grantable, name: identity.name }).toStrictEqual({
+    ended: null,
+    grantable: [],
+    name: 'watcher',
+  });
 });
 
 test('it ends a dashboard stream at any logout, and leaves a token’s stream open', async () => {

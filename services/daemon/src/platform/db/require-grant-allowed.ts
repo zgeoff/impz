@@ -1,4 +1,4 @@
-import { requireAllowed } from '../principal/require-allowed';
+import { requireAllowed } from '../../services/access/principal/require-allowed';
 import { readImpById } from './list-imps';
 import type { ImpQueries } from './open-database';
 import { toImpAttributes } from './to-imp-attributes';

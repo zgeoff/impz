@@ -46,17 +46,23 @@ export async function openTableCatalog(
   options: {
     readonly declaredOwners?: DeclaredOwners;
     readonly parts?: 'none' | undefined;
+    readonly requiredOwners?: ReadonlySet<string>;
   } = {},
 ) {
   const layout = await readTableLayout(db);
 
   const declaredOwners = options.declaredOwners;
-  const selected: ColumnMaps = options.parts === 'none' ? {} : columns;
 
-  const definitions = new Map(
-    Object.entries(selected).map(([name, map]) => [name, new Map(Object.entries(map))]),
-  );
+  const selected = Object.entries(columns).filter(([name]) => {
+    const owner = declaredOwners?.[name];
 
+    return (
+      options.parts !== 'none' ||
+      (owner !== undefined && options.requiredOwners?.has(owner.feature) === true)
+    );
+  });
+
+  const definitions = new Map(selected.map(([name, map]) => [name, new Map(Object.entries(map))]));
   const owners = new Map<string, string>();
   const features = new Set<string>();
 

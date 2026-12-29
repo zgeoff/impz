@@ -1,7 +1,7 @@
 import type { GrantNotCopied } from '@impz/api';
+import { readTokenGrantable } from '../../services/access/storage/list-token-records';
+import type { GrantableSecret } from '../../services/access/storage/list-token-records';
 import { listGrants, readClash, readSecret } from './create-checked-grant';
-import { readTokenGrantable } from './list-token-records';
-import type { GrantableSecret } from './list-token-records';
 import type { ImpDatabase } from './open-database';
 import { readRepoPins } from './read-repo-pins';
 import { writeGrant } from './write-grant';

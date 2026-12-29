@@ -16,9 +16,9 @@ import { wireWakeProxy as startWakeProxy } from '../../impd/start-impd-listeners
 import { DOCKERFILE_FRONTEND } from '../../imps/docker-contract/dockerfile-frontend';
 import { PIN_INSPECT_FORMAT } from '../../imps/images/pull/pick-repo-digest';
 import { createForwardedPeers } from '../../network/proxy/forwarded-peers';
-import { createApiAudit } from '../../platform/audit/api-audit';
-import { listApiCalls } from '../../platform/db/list-api-calls';
 import { runChecked } from '../../platform/process/run-checked';
+import { createApiAudit } from '../../services/access/audit/api-audit';
+import { listApiCalls } from '../../services/access/storage/list-api-calls';
 import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
 import { createFilesTar } from '../../test-utils/imps/create-files-tar';
 import { startBuilderImpd } from '../../test-utils/imps/start-builder-impd';
