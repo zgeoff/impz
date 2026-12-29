@@ -398,8 +398,15 @@ export function createXfsBackend(deps: XfsBackendDeps): StorageBackend {
         close: () => Promise.resolve(),
       }),
 
-    writeArtifactTree: async (key, write) => {
+    writeArtifactTree: async (key, write, base) => {
       const directory = createArtifactDir(key);
+
+      if (base !== undefined) {
+        await cloneFile(
+          resolveArtifactPartPath(resolveKeyDirectory(base), 'disk'),
+          join(directory, 'rootfs.ext4'),
+        );
+      }
 
       await write(directory);
 

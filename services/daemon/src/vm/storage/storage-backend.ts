@@ -145,6 +145,15 @@ export interface ArtifactStreams {
   // snapshot lives as long as the artifact, so each send reads the same bytes.
   readonly openSend: (key: StorageKey) => Promise<StreamedCommand>;
 
+  readonly estimateArtifact?: (key: StorageKey) => Promise<number>;
+  readonly openReceived?: (
+    stageKey: StorageKey,
+    artifactId: string,
+  ) => Promise<{
+    readonly directory: string;
+    readonly close: () => Promise<void>;
+  }>;
+
   // Refuses a begin record of anything but one full filesystem stream before `zfs recv` sees a byte,
   // and a received dataset that is not one filesystem with one regular `rootfs.ext4` of the length
   // asked. A refusal or a failure removes the staging dataset.
@@ -189,6 +198,7 @@ export interface StorageBackend extends DiskStages {
   readonly writeArtifactTree: (
     key: StorageKey,
     write: (directory: string) => Promise<void>,
+    base?: StorageKey,
   ) => Promise<number>;
 
   // the caller holds the imp's freeze, so the copy is crash-consistent

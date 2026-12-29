@@ -251,7 +251,15 @@ export function createArtifactSealer(deps: Readonly<ArtifactSealerDeps>): Artifa
       while (pending.length > 0) {
         await deps.db
           .updateTable('artifacts')
-          .set({ seal_deferred: 0 })
+          .set((eb) => ({
+            seal_deferred: 0,
+            seal_retry_at: eb
+              .case()
+              .when('seal_failures', '=', 0)
+              .then(null)
+              .else(eb.ref('seal_retry_at'))
+              .end(),
+          }))
           .where('id', 'in', pending)
           .execute();
 

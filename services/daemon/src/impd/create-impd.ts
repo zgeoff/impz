@@ -37,6 +37,7 @@ import { setupSystemFiles } from '../vm/storage/setup-system-files';
 import { createActivityLoop } from './create-activity-loop';
 import { createImpdApp } from './create-impd-app';
 import { createImpdDisk } from './create-impd-disk';
+import { createImpdFiles } from './create-impd-files';
 import { createImpdFirewall } from './create-impd-firewall';
 import type { LeaseView } from './create-impd-firewall';
 import { createImpdHost } from './create-impd-host';
@@ -201,9 +202,8 @@ async function startImpdParts(
   await writeDiskOriginHolds(db, storage);
 
   const stored = createImpdStorage(config, deps);
-  const diskUsage = stored.diskUsage;
 
-  plan.diskUsage = diskUsage;
+  plan.diskUsage = stored.diskUsage;
 
   begin('beforeImps');
 
@@ -248,6 +248,12 @@ async function startImpdParts(
     });
   });
 
+  const savedFiles = await createImpdFiles(config, deps, {
+    stored,
+    transactions: parts.tableCore.transactions,
+    seal: governed.artifacts.waitForSeals,
+  });
+
   plan.imps = imps;
   plan.operations = { stop: () => stopOperations(governed.operations, background) };
   leaseView.network = imps.guestNetwork;
@@ -259,7 +265,7 @@ async function startImpdParts(
   const unsubscribeWrites = followDbWrites({
     log: db.log,
     writeWork,
-    diskUsage,
+    diskUsage: stored.diskUsage,
     proxyHolder,
     namesHolder,
     egress,
@@ -451,7 +457,7 @@ async function startImpdParts(
         await tailnetNames?.runSync();
       },
       onCommitted: () => {
-        diskUsage.requestRefresh();
+        stored.diskUsage.requestRefresh();
         background.run('sync the tailnet names', () => tailnetNames?.trySync());
       },
     },
@@ -571,6 +577,7 @@ async function startImpdParts(
 
   return {
     ...stored,
+    ...savedFiles,
     ...access,
     ...services,
     ...listeners,

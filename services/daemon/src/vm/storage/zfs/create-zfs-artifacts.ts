@@ -1,4 +1,4 @@
-import { existsSync, lstatSync, mkdirSync, rmSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, renameSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { getErrorMessage } from '@impz/shared';
 import { toSettledResult } from '@zgeoff/std';
@@ -90,12 +90,32 @@ export function createZfsArtifacts(ctx: ZfsArtifactContext): ZfsArtifacts {
     await removeDatasetOf(keys.buildArtifactName(key), keys.buildArtifactDir(key));
   };
 
-  const writeArtifactTree: StorageBackend['writeArtifactTree'] = async (key, write) => {
+  const writeArtifactTree: StorageBackend['writeArtifactTree'] = async (key, write, base) => {
     await ctx.runSerial(async () => {
       await removeStaged(key);
 
-      await ctx.zfs.create(keys.buildArtifactName(key));
-      await ctx.setupMount(keys.buildArtifactName(key), keys.buildArtifactDir(key));
+      const name = keys.buildArtifactName(key);
+
+      if (base === undefined) {
+        await ctx.zfs.create(name);
+      } else {
+        const origin = await keys.readOrigin(base);
+
+        await ctx.zfs.clone(origin, name);
+      }
+
+      const directory = keys.buildArtifactDir(key);
+
+      await ctx.setupMount(name, directory);
+
+      if (base !== undefined) {
+        const disk = resolveArtifactPartPath(directory, 'disk');
+        const rootDisk = join(directory, 'rootfs.ext4');
+
+        if (disk !== rootDisk && !existsSync(rootDisk)) {
+          renameSync(disk, rootDisk);
+        }
+      }
     });
 
     await write(keys.buildArtifactDir(key));

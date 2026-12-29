@@ -1,0 +1,122 @@
+import { toTagged } from '@zgeoff/std';
+import type { Config } from '../config';
+import { createSavedFiles } from '../core/files/create-saved-files';
+import type { Transactions } from '../core/tables/create-transactions';
+import type { FilesID, ImpID } from '../core/tables/types';
+import { readPendingArtifactRemovals } from '../vm/storage/artifacts/read-pending-artifact-removals';
+import { isDiskFullError } from '../vm/storage/disk-full-error';
+import { readLiveStorage } from '../vm/storage/read-live-storage';
+import { createImpdFileStorage } from './create-impd-file-storage';
+import type { ImpdStorage } from './create-impd-storage';
+import type { ImpdDeps } from './impd-deps';
+
+interface ImpdFilesDeps {
+  readonly stored: ImpdStorage;
+  readonly transactions: Transactions;
+  readonly seal: (ids: readonly FilesID[], signal: AbortSignal) => Promise<unknown>;
+}
+
+export async function createImpdFiles(
+  config: Pick<Config, 'dataDir'>,
+  deps: Readonly<ImpdDeps>,
+  filesDeps: Readonly<ImpdFilesDeps>,
+) {
+  const stored = filesDeps.stored;
+
+  const { recoverFileArrivals, ...savedFiles } = createSavedFiles({
+    transactions: filesDeps.transactions,
+    storage: createImpdFileStorage({
+      dataDir: config.dataDir,
+      storage: deps.storage,
+      run: deps.runCommand,
+    }),
+    now: deps.clock.now,
+    gate: stored.storageGate,
+    withGrowingRoom: stored.diskBudget.withGrowingRoom,
+    checkRoom: stored.diskBudget.checkRoom,
+    seal: async (ids, signal) => {
+      await filesDeps.seal(ids, signal);
+    },
+    isDiskFull: isDiskFullError,
+    sweep: async (request, reclaim) => {
+      const arrivals = await reclaim();
+      const before = await readPendingArtifactRemovals(deps.db);
+
+      if (!request.isDryRun) {
+        await stored.storageGate.join(stored.readRetention());
+      }
+
+      const result = await stored.storageGate.runAlone(async () => {
+        const live = await readLiveStorage(deps.db);
+
+        const swept = await deps.storage.dropUnnamed(live, {
+          isDryRun: request.isDryRun,
+          isOrphans: request.removesUnknown,
+        });
+
+        const rows = await deps.db.selectFrom('artifacts').select('id').execute();
+
+        const after = new Set(rows.map((row) => row.id));
+
+        const removed = request.isDryRun ? before : before.filter((id) => !after.has(id));
+
+        return {
+          removed: [...arrivals, ...removed, ...swept.dropped.map((entry) => entry.id)],
+          kept: swept.kept.map((entry) => ({
+            name: entry.location,
+            why: 'No record names this storage.',
+          })),
+        };
+      }, 30_000);
+
+      if (!result.ran) {
+        throw new Error('Storage is busy.');
+      }
+
+      return result.value;
+    },
+    readDiskUse: async () => {
+      const status = await stored.diskBudget.readStatus();
+      const live = await readLiveStorage(deps.db);
+
+      const byImp = new Map(
+        [...live.impIds].flatMap((id) => {
+          const measured = stored.diskUsage.read(id);
+
+          return measured === undefined
+            ? []
+            : [
+                [
+                  toTagged<ImpID>(id),
+                  {
+                    bytes: measured.exclusiveBytes,
+                    isUpperBound: measured.isUpperBound,
+                  },
+                ] as const,
+              ];
+        }),
+      );
+
+      return {
+        room: {
+          freeBytes: status.availableBytes,
+          totalBytes: status.availableBytes + status.usedBytes,
+          reservedBytes: status.pendingBytes + status.reserveBytes,
+        },
+        imps:
+          byImp.size === 0
+            ? null
+            : {
+                byImp,
+                isPartial:
+                  byImp.size < live.impIds.size ||
+                  [...byImp.values()].some((entry) => entry.isUpperBound),
+              },
+      };
+    },
+  });
+
+  await recoverFileArrivals();
+
+  return savedFiles;
+}

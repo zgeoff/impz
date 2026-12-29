@@ -105,6 +105,29 @@ export function createZfsStreams(ctx: ZfsStreamContext): ArtifactStreams {
       return ctx.streams.readFrom(buildSendArgv(base, null));
     },
 
+    estimateArtifact: (key) =>
+      ctx.runSerial(async () => {
+        const origin = await ctx.keys.readOrigin(key);
+
+        return ctx.zfs.estimateSend(origin, null);
+      }),
+
+    openReceived: async (stageKey, artifactId) => {
+      const directory = ctx.buildCheckDir(stageKey);
+      const child = `${ctx.keys.buildArtifactName(stageKey)}/${artifactId}`;
+
+      await ctx.runSerial(() => ctx.setupMount(child, directory, true));
+
+      return {
+        directory,
+        close: async () => {
+          await ctx.runSerial(() => ctx.removeMount(directory));
+
+          ctx.removeMountDir(directory);
+        },
+      };
+    },
+
     receive: async (request, body) => {
       const reader = body.getReader();
       let receivedBytes = 0;
