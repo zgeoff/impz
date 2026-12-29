@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { buildMockHostKey } from '@impz/api/test-utils/build-mock-host-key';
-import type { TrustedIssuerRecord } from '../../platform/db/list-trusted-issuers';
-import { buildMockTrustedIssuerRecord } from '../../test-utils/identity/build-mock-trusted-issuer-record';
+import type { TrustedIssuerRecord } from '../../../platform/db/list-trusted-issuers';
+import { buildMockTrustedIssuerRecord } from '../../../test-utils/identity/build-mock-trusted-issuer-record';
 import { pickTrustAction } from './pick-trust-action';
 import type { TrustAction } from './pick-trust-action';
 

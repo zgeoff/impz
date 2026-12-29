@@ -1,4 +1,4 @@
-import { isContentDigestMatching } from '../../identity/trust/is-content-digest-matching';
+import { isContentDigestMatching } from '../../features/moves/trust/is-content-digest-matching';
 import { PeerAnswerError } from './peer-answer-error';
 import type { PeerSigner } from './peer-signer';
 import { MAX_PEER_ANSWER_BYTES, readBoundedAnswer } from './read-bounded-answer';
@@ -10,12 +10,12 @@ import type { PeerAnswer } from './read-peer-miss';
 // never the body: until the signature checks, the body is the peer's claim alone.
 export async function readPeerResponse(
   signer: Pick<PeerSigner, 'readIssuer'>,
-  answer: Readonly<PeerAnswer>,
+  answer: Readonly<PeerAnswer & { signal?: AbortSignal | undefined }>,
   limitBytes: number = MAX_PEER_ANSWER_BYTES,
 ): Promise<Response> {
   const response = answer.response;
 
-  const bytes = await readBoundedAnswer(response, limitBytes);
+  const bytes = await readBoundedAnswer(response, limitBytes, answer.signal);
 
   if (bytes === null) {
     throw new PeerAnswerError(

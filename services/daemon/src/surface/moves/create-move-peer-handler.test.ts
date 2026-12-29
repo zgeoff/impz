@@ -1,5 +1,6 @@
-import { expect, mock, test } from 'bun:test';
-import { buildContentDigest } from '../../identity/trust/build-content-digest';
+import { expect, mock, onTestFinished, test } from 'bun:test';
+import invariant from 'tiny-invariant';
+import { buildContentDigest } from '../../features/moves/trust/build-content-digest';
 import { buildPeerRanges } from '../../imp-ops/moves/build-peer-ranges';
 import { MOVE_TICKET_HEADER, buildTicketHeader } from '../../imp-ops/moves/build-ticket-header';
 import { createSendTickets } from '../../imp-ops/moves/create-send-tickets';
@@ -101,6 +102,7 @@ async function setupTest(overrides: Partial<MovePeerCalls> = {}) {
       },
     },
     signer: target.signer,
+    readTrustEnd: () => ({ signal: new AbortController().signal, end: () => {} }),
     now: () => NOW_MS,
   });
 
@@ -1117,6 +1119,120 @@ test('it keeps a ticket open when a blob read is cancelled before its end', asyn
   const ticket = await readSendTicket(peer.source.db, 't1');
 
   expect(ticket?.phase).toBe('open');
+});
+
+test('it ends the open reads of a host that is no longer trusted', async () => {
+  const issuers = new Map<string, string>();
+
+  const cancelled: string[] = [];
+
+  const peer = await createSetPeer({
+    readSetReader: (ticket) =>
+      Promise.resolve({
+        ticketId: ticket.id,
+        setName: `move/${ticket.id}`,
+        issuer: issuers.get(ticket.id) ?? '',
+        expiresAtMs: Number.POSITIVE_INFINITY,
+        phase: 'open',
+        outcome: null,
+      }),
+    reads: {
+      readIndex: () => Promise.resolve(undefined),
+      readBlob: (_name, digest) =>
+        Promise.resolve({
+          open: () =>
+            new ReadableStream({
+              start: (controller) => {
+                controller.enqueue(new Uint8Array([42]));
+              },
+              cancel: () => {
+                cancelled.push(digest[0] ?? '');
+              },
+            }),
+        }),
+    },
+  });
+
+  issuers.set('t1', peer.receiverHost.issuer);
+  issuers.set('t2', peer.stranger.issuer);
+
+  const first = await peer.respond(
+    peer.buildRequest(`/move/set/blob/${'a'.repeat(64)}`, { ticket: peer.ticket }),
+  );
+
+  const second = await peer.respond(
+    peer.buildRequest(`/move/set/blob/${'b'.repeat(64)}`, { ticket: peer.ticket }),
+  );
+
+  const other = await peer.respond(
+    peer.buildRequest(`/move/set/blob/${'c'.repeat(64)}`, {
+      ticket: 't2.secret',
+      by: peer.stranger,
+    }),
+  );
+
+  invariant(first.body && second.body && other.body);
+
+  onTestFinished(async () => {
+    await Promise.allSettled([first.body?.cancel(), second.body?.cancel(), other.body?.cancel()]);
+  });
+
+  await peer.untrust('receiver');
+
+  expect(cancelled.toSorted()).toStrictEqual(['a', 'b']);
+
+  await expect(first.arrayBuffer()).rejects.toThrow('trust ended');
+  await expect(second.arrayBuffer()).rejects.toThrow('trust ended');
+
+  const reader = other.body.getReader();
+
+  await expect(reader.read()).resolves.toStrictEqual({
+    done: false,
+    value: new Uint8Array([42]),
+  });
+
+  reader.releaseLock();
+});
+
+test('it refuses the blob if trust ends while the handler is looking it up', async () => {
+  const lookup = Promise.withResolvers<void>();
+  const resume = Promise.withResolvers<void>();
+  const open = mock(() => new ReadableStream<Uint8Array>());
+
+  const peer = await createSetPeer({
+    reads: {
+      readIndex: () => Promise.resolve(undefined),
+      readBlob: async () => {
+        lookup.resolve();
+
+        await resume.promise;
+
+        return { open };
+      },
+    },
+  });
+
+  await peer.openSend(peer.ticket);
+
+  const request = peer.buildRequest(`/move/set/blob/${'a'.repeat(64)}`, {
+    ticket: peer.ticket,
+  });
+
+  const answering = peer.respond(request);
+
+  await lookup.promise;
+
+  await peer.untrust('receiver');
+
+  resume.resolve();
+
+  const answer = await answering;
+
+  expect({
+    status: answer.status,
+    isSigned: answer.headers.has('signature'),
+    opens: open.mock.calls,
+  }).toStrictEqual({ status: 401, isSigned: true, opens: [] });
 });
 
 test('it answers an accept with moved and the committed phase, and marks the imp moved', async () => {

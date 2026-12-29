@@ -1,3 +1,8 @@
+export interface PeerRead {
+  readonly signal: AbortSignal;
+  readonly end: () => void;
+}
+
 // A component a signature covers: a header or a derived component such as `@method`. `isReq`
 // marks one that a response takes from the request it answers.
 export interface CoveredComponent {

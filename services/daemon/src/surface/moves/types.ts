@@ -1,3 +1,4 @@
+import type { PeerRead } from '../../features/moves/trust/types';
 import type { PeerCaller } from '../../imp-ops/moves/types';
 import type { PeerClaim } from './parse-peer-claim';
 
@@ -8,6 +9,7 @@ export interface Verified {
   readonly request: Request;
   readonly caller: PeerCaller;
   readonly claim: PeerClaim;
+  readonly trustEnd?: PeerRead | undefined;
 
   // the URL the request was signed for: this host's own peer URL, with the request's path and query
   readonly targetUri: string;

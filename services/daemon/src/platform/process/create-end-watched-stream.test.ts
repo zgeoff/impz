@@ -19,10 +19,12 @@ function setupTest(chunks: readonly string[]) {
   return {
     ended,
     watch: (onEnd?: () => Promise<void>) =>
-      createEndWatchedStream(body, async () => {
-        ended.push('end');
+      createEndWatchedStream(body, {
+        onEnd: async () => {
+          ended.push('end');
 
-        await onEnd?.();
+          await onEnd?.();
+        },
       }),
   };
 }

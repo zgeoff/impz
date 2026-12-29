@@ -15,7 +15,8 @@ key and trust list to [moves](../features/moves.md).
   imp without its owner.
 - The ID isn't Tailscale's node ID, which changes when a node registers again.
 - Start-up makes the ID before it opens the database, and writes the file whole or not at all.
-- An ID that isn't 32 hex digits stops the start with the file's path. impd never replaces it.
+- A valid ID has 32 lowercase hex digits. If the ID has another format, impd leaves the file intact
+  and stops with its path.
 
 ## What can arrive in the middle
 
@@ -26,10 +27,10 @@ key and trust list to [moves](../features/moves.md).
 
 ## Today's behaviour
 
-| Behaviour                               | Here    | Held by                                     |
-| --------------------------------------- | ------- | ------------------------------------------- |
-| the same ID after a restart             | kept    | `it reads back the same ID on a later call` |
-| a file that holds no ID stops the start | changed | the builder writes one                      |
+| Behaviour                               | Here    | Held by                                                                             |
+| --------------------------------------- | ------- | ----------------------------------------------------------------------------------- |
+| the same ID after a restart             | kept    | `it reads back the same ID on a later call`                                         |
+| a file that holds no ID stops the start | changed | `it stops startup for a bad host ID before opening the database and names the file` |
 
 ## What holds each boundary
 
@@ -57,6 +58,6 @@ key and trust list to [moves](../features/moves.md).
 ## Done when
 
 - [x] `it makes the ID once, and reads it back after a restart`
-- [ ] `it leaves a whole ID or none when impd is killed during the first start`
-- [ ] `it stops the start for an ID it can't read, and names the file`
+- [x] `it leaves a whole ID or none when killed $at on first start`
+- [x] `it stops startup for a bad host ID before opening the database and names the file`
 - [x] `it gives a daemon started from a database copy an ID of its own`

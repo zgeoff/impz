@@ -236,6 +236,7 @@ export function createSetMoveReceive(deps: Readonly<SetMoveReceiveDeps>): SetMov
 
       if (target !== null && text !== undefined) {
         const repository = createPeerRepository(parts.peer, {
+          issuer: target.issuer,
           resolve: () => Promise.resolve({ url: target.url, issuer: target.issuer, ticket: text }),
         });
 

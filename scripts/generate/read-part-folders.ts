@@ -29,12 +29,12 @@ export function readPartFolders(source: string): Readonly<Record<string, string>
         continue;
       }
 
-      // Only the old sender's readers have moved here. The move feature follows in step 16.
+      // The move readers and host trust arrive before moves registers in step 16.
       if (
         tree === 'features' &&
         name === 'moves' &&
         !existsSync(declaration) &&
-        probeMoveReaders(join(root, name))
+        probeUnregisteredMoves(join(root, name))
       ) {
         continue;
       }
@@ -51,7 +51,7 @@ export function readPartFolders(source: string): Readonly<Record<string, string>
   return Object.fromEntries([...folders].toSorted(([left], [right]) => (left < right ? -1 : 1)));
 }
 
-const MOVE_READERS = new Set([
+const UNREGISTERED_MOVE_FILES = new Set([
   'can-keep-move-grants.test.ts',
   'can-keep-move-grants.ts',
   'check-send-offer.ts',
@@ -66,9 +66,34 @@ const MOVE_READERS = new Set([
   'sets/oci-index-schema.ts',
   'sets/to-sha256-digest.ts',
   'sets/types.ts',
+  'trust/build-content-digest.ts',
+  'trust/build-signature-base.test.ts',
+  'trust/build-signature-base.ts',
+  'trust/build-token-cursor.ts',
+  'trust/constants.ts',
+  'trust/create-trust-bundle.ts',
+  'trust/find-signature-param.ts',
+  'trust/find-signing-key.ts',
+  'trust/format-quoted-string.ts',
+  'trust/format-signature-params.ts',
+  'trust/is-content-digest-matching.test.ts',
+  'trust/is-content-digest-matching.ts',
+  'trust/load-or-create-host-key.test.ts',
+  'trust/load-or-create-host-key.ts',
+  'trust/parse-content-digest.test.ts',
+  'trust/parse-content-digest.ts',
+  'trust/parse-signature-input.test.ts',
+  'trust/parse-signature-input.ts',
+  'trust/parse-signature.test.ts',
+  'trust/parse-signature.ts',
+  'trust/pick-trust-action.test.ts',
+  'trust/pick-trust-action.ts',
+  'trust/sign-message.test.ts',
+  'trust/sign-message.ts',
+  'trust/types.ts',
 ]);
 
-function probeMoveReaders(root: string): boolean {
+function probeUnregisteredMoves(root: string): boolean {
   const entries = readdirSync(root, { recursive: true, withFileTypes: true });
 
   return (
@@ -76,7 +101,9 @@ function probeMoveReaders(root: string): boolean {
     entries.every((entry) => {
       const path = relative(root, join(entry.parentPath, entry.name));
 
-      return entry.isDirectory() ? path === 'sets' : entry.isFile() && MOVE_READERS.has(path);
+      return entry.isDirectory()
+        ? path === 'sets' || path === 'trust'
+        : entry.isFile() && UNREGISTERED_MOVE_FILES.has(path);
     })
   );
 }
