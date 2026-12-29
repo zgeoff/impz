@@ -140,7 +140,10 @@ test('it keeps legacy readers for missing image metadata pairs', async () => {
 test.each([
   { problem: 'an invalid ref', meta: '{"ref":42,"arch":"arm64"}' },
   { problem: 'an unsupported architecture', meta: '{"ref":"oci/saved:v1","arch":"amd64"}' },
-  { problem: 'duplicate refs', meta: '{"ref":"oci/first:v1","ref":"oci/last:v1","arch":"arm64"}' },
+  {
+    problem: 'an invalid final duplicate ref',
+    meta: '{"ref":"oci/first:v1","ref":42,"arch":"arm64"}',
+  },
   { problem: 'a non-object metadata record', meta: '[]' },
 ])('it refuses startup and preserves a migration 085 image with $problem', async (row) => {
   const directory = createTempDir('imp-invalid-image-metadata-');
@@ -162,6 +165,65 @@ test.each([
     history: [{ name: '085_add_artifact_arrivals' }],
   });
 });
+
+test.each([
+  {
+    meta: '{"ref":"oci/first:v1","ref":"oci/last:v1","arch":"arm64","receivedDigest":"sha256:received"}',
+    ref: 'oci/last:v1',
+    arch: 'arm64',
+    receivedDigest: 'sha256:received',
+  },
+  {
+    meta: '{"ref":"oci/saved:v1","arch":"unknown","arch":"x86_64"}',
+    ref: 'oci/saved:v1',
+    arch: 'x86_64',
+    receivedDigest: null,
+  },
+])(
+  'it starts with the legacy ref and architecture when image metadata repeats a key ($arch)',
+  async (row) => {
+    const directory = createTempDir('imp-image-legacy-metadata-');
+    const path = join(directory.path, 'imp.sqlite');
+
+    const ctx = await setupTest(path);
+
+    await runMigrationsTo(ctx.db, '085_add_artifact_arrivals');
+    await runSql(ctx.db, "UPDATE artifacts SET meta = ? WHERE id = 'named'", [row.meta]);
+
+    const legacy = await ctx.readLegacy();
+    const upgraded = await openDatabase(path, Date.now);
+
+    onTestFinished(() => upgraded.destroy());
+
+    const image = await readImageArtifact(upgraded, 'named');
+    const name = await readImageByName(upgraded, 'named');
+    const saved = await ctx.readMetadata(upgraded);
+
+    expect({
+      ref: image?.ref,
+      arch: image?.arch,
+      digest: image?.digest,
+      receivedDigest: image?.receivedDigest,
+      storageKey: image?.storageKey,
+      namedRef: name?.ref,
+      namedArch: name?.arch,
+      history: await ctx.readMarkers(upgraded),
+      backfill: saved.map((entry) => entry.files_id),
+      rows: await ctx.readLegacy(upgraded),
+    }).toStrictEqual({
+      ref: row.ref,
+      arch: row.arch,
+      digest: 'sha256:source',
+      receivedDigest: row.receivedDigest,
+      storageKey: 'named-key',
+      namedRef: 'oci/current:v2',
+      namedArch: row.arch,
+      history: [{ name: '085_add_artifact_arrivals' }, { name: '086_add_image_file_metadata' }],
+      backfill: ['unnamed'],
+      rows: legacy,
+    });
+  },
+);
 
 test.each([
   { cut: 'marker', committed: 0 },

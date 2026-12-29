@@ -130,6 +130,18 @@ function setupTest() {
         db.run(`
         CREATE TABLE marker(text);
         ${buildMigrationHistory(version)}
+        ${
+          version === 'current'
+            ? `
+          CREATE TABLE artifacts (id TEXT PRIMARY KEY);
+          CREATE TABLE image_file_metadata (
+            files_id TEXT NOT NULL PRIMARY KEY REFERENCES artifacts(id) ON DELETE CASCADE,
+            ref TEXT NOT NULL,
+            arch TEXT NOT NULL CHECK (arch IN ('x86_64', 'arm64'))
+          );
+        `
+            : ''
+        }
         CREATE TABLE imps(id TEXT PRIMARY KEY, name TEXT, move_state TEXT, move_ticket_id TEXT);
         CREATE TABLE move_send_tickets(id TEXT PRIMARY KEY, imp_id TEXT, phase TEXT);
         CREATE TABLE move_send_outcomes(ticket_id TEXT PRIMARY KEY REFERENCES move_send_tickets(id), outcome TEXT, at_ms INTEGER);
@@ -1319,6 +1331,45 @@ test.each([
     calls: 'systemctl stop imp-host\nsystemctl start imp-host\n'.repeat(2),
     marker: 'current',
     stderr: '',
+  });
+});
+
+test.each([
+  { defect: 'a missing table', change: 'DROP TABLE image_file_metadata' },
+  { defect: 'a missing arch column', change: 'ALTER TABLE image_file_metadata DROP COLUMN arch' },
+])('it leaves the current database in place for a verified 086 copy with $defect', (row) => {
+  const ctx = setupTest();
+
+  ctx.writePair('current');
+  ctx.change(ctx.copy, row.change);
+  ctx.seal(ctx.dataPath, ctx.copy);
+  ctx.writeJournal(ctx.current, "UPDATE marker SET text='live WAL'");
+
+  const directory = join(ctx.dataPath, 'db');
+  const liveFiles = ['', '-wal', '-shm'].map((suffix) => `${ctx.current}${suffix}`);
+
+  const readLive = () =>
+    liveFiles.map((file) => ({
+      inode: statSync(file).ino,
+      hash: createHash('sha256').update(readFileSync(file)).digest('hex'),
+    }));
+
+  const before = readLive();
+  const entries = readdirSync(directory).toSorted();
+  const result = ctx.run();
+
+  expect({
+    exitCode: result.exitCode,
+    stdout: result.stdout.toString(),
+    liveFiles: readLive(),
+    entries: readdirSync(directory).toSorted(),
+    stderr: result.stderr.toString(),
+  }).toStrictEqual({
+    exitCode: 1,
+    stdout: '',
+    liveFiles: before,
+    entries,
+    stderr: expect.toInclude('invalid image_file_metadata schema in the copy'),
   });
 });
 
