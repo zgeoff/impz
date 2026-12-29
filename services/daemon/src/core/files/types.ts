@@ -20,7 +20,7 @@ export interface FilePaths {
   readonly systemDrive: string | null;
 }
 
-export interface StagePaths extends FilePaths {
+interface StagePaths extends FilePaths {
   readonly receive: ((body: Bytes, limits: ReceiveLimits) => Promise<void>) | null;
 }
 
@@ -48,7 +48,7 @@ export interface SavedFiles {
   readonly holds: readonly SavedHold[];
 }
 
-export interface NewFiles {
+interface NewFiles {
   readonly kind: Artifacts['kind'];
   readonly hold: Hold;
   readonly id?: FilesID;
@@ -69,17 +69,17 @@ export interface FilesFilter {
   readonly kind?: Artifacts['kind'];
 }
 
-export interface OpenedFiles {
+interface OpenedFiles {
   readonly paths: ReadonlyMap<FilesID, FilePaths>;
   readonly close: () => Promise<void>;
 }
 
-export interface FileStreams {
+interface FileStreams {
   readonly form: string;
   readonly open: (id: FilesID) => Promise<{ readonly maxBytes: number; readonly body: Bytes }>;
 }
 
-export interface HostDiskUse {
+interface HostDiskUse {
   readonly room: {
     readonly freeBytes: number;
     readonly totalBytes: number;
@@ -108,7 +108,7 @@ export interface Files {
   readonly readDiskUse: () => Promise<HostDiskUse>;
 }
 
-export interface StoredFilePaths {
+interface StoredFilePaths {
   readonly key: string;
   readonly hasMemory: boolean;
   readonly systemDriveDigest: string | null;
