@@ -51,7 +51,7 @@ export interface ProxyListenOptions {
   readonly route: (request: Request) => ProxyRoute | Promise<ProxyRoute>;
 }
 
-export interface ProxyListener {
+interface ProxyListener {
   readonly port: number | null;
   readonly close: (how: 'now' | 'after-requests') => Promise<void>;
 }
