@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { existsSync, linkSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { getErrorMessage } from '@impz/shared';
 import { writeFileDurably, writeToDisk } from '../../platform/process/write-file-durably';
 
 export interface HostIdentity {
@@ -10,18 +11,27 @@ export interface HostIdentity {
 
 export function readValue(dataDir: string): HostIdentity {
   const path = join(dataDir, 'tailnet-names', 'host-id');
-
-  if (!existsSync(path)) {
-    writeHostID(path);
-  }
-
-  const hostID = readFileSync(path, 'utf8').trim();
+  const hostID = readHostID(path);
 
   if (!/^[0-9a-f]{32}$/v.test(hostID)) {
     throw new Error(`${path} must contain a host ID with 32 lowercase hexadecimal digits`);
   }
 
   return { hostID, issuer: `host:${hostID}` };
+}
+
+function readHostID(path: string): string {
+  try {
+    if (!existsSync(path)) {
+      writeHostID(path);
+    }
+
+    return readFileSync(path, 'utf8').trim();
+  } catch (error) {
+    throw new Error(`could not load host ID at ${path}: ${getErrorMessage(error)}`, {
+      cause: error,
+    });
+  }
 }
 
 function writeHostID(path: string): void {
