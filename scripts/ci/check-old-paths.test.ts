@@ -270,6 +270,12 @@ test.each(['disk_bytes', 'disk_grow_pending', 'disk_changed_at_ms'])(
 test.each([
   "await db.updateTable('imps').where('id', '=', id).set(() => ({ disk_bytes: 1 })).execute();",
   'await sql`UPDATE imps SET error = NULL, disk_grow_pending = 1`.execute(db);',
+  "const values = { disk_bytes: 1 }; await db.updateTable('imps').set(values).execute();",
+  "const query = db.updateTable('imps').where('id', '=', id); await query.set({ disk_grow_pending: 1 }).execute();",
+  'await sql`UPDATE main.imps SET disk_changed_at_ms = 1`.execute(db);',
+  'await sql`UPDATE "main"."imps" SET "disk_bytes" = 1`.execute(db);',
+  "await sql`UPDATE main.imps SET error = 'missing state from boot', disk_bytes = 1`.execute(db);",
+  "const values = {}; values.disk_changed_at_ms = 1; await db.updateTable('imps').set(values).execute();",
 ])('it also rejects imp disk status in %s', async (source) => {
   const ctx = await setupTest();
 
@@ -280,6 +286,39 @@ test.each([
   expect(result).toStrictEqual({
     exitCode: 1,
     stderr: 'services/daemon/src/core/read.ts: write imp disk status through writeImpFact.\n',
+  });
+});
+
+test.each([
+  "await db.updateTable('imps').set((eb) => ({ error: eb.ref('disk_bytes') })).execute();",
+  'await sql`UPDATE main.imps SET error = disk_bytes WHERE disk_changed_at_ms = 1`.execute(db);',
+  "const values = { disk_bytes: 1 }; { const values = { error: null }; await db.updateTable('imps').set(values).execute(); }",
+])('it permits updates that leave disk status alone in %s', async (source) => {
+  const ctx = await setupTest();
+
+  writeFileSync(join(ctx.daemon, 'core/read.ts'), source);
+
+  const result = await ctx.runCheck();
+
+  expect(result).toStrictEqual({ exitCode: 0, stderr: '' });
+});
+
+test('it rejects direct writes in test helpers', async () => {
+  const ctx = await setupTest();
+
+  mkdirSync(join(ctx.daemon, 'test-utils'));
+
+  writeFileSync(
+    join(ctx.daemon, 'test-utils/seed-disk.ts'),
+    "await db.updateTable('imps').set({ disk_bytes: 1 }).execute();",
+  );
+
+  const result = await ctx.runCheck();
+
+  expect(result).toStrictEqual({
+    exitCode: 1,
+    stderr:
+      'services/daemon/src/test-utils/seed-disk.ts: write imp disk status through writeImpFact.\n',
   });
 });
 
