@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { setImmediate } from 'node:timers/promises';
 import { readOperationsOfKind } from '@impz/durable';
 import { runCommand } from '@impz/process-bun';
 import { buildAdvancingClock } from '@impz/shared/test-utils/build-advancing-clock';
@@ -22,7 +23,12 @@ import invariant from 'tiny-invariant';
 import { buildClaimToken } from '../../../core/claims/build-claim-token';
 import { buildRefused, isRefused } from '../../../core/tables/refused';
 import { createImage } from '../../../platform/db/create-image';
-import { listImps, readImpById, readImpByName } from '../../../platform/db/list-imps';
+import {
+  listImps,
+  readImpById,
+  readImpByName,
+  updateImpMove,
+} from '../../../platform/db/list-imps';
 import { readEgressPolicy } from '../../../platform/db/read-egress-policy';
 import { startRealTimer } from '../../../platform/process/start-real-timer';
 import { buildMockNewImage } from '../../../test-utils/imps/build-mock-new-image';
@@ -1221,14 +1227,46 @@ test('it keeps a claimed builder whose work is still open at startup', async () 
   expect(ctx.logs).not.toContainEqual(expect.stringContaining('removing a claimed builder'));
 });
 
-test('it ends a recovery retry when a user imp has reused the builder ID', async () => {
+test.each([
+  {
+    replacement: 'an unclaimed user imp',
+    prepare: () => Promise.resolve(),
+  },
+  {
+    replacement: 'an imp with a different claim',
+    prepare: async (ctx: Awaited<ReturnType<typeof setupTest>>, id: string) => {
+      await ctx.writeBuilderClaim(id, 'replacement');
+    },
+  },
+  {
+    replacement: 'a moving user imp',
+    prepare: async (ctx: Awaited<ReturnType<typeof setupTest>>, id: string) => {
+      await updateImpMove(ctx.db, id, 'sending');
+    },
+  },
+  {
+    replacement: 'a user imp with parked work',
+    prepare: async (ctx: Awaited<ReturnType<typeof setupTest>>, id: string) => {
+      const work = await seedOperation(ctx.db, {
+        kind: 'test.replacement-work',
+        params: null,
+        targetId: id,
+        state: 'queued',
+        nowMs: ctx.now(),
+      });
+
+      await ctx.impd.governed.operations.run(work);
+
+      invariant(ctx.impd.governed.operations.readParked(work) !== null);
+    },
+  },
+])('it ends a recovery retry when $replacement reuses the builder ID', async (scenario) => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('base');
 
   const imp = await ctx.imps.createImp({ name: 'helper', image: 'base' });
-
-  await ctx.writeBuilderClaim(imp.id, 'retry');
+  const token = await ctx.writeBuilderClaim(imp.id, 'retry');
 
   ctx.fake.queue('stop', 'fail', 'fail', 'fail');
 
@@ -1238,14 +1276,32 @@ test('it ends a recovery retry when a user imp has reused the builder ID', async
 
   expect(parked.map((entry) => entry.kind)).toStrictEqual(['imp.remove']);
 
-  await ctx.impd.governed.creates.retryParked(new AbortController().signal);
-  await ctx.imps.createImp({ id: imp.id, name: 'mine', image: 'base' });
+  await expect(ctx.imps.destroyImpId(imp.id, undefined, token)).rejects.toMatchObject({
+    code: 'PARKED',
+  });
+
+  const readFailures = () =>
+    ctx.logs.filter((line) =>
+      line.includes('imp=helper image build: the builder survives its removal'),
+    );
 
   ctx.advance(30_000);
 
   await waitFor(() => {
-    expect(ctx.logs).toContainEqual(
-      expect.stringContaining('imp=helper image build: removed the builder'),
+    expect(readFailures()).toHaveLength(2);
+  });
+
+  await ctx.impd.governed.creates.retryParked(new AbortController().signal);
+  await ctx.imps.createImp({ id: imp.id, name: 'mine', image: 'base' });
+  await scenario.prepare(ctx, imp.id);
+
+  const logCount = ctx.logs.length;
+
+  ctx.advance(30_000);
+
+  await waitFor(() => {
+    expect(ctx.logs.slice(logCount)).toContainEqual(
+      expect.stringContaining('imp=helper image build:'),
     );
   });
 
@@ -1258,6 +1314,67 @@ test('it ends a recovery retry when a user imp has reused the builder ID', async
       removals: ['succeeded'],
     },
   );
+
+  expect(readFailures()).toHaveLength(2);
+
+  expect(ctx.logs).toContainEqual(
+    expect.stringContaining(
+      'imp=helper image build: stopped retrying removal after the builder claim ended or changed',
+    ),
+  );
+
+  expect(ctx.logs).not.toContainEqual(
+    expect.stringContaining('imp=helper image build: removed the builder'),
+  );
+});
+
+test('it queues no retry when shutdown begins during a failing removal retry', async () => {
+  const ctx = await setupTest();
+
+  const timers = createFakeClock();
+
+  const stopping = new AbortController();
+
+  const builders = createBuilders({
+    config: ctx.config,
+    db: ctx.db,
+    images: ctx.impd.images,
+    imps: ctx.impd.imps,
+    ensureImage: () => Promise.resolve(),
+    startTimer: timers.schedule,
+    stopping: stopping.signal,
+  });
+
+  await ctx.createTestImage('base');
+
+  const imp = await ctx.imps.createImp({ name: 'imp-build-left', image: 'base', kind: 'builder' });
+
+  await updateImpMove(ctx.db, imp.id, 'sending');
+
+  await builders.removeLeftovers();
+
+  await updateImpMove(ctx.db, imp.id, null);
+
+  const gate = ctx.fake.hold('stop');
+
+  onTestFinished(gate.release);
+
+  ctx.fake.queue('stop', 'fail', 'fail', 'fail');
+
+  fireNextTimer(timers);
+
+  await gate.reached;
+
+  stopping.abort();
+  gate.release();
+
+  await expect(ctx.imps.withImpId(imp.id, () => Promise.resolve())).rejects.toMatchObject({
+    code: 'PARKED',
+  });
+
+  await setImmediate();
+
+  expect(timers.countPending()).toBe(0);
 });
 
 test('it hides a claimed helper from callers and requires its token for guest use and removal', async () => {
