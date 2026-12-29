@@ -42,7 +42,7 @@ import { seedAwakeUntil } from '../test-utils/platform/seed-awake-until';
 import { seedProjectImp } from '../test-utils/platform/seed-project-imp';
 import { claimPeerListener } from '../test-utils/surface/claim-peer-listener';
 import type { PeerListener } from '../test-utils/surface/claim-peer-listener';
-import { tryTunnelSocket } from '../test-utils/surface/try-exec-socket';
+import { tryImpdSocket } from '../test-utils/surface/try-impd-socket';
 import { buildStubCpuCgroups } from '../test-utils/vm/build-stub-cpu-cgroups';
 import { buildStubZfsStorage } from '../test-utils/vm/build-stub-zfs-storage';
 import { buildTestVmPaths } from '../test-utils/vm/build-test-vm-paths';
@@ -1860,6 +1860,35 @@ test('it keeps an imp running for a read during a lifecycle operation', async ()
   expect(after.state).toBe('sleeping');
 });
 
+test('it closes an idle tunnel socket with 1012', async () => {
+  const ctx = await setupTest({ cgroups: buildStubCpuCgroups().cgroups });
+
+  const socket = new WebSocket(`ws://127.0.0.1:${ctx.port}/tunnel`, {
+    headers: { authorization: 'Bearer root-token' },
+  });
+
+  onTestFinished(() => {
+    socket.close();
+  });
+
+  const opened = Promise.withResolvers<void>();
+  const closed = Promise.withResolvers<CloseEvent>();
+
+  socket.addEventListener('open', () => {
+    opened.resolve();
+  });
+
+  socket.addEventListener('close', closed.resolve);
+
+  await opened.promise;
+
+  ctx.impd.api.closeExecSessions();
+
+  const event = await closed.promise;
+
+  expect(event.code).toBe(1012);
+});
+
 test("it keeps the reference an image add's pull resolved in its audit row", async () => {
   const directory = await mkdtemp(join(tmpdir(), 'image-add-audit-'));
 
@@ -1949,7 +1978,7 @@ test.each([
   ['the token under the basic scheme', '', { authorization: 'Basic cm9vdC10b2tlbg==' }],
 ])('it refuses a tunnel socket with %s', async (_label, query, headers) => {
   const ctx = await setupTest({ cgroups: buildStubCpuCgroups().cgroups });
-  const reply = await tryTunnelSocket(ctx.port, query, headers);
+  const reply = await tryImpdSocket(ctx.port, '/tunnel', query, { headers });
 
   expect(reply).toBe('rejected');
 });
@@ -1967,16 +1996,22 @@ test('it refuses a ticket on /tunnel', async () => {
   await createReadyImp(ctx.client, { name: 'dev' });
 
   const issued = await ctx.client.exec.ticket({ name: 'dev' });
-  const reply = await tryTunnelSocket(ctx.port, `ticket=${issued.ticket}`, {});
+
+  const reply = await tryImpdSocket(ctx.port, '/tunnel', `ticket=${issued.ticket}`, {
+    headers: {},
+  });
 
   expect(reply).toBe('rejected');
 });
 
 test('it takes the bearer header on /tunnel', async () => {
   const ctx = await setupTest({ cgroups: buildStubCpuCgroups().cgroups });
-  const reply = await tryTunnelSocket(ctx.port, '', { authorization: 'Bearer root-token' });
 
-  expect(JSON.parse(reply)).toMatchObject({ type: 'error', code: 'NOT_FOUND' });
+  const reply = await tryImpdSocket(ctx.port, '/tunnel', '', {
+    headers: { authorization: 'Bearer root-token' },
+  });
+
+  expect(reply).toBe('opened');
 });
 
 test('it refuses a wake of an imp in error when restartError is false', async () => {

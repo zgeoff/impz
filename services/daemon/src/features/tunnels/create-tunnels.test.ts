@@ -5,6 +5,7 @@ import { TUNNEL_MAX_FRAME_BYTES, TUNNEL_WINDOW_BYTES, TunnelServerMessageSchema 
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { buildStubDialStream, guestChannels } from '@impz/testing/test-utils/guest-channels';
+import { toSettledResult } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { createTunnels } from './create-tunnels';
@@ -108,17 +109,6 @@ test('it audits a tunnel open as the token, with the imp and the port', async ()
   });
 
   expect(tunnels).toStrictEqual([['tunnel:5432', 'token']]);
-});
-
-test('it closes idle tunnel sockets with 1012 when impd closes its socket sessions', async () => {
-  const ctx = await setupTest();
-  const peer = await ctx.openSocket();
-
-  ctx.impd.api.closeExecSessions();
-
-  const closed = await peer.closed;
-
-  expect(closed.code).toBe(1012);
 });
 
 test('it closes every tunnel socket for a removed credential with 1008', async () => {
@@ -421,6 +411,91 @@ test('it rejects invalid text and a binary frame before opening with 1002', asyn
 
     expect(closed.code).toBe(1002);
   }
+});
+
+test('it sends the original uncoded reply when a restore replaces the VM ahead of an accept', async () => {
+  const ctx = await setupTest({ guest: {} });
+
+  await ctx.createTestImage('base');
+
+  const imp = await createReadyImp(ctx.client, { name: 'marsh' });
+
+  const name = imp.name;
+  const target = { kind: 'name', name } as const;
+
+  await ctx.impd.checkpoints.createCheckpoint(target, 'before');
+
+  const original = await ctx.imps.readImpRecord(name);
+
+  invariant(original !== undefined && original.vmId !== null);
+
+  const guest = await ctx.startGuest(name);
+  const control = await ctx.openSocket();
+  const relay = await ctx.openSocket();
+  const listening = await control.send({ type: 'listen', name, network: 'tcp', port: 6080 });
+
+  const listener = TunnelServerMessageSchema.parse(JSON.parse(listening));
+
+  invariant(listener.type === 'listening');
+
+  const next = control.read();
+  const connected = toSettledResult(guest.connect(6080));
+
+  const frame = await next;
+
+  const connection = TunnelServerMessageSchema.parse(JSON.parse(frame));
+
+  invariant(connection.type === 'connection');
+
+  const stop = ctx.fake.hold('stop');
+
+  onTestFinished(stop.release);
+
+  const restoring = ctx.impd.checkpoints.restoreCheckpoint(target, 'before');
+
+  await Promise.race([stop.reached, restoring]);
+
+  const accepted = relay.send({
+    type: 'accept',
+    name,
+    listener: listener.listener,
+    connection: connection.id,
+  });
+
+  try {
+    await waitFor(() => {
+      expect(ctx.imps.countTurnQueue(imp.id)).toBe(2);
+      expect(ctx.imps.tracker.count(imp.id, 'tunnel')).toBe(1);
+    });
+
+    const waiting = await ctx.imps.readImpRecord(name);
+
+    expect(waiting?.vmId).toBe(original.vmId);
+  } finally {
+    stop.release();
+  }
+
+  await restoring;
+
+  const replacement = await ctx.imps.readImpRecord(name);
+
+  invariant(replacement !== undefined && replacement.vmId !== null);
+
+  expect(replacement.vmId).not.toBe(original.vmId);
+
+  const [reply, closed, client] = await Promise.all([accepted, relay.closed, connected]);
+
+  expect([
+    reply,
+    closed.code,
+    client.status,
+    ctx.imps.tracker.count(imp.id, 'tunnel'),
+  ]).toStrictEqual([
+    '{"type":"error","message":"the listener is gone from this guest"}',
+    1000,
+    'rejected',
+    0,
+  ]);
 });
 
 test('it closes a live tunnel with 1012 and gives back the use before shutdown sleep', async () => {

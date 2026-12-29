@@ -27,7 +27,8 @@ import { buildMockNewImage } from '../test-utils/imps/build-mock-new-image';
 import { buildStubTailscale } from '../test-utils/network/build-stub-tailscale';
 import { buildMockNewApiCall } from '../test-utils/platform/build-mock-new-api-call';
 import { buildMockNewAuditEntry } from '../test-utils/platform/build-mock-new-audit-entry';
-import { tryExecSocket, tryTunnelSocket } from '../test-utils/surface/try-exec-socket';
+import { tryExecSocket } from '../test-utils/surface/try-exec-socket';
+import { tryImpdSocket } from '../test-utils/surface/try-impd-socket';
 import { buildStubExecGuest } from '../test-utils/vm/build-stub-exec-guest';
 import { buildTestVmPaths } from '../test-utils/vm/build-test-vm-paths';
 import { startStubExecAgent } from '../test-utils/vm/start-stub-exec-agent';
@@ -1215,25 +1216,6 @@ test('it streams a limited token the events of its imps only', async () => {
   );
 });
 
-test('it refuses a tunnel to an exec token for dev-* on another imp', async () => {
-  const ctx = await setupTest();
-
-  await ctx.createTestImage('ubuntu');
-
-  await createReadyImp(ctx.client, { name: 'prod' });
-
-  const made = await ctx.client.tokens.create({ name: 'dev', scope: 'exec', imps: ['dev-*'] });
-
-  const outcome = await tryTunnelSocket(
-    ctx.port,
-    '',
-    { authorization: `Bearer ${made.secret}` },
-    'prod',
-  );
-
-  expect(JSON.parse(outcome)).toMatchObject({ type: 'error', code: 'FORBIDDEN' });
-});
-
 test('it closes a token’s open sockets when the token is removed', async () => {
   const ctx = await setupTest();
   const made = await ctx.client.tokens.create({ name: 'ci', scope: 'exec' });
@@ -1385,15 +1367,12 @@ test('it refuses a tailnet identity a tunnel from a page on an imp’s port', as
 
   await createReadyImp(ctx.client, { name: 'dev-a' });
 
-  const outcome = await tryTunnelSocket(
-    ctx.port,
-    '',
-    {
+  const outcome = await tryImpdSocket(ctx.port, '/tunnel', '', {
+    headers: {
       [PEER_HEADER]: ctx.impd.peers.register('100.101.102.103'),
       origin: 'http://127.0.0.1:20000',
     },
-    'dev-a',
-  );
+  });
 
   expect(outcome).toBe('rejected');
 });

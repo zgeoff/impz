@@ -3,15 +3,13 @@ import { createImpClient } from '@impz/client';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { TEST_TOKEN } from '@impz/testing/test-token';
-import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { readImpByName } from '../../platform/db/list-imps';
-import { listApiCalls } from '../../services/access/storage/list-api-calls';
 import { buildQueryGate } from '../platform/build-query-gate';
 import { buildStubExecGuest } from '../vm/build-stub-exec-guest';
 import { buildTestVmPaths } from '../vm/build-test-vm-paths';
 import { startStubExecAgent } from '../vm/start-stub-exec-agent';
-import { buildImpdSocketUrl, tryExecSocket, tryTunnelSocket } from './try-exec-socket';
+import { tryExecSocket } from './try-exec-socket';
 
 async function setupTest() {
   // first, so a held read lets go before impd stops
@@ -101,78 +99,6 @@ test('#tryExecSocket returns closed when the server closes without a message', a
   expect(reply).toBe('closed');
 });
 
-test('#tryTunnelSocket sends an open for the name and returns the first message', async () => {
-  const ctx = await setupTest();
-
-  const reply = await tryTunnelSocket(
-    ctx.port,
-    '',
-    { authorization: `Bearer ${TEST_TOKEN}` },
-    'db',
-  );
-
-  expect(reply).toBe('{"type":"error","code":"NOT_FOUND","message":"imp db not found"}');
-});
-
-test('#tryTunnelSocket opens the tunnel on port 5432', async () => {
-  const ctx = await setupTest();
-
-  await ctx.createTestImage('ubuntu');
-
-  await createReadyImp(ctx.client, { name: 'dev' });
-  await tryTunnelSocket(ctx.port, '', { authorization: `Bearer ${TEST_TOKEN}` }, 'dev');
-
-  // the audit row lands after the open settles
-  const calls = await waitFor(async () => {
-    const listed = await listApiCalls(
-      ctx.db,
-      { kind: 'name', project: null, name: 'dev' },
-      10,
-      null,
-    );
-
-    return listed.some((call) => call.procedure.startsWith('tunnel:')) ? listed : null;
-  });
-
-  expect(calls).toPartiallyContain({ procedure: 'tunnel:5432' });
-});
-
-test('#tryTunnelSocket opens nope when no name is given', async () => {
-  const ctx = await setupTest();
-  const reply = await tryTunnelSocket(ctx.port, '', { authorization: `Bearer ${TEST_TOKEN}` });
-
-  expect(reply).toBe('{"type":"error","code":"NOT_FOUND","message":"imp nope not found"}');
-});
-
-test('#tryTunnelSocket returns rejected when the upgrade is refused', async () => {
-  const ctx = await setupTest();
-  const reply = await tryTunnelSocket(ctx.port, '', {});
-
-  expect(reply).toBe('rejected');
-});
-
-test('#tryTunnelSocket returns closed when the server closes without a message', async () => {
-  const ctx = await setupTest();
-
-  await ctx.createTestImage('ubuntu');
-
-  await createReadyImp(ctx.client, { name: 'dev' });
-
-  const made = await ctx.client.tokens.create({ name: 'agent', scope: 'exec', imps: ['dev'] });
-
-  ctx.gate.arm();
-
-  const trying = tryTunnelSocket(ctx.port, '', { authorization: `Bearer ${made.secret}` }, 'dev');
-
-  await ctx.gate.reached;
-
-  await ctx.client.tokens.remove({ name: 'agent' });
-
-  const reply = await trying;
-
-  expect(reply).toBe('closed');
-});
-
 test('#tryExecSocket starts true without a terminal', async () => {
   const ctx = await setupTest();
 
@@ -198,16 +124,4 @@ test('#tryExecSocket starts true without a terminal', async () => {
   await tryExecSocket(ctx.port, '', 'dev', { authorization: `Bearer ${TEST_TOKEN}` });
 
   expect(guest.requests).toStrictEqual([{ argv: ['true'], tty: false }]);
-});
-
-test('#buildImpdSocketUrl opens /exec on the loopback port with the query', () => {
-  expect(buildImpdSocketUrl('7070', '/exec', 'ticket=abc')).toBe(
-    'ws://127.0.0.1:7070/exec?ticket=abc',
-  );
-});
-
-test('#buildImpdSocketUrl opens /tunnel on the loopback port with the query', () => {
-  expect(buildImpdSocketUrl('7070', '/tunnel', 'ticket=abc')).toBe(
-    'ws://127.0.0.1:7070/tunnel?ticket=abc',
-  );
 });

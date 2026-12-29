@@ -409,8 +409,8 @@
           "daemon-tunnel-test-fixtures": [
             "services/daemon/src/test-utils/identity/build-mock-principal.ts",
             "services/daemon/src/test-utils/imps/build-mock-imp-record.ts",
-            "services/daemon/src/test-utils/platform/seed-project-imp.ts",
-            "services/daemon/src/test-utils/surface/try-exec-socket.ts"
+            "services/daemon/src/test-utils/platform/{build-query-gate,seed-project-imp}.ts",
+            "services/daemon/src/test-utils/surface/try-impd-socket.ts"
           ],
           "daemon-ssh-helpers": [
             "services/daemon/src/platform/caller/{format-principal,types}.ts",
@@ -943,7 +943,7 @@
               "daemon-tunnel-access-contracts",
               "daemon-tunnel-test-fixtures"
             ],
-            "reason": "The tunnel access tests use the existing Access hooks and imp fixtures."
+            "reason": "The tunnel access tests use the existing Access hooks, imp fixtures and socket transport."
           },
           {
             "name": "daemon-lease-integration-test-dependencies",
