@@ -1,7 +1,7 @@
 import { lstatSync, readdirSync } from 'node:fs';
 import type { Stats } from 'node:fs';
 import { join } from 'node:path';
-import type { ReadableStreamDefaultReader } from 'node:stream/web';
+import { ignoreRejection } from '@zgeoff/std';
 import type { StreamRunner } from '../../../platform/process/command-runner';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import { isStorageKey } from '../is-storage-key';
@@ -38,10 +38,10 @@ export function createZfsStreams(ctx: ZfsStreamContext): ArtifactStreams {
   // The staging dataset under its quota, and the stream received into its child as `@base`. Its
   // `-u` leaves the dataset unmounted, and it takes no other flag: no property, no other name.
   const receiveInto = async (
+    staging: string,
     request: Readonly<StreamReceive>,
     body: ReadableStream<Uint8Array>,
   ): Promise<void> => {
-    const staging = ctx.keys.buildArtifactName(request.stageKey);
     const child = `${staging}/${request.artifactId}`;
 
     await ctx.runSerial(() => ctx.zfs.create(staging, { quota: String(request.quotaBytes) }));
@@ -108,7 +108,7 @@ export function createZfsStreams(ctx: ZfsStreamContext): ArtifactStreams {
     receive: async (request, body) => {
       const reader = body.getReader();
       let receivedBytes = 0;
-      let isStaging = false;
+      let staging: string | undefined;
 
       const readChunk = async (): Promise<Uint8Array | undefined> => {
         const next = await reader.read();
@@ -128,21 +128,23 @@ export function createZfsStreams(ctx: ZfsStreamContext): ArtifactStreams {
         return next.value;
       };
 
-      // Every refusal cancels the body at once, even while a read of it is pending, so its sender
-      // stops. The refusal says why, whatever the cancel does.
       const cancelBody = async (reason: unknown): Promise<void> => {
-        await reader.cancel(reason).catch((error: unknown) => {
+        try {
+          await reader.cancel(reason);
+        } catch (error) {
           logger.warning('cancelling the stream of {artifactId} failed: {error}', {
             artifactId: request.artifactId,
             error,
           });
-        });
+        }
       };
 
       try {
         if (!isStorageKey(request.artifactId) || !isStorageKey(request.stageKey)) {
           throw new Error(`zfs: ${request.artifactId} cannot name a received dataset`);
         }
+
+        staging = ctx.keys.buildArtifactName(request.stageKey);
 
         const head = await readHead(readChunk);
 
@@ -153,16 +155,14 @@ export function createZfsStreams(ctx: ZfsStreamContext): ArtifactStreams {
         }
 
         // a rerun starts from nothing
-        isStaging = true;
-
         await ctx.removeMount(ctx.buildCheckDir(request.stageKey));
         await ctx.removeArtifact(request.stageKey);
 
-        await receiveInto(request, prependChunk(head, readChunk, reader));
+        await receiveInto(staging, request, prependChunk(head, readChunk, cancelBody));
       } catch (error) {
-        await cancelBody(error);
+        ignoreRejection(cancelBody(error), 'a sender can leave cancellation pending');
 
-        if (isStaging) {
+        if (staging !== undefined) {
           await ctx.removeArtifact(request.stageKey);
         }
 
@@ -232,7 +232,7 @@ async function readHead(readChunk: () => Promise<Uint8Array | undefined>): Promi
 function prependChunk(
   head: Uint8Array,
   readChunk: () => Promise<Uint8Array | undefined>,
-  reader: ReadableStreamDefaultReader<Uint8Array>,
+  cancelBody: (reason: unknown) => Promise<void>,
 ): ReadableStream<Uint8Array> {
   const state = { isHeadSent: false, isCancelled: false };
 
@@ -261,10 +261,10 @@ function prependChunk(
 
       controller.enqueue(chunk);
     },
-    cancel: async (reason) => {
+    cancel: (reason: unknown) => {
       state.isCancelled = true;
 
-      await reader.cancel(reason);
+      ignoreRejection(cancelBody(reason), 'a sender can leave cancellation pending');
     },
   });
 }

@@ -17,7 +17,8 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { createStreamRunner, runCommand } from '@impz/process-bun';
-import { ignoreRejection, toTagged } from '@zgeoff/std';
+import { ignoreRejection, toSettledResult, toTagged } from '@zgeoff/std';
+import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import type { WorkID } from '../../../core/drivers/disk/types';
 import type { FilesID, ImpID } from '../../../core/tables/types';
@@ -5228,6 +5229,144 @@ test.each([
     snapshots: [],
     createdStage: row.startsReceive,
     startedReceive: row.startsReceive,
+    locked: false,
+  });
+});
+
+test.each([
+  { name: 'in one chunk', splitAt: [] },
+  { name: 'in separate chunks', splitAt: [312] },
+])(
+  '#streams.receive clears an earlier stage when a retry sends a header and extra byte $name',
+  async (row) => {
+    const ctx = setupTest();
+
+    await ctx.backend.start({
+      impIds: new Set(),
+      checkpointIds: new Set(),
+      imageDigests: new Set(),
+      artifactKeys: new Set(),
+      openOperationIds: new Set(),
+      templateKeys: new Set(),
+    });
+
+    const streams = ctx.backend.streams;
+
+    invariant(streams);
+
+    const datasets = ctx.fake.listDatasets();
+    const snapshots = ctx.fake.listSnapshots();
+    const begin = buildMockSendBegin();
+    const document = '{"guid":"one","baseGuid":null,"files":{"rootfs.ext4":"ZGlzaw=="}}';
+    const stage = { stageKey: 'stage', artifactId: 'disk', diskBytes: 4 };
+
+    await streams.receive({ ...stage, quotaBytes: 4096 }, new Blob([begin, document]).stream());
+
+    const payload = Buffer.concat([begin, Uint8Array.of(0)]);
+
+    const body = new ReadableStream<Uint8Array>({
+      start: (controller) => {
+        let offset = 0;
+
+        for (const end of [...row.splitAt, payload.byteLength]) {
+          controller.enqueue(payload.subarray(offset, end));
+
+          offset = end;
+        }
+
+        controller.close();
+      },
+    });
+
+    await expect(streams.receive({ ...stage, quotaBytes: begin.byteLength }, body)).rejects.toThrow(
+      'over the 312-byte limit',
+    );
+
+    await ctx.backend.waitForReclaim();
+
+    expect({
+      datasets: ctx.fake.listDatasets(),
+      snapshots: ctx.fake.listSnapshots(),
+      locked: body.locked,
+    }).toStrictEqual({ datasets, snapshots, locked: false });
+  },
+);
+
+test('#streams.receive rejects an overrun and reclaims its stage while cancelling the input is pending', async () => {
+  const ctx = setupTest();
+
+  await ctx.backend.start({
+    impIds: new Set(),
+    checkpointIds: new Set(),
+    imageDigests: new Set(),
+    artifactKeys: new Set(),
+    openOperationIds: new Set(),
+    templateKeys: new Set(),
+  });
+
+  const streams = ctx.backend.streams;
+
+  invariant(streams);
+
+  const datasets = ctx.fake.listDatasets();
+  const snapshots = ctx.fake.listSnapshots();
+  const begin = buildMockSendBegin();
+  const document = Buffer.from('{"guid":"one","baseGuid":null,"files":{"rootfs.ext4":"ZGlzaw=="}}');
+  const cancellation = Promise.withResolvers<void>();
+  const reasons: unknown[] = [];
+
+  const body = new ReadableStream<Uint8Array>({
+    start: (controller) => {
+      controller.enqueue(begin);
+      controller.enqueue(document);
+      controller.enqueue(Uint8Array.of(0));
+    },
+    cancel: (reason: unknown) => {
+      reasons.push(reason);
+
+      return cancellation.promise;
+    },
+  });
+
+  const received = toSettledResult(
+    streams.receive(
+      {
+        stageKey: 'stage',
+        artifactId: 'disk',
+        quotaBytes: begin.byteLength + document.byteLength,
+        diskBytes: 4,
+      },
+      body,
+    ),
+  );
+
+  ctx.stack.defer(async () => {
+    cancellation.resolve();
+
+    await received;
+  });
+
+  const outcome = await waitFor(() => received, {
+    timeoutMs: 1000,
+    label: 'receive to reject before the input cancellation settles',
+  });
+
+  await ctx.backend.waitForReclaim();
+
+  expect({
+    outcome,
+    reasons,
+    datasets: ctx.fake.listDatasets(),
+    snapshots: ctx.fake.listSnapshots(),
+    locked: body.locked,
+  }).toStrictEqual({
+    outcome: {
+      status: 'rejected',
+      reason: expect.objectContaining({ message: expect.stringMatching(/over the .*byte limit/v) }),
+    },
+    reasons: [expect.any(Error)],
+    datasets,
+    snapshots,
     locked: false,
   });
 });
