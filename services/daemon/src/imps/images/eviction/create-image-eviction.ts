@@ -10,9 +10,9 @@ import type { ImpDatabase } from '../../../platform/db/open-database';
 import { withImpTransaction } from '../../../platform/db/with-imp-transaction';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import type { ArtifactService } from '../../../vm/storage/artifacts/types';
-import type { StorageBackend } from '../../../vm/storage/storage-backend';
+import type { StorageBackend, StorageUsage } from '../../../vm/storage/storage-backend';
 import type { StorageGate } from '../../../vm/storage/storage-gate';
-import type { ImpsConfig } from '../../imps-config';
+import type { ImageEvictionConfig, ImpsConfig } from '../../imps-config';
 import { FALLBACK_DEFAULT_IMAGE } from '../create-image-adds';
 import { isOverHighMark } from './is-over-high-mark';
 import { isOverLowMark } from './is-over-low-mark';
@@ -37,8 +37,34 @@ export interface ImageEvictionDeps {
 // A pass is bounded, so an image that retention cannot remove never keeps it from ending.
 const MAX_EVICTIONS = 1000;
 
+// An imp that sleeps or wakes moves the usage a little, so the disk must drop this far below the high
+// mark before a later pass reports again that no image is left to remove.
+const REPORT_MARGIN_PERCENT = 1;
+
 export function createImageEviction(deps: ImageEvictionDeps): ImageEviction {
   const logger = getImpdLogger('image');
+  const report = { isMade: false };
+
+  const reportNoneLeft = (
+    usage: Readonly<StorageUsage>,
+    marks: Readonly<ImageEvictionConfig>,
+  ): void => {
+    if (report.isMade) {
+      return;
+    }
+
+    report.isMade = true;
+
+    logger.warning(
+      'image eviction: the disk is {usedPercent}% full, over the high mark of {highPercent}%, and no image is left that may be removed; unpin an image, or remove imps or checkpoints, to free space',
+      {
+        usedPercent: String(
+          Math.floor((usage.usedBytes * 100) / (usage.usedBytes + usage.availableBytes)),
+        ),
+        highPercent: String(marks.highPercent),
+      },
+    );
+  };
 
   // drops the names of the image, unless it gained a holder, an alias or a use since it was picked
   const dropNames = (image: Readonly<EvictableImage>): Promise<boolean> =>
@@ -58,12 +84,14 @@ export function createImageEviction(deps: ImageEvictionDeps): ImageEviction {
       return true;
     });
 
-  const removeImage = async (image: Readonly<EvictableImage>): Promise<boolean> => {
+  const removeImage = async (
+    image: Readonly<EvictableImage>,
+  ): Promise<'removed' | 'kept' | 'failed'> => {
     try {
       const isDropped = await deps.storageGate.join(() => dropNames(image));
 
       if (!isDropped) {
-        return false;
+        return 'kept';
       }
 
       await deps.readRetention()();
@@ -74,14 +102,14 @@ export function createImageEviction(deps: ImageEvictionDeps): ImageEviction {
         lastUsedAt: new Date(image.lastUsedAt).toISOString(),
       });
 
-      return true;
+      return 'removed';
     } catch (error) {
       logger.warning('image eviction: could not remove {name}: {error}', {
         name: image.names.join(', '),
         error: getErrorMessage(error),
       });
 
-      return false;
+      return 'failed';
     }
   };
 
@@ -99,11 +127,20 @@ export function createImageEviction(deps: ImageEvictionDeps): ImageEviction {
     const first = await deps.storage.readUsage();
 
     if (!isOverHighMark(first, marks)) {
+      const highPercent = marks.highPercent - REPORT_MARGIN_PERCENT;
+
+      if (!isOverHighMark(first, { ...marks, highPercent })) {
+        report.isMade = false;
+      }
+
       return;
     }
 
     const keptNames = new Set([deps.config.defaultImage, FALLBACK_DEFAULT_IMAGE]);
     const skipped = new Set<string>();
+
+    let usage = first;
+    let hasFailed = false;
 
     for (let evicted = 0; evicted < MAX_EVICTIONS; evicted += 1) {
       const images = await listEvictableImages(deps.db);
@@ -115,15 +152,26 @@ export function createImageEviction(deps: ImageEvictionDeps): ImageEviction {
       });
 
       if (next === null) {
+        // an image that failed to go may go in the next pass
+        if (!hasFailed && isOverHighMark(usage, marks)) {
+          reportNoneLeft(usage, marks);
+        }
+
         return;
       }
 
       // retention removes the image's files, and the storage frees them, before usage is read again
-      if (!(await removeImage(next))) {
+      const outcome = await removeImage(next);
+
+      if (outcome === 'removed') {
+        report.isMade = false;
+      } else {
         skipped.add(next.id);
       }
 
-      const usage = await deps.storage.readUsage();
+      hasFailed ||= outcome === 'failed';
+
+      usage = await deps.storage.readUsage();
 
       if (!isOverLowMark(usage, marks)) {
         return;
