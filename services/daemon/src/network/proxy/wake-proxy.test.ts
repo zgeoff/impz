@@ -2583,3 +2583,139 @@ test('it closes a pending upstream WebSocket when the client disconnects', async
     uses: 0,
   });
 });
+
+test('it closes both sides of an active WebSocket when its route ends', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const upstreamClosed = Promise.withResolvers<void>();
+
+  const upstream = Bun.serve({
+    port: 0,
+    hostname: '127.0.0.1',
+    fetch: (request, server) =>
+      server.upgrade(request) ? undefined : new Response(null, { status: 400 }),
+    websocket: {
+      open: (socket) => {
+        socket.send('from the guest');
+      },
+      close: () => upstreamClosed.resolve(),
+      message: () => {},
+    },
+  });
+
+  ctx.stack.defer(() => upstream.stop(true));
+
+  const imp = await seedLoopbackImp(
+    { db: ctx.db, imps: ctx.impd.imps },
+    { name: 'orchard', httpPort: upstream.port },
+  );
+
+  const until = new AbortController();
+
+  const release = mock();
+
+  const listener = ctx.impd.proxy.startListener({
+    port: 0,
+    hostname: '127.0.0.1',
+    route: () => ({
+      kind: 'imp',
+      label: 'orchard',
+      until: until.signal,
+      public: { dropAuthorization: false, release },
+    }),
+  });
+
+  ctx.stack.defer(() => listener.stop(true));
+
+  const client = new WebSocket(`ws://127.0.0.1:${String(listener.port)}/`);
+
+  ctx.stack.defer(() => client.close());
+
+  const message = Promise.withResolvers<string>();
+  const clientClosed = Promise.withResolvers<void>();
+
+  client.addEventListener('message', (event) => message.resolve(String(event.data)), {
+    once: true,
+  });
+
+  client.addEventListener('close', () => clientClosed.resolve(), { once: true });
+
+  const greeting = await message.promise;
+
+  const before = ctx.impd.imps.tracker.count(imp.id);
+
+  until.abort();
+
+  await Promise.all([upstreamClosed.promise, clientClosed.promise]);
+
+  expect({
+    greeting,
+    before,
+    after: ctx.impd.imps.tracker.count(imp.id),
+    releases: release.mock.calls.length,
+  }).toStrictEqual({
+    greeting: 'from the guest',
+    before: 1,
+    after: 0,
+    releases: 1,
+  });
+});
+
+test('it cuts a streamed HTTP response when its route ends', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const upstreamClosed = Promise.withResolvers<void>();
+
+  const upstream = Bun.serve({
+    port: 0,
+    hostname: '127.0.0.1',
+    fetch: (request) => {
+      request.signal.addEventListener('abort', () => upstreamClosed.resolve(), { once: true });
+
+      return new Response(
+        new ReadableStream({
+          start: (stream) => stream.enqueue(new TextEncoder().encode('from the guest\n')),
+        }),
+      );
+    },
+  });
+
+  ctx.stack.defer(() => upstream.stop(true));
+
+  const imp = await seedLoopbackImp(
+    { db: ctx.db, imps: ctx.impd.imps },
+    { name: 'orchard', httpPort: upstream.port },
+  );
+
+  const until = new AbortController();
+
+  const listener = ctx.impd.proxy.startListener({
+    port: 0,
+    hostname: '127.0.0.1',
+    route: () => ({ kind: 'imp', label: 'orchard', until: until.signal }),
+  });
+
+  ctx.stack.defer(() => listener.stop(true));
+
+  const response = await fetch(`http://127.0.0.1:${String(listener.port)}/`);
+
+  const reader = response.body?.getReader();
+
+  invariant(reader !== undefined);
+
+  const first = await reader.read();
+
+  until.abort();
+
+  const [tail] = await Promise.all([Promise.allSettled([reader.read()]), upstreamClosed.promise]);
+
+  expect({
+    first: new TextDecoder().decode(first.value),
+    tail: tail[0]?.status,
+    uses: ctx.impd.imps.tracker.count(imp.id),
+  }).toStrictEqual({ first: 'from the guest\n', tail: 'rejected', uses: 0 });
+});

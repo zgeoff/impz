@@ -26,6 +26,7 @@ export interface ImpRoute {
   readonly label: string;
   readonly public: PublicRequest | null;
   readonly forwardsHost: boolean;
+  readonly until?: AbortSignal;
   readonly resolve: () => ResolvedProxyImp | undefined | Promise<ResolvedProxyImp | undefined>;
 }
 

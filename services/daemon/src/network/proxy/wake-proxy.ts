@@ -22,6 +22,7 @@ export type ProxyRoute =
   | {
       readonly kind: 'imp';
       readonly label: string;
+      readonly until?: AbortSignal;
 
       // the imp a check already approved; the request goes to it, never to whichever imp holds the label by then
       readonly authorized?: Readonly<Pick<ImpRecord, 'id' | 'project' | 'name'>>;

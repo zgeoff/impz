@@ -31,6 +31,8 @@ interface RequestDeps {
 
 interface ForwardOptions {
   readonly release: () => void;
+  readonly signal?: AbortSignal;
+  readonly until?: AbortSignal;
   readonly wokeMs: number | null;
   readonly formatFailure: (reason: string) => string;
   readonly toApi: boolean;
@@ -64,7 +66,8 @@ async function sendToImp(
   route: ImpRoute,
   forward: Forward,
 ): Promise<Response | undefined> {
-  const signal = request.signal;
+  const until = route.until;
+  const signal = until === undefined ? request.signal : AbortSignal.any([request.signal, until]);
   const publicRequest = route.public;
   const label = route.label;
   const unavailable = 'This site is not available right now.';
@@ -106,6 +109,10 @@ async function sendToImp(
 
       guest = await deps.openGuest(resolved.imp, signal);
     } catch (error) {
+      if (until?.aborted === true) {
+        return buildNotFoundPage(deps.buildErrorPage, route);
+      }
+
       return publicRequest === null
         ? deps.buildWakeErrorPage(label, error)
         : deps.buildErrorPage(503, unavailable);
@@ -149,6 +156,10 @@ async function sendToImp(
         return deps.buildErrorPage(503, message, 'The service is unavailable');
       });
 
+      if (until?.aborted === true) {
+        return buildNotFoundPage(deps.buildErrorPage, route);
+      }
+
       if (refusal !== null) {
         return refusal;
       }
@@ -160,6 +171,8 @@ async function sendToImp(
 
     const response = await forward(`${imp.ip}:${String(port)}`, {
       release,
+      signal,
+      ...(until !== undefined && { until }),
       wokeMs,
       formatFailure: (reason) =>
         publicRequest === null

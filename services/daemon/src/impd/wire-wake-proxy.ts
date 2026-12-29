@@ -87,6 +87,7 @@ export function wireWakeProxy(
               label: imp.label,
               public: imp.public ?? null,
               forwardsHost: imp.socket !== undefined,
+              ...(imp.until !== undefined && { until: imp.until }),
               resolve: () => readRoutedImp(deps, imp),
             },
             sendUpstream,

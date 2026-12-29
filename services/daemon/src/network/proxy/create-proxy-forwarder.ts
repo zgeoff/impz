@@ -29,10 +29,14 @@ interface HandleWebSocketOptions {
   readonly target: string;
   readonly headers: Readonly<Headers>;
   readonly release: () => void;
+  readonly signal: AbortSignal;
+  readonly until?: AbortSignal;
 }
 
 interface UpstreamOptions {
   readonly release: () => void;
+  readonly signal?: AbortSignal;
+  readonly until?: AbortSignal;
   readonly wokeMs: number | null;
   readonly formatFailure: (reason: string) => string;
 
@@ -54,6 +58,7 @@ export function createProxyForwarder(deps: Readonly<ForwarderDeps>) {
   ): Promise<Response | undefined> => {
     const wokeMs = options.wokeMs;
     const release = options.release;
+    const signal = options.signal ?? request.signal;
 
     const url = new URL(request.url);
 
@@ -96,6 +101,8 @@ export function createProxyForwarder(deps: Readonly<ForwarderDeps>) {
         target: `ws://${target}`,
         headers: upstreamHeaders,
         release,
+        signal,
+        ...(options.until !== undefined && { until: options.until }),
       });
     }
 
@@ -111,7 +118,7 @@ export function createProxyForwarder(deps: Readonly<ForwarderDeps>) {
         // no limit on a silent answer here: an imp's long poll or a long API
         // call ends when its client's own deadline does, since a client that
         // goes away stops the upstream request too
-        signal: request.signal,
+        signal,
       });
 
       const headers = new Headers(upstream.headers);
@@ -163,7 +170,7 @@ export function createProxyForwarder(deps: Readonly<ForwarderDeps>) {
   ): Promise<Response | undefined> => {
     const request = options.request;
     const target = options.target;
-    const release = options.release;
+    const signal = options.signal;
 
     const protocols = (request.headers.get('sec-websocket-protocol') ?? '')
       .split(',')
@@ -177,10 +184,10 @@ export function createProxyForwarder(deps: Readonly<ForwarderDeps>) {
       upstream = await openUpstreamSocket(target, protocols, options.headers, {
         timeoutMs: upstreamSocketTimeoutMs,
         startTimer: deps.startTimer,
-        signal: request.signal,
+        signal,
       });
     } catch (error) {
-      release();
+      options.release();
 
       const reason = getErrorMessage(error);
 
@@ -193,9 +200,18 @@ export function createProxyForwarder(deps: Readonly<ForwarderDeps>) {
 
     upstream.addEventListener('message', handleEarlyMessage);
 
+    const cut = () => upstream.terminate();
+
+    const release = () => {
+      options.until?.removeEventListener('abort', cut);
+      options.release();
+    };
+
     try {
+      options.until?.addEventListener('abort', cut, { once: true });
+
       if (
-        !request.signal.aborted &&
+        !signal.aborted &&
         options.server.upgrade(request, {
           data: { upstream, pending, handleEarlyMessage, release },
           ...(upstream.protocol !== '' && {

@@ -167,3 +167,45 @@ test('it ends a forwarded use once when both the transport and client disconnect
     releases: ctx.release.mock.calls.length,
   }).toStrictEqual({ status: 204, endsBeforeClose: 0, ends: 1, releases: 1 });
 });
+
+test('it releases the use without forwarding when the route ends while a service port is awaited', async () => {
+  const ctx = setupTest();
+
+  const routeEnd = new AbortController();
+
+  const probing = Promise.withResolvers<void>();
+  const listening = Promise.withResolvers<boolean>();
+
+  ctx.waitForPort.mockImplementationOnce(() => {
+    probing.resolve();
+
+    return listening.promise;
+  });
+
+  const route = {
+    ...ctx.route,
+    label: 'web--orchard',
+    until: routeEnd.signal,
+    resolve: () => ({ imp: ctx.imp, service: { name: 'web', port: 8081 }, isStill: () => true }),
+  };
+
+  const answering = ctx.handle(ctx.request, route, ctx.forward);
+
+  await probing.promise;
+
+  routeEnd.abort();
+
+  const endsWhileProbing = ctx.end.mock.calls.length;
+
+  listening.resolve(true);
+
+  const response = await answering;
+
+  expect({
+    status: response?.status,
+    endsWhileProbing,
+    ends: ctx.end.mock.calls.length,
+    releases: ctx.release.mock.calls.length,
+    forwards: ctx.forward.mock.calls.length,
+  }).toStrictEqual({ status: 503, endsWhileProbing: 1, ends: 1, releases: 1, forwards: 0 });
+});
