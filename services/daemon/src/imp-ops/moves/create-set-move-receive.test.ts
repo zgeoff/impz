@@ -31,7 +31,7 @@ import { ARTIFACT_FETCH_KIND } from '../../features/moves/sets/constants';
 import { OciIndexSchema } from '../../features/moves/sets/oci-index-schema';
 import { toSha256Digest } from '../../features/moves/sets/to-sha256-digest';
 import { listCheckpoints } from '../../platform/db/checkpoint-record';
-import { listGrants, readSecret, removeCheckedGrant } from '../../platform/db/create-checked-grant';
+import { listGrants, readSecret } from '../../platform/db/create-checked-grant';
 import { readImpById, readImpByName } from '../../platform/db/list-imps';
 import { listTakenSlots } from '../../platform/db/list-taken-slots';
 import {
@@ -58,7 +58,9 @@ import { buildKillerChain } from '../../test-utils/platform/build-killer-chain';
 import { buildOperationKiller } from '../../test-utils/platform/build-operation-killer';
 import { buildTransactionFailure } from '../../test-utils/platform/build-transaction-failure';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
+import { removeCheckedGrant } from '../../test-utils/platform/create-checked-grant';
 import { runSql } from '../../test-utils/platform/run-sql';
+import { seedImpExposure } from '../../test-utils/platform/seed-imp-exposure';
 import { seedImpMoveTicket } from '../../test-utils/platform/seed-imp-move-ticket';
 import { buildStubCpuCgroups } from '../../test-utils/vm/build-stub-cpu-cgroups';
 import { buildStubZfsStorage } from '../../test-utils/vm/build-stub-zfs-storage';
@@ -1346,6 +1348,41 @@ test('it keeps no grant, and logs each one with the fix, when the target trusts 
       'WARNING impd.move imp=dev grant app not kept: host source is trusted without --grants; run impz hosts trust source --key <file> --grants on this host, repeating its --url if it has one, or grant again',
     ),
   ]);
+});
+
+test('it moves an unexposed imp with the policy and grants committed before the move mark', async () => {
+  const ctx = await setupTest({ isGrantsKept: true });
+
+  await ctx.stockImages();
+
+  const imp = await ctx.createStopped('dev');
+
+  await seedImpExposure(ctx.source.db, imp.id, { auth: 'none', user: null, hash: null });
+
+  for (const host of [ctx.sourceApp, ctx.targetApp]) {
+    await host.client.secrets.add({ name: 'registry', kind: 'npm', value: 'fake-registry-token' });
+    await host.client.secrets.add({ name: 'other', kind: 'anthropic', value: 'fake-other-token' });
+  }
+
+  const policy = { mode: 'box', allow: ['registry.npmjs.org'] } as const;
+
+  await ctx.sourceApp.client.imps.setPolicy({ name: 'dev', policy });
+  await ctx.sourceApp.client.grants.add({ name: 'dev', secret: 'registry' });
+  await ctx.sourceApp.client.grants.add({ name: 'dev', secret: 'other' });
+  await ctx.sourceApp.client.grants.remove({ name: 'dev', secret: 'other' });
+  await ctx.sourceApp.client.imps.unexpose({ name: 'dev' });
+
+  const moved = await ctx.runMove('dev');
+
+  expect({
+    moved,
+    policy: await ctx.targetApp.client.imps.policy({ name: 'dev' }),
+    grants: await ctx.targetApp.client.grants.listNames({ name: 'dev' }),
+  }).toStrictEqual({
+    moved: { ticketId: expect.any(String), phase: 'committed' },
+    policy,
+    grants: ['registry'],
+  });
 });
 
 test('it keeps a plain grant, a filtered grant and a scoped github-app grant with its repo pins on the target', async () => {

@@ -10,6 +10,7 @@ import { formatSubnet, parseIpv4 } from '../../host-net/net/derive-slot-address'
 import type { Ipv6Plan } from '../../host-net/net/ipv6-plan';
 import { NO_HOST_ROUTES } from '../../host-net/net/reach-policy';
 import type { HostRoutes, ReachPolicy, ReachRanges } from '../../host-net/net/reach-policy';
+import type { ImpRightsWriter } from '../../platform/db/imp-rights-writer';
 import { listNetworkMembers, listNetworkNames } from '../../platform/db/list-networks';
 import type { NetworkMember } from '../../platform/db/list-networks';
 import type { ImpDatabase } from '../../platform/db/open-database';
@@ -61,6 +62,7 @@ export interface EgressDeps {
     'subnet' | 'dns' | 'egressDnsPort' | 'hostTcpPorts' | 'egressDeny' | 'hostAddresses'
   >;
   readonly db: ImpDatabase;
+  readonly writeImpRights: ImpRightsWriter;
 
   readonly isGranted: (impId: string, host: string) => Promise<boolean>;
   readonly closeTunnels: (impId: string, keep: (host: string) => boolean) => void;
@@ -455,6 +457,7 @@ export function createEgressService(deps: EgressDeps): EgressService {
 
   const setPolicy = makeSetPolicy({
     db: deps.db,
+    writeImpRights: deps.writeImpRights,
     now,
     mutex,
     sets,
@@ -465,13 +468,7 @@ export function createEgressService(deps: EgressDeps): EgressService {
     closeTunnels: deps.closeTunnels,
     flushConnections,
     findGuestIp6,
-    restrictAnswers: (slot, rules) => {
-      state.restrictions.set(slot, rules);
-
-      return () => {
-        state.restrictions.delete(slot);
-      };
-    },
+    restrictions: state.restrictions,
     resolveExactNames,
   });
 

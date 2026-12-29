@@ -6,9 +6,15 @@ import { restoreGrants } from '../imp-import/restore-grants';
 export async function createGrants(
   deps: Readonly<{ grants: Pick<ImpGrants, 'addGrant'> }>,
   header: MoveHeader,
+  ticket: string,
 ): Promise<void> {
   const skipped = await restoreGrants(
-    deps,
+    {
+      grants: {
+        addGrant: (target, secret, authority, options) =>
+          deps.grants.addGrant(target, secret, authority, { ...options, receivingTicket: ticket }),
+      },
+    },
     {
       kind: 'resolved',
       imp: { id: header.imp.id, project: header.imp.project ?? null, name: header.imp.name },

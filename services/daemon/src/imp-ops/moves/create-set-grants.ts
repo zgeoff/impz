@@ -1,5 +1,6 @@
 import type { MoveHeader } from '../../features/moves/move-header';
 import type { ImpDatabase } from '../../platform/db/open-database';
+import type { MoveTicketRow } from '../../platform/db/read-move-ticket';
 import type { ImpGrants } from '../imp-grants';
 import { createGrants } from './create-grants';
 import { logNotKept, removeUnkeptSetGrants } from './remove-unkept-set-grants';
@@ -8,16 +9,16 @@ import { logNotKept, removeUnkeptSetGrants } from './remove-unkept-set-grants';
 // asked of the sender alone, so nobody here has agreed to it otherwise. A grant write replaces the
 // one the imp has, so a rerun leaves the same grants.
 export async function createSetGrants(
-  deps: Readonly<{ db: ImpDatabase; grants: Pick<ImpGrants, 'addGrant'> }>,
+  deps: Readonly<{ db: ImpDatabase; grants: Pick<ImpGrants, 'addGrant' | 'removeReceivedGrants'> }>,
   header: MoveHeader,
-  peerIssuer: string | null,
+  ticket: Pick<MoveTicketRow, 'id' | 'peer_issuer'>,
 ): Promise<void> {
   // a rerun after a restart may find grants that an earlier run wrote while the host trusted the
   // sender with --grants, which this removes and logs
-  const unkept = await removeUnkeptSetGrants(deps.db, header.imp, peerIssuer);
+  const unkept = await removeUnkeptSetGrants(deps, header.imp, ticket);
 
   if (unkept.kind === 'kept') {
-    await createGrants(deps, header);
+    await createGrants(deps, header, ticket.id);
 
     return;
   }

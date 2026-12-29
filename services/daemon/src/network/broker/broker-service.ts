@@ -19,20 +19,20 @@ import type { GuestNetwork, SlotLease } from '../../host-net/leases/types';
 import { deriveSlotAddress } from '../../host-net/net/derive-slot-address';
 import type { ReachPolicy } from '../../host-net/net/reach-policy';
 import {
-  createCheckedGrant,
   listGrantNames,
   listGrantedRules,
   listGrants,
   readSecret,
-  removeCheckedGrant,
 } from '../../platform/db/create-checked-grant';
 import type {
   GrantAuthority,
   GrantClash,
   GrantOptions,
 } from '../../platform/db/create-checked-grant';
-import { createForkGrants } from '../../platform/db/create-fork-grants';
 import type { ForkAuthority } from '../../platform/db/create-fork-grants';
+import { createGrantWriter } from '../../platform/db/create-grant-writer';
+import type { RemoveReceivedGrants } from '../../platform/db/create-grant-writer';
+import type { ImpRightsTarget, ImpRightsWriter } from '../../platform/db/imp-rights-writer';
 import { isSameGrantScope } from '../../platform/db/is-same-grant-scope';
 import { listAllGrantedRules } from '../../platform/db/list-all-granted-rules';
 import { listImps } from '../../platform/db/list-imps';
@@ -47,7 +47,6 @@ import { buildCredentialGoneError } from '../../platform/errors/build-credential
 import {
   buildConflictError,
   buildForbiddenError,
-  buildMovingError,
   buildNotFoundError,
 } from '../../platform/errors/build-not-found-error';
 import { ImpdError } from '../../platform/errors/impd-error';
@@ -84,11 +83,6 @@ interface ForkGrantsReport {
   readonly error: string | null;
 }
 
-interface ForkEnd {
-  readonly id: string;
-  readonly name: string;
-}
-
 export interface BrokerService {
   readonly addSecret: (input: Readonly<SecretAdd>, guard?: LiveGuard) => Promise<SecretAdded>;
   readonly listSecrets: (canSee: (impId: string) => boolean) => Promise<Secret[]>;
@@ -109,6 +103,7 @@ export interface BrokerService {
     authority?: Readonly<GrantAuthority> | null,
     guard?: LiveGuard,
   ) => Promise<void>;
+  readonly removeReceivedGrants: RemoveReceivedGrants;
   readonly listGrants: (target: ImpTarget) => Promise<string[]>;
 
   readonly listGrantDetails: (target: ImpTarget) => Promise<Grant[]>;
@@ -126,8 +121,8 @@ export interface BrokerService {
   ) => Promise<RefusedRequest[]>;
 
   readonly createForkGrants: (
-    source: Readonly<ForkEnd>,
-    fork: Readonly<ForkEnd>,
+    source: Readonly<ImpRightsTarget>,
+    fork: Readonly<ImpRightsTarget>,
     authority: Readonly<ForkAuthority> | null,
   ) => Promise<ForkGrantsReport>;
 
@@ -166,6 +161,7 @@ export interface BrokerService {
 export interface BrokerDeps {
   readonly config: NetworkConfig;
   readonly db: ImpDatabase;
+  readonly writeImpRights: ImpRightsWriter;
 
   readonly installBundle?: InstallBundle;
   readonly sendWithCA: SendWithCA;
@@ -195,6 +191,7 @@ export async function createBroker(deps: BrokerDeps): Promise<BrokerService> {
   const config = deps.config;
   const db = deps.db;
   const now = deps.now;
+  const grants = createGrantWriter(deps.writeImpRights);
 
   const ca = await loadOrCreateBrokerCa(join(config.dataDir, 'broker', 'ca'), now);
 
@@ -351,24 +348,18 @@ export async function createBroker(deps: BrokerDeps): Promise<BrokerService> {
 
       const impName = formatImpRef(imp);
 
-      if (imp.moveState === 'sending' || imp.moveState === 'moved') {
-        throw buildMovingError(impName);
-      }
-
-      const outcome = await createCheckedGrant(db, {
-        impId: imp.id,
-        secretName,
-        authority: authority ?? null,
-        filter: options?.filter,
-        generation: options?.generation,
-        scope: options?.scope,
-        binding: options?.binding,
-        repoPins: options?.repoPins,
-        guard: options?.guard,
-        onGranted: (written) => {
-          tokens.dropSuperseded(imp.id, secretName, written);
+      const outcome = await grants.add(
+        imp,
+        {
+          ...options,
+          secretName,
+          authority: authority ?? null,
+          onGranted: (written) => {
+            tokens.dropSuperseded(imp.id, secretName, written);
+          },
         },
-      });
+        options?.receivingTicket,
+      );
 
       if (outcome.kind === 'granted') {
         await applyGrants();
@@ -395,11 +386,7 @@ export async function createBroker(deps: BrokerDeps): Promise<BrokerService> {
 
       const impName = formatImpRef(imp);
 
-      if (imp.moveState !== null) {
-        throw buildMovingError(impName);
-      }
-
-      const outcome = await removeCheckedGrant(db, imp.id, secretName, {
+      const outcome = await grants.remove(imp, secretName, {
         authority: authority ?? null,
         ...(guard !== undefined && { guard }),
         onRevoked: () => {
@@ -417,6 +404,8 @@ export async function createBroker(deps: BrokerDeps): Promise<BrokerService> {
 
       await applyGrants();
     },
+
+    removeReceivedGrants: grants.removeReceived,
 
     listGrants: async (target) => {
       const imp = await requireImp(target);
@@ -438,7 +427,7 @@ export async function createBroker(deps: BrokerDeps): Promise<BrokerService> {
 
     createForkGrants: async (source, fork, authority) => {
       try {
-        const outcome = await createForkGrants(db, source.id, fork.id, authority);
+        const outcome = await grants.copyForFork(source.id, fork, authority);
 
         if (outcome.kind === 'no-token') {
           getImpdLogger('imps')

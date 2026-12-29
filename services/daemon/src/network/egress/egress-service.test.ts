@@ -23,11 +23,13 @@ import { buildMockTokenRecord } from '../../test-utils/identity/build-mock-token
 import { buildMockDnsQuery } from '../../test-utils/network/build-mock-dns-query';
 import { buildStubNft } from '../../test-utils/network/build-stub-nft';
 import { startStubEchoServer } from '../../test-utils/network/start-stub-echo-server';
+import { buildQueryGate } from '../../test-utils/platform/build-query-gate';
 import { buildStatementLog } from '../../test-utils/platform/build-statement-log';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import type { EgressDeps } from './egress-service';
 
 interface SetupOptions {
+  readonly wrapDatabase?: NonNullable<Parameters<typeof startTestImpd>[1]>['wrapDatabase'];
   readonly nft?: Readonly<ReturnType<typeof buildStubNft>>;
   readonly egress?: Readonly<Partial<NonNullable<ImpdDeps['egress']>>>;
   readonly reach?: ImpdDeps['reach'];
@@ -51,6 +53,7 @@ async function setupTest(options: Readonly<SetupOptions> = {}) {
   const harness = await startTestImpd(stack, {
     env: readImpEnv(),
     frozenClockMs: Date.UTC(2026, 0, 1),
+    ...(options.wrapDatabase !== undefined && { wrapDatabase: options.wrapDatabase }),
     runNft: nft.runNft,
     ...(ipv6 !== undefined && { ipv6 }),
     boundaries: {
@@ -1212,6 +1215,35 @@ test('it leaves the old policy in place, and flushes nothing, when nft refuses a
   expect(ctx.flushed).toStrictEqual([]);
 });
 
+test('#setPolicy keeps the committed policy when a move marks the imp before nft fails', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  const imp = await ctx.impd.imps.createImp({ name: 'dev' });
+
+  await ctx.client.imps.stop({ name: 'dev' });
+
+  const held = ctx.nft.hold((script) => script.includes('allow0'));
+
+  onTestFinished(held.release);
+
+  const policy = { mode: 'box', allow: ['github.com'] } as const;
+  const changed = ctx.impd.egress.setPolicy({ kind: 'name', name: 'dev' }, policy);
+
+  await held.reached;
+  await updateImpMove(ctx.db, imp.id, 'sending');
+
+  ctx.nft.refuse({ reason: 'table busy', times: 1 });
+  held.release();
+
+  await expect(changed).rejects.toThrow(new Error('nft exited 1: table busy'));
+
+  const stored = await readEgressPolicy(ctx.db, imp.id);
+
+  expect(stored).toStrictEqual(policy);
+});
+
 test('it takes a policy change once nft takes scripts again after a refusal', async () => {
   const ctx = await setupTest();
 
@@ -1715,6 +1747,34 @@ test('it rejects a policy change of an imp on the move as MOVING', async () => {
   ).rejects.toMatchObject({
     code: 'MOVING',
   });
+});
+
+test('#setPolicy refuses when a move marks the imp after target lookup', async () => {
+  const gate = buildQueryGate('imps');
+
+  const ctx = await setupTest({ wrapDatabase: gate.wrap });
+
+  await ctx.createTestImage('base');
+
+  const imp = await ctx.impd.imps.createImp({ name: 'dev', policy: { mode: 'open', allow: [] } });
+
+  gate.arm();
+
+  const changed = ctx.impd.egress.setPolicy(
+    { kind: 'name', name: 'dev' },
+    { mode: 'none', allow: [] },
+  );
+
+  await gate.reached;
+  await updateImpMove(ctx.db, imp.id, 'sending');
+
+  gate.release();
+
+  await expect(changed).rejects.toMatchObject({ code: 'MOVING' });
+
+  const policy = await readEgressPolicy(ctx.db, imp.id);
+
+  expect(policy).toStrictEqual({ mode: 'open', allow: [] });
 });
 
 test('it frees the DNS port when it stops', async () => {

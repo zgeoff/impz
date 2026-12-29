@@ -1,7 +1,7 @@
 import type { EgressPolicy } from '@impz/api';
-import type { ImpDatabase } from './open-database';
+import type { ImpDatabase, ImpQueries } from './open-database';
 import { parseEgressPolicy } from './parse-egress-policy';
-import type { LiveCheck } from './types';
+import type { ImpTransaction } from './with-imp-transaction';
 
 export interface EgressSlot {
   readonly impId: string;
@@ -26,7 +26,7 @@ export function parseStoredPolicy(mode: string, allow: string): EgressPolicy {
 }
 
 export async function readEgressPolicy(
-  db: ImpDatabase,
+  db: ImpQueries,
   impId: string,
 ): Promise<EgressPolicy | undefined> {
   const row = await db
@@ -39,20 +39,15 @@ export async function readEgressPolicy(
 }
 
 export async function writeEgressPolicy(
-  db: ImpDatabase,
+  trx: ImpTransaction,
   impId: string,
   policy: EgressPolicy,
-  check?: LiveCheck,
 ): Promise<void> {
-  await db.transaction().execute(async (trx) => {
-    await check?.(trx);
-
-    await trx
-      .updateTable('imps')
-      .set({ egress_policy: policy.mode, egress_allow: JSON.stringify(policy.allow) })
-      .where('id', '=', impId)
-      .execute();
-  });
+  await trx
+    .updateTable('imps')
+    .set({ egress_policy: policy.mode, egress_allow: JSON.stringify(policy.allow) })
+    .where('id', '=', impId)
+    .execute();
 }
 
 export async function listEgressSlots(db: ImpDatabase): Promise<EgressSlot[]> {

@@ -14,7 +14,6 @@ import {
   removeImp,
   updateImpActivity,
   updateImpAddress,
-  updateImpExposure,
   updateImpMove,
 } from '../../platform/db/list-imps';
 import { updateImpSettings } from '../../platform/db/update-imp-settings';
@@ -26,6 +25,7 @@ import { startStubStalledSocketApp } from '../../test-utils/network/start-stub-s
 import { buildTransactionFailure } from '../../test-utils/platform/build-transaction-failure';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { runSql } from '../../test-utils/platform/run-sql';
+import { seedImpExposure } from '../../test-utils/platform/seed-imp-exposure';
 import { PEER_HEADER, createForwardedPeers } from './forwarded-peers';
 
 async function setupTest(env: Readonly<Record<string, string>> = {}) {
@@ -46,7 +46,7 @@ test('it resolves the same host label for tailnet and public HTTPS with the exis
 
   const imp = await ctx.impd.imps.createImp({ name: 'orchard', project: 'shop' });
 
-  await updateImpExposure(ctx.db, imp.id, { auth: 'none', user: null, hash: null });
+  await seedImpExposure(ctx.db, imp.id, { auth: 'none', user: null, hash: null });
 
   const proxy = ctx.impd.proxy;
 

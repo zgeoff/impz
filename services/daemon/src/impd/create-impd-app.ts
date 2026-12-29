@@ -6,6 +6,7 @@ import type { Imps } from '../imps/imps/imp-service';
 import type { BrokerService } from '../network/broker/broker-service';
 import type { EgressService } from '../network/egress/egress-service';
 import { createExposureService } from '../network/https/exposure-service';
+import type { ImpRightsWriter } from '../platform/db/imp-rights-writer';
 import { writeDatabaseCopy } from '../platform/db/write-database-copy';
 import { startRealTimer } from '../platform/process/start-real-timer';
 import { createApp } from '../surface/create-app';
@@ -22,6 +23,7 @@ import type { ImpdAccess } from './load-impd-access';
 
 export interface ImpdAppParts {
   readonly apiParts: PartAccess;
+  readonly writeImpRights: ImpRightsWriter;
   readonly storage: Pick<ImpdStorage, 'images' | 'diskBudget'>;
   readonly access: ImpdAccess;
   readonly services: ImpdServices;
@@ -60,6 +62,7 @@ export function createImpdApp(
     db: deps.db,
     exposure: createExposureService({
       db: deps.db,
+      writeImpRights: parts.writeImpRights,
       now,
       https: config.https,
       updateRecords: parts.publicRecords.update,

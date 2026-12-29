@@ -27,6 +27,7 @@ import {
   runForwardRulesList,
   runPairFlush,
 } from '../network/egress/run-forward-rules-list';
+import type { ImpRightsWriter } from '../platform/db/imp-rights-writer';
 import { createSendWithCA } from '../platform/http/send-with-ca';
 import { runChecked } from '../platform/process/run-checked';
 import { resolveTestRegistry } from '../resolve-test-registry';
@@ -55,6 +56,7 @@ export async function createImpdFirewall(
   config: Config,
   deps: Readonly<ImpdDeps>,
   parts: Readonly<FirewallParts>,
+  rights: Readonly<{ writeImpRights: ImpRightsWriter }>,
 ): Promise<ImpdFirewall> {
   const secretFiles = parts.secretFiles;
   const plan = parts.plan;
@@ -94,6 +96,7 @@ export async function createImpdFirewall(
   const broker = await createBroker({
     config,
     db: deps.db,
+    writeImpRights: rights.writeImpRights,
     reach,
     resolveUpstream:
       config.brokerTestUpstreams === null
@@ -126,6 +129,7 @@ export async function createImpdFirewall(
   const egress = createEgressService({
     config,
     db: deps.db,
+    writeImpRights: rights.writeImpRights,
     ipv6,
     reach,
     testRegistry,

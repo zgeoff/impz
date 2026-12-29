@@ -19,6 +19,7 @@ import { buildStubHostRoutes } from '../../../test-utils/host-net/build-stub-hos
 import { createStubGuestNetwork } from '../../../test-utils/host-net/create-stub-guest-network';
 import { buildMockGithubAppKey } from '../../../test-utils/network/build-mock-github-app-key';
 import { captureImpdLogs } from '../../../test-utils/platform/capture-impd-logs';
+import { createTestImpRightsWriter } from '../../../test-utils/platform/create-test-imp-rights-writer';
 import { createBroker } from '../broker-service';
 import { resolvePublicUpstream } from '../tls/resolve-public-upstream';
 import { parseGithubAppFile } from './github-app-file';
@@ -60,6 +61,7 @@ test('it keeps aside a value no row of an older database names', async () => {
     ...createStubGuestNetwork().deps,
     config: ctx.config,
     db: ctx.db,
+    writeImpRights: createTestImpRightsWriter(ctx.db),
     timer: ctx.timer,
     resolveUpstream: resolvePublicUpstream,
     reach: ctx.reach,
@@ -92,6 +94,7 @@ test('it keeps aside a value no row of an older database names', async () => {
     ...createStubGuestNetwork().deps,
     config: ctx.config,
     db: older,
+    writeImpRights: createTestImpRightsWriter(older),
     timer: ctx.timer,
     resolveUpstream: resolvePublicUpstream,
     reach: ctx.reach,
@@ -141,6 +144,7 @@ test('it keeps aside a github-app value file no row names without its installati
     ...createStubGuestNetwork().deps,
     config: ctx.config,
     db: ctx.db,
+    writeImpRights: createTestImpRightsWriter(ctx.db),
     timer: ctx.timer,
     resolveUpstream: resolvePublicUpstream,
     reach: ctx.reach,
@@ -174,6 +178,7 @@ test('it removes the old file of a delete that stopped before removing it, on th
     ...createStubGuestNetwork().deps,
     config: ctx.config,
     db: ctx.db,
+    writeImpRights: createTestImpRightsWriter(ctx.db),
     timer: ctx.timer,
     resolveUpstream: resolvePublicUpstream,
     reach: ctx.reach,
@@ -207,6 +212,7 @@ test('it removes the old file of a delete that stopped before removing it, on th
     ...createStubGuestNetwork().deps,
     config: ctx.config,
     db: ctx.db,
+    writeImpRights: createTestImpRightsWriter(ctx.db),
     timer: ctx.timer,
     resolveUpstream: resolvePublicUpstream,
     reach: ctx.reach,
@@ -231,6 +237,7 @@ test('it removes the old file of a replace that stopped before removing it, on t
     ...createStubGuestNetwork().deps,
     config: ctx.config,
     db: ctx.db,
+    writeImpRights: createTestImpRightsWriter(ctx.db),
     timer: ctx.timer,
     resolveUpstream: resolvePublicUpstream,
     reach: ctx.reach,
@@ -264,6 +271,7 @@ test('it removes the old file of a replace that stopped before removing it, on t
     ...createStubGuestNetwork().deps,
     config: ctx.config,
     db: ctx.db,
+    writeImpRights: createTestImpRightsWriter(ctx.db),
     timer: ctx.timer,
     resolveUpstream: resolvePublicUpstream,
     reach: ctx.reach,
@@ -292,6 +300,7 @@ test('it keeps the record of a file whose removal fails again, and keeps the fil
     ...createStubGuestNetwork().deps,
     config: ctx.config,
     db: ctx.db,
+    writeImpRights: createTestImpRightsWriter(ctx.db),
     timer: ctx.timer,
     resolveUpstream: resolvePublicUpstream,
     reach: ctx.reach,
@@ -324,6 +333,7 @@ test('it keeps the record of a file whose removal fails again, and keeps the fil
     ...createStubGuestNetwork().deps,
     config: ctx.config,
     db: ctx.db,
+    writeImpRights: createTestImpRightsWriter(ctx.db),
     timer: ctx.timer,
     resolveUpstream: resolvePublicUpstream,
     reach: ctx.reach,
@@ -352,6 +362,7 @@ test('it never removes a recorded file that a row still names', async () => {
     ...createStubGuestNetwork().deps,
     config: ctx.config,
     db: ctx.db,
+    writeImpRights: createTestImpRightsWriter(ctx.db),
     timer: ctx.timer,
     resolveUpstream: resolvePublicUpstream,
     reach: ctx.reach,
@@ -375,6 +386,7 @@ test('it never removes a recorded file that a row still names', async () => {
     ...createStubGuestNetwork().deps,
     config: ctx.config,
     db: ctx.db,
+    writeImpRights: createTestImpRightsWriter(ctx.db),
     timer: ctx.timer,
     resolveUpstream: resolvePublicUpstream,
     reach: ctx.reach,

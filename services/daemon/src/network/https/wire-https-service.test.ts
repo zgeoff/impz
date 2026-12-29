@@ -6,10 +6,10 @@ import { runCommand } from '@impz/process-bun';
 import { network } from '@impz/shared/test-utils/network';
 import { waitFor } from '@zgeoff/testing';
 import { createFakeClock } from '@zgeoff/testing/clock';
-import { updateImpExposure } from '../../platform/db/list-imps';
 import { createStubCloudflareApi } from '../../test-utils/network/create-stub-cloudflare-api';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
+import { seedImpExposure } from '../../test-utils/platform/seed-imp-exposure';
 import { seedProjectImp } from '../../test-utils/platform/seed-project-imp';
 import { buildCredentialHash } from './build-credential-hash';
 import { createDnsToken } from './dns/dns-token';
@@ -81,7 +81,7 @@ test('it points the public record of an imp in a project at its host label, and 
 
   const imp = await seedProjectImp(ctx.database, { name: 'pr-142', project: 'shop' });
 
-  await updateImpExposure(ctx.db, imp.id, {
+  await seedImpExposure(ctx.db, imp.id, {
     auth: 'token',
     user: null,
     hash: buildCredentialHash('secret'),

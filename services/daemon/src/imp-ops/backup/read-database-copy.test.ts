@@ -5,7 +5,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import invariant from 'tiny-invariant';
 import { adoptCheckpoint } from '../../platform/db/checkpoint-record';
-import { createCheckedGrant } from '../../platform/db/create-checked-grant';
 import { createImage } from '../../platform/db/create-image';
 import { createImp } from '../../platform/db/list-imps';
 import { writeMember, writeNetwork } from '../../platform/db/list-networks';
@@ -15,6 +14,7 @@ import { buildMockMoveTicketRow } from '../../test-utils/imp-ops/build-mock-move
 import { buildMockNewCheckpoint } from '../../test-utils/imp-ops/build-mock-new-checkpoint';
 import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
+import { createCheckedGrant } from '../../test-utils/platform/create-checked-grant';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
 import { seedCheckpointForkHeld } from '../../test-utils/platform/seed-checkpoint-fork-held';
 import { seedImageUnnamed } from '../../test-utils/platform/seed-image-unnamed';

@@ -6,7 +6,6 @@ import { isRecord } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import type { Principal } from '../platform/caller/types';
-import { updateImpExposure } from '../platform/db/list-imps';
 import { readImpByRef } from '../platform/db/read-imp-by-ref';
 import { updateImpSettings } from '../platform/db/update-imp-settings';
 import { updateServicePort } from '../platform/db/update-service-port';
@@ -16,6 +15,7 @@ import { buildMockTokenRecord } from '../test-utils/identity/build-mock-token-re
 import { getStubPid } from '../test-utils/imps/get-stub-pid';
 import { buildStatementLog } from '../test-utils/platform/build-statement-log';
 import { seedDeletedUser } from '../test-utils/platform/seed-deleted-user';
+import { seedImpExposure } from '../test-utils/platform/seed-imp-exposure';
 import { seedOAuthUser } from '../test-utils/platform/seed-oauth-user';
 import { seedProjectImp } from '../test-utils/platform/seed-project-imp';
 import { runArtifactRetention } from '../test-utils/vm/run-artifact-retention';
@@ -1539,7 +1539,7 @@ test('#imps.update writes the public record of a public imp’s new host label a
   const ctx = await setupTest();
   const seeded = await seedProjectImp(ctx, { name: 'pr-142', project: 'shop' });
 
-  await updateImpExposure(ctx.db, seeded.id, { auth: 'none', user: null, hash: null });
+  await seedImpExposure(ctx.db, seeded.id, { auth: 'none', user: null, hash: null });
 
   const updated = await ctx.updateImp({ name: 'shop/pr-142', project: null });
 
@@ -1564,7 +1564,7 @@ test.each([
   const ctx = await setupTest();
   const seeded = await seedProjectImp(ctx, { name: 'pr-142', project: 'shop' });
 
-  await updateImpExposure(ctx.db, seeded.id, row.exposure);
+  await seedImpExposure(ctx.db, seeded.id, row.exposure);
 
   const updated = await ctx.updateImp({ name: 'shop/pr-142', ...row.change });
 

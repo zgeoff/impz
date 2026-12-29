@@ -37,6 +37,7 @@ import { startStubBrokerGuestSocket } from '../../test-utils/network/start-stub-
 import { startStubBrokerReplyTarget } from '../../test-utils/network/start-stub-broker-reply-target';
 import { buildMockNewAuditEntry } from '../../test-utils/platform/build-mock-new-audit-entry';
 import { buildQueryGate } from '../../test-utils/platform/build-query-gate';
+import { createTestImpRightsWriter } from '../../test-utils/platform/create-test-imp-rights-writer';
 import { runSql } from '../../test-utils/platform/run-sql';
 import { seedSecret } from '../../test-utils/platform/seed-secret';
 import { seedSecretEnv } from '../../test-utils/platform/seed-secret-env';
@@ -45,7 +46,9 @@ import { createBroker } from './broker-service';
 import { buildValueFile } from './secrets/secret-files';
 import { resolvePublicUpstream } from './tls/resolve-public-upstream';
 
-async function setupTest() {
+async function setupTest(
+  wrapDatabase?: NonNullable<Parameters<typeof startTestImpd>[1]>['wrapDatabase'],
+) {
   const stack = new AsyncDisposableStack();
 
   onTestFinished(() => stack.disposeAsync());
@@ -56,6 +59,7 @@ async function setupTest() {
 
   const harness = await startTestImpd(stack, {
     env: { IMP_SUBNET: '127.0.0.0/16' },
+    ...(wrapDatabase !== undefined && { wrapDatabase }),
 
     installBundle: (vsockPath) => {
       installs.push(vsockPath);
@@ -431,6 +435,43 @@ test('it refuses a revoke on an imp that is moving', async () => {
     code: 'MOVING',
   });
 });
+
+test.each(['add', 'remove'] as const)(
+  'it refuses a grant %s if a move marks the imp after target lookup',
+  async (action) => {
+    const gate = buildQueryGate('imps');
+
+    const ctx = await setupTest(gate.wrap);
+
+    await ctx.createTestImage('base');
+
+    const imp = await createReadyImp(ctx.client, { name: 'dev' });
+
+    await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'fake-value' });
+    await ctx.client.secrets.add({ name: 'other', kind: 'anthropic', value: 'fake-value' });
+    await ctx.client.grants.add({ name: 'dev', secret: 'other' });
+
+    gate.arm();
+
+    const target = { kind: 'name', name: 'dev' } as const;
+
+    const changed =
+      action === 'add'
+        ? ctx.impd.broker.addGrant(target, 'gh')
+        : ctx.impd.broker.removeGrant(target, 'other');
+
+    await gate.reached;
+    await updateImpMove(ctx.db, imp.id, 'sending');
+
+    gate.release();
+
+    await expect(changed).rejects.toMatchObject({ code: 'MOVING' });
+
+    const grants = await ctx.impd.broker.listGrants(target);
+
+    expect(grants).toStrictEqual(['other']);
+  },
+);
 
 test('it copies the grants of the source to a fork', async () => {
   const ctx = await setupTest();
@@ -902,6 +943,7 @@ test('it lists a github-app secret with the outcome of its last mint after a res
     ...createStubGuestNetwork({ subnet: '127.0.0.0/16' }).deps,
     config: ctx.config,
     db: ctx.db,
+    writeImpRights: createTestImpRightsWriter(ctx.db),
     timer: ctx.tickers.timer,
     resolveUpstream: resolvePublicUpstream,
     reach: createReachPolicy({
@@ -966,6 +1008,7 @@ test('it rewrites at start a github-app secret’s value file that holds an inst
     ...createStubGuestNetwork({ subnet: '127.0.0.0/16' }).deps,
     config: ctx.config,
     db: ctx.db,
+    writeImpRights: createTestImpRightsWriter(ctx.db),
     timer: ctx.tickers.timer,
     resolveUpstream: resolvePublicUpstream,
     reach: createReachPolicy({
@@ -1007,6 +1050,7 @@ test('it points a granted imp at the gateway that its lease holds', async () => 
     findLease: () => buildMockSlotLease({ link: { ...buildMockGuestLink(), gateway: '10.0.0.1' } }),
     config: ctx.config,
     db: ctx.db,
+    writeImpRights: createTestImpRightsWriter(ctx.db),
     timer: ctx.tickers.timer,
     resolveUpstream: resolvePublicUpstream,
     reach: createReachPolicy({
@@ -2063,6 +2107,7 @@ test('it refuses a tunnel into the imps’ IPv6 prefix', async () => {
     ...guests.deps,
     config: ctx.config,
     db: ctx.db,
+    writeImpRights: createTestImpRightsWriter(ctx.db),
     timer: ctx.tickers.timer,
     resolveUpstream: resolvePublicUpstream,
     reach: createReachPolicy({
@@ -2119,6 +2164,7 @@ test('it dials a public IPv6 address when impd has IPv6', async () => {
     ...guests.deps,
     config: ctx.config,
     db: ctx.db,
+    writeImpRights: createTestImpRightsWriter(ctx.db),
     timer: ctx.tickers.timer,
     resolveUpstream: resolvePublicUpstream,
     reach: createReachPolicy({
@@ -2177,6 +2223,7 @@ test('it refuses every IPv6 tunnel when impd has no IPv6', async () => {
     ...guests.deps,
     config: ctx.config,
     db: ctx.db,
+    writeImpRights: createTestImpRightsWriter(ctx.db),
     timer: ctx.tickers.timer,
     resolveUpstream: resolvePublicUpstream,
     reach: createReachPolicy({
@@ -2228,6 +2275,7 @@ test('it refuses a request on a granted host once the lease of its connection ha
     ...guests.deps,
     config: ctx.config,
     db: ctx.db,
+    writeImpRights: createTestImpRightsWriter(ctx.db),
     timer: ctx.tickers.timer,
     resolveUpstream: resolvePublicUpstream,
     reach: createReachPolicy({
@@ -2307,6 +2355,7 @@ test('it gives the next lease of a slot a refusal budget of its own', async () =
     ...guests.deps,
     config: ctx.config,
     db: ctx.db,
+    writeImpRights: createTestImpRightsWriter(ctx.db),
     timer: ctx.tickers.timer,
     now: () => nowMs,
     resolveUpstream: resolvePublicUpstream,
@@ -2385,6 +2434,7 @@ test('it gives a different imp on a reused slot a plain tunnel, not the credenti
     ...guests.deps,
     config: ctx.config,
     db: ctx.db,
+    writeImpRights: createTestImpRightsWriter(ctx.db),
     timer: ctx.tickers.timer,
     resolveUpstream: resolvePublicUpstream,
     resolveTunnelTarget: () => Promise.resolve('203.0.113.5'),
@@ -2445,6 +2495,7 @@ test('it gives the next lease of the same imp on a slot the grant of that imp', 
     ...guests.deps,
     config: ctx.config,
     db: ctx.db,
+    writeImpRights: createTestImpRightsWriter(ctx.db),
     timer: ctx.tickers.timer,
     resolveUpstream: resolvePublicUpstream,
     reach: createReachPolicy({
@@ -2523,6 +2574,7 @@ test('it leaves no refusal count for a lease whose request is refused while the 
     ...guests.deps,
     config: ctx.config,
     db: gate.wrap(ctx.db),
+    writeImpRights: createTestImpRightsWriter(ctx.db),
     timer: ctx.tickers.timer,
     resolveUpstream: resolvePublicUpstream,
     reach: createReachPolicy({
@@ -2614,6 +2666,7 @@ test('it drops the refusal count of a lease that refused a request when the leas
     ...guests.deps,
     config: ctx.config,
     db: ctx.db,
+    writeImpRights: createTestImpRightsWriter(ctx.db),
     timer: ctx.tickers.timer,
     resolveUpstream: resolvePublicUpstream,
     reach: createReachPolicy({
@@ -2695,6 +2748,7 @@ test('it counts no refusal for a lease that retired while its request was under 
     ...guests.deps,
     config: ctx.config,
     db: gate.wrap(ctx.db),
+    writeImpRights: createTestImpRightsWriter(ctx.db),
     timer: ctx.tickers.timer,
     resolveUpstream: resolvePublicUpstream,
     reach: createReachPolicy({
@@ -2777,6 +2831,7 @@ test('it drops the refusal count of a lease that is no longer open when it appli
     ...guests.deps,
     config: ctx.config,
     db: ctx.db,
+    writeImpRights: createTestImpRightsWriter(ctx.db),
     timer: ctx.tickers.timer,
     resolveUpstream: resolvePublicUpstream,
     reach: createReachPolicy({
@@ -2853,6 +2908,7 @@ test.each([
       ...guests.deps,
       config: ctx.config,
       db: ctx.db,
+      writeImpRights: createTestImpRightsWriter(ctx.db),
       timer: ctx.tickers.timer,
       resolveUpstream: resolvePublicUpstream,
       reach: createReachPolicy({
@@ -2947,6 +3003,7 @@ test('it waits to schedule its first refresh until the daemon starts loops', asy
     ...createStubGuestNetwork({ subnet: '127.0.0.0/16' }).deps,
     config: ctx.config,
     db: ctx.db,
+    writeImpRights: createTestImpRightsWriter(ctx.db),
     timer: timers.timer,
     resolveUpstream: resolvePublicUpstream,
     reach: createReachPolicy({

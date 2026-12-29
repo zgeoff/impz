@@ -11,18 +11,17 @@ import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { createFakeGitHub } from '@zgeoff/testing/github';
 import type { AppRecord } from '@zgeoff/testing/github';
 import invariant from 'tiny-invariant';
-import {
-  readSecret,
-  removeCheckedGrant,
-  upsertSecret,
-} from '../../../platform/db/create-checked-grant';
-import { createForkGrants } from '../../../platform/db/create-fork-grants';
+import { readSecret, upsertSecret } from '../../../platform/db/create-checked-grant';
 import { writeGrant } from '../../../platform/db/write-grant';
 import { buildKeyedMutex } from '../../../platform/process/keyed-mutex';
 import { buildMockGithubAppKey } from '../../../test-utils/network/build-mock-github-app-key';
 import { collectMints } from '../../../test-utils/network/collect-mints';
 import { interceptMints } from '../../../test-utils/network/intercept-mints';
 import { updateMintAnswers } from '../../../test-utils/network/update-mint-answers';
+import {
+  createForkGrants,
+  removeCheckedGrant,
+} from '../../../test-utils/platform/create-checked-grant';
 import { seedSecret } from '../../../test-utils/platform/seed-secret';
 import { createInstallationTokens } from './create-installation-tokens';
 import { parseGithubAppFile } from './github-app-file';

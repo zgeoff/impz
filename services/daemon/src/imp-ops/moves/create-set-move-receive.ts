@@ -402,7 +402,7 @@ export function createSetMoveReceive(deps: Readonly<SetMoveReceiveDeps>): SetMov
 
             // each grant write replaces the one before it, so a rerun that finds its imp kept
             // restores the same grants again
-            await createSetGrants({ db: deps.db, grants: parts.grants }, header, row.peer_issuer);
+            await createSetGrants({ db: deps.db, grants: parts.grants }, header, row);
             await writeMovedBoots(deps.db, header.imp.id, header.imp.coldBoots, parts.now());
 
             return { result: progress };
@@ -528,7 +528,7 @@ export function createSetMoveReceive(deps: Readonly<SetMoveReceiveDeps>): SetMov
             // the owner may take back the sender's --grants at any time before the commit, so each
             // try reads the opt-in again while the imp is still staged
             if (progress.outcome === 'moved' && received?.moveState === 'receiving') {
-              await removeUnkeptSetGrants(deps.db, received, row.peer_issuer);
+              await removeUnkeptSetGrants({ db: deps.db, grants: parts.grants }, received, row);
             }
 
             await settleReceived(settling, row);

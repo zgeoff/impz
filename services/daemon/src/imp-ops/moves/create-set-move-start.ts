@@ -18,6 +18,7 @@ import {
   buildInvalidStateError,
   buildNotFoundError,
 } from '../../platform/errors/build-not-found-error';
+import { buildPublicError } from '../../platform/errors/build-public-error';
 import { ImpdError } from '../../platform/errors/impd-error';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { SleepMemory } from '../../vm/sleep/types';
@@ -29,7 +30,6 @@ import type { ImpOpsConfig } from '../imp-ops-config';
 import { buildHistoryName } from './build-history-name';
 import { buildMoveOpenRequest } from './build-move-open-request';
 import type { PeerRanges } from './build-peer-ranges';
-import { buildPublicError } from './build-public-error';
 import { countDataBytes } from './count-data-bytes';
 import type { SendTickets } from './create-send-tickets';
 import { encodeMoveHeader } from './encode-move-header';

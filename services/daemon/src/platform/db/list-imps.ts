@@ -1,3 +1,4 @@
+import { formatImpRef } from '@impz/api';
 import type {
   EgressPolicy,
   ImpKind,
@@ -6,6 +7,7 @@ import type {
   PrincipalId,
   PublicAuth,
 } from '@impz/api';
+import { buildPublicError } from '../errors/build-public-error';
 import { allocateSlot } from './allocate-slot';
 import { appendImpChange } from './append-imp-change';
 import { appendImpEvent } from './append-imp-event';
@@ -384,6 +386,14 @@ export async function writeImpMove(
   const from = current.move_state;
   const isListed = MOVE_TRANSITIONS.some(([each, next]) => each === from && next === moveState);
 
+  if (from === null && moveState === 'sending') {
+    const imp = await readImpById(trx, id);
+
+    if (imp !== undefined && imp.publicAuth !== null) {
+      throw buildPublicError(formatImpRef(imp));
+    }
+  }
+
   if (from !== moveState && !isListed) {
     throw new Error(
       `imp ${id}: the move mark cannot go from ${String(from)} to ${String(moveState)}`,
@@ -480,32 +490,25 @@ export interface StoredPublicAuth {
   readonly hash: string | null;
 }
 
-export function updateImpExposure(
-  db: ImpDatabase,
+export async function writeImpExposure(
+  trx: ImpTransaction,
   id: string,
+  at: number,
   exposure: StoredPublicAuth | null,
-  check?: (trx: ImpQueries) => Promise<void>,
-): Promise<ImpRecord | undefined> {
-  return withImpTransaction(db, async (trx, at) => {
-    await check?.(trx);
+): Promise<ImpRecord> {
+  const row = await trx
+    .updateTable('imps')
+    .set({
+      exposure: exposure === null ? 'tailnet' : 'public',
+      public_auth: exposure?.auth ?? null,
+      public_user: exposure?.user ?? null,
+      public_hash: exposure?.hash ?? null,
+    })
+    .where('id', '=', id)
+    .returningAll()
+    .executeTakeFirstOrThrow();
 
-    const row = await trx
-      .updateTable('imps')
-      .set({
-        exposure: exposure === null ? 'tailnet' : 'public',
-        public_auth: exposure?.auth ?? null,
-        public_user: exposure?.user ?? null,
-        public_hash: exposure?.hash ?? null,
-      })
-      .where('id', '=', id)
-      .where('move_state', 'is', null)
-      .returningAll()
-      .executeTakeFirst();
-
-    return row === undefined
-      ? undefined
-      : appendImpChange(trx, at, toImpRecord(row), { reason: 'exposed' });
-  });
+  return appendImpChange(trx, at, toImpRecord(row), { reason: 'exposed' });
 }
 
 export function removeImp(db: ImpDatabase, id: string): Promise<boolean> {
