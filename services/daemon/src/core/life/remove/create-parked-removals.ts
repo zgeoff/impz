@@ -49,6 +49,7 @@ interface RemovalSteps {
 
 interface LockedRemovalSteps<TLocked extends ImpRecord> extends RemovalSteps {
   readonly isHeldRecord: (imp: ImpRecord) => imp is TLocked;
+  readonly requireClaim: (trx: ImpTransaction, imp: TLocked) => Promise<void>;
 }
 
 const RemovalSchema = z.object({
@@ -257,6 +258,8 @@ export function createParkedRemovals(deps: RemovalDeps) {
       parked.map((entry) => entry.id),
       async (trx, at) => {
         await requireLiveCaller(trx, caller, at);
+
+        await context.requireClaim(trx, imp);
 
         for (const source of survivors) {
           await writeImpFact(trx, {

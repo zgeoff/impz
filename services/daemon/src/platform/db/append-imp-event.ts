@@ -45,10 +45,23 @@ function toJsonValue(value: StoredImpLogEntry): JsonValue {
 function toStoredEntry(entry: Readonly<ImpLogEntry>): StoredImpLogEntry {
   return match(entry)
     .returnType<StoredImpLogEntry>()
-    .with({ ev: P.union('ImpAdded', 'ImpChanged', 'ImpRemoved') }, (changed) => ({
+    .with({ ev: P.union('ImpAdded', 'ImpRemoved') }, (changed) => ({
       ...changed,
       imp: toStoredImp(changed.imp),
     }))
+    .with({ ev: 'ImpChanged' }, (update) => {
+      const { claimVisibility, ...changed } = update;
+
+      return {
+        ...changed,
+        imp: toStoredImp(changed.imp),
+        ...(claimVisibility !== undefined && {
+          claimVisibility: {
+            before: claimVisibility.before === null ? null : toStoredImp(claimVisibility.before),
+          },
+        }),
+      };
+    })
     .with({ ev: P.union('CheckpointAdded', 'CheckpointRemoved') }, (checkpoint) => ({
       ...checkpoint,
       checkpoint: toStoredCheckpoint(checkpoint.checkpoint),

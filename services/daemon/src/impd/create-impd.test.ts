@@ -111,6 +111,7 @@ interface SetupOptions {
   readonly boundaries?: Pick<
     ImpdBoundaries,
     | 'onStartupStep'
+    | 'claimOwners'
     | 'keepaliveMs'
     | 'keepaliveRepeat'
     | 'readMke2fsTarFailure'
@@ -606,7 +607,7 @@ test('it writes a failed default image seed to the log it is given', async () =>
   );
 });
 
-test('it refuses to start on a database that holds a claimed imp, before any VM or stored work', async () => {
+test('it keeps an unregistered claim through startup and logs its owner', async () => {
   const ctx = await setupTest();
 
   await Bun.write(join(ctx.dataDir, 'images', 'ubuntu', 'rootfs.ext4'), 'rootfs');
@@ -629,18 +630,77 @@ test('it refuses to start on a database that holds a claimed imp, before any VM 
   const claimed = db.sqlite.serialize();
   const steps: string[] = [];
 
-  await expect(
-    setupTest({
-      openDatabase: (now) => openDatabase(Database.deserialize(claimed), now),
-      boundaries: {
-        onStartupStep: (step) => {
-          steps.push(step);
-        },
+  const restarted = await setupTest({
+    openDatabase: (now) => openDatabase(Database.deserialize(claimed), now),
+    boundaries: {
+      onStartupStep: (step) => {
+        steps.push(step);
       },
-    }),
-  ).rejects.toThrow(`imp ${held.id} is claimed, and this impd cannot enforce a claim`);
+    },
+  });
 
-  expect(steps).toStrictEqual(['build']);
+  expect(steps).toStrictEqual([
+    'build',
+    'check-list',
+    'disks',
+    'beforeImps',
+    'networks',
+    'cut-work',
+    'match',
+    'claims',
+    'afterImps',
+    'open',
+  ]);
+
+  expect(restarted.logs).toContainEqual(
+    expect.stringContaining('has no recovery registered for moves'),
+  );
+});
+
+test('it recovers a claim after matching the running VM and before afterImps', async () => {
+  const calls: unknown[] = [];
+
+  const ctx = await setupTest({
+    boundaries: {
+      onStartupStep: (step) => {
+        calls.push(step);
+      },
+      claimOwners: [
+        {
+          feature: 'moves',
+          recover: (imp, key) => {
+            calls.push({ id: imp.id, state: imp.state, vmID: imp.vmID, key });
+
+            return Promise.resolve();
+          },
+        },
+      ],
+    },
+  });
+
+  await ctx.createTestImage('ubuntu');
+
+  const imp = await createReadyImp(ctx.client, { name: 'reed' });
+
+  await seedImpClaim(ctx, imp.id);
+
+  calls.length = 0;
+
+  await ctx.restartImpd();
+
+  expect(calls).toStrictEqual([
+    'build',
+    'check-list',
+    'disks',
+    'beforeImps',
+    'networks',
+    'cut-work',
+    'match',
+    'claims',
+    { id: imp.id, state: 'running', vmID: expect.any(String), key: 'leaving/t1' },
+    'afterImps',
+    'open',
+  ]);
 });
 
 test('it closes the ports it opened when a later startup step fails', async () => {
@@ -2832,6 +2892,7 @@ test('it leaves API and broker ports free until the open phase', async () => {
       'networks',
       'cut-work',
       'match',
+      'claims',
       'afterImps',
       'open',
     ],

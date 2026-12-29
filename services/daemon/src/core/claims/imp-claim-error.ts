@@ -1,0 +1,10 @@
+import { ImpdError } from '../../platform/errors/impd-error';
+import type { Refused } from '../tables/refused';
+
+export class ImpClaimError extends ImpdError {
+  override name = 'ImpClaimError';
+
+  constructor(refusal: Refused) {
+    super(refusal.code, { message: refusal.message, data: refusal.data });
+  }
+}

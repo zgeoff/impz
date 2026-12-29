@@ -202,156 +202,152 @@ export function makeReconcileImps(parts: ReconcileParts) {
     try {
       await Promise.all(
         available.map((listed) =>
-          turns.withImpId(
-            listed.id,
-            async (held) => {
-              if (held === undefined) {
-                return;
-              }
+          turns.withMatchTurn(listed.id, async (held) => {
+            if (held === undefined) {
+              return;
+            }
 
-              const found = held.hasOopsHold
-                ? await checkReboot(context.db, held, context.kernelOops)
-                : held;
+            const found = held.hasOopsHold
+              ? await checkReboot(context.db, held, context.kernelOops)
+              : held;
 
-              if (held.hasOopsHold && !found.hasOopsHold) {
-                getImpdLogger('imps')
-                  .with({ imp: held.name })
-                  .info('the host rebooted since a kernel oops held its disk');
-              }
+            if (held.hasOopsHold && !found.hasOopsHold) {
+              getImpdLogger('imps')
+                .with({ imp: held.name })
+                .info('the host rebooted since a kernel oops held its disk');
+            }
 
-              const adoptedVm = adopted.find((vm) => vm.impId === found.id);
+            const adoptedVm = adopted.find((vm) => vm.impId === found.id);
 
-              const imp = await reconciler.reconcileImp(found, adoptedVm, {
-                held: heldByOperations,
-                booted: bootedByOperations,
-                wakes: wakesByOperations,
-                sleeps: sleepsByOperations,
-                forks: forkSourceVms,
-              });
+            const imp = await reconciler.reconcileImp(found, adoptedVm, {
+              held: heldByOperations,
+              booted: bootedByOperations,
+              wakes: wakesByOperations,
+              sleeps: sleepsByOperations,
+              forks: forkSourceVms,
+            });
 
-              const handle = findImpHandle(imp);
+            const handle = findImpHandle(imp);
 
-              // A loaded guest may answer late, and killing it would lose its memory.
-              if (imp.state === 'running') {
-                const waiting = reconciler.isWaitingForRam(imp.id);
+            // A loaded guest may answer late, and killing it would lose its memory.
+            if (imp.state === 'running') {
+              const waiting = reconciler.isWaitingForRam(imp.id);
 
-                const ready =
-                  waiting || handle === null ? false : await context.vms.probeAgent(handle);
+              const ready =
+                waiting || handle === null ? false : await context.vms.probeAgent(handle);
 
-                const reason = waiting
-                  ? 'paused until RAM is available'
-                  : 'the agent does not answer yet';
+              const reason = waiting
+                ? 'paused until RAM is available'
+                : 'the agent does not answer yet';
 
-                const note = ready ? '' : ` (${reason})`;
+              const note = ready ? '' : ` (${reason})`;
 
-                const jailed =
-                  imp.vmId !== null && imp.jailUid !== null && context.config.jailerBin !== null
-                    ? 'jailed '
-                    : '';
+              const jailed =
+                imp.vmId !== null && imp.jailUid !== null && context.config.jailerBin !== null
+                  ? 'jailed '
+                  : '';
 
-                getImpdLogger('imps')
-                  .with({ imp: imp.name })
-                  .info('re-adopted {jailed}firecracker VM {vmId}{note}', {
-                    jailed,
-                    vmId: imp.vmId ?? 'unknown',
-                    note,
-                  });
-
-                if (handle !== null) {
-                  const limited = await toSettledResult(setAdoptedMemoryLimit(imp, handle));
-
-                  if (limited.status === 'rejected') {
-                    getImpdLogger('cgroup').warning(
-                      'could not restore memory limit for {impId}: {error}',
-                      { impId: imp.id, error: getErrorMessage(limited.reason) },
-                    );
-                  }
-
-                  if (adoptedVm?.handle.vmId === handle.vmId) {
-                    adoptedVm.adoptCgroup(imp);
-                  }
-
-                  if (context.config.guestNetns === null) {
-                    hostTaps.push({ imp, handle });
-                  } else {
-                    await startCounting(context, imp, handle);
-                  }
-
-                  await checkAdoptedMergeFlag(context, imp, handle);
-                }
-
-                if (ready) {
-                  await writeAdoptedBoot(context, imp);
-                }
-
-                if (waiting && found.vmId !== null) {
-                  await measure(imp);
-
-                  return;
-                }
-
-                const stored = found.vmId === null && found.state === 'running' ? found : imp;
-
-                const running = await ops.updateState(stored, {
-                  kind: 'adopted',
-                  vmID: imp.vmId,
+              getImpdLogger('imps')
+                .with({ imp: imp.name })
+                .info('re-adopted {jailed}firecracker VM {vmId}{note}', {
+                  jailed,
+                  vmId: imp.vmId ?? 'unknown',
+                  note,
                 });
 
-                await measure(running);
+              if (handle !== null) {
+                const limited = await toSettledResult(setAdoptedMemoryLimit(imp, handle));
 
-                return;
-              }
-
-              await measure(imp);
-
-              if (
-                imp.state !== 'creating' ||
-                forksByOperations.has(imp.id) ||
-                createsByOperations.has(imp.id)
-              ) {
-                return;
-              }
-
-              // a fork that ended, or died before its operation queued, with no memory for its imp
-              // leaves nothing of it
-              if (pendingForkIds.has(imp.id)) {
-                try {
-                  await parts.removeFailedFork(imp);
-                } catch (error) {
-                  if (!isImpdError(error, 'PARKED')) {
-                    throw error;
-                  }
+                if (limited.status === 'rejected') {
+                  getImpdLogger('cgroup').warning(
+                    'could not restore memory limit for {impId}: {error}',
+                    { impId: imp.id, error: getErrorMessage(limited.reason) },
+                  );
                 }
 
-                return;
-              }
-
-              const error = 'impd stopped while the imp was being created';
-
-              try {
-                const isAlive = handle === null ? false : await context.vms.probeVm(handle);
-
-                if (handle !== null && isAlive) {
-                  await context.vms.stopVm(handle, { isGraceful: false });
+                if (adoptedVm?.handle.vmId === handle.vmId) {
+                  adoptedVm.adoptCgroup(imp);
                 }
-              } catch (stopError) {
-                getImpdLogger('imps')
-                  .with({ imp: imp.name })
-                  .warning('could not stop: {error}', { error: getErrorMessage(stopError) });
 
-                await ops.updateState(imp, { kind: 'failed', error });
+                if (context.config.guestNetns === null) {
+                  hostTaps.push({ imp, handle });
+                } else {
+                  await startCounting(context, imp, handle);
+                }
+
+                await checkAdoptedMergeFlag(context, imp, handle);
+              }
+
+              if (ready) {
+                await writeAdoptedBoot(context, imp);
+              }
+
+              if (waiting && found.vmId !== null) {
+                await measure(imp);
 
                 return;
               }
 
-              await ops.updateState(imp, {
-                kind: 'failed',
-                survivor: null,
-                error,
+              const stored = found.vmId === null && found.state === 'running' ? found : imp;
+
+              const running = await ops.updateState(stored, {
+                kind: 'adopted',
+                vmID: imp.vmId,
               });
-            },
-            { isMove: true },
-          ),
+
+              await measure(running);
+
+              return;
+            }
+
+            await measure(imp);
+
+            if (
+              imp.state !== 'creating' ||
+              forksByOperations.has(imp.id) ||
+              createsByOperations.has(imp.id)
+            ) {
+              return;
+            }
+
+            // a fork that ended, or died before its operation queued, with no memory for its imp
+            // leaves nothing of it
+            if (pendingForkIds.has(imp.id)) {
+              try {
+                await parts.removeFailedFork(imp);
+              } catch (error) {
+                if (!isImpdError(error, 'PARKED')) {
+                  throw error;
+                }
+              }
+
+              return;
+            }
+
+            const error = 'impd stopped while the imp was being created';
+
+            try {
+              const isAlive = handle === null ? false : await context.vms.probeVm(handle);
+
+              if (handle !== null && isAlive) {
+                await context.vms.stopVm(handle, { isGraceful: false });
+              }
+            } catch (stopError) {
+              getImpdLogger('imps')
+                .with({ imp: imp.name })
+                .warning('could not stop: {error}', { error: getErrorMessage(stopError) });
+
+              await ops.updateState(imp, { kind: 'failed', error });
+
+              return;
+            }
+
+            await ops.updateState(imp, {
+              kind: 'failed',
+              survivor: null,
+              error,
+            });
+          }),
         ),
       );
     } finally {

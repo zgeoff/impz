@@ -1,9 +1,10 @@
 import type { Imp } from '@impz/api';
 import invariant from 'tiny-invariant';
-import type { StopOwner, StoredStops } from '../../core/life/stop/create-stored-stops';
+import type { StoredStops } from '../../core/life/stop/create-stored-stops';
 import type { MoveOmission, StopNotice, StopPart } from '../../core/life/stop/types';
 import type { ImpTurns } from '../../core/turns/create-imp-turns';
 import type { ForkSource, HeldRecord } from '../../core/turns/types';
+import type { ClaimToken } from '../../core/write-imp/claim';
 import type { ImpEventLog } from '../../platform/db/create-imp-event-log';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpTarget } from '../../platform/db/read-imp-by-target';
@@ -61,10 +62,12 @@ type ResourceListener = (deltas: readonly ResourceDelta[]) => void;
 interface CallerTurn {
   readonly signal?: AbortSignal;
   readonly fork?: ForkSource;
+  readonly token?: ClaimToken;
 }
 
 interface MoveTurn {
-  readonly isMove: true;
+  readonly isMove?: true;
+  readonly token?: ClaimToken;
 }
 
 export type StartRestore = ImpCreates['startRestore'];
@@ -91,7 +94,7 @@ export interface ImpCheckpointHooks {
     action: (imp: HeldRecord | undefined) => Promise<T>,
   ) => Promise<TryResult<T>>;
 
-  readonly haltImp: (imp: HeldRecord, how: 'asked', owner?: StopOwner) => Promise<HeldRecord>;
+  readonly haltImp: StoredStops['stop'];
   readonly readMoveOmissions: (id: string) => Promise<readonly MoveOmission[]>;
 
   readonly requireRunningImp: (imp: HeldRecord) => Promise<HeldRecord>;

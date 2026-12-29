@@ -23,13 +23,23 @@ export function readApiEvent(
       reason: 'created',
       imp: await toApi(added.imp),
     }))
-    .with({ ev: 'ImpChanged' }, async (changed) => ({
-      ...envelope,
-      ev: 'ImpChanged',
-      reason: changed.reason,
-      imp: await toApi(changed.imp),
-      ...(changed.detail !== undefined && { detail: changed.detail }),
-    }))
+    .with({ ev: 'ImpChanged' }, async (changed) => {
+      const visibility = changed.claimVisibility;
+
+      if (visibility !== undefined) {
+        return visibility.before === null
+          ? { ...envelope, ev: 'ImpAdded', reason: 'created', imp: await toApi(changed.imp) }
+          : { ...envelope, ev: 'ImpRemoved', imp: await toApi(visibility.before) };
+      }
+
+      return {
+        ...envelope,
+        ev: 'ImpChanged',
+        reason: changed.reason,
+        imp: await toApi(changed.imp),
+        ...(changed.detail !== undefined && { detail: changed.detail }),
+      };
+    })
     .with({ ev: 'ImpRemoved' }, async (removed) => ({
       ...envelope,
       ev: 'ImpRemoved',

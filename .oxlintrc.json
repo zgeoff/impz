@@ -273,7 +273,11 @@
           "daemon-vm": ["services/daemon/src/vm/**"],
           "daemon-api": ["services/daemon/src/api/**"],
           "daemon-core-data": [
-            "services/daemon/src/core/{tables,write-imp,events,definition,state,files}/**"
+            "services/daemon/src/core/{claims,tables,write-imp,events,definition,state,files}/**"
+          ],
+          "daemon-claim-checks": [
+            "services/daemon/src/core/claims/{check-stored-claim,imp-claim-error,require-held-claim}.ts",
+            "services/daemon/src/core/write-imp/claim.ts"
           ],
           "daemon-state-input": [
             "services/daemon/src/core/state/{types,write-imp-fact,require-transition,constants,decide-imp-change,create-kernel-fault-reader}.ts"
@@ -296,14 +300,14 @@
             "services/daemon/src/platform/process/keyed-mutex.ts"
           ],
           "daemon-held-record": [
-            "services/daemon/src/core/turns/{types,is-held-record,to-held-record}.ts"
+            "services/daemon/src/core/turns/{types,is-held-record,read-held-claim-token,to-held-record}.ts"
           ],
           "daemon-turn-entry": [
             "services/daemon/src/core/turns/{create-imp-turns,create-try-sleep}.ts"
           ],
           "daemon-turn-owners": ["services/daemon/src/core/turns/create-imp-turns.ts"],
           "daemon-turn-reads": [
-            "services/daemon/src/platform/db/{list-imps,open-database,read-imp-by-target,require-live-credential,types}.ts",
+            "services/daemon/src/platform/db/{list-imps,open-database,read-imp-by-target,read-open-removals,require-live-credential,types}.ts",
             "services/daemon/src/platform/errors/{build-not-found-error,impd-error}.ts",
             "services/daemon/src/platform/process/{get-impd-logger,keyed-mutex,with-imp-log-context}.ts"
           ],
@@ -610,7 +614,7 @@
             "name": "daemon-layer-core-data",
             "from": ["daemon-core-data"],
             "ignore": ["**/*.test.ts"],
-            "allow": ["daemon-core-data", "daemon-platform"],
+            "allow": ["daemon-core-data", "daemon-platform", "daemon-held-record"],
             "reason": "The core reads the database through the platform. Pass other dependencies in."
           },
           {
@@ -628,7 +632,12 @@
           {
             "name": "daemon-turn-owners",
             "from": ["daemon-turn-owners"],
-            "allow": ["daemon-core-turns", "daemon-turn-reads", "daemon-core-repair"],
+            "allow": [
+              "daemon-core-turns",
+              "daemon-turn-reads",
+              "daemon-core-repair",
+              "daemon-claim-checks"
+            ],
             "reason": "A caller takes a turn through the core. The VM and storage checks come from the host."
           },
           {
@@ -660,6 +669,7 @@
             "from": ["daemon-core-turns"],
             "allow": [
               "daemon-core-turns",
+              "daemon-claim-checks",
               "daemon-trx-guard",
               "daemon-turn-input",
               "daemon-turn-test-row"
@@ -766,6 +776,7 @@
               "daemon-vm",
               "daemon-imps",
               "daemon-core-uses",
+              "daemon-claim-checks",
               "daemon-core-stop",
               "daemon-core-boot",
               "daemon-core-grow",

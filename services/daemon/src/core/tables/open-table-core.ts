@@ -1,11 +1,13 @@
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { requireLiveCredential } from '../../platform/db/require-live-credential';
 import type { LiveCredential } from '../../platform/db/types';
+import { createClaims } from '../claims/create-claims';
+import { recoverClaims } from '../claims/recover-claims';
 import { createEvents } from '../events/create-events';
 import { createFiles } from '../files/create-files';
 import { createImpFollowers } from '../state/create-imp-followers';
 import { createImpWriter } from '../write-imp/create-imp-writer';
-import { readCoreImp, readCoreImps } from '../write-imp/read-core-imp';
+import { listCoreImps, readCoreImp, readCoreImps } from '../write-imp/read-core-imp';
 import type { Activity } from '../write-imp/read-core-imp';
 import { createOpenTables } from './create-open-tables';
 import { createTransactions } from './create-transactions';
@@ -32,25 +34,29 @@ export async function openTableCore<const Columns extends ColumnMaps & TableMaps
   const catalog = await openTableCatalog(db, options.columns, options.existing, options);
 
   const transactions = createTransactions(db);
+  const claims = createClaims();
   const stream = createEvents(transactions, options.activity);
   const openTables: OpenTables<TableRows<Columns>> = createOpenTables(catalog, transactions);
 
   return {
+    openClaims: claims.openClaims,
+    recoverClaims: (recovery: Parameters<typeof recoverClaims>[3]) =>
+      recoverClaims(db, options.activity, claims, recovery),
     readViewImps: (ids: readonly string[]) =>
       readCoreImps(transactions.read(), ids, options.activity),
     imps: {
+      listImps: (which: 'shown' | 'all') =>
+        listCoreImps(transactions.read(), which, options.activity),
       followImps: createImpFollowers(db, options.activity),
       readImp: async (id: ImpID, trx: Trx) => {
         const current = await readCoreImp(transactions.read(trx), id, options.activity);
 
         return current?.imp ?? null;
       },
-      ...createImpWriter(
-        transactions,
-        options.activity,
-        new Set(options.reservedLabels),
-        stream.record,
-      ),
+      ...createImpWriter(transactions, options.activity, new Set(options.reservedLabels), {
+        record: stream.record,
+        requireToken: claims.requireToken,
+      }),
     },
     readCredential: (trx: Trx, principal: LiveCredential['principal'], nowMs: number) =>
       requireLiveCredential(transactions.read(trx), principal, nowMs),

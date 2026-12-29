@@ -56,6 +56,7 @@ import { followDbWrites } from './follow-db-writes';
 import type { ImpdBoundaries, ImpdDeps } from './impd-deps';
 import { loadImpdAccess } from './load-impd-access';
 import { loadImpdHost } from './load-impd-host';
+import { matchImpdImps } from './match-impd-imps';
 import { registerLeaseDrains } from './register-lease-drains';
 import { registerReconcilers, registerSealReconciler } from './register-reconcilers';
 import { setupDefaultImage } from './setup-default-image';
@@ -162,6 +163,7 @@ async function startImpdParts(
     stopping: lifecycle.stopping,
     parts: boundaries.parts,
     stopParts: boundaries.stopParts ?? [],
+    claimOwners: boundaries.claimOwners,
     checkList: begin.bind(null, 'check-list'),
     commands: runtime.commands,
   });
@@ -310,11 +312,7 @@ async function startImpdParts(
     await recoverySeals.stop();
   }
 
-  begin('match');
-
-  await imps.reconcileImps();
-
-  begin('afterImps');
+  await matchImpdImps(deps, lifecycle, imps, parts.tableCore);
 
   const builders = createBuilders({
     config,
