@@ -72,9 +72,11 @@ import { buildOperationKiller } from '../test-utils/platform/build-operation-kil
 import { buildQueryGate } from '../test-utils/platform/build-query-gate';
 import { captureImpdLogs } from '../test-utils/platform/capture-impd-logs';
 import { createUnmigratedDatabase } from '../test-utils/platform/create-unmigrated-database';
+import { runSql } from '../test-utils/platform/run-sql';
 import { seedFutureMigration } from '../test-utils/platform/seed-future-migration';
 import { seedHotMigrationJournal } from '../test-utils/platform/seed-hot-migration-journal';
 import { seedImpClaim } from '../test-utils/platform/seed-imp-claim';
+import { seedImpFact } from '../test-utils/platform/seed-imp-fact';
 import { seedOperationParams } from '../test-utils/platform/seed-operation-params';
 import { openSshChannel } from '../test-utils/surface/open-ssh-channel';
 import { openSshClient } from '../test-utils/surface/open-ssh-client';
@@ -107,7 +109,9 @@ import type { StorageBackend } from '../vm/storage/storage-backend';
 import { buildImpVmPaths } from '../vm/storage/vm-paths';
 import { createZfsBackend } from '../vm/storage/zfs/zfs-backend';
 import { createImpd } from './create-impd';
+import type { Impd } from './create-impd';
 import type { ImpdBoundaries } from './impd-deps';
+import { openHostDatabase } from './open-host-database';
 
 interface SetupOptions {
   readonly openDatabase?: (now: () => number) => Promise<DirectImpDatabase>;
@@ -1071,6 +1075,65 @@ test.each([
       seedHotMigrationJournal(path, 'insert');
     },
   },
+  {
+    layout: 'a populated migration 084 database',
+    prepare: async (db: DirectImpDatabase, source: string, path: string) => {
+      const dataDir = dirname(source);
+
+      // Removing the empty table and its marker gives the 084 schema while keeping the durable
+      // tables the seed writes need.
+      await runSql(db, 'DROP TABLE artifact_arrivals');
+      await runSql(db, "DELETE FROM kysely_migration WHERE name = '085_add_artifact_arrivals'");
+
+      const image = await createImage(
+        db,
+        buildMockNewImage({ name: 'saved-image', digest: 'sha256:saved-image', sizeBytes: 6 }),
+      );
+
+      const imp = await createImp(
+        db,
+        buildMockNewImp({
+          name: 'saved-imp',
+          imageName: image.name,
+          imageArtifactId: image.id,
+          imageDigest: image.digest,
+        }),
+      );
+
+      const disk = buildImpPaths(dataDir, imp.id).disk;
+
+      await Bun.write(buildImagePaths(dataDir, image.digest).rootfs, 'rootfs');
+      await Bun.write(disk, 'saved disk');
+      await seedImpFact(db, imp.id, { kind: 'stopped' });
+      await runSql(db, 'VACUUM INTO ?', [path]);
+
+      return async (impd: Impd, apiPort: number) => {
+        const client = createImpClient({ url: `http://127.0.0.1:${apiPort}`, token: TEST_TOKEN });
+
+        const imps = await client.imps.list();
+        const images = await client.images.list();
+        const migration = await runSql(
+          impd.db,
+          'SELECT name FROM kysely_migration ORDER BY name DESC LIMIT 1',
+        );
+        const diskContents = await Bun.file(disk).text();
+
+        expect({
+          started: impd.isStarted(),
+          imps: imps.map((entry) => ({ id: entry.id, name: entry.name, state: entry.state })),
+          images: images.map((entry) => ({ id: entry.id, name: entry.name, digest: entry.digest })),
+          diskContents,
+          migration,
+        }).toStrictEqual({
+          started: true,
+          imps: [{ id: imp.id, name: imp.name, state: 'stopped' }],
+          images: [{ id: image.id, name: image.name, digest: image.digest }],
+          diskContents: 'saved disk',
+          migration: [{ name: '085_add_artifact_arrivals' }],
+        });
+      };
+    },
+  },
 ])(
   'it starts from $layout, clears staging, and closes the host database on stop',
   async (fixture) => {
@@ -1120,7 +1183,8 @@ test.each([
 
     db.sqlite.run('PRAGMA wal_checkpoint(TRUNCATE)');
 
-    await fixture.prepare(db, sourcePath, databasePath);
+    const verifyContents = await fixture.prepare(db, sourcePath, databasePath);
+
     await db.destroy();
 
     const vmm = buildStubVmm();
@@ -1142,7 +1206,7 @@ test.each([
       openHostDatabase: (path, now) => {
         opened.push(path);
 
-        return openDatabase(path, now);
+        return openHostDatabase(path, now);
       },
       rootToken: TEST_TOKEN,
       clock: { ...createFakeClock(), now: Date.now },
@@ -1220,6 +1284,13 @@ test.each([
       proxyPorts: { proxy: 0, slot: () => 0 },
       images: { seedRef: null },
     });
+
+    stack.defer(async () => {
+      await impd.stop({ sleepImps: false });
+    });
+
+    await impd.ready;
+    await verifyContents?.(impd, config.apiPort);
 
     await impd.stop({ sleepImps: false });
 

@@ -29,6 +29,7 @@ const CORE: Record<CoreTable, true> = {
   imps: true,
   imp_cold_boots: true,
   files: true,
+  artifact_arrivals: true,
   file_holds: true,
   slot_leases: true,
   events: true,
