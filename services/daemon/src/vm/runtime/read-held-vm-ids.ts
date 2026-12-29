@@ -4,6 +4,7 @@ import * as z from 'zod';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { REMOVE_KIND, readOpenRemovals } from '../../platform/db/read-open-removals';
 import type { GroupIndex } from '../backends/firecracker/create-group-index';
+import type { GroupRecord } from '../backends/firecracker/group-record';
 import { buildFirecrackerHandle } from '../imps-contract/vm-handle';
 import type { VmHandle } from '../imps-contract/vm-handle';
 import { BOOT_KIND, BootChildSchema, RESTORE_BOOT_KIND } from './boot-params';
@@ -61,7 +62,11 @@ export async function readRemovalVms(
 
   const live = new Map<
     string,
-    { handle: VmHandle; hugePages: '2M' | 'None' | 'Transparent' | null }[]
+    {
+      handle: VmHandle;
+      hugePages: '2M' | 'None' | 'Transparent' | null;
+      record: GroupRecord | null;
+    }[]
   >();
 
   const records = removals.length === 0 ? [] : groups.list();
@@ -89,7 +94,9 @@ export async function readRemovalVms(
 
     const current = records.filter((record) => record.impId === id);
 
-    const candidates = new Set(current.map((record) => record.vmId));
+    const candidates = new Map<string, GroupRecord | null>(
+      current.map((record) => [record.vmId, record]),
+    );
 
     if (current.length === 0) {
       try {
@@ -102,11 +109,11 @@ export async function readRemovalVms(
       }
 
       for (const saved of params.vmIds) {
-        candidates.add(saved);
+        candidates.set(saved, null);
       }
     }
 
-    for (const vmId of candidates) {
+    for (const [vmId, record] of candidates) {
       const handle = buildFirecrackerHandle(vmId);
 
       const saved = await readVmLaunch(db, id, vmId);
@@ -114,7 +121,7 @@ export async function readRemovalVms(
       // A pruned child cannot prove the VM used ordinary pages.
       const hugePages = saved === undefined ? ('2M' as const) : saved.hugePages;
 
-      guests.push({ handle, hugePages });
+      guests.push({ handle, hugePages, record });
     }
 
     live.set(id, guests);

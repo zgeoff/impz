@@ -18,13 +18,8 @@ import { buildTestVmPaths } from '../test-utils/vm/build-test-vm-paths';
 import { createVmFixture } from '../test-utils/vm/create-vm-fixture';
 import { createCpuCgroups } from '../vm/backends/firecracker/cpu-cgroups';
 import { readGroupRecord } from '../vm/backends/firecracker/group-record';
-import {
-  listFirecrackers,
-  probeProcessAlive,
-  readVmOwner,
-} from '../vm/backends/firecracker/start-firecracker';
+import { listFirecrackers } from '../vm/backends/firecracker/start-firecracker';
 import { BOOT_KIND, BootParamsSchema } from '../vm/runtime/boot-params';
-import { createGroupFinder } from '../vm/runtime/create-group-finder';
 import { FORK_KIND } from '../vm/runtime/fork-params';
 import { SLEEP_KIND } from '../vm/runtime/sleep-params';
 import { TEMPLATE_RESTORE_KIND, WAKE_KIND, WakeParamsSchema } from '../vm/runtime/wake-params';
@@ -82,9 +77,11 @@ function setupTest() {
 
     interface ProcessFixture {
       readonly pid: number;
-      readonly startTicks: number;
+      readonly startTicks: number | null;
       readonly executable: string;
       readonly ramMib: number | null;
+      readonly isOwnerUnreadable?: boolean;
+      readonly apiSocket?: string;
     }
 
     const writeProcess = (vm: ProcessFixture): void => {
@@ -92,17 +89,27 @@ function setupTest() {
 
       mkdirSync(directory, { recursive: true });
 
-      writeFileSync(
-        join(directory, 'stat'),
-        `${vm.pid} (${vm.executable}) S ${'0 '.repeat(18)}${vm.startTicks}`,
-      );
+      const stat = join(directory, 'stat');
+
+      if (vm.startTicks === null) {
+        mkdirSync(stat);
+      } else {
+        writeFileSync(stat, `${vm.pid} (${vm.executable}) S ${'0 '.repeat(18)}${vm.startTicks}`);
+      }
 
       writeFileSync(
         join(directory, 'cmdline'),
-        `${vm.executable}\0--api-sock\0${paths.apiSocket}\0`,
+        `${vm.executable}\0--api-sock\0${vm.apiSocket ?? paths.apiSocket}\0`,
       );
 
-      writeFileSync(join(directory, 'cgroup'), '0::/imps/reed\n');
+      const cgroup = join(directory, 'cgroup');
+
+      if (vm.isOwnerUnreadable === true) {
+        mkdirSync(cgroup);
+      } else {
+        writeFileSync(cgroup, '0::/imps/reed\n');
+      }
+
       writeFileSync(join(directory, 'status'), 'HugetlbPages: 0 kB\n');
 
       const rollup = join(directory, 'smaps_rollup');
@@ -117,20 +124,9 @@ function setupTest() {
     mkdirSync(paths.runDir, { recursive: true });
     writeProcess({ ...vmm, executable: 'firecracker', ramMib: 300 });
 
-    const runner: typeof fixture.runner = {
-      ...fixture.runner,
+    const driver = fixture.createDriver({
       listVms: (strict) => listFirecrackers(procRoot, strict),
       readVmStartTicks: (pid, strict) => readStartTicks(pid, procRoot, strict),
-      probeVmAlive: (pid, vmPaths) => probeProcessAlive(pid, vmPaths.apiSocket, procRoot),
-      readVmOwner: (pid) => readVmOwner(pid, procRoot),
-    };
-
-    const driver = fixture.createDriver(runner);
-
-    const finder = createGroupFinder({
-      groups,
-      runner,
-      findVmPaths: (id) => buildTestVmPaths(dataDir, id),
     });
 
     const scan: { after?: () => void } = {};
@@ -149,6 +145,7 @@ function setupTest() {
       dataDir,
       groups,
       host: host.resources,
+      readVmStartTicks: (pid) => readStartTicks(pid, procRoot, true),
       vms: {
         listMemoryVMs: async () => {
           const found = await driver.listMemoryVMs();
@@ -161,12 +158,6 @@ function setupTest() {
           driver
             .scan(true)
             .processes.every((vm) => id !== paths.impId || vm.apiSocket !== paths.apiSocket),
-        probeVm: (handle) => {
-          const group = finder.findGroup(handle);
-          const isAlive = group !== null && finder.readProcessIdentity(group) === 'owned';
-
-          return Promise.resolve(isAlive);
-        },
         hotplug: null,
       },
       findImpHandle: () => null,
@@ -427,14 +418,40 @@ test('it charges one removal process when its group record appears after the pro
   ]);
 });
 
-test('it charges maximum RAM for an unreadable recorded removal process beside two sightings', async () => {
+test.each([
+  {
+    state: 'a distinct process with unreadable RAM',
+    processes: [{ pid: 72, startTicks: 41, executable: 'custom-vmm', ramMib: null }],
+    recordedRamMib: [1024],
+  },
+  {
+    state: 'a process with unreadable RAM and owner',
+    processes: [
+      { pid: 72, startTicks: 41, executable: 'custom-vmm', ramMib: null, isOwnerUnreadable: true },
+    ],
+    recordedRamMib: [1024],
+  },
+  {
+    state: 'an unreadable process start time',
+    processes: [{ pid: 72, startTicks: null, executable: 'custom-vmm', ramMib: null }],
+    recordedRamMib: [1024],
+  },
+  { state: 'an exited process', processes: [], recordedRamMib: [] },
+  {
+    state: 'a reused PID',
+    processes: [
+      { pid: 72, startTicks: 42, executable: 'unrelated', apiSocket: '/other.sock', ramMib: null },
+    ],
+    recordedRamMib: [],
+  },
+])('it accounts for $state beside two removal sightings', async (row) => {
   const ctx = await setupTest().createInventory();
   const imp = await seedRunningImp(ctx, { id: 'reed', memoryMib: 512, maxMemoryMib: 1024 });
 
   const recorded = { pid: 72, startTicks: 41 };
 
   ctx.writeProcess({ pid: 71, startTicks: 35, executable: 'firecracker', ramMib: 150 });
-  ctx.writeProcess({ ...recorded, executable: 'custom-vmm', ramMib: null });
+  row.processes.forEach(ctx.writeProcess);
 
   ctx.groups.write(ctx.paths, {
     impId: imp.id,
@@ -475,7 +492,14 @@ test('it charges maximum RAM for an unreadable recorded removal process beside t
       wholeMib: 1024,
       cappedMib: null,
     },
-    { vmID: 'v_active', imp, ramMib: 1024, pages: 'huge', wholeMib: 1024, cappedMib: null },
+    ...row.recordedRamMib.map((ramMib) => ({
+      vmID: 'v_active',
+      imp,
+      ramMib,
+      pages: 'huge' as const,
+      wholeMib: 1024,
+      cappedMib: null,
+    })),
   ]);
 });
 

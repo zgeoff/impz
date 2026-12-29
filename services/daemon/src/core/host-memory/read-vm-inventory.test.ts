@@ -28,8 +28,7 @@ function setupTest() {
     listVMs: () => Promise.resolve([vm]),
     listImps: () => Promise.resolve([imp]),
     readRemovals: () => Promise.resolve(new Map()),
-    readTemporaryID: () => null,
-    probeVm: () => Promise.resolve(false),
+    readVmStartTicks: () => null,
     readHolds: () => Promise.resolve(new Map()),
     readPages: () => '2M',
     readLaunch: () => Promise.resolve(undefined),
@@ -190,6 +189,8 @@ test('it charges each VM of a removal once, even when a process could not be rea
   const held = ['current', 'second'].map((id) => ({
     handle: buildFirecrackerHandle(id),
     hugePages: '2M',
+    process: null,
+    temporaryID: null,
   }));
 
   const found = await readVmInventory({
@@ -216,7 +217,34 @@ test('it respects a completed removal stop even while the row says running', asy
   expect(found).toBeEmpty();
 });
 
-test.each([{ saved: ['current'] }, { saved: ['current', 'earlier'] }])(
+test('it charges one maximum when a known removal alias cannot be measured', async () => {
+  const ctx = setupTest();
+  const vm = { vmID: 'process:elm:70:31', impID: null, socketImpID: ctx.imp.id };
+
+  const guest = {
+    handle: buildFirecrackerHandle('current'),
+    hugePages: '2M',
+    process: { pid: 70, startTicks: 31 },
+    temporaryID: vm.vmID,
+  };
+
+  const found = await readVmInventory({
+    ...ctx.deps,
+    listVMs: () => Promise.resolve([vm]),
+    readRemovals: () => Promise.resolve(new Map([[ctx.imp.id, [guest]]])),
+    host: { ...ctx.deps.host, readVmRam: () => Promise.resolve(null) },
+  });
+
+  expect(found).toStrictEqual([
+    { vmID: vm.vmID, imp: ctx.imp, ramMib: 1024, pages: 'huge', wholeMib: 1024, cappedMib: null },
+  ]);
+});
+
+test.each([
+  { saved: ['current'], sighting: { ramMib: 300, hugetlbMib: 64 }, expectedRamMib: 300 },
+  { saved: ['current', 'earlier'], sighting: { ramMib: 300, hugetlbMib: 64 }, expectedRamMib: 300 },
+  { saved: ['current', 'earlier'], sighting: null, expectedRamMib: 1024 },
+])(
   'it charges the observed removal process once when saved IDs $saved cannot be measured',
   async (row) => {
     const ctx = setupTest();
@@ -225,9 +253,11 @@ test.each([{ saved: ['current'] }, { saved: ['current', 'earlier'] }])(
     const guests = row.saved.map((id) => ({
       handle: buildFirecrackerHandle(id),
       hugePages: '2M',
+      process: null,
+      temporaryID: null,
     }));
 
-    const measured = new Map([[vm.vmID, { ramMib: 300, hugetlbMib: 64 }]]);
+    const measured = new Map([[vm.vmID, row.sighting]]);
 
     const found = await readVmInventory({
       ...ctx.deps,
@@ -240,7 +270,14 @@ test.each([{ saved: ['current'] }, { saved: ['current', 'earlier'] }])(
     });
 
     expect(found).toStrictEqual([
-      { vmID: vm.vmID, imp: ctx.imp, ramMib: 300, pages: 'huge', wholeMib: 1024, cappedMib: null },
+      {
+        vmID: vm.vmID,
+        imp: ctx.imp,
+        ramMib: row.expectedRamMib,
+        pages: 'huge',
+        wholeMib: 1024,
+        cappedMib: null,
+      },
     ]);
   },
 );

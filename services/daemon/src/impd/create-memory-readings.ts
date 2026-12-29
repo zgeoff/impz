@@ -17,7 +17,8 @@ interface ReadingSources {
   readonly dataDir: string;
   readonly groups: GroupIndex;
   readonly host: HostResources;
-  readonly vms: Pick<VmRuntime, 'listMemoryVMs' | 'probeDiskFree' | 'probeVm' | 'hotplug'>;
+  readonly vms: Pick<VmRuntime, 'listMemoryVMs' | 'probeDiskFree' | 'hotplug'>;
+  readonly readVmStartTicks: (pid: number) => number | null;
   readonly findImpHandle: (imp: ImpRecord) => VmHandle | null;
   readonly getPoolChargeMib: (imp: ImpRecord, pages: HugePages | null | undefined) => number;
 }
@@ -59,13 +60,23 @@ export function createMemoryReadings(sources: ReadingSources) {
         host,
         listVMs: vms.listMemoryVMs,
         listImps: () => listImps(db),
-        readRemovals,
-        probeVm: vms.probeVm,
-        readTemporaryID: (vmID) => {
-          const group = sources.groups.readCurrent(vmID);
+        readRemovals: async () => {
+          const removals = await readRemovals();
 
-          return group === null ? null : sources.groups.findTemporaryID(group);
+          return new Map(
+            [...removals].map(([id, guests]) => [
+              id,
+              guests.map((guest) => ({
+                handle: guest.handle,
+                hugePages: guest.hugePages,
+                process: guest.record?.vmm ?? null,
+                temporaryID:
+                  guest.record === null ? null : sources.groups.findTemporaryID(guest.record),
+              })),
+            ]),
+          );
         },
+        readVmStartTicks: sources.readVmStartTicks,
         readHolds: () => readVmHolds(db),
         readLaunch: (id, vmID) => readVmLaunch(db, id, vmID),
         readPages: (id) => {

@@ -10,6 +10,11 @@ interface FoundVM {
   readonly socketImpID?: string;
 }
 
+interface RecordedProcess {
+  readonly pid: number;
+  readonly startTicks: number;
+}
+
 interface InventoryDeps {
   readonly host: Pick<HostResources, 'readVmRam' | 'poolCap' | 'hugePages'>;
   readonly listVMs: () => Promise<readonly FoundVM[]>;
@@ -20,11 +25,14 @@ interface InventoryDeps {
       readonly {
         readonly handle: VmHandle;
         readonly hugePages: string | null;
+        readonly process: RecordedProcess | null;
+        readonly temporaryID: string | null;
       }[]
     >
   >;
-  readonly readTemporaryID: (vmID: string) => string | null;
-  readonly probeVm: (handle: VmHandle) => Promise<boolean>;
+
+  // Null confirms exit. A failed procfs read throws.
+  readonly readVmStartTicks: (pid: number) => number | null;
   readonly readHolds: () => Promise<
     ReadonlyMap<string, { readonly impID: string; readonly undo: boolean }>
   >;
@@ -73,24 +81,21 @@ export async function readVmInventory(deps: InventoryDeps): Promise<readonly Fou
   for (const [id, guests] of removals) {
     for (const guest of guests) {
       const vmID = guest.handle.vmId;
+      const temporaryID = guest.temporaryID;
 
-      if (live.has(vmID)) {
+      if (live.has(vmID) || (temporaryID !== null && live.has(temporaryID))) {
         continue;
       }
 
-      if (unrecorded.has(id)) {
-        const temporaryID = deps.readTemporaryID(vmID);
+      // Saved IDs without a recorded process only supply fallback charges for a missing sighting.
+      if (guest.process === null && unrecorded.has(id)) {
+        continue;
+      }
 
-        if (temporaryID !== null && live.has(temporaryID)) {
-          continue;
-        }
-
-        // The process scan can miss a VM whose executable has another basename.
+      if (guest.process !== null) {
         const measured = await deps.host.readVmRam(guest.handle);
 
-        const isAlive = measured === null ? await deps.probeVm(guest.handle) : true;
-
-        if (!isAlive) {
+        if (measured === null && probeRecordedProcessGone(guest.process, deps.readVmStartTicks)) {
           continue;
         }
 
@@ -198,6 +203,22 @@ export async function readVmInventory(deps: InventoryDeps): Promise<readonly Fou
   }
 
   return charges;
+}
+
+function probeRecordedProcessGone(
+  process: RecordedProcess,
+  readStartTicks: InventoryDeps['readVmStartTicks'],
+): boolean {
+  try {
+    const current = readStartTicks(process.pid);
+
+    return (
+      current === null || (process.startTicks > 0 && current > 0 && current !== process.startTicks)
+    );
+  } catch {
+    // A strict read throws when procfs cannot establish what happened to this PID.
+    return false;
+  }
 }
 
 async function readCappedMib(

@@ -481,6 +481,7 @@ export function createImpdImps(
     host,
     vms,
     groups,
+    readVmStartTicks: (pid) => runner.readVmStartTicks(pid, true),
     findImpHandle,
     getPoolChargeMib,
   });
