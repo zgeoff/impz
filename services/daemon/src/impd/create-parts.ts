@@ -15,7 +15,6 @@ import { createTurnQueue } from '../core/turns/create-turn-queue';
 import { toHeldRecord } from '../core/turns/to-held-record';
 import type { HeldRecord } from '../core/turns/types';
 import { createCommands } from '../features/commands/create-commands';
-import type { CommandDeps } from '../features/commands/create-commands';
 import { requireHttpsLabel } from '../features/https/require-https-label';
 import { wireHttpsService } from '../features/https/wire-https-service';
 import { createLeases } from '../features/leases/create-leases';
@@ -71,7 +70,7 @@ import type { AgentExecRequest, ConnectedExecStream } from '../vm/agent-client/e
 import { sendFilesRemove, sendFilesWrite } from '../vm/agent-client/send-files-write';
 import { withConnectFailure } from '../vm/agent-client/with-connect-failure';
 import type { ReadBrokerExecEnv } from '../vm/guest-channels/broker-exec-env';
-import type { CreateProgramBackend, ExecBackend, ProgramRuntime } from '../vm/guest-channels/types';
+import type { CreateProgramBackend } from '../vm/guest-channels/types';
 import { createHttpsDatabaseBindings } from './create-https-database-bindings';
 import { createImpdBackground } from './create-write-work';
 import folders from './generated-parts/folders.json' with { type: 'json' };
@@ -86,7 +85,7 @@ import { mergeEnv } from './programs/merge-env';
 import { withProgramOverrides } from './programs/with-program-overrides';
 import { requireRegisteredParts } from './require-registered-parts';
 import { tunnelChannels } from './tunnel-channels';
-import type { Part } from './types';
+import type { CommandDrivers, Part } from './types';
 
 export { createTrustBundle } from '../features/moves/trust/create-trust-bundle';
 export type { TrustBundle } from '../features/moves/trust/create-trust-bundle';
@@ -94,20 +93,13 @@ export { loadOrCreateHostKey } from '../features/moves/trust/load-or-create-host
 export type { TunnelImps } from '../features/tunnels/types';
 export { readValue as readHostIdentity } from '../services/host-identity/read-value';
 export { createWakeProxy } from '../services/wake-proxy/create-wake-proxy';
+export type { CommandDrivers } from './types';
 
 type Tables = Awaited<ReturnType<typeof openTableCore<typeof PART_COLUMNS>>>;
 
 export interface PartTurns {
   readonly withImp: <T>(target: ImpTarget, work: (held: HeldRecord) => Promise<T>) => Promise<T>;
   readonly requireRunningImp: (imp: HeldRecord) => Promise<HeldRecord>;
-}
-
-export interface CommandDrivers {
-  readonly programRuntime: Omit<ProgramRuntime, 'tapSession'>;
-  readonly sendToAgent: CommandDeps['files']['sendToAgent'];
-  readonly agent?: Partial<ExecBackend> | undefined;
-  readonly createAudit?: ((access: ReturnType<typeof openAccessTables>) => ApiAudit) | undefined;
-  readonly now?: (() => number) | undefined;
 }
 
 interface PartCore

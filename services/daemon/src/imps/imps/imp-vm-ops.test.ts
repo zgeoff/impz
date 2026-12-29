@@ -48,6 +48,7 @@ import { readSleepFiles } from '../../test-utils/vm/read-sleep-files';
 import { readSleepMeta } from '../../test-utils/vm/read-sleep-meta';
 import { seedSleepMemory } from '../../test-utils/vm/seed-sleep-memory';
 import { seedSleepMeta } from '../../test-utils/vm/seed-sleep-meta';
+import { sendFilesRemove, sendFilesWrite } from '../../vm/agent-client/send-files-write';
 import { readGroupRecord, removeGroupRecord } from '../../vm/backends/firecracker/group-record';
 import {
   removeUffdFiles,
@@ -529,7 +530,14 @@ test('it restores the memory on a retry after the budget refuses the cold boot o
 
   const first = await createReadyImp(ctx.client, { name: 'a' });
 
-  await ctx.client.files.write({ name: 'a', path: 'notes/draft', content: 'sketch' });
+  const target = {
+    kind: 'resolved',
+    imp: { id: first.id, name: first.name, project: first.project ?? null },
+  } as const;
+
+  const text = new TextEncoder().encode('sketch');
+
+  await ctx.imps.sendToAgent(target, (dial) => sendFilesWrite(dial, 'notes/draft', text), 'files');
   await ctx.client.imps.sleep({ name: 'a' });
 
   await createReadyImp(ctx.client, { name: 'b' });
@@ -562,7 +570,13 @@ test('it restores the memory on a retry after the budget refuses the cold boot o
   const hasMemory = (await readSleepFiles(ctx, paths.impId)) !== null;
 
   const retried = await ctx.client.imps.wake({ name: 'a' });
-  const draft = await ctx.client.files.remove({ name: 'a', path: 'notes/draft' });
+
+  const removed = await ctx.imps.sendToAgent(
+    target,
+    (dial) => sendFilesRemove(dial, 'notes/draft'),
+    'files',
+  );
+
   const afterRetry = await readImpByName(ctx.db, 'a');
   const status = await ctx.client.imps.get({ name: 'a' });
   const broken = await readBrokenInvariants(ctx, true);
@@ -574,12 +588,12 @@ test('it restores the memory on a retry after the budget refuses the cold boot o
 
   expect({
     state: retried.state,
-    draft,
+    removed,
     stored: afterRetry?.state,
     fallback: status.fallback,
   }).toStrictEqual({
     state: 'running',
-    draft: { removed: true },
+    removed: true,
     stored: 'running',
     fallback: undefined,
   });

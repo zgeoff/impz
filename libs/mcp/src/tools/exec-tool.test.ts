@@ -359,6 +359,36 @@ test("it passes a requirement to impd, whose refusal comes back as the tool's er
   expect(guest.requests).toStrictEqual([]);
 });
 
+test('it reports the missing Commands procedure without starting a guest command', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  await createReadyImp(ctx.rootClient, { name: 'dev' });
+
+  const client = createImpClient({
+    url: ctx.url,
+    token: 'root-token',
+    fetch: (request) =>
+      new URL(request.url).pathname === '/rpc/exec/ticket'
+        ? Promise.resolve(new Response('Not Found', { status: 404 }))
+        : fetch(request),
+  });
+
+  const reply = await ctx.call('imp_exec', { imp: 'dev', argv: ['true'] }, 'first', client);
+
+  expect(JSON.parse(reply)).toStrictEqual({
+    jsonrpc: '2.0',
+    id: 1,
+    result: {
+      content: [{ type: 'text', text: 'impd has no procedure exec.ticket' }],
+      isError: true,
+    },
+  });
+
+  expect(ctx.guest.requests).toStrictEqual([]);
+});
+
 test('it gives the guest the proxy and CA for an exec that wakes an imp with a broker grant', async () => {
   const ctx = await setupTest();
 

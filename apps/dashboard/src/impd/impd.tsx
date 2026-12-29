@@ -22,7 +22,6 @@ function buildQueryUtils(client: ImpClient) {
     imps: client.imps,
     checkpoints: client.checkpoints,
     images: client.images,
-    exec: client.exec,
     sessions: client.sessions,
     audit: client.audit,
     system: client.system,

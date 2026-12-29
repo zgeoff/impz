@@ -1,5 +1,6 @@
 import { CONSOLE_SHELL } from '@impz/api';
 import type { ExecRequirement, ImpContract, ResumeFrom } from '@impz/api';
+import type { Client, ClientContext } from '@orpc/client';
 import type { RouterContractClient } from '@orpc/contract';
 import { ignoreRejection } from '../connection/ignore-rejection';
 import type { StartTimer } from '../connection/send-long-call';
@@ -52,6 +53,12 @@ export interface ExecHandle {
 export interface ExecDeps {
   readonly startTimer?: StartTimer;
   readonly rpc: Readonly<RouterContractClient<ImpContract>>;
+  readonly issueTicket: Client<
+    ClientContext,
+    { readonly name: string },
+    { readonly ticket: string; readonly impId?: string },
+    unknown
+  >;
   readonly baseUrl: string;
   readonly token: string | null;
   readonly fetch?: (request: Request) => Promise<Response>;
@@ -128,7 +135,7 @@ async function openHandle(
 
   abort?.throwIfAborted();
 
-  const issued = await deps.rpc.exec.ticket({ name }, callOptions);
+  const issued = await deps.issueTicket({ name }, callOptions);
 
   abort?.throwIfAborted();
   const maxUnreadBytes = options.maxUnreadBytes ?? DEFAULT_MAX_UNREAD_BYTES;

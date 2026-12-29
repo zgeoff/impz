@@ -199,6 +199,27 @@ test('#createImpClient rejects a procedure impd does not have as an unknown proc
   });
 });
 
+test('#createImpClient reports a missing exec ticket procedure without opening a socket', async () => {
+  const fetch = mock(() => Promise.resolve(new Response('Not Found', { status: 404 })));
+
+  const connect = mock(() => {
+    throw new Error('No exec ticket was issued');
+  });
+
+  const client = createImpClient({ url: 'http://impd.test', token: 'root-token', fetch, connect });
+
+  await expect(client.openExec('dev', ['true'])).rejects.toMatchObject({
+    name: 'UnknownProcedureError',
+    procedure: 'exec.ticket',
+    message: 'impd has no procedure exec.ticket',
+  });
+
+  const ticketCalls = 'exec' in client ? 1 : 0;
+
+  expect(fetch).toHaveBeenCalledTimes(ticketCalls);
+  expect(connect).not.toHaveBeenCalled();
+});
+
 test('#createImpClient keeps the code, message, data and status of impd’s NOT_FOUND for an imp it does not have', async () => {
   const ctx = await setupTest();
 

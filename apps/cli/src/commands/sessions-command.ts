@@ -6,6 +6,7 @@ import { runAction } from '../cli/run-action';
 import { CommandExitError } from '../cli/usage-error';
 import { createExecIO, runExec } from '../exec/create-exec-io';
 import { DEFAULT_SESSION, parseDetachKey } from '../exec/parse-detach-key';
+import { requireCommands } from '../exec/require-commands';
 import { formatSessionLogs, formatSessions } from '../output/format-table';
 import { readTermEnv } from '../sessions/read-term-env';
 import { writeSessionLog } from '../sessions/write-session-log';
@@ -45,6 +46,8 @@ const attachCommand = defineCommand({
   run: async (ctx) => {
     const session = requireSessionName(ctx.values.session ?? DEFAULT_SESSION);
     const detachKey = parseDetachKey(ctx.values['detach-key']);
+
+    requireCommands();
 
     const code = await runExec(
       {

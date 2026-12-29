@@ -1,7 +1,8 @@
 import { expect, expectTypeOf, test } from 'bun:test';
-import { ProcedureContract } from '@orpc/contract';
+import { ProcedureContract, getRouterContract } from '@orpc/contract';
 import invariant from 'tiny-invariant';
 import * as z from 'zod';
+import { publicParts } from '../generated/public-parts';
 import { collectLenientInputs } from '../test-utils/collect-lenient-inputs';
 import { callerContract } from './caller-contract';
 import { findOnlySchema } from './find-only-schema';
@@ -36,19 +37,39 @@ test('it preserves the full imp error map on unmigrated procedures', () => {
   expect(procedures.filter((entry) => entry.missingErrors.length > 0)).toStrictEqual([]);
 });
 
-test.each([
-  ['exec.ticket', impContract.exec.ticket],
-  ['files.write', impContract.files.write],
-  ['files.remove', impContract.files.remove],
-] as const)('it preserves the published error definitions on %s', (_path, procedure) => {
-  const errorMap = procedure['~orpc'].errorMap;
+test('it exposes the published error types on the Commands procedures', () => {
+  interface Procedure {
+    readonly '~orpc': { readonly errorMap: typeof LEGACY_ERRORS };
+  }
 
-  expectTypeOf<keyof typeof LEGACY_ERRORS>().toExtend<keyof typeof errorMap>();
+  interface Commands {
+    readonly exec: { readonly ticket: Procedure };
+    readonly files: { readonly write: Procedure; readonly remove: Procedure };
+  }
 
-  const legacy = Object.entries(errorMap).filter(([code]) => Object.hasOwn(LEGACY_ERRORS, code));
+  type Expected = 'commands' extends keyof typeof publicParts ? Commands : unknown;
 
-  expect(Object.fromEntries(legacy)).toStrictEqual(LEGACY_ERRORS);
+  expectTypeOf<typeof impContract>().toExtend<Expected>();
 });
+
+test.each(['exec.ticket', 'files.write', 'files.remove'])(
+  'it preserves the published error definitions on %s when Commands is declared',
+  (path) => {
+    const procedure: unknown = getRouterContract(impContract, path.split('.'));
+
+    const errorMap: unknown =
+      procedure instanceof ProcedureContract ? procedure['~orpc'].errorMap : {};
+
+    invariant(typeof errorMap === 'object' && errorMap !== null);
+
+    const legacy = Object.entries(errorMap).filter(([code]) => Object.hasOwn(LEGACY_ERRORS, code));
+    const registered = Object.hasOwn(publicParts, 'commands');
+    const expected = registered ? LEGACY_ERRORS : {};
+
+    expect(procedure instanceof ProcedureContract).toBe(registered);
+    expect(Object.fromEntries(legacy)).toStrictEqual(expected);
+  },
+);
 
 test('it lets callers distinguish missing files, a live VM and a late restore cancellation', () => {
   expect(impContract.checkpoints.create['~orpc'].errorMap.VM_ALIVE).toStrictEqual({
