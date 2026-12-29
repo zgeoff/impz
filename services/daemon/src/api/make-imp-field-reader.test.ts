@@ -49,7 +49,7 @@ async function setupTest() {
     return buildMockImp({ id: row.id, name });
   };
 
-  return { db: database.db, caller, clock, createView, readImps: core.apiParts.readViewImps };
+  return { db: database.db, caller, clock, createView, readImps: core.tableCore.readViewImps };
 }
 
 test('it starts with a registered reader and returns its declared field', async () => {

@@ -2,16 +2,11 @@ import { match } from 'ts-pattern';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import { KERNEL_OOPS_TRIGGER, OOM_KILL_TRIGGER } from './constants';
 import { requireTransition } from './require-transition';
-import type { ImpFact, ImpStateChange, KernelFault } from './types';
+import type { ImpDiskStatus, ImpFact, ImpStateChange, KernelFault } from './types';
 
 export function decideImpChange(
   imp: Pick<ImpRecord, 'state' | 'vmId'> &
-    Partial<
-      Pick<
-        ImpRecord,
-        'awakeSince' | 'oopsBootId' | 'hasOopsHold' | 'diskBytes' | 'isDiskGrowPending'
-      >
-    >,
+    Partial<Pick<ImpRecord, 'awakeSince' | 'oopsBootId' | 'hasOopsHold'> & ImpDiskStatus>,
   fact:
     | ImpFact
     | { readonly kind: 'rebooted'; readonly observed: Pick<ImpRecord, 'state' | 'vmId'> },
@@ -25,15 +20,29 @@ export function decideImpChange(
 
   const change = match(fact)
     .returnType<ImpStateChange | null>()
-    .with({ kind: 'disk-written' }, () => {
-      if (imp.vmId !== null || imp.diskBytes === undefined || imp.isDiskGrowPending === undefined) {
+    .with({ kind: 'disk-written' }, (written) => {
+      const canRecordSurvivor = imp.state === 'error' && written.disk !== undefined;
+      const expected = written.disk?.expected;
+
+      if (
+        (imp.vmId !== null && !canRecordSurvivor) ||
+        imp.diskBytes === undefined ||
+        imp.isDiskGrowPending === undefined ||
+        (expected !== undefined &&
+          (expected.diskBytes !== imp.diskBytes ||
+            expected.isDiskGrowPending !== imp.isDiskGrowPending ||
+            expected.storedDiskChangedAtMs !== imp.storedDiskChangedAtMs))
+      ) {
         return null;
       }
 
+      const bytes = written.disk?.bytes ?? imp.diskBytes;
+      const pending = written.disk?.pending ?? imp.isDiskGrowPending;
+
       return {
         state: imp.state,
-        reason: null,
-        disk: { bytes: imp.diskBytes, pending: imp.isDiskGrowPending },
+        reason: bytes === imp.diskBytes ? null : 'resized',
+        disk: { bytes, pending },
       };
     })
     .with({ kind: 'disk-grown' }, (grow) => {

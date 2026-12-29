@@ -1,8 +1,8 @@
 import { formatImpRef } from '@impz/api';
+import type { SshBackend } from '../../features/ssh/types';
 import { buildActivityTracker } from '../../imps/imps/activity-tracker';
 import type { ConnectionKind } from '../../imps/imps/activity-tracker';
 import type { ImpRuntime } from '../../imps/imps/imp-runtime';
-import type { SshBackend } from '../../imps/ssh/ssh-connection-context';
 import type { AuditActor } from '../../platform/caller/types';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpTarget } from '../../platform/db/read-imp-by-target';
@@ -180,7 +180,7 @@ export function buildStubSshBackend() {
     };
   };
 
-  const openDial: SshBackend['openDial'] = async (name, target, kind, imp) => {
+  const openDial: ImpRuntime['openDial'] = async (name, target, kind, imp) => {
     if (stub.dialError !== null) {
       throw stub.dialError;
     }
@@ -216,7 +216,7 @@ export function buildStubSshBackend() {
     return stream;
   };
 
-  const openListener: SshBackend['openListener'] = async (name, spec, kind, imp) => {
+  const openListener: ImpRuntime['openListener'] = async (name, spec, kind, imp) => {
     stub.listenCalls += 1;
 
     await stub.listenGate;
@@ -259,7 +259,7 @@ export function buildStubSshBackend() {
     return listener;
   };
 
-  const openAccept: SshBackend['openAccept'] = async (target, listener, id, kind) => {
+  const openAccept: ImpRuntime['openAccept'] = async (target, listener, id, kind) => {
     const name = target.kind === 'resolved' ? target.imp.id : target.name;
     const release = countStream(name, kind);
     const queue = createEventQueue<DialEvent>();
@@ -325,7 +325,8 @@ export function buildStubSshBackend() {
     return stream;
   };
 
-  const backend: SshBackend & Pick<ImpRuntime, 'openExec'> = {
+  const backend: Pick<SshBackend, 'readImp' | 'openExec'> &
+    Pick<ImpRuntime, 'openGuest' | 'openExec' | 'openDial' | 'openListener' | 'openAccept'> = {
     readImp: (name) => {
       stub.lookups += 1;
 

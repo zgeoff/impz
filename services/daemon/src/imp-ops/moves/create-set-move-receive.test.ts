@@ -45,6 +45,7 @@ import { listMoveTickets, updateMoveTicket } from '../../platform/db/read-move-t
 import { readRepoPins } from '../../platform/db/read-repo-pins';
 import { readLatestSendTicket } from '../../platform/db/read-send-ticket';
 import { removeFinishedSendTickets } from '../../platform/db/remove-finished-send-tickets';
+import { updateServicePort } from '../../platform/db/update-service-port';
 import { writeGrant } from '../../platform/db/write-grant';
 import {
   createUbuntuImage,
@@ -4331,6 +4332,37 @@ test('it replays the checkpoints after a restart that cut a replay, with room fo
     isLeftoverGone: true,
   });
 });
+
+test.each(['dev', 'api--dev'])(
+  'it keeps a move on its sender when the receiver reserves the API label %s',
+  async (label) => {
+    const ctx = await setupTest({
+      target: {
+        env: {
+          IMP_DOMAIN: 'imp.test',
+          IMP_API_HOST: `${label}.imp.test`,
+          IMP_DNS_PROVIDER: 'challtestsrv',
+          IMP_DNS_API_URL: 'http://127.0.0.1:1',
+          IMP_ACME_DIRECTORY: 'http://127.0.0.1:1/directory',
+          IMP_E2E: '1',
+        },
+      },
+    });
+
+    await ctx.stockImages();
+
+    const imp = await ctx.createStopped('dev');
+
+    await updateServicePort(ctx.source.db, imp.id, { service: 'api', port: 8080 });
+
+    const logs = captureImpdLogs();
+
+    await ctx.sendMove('dev');
+    await ctx.waitForAborted(imp.id);
+
+    expect(logs).toContainEqual(expect.stringContaining(`${label}.imp.test serves impd's API`));
+  },
+);
 
 test.each(released.releases)('it reads the move header written by $tag', (row) => {
   const parsed = parseSetHeader(

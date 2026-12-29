@@ -10,11 +10,13 @@ export async function checkFirewallDrops(run: BootstrapRun): Promise<void> {
 
   const format = '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}';
 
-  const inspect = await io.shell`docker inspect -f ${format} ${container}`.quiet().text();
+  const inspect = await io.runShell((shell) =>
+    shell`docker inspect -f ${format} ${container}`.quiet().text(),
+  );
 
   const ip = inspect.trim();
 
-  await io.shell`docker exec -d ${container} nc -lk 9999`.quiet();
+  await io.runShell((shell) => shell`docker exec -d ${container} nc -lk 9999`.quiet());
   await io.sleep(1000);
 
   const hasSSH = await probeConnect(io, ip, 22);
@@ -31,9 +33,9 @@ export async function checkFirewallDrops(run: BootstrapRun): Promise<void> {
 }
 
 async function probeConnect(io: BootstrapIO, ip: string, port: number): Promise<boolean> {
-  const connect = await io.shell`timeout 5 bash -c ${`exec 3<>/dev/tcp/${ip}/${String(port)}`}`
-    .quiet()
-    .nothrow();
+  const connect = await io.runShell((shell) =>
+    shell`timeout 5 bash -c ${`exec 3<>/dev/tcp/${ip}/${String(port)}`}`.quiet().nothrow(),
+  );
 
   return connect.exitCode === 0;
 }

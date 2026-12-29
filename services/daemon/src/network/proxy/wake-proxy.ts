@@ -67,7 +67,9 @@ export interface WakeProxy {
   readonly stop: () => Promise<void>;
 }
 
-export function startWakeProxy(deps: WakeProxyDeps): WakeProxy & ProxyIngress {
+export function prepareWakeProxy(deps: WakeProxyDeps): ProxyIngress & {
+  readonly start: () => WakeProxy & ProxyIngress;
+} {
   const listeners = new Map<
     string,
     { readonly slot: number; readonly label: string; readonly server: ProxyServer }
@@ -142,21 +144,6 @@ export function startWakeProxy(deps: WakeProxyDeps): WakeProxy & ProxyIngress {
           socket: { impId: socket.impId, path: socket.path },
         }),
       }),
-  });
-
-  const hint = `Use http://<imp>.imp.localhost:${String(deps.config.proxyPort)}/.`;
-
-  const main = startListener({
-    port: ports.proxy,
-    route: (request) => {
-      const label = parseHostName(request.headers.get('host'));
-
-      return label === null ? { kind: 'none', hint } : { kind: 'imp', label };
-    },
-  });
-
-  getImpdLogger('proxy').info('proxy on :{proxyPort}', {
-    proxyPort: String(deps.config.proxyPort),
   });
 
   const runListenerSync = (): Promise<void> =>
@@ -242,26 +229,47 @@ export function startWakeProxy(deps: WakeProxyDeps): WakeProxy & ProxyIngress {
       await tailnetSockets.closeSocket(impId);
     });
 
-  return {
-    ...createProxyIngress(startListener, {
-      tailnet: (label) => readRoute({ kind: 'imp', label }),
-      public: (label) => readPublicImp(deps.db, label),
-    }),
-    syncListeners: runListenerSync,
-    closeSlot,
-    closeImp,
-    port: main.port ?? ports.proxy,
-    readImpPort: (impId) => listeners.get(impId)?.server.port ?? null,
-    readSocketPath: tailnetSockets.readSocketPath,
-    startListener,
-    stop: async () => {
-      await Promise.all([
-        main.stop(true),
-        ...[...listeners.values()].map((listener) => listener.server.stop(true)),
-        tailnetSockets.stopSockets(),
-      ]);
+  const ingress = createProxyIngress(startListener, {
+    tailnet: (label) => readRoute({ kind: 'imp', label }),
+    public: (label) => readPublicImp(deps.db, label),
+  });
 
-      listeners.clear();
-    },
+  const start = () => {
+    const hint = `Use http://<imp>.imp.localhost:${String(deps.config.proxyPort)}/.`;
+
+    const main = startListener({
+      port: ports.proxy,
+      route: (request) => {
+        const label = parseHostName(request.headers.get('host'));
+
+        return label === null ? { kind: 'none', hint } : { kind: 'imp', label };
+      },
+    });
+
+    getImpdLogger('proxy').info('proxy on :{proxyPort}', {
+      proxyPort: String(deps.config.proxyPort),
+    });
+
+    return {
+      ...ingress,
+      syncListeners: runListenerSync,
+      closeSlot,
+      closeImp,
+      port: main.port ?? ports.proxy,
+      readImpPort: (impId: string) => listeners.get(impId)?.server.port ?? null,
+      readSocketPath: tailnetSockets.readSocketPath,
+      startListener,
+      stop: async () => {
+        await Promise.all([
+          main.stop(true),
+          ...[...listeners.values()].map((listener) => listener.server.stop(true)),
+          tailnetSockets.stopSockets(),
+        ]);
+
+        listeners.clear();
+      },
+    };
   };
+
+  return { ...ingress, start };
 }

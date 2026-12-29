@@ -60,7 +60,9 @@ export async function checkDockerMove(run: BootstrapRun, target: BootstrapTarget
 
   invariant(container !== null, 'no test container is running');
 
-  await run.io.shell`docker cp ${join(run.root, 'deploy')} ${`${container}:/root/deploy`}`.quiet();
+  await run.io.runShell((shell) =>
+    shell`docker cp ${join(run.root, 'deploy')} ${`${container}:${join('/root', 'deploy')}`}`.quiet(),
+  );
 
   const upgrade = await readInContainer(run, ['bash', '-c', 'bash /root/deploy/upgrade.sh 2>&1']);
 

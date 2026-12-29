@@ -152,7 +152,12 @@ async function setupTest(example: Example = {}) {
       deps: {
         db,
         clock,
-        apiParts: core.apiParts,
+        apiParts: {
+          parts: core.earlyParts,
+          selection: 'all',
+          readViewImps: core.tableCore.readViewImps,
+          readCredential: core.tableCore.readCredential,
+        },
         revocations: createRevocations(),
         broker: { readSecretGeneration: () => Promise.resolve(null) },
         imps: { readImpRecordByRef: read, readImp },

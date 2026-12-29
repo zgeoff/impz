@@ -1,18 +1,22 @@
 import * as z from 'zod';
 import { PUBLIC as part0 } from './access/public';
 import { PUBLIC as part1 } from './guest-activity/public';
-import { PUBLIC as part2 } from './leases/public';
-import { PUBLIC as part3 } from './programs/public';
-import { PUBLIC as part4 } from './tunnels/public';
-import { PUBLIC as part5 } from './wake-proxy/public';
+import { PUBLIC as part2 } from './https/public';
+import { PUBLIC as part3 } from './leases/public';
+import { PUBLIC as part4 } from './programs/public';
+import { PUBLIC as part5 } from './ssh/public';
+import { PUBLIC as part6 } from './tunnels/public';
+import { PUBLIC as part7 } from './wake-proxy/public';
 
 export const publicParts = {
   access: part0,
   'guest-activity': part1,
-  leases: part2,
-  programs: part3,
-  tunnels: part4,
-  'wake-proxy': part5,
+  https: part2,
+  leases: part3,
+  programs: part4,
+  ssh: part5,
+  tunnels: part6,
+  'wake-proxy': part7,
 } as const;
 
 export const partFlagSchemas = { leases: z.boolean().optional() };

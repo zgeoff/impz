@@ -10,6 +10,7 @@ import { ignoreRejection } from '@zgeoff/std';
 import { updateEnv, waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { readImpByName } from '../../platform/db/list-imps';
+import { observeImpWrites } from '../../platform/db/observe-imp-writes';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { readImpEventsAfter } from '../../platform/db/read-imp-events-after';
 import { getStubPid } from '../../test-utils/imps/get-stub-pid';
@@ -1136,14 +1137,32 @@ test.each(['minute', 'restart'])(
   },
 );
 
-test('it dates the copied disk in the fork sleep event before the size update', async () => {
+test('it stamps the same-size fork disk at completion after the sleep event', async () => {
   await using stack = new AsyncDisposableStack();
 
   const start = Date.UTC(2026, 5, 2);
 
   const ctx = await setupTest(stack, { frozenClockMs: start });
 
-  await ctx.createWokenDev();
+  await ctx.imps.createImp({ name: 'dev', diskMib: 1 });
+  await ctx.client.imps.sleep({ name: 'dev' });
+  await ctx.client.imps.wake({ name: 'dev' });
+
+  const source = await ctx.readSource();
+
+  observeImpWrites(ctx.db, async (trx) => {
+    const before = await readImpByName(trx, 'copy');
+
+    return async () => {
+      const after = await readImpByName(trx, 'copy');
+
+      return () => () => {
+        if (before?.state === 'creating' && after?.state === 'sleeping') {
+          ctx.advance(50);
+        }
+      };
+    };
+  });
 
   const head = await ctx.db.log.readHead();
 
@@ -1158,6 +1177,7 @@ test('it dates the copied disk in the fork sleep event before the size update', 
   await fork;
 
   const events = await readLoggedEvents(ctx.db, head);
+  const copy = await readImpByName(ctx.db, 'copy');
 
   const times = events.flatMap((event) =>
     event.ev === 'ImpChanged' && event.reason === 'slept' && event.imp.name === 'copy'
@@ -1166,4 +1186,15 @@ test('it dates the copied disk in the fork sleep event before the size update', 
   );
 
   expect(times).toStrictEqual([{ created: start, changed: start + 100 }]);
+
+  expect([
+    copy?.state,
+    copy?.diskBytes,
+    copy?.isDiskGrowPending,
+    copy?.diskChangedAtMs,
+  ]).toStrictEqual(['sleeping', source.diskBytes, source.isDiskGrowPending, start + 150]);
+
+  expect(
+    events.filter((event) => event.ev === 'ImpChanged' && event.reason === 'resized'),
+  ).toBeEmpty();
 });

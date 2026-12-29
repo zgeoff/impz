@@ -58,7 +58,7 @@ export function createImpPresenter(
           name,
           port,
           local: buildLocalUrl(label),
-          https: buildHttpsUrl(label, context.config.https),
+          https: context.formatHttpsUrl(label),
         };
       });
 
@@ -238,7 +238,7 @@ export function createImpPresenter(
     readApiList,
     readUrls: async (imp) => {
       const local = buildLocalUrl(formatHostLabel(imp));
-      const https = buildHttpsUrl(formatHostLabel(imp), context.config.https);
+      const https = context.formatHttpsUrl(formatHostLabel(imp));
       const services = listServiceUrls(imp);
       const service = context.readServiceUrl(imp);
       const publicUrl = buildPublicUrl(imp, context.config.https);
@@ -263,16 +263,6 @@ export function createImpPresenter(
       };
     },
   };
-}
-
-function buildHttpsUrl(label: string, https: ImpHttpsConfig | null): string | null {
-  if (https === null) {
-    return null;
-  }
-
-  const port = https.httpsPort === 443 ? '' : `:${String(https.httpsPort)}`;
-
-  return `https://${label}.${https.domain}${port}`;
 }
 
 // Docker publishes the public listener as 443, so the URL has no port.
