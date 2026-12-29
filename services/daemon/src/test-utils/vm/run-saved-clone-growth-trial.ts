@@ -131,17 +131,20 @@ export async function runSavedCloneGrowthTrial(trial: Readonly<CloneGrowthTrial>
 
   invariant(observed.controls);
 
+  const { refusal, ...expected } = trial.expected;
+
   expect({
     ...observed.controls,
     granted: observed.granted,
-    refusal: isRefused(result) ? result : null,
+    returned: isRefused(result) ? result : { id: result.id, diskBytes: result.diskBytes },
     diskLengths: files.map((file) => file.diskBytes),
     copiesMatch: copies.every(Boolean),
     keptBase: baseBytes.equals(original),
     stages,
   }).toStrictEqual({
-    ...trial.expected,
-    diskLengths: [...trial.expected.diskLengths],
+    ...expected,
+    returned: refusal ?? { id, diskBytes },
+    diskLengths: [...expected.diskLengths],
     sizes: [diskBytes, diskBytes],
     hasCredit: true,
     matchesBlockCount: true,
