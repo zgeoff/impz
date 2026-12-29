@@ -37,6 +37,7 @@ import { setupSystemFiles } from '../vm/storage/setup-system-files';
 import { createActivityLoop } from './create-activity-loop';
 import { createImpdApp } from './create-impd-app';
 import { createImpdDisk } from './create-impd-disk';
+import { createImpdFiles } from './create-impd-files';
 import { createImpdFirewall } from './create-impd-firewall';
 import type { LeaseView } from './create-impd-firewall';
 import { createImpdHost } from './create-impd-host';
@@ -201,9 +202,8 @@ async function startImpdParts(
   await writeDiskOriginHolds(db, storage);
 
   const stored = createImpdStorage(config, deps);
-  const diskUsage = stored.diskUsage;
 
-  plan.diskUsage = diskUsage;
+  plan.diskUsage = stored.diskUsage;
 
   begin('beforeImps');
 
@@ -249,6 +249,12 @@ async function startImpdParts(
     });
   });
 
+  const savedFiles = await createImpdFiles(config, deps, {
+    stored,
+    transactions: core.transactions,
+    seal: governed.artifacts.waitForSeals,
+  });
+
   plan.imps = imps;
   plan.operations = { stop: () => stopOperations(governed.operations, background) };
   leaseView.network = imps.guestNetwork;
@@ -260,7 +266,7 @@ async function startImpdParts(
   const unsubscribeWrites = followDbWrites({
     log: db.log,
     writeWork,
-    diskUsage,
+    diskUsage: stored.diskUsage,
     proxyHolder,
     namesHolder,
     egress,
@@ -280,8 +286,6 @@ async function startImpdParts(
       await stopBackground(writeWork, STOP_WRITES_MAX_MS);
     },
   };
-
-  const operations = governed.operations;
 
   // the leases and their namespaces come first, as an operation that a restart cut can resume a
   // wake, and the wake needs its guest's namespace; the reconcile then reads the imps it left
@@ -307,7 +311,7 @@ async function startImpdParts(
   const recoverySeals = registerSealReconciler({
     db,
     now,
-    operations,
+    operations: governed.operations,
     artifactSealer: governed.artifactSealer,
     startTimer: deps.reconcilerTimer ?? startRealTimer,
   });
@@ -317,7 +321,7 @@ async function startImpdParts(
 
     reconcilerHolder.runner = recoverySeals;
 
-    await operations.recover();
+    await governed.operations.recover();
   } finally {
     reconcilerHolder.runner = null;
 
@@ -355,14 +359,12 @@ async function startImpdParts(
 
   const listedDrives = await imps.bootTemplates?.listDrivePaths();
 
-  const removed = await removeUnusedDrives(db, {
+  for (const name of await removeUnusedDrives(db, {
     dataDir: config.dataDir,
     findPaths: storage.resolveImpPaths,
     currentDrivePath: systemFiles.systemDrivePath,
     templateDrivePaths: listedDrives ?? [],
-  });
-
-  for (const name of removed) {
+  })) {
     getImpdLogger('storage').info('removed system drive {name}: no imp uses it', { name });
   }
 
@@ -452,7 +454,7 @@ async function startImpdParts(
         await tailnetNames?.runSync();
       },
       onCommitted: () => {
-        diskUsage.requestRefresh();
+        stored.diskUsage.requestRefresh();
         background.run('sync the tailnet names', () => tailnetNames?.trySync());
       },
     },
@@ -549,7 +551,7 @@ async function startImpdParts(
     retryParked: governed.creates.retryParked,
     db,
     now,
-    operations,
+    operations: governed.operations,
     retention,
     artifactSealer: governed.artifactSealer,
     moveExpirers: [moves.sendExpirer, moves.ticketExpirer, governed.moveReceive.reconciler],
@@ -573,6 +575,7 @@ async function startImpdParts(
 
   return {
     ...stored,
+    ...savedFiles,
     ...access,
     ...services,
     ...listeners,

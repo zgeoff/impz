@@ -33,5 +33,14 @@ export interface StreamedCommand {
 export interface StreamRunner {
   readonly readFrom: (argv: readonly string[]) => StreamedCommand;
 
-  readonly writeTo: (argv: readonly string[], input: ReadableStream<Uint8Array>) => Promise<void>;
+  readonly writeTo: (
+    argv: readonly string[],
+    input: ReadableStream<Uint8Array>,
+    options?: StreamWriteOptions,
+  ) => Promise<void>;
+}
+
+interface StreamWriteOptions {
+  readonly signal?: AbortSignal;
+  readonly idleMs?: number;
 }

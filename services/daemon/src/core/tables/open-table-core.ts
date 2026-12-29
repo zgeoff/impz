@@ -69,6 +69,7 @@ export async function openTableCore<const Columns extends ColumnMaps & TableMaps
     readLegacyQueries: (trx: Trx) => transactions.read(trx),
     writeImpRights: createImpRightsWriter(transactions, writer),
     transact: transactions.transact,
+    transactions,
     events: stream.events,
     appendChange: stream.appendChange,
   };

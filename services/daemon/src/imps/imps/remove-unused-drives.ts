@@ -2,9 +2,11 @@ import { basename } from 'node:path';
 import * as z from 'zod';
 import { listImps } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
+import { readSavedFileMemoryNotes } from '../../platform/db/read-saved-file-memory-notes';
 import { readOpenWakes } from '../../vm/runtime/read-open-wakes';
 import { SnapshotMetaSchema } from '../../vm/sleep/snapshot-meta';
 import { readVmIdentity } from '../../vm/sleep/vm-identity';
+import { buildSystemDrivePath } from '../../vm/storage/build-imp-paths';
 import type { ImpPaths } from '../../vm/storage/build-imp-paths';
 import { removeUnusedSystemDrives } from '../../vm/storage/remove-unused-system-drives';
 
@@ -22,6 +24,12 @@ export async function removeUnusedDrives(
   const keep = await listDrivesInUse(db, options.findPaths);
 
   keep.add(basename(options.currentDrivePath));
+
+  for (const notes of await readSavedFileMemoryNotes(db)) {
+    const digest = notes.systemDrive.replace(/^sha256:/v, '');
+
+    keep.add(basename(buildSystemDrivePath(options.dataDir, digest)));
+  }
 
   // A boot template reopens its drive on every restore.
   for (const path of options.templateDrivePaths ?? []) {

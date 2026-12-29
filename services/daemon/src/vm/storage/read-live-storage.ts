@@ -14,9 +14,18 @@ export async function readLiveStorage(db: ImpDatabase): Promise<LiveStorage> {
   const imps = await listImps(db);
   const rows = await db.selectFrom('artifacts').select('storage_key').execute();
 
+  const arrivals = await db
+    .selectFrom('artifact_arrivals')
+    .select(['stage_key', 'storage_key'])
+    .execute();
+
   const checkpointIds = new Set<string>();
   const imageDigests = new Set<string>();
-  const artifactKeys = new Set<string>();
+
+  const artifactKeys = new Set(
+    arrivals.flatMap((arrival) => [arrival.stage_key, arrival.storage_key]),
+  );
+
   const templateKeys = new Set<string>();
 
   for (const row of rows) {

@@ -127,13 +127,14 @@ export type StorageKey = string;
 export type PartState = 'present' | 'missing' | 'unreadable';
 
 // A full `zfs send` stream to receive as a new artifact: the staging key that the receive makes its
-// dataset under, the artifact it becomes, the quota of that dataset, and the length that the
-// stream's disk image must have.
+// dataset under, the artifact it becomes, the bound on both the stream's bytes and the staging
+// dataset's space, and the length that the stream's disk image must have.
 export interface StreamReceive {
   readonly stageKey: StorageKey;
   readonly artifactId: string;
   readonly quotaBytes: number;
   readonly diskBytes: number;
+  readonly signal?: AbortSignal;
 }
 
 // The `zfs send` streams of new artifacts, which only a ZFS backend has.
@@ -144,6 +145,15 @@ export interface ArtifactStreams {
   // One full `zfs send` of the artifact's `@base`, with no flags, made first when it has none. The
   // snapshot lives as long as the artifact, so each send reads the same bytes.
   readonly openSend: (key: StorageKey) => Promise<StreamedCommand>;
+
+  readonly estimateArtifact?: (key: StorageKey) => Promise<number>;
+  readonly openReceived?: (
+    stageKey: StorageKey,
+    artifactId: string,
+  ) => Promise<{
+    readonly directory: string;
+    readonly close: () => Promise<void>;
+  }>;
 
   // Refuses a begin record of anything but one full filesystem stream before `zfs recv` sees a byte,
   // and a received dataset that is not one filesystem with one regular `rootfs.ext4` of the length
@@ -186,9 +196,17 @@ export interface StorageBackend extends DiskStages {
   ) => Promise<void>;
   readonly openBackupTree: (request: BackupTreeRequest) => Promise<BackupTree>;
 
+  readonly openArtifactTree: (key: StorageKey, base?: StorageKey) => Promise<string>;
+
+  readonly readCloneAllocation?: (
+    key: StorageKey,
+    paths: readonly string[],
+  ) => Promise<number | null>;
+
   readonly writeArtifactTree: (
     key: StorageKey,
     write: (directory: string) => Promise<void>,
+    base?: StorageKey,
   ) => Promise<number>;
 
   // the caller holds the imp's freeze, so the copy is crash-consistent

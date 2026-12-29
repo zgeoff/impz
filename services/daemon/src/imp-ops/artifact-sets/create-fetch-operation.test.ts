@@ -1,8 +1,16 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { runCommand } from '@impz/process-bun';
+import { toSettledResult, toTagged } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
+import { createSavedFiles } from '../../core/files/create-saved-files';
+import { createTransactions } from '../../core/tables/create-transactions';
+import type { FilesID } from '../../core/tables/types';
+import { createImpdFileStorage } from '../../impd/create-impd-file-storage';
+import { buildArrivalKeys } from '../../platform/build-arrival-keys';
 import { createMemoryArtifactRepository } from '../../test-utils/imp-ops/create-memory-artifact-repository';
 import { createStubRegistry } from '../../test-utils/imp-ops/create-stub-registry';
 import { createTestArtifactSets } from '../../test-utils/imp-ops/create-test-artifact-sets';
@@ -11,6 +19,7 @@ import { readArtifacts } from '../../test-utils/vm/read-artifacts';
 import { buildArtifactManifest } from '../../vm/storage/artifacts/build-artifact-manifest';
 import { buildArtifactsDir, buildImagePaths } from '../../vm/storage/build-imp-paths';
 import { createDiskBudget } from '../../vm/storage/disk-budget';
+import { isDiskFullError } from '../../vm/storage/disk-full-error';
 
 async function setupTest() {
   // /var/tmp sits on disk, where a fetched file keeps its holes; a tmpfs has none
@@ -504,6 +513,77 @@ test('it commits one row and readable files when two fetches of the same absent 
     keys: [image.id],
     bytes: 'a disk',
     holders: ['pin:first', 'pin:second'],
+  });
+});
+
+test('it preserves Files bytes when a legacy fetch targets their private storage key', async () => {
+  const ctx = await setupTest();
+
+  const budget = createDiskBudget({ storage: ctx.target.storage, reserveBytes: 0 });
+
+  const saved = createSavedFiles({
+    transactions: createTransactions(ctx.target.db),
+    storage: createImpdFileStorage({
+      dataDir: ctx.target.dataDir,
+      run: runCommand,
+      storage: ctx.target.storage,
+    }),
+    now: ctx.target.clock.now,
+    gate: { join: (task) => task() },
+    withGrowingRoom: budget.withGrowingRoom,
+    checkRoom: budget.checkRoom,
+    isDiskFull: isDiskFullError,
+    seal: () => Promise.resolve(),
+    sweep: () => Promise.resolve({ kept: [], removed: [] }),
+    readDiskUse: () =>
+      Promise.resolve({ room: { freeBytes: 0, totalBytes: 0, reservedBytes: 0 }, imps: null }),
+  });
+
+  const id = toTagged<FilesID>('f-held-disk');
+  const hold = { holder: saved.openHolds('fetch-review').buildHolder('held-disk') };
+
+  await saved.files.createFiles({ id, hold, kind: 'image', roomBytes: 4096 }, (paths) =>
+    writeFile(paths.disk, 'held disk'),
+  );
+
+  const stored = await ctx.target.db
+    .selectFrom('artifacts')
+    .select('storage_key')
+    .where('id', '=', id)
+    .executeTakeFirstOrThrow();
+
+  await ctx.putCraftedSet(stored.storage_key, ['disk']);
+
+  const fetched = await toSettledResult(ctx.target.sets.fetchSet(ctx.request));
+
+  expect({
+    result: fetched.status,
+    keys: ctx.target.readStoredKeys(),
+    listed: await saved.files.listFiles({ id }),
+  }).toMatchObject({
+    result: 'rejected',
+    keys: [stored.storage_key],
+    listed: [{ id, diskBytes: 9 }],
+  });
+});
+
+test('it cannot roll back over a private disk renamed before its Files row commits', async () => {
+  const ctx = await setupTest();
+
+  const keys = buildArrivalKeys(Bun.randomUUIDv7());
+
+  await ctx.target.storage.writeArtifactTree(keys.stage, (directory) =>
+    writeFile(join(directory, 'rootfs.ext4'), 'arrival disk'),
+  );
+
+  await ctx.target.storage.renameArtifact(keys.stage, keys.final);
+  await ctx.putCraftedSet(keys.final, ['disk']);
+
+  const fetched = await toSettledResult(ctx.target.sets.fetchSet(ctx.request));
+
+  expect({ result: fetched.status, keys: ctx.target.readStoredKeys() }).toStrictEqual({
+    result: 'rejected',
+    keys: [keys.final],
   });
 });
 

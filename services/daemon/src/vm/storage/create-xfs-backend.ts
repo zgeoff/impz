@@ -9,6 +9,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
+import { requireArtifactPublication } from '../../platform/build-arrival-keys';
 import type { CommandRunner } from '../../platform/process/command-runner';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { runChecked } from '../../platform/process/run-checked';
@@ -32,6 +33,7 @@ import { countTreeBytes } from './count-tree-bytes';
 import { createReflinkClone } from './create-reflink-clone';
 import { createXfsBackups } from './create-xfs-backups';
 import { createXfsDiskStages } from './create-xfs-disk-stages';
+import { openXfsArtifactTree } from './open-xfs-artifact-tree';
 import { parseStorageKey } from './parse-storage-key';
 import { printSweep } from './print-sweep';
 import { listFilesUnder, probeHoldingFiles, readDirectoryOrphan } from './probe-holding-files';
@@ -39,6 +41,7 @@ import { readExtents } from './read-extents';
 import { readLoopHostFreeBytes } from './read-loop-host-free-bytes';
 import { readPartFileState } from './read-part-file-state';
 import { readTemplateLeftovers } from './read-template-leftovers';
+import { readXfsCloneAllocation } from './read-xfs-clone-allocation';
 import { removeArtifactFiles } from './remove-artifact-files';
 import { removeXfsStaging } from './remove-xfs-staging';
 import { requireStorageKey } from './require-storage-key';
@@ -137,16 +140,17 @@ export function createXfsBackend(deps: XfsBackendDeps): StorageBackend {
     throw new Error('xfs: an empty disk has no source file');
   };
 
-  const buildArtifactDir = (key: string): string =>
-    join(buildArtifactsDir(deps.dataDir), requireStorageKey(key));
+  const buildArtifactDir = (key: string, stage: string | null = null): string => {
+    requireArtifactPublication(stage, key);
 
-  const createArtifactDir = (key: string): string => {
-    const directory = buildArtifactDir(key);
+    return join(buildArtifactsDir(deps.dataDir), requireStorageKey(key));
+  };
 
-    rmSync(directory, { recursive: true, force: true });
-    mkdirSync(directory, { recursive: true });
+  const openArtifactTree: StorageBackend['openArtifactTree'] = (key, base) => {
+    const resolveBaseDisk =
+      base === undefined ? undefined : () => getSourceFile({ kind: 'artifact', key: base });
 
-    return directory;
+    return openXfsArtifactTree(() => buildArtifactDir(key), resolveBaseDisk, cloneFile);
   };
 
   const backup = buildBackupPaths(deps.dataDir);
@@ -398,8 +402,10 @@ export function createXfsBackend(deps: XfsBackendDeps): StorageBackend {
         close: () => Promise.resolve(),
       }),
 
-    writeArtifactTree: async (key, write) => {
-      const directory = createArtifactDir(key);
+    openArtifactTree,
+    readCloneAllocation: (_key, paths) => readXfsCloneAllocation(paths, readFileExtents, deps.now),
+    writeArtifactTree: async (key, write, base) => {
+      const directory = await openArtifactTree(key, base);
 
       await write(directory);
 
@@ -427,7 +433,7 @@ export function createXfsBackend(deps: XfsBackendDeps): StorageBackend {
     renameArtifact: (from, to) =>
       new Promise((resolve) => {
         const source = resolveKeyDirectory(from);
-        const target = buildArtifactDir(to);
+        const target = buildArtifactDir(to, from);
 
         if (existsSync(source) || !existsSync(target)) {
           mkdirSync(dirname(target), { recursive: true });

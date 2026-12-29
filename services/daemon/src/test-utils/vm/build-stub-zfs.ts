@@ -592,7 +592,7 @@ export function buildStubZfs(options: FakeZfsOptions) {
       [...mounts.entries()]
         .map(
           ([directory, name]) =>
-            `${name} ${directory.replaceAll(' ', String.raw`\040`)} zfs ${readOnlyDirs.has(directory) ? 'ro' : 'rw'},noatime,xattr,noacl 0 0\n`,
+            `${name.replaceAll(' ', String.raw`\040`)} ${directory.replaceAll(' ', String.raw`\040`)} zfs ${readOnlyDirs.has(directory) ? 'ro' : 'rw'},noatime,xattr,noacl 0 0\n`,
         )
         .join(''),
 

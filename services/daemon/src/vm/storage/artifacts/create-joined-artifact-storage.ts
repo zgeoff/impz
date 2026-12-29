@@ -14,7 +14,8 @@ export function createJoinedArtifactStorage<Storage extends WritingStorage>(
 ): Storage {
   return {
     ...storage,
-    writeArtifactTree: (key, write) => gate.join(() => storage.writeArtifactTree(key, write)),
+    writeArtifactTree: (key, write, base) =>
+      gate.join(() => storage.writeArtifactTree(key, write, base)),
     captureArtifactDisk: (key, impId) => gate.join(() => storage.captureArtifactDisk(key, impId)),
     renameArtifact: (from, to) => gate.join(() => storage.renameArtifact(from, to)),
   };

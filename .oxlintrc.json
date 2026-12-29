@@ -638,7 +638,12 @@
             "name": "daemon-layer-core-data",
             "from": ["daemon-core-data"],
             "ignore": ["**/*.test.ts"],
-            "allow": ["daemon-core-data", "daemon-platform", "daemon-held-record"],
+            "allow": [
+              "daemon-core-data",
+              "daemon-platform",
+              "daemon-held-record",
+              "daemon-disk-contract"
+            ],
             "reason": "The core reads the database through the platform. Pass other dependencies in."
           },
           {

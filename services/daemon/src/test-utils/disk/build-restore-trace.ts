@@ -1,7 +1,8 @@
 import type { RestoreTrial } from './types';
 
 export function buildRestoreTrace(trial: RestoreTrial, recovery: boolean, xfs: boolean) {
-  const events = recovery ? buildRecovery(trial, xfs) : buildInitial(trial);
+  // Startup commits saved-file hold cleanup before it resumes the restore.
+  const events = recovery ? ['before queue', 1, ...buildRecovery(trial, xfs)] : buildInitial(trial);
   const point = recovery ? trial.second : trial.cut;
 
   if (point === 'memory removed before dropStage') {
@@ -32,35 +33,24 @@ const memory = [
 function buildRecovery(trial: RestoreTrial, xfs: boolean) {
   if (trial.cut === 'after stageDisk') {
     if (trial.variant === 'sleep') {
-      return ['before queue', 3, ...stage, 4, ...memory];
+      return [3, ...stage, 4, ...memory];
     }
 
-    return [
-      'before queue',
-      1,
-      'vmState',
-      'agentReady',
-      3,
-      ...stage,
-      3,
-      ...stop,
-      2,
-      'before swapDisk',
-    ];
+    return [1, 'vmState', 'agentReady', 3, ...stage, 3, ...stop, 2, 'before swapDisk'];
   }
 
   if (trial.cut === 'after launch') {
     // Undo records when the launched VM could last have written to disk.
-    return ['before queue', 8, ...drop, 2];
+    return [8, ...drop, 2];
   }
 
   if (trial.variant === 'cancel') {
-    return ['before queue', 4, ...boot(trial), 1, ...drop, 2];
+    return [4, ...boot(trial), 1, ...drop, 2];
   }
 
   const savedAgain = xfs && trial.cut === 'retired' ? ['retired'] : [];
 
-  return ['before queue', 2, 'before swapDisk', ...savedAgain, 'after swapDisk', ...finish(trial)];
+  return [2, 'before swapDisk', ...savedAgain, 'after swapDisk', ...finish(trial)];
 }
 
 const launch = ['before bootVm', 3, 'before launch', 'boot', 'after launch'];
