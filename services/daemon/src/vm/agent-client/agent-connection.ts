@@ -15,6 +15,7 @@ export interface AgentConnection {
   readonly sendJson: (type: FrameType, value: JsonValue) => void;
   readonly drained: () => Promise<void>;
   readonly next: () => Promise<AgentFrame | null>;
+  readonly ended: Promise<void>;
   readonly close: () => void;
 }
 
@@ -107,6 +108,7 @@ const RESUME_FRAMES = 16;
 function wrapConnection(socket: Duplex): AgentConnection {
   const decoder = buildFrameDecoder();
   const frames: AgentFrame[] = [];
+  const ended = Promise.withResolvers<void>();
 
   const state: { ended: boolean; failure: Error | null; wake: (() => void) | null } = {
     ended: false,
@@ -157,12 +159,16 @@ function wrapConnection(socket: Duplex): AgentConnection {
     state.ended = true;
 
     resolveWaiter();
+
+    ended.resolve();
   });
 
   socket.resume();
 
   if (socket.destroyed) {
     state.ended = true;
+
+    ended.resolve();
   }
 
   const waitForData = (): Promise<void> =>
@@ -225,6 +231,7 @@ function wrapConnection(socket: Duplex): AgentConnection {
         socket.on('close', stopWaiting);
       }),
     next: readNext,
+    ended: ended.promise,
     close: () => {
       socket.destroy();
     },

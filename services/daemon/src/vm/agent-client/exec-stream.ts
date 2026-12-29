@@ -53,6 +53,7 @@ export interface AgentAttachRequest {
   readonly rows?: number;
   readonly resumeFrom?: ResumeFrom;
   readonly wake?: boolean;
+  readonly require?: readonly ExecRequirement[];
 }
 
 export type ExecEvent =
@@ -75,6 +76,10 @@ export interface ExecStream {
   readonly close: () => void;
 }
 
+export interface ConnectedExecStream extends ExecStream {
+  readonly ended: Promise<void>;
+}
+
 const EXEC_START_TIMEOUT_MS = 10_000;
 
 // as long as the Firecracker dial waits for its OK, so a loaded host's late OK still starts the exec
@@ -92,7 +97,7 @@ export async function openExecStream(
   dial: AgentDial,
   request: Readonly<AgentExecRequest>,
   timing: Readonly<ExecTiming> = {},
-): Promise<ExecStream> {
+): Promise<ConnectedExecStream> {
   const { argv, env, resumeFrom, outer, require: _checked, ...rest } = request;
   const op = outer === true ? 'exec.outer' : 'exec';
 
@@ -141,8 +146,9 @@ export function openAttachStream(
   dial: AgentDial,
   request: Readonly<AgentAttachRequest>,
   startTimeoutMs = EXEC_START_TIMEOUT_MS,
-): Promise<ExecStream> {
-  const { resumeFrom, wake: _wake, ...rest } = request;
+  signal?: AbortSignal,
+): Promise<ConnectedExecStream> {
+  const { resumeFrom, wake: _wake, require: _checked, ...rest } = request;
 
   return openStream(
     dial,
@@ -151,7 +157,7 @@ export function openAttachStream(
       ...rest,
       ...(resumeFrom !== undefined && { resumeFrom }),
     },
-    { startTimeoutMs },
+    { startTimeoutMs, signal },
   ).catch(handleUnknownOp('sessions'));
 }
 
@@ -159,17 +165,22 @@ async function openStream(
   dial: AgentDial,
   request: AgentRequest,
   timing: Readonly<ExecTiming>,
-): Promise<ExecStream> {
+): Promise<ConnectedExecStream> {
   const startTimeoutMs = timing.startTimeoutMs ?? EXEC_START_TIMEOUT_MS;
   const startTimer = timing.startTimer ?? startRealTimer;
+  const signal = timing.signal;
+
+  signal?.throwIfAborted();
 
   const connection = await openAgentConnection(dial, timing.connectTimeoutMs);
 
   let started: Started;
   let output: SessionOutput | null;
 
+  signal?.addEventListener('abort', connection.close, { once: true });
+
   try {
-    timing.signal?.throwIfAborted();
+    signal?.throwIfAborted();
     sendRequestFrame(connection, request);
 
     const first = await readFrameWithin(connection, {
@@ -177,6 +188,8 @@ async function openStream(
       timeoutMs: startTimeoutMs,
       startTimer,
     });
+
+    signal?.throwIfAborted();
 
     if (first === null) {
       throw new Error('agent closed the exec connection before the process started');
@@ -199,7 +212,10 @@ async function openStream(
     output = toSessionOutput(started);
   } catch (error) {
     connection.close();
+    signal?.throwIfAborted();
     throw toApiAgentError(error);
+  } finally {
+    signal?.removeEventListener('abort', connection.close);
   }
 
   return {
@@ -218,10 +234,11 @@ async function openStream(
     resize: (cols, rows) => {
       connection.sendJson(FRAME_TYPES.resize, encodeAgentMessage(ResizeSchema, { cols, rows }));
     },
-    sendSignal: (signal) => {
-      connection.sendJson(FRAME_TYPES.signal, encodeAgentMessage(SignalSchema, { signal }));
+    sendSignal: (number) => {
+      connection.sendJson(FRAME_TYPES.signal, encodeAgentMessage(SignalSchema, { signal: number }));
     },
     events: () => readExecEvents(connection),
+    ended: connection.ended,
     close: connection.close,
   };
 }

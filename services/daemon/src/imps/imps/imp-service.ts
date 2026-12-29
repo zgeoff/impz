@@ -34,7 +34,7 @@ import type {
 } from './imp-context';
 import { createImpPresenter } from './imp-presenter';
 import { createImpRuntime } from './imp-runtime';
-import type { ImpRuntime } from './imp-runtime';
+import type { CreateProgramBackend, ImpRuntime } from './imp-runtime';
 import { createImpVmOps } from './imp-vm-ops';
 import type { ImpVmOps } from './imp-vm-ops';
 import { KERNEL_OOPS_REASON } from './kernel-oops-watch';
@@ -49,6 +49,7 @@ import { createSessionService } from './sessions/session-service';
 import type { SessionService } from './sessions/session-service';
 
 export interface ImpServiceDeps extends ServiceDeps {
+  readonly createPrograms: CreateProgramBackend;
   readonly registered: readonly StopPart[];
   readonly storedStops: StoredStops;
 }
@@ -188,7 +189,13 @@ export function createImpService(
     remove: removals.remove,
   });
 
-  const runtime = createImpRuntime({ context, turns, ops, removeFailedFork: removals.remove });
+  const runtime = createImpRuntime({
+    context,
+    turns,
+    ops,
+    createPrograms: deps.createPrograms,
+    removeFailedFork: removals.remove,
+  });
 
   const sessions = createSessionService({
     context,
