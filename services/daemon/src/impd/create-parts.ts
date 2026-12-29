@@ -59,6 +59,7 @@ import { mergeEnv } from './programs/merge-env';
 import { requireRegisteredParts } from './require-registered-parts';
 import { tunnelChannels } from './tunnel-channels';
 import type { Part } from './types';
+import { wireSsh } from './wire-ssh';
 import { withColdBoots } from './with-cold-boots';
 
 export { createTrustBundle } from '../features/moves/trust/create-trust-bundle';
@@ -99,7 +100,8 @@ export function createParts(
   core: PartCore,
   selection?: 'none',
 ): {
-  readonly parts: readonly Part[];
+  readonly earlyParts: readonly Part[];
+  readonly createRuntimeParts: (...args: Parameters<typeof wireSsh>) => readonly Part[];
   readonly activity: ReturnType<typeof createGuestActivity> | null;
   readonly access: ReturnType<typeof openAccessTables>;
   readonly wakeProxy: ReturnType<typeof createWakeProxy>;
@@ -142,16 +144,26 @@ export function createParts(
     core.checkList();
     core.requireOwners(new Set(['access']));
 
-    return { parts: [], activity: null, access, wakeProxy, wirePrograms };
+    return {
+      earlyParts: [],
+      createRuntimeParts: () => [],
+      activity: null,
+      access,
+      wakeProxy,
+      wirePrograms,
+    };
   }
 
   const activity = createGuestActivity();
 
-  const parts: readonly RegisteredPart<typeof publicParts, Part>[] = [
+  const services: readonly RegisteredPart<typeof publicParts, Part>[] = [
     { name: 'access' },
     activity,
     programs,
     wakeProxy,
+  ];
+
+  const features: readonly RegisteredPart<typeof publicParts, Part>[] = [
     createTunnels(tunnelChannels),
     createLeases({
       openTables: core.openTables,
@@ -221,10 +233,33 @@ export function createParts(
     }),
   ];
 
-  core.checkList();
-  core.requireOwners(requireRegisteredParts(folders, parts));
+  const earlyParts = [...services, ...features];
+  const { ssh: sshFolder, ...earlyFolders } = folders;
 
-  return { parts, activity, access, wakeProxy, wirePrograms };
+  core.checkList();
+
+  invariant(sshFolder === 'features', 'No feature folder for SSH');
+
+  core.requireOwners(requireRegisteredParts(earlyFolders, earlyParts));
+
+  return {
+    earlyParts,
+    activity,
+    access,
+    wakeProxy,
+    wirePrograms,
+    createRuntimeParts: (...args) => {
+      const parts: readonly RegisteredPart<typeof publicParts, Part>[] = [
+        ...services,
+        wireSsh(...args),
+        ...features,
+      ];
+
+      requireRegisteredParts(folders, parts);
+
+      return parts;
+    },
+  };
 }
 
 function wireProgramBackend(

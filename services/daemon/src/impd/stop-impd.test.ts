@@ -8,6 +8,7 @@ import type { ImpdStopParts } from './stop-impd';
 function setupTest() {
   const firstTicker = { stop: mock(() => Promise.resolve()) };
   const secondTicker = { stop: mock(() => Promise.resolve()) };
+  const stopSsh = mock(() => Promise.resolve());
 
   const parts = {
     dbWrites: { stop: mock(() => Promise.resolve()) },
@@ -17,7 +18,7 @@ function setupTest() {
     proxy: { stop: mock(() => Promise.resolve()) },
     broker: { stop: mock(() => Promise.resolve()) },
     egress: { stop: mock(() => {}) },
-    ssh: { stop: mock(() => Promise.resolve()) },
+    closers: [{ name: 'ssh', close: stopSsh }],
     closeExecSessions: mock(() => {}),
     publicMcp: { stop: mock(() => Promise.resolve()) },
     api: { stop: mock(() => Promise.resolve()) },
@@ -41,7 +42,7 @@ function setupTest() {
 
   const logs = captureImpdLogs();
 
-  return { parts, firstTicker, secondTicker, logs };
+  return { parts, firstTicker, secondTicker, stopSsh, logs };
 }
 
 test('it stops every part in order, sleeps the imps, then closes the database', async () => {
@@ -85,7 +86,7 @@ test('it calls the stop of every part once, in order', async () => {
   expect(ctx.parts.proxy.stop).toHaveBeenCalledOnce();
   expect(ctx.parts.broker.stop).toHaveBeenCalledOnce();
   expect(ctx.parts.egress.stop).toHaveBeenCalledOnce();
-  expect(ctx.parts.ssh.stop).toHaveBeenCalledOnce();
+  expect(ctx.stopSsh).toHaveBeenCalledOnce();
   expect(ctx.parts.closeExecSessions).toHaveBeenCalledOnce();
   expect(ctx.parts.publicMcp.stop).toHaveBeenCalledOnce();
   expect(ctx.parts.api.stop).toHaveBeenCalledOnce();
@@ -100,8 +101,8 @@ test('it calls the stop of every part once, in order', async () => {
   expect(ctx.parts.db.destroy).toHaveBeenCalledOnce();
   expect(ctx.parts.dbWrites.stop).toHaveBeenCalledBefore(ctx.parts.diskUsage.stop);
   expect(ctx.parts.diskUsage.stop).toHaveBeenCalledBefore(ctx.firstTicker.stop);
-  expect(ctx.secondTicker.stop).toHaveBeenCalledBefore(ctx.parts.ssh.stop);
-  expect(ctx.parts.ssh.stop).toHaveBeenCalledBefore(ctx.parts.broker.stop);
+  expect(ctx.secondTicker.stop).toHaveBeenCalledBefore(ctx.stopSsh);
+  expect(ctx.stopSsh).toHaveBeenCalledBefore(ctx.parts.broker.stop);
   expect(ctx.parts.broker.stop).toHaveBeenCalledBefore(ctx.parts.https.stop);
   expect(ctx.parts.https.stop).toHaveBeenCalledBefore(ctx.parts.proxy.stop);
   expect(ctx.parts.proxy.stop).toHaveBeenCalledBefore(ctx.parts.publicMcp.stop);
@@ -170,7 +171,7 @@ test('it skips the parts the config leaves off, and leaves a caller database ope
   const ctx = setupTest();
 
   const result = await stopImpd(
-    { ...ctx.parts, https: null, ssh: null, publicMcp: null, stopTelemetry: null, db: null },
+    { ...ctx.parts, https: null, closers: [], publicMcp: null, stopTelemetry: null, db: null },
     { sleepImps: true },
   );
 

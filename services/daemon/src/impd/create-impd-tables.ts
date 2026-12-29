@@ -119,20 +119,27 @@ export async function createImpdTables(
     wakeProxy: registered.wakeProxy,
     forImps: {
       impParts: {
-        stop: [...registered.parts, ...(options?.stopParts ?? [])],
-        fieldPresenters: collectImpFieldPresenters(publicParts, registered.parts),
+        stop: [...registered.earlyParts, ...(options?.stopParts ?? [])],
+        fieldPresenters: collectImpFieldPresenters(publicParts, registered.earlyParts),
       },
       wirePrograms: registered.wirePrograms,
       inners: {
         forget: registered.activity?.forget ?? (() => {}),
       },
     },
-    parts: registered.parts,
-    apiParts: {
-      parts: registered.parts,
-      selection: options?.parts === 'none' ? ('inner' as const) : ('all' as const),
-      readViewImps: tableCore.readViewImps,
-      readCredential: tableCore.readCredential,
+    earlyParts: registered.earlyParts,
+    createRuntimeParts: (...args: Parameters<typeof registered.createRuntimeParts>) => {
+      const parts = registered.createRuntimeParts(...args);
+
+      return {
+        parts,
+        apiParts: {
+          parts,
+          selection: options?.parts === 'none' ? ('inner' as const) : ('all' as const),
+          readViewImps: tableCore.readViewImps,
+          readCredential: tableCore.readCredential,
+        },
+      };
     },
   };
 }

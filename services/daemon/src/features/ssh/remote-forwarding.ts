@@ -14,7 +14,7 @@ import {
 } from '../../vm/guest-channels/run-guest-listener';
 import { buildSshTarget } from './build-ssh-target';
 import { runChannelRelay } from './run-channel-relay';
-import type { SshConnectionBackend, SshImp } from './ssh-connection-context';
+import type { SshConnectionBackend, SshImp } from './types';
 
 // ssh2 leaves out both callbacks when a global request wants no reply.
 type AcceptRequest = ((chosenPort?: number) => void) | undefined;

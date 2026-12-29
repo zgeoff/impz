@@ -4,12 +4,8 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { utils } from 'ssh2';
-import {
-  generateEd25519Key,
-  loadOrCreateHostKey,
-  readFingerprint,
-  setupSshDir,
-} from './load-or-create-host-key';
+import { generateEd25519Key } from '../../platform/ssh/generate-ed25519-key';
+import { loadOrCreateHostKey, readFingerprint, setupSshDir } from './load-or-create-host-key';
 
 async function setupTest() {
   const dataDir = await mkdtemp(join(tmpdir(), 'imp-hostkey-'));

@@ -1,9 +1,13 @@
+import type { ImpRef } from '@impz/api';
 import type { BackgroundWork } from '@zgeoff/std';
 import type { AuditActor, Principal } from '../../platform/caller/types';
 import type { ImpRecord } from '../../platform/db/list-imps';
+import type { ImpTarget } from '../../platform/db/read-imp-by-target';
+import type { AuthorizedKey } from '../../platform/ssh/authorized-keys';
 import type { AgentFeature } from '../../vm/agent-client/build-agent-outdated-error';
+import type { DialStream, DialTarget } from '../../vm/agent-client/dial-stream';
 import type { AgentExecRequest, ExecStream } from '../../vm/agent-client/exec-stream';
-import type { ImpRuntime } from '../imps/imp-runtime';
+import type { GuestListener, ListenSpec } from '../../vm/agent-client/open-listener';
 import type { AgentForwarding } from './agent-forwarding';
 
 // the imp a login resolved to, which every call of the connection acts on by its ID
@@ -20,11 +24,46 @@ interface CheckedExecCaller extends ExecCaller {
   readonly requireAccess: () => Promise<void>;
 }
 
-export interface SshBackend extends Pick<
-  ImpRuntime,
-  'openGuest' | 'openDial' | 'openListener' | 'openAccept'
-> {
+export interface SshAccess {
+  readonly readLoginKey: (
+    blob: Buffer,
+  ) => { readonly key: AuthorizedKey; readonly principal: Principal } | null;
+  readonly couldReach: (principal: Principal, user: string, ref: ImpRef, nowMs: number) => boolean;
+  readonly canExec: (principal: Principal, imp: ImpRecord, nowMs: number) => boolean;
+  readonly readRevocation: (id: string) => AbortSignal | null;
+}
+
+export interface SshBackend {
   readonly readImp: (reference: string) => Promise<ImpRecord | undefined>;
+  readonly openGuest: (
+    target: Readonly<ImpTarget>,
+    options?: Readonly<{
+      countAs: 'ssh' | null;
+      mode: 'wake';
+      signal?: AbortSignal;
+    }>,
+  ) => Promise<{
+    readonly imp: { readonly vmId: string | null };
+    readonly wokeMs: number | null;
+  }>;
+  readonly openDial: (
+    name: string,
+    target: DialTarget,
+    kind: 'ssh',
+    imp?: Readonly<ImpTarget>,
+  ) => Promise<DialStream>;
+  readonly openListener: (
+    name: string,
+    spec: ListenSpec,
+    kind: null,
+    imp?: Readonly<ImpTarget>,
+  ) => Promise<GuestListener>;
+  readonly openAccept: (
+    imp: Readonly<ImpTarget>,
+    listener: string,
+    connection: number,
+    kind: 'ssh',
+  ) => Promise<DialStream>;
   readonly openExec: (
     reference: string,
     request: AgentExecRequest,
@@ -55,6 +94,7 @@ export interface SshConnectionContext {
   readonly backend: SshConnectionBackend;
   readonly background: Pick<BackgroundWork, 'run'>;
   readonly awake: Promise<void>;
+  readonly waitForProgramWake: () => Promise<void>;
   readonly sshEnv: readonly string[];
   readonly agent: AgentForwarding;
 }

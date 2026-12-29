@@ -7,7 +7,7 @@ import { SYSTEM_AGENT_PATH } from '../../vm/guest-channels/build-tool-request';
 import { formatGuestFailure } from '../../vm/guest-channels/format-guest-failure';
 import { findSignalNumber, getSignalName } from '../../vm/guest-channels/get-signal-name';
 import { createCloseSignal, startChannelInput, writeToChannel } from './run-channel-relay';
-import type { SshConnectionContext } from './ssh-connection-context';
+import type { SshConnectionContext } from './types';
 
 const SFTP_ARGV = [SYSTEM_AGENT_PATH, 'sftp'];
 
@@ -133,7 +133,7 @@ export function handleSession(session: Session, context: SshConnectionContext): 
     let request: AgentExecRequest;
 
     try {
-      await context.awake;
+      await context.waitForProgramWake();
 
       const agentSocket = program.allowsTty ? await readAgentSocket(channel, newline) : null;
 

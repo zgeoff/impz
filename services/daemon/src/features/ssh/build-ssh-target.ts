@@ -1,6 +1,6 @@
 import type { Principal } from '../../platform/caller/types';
 import type { ImpTarget } from '../../platform/db/read-imp-by-target';
-import type { SshImp } from './ssh-connection-context';
+import type { SshImp } from './types';
 
 // The imp a login resolved to, with the principal that logged in, so the imp's lock checks the
 // login's credential is still live before a wake, a forward or an exec acts. A login with no
