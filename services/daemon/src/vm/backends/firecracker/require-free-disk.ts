@@ -27,7 +27,7 @@ export function requireFreeDisk(
   const vmm = previous?.vmm ?? null;
   const legacyPid = vmm === null ? readPidFile(paths.pidFile) : null;
 
-  if (legacyPid !== null && probeProcessAlive(legacyPid, paths.apiSocket, procRoot, '--api-sock')) {
+  if (legacyPid !== null && probeProcessAlive(legacyPid, paths.apiSocket, procRoot, 'legacy')) {
     throw new VmSurvivedError(legacyPid, 'the disk is still in use', previous?.vmId);
   }
 

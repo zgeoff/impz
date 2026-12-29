@@ -38,7 +38,7 @@ export function createVmSteps(deps: Readonly<VmStepsDeps>): VmSteps {
       if (previous === null) {
         const pid = runner.readPid(paths);
 
-        if (pid !== null && runner.probeVmAlive(pid, paths)) {
+        if (pid !== null && runner.probeVmAlive(pid, paths, 'legacy')) {
           throw new VmSurvivedError(pid, 'the disk is still in use');
         }
       }
@@ -228,7 +228,11 @@ export function createVmSteps(deps: Readonly<VmStepsDeps>): VmSteps {
       if (group.pid === null) {
         const pid = runner.readPid(group.paths);
 
-        if (pid !== null && !strays.includes(pid) && runner.probeVmAlive(pid, group.paths)) {
+        if (
+          pid !== null &&
+          !strays.includes(pid) &&
+          runner.probeVmAlive(pid, group.paths, 'legacy')
+        ) {
           throw new VmSurvivedError(pid, 'cannot verify VM ownership', handle.vmId);
         }
       }

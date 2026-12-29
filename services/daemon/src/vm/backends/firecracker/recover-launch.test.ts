@@ -148,28 +148,20 @@ test.each(['v_reed', 'v_other'])(
   },
 );
 
-test.each([
-  { vmId: 'v_reed', argv: [] },
-  { vmId: 'v_reed', argv: ['cat'] },
-  { vmId: 'v_other', argv: [] },
-  { vmId: 'v_other', argv: ['cat'] },
-])(
-  'it lets $vmId launch when a PID file alone points to a process with arguments $argv',
-  async (row) => {
+test.each(['v_reed', 'v_other'])(
+  'it lets %s launch when a PID file alone points to a process that merely names the socket',
+  async (vmId) => {
     const ctx = setupTest();
 
     ctx.launch.begin();
 
     writeFileSync(ctx.paths.pidFile, '42\n');
     writeFileSync(join(ctx.processDir, 'stat'), `42 (cat) S 1 ${'0 '.repeat(17)}5150 0`);
-
-    const cmdline = row.argv.length === 0 ? '' : [...row.argv, ctx.paths.apiSocket, ''].join('\0');
-
-    writeFileSync(ctx.cmdline, cmdline);
+    writeFileSync(ctx.cmdline, `cat\0${ctx.paths.apiSocket}\0`);
 
     let nowMs = 0;
 
-    const result = await recoverLaunch({ ...ctx.plan, vmId: row.vmId }, ctx.procRoot, {
+    const result = await recoverLaunch({ ...ctx.plan, vmId }, ctx.procRoot, {
       now: () => nowMs,
       sleep: (delayMs) => {
         nowMs += delayMs;
@@ -179,6 +171,26 @@ test.each([
     });
 
     expect(result).toBeNull();
+  },
+);
+
+test.each(['v_reed', 'v_other'])(
+  'it refuses %s while a PID file alone points to a live process with empty argv',
+  async (vmId) => {
+    const ctx = setupTest();
+
+    ctx.launch.begin();
+
+    writeFileSync(ctx.paths.pidFile, '42\n');
+    writeFileSync(join(ctx.processDir, 'stat'), `42 (firecracker) S 1 ${'0 '.repeat(17)}5150 0`);
+    writeFileSync(ctx.cmdline, '');
+
+    await expect(
+      recoverLaunch({ ...ctx.plan, vmId }, ctx.procRoot, {
+        now: () => 0,
+        sleep: () => Promise.resolve(),
+      }),
+    ).rejects.toThrow(VmSurvivedError);
   },
 );
 

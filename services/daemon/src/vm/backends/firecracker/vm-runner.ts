@@ -184,7 +184,7 @@ export interface VmRunner {
   readonly releaseVm: (paths: ImpVmPaths) => Promise<void>;
   readonly removeJail: (paths: ImpVmPaths) => Promise<void>;
   readonly removeOrphanJails: (impIds: ReadonlySet<string>) => Promise<string[]>;
-  readonly probeVmAlive: (pid: number, paths: ImpVmPaths) => boolean;
+  readonly probeVmAlive: (pid: number, paths: ImpVmPaths, identity?: 'legacy') => boolean;
   readonly readVmStartTicks: (pid: number, strict?: boolean) => number | null;
   readonly probeAgentReady: (paths: ImpVmPaths, deadlineMs?: number) => Promise<boolean>;
   readonly readGuestUptimeMs: (paths: ImpVmPaths) => Promise<number | null>;
@@ -508,7 +508,8 @@ export function createVmRunner(jails: Jails, options: Readonly<VmRunnerOptions>)
     },
     requestPluggedMib: (paths, mib) =>
       createClient(paths.apiSocket, GUEST_MEMORY_TIMEOUTS).patchHotplugMemory(mib),
-    probeVmAlive: (pid, paths) => probeProcessAlive(pid, paths.apiSocket, procRoot),
+    probeVmAlive: (pid, paths, identity) =>
+      probeProcessAlive(pid, paths.apiSocket, procRoot, identity),
     readVmStartTicks: (pid, strict) => readStartTicks(pid, procRoot, strict),
     probeAgentReady: async (paths, deadlineMs = 2000) => {
       try {

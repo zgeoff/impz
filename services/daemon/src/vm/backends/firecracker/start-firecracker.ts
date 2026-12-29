@@ -194,32 +194,34 @@ export async function probeListening(socketPath: string): Promise<boolean> {
   }
 }
 
-// A process that impd started names its own socket in its arguments, which a
-// recycled pid does not.
 export function probeProcessAlive(
   pid: number,
   socket: string,
   procRoot = '/proc',
-  socketFlag?: '--api-sock',
+  identity?: 'legacy',
 ): boolean {
-  const state = readStatFields(pid, procRoot)?.[0];
-
-  if (state === undefined || state === 'Z' || state === 'X') {
-    return false;
-  }
+  const isLegacy = identity === 'legacy';
 
   try {
-    const cmdline = readFileSync(`${procRoot}/${String(pid)}/cmdline`, 'utf8').split('\0');
+    const state = readStatFields(pid, procRoot, isLegacy)?.[0];
 
-    if (socketFlag === undefined) {
-      return cmdline.includes(socket);
+    if (state === undefined || state === 'Z' || state === 'X') {
+      return false;
     }
 
-    const flag = cmdline.indexOf(socketFlag);
+    const argv = readCommandLine(pid, procRoot, isLegacy);
 
-    return flag !== -1 && cmdline[flag + 1] === socket;
+    if (!isLegacy) {
+      return argv.includes(socket);
+    }
+
+    const flag = argv.indexOf('--api-sock');
+
+    // A recycled PID can belong to a client of the socket. Empty argv can also mean exec is
+    // still in progress, so it holds the disk until the process can be identified.
+    return argv[0] === '' || (flag !== -1 && argv[flag + 1] === socket);
   } catch {
-    return false;
+    return isLegacy;
   }
 }
 

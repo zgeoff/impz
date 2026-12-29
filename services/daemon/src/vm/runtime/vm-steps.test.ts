@@ -116,14 +116,22 @@ function setupTest() {
     return buildFirecrackerHandle(vmId);
   };
 
-  const writeLegacyPid = () => {
+  const writeLegacyPid = (
+    pid = 42,
+    cmdline = `firecracker-old\0--api-sock\0${paths.apiSocket}\0`,
+  ) => {
     const procRoot = join(paths.directory, 'proc');
-    const entry = join(procRoot, '42');
+    const entry = join(procRoot, String(pid));
 
     mkdirSync(entry, { recursive: true });
-    writeFileSync(paths.pidFile, '42\n');
-    writeFileSync(join(entry, 'stat'), `42 (firecracker-old) S 1 ${'0 '.repeat(17)}5150 0`);
-    writeFileSync(join(entry, 'cmdline'), `firecracker-old\0--api-sock\0${paths.apiSocket}\0`);
+    writeFileSync(paths.pidFile, `${String(pid)}\n`);
+
+    writeFileSync(
+      join(entry, 'stat'),
+      `${String(pid)} (firecracker-old) S 1 ${'0 '.repeat(17)}5150 0`,
+    );
+
+    writeFileSync(join(entry, 'cmdline'), cmdline);
 
     return procRoot;
   };
@@ -448,14 +456,16 @@ test('#launch of a wake passes the jail the memory files in the paths that it ow
 });
 
 test.each([
-  { group: 'missing', vmId: 'v_new', records: [] },
-  { group: 'pending', vmId: 'v_new', records: ['v_old'] },
-  { group: 'pending', vmId: 'v_old', records: ['v_old'] },
+  { group: 'missing', vmId: 'v_new', records: [], cmdline: undefined },
+  { group: 'pending', vmId: 'v_new', records: ['v_old'], cmdline: undefined },
+  { group: 'pending', vmId: 'v_old', records: ['v_old'], cmdline: undefined },
+  { group: 'missing (argv empty)', vmId: 'v_new', records: [], cmdline: '' },
+  { group: 'pending (argv empty)', vmId: 'v_new', records: ['v_old'], cmdline: '' },
 ])(
   '#launch refuses $vmId on a live legacy PID after the Firecracker binary changes with a $group record',
   async (row) => {
     const ctx = setupTest();
-    const procRoot = ctx.writeLegacyPid();
+    const procRoot = ctx.writeLegacyPid(42, row.cmdline);
 
     const steps = ctx.createStopSteps(buildStubJails().jails, {
       procRoot,
@@ -489,27 +499,94 @@ test.each([
   },
 );
 
-test('#stop preserves a legacy group when its PID file names a VM the scan cannot identify', async () => {
+test('#launch reaches spawn when only a socket client holds the PID from a legacy file', async () => {
   const ctx = setupTest();
-  const procRoot = ctx.writeLegacyPid();
+  const procRoot = ctx.writeLegacyPid(42, `curl\0--unix-socket\0${ctx.paths.apiSocket}\0`);
+
+  const steps = ctx.createStopSteps(buildStubJails().jails, {
+    procRoot,
+    spawn: () => {
+      throw new Error('launch reached spawn');
+    },
+  });
+
+  await expect(
+    steps.launch({
+      vmId: 'v_new',
+      impId: 'vm',
+      purpose: 'boot',
+      firecrackerBin: '/opt/firecracker-new',
+      jail: null,
+      cgroup: null,
+      readOnlyFiles: [],
+      hasPageHandler: false,
+    }),
+  ).rejects.toThrow('launch reached spawn');
+});
+
+test.each([
+  { argv: 'names the socket with an old executable', cmdline: undefined },
+  { argv: 'is empty during exec', cmdline: '' },
+])(
+  '#stop preserves a legacy group when its PID file points to a process whose argv $argv',
+  async (row) => {
+    const ctx = setupTest();
+    const procRoot = ctx.writeLegacyPid(42, row.cmdline);
+    const stub = buildStubJails();
+    const steps = ctx.createStopSteps(stub.jails, { procRoot });
+
+    ctx.writeLegacyGroup('v_old');
+
+    await expect(
+      steps.stop(buildFirecrackerHandle('v_old'), { isGraceful: false }),
+    ).rejects.toMatchObject({
+      name: 'VmSurvivedError',
+      pid: 42,
+      vmId: 'v_old',
+    });
+
+    expect([
+      stub.notes,
+      readGroupRecord(ctx.paths)?.vmId,
+      readFileSync(ctx.paths.pidFile, 'utf8'),
+    ]).toStrictEqual([[], 'v_old', '42\n']);
+  },
+);
+
+test('#stop releases a legacy group after its PID is recycled by a socket client', async () => {
+  const ctx = setupTest();
+  const client = Bun.spawn(['sh', '-c', 'read -r line'], { stdin: 'pipe' });
+
+  onTestFinished(async () => {
+    await client.stdin.end();
+
+    await client.exited;
+  });
+
+  const procRoot = ctx.writeLegacyPid(client.pid);
+  const procEntry = join(procRoot, String(client.pid));
   const stub = buildStubJails();
   const steps = ctx.createStopSteps(stub.jails, { procRoot });
 
   ctx.writeLegacyGroup('v_old');
 
-  await expect(
-    steps.stop(buildFirecrackerHandle('v_old'), { isGraceful: false }),
-  ).rejects.toMatchObject({
-    name: 'VmSurvivedError',
-    pid: 42,
-    vmId: 'v_old',
-  });
+  writeFileSync(
+    join(procEntry, 'stat'),
+    `${String(client.pid)} (curl) S 1 ${'0 '.repeat(17)}5151 0`,
+  );
 
-  expect([
-    stub.notes,
-    readGroupRecord(ctx.paths)?.vmId,
-    readFileSync(ctx.paths.pidFile, 'utf8'),
-  ]).toStrictEqual([[], 'v_old', '42\n']);
+  writeFileSync(
+    join(procEntry, 'cmdline'),
+    `curl\0--unix-socket\0${ctx.paths.apiSocket}\0http://localhost/\0`,
+  );
+
+  await steps.stop(buildFirecrackerHandle('v_old'), { isGraceful: false });
+
+  expect([stub.notes, client.exitCode, client.signalCode]).toStrictEqual([
+    ['release vm'],
+    null,
+    null,
+  ]);
 });
 
 test.each([
