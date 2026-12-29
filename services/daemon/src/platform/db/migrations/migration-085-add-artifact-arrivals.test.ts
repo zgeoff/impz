@@ -1,10 +1,11 @@
-import { expect, test } from 'bun:test';
+import { expect, onTestFinished, test } from 'bun:test';
 import { join } from 'node:path';
 import { createOutsideWriteTriggers } from '@impz/durable';
 import { createTempDir } from '@zgeoff/testing/fs';
 import { createUnmigratedDatabase } from '../../../test-utils/platform/create-unmigrated-database';
 import { runSql } from '../../../test-utils/platform/run-sql';
 import { openDatabase } from '../open-database';
+import type { ImpQueries } from '../open-database';
 import { MIGRATIONS, runMigrationsTo } from '../run-migrations';
 
 async function setupTest(path?: string) {
@@ -32,20 +33,24 @@ async function setupTest(path?: string) {
 
   await createOutsideWriteTriggers(db, ['artifacts', 'file_holds']);
 
-  const readFiles = async () => ({
-    artifacts: await runSql(db, 'SELECT * FROM artifacts ORDER BY id'),
-    holds: await runSql(db, 'SELECT * FROM file_holds ORDER BY holder'),
-    tags: await runSql(db, 'SELECT * FROM artifact_tags ORDER BY scope, name'),
-    holders: await runSql(db, 'SELECT * FROM artifact_holders ORDER BY holder'),
-    outsideWrites: await runSql(db, 'SELECT * FROM event_log_outside_writes'),
+  const readFiles = async (connection: ImpQueries = db) => ({
+    artifacts: await runSql(connection, 'SELECT * FROM artifacts ORDER BY id'),
+    holds: await runSql(connection, 'SELECT * FROM file_holds ORDER BY holder'),
+    tags: await runSql(connection, 'SELECT * FROM artifact_tags ORDER BY scope, name'),
+    holders: await runSql(connection, 'SELECT * FROM artifact_holders ORDER BY holder'),
+    outsideWrites: await runSql(connection, 'SELECT * FROM event_log_outside_writes'),
   });
 
-  const readHistory = () => runSql(db, 'SELECT * FROM kysely_migration ORDER BY name');
+  const readHistory = (connection: ImpQueries = db) =>
+    runSql(connection, 'SELECT * FROM kysely_migration ORDER BY name');
 
-  const readState = async () => ({
-    files: await readFiles(),
-    history: await readHistory(),
-    schema: await runSql(db, 'SELECT type, name, sql FROM sqlite_schema ORDER BY type, name'),
+  const readState = async (connection: ImpQueries = db) => ({
+    files: await readFiles(connection),
+    history: await readHistory(connection),
+    schema: await runSql(
+      connection,
+      'SELECT type, name, sql FROM sqlite_schema ORDER BY type, name',
+    ),
   });
 
   const upgrade = () => runMigrationsTo(db, arrival);
@@ -79,47 +84,74 @@ test.each([false, true])(
   },
 );
 
-test.each(['BEFORE', 'AFTER'])(
-  'it rolls back on a worker interruption %s the migration marker and retries',
-  async (timing) => {
-    const directory = createTempDir('imp-artifact-arrivals-');
-    const path = join(directory.path, 'imp.sqlite');
+test.each([
+  { cut: 'marker', migrations: 0 },
+  { cut: 'commit', migrations: 1 },
+])('it matches an uninterrupted upgrade after the worker exits on the $cut reply', async (row) => {
+  const directory = createTempDir('imp-artifact-arrivals-');
+  const path = join(directory.path, 'imp.sqlite');
+  const directPath = join(directory.path, 'direct.sqlite');
 
-    const ctx = await setupTest(path);
+  const fixture = join(
+    import.meta.dir,
+    '../../../test-utils/platform/run-arrival-migration-cut.ts',
+  );
 
-    await runSql(
-      ctx.db,
-      `CREATE TRIGGER blocked ${timing} INSERT ON kysely_migration
-       WHEN NEW.name = '${ctx.arrival}' AND EXISTS (
-         SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'artifact_arrivals'
-       )
-       BEGIN SELECT RAISE(ABORT, 'blocked arrival marker'); END`,
-    );
+  const ctx = await setupTest(path);
 
-    const before = await ctx.readState();
+  await runSql(ctx.db, 'VACUUM INTO ?', [directPath]);
 
-    await expect(openDatabase(path, Date.now)).rejects.toThrow('blocked arrival marker');
+  const before = await ctx.readHistory();
 
-    const interrupted = await ctx.readState();
+  const result = Bun.spawnSync([process.execPath, fixture, path, row.cut, ctx.arrival], {
+    timeout: 3000,
+  });
 
-    expect(interrupted).toStrictEqual(before);
+  expect({
+    exitCode: result.exitCode,
+    stdout: result.stdout.toString().trim(),
+    stderr: result.stderr.toString(),
+  }).toStrictEqual({
+    exitCode: 1,
+    stdout: `worker exited after ${row.cut}`,
+    stderr: '',
+  });
 
-    await runSql(ctx.db, 'DROP TRIGGER blocked');
+  const interrupted = await ctx.readHistory();
 
-    const direct = await setupTest();
+  const table = await runSql(
+    ctx.db,
+    "SELECT name FROM sqlite_schema WHERE type = 'table' AND name = 'artifact_arrivals'",
+  );
 
-    await direct.upgrade();
-    await ctx.upgrade();
+  const marker = { name: ctx.arrival, timestamp: expect.any(String) };
 
-    const expected = await direct.readState();
-    const retried = await ctx.readState();
+  expect({
+    schemaChanges: table.length,
+    history: interrupted,
+  }).toStrictEqual({
+    schemaChanges: row.migrations,
+    history: [...before, ...Array.from({ length: row.migrations }, () => marker)],
+  });
 
-    expect(retried).toStrictEqual({
-      ...expected,
-      history: [...before.history, { name: ctx.arrival, timestamp: expect.any(String) }],
-    });
-  },
-);
+  const direct = await openDatabase(directPath, Date.now);
+
+  onTestFinished(() => direct.destroy());
+
+  const reopened = await openDatabase(path, Date.now);
+
+  onTestFinished(() => reopened.destroy());
+
+  const expected = await ctx.readState(direct);
+  const retried = await ctx.readState(reopened);
+
+  const committed = interrupted[before.length];
+
+  expect(retried).toStrictEqual({
+    ...expected,
+    history: [...before, committed ?? marker],
+  });
+});
 
 test('it records both storage keys for a file that is still arriving', async () => {
   const ctx = await setupTest();
