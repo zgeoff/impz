@@ -281,7 +281,7 @@ export function createImpdImps(
   const requireWake = (): WakeDependencies => requireService().wakeDependencies;
 
   const vms = createVmRuntime({
-    prepareForcedSleep: createsLink.stops.prepareForcedSleep,
+    prepareSleepRows: createsLink.stops.prepareSleepRows,
     createDriver: createVmDriver,
     clock: deps.clock,
     openLease: (lease) => requireService().guestNetwork.openLease(lease),

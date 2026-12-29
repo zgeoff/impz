@@ -3,6 +3,7 @@ import { formatImpRef } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
 import { toSettledResult } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
+import type { SleepRequest } from '../../core/life/stop/create-stored-stops';
 import { OOM_KILL_TRIGGER } from '../../core/state/constants';
 import { requireTransition } from '../../core/state/require-transition';
 import type { ObservedImpFact } from '../../core/state/types';
@@ -21,7 +22,6 @@ import { VmSurvivedError } from '../../vm/imps-contract/vm-survived-error';
 import { shrinkGuest } from '../../vm/memory/shrink-guest';
 import { dropTouchedBlocks, keepTouchedBlocks } from '../../vm/runtime';
 import { FORCED_SLEEP_KIND } from '../../vm/runtime/sleep-params';
-import type { ForcedSleepRequest } from '../../vm/runtime/types';
 import { buildSnapshotIdentity, encodeSnapshotMeta } from '../../vm/sleep/snapshot-meta';
 import { readVmIdentity } from '../../vm/sleep/vm-identity';
 import type { VmIdentity } from '../../vm/sleep/vm-identity';
@@ -64,7 +64,7 @@ interface SleepWithRoomOptions {
   readonly reason: string;
   readonly waitedMs: number;
   readonly requestedAt: number;
-  readonly forced: ForcedSleepRequest | undefined;
+  readonly request: SleepRequest;
 }
 
 export function makeSleepImpVm(
@@ -72,8 +72,8 @@ export function makeSleepImpVm(
 ): (
   imp: HeldRecord,
   reason: string,
+  request: SleepRequest,
   youngGuest?: YoungGuestWait,
-  forced?: ForcedSleepRequest,
 ) => Promise<HeldRecord> {
   const context = deps.context;
   const updateState = deps.updateState;
@@ -129,6 +129,7 @@ export function makeSleepImpVm(
     const handle = options.handle;
     const reason = options.reason;
     const waitedMs = options.waitedMs;
+    const request = options.request;
 
     const pluggedMib = await shrinkForSleep(imp, handle);
     const sleepRamMib = await readSleepRamMib(context, imp);
@@ -173,7 +174,7 @@ export function makeSleepImpVm(
       timings = await deps.withSleepSlot(() =>
         context.vms.sleepVm(handle, {
           ...buildPlacement(imp),
-          ...(options.forced !== undefined && { forced: options.forced }),
+          ...(typeof request === 'object' ? { forced: request } : { stopHow: request }),
           ...(base !== null && {
             base: { artifactId: base.artifact.id, storageKey: base.artifact.storageKey },
           }),
@@ -182,11 +183,11 @@ export function makeSleepImpVm(
         }),
       );
     } catch (error) {
-      if (options.forced !== undefined && isImpdError(error, 'SERVICE_UNAVAILABLE')) {
+      if (typeof request === 'object' && isImpdError(error, 'SERVICE_UNAVAILABLE')) {
         throw error;
       }
 
-      if (options.forced !== undefined && isImpdError(error, 'PARKED')) {
+      if (typeof request === 'object' && isImpdError(error, 'PARKED')) {
         const parked = context
           .listParked()
           .find((entry) => entry.targetId === imp.id && entry.kind === FORCED_SLEEP_KIND);
@@ -307,8 +308,8 @@ export function makeSleepImpVm(
   const sleepImpVm = async (
     imp: HeldRecord,
     reason: string,
+    request: SleepRequest,
     youngGuest: YoungGuestWait = ALWAYS_WAIT,
-    forced?: ForcedSleepRequest,
   ): Promise<HeldRecord> => {
     requireTransition(imp.state, 'sleeping', 'sleep');
 
@@ -343,7 +344,7 @@ export function makeSleepImpVm(
         return imp;
       }
 
-      return sleepWithRoom({ imp, paths, handle, reason, waitedMs, requestedAt, forced });
+      return sleepWithRoom({ imp, paths, handle, reason, waitedMs, requestedAt, request });
     });
 
     return slept;

@@ -38,7 +38,7 @@ import { requireLeasePlacement } from './require-lease-placement';
 import { resumeAdoptedVm } from './resume-adopted-vm';
 import { stopStrays } from './stop-strays';
 import { trackAgentStreams } from './track-agent-streams';
-import type { PrepareForcedSleep, WakeDependencies } from './types';
+import type { PrepareSleepRows, WakeDependencies } from './types';
 import type { VmOperations } from './vm-operations';
 import type { AdoptedVm, VmPlacement, VmRuntime } from './vm-runtime';
 import type { RuntimeDriver, VmStepsDeps } from './vm-steps';
@@ -49,7 +49,7 @@ interface ImpRow {
 }
 
 export interface VmRuntimeDeps {
-  readonly prepareForcedSleep?: PrepareForcedSleep;
+  readonly prepareSleepRows?: PrepareSleepRows;
   readonly createDriver: (deps: VmStepsDeps) => RuntimeDriver;
   readonly runner: VmRunner;
   readonly backend: VmBackend;
@@ -224,7 +224,7 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
 
   const sleep = createSleepOperation({
     ...snapshotDeps,
-    prepareForcedSleep: deps.prepareForcedSleep,
+    prepareSleepRows: deps.prepareSleepRows,
     probeSharedSocket: (handle) => {
       const group = findGroup(handle);
 
