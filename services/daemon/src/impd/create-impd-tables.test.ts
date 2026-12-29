@@ -42,7 +42,7 @@ test('it opens with the upgrade receipts beside the legacy tables', async () => 
 
   const core = await createImpdTables(ctx.db, ctx.counters, null);
 
-  expect(core.earlyParts.map((part) => part.name).toSorted()).toStrictEqual(
+  expect(core.earlyParts.map((part) => part.name).toSorted()).toStrictEqual<string[]>(
     Object.keys(folders)
       .filter((name) => name !== 'ssh')
       .toSorted(),
