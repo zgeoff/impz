@@ -55,6 +55,9 @@ import { tunnelChannels } from './tunnel-channels';
 import type { Part } from './types';
 import { withColdBoots } from './with-cold-boots';
 
+export { createTrustBundle } from '../features/moves/trust/create-trust-bundle';
+export type { TrustBundle } from '../features/moves/trust/create-trust-bundle';
+export { loadOrCreateHostKey } from '../features/moves/trust/load-or-create-host-key';
 export { readValue as readHostIdentity } from '../services/host-identity/read-value';
 
 type Tables = Awaited<ReturnType<typeof openTableCore<typeof PART_COLUMNS>>>;

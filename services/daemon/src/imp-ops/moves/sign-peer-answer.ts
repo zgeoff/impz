@@ -1,5 +1,5 @@
-import { buildContentDigest } from '../../identity/trust/build-content-digest';
-import type { SignedMessage } from '../../identity/trust/types';
+import { buildContentDigest } from '../../features/moves/trust/build-content-digest';
+import type { SignedMessage } from '../../features/moves/trust/types';
 import type { PeerSigner } from './peer-signer';
 import { signAnswerHeaders } from './sign-answer-headers';
 

@@ -1,8 +1,6 @@
 import { getErrorMessage } from '@impz/shared';
 import type { Config } from '../config';
 import { readNetnsTapMac } from '../host-net/net/read-netns-tap-mac';
-import { createTrustBundle } from '../identity/trust/create-trust-bundle';
-import type { TrustBundle } from '../identity/trust/create-trust-bundle';
 import { createPeerRepository } from '../imp-ops/artifact-sets/create-peer-repository';
 import { createSetReads } from '../imp-ops/artifact-sets/create-set-reads';
 import { buildPeerRanges } from '../imp-ops/moves/build-peer-ranges';
@@ -25,6 +23,8 @@ import { createSleepMemory } from '../vm/sleep/create-sleep-memory';
 import type { HostIdentity } from '../vm/sleep/vm-identity';
 import type { GovernedImps } from './create-impd-imps';
 import type { ImpdStorage } from './create-impd-storage';
+import { createTrustBundle } from './create-parts';
+import type { TrustBundle } from './create-parts';
 import type { PeerRepositoryLink } from './create-peer-repository-link';
 import type { ImpdDeps } from './impd-deps';
 import type { ImpdHost } from './load-impd-host';

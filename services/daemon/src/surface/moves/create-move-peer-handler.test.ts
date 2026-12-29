@@ -1,5 +1,5 @@
 import { expect, mock, test } from 'bun:test';
-import { buildContentDigest } from '../../identity/trust/build-content-digest';
+import { buildContentDigest } from '../../features/moves/trust/build-content-digest';
 import { buildPeerRanges } from '../../imp-ops/moves/build-peer-ranges';
 import { MOVE_TICKET_HEADER, buildTicketHeader } from '../../imp-ops/moves/build-ticket-header';
 import { createSendTickets } from '../../imp-ops/moves/create-send-tickets';

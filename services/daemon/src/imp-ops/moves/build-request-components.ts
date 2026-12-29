@@ -1,4 +1,4 @@
-import type { CoveredComponent } from '../../identity/trust/types';
+import type { CoveredComponent } from '../../features/moves/trust/types';
 import { MOVE_TICKET_HEADER } from './build-ticket-header';
 
 // The components that a peer request's signature must cover: the method and the target URI always,

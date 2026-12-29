@@ -1,4 +1,4 @@
-import { isContentDigestMatching } from '../../identity/trust/is-content-digest-matching';
+import { isContentDigestMatching } from '../../features/moves/trust/is-content-digest-matching';
 import { PeerAnswerError } from './peer-answer-error';
 import type { PeerSigner } from './peer-signer';
 import { MAX_PEER_ANSWER_BYTES, readBoundedAnswer } from './read-bounded-answer';

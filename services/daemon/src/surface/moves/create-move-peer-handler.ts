@@ -1,5 +1,5 @@
 import { match } from 'ts-pattern';
-import { findSigningKey } from '../../identity/trust/find-signing-key';
+import { findSigningKey } from '../../features/moves/trust/find-signing-key';
 import type { SetReads } from '../../imp-ops/artifact-sets/create-set-reads';
 import { readTicketHeader } from '../../imp-ops/moves/build-ticket-header';
 import type { SendCalls } from '../../imp-ops/moves/create-send-tickets';
