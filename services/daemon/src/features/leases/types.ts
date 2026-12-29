@@ -4,6 +4,7 @@ import type { StopWrite } from '../../core/life/stop/types';
 import type { Refused } from '../../core/tables/refused';
 import type { OpenTables } from '../../core/tables/tables';
 import type { ImpID, Trx } from '../../core/tables/types';
+import type { WritableImp } from '../../core/write-imp/imp';
 import type { ImpWriter } from '../../core/write-imp/imp-writer';
 import type { Rows } from './generated-tables';
 
@@ -22,6 +23,11 @@ export interface LeaseDeps {
   readonly transact: <T>(
     work: (trx: Trx, atMs: number) => Promise<T | Refused>,
     joined?: Parameters<StopWrite>[0],
+  ) => Promise<T | Refused>;
+  readonly transactForcedStop: <T>(
+    id: ImpID,
+    joined: Parameters<StopWrite>[0],
+    work: (trx: Trx, atMs: number, imp: WritableImp) => Promise<T | Refused>,
   ) => Promise<T | Refused>;
   readonly writeImp: ImpWriter['writeImp'];
   readonly appendChange: (

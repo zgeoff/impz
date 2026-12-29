@@ -7,26 +7,34 @@ import { seedImpClaim } from '../../test-utils/platform/seed-imp-claim';
 import { seedPartialImpClaim } from '../../test-utils/platform/seed-partial-imp-claim';
 import { listImps, readImpById, removeImp, updateImpMove } from './list-imps';
 
-test('it refuses to read a claimed imp, and says which impd can', async () => {
+test('it reads the public claim fields without the claim key', async () => {
   const ctx = await createTestDatabase();
   const imp = await seedImp(ctx);
 
   await seedImpClaim(ctx, imp.id);
 
-  await expect(readImpById(ctx.db, imp.id)).rejects.toThrowWithMessage(
-    Error,
-    `imp ${imp.id} is claimed, and this impd cannot enforce a claim: start the impd that claimed it or a newer one`,
-  );
+  const read = await readImpById(ctx.db, imp.id);
+
+  expect(read).toStrictEqual({
+    ...imp,
+    claim: {
+      ownerMay: 'keep',
+      isHidden: false,
+      refusal: { kind: 'refused', code: 'MOVING', message: 'the imp is moving' },
+    },
+  });
 });
 
-test('it refuses a list that holds a claimed imp instead of leaving the imp out', async () => {
+test('it includes a claimed imp in the host inventory', async () => {
   const ctx = await createTestDatabase();
   const held = await seedImp(ctx, { name: 'ash', slot: 0, ip: '10.66.0.2' });
+  const free = await seedImp(ctx, { name: 'birch', slot: 1, ip: '10.66.0.6' });
 
-  await seedImp(ctx, { name: 'birch', slot: 1, ip: '10.66.0.6' });
   await seedImpClaim(ctx, held.id);
 
-  await expect(listImps(ctx.db)).rejects.toThrow(`imp ${held.id} is claimed`);
+  const records = await listImps(ctx.db);
+
+  expect(records.map((imp) => imp.id)).toStrictEqual([held.id, free.id]);
 });
 
 test('it refuses to read a partial claim without exposing the claim key', async () => {
@@ -37,11 +45,7 @@ test('it refuses to read a partial claim without exposing the claim key', async 
 
   const read = readImpById(ctx.db, imp.id);
 
-  await expect(read).rejects.toThrowWithMessage(
-    Error,
-    `imp ${imp.id} is claimed, and this impd cannot enforce a claim: start the impd that claimed it or a newer one`,
-  );
-
+  await expect(read).rejects.toThrow(`Invalid claim for imp ${imp.id}.`);
   await expect(read).rejects.not.toHaveProperty('cause');
 });
 

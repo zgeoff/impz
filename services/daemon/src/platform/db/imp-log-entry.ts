@@ -14,6 +14,7 @@ import * as z from 'zod';
 import type { CheckpointRecord } from './checkpoint-record';
 import type { ImpRecord } from './list-imps';
 import { ServicePortsSchema } from './service-ports-schema';
+import { ClaimViewSchema } from './to-imp-claim';
 
 // epoch milliseconds: z.iso.datetime refuses the six-digit year of a lease with no end
 const StoredDateSchema = z.codec(z.number(), z.date(), {
@@ -60,6 +61,7 @@ const StoredImpSchema = z.object({
   isTrustPending: z.boolean(),
   moveState: MoveStateSchema.nullable(),
   moveTicketId: z.string().nullable().default(null),
+  claim: ClaimViewSchema.optional(),
   owner: PrincipalIdSchema.nullable().default(null),
   project: z.string().nullable().default(null),
   labels: LabelsSchema.default({}),
@@ -77,6 +79,7 @@ const StoredCheckpointSchema = z.object({
 }) satisfies z.ZodType<CheckpointRecord>;
 
 const StoredImpIdSchema = z.string().nullable().default(null);
+const ClaimVisibilitySchema = z.object({ before: StoredImpSchema.nullable() });
 
 export const ImpLogEntrySchema = z.discriminatedUnion('ev', [
   z.object({ ev: z.literal('ImpAdded'), imp: StoredImpSchema }),
@@ -89,6 +92,7 @@ export const ImpLogEntrySchema = z.discriminatedUnion('ev', [
     // The host label the imp held before a change that gave it another. impd's own followers read
     // it, and the API's form of the event leaves it out.
     fromHostLabel: z.string().optional(),
+    claimVisibility: ClaimVisibilitySchema.optional(),
   }),
   z.object({ ev: z.literal('ImpRemoved'), imp: StoredImpSchema }),
   z.object({

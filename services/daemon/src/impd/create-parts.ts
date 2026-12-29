@@ -5,8 +5,10 @@ import type { Clock } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import type { RegisteredPart } from '../api/registered-part';
 import type { Config } from '../config';
+import { buildClaimToken } from '../core/claims/build-claim-token';
+import { isForcedStopWrite } from '../core/life/stop/with-forced-stop-rows';
 import type { openTableCore } from '../core/tables/open-table-core';
-import { buildRefused } from '../core/tables/refused';
+import { buildRefused, isRefused } from '../core/tables/refused';
 import { createTurnQueue } from '../core/turns/create-turn-queue';
 import { toHeldRecord } from '../core/turns/to-held-record';
 import type { HeldRecord } from '../core/turns/types';
@@ -25,6 +27,7 @@ import { readImpsByLabel } from '../platform/db/read-imps-by-label';
 import { listPublicImpNames } from '../platform/db/read-public-imp';
 import { readServiceByLabel } from '../platform/db/read-service-by-label';
 import { removeTokenGrants } from '../platform/db/remove-token-grants';
+import { readStoredClaimKey } from '../platform/db/to-imp-claim';
 import { toLegacyPrincipal } from '../platform/db/to-legacy-principal';
 import { toPrincipalSub } from '../platform/db/to-principal-id';
 import { publishJoined } from '../platform/db/with-imp-transaction';
@@ -87,7 +90,13 @@ export interface PartTurns {
 
 interface PartCore extends Pick<
   Tables,
-  'imps' | 'openTables' | 'appendChange' | 'transact' | 'requireOwners' | 'readLegacyQueries'
+  | 'imps'
+  | 'openClaims'
+  | 'openTables'
+  | 'appendChange'
+  | 'transact'
+  | 'requireOwners'
+  | 'readLegacyQueries'
 > {
   readonly stopping: AbortSignal;
   readonly checkList: () => void;
@@ -177,6 +186,20 @@ export function createParts(
       openTables: core.openTables,
       writeImp: core.imps.writeImp,
       transact: core.transact,
+      transactForcedStop: (id, joined, work) => {
+        invariant(isForcedStopWrite(joined, id), 'Lease cleanup requires this imp’s forced stop.');
+
+        return core.transact(async (trx, atMs) => {
+          const current = await core.imps.readImp(id, trx);
+
+          const claim = readStoredClaimKey(current?.claim);
+          const token = claim === null ? {} : { token: buildClaimToken(claim.feature, claim.key) };
+
+          const imp = await core.imps.writeImp(trx, { id, by: 'impd', ...token }, {});
+
+          return isRefused(imp) ? imp : work(trx, atMs, imp);
+        }, joined);
+      },
       appendChange: core.appendChange,
       nowMs: core.db.log.now,
       toPrincipalSub,
@@ -190,7 +213,10 @@ export function createParts(
           owner: row.owner,
           labels: row.labels,
           project: row.project,
-          isHidden: row.moveState === 'receiving' || row.moveState === 'moved',
+          isHidden:
+            row.claim?.isHidden === true ||
+            row.moveState === 'receiving' ||
+            row.moveState === 'moved',
         }));
       },
       withImp: async (id, work) => {

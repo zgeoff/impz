@@ -3,6 +3,7 @@ import invariant from 'tiny-invariant';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { TryResult } from '../../platform/process/keyed-mutex';
 import { requireOutsideTransaction } from '../tables/require-outside-transaction';
+import type { ClaimToken } from '../write-imp/claim';
 import { HOLD, recordTurns } from './constants';
 import { createTurnQueue } from './create-turn-queue';
 import type { ForkSource, HeldRecord } from './types';
@@ -113,7 +114,11 @@ export function createTurns(reportWait: (held: string, requested: string) => voi
     },
     requireAdmission,
     withImp,
-    withRecord: async <T>(imp: ImpRecord, action: (held: HeldRecord) => Promise<T>): Promise<T> => {
+    withRecord: async <T>(
+      imp: ImpRecord,
+      action: (held: HeldRecord) => Promise<T>,
+      claimToken?: ClaimToken,
+    ): Promise<T> => {
       const scope = scopes.getStore();
 
       invariant(
@@ -126,6 +131,7 @@ export function createTurns(reportWait: (held: string, requested: string) => voi
       recordTurns.set(hold, {
         owns: (id) => !scope.isOver && id === scope.id && hasScope(scopes.getStore(), scope),
         commits: scope.commits,
+        claimToken,
       });
 
       try {

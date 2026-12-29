@@ -93,8 +93,9 @@ export async function readAccessCheck(
 
     for (const imp of named) {
       if (
-        call.onClaimedImp !== undefined &&
-        (!imp.record || imp.record.moveState === 'receiving' || imp.record.moveState === 'moved')
+        imp.record?.claim?.isHidden === true ||
+        (call.onClaimedImp !== undefined &&
+          (!imp.record || imp.record.moveState === 'receiving' || imp.record.moveState === 'moved'))
       ) {
         return buildNotFoundError('imp', imp.text);
       }
@@ -123,11 +124,21 @@ export async function readAccessCheck(
       }
     }
 
-    if (call.onClaimedImp !== undefined) {
-      for (const imp of named) {
-        if (imp.record?.moveState === 'sending' && call.onClaimedImp === 'refused') {
-          return buildMovingError(imp.text);
-        }
+    for (const imp of named) {
+      if (imp.record?.moveState === 'sending' && call.onClaimedImp === 'refused') {
+        return buildMovingError(imp.text);
+      }
+
+      const claim = imp.record?.claim;
+
+      if (
+        claim !== undefined &&
+        (call.onClaimedImp === 'refused' ||
+          (call.onClaimedImp === undefined &&
+            access.scope !== 'read' &&
+            call.procedure !== 'grants.remove'))
+      ) {
+        return new ImpdError(claim.refusal.code, claim.refusal);
       }
     }
 
@@ -403,7 +414,7 @@ export function buildCheckedCall(
   const checkImp =
     (secret?: SecretRef): Check =>
     (trx, imp) => {
-      if (imp.id !== impID) {
+      if (imp.id !== impID || imp.claim?.isHidden === true) {
         return Promise.resolve(
           buildRefused('NOT_FOUND', 'The imp no longer exists.', { kind: 'imp', name }),
         );

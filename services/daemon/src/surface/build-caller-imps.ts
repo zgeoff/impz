@@ -42,7 +42,11 @@ export function buildCallerImps(
     // read after the list, so an imp that was destroyed since has no record and drops out
     const records = await imps.listImpRecords();
 
-    const byID = new Map(records.map((record) => [record.id, toImpAttributes(record)]));
+    const byID = new Map(
+      records
+        .filter((record) => record.claim?.isHidden !== true)
+        .map((record) => [record.id, toImpAttributes(record)]),
+    );
 
     return listed.filter((imp) => {
       const attributes = byID.get(imp.id);

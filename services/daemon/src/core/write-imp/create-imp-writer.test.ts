@@ -5,10 +5,12 @@ import { createImp, readImpById } from '../../platform/db/list-imps';
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
 import { buildStatementLog } from '../../test-utils/platform/build-statement-log';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
+import { seedImpClaim } from '../../test-utils/platform/seed-imp-claim';
 import { openTableCore } from '../tables/open-table-core';
 import { buildRefused, isRefused } from '../tables/refused';
 import type { TableRows } from '../tables/table-rows';
 import type { ImpID } from '../tables/types';
+import { createTurns } from '../turns/create-turns';
 import { buildMoveClaim } from './build-move-claim';
 
 async function setupTest() {
@@ -42,11 +44,13 @@ async function setupTest() {
     },
   } as const;
 
+  const busy = new Set<string>();
+
   const core = await openTableCore(database.db, {
     columns: { ...columns, ...checkpointColumns },
     existing: [],
     reservedLabels: ['held', 'admin--bay'],
-    activity: { isBusy: () => true, uses: () => ({ proxy: 1 }) },
+    activity: { isBusy: (id) => busy.has(id), uses: () => ({ proxy: 1 }) },
   });
 
   const checkpoints = core.openTables<{ own: object; perImp: TableRows<typeof checkpointColumns> }>(
@@ -63,7 +67,7 @@ async function setupTest() {
     perImp: {},
   });
 
-  return { ...database, core, checkpoints, tickets };
+  return { ...database, core, checkpoints, tickets, busy };
 }
 
 test('it checks the live imp without acquiring a turn or writing an event', async () => {
@@ -71,6 +75,8 @@ test('it checks the live imp without acquiring a turn or writing an event', asyn
   const record = await createImp(ctx.db, buildMockNewImp());
 
   const id = toTagged<ImpID>(record.id);
+
+  ctx.busy.add(id);
 
   const before = await ctx.db.log.readHead();
 
@@ -130,6 +136,96 @@ test('it refuses a policy change once the imp is claimed, and writes no row', as
   const after = await readImpById(ctx.db, id);
 
   expect(after?.httpPort).toBe(imp.httpPort);
+});
+
+test('it returns the stored claim refusal without changing the imp', async () => {
+  const ctx = await setupTest();
+  const imp = await createImp(ctx.db, buildMockNewImp());
+
+  const id = toTagged<ImpID>(imp.id);
+
+  await seedImpClaim(ctx, id);
+
+  const result = await ctx.core.transact((trx) =>
+    ctx.core.imps.writeImp(trx, { id, by: 'impd' }, { httpPort: 8089 }),
+  );
+
+  expect(result).toStrictEqual(buildRefused('MOVING', 'the imp is moving'));
+
+  const after = await readImpById(ctx.db, id);
+
+  expect(after?.httpPort).toBe(imp.httpPort);
+});
+
+test('it expires write proofs as a claim starts, changes token, and becomes removal-only', async () => {
+  const ctx = await setupTest();
+  const imp = await createImp(ctx.db, buildMockNewImp());
+
+  const id = toTagged<ImpID>(imp.id);
+  const turns = createTurns(() => {});
+  const owner = ctx.core.openClaims({ feature: 'fixture', recover: () => Promise.resolve() });
+  const first = owner.buildToken('first');
+  const refusal = buildRefused('MOVING', 'The owner holds this imp.', { retryAfterS: 20 });
+
+  await turns.withImp(id, () =>
+    turns.withRecord(imp, (held) =>
+      ctx.core.transact(async (trx) => {
+        const free = await ctx.core.imps.writeImp(trx, { id, by: 'impd' }, {});
+
+        invariant(!isRefused(free));
+
+        const claimed = await ctx.core.imps.claimImp(trx, held, 'impd', {
+          token: first,
+          ownerMay: 'keep',
+          isHidden: false,
+          refusal,
+        });
+
+        invariant(!isRefused(claimed));
+
+        await expect(ctx.checkpoints.removeFor(trx, free, 'checkpoints', {})).rejects.toThrow(
+          'proof',
+        );
+
+        const ask = { id, by: 'impd', token: first } as const;
+
+        const removed = await ctx.core.imps.writeImp(trx, ask, {
+          claim: { token: owner.buildToken('handed'), ownerMay: 'remove', isHidden: true, refusal },
+        });
+
+        invariant(!isRefused(removed));
+
+        await expect(ctx.core.imps.writeImp(trx, claimed, {})).rejects.toThrow('proof');
+
+        await expect(ctx.checkpoints.removeFor(trx, removed, 'checkpoints', {})).rejects.toThrow(
+          'proof',
+        );
+
+        const stale = await ctx.core.imps.writeImp(trx, ask, {});
+
+        expect(stale).toMatchObject({ code: 'CLAIM_CHANGED' });
+
+        const end = await ctx.core.imps.writeImp(
+          trx,
+          { ...ask, token: owner.buildToken('handed') },
+          { claim: null },
+        );
+
+        expect(end).toStrictEqual(refusal);
+      }),
+    ),
+  );
+
+  const [hidden] = await ctx.core.imps.listImps('all');
+  const shown = await ctx.core.imps.listImps('shown');
+
+  invariant(hidden);
+
+  expect({ key: owner.readKey(hidden), shown, claim: hidden.claim }).toStrictEqual({
+    key: 'handed',
+    shown: [],
+    claim: { ownerMay: 'remove', isHidden: true, refusal },
+  });
 });
 
 test('it refuses a host label another imp owns', async () => {
