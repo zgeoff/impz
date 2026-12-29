@@ -373,6 +373,7 @@ export function createSessions(deps: SessionsDeps) {
   };
 
   const hooks: StopHooks = {
+    guestForSleep: true,
     beforeStop: async (target, stop, signal) => {
       if (stop.to === 'gone') {
         await logs.waitForCloses(target.id);

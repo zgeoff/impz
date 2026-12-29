@@ -284,7 +284,12 @@ export function createStoredStops(deps: StopDeps) {
       const notice = { to: 'sleeping' as const, how };
       const names = how === 'forced' ? required() : [];
 
-      const rows = await prepareRowsWithGuest(imp, notice, names, false);
+      const withGuest =
+        how === 'forced' || deps.parts.some((part) => part.hooks?.guestForSleep === true);
+
+      const rows = withGuest
+        ? await prepareRowsWithGuest(imp, notice, names, false)
+        : await prepareRows(imp, notice, names, false);
 
       if (rows === null) {
         return imp;

@@ -18,16 +18,26 @@ export async function prepareStop(
 ): Promise<((run: (write: StopWrite) => Promise<void>) => Promise<void>) | null> {
   const target = { id: imp.id, name: imp.name };
 
+  const guestIsOptIn =
+    notice.to === 'sleeping' && notice.how !== 'forced' && stored?.recovery === false;
+
+  const withoutGuest = { to: notice.to, how: notice.how };
+
   const answers = await Promise.all(
-    parts.map(async (part) => ({
-      name: part.name,
-      codes: part.hookCodes?.stop,
-      required:
-        stored === undefined
-          ? notice.how === 'forced' && part.hooks?.requiredStopRows === 'forced'
-          : stored.required.includes(part.name),
-      answer: part.hooks === undefined ? null : await askPart(part.hooks, target, notice),
-    })),
+    parts.map(async (part) => {
+      const hooks = part.hooks;
+      const partNotice = guestIsOptIn && hooks?.guestForSleep !== true ? withoutGuest : notice;
+
+      return {
+        name: part.name,
+        codes: part.hookCodes?.stop,
+        required:
+          stored === undefined
+            ? notice.how === 'forced' && hooks?.requiredStopRows === 'forced'
+            : stored.required.includes(part.name),
+        answer: hooks === undefined ? null : await askPart(hooks, target, partNotice),
+      };
+    }),
   );
 
   for (const result of answers) {
