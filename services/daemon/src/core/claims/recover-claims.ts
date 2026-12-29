@@ -2,10 +2,10 @@ import { createChangeSignal } from '@impz/durable';
 import { getErrorMessage } from '@impz/shared';
 import type { BackgroundWork, Clock } from '@zgeoff/std';
 import { listImps } from '../../platform/db/list-imps';
-import type { ImpDatabase } from '../../platform/db/open-database';
+import type { ImpDatabase, ImpQueries } from '../../platform/db/open-database';
 import { readStoredClaimKey } from '../../platform/db/to-imp-claim';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
-import { readCoreImps } from '../write-imp/read-core-imp';
+import { readImpSnapshot } from '../write-imp/read-core-imp';
 import type { Activity } from '../write-imp/read-core-imp';
 import type { createClaims } from './create-claims';
 
@@ -13,7 +13,7 @@ interface RecoveryOptions {
   readonly clock: Pick<Clock, 'schedule'>;
   readonly stopping: AbortSignal;
   readonly background: Pick<BackgroundWork, 'run'>;
-  readonly readBusy: () => Promise<ReadonlySet<string>>;
+  readonly readBusy: (db: ImpQueries) => Promise<ReadonlySet<string>>;
 }
 
 const WAIT_MS = 30_000;
@@ -71,37 +71,37 @@ export async function recoverClaims(
     };
 
     try {
-      const [imp] = await readCoreImps(db, [recovery.id], activity);
+      return await db.transaction().execute(async (trx) => {
+        const busy = await options.readBusy(trx);
 
-      const current = readStoredClaimKey(imp?.claim);
-
-      if (
-        imp === undefined ||
-        current?.feature !== recovery.owner.feature ||
-        current.key !== recovery.owner.key
-      ) {
-        return null;
-      }
-
-      const busy = await options.readBusy();
-
-      if (options.stopping.aborted) {
-        return null;
-      }
-
-      if (busy.has(recovery.id)) {
-        return BUSY;
-      }
-
-      const run = async () => {
-        try {
-          await recovery.recover(imp, current.key);
-        } catch (error) {
-          logFailure(error);
+        if (busy.has(recovery.id)) {
+          return BUSY;
         }
-      };
 
-      return { finished: run() };
+        const snapshot = await readImpSnapshot(trx, recovery.id, activity);
+
+        const current = snapshot?.claimKey;
+
+        if (
+          options.stopping.aborted ||
+          snapshot === null ||
+          current?.feature !== recovery.owner.feature ||
+          current.key !== recovery.owner.key
+        ) {
+          return null;
+        }
+
+        const run = async () => {
+          try {
+            await recovery.recover(snapshot.imp, current.key);
+          } catch (error) {
+            logFailure(error);
+          }
+        };
+
+        // The callback can need this connection for its own work. Release it before awaiting.
+        return { finished: run() };
+      });
     } catch (error) {
       logFailure(error);
 
@@ -109,7 +109,7 @@ export async function recoverClaims(
     }
   };
 
-  const busy = await options.readBusy();
+  const busy = await options.readBusy(db);
 
   const ready = new Set(recoveries.filter((recovery) => !busy.has(recovery.id)));
   const waiting = new Set(recoveries.filter((recovery) => busy.has(recovery.id)));
@@ -157,7 +157,7 @@ export async function recoverClaims(
       const changed = Promise.race([db.log.changes.next(signal), pendingChanges.next(signal)]);
 
       try {
-        const current = await options.readBusy();
+        const current = await options.readBusy(db);
 
         for (const recovery of ready) {
           if (current.has(recovery.id)) {

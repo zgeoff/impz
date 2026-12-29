@@ -1,8 +1,8 @@
 import { readOpenOperations } from '@impz/durable';
-import type { ImpDatabase } from '../../platform/db/open-database';
-import { FORK_KIND, ForkParamsSchema } from '../../vm/runtime/fork-params';
+import type { ImpQueries } from '../platform/db/open-database';
+import { FORK_KIND, ForkParamsSchema } from '../vm/runtime/fork-params';
 
-export async function readImpWorkIds(db: ImpDatabase): Promise<ReadonlySet<string>> {
+export async function readImpWorkIds(db: ImpQueries): Promise<ReadonlySet<string>> {
   const open = await readOpenOperations(db);
 
   return new Set(

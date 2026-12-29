@@ -1,26 +1,49 @@
 import { expect, onTestFinished, test } from 'bun:test';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { defineOperation, queueOperation } from '@impz/durable';
 import { buildTimeSortedIds } from '@impz/shared/test-utils/build-time-sorted-ids';
-import { createBackgroundWork } from '@zgeoff/std';
+import { openSharedDatabase } from '@impz/testing/stand-in/platform/open-shared-database';
+import { createBackgroundWork, toTagged } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import { createFakeClock } from '@zgeoff/testing/clock';
 import invariant from 'tiny-invariant';
+import { readImpWorkIds } from '../../impd/read-imp-work-ids';
 import { createImpdOperations } from '../../impd/register-reconcilers';
-import { readImpWorkIds } from '../../imps/imps/read-imp-work-ids';
+import type { ImpDatabase, ImpQueries } from '../../platform/db/open-database';
 import { withImpTransaction } from '../../platform/db/with-imp-transaction';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
-import { createTestDatabase } from '../../test-utils/platform/create-test-database';
 import { seedImp } from '../../test-utils/platform/seed-imp';
 import { seedImpClaim } from '../../test-utils/platform/seed-imp-claim';
-import { createStorageGate } from '../../vm/storage/storage-gate';
+import { writeImpFact } from '../state/write-imp-fact';
 import { openTableCore } from '../tables/open-table-core';
 import { buildRefused, isRefused } from '../tables/refused';
+import type { ImpID } from '../tables/types';
 import { createTurns } from '../turns/create-turns';
 
 async function setupTest() {
-  const db = await createTestDatabase();
-
   const clock = createFakeClock();
+
+  const directory = await mkdtemp(join(tmpdir(), 'imp-claim-recovery-'));
+
+  const path = join(directory, 'imp.db');
+
+  const cleanup = new AsyncDisposableStack();
+
+  onTestFinished(() => cleanup.disposeAsync());
+
+  cleanup.defer(() => rm(directory, { recursive: true, force: true }));
+
+  const openTestConnection = async () => {
+    const connection = await openSharedDatabase(path, clock.now);
+
+    cleanup.defer(() => connection.destroy());
+
+    return connection;
+  };
+
+  const db = await openTestConnection();
 
   const stopping = new AbortController();
 
@@ -30,47 +53,85 @@ async function setupTest() {
     },
   });
 
-  onTestFinished(async () => {
+  cleanup.defer(async () => {
     stopping.abort();
 
     await background.stop(1000);
   });
 
-  const core = await openTableCore(db.db, {
+  const tableOptions = {
     columns: {},
     existing: [],
     reservedLabels: [],
     activity: { isBusy: () => false, uses: () => ({}) },
-  });
+  };
+
+  const openTestCore = (connection: ImpDatabase) => openTableCore(connection, tableOptions);
+
+  const core = await openTestCore(db);
 
   const options = {
     clock,
     stopping: stopping.signal,
     background,
-    readBusy: () => readImpWorkIds(db.db),
+    readBusy: (queries: ImpQueries = db) => readImpWorkIds(queries),
   };
 
   const definition = defineOperation<null, ImpTransaction>({
     kind: 'finish-test-work',
     parseParams: () => null,
-    steps: { finish: { onRestart: 'rerun', run: () => Promise.resolve({}) } },
+    steps: {
+      finish: {
+        onRestart: 'rerun',
+        run: (step) => {
+          const targetId = step.targetId;
+
+          invariant(targetId !== null);
+
+          return Promise.resolve({
+            write: async (trx) => {
+              const imp = await writeImpFact(trx, {
+                id: targetId,
+                at: clock.now(),
+                fact: {
+                  kind: 'booted',
+                  vmID: 'vm-recovered',
+                  bootID: null,
+                  cause: 'start',
+                  identityReset: false,
+                  expected: { state: 'creating', vmId: null },
+                  firecrackerVersion: 'v1.18.1',
+                  detail: {},
+                },
+              });
+
+              invariant(imp?.vmId === 'vm-recovered');
+            },
+          });
+        },
+      },
+    },
   });
 
   const ids = buildTimeSortedIds();
 
-  const runner = createImpdOperations({
-    db: db.db,
-    definitions: [definition],
-    ids,
-    storageGate: createStorageGate(),
-    now: clock.now,
-    pause: clock.sleep,
-  });
+  const createRunner = (connection: ImpDatabase) => {
+    const runner = createImpdOperations({
+      db: connection,
+      definitions: [definition],
+      ids,
+      storageGate: { join: (run) => run() },
+      now: clock.now,
+      pause: clock.sleep,
+    });
 
-  onTestFinished(runner.stop);
+    cleanup.defer(runner.stop);
 
-  const queueWork = (id: string) =>
-    withImpTransaction(db.db, (trx, at) =>
+    return runner;
+  };
+
+  const queueWork = (id: string, connection: ImpDatabase = db) =>
+    withImpTransaction(connection, (trx, at) =>
       queueOperation(
         trx,
         definition,
@@ -86,8 +147,146 @@ async function setupTest() {
       ),
     );
 
-  return { ...db, clock, core, options, queueWork, runner };
+  const pauseDispatch = () => {
+    const entered = Promise.withResolvers<void>();
+    const gate = Promise.withResolvers<void>();
+    let reads = 0;
+
+    cleanup.defer(gate.resolve);
+
+    return {
+      entered: entered.promise,
+      resume: gate.resolve,
+      options: {
+        ...options,
+        readBusy: async (queries: ImpQueries = db) => {
+          reads += 1;
+
+          if (reads === 2) {
+            entered.resolve();
+
+            await gate.promise;
+          }
+
+          return options.readBusy(queries);
+        },
+      },
+    };
+  };
+
+  return {
+    db,
+    clock,
+    core,
+    options,
+    queueWork,
+    runner: createRunner(db),
+    openTestConnection,
+    openTestCore,
+    createRunner,
+    pauseDispatch,
+  };
 }
+
+test.each([
+  { change: 'replaced', key: 'leaving/t2' },
+  { change: 'ended', key: null },
+])('it skips a claim $change during the dispatch check', async (scenario) => {
+  const ctx = await setupTest();
+  const imp = await seedImp(ctx);
+
+  await seedImpClaim(ctx, imp.id);
+
+  const connection = await ctx.openTestConnection();
+  const writer = await ctx.openTestCore(connection);
+
+  const owner = writer.openClaims({ feature: 'moves', recover: () => Promise.resolve() });
+  const seen: string[] = [];
+
+  ctx.core.openClaims({
+    feature: 'moves',
+    recover: (_imp, tokenKey) => {
+      seen.push(tokenKey);
+
+      return Promise.resolve();
+    },
+  });
+
+  const paused = ctx.pauseDispatch();
+  const recovered = ctx.core.recoverClaims(paused.options);
+
+  await paused.entered;
+
+  const changed = await writer.transact((trx) =>
+    writer.imps.writeImp(
+      trx,
+      { id: toTagged<ImpID>(imp.id), by: 'impd', token: owner.buildToken('leaving/t1') },
+      {
+        claim:
+          scenario.key === null
+            ? null
+            : {
+                token: owner.buildToken(scenario.key),
+                ownerMay: 'keep',
+                isHidden: false,
+                refusal: buildRefused('MOVING', 'The imp is held.'),
+              },
+      },
+    ),
+  );
+
+  paused.resume();
+
+  await recovered;
+
+  expect({ refused: isRefused(changed), seen }).toStrictEqual({ refused: false, seen: [] });
+});
+
+test('it passes the imp state committed by work that finishes during the dispatch check', async () => {
+  const ctx = await setupTest();
+  const imp = await seedImp(ctx);
+
+  await seedImpClaim(ctx, imp.id);
+
+  const writer = await ctx.openTestConnection();
+
+  const runner = ctx.createRunner(writer);
+  const seen: { state: string; vmID: string | null; key: string; endedClaim: boolean }[] = [];
+
+  const owner = ctx.core.openClaims({
+    feature: 'moves',
+    recover: async (current, key) => {
+      const ended = await ctx.core.transact((trx) =>
+        ctx.core.imps.writeImp(
+          trx,
+          { id: current.id, by: 'impd', token: owner.buildToken(key) },
+          {
+            claim: null,
+          },
+        ),
+      );
+
+      seen.push({ state: current.state, vmID: current.vmID, key, endedClaim: !isRefused(ended) });
+    },
+  });
+
+  const paused = ctx.pauseDispatch();
+  const recovered = ctx.core.recoverClaims(paused.options);
+
+  await paused.entered;
+
+  const work = await ctx.queueWork(imp.id, writer);
+
+  await runner.run(work.operationId);
+
+  paused.resume();
+
+  await recovered;
+
+  expect(seen).toStrictEqual([
+    { state: 'running', vmID: 'vm-recovered', key: 'leaving/t1', endedClaim: true },
+  ]);
+});
 
 test('it opens after the shared startup budget while recovery continues', async () => {
   const ctx = await setupTest();
@@ -355,8 +554,8 @@ test('it recovers a newly deferred claim while the earlier ready callback stays 
 
   const startup = ctx.core.recoverClaims({
     ...ctx.options,
-    readBusy: async () => {
-      const busy = await ctx.options.readBusy();
+    readBusy: async (queries) => {
+      const busy = await ctx.options.readBusy(queries);
 
       if (busy.has(second.id)) {
         waiting.resolve();
