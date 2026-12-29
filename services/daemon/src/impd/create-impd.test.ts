@@ -1095,18 +1095,21 @@ test.each([
           'SELECT name FROM kysely_migration ORDER BY name DESC LIMIT 1',
         );
 
+        const imageMetadata = await impd.db.selectFrom('image_file_metadata').selectAll().execute();
         const diskContents = await Bun.file(disk).text();
 
         expect({
           started: impd.isStarted(),
           imps: imps.map((entry) => ({ id: entry.id, name: entry.name, state: entry.state })),
           images: images.map((entry) => ({ id: entry.id, name: entry.name, digest: entry.digest })),
+          imageMetadata,
           diskContents,
           migration,
         }).toStrictEqual({
           started: true,
           imps: [{ id: imp.id, name: imp.name, state: 'stopped' }],
           images: [{ id: image.id, name: image.name, digest: image.digest }],
+          imageMetadata: [{ files_id: image.id, ref: image.ref, arch: image.arch }],
           diskContents: 'saved disk',
           migration: [{ name: '086_add_image_file_metadata' }],
         });
