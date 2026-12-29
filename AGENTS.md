@@ -96,6 +96,20 @@ docs/
   runbooks/        operator and contributor procedures
 ```
 
+## Migrated daemon features
+
+Start in the owning folder under `services/daemon/src/features/`. Keep handwritten changes there,
+including implementation, tests, settings, and `public.ts` with its schemas. Put feature facts in
+the local `DESIGN.md`. Leave guides and READMEs out of ordinary feature changes.
+
+Put new TypeScript migrations for the feature's own tables in its `migrations/` folder. Follow the
+core migration filename and export convention. Run `bun run gen:parts` after adding a feature or
+migration, or changing public declarations or schemas.
+
+For a new feature, the only shared handwritten edit is one registration in
+[`create-parts.ts`](services/daemon/src/impd/create-parts.ts). See the
+[wiring design](docs/design/core/features-and-wiring.md#what-you-edit-to-add-a-feature).
+
 ## Consumers
 
 imp is a standalone sandbox host, so name no product that uses it in its docs, code or tests. Put a
