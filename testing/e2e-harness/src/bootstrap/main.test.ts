@@ -1,11 +1,23 @@
 import { expect, onTestFinished, test } from 'bun:test';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createStubSlowCommand } from '@impz/shared/test-utils/create-stub-slow-command';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { REPO_ROOT } from '../instance';
+import { stopSuiteGroup } from '../run-suite';
+
+const hasReadableProcfs = (() => {
+  try {
+    readFileSync('/proc/self/status');
+    readFileSync(`/proc/self/task/${String(process.pid)}/children`);
+
+    return true;
+  } catch {
+    return false;
+  }
+})();
 
 // Bun runs onTestFinished callbacks first in, first out; the stack closes last in, first out,
 // so a harness the test spawns stops before the directory its stand-ins live in goes.
@@ -20,7 +32,27 @@ function setupTest() {
     rmSync(directory, { recursive: true, force: true });
   });
 
-  return { stack, directoryPath: directory };
+  const docker = createStubSlowCommand(directory, 'docker');
+
+  const env = {
+    ...process.env,
+    PATH: `${docker.bin}:${process.env['PATH'] ?? ''}`,
+    TMPDIR: directory,
+  };
+
+  const startHarness = (argv: string[]) => {
+    const harness = Bun.spawn(argv, { detached: true, env });
+
+    stack.defer(async () => {
+      stopSuiteGroup(harness.pid, 'SIGKILL');
+
+      await harness.exited;
+    });
+
+    return harness;
+  };
+
+  return { directory, docker, startHarness };
 }
 
 test.each([
@@ -52,28 +84,78 @@ test('it prints the usage through the bash wrapper for --help', () => {
 
 test('it lets the running command finish on SIGTERM, then runs no other and exits 143', async () => {
   const ctx = setupTest();
-  const docker = createStubSlowCommand(ctx.directoryPath, 'docker');
+  const preload = join(ctx.directory, 'acknowledge-sigterm.ts');
+  const acknowledged = join(ctx.directory, 'sigterm-handled');
 
-  const harness = Bun.spawn(
-    ['bash', join(REPO_ROOT, 'scripts', 'test-bootstrap.sh'), '--image', 'imp-host:dev-test'],
-    {
-      env: {
-        ...process.env,
-        PATH: `${docker.bin}:${process.env['PATH'] ?? ''}`,
-        TMPDIR: ctx.directoryPath,
-      },
-    },
+  // A callback in the next turn acknowledges SIGTERM after the harness listener has run.
+  writeFileSync(
+    preload,
+    `import { writeFileSync } from 'node:fs';
+process.once('SIGTERM', () => {
+  setImmediate(() => writeFileSync(${JSON.stringify(acknowledged)}, ''));
+});
+`,
   );
 
-  ctx.stack.defer(async () => {
-    harness.kill('SIGKILL');
+  const harness = ctx.startHarness([
+    process.execPath,
+    '--preload',
+    preload,
+    join(import.meta.dir, 'main.ts'),
+    '--image',
+    'imp-host:dev-test',
+  ]);
 
-    await harness.exited;
+  await waitFor(() => {
+    invariant(readFileSync(ctx.docker.log, 'utf8') !== '', 'docker has not started');
   });
+
+  harness.kill('SIGTERM');
+
+  await waitFor(() => {
+    invariant(
+      existsSync(acknowledged) || harness.exitCode !== null || harness.signalCode !== null,
+      'the harness has neither acknowledged SIGTERM nor exited',
+    );
+  });
+
+  expect({
+    acknowledged: existsSync(acknowledged),
+    exitCode: harness.exitCode,
+    signalCode: harness.signalCode,
+    commands: readFileSync(ctx.docker.log, 'utf8'),
+  }).toStrictEqual({
+    acknowledged: true,
+    exitCode: null,
+    signalCode: null,
+    commands: 'docker image inspect imp-host:dev-test started\n',
+  });
+
+  writeFileSync(ctx.docker.release, '');
+
+  expect({
+    exitCode: await harness.exited,
+    commands: readFileSync(ctx.docker.log, 'utf8'),
+  }).toStrictEqual({
+    exitCode: 143,
+    commands:
+      'docker image inspect imp-host:dev-test started\ndocker image inspect imp-host:dev-test finished\n',
+  });
+});
+
+test.skipIf(!hasReadableProcfs)('it stops when SIGTERM and command exit race', async () => {
+  const ctx = setupTest();
+
+  const harness = ctx.startHarness([
+    'bash',
+    join(REPO_ROOT, 'scripts', 'test-bootstrap.sh'),
+    '--image',
+    'imp-host:dev-test',
+  ]);
 
   await waitFor(
     () => {
-      invariant(readFileSync(docker.log, 'utf8') !== '', 'docker has not started');
+      invariant(readFileSync(ctx.docker.log, 'utf8') !== '', 'docker has not started');
     },
     { label: 'the first docker call' },
   );
@@ -93,7 +175,7 @@ test('it lets the running command finish on SIGTERM, then runs no other and exit
 
   harness.kill('SIGTERM');
 
-  writeFileSync(docker.release, '');
+  writeFileSync(ctx.docker.release, '');
 
   await waitFor(() => {
     const status = readFileSync(`/proc/${dockerPID}/status`, 'utf8');
@@ -105,7 +187,7 @@ test('it lets the running command finish on SIGTERM, then runs no other and exit
 
   expect({
     exitCode: await harness.exited,
-    commands: readFileSync(docker.log, 'utf8'),
+    commands: readFileSync(ctx.docker.log, 'utf8'),
   }).toStrictEqual({
     exitCode: 143,
     commands:
