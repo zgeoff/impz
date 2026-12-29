@@ -1,7 +1,7 @@
 import type { Clock } from '@zgeoff/std';
-import { readStartTicks } from '../../../platform/process/read-stat-fields';
 import { VmSurvivedError } from '../../imps-contract/vm-survived-error';
 import { readGroupRecord } from './group-record';
+import { readLaunchStartTicks } from './read-launch-start-ticks';
 import { requireFreeDisk } from './require-free-disk';
 import {
   isImpVm,
@@ -9,7 +9,6 @@ import {
   probeListening,
   probeProcessAlive,
   readPidFile,
-  readVmOwner,
 } from './start-firecracker';
 import { stopUffdHandler } from './start-uffd-handler';
 import type { LaunchPlan } from './types';
@@ -28,32 +27,41 @@ export async function recoverLaunch(
     return null;
   }
 
-  const candidates = listFirecrackers(procRoot).filter((vm) => vm.apiSocket === paths.apiSocket);
-  const pid = record.vmm?.pid ?? readPidFile(paths.pidFile) ?? candidates[0]?.pid;
+  const pid =
+    record.vmm?.pid ??
+    readPidFile(paths.pidFile) ??
+    listFirecrackers(procRoot).find((vm) => vm.apiSocket === paths.apiSocket)?.pid;
 
-  if (pid === undefined || !probeProcessAlive(pid, paths.apiSocket, procRoot)) {
+  const startTicks = pid === undefined ? null : readLaunchStartTicks(pid, procRoot, record);
+
+  if (pid === undefined || startTicks === null) {
     requireFreeDisk(paths, procRoot);
 
     return null;
   }
 
-  const ticks = readStartTicks(pid, procRoot);
   const deadline = clock.now() + 3000;
 
-  while (!(await probeListening(paths.apiSocket))) {
-    if (clock.now() >= deadline || !probeProcessAlive(pid, paths.apiSocket, procRoot)) {
+  while (
+    !probeProcessAlive(pid, paths.apiSocket, procRoot) ||
+    !(await probeListening(paths.apiSocket))
+  ) {
+    if (clock.now() >= deadline || readLaunchStartTicks(pid, procRoot, record) !== startTicks) {
       throw new VmSurvivedError(pid, 'the interrupted VM did not open its API', plan.vmId);
     }
 
     await clock.sleep(2);
   }
 
+  const [candidate, ...strays] = listFirecrackers(procRoot).filter(
+    (vm) => vm.apiSocket === paths.apiSocket,
+  );
+
   if (
-    ticks === null ||
-    ticks !== readStartTicks(pid, procRoot) ||
-    (record.vmm !== null && record.vmm.startTicks !== ticks) ||
-    candidates.some((vm) => vm.pid !== pid) ||
-    !isImpVm(readVmOwner(pid, procRoot), record.impId, record.jailUid) ||
+    candidate?.pid !== pid ||
+    strays.length > 0 ||
+    !isImpVm(candidate.owner, record.impId, record.jailUid) ||
+    startTicks !== readLaunchStartTicks(pid, procRoot, record) ||
     readGroupRecord(paths)?.vmId !== record.vmId
   ) {
     throw new VmSurvivedError(pid, 'cannot identify the interrupted VM', plan.vmId);
