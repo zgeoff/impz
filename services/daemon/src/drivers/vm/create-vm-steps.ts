@@ -34,22 +34,21 @@ export function createVmSteps(deps: Readonly<VmStepsDeps>): VmSteps {
       const { impId, memory, ...rest } = plan;
       const paths = deps.findVmPaths(impId);
       const previous = readGroupRecord(paths);
-      const pid = previous?.vmm?.pid ?? runner.readPid(paths);
+
+      if (previous === null) {
+        const pid = runner.readPid(paths);
+
+        if (pid !== null && runner.probeVmAlive(pid, paths, 'legacy')) {
+          throw new VmSurvivedError(pid, 'the disk is still in use');
+        }
+      }
 
       if (
-        pid !== null &&
-        runner.probeVmAlive(pid, paths) &&
-        !(previous?.vmId === plan.vmId && previous.stage === undefined)
+        previous?.vmId === plan.vmId &&
+        previous.stage !== undefined &&
+        finder.probeGroupVm(finder.requireGroup(buildFirecrackerHandle(plan.vmId)))
       ) {
-        if (
-          previous?.vmId === plan.vmId &&
-          previous.stage !== undefined &&
-          finder.probeGroupVm(finder.requireGroup(buildFirecrackerHandle(plan.vmId)))
-        ) {
-          return {};
-        }
-
-        throw new VmSurvivedError(pid, 'the disk is still in use', previous?.vmId);
+        return {};
       }
 
       const launched = await runner.launch({
@@ -69,7 +68,16 @@ export function createVmSteps(deps: Readonly<VmStepsDeps>): VmSteps {
           : 'gone';
       }
 
-      if (!finder.probeGroupVm(group)) {
+      const identity = finder.readProcessIdentity(group);
+
+      if (
+        identity === 'unknown' ||
+        (identity === 'owned' && finder.probeSharedSocket(group.pid, group.paths))
+      ) {
+        return 'unresponsive';
+      }
+
+      if (identity === 'gone') {
         const matching = runner
           .listVms()
           .some(
@@ -98,7 +106,13 @@ export function createVmSteps(deps: Readonly<VmStepsDeps>): VmSteps {
         return 'unresponsive';
       }
 
-      if (finder.readProcessIdentity(group) !== 'owned' || finder.findGroup(handle) === null) {
+      const after = finder.readProcessIdentity(group);
+
+      if (after === 'unknown') {
+        return 'unresponsive';
+      }
+
+      if (after === 'gone' || finder.findGroup(handle) === null) {
         return 'gone';
       }
 
@@ -209,14 +223,28 @@ export function createVmSteps(deps: Readonly<VmStepsDeps>): VmSteps {
         failures.push(error);
       };
 
+      const strays = listStrays(group);
+
+      if (group.pid === null) {
+        const pid = runner.readPid(group.paths);
+
+        if (
+          pid !== null &&
+          !strays.includes(pid) &&
+          runner.probeVmAlive(pid, group.paths, 'legacy')
+        ) {
+          throw new VmSurvivedError(pid, 'cannot verify VM ownership', handle.vmId);
+        }
+      }
+
       // every process gets its stop, so one survivor leaves no other process of the group running
-      for (const stray of listStrays(group)) {
+      for (const stray of strays) {
         await runner.stopVm(stray, group.paths, false, true).catch(collectFailure);
       }
 
       // a recycled pid that a jail forged is alive, but it is not this imp's VM, and its stop
       // would kill another jail's process
-      const identity = finder.readProcessIdentity(group);
+      const identity = await finder.waitForProcessIdentity(group, deps.clock);
 
       if (identity === 'unknown') {
         throw new VmSurvivedError(group.pid ?? 0, 'cannot verify VM ownership', handle.vmId);

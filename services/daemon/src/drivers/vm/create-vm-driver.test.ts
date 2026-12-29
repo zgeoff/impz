@@ -244,23 +244,45 @@ test.each([true, false])(
   },
 );
 
-test('it finds the original launch ID before impd saves a process ID and makes no adoption', async () => {
+test('it finds the original launch ID of a legacy VM whose group has no recorded PID', async () => {
+  const ctx = setupTest();
+
+  await ctx.launch('v_reed');
+
+  const record = readGroupRecord(ctx.paths);
+
+  invariant(record?.vmm);
+
+  const { stage: _, ...legacy } = record;
+
+  ctx.groups.write(ctx.paths, { ...legacy, vmm: null });
+
+  await ctx.launch('v_reed');
+
+  expect([await ctx.driver.listVMs(), readGroupRecord(ctx.paths)?.vmm]).toStrictEqual([
+    [{ impID: toTagged<ImpID>('reed'), vmID: 'v_reed' }],
+    record.vmm,
+  ]);
+});
+
+test('it can relaunch after a kill before the group recorded the gated child', async () => {
   const ctx = setupTest();
 
   await killVmDriver(ctx.directory, ctx.kernel, 'launch', 'spawned');
 
-  await waitFor(async () => {
-    const phase = await ctx.driver.inspect('v_reed');
+  const pid = ctx.runner.readPid(ctx.paths);
 
-    expect(phase).toBe('unresponsive');
+  invariant(pid !== null);
+
+  await waitFor(() => {
+    expect(readStartTicks(pid, '/proc', true)).toBeNull();
   });
 
-  const found = await ctx.driver.listVMs();
+  const pending = readGroupRecord(ctx.paths);
 
-  expect([found, readGroupRecord(ctx.paths)?.vmm]).toStrictEqual([
-    [{ impID: toTagged<ImpID>('reed'), vmID: 'v_reed' }],
-    null,
-  ]);
+  await ctx.launch('v_reed');
+
+  expect([pending?.vmm, readGroupRecord(ctx.paths)?.stage]).toStrictEqual([null, 'launched']);
 });
 
 test('it recovers a resume that reached Firecracker before impd recorded the running stage', async () => {
@@ -308,38 +330,35 @@ test('it lists a template launch without naming an imp after a restart', async (
   expect(found).toStrictEqual([{ impID: null, vmID: 'v_template' }]);
 });
 
-test.each(['spawned', 'recorded'] as const)(
-  'it finishes the same interrupted launch after the VM was %s',
-  async (moment) => {
-    const ctx = setupTest();
+test('it finishes the same interrupted launch after the recorded VM was released', async () => {
+  const ctx = setupTest();
 
-    await killVmDriver(ctx.directory, ctx.kernel, 'launch', moment);
+  await killVmDriver(ctx.directory, ctx.kernel, 'launch', 'recorded');
 
-    await waitFor(async () => {
-      const found = await ctx.driver.listVMs();
+  await waitFor(async () => {
+    const found = await ctx.driver.listVMs();
 
-      expect(found).toHaveLength(1);
-
-      const pid = ctx.runner.readPid(ctx.paths);
-
-      invariant(pid !== null && ctx.runner.probeVmAlive(pid, ctx.paths));
-    });
+    expect(found).toHaveLength(1);
 
     const pid = ctx.runner.readPid(ctx.paths);
 
-    invariant(pid !== null);
+    invariant(pid !== null && ctx.runner.probeVmAlive(pid, ctx.paths));
+  });
 
-    const startTicks = readStartTicks(pid);
+  const pid = ctx.runner.readPid(ctx.paths);
 
-    invariant(startTicks !== null);
+  invariant(pid !== null);
 
-    await ctx.launch('v_reed');
+  const startTicks = readStartTicks(pid);
 
-    const record = readGroupRecord(ctx.paths);
+  invariant(startTicks !== null);
 
-    expect([record?.stage, record?.vmm]).toStrictEqual(['launched', { pid, startTicks }]);
-  },
-);
+  await ctx.launch('v_reed');
+
+  const record = readGroupRecord(ctx.paths);
+
+  expect([record?.stage, record?.vmm]).toStrictEqual(['launched', { pid, startTicks }]);
+});
 
 test('it resumes a VM another driver paused after this driver cached the running stage', async () => {
   const ctx = setupTest();

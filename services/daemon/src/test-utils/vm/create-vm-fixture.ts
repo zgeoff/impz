@@ -37,12 +37,15 @@ export function createVmFixture(dataDir: string, kernel: string, cut?: Readonly<
   };
 
   const index = createGroupIndex(dataDir);
+  let spawned = false;
 
   const groups: GroupIndex = {
     ...index,
     write: (files, record) => {
       if (record.vmm !== null && record.stage === undefined) {
         interrupt('launch', 'spawned');
+
+        spawned = true;
       }
 
       if (record.stage === 'started') {
@@ -53,8 +56,6 @@ export function createVmFixture(dataDir: string, kernel: string, cut?: Readonly<
 
       if (record.vmm === null) {
         interrupt('launch', 'before');
-      } else if (record.stage === undefined) {
-        interrupt('launch', 'recorded');
       } else if (record.stage === 'launched') {
         interrupt('launch', 'after');
       }
@@ -104,6 +105,16 @@ export function createVmFixture(dataDir: string, kernel: string, cut?: Readonly<
     groups,
     run: runCommand,
     spawn: Bun.spawn,
+    clock: {
+      ...systemClock,
+      now: () => {
+        if (spawned) {
+          interrupt('launch', 'recorded');
+        }
+
+        return systemClock.now();
+      },
+    },
     readFile: readFileSync,
     fetch,
   });

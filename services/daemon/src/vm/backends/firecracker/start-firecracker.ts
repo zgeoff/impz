@@ -2,10 +2,12 @@ import { closeSync, existsSync, readFileSync, rmSync } from 'node:fs';
 import { basename } from 'node:path';
 import type { Clock } from '@zgeoff/std';
 import { systemClock } from '@zgeoff/std';
+import invariant from 'tiny-invariant';
 import { IMPD_USER } from '../../../platform/process/impd-user';
 import {
   isMissingProcessError,
   listPids,
+  readStartTicks,
   readStatFields,
   stopPid,
 } from '../../../platform/process/read-stat-fields';
@@ -88,21 +90,55 @@ export async function startFirecracker(
   const log = setupLogFile(paths.logFile);
   const argv = buildSpawnArgv(command, cgroupProcs, mergeWrapper, launch.netnsPath ?? null);
 
-  group?.begin();
+  // A parent killed before saving the process identity closes the pipe. The child then exits
+  // before it can bind the API or open anything writable.
+  const commandLine =
+    group === null
+      ? argv
+      : [
+          'sh',
+          '-c',
+          'IFS= read -r go && [ "$go" = launch ] && exec "$@" </dev/null',
+          'sh',
+          ...argv,
+        ];
 
-  const child = launch.spawn(argv, {
-    stdin: 'ignore',
-    stdout: log,
-    stderr: log,
-  });
+  let child: ReturnType<SpawnVm>;
 
-  closeSync(log);
+  try {
+    group?.begin();
+
+    child = launch.spawn(commandLine, {
+      stdin: group === null ? 'ignore' : 'pipe',
+      stdout: log,
+      stderr: log,
+    });
+  } finally {
+    closeSync(log);
+  }
 
   child.unref();
 
   try {
     writeRegularFile(paths.pidFile, `${String(child.pid)}\n`);
-    group?.setVmm(child.pid);
+
+    if (group !== null) {
+      const startTicks = readStartTicks(child.pid, '/proc', true);
+
+      invariant(startTicks !== null, 'the launch process exited before its PID was recorded');
+
+      group.setVmm({ pid: child.pid, startTicks });
+
+      const pipe = child.stdin;
+
+      invariant(
+        pipe !== undefined && pipe !== null && typeof pipe !== 'number',
+        'missing launch pipe',
+      );
+
+      await pipe.write('launch\n');
+      await pipe.end();
+    }
   } catch (error) {
     stopPid(child.pid);
     throw error;
@@ -158,21 +194,36 @@ export async function probeListening(socketPath: string): Promise<boolean> {
   }
 }
 
-// A process that impd started names its own socket in its arguments, which a
-// recycled pid does not.
-export function probeProcessAlive(pid: number, socket: string, procRoot = '/proc'): boolean {
-  const state = readStatFields(pid, procRoot)?.[0];
-
-  if (state === undefined || state === 'Z' || state === 'X') {
-    return false;
-  }
+export function probeProcessAlive(
+  pid: number,
+  socket: string,
+  procRoot = '/proc',
+  identity?: 'legacy',
+): boolean {
+  const isLegacy = identity === 'legacy';
 
   try {
-    const cmdline = readFileSync(`${procRoot}/${String(pid)}/cmdline`, 'utf8').split('\0');
+    const state = readStatFields(pid, procRoot, isLegacy)?.[0];
 
-    return cmdline.includes(socket);
+    if (state === undefined || state === 'Z' || state === 'X') {
+      return false;
+    }
+
+    const argv = readCommandLine(pid, procRoot, isLegacy);
+
+    if (!isLegacy) {
+      return argv.includes(socket);
+    }
+
+    const flag = argv.indexOf('--api-sock');
+
+    // A zero-byte read can mean exec is still in progress. Even an empty first argument has a
+    // NUL terminator, so splitting it leaves at least two entries.
+    const isZeroByteRead = argv.length === 1 && argv[0] === '';
+
+    return isZeroByteRead || (flag !== -1 && argv[flag + 1] === socket);
   } catch {
-    return false;
+    return isLegacy;
   }
 }
 
@@ -226,28 +277,33 @@ export function readPidFile(pidFile: string): number | null {
   }
 }
 
-export function listFirecrackers(procRoot = '/proc', strict = false): FoundVm[] {
+export function listFirecrackers(
+  procRoot = '/proc',
+  strict = false,
+  firecrackerBin = 'firecracker',
+): FoundVm[] {
+  const name = basename(firecrackerBin);
   const found: FoundVm[] = [];
 
   for (const pid of listPids(procRoot)) {
     const argv = readCommandLine(pid, procRoot, strict);
+    const executable = basename(argv[0] ?? '');
     const flag = argv.indexOf('--api-sock');
     const apiSocket = argv[flag + 1];
 
-    if (
-      strict &&
-      basename(argv[0] ?? '') === 'firecracker' &&
-      (flag === -1 || apiSocket === undefined || apiSocket === '')
-    ) {
-      throw new Error('Cannot identify a Firecracker process.');
+    if (executable !== 'firecracker' && executable !== name) {
+      continue;
     }
 
-    if (
-      basename(argv[0] ?? '') === 'firecracker' &&
-      flag !== -1 &&
-      apiSocket !== undefined &&
-      (strict || probeProcessAlive(pid, apiSocket, procRoot))
-    ) {
+    if (flag === -1 || apiSocket === undefined || apiSocket === '') {
+      if (strict && executable === 'firecracker') {
+        throw new Error('Cannot identify a Firecracker process.');
+      }
+
+      continue;
+    }
+
+    if (strict || probeProcessAlive(pid, apiSocket, procRoot)) {
       // A jailed process can put any socket in its command line, so only its owner shows whose VM
       // it is.
       found.push({ pid, apiSocket, owner: readVmOwner(pid, procRoot) });

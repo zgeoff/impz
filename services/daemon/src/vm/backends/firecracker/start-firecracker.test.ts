@@ -1,5 +1,6 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -85,6 +86,26 @@ test('#probeProcessAlive finds a running firecracker serving its socket', () => 
   );
 
   expect(probeProcessAlive(42, '/run/api.sock', join(ctx.directoryPath, 'proc'))).toBeTrue();
+});
+
+test.each([
+  { description: 'a zero-byte command line', cmdline: '', mayHoldDisk: true },
+  { description: 'one empty argument', cmdline: '\0', mayHoldDisk: false },
+  {
+    description: 'an empty first argument and a matching API socket flag',
+    cmdline: '\0--api-sock\0/run/api.sock\0',
+    mayHoldDisk: true,
+  },
+])('#probeProcessAlive checks a legacy PID with $description', (row) => {
+  const ctx = setupTest();
+  const procRoot = join(ctx.directoryPath, 'proc');
+  const entry = join(procRoot, '42');
+
+  mkdirSync(entry, { recursive: true });
+  writeFileSync(join(entry, 'stat'), '42 (firecracker) S 1 42 42 0 -1');
+  writeFileSync(join(entry, 'cmdline'), row.cmdline);
+
+  expect(probeProcessAlive(42, '/run/api.sock', procRoot, 'legacy')).toBe(row.mayHoldDisk);
 });
 
 test('#probeProcessAlive finds no firecracker serving another socket under the pid', () => {
@@ -644,6 +665,38 @@ test('#startFirecracker stops the process it spawned when the group record canno
   await waitFor(() => {
     expect(probeProcessAlive(pid, paths.apiSocket)).toBeFalse();
   });
+});
+
+test('#startFirecracker leaves the VM command unrun if the parent closes its pipe before publishing a PID', async () => {
+  const ctx = setupTest();
+  const paths = buildTestVmPaths(ctx.directoryPath, 'imp1');
+  const marker = join(ctx.directoryPath, 'started');
+  const children: Promise<number>[] = [];
+
+  mkdirSync(paths.runDir, { recursive: true });
+
+  const group = createGroupLaunch(createGroupIndex(null), paths, {
+    vmId: 'v_launch',
+    jailUid: null,
+    isJailed: false,
+  });
+
+  await expect(
+    startFirecracker(['touch', marker], paths, null, {
+      clock: systemClock,
+      group,
+      spawn: (argv, options) => {
+        const child = Bun.spawn(argv, { ...options, stdin: 'pipe' });
+
+        children.push(Promise.resolve(child.stdin.end()).then(() => child.exited));
+        throw new Error('parent lost before PID publication');
+      },
+    }),
+  ).rejects.toThrow('parent lost before PID publication');
+
+  await Promise.all(children);
+
+  expect([existsSync(marker), readGroupRecord(paths)?.vmm]).toStrictEqual([false, null]);
 });
 
 test('#startFirecracker starts the command through the spawn it is given', async () => {

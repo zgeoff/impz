@@ -700,6 +700,51 @@ test('#stopVm only releases the jail of a VM the given /proc shows gone', async 
   expect(stub.notes).toStrictEqual(['release vm']);
 });
 
+test('#stopVm waits for identity again when exec hides argv and the recorded VM exits', async () => {
+  const ctx = setupTest();
+  const paths = ctx.createImpDir('vm');
+  const stub = buildStubJails();
+  const procRoot = join(ctx.directoryPath, 'proc');
+  const entry = join(procRoot, String(ABSENT_PID));
+
+  mkdirSync(entry, { recursive: true });
+
+  writeFileSync(
+    join(entry, 'stat'),
+    `${String(ABSENT_PID)} (firecracker) S 1 ${'0 '.repeat(17)}5150 0`,
+  );
+
+  writeFileSync(join(entry, 'cmdline'), '');
+
+  writeGroupRecord(paths, {
+    impId: 'vm',
+    vmId: 'v_exec',
+    jailUid: null,
+    vmm: { pid: ABSENT_PID, startTicks: 5150 },
+    jailer: null,
+    pageHandler: null,
+    apiSocket: paths.apiSocket,
+  });
+
+  const outcome = await createVmRunner(stub.jails, {
+    run: runCommand,
+    spawn: Bun.spawn,
+    readFile: readFileSync,
+    fetch,
+    procRoot,
+    clock: {
+      now: () => 0,
+      sleep: () => {
+        rmSync(entry, { recursive: true });
+
+        return Promise.resolve();
+      },
+    },
+  }).stopVm(ABSENT_PID, paths, false);
+
+  expect([outcome, stub.notes]).toStrictEqual(['gone', ['release vm']]);
+});
+
 test('#releaseVm stops the page handler of a VM whose process is already gone', async () => {
   const ctx = setupTest();
   const paths = ctx.createImpDir('vm');

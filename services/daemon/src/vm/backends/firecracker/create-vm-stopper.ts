@@ -6,12 +6,14 @@ import {
   stopPid,
 } from '../../../platform/process/read-stat-fields';
 import { VM_DEADLINES } from '../../../platform/process/vm-deadlines';
+import { waitForVmIdentity } from '../../../platform/process/wait-for-vm-identity';
 import { sendShutdown } from '../../agent-client/send-agent-request';
 import { VmSurvivedError } from '../../imps-contract/vm-survived-error';
 import type { ImpVmPaths } from '../../storage/vm-paths';
 import { createVsockDial } from './create-vsock-dial';
 import { readGroupRecord } from './group-record';
-import { probeProcessAlive } from './start-firecracker';
+import { readLaunchStartTicks } from './read-launch-start-ticks';
+import { isImpVm, probeProcessAlive, readVmOwner } from './start-firecracker';
 import { stopUffdHandler } from './start-uffd-handler';
 
 const SHUTDOWN_TIMEOUT_MS = 10_000;
@@ -124,9 +126,55 @@ export function createVmStopper(deps: Readonly<VmStopperDeps>): VmStopper {
     graceful: boolean,
   ): Promise<void | 'gone'> => {
     if (!probeProcessAlive(pid, paths.apiSocket, procRoot)) {
-      await removeVmMounts(paths, pid, true);
+      const record = readGroupRecord(paths);
+      const vmm = record?.vmm;
+      let alive = false;
 
-      return 'gone';
+      if (record !== null && vmm?.pid === pid) {
+        const failure = new VmSurvivedError(pid, 'cannot verify VM ownership', record.vmId);
+
+        const identified = await waitForVmIdentity(() => {
+          const current = readGroupRecord(paths);
+
+          if (
+            current?.vmId !== record.vmId ||
+            current.vmm?.pid !== pid ||
+            current.vmm.startTicks !== vmm.startTicks
+          ) {
+            throw failure;
+          }
+
+          if (readLaunchStartTicks(pid, procRoot, record.vmId) !== vmm.startTicks) {
+            if (probeProcessAlive(pid, paths.apiSocket, procRoot)) {
+              throw failure;
+            }
+
+            return false;
+          }
+
+          if (!probeProcessAlive(pid, paths.apiSocket, procRoot)) {
+            return null;
+          }
+
+          if (!isImpVm(readVmOwner(pid, procRoot), record.impId, record.jailUid)) {
+            throw failure;
+          }
+
+          return true;
+        }, deps.clock);
+
+        if (identified === null) {
+          throw failure;
+        }
+
+        alive = identified;
+      }
+
+      if (!alive) {
+        await removeVmMounts(paths, pid, true);
+
+        return 'gone';
+      }
     }
 
     if (graceful) {
