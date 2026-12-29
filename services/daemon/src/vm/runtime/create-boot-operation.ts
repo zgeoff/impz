@@ -17,7 +17,6 @@ import type { ImpVmPaths } from '../storage/vm-paths';
 import { BOOT_KIND, BootParamsSchema } from './boot-params';
 import type { BootParams } from './boot-params';
 import type { Group } from './create-group-finder';
-import { isLaunchPending } from './create-group-finder';
 import { readStepLease } from './read-step-lease';
 import type { ReadLease } from './read-step-lease';
 import type { VmPlacement } from './vm-runtime';
@@ -136,19 +135,9 @@ export function createBootOperation(deps: Readonly<BootOperationDeps>): BootOper
             return {};
           }),
         resolve: async (ctx) => {
-          const handle = buildFirecrackerHandle(ctx.params.vmId);
+          const phase = await deps.steps.inspect(buildFirecrackerHandle(ctx.params.vmId));
 
-          const phase = await deps.steps.inspect(handle);
-
-          if (
-            phase === 'gone' ||
-            ((phase === 'launched' || phase === 'unresponsive') &&
-              isLaunchPending(deps.findGroup(handle)))
-          ) {
-            return 'rerun';
-          }
-
-          return 'fail';
+          return phase === 'gone' ? 'rerun' : 'fail';
         },
         undo: async (ctx) => {
           const handle = buildFirecrackerHandle(ctx.params.vmId);

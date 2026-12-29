@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { runCommand } from '@impz/process-bun';
+import { systemClock } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import { createVmSteps } from '../../drivers/vm/create-vm-steps';
 import { deriveSlotAddress } from '../../host-net/net/derive-slot-address';
@@ -13,6 +14,7 @@ import { buildStubWakeDependencies } from '../../test-utils/vm/build-stub-wake-d
 import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
 import { startStubFirecrackerApi } from '../../test-utils/vm/start-stub-firecracker-api';
 import { createGroupIndex } from '../backends/firecracker/create-group-index';
+import { createFirecrackerClient } from '../backends/firecracker/firecracker-client';
 import { readGroupRecord } from '../backends/firecracker/group-record';
 import type { BootConfig } from '../backends/firecracker/types';
 import { createVmRunner } from '../backends/firecracker/vm-runner';
@@ -102,7 +104,10 @@ function setupTest() {
   return { configs, lease, runConfigure, createOperation };
 }
 
-test('it replays a stored cold launch with the same Firecracker process when exec hides its arguments', async () => {
+test.each([
+  { isWedged: false, phase: 'launched' },
+  { isWedged: true, phase: 'unresponsive' },
+])('it undoes a cut cold boot when inspection reports $phase', async (row) => {
   const ctx = setupTest();
   const dataDir = mkdtempSync(join(tmpdir(), 'imp-boot-replay-'));
 
@@ -118,7 +123,7 @@ test('it replays a stored cold launch with the same Firecracker process when exe
   mkdirSync(procEntry, { recursive: true });
   writeFileSync(paths.disk, 'keep');
   writeFileSync(join(procEntry, 'stat'), `42 (firecracker) S 1 ${'0 '.repeat(17)}5150 0`);
-  writeFileSync(join(procEntry, 'cmdline'), '');
+  writeFileSync(join(procEntry, 'cmdline'), `firecracker\0--api-sock\0${paths.apiSocket}\0`);
   writeFileSync(join(procEntry, 'cgroup'), '0::/imps/imp-1\n');
 
   const groups = createGroupIndex(dataDir);
@@ -133,36 +138,42 @@ test('it replays a stored cold launch with the same Firecracker process when exe
     apiSocket: paths.apiSocket,
   });
 
-  startStubFirecrackerApi(paths.apiSocket, {});
+  startStubFirecrackerApi(paths.apiSocket, {
+    isWedged: row.isWedged,
+    answers: { 'GET /': { status: 200, body: { state: 'Not started' } } },
+  });
 
   const stub = buildStubJails();
+  const stopped: number[] = [];
 
-  const clock = {
-    now: () => 5000,
-    sleep: () => {
-      writeFileSync(join(procEntry, 'cmdline'), `firecracker\0--api-sock\0${paths.apiSocket}\0`);
+  const runner = {
+    ...createVmRunner(stub.jails, {
+      groups,
+      procRoot,
+      readFile: readFileSync,
+      fetch,
+      createClient: (socket) =>
+        createFirecrackerClient(fetch, socket, { requestMs: 50, snapshotMs: 50 }),
+      run: runCommand,
+      spawn: () => {
+        throw new Error('the interrupted cold boot must be undone');
+      },
+    }),
+    stopVm: (pid: number) => {
+      stopped.push(pid);
+
+      rmSync(procEntry, { recursive: true });
 
       return Promise.resolve();
     },
   };
 
-  const runner = createVmRunner(stub.jails, {
-    clock,
-    groups,
-    procRoot,
-    readFile: readFileSync,
-    fetch,
-    run: runCommand,
-    spawn: () => {
-      throw new Error('the surviving VM must be reused');
-    },
-  });
-
   const driver = createVmSteps({
     dataDir,
     runner,
     groups,
-    clock,
+    clock: systemClock,
+    stateWaitMs: 20,
     findVmPaths: () => paths,
     prepareLaunchPaths: () => paths,
   });
@@ -171,7 +182,7 @@ test('it replays a stored cold launch with the same Firecracker process when exe
 
   const launch = createLaunchSteps({
     kind: 'boot',
-    clock,
+    clock: systemClock,
     groups,
     steps: driver,
     findGroup: finder.findGroup,
@@ -181,7 +192,7 @@ test('it replays a stored cold launch with the same Firecracker process when exe
   const boot = ctx.createOperation({ groups, findGroup: finder.findGroup, steps: launch.steps });
   const step = boot.definition.steps.find((candidate) => candidate.name === 'launch');
 
-  invariant(step?.resolve);
+  invariant(step?.resolve && step.undo);
 
   const handle = buildFirecrackerHandle('v_boot');
 
@@ -216,25 +227,15 @@ test('it replays a stored cold launch with the same Firecracker process when exe
 
   const resolution = await step.resolve(replay);
 
-  await step.run(replay);
-
-  const recovered = readGroupRecord(paths);
+  await step.undo(replay);
 
   expect([
     phase,
     resolution,
-    recovered?.stage,
-    recovered?.vmm,
-    stub.notes,
+    stopped,
+    readGroupRecord(paths),
     readFileSync(paths.disk, 'utf8'),
-  ]).toStrictEqual([
-    'unresponsive',
-    'rerun',
-    'launched',
-    { pid: 42, startTicks: 5150 },
-    [],
-    'keep',
-  ]);
+  ]).toStrictEqual([row.phase, 'fail', [42], null, 'keep']);
 });
 
 test('it configures a boot stored with no lease ID with the link and tap of the lease that its slot holds', async () => {

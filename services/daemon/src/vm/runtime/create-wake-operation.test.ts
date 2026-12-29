@@ -1,18 +1,34 @@
-import { expect, test } from 'bun:test';
+import { expect, onTestFinished, test } from 'bun:test';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import type { OperationDefinition } from '@impz/durable';
+import { runCommand } from '@impz/process-bun';
+import { createStubUffdHandler } from '@impz/testing/stand-in/vm/create-stub-uffd-handler';
+import { systemClock } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
+import { createVmSteps } from '../../drivers/vm/create-vm-steps';
 import type { NetAttachment, SlotLease } from '../../platform/db/slot-lease';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
+import { readStartTicks, stopPid } from '../../platform/process/read-stat-fields';
 import { buildMockSlotLease } from '../../test-utils/host-net/build-mock-slot-lease';
+import { ABSENT_PID } from '../../test-utils/vm/absent-pid';
 import { buildMockTemplateWakeParams } from '../../test-utils/vm/build-mock-template-wake-params';
 import { buildMockWakeParams } from '../../test-utils/vm/build-mock-wake-params';
+import { buildStubJails } from '../../test-utils/vm/build-stub-jails';
 import { buildStubWakeDependencies } from '../../test-utils/vm/build-stub-wake-dependencies';
 import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
 import { createGroupIndex } from '../backends/firecracker/create-group-index';
 import type { GroupIndex } from '../backends/firecracker/create-group-index';
 import type { JailUser } from '../backends/firecracker/create-jails';
+import { readGroupRecord } from '../backends/firecracker/group-record';
 import type { GroupRecord } from '../backends/firecracker/group-record';
+import { probeProcessAlive } from '../backends/firecracker/start-firecracker';
+import { startUffdHandler } from '../backends/firecracker/start-uffd-handler';
+import { createVmRunner } from '../backends/firecracker/vm-runner';
+import { createGroupFinder } from './create-group-finder';
 import { createWakeOperation } from './create-wake-operation';
+import type { WakeOperationDeps } from './create-wake-operation';
 import { LeaseLostError } from './lease-lost-error';
 import type { VmPhase } from './vm-runtime';
 import type { VmSteps } from './vm-steps';
@@ -93,7 +109,7 @@ function setupTest(
     }),
   };
 
-  const operation = createWakeOperation({
+  const deps: WakeOperationDeps = {
     awaitDisk: () => Promise.resolve(0),
     isDiskPending: () => disk.isPending,
     steps,
@@ -145,10 +161,15 @@ function setupTest(
       calls.push(`limit ${placement.impId}`);
     },
     findJail: () => jails?.current ?? null,
-  });
+  };
 
-  const resolve = (stepName: string) => {
-    const step = operation.definition.steps.find((candidate) => candidate.name === stepName);
+  const createOperation = (overrides: Partial<WakeOperationDeps>) =>
+    createWakeOperation({ ...deps, ...overrides });
+
+  const operation = createOperation({});
+
+  const resolve = (stepName: string, definition = operation.definition) => {
+    const step = definition.steps.find((candidate) => candidate.name === stepName);
 
     if (step?.resolve === null || step?.resolve === undefined) {
       throw new Error(`step ${stepName} has no resolve`);
@@ -190,7 +211,19 @@ function setupTest(
     return step.start({ operationId: 'op-1', targetId: 'imp-1', params: buildMockWakeParams() });
   };
 
-  return { admitted, calls, launchPlans, loadPlans, held, disk, resolve, run, start, operation };
+  return {
+    admitted,
+    calls,
+    launchPlans,
+    loadPlans,
+    held,
+    disk,
+    resolve,
+    run,
+    start,
+    operation,
+    createOperation,
+  };
 }
 
 test.each([
@@ -253,15 +286,96 @@ test('it gives only the launch step an undo', () => {
   expect(withUndo).toStrictEqual(['launch']);
 });
 
-test('it reruns the launch of a wake whose group was cut before its page handler started', async () => {
-  const ctx = setupTest('launched', 'none');
+test.each(['launched', 'unresponsive'] as const)(
+  'it stops a wake with an unfinished $phase group before rerunning launch',
+  async (phase) => {
+    const ctx = setupTest(phase, 'none');
 
-  const resolution = await ctx.resolve('launch');
+    const resolution = await ctx.resolve('launch');
 
-  expect({ resolution, calls: ctx.calls }).toStrictEqual({
-    resolution: 'rerun',
-    calls: [],
+    expect({ resolution, calls: ctx.calls }).toStrictEqual({
+      resolution: 'rerun',
+      calls: ['stop v_wake', 'remove record'],
+    });
+  },
+);
+
+test('it stops the surviving page handler before rerunning an interrupted wake whose VMM exited', async () => {
+  const ctx = setupTest('gone');
+  const dataDir = mkdtempSync(join(tmpdir(), 'imp-wake-handler-'));
+
+  onTestFinished(() => {
+    rmSync(dataDir, { recursive: true, force: true });
   });
+
+  const paths = buildTestVmPaths(dataDir, 'imp-1');
+  const memFile = join(dataDir, 'mem');
+  const handler = createStubUffdHandler(dataDir);
+
+  mkdirSync(paths.runDir, { recursive: true });
+  writeFileSync(memFile, 'pages');
+
+  const pid = await startUffdHandler({
+    spawn: Bun.spawn,
+    clock: systemClock,
+    handlerBin: handler.path,
+    paths,
+    memFile,
+    jail: null,
+    cgroup: null,
+  });
+
+  const startTicks = readStartTicks(pid, '/proc', true);
+
+  invariant(startTicks !== null);
+
+  onTestFinished(() => {
+    if (readStartTicks(pid, '/proc', true) === startTicks) {
+      stopPid(pid);
+    }
+  });
+
+  const groups = createGroupIndex(dataDir);
+
+  groups.write(paths, {
+    impId: paths.impId,
+    vmId: 'v_wake',
+    jailUid: null,
+    vmm: { pid: ABSENT_PID, startTicks: 1 },
+    jailer: null,
+    pageHandler: { pid, startTicks },
+    apiSocket: paths.apiSocket,
+  });
+
+  const runner = createVmRunner(buildStubJails().jails, {
+    run: runCommand,
+    spawn: Bun.spawn,
+    fetch,
+    readFile: readFileSync,
+    groups,
+  });
+
+  const findVmPaths = () => paths;
+  const finder = createGroupFinder({ runner, groups, findVmPaths });
+
+  const steps = createVmSteps({
+    dataDir,
+    runner,
+    groups,
+    clock: systemClock,
+    findVmPaths,
+    prepareLaunchPaths: findVmPaths,
+  });
+
+  const wake = ctx.createOperation({ steps, groups, findGroup: finder.findGroup, findVmPaths });
+
+  const resolution = await ctx.resolve('launch', wake.definition);
+
+  expect([
+    resolution,
+    readGroupRecord(paths),
+    probeProcessAlive(pid, paths.uffdSocket),
+  ]).toStrictEqual(['rerun', null, false]);
 });
 
 test('it launches again in a load that finds its VM gone, though no record of the step exists', async () => {
@@ -287,7 +401,7 @@ test('it reruns the load of a wake whose relaunch was cut before its page handle
 
   expect({ resolution, calls: ctx.calls }).toStrictEqual({
     resolution: 'rerun',
-    calls: [],
+    calls: ['stop v_wake', 'remove record'],
   });
 });
 
@@ -296,7 +410,7 @@ test('it launches again in a load that finds a group cut before its page handler
 
   await ctx.run('loadMemory', null);
 
-  expect(ctx.calls).toStrictEqual(['launch', 'load']);
+  expect(ctx.calls).toStrictEqual(['stop v_wake', 'remove record', 'launch', 'load']);
 });
 
 test('it launches the VM of a guest in a namespace inside it and loads its memory onto the namespace tap', async () => {

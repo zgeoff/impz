@@ -35,6 +35,14 @@ export function createVmSteps(deps: Readonly<VmStepsDeps>): VmSteps {
       const paths = deps.findVmPaths(impId);
       const previous = readGroupRecord(paths);
 
+      if (previous === null) {
+        const pid = runner.readPid(paths);
+
+        if (pid !== null && runner.probeVmAlive(pid, paths)) {
+          throw new VmSurvivedError(pid, 'the disk is still in use');
+        }
+      }
+
       if (
         previous?.vmId === plan.vmId &&
         previous.stage !== undefined &&

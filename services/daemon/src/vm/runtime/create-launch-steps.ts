@@ -3,7 +3,6 @@ import type { GroupIndex } from '../backends/firecracker/create-group-index';
 import { buildFirecrackerHandle } from '../imps-contract/vm-handle';
 import type { VmHandle } from '../imps-contract/vm-handle';
 import type { Group } from './create-group-finder';
-import { isLaunchPending } from './create-group-finder';
 import type { WakeDependencies } from './types';
 import type { VmSteps } from './vm-steps';
 
@@ -95,20 +94,12 @@ export function createLaunchSteps(deps: Readonly<LaunchDependencies>) {
       } else {
         const handle = buildFirecrackerHandle(plan.vmId);
         const group = deps.findGroup(handle);
-        const pending = isLaunchPending(group);
-        const phase = pending ? await steps.inspect(handle) : null;
 
-        if (
-          group !== null &&
-          (!pending ||
-            phase === 'running' ||
-            phase === 'paused' ||
-            (phase === 'gone' && group.pid !== null))
-        ) {
+        if (group !== null) {
           await stop(handle, { isGraceful: false });
 
           deps.groups.remove(group.paths, group.record);
-        } else if (group === null && missing.delete(plan.vmId)) {
+        } else if (missing.delete(plan.vmId)) {
           await writeEnd(plan.impId, plan.vmId, false);
         }
 

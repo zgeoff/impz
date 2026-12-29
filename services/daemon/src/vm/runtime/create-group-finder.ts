@@ -35,10 +35,6 @@ interface GroupFinder {
   readonly probeGroupVm: (group: Group) => boolean;
 }
 
-export function isLaunchPending(group: Group | null): boolean {
-  return group !== null && group.record.stage === undefined && group.record.stopped !== true;
-}
-
 export function createGroupFinder(deps: Readonly<GroupFinderDeps>): GroupFinder {
   const runner = deps.runner;
 

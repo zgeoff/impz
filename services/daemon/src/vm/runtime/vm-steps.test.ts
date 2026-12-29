@@ -127,7 +127,7 @@ function setupTest() {
 
   const createStopSteps = (
     jails = buildStubJails().jails,
-    options: Pick<VmRunnerOptions, 'clock' | 'procRoot'> = {},
+    options: Partial<Pick<VmRunnerOptions, 'clock' | 'procRoot' | 'spawn'>> = {},
   ) => {
     const groups = createGroupIndex(dataDir);
 
@@ -418,6 +418,43 @@ test('#launch of a wake passes the jail the memory files in the paths that it ow
       memFile: '/artifacts/sl-1/mem',
     },
   ]);
+});
+
+test('#launch refuses a live legacy PID on the same disk after the Firecracker binary changes', async () => {
+  const ctx = setupTest();
+  const procRoot = join(ctx.paths.directory, 'proc');
+  const entry = join(procRoot, '42');
+
+  const steps = ctx.createStopSteps(buildStubJails().jails, {
+    procRoot,
+    spawn: () => {
+      throw new Error('a second launch attempted to spawn');
+    },
+  });
+
+  mkdirSync(entry, { recursive: true });
+  writeFileSync(ctx.paths.pidFile, '42\n');
+  writeFileSync(join(entry, 'stat'), `42 (firecracker-old) S 1 ${'0 '.repeat(17)}5150 0`);
+  writeFileSync(join(entry, 'cmdline'), `firecracker-old\0--api-sock\0${ctx.paths.apiSocket}\0`);
+
+  await expect(
+    steps.launch({
+      vmId: 'v_new',
+      impId: 'vm',
+      purpose: 'boot',
+      firecrackerBin: '/opt/firecracker-new',
+      jail: null,
+      cgroup: null,
+      readOnlyFiles: [],
+      hasPageHandler: false,
+    }),
+  ).rejects.toMatchObject({
+    name: 'VmSurvivedError',
+    message: 'the disk is still in use',
+    pid: 42,
+  });
+
+  expect(readFileSync(ctx.paths.pidFile, 'utf8')).toBe('42\n');
 });
 
 test.each([
