@@ -42,8 +42,10 @@ import { getStubPid } from '../../test-utils/imps/get-stub-pid';
 import { buildKillPoints } from '../../test-utils/platform/build-kill-points';
 import { buildStatementLog } from '../../test-utils/platform/build-statement-log';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
+import { createTestCatalog } from '../../test-utils/platform/create-test-catalog';
 import { readLoggedEvents } from '../../test-utils/platform/read-logged-events';
 import { runSql } from '../../test-utils/platform/run-sql';
+import { seedAwakeUntil } from '../../test-utils/platform/seed-awake-until';
 import { seedImageContent } from '../../test-utils/platform/seed-image-content';
 import { seedImpExposure } from '../../test-utils/platform/seed-imp-exposure';
 import { buildStubZfs } from '../../test-utils/vm/build-stub-zfs';
@@ -941,13 +943,19 @@ test.each([
     await ctx.createTestImage('base');
 
     const source = await ctx.impd.imps.createImp({ name: 'observatory' });
+    const catalog = await createTestCatalog(ctx.db);
+
+    const awakeUntilMs = ctx.now() + 900_000;
 
     await seedImpExposure(ctx.db, source.id, { auth: 'token', user: null, hash: 'example-hash' });
 
     const saved = await ctx.client.checkpoints.create({ name: source.id, label: 'before-update' });
 
     await ctx.client.checkpoints.pin({ name: source.id, checkpoint: saved.id });
-    await ctx.client.leases.acquire({ name: source.id, label: 'observing', ttlSeconds: 900 });
+    await catalog.add(source.id, 'observing');
+
+    await seedAwakeUntil(ctx.impd.tableCore, source.id, awakeUntilMs);
+
     await ctx.client.secrets.add({ name: 'catalog', kind: 'npm', value: 'example-catalog-token' });
     await ctx.client.grants.add({ name: source.id, secret: 'catalog' });
 
@@ -965,7 +973,11 @@ test.each([
       public: fork.imp.public,
       left: fork.left,
       checkpoints,
+      copyCatalog: await catalog.list(fork.imp.id),
+      copyHold: fork.imp.holdUntil,
       sourcePublic: original.public,
+      sourceCatalog: await catalog.list(source.id),
+      sourceHold: original.holdUntil,
       sourceCheckpoints: sourceCheckpoints.map((checkpoint) => ({
         id: checkpoint.id,
         label: checkpoint.label,
@@ -975,7 +987,11 @@ test.each([
       public: undefined,
       left: [{ what: 'exposure', why: 'A fork starts private.' }],
       checkpoints: [],
+      copyCatalog: [],
+      copyHold: undefined,
       sourcePublic: { auth: 'token' },
+      sourceCatalog: ['observing'],
+      sourceHold: new Date(awakeUntilMs),
       sourceCheckpoints: [{ id: saved.id, label: 'before-update', pinned: true }],
     });
   },

@@ -788,15 +788,21 @@ test('it sends a watch that reconnects after its stream drops every event it mis
   expect(cursors).toStrictEqual([{}, { after: read.seq, logId: read.logId }]);
 });
 
-test('it resumes from a legacy hold without replaying the core twin', async () => {
+test('it resumes from a legacy catalog change without replaying the core twin', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
 
   const imp = await createReadyImp(ctx.client, { name: 'dev' });
+
+  const core = ctx.impd.tableCore;
+
+  const publishCatalog = (trigger: string) =>
+    core.transact((trx) => core.appendChange(trx, toTagged<ImpID>(imp.id), 'updated', { trigger }));
+
   const seen = await ctx.client.events.list({});
 
-  await ctx.client.leases.acquire({ name: 'dev', label: 'job', ttlSeconds: 60 });
+  await publishCatalog('catalog-opened');
 
   const first = await ctx.client.events.stream({ after: seen.after, logId: seen.logId });
   const firstStep = await first.next();
@@ -805,12 +811,12 @@ test('it resumes from a legacy hold without replaying the core twin', async () =
 
   invariant(firstStep.done === false && firstStep.value.ev === 'ImpChanged');
 
-  const held = firstStep.value;
-  const cursor = { after: held.seq, logId: held.logId };
+  const opened = firstStep.value;
+  const cursor = { after: opened.seq, logId: opened.logId };
 
-  const afterHold = await ctx.client.events.list(cursor);
+  const afterOpen = await ctx.client.events.list(cursor);
 
-  await ctx.client.leases.release({ name: 'dev', label: 'job' });
+  await publishCatalog('catalog-closed');
 
   const resumed = await ctx.client.events.stream(cursor);
   const nextStep = await resumed.next();
@@ -819,19 +825,19 @@ test('it resumes from a legacy hold without replaying the core twin', async () =
 
   invariant(nextStep.done === false && nextStep.value.ev === 'ImpChanged');
 
-  const released = nextStep.value;
+  const closed = nextStep.value;
 
   expect({
-    hold: [held.imp.id, held.reason],
-    afterHold: afterHold.events,
-    passedTwin: afterHold.after > held.seq,
-    release: [released.imp.id, released.reason],
-    advanced: released.seq > afterHold.after,
+    opened: [opened.imp.id, opened.reason, opened.detail?.trigger],
+    afterOpen: afterOpen.events,
+    passedTwin: afterOpen.after > opened.seq,
+    closed: [closed.imp.id, closed.reason, closed.detail?.trigger],
+    advanced: closed.seq > afterOpen.after,
   }).toStrictEqual({
-    hold: [imp.id, 'held'],
-    afterHold: [],
+    opened: [imp.id, 'updated', 'catalog-opened'],
+    afterOpen: [],
     passedTwin: true,
-    release: [imp.id, 'held'],
+    closed: [imp.id, 'updated', 'catalog-closed'],
     advanced: true,
   });
 });

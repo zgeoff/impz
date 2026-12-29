@@ -358,7 +358,8 @@
           ],
           "daemon-part-recovery-harness": [
             "services/daemon/src/test-utils/platform/{build-operation-killer,seed-imp-claim}.ts",
-            "services/daemon/src/test-utils/imp-ops/create-move-hosts.ts"
+            "services/daemon/src/test-utils/imp-ops/{create-move-hosts,create-stub-restic-command}.ts",
+            "services/daemon/src/test-utils/vm/build-stub-cpu-cgroups.ts"
           ],
           "daemon-commands": ["services/daemon/src/features/commands/**"],
           "daemon-command-contracts": [
@@ -972,7 +973,7 @@
               "daemon-part-recovery-harness",
               "daemon-lease-copy-part"
             ],
-            "reason": "The lease integration tests cut stored work and move between stand-in hosts through the API."
+            "reason": "The lease integration tests exercise recovery, copying, and moves through stand-in hosts."
           },
           {
             "name": "daemon-commands-dependencies",
