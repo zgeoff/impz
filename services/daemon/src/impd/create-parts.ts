@@ -9,7 +9,6 @@ import { createTurnQueue } from '../core/turns/create-turn-queue';
 import { toHeldRecord } from '../core/turns/to-held-record';
 import type { HeldRecord } from '../core/turns/types';
 import { createLeases } from '../features/leases/create-leases';
-import { createSsh } from '../features/ssh/create-ssh';
 import { createTunnels } from '../features/tunnels/create-tunnels';
 import { listColdBoots } from '../platform/db/list-cold-boots';
 import { listImps, readImpById } from '../platform/db/list-imps';
@@ -92,10 +91,10 @@ export function createParts(
   core: PartCore,
   selection?: 'none',
 ): {
-  readonly parts: readonly Part[];
+  readonly earlyParts: readonly Part[];
+  readonly createRuntimeParts: (...args: Parameters<typeof wireSsh>) => readonly Part[];
   readonly activity: ReturnType<typeof createGuestActivity> | null;
   readonly access: ReturnType<typeof openAccessTables>;
-  readonly wireSsh: ((...args: Parameters<typeof wireSsh>) => void) | null;
   readonly wakeProxy: ReturnType<typeof createWakeProxy>;
   readonly wirePrograms: (
     readExecEnv: ReadBrokerExecEnv,
@@ -136,24 +135,26 @@ export function createParts(
     core.checkList();
     core.requireOwners(new Set(['access']));
 
-    return { parts: [], activity: null, access, wireSsh: null, wakeProxy, wirePrograms };
+    return {
+      earlyParts: [],
+      createRuntimeParts: () => [],
+      activity: null,
+      access,
+      wakeProxy,
+      wirePrograms,
+    };
   }
 
   const activity = createGuestActivity();
-  let sshSetup: ReturnType<typeof wireSsh> | undefined;
 
-  const ssh = createSsh(() => {
-    invariant(sshSetup, 'SSH dependencies must be wired before opening the listener');
-
-    return sshSetup;
-  });
-
-  const parts: readonly RegisteredPart<typeof publicParts, Part>[] = [
+  const services: readonly RegisteredPart<typeof publicParts, Part>[] = [
     { name: 'access' },
     activity,
     programs,
     wakeProxy,
-    ssh,
+  ];
+
+  const features: readonly RegisteredPart<typeof publicParts, Part>[] = [
     createTunnels(tunnelChannels),
     createLeases({
       openTables: core.openTables,
@@ -206,17 +207,31 @@ export function createParts(
     }),
   ];
 
+  const earlyParts = [...services, ...features];
+  const { ssh: sshFolder, ...earlyFolders } = folders;
+
   core.checkList();
-  core.requireOwners(requireRegisteredParts(folders, parts));
+
+  invariant(sshFolder === 'features', 'No feature folder for SSH');
+
+  core.requireOwners(requireRegisteredParts(earlyFolders, earlyParts));
 
   return {
-    parts,
+    earlyParts,
     activity,
     access,
     wakeProxy,
     wirePrograms,
-    wireSsh: (...args) => {
-      sshSetup = wireSsh(...args);
+    createRuntimeParts: (...args) => {
+      const parts: readonly RegisteredPart<typeof publicParts, Part>[] = [
+        ...services,
+        wireSsh(...args),
+        ...features,
+      ];
+
+      requireRegisteredParts(folders, parts);
+
+      return parts;
     },
   };
 }

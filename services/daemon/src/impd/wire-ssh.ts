@@ -1,5 +1,6 @@
 import type { BackgroundWork } from '@zgeoff/std';
 import type { Config } from '../config';
+import { createSsh } from '../features/ssh/create-ssh';
 import type { SshGatewayDeps } from '../features/ssh/ssh-gateway';
 import type { SshBackend } from '../features/ssh/types';
 import { toImpAttributes } from '../platform/db/to-imp-attributes';
@@ -84,5 +85,5 @@ export function wireSsh(
     },
   };
 
-  return { settings: { port: config.sshPort, dataDir: config.dataDir }, gateway };
+  return createSsh({ settings: { port: config.sshPort, dataDir: config.dataDir }, gateway });
 }

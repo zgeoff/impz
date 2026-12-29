@@ -8,7 +8,6 @@ import { waitFor } from '@zgeoff/testing';
 import { claimFreePorts } from '@zgeoff/testing/process';
 import { Client } from 'ssh2';
 import invariant from 'tiny-invariant';
-import { createSsh } from '../features/ssh/create-ssh';
 import { readFingerprint } from '../features/ssh/load-or-create-host-key';
 import { createImage } from '../platform/db/create-image';
 import { createImp } from '../platform/db/list-imps';
@@ -28,6 +27,8 @@ import { createTestDatabase } from '../test-utils/platform/create-test-database'
 import { seedProjectImp } from '../test-utils/platform/seed-project-imp';
 import { openSshChannel } from '../test-utils/surface/open-ssh-channel';
 import { openSshClient } from '../test-utils/surface/open-ssh-client';
+import { createImpdTables } from './create-impd-tables';
+import folders from './generated-parts/folders.json' with { type: 'json' };
 import { wireSsh } from './wire-ssh';
 
 async function setupTest() {
@@ -75,33 +76,55 @@ async function setupTest() {
     sshAuthorizedKeys: true,
   };
 
+  const host = { background, clock: { now: Date.now } };
+  const config = { ...defaultSettings, dataDir };
+
   const createFeature = (
     settings: { sshPort: number | null; sshAuthorizedKeys: boolean } = defaultSettings,
-  ) => {
-    const setup = wireSsh(
-      { ...settings, dataDir },
-      { background, clock: { now: Date.now } },
-      wiring,
-    );
+  ) => wireSsh({ ...settings, dataDir }, host, wiring);
 
-    return createSsh(() => setup);
-  };
-
-  return { sshDir, db: database.db, logs, ssh, port, createFeature };
+  return { sshDir, db: database.db, logs, ssh, port, createFeature, config, host, wiring };
 }
 
-test('it makes a host key and logs the port and the key’s fingerprint', async () => {
+test('it opens SSH with its original settings after assembling another part list', async () => {
   const ctx = await setupTest();
-  const close = await ctx.createFeature().open();
 
-  invariant(close);
+  const assembly = await createImpdTables(
+    ctx.db,
+    {
+      withImp: () => {
+        throw new Error('Unexpected turn.');
+      },
+      requireRunningImp: () => {
+        throw new Error('Unexpected start.');
+      },
+      countTurnQueue: () => 0,
+      tracker: { count: () => 0 },
+    },
+    null,
+  );
+
+  const runtime = assembly.createRuntimeParts(ctx.config, ctx.host, ctx.wiring);
+  const ssh = runtime.parts.find((part) => part.name === 'ssh');
+
+  invariant(ssh?.open, 'Expected an SSH open hook in the completed part list');
+
+  assembly.createRuntimeParts({ ...ctx.config, sshPort: null }, ctx.host, ctx.wiring);
+
+  const close = await ssh.open();
+
+  invariant(close, 'Expected an SSH listener on the original configured port');
   onTestFinished(close);
 
   const fingerprint = readFingerprint(readFileSync(join(ctx.sshDir, 'host_key'), 'utf8'));
 
-  expect(ctx.logs).toStrictEqual([
-    `INFO impd.ssh ssh on :${String(ctx.port)}, host key ${fingerprint}`,
-  ]);
+  expect({
+    parts: runtime.parts.map((part) => part.name).toSorted(),
+    logs: ctx.logs,
+  }).toStrictEqual({
+    parts: Object.keys(folders).toSorted(),
+    logs: [`INFO impd.ssh ssh on :${String(ctx.port)}, host key ${fingerprint}`],
+  });
 });
 
 test('it starts no gateway when IMP_SSH_PORT turns it off', async () => {

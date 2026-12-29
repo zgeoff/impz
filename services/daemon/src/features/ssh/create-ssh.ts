@@ -16,11 +16,10 @@ interface SshSetup {
 // tailnet (tailscale0) and the published port for local use reach the gateway.
 const LISTEN_HOST = '0.0.0.0';
 
-export function createSsh(readSetup: () => SshSetup) {
+export function createSsh(setup: SshSetup) {
   let warnings: readonly { readonly code: 'SSH_OFF'; readonly message: string }[] = [];
 
   const open = async (): Promise<(() => Promise<void>) | undefined> => {
-    const setup = readSetup();
     const port = setup.settings.port;
 
     if (port === null) {

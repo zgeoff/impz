@@ -273,7 +273,7 @@ async function startImpdParts(
 
   // the leases and their namespaces come first, as an operation that a restart cut can resume a
   // wake, and the wake needs its guest's namespace; the reconcile then reads the imps it left
-  await lifecycle.runPhase('beforeImps', parts.parts);
+  await lifecycle.runPhase('beforeImps', parts.earlyParts);
 
   begin('networks');
 
@@ -451,15 +451,18 @@ async function startImpdParts(
     },
   );
 
+  const sshWiring = { imps, access, hostId: self.id, audit: services.audit };
+  const runtime = parts.createRuntimeParts(config, deps, sshWiring);
+
   // before the moves, which start every deferred operation
-  await lifecycle.runPhase('afterImps', parts.parts);
+  await lifecycle.runPhase('afterImps', runtime.parts);
   await governed.creates.resumeCreates();
   await moves.recover();
 
   begin('open');
 
   const api = createImpdApp(config, deps, {
-    apiParts: parts.apiParts,
+    apiParts: runtime.apiParts,
     storage: stored,
     access,
     services,
@@ -508,9 +511,7 @@ async function startImpdParts(
     plan,
   );
 
-  parts.wireSsh?.(config, deps, { imps, access, hostId: self.id, audit: services.audit });
-
-  await lifecycle.runPhase('open', parts.parts);
+  await lifecycle.runPhase('open', runtime.parts);
 
   const follower = createIdleLoop({ config, db, imps });
   const idle = createActivityLoop({ db, imps, host, now, idle: follower }, parts.activity);
@@ -539,7 +540,7 @@ async function startImpdParts(
     },
   );
 
-  lifecycle.startLoops(parts.parts);
+  lifecycle.startLoops(runtime.parts);
 
   const runner = registerReconcilers({
     retryParked: governed.creates.retryParked,
@@ -575,6 +576,7 @@ async function startImpdParts(
     db,
     rootToken: deps.rootToken,
     ...parts,
+    ...runtime,
     disk,
     storage,
     systemFiles,
