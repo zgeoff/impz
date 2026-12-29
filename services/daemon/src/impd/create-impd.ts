@@ -31,7 +31,7 @@ import { checkKsmHost } from '../vm/backends/firecracker/read-ksm-host-stats';
 import { createArtifactRetention } from '../vm/storage/artifacts/create-artifact-retention';
 import { removeStaleOperationHolders } from '../vm/storage/artifacts/remove-stale-operation-holders';
 import { writeDiskOriginHolds } from '../vm/storage/artifacts/write-disk-origin-holds';
-import { createDataDirs } from '../vm/storage/build-imp-paths';
+import { createDataDirs, removeStartupStaging } from '../vm/storage/build-imp-paths';
 import { readLiveStorage } from '../vm/storage/read-live-storage';
 import { setupSystemFiles } from '../vm/storage/setup-system-files';
 import { createActivityLoop } from './create-activity-loop';
@@ -86,9 +86,7 @@ async function startImpdParts(
 
   begin('build');
 
-  if (boundaries.db === undefined) {
-    await requireCompatibleDatabase(dbPath);
-  }
+  await (boundaries.db ?? requireCompatibleDatabase(dbPath, boundaries.runCommand));
 
   for (const warning of config.warnings) {
     getImpdLogger('https').warning('{warning}', { warning });
@@ -98,9 +96,10 @@ async function startImpdParts(
   const host = hostParts.host;
 
   if (config.ksm !== null) {
-    const ksm = await host.ksm?.readHostStats();
+    const stats = await host.ksm?.readHostStats();
 
-    const refusal = checkKsmHost(host.readKernel(), ksm ?? null);
+    const ksm = stats ?? null;
+    const refusal = checkKsmHost(host.readKernel(), ksm);
 
     if (refusal !== null) {
       throw new Error(refusal);
@@ -130,10 +129,13 @@ async function startImpdParts(
 
   const self = await loadImpdHost(config.dataDir);
 
-  const db = await (boundaries.db ??
-    (boundaries.openHostDatabase ?? boundaries.openDatabase)(dbPath, now));
+  const openHostDatabase = boundaries.openHostDatabase ?? boundaries.openDatabase;
+
+  const db = await (boundaries.db ?? openHostDatabase(dbPath, now));
 
   plan.db = boundaries.db === undefined ? db : null;
+
+  removeStartupStaging(config.dataDir);
 
   await requireNoImpNamedLikeApiHost(db, config.https);
   await warnSharedLabels(db);
