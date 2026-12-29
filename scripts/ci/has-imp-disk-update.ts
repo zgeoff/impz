@@ -2,9 +2,13 @@ import { Visitor, parseSync } from 'oxc-parser';
 import type {
   Argument,
   ArrowFunctionExpression,
+  AssignmentExpression,
+  BlockStatement,
+  Directive,
   Expression,
   Function as FunctionNode,
   PropertyKey,
+  Statement,
 } from 'oxc-parser';
 
 const DISK_COLUMN = /\b(?:disk_bytes|disk_grow_pending|disk_changed_at_ms)\b/u;
@@ -22,10 +26,27 @@ export function hasImpDiskUpdate(file: string, source: string): boolean {
   }
 
   const scopes = [new Map<string, Binding>()];
-  const findBinding: FindBinding = (name) => scopes.findLast((scope) => scope.has(name))?.get(name);
 
-  const enterBlock = () => {
+  const directAssignments = new WeakSet<AssignmentExpression>();
+
+  const findScope = (name: string) => scopes.findLast((scope) => scope.has(name));
+  const findBinding: FindBinding = (name) => findScope(name)?.get(name);
+
+  const recordAssignments = (statements: readonly (Statement | Directive)[]) => {
+    for (const statement of statements) {
+      if (
+        statement.type === 'ExpressionStatement' &&
+        statement.expression.type === 'AssignmentExpression'
+      ) {
+        directAssignments.add(statement.expression);
+      }
+    }
+  };
+
+  const enterBlock = (block: BlockStatement) => {
     scopes.push(new Map());
+
+    recordAssignments(block.body);
   };
 
   const enterFunction = (fn: FunctionNode | ArrowFunctionExpression) => {
@@ -47,6 +68,7 @@ export function hasImpDiskUpdate(file: string, source: string): boolean {
   let found = false;
 
   const visitor = new Visitor({
+    Program: (program) => recordAssignments(program.body),
     BlockStatement: enterBlock,
     'BlockStatement:exit': leaveBlock,
     FunctionDeclaration: enterFunction,
@@ -57,18 +79,32 @@ export function hasImpDiskUpdate(file: string, source: string): boolean {
     'ArrowFunctionExpression:exit': leaveBlock,
     VariableDeclarator(node) {
       if (node.id.type === 'Identifier') {
-        const alias = node.init?.type === 'Identifier' ? findBinding(node.init.name) : undefined;
-
-        const binding = alias ?? {
-          updatesImp: node.init !== null && isImpUpdate(node.init, findBinding),
-          setsDisk: node.init !== null && hasDiskAssignments(node.init, findBinding),
-        };
-
-        scopes.at(-1)?.set(node.id.name, binding);
+        scopes.at(-1)?.set(node.id.name, buildBinding(node.init, findBinding));
       }
     },
-    AssignmentExpression(node) {
+    'AssignmentExpression:exit'(node) {
       const target = node.left;
+
+      if (target.type === 'Identifier' && node.operator === '=') {
+        const scope = findScope(target.name);
+        const previous = scope?.get(target.name);
+
+        if (scope !== undefined && previous !== undefined) {
+          const assigned = buildBinding(node.right, findBinding);
+
+          // A straight-line local assignment replaces the binding. A branch may keep its old value.
+          const replaces = scope === scopes.at(-1) && directAssignments.has(node);
+
+          const binding = replaces
+            ? assigned
+            : {
+                updatesImp: previous.updatesImp || assigned.updatesImp,
+                setsDisk: previous.setsDisk || assigned.setsDisk,
+              };
+
+          scope.set(target.name, binding);
+        }
+      }
 
       if (
         target.type === 'MemberExpression' &&
@@ -108,6 +144,17 @@ export function hasImpDiskUpdate(file: string, source: string): boolean {
   visitor.visit(parseSync(file, source, { preserveParens: false }).program);
 
   return found;
+}
+
+function buildBinding(value: Expression | null, findBinding: FindBinding): Binding {
+  const alias = value?.type === 'Identifier' ? findBinding(value.name) : undefined;
+
+  return (
+    alias ?? {
+      updatesImp: value !== null && isImpUpdate(value, findBinding),
+      setsDisk: value !== null && hasDiskAssignments(value, findBinding),
+    }
+  );
 }
 
 function isImpUpdate(expression: Expression, findBinding: FindBinding): boolean {
@@ -184,6 +231,13 @@ function hasDiskAssignments(value: Argument, findBinding: FindBinding): boolean 
     return hasDiskAssignments(value.expression, findBinding);
   }
 
+  if (value.type === 'ConditionalExpression') {
+    return (
+      hasDiskAssignments(value.consequent, findBinding) ||
+      hasDiskAssignments(value.alternate, findBinding)
+    );
+  }
+
   if (value.type === 'LogicalExpression' && value.operator === '&&') {
     return hasDiskAssignments(value.right, findBinding);
   }
@@ -202,21 +256,68 @@ function isDiskKey(key: PropertyKey, computed: boolean): boolean {
   );
 }
 
-const SQL_IMP_SET =
-  /\bupdate\s+(?:or\s+\w+\s+)?(?:["`[]?\w+["`\]]?\s*\.\s*)?["`[]?imps["`\]]?\s+set\s+(?<setClause>[^;]+)/giu;
-
-const SQL_DISK_ASSIGNMENT =
-  /(?:^|,)\s*["`[]?(?:disk_bytes|disk_grow_pending|disk_changed_at_ms)["`\]]?\s*=/iu;
-
-const SQL_STRING_LITERAL = /'(?:''|[^'])*'/gu;
+const SQL_TOKEN =
+  /--[^\r\n]*|\/\*[\s\S]*?\*\/|'(?:''|[^'])*'|"(?:""|[^"])*"|`(?:``|[^`])*`|\[[^\]]*\]|\w+|\S/gu;
 
 function hasSQLDiskUpdate(sql: string): boolean {
-  const statements = sql.replaceAll(SQL_STRING_LITERAL, '?');
+  const tokens = (sql.match(SQL_TOKEN) ?? []).filter(
+    (token) => !token.startsWith('--') && !token.startsWith('/*'),
+  );
 
-  return [...statements.matchAll(SQL_IMP_SET)].some((update) => {
-    const [assignments] =
-      update.groups?.['setClause']?.split(/\b(?:where|returning|from|order|limit)\b/iu) ?? [];
+  return tokens.some((token, index) => {
+    if (token.toLowerCase() !== 'update') {
+      return false;
+    }
 
-    return assignments !== undefined && SQL_DISK_ASSIGNMENT.test(assignments);
+    let tableAt = tokens[index + 1]?.toLowerCase() === 'or' ? index + 3 : index + 1;
+
+    if (tokens[tableAt + 1] === '.') {
+      tableAt += 2;
+    }
+
+    if (parseSQLIdentifier(tokens[tableAt] ?? '') !== 'imps') {
+      return false;
+    }
+
+    const setAt = tokens[tableAt + 1]?.toLowerCase() === 'as' ? tableAt + 3 : tableAt + 1;
+
+    return tokens[setAt]?.toLowerCase() === 'set' && hasSQLDiskAssignments(tokens.slice(setAt + 1));
   });
+}
+
+function parseSQLIdentifier(token: string): string {
+  return token.replaceAll(/^['"`[]|['"`\]]$/gu, '').toLowerCase();
+}
+
+const SQL_SET_END = new Set([';', 'where', 'from', 'returning', 'order', 'limit']);
+
+function hasSQLDiskAssignments(tokens: readonly string[]): boolean {
+  let depth = 0;
+  let leftAt: number | null = 0;
+
+  for (const [index, token] of tokens.entries()) {
+    if (token === '(') {
+      depth += 1;
+    } else if (token === ')') {
+      depth -= 1;
+    } else if (depth === 0) {
+      if (SQL_SET_END.has(token.toLowerCase())) {
+        return false;
+      }
+
+      if (token === ',') {
+        leftAt = index + 1;
+      } else if (token === '=' && leftAt !== null) {
+        if (
+          tokens.slice(leftAt, index).some((column) => isDiskColumn(parseSQLIdentifier(column)))
+        ) {
+          return true;
+        }
+
+        leftAt = null;
+      }
+    }
+  }
+
+  return false;
 }

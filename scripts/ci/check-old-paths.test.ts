@@ -276,6 +276,11 @@ test.each([
   'await sql`UPDATE "main"."imps" SET "disk_bytes" = 1`.execute(db);',
   "await sql`UPDATE main.imps SET error = 'missing state from boot', disk_bytes = 1`.execute(db);",
   "const values = {}; values.disk_changed_at_ms = 1; await db.updateTable('imps').set(values).execute();",
+  "await db.updateTable('imps').set(flag ? { disk_bytes: 1 } : { error: null }).execute();",
+  "await db.updateTable('imps').set(flag ? { error: null } : { disk_bytes: 1 }).execute();",
+  'await sql`UPDATE imps SET error = (SELECT max(error) FROM imps), disk_bytes = 1`.execute(db);',
+  'await sql`UPDATE main.imps AS imp SET (error, disk_bytes) = (NULL, 1)`.execute(db);',
+  "let values = { disk_bytes: 1 }; if (flag) values = { error: null }; await db.updateTable('imps').set(values).execute();",
 ])('it also rejects imp disk status in %s', async (source) => {
   const ctx = await setupTest();
 
@@ -293,6 +298,9 @@ test.each([
   "await db.updateTable('imps').set((eb) => ({ error: eb.ref('disk_bytes') })).execute();",
   'await sql`UPDATE main.imps SET error = disk_bytes WHERE disk_changed_at_ms = 1`.execute(db);',
   "const values = { disk_bytes: 1 }; { const values = { error: null }; await db.updateTable('imps').set(values).execute(); }",
+  'await sql`UPDATE imps SET error = json_array(0, disk_bytes = 1)`.execute(db);',
+  'await sql`UPDATE imps SET error = disk_bytes = 1`.execute(db);',
+  "let values = { disk_bytes: 1 }; values = { error: null }; await db.updateTable('imps').set(values).execute();",
 ])('it permits updates that leave disk status alone in %s', async (source) => {
   const ctx = await setupTest();
 
