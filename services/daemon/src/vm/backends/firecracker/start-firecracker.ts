@@ -217,9 +217,11 @@ export function probeProcessAlive(
 
     const flag = argv.indexOf('--api-sock');
 
-    // A recycled PID can belong to a client of the socket. Empty argv can also mean exec is
-    // still in progress, so it holds the disk until the process can be identified.
-    return argv[0] === '' || (flag !== -1 && argv[flag + 1] === socket);
+    // A zero-byte read can mean exec is still in progress. Even an empty first argument has a
+    // NUL terminator, so splitting it leaves at least two entries.
+    const isZeroByteRead = argv.length === 1 && argv[0] === '';
+
+    return isZeroByteRead || (flag !== -1 && argv[flag + 1] === socket);
   } catch {
     return isLegacy;
   }

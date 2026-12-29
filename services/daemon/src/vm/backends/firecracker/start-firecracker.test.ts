@@ -88,6 +88,26 @@ test('#probeProcessAlive finds a running firecracker serving its socket', () => 
   expect(probeProcessAlive(42, '/run/api.sock', join(ctx.directoryPath, 'proc'))).toBeTrue();
 });
 
+test.each([
+  { description: 'a zero-byte command line', cmdline: '', mayHoldDisk: true },
+  { description: 'one empty argument', cmdline: '\0', mayHoldDisk: false },
+  {
+    description: 'an empty first argument and a matching API socket flag',
+    cmdline: '\0--api-sock\0/run/api.sock\0',
+    mayHoldDisk: true,
+  },
+])('#probeProcessAlive checks a legacy PID with $description', (row) => {
+  const ctx = setupTest();
+  const procRoot = join(ctx.directoryPath, 'proc');
+  const entry = join(procRoot, '42');
+
+  mkdirSync(entry, { recursive: true });
+  writeFileSync(join(entry, 'stat'), '42 (firecracker) S 1 42 42 0 -1');
+  writeFileSync(join(entry, 'cmdline'), row.cmdline);
+
+  expect(probeProcessAlive(42, '/run/api.sock', procRoot, 'legacy')).toBe(row.mayHoldDisk);
+});
+
 test('#probeProcessAlive finds no firecracker serving another socket under the pid', () => {
   const ctx = setupTest();
 
