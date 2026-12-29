@@ -122,6 +122,17 @@ export function createCloudflareProvider(options: CloudflareOptions): DnsProvide
     return sent.envelope.result;
   };
 
+  const readRecordPage = async (zoneID: string, query: string, page: number) => {
+    const pagedQuery = `${query}&per_page=${String(PAGE_SIZE)}&page=${String(page)}`;
+
+    const sent = await sendEnvelope('GET', `/zones/${zoneID}/dns_records?${pagedQuery}`);
+
+    return {
+      records: RecordListSchema.parse(sent.envelope.result),
+      totalPages: sent.envelope.result_info?.total_pages,
+    };
+  };
+
   const readZone = async (fqdn: string): Promise<Zone> => {
     const cached = zones.get(fqdn);
 
@@ -210,18 +221,34 @@ export function createCloudflareProvider(options: CloudflareOptions): DnsProvide
 
       const query = `type=TXT&name=${encodeURIComponent(record.fqdn)}`;
 
-      const result = await sendRequest('GET', `/zones/${zone.id}/dns_records?${query}`);
+      const matchingIDs = new Set<string>();
 
-      const found = RecordListSchema.parse(result);
+      for (let page = 1; ; page += 1) {
+        const listing = await readRecordPage(zone.id, query, page);
 
-      for (const item of found) {
-        if (
-          item.type === 'TXT' &&
-          item.name === record.fqdn &&
-          (item.content === record.value || item.content === `"${record.value}"`)
-        ) {
-          await sendEnvelope('DELETE', `/zones/${zone.id}/dns_records/${item.id}`, undefined, true);
+        for (const item of listing.records) {
+          if (
+            item.type === 'TXT' &&
+            item.name === record.fqdn &&
+            (item.content === record.value || item.content === `"${record.value}"`)
+          ) {
+            matchingIDs.add(item.id);
+          }
         }
+
+        const isLast =
+          listing.totalPages === undefined
+            ? listing.records.length === 0
+            : page >= listing.totalPages;
+
+        if (isLast) {
+          break;
+        }
+      }
+
+      // Deleting before the scan ends shifts the records on later pages.
+      for (const id of matchingIDs) {
+        await sendEnvelope('DELETE', `/zones/${zone.id}/dns_records/${id}`, undefined, true);
       }
     },
     waitForTxt: async (fqdn, values) => {
@@ -283,18 +310,15 @@ export function createCloudflareProvider(options: CloudflareOptions): DnsProvide
 
       const found = new Map<string, string>();
 
+      const query = `type=A&name.endswith=${encodeURIComponent(`.${domain}`)}`;
+
       // `name.endswith` and `per_page` up to 5,000,000 are in Cloudflare's
       // list-records docs. A page can hold fewer than asked for, so
       // result_info's page count, when it comes, wins over a short page.
       for (let page = 1; ; page += 1) {
-        const query = `type=A&name.endswith=${encodeURIComponent(`.${domain}`)}&per_page=${String(PAGE_SIZE)}&page=${String(page)}`;
+        const listing = await readRecordPage(zone.id, query, page);
 
-        const sent = await sendEnvelope('GET', `/zones/${zone.id}/dns_records?${query}`);
-
-        const envelope = sent.envelope;
-        const records = RecordListSchema.parse(envelope.result);
-
-        for (const record of records) {
+        for (const record of listing.records) {
           const name = record.name ?? '';
 
           if (record.comment === owner && name.endsWith(`.${domain}`)) {
@@ -302,10 +326,12 @@ export function createCloudflareProvider(options: CloudflareOptions): DnsProvide
           }
         }
 
-        const pages = envelope.result_info?.total_pages;
-        const isLast = pages === undefined ? records.length < PAGE_SIZE : page >= pages;
+        const isLast =
+          listing.totalPages === undefined
+            ? listing.records.length < PAGE_SIZE
+            : page >= listing.totalPages;
 
-        if (records.length === 0 || isLast) {
+        if (listing.records.length === 0 || isLast) {
           return found;
         }
       }

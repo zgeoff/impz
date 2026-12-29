@@ -95,10 +95,10 @@ test('it logs a TXT record it could not remove after an order fails', async () =
   ]);
 });
 
-test('it removes the TXT values of an order that was cut before DNS returned their IDs', async () => {
+test('it removes a later-page TXT value of an order that was cut before DNS returned its ID', async () => {
   const ctx = await setupTest();
 
-  const api = createStubCloudflareApi({ tokens: ['synthetic-token'] });
+  const api = createStubCloudflareApi({ tokens: ['synthetic-token'], maxPerPage: 1 });
   const fqdn = '_acme-challenge.imp.test';
 
   network.use(
@@ -121,8 +121,8 @@ test('it removes the TXT values of an order that was cut before DNS returned the
     { fqdn, value: 'never-written' },
   ]);
 
-  await dns.addTxt(fqdn, 'cut-order');
   await dns.addTxt(fqdn, 'unrelated');
+  await dns.addTxt(fqdn, 'cut-order');
 
   const store = createCertStore(ctx.directoryPath);
 

@@ -106,6 +106,31 @@ test('it recovers a TXT value returned in DNS presentation quotes without deleti
   expect(api.readRecords().map((record) => record.content)).toStrictEqual(['"other-value"']);
 });
 
+test.each([true, false])(
+  'it recovers TXT values across short pages with result_info=%s',
+  async (hasResultInfo) => {
+    const api = createStubCloudflareApi({ tokens: ['cf-token'], maxPerPage: 1, hasResultInfo });
+    const fqdn = '_acme-challenge.imp.test';
+
+    network.use(...api.handlers);
+
+    await api.zones.create({ id: 'z1', name: 'imp.test' });
+    await api.records.create({ zone_id: 'z1', type: 'TXT', name: fqdn, content: 'unrelated' });
+    await api.records.create({ zone_id: 'z1', type: 'TXT', name: fqdn, content: 'cut-value' });
+    await api.records.create({ zone_id: 'z1', type: 'TXT', name: fqdn, content: '"cut-value"' });
+
+    const dns = createCloudflareProvider({
+      fetch,
+      readToken: () => Promise.resolve('cf-token'),
+      clock: createFakeClock(),
+    });
+
+    await dns.removeTxt({ fqdn, value: 'cut-value' });
+
+    expect(api.readRecords().map((record) => record.content)).toStrictEqual(['unrelated']);
+  },
+);
+
 test('it finds the zone by walking up the labels, once per name', async () => {
   const api = createStubCloudflareApi({ tokens: ['cf-token'] });
 
