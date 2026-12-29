@@ -55,7 +55,7 @@ export interface SessionLogImp {
 
 type TappedSession = Pick<SessionInfo, 'name' | 'executionGeneration' | 'bootId'>;
 
-export interface SessionLogTarget {
+interface SessionLogTarget {
   readonly session?: string | undefined;
   readonly executionGeneration?: string | undefined;
 }

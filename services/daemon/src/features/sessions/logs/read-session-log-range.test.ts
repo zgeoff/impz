@@ -7,9 +7,9 @@ import { buildMockGenerationMeta } from '../test-utils/build-mock-generation-met
 import {
   getGenerationDir,
   probeTombstone,
+  pruneTombstones,
   readSessionLogRange,
   removeGenerationDir,
-  removeTombstone,
   writeTombstone,
 } from './read-session-log-range';
 
@@ -106,50 +106,20 @@ test.each([
   ]);
 });
 
-test.each([
-  ['a slash', '/'],
-  ['a backslash', '\\'],
-  ['a path with a slash', 'a/b'],
-  ['a path with a backslash', String.raw`a\b`],
-  ['the parent directory', '..'],
-  ['the current directory', '.'],
-  ['a relative escape', '../../../evil'],
-  ['a relative escape with backslashes', String.raw`..\..\evil`],
-  ['an absolute path', '/etc/passwd'],
-  ['a drive path', String.raw`C:\evil`],
-  ['a NUL', '\0'],
-  ['a name holding a NUL', 'a\0b'],
-  ['a 4096-character name', 'x'.repeat(4096)],
-  ['an empty name', ''],
-  ['31 hex digits and a slash', `${'a'.repeat(31)}/`],
-  ['31 hex digits and a backslash', `${'a'.repeat(31)}\\`],
-  ['hex digits that climb out and back', `${'a'.repeat(16)}/../${'a'.repeat(13)}`],
-  ['31 hex digits after a slash', `/${'a'.repeat(31)}`],
-  ['31 hex digits and a NUL', `${'a'.repeat(31)}\0`],
-  ['31 hex digits', 'a'.repeat(31)],
-  ['33 hex digits', 'a'.repeat(33)],
-  ['32 uppercase hex digits', 'A'.repeat(32)],
-  ['32 letters past f', 'g'.repeat(32)],
-  ['a boot id', '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11'],
-])('#removeTombstone refuses %s and removes nothing', async (_label, generation) => {
+test('#pruneTombstones removes only unretained markers named for valid generations', async () => {
   const ctx = await setupTest();
 
-  mkdirSync(join(ctx.sessionLogsDir, 'd'.repeat(32)), { recursive: true });
-  writeFileSync(join(ctx.sessionLogsDir, 'd'.repeat(32), 'meta.json'), '{}');
-  writeFileSync(join(ctx.root, 'evil'), 'kept');
+  const tombstones = join(ctx.sessionLogsDir, '.deleted');
+  const expired = 'a'.repeat(32);
+  const retained = 'b'.repeat(32);
+  const invalid = 'C'.repeat(32);
 
-  expect(() => {
-    removeTombstone(ctx.sessionLogsDir, generation);
-  }).toThrowWithMessage(Error, `session log: ${JSON.stringify(generation)} is not a generation`);
+  writeTombstone(ctx.sessionLogsDir, expired);
+  writeTombstone(ctx.sessionLogsDir, retained);
+  writeFileSync(join(tombstones, invalid), '');
+  pruneTombstones(ctx.sessionLogsDir, new Set([retained]));
 
-  expect(readdirSync(ctx.root, { recursive: true, encoding: 'utf8' }).toSorted()).toStrictEqual([
-    'evil',
-    'imps',
-    'imps/x',
-    'imps/x/session-logs',
-    `imps/x/session-logs/${'d'.repeat(32)}`,
-    `imps/x/session-logs/${'d'.repeat(32)}/meta.json`,
-  ]);
+  expect(readdirSync(tombstones).toSorted()).toStrictEqual([invalid, retained]);
 });
 
 test.each([

@@ -77,18 +77,6 @@ export function probeTombstone(sessionLogsDir: string, generation: string): bool
   return isGenerationName(generation) && existsSync(getTombstonePath(sessionLogsDir, generation));
 }
 
-export function listTombstones(sessionLogsDir: string): string[] {
-  const directory = join(sessionLogsDir, TOMBSTONES);
-
-  return existsSync(directory)
-    ? readdirSync(directory).filter((entry) => isGenerationName(entry))
-    : [];
-}
-
-export function removeTombstone(sessionLogsDir: string, generation: string): void {
-  rmSync(getTombstonePath(sessionLogsDir, generation), { force: true });
-}
-
 export function removeEmptyDirs(sessionLogsDir: string): void {
   for (const directory of [sessionLogsDir, dirname(sessionLogsDir)]) {
     try {
@@ -208,6 +196,18 @@ export function pruneTombstones(directory: string, keep?: ReadonlySet<string>): 
       removeTombstone(directory, generation);
     }
   }
+}
+
+function listTombstones(sessionLogsDir: string): string[] {
+  const directory = join(sessionLogsDir, TOMBSTONES);
+
+  return existsSync(directory)
+    ? readdirSync(directory).filter((entry) => isGenerationName(entry))
+    : [];
+}
+
+function removeTombstone(sessionLogsDir: string, generation: string): void {
+  rmSync(getTombstonePath(sessionLogsDir, generation), { force: true });
 }
 
 function readMeta(
