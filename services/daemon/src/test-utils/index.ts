@@ -54,7 +54,7 @@ export { dialStubAgent } from './vm/dial-stub-agent';
 export { createImage, readImageByName, updateImagePin } from '../platform/db/create-image';
 export { writeApiCall } from '../services/access/storage/list-api-calls';
 export { createImp, readImpByName, updateImpMove } from '../platform/db/list-imps';
-export { MIGRATIONS } from '../platform/db/run-migrations';
+export { REGISTERED_MIGRATIONS as MIGRATIONS } from '../impd/registered-migrations';
 export { loadConfig } from '../config';
 export { openDialStream } from '../vm/agent-client/dial-stream';
 export { openAccept, openListener } from '../vm/agent-client/open-listener';

@@ -1,13 +1,16 @@
+import { Database } from 'bun:sqlite';
 import { expect, onTestFinished, test } from 'bun:test';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
-import { openMigratedCopy } from '@impz/testing/stand-in/platform/open-migrated-copy';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { claimFreePorts } from '@zgeoff/testing/process';
 import invariant from 'tiny-invariant';
 import type { StopPart } from '../core/life/stop/types';
+import { CORE_MIGRATIONS } from '../platform/db/run-migrations';
+import { runSql } from '../test-utils/platform/run-sql';
 import { openSshClient } from '../test-utils/surface/open-ssh-client';
 import { buildTestVmPaths } from '../test-utils/vm/build-test-vm-paths';
 import { startStubInnerAgent } from '../test-utils/vm/start-stub-inner-agent';
+import { openHostDatabase } from './open-host-database';
 
 async function setupTest(
   stopParts: readonly StopPart[] = [],
@@ -22,7 +25,7 @@ async function setupTest(
     env,
     boundaries: { parts: 'none', stopParts },
     openDatabase: async (now) => {
-      const db = await openMigratedCopy(now);
+      const db = await openHostDatabase(new Database(), now, 'none');
 
       try {
         const rows = await db.selectFrom('imp_leases').selectAll().execute();
@@ -56,6 +59,13 @@ test('it starts with an empty list and creates, sleeps and wakes an imp', async 
   await ctx.client.imps.wake({ name: imp.name });
 
   const awake = await ctx.client.imps.get({ name: imp.name });
+  const history = await runSql(ctx.db, 'SELECT name FROM kysely_migration ORDER BY name');
+
+  expect(history).toStrictEqual(
+    Object.keys(CORE_MIGRATIONS)
+      .toSorted()
+      .map((name) => ({ name })),
+  );
 
   expect({ parts: ctx.impd.parts, sleeping, awake }).toMatchObject({
     parts: [],

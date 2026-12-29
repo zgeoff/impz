@@ -143,7 +143,11 @@ export type ImpdBoundaries = Omit<
   'db' | 'rootToken' | 'storage' | 'systemFiles' | 'background' | 'disk'
 > &
   Partial<Pick<ImpdDeps, 'db' | 'rootToken' | 'storage' | 'systemFiles'>> & {
-    readonly openHostDatabase?: OpenImpDatabase;
+    readonly openHostDatabase?: (
+      path: string,
+      now: () => number,
+      parts?: 'none',
+    ) => ReturnType<OpenImpDatabase>;
     readonly parts?: 'none';
     readonly stopParts?: readonly StopPart[];
     readonly claimOwners?: readonly ClaimsSpec[];

@@ -4,10 +4,10 @@ import { systemClock } from '@zgeoff/std';
 import type { Config } from './config';
 import { createImpd } from './impd/create-impd';
 import type { Impd } from './impd/create-impd';
-import { openHostDatabase } from './impd/open-host-database';
+import { openHostDatabase, requireCompatibleHostDatabase } from './impd/open-host-database';
+import { REGISTERED_MIGRATIONS } from './impd/registered-migrations';
 import type { ImpdShutdown } from './impd/types';
 import { openDatabase } from './platform/db/open-database';
-import { requireCompatibleDatabase } from './platform/db/require-compatible-database';
 import { setupLogging } from './platform/process/setup-logging';
 
 export function startImpd(config: Config, shutdown: ImpdShutdown): Promise<Impd> {
@@ -16,7 +16,7 @@ export function startImpd(config: Config, shutdown: ImpdShutdown): Promise<Impd>
   return createImpd(config, {
     clock: systemClock,
     shutdown,
-    openDatabase,
+    openDatabase: (path, now) => openDatabase(path, now, undefined, REGISTERED_MIGRATIONS),
     openHostDatabase,
     operationIds: { next: (nowMs) => Bun.randomUUIDv7('hex', nowMs) },
     fetch,
@@ -29,5 +29,5 @@ export function startImpd(config: Config, shutdown: ImpdShutdown): Promise<Impd>
 }
 
 export function runDatabaseCheck(dataDir: string): Promise<void> {
-  return requireCompatibleDatabase(join(dataDir, 'db', 'imp.sqlite'), runCommand);
+  return requireCompatibleHostDatabase(join(dataDir, 'db', 'imp.sqlite'), { runCommand });
 }

@@ -44,10 +44,9 @@ import { DEFAULT_BUILD_IMAGE } from '../imps/docker-contract/default-build-image
 import { createImage } from '../platform/db/create-image';
 import { createImp, listImps, readImpByName } from '../platform/db/list-imps';
 import { writeTrustedIssuer } from '../platform/db/list-trusted-issuers';
-import { openDatabase } from '../platform/db/open-database';
 import type { DirectImpDatabase, ImpDatabase } from '../platform/db/open-database';
 import { writeMoveTicket } from '../platform/db/read-move-ticket';
-import { MIGRATIONS, runMigrations } from '../platform/db/run-migrations';
+import { CORE_MIGRATIONS, runMigrations } from '../platform/db/run-migrations';
 import { runChecked } from '../platform/process/run-checked';
 import { listApiCalls } from '../services/access/storage/list-api-calls';
 import { readServiceToken } from '../test-utils/identity/read-service-token';
@@ -109,6 +108,7 @@ import { createImpd } from './create-impd';
 import type { Impd } from './create-impd';
 import type { ImpdBoundaries } from './impd-deps';
 import { openHostDatabase } from './open-host-database';
+import { REGISTERED_MIGRATIONS } from './registered-migrations';
 
 interface SetupOptions {
   readonly openDatabase?: (now: () => number) => Promise<DirectImpDatabase>;
@@ -271,7 +271,7 @@ test.each([
   const db = createUnmigratedDatabase(source);
   const digest = `sha256:${'a'.repeat(64)}`;
 
-  await runMigrations(db);
+  await runMigrations(db, REGISTERED_MIGRATIONS);
   await createImage(db, buildMockNewImage({ digest, name: 'existing' }));
 
   db.sqlite.run('PRAGMA wal_checkpoint(TRUNCATE)');
@@ -316,7 +316,8 @@ test.each([
     spawnSync: Bun.spawnSync,
     clock: createFakeClock(),
     operationIds: buildTimeSortedIds(),
-    openDatabase,
+    openDatabase: openDatabaseFile,
+    openHostDatabase,
     host: {
       ...buildStubHostResources(),
       ksm: {
@@ -341,7 +342,7 @@ test.each([
     },
   });
 
-  const last = Object.keys(MIGRATIONS).toSorted().at(-1) ?? '';
+  const last = Object.keys(REGISTERED_MIGRATIONS).toSorted().at(-1) ?? '';
 
   await expect(starting).rejects.toThrow(
     `999_from_a_newer_impd, newer than this impd's last, ${last}:`,
@@ -358,7 +359,7 @@ test('it gives a daemon started from a database copy an ID of its own', async ()
   const bytes = ctx.db.sqlite.serialize();
 
   const copy = await setupTest({
-    openDatabase: (now) => openDatabase(Database.deserialize(bytes), now),
+    openDatabase: (now) => openHostDatabase(Database.deserialize(bytes), now),
   });
 
   const answer = await copy.client.hosts.readKey();
@@ -784,7 +785,7 @@ test('it keeps an unregistered claim through startup and logs its owner', async 
 
   const bytes = ctx.db.sqlite.serialize();
 
-  const db = await openDatabase(Database.deserialize(bytes), Date.now);
+  const db = await openHostDatabase(Database.deserialize(bytes), Date.now);
 
   onTestFinished(() => db.destroy());
 
@@ -794,7 +795,7 @@ test('it keeps an unregistered claim through startup and logs its owner', async 
   const steps: string[] = [];
 
   const restarted = await setupTest({
-    openDatabase: (now) => openDatabase(Database.deserialize(claimed), now),
+    openDatabase: (now) => openHostDatabase(Database.deserialize(claimed), now),
     boundaries: {
       onStartupStep: (step) => {
         steps.push(step);
@@ -1051,7 +1052,27 @@ test.each([
     },
   },
   {
+    layout: 'a database started with no optional parts',
+    parts: 'none' as const,
+    prepare: async (db: DirectImpDatabase, _source: string, path: string) => {
+      await db.schema.dropTable('imp_leases').execute();
+
+      await runSql(db, 'VACUUM INTO ?', [path]);
+
+      return async (impd: Impd) => {
+        const history = await runSql(impd.db, 'SELECT name FROM kysely_migration ORDER BY name');
+
+        expect(history).toStrictEqual(
+          Object.keys(CORE_MIGRATIONS)
+            .toSorted()
+            .map((name) => ({ name })),
+        );
+      };
+    },
+  },
+  {
     layout: 'a populated migration 084 database',
+    seedThrough: '086_add_image_file_metadata',
     prepare: async (db: DirectImpDatabase, source: string, path: string) => {
       const dataDir = dirname(source);
 
@@ -1108,7 +1129,7 @@ test.each([
           images: [{ id: image.id, name: image.name, digest: image.digest }],
           imageMetadata: [{ files_id: image.id, ref: image.ref, arch: image.arch }],
           diskContents: 'saved disk',
-          migration: [{ name: '086_add_image_file_metadata' }],
+          migration: [{ name: Object.keys(REGISTERED_MIGRATIONS).toSorted().at(-1) }],
         });
       };
     },
@@ -1158,7 +1179,16 @@ test.each([
     await writeFile(join(imageTars, 'interrupted.tar'), 'unfinished tar');
     await mkdir(dirname(partialCopy));
     await writeFile(partialCopy, 'unfinished copy');
-    await runMigrations(db);
+
+    const seedThrough = fixture.seedThrough;
+    const selected = fixture.parts === 'none' ? CORE_MIGRATIONS : REGISTERED_MIGRATIONS;
+
+    const seedMigrations =
+      seedThrough === undefined
+        ? selected
+        : Object.fromEntries(Object.entries(selected).filter(([name]) => name <= seedThrough));
+
+    await runMigrations(db, seedMigrations);
 
     db.sqlite.run('PRAGMA wal_checkpoint(TRUNCATE)');
 
@@ -1182,11 +1212,12 @@ test.each([
 
         return Promise.resolve(null);
       },
-      openHostDatabase: (path, now) => {
+      openHostDatabase: (path, now, parts) => {
         opened.push(path);
 
-        return openHostDatabase(path, now);
+        return openHostDatabase(path, now, parts);
       },
+      ...(fixture.parts !== undefined && { parts: fixture.parts }),
       rootToken: TEST_TOKEN,
       clock: { ...createFakeClock(), now: Date.now },
       operationIds: buildTimeSortedIds(),

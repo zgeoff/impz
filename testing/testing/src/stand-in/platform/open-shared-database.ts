@@ -1,6 +1,6 @@
 import { Database } from 'bun:sqlite';
-import { openDatabase } from '@impz/daemon/host/platform/db/open-database';
+import { openHostDatabase } from '@impz/daemon/host/impd/open-host-database';
 
 export function openSharedDatabase(path: string, now: () => number = Date.now) {
-  return openDatabase(new Database(path), now);
+  return openHostDatabase(new Database(path), now);
 }

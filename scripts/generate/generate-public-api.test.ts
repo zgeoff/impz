@@ -130,6 +130,8 @@ test.each([
   'apps/cli/json-output-schema.json',
   'libs/api/src/generated/public-parts.ts',
   'services/daemon/src/impd/generated-parts/folders.json',
+  'services/daemon/src/impd/generated-parts/part-migrations.ts',
+  'services/daemon/src/platform/db/generated-core-migrations.ts',
 ])('it reports a missing %s without recreating it in check mode', (file) => {
   const ctx = setupTest();
   const run = ctx.setupSchemas();

@@ -1,6 +1,6 @@
 import { Database } from 'bun:sqlite';
 import { readFileSync } from 'node:fs';
-import { openDatabase } from '@impz/daemon/host/platform/db/open-database';
+import { openHostDatabase } from '@impz/daemon/host/impd/open-host-database';
 import type { ImpDatabase } from '@impz/daemon/host/platform/db/open-database';
 
 const WAL_VERSION = 2;
@@ -17,5 +17,5 @@ export function openDatabaseFile(path: string, now: () => number): Promise<ImpDa
     bytes[19] = ROLLBACK_JOURNAL_VERSION;
   }
 
-  return openDatabase(Database.deserialize(bytes), now);
+  return openHostDatabase(Database.deserialize(bytes), now);
 }

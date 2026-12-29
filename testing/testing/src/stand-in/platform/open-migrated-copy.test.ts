@@ -1,8 +1,8 @@
 import { expect, onTestFinished, test } from 'bun:test';
+import { openHostDatabase } from '@impz/daemon/host/impd/open-host-database';
 import { createImage, listImages } from '@impz/daemon/host/platform/db/create-image';
-import { openDatabase } from '@impz/daemon/host/platform/db/open-database';
 import { readNames } from '@impz/daemon/host/platform/db/read-names';
-import { MIGRATIONS } from '@impz/daemon/host/platform/db/run-migrations';
+import { MIGRATIONS } from '@impz/daemon/test-utils';
 import { buildMockNewImage } from '@impz/daemon/test-utils/imps/build-mock-new-image';
 import { sql } from 'kysely';
 import { openMigratedCopy } from './open-migrated-copy';
@@ -24,7 +24,7 @@ test('it opens a copy with the schema of a database migrated on open', async () 
 
   onTestFinished(() => copy.destroy());
 
-  const fresh = await openDatabase(':memory:', Date.now);
+  const fresh = await openHostDatabase(':memory:', Date.now);
 
   onTestFinished(() => fresh.destroy());
 

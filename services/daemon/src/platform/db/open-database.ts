@@ -33,18 +33,25 @@ const PRAGMAS = [
   'PRAGMA foreign_keys = ON',
 ];
 
-export function openDatabase(source: Database, now: () => number): Promise<DirectImpDatabase>;
+export function openDatabase(
+  source: Database,
+  now: () => number,
+  onWorkerError?: undefined,
+  migrations?: Parameters<typeof runMigrations>[1],
+): Promise<DirectImpDatabase>;
 
 export function openDatabase(
   source: string,
   now: () => number,
   onWorkerError?: (error: Error) => void,
+  migrations?: Parameters<typeof runMigrations>[1],
 ): Promise<ImpDatabase>;
 
 export async function openDatabase(
   source: string | Database,
   now: () => number,
   onWorkerError?: (error: Error) => void,
+  migrations?: Parameters<typeof runMigrations>[1],
 ): Promise<ImpDatabase> {
   const connection = source === ':memory:' ? new Database(source) : source;
   const sqlite = typeof connection === 'string' ? undefined : connection;
@@ -84,7 +91,7 @@ export async function openDatabase(
       }
     }
 
-    await runMigrations(db);
+    await runMigrations(db, migrations);
     await createOutsideWriteTriggers(db, LOGGED_TABLES);
     await removeLogIDAfterOutsideWrites(db);
     await writeNewLogID(db);

@@ -1,5 +1,3 @@
-import { readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { sql } from 'kysely';
 import {
   DatabaseMetadata,
@@ -11,10 +9,9 @@ import {
   getDialect,
 } from 'kysely-codegen';
 import type { PostprocessFunction } from 'kysely-codegen';
+import type { Migration } from 'kysely/migration';
 import { openDatabase } from './open-database';
 import { readNames } from './read-names';
-
-const SCHEMA_FILE = join(import.meta.dir, 'db.ts');
 
 const CUSTOM_IMPORTS = {
   ApiActor: '@impz/api',
@@ -85,19 +82,13 @@ const COLUMN_OVERRIDES = {
   'tokens.scope': new IdentifierNode('Scope'),
 };
 
-// SQLite's view metadata omits the backing columns' NOT NULL and the label filter.
-const REQUIRED_VIEW_COLUMNS = new Map<string, readonly string[]>([
-  ['artifact_holders', ['artifact_id', 'holder']],
-  ['artifact_tags', ['artifact_id', 'name', 'scope']],
-]);
-
 const HEADER = `// Written by kysely-codegen from the migrated database: run
 // \`bun run render:db-schema\` after a migration, never edit it by hand.
 `;
 
-export async function dumpSchema(): Promise<string> {
+export async function dumpSchema(migrations: Readonly<Record<string, Migration>>): Promise<string> {
   // the dump writes no time, so a fixed clock does
-  const db = await openDatabase(':memory:', () => 0);
+  const db = await openDatabase(':memory:', () => 0, undefined, migrations);
 
   try {
     const body = await generate({
@@ -116,6 +107,12 @@ export async function dumpSchema(): Promise<string> {
     await db.destroy();
   }
 }
+
+// SQLite's view metadata omits the backing columns' NOT NULL and the label filter.
+const REQUIRED_VIEW_COLUMNS = new Map<string, readonly string[]>([
+  ['artifact_holders', ['artifact_id', 'holder']],
+  ['artifact_tags', ['artifact_id', 'name', 'scope']],
+]);
 
 // SQLite lets a primary key other than an INTEGER one hold NULL, so the
 // introspection reads each as nullable; impd never writes one, and an
@@ -152,32 +149,4 @@ async function normalizeRequiredColumns(
   );
 
   return new DatabaseMetadata({ enums: context.metadata.enums, tables });
-}
-
-async function main(): Promise<void> {
-  const next = await dumpSchema();
-
-  const current = readFileSync(SCHEMA_FILE, { encoding: 'utf8', flag: 'a+' });
-
-  if (process.argv.includes('--check')) {
-    if (next !== current) {
-      console.error(
-        'dump-schema: schema.ts differs from the migrations; run bun run render:db-schema',
-      );
-
-      process.exit(1);
-    }
-
-    console.log('dump-schema: schema.ts matches the migrations');
-
-    return;
-  }
-
-  writeFileSync(SCHEMA_FILE, next);
-
-  console.log(`dump-schema: ${next === current ? 'nothing new' : 'wrote schema.ts'}`);
-}
-
-if (import.meta.main) {
-  await main();
 }

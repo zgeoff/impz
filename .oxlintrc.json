@@ -232,6 +232,12 @@
           // impd's layers from the bottom up, and the composition root's files above them all
           "daemon-src": ["services/daemon/src/**"],
           "daemon-root": ["services/daemon/src/*.ts", "services/daemon/src/impd/**"],
+          "daemon-part-migrations": [
+            "services/daemon/src/{features,services}/*/migrations/migration-*.ts"
+          ],
+          "daemon-generated-migrations": [
+            "services/daemon/src/impd/generated-parts/part-migrations.ts"
+          ],
           "daemon-drivers": ["services/daemon/src/drivers/**"],
           "daemon-driver-contracts": ["services/daemon/src/core/drivers/**"],
           "daemon-driver-types": ["services/daemon/src/core/tables/types.ts"],
@@ -1039,6 +1045,7 @@
             "ignore": [
               "services/daemon/src/config.ts",
               "services/daemon/src/impd/create-parts.ts",
+              "services/daemon/src/impd/generated-parts/part-migrations.ts",
               "services/daemon/src/test-utils/imps/build-stub-ssh-backend.ts",
               "services/daemon/src/imp-ops/{artifact-sets,moves}/**",
               "services/daemon/src/impd/create-impd.test.ts",
@@ -1048,7 +1055,14 @@
               "services/daemon/src/test-utils/imp-ops/{create-memory-artifact-repository,create-set-peer}.ts",
               "services/daemon/src/test-utils/network/{create-mock-certificate,create-stub-cloudflare-api}.ts"
             ],
-            "reason": "Only create-parts.ts joins features and services."
+            "reason": "Only create-parts.ts joins features and services at runtime. The generated migration list can import migration modules."
+          },
+          {
+            "name": "daemon-generated-migrations",
+            "from": ["daemon-generated-migrations"],
+            "to": ["daemon-parts"],
+            "allow": ["daemon-part-migrations"],
+            "reason": "The generated registry imports only migration modules from parts."
           },
           {
             "name": "daemon-legacy-imp-route-imports",
@@ -1643,7 +1657,7 @@
             "name": "kysely",
             "modules": ["kysely", "kysely-codegen", "@zgeoff/kysely-bun-sqlite"],
             "from": ["packages"],
-            "allow": ["db", "durable"],
+            "allow": ["db", "durable", "daemon-part-migrations"],
             "reason": "query through a repository in services/daemon/src/platform/db instead"
           },
           {
