@@ -427,20 +427,22 @@ function createImageHolds<Holder extends string>(
         }
       }),
     afterImps: () =>
-      deps.storageGate.join(() =>
-        withImpTransaction(deps.db, async (trx) => {
-          const pending = await trx
-            .selectFrom('file_holds')
-            .select('artifact_id')
-            .where('holder', '=', newHold.holder)
-            .where('label', 'is', null)
-            .executeTakeFirst();
+      deps.storageGate.join(async () => {
+        const pending = await deps.db
+          .selectFrom('file_holds')
+          .select('artifact_id')
+          .where('holder', '=', newHold.holder)
+          .where('label', 'is', null)
+          .executeTakeFirst();
 
-          await dropUnpublished(trx);
+        if (pending === undefined) {
+          return false;
+        }
 
-          return pending !== undefined;
-        }),
-      ),
+        await withImpTransaction(deps.db, (trx) => dropUnpublished(trx));
+
+        return true;
+      }),
   };
 }
 

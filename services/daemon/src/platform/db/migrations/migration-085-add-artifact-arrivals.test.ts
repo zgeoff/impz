@@ -124,14 +124,19 @@ test.each([
     "SELECT name FROM sqlite_schema WHERE type = 'table' AND name = 'artifact_arrivals'",
   );
 
-  const marker = { name: ctx.arrival, timestamp: expect.any(String) };
+  const batch = Object.keys(MIGRATIONS)
+    .toSorted()
+    .filter((name) => name >= ctx.arrival)
+    .map((name) => ({ name, timestamp: expect.any(String) }));
+
+  const committedHistory = [...before, ...batch];
 
   expect({
     schemaChanges: table.length,
     history: interrupted,
   }).toStrictEqual({
     schemaChanges: row.migrations,
-    history: [...before, ...Array.from({ length: row.migrations }, () => marker)],
+    history: row.migrations === 0 ? before : committedHistory,
   });
 
   const direct = await openDatabase(directPath, Date.now);
@@ -145,11 +150,9 @@ test.each([
   const expected = await ctx.readState(direct);
   const retried = await ctx.readState(reopened);
 
-  const committed = interrupted[before.length];
-
   expect(retried).toStrictEqual({
     ...expected,
-    history: [...before, committed ?? marker],
+    history: row.migrations === 0 ? committedHistory : interrupted,
   });
 });
 

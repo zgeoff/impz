@@ -50,6 +50,7 @@ export async function seedPidReleaseImp(
   await sql`DROP TABLE IF EXISTS set_indexes`.execute(db);
   await sql`DROP VIEW IF EXISTS artifact_holders`.execute(db);
   await sql`DROP VIEW IF EXISTS artifact_tags`.execute(db);
+  await sql`DROP TABLE IF EXISTS image_file_metadata`.execute(db);
   await sql`DROP TABLE IF EXISTS artifact_arrivals`.execute(db);
   await sql`DROP TABLE IF EXISTS file_holds`.execute(db);
   await sql`DROP TABLE IF EXISTS artifacts`.execute(db);
