@@ -126,12 +126,9 @@ export function decideImpChange(
       ),
     }))
     .with({ kind: 'failed' }, (failure) => {
-      if (
-        failure.survivor === null &&
-        failure.endedVM !== undefined &&
-        imp.vmId !== null &&
-        imp.vmId !== failure.endedVM
-      ) {
+      const clearedVM = failure.replacedVM ?? (imp.vmId === null ? null : failure.endedVM);
+
+      if (failure.survivor === null && clearedVM !== undefined && imp.vmId !== clearedVM) {
         return null;
       }
 

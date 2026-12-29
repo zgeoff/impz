@@ -1755,6 +1755,89 @@ test('it holds a failed stop’s survivor that died while impd was down', async 
   });
 });
 
+test('it holds the disk when a replacement boot dies of a kernel fault after a failed stop', async () => {
+  const owners = new Set<string>();
+
+  const ctx = await setupTest({
+    frozenClockMs: 1000,
+    boundaries: {
+      imps: {
+        kernelOops: {
+          ...NO_KERNEL_OOPS,
+          readFlag: () => (owners.size > 0 ? 'set' : 'clear'),
+          readOopsSeenAt: () => (owners.size > 0 ? 1100 : null),
+          readCurrentBootId: () => 'host-5',
+          readOopsOwners: () => owners,
+        },
+      },
+    },
+  });
+
+  await ctx.createTestImage('ubuntu');
+
+  const target = { kind: 'name', name: 'cypress' } as const;
+
+  const created = await ctx.imps.createImp({ name: target.name });
+
+  ctx.fake.queue('stop', 'fail');
+
+  await toSettledResult(ctx.imps.stopImp(target));
+
+  const survivor = await readImpById(ctx.db, created.id);
+
+  invariant(survivor?.state === 'error' && survivor.vmId !== null);
+
+  const oldPid = getStubPid(ctx.fake, survivor);
+  const gate = ctx.fake.holdCall('resume', 'before');
+
+  onTestFinished(gate.release);
+
+  ctx.fake.queue('guestResume', 'fail');
+  ctx.advance(100);
+
+  const starting = toSettledResult(ctx.imps.startImp(target));
+
+  await gate.reached;
+
+  const group = readGroupRecord(buildTestVmPaths(ctx.dataDir, created.id));
+
+  const during = await readImpById(ctx.db, created.id);
+
+  invariant(group !== null && group.vmId !== survivor.vmId);
+  invariant(during?.vmId === survivor.vmId && !ctx.fake.alive.has(oldPid));
+
+  owners.add(group.vmId);
+
+  invariant(ctx.fake.alive.delete(getStubPid(ctx.fake, group)));
+
+  gate.release();
+
+  const boot = await starting;
+  const failed = await readImpById(ctx.db, created.id);
+
+  expect({
+    status: boot.status,
+    state: failed?.state,
+    vmId: failed?.vmId,
+    hasOopsHold: failed?.hasOopsHold,
+    oopsBootId: failed?.oopsBootId,
+    error: failed?.error,
+    diskChangedAtMs: failed?.diskChangedAtMs,
+  }).toStrictEqual({
+    status: 'rejected',
+    state: 'error',
+    vmId: null,
+    hasOopsHold: true,
+    oopsBootId: 'host-5',
+    error: KERNEL_OOPS_TRIGGER,
+    diskChangedAtMs: 1100,
+  });
+
+  await expect(ctx.imps.startImp(target)).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' });
+
+  expect(ctx.fake.bootPlans).toHaveLength(2);
+});
+
 test('it holds a fork source that died before the copy step could record an undo', async () => {
   const failure = buildTransactionFailure();
 

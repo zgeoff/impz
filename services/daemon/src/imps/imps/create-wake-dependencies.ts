@@ -146,7 +146,9 @@ export function createWakeDependencies(context: ImpContext): WakeDependencies {
         (source && (imp.state !== 'running' || imp.vmId !== end.vmID)) ||
         (!source &&
           imp.vmId !== null &&
-          (end.recovered || imp.state !== 'error' || imp.vmId !== end.vmID))
+          (end.recovered ||
+            imp.state !== 'error' ||
+            (end.kind === 'wake' && imp.vmId !== end.vmID)))
       ) {
         return false;
       }
@@ -155,6 +157,7 @@ export function createWakeDependencies(context: ImpContext): WakeDependencies {
 
       const fault = context.faults.readVMFault(imp, end.vmID, end);
       const held = hasKernelFault(fault, end.vmID, unexpected, imp.awakeSince);
+      const observed = { vmID: end.vmID, rowVMID: imp.vmId, kind: end.kind, unexpected, fault };
 
       // An unsuccessful launch can still have run a guest before its VM reached the imp row.
       if (end.kind === 'boot' && !held && imp.vmId === null) {
@@ -163,7 +166,7 @@ export function createWakeDependencies(context: ImpContext): WakeDependencies {
 
       if (!end.recovered && !(end.kind === 'wake' && held)) {
         if (held || source || end.kind === 'wake') {
-          context.faults.rememberEnd(imp.id, { vmID: end.vmID, kind: end.kind, unexpected, fault });
+          context.faults.rememberEnd(imp.id, observed);
         }
 
         return held;
@@ -174,7 +177,7 @@ export function createWakeDependencies(context: ImpContext): WakeDependencies {
 
         if (restarts.some((work) => work.targetId === imp.id)) {
           // The restart owns the stopped fact and commits it with the hook writes.
-          context.faults.rememberEnd(imp.id, { vmID: end.vmID, kind: end.kind, unexpected, fault });
+          context.faults.rememberEnd(imp.id, observed);
 
           return held;
         }
@@ -228,13 +231,7 @@ export function createWakeDependencies(context: ImpContext): WakeDependencies {
         });
 
         if (!end.recovered && changed !== null) {
-          context.faults.rememberEnd(imp.id, {
-            vmID: end.vmID,
-            kind: end.kind,
-            unexpected,
-            fault,
-            committed: changed,
-          });
+          context.faults.rememberEnd(imp.id, { ...observed, committed: changed });
         }
 
         return changed?.hasOopsHold ?? false;

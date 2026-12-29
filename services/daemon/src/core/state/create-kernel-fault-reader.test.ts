@@ -111,3 +111,24 @@ test('it keeps a fault already present at startup out of a later VM commit', () 
     fault: null,
   });
 });
+
+test('it leaves a different row VM free of a remembered replacement boot fault', () => {
+  const ctx = setupTest();
+  const imp = buildMockImpRecord({ state: 'error', vmId: 'v_current' });
+
+  ctx.faults.rememberEnd(imp.id, {
+    kind: 'boot',
+    vmID: 'v_replacement',
+    rowVMID: 'v_stopped',
+    unexpected: true,
+    fault: { seenAt: 100, bootID: 'boot-oak', owners: new Set(['v_replacement']) },
+  });
+
+  const ending = ctx.faults.readVMEndFact(imp, {
+    kind: 'failed',
+    error: 'VM exited',
+    survivor: null,
+  });
+
+  expect(ending).toStrictEqual({ kind: 'failed', error: 'VM exited', survivor: null, fault: null });
+});
