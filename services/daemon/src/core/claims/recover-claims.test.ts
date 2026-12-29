@@ -2,6 +2,7 @@ import { expect, onTestFinished, test } from 'bun:test';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { setImmediate } from 'node:timers/promises';
 import { defineOperation, queueOperation } from '@impz/durable';
 import { buildTimeSortedIds } from '@impz/shared/test-utils/build-time-sorted-ids';
 import { openSharedDatabase } from '@impz/testing/stand-in/platform/open-shared-database';
@@ -286,6 +287,142 @@ test('it passes the imp state committed by work that finishes during the dispatc
   expect(seen).toStrictEqual([
     { state: 'running', vmID: 'vm-recovered', key: 'leaving/t1', endedClaim: true },
   ]);
+});
+
+test('it orders claim dispatch and renewal on one daemon connection', async () => {
+  const ctx = await setupTest();
+  const imp = await seedImp(ctx);
+
+  await seedImpClaim(ctx, imp.id);
+
+  const trace: string[] = [];
+  const act = Promise.withResolvers<void>();
+  const finished = Promise.withResolvers<unknown>();
+
+  onTestFinished(() => act.resolve());
+
+  const owner = ctx.core.openClaims({
+    feature: 'moves',
+    recover: async (snapshot, key) => {
+      trace.push(`recover ${key}`);
+
+      await act.promise;
+
+      const result = await ctx.core.transact((trx) =>
+        ctx.core.imps.writeImp(
+          trx,
+          { id: snapshot.id, by: 'impd', token: owner.buildToken(key) },
+          { claim: null },
+        ),
+      );
+
+      finished.resolve(result);
+    },
+  });
+
+  const paused = ctx.pauseDispatch();
+  const startup = ctx.core.recoverClaims(paused.options);
+
+  await paused.entered;
+
+  ctx.clock.advance(30_000);
+
+  await startup;
+
+  const renewing = (async () => {
+    const result = await ctx.core.transact((trx) =>
+      ctx.core.imps.writeImp(
+        trx,
+        { id: toTagged<ImpID>(imp.id), by: 'impd', token: owner.buildToken('leaving/t1') },
+        {
+          claim: {
+            token: owner.buildToken('leaving/t2'),
+            ownerMay: 'keep',
+            isHidden: false,
+            refusal: buildRefused('MOVING', 'The imp is held.'),
+          },
+        },
+      ),
+    );
+
+    trace.push('renewed');
+
+    return result;
+  })();
+
+  await setImmediate();
+
+  paused.resume();
+
+  const renewed = await renewing;
+
+  act.resolve();
+
+  const action = await finished.promise;
+  const [current] = await ctx.core.imps.listImps('all');
+
+  expect({
+    trace,
+    renewed: !isRefused(renewed),
+    action,
+    key: current && owner.readKey(current),
+  }).toStrictEqual({
+    trace: ['recover leaving/t1', 'renewed'],
+    renewed: true,
+    action: buildRefused('CLAIM_CHANGED', 'Another claim now holds the imp.'),
+    key: 'leaving/t2',
+  });
+});
+
+test('it orders claim dispatch and stored work on one daemon connection', async () => {
+  const ctx = await setupTest();
+  const imp = await seedImp(ctx);
+
+  await seedImpClaim(ctx, imp.id);
+
+  const trace: string[] = [];
+  const entered = Promise.withResolvers<void>();
+
+  ctx.core.openClaims({
+    feature: 'moves',
+    recover: (snapshot) => {
+      trace.push(`recover ${snapshot.state}`);
+      entered.resolve();
+
+      return Promise.resolve();
+    },
+  });
+
+  const paused = ctx.pauseDispatch();
+  const startup = ctx.core.recoverClaims(paused.options);
+
+  await paused.entered;
+
+  ctx.clock.advance(30_000);
+
+  await startup;
+
+  const working = (async () => {
+    const work = await ctx.queueWork(imp.id);
+
+    await ctx.runner.run(work.operationId);
+
+    trace.push('work finished');
+  })();
+
+  await setImmediate();
+
+  paused.resume();
+
+  await Promise.all([working, entered.promise]);
+
+  const [current] = await ctx.core.imps.listImps('all');
+
+  expect({ trace, state: current?.state, vmID: current?.vmID }).toStrictEqual({
+    trace: ['recover creating', 'work finished'],
+    state: 'running',
+    vmID: 'vm-recovered',
+  });
 });
 
 test('it opens after the shared startup budget while recovery continues', async () => {

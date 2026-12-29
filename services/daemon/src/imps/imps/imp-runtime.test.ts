@@ -20,7 +20,7 @@ import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import { startStubAgent } from '@impz/testing/stand-in/vm/start-stub-agent';
-import { toTagged } from '@zgeoff/std';
+import { createBackgroundWork, toTagged } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import { createFakeClock } from '@zgeoff/testing/clock';
 import invariant from 'tiny-invariant';
@@ -28,6 +28,8 @@ import { commitImpFact } from '../../core/state/write-imp-fact';
 import { createTransactions } from '../../core/tables/create-transactions';
 import { buildRefused, isRefused } from '../../core/tables/refused';
 import type { ImpID } from '../../core/tables/types';
+import type { Check } from '../../core/write-imp/ask';
+import { readImpWorkIds } from '../../impd/read-imp-work-ids';
 import { listColdBoots } from '../../platform/db/list-cold-boots';
 import { readImpByName, updateImpActivity } from '../../platform/db/list-imps';
 import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
@@ -286,6 +288,142 @@ test('it refuses a removal-only claim while the owner is booting a stopped imp',
     state: 'running',
     ownerMay: 'run',
   });
+});
+
+test.each([
+  { name: 'allows a write with the still-current token', guarded: false },
+  { name: 'refuses a write when the live VM no longer matches', guarded: true },
+])('it $name after a recovery callback waits through a stop', async (scenario) => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const imp = await createReadyImp(ctx.client, { name: 'reed' });
+
+  const core = ctx.impd.tableCore;
+  const clock = createFakeClock();
+  const entered = Promise.withResolvers<void>();
+  const act = Promise.withResolvers<void>();
+
+  const stopping = new AbortController();
+
+  const background = createBackgroundWork({
+    onError: (error) => {
+      throw error;
+    },
+  });
+
+  const answers: unknown[] = [];
+
+  onTestFinished(async () => {
+    act.resolve();
+    stopping.abort();
+
+    await background.stop(1000);
+  });
+
+  const refusal = buildRefused('VM_CHANGED', 'The VM has changed since recovery began.');
+
+  const owner = core.openClaims({
+    feature: 'fixture',
+    recover: async (snapshot, key) => {
+      entered.resolve();
+
+      await act.promise;
+
+      const token = owner.buildToken(key);
+
+      await ctx.imps.withImpId(
+        snapshot.id,
+        async (held) => {
+          invariant(held);
+
+          const checkVM: Check = (_trx, live) => {
+            const result = live.vmID === snapshot.vmID ? null : refusal;
+
+            return Promise.resolve(result);
+          };
+
+          const result = await core.transact((trx) =>
+            core.imps.writeImp(
+              trx,
+              {
+                id: snapshot.id,
+                token,
+                by: scenario.guarded ? checkVM : 'impd',
+              },
+              { labels: { recovered: 'yes' } },
+            ),
+          );
+
+          answers.push({
+            snapshot: { state: snapshot.state, vmID: snapshot.vmID },
+            held: { state: held.state, vmID: held.vmId },
+            refusal: isRefused(result) ? result : null,
+          });
+        },
+        { token },
+      );
+    },
+  });
+
+  const token = owner.buildToken('recover');
+
+  await ctx.imps.withImpId(imp.id, async (held) => {
+    invariant(held);
+
+    const claimed = await core.transact((trx) =>
+      core.imps.claimImp(trx, held, 'impd', {
+        token,
+        ownerMay: 'keep',
+        isHidden: false,
+        refusal: buildRefused('MOVING', 'The imp is held.'),
+      }),
+    );
+
+    invariant(!isRefused(claimed));
+  });
+
+  const startup = core.recoverClaims({
+    clock,
+    stopping: stopping.signal,
+    background,
+    readBusy: readImpWorkIds,
+  });
+
+  await entered.promise;
+
+  clock.advance(30_000);
+
+  await startup;
+
+  await ctx.imps.withImpId(
+    imp.id,
+    async (held) => {
+      invariant(held);
+
+      await ctx.imps.haltImp(held, 'forced');
+    },
+    { token },
+  );
+
+  act.resolve();
+
+  await waitFor(() =>
+    expect(answers).toStrictEqual([
+      {
+        snapshot: { state: 'running', vmID: expect.any(String) },
+        held: { state: 'stopped', vmID: null },
+        refusal: scenario.guarded ? refusal : null,
+      },
+    ]),
+  );
+
+  const [current] = await core.imps.listImps('all');
+
+  const labels = scenario.guarded ? {} : { recovered: 'yes' };
+
+  expect(current?.labels).toStrictEqual(labels);
 });
 
 test('it lets only the removal claim owner remove its stopped imp', async () => {
