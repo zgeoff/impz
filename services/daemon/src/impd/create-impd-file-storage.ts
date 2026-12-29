@@ -1,4 +1,4 @@
-import { lstat, rm } from 'node:fs/promises';
+import { lstat, readdir, rm } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { ignoreRejection } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
@@ -161,11 +161,7 @@ async function writeStage(
   const stageParts = [...parts, ...(needsDrive ? ['system-drive'] : [])];
 
   if (request.baseKey !== null) {
-    for (const part of ['mem', 'vmstate', 'system-drive']) {
-      if (!stageParts.includes(part)) {
-        await rm(join(stageDirectory, part), { force: true });
-      }
-    }
+    await trimClonedTree(stageDirectory, request.hasMemory, needsDrive);
   }
 
   const stagePaths = stageParts.map((part) => {
@@ -174,12 +170,25 @@ async function writeStage(
     return join(stageDirectory, name);
   });
 
+  const readCloneAllocation = storage.readCloneAllocation;
+
+  const baselineCloneBytes =
+    request.baseKey === null || readCloneAllocation === undefined
+      ? null
+      : await readCloneAllocation(request.key, stagePaths);
+
   const baselineBytes = await readAllocatedBytes(stagePaths);
 
   const grow = async (bytes: number) => {
-    const writtenBytes = await readAllocatedBytes(stagePaths);
+    const cloneBytes =
+      baselineCloneBytes === null ? null : await readCloneAllocation?.(request.key, stagePaths);
 
-    await growRoom(bytes, Math.max(0, writtenBytes - baselineBytes));
+    const writtenBytes =
+      cloneBytes === null || cloneBytes === undefined || baselineCloneBytes === null
+        ? (await readAllocatedBytes(stagePaths)) - baselineBytes
+        : cloneBytes - baselineCloneBytes;
+
+    await growRoom(bytes, Math.max(0, writtenBytes));
   };
 
   await write(
@@ -283,6 +292,26 @@ async function writeStage(
     };
   } finally {
     await received?.close();
+  }
+}
+
+async function trimClonedTree(
+  directory: string,
+  hasMemory: boolean,
+  needsDrive: boolean,
+): Promise<void> {
+  const entries = hasMemory ? ['system-drive'] : await readdir(directory);
+
+  for (const entry of entries) {
+    if (
+      entry === 'rootfs.ext4' ||
+      entry === 'config.json' ||
+      (entry === 'system-drive' && needsDrive)
+    ) {
+      continue;
+    }
+
+    await rm(join(directory, entry), { force: true, recursive: true });
   }
 }
 

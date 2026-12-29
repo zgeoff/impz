@@ -1,3 +1,5 @@
+import type { ReadableStreamDefaultReader } from 'node:stream/web';
+import { ignoreRejection } from '@zgeoff/std';
 import { buildExitError } from './build-exit-error';
 
 interface StreamedCommand {
@@ -6,10 +8,19 @@ interface StreamedCommand {
   readonly stop: () => Promise<void>;
 }
 
+interface StreamWriteOptions {
+  readonly signal?: AbortSignal;
+  readonly idleMs?: number;
+}
+
 interface StreamRunner {
   readonly readFrom: (argv: readonly string[]) => StreamedCommand;
 
-  readonly writeTo: (argv: readonly string[], input: ReadableStream<Uint8Array>) => Promise<void>;
+  readonly writeTo: (
+    argv: readonly string[],
+    input: ReadableStream<Uint8Array>,
+    options?: StreamWriteOptions,
+  ) => Promise<void>;
 }
 
 export function createStreamRunner(): StreamRunner {
@@ -42,33 +53,97 @@ export function createStreamRunner(): StreamRunner {
         },
       };
     },
-    writeTo: async (argv, input) => {
-      const child = Bun.spawn([...argv], { stdin: 'pipe', stdout: 'ignore', stderr: 'pipe' });
+    writeTo: writeStream,
+  };
+}
 
-      const stderr = new Response(child.stderr).text();
+async function writeStream(
+  argv: readonly string[],
+  input: ReadableStream<Uint8Array>,
+  options: Readonly<StreamWriteOptions> = {},
+): Promise<void> {
+  options.signal?.throwIfAborted();
+  const reader = input.getReader();
 
-      try {
-        for await (const chunk of input) {
-          await child.stdin.write(chunk);
-        }
+  try {
+    await writeStreamToChild(argv, reader, options);
+  } finally {
+    reader.releaseLock();
+  }
+}
 
-        await child.stdin.end();
-      } catch (error) {
-        // a command that exited early closed its stdin: its stderr says why
-        if (child.exitCode !== null) {
-          await requireExitZero(argv, child.exited, stderr);
-        }
+async function writeStreamToChild(
+  argv: readonly string[],
+  reader: ReadableStreamDefaultReader<Uint8Array>,
+  options: Readonly<StreamWriteOptions>,
+): Promise<void> {
+  const child = Bun.spawn([...argv], { stdin: 'pipe', stdout: 'ignore', stderr: 'pipe' });
 
-        child.kill();
+  const stderr = new Response(child.stderr).text();
 
-        await child.exited;
+  const wait = <T>(run: () => T | Promise<T>) => waitForStreamIO(options, run);
 
-        throw error;
+  try {
+    for (;;) {
+      const chunk = await wait(() => reader.read());
+
+      if (chunk.done) {
+        break;
       }
 
+      await wait(() => child.stdin.write(chunk.value));
+    }
+
+    await wait(() => child.stdin.end());
+    await wait(() => requireExitZero(argv, child.exited, stderr));
+  } catch (error) {
+    ignoreRejection(reader.cancel(error), 'the input can leave cancellation pending');
+
+    // A command that exited early closed its stdin. Its stderr says why.
+    if (options.signal?.aborted !== true && child.exitCode !== null) {
       await requireExitZero(argv, child.exited, stderr);
-    },
+    }
+
+    child.kill('SIGKILL');
+
+    await child.exited;
+
+    throw error;
+  }
+}
+
+async function waitForStreamIO<T>(
+  options: Readonly<StreamWriteOptions>,
+  run: () => T | Promise<T>,
+): Promise<T> {
+  const signal = options.signal;
+
+  signal?.throwIfAborted();
+
+  if (signal === undefined && options.idleMs === undefined) {
+    return run();
+  }
+
+  const stopped = Promise.withResolvers<never>();
+
+  const abort = () => {
+    stopped.reject(signal?.reason);
   };
+
+  const expire = () => {
+    stopped.reject(new DOMException('Subprocess stream stopped progressing', 'TimeoutError'));
+  };
+
+  const timer = options.idleMs === undefined ? undefined : setTimeout(expire, options.idleMs);
+
+  signal?.addEventListener('abort', abort, { once: true });
+
+  try {
+    return await Promise.race([stopped.promise, Promise.resolve().then(run)]);
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener('abort', abort);
+  }
 }
 
 async function requireExitZero(

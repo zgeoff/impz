@@ -4,7 +4,7 @@ import { createSavedFiles } from '../core/files/create-saved-files';
 import type { Transactions } from '../core/tables/create-transactions';
 import type { FilesID, ImpID } from '../core/tables/types';
 import { readPendingArtifactRemovals } from '../vm/storage/artifacts/read-pending-artifact-removals';
-import { isDiskFullError } from '../vm/storage/disk-full-error';
+import { isRoomFailure } from '../vm/storage/is-room-failure';
 import { readLiveStorage } from '../vm/storage/read-live-storage';
 import { createImpdFileStorage } from './create-impd-file-storage';
 import type { ImpdStorage } from './create-impd-storage';
@@ -38,11 +38,7 @@ export async function createImpdFiles(
     seal: async (ids, signal) => {
       await filesDeps.seal(ids, signal);
     },
-    isDiskFull: (error) =>
-      isDiskFullError(error) ||
-      (error instanceof Error &&
-        'code' in error &&
-        (error.code === 'ENOSPC' || error.code === 'EDQUOT')),
+    isDiskFull: isRoomFailure,
     sweep: async (request, reclaim) => {
       const arrivals = await reclaim();
       const before = await readPendingArtifactRemovals(deps.db);

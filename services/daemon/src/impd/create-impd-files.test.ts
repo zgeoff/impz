@@ -3,7 +3,7 @@ import { expect, onTestFinished, test } from 'bun:test';
 import { cp, lstat, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { runCommand } from '@impz/process-bun';
+import { createStreamRunner, runCommand } from '@impz/process-bun';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import { toSettledResult, toTagged } from '@zgeoff/std';
@@ -12,11 +12,15 @@ import invariant from 'tiny-invariant';
 import { buildRefused } from '../core/tables/refused';
 import type { FilesID } from '../core/tables/types';
 import { openDatabase } from '../platform/db/open-database';
+import { buildExitError } from '../platform/process/build-exit-error';
 import { buildMockSendBegin } from '../test-utils/vm/build-mock-send-begin';
+import { buildStubZfs } from '../test-utils/vm/build-stub-zfs';
 import { buildStubZfsStorage } from '../test-utils/vm/build-stub-zfs-storage';
 import { seedLegacyNativeArtifact } from '../test-utils/vm/seed-legacy-native-artifact';
 import { buildArtifactManifest } from '../vm/storage/artifacts/build-artifact-manifest';
 import { createXfsBackend } from '../vm/storage/create-xfs-backend';
+import { EXTENT_FLAGS } from '../vm/storage/read-extents';
+import { createZfsBackend } from '../vm/storage/zfs/zfs-backend';
 
 async function setupTest(
   options: TestImpdOptions = {},
@@ -158,6 +162,7 @@ test('it strips inherited memory from a disk-only zfs clone before sending it', 
       await writeFile(join(paths.memory, 'mem'), 'memory');
       await writeFile(join(paths.memory, 'vmstate'), 'state');
       await writeFile(paths.systemDrive, 'drive');
+      await writeFile(join(paths.memory, 'mem.touched'), 'touched pages');
     },
   );
 
@@ -419,6 +424,77 @@ test('it releases the arrival and reservation when a stalled native sender is ca
   });
 });
 
+test('it releases native receive storage when the subprocess stops reading', async () => {
+  const runner = createStreamRunner();
+  const started = Promise.withResolvers<void>();
+
+  const ctx = await setupTest({
+    env: { IMP_STORAGE_BACKEND: 'zfs', IMP_ZFS_ROOT: 'tank/review' },
+    createStorage: (dataDir) => {
+      const root = 'tank/review';
+      const zfs = buildStubZfs({ root, rootDir: dataDir });
+
+      return createZfsBackend({
+        dataDir,
+        root,
+        run: zfs.run,
+        readMounts: zfs.readMounts,
+        readModuleVersion: () => '2.4.4',
+        streams: {
+          ...zfs.streams,
+          writeTo: (_argv, _input, options) => {
+            const blocked = new Blob([new Uint8Array(1024 * 1024)]).stream();
+
+            started.resolve();
+
+            return runner.writeTo(['sleep', '1'], blocked, options);
+          },
+        },
+      });
+    },
+  });
+
+  const id = toTagged<FilesID>('f-interrupted-recv');
+  const hold = { holder: ctx.impd.openHolds('review-files').buildHolder('recv') };
+
+  const controller = new AbortController();
+  const stream = new Blob([buildMockSendBegin()]).stream();
+
+  const receiving = toSettledResult(
+    ctx.impd.files.createFiles({ id, kind: 'image', hold, roomBytes: 0 }, async (paths) => {
+      invariant(paths.receive);
+
+      await paths.receive(
+        { output: stream, close: () => {} },
+        { maxBytes: 2 * 1024 ** 2, diskBytes: 4, signal: controller.signal },
+      );
+    }),
+  );
+
+  ctx.stack.defer(async () => {
+    await receiving;
+  });
+
+  await started.promise;
+
+  controller.abort(new Error('disk receiver canceled'));
+
+  const result = await waitFor(() => receiving, { timeoutMs: 500 });
+
+  expect({
+    result,
+    stages: await ctx.impd.storage.readArtifactKeys('new-'),
+    joined: ctx.impd.storageGate.countInFlight(),
+  }).toStrictEqual({
+    result: {
+      status: 'rejected',
+      reason: expect.objectContaining({ message: 'disk receiver canceled' }),
+    },
+    stages: [],
+    joined: 0,
+  });
+});
+
 test('it fetches the Files digest of a legacy disk with extra manifest metadata', async () => {
   const ctx = await setupTest();
 
@@ -620,6 +696,149 @@ test.each(['ENOSPC', 'EDQUOT'])(
     });
   },
 );
+
+test('it returns DISK_FULL when a ZFS subprocess reports quota exhaustion', async () => {
+  const ctx = await setupTest({
+    env: { IMP_STORAGE_BACKEND: 'zfs', IMP_ZFS_ROOT: 'tank/review' },
+    createStorage: (dataDir) => {
+      const root = 'tank/review';
+      const zfs = buildStubZfs({ root, rootDir: dataDir });
+
+      return createZfsBackend({
+        dataDir,
+        root,
+        run: zfs.run,
+        readMounts: zfs.readMounts,
+        readModuleVersion: () => '2.4.4',
+        streams: {
+          ...zfs.streams,
+          writeTo: (argv) =>
+            Promise.reject(buildExitError(argv, { exitCode: 1, stderr: 'Disk quota exceeded' })),
+        },
+      });
+    },
+  });
+
+  const id = toTagged<FilesID>('f-recv-quota');
+  const hold = { holder: ctx.impd.openHolds('review-files').buildHolder('quota') };
+
+  const stream = new Blob([buildMockSendBegin()]).stream();
+
+  const result = await ctx.impd.files.createFiles(
+    { id, kind: 'image', hold, roomBytes: 0 },
+    async (paths) => {
+      invariant(paths.receive);
+
+      await paths.receive({ output: stream, close: () => {} }, { maxBytes: 4096, diskBytes: 4 });
+    },
+  );
+
+  expect({ result, stages: await ctx.impd.storage.readArtifactKeys('new-') }).toStrictEqual({
+    result: buildRefused('DISK_FULL', 'Not enough disk room to save f-recv-quota.'),
+    stages: [],
+  });
+});
+
+test('it credits private XFS extents when a clone overwrite keeps the same block count', async () => {
+  let usedBytes = 0;
+
+  const ctx = await setupTest({
+    env: { IMP_DISK_RESERVE_GIB: '1' },
+    boundaries: {
+      readDiskSpace: () =>
+        Promise.resolve({ usedBytes, availableBytes: 1024 ** 3 + 8192 - usedBytes }),
+    },
+    createStorage: (dataDir) =>
+      createXfsBackend({
+        dataDir,
+        run: runCommand,
+        now: () => 0,
+        cloneFile: (from, to) => cp(from, to),
+        readFileExtents: () =>
+          Promise.resolve({
+            isComplete: true,
+            extents: [
+              {
+                logical: 0,
+                physical: 4096 + usedBytes,
+                length: 4096,
+                flags: usedBytes === 0 ? EXTENT_FLAGS.shared : 0,
+              },
+            ],
+          }),
+      }),
+  });
+
+  const hold = { holder: ctx.impd.openHolds('review-files').buildHolder('clone-space') };
+  const base = toTagged<FilesID>('f-clone-space-base');
+  const id = toTagged<FilesID>('f-clone-space-child');
+
+  await ctx.impd.files.createFiles({ id: base, kind: 'image', hold, roomBytes: 4096 }, (paths) =>
+    writeFile(paths.disk, Buffer.alloc(4096, 1)),
+  );
+
+  const saved = await ctx.impd.files.createFiles(
+    { id, base, kind: 'image', hold, roomBytes: 4096 },
+    async (paths, grow) => {
+      await writeFile(paths.disk, Buffer.alloc(4096, 2), { flag: 'r+' });
+
+      usedBytes = 4096;
+
+      await grow(8192);
+    },
+  );
+
+  expect(saved).toMatchObject({ id, diskBytes: 4096 });
+});
+
+test('it credits ZFS dataset allocation when a clone overwrite keeps the same block count', async () => {
+  let usedBytes = 0;
+
+  const ctx = await setupTest({
+    env: { IMP_DISK_RESERVE_GIB: '1', IMP_STORAGE_BACKEND: 'zfs', IMP_ZFS_ROOT: 'tank/review' },
+    boundaries: {
+      readDiskSpace: () =>
+        Promise.resolve({ usedBytes, availableBytes: 1024 ** 3 + 8192 - usedBytes }),
+    },
+    createStorage: (dataDir) => {
+      const root = 'tank/review';
+      const zfs = buildStubZfs({ root, rootDir: dataDir });
+
+      return createZfsBackend({
+        dataDir,
+        root,
+        streams: zfs.streams,
+        readMounts: zfs.readMounts,
+        readModuleVersion: () => '2.4.4',
+        run: (argv, options) =>
+          argv.includes('used,available') && argv.at(-1)?.includes('/artifacts/new-') === true
+            ? Promise.resolve({ exitCode: 0, stdout: `${String(usedBytes)}\t8192\n`, stderr: '' })
+            : zfs.run(argv, options),
+      });
+    },
+  });
+
+  const hold = { holder: ctx.impd.openHolds('review-files').buildHolder('clone-space') };
+  const base = toTagged<FilesID>('f-zfs-clone-space-base');
+  const id = toTagged<FilesID>('f-zfs-clone-space-child');
+
+  await ctx.impd.files.createFiles({ id: base, kind: 'image', hold, roomBytes: 0 }, (paths) =>
+    writeFile(paths.disk, Buffer.alloc(4096, 1)),
+  );
+
+  const saved = await ctx.impd.files.createFiles(
+    { id, base, kind: 'image', hold, roomBytes: 4096 },
+    async (paths, grow) => {
+      await writeFile(paths.disk, Buffer.alloc(4096, 2), { flag: 'r+' });
+
+      usedBytes = 4096;
+
+      await grow(8192);
+    },
+  );
+
+  expect(saved).toMatchObject({ id, diskBytes: 4096 });
+});
 
 test('it protects an unheld existing file while waiting for its digest', async () => {
   const hashing = Promise.withResolvers<void>();
@@ -1263,6 +1482,7 @@ test.each([
   { cut: 'before-rename', keys: [], holds: [] },
   { cut: 'after-rename', keys: [], holds: [] },
   { cut: 'published', keys: ['f-cut'], holds: [{ feature: 'test-files', key: 'cut' }] },
+  { cut: 'reuse-sealing', keys: ['f-cut'], holds: [] },
 ])('it recovers a saved-file writer killed at $cut when impd starts', async (row) => {
   const stack = new AsyncDisposableStack();
 
@@ -1305,12 +1525,18 @@ test.each([
     stages: await ctx.impd.storage.readArtifactKeys('new-'),
     saved: saved.map((file) => String(file.id)),
     holds: saved.flatMap((file) => file.holds),
+    temporaryHolds: await ctx.impd.db
+      .selectFrom('file_holds')
+      .select('holder')
+      .where('holder', 'like', 'files-arrival:%')
+      .execute(),
     arrivals: await ctx.impd.db.selectFrom('artifact_arrivals').select('id').execute(),
   }).toStrictEqual({
     fileCount: row.keys.length,
     stages: [],
     saved: [...row.keys],
     holds: [...row.holds],
+    temporaryHolds: [],
     arrivals: [],
   });
 });

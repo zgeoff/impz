@@ -33,6 +33,7 @@ import { countTreeBytes } from './count-tree-bytes';
 import { createReflinkClone } from './create-reflink-clone';
 import { createXfsBackups } from './create-xfs-backups';
 import { createXfsDiskStages } from './create-xfs-disk-stages';
+import { openXfsArtifactTree } from './open-xfs-artifact-tree';
 import { parseStorageKey } from './parse-storage-key';
 import { printSweep } from './print-sweep';
 import { listFilesUnder, probeHoldingFiles, readDirectoryOrphan } from './probe-holding-files';
@@ -40,6 +41,7 @@ import { readExtents } from './read-extents';
 import { readLoopHostFreeBytes } from './read-loop-host-free-bytes';
 import { readPartFileState } from './read-part-file-state';
 import { readTemplateLeftovers } from './read-template-leftovers';
+import { readXfsCloneAllocation } from './read-xfs-clone-allocation';
 import { removeArtifactFiles } from './remove-artifact-files';
 import { removeXfsStaging } from './remove-xfs-staging';
 import { requireStorageKey } from './require-storage-key';
@@ -144,19 +146,11 @@ export function createXfsBackend(deps: XfsBackendDeps): StorageBackend {
     return join(buildArtifactsDir(deps.dataDir), requireStorageKey(key));
   };
 
-  const openArtifactTree: StorageBackend['openArtifactTree'] = async (key, base) => {
-    const directory = buildArtifactDir(key);
+  const openArtifactTree: StorageBackend['openArtifactTree'] = (key, base) => {
+    const resolveBaseDisk =
+      base === undefined ? undefined : () => getSourceFile({ kind: 'artifact', key: base });
 
-    rmSync(directory, { recursive: true, force: true });
-    mkdirSync(directory, { recursive: true });
-
-    if (base !== undefined) {
-      const disk = getSourceFile({ kind: 'artifact', key: base });
-
-      await cloneFile(disk, join(directory, 'rootfs.ext4'));
-    }
-
-    return directory;
+    return openXfsArtifactTree(() => buildArtifactDir(key), resolveBaseDisk, cloneFile);
   };
 
   const backup = buildBackupPaths(deps.dataDir);
@@ -409,6 +403,7 @@ export function createXfsBackend(deps: XfsBackendDeps): StorageBackend {
       }),
 
     openArtifactTree,
+    readCloneAllocation: (_key, paths) => readXfsCloneAllocation(paths, readFileExtents, deps.now),
     writeArtifactTree: async (key, write, base) => {
       const directory = await openArtifactTree(key, base);
 

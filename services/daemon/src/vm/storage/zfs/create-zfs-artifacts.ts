@@ -44,6 +44,7 @@ const RELEASE_TIMEOUT_MS = 2000;
 type ZfsArtifacts = Pick<
   StorageBackend,
   | 'openArtifactTree'
+  | 'readCloneAllocation'
   | 'writeArtifactTree'
   | 'captureArtifactDisk'
   | 'renameArtifact'
@@ -158,6 +159,12 @@ export function createZfsArtifacts(ctx: ZfsArtifactContext): ZfsArtifacts {
 
   return {
     openArtifactTree,
+    readCloneAllocation: (key) =>
+      ctx.runSerial(async () => {
+        const usage = await ctx.zfs.readUsage(keys.buildArtifactName(key));
+
+        return usage.used;
+      }),
     writeArtifactTree,
 
     openStage: (key) =>

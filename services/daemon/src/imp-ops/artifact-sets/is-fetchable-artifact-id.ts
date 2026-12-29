@@ -1,3 +1,4 @@
+import { isArrivalFinalKey } from '../../platform/build-arrival-keys';
 import {
   CREATE_STAGE_PREFIX,
   FETCH_STAGE_PREFIX,
@@ -15,6 +16,7 @@ export function isFetchableArtifactID(id: string): boolean {
     parseStorageKey(id).kind === 'artifact' &&
     !id.startsWith(CREATE_STAGE_PREFIX) &&
     !id.startsWith(FETCH_STAGE_PREFIX) &&
+    !isArrivalFinalKey(id) &&
     id !== RETIRED_DIRECTORY
   );
 }

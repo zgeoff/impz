@@ -48,7 +48,11 @@ export function createZfsStreams(ctx: ZfsStreamContext): ArtifactStreams {
     const child = `${staging}/${request.artifactId}`;
 
     await ctx.runSerial(() => ctx.zfs.create(staging, { quota: String(request.quotaBytes) }));
-    await ctx.streams.writeTo(buildReceiveArgv(`${child}@base`, null), body);
+
+    await ctx.streams.writeTo(buildReceiveArgv(`${child}@base`, null), body, {
+      idleMs: DISK_TIMEOUT_MS,
+      ...(request.signal === undefined ? {} : { signal: request.signal }),
+    });
 
     const entries = await ctx.runSerial(ctx.listAll);
 

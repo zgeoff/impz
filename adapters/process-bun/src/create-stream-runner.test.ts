@@ -43,6 +43,30 @@ test('#writeTo feeds the whole stream to the stdin of a command', async () => {
   ).resolves.toBeUndefined();
 });
 
+test('#writeTo cancels while a child has stopped reading stdin', async () => {
+  const runner = createStreamRunner();
+
+  const input = new Blob([new Uint8Array(1024 * 1024)]).stream();
+
+  await expect(
+    runner.writeTo(['sleep', '1'], input, { signal: AbortSignal.timeout(100) }),
+  ).rejects.toMatchObject({ name: 'TimeoutError' });
+
+  expect(input.locked).toBe(false);
+});
+
+test('#writeTo times out a child that makes no progress on stdin', async () => {
+  const runner = createStreamRunner();
+
+  const input = new Blob([new Uint8Array(1024 * 1024)]).stream();
+
+  await expect(runner.writeTo(['sleep', '1'], input, { idleMs: 100 })).rejects.toThrow(
+    'Subprocess stream stopped progressing',
+  );
+
+  expect(input.locked).toBe(false);
+});
+
 test('#writeTo rejects with the stderr of a command that fails', async () => {
   const runner = createStreamRunner();
 

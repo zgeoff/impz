@@ -17,7 +17,11 @@ const [dataDir, cut] = Bun.argv.slice(2);
 invariant(dataDir !== undefined);
 
 invariant(
-  cut === 'staged' || cut === 'before-rename' || cut === 'after-rename' || cut === 'published',
+  cut === 'staged' ||
+    cut === 'before-rename' ||
+    cut === 'after-rename' ||
+    cut === 'published' ||
+    cut === 'reuse-sealing',
 );
 
 function now(): number {
@@ -28,9 +32,10 @@ const db = await openHostDatabase(join(dataDir, 'arrival.sqlite'), now);
 
 const backend = createXfsBackend({ dataDir, now, run: runCommand });
 const budget = createDiskBudget({ storage: backend, reserveBytes: 0 });
+const transactions = createTransactions(db);
 
 const saved = createSavedFiles({
-  transactions: createTransactions(db),
+  transactions,
   storage: createImpdFileStorage({
     dataDir,
     run: runCommand,
@@ -54,19 +59,27 @@ const saved = createSavedFiles({
   withGrowingRoom: budget.withGrowingRoom,
   checkRoom: budget.checkRoom,
   isDiskFull: isDiskFullError,
-  seal: () => Promise.resolve(),
+  seal: () => {
+    if (cut === 'reuse-sealing') {
+      process.kill(process.pid, 'SIGKILL');
+    }
+
+    return Promise.resolve();
+  },
   sweep: () => Promise.resolve({ kept: [], removed: [] }),
   readDiskUse: () =>
     Promise.resolve({ room: { freeBytes: 0, totalBytes: 0, reservedBytes: 0 }, imps: null }),
 });
 
 const holds = saved.openHolds('test-files');
+const id = toTagged<FilesID>('f-cut');
+const hold = { holder: holds.buildHolder('cut') };
 
 const result = await saved.files.createFiles(
   {
-    id: toTagged<FilesID>('f-cut'),
+    id,
     kind: 'image',
-    hold: { holder: holds.buildHolder('cut') },
+    hold,
     roomBytes: 0,
   },
   async (paths) => {
@@ -80,6 +93,19 @@ const result = await saved.files.createFiles(
 
 if (cut === 'published' && 'id' in result) {
   process.kill(process.pid, 'SIGKILL');
+}
+
+if (cut === 'reuse-sealing') {
+  invariant('id' in result);
+
+  await transactions.transact((trx) => saved.files.dropFiles(trx, hold));
+
+  await saved.files.createFiles(
+    { id, kind: 'image', digest: 'sha256:expected', hold, roomBytes: 0 },
+    () => {
+      throw new Error('The existing disk must not be written again.');
+    },
+  );
 }
 
 throw new Error(`Missed the cut ${cut}: ${JSON.stringify(result)}`);

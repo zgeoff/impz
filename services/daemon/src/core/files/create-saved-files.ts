@@ -238,18 +238,30 @@ export function createSavedFiles(deps: Readonly<SavedFilesDeps>) {
     recoverFileArrivals: async (keepsReadHolds = false) => {
       await arrivals.reclaim(false);
 
-      if (keepsReadHolds) {
-        return;
-      }
-
       await transactions.transact((trx) =>
         transactions.write(trx, async (active) => {
           active.markMutation();
 
+          const arriving = active.db.selectFrom('artifact_arrivals').select('id');
+
           await active.db
             .deleteFrom('file_holds')
-            .where('holder', 'like', 'files-open:%')
+            .where('holder', 'like', 'files-arrival:%')
+            .where((eb) =>
+              eb(
+                eb.fn('substr', ['holder', eb.val('files-arrival:'.length + 1)]),
+                'not in',
+                arriving,
+              ),
+            )
             .execute();
+
+          if (!keepsReadHolds) {
+            await active.db
+              .deleteFrom('file_holds')
+              .where('holder', 'like', 'files-open:%')
+              .execute();
+          }
         }),
       );
     },

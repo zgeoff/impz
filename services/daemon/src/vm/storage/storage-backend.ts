@@ -198,6 +198,11 @@ export interface StorageBackend extends DiskStages {
 
   readonly openArtifactTree: (key: StorageKey, base?: StorageKey) => Promise<string>;
 
+  readonly readCloneAllocation?: (
+    key: StorageKey,
+    paths: readonly string[],
+  ) => Promise<number | null>;
+
   readonly writeArtifactTree: (
     key: StorageKey,
     write: (directory: string) => Promise<void>,
