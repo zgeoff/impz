@@ -12,9 +12,9 @@ const EXEC = { on: 'imp', scope: 'exec', fields: ['name'] } as const;
 
 const FILE = {
   access: EXEC,
-  refusals: ['AGENT_OUTDATED'],
+  refusals: ['AGENT_OUTDATED', 'PRECONDITION_FAILED'],
   may: ['start'],
-  answersWithin: { seconds: 120 },
+  answersWithin: null,
   whenCallerLeaves: 'goes on',
   canRepeat: true,
   onClaimedImp: 'refused',
@@ -25,8 +25,8 @@ export const PUBLIC = {
     exec: {
       ticket: procedure({
         access: { ...EXEC, audit: 'refusals' },
-        refusals: [],
-        answersWithin: { seconds: 30 },
+        refusals: ['PRECONDITION_FAILED'],
+        answersWithin: null,
         whenCallerLeaves: 'ends',
         canRepeat: false,
         onClaimedImp: 'answers',

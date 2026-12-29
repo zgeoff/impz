@@ -79,7 +79,7 @@ export interface ProcedureRules {
   // It may start or stop an imp. The generator adds the core's codes for that, and those that parts
   // declare for their hook.
   readonly may?: readonly ('start' | 'stop')[];
-  readonly answersWithin: AnswerLimit;
+  readonly answersWithin: AnswerLimit | null;
   readonly whenCallerLeaves: 'goes on' | 'ends';
 
   // whether the same call twice does no more than once: yes, no, or with a key in the input
