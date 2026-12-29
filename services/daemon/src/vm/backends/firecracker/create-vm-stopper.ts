@@ -11,6 +11,7 @@ import { VmSurvivedError } from '../../imps-contract/vm-survived-error';
 import type { ImpVmPaths } from '../../storage/vm-paths';
 import { createVsockDial } from './create-vsock-dial';
 import { readGroupRecord } from './group-record';
+import { readLaunchStartTicks } from './read-launch-start-ticks';
 import { probeProcessAlive } from './start-firecracker';
 import { stopUffdHandler } from './start-uffd-handler';
 
@@ -124,6 +125,15 @@ export function createVmStopper(deps: Readonly<VmStopperDeps>): VmStopper {
     graceful: boolean,
   ): Promise<void | 'gone'> => {
     if (!probeProcessAlive(pid, paths.apiSocket, procRoot)) {
+      const record = readGroupRecord(paths);
+
+      if (
+        record?.vmm?.pid === pid &&
+        readLaunchStartTicks(pid, procRoot, record.vmId) === record.vmm.startTicks
+      ) {
+        throw new VmSurvivedError(pid, 'cannot verify VM ownership', record.vmId);
+      }
+
       await removeVmMounts(paths, pid, true);
 
       return 'gone';

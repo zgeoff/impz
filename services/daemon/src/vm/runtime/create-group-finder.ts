@@ -35,6 +35,10 @@ interface GroupFinder {
   readonly probeGroupVm: (group: Group) => boolean;
 }
 
+export function isLaunchPending(group: Group | null): boolean {
+  return group !== null && group.record.stage === undefined && group.record.stopped !== true;
+}
+
 export function createGroupFinder(deps: Readonly<GroupFinderDeps>): GroupFinder {
   const runner = deps.runner;
 
@@ -62,18 +66,28 @@ export function createGroupFinder(deps: Readonly<GroupFinderDeps>): GroupFinder 
   };
 
   const readProcessIdentity = (group: Group): ProcessIdentity => {
-    if (group.pid === null || !runner.probeVmAlive(group.pid, group.paths)) {
+    if (group.pid === null) {
       return 'gone';
     }
 
-    const startTicks = runner.readVmStartTicks(group.pid);
+    let startTicks: number | null;
+
+    try {
+      startTicks = runner.readVmStartTicks(group.pid, true);
+    } catch {
+      return 'unknown';
+    }
 
     if (startTicks === null) {
-      return 'unknown';
+      return runner.probeVmAlive(group.pid, group.paths) ? 'unknown' : 'gone';
     }
 
     if (startTicks !== group.startTicks) {
       return 'gone';
+    }
+
+    if (!runner.probeVmAlive(group.pid, group.paths)) {
+      return group.record.stopped === true ? 'gone' : 'unknown';
     }
 
     const owner = runner.readVmOwner(group.pid);

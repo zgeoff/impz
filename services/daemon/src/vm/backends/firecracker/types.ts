@@ -141,9 +141,12 @@ export interface SpawnedProcess {
 }
 
 interface SpawnOptions {
-  readonly stdin: 'ignore';
+  readonly stdin: 'ignore' | 'pipe';
   readonly stdout: number;
   readonly stderr: number;
 }
 
-export type SpawnVm = (argv: string[], options: SpawnOptions) => SpawnedProcess;
+export type SpawnVm = (
+  argv: string[],
+  options: SpawnOptions,
+) => SpawnedProcess & { readonly stdin?: Bun.FileSink | number | null | undefined };

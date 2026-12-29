@@ -3,13 +3,7 @@ import { VmSurvivedError } from '../../imps-contract/vm-survived-error';
 import { readGroupRecord } from './group-record';
 import { readLaunchStartTicks } from './read-launch-start-ticks';
 import { requireFreeDisk } from './require-free-disk';
-import {
-  isImpVm,
-  listFirecrackers,
-  probeListening,
-  probeProcessAlive,
-  readPidFile,
-} from './start-firecracker';
+import { isImpVm, listFirecrackers, probeListening, probeProcessAlive } from './start-firecracker';
 import { stopUffdHandler } from './start-uffd-handler';
 import type { LaunchPlan } from './types';
 
@@ -21,23 +15,32 @@ export async function recoverLaunch(
   const paths = plan.paths;
   const record = readGroupRecord(paths);
 
-  if (record?.vmId !== plan.vmId || record.stage !== undefined) {
-    requireFreeDisk(paths, procRoot);
+  const readCandidates = () =>
+    listFirecrackers(procRoot, false, plan.firecrackerBin).filter(
+      (vm) => vm.apiSocket === paths.apiSocket,
+    );
+
+  const checkFree = () => {
+    requireFreeDisk(paths, procRoot, plan.firecrackerBin);
 
     return null;
+  };
+
+  if (record?.vmId !== plan.vmId || record.stage !== undefined || record.stopped === true) {
+    return checkFree();
   }
 
-  const pid =
-    record.vmm?.pid ??
-    readPidFile(paths.pidFile) ??
-    listFirecrackers(procRoot).find((vm) => vm.apiSocket === paths.apiSocket)?.pid;
+  // Older launches may have reached Firecracker before writing start ticks. Discover them by
+  // their executable and socket instead of taking a PID file as proof of identity.
+  const pid = record.vmm?.pid ?? readCandidates()[0]?.pid;
+  const startTicks = pid === undefined ? null : readLaunchStartTicks(pid, procRoot, plan.vmId);
 
-  const startTicks = pid === undefined ? null : readLaunchStartTicks(pid, procRoot, record);
-
-  if (pid === undefined || startTicks === null) {
-    requireFreeDisk(paths, procRoot);
-
-    return null;
+  if (
+    pid === undefined ||
+    startTicks === null ||
+    (record.vmm !== null && record.vmm.startTicks !== startTicks)
+  ) {
+    return checkFree();
   }
 
   const deadline = clock.now() + 3000;
@@ -46,22 +49,27 @@ export async function recoverLaunch(
     !probeProcessAlive(pid, paths.apiSocket, procRoot) ||
     !(await probeListening(paths.apiSocket))
   ) {
-    if (clock.now() >= deadline || readLaunchStartTicks(pid, procRoot, record) !== startTicks) {
+    if (readLaunchStartTicks(pid, procRoot, plan.vmId) !== startTicks) {
+      return checkFree();
+    }
+
+    if (clock.now() >= deadline) {
       throw new VmSurvivedError(pid, 'the interrupted VM did not open its API', plan.vmId);
     }
 
     await clock.sleep(2);
   }
 
-  const [candidate, ...strays] = listFirecrackers(procRoot).filter(
-    (vm) => vm.apiSocket === paths.apiSocket,
-  );
+  const [candidate, ...strays] = readCandidates();
+
+  if (readLaunchStartTicks(pid, procRoot, plan.vmId) !== startTicks) {
+    return checkFree();
+  }
 
   if (
     candidate?.pid !== pid ||
     strays.length > 0 ||
     !isImpVm(candidate.owner, record.impId, record.jailUid) ||
-    startTicks !== readLaunchStartTicks(pid, procRoot, record) ||
     readGroupRecord(paths)?.vmId !== record.vmId
   ) {
     throw new VmSurvivedError(pid, 'cannot identify the interrupted VM', plan.vmId);
@@ -73,5 +81,5 @@ export async function recoverLaunch(
     await stopUffdHandler(paths, procRoot, record.pageHandler);
   }
 
-  return { pid, launchedAtMs: record.launchedAtMs };
+  return { pid, startTicks, launchedAtMs: record.launchedAtMs };
 }

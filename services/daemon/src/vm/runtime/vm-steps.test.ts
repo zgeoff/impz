@@ -37,7 +37,7 @@ function setupTest() {
 
   // The runner reads the VM state from the stub API. The process checks answer for a VM that lives,
   // so a test can play a VM that is gone.
-  const createSteps = (probeAlive: () => boolean) =>
+  const createSteps = (probeAlive: () => boolean, readTicks: () => number | null = () => 0) =>
     createVmSteps({
       dataDir,
       runner: {
@@ -49,7 +49,7 @@ function setupTest() {
           createClient: (_, timeouts) => createFirecrackerClient(fetch, paths.apiSocket, timeouts),
         }),
         probeVmAlive: probeAlive,
-        readVmStartTicks: () => 0,
+        readVmStartTicks: readTicks,
         readVmOwner: () => ({ uid: IMPD_USER.uid, cgroup: null }),
       },
       groups: createGroupIndex(dataDir),
@@ -454,7 +454,12 @@ test('#inspect returns gone for a group whose process no longer lives', async ()
 
   ctx.startApi('Running');
 
-  const phase = await ctx.createSteps(() => false).inspect(handle);
+  const phase = await ctx
+    .createSteps(
+      () => false,
+      () => null,
+    )
+    .inspect(handle);
 
   expect(phase).toBe('gone');
 });
@@ -463,11 +468,17 @@ test('#inspect returns gone for a VM whose process exits while the API gives no 
   const ctx = setupTest();
   const handle = ctx.writeGroup('started');
   const probes = [true, false];
+  const ticks = [0];
 
   ctx.startFailingApi();
 
-  // the first probe finds the process alive, and the one after the wait finds it gone
-  const phase = await ctx.createSteps(() => probes.shift() ?? false).inspect(handle);
+  // The process exits between the first identity check and the one after the API wait.
+  const phase = await ctx
+    .createSteps(
+      () => probes.shift() ?? false,
+      () => ticks.shift() ?? null,
+    )
+    .inspect(handle);
 
   expect(phase).toBe('gone');
 });

@@ -6,6 +6,7 @@ import { buildTestVmPaths } from '../../../test-utils/vm/build-test-vm-paths';
 import { VmSurvivedError } from '../../imps-contract/vm-survived-error';
 import { createGroupIndex } from './create-group-index';
 import { createGroupLaunch } from './create-group-launch';
+import { writeGroupRecord } from './group-record';
 import { recoverLaunch } from './recover-launch';
 import type { LaunchPlan } from './types';
 
@@ -44,15 +45,26 @@ function setupTest() {
 
   const cmdline = join(processDir, 'cmdline');
 
-  return { cmdline, launch, paths, plan, processDir, procRoot };
+  const writePending = () => {
+    writeGroupRecord(paths, {
+      impId: paths.impId,
+      vmId: plan.vmId,
+      jailUid: null,
+      vmm: { pid: 42, startTicks: 5150 },
+      jailer: null,
+      pageHandler: null,
+      apiSocket: paths.apiSocket,
+    });
+  };
+
+  return { cmdline, launch, paths, plan, processDir, procRoot, writePending };
 }
 
 test('it recovers the PID from an interrupted launch after its command line becomes readable', async () => {
   const ctx = setupTest();
 
-  ctx.launch.begin();
+  ctx.writePending();
 
-  writeFileSync(ctx.paths.pidFile, '42\n');
   writeFileSync(join(ctx.processDir, 'stat'), `42 (firecracker) S 1 ${'0 '.repeat(17)}5150 0`);
   writeFileSync(join(ctx.processDir, 'cgroup'), '0::/imps/reed\n');
   writeFileSync(ctx.cmdline, '');
@@ -74,15 +86,14 @@ test('it recovers the PID from an interrupted launch after its command line beco
     },
   });
 
-  expect(result).toStrictEqual({ pid: 42, launchedAtMs: undefined });
+  expect(result).toStrictEqual({ pid: 42, startTicks: 5150, launchedAtMs: undefined });
 });
 
 test('it refuses a different launch while the previous launch PID is alive without a command line', async () => {
   const ctx = setupTest();
 
-  ctx.launch.begin();
+  ctx.writePending();
 
-  writeFileSync(ctx.paths.pidFile, '42\n');
   writeFileSync(join(ctx.processDir, 'stat'), `42 (firecracker) S 1 ${'0 '.repeat(17)}5150 0`);
   writeFileSync(ctx.cmdline, '');
 
@@ -136,3 +147,119 @@ test.each(['v_reed', 'v_other'])(
     expect(result).toBeNull();
   },
 );
+
+test.each([
+  { vmId: 'v_reed', argv: [] },
+  { vmId: 'v_reed', argv: ['cat', '--api-sock'] },
+  { vmId: 'v_other', argv: [] },
+  { vmId: 'v_other', argv: ['cat', '--api-sock'] },
+])(
+  'it lets $vmId launch when a PID file alone points to a process with arguments $argv',
+  async (row) => {
+    const ctx = setupTest();
+
+    ctx.launch.begin();
+
+    writeFileSync(ctx.paths.pidFile, '42\n');
+    writeFileSync(join(ctx.processDir, 'stat'), `42 (cat) S 1 ${'0 '.repeat(17)}5150 0`);
+
+    const cmdline = row.argv.length === 0 ? '' : [...row.argv, ctx.paths.apiSocket, ''].join('\0');
+
+    writeFileSync(ctx.cmdline, cmdline);
+
+    let nowMs = 0;
+
+    const result = await recoverLaunch({ ...ctx.plan, vmId: row.vmId }, ctx.procRoot, {
+      now: () => nowMs,
+      sleep: (delayMs) => {
+        nowMs += delayMs;
+
+        return Promise.resolve();
+      },
+    });
+
+    expect(result).toBeNull();
+  },
+);
+
+test.each([
+  { change: 'exits', state: 'Z', ticks: 5150 },
+  { change: 'is replaced', state: 'S', ticks: 5151 },
+])('it frees the disk when the recorded VM $change during recovery', async (row) => {
+  const ctx = setupTest();
+
+  ctx.writePending();
+
+  writeFileSync(join(ctx.processDir, 'stat'), `42 (firecracker) S 1 ${'0 '.repeat(17)}5150 0`);
+  writeFileSync(ctx.cmdline, '');
+
+  const result = await recoverLaunch(ctx.plan, ctx.procRoot, {
+    now: () => 0,
+    sleep: () => {
+      writeFileSync(
+        join(ctx.processDir, 'stat'),
+        `42 (firecracker) ${row.state} 1 ${'0 '.repeat(17)}${String(row.ticks)} 0`,
+      );
+
+      return Promise.resolve();
+    },
+  });
+
+  expect(result).toBeNull();
+});
+
+test('it refuses a replacement when another Firecracker holds the socket after the recorded VM exits', async () => {
+  const ctx = setupTest();
+
+  ctx.writePending();
+
+  writeFileSync(join(ctx.processDir, 'stat'), `42 (firecracker) S 1 ${'0 '.repeat(17)}5150 0`);
+  writeFileSync(ctx.cmdline, '');
+
+  await expect(
+    recoverLaunch(ctx.plan, ctx.procRoot, {
+      now: () => 0,
+      sleep: () => {
+        rmSync(ctx.processDir, { recursive: true });
+
+        const replacement = join(ctx.procRoot, '43');
+
+        mkdirSync(replacement);
+        writeFileSync(join(replacement, 'stat'), `43 (firecracker) S 1 ${'0 '.repeat(17)}5151 0`);
+
+        writeFileSync(
+          join(replacement, 'cmdline'),
+          `firecracker\0--api-sock\0${ctx.paths.apiSocket}\0`,
+        );
+
+        return Promise.resolve();
+      },
+    }),
+  ).rejects.toMatchObject({ name: 'VmSurvivedError', pid: 43 });
+});
+
+test('it recovers a VM launched with a custom Firecracker basename', async () => {
+  const ctx = setupTest();
+
+  ctx.writePending();
+
+  writeFileSync(
+    join(ctx.processDir, 'stat'),
+    `42 (firecracker-custom) S 1 ${'0 '.repeat(17)}5150 0`,
+  );
+
+  writeFileSync(join(ctx.processDir, 'cgroup'), '0::/imps/reed\n');
+  writeFileSync(ctx.cmdline, `firecracker-custom\0--api-sock\0${ctx.paths.apiSocket}\0`);
+
+  const server = Bun.serve({ unix: ctx.paths.apiSocket, fetch: () => new Response() });
+
+  onTestFinished(() => server.stop(true));
+
+  const result = await recoverLaunch(
+    { ...ctx.plan, firecrackerBin: '/opt/firecracker-custom' },
+    ctx.procRoot,
+    { now: () => 0, sleep: () => Promise.resolve() },
+  );
+
+  expect(result).toMatchObject({ pid: 42 });
+});

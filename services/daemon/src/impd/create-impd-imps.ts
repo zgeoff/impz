@@ -155,6 +155,7 @@ export function createImpdImps(
       }),
       {
         mergeWrapper: config.ksm?.execBin ?? null,
+        firecrackerBin: Bun.which(config.firecrackerBin) ?? config.firecrackerBin,
         uffdHandlerBin: config.hugePages?.handlerBin ?? null,
         readFile: readFileSync,
         groups,

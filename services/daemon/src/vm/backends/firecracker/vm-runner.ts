@@ -225,6 +225,7 @@ export interface VmRunnerOptions {
   readonly uffdHandlerBin?: string | null;
   readonly sendUptimePing?: typeof sendPing;
   readonly procRoot?: string;
+  readonly firecrackerBin?: string;
   readonly createClient?: CreateFirecrackerClient;
   readonly readFile: (path: string) => Buffer;
   readonly fetch: typeof fetch;
@@ -335,7 +336,7 @@ export function createVmRunner(jails: Jails, options: Readonly<VmRunnerOptions>)
       let spawned = false;
 
       if (recovered !== null) {
-        group.setVmm(recovered.pid);
+        group.setVmm({ pid: recovered.pid, startTicks: recovered.startTicks });
       }
 
       const pid =
@@ -549,7 +550,7 @@ export function createVmRunner(jails: Jails, options: Readonly<VmRunnerOptions>)
       await createClient(paths.apiSocket).resume();
     },
     readPid: (paths) => readPidFile(paths.pidFile),
-    listVms: (strict) => listFirecrackers(procRoot, strict),
+    listVms: (strict) => listFirecrackers(procRoot, strict, options.firecrackerBin),
     readVmOwner: (pid) => readVmOwner(pid, procRoot),
     finishWake: async (paths) => {
       const woken = await waitForWokenGuest({ createClient, clock, readFile }, paths, false);

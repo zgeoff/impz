@@ -33,10 +33,6 @@ export interface GroupStopper {
   // The disk stays open until the process is gone, so a stop that fails keeps the record.
   readonly stopGroup: (handle: VmHandle, operationId: string | null) => Promise<void>;
 
-  // The launch ends by writing the stage of the group, after the page handler started. A group
-  // without one was cut before that, and a load through it would find no handler.
-  readonly stopUnfinishedLaunch: (handle: VmHandle) => Promise<boolean>;
-
   // Shuts the lease that a claim opened, and stops the VM when it cannot: a guest never runs on an
   // open ruleset that the undo could not close.
   readonly undoClaim: (ctx: ClaimUndo) => Promise<void>;
@@ -76,18 +72,6 @@ export function createGroupStopper(
     deps.groups.remove(group.paths, group.record);
   };
 
-  const stopUnfinishedLaunch: GroupStopper['stopUnfinishedLaunch'] = async (handle) => {
-    const group = deps.findGroup(handle);
-
-    if (group === null || group.record.stage !== undefined) {
-      return false;
-    }
-
-    await stopGroup(handle, null);
-
-    return true;
-  };
-
   const undoClaim: GroupStopper['undoClaim'] = async (ctx) => {
     const params = ctx.params;
     const by = params.leaseId === null ? { slot: params.slot } : { leaseId: params.leaseId };
@@ -118,5 +102,5 @@ export function createGroupStopper(
     }
   };
 
-  return { stopGroup, stopUnfinishedLaunch, undoClaim };
+  return { stopGroup, undoClaim };
 }

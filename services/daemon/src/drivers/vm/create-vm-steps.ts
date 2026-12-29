@@ -34,22 +34,13 @@ export function createVmSteps(deps: Readonly<VmStepsDeps>): VmSteps {
       const { impId, memory, ...rest } = plan;
       const paths = deps.findVmPaths(impId);
       const previous = readGroupRecord(paths);
-      const pid = previous?.vmm?.pid ?? runner.readPid(paths);
 
       if (
-        pid !== null &&
-        runner.probeVmAlive(pid, paths) &&
-        !(previous?.vmId === plan.vmId && previous.stage === undefined)
+        previous?.vmId === plan.vmId &&
+        previous.stage !== undefined &&
+        finder.probeGroupVm(finder.requireGroup(buildFirecrackerHandle(plan.vmId)))
       ) {
-        if (
-          previous?.vmId === plan.vmId &&
-          previous.stage !== undefined &&
-          finder.probeGroupVm(finder.requireGroup(buildFirecrackerHandle(plan.vmId)))
-        ) {
-          return {};
-        }
-
-        throw new VmSurvivedError(pid, 'the disk is still in use', previous?.vmId);
+        return {};
       }
 
       const launched = await runner.launch({
@@ -69,7 +60,16 @@ export function createVmSteps(deps: Readonly<VmStepsDeps>): VmSteps {
           : 'gone';
       }
 
-      if (!finder.probeGroupVm(group)) {
+      const identity = finder.readProcessIdentity(group);
+
+      if (
+        identity === 'unknown' ||
+        (identity === 'owned' && finder.probeSharedSocket(group.pid, group.paths))
+      ) {
+        return 'unresponsive';
+      }
+
+      if (identity === 'gone') {
         const matching = runner
           .listVms()
           .some(
@@ -98,7 +98,13 @@ export function createVmSteps(deps: Readonly<VmStepsDeps>): VmSteps {
         return 'unresponsive';
       }
 
-      if (finder.readProcessIdentity(group) !== 'owned' || finder.findGroup(handle) === null) {
+      const after = finder.readProcessIdentity(group);
+
+      if (after === 'unknown') {
+        return 'unresponsive';
+      }
+
+      if (after === 'gone' || finder.findGroup(handle) === null) {
         return 'gone';
       }
 

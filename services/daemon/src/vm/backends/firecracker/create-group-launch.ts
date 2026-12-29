@@ -3,7 +3,7 @@ import { buildFirecrackerHandle } from '../../imps-contract/vm-handle';
 import type { VmHandle } from '../../imps-contract/vm-handle';
 import type { ImpVmPaths } from '../../storage/vm-paths';
 import type { GroupIndex } from './create-group-index';
-import type { GroupRecord } from './group-record';
+import type { GroupProcess, GroupRecord } from './group-record';
 
 type LaunchPaths = Pick<ImpVmPaths, 'impId' | 'apiSocket' | 'groupFile' | 'groupTempFile'>;
 
@@ -18,7 +18,7 @@ export interface GroupLaunchPlan {
 export interface GroupLaunch {
   readonly handle: VmHandle;
   readonly begin: () => void;
-  readonly setVmm: (pid: number) => void;
+  readonly setVmm: (vmm: GroupProcess) => void;
   readonly setPageHandler: (pid: number) => void;
   readonly remove: () => void;
 }
@@ -49,8 +49,8 @@ export function createGroupLaunch(
     begin: () => {
       index.write(paths, record);
     },
-    setVmm: (pid) => {
-      write({ vmm: readProcess(pid) });
+    setVmm: (vmm) => {
+      write({ vmm });
     },
     setPageHandler: (pid) => {
       write({ pageHandler: readProcess(pid) });

@@ -2554,6 +2554,7 @@ test('#wakeVm releases the processes of a launch that fails after its Firecracke
         return Promise.reject(new Error('the page handler never answered'));
       },
       probeVmAlive: () => false,
+      readVmStartTicks: () => null,
       releaseVm: () => {
         calls.push('release');
 

@@ -1,5 +1,6 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -644,6 +645,38 @@ test('#startFirecracker stops the process it spawned when the group record canno
   await waitFor(() => {
     expect(probeProcessAlive(pid, paths.apiSocket)).toBeFalse();
   });
+});
+
+test('#startFirecracker leaves the VM command unrun if the parent closes its pipe before publishing a PID', async () => {
+  const ctx = setupTest();
+  const paths = buildTestVmPaths(ctx.directoryPath, 'imp1');
+  const marker = join(ctx.directoryPath, 'started');
+  const children: Promise<number>[] = [];
+
+  mkdirSync(paths.runDir, { recursive: true });
+
+  const group = createGroupLaunch(createGroupIndex(null), paths, {
+    vmId: 'v_launch',
+    jailUid: null,
+    isJailed: false,
+  });
+
+  await expect(
+    startFirecracker(['touch', marker], paths, null, {
+      clock: systemClock,
+      group,
+      spawn: (argv, options) => {
+        const child = Bun.spawn(argv, { ...options, stdin: 'pipe' });
+
+        children.push(Promise.resolve(child.stdin.end()).then(() => child.exited));
+        throw new Error('parent lost before PID publication');
+      },
+    }),
+  ).rejects.toThrow('parent lost before PID publication');
+
+  await Promise.all(children);
+
+  expect([existsSync(marker), readGroupRecord(paths)?.vmm]).toStrictEqual([false, null]);
 });
 
 test('#startFirecracker starts the command through the spawn it is given', async () => {

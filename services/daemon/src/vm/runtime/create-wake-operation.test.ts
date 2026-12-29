@@ -260,7 +260,7 @@ test('it reruns the launch of a wake whose group was cut before its page handler
 
   expect({ resolution, calls: ctx.calls }).toStrictEqual({
     resolution: 'rerun',
-    calls: ['stop v_wake', 'remove record'],
+    calls: [],
   });
 });
 
@@ -287,7 +287,7 @@ test('it reruns the load of a wake whose relaunch was cut before its page handle
 
   expect({ resolution, calls: ctx.calls }).toStrictEqual({
     resolution: 'rerun',
-    calls: ['stop v_wake', 'remove record'],
+    calls: [],
   });
 });
 
@@ -296,7 +296,7 @@ test('it launches again in a load that finds a group cut before its page handler
 
   await ctx.run('loadMemory', null);
 
-  expect(ctx.calls).toStrictEqual(['stop v_wake', 'remove record', 'launch', 'load']);
+  expect(ctx.calls).toStrictEqual(['launch', 'load']);
 });
 
 test('it launches the VM of a guest in a namespace inside it and loads its memory onto the namespace tap', async () => {

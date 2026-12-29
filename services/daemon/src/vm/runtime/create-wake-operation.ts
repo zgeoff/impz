@@ -20,6 +20,7 @@ import type { ImpVmPaths } from '../storage/vm-paths';
 import { claimReidentifiedGuest } from './claim-reidentified-guest';
 import { claimTemplateGuest } from './claim-template-guest';
 import type { Group } from './create-group-finder';
+import { isLaunchPending } from './create-group-finder';
 import { createGroupStopper } from './create-group-stopper';
 import type { GroupStopper } from './create-group-stopper';
 import { pickCommittingStep } from './pick-committing-step';
@@ -234,7 +235,6 @@ export function createWakeOperation(deps: Readonly<WakeOperationDeps>): WakeOper
 
   const stopper = createGroupStopper(deps, { survivors, failures });
   const stopGroup = stopper.stopGroup;
-  const stopUnfinishedLaunch = stopper.stopUnfinishedLaunch;
   const undoClaim = stopper.undoClaim;
 
   const launch: WakeStep = {
@@ -262,9 +262,7 @@ export function createWakeOperation(deps: Readonly<WakeOperationDeps>): WakeOper
     resolve: async (ctx) => {
       const handle = buildFirecrackerHandle(ctx.params.vmId);
 
-      const isUnfinished = await stopUnfinishedLaunch(handle);
-
-      if (isUnfinished) {
+      if (isLaunchPending(deps.findGroup(handle))) {
         return 'rerun' as const;
       }
 
@@ -303,10 +301,10 @@ export function createWakeOperation(deps: Readonly<WakeOperationDeps>): WakeOper
         // A rerun may find the VM gone, which a launch under the same ID replaces, or a relaunch
         // that a kill cut before its page handler started. A kill before this step wrote its
         // record leaves no sign of a rerun, so the VM decides.
-        const isUnfinished = await stopUnfinishedLaunch(handle);
-        const phase = await deps.steps.inspect(handle);
-
-        if (isUnfinished || phase === 'gone') {
+        if (
+          isLaunchPending(deps.findGroup(handle)) ||
+          (await deps.steps.inspect(handle)) === 'gone'
+        ) {
           await launchVm(ctx.operationId, params);
         }
 
@@ -341,9 +339,7 @@ export function createWakeOperation(deps: Readonly<WakeOperationDeps>): WakeOper
     resolve: async (ctx) => {
       const handle = buildFirecrackerHandle(ctx.params.vmId);
 
-      const isUnfinished = await stopUnfinishedLaunch(handle);
-
-      if (isUnfinished) {
+      if (isLaunchPending(deps.findGroup(handle))) {
         return 'rerun' as const;
       }
 
