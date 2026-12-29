@@ -298,7 +298,8 @@ test.each(['disk_bytes', 'disk_grow_pending', 'disk_changed_at_ms'])(
 
     expect(result).toStrictEqual({
       exitCode: 1,
-      stderr: 'services/daemon/src/core/read.ts: write imp disk status through writeImpFact.\n',
+      stderr:
+        'services/daemon/src/core/read.ts: write imp disk status through writeImpFact. For other Kysely updates, pass a fresh object with only allowed keys.\n',
     });
   },
 );
@@ -319,7 +320,8 @@ test.each([
 
   expect(result).toStrictEqual({
     exitCode: 1,
-    stderr: 'services/daemon/src/core/read.ts: write imp disk status through writeImpFact.\n',
+    stderr:
+      'services/daemon/src/core/read.ts: write imp disk status through writeImpFact. For other Kysely updates, pass a fresh object with only allowed keys.\n',
   });
 });
 
@@ -352,15 +354,19 @@ test('it rejects direct writes in test helpers', async () => {
   expect(result).toStrictEqual({
     exitCode: 1,
     stderr:
-      'services/daemon/src/test-utils/seed-disk.ts: write imp disk status through writeImpFact.\n',
+      'services/daemon/src/test-utils/seed-disk.ts: write imp disk status through writeImpFact. For other Kysely updates, pass a fresh object with only allowed keys.\n',
   });
 });
 
-test('it rejects a disk field hidden by a const alias passed to an imp update', async () => {
+test.each([
+  { scope: 'local declarations', origin: 'const', alias: 'const' },
+  { scope: 'an exported object', origin: 'export const', alias: 'const' },
+  { scope: 'an exported alias', origin: 'const', alias: 'export const' },
+])('it rejects a disk field hidden by a const alias with $scope', async (row) => {
   const ctx = await setupTest();
 
-  const source = `const mixed = { error: null, disk_bytes: 1 };
-    const errorOnly: { error: null } = mixed;
+  const source = `${row.origin} mixed = { error: null, disk_bytes: 1 };
+    ${row.alias} errorOnly: { error: null } = mixed;
     await db.updateTable('imps').set(errorOnly).execute();`;
 
   writeFileSync(join(ctx.daemon, 'core/read.ts'), source);
@@ -370,21 +376,45 @@ test('it rejects a disk field hidden by a const alias passed to an imp update', 
 
   expect(result).toStrictEqual({
     exitCode: 1,
-    stderr: 'services/daemon/src/core/read.ts: write imp disk status through writeImpFact.\n',
+    stderr:
+      'services/daemon/src/core/read.ts: write imp disk status through writeImpFact. For other Kysely updates, pass a fresh object with only allowed keys.\n',
   });
 
   expect(types).toStrictEqual({ exitCode: 0, output: '' });
 });
 
-test('it allows a new update object that copies only a non-disk field', async () => {
+test('it directs a const alias with a deleted disk field to use a fresh update object', async () => {
   const ctx = await setupTest();
 
-  writeFileSync(
-    join(ctx.daemon, 'core/read.ts'),
-    `const mixed = { error: null, disk_bytes: 1 };
-     const errorOnly = { error: mixed.error };
-     await db.updateTable('imps').set(errorOnly).execute();`,
-  );
+  const source = `const mixed: { error: null; disk_bytes?: number } = { error: null, disk_bytes: 1 };
+    const errorOnly: { error: null } = mixed;
+    delete mixed.disk_bytes;
+    await db.updateTable('imps').set(errorOnly).execute();`;
+
+  writeFileSync(join(ctx.daemon, 'core/read.ts'), source);
+
+  const result = await ctx.runCheck();
+  const types = await ctx.checkDiskUpdateTypes(source);
+
+  expect(result).toStrictEqual({
+    exitCode: 1,
+    stderr:
+      'services/daemon/src/core/read.ts: write imp disk status through writeImpFact. For other Kysely updates, pass a fresh object with only allowed keys.\n',
+  });
+
+  expect(types).toStrictEqual({ exitCode: 0, output: '' });
+});
+
+test('it allows a fresh update object that copies only a non-disk field', async () => {
+  const ctx = await setupTest();
+
+  const source = `const mixed: { error: null; disk_bytes?: number } = { error: null, disk_bytes: 1 };
+    const errorOnly: { error: null } = mixed;
+    export { errorOnly };
+    delete mixed.disk_bytes;
+    await db.updateTable('imps').set({ error: errorOnly.error }).execute();`;
+
+  writeFileSync(join(ctx.daemon, 'core/read.ts'), source);
 
   const result = await ctx.runCheck();
 

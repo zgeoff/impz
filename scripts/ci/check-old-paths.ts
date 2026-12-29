@@ -246,7 +246,9 @@ async function main(): Promise<void> {
       !isUnder(file, 'core/state/write-imp-fact.ts') &&
       hasImpDiskUpdate(file, readFileSync(file, 'utf8'))
     ) {
-      failures.push(`${file}: write imp disk status through writeImpFact.`);
+      failures.push(
+        `${file}: write imp disk status through writeImpFact. For other Kysely updates, pass a fresh object with only allowed keys.`,
+      );
     }
   }
 

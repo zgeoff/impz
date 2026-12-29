@@ -31,12 +31,14 @@ export function hasImpDiskUpdate(file: string, source: string): boolean {
   return found;
 }
 
-// Only follow literal objects and const aliases in the immediate statement list.
+// Follow literal objects and const aliases in this statement list using their initial keys.
 function hasConstDiskUpdate(statements: readonly (Statement | Directive)[]): boolean {
   const diskValues = new Set<string>();
 
-  return statements.some((statement) => {
-    if (statement.type === 'VariableDeclaration') {
+  return statements.some((entry) => {
+    const statement = entry.type === 'ExportNamedDeclaration' ? entry.declaration : entry;
+
+    if (statement?.type === 'VariableDeclaration') {
       return statement.declarations.some((declaration) => {
         const value = declaration.init;
 
@@ -53,12 +55,12 @@ function hasConstDiskUpdate(statements: readonly (Statement | Directive)[]): boo
       });
     }
 
-    if (statement.type === 'ExpressionStatement') {
+    if (statement?.type === 'ExpressionStatement') {
       return isConstDiskUpdate(statement.expression, diskValues);
     }
 
     return (
-      statement.type === 'ReturnStatement' &&
+      statement?.type === 'ReturnStatement' &&
       statement.argument !== null &&
       isConstDiskUpdate(statement.argument, diskValues)
     );
