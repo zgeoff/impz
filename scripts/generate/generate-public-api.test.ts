@@ -11,9 +11,10 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join, relative } from 'node:path';
-import { ProtocolSchemaSchema, publicParts } from '@impz/api';
+import { ProtocolSchemaSchema, procedureOwners, publicParts } from '@impz/api';
 import type { PublicPart } from '@impz/api/public';
 import { buildMockSystemInfo } from '@impz/api/test-utils/build-mock-system-info';
+import { Visitor, parseSync } from 'oxc-parser';
 import invariant from 'tiny-invariant';
 import * as z from 'zod';
 import { checkPublicContract } from '../src/test-utils/check-public-contract';
@@ -218,6 +219,123 @@ test('it preserves the published shared and legacy error schemas without parts',
   expect(Object.entries(generated.errors)).toStrictEqual(
     Object.entries(published.errors).filter(([code]) => !partCodes.has(code)),
   );
+});
+
+test('it publishes no exec socket protocol without the Commands declaration', () => {
+  const ctx = setupTest();
+  const run = ctx.setupSchemas();
+  const result = run();
+
+  invariant(result.exitCode === 0, result.stderr.toString());
+
+  const text = readFileSync(join(ctx.root, 'libs/api/protocol-schema.json'), 'utf8');
+  const schema = ProtocolSchemaSchema.parse(JSON.parse(text));
+
+  expect(Object.keys(schema.messages)).toStrictEqual([
+    'tunnel.client',
+    'tunnel.server',
+    'buildContext.query',
+    'buildContext.upload',
+    'buildContext.error',
+  ]);
+
+  expect(Object.keys(schema.constants).filter((name) => name.startsWith('EXEC_'))).toStrictEqual(
+    [],
+  );
+});
+
+test('it removes Commands RPCs and the upgrade after deleting its registration and regenerating', async () => {
+  const ctx = setupTest();
+
+  ctx.setupGenerator();
+
+  const source = join(ctx.root, 'services/daemon/src');
+
+  for (const tree of ['features', 'services']) {
+    cpSync(join(ctx.daemon, tree), join(source, tree), {
+      recursive: true,
+      filter: (path) => path !== join(ctx.daemon, 'features/commands'),
+    });
+  }
+
+  symlinkSync(join(ctx.root, 'scripts/node_modules'), join(source, '../node_modules'));
+
+  const generated = ctx.runGenerator();
+
+  invariant(generated.exitCode === 0, generated.stderr.toString());
+
+  const assembly = join(ctx.daemon, 'impd/create-parts.ts');
+  const original = readFileSync(assembly, 'utf8');
+  const calls: { readonly start: number; readonly end: number }[] = [];
+
+  new Visitor({
+    CallExpression(node) {
+      if (node.callee.type === 'Identifier' && node.callee.name === 'createCommands') {
+        calls.push(node);
+      }
+    },
+  }).visit(parseSync(assembly, original).program);
+
+  const [registration] = calls;
+  const hasCommands = Object.hasOwn(publicParts, 'commands');
+  const registrations = hasCommands ? 1 : 0;
+  const edited = join(source, 'impd/create-parts.ts');
+
+  expect(calls).toHaveLength(registrations);
+
+  invariant(registration === undefined || original[registration.end] === ',');
+
+  const omitted =
+    registration === undefined
+      ? original
+      : original.slice(0, registration.start) + original.slice(registration.end + 1);
+
+  await Bun.write(edited, omitted);
+
+  const lintConfig = join(ctx.root, 'unused-imports.json');
+
+  await Bun.write(lintConfig, '{"rules":{"no-unused-vars":"error"}}');
+
+  const lintArgs = [
+    join(import.meta.dir, '../../node_modules/.bin/oxlint'),
+    '-c',
+    lintConfig,
+    '-A',
+    'all',
+    '-D',
+    'no-unused-vars',
+    '--fix',
+    '--fix-suggestions',
+    edited,
+  ];
+
+  const firstLint = Bun.spawnSync(lintArgs);
+  const lint = firstLint.exitCode === 0 ? firstLint : Bun.spawnSync(lintArgs);
+
+  invariant(lint.exitCode === 0, lint.stdout.toString() + lint.stderr.toString());
+
+  const owners: Readonly<Record<string, string>> = procedureOwners;
+
+  const declared = Object.entries(owners).flatMap(([path, owner]) =>
+    owner === 'commands' ? [path] : [],
+  );
+
+  const paths = ['exec.ticket', 'files.remove', 'files.write'];
+  const expected = hasCommands ? paths : [];
+
+  expect(declared.toSorted()).toStrictEqual(expected);
+
+  const probe = Bun.spawnSync([
+    process.execPath,
+    join(import.meta.dir, '../src/test-utils/check-commands-omission.ts'),
+    ctx.root,
+    ...paths,
+  ]);
+
+  expect({ exit: probe.exitCode, error: probe.stderr.toString() }).toStrictEqual({
+    exit: 0,
+    error: '',
+  });
 });
 
 test.each([

@@ -228,12 +228,6 @@ export function createParts(
   const activity = createGuestActivity();
   const https = httpsOptions?.config.https ? assembleHttps(core.db, httpsOptions) : null;
 
-  const openProgram = createProgramOpener({
-    db: core.db,
-    runtime: core.programRuntime,
-    open: programs.openProgram,
-  });
-
   const services: readonly RegisteredPart<typeof publicParts, Part>[] = [
     { name: 'access' },
     { name: 'images' },
@@ -246,8 +240,14 @@ export function createParts(
     { name: 'events-and-operations' },
     https ?? { name: 'https', readHostInfo: () => Promise.resolve(null) },
     createCommands({
-      openProgram:
-        core.agent === undefined ? openProgram : withProgramOverrides(openProgram, core.agent),
+      openProgram: withProgramOverrides(
+        createProgramOpener({
+          db: core.db,
+          runtime: core.programRuntime,
+          open: programs.openProgram,
+        }),
+        core.agent,
+      ),
       access: { checkAccess, isHostManager, toCallerError },
       isLive: (principal) => isCallerLive(revocations, principal),
       canExec: (caller, imp, nowMs) => isImpVisible(caller, toImpAttributes(imp), 'exec', nowMs),

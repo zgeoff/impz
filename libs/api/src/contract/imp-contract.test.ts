@@ -47,7 +47,13 @@ test('it exposes the published error types on the Commands procedures', () => {
     readonly files: { readonly write: Procedure; readonly remove: Procedure };
   }
 
-  type Expected = 'commands' extends keyof typeof publicParts ? Commands : unknown;
+  interface WithoutCommands {
+    readonly imps: unknown;
+    readonly exec?: never;
+    readonly files?: never;
+  }
+
+  type Expected = 'commands' extends keyof typeof publicParts ? Commands : WithoutCommands;
 
   expectTypeOf<typeof impContract>().toExtend<Expected>();
 });

@@ -1,4 +1,4 @@
-import { collectClientGroups, procedureOwners } from '@impz/api';
+import { collectClientGroups, readExecTicket } from '@impz/api';
 import type { Image, Imp, ImpContract } from '@impz/api';
 import { createORPCClient } from '@orpc/client';
 import type { ClientContext } from '@orpc/client';
@@ -95,9 +95,9 @@ export function createImpClient(options: Readonly<ImpClientOptions>): ImpClient 
   // The oRPC client is a proxy that a spread cannot copy.
   const namespaces = collectClientGroups(rpc) satisfies RpcClient;
 
-  const issueTicket: ExecDeps['issueTicket'] = Object.hasOwn(procedureOwners, 'exec.ticket')
-    ? createORPCClient(link, { path: ['exec', 'ticket'] })
-    : () => Promise.reject(new UnknownProcedureError('exec.ticket'));
+  const issueTicket =
+    readExecTicket({ rpc, unavailable: null }) ??
+    (() => Promise.reject(new UnknownProcedureError('exec.ticket')));
 
   const execDeps: ExecDeps = {
     rpc,
