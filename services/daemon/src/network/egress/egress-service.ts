@@ -464,7 +464,6 @@ export function createEgressService(deps: EgressDeps): EgressService {
     requireFirewall,
     requirePolicy,
     applyTable,
-    tryApplyTable,
     closeTunnels: deps.closeTunnels,
     flushConnections,
     findGuestIp6,

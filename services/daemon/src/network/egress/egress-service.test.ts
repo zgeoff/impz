@@ -1808,21 +1808,25 @@ test('it frees the DNS port when it stops', async () => {
   expect(listener.port).toBe(ctx.config.egressDnsPort);
 });
 
-test('it logs a rebuild of the table that nft refuses too after a failed change', async () => {
+test('#setPolicy reports that the restored policy is out of force when nft refuses both writes', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('base');
-  await ctx.impd.imps.createImp({ name: 'dev' });
+
+  const imp = await ctx.impd.imps.createImp({ name: 'dev' });
 
   ctx.nft.refuse({ reason: 'table busy', times: 2 });
 
-  const change = ctx.impd.egress.setPolicy(
-    { kind: 'name', name: 'dev' },
-    { mode: 'none', allow: [] },
-  );
+  const change = ctx.client.imps.setPolicy({ name: 'dev', policy: { mode: 'none', allow: [] } });
 
-  await expect(change).rejects.toThrow(new Error('nft exited 1: table busy'));
+  await expect(change).rejects.toMatchObject({
+    code: 'POLICY_NOT_IN_FORCE',
+    message: expect.stringContaining('the old policy is stored'),
+  });
 
+  const stored = await readEgressPolicy(ctx.db, imp.id);
+
+  expect(stored).toStrictEqual({ mode: 'open', allow: [] });
   expect(ctx.logs).toContain('WARNING impd.egress rebuilding the table: nft exited 1: table busy');
 });
 

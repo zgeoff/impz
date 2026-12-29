@@ -23,7 +23,6 @@ interface SetPolicyDeps {
   readonly requireFirewall: (policy: EgressPolicy) => void;
   readonly requirePolicy: (policy: EgressPolicy) => void;
   readonly applyTable: () => Promise<void>;
-  readonly tryApplyTable: () => Promise<void>;
   readonly closeTunnels: (impId: string, keep: (host: string) => boolean) => void;
   readonly flushConnections: (guestIp: string) => Promise<void>;
   readonly findGuestIp6: (guestIp: string) => string | null;
@@ -35,6 +34,14 @@ interface SetPolicyDeps {
 export function makeSetPolicy(
   deps: SetPolicyDeps,
 ): (target: ImpTarget, policy: EgressPolicy) => Promise<EgressPolicy> {
+  const applyPolicy = async (policy: EgressPolicy | undefined): Promise<void> => {
+    await deps.applyTable();
+
+    if (policy !== undefined) {
+      deps.requirePolicy(policy);
+    }
+  };
+
   return (target, policy) =>
     deps.mutex.runExclusive('policy', async () => {
       deps.requireFirewall(policy);
@@ -64,13 +71,19 @@ export function makeSetPolicy(
       }
 
       try {
-        await deps.applyTable();
-
-        deps.requirePolicy(policy);
+        await applyPolicy(policy);
       } catch (error) {
         const rollback = await toSettledResult(deps.writeImpRights.writePolicy(imp, previous));
 
-        await deps.tryApplyTable();
+        const restored = rollback.status === 'fulfilled' ? previous : undefined;
+
+        const rebuilt = await toSettledResult(applyPolicy(restored));
+
+        if (rebuilt.status === 'rejected') {
+          getImpdLogger('egress').warning('rebuilding the table: {error}', {
+            error: getErrorMessage(rebuilt.reason),
+          });
+        }
 
         if (rollback.status === 'rejected') {
           getImpdLogger('egress').warning(
@@ -88,6 +101,13 @@ export function makeSetPolicy(
           throw new ImpdError('POLICY_NOT_IN_FORCE', {
             message: `the new policy is stored and could not be rolled back: ${getErrorMessage(error)}`,
             cause: error,
+          });
+        }
+
+        if (rebuilt.status === 'rejected') {
+          throw new ImpdError('POLICY_NOT_IN_FORCE', {
+            message: `the old policy is stored but its enforcement could not be confirmed: ${getErrorMessage(rebuilt.reason)}`,
+            cause: rebuilt.reason,
           });
         }
 
