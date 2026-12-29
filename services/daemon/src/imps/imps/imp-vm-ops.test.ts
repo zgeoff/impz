@@ -37,6 +37,7 @@ import { buildTransactionFailure } from '../../test-utils/platform/build-transac
 import { probeProcessRunning } from '../../test-utils/platform/probe-process-running';
 import { readLoggedEvents } from '../../test-utils/platform/read-logged-events';
 import { runWithStack } from '../../test-utils/platform/run-with-stack';
+import { seedAwakeUntil } from '../../test-utils/platform/seed-awake-until';
 import { seedCreatingVM } from '../../test-utils/platform/seed-creating-vm';
 import { buildStubCpuCgroups } from '../../test-utils/vm/build-stub-cpu-cgroups';
 import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
@@ -428,8 +429,17 @@ test('it drops the used snapshot when the budget refuses the cold boot after a w
   await createReadyImp(ctx.client, { name: 'b' });
   await createReadyImp(ctx.client, { name: 'c' });
 
-  await ctx.client.imps.hold({ name: 'b', seconds: 600 });
-  await ctx.client.imps.hold({ name: 'c', seconds: 600 });
+  const heldB = await ctx.client.imps.get({ name: 'b' });
+
+  await seedAwakeUntil(ctx.impd.tableCore, heldB.id, ctx.now() + 600_000);
+
+  await ctx.client.imps.wake({ name: heldB.id });
+
+  const heldC = await ctx.client.imps.get({ name: 'c' });
+
+  await seedAwakeUntil(ctx.impd.tableCore, heldC.id, ctx.now() + 600_000);
+
+  await ctx.client.imps.wake({ name: heldC.id });
 
   const paths = buildTestVmPaths(ctx.dataDir, first.id);
 
@@ -469,8 +479,17 @@ test('it keeps the snapshot when the budget refuses a cold boot before anything 
   await createReadyImp(ctx.client, { name: 'b' });
   await createReadyImp(ctx.client, { name: 'c' });
 
-  await ctx.client.imps.hold({ name: 'b', seconds: 600 });
-  await ctx.client.imps.hold({ name: 'c', seconds: 600 });
+  const heldB = await ctx.client.imps.get({ name: 'b' });
+
+  await seedAwakeUntil(ctx.impd.tableCore, heldB.id, ctx.now() + 600_000);
+
+  await ctx.client.imps.wake({ name: heldB.id });
+
+  const heldC = await ctx.client.imps.get({ name: 'c' });
+
+  await seedAwakeUntil(ctx.impd.tableCore, heldC.id, ctx.now() + 600_000);
+
+  await ctx.client.imps.wake({ name: heldC.id });
 
   ctx.advance(30_000);
 
@@ -513,8 +532,17 @@ test('it restores the memory on a retry after the budget refuses the cold boot o
   await createReadyImp(ctx.client, { name: 'b' });
   await createReadyImp(ctx.client, { name: 'c' });
 
-  await ctx.client.imps.hold({ name: 'b', seconds: 600 });
-  await ctx.client.imps.hold({ name: 'c', seconds: 600 });
+  const heldB = await ctx.client.imps.get({ name: 'b' });
+
+  await seedAwakeUntil(ctx.impd.tableCore, heldB.id, ctx.now() + 600_000);
+
+  await ctx.client.imps.wake({ name: heldB.id });
+
+  const heldC = await ctx.client.imps.get({ name: 'c' });
+
+  await seedAwakeUntil(ctx.impd.tableCore, heldC.id, ctx.now() + 600_000);
+
+  await ctx.client.imps.wake({ name: heldC.id });
 
   ctx.advance(30_000);
 
@@ -1180,9 +1208,11 @@ test.each([
                     .with({ kind: 'restore' }, (restore) =>
                       client.checkpoints.restore({ name: restore.name, checkpoint: 'base' }),
                     )
-                    .with({ kind: 'hold' }, (hold) =>
-                      client.imps.hold({ name: hold.name, seconds: 30 }),
-                    )
+                    .with({ kind: 'hold' }, async (hold) => {
+                      const imp = await client.imps.get({ name: hold.name });
+
+                      await seedAwakeUntil(ctx.impd.tableCore, imp.id, ctx.now() + 30_000);
+                    })
                     .with({ kind: 'destroy' }, (destroy) =>
                       client.imps.remove({ name: destroy.name }),
                     )
@@ -1871,8 +1901,17 @@ test('it starts an imp created under a priority name into the kept RAM again aft
   await createReadyImp(ctx.client, { name: 'agent-a', memoryMib: 768 });
   await createReadyImp(ctx.client, { name: 'agent-b', memoryMib: 768 });
 
-  await ctx.client.leases.acquire({ name: 'agent-a', label: 'job', ttlSeconds: 600 });
-  await ctx.client.leases.acquire({ name: 'agent-b', label: 'job', ttlSeconds: 600 });
+  const heldAgentA = await ctx.client.imps.get({ name: 'agent-a' });
+
+  await seedAwakeUntil(ctx.impd.tableCore, heldAgentA.id, ctx.now() + 600_000);
+
+  await ctx.client.imps.wake({ name: heldAgentA.id });
+
+  const heldAgentB = await ctx.client.imps.get({ name: 'agent-b' });
+
+  await seedAwakeUntil(ctx.impd.tableCore, heldAgentB.id, ctx.now() + 600_000);
+
+  await ctx.client.imps.wake({ name: heldAgentB.id });
 
   const started = await ctx.impd.imps.startImp({ kind: 'name', name: 'build-a' });
 
@@ -1894,8 +1933,17 @@ test('it wakes an imp created under a priority name into the kept RAM', async ()
   await createReadyImp(ctx.client, { name: 'agent-a', memoryMib: 768 });
   await createReadyImp(ctx.client, { name: 'agent-b', memoryMib: 768 });
 
-  await ctx.client.leases.acquire({ name: 'agent-a', label: 'job', ttlSeconds: 600 });
-  await ctx.client.leases.acquire({ name: 'agent-b', label: 'job', ttlSeconds: 600 });
+  const heldAgentA = await ctx.client.imps.get({ name: 'agent-a' });
+
+  await seedAwakeUntil(ctx.impd.tableCore, heldAgentA.id, ctx.now() + 600_000);
+
+  await ctx.client.imps.wake({ name: heldAgentA.id });
+
+  const heldAgentB = await ctx.client.imps.get({ name: 'agent-b' });
+
+  await seedAwakeUntil(ctx.impd.tableCore, heldAgentB.id, ctx.now() + 600_000);
+
+  await ctx.client.imps.wake({ name: heldAgentB.id });
 
   const woken = await ctx.client.imps.wake({ name: 'build-a' });
 
@@ -3759,8 +3807,17 @@ test('it leaves the error row alone when admission refuses a restart after stopp
   await createReadyImp(ctx.client, { name: 'reed' });
   await createReadyImp(ctx.client, { name: 'pine' });
 
-  await ctx.client.imps.hold({ name: 'reed', seconds: 600 });
-  await ctx.client.imps.hold({ name: 'pine', seconds: 600 });
+  const heldReed = await ctx.client.imps.get({ name: 'reed' });
+
+  await seedAwakeUntil(ctx.impd.tableCore, heldReed.id, ctx.now() + 600_000);
+
+  await ctx.client.imps.wake({ name: heldReed.id });
+
+  const heldPine = await ctx.client.imps.get({ name: 'pine' });
+
+  await seedAwakeUntil(ctx.impd.tableCore, heldPine.id, ctx.now() + 600_000);
+
+  await ctx.client.imps.wake({ name: heldPine.id });
   await ctx.restartImpd(undefined, { env: { IMP_RAM_BUDGET_MIB: '900' } });
 
   ctx.advance(30_000);

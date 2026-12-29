@@ -15,6 +15,7 @@ import { buildKillPoints } from '../../../test-utils/platform/build-kill-points'
 import { buildOperationKiller } from '../../../test-utils/platform/build-operation-killer';
 import { buildTransactionFailure } from '../../../test-utils/platform/build-transaction-failure';
 import { readLoggedEvents } from '../../../test-utils/platform/read-logged-events';
+import { seedAwakeUntil } from '../../../test-utils/platform/seed-awake-until';
 import { seedImpFact } from '../../../test-utils/platform/seed-imp-fact';
 import { seedPrunedOperation } from '../../../test-utils/platform/seed-no-operations';
 import { buildTestVmPaths } from '../../../test-utils/vm/build-test-vm-paths';
@@ -51,8 +52,7 @@ async function setupTest(
 
   const imp = await createReadyImp(harness.client, { name, ...memory });
 
-  await harness.client.leases.acquire({ name, label: 'atlas', ttlSeconds: 900 });
-  await harness.client.imps.hold({ name, seconds: 600 });
+  await seedAwakeUntil(harness.impd.tableCore, imp.id, harness.now() + 900_000);
 
   const db = harness.db;
 
@@ -81,14 +81,12 @@ async function setupTest(
     const events = await readLoggedEvents(db, head);
     const row = await readImpById(db, imp.id);
     const causes = await listColdBoots(db, imp.id);
-    const leases = await harness.client.leases.list({ name });
 
     return {
       work,
       row,
       boots,
       captures,
-      labels: leases.map((lease) => lease.owner.label).toSorted(),
       causes: causes.map((boot) => boot.cause),
       changes: events.flatMap((event) => (event.ev === 'ImpChanged' ? [event.reason] : [])),
     };
@@ -113,7 +111,6 @@ async function setupTest(
       params: { vmId: original.vmId, action: 'snapshot' },
     });
 
-    expect(done.labels).toStrictEqual(['atlas', 'hold']);
     expect(done.row?.holdUntil).toStrictEqual(original.holdUntil);
 
     const stops = done.boots[0]?.error?.code === 'admission_lost' ? 2 : 1;
@@ -181,7 +178,7 @@ async function setupTest(
   return Object.assign(harness, { checkResult, trigger, original, slot, read, waitForEnd, name });
 }
 
-test('it asks the restart hook before a failed stop and keeps a surviving VM and its leases', async () => {
+test('it asks the restart hook before a failed stop and keeps a surviving VM and its awake deadline', async () => {
   const notices: string[] = [];
 
   const ctx = await setupTest(
@@ -221,7 +218,6 @@ test('it asks the restart hook before a failed stop and keeps a surviving VM and
   });
 
   expect(ctx.fake.alive.has(getStubPid(ctx.fake, ctx.original))).toBe(true);
-  expect(done.labels).toStrictEqual(['atlas', 'hold']);
   expect(done.boots).toHaveLength(0);
   expect(done.causes).toStrictEqual(['start']);
 });
@@ -372,7 +368,7 @@ test.each(['ok', 'fail'] as const)(
   },
 );
 
-test('it logs an admission refusal and leaves the imp stopped with its leases', async () => {
+test('it logs an admission refusal and leaves the imp stopped with its awake deadline', async () => {
   const first = buildOperationKiller({
     moment: 'after-commit',
     step: { kind: RESTART_KIND, name: 'stop' },
@@ -394,7 +390,6 @@ test('it logs an admission refusal and leaves the imp stopped with its leases', 
   expect(done.row).toMatchObject({ state: 'stopped', vmId: null });
   expect(done.row?.error).toBeTruthy();
   expect(done.work?.state).toBe('succeeded');
-  expect(done.labels).toStrictEqual(['atlas', 'hold']);
   expect(done.boots).toBeEmpty();
 });
 
@@ -733,7 +728,6 @@ test('it records a startup kernel fault when a watchdog restart owns a missing V
     oopsBootId: boot,
   });
 
-  expect(done.labels).toStrictEqual(['atlas', 'hold']);
   expect(done.boots).toBeEmpty();
 });
 
@@ -813,7 +807,6 @@ test.each([
     oopsBootId: boot,
   });
 
-  expect(done.labels).toStrictEqual(['atlas', 'hold']);
   expect(ctx.impd.governed.operations.listParked()).toBeEmpty();
 
   if (row.kind === 'vm.sleep') {

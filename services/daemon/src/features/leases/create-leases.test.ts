@@ -7,8 +7,9 @@ import { TEST_TOKEN } from '@impz/testing/test-token';
 import { RPCHandler } from '@orpc/server/fetch';
 import { updateEnv, waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
+import { buildRefused, isRefused } from '../../core/tables/refused';
 import { createLeaseReadGate } from './test-utils/create-lease-read-gate';
-import { seedHiddenImp, seedStoredLeases } from './test-utils/seed-leases';
+import { seedHiddenImp, seedSendingImp, seedStoredLeases } from './test-utils/seed-leases';
 import type { Principal } from './types';
 
 async function setupTest() {
@@ -2027,4 +2028,223 @@ test('it refuses an acquire when a token disappears during wake', async () => {
   const rows = await ctx.client.leases.list({ name: 'pine' });
 
   expect(rows).toStrictEqual([]);
+});
+
+test('it ends a lease once its clock passes the lease end', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
+  await ctx.client.leases.acquire({ name: 'dev', label: 'job', ttlSeconds: 30 });
+
+  const held = await ctx.client.leases.list({});
+
+  ctx.advance(30_001);
+
+  const left = await ctx.client.leases.list({});
+
+  expect(held.map((lease) => lease.owner.label)).toStrictEqual(['job']);
+  expect(left).toStrictEqual([]);
+});
+
+test('it stamps a lease end from the daemon’s wall clock', async () => {
+  await using stack = new AsyncDisposableStack();
+
+  const ctx = await startTestImpd(stack);
+
+  await ctx.createTestImage('ubuntu');
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
+  const started = ctx.now();
+
+  const acquired = await ctx.client.leases.acquire({ name: 'dev', label: 'job', ttlSeconds: 30 });
+
+  expect(acquired.until?.getTime()).toBeWithin(started + 30_000, ctx.now() + 30_001);
+});
+
+test('it removes its rows when the imp is removed', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const imp = await createReadyImp(ctx.client, { name: 'dev' });
+
+  await ctx.client.leases.acquire({ name: imp.id, label: 'job', ttlSeconds: 30 });
+  await ctx.client.imps.remove({ name: imp.id });
+
+  const rows = await ctx.db
+    .selectFrom('imp_leases')
+    .select('label')
+    .where('imp_id', '=', imp.id)
+    .execute();
+
+  expect(rows).toStrictEqual([]);
+});
+
+test('it wakes a sleeping imp it holds, until the hold ends', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
+  await ctx.client.imps.sleep({ name: 'dev' });
+
+  const held = await ctx.client.imps.hold({ name: 'dev', seconds: 60 });
+
+  expect(held.state).toBe('running');
+  expect(held.holdUntil?.getTime()).toBe(ctx.now() + 60_000);
+});
+
+test('it releases a hold with seconds 0', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
+  await ctx.client.imps.hold({ name: 'dev', seconds: 60 });
+
+  const released = await ctx.client.imps.hold({ name: 'dev', seconds: 0 });
+
+  expect(released.holdUntil).toBeUndefined();
+});
+
+test('it refuses a lease acquire on a marked imp with MOVING', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const imp = await createReadyImp(ctx.client, { name: 'dev' });
+
+  await ctx.client.imps.stop({ name: imp.id });
+
+  await seedSendingImp(ctx, imp.id);
+
+  await expect(
+    ctx.client.leases.acquire({ name: 'dev', label: 'job', ttlSeconds: 60 }),
+  ).rejects.toMatchObject({ code: 'MOVING' });
+});
+
+test('it refuses a lease renew on a marked imp with MOVING', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const imp = await createReadyImp(ctx.client, { name: 'dev' });
+
+  await ctx.client.imps.stop({ name: imp.id });
+
+  await seedSendingImp(ctx, imp.id);
+
+  await expect(
+    ctx.client.leases.renew({ name: 'dev', label: 'job', ttlSeconds: 60 }),
+  ).rejects.toMatchObject({ code: 'MOVING' });
+});
+
+test('it refuses a lease release on a marked imp with MOVING', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const imp = await createReadyImp(ctx.client, { name: 'dev' });
+
+  await ctx.client.imps.stop({ name: imp.id });
+
+  await seedSendingImp(ctx, imp.id);
+
+  await expect(ctx.client.leases.release({ name: 'dev', label: 'job' })).rejects.toMatchObject({
+    code: 'MOVING',
+  });
+});
+
+test('it refuses a hold on a marked imp with MOVING', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const imp = await createReadyImp(ctx.client, { name: 'dev' });
+
+  await ctx.client.imps.stop({ name: imp.id });
+
+  await seedSendingImp(ctx, imp.id);
+
+  await expect(ctx.client.imps.hold({ name: 'dev', seconds: 60 })).rejects.toMatchObject({
+    code: 'MOVING',
+  });
+});
+
+test('it commits a claim owner’s forced stop with its lease cleanup', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const imp = await createReadyImp(ctx.client, { name: 'dev' });
+
+  await ctx.client.leases.acquire({ name: imp.id, label: 'build', ttlSeconds: 900 });
+  await ctx.client.imps.hold({ name: imp.id, seconds: 600 });
+
+  const core = ctx.impd.tableCore;
+  const owner = core.openClaims({ feature: 'fixture', recover: () => Promise.resolve() });
+  const token = owner.buildToken('work-item');
+
+  await ctx.imps.withImpId(imp.id, async (held) => {
+    invariant(held);
+
+    const written = await core.transact((trx) =>
+      core.imps.claimImp(trx, held, 'impd', {
+        token,
+        ownerMay: 'keep',
+        isHidden: false,
+        refusal: buildRefused('MOVING', 'The imp is held.'),
+      }),
+    );
+
+    invariant(!isRefused(written));
+  });
+
+  await ctx.imps.withImpId(
+    imp.id,
+    async (held) => {
+      invariant(held);
+
+      await ctx.imps.haltImp(held, 'forced');
+    },
+    { token },
+  );
+
+  const stopped = await ctx.client.imps.get({ name: imp.id });
+  const leases = await ctx.client.leases.list({ name: imp.id });
+
+  expect({ state: stopped.state, labels: leases.map((row) => row.owner.label) }).toStrictEqual({
+    state: 'stopped',
+    labels: ['hold'],
+  });
+});
+
+test('it reports only the moving imp’s live leases and holds', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const imp = await createReadyImp(ctx.client, { name: 'grove' });
+  const other = await createReadyImp(ctx.client, { name: 'coast' });
+
+  await ctx.client.leases.acquire({ name: other.id, label: 'other', ttlSeconds: 600 });
+  await ctx.client.leases.acquire({ name: imp.id, label: 'live', ttlSeconds: 600 });
+  await ctx.client.leases.acquire({ name: imp.id, label: 'short', ttlSeconds: 60 });
+  await ctx.client.imps.hold({ name: imp.id, seconds: 600 });
+
+  ctx.advance(61_000);
+
+  const leases = ctx.impd.parts.find((part) => part.name === 'leases');
+
+  invariant(leases?.readMoveOmission);
+
+  const omission = await leases.readMoveOmission(imp.id);
+
+  expect(omission).toStrictEqual({ count: 2, what: 'lease(s)' });
 });

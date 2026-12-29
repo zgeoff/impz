@@ -9,6 +9,7 @@ import { listColdBoots } from '../../platform/db/list-cold-boots';
 import { readImpByName } from '../../platform/db/list-imps';
 import { getStubPid } from '../../test-utils/imps/get-stub-pid';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
+import { seedAwakeUntil } from '../../test-utils/platform/seed-awake-until';
 import { readSnapshotMeta } from '../../vm/sleep/snapshot-meta';
 import { buildImpPaths, buildWatchdogSlot } from '../../vm/storage/build-imp-paths';
 
@@ -87,7 +88,7 @@ test('it kills the VM and boots the imp cold under restart, saying why', async (
   expect(lines).toContain('INFO impd.imps imp=dev the watchdog booted it cold');
 });
 
-test('it keeps a live lease across the watchdog’s cold restart', async () => {
+test('it keeps the awake deadline across the watchdog’s cold restart', async () => {
   updateEnv('IMP_WATCHDOG_ACTION', 'restart');
   updateEnv('IMP_WATCHDOG_TIMEOUT_S', '10');
 
@@ -97,7 +98,9 @@ test('it keeps a live lease across the watchdog’s cold restart', async () => {
 
   await createReadyImp(ctx.client, { name: 'shore' });
 
-  await ctx.client.leases.acquire({ name: 'shore', label: 'job', ttlSeconds: 600 });
+  const heldShore = await ctx.client.imps.get({ name: 'shore' });
+
+  await seedAwakeUntil(ctx.impd.tableCore, heldShore.id, ctx.now() + 600_000);
 
   const created = await readImpByName(ctx.db, 'shore');
 
@@ -111,12 +114,12 @@ test('it keeps a live lease across the watchdog’s cold restart', async () => {
   await ctx.impd.imps.watchdog.settle();
 
   const boots = await listColdBoots(ctx.db, created.id);
-  const leases = await ctx.client.leases.list({ name: 'shore' });
+  const restarted = await ctx.client.imps.get({ name: created.id });
 
   expect({
     causes: boots.map((boot) => boot.cause),
-    labels: leases.map((lease) => lease.owner.label),
-  }).toStrictEqual({ causes: ['watchdog', 'start'], labels: ['job'] });
+    holdUntil: restarted.holdUntil,
+  }).toStrictEqual({ causes: ['watchdog', 'start'], holdUntil: created.holdUntil ?? undefined });
 });
 
 test('it logs why a restart failed under restart when the cold boot fails', async () => {

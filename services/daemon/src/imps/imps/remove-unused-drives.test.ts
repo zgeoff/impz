@@ -16,6 +16,7 @@ import { getStubPid } from '../../test-utils/imps/get-stub-pid';
 import { readBrokenInvariants } from '../../test-utils/imps/read-broken-invariants';
 import { waitForOutcome } from '../../test-utils/imps/wait-for-outcome';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
+import { seedAwakeUntil } from '../../test-utils/platform/seed-awake-until';
 import { seedOperation } from '../../test-utils/platform/seed-operation';
 import { buildMockHostIdentity } from '../../test-utils/vm/build-mock-host-identity';
 import { buildMockWakeParams } from '../../test-utils/vm/build-mock-wake-params';
@@ -52,7 +53,10 @@ test('it keeps every imp through an agent upgrade, and asleep on the kept drive'
     await createReadyImp(ctx.client, { name });
   }
 
-  await ctx.client.imps.hold({ name: 'held', seconds: 3600 });
+  const heldHeld = await ctx.client.imps.get({ name: 'held' });
+
+  await seedAwakeUntil(ctx.impd.tableCore, heldHeld.id, ctx.now() + 3_600_000);
+
   await ctx.client.imps.sleep({ name: 'asleep' });
   await ctx.client.imps.stop({ name: 'off' });
 

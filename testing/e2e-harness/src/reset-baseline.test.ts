@@ -48,7 +48,7 @@ async function setupTest() {
   };
 }
 
-test('#resetBaseline removes the imps a journey named with its prefix, with their checkpoints and leases', async () => {
+test('#resetBaseline removes the imps a journey named with its prefix, with their checkpoints', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
@@ -57,12 +57,9 @@ test('#resetBaseline removes the imps a journey named with its prefix, with thei
 
   const checkpoint = await ctx.client.checkpoints.create({ name: 'e2e-x-dev', label: 'cp1' });
 
-  await ctx.client.leases.acquire({ name: 'e2e-x-dev', label: 'job', ttlSeconds: 120 });
-
   const checkpointDisk = join(ctx.dataDir, 'artifacts', checkpoint.id, 'disk.ext4');
 
   const impsBefore = await ctx.client.imps.list();
-  const leasesBefore = await ctx.client.leases.list({});
 
   const hadCheckpointDisk = existsSync(checkpointDisk);
 
@@ -70,13 +67,10 @@ test('#resetBaseline removes the imps a journey named with its prefix, with thei
   await runArtifactRetention(ctx);
 
   const imps = await ctx.client.imps.list();
-  const leases = await ctx.client.leases.list({});
 
   expect(impsBefore.map((row) => row.name)).toStrictEqual(['e2e-x-dev']);
-  expect(leasesBefore.map((lease) => lease.owner.label)).toStrictEqual(['job']);
   expect(hadCheckpointDisk).toBeTrue();
   expect(imps).toBeEmpty();
-  expect(leases).toBeEmpty();
   expect(existsSync(checkpointDisk)).toBeFalse();
 });
 

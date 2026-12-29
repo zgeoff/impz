@@ -1,5 +1,11 @@
-import type { ForkResult } from '@impz/api';
-import { CONSOLE_SHELL, EXEC_REQUIREMENTS, requireFeatures } from '@impz/client';
+import { procedureOwners } from '@impz/api';
+import type { ForkResult, Imp } from '@impz/api';
+import {
+  CONSOLE_SHELL,
+  EXEC_REQUIREMENTS,
+  UnknownProcedureError,
+  requireFeatures,
+} from '@impz/client';
 import type { ExecRequirement } from '@impz/client';
 import { detachKeyArg, nameArg, operandsArg, requireSessionName } from '../args/name-arg';
 import { labelArg, projectArg, readPlacementArgs } from '../args/read-placement-args';
@@ -148,6 +154,11 @@ export const wakeCommand = defineCommand({
     }),
 });
 
+interface HoldInput {
+  readonly name: string;
+  readonly seconds: number;
+}
+
 export const holdCommand = defineCommand({
   name: 'hold',
   description: 'Keep an imp awake for a while (0 releases)',
@@ -157,7 +168,16 @@ export const holdCommand = defineCommand({
   },
   run: (ctx) =>
     runAction(ctx.extensions.impz, async (client) => {
-      const imp = await client.imps.hold({
+      const imps: Pick<ImpClient['imps'], 'get'> & {
+        readonly hold?: (input: HoldInput) => Promise<Imp>;
+      } = client.imps;
+
+      // The oRPC proxy accepts any property name. The generated list identifies installed procedures.
+      if (!Object.hasOwn(procedureOwners, 'imps.hold') || imps.hold === undefined) {
+        throw new UnknownProcedureError('imps.hold');
+      }
+
+      const imp = await imps.hold({
         name: ctx.values.name,
         seconds: parseDuration(ctx.values.duration),
       });

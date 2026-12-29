@@ -8,11 +8,11 @@ import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { readImpById } from '../../../platform/db/list-imps';
 import { withImpTransaction } from '../../../platform/db/with-imp-transaction';
+import { buildCatalogStop } from '../../../test-utils/platform/build-catalog-stop';
 import { buildOperationKiller } from '../../../test-utils/platform/build-operation-killer';
 import { readLoggedEvents } from '../../../test-utils/platform/read-logged-events';
 import { seedImpClaim } from '../../../test-utils/platform/seed-imp-claim';
 import { buildTestVmPaths } from '../../../test-utils/vm/build-test-vm-paths';
-import { buildRefused, isRefused } from '../../tables/refused';
 import { createStoredStops } from './create-stored-stops';
 import type { StopPart } from './types';
 
@@ -21,29 +21,35 @@ async function setupTest(options: Parameters<typeof startTestImpd>[1] = {}) {
 
   onTestFinished(() => stack.disposeAsync());
 
-  const harness = await startTestImpd(stack, { frozenClockMs: Date.UTC(2026, 5, 1), ...options });
+  const catalog = buildCatalogStop(() => harness.impd.tableCore);
+
+  const harness = await startTestImpd(stack, {
+    frozenClockMs: Date.UTC(2026, 5, 1),
+    ...options,
+    boundaries: {
+      ...options.boundaries,
+      get stopParts() {
+        return [catalog, ...(options.boundaries?.stopParts ?? [])];
+      },
+    },
+  });
 
   await harness.createTestImage('ubuntu');
 
   const name = 'rowan';
 
   const imp = await createReadyImp(harness.client, { name });
-
-  await harness.client.leases.acquire({ name, label: 'mill', ttlSeconds: 900 });
-  await harness.client.imps.hold({ name, seconds: 600 });
-
   const head = await harness.db.log.readHead();
 
   const read = async (kind = 'imp.stop') => {
     const [work] = await readOperationsOfKind(harness.db, kind);
     const row = await readImpById(harness.db, imp.id);
-    const leases = await harness.client.leases.list({ name });
     const events = await readLoggedEvents(harness.db, head);
 
     return {
       work,
       row,
-      labels: leases.map((entry) => entry.owner.label).toSorted(),
+      catalog: row?.labels['catalog'],
       changes: events.flatMap((event) => (event.ev === 'ImpChanged' ? [event.reason] : [])),
     };
   };
@@ -51,48 +57,7 @@ async function setupTest(options: Parameters<typeof startTestImpd>[1] = {}) {
   return Object.assign(harness, { name, imp, read });
 }
 
-test('it commits a claim owner’s forced stop with its lease cleanup', async () => {
-  const ctx = await setupTest();
-
-  const core = ctx.impd.tableCore;
-  const owner = core.openClaims({ feature: 'fixture', recover: () => Promise.resolve() });
-  const token = owner.buildToken('work-item');
-
-  await ctx.imps.withImpId(ctx.imp.id, async (held) => {
-    invariant(held);
-
-    const written = await core.transact((trx) =>
-      core.imps.claimImp(trx, held, 'impd', {
-        token,
-        ownerMay: 'keep',
-        isHidden: false,
-        refusal: buildRefused('MOVING', 'The imp is held.'),
-      }),
-    );
-
-    invariant(!isRefused(written));
-  });
-
-  await ctx.imps.withImpId(
-    ctx.imp.id,
-    async (held) => {
-      invariant(held);
-
-      await ctx.imps.haltImp(held, 'forced');
-    },
-    { token },
-  );
-
-  const done = await ctx.read();
-
-  expect({ state: done.row?.state, labels: done.labels, changes: done.changes }).toStrictEqual({
-    state: 'stopped',
-    labels: ['hold'],
-    changes: ['updated', 'stopped', 'released'],
-  });
-});
-
-test('it commits a claimed imp’s forced sleep and lease cleanup after a restart', async () => {
+test('it commits a claimed imp’s forced sleep and catalog write after a restart', async () => {
   const killer = buildOperationKiller({
     moment: 'before-commit',
     stopAt: 1,
@@ -109,7 +74,10 @@ test('it commits a claimed imp’s forced sleep and lease cleanup after a restar
 
   const cut = await ctx.read('vm.forced-sleep');
 
-  expect(cut.work?.state).toBe('running');
+  expect({ work: cut.work?.state, catalog: cut.catalog }).toStrictEqual({
+    work: 'running',
+    catalog: undefined,
+  });
 
   await seedImpClaim(ctx, ctx.imp.id);
 
@@ -120,12 +88,12 @@ test('it commits a claimed imp’s forced sleep and lease cleanup after a restar
   expect({
     work: done.work?.state,
     state: done.row?.state,
-    labels: done.labels,
+    catalog: done.catalog,
     claim: done.row?.claim?.ownerMay,
   }).toStrictEqual({
     work: 'succeeded',
     state: 'sleeping',
-    labels: ['hold'],
+    catalog: 'recorded',
     claim: 'keep',
   });
 });
@@ -135,15 +103,15 @@ test.each([
     moment: 'before-commit',
     step: 'running',
     state: 'running',
-    labels: ['hold', 'mill'],
+    catalog: undefined,
     changes: [],
   },
   {
     moment: 'after-commit',
     step: 'succeeded',
     state: 'stopped',
-    labels: ['hold'],
-    changes: ['stopped', 'released'],
+    catalog: 'recorded',
+    changes: ['stopped', 'updated'],
   },
 ] as const)(
   'it stores the forced stop with its rows once after an interruption $moment',
@@ -155,9 +123,6 @@ test.each([
     });
 
     const ctx = await setupTest({ wrapDatabase: killer.wrap });
-
-    const start = ctx.now();
-
     const before = await ctx.read();
 
     const stopping = ctx.client.imps.stop({ name: ctx.name, force: true });
@@ -173,11 +138,11 @@ test.each([
     expect(cut.work?.params).toStrictEqual({
       before: 'running',
       vmId: before.row?.vmId,
-      notice: { to: 'stopped', how: 'forced', required: ['leases'] },
+      notice: { to: 'stopped', how: 'forced', required: expect.arrayContaining(['stop-catalog']) },
     });
 
     expect(cut.row?.state).toBe(row.state);
-    expect(cut.labels).toStrictEqual([...row.labels]);
+    expect(cut.catalog).toBe(row.catalog);
     expect(cut.changes).toStrictEqual([...row.changes]);
 
     await ctx.restartImpd();
@@ -190,11 +155,10 @@ test.each([
     expect(done.row).toMatchObject({
       state: 'stopped',
       vmId: null,
-      holdUntil: new Date(start + 600_000),
     });
 
-    expect(done.labels).toStrictEqual(['hold']);
-    expect(done.changes).toStrictEqual(['stopped', 'released']);
+    expect(done.catalog).toBe('recorded');
+    expect(done.changes).toStrictEqual(['stopped', 'updated']);
   },
 );
 
@@ -238,12 +202,11 @@ test.each([
     const parked = await ctx.read(row.kind);
 
     expect(calls).toStrictEqual([1, 2, 3]);
-    expect(ctx.logs.filter((line) => line.includes('forced sleep or stop ended'))).toBeEmpty();
     expect(guests.slice(1)).toStrictEqual([null, null]);
     expect(parked.work?.state).toBe('running');
     expect(parked.row?.state).toBe('running');
     expect(parked.row?.vmId).toBe(first.row?.vmId);
-    expect(parked.labels).toStrictEqual(['hold', 'mill']);
+    expect(parked.catalog).toBeUndefined();
     expect(parked.changes).toBeEmpty();
     expect(ctx.fake.alive.size).toBe(0);
 
@@ -265,10 +228,9 @@ test.each([
     const done = await ctx.read(row.kind);
 
     expect(done.row?.state).toBe(row.state);
-    expect(done.labels).toStrictEqual(['hold']);
-    expect(done.changes).toStrictEqual([row.event, 'released']);
+    expect(done.catalog).toBe('recorded');
+    expect(done.changes).toStrictEqual([row.event, 'updated']);
     expect(calls).toStrictEqual([1, 2, 3, 4]);
-    expect(ctx.logs.filter((line) => line.includes('forced sleep or stop ended'))).toHaveLength(1);
   },
 );
 
@@ -292,10 +254,13 @@ test('it retains the names of silent required hooks after restart and finishes o
 
   const paused = await ctx.read();
 
-  expect(paused.work?.params).toMatchObject({ notice: { required: ['leases', 'catalog'] } });
+  expect(paused.work?.params).toMatchObject({
+    notice: { required: expect.arrayContaining(['stop-catalog', 'catalog']) },
+  });
+
   expect(paused.work?.state).toBe('running');
   expect(paused.changes).toBeEmpty();
-  expect(paused.labels).toStrictEqual(['hold', 'mill']);
+  expect(paused.catalog).toBeUndefined();
 
   const fulfilled: string[] = [];
 
@@ -319,10 +284,10 @@ test('it retains the names of silent required hooks after restart and finishes o
 
   expect(done.work?.state).toBe('succeeded');
   expect(fulfilled).toStrictEqual(['catalog']);
-  expect(done.changes).toStrictEqual(['stopped', 'released']);
+  expect(done.changes).toStrictEqual(['stopped', 'updated']);
 });
 
-test('it keeps a survivor named with its lease and lets another stop finish', async () => {
+test('it keeps a survivor named without recording the stop and lets another stop finish', async () => {
   const ctx = await setupTest();
   const first = await ctx.read();
 
@@ -336,7 +301,7 @@ test('it keeps a survivor named with its lease and lets another stop finish', as
 
   expect(survivor.work).toMatchObject({ state: 'failed', error: { code: 'VM_ALIVE' } });
   expect(survivor.row).toMatchObject({ state: 'error', vmId: first.row?.vmId });
-  expect(survivor.labels).toStrictEqual(first.labels);
+  expect(survivor.catalog).toBe(first.catalog);
 
   const stopped = await ctx.client.imps.stop({ name: ctx.name, force: true });
 
@@ -344,10 +309,10 @@ test('it keeps a survivor named with its lease and lets another stop finish', as
 
   const done = await ctx.read();
 
-  expect(done.labels).toStrictEqual(['hold']);
+  expect(done.catalog).toBe('recorded');
 });
 
-test('it accepts cancellation before the final stop starts and releases no leases', async () => {
+test('it accepts cancellation before the final stop starts and records nothing in the catalog', async () => {
   const ctx = await setupTest();
   const first = await ctx.read();
 
@@ -379,7 +344,7 @@ test('it accepts cancellation before the final stop starts and releases no lease
         params: {
           before: 'running',
           vmId,
-          notice: { how: 'forced', to: 'stopped', required: ['leases'] },
+          notice: { how: 'forced', to: 'stopped', required: ['stop-catalog'] },
         },
       },
       ids,
@@ -396,7 +361,7 @@ test('it accepts cancellation before the final stop starts and releases no lease
 
   expect(done.work?.state).toBe('cancelled');
   expect(done.row?.state).toBe('running');
-  expect(done.labels).toStrictEqual(['hold', 'mill']);
+  expect(done.catalog).toBeUndefined();
   expect(done.changes).toStrictEqual(['adopted']);
 });
 
@@ -433,12 +398,12 @@ test.each([
   { command: 'stop', kind: 'imp.stop', state: 'stopped', event: 'stopped' },
   { command: 'sleep', kind: 'vm.forced-sleep', state: 'sleeping', event: 'slept' },
 ] as const)(
-  'it rolls back a forced $command after a real SQLite lease event failure, and completes it at startup',
+  'it rolls back a forced $command after a real SQLite catalog write failure, and completes it at startup',
   async (row) => {
     const ctx = await setupTest();
 
     ctx.db.sqlite.run(
-      "CREATE TRIGGER refuse_release BEFORE INSERT ON events WHEN new.kind='core.event' BEGIN SELECT RAISE(ABORT,'event failed'); END",
+      "CREATE TRIGGER refuse_release BEFORE UPDATE OF labels ON imps WHEN json_extract(new.labels, '$.catalog') = 'recorded' BEGIN SELECT RAISE(ABORT,'event failed'); END",
     );
 
     await expect(
@@ -449,7 +414,7 @@ test.each([
 
     expect(cut.work?.state).toBe('running');
     expect(cut.changes).toBeEmpty();
-    expect(cut.labels).toStrictEqual(['hold', 'mill']);
+    expect(cut.catalog).toBeUndefined();
     expect(cut.row?.state).toBe('running');
 
     ctx.db.sqlite.run('DROP TRIGGER refuse_release');
@@ -461,15 +426,26 @@ test.each([
 
     expect(done.work).toMatchObject({ id: cut.work?.id, state: 'succeeded' });
     expect(done.row?.state).toBe(row.state);
-    expect(done.labels).toStrictEqual(['hold']);
-    expect(done.changes).toStrictEqual([row.event, 'released']);
+    expect(done.catalog).toBe('recorded');
+    expect(done.changes).toStrictEqual([row.event, 'updated']);
   },
 );
 
-test('it leaves a leased imp untouched when asked and keeps an already stopped imp out of the queue', async () => {
-  const ctx = await setupTest();
+test('it leaves an imp untouched when a stop hook refuses and keeps an already stopped imp out of the queue', async () => {
+  const ctx = await setupTest({
+    boundaries: {
+      stopParts: [
+        {
+          name: 'approval',
+          hooks: { beforeStop: () => Promise.resolve(new Error('Work is active.')) },
+        },
+      ],
+    },
+  });
 
-  await expect(ctx.client.imps.stop({ name: ctx.name })).rejects.toMatchObject({ code: 'LEASED' });
+  await expect(ctx.client.imps.stop({ name: ctx.name })).rejects.toMatchObject({
+    code: 'INTERNAL_SERVER_ERROR',
+  });
 
   const refused = await ctx.read();
 
@@ -532,8 +508,8 @@ test.each(['queued', 'running'] as const)(
     const done = await ctx.read();
 
     expect(done.row).toMatchObject({ state: 'stopped', vmId: null });
-    expect(done.labels).toStrictEqual(['hold']);
-    expect(done.changes).toStrictEqual(['stopped', 'released']);
+    expect(done.catalog).toBe('recorded');
+    expect(done.changes).toStrictEqual(['stopped', 'updated']);
     expect(ids).toStrictEqual([cut.row.vmId, cut.row.vmId]);
     expect(ctx.fake.alive.size).toBe(0);
   },
@@ -572,10 +548,10 @@ test('it holds the imp through a caller disconnect and records its original prin
 
   expect(running.state).toBe('running');
   expect(done.work?.state).toBe('succeeded');
-  expect(done.labels).toStrictEqual(['hold']);
+  expect(done.catalog).toBe('recorded');
 });
 
-test('it abandons a parked stop and its leases on removal', async () => {
+test('it abandons a parked stop on removal', async () => {
   const ctx = await setupTest({
     boundaries: {
       stopParts: [
@@ -658,7 +634,7 @@ test('it retains a proven stop when a new unidentified VM appears before a hook 
 
   expect(stopped.state).toBe('stopped');
   expect(attempts).toStrictEqual(['blocked', 'released']);
-  expect(done.changes).toStrictEqual(['stopped', 'released']);
+  expect(done.changes).toStrictEqual(['stopped', 'updated']);
   expect(ctx.fake.alive.has(other)).toBeTrue();
 });
 
@@ -705,7 +681,7 @@ test('it rejects a revoked forced sleep before storing work', async () => {
 
   expect(done.work).toBeUndefined();
   expect(done.row?.state).toBe('running');
-  expect(done.labels).toStrictEqual(['hold', 'mill']);
+  expect(done.catalog).toBeUndefined();
 });
 
 test('it keeps an accepted sleep and its principal when the caller is later revoked', async () => {
@@ -733,7 +709,7 @@ test('it keeps an accepted sleep and its principal when the caller is later revo
 
   expect(done.row?.state).toBe('sleeping');
   expect(done.work?.principal).toBe(JSON.stringify([caller.id.iss, caller.id.sub]));
-  expect(done.labels).toStrictEqual(['hold']);
+  expect(done.catalog).toBe('recorded');
 });
 
 test('it records a startup kernel fault when the stored stop precedes VM reconciliation', async () => {

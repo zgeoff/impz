@@ -37,6 +37,7 @@ import { buildMockNewImage } from '../test-utils/imps/build-mock-new-image';
 import { createBuilderImage } from '../test-utils/imps/create-builder-image';
 import { createFilesTar } from '../test-utils/imps/create-files-tar';
 import { createStubCloudflareApi } from '../test-utils/network/create-stub-cloudflare-api';
+import { seedAwakeUntil } from '../test-utils/platform/seed-awake-until';
 import { seedProjectImp } from '../test-utils/platform/seed-project-imp';
 import { claimPeerListener } from '../test-utils/surface/claim-peer-listener';
 import type { PeerListener } from '../test-utils/surface/claim-peer-listener';
@@ -1574,47 +1575,6 @@ test('it wakes a sleeping imp from its snapshot', async () => {
   expect(ctx.fake.wakes).toStrictEqual([1002]);
 });
 
-test('it wakes a sleeping imp it holds, until the hold ends', async () => {
-  const ctx = await setupTest({ cgroups: buildStubCpuCgroups().cgroups });
-
-  ctx.setClock(Date.UTC(2026, 9, 1, 12));
-
-  await Bun.write(join(ctx.dataDir, 'images', 'ubuntu', 'rootfs.ext4'), 'rootfs');
-
-  await createImage(
-    ctx.db,
-    buildMockNewImage({ name: 'ubuntu', digest: 'sha256:ubuntu', sizeBytes: 6 }),
-  );
-
-  await createReadyImp(ctx.client, { name: 'dev' });
-
-  await ctx.client.imps.sleep({ name: 'dev' });
-
-  const held = await ctx.client.imps.hold({ name: 'dev', seconds: 60 });
-
-  expect(held.state).toBe('running');
-  expect(held.holdUntil?.getTime()).toBe(ctx.now() + 60_000);
-});
-
-test('it releases a hold with seconds 0', async () => {
-  const ctx = await setupTest({ cgroups: buildStubCpuCgroups().cgroups });
-
-  await Bun.write(join(ctx.dataDir, 'images', 'ubuntu', 'rootfs.ext4'), 'rootfs');
-
-  await createImage(
-    ctx.db,
-    buildMockNewImage({ name: 'ubuntu', digest: 'sha256:ubuntu', sizeBytes: 6 }),
-  );
-
-  await createReadyImp(ctx.client, { name: 'dev' });
-
-  await ctx.client.imps.hold({ name: 'dev', seconds: 60 });
-
-  const released = await ctx.client.imps.hold({ name: 'dev', seconds: 0 });
-
-  expect(released.holdUntil).toBeUndefined();
-});
-
 test('it boots cold when the snapshot belongs to another firecracker', async () => {
   const ctx = await setupTest({ cgroups: buildStubCpuCgroups().cgroups });
 
@@ -1699,8 +1659,17 @@ test('it refuses a wake that needs more RAM than the held imps leave', async () 
   await createReadyImp(ctx.client, { name: 'b' });
   await createReadyImp(ctx.client, { name: 'c' });
 
-  await ctx.client.imps.hold({ name: 'b', seconds: 600 });
-  await ctx.client.imps.hold({ name: 'c', seconds: 600 });
+  const heldB = await ctx.client.imps.get({ name: 'b' });
+
+  await seedAwakeUntil(ctx.impd.tableCore, heldB.id, ctx.now() + 600_000);
+
+  await ctx.client.imps.wake({ name: heldB.id });
+
+  const heldC = await ctx.client.imps.get({ name: 'c' });
+
+  await seedAwakeUntil(ctx.impd.tableCore, heldC.id, ctx.now() + 600_000);
+
+  await ctx.client.imps.wake({ name: heldC.id });
 
   await expect(ctx.client.imps.wake({ name: 'a' })).rejects.toMatchObject({
     code: 'RAM_BUDGET_EXCEEDED',
@@ -1730,8 +1699,17 @@ test('it keeps the sleeping imp and its snapshot when the budget turns away a co
   await createReadyImp(ctx.client, { name: 'b' });
   await createReadyImp(ctx.client, { name: 'c' });
 
-  await ctx.client.imps.hold({ name: 'b', seconds: 600 });
-  await ctx.client.imps.hold({ name: 'c', seconds: 600 });
+  const heldB = await ctx.client.imps.get({ name: 'b' });
+
+  await seedAwakeUntil(ctx.impd.tableCore, heldB.id, ctx.now() + 600_000);
+
+  await ctx.client.imps.wake({ name: heldB.id });
+
+  const heldC = await ctx.client.imps.get({ name: 'c' });
+
+  await seedAwakeUntil(ctx.impd.tableCore, heldC.id, ctx.now() + 600_000);
+
+  await ctx.client.imps.wake({ name: heldC.id });
 
   const meta = await readSleepMeta(ctx.db, asleep.id);
 
@@ -2475,31 +2453,10 @@ test('it gives the client the other fields on every imp when snapshot measuremen
   gate.release.resolve();
 
   expect(
-    views.map((view) => [
-      view.name,
-      view.missing,
-      view.sessions,
-      view.createdAt,
-      view.leases,
-      view.inner,
-    ]),
+    views.map((view) => [view.name, view.missing, view.sessions, view.createdAt, view.inner]),
   ).toStrictEqual([
-    [
-      'amber',
-      ['sessions', 'boot'],
-      undefined,
-      healthy[0]?.createdAt,
-      healthy[0]?.leases,
-      undefined,
-    ],
-    [
-      'blue',
-      ['sessions', 'boot'],
-      undefined,
-      healthy[1]?.createdAt,
-      healthy[1]?.leases,
-      { up: true, restarts: 1 },
-    ],
+    ['amber', ['sessions', 'boot'], undefined, healthy[0]?.createdAt, undefined],
+    ['blue', ['sessions', 'boot'], undefined, healthy[1]?.createdAt, { up: true, restarts: 1 }],
   ]);
 });
 

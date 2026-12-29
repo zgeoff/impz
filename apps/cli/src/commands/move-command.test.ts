@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { createImpClient } from '@impz/client';
 import { buildStubImpdReleaseFetch, createUbuntuImage } from '@impz/daemon/test-utils';
 import { network } from '@impz/shared/test-utils/network';
+import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { http } from 'msw';
 import { UsageError } from '../cli/usage-error';
@@ -16,6 +17,7 @@ async function setupTest(
   options: {
     readonly sourceEnv?: Readonly<Record<string, string>>;
     readonly targetEnv?: Readonly<Record<string, string>>;
+    readonly sourceBoundaries?: TestImpdOptions['boundaries'];
   } = {},
 ) {
   const stack = new AsyncDisposableStack();
@@ -28,6 +30,7 @@ async function setupTest(
     host: string,
     peerUrl: string,
     hostEnv: Readonly<Record<string, string>> = {},
+    boundaries?: TestImpdOptions['boundaries'],
   ) => {
     const dataDir = await mkdtemp(join(tmpdir(), `cli-move-${host}-`));
 
@@ -36,6 +39,7 @@ async function setupTest(
     const harness = await startTestImpd(stack, {
       dataDir,
       rootToken: 'root-token',
+      ...(boundaries !== undefined && { boundaries }),
 
       // a move needs a tailnet address for the target
       env: { IMP_PEER_URL: peerUrl, ...hostEnv },
@@ -60,7 +64,13 @@ async function setupTest(
   };
 
   // a move over a set has each host reach the other at its own address
-  const source = await startImpd('a', 'http://100.100.0.1:7070', options.sourceEnv);
+  const source = await startImpd(
+    'a',
+    'http://100.100.0.1:7070',
+    options.sourceEnv,
+    options.sourceBoundaries,
+  );
+
   const target = await startImpd('b', 'http://100.100.0.2:7070', options.targetEnv);
   const configHome = await mkdtemp(join(tmpdir(), 'cli-move-config-'));
 
@@ -134,14 +144,30 @@ test('it moves a stopped imp with the one send call', async () => {
   expect(ctx.calls.filter((call) => call.startsWith('a moves/'))).toStrictEqual(['a moves/send']);
 });
 
-test('it stops a running imp that holds leases for --stop, ending them, and moves it over a set to land stopped', async () => {
-  const ctx = await setupTest();
+test('it forces a stop before moving a running imp over a set with --stop', async () => {
+  const notices: string[] = [];
+
+  const ctx = await setupTest({
+    sourceBoundaries: {
+      stopParts: [
+        {
+          name: 'approval',
+          hooks: {
+            beforeStop: (_imp, notice) => {
+              notices.push(notice.how);
+
+              return Promise.resolve(new Error('Work is active.'));
+            },
+          },
+        },
+      ],
+    },
+  });
 
   await createUbuntuImage(ctx.sourceHost);
   await createUbuntuImage(ctx.targetHost);
 
   await ctx.sourceHost.imps.createImp({ name: 'dev', diskMib: 1 });
-  await ctx.from.leases.acquire({ name: 'dev', label: 'ci', ttlSeconds: 600 });
 
   network.use(
     http.all('http://100.100.0.2:7070/*', (info) => ctx.receiveFromSource(info.request)),
@@ -160,30 +186,40 @@ test('it stops a running imp that holds leases for --stop, ending them, and move
   });
 
   const moved = await ctx.to.imps.get({ name: 'dev' });
-  const leases = await ctx.to.leases.list({ name: 'dev' });
 
   expect(result).toStrictEqual({ name: 'dev', movedTo: 'b' });
   expect(moved.state).toBe('stopped');
-  expect(leases).toBeEmpty();
+  expect(notices).toStrictEqual(['forced', 'asked']);
 
   expect(
     ctx.calls.filter((call) => call === 'a imps/stop' || call.startsWith('a moves/')),
   ).toStrictEqual(['a imps/stop', 'a moves/send']);
 });
 
-test('it stops an imp that another owner leases for a typed impz move --stop, and lands it stopped with no lease', async () => {
-  const ctx = await setupTest();
+test('it forces a stop in a typed impz move --stop and lands the imp stopped', async () => {
+  const notices: string[] = [];
+
+  const ctx = await setupTest({
+    sourceBoundaries: {
+      stopParts: [
+        {
+          name: 'approval',
+          hooks: {
+            beforeStop: (_imp, notice) => {
+              notices.push(notice.how);
+
+              return Promise.resolve(new Error('Work is active.'));
+            },
+          },
+        },
+      ],
+    },
+  });
 
   await createUbuntuImage(ctx.sourceHost);
   await createUbuntuImage(ctx.targetHost);
 
   await ctx.sourceHost.imps.createImp({ name: 'dev', diskMib: 1 });
-
-  const made = await ctx.from.tokens.create({ name: 'ci', scope: 'exec' });
-
-  await ctx.sourceHost
-    .buildClient(made.secret)
-    .leases.acquire({ name: 'dev', label: 'nightly', ttlSeconds: 600 });
 
   network.use(
     http.all('http://100.100.0.2:7070/*', (info) => ctx.receiveFromSource(info.request)),
@@ -204,7 +240,6 @@ test('it stops an imp that another owner leases for a typed impz move --stop, an
   });
 
   const landed = await ctx.to.imps.list();
-  const leases = await ctx.to.leases.list({});
 
   expect(result).toStrictEqual({
     stdout: '{"name":"dev","movedTo":"laptop"}\n',
@@ -213,7 +248,7 @@ test('it stops an imp that another owner leases for a typed impz move --stop, an
   });
 
   expect(landed.map((imp) => [imp.name, imp.state])).toStrictEqual([['dev', 'stopped']]);
-  expect(leases).toStrictEqual([]);
+  expect(notices).toStrictEqual(['forced', 'asked']);
 });
 
 test('it refuses a move from a source whose impd takes no moves over sets, naming the upgrade, and changes nothing', async () => {
