@@ -2,8 +2,10 @@
   "access": "services",
   "commands": "features",
   "guest-activity": "services",
+  "https": "features",
   "leases": "features",
   "programs": "services",
+  "ssh": "features",
   "tunnels": "features",
   "wake-proxy": "services"
 }

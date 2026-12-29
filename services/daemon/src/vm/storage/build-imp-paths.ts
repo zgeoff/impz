@@ -30,7 +30,9 @@ export function createDataDirs(dataDir: string): void {
   for (const name of DATA_DIRS) {
     mkdirSync(join(dataDir, name), { recursive: true });
   }
+}
 
+export function removeStartupStaging(dataDir: string): void {
   // a start of impd runs no image write, so any tar here is one that a crash left
   rmSync(buildImageTarsDir(dataDir), { recursive: true, force: true });
 

@@ -6,7 +6,7 @@ import type { CoreTable } from '../core/tables/tables';
 import type { ClaimsSpec } from '../core/write-imp/claim';
 import type { DB } from '../platform/db/db';
 import type { ImpDatabase } from '../platform/db/open-database';
-import type { CommandDrivers, PartTurns } from './create-parts';
+import type { CommandDrivers, HttpsAssembly, PartTurns } from './create-parts';
 import { createParts } from './create-parts';
 import { PART_COLUMNS, TABLE_OWNERS } from './generated-parts/part-columns';
 
@@ -65,6 +65,7 @@ interface AssemblyOptions {
   readonly checkList: () => void;
   readonly commands?: CommandDrivers;
   readonly claimOwners?: readonly ClaimsSpec[] | undefined;
+  readonly https?: HttpsAssembly;
 }
 
 export async function createImpdTables(
@@ -119,6 +120,7 @@ export async function createImpdTables(
       checkList: options?.checkList ?? (() => {}),
     },
     options?.parts,
+    options?.https,
   );
 
   return {
@@ -126,24 +128,33 @@ export async function createImpdTables(
     access: registered.access,
     activity: registered.activity,
     wakeProxy: registered.wakeProxy,
+    https: registered.https,
     forImps: {
       impParts: {
-        stop: [...registered.parts, ...(options?.stopParts ?? [])],
-        fieldPresenters: collectImpFieldPresenters(publicParts, registered.parts),
+        stop: [...registered.earlyParts, ...(options?.stopParts ?? [])],
+        fieldPresenters: collectImpFieldPresenters(publicParts, registered.earlyParts),
       },
       wirePrograms: registered.wirePrograms,
+      formatHttpsUrl: registered.https?.formatUrl ?? (() => null),
       inners: {
         forget: registered.activity?.forget ?? (() => {}),
       },
     },
-    parts: registered.parts,
     audit: registered.audit,
     revocations: registered.revocations,
-    apiParts: {
-      parts: registered.parts,
-      selection: options?.parts === 'none' ? ('inner' as const) : ('all' as const),
-      readViewImps: tableCore.readViewImps,
-      readCredential: tableCore.readCredential,
+    earlyParts: registered.earlyParts,
+    createRuntimeParts: (...args: Parameters<typeof registered.createRuntimeParts>) => {
+      const parts = registered.createRuntimeParts(...args);
+
+      return {
+        parts,
+        apiParts: {
+          parts,
+          selection: options?.parts === 'none' ? ('inner' as const) : ('all' as const),
+          readViewImps: tableCore.readViewImps,
+          readCredential: tableCore.readCredential,
+        },
+      };
     },
   };
 }

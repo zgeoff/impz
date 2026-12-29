@@ -17,6 +17,7 @@ import { PEER_HEADER } from '../network/proxy/forwarded-peers';
 import { createImage } from '../platform/db/create-image';
 import { readImpByName } from '../platform/db/list-imps';
 import { writeAuditEntry } from '../platform/db/write-audit-entry';
+import { generateEd25519Key } from '../platform/ssh/generate-ed25519-key';
 import { runWhois } from '../services/access/auth/create-tailnet-identities';
 import { listApiCalls, writeApiCall } from '../services/access/storage/list-api-calls';
 import { removeTokenRecord } from '../services/access/storage/list-token-records';
@@ -32,7 +33,6 @@ import { buildTestVmPaths } from '../test-utils/vm/build-test-vm-paths';
 import { startStubExecAgent } from '../test-utils/vm/start-stub-exec-agent';
 import { buildImagePaths } from '../vm/storage/build-imp-paths';
 import { PROCEDURE_ACCESS } from './procedure-access';
-import { generateEd25519Key } from './ssh/load-or-create-host-key';
 
 async function setupTest() {
   const stack = new AsyncDisposableStack();

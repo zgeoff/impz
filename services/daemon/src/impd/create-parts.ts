@@ -2,8 +2,10 @@ import type { publicParts } from '@impz/api';
 import { parseImpRef } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
 import { toSettledResult } from '@zgeoff/std';
+import type { Clock } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import type { RegisteredPart } from '../api/registered-part';
+import type { Config } from '../config';
 import { buildClaimToken } from '../core/claims/build-claim-token';
 import { isForcedStopWrite } from '../core/life/stop/with-forced-stop-rows';
 import type { openTableCore } from '../core/tables/open-table-core';
@@ -13,8 +15,12 @@ import { toHeldRecord } from '../core/turns/to-held-record';
 import type { HeldRecord } from '../core/turns/types';
 import { createCommands } from '../features/commands/create-commands';
 import type { CommandDeps } from '../features/commands/create-commands';
+import { requireHttpsLabel } from '../features/https/require-https-label';
+import { wireHttpsService } from '../features/https/wire-https-service';
 import { createLeases } from '../features/leases/create-leases';
 import { createTunnels } from '../features/tunnels/create-tunnels';
+import { readServePorts } from '../host-net/net/read-serve-ports';
+import type { TailscaleStatus } from '../host-net/net/tailscale-status';
 import { listImps, readImpById } from '../platform/db/list-imps';
 import type { ImpRecord } from '../platform/db/list-imps';
 import type { ImpDatabase } from '../platform/db/open-database';
@@ -30,8 +36,13 @@ import { toLegacyPrincipal } from '../platform/db/to-legacy-principal';
 import { toPrincipalSub } from '../platform/db/to-principal-id';
 import { publishJoined } from '../platform/db/with-imp-transaction';
 import { ImpdError, isImpdError } from '../platform/errors/impd-error';
+import { createPublicScope } from '../platform/http/proxy/build-credential-hash';
+import { createPublicLimits } from '../platform/http/proxy/public-limits';
+import type { ProxyIngress } from '../platform/http/proxy/types';
+import type { CommandRunner } from '../platform/process/command-runner';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
 import type { StartTimer } from '../platform/process/start-timer';
+import type { TickerTimer } from '../platform/process/ticker';
 import { createApiAudit } from '../services/access/audit/api-audit';
 import type { ApiAudit } from '../services/access/audit/api-audit';
 import { withAuditedImpOpen } from '../services/access/audit/with-audited-imp-open';
@@ -56,6 +67,7 @@ import type {
   OpenProgram,
   ProgramRuntime,
 } from '../vm/guest-channels/types';
+import { createHttpsDatabaseBindings } from './create-https-database-bindings';
 import { createImpdBackground } from './create-write-work';
 import folders from './generated-parts/folders.json' with { type: 'json' };
 import type { PART_COLUMNS } from './generated-parts/part-columns';
@@ -69,6 +81,7 @@ import { mergeEnv } from './programs/merge-env';
 import { requireRegisteredParts } from './require-registered-parts';
 import { tunnelChannels } from './tunnel-channels';
 import type { Part } from './types';
+import { wireSsh } from './wire-ssh';
 
 export { createTrustBundle } from '../features/moves/trust/create-trust-bundle';
 export type { TrustBundle } from '../features/moves/trust/create-trust-bundle';
@@ -115,11 +128,25 @@ interface ProgramBindings {
   readonly readExecEnv: ReadBrokerExecEnv;
 }
 
+export interface HttpsAssembly {
+  readonly config: Pick<Config, 'https' | 'dataDir' | 'tailscaleEnabled'>;
+  readonly readTailscale: () => Promise<TailscaleStatus>;
+  readonly clock: Pick<Clock, 'now' | 'sleep'>;
+  readonly fetch: typeof fetch;
+  readonly runCommand: CommandRunner;
+  readonly tickerTimer?: TickerTimer;
+  readonly proxy: ProxyIngress;
+  readonly wakeRequests: ReturnType<typeof createWakeProxy>;
+}
+
 export function createParts(
   core: PartCore,
   selection?: 'none',
+  httpsOptions?: HttpsAssembly,
 ): {
-  readonly parts: readonly Part[];
+  readonly earlyParts: readonly Part[];
+  readonly createRuntimeParts: (...args: Parameters<typeof wireSsh>) => readonly Part[];
+  readonly https: ReturnType<typeof wireHttpsService> | null;
   readonly activity: ReturnType<typeof createGuestActivity> | null;
   readonly access: ReturnType<typeof openAccessTables>;
   readonly wakeProxy: ReturnType<typeof createWakeProxy>;
@@ -148,7 +175,7 @@ export function createParts(
         error instanceof ImpdError ? String(error.code) : 'INTERNAL_SERVER_ERROR',
     });
 
-  const wakeProxy = createWakeProxy();
+  const wakeProxy = httpsOptions?.wakeRequests ?? createWakeProxy();
   const sessionTurns = createTurnQueue();
 
   const programs = createPrograms<ImpRecord, ConnectedExecStream>({
@@ -178,7 +205,9 @@ export function createParts(
     core.requireOwners(new Set(['access']));
 
     return {
-      parts: [],
+      earlyParts: [],
+      createRuntimeParts: () => [],
+      https: null,
       activity: null,
       access,
       wakeProxy,
@@ -189,6 +218,7 @@ export function createParts(
   }
 
   const activity = createGuestActivity();
+  const https = httpsOptions?.config.https ? assembleHttps(core.db, httpsOptions) : null;
 
   const openProgram = createProgramOpener({
     db: core.db,
@@ -196,10 +226,15 @@ export function createParts(
     open: programs.openProgram,
   });
 
-  const parts: readonly RegisteredPart<typeof publicParts, Part>[] = [
+  const services: readonly RegisteredPart<typeof publicParts, Part>[] = [
     { name: 'access' },
     activity,
     programs,
+    wakeProxy,
+  ];
+
+  const features: readonly RegisteredPart<typeof publicParts, Part>[] = [
+    https ?? { name: 'https', readHostInfo: () => Promise.resolve(null) },
     createCommands({
       openProgram:
         core.agent === undefined ? openProgram : withProgramOverrides(openProgram, core.agent),
@@ -251,7 +286,6 @@ export function createParts(
       recordOpen: withAuditedImpOpen,
       now,
     }),
-    wakeProxy,
     createTunnels(tunnelChannels),
     createLeases({
       openTables: core.openTables,
@@ -321,10 +355,36 @@ export function createParts(
     }),
   ];
 
-  core.checkList();
-  core.requireOwners(requireRegisteredParts(folders, parts));
+  const earlyParts = [...services, ...features];
+  const { ssh: sshFolder, ...earlyFolders } = folders;
 
-  return { parts, activity, access, wakeProxy, wirePrograms, audit, revocations };
+  core.checkList();
+
+  invariant(sshFolder === 'features', 'No feature folder for SSH');
+
+  core.requireOwners(requireRegisteredParts(earlyFolders, earlyParts));
+
+  return {
+    earlyParts,
+    https,
+    activity,
+    access,
+    wakeProxy,
+    wirePrograms,
+    audit,
+    revocations,
+    createRuntimeParts: (...args) => {
+      const parts: readonly RegisteredPart<typeof publicParts, Part>[] = [
+        ...services,
+        wireSsh(...args),
+        ...features,
+      ];
+
+      requireRegisteredParts(folders, parts);
+
+      return parts;
+    },
+  };
 }
 
 function wireProgramBackend(
@@ -392,6 +452,36 @@ function pickLegacyStartKind(request: AgentExecRequest) {
   }
 
   return request.session === undefined ? 'program' : 'session';
+}
+
+function assembleHttps(db: ImpDatabase, options: HttpsAssembly) {
+  const config = options.config.https;
+
+  invariant(config, 'HTTPS requires a domain');
+
+  const proxy = options.proxy;
+  const records = createHttpsDatabaseBindings(db);
+
+  const service = wireHttpsService({
+    ...options,
+    config,
+    dataDir: options.config.dataDir,
+    readTailscale: options.config.tailscaleEnabled ? options.readTailscale : null,
+    proxy,
+    readServePorts: () => readServePorts(options.runCommand),
+    ...(options.tickerTimer !== undefined && { timer: options.tickerTimer }),
+    publicScope: createPublicScope(
+      (label) => proxy.findLabel(label, 'public'),
+      createPublicLimits(options.clock.now),
+    ),
+    listPublicImps: records.listPublicImps,
+    followPublicRemoval: records.followPublicRemoval,
+  });
+
+  return {
+    ...service,
+    afterImps: () => requireHttpsLabel(config, records),
+  };
 }
 
 function withProgramOverrides(open: OpenProgram, agent: Partial<ExecBackend>): OpenProgram {

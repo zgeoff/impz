@@ -1,6 +1,6 @@
 import { faker } from '@faker-js/faker';
 import { createTestCertificates } from '@impz/shared/test-utils/create-test-certificates';
-import type { Certificate } from '../../network/https/acme/cert-store';
+import type { Certificate } from '../../features/https/acme/cert-store';
 
 interface MockCertificateOptions {
   readonly names: readonly string[];

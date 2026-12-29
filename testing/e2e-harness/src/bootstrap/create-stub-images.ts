@@ -62,10 +62,17 @@ CMD ["perl", "/usr/local/lib/imp/serve-health.pl"]
 `;
 
 export async function createStubImages(io: BootstrapIO, root: string): Promise<void> {
-  await io.shell`docker build -q -t ${STUB_IMAGE} - < ${new Response(STUB_DOCKERFILE)}`.quiet();
+  await io.runShell((shell) =>
+    shell`docker build -q -t ${STUB_IMAGE} - < ${new Response(STUB_DOCKERFILE)}`.quiet(),
+  );
 
   const stale = `FROM ${STUB_IMAGE}\nLABEL imp.host-contract="unprivileged"\n`;
 
-  await io.shell`docker build -q -t ${STALE_STUB_IMAGE} - < ${new Response(stale)}`.quiet();
-  await io.shell`docker build -q -t ${MOVE_STUB_IMAGE} -f - ${join(root, 'deploy')} < ${new Response(MOVE_STUB_DOCKERFILE)}`.quiet();
+  await io.runShell((shell) =>
+    shell`docker build -q -t ${STALE_STUB_IMAGE} - < ${new Response(stale)}`.quiet(),
+  );
+
+  await io.runShell((shell) =>
+    shell`docker build -q -t ${MOVE_STUB_IMAGE} -f - ${join(root, 'deploy')} < ${new Response(MOVE_STUB_DOCKERFILE)}`.quiet(),
+  );
 }

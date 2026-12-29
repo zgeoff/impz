@@ -22,7 +22,9 @@ export async function checkZfsDbRestore(run: BootstrapRun, target: BootstrapTarg
 
   invariant(container !== null, 'no test container is running');
 
-  await run.io.shell`docker cp ${join(run.root, 'deploy')} ${`${container}:/root/deploy`}`.quiet();
+  await run.io.runShell((shell) =>
+    shell`docker cp ${join(run.root, 'deploy')} ${`${container}:${join('/root', 'deploy')}`}`.quiet(),
+  );
 
   await mountDataset(run);
 

@@ -5,7 +5,7 @@ import * as z from 'zod';
 import type {
   CloudflareRecord,
   CloudflareZone,
-} from '../../network/https/dns/create-cloudflare-provider';
+} from '../../features/https/dns/create-cloudflare-provider';
 
 const CLOUDFLARE_API = 'https://api.cloudflare.com/client/v4';
 
