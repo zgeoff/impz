@@ -17,11 +17,13 @@ import { UNKNOWN_VERSION } from '../vm/sleep/vm-identity';
 import type { HostIdentity } from '../vm/sleep/vm-identity';
 import type { ImpdServices } from './create-impd-services';
 import type { ImpdStorage } from './create-impd-storage';
+import type { createParts } from './create-parts';
 import type { ImpdDeps } from './impd-deps';
 import type { ImpdAccess } from './load-impd-access';
 
 export interface ImpdAppParts {
   readonly apiParts: PartAccess;
+  readonly registerCommands: ReturnType<typeof createParts>['registerCommands'];
   readonly storage: Pick<ImpdStorage, 'images' | 'diskBudget'>;
   readonly access: ImpdAccess;
   readonly services: ImpdServices;
@@ -54,8 +56,19 @@ export function createImpdApp(
   const now = deps.clock.now;
   const keepaliveMs = parts.keepaliveMs ?? BUILD_KEEPALIVE_MS;
 
-  return createApp({
-    apiParts: parts.apiParts,
+  const apiParts = {
+    ...parts.apiParts,
+    parts: parts.registerCommands({
+      imps: parts.imps,
+      tokens: parts.access.tokens,
+      revocations: parts.access.revocations,
+      audit: parts.services.audit,
+      now,
+    }),
+  };
+
+  const api = createApp({
+    apiParts,
     config,
     db: deps.db,
     exposure: createExposureService({
@@ -129,4 +142,6 @@ export function createImpdApp(
         readBootTemplateCount: parts.imps.bootTemplates?.readReadyCount ?? null,
       }),
   });
+
+  return { ...api, apiParts };
 }

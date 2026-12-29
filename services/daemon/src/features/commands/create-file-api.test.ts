@@ -76,6 +76,27 @@ test('it removes a file through the agent and reports that it was there', async 
   expect(ctx.findGuestFile(imp.id, 'notes/today.json')).toBeUndefined();
 });
 
+test('it wakes a sleeping imp to remove a file and releases the exec use', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  const imp = await createReadyImp(ctx.client, { name: 'dev' });
+
+  await ctx.client.files.write({ name: 'dev', path: 'note', content: 'hello' });
+  await ctx.client.imps.sleep({ name: 'dev' });
+
+  const result = await ctx.client.files.remove({ name: 'dev', path: 'note' });
+  const after = await ctx.client.imps.get({ name: 'dev' });
+
+  expect({
+    result,
+    state: after.state,
+    uses: ctx.impd.imps.tracker.count(imp.id, 'exec'),
+    file: ctx.findGuestFile(imp.id, 'note'),
+  }).toStrictEqual({ result: { removed: true }, state: 'running', uses: 0, file: undefined });
+});
+
 test('it reports a remove of a missing file as not removed', async () => {
   const ctx = await setupTest();
 

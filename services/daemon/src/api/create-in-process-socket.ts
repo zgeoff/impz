@@ -1,13 +1,8 @@
 import type { ExecSocket } from '@impz/client';
 import { getErrorMessage } from '@impz/shared';
 import { ignoreRejection } from '@zgeoff/std';
-import { getImpdLogger } from '../../platform/process/get-impd-logger';
-import type { ExecPeer } from './exec-session';
-
-export interface InProcessServer {
-  readonly handleMessage: (message: unknown) => void;
-  readonly handleClose: () => void;
-}
+import { getImpdLogger } from '../platform/process/get-impd-logger';
+import type { FrameSession, SocketPeer } from './types';
 
 type ReadyState = ExecSocket['readyState'];
 
@@ -17,11 +12,11 @@ const CLOSE_NORMAL = 1000;
 const CLOSE_REFUSED = 1008;
 
 export function createInProcessSocket(
-  accept: (peer: ExecPeer) => InProcessServer | null | Promise<InProcessServer | null>,
+  accept: (peer: SocketPeer) => FrameSession | null | Promise<FrameSession | null>,
 ): ExecSocket {
   const events = new EventTarget();
 
-  const state: { readyState: ReadyState; server: InProcessServer | null } = {
+  const state: { readyState: ReadyState; server: FrameSession | null } = {
     readyState: 0,
     server: null,
   };
@@ -39,11 +34,11 @@ export function createInProcessSocket(
     }
 
     state.readyState = CLOSED;
-    state.server?.handleClose();
+    state.server?.close();
     emitEvent(() => new CloseEvent('close', { code, reason }));
   };
 
-  const peer: ExecPeer = {
+  const peer: SocketPeer = {
     sendText: (text) => {
       emitEvent(() => new MessageEvent('message', { data: text }));
     },
@@ -65,7 +60,7 @@ export function createInProcessSocket(
     const server = await acceptOrRefuse(accept, peer);
 
     if (state.readyState === CLOSED) {
-      server?.handleClose();
+      server?.close();
 
       return;
     }
@@ -87,10 +82,10 @@ export function createInProcessSocket(
     ignoreRejection(openServer(), 'acceptOrRefuse logs a failure and refuses the socket');
   });
 
-  const handleIncoming = (message: unknown): void => {
+  const handleIncoming = (message: string | Uint8Array): void => {
     queueMicrotask(() => {
       if (state.readyState === OPEN) {
-        state.server?.handleMessage(message);
+        state.server?.receive(message);
       }
     });
   };
@@ -103,7 +98,7 @@ export function createInProcessSocket(
     bufferedAmount: 0,
     send: (data) => {
       if (typeof data === 'string') {
-        handleIncoming(parseControl(data));
+        handleIncoming(data);
       } else if (ArrayBuffer.isView(data)) {
         handleIncoming(
           Uint8Array.from(new Uint8Array(data.buffer, data.byteOffset, data.byteLength)),
@@ -122,26 +117,16 @@ export function createInProcessSocket(
 
 // A rejected accept refuses the socket, so the client reads a close and not a stalled connect.
 async function acceptOrRefuse(
-  accept: (peer: ExecPeer) => InProcessServer | null | Promise<InProcessServer | null>,
-  peer: ExecPeer,
-): Promise<InProcessServer | null> {
+  accept: (peer: SocketPeer) => FrameSession | null | Promise<FrameSession | null>,
+  peer: SocketPeer,
+): Promise<FrameSession | null> {
   try {
     return await accept(peer);
   } catch (error) {
-    getImpdLogger('api').error('refused an exec socket, as its accept failed: {error}', {
+    getImpdLogger('api').error('refused an in-process socket, as its accept failed: {error}', {
       error: getErrorMessage(error),
     });
 
     return null;
-  }
-}
-
-// Elysia hands a WebSocket route a text frame as parsed JSON, or as the raw string when it is not
-// JSON.
-function parseControl(text: string): unknown {
-  try {
-    return JSON.parse(text);
-  } catch {
-    return text;
   }
 }

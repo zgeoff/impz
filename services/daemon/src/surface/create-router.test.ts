@@ -56,6 +56,8 @@ async function setupTest() {
   ): Readonly<Record<string, unknown>> => {
     const examples: Record<string, unknown> = {
       name: 'plot-7',
+      path: 'notes.txt',
+      content: 'x',
       seconds: 30,
       label: 'ci',
       ttlSeconds: 60,
@@ -116,7 +118,6 @@ async function setupTest() {
       'images.unpin': { name: 'spare' },
       'images.alias': { alias: 'agent', image: 'spare' },
       'images.unalias': { alias: 'agent' },
-      'exec.ticket': { name: 'plot-7' },
       'sessions.kill': { name: 'plot-7', session: 'main' },
       'sessions.readLog': {
         name: 'plot-7',
@@ -132,8 +133,6 @@ async function setupTest() {
       'services.remove': { name: 'plot-7', service: 'db' },
       'services.restart': { name: 'plot-7', service: 'db' },
       'services.logs': { name: 'plot-7', service: 'db' },
-      'files.write': { name: 'plot-7', path: 'notes.txt', content: 'x' },
-      'files.remove': { name: 'plot-7', path: 'notes.txt' },
       'secrets.add': { name: 'npm', kind: 'npm', value: 'sk-synthetic-9h-1' },
       'secrets.remove': { name: 'gh' },
       'networks.create': { name: 'lab-2' },

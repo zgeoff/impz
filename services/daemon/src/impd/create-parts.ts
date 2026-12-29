@@ -8,6 +8,8 @@ import { buildRefused } from '../core/tables/refused';
 import { createTurnQueue } from '../core/turns/create-turn-queue';
 import { toHeldRecord } from '../core/turns/to-held-record';
 import type { HeldRecord } from '../core/turns/types';
+import { createCommands } from '../features/commands/create-commands';
+import type { CommandDeps } from '../features/commands/create-commands';
 import { createLeases } from '../features/leases/create-leases';
 import { createTunnels } from '../features/tunnels/create-tunnels';
 import { listColdBoots } from '../platform/db/list-cold-boots';
@@ -16,6 +18,7 @@ import type { ImpRecord } from '../platform/db/list-imps';
 import type { ImpDatabase } from '../platform/db/open-database';
 import type { ImpTarget } from '../platform/db/read-imp-by-target';
 import { removeTokenGrants } from '../platform/db/remove-token-grants';
+import { requireLiveCaller } from '../platform/db/require-live-caller';
 import { toLegacyPrincipal } from '../platform/db/to-legacy-principal';
 import { toPrincipalSub } from '../platform/db/to-principal-id';
 import { publishJoined } from '../platform/db/with-imp-transaction';
@@ -86,6 +89,8 @@ interface ProgramBindings {
   readonly readExecEnv: ReadBrokerExecEnv;
 }
 
+type CommandBindings = Omit<CommandDeps, 'readImpByID' | 'requireLive'>;
+
 export function createParts(
   core: PartCore,
   selection?: 'none',
@@ -94,6 +99,7 @@ export function createParts(
   readonly activity: ReturnType<typeof createGuestActivity> | null;
   readonly access: ReturnType<typeof openAccessTables>;
   readonly wakeProxy: ReturnType<typeof createWakeProxy>;
+  readonly registerCommands: (deps: CommandBindings) => readonly Part[];
   readonly wirePrograms: (
     readExecEnv: ReadBrokerExecEnv,
     startTimer: StartTimer,
@@ -133,7 +139,14 @@ export function createParts(
     core.checkList();
     core.requireOwners(new Set(['access']));
 
-    return { parts: [], activity: null, access, wakeProxy, wirePrograms };
+    return {
+      parts: [],
+      activity: null,
+      access,
+      wakeProxy,
+      wirePrograms,
+      registerCommands: () => [],
+    };
   }
 
   const activity = createGuestActivity();
@@ -196,9 +209,24 @@ export function createParts(
   ];
 
   core.checkList();
-  core.requireOwners(requireRegisteredParts(folders, parts));
+  core.requireOwners(new Set(parts.map((part) => part.name)));
 
-  return { parts, activity, access, wakeProxy, wirePrograms };
+  const registerCommands = (deps: CommandBindings): readonly Part[] => {
+    const assembled: readonly RegisteredPart<typeof publicParts, Part>[] = [
+      ...parts,
+      createCommands({
+        ...deps,
+        readImpByID: (id) => readImpById(core.db, id),
+        requireLive: (principal) => requireLiveCaller(core.db, principal, deps.now()),
+      }),
+    ];
+
+    requireRegisteredParts(folders, assembled);
+
+    return assembled;
+  };
+
+  return { parts, activity, access, wakeProxy, wirePrograms, registerCommands };
 }
 
 function wireProgramBackend(

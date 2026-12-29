@@ -339,13 +339,27 @@
           "daemon-network": ["services/daemon/src/network/**"],
           "daemon-identity": ["services/daemon/src/identity/**"],
           "daemon-parts": ["services/daemon/src/{features,services}/*/**"],
+          "daemon-commands": ["services/daemon/src/features/commands/**"],
+          "daemon-command-adapters": [
+            "services/daemon/src/platform/caller/{find-token-id,format-principal,to-api-actor,types}.ts",
+            "services/daemon/src/platform/db/{create-imp-event-log,list-imps,read-imp-by-target,to-imp-attributes}.ts",
+            "services/daemon/src/platform/errors/{build-not-found-error,impd-error}.ts",
+            "services/daemon/src/platform/process/create-ttl-cache.ts",
+            "services/daemon/src/platform/secrets/{hash-secret,is-same-digest,mint-opaque-token,parse-opaque-token}.ts",
+            "services/daemon/src/vm/agent-client/{build-agent-outdated-error,exec-stream,is-agent-error,send-files-write}.ts",
+            "services/daemon/src/vm/guest-channels/exec-session.ts",
+            "services/daemon/src/vm/imps-contract/agent-dial.ts"
+          ],
+          "daemon-exec-budget-refusal": [
+            "services/daemon/src/vm/imps-contract/ram-budget-error.ts"
+          ],
           "daemon-access": ["services/daemon/src/services/access/**"],
           "daemon-access-storage-opener": [
             "services/daemon/src/services/access/storage/resolve-access-tables.ts"
           ],
           "daemon-access-decision": ["services/daemon/src/services/access/principal/decide.ts"],
           "daemon-access-entries": [
-            "services/daemon/src/services/access/{build-caller-access,build-named-attributes,check-access,create-caller-lookup,create-token-procedures,make-credential-check}.ts",
+            "services/daemon/src/services/access/{build-caller-access,build-named-attributes,check-access,create-caller-lookup,create-token-procedures,make-credential-check,to-caller-error}.ts",
             "services/daemon/src/services/access/auth/{authenticate,create-tailnet-identities,is-allowed-ambient-request,login-keys,parse-tailnet-rules,revocations,token-store,types}.ts",
             "services/daemon/src/services/access/audit/{api-audit,read-audit-filter,read-call-audit,require-audit-imp,with-audited-imp-open}.ts",
             "services/daemon/src/services/access/principal/{describe-expired,find-fork-authority,find-grant-authority,has-all-grant,is-host-manager,is-imp-visible,pick-credential-verdict,pick-fresh-principal,require-allowed}.ts",
@@ -802,6 +816,7 @@
             "from": ["daemon-parts"],
             "ignore": [
               "services/daemon/src/services/access/**",
+              "services/daemon/src/features/commands/**",
               "services/daemon/src/features/moves/{can-keep-move-grants,can-keep-move-grants.test,check-send-offer,move-header,move-header.test,parse-set-header,read-send-index}.ts",
               "services/daemon/src/features/moves/sets/{annotations-schema,collect-index-artifact-ids,constants,digest-schema,oci-index-schema,to-sha256-digest,types}.ts",
               "services/daemon/src/features/moves/trust/**",
@@ -812,13 +827,26 @@
             "reason": "A part imports its own files and core contracts. Pass other calls through create-parts.ts."
           },
           {
+            "name": "daemon-commands-dependencies",
+            "from": ["daemon-commands"],
+            "ignore": ["**/*.test.ts"],
+            "allowWithin": "services/daemon/src/{features,services}/*",
+            "allow": ["daemon-part-contracts", "daemon-access-entries", "daemon-command-adapters"],
+            "reason": "Commands uses the existing Access and guest protocol entry points while the legacy runtime supplies the Programs and file adapters."
+          },
+          {
             "name": "daemon-access-dependencies",
             "from": ["daemon-access"],
             "ignore": [
               "**/*.test.ts",
               "services/daemon/src/services/access/storage/resolve-access-tables.ts"
             ],
-            "allow": ["daemon-access", "daemon-part-contracts", "daemon-access-platform"],
+            "allow": [
+              "daemon-access",
+              "daemon-part-contracts",
+              "daemon-access-platform",
+              "daemon-exec-budget-refusal"
+            ],
             "reason": "Access owns caller and token policy. It uses the existing platform adapters while callers move to checks."
           },
           {

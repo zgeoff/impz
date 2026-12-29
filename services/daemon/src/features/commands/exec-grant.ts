@@ -1,5 +1,4 @@
 import { parseImpRef } from '@impz/api';
-import type { ImpService } from '../../imps/imps/imp-service';
 import { formatPrincipal } from '../../platform/caller/format-principal';
 import type { Principal } from '../../platform/caller/types';
 import type { ImpRecord } from '../../platform/db/list-imps';
@@ -9,8 +8,8 @@ import { buildNamedAttributes } from '../../services/access/build-named-attribut
 import { checkAccess } from '../../services/access/check-access';
 import { isHostManager } from '../../services/access/principal/is-host-manager';
 import { isImpVisible } from '../../services/access/principal/is-imp-visible';
+import { toCallerError } from '../../services/access/to-caller-error';
 import type { ExecBackend } from '../../vm/guest-channels/exec-session';
-import { toCallerError } from '../require-call-access';
 
 // Each start checks the scope, so a client reads FORBIDDEN on the socket
 // instead of a refused upgrade it cannot read.
@@ -26,7 +25,7 @@ export function buildGrantedBackend(
   grant: Readonly<ExecGrant> | undefined,
   view: Readonly<{
     now: () => number;
-    imps: Pick<ImpService, 'readImpRecord'>;
+    imps: { readonly readImpRecord: (ref: string) => Promise<ImpRecord | undefined> };
   }>,
 ): ExecBackend {
   const principal = grant?.principal ?? null;

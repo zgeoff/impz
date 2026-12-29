@@ -29,7 +29,9 @@ test('it opens with the upgrade receipts beside the legacy tables', async () => 
   const core = await createImpdTables(ctx.db, ctx.counters, null);
 
   expect(core.parts.map((part) => part.name).toSorted()).toStrictEqual(
-    Object.keys(folders).toSorted(),
+    Object.keys(folders)
+      .filter((name) => name !== 'commands')
+      .toSorted(),
   );
 });
 

@@ -1,17 +1,19 @@
 import { expect, jest, onTestFinished, test } from 'bun:test';
 import { once } from 'node:events';
+import { EXEC_PATH, procedureOwners } from '@impz/api';
 import { createImpClient } from '@impz/client';
 import type { TestExecHandler } from '@impz/testing';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import invariant from 'tiny-invariant';
-import { readImpByName } from '../platform/db/list-imps';
-import { getStubPid } from '../test-utils/imps/get-stub-pid';
-import { captureImpdLogs } from '../test-utils/platform/capture-impd-logs';
-import { seedProjectImp } from '../test-utils/platform/seed-project-imp';
-import { tryExecSocket } from '../test-utils/surface/try-exec-socket';
-import { buildTestVmPaths } from '../test-utils/vm/build-test-vm-paths';
-import { startHoldingVsock } from '../test-utils/vm/start-holding-vsock';
+import folders from '../../impd/generated-parts/folders.json' with { type: 'json' };
+import { readImpByName } from '../../platform/db/list-imps';
+import { getStubPid } from '../../test-utils/imps/get-stub-pid';
+import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
+import { seedProjectImp } from '../../test-utils/platform/seed-project-imp';
+import { tryExecSocket } from '../../test-utils/surface/try-exec-socket';
+import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
+import { startHoldingVsock } from '../../test-utils/vm/start-holding-vsock';
 
 async function setupTest() {
   const stack = new AsyncDisposableStack();
@@ -33,6 +35,51 @@ async function setupTest() {
     execClient: createImpClient({ url: harness.url, token: 'root-token' }),
   });
 }
+
+test('it registers the exec socket, ticket and file calls as the commands feature', async () => {
+  const ctx = await setupTest();
+
+  const commands = ctx.impd.parts.find((part) => part.name === 'commands');
+
+  expect(ctx.impd.parts.map((part) => part.name).toSorted()).toStrictEqual(
+    Object.keys(folders).toSorted(),
+  );
+
+  expect(commands?.routes?.map((route) => route.path)).toStrictEqual([EXEC_PATH]);
+
+  expect(procedureOwners).toMatchObject({
+    'exec.ticket': 'commands',
+    'files.write': 'commands',
+    'files.remove': 'commands',
+  });
+});
+
+test('it closes an open exec socket with 1012 during daemon shutdown', async () => {
+  const ctx = await setupTest();
+
+  const socket = new WebSocket(`ws://127.0.0.1:${ctx.port}/exec`, {
+    headers: { authorization: 'Bearer root-token' },
+  });
+
+  onTestFinished(() => {
+    socket.close();
+  });
+
+  const closed = Promise.withResolvers<CloseEvent>();
+
+  socket.addEventListener('close', closed.resolve, { once: true });
+
+  await once(socket, 'open');
+
+  await ctx.impd.stop({ sleepImps: false });
+
+  const event = await closed.promise;
+
+  expect({ code: event.code, reason: event.reason }).toStrictEqual({
+    code: 1012,
+    reason: 'impd is restarting',
+  });
+});
 
 test.each([
   ['no ticket and no token', '', {}],

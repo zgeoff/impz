@@ -460,6 +460,7 @@ async function startImpdParts(
 
   const api = createImpdApp(config, deps, {
     apiParts: parts.apiParts,
+    registerCommands: parts.registerCommands,
     storage: stored,
     access,
     services,
@@ -511,7 +512,7 @@ async function startImpdParts(
     plan,
   );
 
-  await lifecycle.runPhase('open', parts.parts);
+  await lifecycle.runPhase('open', api.apiParts.parts);
 
   const follower = createIdleLoop({ config, db, imps });
   const idle = createActivityLoop({ db, imps, host, now, idle: follower }, parts.activity);
@@ -540,7 +541,7 @@ async function startImpdParts(
     },
   );
 
-  lifecycle.startLoops(parts.parts);
+  lifecycle.startLoops(api.apiParts.parts);
 
   const runner = registerReconcilers({
     retryParked: governed.creates.retryParked,
@@ -576,6 +577,8 @@ async function startImpdParts(
     db,
     rootToken: deps.rootToken,
     ...parts,
+    parts: api.apiParts.parts,
+    apiParts: api.apiParts,
     disk,
     storage,
     systemFiles,

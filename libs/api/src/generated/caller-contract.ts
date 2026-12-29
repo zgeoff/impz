@@ -6,6 +6,63 @@ import { publicParts } from './public-parts';
 
 export const callerContract = {
   ...legacyCallerContract,
+  exec: {
+    ticket: bindProcedure(
+      publicParts.commands.procedures.exec.ticket,
+      publicParts.commands.procedures.exec.ticket.output,
+      {
+        BUSY: IMP_ERRORS.BUSY,
+        FORBIDDEN: IMP_ERRORS.FORBIDDEN,
+        MOVING: IMP_ERRORS.MOVING,
+        NOT_FOUND: IMP_ERRORS.NOT_FOUND,
+        PARKED: IMP_ERRORS.PARKED,
+        SERVICE_UNAVAILABLE: IMP_ERRORS.SERVICE_UNAVAILABLE,
+        UNAUTHORIZED: IMP_ERRORS.UNAUTHORIZED,
+      },
+    ),
+  },
+  files: {
+    write: bindProcedure(
+      publicParts.commands.procedures.files.write,
+      publicParts.commands.procedures.files.write.output,
+      {
+        AGENT_OUTDATED: IMP_ERRORS.AGENT_OUTDATED,
+        BUSY: IMP_ERRORS.BUSY,
+        DISK_FULL: IMP_ERRORS.DISK_FULL,
+        FORBIDDEN: IMP_ERRORS.FORBIDDEN,
+        HOOK_SILENT: IMP_ERRORS.HOOK_SILENT,
+        HOST_NEEDS_REBOOT: IMP_ERRORS.HOST_NEEDS_REBOOT,
+        MOVING: IMP_ERRORS.MOVING,
+        NOT_FOUND: IMP_ERRORS.NOT_FOUND,
+        PARKED: IMP_ERRORS.PARKED,
+        RAM_BUDGET_EXCEEDED: IMP_ERRORS.RAM_BUDGET_EXCEEDED,
+        SERVICE_UNAVAILABLE: IMP_ERRORS.SERVICE_UNAVAILABLE,
+        START_FAILED: IMP_ERRORS.START_FAILED,
+        UNAUTHORIZED: IMP_ERRORS.UNAUTHORIZED,
+        VM_ALIVE: IMP_ERRORS.VM_ALIVE,
+      },
+    ),
+    remove: bindProcedure(
+      publicParts.commands.procedures.files.remove,
+      publicParts.commands.procedures.files.remove.output,
+      {
+        AGENT_OUTDATED: IMP_ERRORS.AGENT_OUTDATED,
+        BUSY: IMP_ERRORS.BUSY,
+        DISK_FULL: IMP_ERRORS.DISK_FULL,
+        FORBIDDEN: IMP_ERRORS.FORBIDDEN,
+        HOOK_SILENT: IMP_ERRORS.HOOK_SILENT,
+        HOST_NEEDS_REBOOT: IMP_ERRORS.HOST_NEEDS_REBOOT,
+        MOVING: IMP_ERRORS.MOVING,
+        NOT_FOUND: IMP_ERRORS.NOT_FOUND,
+        PARKED: IMP_ERRORS.PARKED,
+        RAM_BUDGET_EXCEEDED: IMP_ERRORS.RAM_BUDGET_EXCEEDED,
+        SERVICE_UNAVAILABLE: IMP_ERRORS.SERVICE_UNAVAILABLE,
+        START_FAILED: IMP_ERRORS.START_FAILED,
+        UNAUTHORIZED: IMP_ERRORS.UNAUTHORIZED,
+        VM_ALIVE: IMP_ERRORS.VM_ALIVE,
+      },
+    ),
+  },
   leases: {
     acquire: bindProcedure(
       publicParts.leases.procedures.leases.acquire,

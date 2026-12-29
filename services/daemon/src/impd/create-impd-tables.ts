@@ -122,6 +122,7 @@ export async function createImpdTables(
       },
     },
     parts: registered.parts,
+    registerCommands: registered.registerCommands,
     apiParts: {
       parts: registered.parts,
       selection: options?.parts === 'none' ? ('inner' as const) : ('all' as const),

@@ -1,6 +1,6 @@
-import type { ImpService } from '../../imps/imps/imp-service';
 import { findTokenID } from '../../platform/caller/find-token-id';
 import type { Principal } from '../../platform/caller/types';
+import type { ImpRecord } from '../../platform/db/list-imps';
 import { toImpAttributes } from '../../platform/db/to-imp-attributes';
 import type { TokenStore } from '../../services/access/auth/token-store';
 import { isImpVisible } from '../../services/access/principal/is-imp-visible';
@@ -8,7 +8,7 @@ import type { TicketHolder } from './exec-tickets';
 
 interface TicketHolderDeps {
   readonly tokens: Pick<TokenStore, 'findById'>;
-  readonly imps: Pick<ImpService, 'readImpRecord'>;
+  readonly imps: { readonly readImpRecord: (ref: string) => Promise<ImpRecord | undefined> };
   readonly now: () => number;
 }
 

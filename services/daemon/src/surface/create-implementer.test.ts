@@ -472,22 +472,15 @@ test('it records a destroy whose read of the imp failed once, by the project and
   );
 });
 
-test('it records the refusal of an exec ticket whose credential went before the handler finished', async () => {
-  const ctx = await setupTest();
+test('it records a thrown credential refusal from a handler that audits only refusals', async () => {
+  const ctx = await setupTest({
+    audit: 'refusals',
+    run: () => Promise.reject(buildCredentialGoneError()),
+  });
 
-  const procedure = ctx.implementer.exec.ticket.handler(() =>
-    Promise.reject(buildCredentialGoneError()),
-  );
+  await expect(ctx.invoke()).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
 
-  const calling = call(
-    procedure,
-    { name: 'dev-a' },
-    { context: { principal: buildMockPrincipal(), ends: null }, path: ['exec', 'ticket'] },
-  );
-
-  await expect(calling).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
-
-  expect(ctx.record).toHaveBeenCalledTimes(1);
+  expect(ctx.audit).toHaveBeenCalledOnce();
 });
 
 test('it records a failed create in the project its input names', async () => {

@@ -1,5 +1,6 @@
 {
   "access": "services",
+  "commands": "features",
   "guest-activity": "services",
   "leases": "features",
   "programs": "services",
