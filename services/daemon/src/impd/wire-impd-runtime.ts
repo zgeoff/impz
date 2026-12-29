@@ -1,15 +1,49 @@
+import type { Config } from '../config';
+import type { Files } from '../core/files/types';
+import { findHttpsLabel } from '../platform/http/proxy/https-config';
 import type { Counters } from './create-impd-tables';
+import { createImpdTables } from './create-impd-tables';
 import type { CommandDrivers, TunnelImps } from './create-parts';
-import type { ImpdDeps } from './impd-deps';
+import { createSessionsLink } from './create-sessions-link';
+import type { SessionRuntime } from './create-sessions-link';
+import type { ImpdBoundaries, ImpdDeps } from './impd-deps';
 
 type Runtime = Omit<CommandDrivers['programRuntime'], 'dial' | 'findPaths'> &
   Counters &
-  TunnelImps & {
-    readonly dialImp: CommandDrivers['programRuntime']['dial'];
+  TunnelImps &
+  SessionRuntime & {
     readonly sendToAgent: CommandDrivers['sendToAgent'];
   };
 
-export function wireImpdRuntime(
+interface RuntimePorts extends Pick<
+  NonNullable<Parameters<typeof createImpdTables>[3]>,
+  'stopping' | 'checkList' | 'https'
+> {
+  readonly readImps: () => Runtime;
+  readonly readFiles: () => Pick<Files, 'withRoom'>;
+  readonly createAudit: NonNullable<CommandDrivers['createAudit']>;
+  readonly boundaries: Pick<
+    ImpdBoundaries,
+    'parts' | 'stopParts' | 'extraTablePart' | 'claimOwners'
+  >;
+}
+
+export function wireImpdRuntime(config: Config, deps: Readonly<ImpdDeps>, ports: RuntimePorts) {
+  const { boundaries, readImps, readFiles, createAudit, ...registration } = ports;
+  const { counters, ...bindings } = buildRuntimeBindings(deps, readImps, createAudit);
+
+  return createImpdTables(deps.db, counters, findHttpsLabel(config.https), {
+    ...registration,
+    parts: boundaries.parts,
+    stopParts: boundaries.stopParts ?? [],
+    extraTablePart: boundaries.extraTablePart,
+    claimOwners: boundaries.claimOwners,
+    ...bindings,
+    sessions: createSessionsLink(config, deps, readImps, readFiles),
+  });
+}
+
+function buildRuntimeBindings(
   deps: Readonly<ImpdDeps>,
   readRuntime: () => Runtime,
   createAudit: NonNullable<CommandDrivers['createAudit']>,

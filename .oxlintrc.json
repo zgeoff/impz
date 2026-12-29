@@ -378,6 +378,20 @@
             "services/daemon/src/vm/imps-contract/ram-budget-error.ts"
           ],
           "daemon-program-contract": ["services/daemon/src/services/programs/types.ts"],
+          "daemon-sessions": ["services/daemon/src/features/sessions/**"],
+          "daemon-session-adapters": [
+            "services/daemon/src/core/files/types.ts",
+            "services/daemon/src/core/tables/create-transactions.ts",
+            "services/daemon/src/core/uses/open-guest.ts",
+            "services/daemon/src/platform/db/{list-imps,read-imp-by-target}.ts",
+            "services/daemon/src/platform/errors/{build-not-found-error,impd-error}.ts",
+            "services/daemon/src/platform/process/{get-impd-logger,keyed-mutex,start-real-timer,start-timer,write-file-durably}.ts",
+            "services/daemon/src/vm/agent-client/{exec-stream,is-agent-error,is-agent-log-identity,is-agent-session-state,seen-session}.ts",
+            "services/daemon/src/vm/guest-channels/{get-signal-name,types}.ts",
+            "services/daemon/src/vm/imps-contract/agent-dial.ts",
+            "services/daemon/src/vm/sleep/snapshot-meta.ts",
+            "services/daemon/src/vm/storage/disk-full-error.ts"
+          ],
           "daemon-https": ["services/daemon/src/features/https/**"],
           "daemon-events-and-operations": ["services/daemon/src/features/events-and-operations/**"],
           "daemon-imp-operation-kinds": ["services/daemon/src/platform/db/operations/constants.ts"],
@@ -943,6 +957,7 @@
               "services/daemon/src/services/access/**",
               "services/daemon/src/features/commands/**",
               "services/daemon/src/features/events-and-operations/**",
+              "services/daemon/src/features/sessions/**",
               "services/daemon/src/features/ssh/**",
               "services/daemon/src/features/tunnels/{create-tunnel-access,create-tunnel-access.test,types}.ts",
               "services/daemon/src/features/moves/{can-keep-move-grants,can-keep-move-grants.test,check-send-offer,move-header,move-header.test,parse-set-header,read-send-index}.ts",
@@ -1014,6 +1029,13 @@
             "reason": "Events and operations read the shared log and journal, and use the existing access and recovery descriptions."
           },
           {
+            "name": "daemon-sessions-dependencies",
+            "from": ["daemon-sessions"],
+            "ignore": ["**/*.test.ts", "**/test-utils/**"],
+            "allow": ["daemon-sessions", "daemon-part-contracts", "daemon-session-adapters"],
+            "reason": "Sessions uses the guest protocol and durable log files. The composition root supplies guest use, guest requests, file reservations, and lifecycle controls."
+          },
+          {
             "name": "daemon-https-dependencies",
             "from": ["daemon-https"],
             "ignore": ["**/*.test.ts"],
@@ -1066,7 +1088,10 @@
               "services/daemon/src/features/leases/leases-copy-part.test.ts",
               "services/daemon/src/config.ts",
               "services/daemon/src/impd/create-parts.ts",
+              "services/daemon/src/impd/create-sessions-link.ts",
               "services/daemon/src/impd/generated-parts/part-migrations.ts",
+              "services/daemon/src/impd/impd-deps.ts",
+              "services/daemon/src/test-utils/index.ts",
               "services/daemon/src/test-utils/imps/build-stub-ssh-backend.ts",
               "services/daemon/src/imp-ops/{artifact-sets,moves}/**",
               "services/daemon/src/impd/create-impd.test.ts",

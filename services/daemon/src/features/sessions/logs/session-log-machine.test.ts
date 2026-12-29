@@ -68,6 +68,7 @@ test('it never opens a tap again for a log deleted while live', async () => {
   const entry = {
     key: `imp-1/${'b'.repeat(32)}`,
     impId: 'imp-1',
+    directory: ctx.root,
     session: 'main',
     generation: 'b'.repeat(32),
     log,
@@ -100,6 +101,7 @@ test('it leaves the log and tap of a later life alone when an earlier life ends 
   const earlier = {
     key: `imp-1/${'c'.repeat(32)}`,
     impId: 'imp-1',
+    directory: ctx.root,
     session: 'main',
     generation: 'c'.repeat(32),
     log: await createGenerationLog(options, meta),
@@ -197,6 +199,7 @@ test('it abandons a log whose end is unsaved when its imp is forgotten', async (
   const entry = {
     key: `imp-1/${'e'.repeat(32)}`,
     impId: 'imp-1',
+    directory: ctx.root,
     session: 'main',
     generation: 'e'.repeat(32),
     log,

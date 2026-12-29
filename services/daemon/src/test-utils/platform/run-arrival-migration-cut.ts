@@ -4,11 +4,12 @@ import invariant from 'tiny-invariant';
 import * as z from 'zod';
 import { openHostDatabase } from '../../impd/open-host-database';
 
-const [path, cut, migration] = Bun.argv.slice(2);
+const [path, cut, migration, parts] = Bun.argv.slice(2);
 
 invariant(path !== undefined);
 invariant(cut === 'marker' || cut === 'commit');
 invariant(migration !== undefined);
+invariant(parts === undefined || parts === 'registered');
 
 const StatementSchema = z.object({ sql: z.string(), bindings: z.array(z.unknown()) });
 const WriteReplySchema = z.object({ result: z.object({ numAffectedRows: z.bigint() }) });
@@ -65,6 +66,8 @@ Worker.prototype.postMessage = function postMessage(
   sendMessage.call(this, message, transfer);
 };
 
-const db = await openHostDatabase(path, Date.now);
+const selection = parts === 'registered' ? undefined : 'none';
+
+const db = await openHostDatabase(path, Date.now, selection);
 
 await db.destroy();

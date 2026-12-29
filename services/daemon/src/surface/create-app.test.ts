@@ -2250,7 +2250,7 @@ test('it gives the client the other fields on every imp when snapshot measuremen
   const waiting = ctx.client.imps.list();
 
   await waitFor(() => {
-    expect(gate.waiting).toBe(2);
+    expect(gate.waiting).toBe(1);
   });
 
   ctx.advance(2000);
@@ -2262,8 +2262,8 @@ test('it gives the client the other fields on every imp when snapshot measuremen
   expect(
     views.map((view) => [view.name, view.missing, view.sessions, view.createdAt, view.inner]),
   ).toStrictEqual([
-    ['amber', ['sessions', 'boot'], undefined, healthy[0]?.createdAt, undefined],
-    ['blue', ['sessions', 'boot'], undefined, healthy[1]?.createdAt, { up: true, restarts: 1 }],
+    ['amber', ['boot'], healthy[0]?.sessions, healthy[0]?.createdAt, undefined],
+    ['blue', ['boot'], healthy[1]?.sessions, healthy[1]?.createdAt, { up: true, restarts: 1 }],
   ]);
 });
 
@@ -2315,7 +2315,7 @@ test('it keeps the sessions of a visible imp when another scope has an unreadabl
   ]);
 });
 
-test('it fails system.info at the deadline when required session and boot counts hang', async () => {
+test('it fails system.info at the deadline when the required boot count hangs', async () => {
   const gate = { paused: false, waiting: 0, release: Promise.withResolvers<void>() };
 
   onTestFinished(() => {
@@ -2344,7 +2344,7 @@ test('it fails system.info at the deadline when required session and boot counts
   const waiting = ctx.client.system.info();
 
   await waitFor(() => {
-    expect(gate.waiting).toBeGreaterThanOrEqual(2);
+    expect(gate.waiting).toBe(1);
   });
 
   ctx.advance(2000);

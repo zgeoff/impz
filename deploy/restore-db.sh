@@ -101,7 +101,8 @@ check_migrations() {
       SELECT hex(name) FROM kysely_migration
        WHERE name IS NULL OR name NOT IN (
          '081_retain_handovers','082_add_imp_disk_and_fault','083_add_imp_claim',
-         '084_label_file_holds','085_add_artifact_arrivals','086_add_image_file_metadata')
+         '084_label_file_holds','085_add_artifact_arrivals','086_add_image_file_metadata',
+         '087_add_session_storage')
        ORDER BY name;
       SELECT hex('-');
       SELECT hex(name) FROM kysely_migration_durable
@@ -191,6 +192,30 @@ WHERE EXISTS(SELECT 1 FROM main.kysely_migration WHERE name='086_add_image_file_
       OR (name IN ('ref','arch') AND pk=0) THEN 1 END)=3
       FROM pragma_table_info('image_file_metadata','main'))
   );
+SELECT 'restore-db: invalid saved_sessions schema in the copy'
+WHERE EXISTS(SELECT 1 FROM main.kysely_migration WHERE name='087_add_session_storage')
+  AND NOT (
+    EXISTS(SELECT 1 FROM main.sqlite_schema WHERE type='table' AND name='saved_sessions')
+    AND (SELECT count(*)=3 AND count(CASE WHEN (name='imp_id' AND pk=1)
+      OR (name IN ('run','sessions') AND pk=0) THEN 1 END)=3
+      FROM pragma_table_info('saved_sessions','main'))
+    AND EXISTS(SELECT 1 FROM pragma_foreign_key_list('saved_sessions','main')
+      WHERE "table"='imps' AND "from"='imp_id' AND "to"='id' AND on_delete='CASCADE')
+  );
+SELECT 'restore-db: invalid session_log_folders schema in the copy'
+WHERE EXISTS(SELECT 1 FROM main.kysely_migration WHERE name='087_add_session_storage')
+  AND NOT (
+    EXISTS(SELECT 1 FROM main.sqlite_schema WHERE type='table' AND name='session_log_folders')
+    AND (SELECT count(*)=3 AND count(CASE WHEN (name='imp_id' AND pk=1)
+      OR (name IN ('folder','legacy') AND pk=0) THEN 1 END)=3
+      FROM pragma_table_info('session_log_folders','main'))
+    AND EXISTS(SELECT 1 FROM pragma_foreign_key_list('session_log_folders','main')
+      WHERE "table"='imps' AND "from"='imp_id' AND "to"='id' AND on_delete='CASCADE')
+    AND EXISTS(SELECT 1 FROM pragma_index_list('session_log_folders','main') AS indexes
+      JOIN pragma_index_info(indexes.name,'main') AS columns
+      WHERE indexes."unique"=1 AND indexes.partial=0
+      GROUP BY indexes.name HAVING count(*)=1 AND max(columns.name)='folder')
+  );
 SELECT 'restore-db: imp ' || name || ' (' || id || ') was handed over after the copy' FROM main.imps
  WHERE id IN (SELECT imp_id FROM (SELECT * FROM handed EXCEPT SELECT * FROM recorded));
 SELECT 'restore-db: incomplete handover history' FROM provenance
@@ -200,6 +225,10 @@ WHERE NOT (
   AND (SELECT count(*) FROM live.sqlite_schema WHERE type='trigger'
        AND ((name='retain_handover' AND tbl_name='move_send_outcomes')
          OR (name IN ('keep_handover','freeze_handover') AND tbl_name='move_handovers'))) = 3
+  AND (NOT EXISTS(SELECT 1 FROM main.kysely_migration WHERE name='087_add_session_storage')
+    OR EXISTS(SELECT 1 FROM main.kysely_migration WHERE name='086_add_image_file_metadata'))
+  AND (NOT EXISTS(SELECT 1 FROM live.kysely_migration WHERE name='087_add_session_storage')
+    OR EXISTS(SELECT 1 FROM live.kysely_migration WHERE name='086_add_image_file_metadata'))
   AND (NOT EXISTS(SELECT 1 FROM main.kysely_migration WHERE name='086_add_image_file_metadata')
     OR EXISTS(SELECT 1 FROM main.kysely_migration WHERE name='085_add_artifact_arrivals'))
   AND (NOT EXISTS(SELECT 1 FROM live.kysely_migration WHERE name='086_add_image_file_metadata')

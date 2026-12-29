@@ -60,14 +60,6 @@ import {
   ServiceLogSchema,
   ServiceNameSchema,
 } from '../schemas/service-schema';
-import {
-  SessionLogDeleteInputSchema,
-  SessionLogListInputSchema,
-  SessionLogReadInputSchema,
-  SessionLogReadSchema,
-  SessionLogSchema,
-} from '../schemas/session-log-schema';
-import { SessionNameSchema, SessionSchema } from '../schemas/session-schema';
 import { DatabaseCopySchema, StorageGcSchema } from '../schemas/storage-gc-schema';
 import { SystemFeaturesInfoSchema, SystemInfoSchema } from '../schemas/system-info-schema';
 import { ACCESS } from './access';
@@ -237,32 +229,6 @@ export const callerContract = {
       .meta(ACCESS.manageHost)
       .input(z.strictObject({ alias: NameSchema }))
       .output(EmptySchema),
-  },
-
-  sessions: {
-    list: base.meta(ACCESS.readImp).input(ImpRefInputSchema).output(z.array(SessionSchema)),
-
-    kill: base
-      .meta(ACCESS.execImp)
-      .input(z.strictObject({ name: ImpRefSchema, session: SessionNameSchema }))
-      .output(EmptySchema),
-
-    // a session's output can hold anything its program printed: reading or
-    // deleting it is for those who may attach, and each read is audited
-    logs: base
-      .meta(ACCESS.readImp)
-      .input(SessionLogListInputSchema)
-      .output(z.array(SessionLogSchema)),
-
-    readLog: base
-      .meta(ACCESS.execImp)
-      .input(SessionLogReadInputSchema)
-      .output(SessionLogReadSchema),
-
-    removeLog: base
-      .meta(ACCESS.execImp)
-      .input(SessionLogDeleteInputSchema)
-      .output(z.object({ deleted: z.int().nonnegative() })),
   },
 
   // a service runs a command as an exec does, and its log can hold

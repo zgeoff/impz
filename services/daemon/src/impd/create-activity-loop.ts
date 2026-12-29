@@ -1,4 +1,3 @@
-import type { Activity } from '@impz/agent-protocol';
 import { getErrorMessage } from '@impz/shared';
 import { toSettledResult } from '@zgeoff/std';
 import { match } from 'ts-pattern';
@@ -29,7 +28,6 @@ interface ActivityLoopDeps {
       readonly findRepair: () => Promise<void> | null;
       readonly end: () => void;
     };
-    readonly recordSessions: (imp: ImpRecord, sessions: Readonly<Activity['sessions']>) => void;
     readonly isImpBusy: (id: string) => boolean;
     readonly repairImp: (id: string) => Promise<ImpRecord | null>;
     readonly watchdog: Pick<AgentWatchdog, 'observe' | 'forget'>;
@@ -48,8 +46,11 @@ interface ActivityLoopDeps {
 
 export function createActivityLoop(
   deps: ActivityLoopDeps,
-  activity: ReturnType<typeof createParts>['activity'],
+  parts: Pick<ReturnType<typeof createParts>, 'activity'> &
+    Partial<Pick<ReturnType<typeof createParts>, 'sessions'>>,
 ) {
+  const activity = parts.activity;
+
   if (activity === null) {
     return { runCheck: () => Promise.resolve() };
   }
@@ -109,14 +110,7 @@ export function createActivityLoop(
     followers: [
       {
         name: 'sessions',
-        follow: (imp, seen) => {
-          match(seen)
-            .with({ kind: 'answered' }, (answer) => {
-              imps.recordSessions(imp, answer.reading.sessions);
-            })
-            .with({ kind: 'silent' }, { kind: 'skipped' }, () => {})
-            .exhaustive();
-        },
+        follow: (imp, seen) => parts.sessions?.follow(imp, seen),
       },
       {
         name: 'watchdog',

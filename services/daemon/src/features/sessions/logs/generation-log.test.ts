@@ -7,7 +7,7 @@ import {
   readdirSync,
   rmdirSync,
 } from 'node:fs';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm, truncate } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fireNextTimer } from '@impz/shared/test-utils/fire-next-timer';
@@ -69,6 +69,57 @@ test('it keeps appended output in segments and drops the oldest past the bound',
   expect(readFileSync(join(ctx.directory, '10.seg'), 'utf8')).toBe('abcdefghij');
   expect(readFileSync(join(ctx.directory, '20.seg'), 'utf8')).toBe('KLMNO');
   expect(readdirSync(ctx.directory).toSorted()).toStrictEqual(['10.seg', '20.seg', 'meta.json']);
+});
+
+test('it overwrites a partial uncounted write when the tap replays from the counted offset', async () => {
+  const ctx = await setupTest();
+
+  const segment = join(ctx.directory, '0.seg');
+
+  const fault = new Error('EIO after a partial write');
+
+  let interrupted = false;
+
+  const log = await createGenerationLog(
+    {
+      directory: ctx.directory,
+      segmentBytes: 10,
+      maxBytes: 20,
+      requireRoom: () => Promise.resolve(),
+      now: () => 1000,
+      withRoom: async (_bytes, write) => {
+        await write();
+
+        if (!interrupted) {
+          interrupted = true;
+
+          await truncate(segment, 2);
+
+          throw fault;
+        }
+      },
+    },
+    {
+      session: 'main',
+      executionGeneration: 'a'.repeat(32),
+      bootId: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
+    },
+  );
+
+  ctx.stack.defer(log.abandon);
+
+  const output = new TextEncoder().encode('ABCD');
+
+  await expect(log.append(output)).rejects.toThrow(fault.message);
+
+  expect(getGenerationBounds(log.readMeta()).logEnd).toBe(0);
+  expect(readFileSync(segment, 'utf8')).toBe('AB');
+
+  await log.append(output);
+  await log.commit();
+
+  expect(getGenerationBounds(log.readMeta()).logEnd).toBe(4);
+  expect(readFileSync(segment, 'utf8')).toBe('ABCD');
 });
 
 test('it starts each offset a skip names as a new segment', async () => {
@@ -214,6 +265,96 @@ test('it goes on in a new segment at the end of a loaded log', async () => {
 
   expect(readFileSync(join(ctx.directory, '7.seg'), 'utf8')).toBe('+more');
   expect(getGenerationBounds(reopened.readMeta())).toStrictEqual({ logStart: 0, logEnd: 12 });
+});
+
+test('it keeps resumed output when the only counted segment was torn back to empty', async () => {
+  const ctx = await setupTest();
+
+  const options = {
+    directory: ctx.directory,
+    segmentBytes: 10,
+    maxBytes: 20,
+    requireRoom: () => Promise.resolve(),
+    now: () => 1000,
+  };
+
+  const written = await createGenerationLog(options, {
+    session: 'main',
+    executionGeneration: 'a'.repeat(32),
+    bootId: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
+  });
+
+  ctx.stack.defer(written.abandon);
+
+  await written.append(new TextEncoder().encode('counted'));
+  await written.commit();
+
+  written.abandon();
+
+  const segment = join(ctx.directory, '0.seg');
+
+  await truncate(segment, 0);
+
+  const meta = readGenerationMeta(ctx.directory);
+
+  invariant(meta);
+
+  const reopened = await loadGenerationLog(options, meta);
+
+  ctx.stack.defer(reopened.abandon);
+
+  await reopened.append(new TextEncoder().encode('counted'));
+
+  const removed = await reopened.removeOldestSegment();
+
+  expect({ removed, segments: reopened.readMeta().segments }).toStrictEqual({
+    removed: false,
+    segments: [{ start: 0, length: 7 }],
+  });
+
+  expect(readFileSync(segment, 'utf8')).toBe('counted');
+});
+
+test('it keeps counted bytes when old metadata names their segment after an empty entry', async () => {
+  const ctx = await setupTest();
+
+  const options = {
+    directory: ctx.directory,
+    segmentBytes: 10,
+    maxBytes: 20,
+    requireRoom: () => Promise.resolve(),
+    now: () => 1000,
+  };
+
+  const written = await createGenerationLog(options, {
+    session: 'main',
+    executionGeneration: 'a'.repeat(32),
+    bootId: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
+  });
+
+  ctx.stack.defer(written.abandon);
+  written.skipTo(5);
+
+  await written.append(new TextEncoder().encode('counted'));
+  await written.commit();
+
+  written.abandon();
+
+  const meta = readGenerationMeta(ctx.directory);
+
+  invariant(meta);
+
+  const reopened = await loadGenerationLog(options, {
+    ...meta,
+    segments: [{ start: 5, length: 0 }, ...meta.segments],
+  });
+
+  ctx.stack.defer(reopened.abandon);
+
+  expect({
+    segments: readGenerationMeta(ctx.directory)?.segments,
+    output: readFileSync(join(ctx.directory, '5.seg'), 'utf8'),
+  }).toStrictEqual({ segments: [{ start: 5, length: 7 }], output: 'counted' });
 });
 
 test('it records the end, the exit code and the end time when the log finishes', async () => {

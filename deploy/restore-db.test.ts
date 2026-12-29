@@ -143,6 +143,22 @@ function setupTest() {
             : ''
         }
         CREATE TABLE imps(id TEXT PRIMARY KEY, name TEXT, move_state TEXT, move_ticket_id TEXT);
+        ${
+          version === 'current'
+            ? `
+          CREATE TABLE saved_sessions (
+            imp_id TEXT NOT NULL PRIMARY KEY REFERENCES imps(id) ON DELETE CASCADE,
+            run TEXT NOT NULL,
+            sessions TEXT NOT NULL
+          );
+          CREATE TABLE session_log_folders (
+            imp_id TEXT NOT NULL PRIMARY KEY REFERENCES imps(id) ON DELETE CASCADE,
+            folder TEXT NOT NULL UNIQUE CHECK (length(folder) = 32 AND folder NOT GLOB '*[^0-9a-f]*'),
+            legacy INTEGER NOT NULL CHECK (legacy IN (0, 1))
+          );
+        `
+            : ''
+        }
         CREATE TABLE move_send_tickets(id TEXT PRIMARY KEY, imp_id TEXT, phase TEXT);
         CREATE TABLE move_send_outcomes(ticket_id TEXT PRIMARY KEY REFERENCES move_send_tickets(id), outcome TEXT, at_ms INTEGER);
         CREATE TABLE move_handovers(ticket_id TEXT PRIMARY KEY,imp_id TEXT,at_ms INTEGER);
@@ -1275,6 +1291,7 @@ test('it rolls back migration 084 to a verified migration 083 copy', () => {
 test.each([
   { from: '085_add_artifact_arrivals', to: '084_label_file_holds' },
   { from: '086_add_image_file_metadata', to: '085_add_artifact_arrivals' },
+  { from: '087_add_session_storage', to: '086_add_image_file_metadata' },
 ])('it rolls back $from to a verified $to copy', (row) => {
   const ctx = setupTest();
 
@@ -1301,6 +1318,7 @@ test.each([
 test.each([
   { from: '085_add_artifact_arrivals', to: '084_label_file_holds' },
   { from: '086_add_image_file_metadata', to: '085_add_artifact_arrivals' },
+  { from: '087_add_session_storage', to: '086_add_image_file_metadata' },
 ])('it undoes a rollback to $to using the $from database the restore saved', (row) => {
   const ctx = setupTest();
 
@@ -1335,43 +1353,72 @@ test.each([
 });
 
 test.each([
-  { defect: 'a missing table', change: 'DROP TABLE image_file_metadata' },
-  { defect: 'a missing arch column', change: 'ALTER TABLE image_file_metadata DROP COLUMN arch' },
-])('it leaves the current database in place for a verified 086 copy with $defect', (row) => {
-  const ctx = setupTest();
+  {
+    migration: '086_add_image_file_metadata',
+    table: 'image_file_metadata',
+    change: 'DROP TABLE image_file_metadata',
+  },
+  {
+    migration: '086_add_image_file_metadata',
+    table: 'image_file_metadata',
+    change: 'ALTER TABLE image_file_metadata DROP COLUMN arch',
+  },
+  {
+    migration: '087_add_session_storage',
+    table: 'saved_sessions',
+    change:
+      'DROP TABLE saved_sessions; CREATE TABLE saved_sessions (imp_id TEXT NOT NULL PRIMARY KEY, run TEXT NOT NULL, sessions TEXT NOT NULL)',
+  },
+  {
+    migration: '087_add_session_storage',
+    table: 'session_log_folders',
+    change: 'DROP TABLE session_log_folders',
+  },
+  {
+    migration: '087_add_session_storage',
+    table: 'session_log_folders',
+    change:
+      'DROP TABLE session_log_folders; CREATE TABLE session_log_folders (imp_id TEXT NOT NULL PRIMARY KEY REFERENCES imps(id) ON DELETE CASCADE, folder TEXT NOT NULL, legacy INTEGER NOT NULL)',
+  },
+])(
+  'it leaves the current database in place for a verified $migration copy after $change',
+  (row) => {
+    const ctx = setupTest();
 
-  ctx.writePair('current');
-  ctx.change(ctx.copy, row.change);
-  ctx.seal(ctx.dataPath, ctx.copy);
-  ctx.writeJournal(ctx.current, "UPDATE marker SET text='live WAL'");
+    ctx.writePair('current');
+    ctx.change(ctx.copy, `DELETE FROM kysely_migration WHERE name > '${row.migration}'`);
+    ctx.change(ctx.copy, row.change);
+    ctx.seal(ctx.dataPath, ctx.copy);
+    ctx.writeJournal(ctx.current, "UPDATE marker SET text='live WAL'");
 
-  const directory = join(ctx.dataPath, 'db');
-  const liveFiles = ['', '-wal', '-shm'].map((suffix) => `${ctx.current}${suffix}`);
+    const directory = join(ctx.dataPath, 'db');
+    const liveFiles = ['', '-wal', '-shm'].map((suffix) => `${ctx.current}${suffix}`);
 
-  const readLive = () =>
-    liveFiles.map((file) => ({
-      inode: statSync(file).ino,
-      hash: createHash('sha256').update(readFileSync(file)).digest('hex'),
-    }));
+    const readLive = () =>
+      liveFiles.map((file) => ({
+        inode: statSync(file).ino,
+        hash: createHash('sha256').update(readFileSync(file)).digest('hex'),
+      }));
 
-  const before = readLive();
-  const entries = readdirSync(directory).toSorted();
-  const result = ctx.run();
+    const before = readLive();
+    const entries = readdirSync(directory).toSorted();
+    const result = ctx.run();
 
-  expect({
-    exitCode: result.exitCode,
-    stdout: result.stdout.toString(),
-    liveFiles: readLive(),
-    entries: readdirSync(directory).toSorted(),
-    stderr: result.stderr.toString(),
-  }).toStrictEqual({
-    exitCode: 1,
-    stdout: '',
-    liveFiles: before,
-    entries,
-    stderr: expect.toInclude('invalid image_file_metadata schema in the copy'),
-  });
-});
+    expect({
+      exitCode: result.exitCode,
+      stdout: result.stdout.toString(),
+      liveFiles: readLive(),
+      entries: readdirSync(directory).toSorted(),
+      stderr: result.stderr.toString(),
+    }).toStrictEqual({
+      exitCode: 1,
+      stdout: '',
+      liveFiles: before,
+      entries,
+      stderr: expect.toInclude(`invalid ${row.table} schema in the copy`),
+    });
+  },
+);
 
 test('it refuses a migration 085 copy that would bring a handed-over imp back to 084', () => {
   const ctx = setupTest();
@@ -1605,6 +1652,16 @@ test.each([
     reason: 'the copy has migration 086 without 085',
     side: 'copy',
     missing: '085_add_artifact_arrivals',
+  },
+  {
+    reason: 'the current database has migration 087 without 086',
+    side: 'current',
+    missing: '086_add_image_file_metadata',
+  },
+  {
+    reason: 'the copy has migration 087 without 086',
+    side: 'copy',
+    missing: '086_add_image_file_metadata',
   },
 ] as const)('it leaves the current database in place when $reason', (row) => {
   const ctx = setupTest();

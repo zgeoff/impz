@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { readFileSync, readdirSync, rmSync } from 'node:fs';
 import { mkdir, open, stat, truncate, unlink } from 'node:fs/promises';
 import type { FileHandle } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -57,6 +57,7 @@ export interface GenerationLog {
   readonly setOrigin: (offset: number) => void;
 
   readonly append: (data: Uint8Array) => Promise<void>;
+  readonly prepareAppend: () => Promise<number>;
 
   readonly skipTo: (offset: number) => void;
 
@@ -76,6 +77,7 @@ export interface GenerationLogOptions {
   readonly maxBytes: number;
 
   readonly requireRoom: (bytes: number) => Promise<void>;
+  readonly withRoom?: (bytes: number, write: () => Promise<void>) => Promise<void>;
   readonly now: () => number;
 
   readonly startTimer?: StartTimer;
@@ -90,16 +92,28 @@ export function getSegmentPath(directory: string, start: number): string {
 }
 
 export function readGenerationMeta(directory: string): GenerationMeta | null {
-  const path = join(directory, META_FILE);
-
-  if (!existsSync(path)) {
-    return null;
-  }
-
   try {
-    return GenerationMetaSchema.parse(JSON.parse(readFileSync(path, 'utf8')));
+    return readStoredGenerationMeta(directory);
   } catch {
     return null;
+  }
+}
+
+export function readStoredGenerationMeta(directory: string): GenerationMeta | null {
+  try {
+    const text = readFileSync(join(directory, META_FILE), 'utf8');
+
+    return GenerationMetaSchema.parse(JSON.parse(text));
+  } catch (error) {
+    if (
+      error instanceof Error &&
+      'code' in error &&
+      (error.code === 'ENOENT' || error.code === 'ENOTDIR')
+    ) {
+      return null;
+    }
+
+    throw error;
   }
 }
 
@@ -137,7 +151,11 @@ export async function loadGenerationLog(
 ): Promise<GenerationLog> {
   const kept: LogSegment[] = [];
 
-  for (const segment of meta.segments) {
+  const segments = meta.segments.filter(
+    (segment, index) => segment.length > 0 || segment.start !== meta.segments[index + 1]?.start,
+  );
+
+  for (const segment of segments) {
     const path = getSegmentPath(options.directory, segment.start);
 
     const size = await readFileSize(path);
@@ -329,6 +347,12 @@ function startGenerationLog(options: GenerationLogOptions, initial: GenerationMe
     state.file = file;
     state.current = { start, length: 0 };
 
+    const last = meta.segments.at(-1);
+
+    if (last?.start === start && last.length === 0) {
+      meta.segments.pop();
+    }
+
     meta.segments.push(state.current);
 
     while (countLogBytes(meta) + options.segmentBytes > options.maxBytes) {
@@ -336,6 +360,24 @@ function startGenerationLog(options: GenerationLogOptions, initial: GenerationMe
         break;
       }
     }
+  };
+
+  const prepareAppend = async (): Promise<number> => {
+    if (state.settled) {
+      return 0;
+    }
+
+    if (
+      state.current === null ||
+      state.skipTo !== null ||
+      state.current.length >= options.segmentBytes
+    ) {
+      await startSegment(state.skipTo ?? readEnd());
+
+      state.skipTo = null;
+    }
+
+    return options.segmentBytes - (state.current?.length ?? 0);
   };
 
   const writeBytes = async (data: Uint8Array): Promise<void> => {
@@ -346,24 +388,37 @@ function startGenerationLog(options: GenerationLogOptions, initial: GenerationMe
     let rest = data;
 
     while (rest.byteLength > 0) {
+      const room = await prepareAppend();
+
       const current = state.current;
       const file = state.file;
 
-      if (
-        current === null ||
-        file === null ||
-        state.skipTo !== null ||
-        current.length >= options.segmentBytes
-      ) {
-        await startSegment(state.skipTo ?? readEnd());
-
-        state.skipTo = null;
-        continue;
+      if (current === null || file === null || room === 0) {
+        return;
       }
 
-      const piece = rest.subarray(0, options.segmentBytes - current.length);
+      const piece = rest.subarray(0, room);
 
-      await file.write(piece, 0, piece.byteLength, current.length);
+      const write = async () => {
+        let written = 0;
+
+        while (written < piece.byteLength) {
+          const result = await file.write(
+            piece,
+            written,
+            piece.byteLength - written,
+            current.length + written,
+          );
+
+          if (result.bytesWritten === 0) {
+            throw new Error('session log: write made no progress');
+          }
+
+          written += result.bytesWritten;
+        }
+      };
+
+      await (options.withRoom === undefined ? write() : options.withRoom(piece.byteLength, write));
 
       current.length += piece.byteLength;
       rest = rest.subarray(piece.byteLength);
@@ -400,6 +455,7 @@ function startGenerationLog(options: GenerationLogOptions, initial: GenerationMe
       }
     },
     append: (data) => runInOrder(() => writeBytes(data), undefined),
+    prepareAppend: () => runInOrder(prepareAppend, 0),
     skipTo: (offset) => {
       if (meta.segments.length === 0) {
         meta.origin = offset;

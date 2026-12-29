@@ -20,6 +20,7 @@ function setupTest() {
     egress: { stop: mock(() => {}) },
     closers: [{ name: 'ssh', close: stopSsh }],
     closeExecSessions: mock(() => {}),
+    stopSessionLogs: mock(() => Promise.resolve()),
     publicMcp: { stop: mock(() => Promise.resolve()) },
     api: { stop: mock(() => Promise.resolve()) },
     imps: {
@@ -32,7 +33,6 @@ function setupTest() {
         stop: mock(() => Promise.resolve()),
         stopAll: mock(() => Promise.resolve()),
       },
-      stopSessionLogs: mock(() => Promise.resolve()),
     },
     operations: { stop: mock(() => Promise.resolve()) },
     storage: { stop: mock(() => Promise.resolve()) },
@@ -94,7 +94,7 @@ test('it calls the stop of every part once, in order', async () => {
   expect(ctx.parts.imps.stopAdmission).toHaveBeenCalledBefore(ctx.parts.imps.waitForLifecycle);
   expect(ctx.parts.imps.waitForLifecycle).toHaveBeenCalledBefore(ctx.parts.imps.sleepAllImps);
   expect(ctx.parts.imps.memoryWarm.stopAll).toHaveBeenCalledOnce();
-  expect(ctx.parts.imps.stopSessionLogs).toHaveBeenCalledOnce();
+  expect(ctx.parts.stopSessionLogs).toHaveBeenCalledOnce();
   expect(ctx.parts.operations.stop).toHaveBeenCalledOnce();
   expect(ctx.parts.storage.stop).toHaveBeenCalledOnce();
   expect(ctx.parts.stopTelemetry).toHaveBeenCalledOnce();
@@ -111,8 +111,8 @@ test('it calls the stop of every part once, in order', async () => {
   expect(ctx.parts.closeExecSessions).toHaveBeenCalledBefore(ctx.parts.egress.stop);
   expect(ctx.parts.egress.stop).toHaveBeenCalledBefore(ctx.parts.imps.sleepAllImps);
   expect(ctx.parts.imps.sleepAllImps).toHaveBeenCalledBefore(ctx.parts.imps.memoryWarm.stopAll);
-  expect(ctx.parts.imps.memoryWarm.stopAll).toHaveBeenCalledBefore(ctx.parts.imps.stopSessionLogs);
-  expect(ctx.parts.imps.stopSessionLogs).toHaveBeenCalledBefore(ctx.parts.operations.stop);
+  expect(ctx.parts.imps.memoryWarm.stopAll).toHaveBeenCalledBefore(ctx.parts.stopSessionLogs);
+  expect(ctx.parts.stopSessionLogs).toHaveBeenCalledBefore(ctx.parts.operations.stop);
   expect(ctx.parts.operations.stop).toHaveBeenCalledBefore(ctx.parts.storage.stop);
   expect(ctx.parts.storage.stop).toHaveBeenCalledBefore(ctx.parts.db.destroy);
   expect(ctx.parts.db.destroy).toHaveBeenCalledBefore(ctx.parts.stopTelemetry);

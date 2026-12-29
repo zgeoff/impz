@@ -40,6 +40,8 @@ export const PART_COLUMNS = {
     untilMs: 'until',
     createdAtMs: 'created_at',
   },
+  saved_sessions: { impID: 'imp_id', run: 'run', sessions: 'sessions' },
+  session_log_folders: { impID: 'imp_id', folder: 'folder', legacy: 'legacy' },
 } as const;
 
 export const TABLE_OWNERS = {
@@ -48,4 +50,6 @@ export const TABLE_OWNERS = {
   api_audit: { feature: 'access', rule: 'outlives' },
   image_file_metadata: { feature: 'images', rule: true },
   imp_leases: { feature: 'leases', rule: 'stays' },
+  saved_sessions: { feature: 'sessions', rule: 'stays' },
+  session_log_folders: { feature: 'sessions', rule: 'stays' },
 } as const;

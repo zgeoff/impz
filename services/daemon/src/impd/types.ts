@@ -8,7 +8,7 @@ import type { ExecBackend, ProgramRuntime } from '../vm/guest-channels/types';
 import type { AgentDial } from '../vm/imps-contract/agent-dial';
 
 export interface CommandDrivers {
-  readonly programRuntime: Omit<ProgramRuntime, 'tapSession'>;
+  readonly programRuntime: ProgramRuntime;
   readonly sendToAgent: <T>(
     target: Readonly<ImpTarget>,
     send: (dial: AgentDial) => Promise<T>,

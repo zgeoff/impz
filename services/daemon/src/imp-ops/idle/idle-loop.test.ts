@@ -38,7 +38,7 @@ async function setupTest() {
   ) => {
     const deps = { db: harness.db, imps: harness.impd.imps, now: harness.now, config };
 
-    return createActivityLoop({ ...deps, host, idle: createIdleLoop(deps) }, harness.impd.activity);
+    return createActivityLoop({ ...deps, host, idle: createIdleLoop(deps) }, harness.impd);
   };
 
   // assigned, not spread: a spread reads the harness's parts once

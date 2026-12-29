@@ -21,6 +21,7 @@ interface Stoppable {
 
 export interface ImpdStopParts {
   closers?: readonly { readonly name: string; readonly close: () => Promise<void> }[];
+  stopSessionLogs?: (() => Promise<void>) | undefined;
   stopMetrics?: () => void;
   dbWrites?: Stoppable;
   diskUsage?: { readonly stop: () => void };
@@ -36,12 +37,7 @@ export interface ImpdStopParts {
   api?: { readonly stop: (closeActiveConnections: boolean) => Promise<void> };
   imps?: Pick<
     Imps,
-    | 'stopAdmission'
-    | 'sleepAllImps'
-    | 'waitForLifecycle'
-    | 'bootTemplates'
-    | 'memoryWarm'
-    | 'stopSessionLogs'
+    'stopAdmission' | 'sleepAllImps' | 'waitForLifecycle' | 'bootTemplates' | 'memoryWarm'
   >;
   operations?: Stoppable;
   storage?: Stoppable;
@@ -240,8 +236,9 @@ export async function stopImpd(
     // a warm left running outlives impd and reads a file the next start may replace
     await runStep('memory-warms', readStepMs(), () => imps.memoryWarm?.stopAll());
 
-    // a log counts its newest second of output only here, and the next impd resumes from the count
-    await runStep('session-logs', readStepMs(), () => imps.stopSessionLogs());
+    if (parts.stopSessionLogs !== undefined) {
+      await runStep('session-logs', readStepMs(), parts.stopSessionLogs);
+    }
 
     if (state.settled && options.sleepImps) {
       const sleptMs = Math.round(now() - started);

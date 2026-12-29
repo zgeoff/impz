@@ -75,12 +75,12 @@ export function createStoredStops(deps: StopDeps) {
   const required = () =>
     deps.parts.filter((part) => part.hooks?.requiredStopRows === 'forced').map((part) => part.name);
 
-  const ask = async (
+  const prepareRowsWithGuest = async (
     imp: ImpRecord,
     notice: StopNotice,
     names: readonly string[],
     recovery: boolean,
-  ): Promise<StopRows> => {
+  ): Promise<StopRows | null> => {
     const scope = new AbortController();
 
     const guest = await deps.readGuest(imp, scope.signal);
@@ -90,6 +90,17 @@ export function createStoredStops(deps: StopDeps) {
     const rows = await prepareRows(imp, request, names, recovery).finally(() => {
       scope.abort();
     });
+
+    return rows;
+  };
+
+  const ask = async (
+    imp: ImpRecord,
+    notice: StopNotice,
+    names: readonly string[],
+    recovery: boolean,
+  ): Promise<StopRows> => {
+    const rows = await prepareRowsWithGuest(imp, notice, names, recovery);
 
     invariant(rows !== null);
 
@@ -273,10 +284,7 @@ export function createStoredStops(deps: StopDeps) {
       const notice = { to: 'sleeping' as const, how };
       const names = how === 'forced' ? required() : [];
 
-      const rows =
-        how === 'forced'
-          ? await ask(imp, notice, names, false)
-          : await prepareRows(imp, notice, names, false);
+      const rows = await prepareRowsWithGuest(imp, notice, names, false);
 
       if (rows === null) {
         return imp;

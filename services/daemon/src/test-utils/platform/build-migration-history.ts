@@ -1,5 +1,5 @@
 import { durableMigrations } from '@impz/durable';
-import { MIGRATIONS } from '../../platform/db/run-migrations';
+import { REGISTERED_MIGRATIONS } from '../../impd/registered-migrations';
 
 // The earliest database that restore-db.sh can authenticate predates retained handovers.
 export function buildMigrationHistory(version: 'legacy' | 'current' = 'legacy'): string {
@@ -10,7 +10,7 @@ export function buildMigrationHistory(version: 'legacy' | 'current' = 'legacy'):
       .map((name) => `('${name}', '2026-01-01')`)
       .join(',');
 
-  const impd = rows(Object.keys(MIGRATIONS), '080_add_imp_service_ports');
+  const impd = rows(Object.keys(REGISTERED_MIGRATIONS), '080_add_imp_service_ports');
   const durable = rows(Object.keys(durableMigrations), 'durable_003_create_reconcilers');
 
   return `CREATE TABLE kysely_migration(name TEXT PRIMARY KEY,timestamp);

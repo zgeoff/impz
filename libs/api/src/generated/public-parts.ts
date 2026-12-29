@@ -7,9 +7,10 @@ import { PUBLIC as part4 } from './https/public';
 import { PUBLIC as part5 } from './images/public';
 import { PUBLIC as part6 } from './leases/public';
 import { PUBLIC as part7 } from './programs/public';
-import { PUBLIC as part8 } from './ssh/public';
-import { PUBLIC as part9 } from './tunnels/public';
-import { PUBLIC as part10 } from './wake-proxy/public';
+import { PUBLIC as part8 } from './sessions/public';
+import { PUBLIC as part9 } from './ssh/public';
+import { PUBLIC as part10 } from './tunnels/public';
+import { PUBLIC as part11 } from './wake-proxy/public';
 
 export const publicParts = {
   access: part0,
@@ -20,9 +21,10 @@ export const publicParts = {
   images: part5,
   leases: part6,
   programs: part7,
-  ssh: part8,
-  tunnels: part9,
-  'wake-proxy': part10,
+  sessions: part8,
+  ssh: part9,
+  tunnels: part10,
+  'wake-proxy': part11,
 } as const;
 
 export const partFlagSchemas = { leases: z.boolean().optional() };
@@ -31,6 +33,7 @@ export const partFlagGaps = { leases: publicParts.leases.flags.leases } as const
 export const partFields = {
   inner: publicParts['guest-activity'].impFields.inner,
   leases: publicParts.leases.impFields.leases,
+  sessions: publicParts.sessions.impFields.sessions,
 };
 
 export const partErrors = {
@@ -65,4 +68,9 @@ export const procedureOwners = {
   'leases.release': 'leases',
   'leases.list': 'leases',
   'imps.hold': 'leases',
+  'sessions.list': 'sessions',
+  'sessions.kill': 'sessions',
+  'sessions.logs': 'sessions',
+  'sessions.readLog': 'sessions',
+  'sessions.removeLog': 'sessions',
 } as const;

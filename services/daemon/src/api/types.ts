@@ -214,6 +214,7 @@ export interface ImpFieldSnapshot {
   readonly id: string;
   readonly state: ImpView['state'];
   readonly vmID: string | null;
+  readonly wakeCount: number;
 }
 
 export interface ApiPart {
@@ -239,7 +240,7 @@ export interface ApiPart {
         ) => Promise<ReadonlyMap<ImpID, Readonly<Record<string, Wire>>>>;
       }
     | {
-        readonly present: (imp: ImpFieldSnapshot) => Partial<ImpView>;
+        readonly present: (imp: ImpFieldSnapshot) => Partial<ImpView> | Promise<Partial<ImpView>>;
         readonly read?: never;
         readonly readEvent?: never;
       }

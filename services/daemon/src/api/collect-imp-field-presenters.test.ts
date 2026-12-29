@@ -55,8 +55,15 @@ test.each([
   });
 });
 
-test('it gives a presenter only the original imp and VM identity and state', async () => {
-  const imp = buildMockImpRecord({ id: 'original', name: 'orchard', state: 'running', vmId: 'vm' });
+test('it gives a presenter the original imp and VM identity, state and wake count', async () => {
+  const imp = buildMockImpRecord({
+    id: 'original',
+    name: 'orchard',
+    state: 'running',
+    vmId: 'vm',
+    wakeCount: 2,
+  });
+
   const received: unknown[] = [];
 
   const parts: readonly ApiPart[] = [
@@ -69,6 +76,7 @@ test('it gives a presenter only the original imp and VM identity and state', asy
             readonly id: string;
             readonly state: ImpState;
             readonly vmID: string | null;
+            readonly wakeCount: number;
           }>();
 
           received.push(snapshot);
@@ -86,7 +94,7 @@ test('it gives a presenter only the original imp and VM identity and state', asy
   const fields = await provider.present(imp);
 
   expect({ received, fields }).toStrictEqual({
-    received: [{ id: 'original', state: 'running', vmID: 'vm' }],
+    received: [{ id: 'original', state: 'running', vmID: 'vm', wakeCount: 2 }],
     fields: { inner: { up: true, restarts: 1 } },
   });
 });

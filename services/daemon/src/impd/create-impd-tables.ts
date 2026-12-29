@@ -7,6 +7,7 @@ import type { ClaimsSpec } from '../core/write-imp/claim';
 import type { ImpDatabase } from '../platform/db/open-database';
 import type { CommandDrivers, HttpsAssembly, PartTurns, TunnelImps } from './create-parts';
 import { createParts } from './create-parts';
+import type { SessionsAssembly } from './create-sessions-link';
 import { EXISTING_TABLES } from './existing-tables';
 import { PART_COLUMNS, TABLE_OWNERS } from './generated-parts/part-columns';
 
@@ -27,6 +28,7 @@ interface AssemblyOptions {
   readonly tunnelImps?: TunnelImps;
   readonly claimOwners?: readonly ClaimsSpec[] | undefined;
   readonly https?: HttpsAssembly;
+  readonly sessions?: SessionsAssembly;
 }
 
 export async function createImpdTables(
@@ -85,12 +87,14 @@ export async function createImpdTables(
     },
     options?.parts,
     options?.https,
+    options?.sessions,
   );
 
   return {
     tableCore: { ...tableCore, writeImageMetadata: registered.writeImageMetadata },
     access: registered.access,
     activity: registered.activity,
+    sessions: registered.sessions,
     wakeProxy: registered.wakeProxy,
     https: registered.https,
     forImps: {
@@ -100,6 +104,8 @@ export async function createImpdTables(
       },
       wirePrograms: registered.wirePrograms,
       formatHttpsUrl: registered.https?.formatUrl ?? (() => null),
+      countSessions: registered.sessions?.countSessions,
+      readLegacySessions: registered.sessions?.readLegacySessions,
       inners: {
         forget: registered.activity?.forget ?? (() => {}),
       },

@@ -1,5 +1,5 @@
 import { faker } from '@faker-js/faker';
-import type { GenerationMeta } from '../../imps/imps/session-logs/generation-log';
+import type { GenerationMeta } from '../logs/generation-log';
 
 export function buildMockGenerationMeta(overrides: Partial<GenerationMeta> = {}): GenerationMeta {
   return {

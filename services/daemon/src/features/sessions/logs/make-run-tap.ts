@@ -3,11 +3,13 @@ import type { ExecStream } from '../../../vm/agent-client/exec-stream';
 import { isDiskFullError } from '../../../vm/storage/disk-full-error';
 import type { SessionLogState } from './create-session-log-state';
 import { getGenerationBounds } from './generation-log';
+import type { AppendToLog } from './make-append-to-log';
 import type { LiveLog } from './session-log-machine';
 import type { SessionLogImp } from './session-log-service';
 
 interface RunTapDeps {
-  readonly applyImpLimit: (imp: SessionLogImp, life: number) => Promise<void>;
+  readonly append: AppendToLog;
+  readonly onProgress: () => void;
 }
 
 export function makeRunTap(
@@ -31,24 +33,15 @@ export function makeRunTap(
     tap: Readonly<ExecStream>,
     life: number,
   ) => {
-    let newest = entry.log.readMeta().segments.at(-1)?.start;
-
     try {
       for await (const event of tap.events()) {
         if (event.type === 'stdout') {
-          await entry.log.append(event.data);
+          const continues = await deps.append(imp, entry, event.data, life);
 
-          const start = entry.log.readMeta().segments.at(-1)?.start;
-          const unchecked = ctx.readUncheckedBytes(imp.id) + event.data.byteLength;
+          deps.onProgress();
 
-          if (start !== newest || unchecked >= ctx.limitCheckBytes) {
-            newest = start;
-
-            ctx.send({ type: 'bytes.clear', impId: imp.id });
-
-            await deps.applyImpLimit(imp, life);
-          } else {
-            ctx.send({ type: 'bytes.add', impId: imp.id, bytes: event.data.byteLength });
+          if (!continues) {
+            break;
           }
         } else if (event.type === 'exit') {
           const end = getGenerationBounds(entry.log.readMeta()).logEnd;
@@ -57,13 +50,19 @@ export function makeRunTap(
         }
       }
     } catch (error) {
-      if (isDiskFullError(error)) {
+      if (
+        isDiskFullError(error) ||
+        (error instanceof Error &&
+          'code' in error &&
+          (error.code === 'ENOSPC' || error.code === 'EDQUOT'))
+      ) {
         await stopForFullDisk(imp, entry);
       } else {
         ctx.printError(imp, error);
       }
     } finally {
       ctx.send({ type: 'tap.end', key: entry.key, tap });
+      deps.onProgress();
     }
   };
 

@@ -525,6 +525,12 @@ export interface Reconcilers {
   summary: string;
 }
 
+export interface SavedSessions {
+  imp_id: string;
+  run: string;
+  sessions: string;
+}
+
 export interface SecretFileRemovals {
   created_at: number;
   value_file: string;
@@ -551,6 +557,12 @@ export interface Session {
   updatedAt: string;
   userAgent: string | null;
   userId: string;
+}
+
+export interface SessionLogFolders {
+  folder: string;
+  imp_id: string;
+  legacy: number;
 }
 
 export interface SetIndexes {
@@ -670,9 +682,11 @@ export interface DB {
   operations: Operations;
   peer_nonces: PeerNonces;
   reconcilers: Reconcilers;
+  saved_sessions: SavedSessions;
   secret_file_removals: SecretFileRemovals;
   secrets: Secrets;
   session: Session;
+  session_log_folders: SessionLogFolders;
   set_indexes: SetIndexes;
   slot_leases: SlotLeases;
   token_ssh_keys: TokenSshKeys;

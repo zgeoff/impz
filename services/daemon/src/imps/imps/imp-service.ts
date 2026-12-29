@@ -11,6 +11,7 @@ import type { ImpTarget } from '../../platform/db/read-imp-by-target';
 import { requireLiveCaller } from '../../platform/db/require-live-caller';
 import type { TryResult } from '../../platform/process/keyed-mutex';
 import type { ResourceDelta } from '../../platform/telemetry/resource-delta';
+import type { SeenSession } from '../../vm/agent-client/seen-session';
 import type { CreateProgramBackend } from '../../vm/guest-channels/types';
 import type { AgentDial } from '../../vm/imps-contract/agent-dial';
 import { buildFirecrackerHandle } from '../../vm/imps-contract/vm-handle';
@@ -44,9 +45,6 @@ import { readRunningImpUsage } from './read-running-imp-usage';
 import { createServicePortStore } from './services/create-service-port-store';
 import { createServiceApi } from './services/service-api';
 import type { ServiceApi } from './services/service-api';
-import { countSessions } from './sessions/count-sessions';
-import { createSessionService } from './sessions/session-service';
-import type { SessionService } from './sessions/session-service';
 
 export interface ImpServiceDeps extends ServiceDeps {
   readonly createPrograms: CreateProgramBackend;
@@ -109,13 +107,13 @@ export interface ImpCheckpointHooks {
 }
 
 export type ImpService = ImpCommands &
-  SessionService &
   ServiceApi &
   Pick<
     ImpRuntime,
     'openExec' | 'openBuilderExec' | 'openAttach' | 'openDial' | 'openListener' | 'openAccept'
   > & {
     readonly countSessions: (imp: ImpRecord) => Promise<number | undefined>;
+    readonly readLegacySessionSnapshot: (id: string) => Promise<readonly SeenSession[] | undefined>;
     readonly readBootStatus: (imp: ImpRecord) => Promise<BootStatus>;
 
     // the network services register a drain of their own on it
@@ -172,6 +170,7 @@ export function createImpService(
   });
 
   const watchdog = recovery.watchdog;
+  const countSessions = deps.countSessions ?? (() => Promise.resolve(undefined));
 
   const presenter = createImpPresenter(
     context,
@@ -207,17 +206,9 @@ export function createImpService(
     removeFailedFork: removals.remove,
   });
 
-  const sessions = createSessionService({
-    context,
-    turns,
-    openGuest: runtime.openGuest,
-    readAgent: runtime.readAgent,
-  });
-
   return {
     ...commands,
     ...runtime,
-    ...sessions,
     ...createServiceApi({
       runtime,
       events,
@@ -234,7 +225,12 @@ export function createImpService(
         return meta?.services;
       },
     }),
-    countSessions: (imp) => countSessions(context, imp),
+    countSessions,
+    readLegacySessionSnapshot: async (id) => {
+      const meta = await context.sleepMemory.readMeta(id);
+
+      return meta?.sessions;
+    },
     readBootStatus: async (imp) => {
       const meta = imp.state === 'sleeping' ? await context.sleepMemory.readMeta(imp.id) : null;
 

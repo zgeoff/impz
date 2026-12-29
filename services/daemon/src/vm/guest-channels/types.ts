@@ -17,7 +17,6 @@ export interface ProgramRuntime {
   ) => Promise<Result>;
   readonly dial: (imp: ImpRecord) => AgentDial;
   readonly findPaths: (id: string) => ImpPaths;
-  readonly tapSession: (imp: ImpRecord, stream: ExecStream) => void;
 }
 
 export type CreateProgramBackend = (runtime: ProgramRuntime) => ExecBackend;

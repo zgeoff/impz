@@ -62,7 +62,8 @@ export { ENFORCE_INTERVAL_MS, ENFORCE_TRIGGER } from '../core/host-memory/ram-go
 export { VmIdentitySchema, readVmIdentity, writeVmIdentity } from '../vm/sleep/vm-identity';
 export { buildTemplateKey } from '../vm/templates/build-template-key';
 export { createSecretFiles } from '../network/broker/secrets/secret-files';
-export { createGenerationLog } from '../imps/imps/session-logs/generation-log';
+export { createGenerationLog } from '../features/sessions/logs/generation-log';
+export { seedSessionLogFolder } from '../features/sessions/test-utils/seed-session-log-folder';
 export { DOCKERFILE_FRONTEND } from '../imps/docker-contract/dockerfile-frontend';
 export { BUILD_KEEPALIVE_MS } from '../imps/images/build/run-image-op';
 

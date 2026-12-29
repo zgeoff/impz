@@ -7,6 +7,7 @@ interface ImpFieldSource {
   readonly id: string;
   readonly state: ImpFieldSnapshot['state'];
   readonly vmId: string | null;
+  readonly wakeCount: number;
 }
 
 export function collectImpFieldPresenters(
@@ -31,7 +32,12 @@ export function collectImpFieldPresenters(
       {
         name,
         present: async (imp: ImpFieldSource) => {
-          const share = present({ id: imp.id, state: imp.state, vmID: imp.vmId });
+          const share = await present({
+            id: imp.id,
+            state: imp.state,
+            vmID: imp.vmId,
+            wakeCount: imp.wakeCount,
+          });
 
           const checked = await validate(imp.id, share);
 

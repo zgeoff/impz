@@ -1,0 +1,1642 @@
+import { Database } from 'bun:sqlite';
+import { expect, mock, onTestFinished, test } from 'bun:test';
+import { once } from 'node:events';
+import { appendFileSync, existsSync, readFileSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
+import {
+  ActivitySchema,
+  FRAME_TYPES,
+  RequestSchema,
+  StartedSchema,
+  decodeMessageFrame,
+  encodeFrame,
+  encodeMessageFrame,
+} from '@impz/agent-protocol';
+import type { TestExec } from '@impz/testing';
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
+import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
+import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
+import { startStubAgent } from '@impz/testing/stand-in/vm/start-stub-agent';
+import { ignoreRejection, toTagged } from '@zgeoff/std';
+import { waitFor } from '@zgeoff/testing';
+import { createTempDir } from '@zgeoff/testing/fs';
+import invariant from 'tiny-invariant';
+import { buildRefused } from '../../core/tables/refused';
+import type { ImpID } from '../../core/tables/types';
+import { openHostDatabase } from '../../impd/open-host-database';
+import { readImpByName, updateImpMove } from '../../platform/db/list-imps';
+import { buildCredentialGoneError } from '../../platform/errors/build-credential-gone-error';
+import { buildOperationKiller } from '../../test-utils/platform/build-operation-killer';
+import { runSql } from '../../test-utils/platform/run-sql';
+import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
+import { dialStubAgent } from '../../test-utils/vm/dial-stub-agent';
+import { readSleepMeta } from '../../test-utils/vm/read-sleep-meta';
+import { startStubSessionAgent } from '../../test-utils/vm/start-stub-session-agent';
+import { openExecStream } from '../../vm/agent-client/exec-stream';
+import { sendActivity } from '../../vm/agent-client/send-agent-request';
+import { readVmIdentity, writeVmIdentity } from '../../vm/sleep/vm-identity';
+import { createGenerationLog } from './logs/generation-log';
+import { readSessionLogRange } from './logs/read-session-log-range';
+import { buildStubGenerationLogGate } from './test-utils/build-stub-generation-log-gate';
+import { seedSessionLogFolder } from './test-utils/seed-session-log-folder';
+
+async function setupTest(
+  options: Pick<TestImpdOptions, 'frozenClockMs' | 'boundaries' | 'wrapDatabase'> & {
+    customAgent?: boolean;
+  } = {},
+) {
+  const stack = new AsyncDisposableStack();
+
+  onTestFinished(() => stack.disposeAsync());
+
+  const runs: TestExec[] = [];
+
+  const guest = {
+    exec: async (run: TestExec) => {
+      runs.push(run);
+
+      await once(run.closed, 'abort');
+
+      return { code: 0 };
+    },
+  };
+
+  const harness = await startTestImpd(stack, {
+    ...options,
+    ...(options.customAgent !== true && { guest }),
+  });
+
+  const writeOutput = (chunk: string | Uint8Array) => {
+    const [run] = runs;
+
+    invariant(run);
+
+    run.stdout.write(chunk);
+  };
+
+  const readLogFolders = () => {
+    const root = join(harness.dataDir, 'session-logs');
+
+    return existsSync(root) ? readdirSync(root).toSorted() : [];
+  };
+
+  const sweepLogs = () => {
+    const loop = harness.impd.sessions?.loops[0];
+
+    invariant(loop);
+
+    return loop.run();
+  };
+
+  return Object.assign(harness, { writeOutput, stack, readLogFolders, sweepLogs });
+}
+
+test("it removes an imp's session logs when the imp is destroyed", async () => {
+  const ctx = await setupTest({ customAgent: true });
+
+  await ctx.createTestImage('ubuntu');
+
+  const imp = await ctx.imps.createImp({ name: 'dev' });
+
+  const paths = buildTestVmPaths(ctx.dataDir, imp.id);
+  const identity = readVmIdentity(paths);
+
+  invariant(identity);
+  writeVmIdentity(paths, { ...identity, agentVersion: '0.18.0' });
+
+  await startStubAgent(
+    paths.vsockSocket,
+    (socket, request, frames) => {
+      if (frames.length !== 1) {
+        return;
+      }
+
+      const isTap = decodeMessageFrame(RequestSchema, request).op === 'session.tap';
+
+      socket.write(
+        encodeMessageFrame(FRAME_TYPES.started, StartedSchema, {
+          pid: 9,
+          session: 'main',
+          created: !isTap,
+          output: {
+            bootId: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
+            executionGeneration: 'c'.repeat(32),
+            bufferStart: 0,
+            end: 0,
+            offset: 0,
+            prelude: 0,
+            log: true,
+          },
+        }),
+      );
+    },
+    { stack: ctx.stack },
+  );
+
+  const stream = await ctx.imps.openExec(
+    'dev',
+    { argv: ['sh'], tty: true, session: 'main', log: true },
+    'session-log',
+  );
+
+  await waitFor(async () => {
+    const logs = await ctx.client.sessions.logs({ name: 'dev' });
+
+    expect(logs).toHaveLength(1);
+  });
+
+  stream.close();
+
+  await ctx.imps.destroyImp({ kind: 'name', name: 'dev' });
+  await ctx.sweepLogs();
+
+  expect(ctx.readLogFolders()).toStrictEqual([]);
+});
+
+test.each([
+  { outcome: 'fail', status: 'rejected' },
+  { outcome: 'ok', status: 'fulfilled' },
+] as const)(
+  'it waits for a session log still closing after a $status stop before removing the imp folder',
+  async (row) => {
+    const gate = buildStubGenerationLogGate({ operation: 'finish', call: 1 });
+
+    const ctx = await setupTest({
+      customAgent: true,
+      boundaries: { imps: { createLog: gate.createLog } },
+    });
+
+    await ctx.createTestImage('ubuntu');
+
+    const imp = await ctx.imps.createImp({ name: 'dev' });
+
+    const paths = buildTestVmPaths(ctx.dataDir, imp.id);
+    const identity = readVmIdentity(paths);
+
+    invariant(identity);
+    writeVmIdentity(paths, { ...identity, agentVersion: '0.18.0' });
+
+    const taps: string[] = [];
+
+    await startStubAgent(
+      paths.vsockSocket,
+      (socket, request, frames) => {
+        if (frames.length !== 1) {
+          return;
+        }
+
+        const isTap = decodeMessageFrame(RequestSchema, request).op === 'session.tap';
+
+        if (isTap) {
+          taps.push('main');
+        }
+
+        socket.write(
+          encodeMessageFrame(FRAME_TYPES.started, StartedSchema, {
+            pid: 9,
+            session: 'main',
+            created: !isTap,
+            output: {
+              bootId: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
+              executionGeneration: 'c'.repeat(32),
+              bufferStart: 0,
+              end: 0,
+              offset: 0,
+              prelude: 0,
+              log: true,
+            },
+          }),
+        );
+      },
+      { stack: ctx.stack },
+    );
+
+    const stream = await ctx.imps.openExec(
+      'dev',
+      { argv: ['sh'], tty: true, session: 'main', log: true },
+      'session-log',
+    );
+
+    // impd taps a session once its log is live, and a stop closes only a live log
+    await waitFor(() => {
+      expect(taps).toStrictEqual(['main']);
+    });
+
+    stream.close();
+
+    onTestFinished(gate.release);
+
+    ctx.fake.queue('stop', row.outcome);
+
+    const [result] = await Promise.allSettled([ctx.imps.stopImp({ kind: 'name', name: 'dev' })]);
+
+    expect(result?.status).toBe(row.status);
+
+    await gate.reached;
+
+    const destroying = ctx.imps.destroyImp({ kind: 'name', name: 'dev' });
+
+    // another imp's whole life: a destroy that does not wait has ended long before it does
+    await ctx.imps.createImp({ name: 'other' });
+    await ctx.imps.destroyImp({ kind: 'name', name: 'other' });
+
+    const whileClosing = {
+      destroy: Bun.peek.status(destroying),
+      hasLogs: ctx.readLogFolders().length === 1,
+    };
+
+    gate.release();
+
+    await destroying;
+
+    expect(whileClosing).toStrictEqual({ destroy: 'pending', hasLogs: true });
+
+    await ctx.sweepLogs();
+
+    expect(ctx.readLogFolders()).toStrictEqual([]);
+  },
+);
+
+test('it logs a previously removed generation when the imp returns under the same ID', async () => {
+  const ctx = await setupTest({ customAgent: true });
+
+  await ctx.createTestImage('ubuntu');
+
+  const first = await ctx.imps.createImp({ name: 'dev' });
+
+  const paths = buildTestVmPaths(ctx.dataDir, first.id);
+  const firstIdentity = readVmIdentity(paths);
+
+  invariant(firstIdentity);
+  writeVmIdentity(paths, { ...firstIdentity, agentVersion: '0.18.0' });
+
+  const firstAgent = await startStubAgent(
+    paths.vsockSocket,
+    (socket, request, frames) => {
+      if (frames.length !== 1) {
+        return;
+      }
+
+      const isTap = decodeMessageFrame(RequestSchema, request).op === 'session.tap';
+
+      socket.write(
+        encodeMessageFrame(FRAME_TYPES.started, StartedSchema, {
+          pid: 9,
+          session: 'main',
+          created: !isTap,
+          output: {
+            bootId: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
+            executionGeneration: 'c'.repeat(32),
+            bufferStart: 0,
+            end: 0,
+            offset: 0,
+            prelude: 0,
+            log: true,
+          },
+        }),
+      );
+    },
+    { stack: ctx.stack },
+  );
+
+  const firstStream = await ctx.imps.openExec(
+    'dev',
+    { argv: ['sh'], tty: true, session: 'main', log: true },
+    'session-log',
+  );
+
+  await waitFor(async () => {
+    const logs = await ctx.client.sessions.logs({ name: 'dev' });
+
+    expect(logs).toHaveLength(1);
+  });
+
+  const firstFolders = ctx.readLogFolders();
+
+  await ctx.client.sessions.removeLog({
+    name: 'dev',
+    session: 'main',
+    executionGeneration: 'c'.repeat(32),
+  });
+
+  firstStream.close();
+  firstAgent.close();
+
+  await ctx.imps.destroyImp({ kind: 'name', name: 'dev' });
+  await ctx.imps.createImp({ name: 'dev', id: first.id });
+
+  const secondIdentity = readVmIdentity(paths);
+
+  invariant(secondIdentity);
+  writeVmIdentity(paths, { ...secondIdentity, agentVersion: '0.18.0' });
+
+  await startStubAgent(
+    paths.vsockSocket,
+    (socket, request, frames) => {
+      if (frames.length !== 1) {
+        return;
+      }
+
+      const isTap = decodeMessageFrame(RequestSchema, request).op === 'session.tap';
+
+      socket.write(
+        encodeMessageFrame(FRAME_TYPES.started, StartedSchema, {
+          pid: 9,
+          session: 'main',
+          created: !isTap,
+          output: {
+            bootId: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
+            executionGeneration: 'c'.repeat(32),
+            bufferStart: 0,
+            end: 0,
+            offset: 0,
+            prelude: 0,
+            log: true,
+          },
+        }),
+      );
+    },
+    { stack: ctx.stack },
+  );
+
+  const stream = await ctx.imps.openExec(
+    'dev',
+    { argv: ['sh'], tty: true, session: 'main', log: true },
+    'session-log',
+  );
+
+  onTestFinished(stream.close);
+
+  await waitFor(async () => {
+    const logs = await ctx.client.sessions.logs({ name: 'dev' });
+
+    expect(logs).toHaveLength(1);
+  });
+
+  const folders = ctx.readLogFolders();
+
+  await ctx.sweepLogs();
+
+  expect(ctx.readLogFolders()).toStrictEqual(
+    folders.filter((folder) => !firstFolders.includes(folder)),
+  );
+});
+
+test('it lists a running imp’s sessions from an agent from before output offsets', async () => {
+  const ctx = await setupTest({ customAgent: true });
+
+  await ctx.createTestImage('base');
+
+  const imp = await createReadyImp(ctx.client, { name: 'dev' });
+
+  const vsockPath = buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket;
+
+  const agent = await startStubSessionAgent(vsockPath, {
+    release: 'before-offsets',
+    stack: ctx.stack,
+  });
+
+  const main = await openExecStream(dialStubAgent(vsockPath), {
+    argv: ['sh'],
+    tty: true,
+    cols: 120,
+    rows: 40,
+    session: 'main',
+  });
+
+  ctx.stack.defer(() => {
+    main.close();
+  });
+
+  const job = await openExecStream(dialStubAgent(vsockPath), {
+    argv: ['make'],
+    tty: true,
+    cols: 80,
+    rows: 24,
+    session: 'job',
+  });
+
+  job.close();
+
+  await waitFor(() => {
+    expect(agent.readRun('job')?.isAttached).toBeFalse();
+  });
+
+  agent.exitRun('job', { code: 137, signal: 9 });
+
+  const sessions = await ctx.client.sessions.list({ name: 'dev' });
+
+  expect(sessions).toStrictEqual([
+    {
+      name: 'job',
+      pid: 9,
+      argv: ['make'],
+      state: 'exited',
+      attached: false,
+      cols: 80,
+      rows: 24,
+      startedAt: expect.toBeValidDate(),
+      exit: { code: null, signal: 'SIGKILL' },
+      continuity: 'none',
+    },
+    {
+      name: 'main',
+      pid: 9,
+      argv: ['sh'],
+      state: 'running',
+      attached: true,
+      cols: 120,
+      rows: 40,
+      startedAt: expect.toBeValidDate(),
+      continuity: 'none',
+    },
+  ]);
+});
+
+test('it counts no sessions for an imp whose agent impd has not asked yet', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  const imp = await createReadyImp(ctx.client, { name: 'dev' });
+
+  const vsockPath = buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket;
+
+  const main = await openExecStream(dialStubAgent(vsockPath), {
+    argv: ['sh'],
+    tty: true,
+    session: 'main',
+  });
+
+  ctx.stack.defer(() => {
+    main.close();
+  });
+
+  const got = await ctx.client.imps.get({ name: 'dev' });
+
+  expect(got.sessions).toBeUndefined();
+});
+
+test('it counts an imp’s sessions on the imp and the host once it lists them', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  const imp = await createReadyImp(ctx.client, { name: 'dev' });
+
+  const vsockPath = buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket;
+
+  const main = await openExecStream(dialStubAgent(vsockPath), {
+    argv: ['sh'],
+    tty: true,
+    session: 'main',
+  });
+
+  ctx.stack.defer(() => {
+    main.close();
+  });
+
+  const job = await openExecStream(dialStubAgent(vsockPath), {
+    argv: ['sh'],
+    tty: true,
+    session: 'job',
+  });
+
+  ctx.stack.defer(() => {
+    job.close();
+  });
+
+  await ctx.client.sessions.list({ name: 'dev' });
+
+  const got = await ctx.client.imps.get({ name: 'dev' });
+  const info = await ctx.client.system.info();
+
+  expect(got.sessions).toBe(2);
+  expect(info.sessionCount).toBe(2);
+});
+
+test('it records the sessions that the idle loop’s activity read finds', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  const imp = await createReadyImp(ctx.client, { name: 'dev' });
+
+  const vsockPath = buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket;
+
+  const main = await openExecStream(dialStubAgent(vsockPath), {
+    argv: ['sh'],
+    tty: true,
+    session: 'main',
+  });
+
+  ctx.stack.defer(() => {
+    main.close();
+  });
+
+  const record = await readImpByName(ctx.db, 'dev');
+
+  invariant(record);
+
+  await ctx.impd.idle.runCheck();
+
+  const activity = ctx.impd.activity?.readLast(record.id, record.vmId);
+
+  const listed = await ctx.client.imps.list();
+
+  expect(activity?.sessions.map((session) => session.name)).toStrictEqual(['main']);
+  expect(listed[0]?.sessions).toBe(1);
+});
+
+test('it records a sleeping imp’s sessions as detached in its snapshot', async () => {
+  const ctx = await setupTest({ frozenClockMs: Date.UTC(2026, 9, 9, 12) });
+
+  await ctx.createTestImage('base');
+
+  const imp = await createReadyImp(ctx.client, { name: 'dev' });
+
+  const vsockPath = buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket;
+
+  const main = await openExecStream(dialStubAgent(vsockPath), {
+    argv: ['sh'],
+    tty: true,
+    session: 'main',
+  });
+
+  ctx.stack.defer(() => {
+    main.close();
+  });
+
+  const seen = await sendActivity(dialStubAgent(vsockPath));
+
+  const [attached] = seen.sessions;
+
+  invariant(attached);
+
+  await ctx.client.imps.sleep({ name: 'dev' });
+
+  const meta = await readSleepMeta(ctx.db, buildTestVmPaths(ctx.dataDir, imp.id).impId);
+
+  expect(attached.attached).toBeTrue();
+
+  expect(meta?.sessions).toStrictEqual([
+    { ...attached, attached: false, observedUnixMs: ctx.now() },
+  ]);
+});
+
+test('it lists a sleeping imp’s sessions without a wake after impd restarts', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  const imp = await createReadyImp(ctx.client, { name: 'dev' });
+
+  const vsockPath = buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket;
+
+  const main = await openExecStream(dialStubAgent(vsockPath), {
+    argv: ['sh'],
+    tty: true,
+    session: 'main',
+  });
+
+  ctx.stack.defer(() => {
+    main.close();
+  });
+
+  await ctx.client.imps.sleep({ name: 'dev' });
+  await ctx.restartImpd();
+
+  const sessions = await ctx.client.sessions.list({ name: 'dev' });
+  const got = await ctx.client.imps.get({ name: 'dev' });
+
+  expect(sessions.map((session) => [session.name, session.attached])).toStrictEqual([
+    ['main', false],
+  ]);
+
+  expect(got.state).toBe('sleeping');
+  expect(got.sessions).toBe(1);
+  expect(ctx.fake.wakes).toStrictEqual([]);
+});
+
+test('it keeps the sleeping session count in snapshots and imp change events', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  const imp = await createReadyImp(ctx.client, { name: 'cedar' });
+  const stream = await ctx.imps.openExec(imp.name, { argv: ['sh'], tty: true, session: 'work' });
+
+  stream.close();
+
+  const cursor = await ctx.client.events.list({});
+
+  await ctx.client.imps.sleep({ name: imp.name });
+
+  const snapshot = await ctx.client.events.list({});
+  const changed = await ctx.client.events.list({ after: cursor.after, logId: cursor.logId });
+
+  const sleeping = expect.objectContaining({ id: imp.id, state: 'sleeping', sessions: 1 });
+
+  expect({ snapshot: snapshot.events, changed: changed.events }).toStrictEqual({
+    snapshot: expect.arrayContaining([expect.objectContaining({ imp: sleeping })]),
+    changed: expect.arrayContaining([expect.objectContaining({ imp: sleeping })]),
+  });
+
+  const second = await ctx.imps.openExec(imp.name, { argv: ['sh'], tty: true, session: 'other' });
+
+  second.close();
+
+  await ctx.client.imps.sleep({ name: imp.name });
+
+  const replay = await ctx.client.events.list({ after: cursor.after, logId: cursor.logId });
+
+  const counts = replay.events.flatMap((event) =>
+    'imp' in event && event.imp.id === imp.id && event.imp.state === 'sleeping'
+      ? [event.imp.sessions]
+      : [],
+  );
+
+  expect(counts).toStrictEqual([undefined, 2]);
+});
+
+test('it lists no sessions for a stopped imp', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  const imp = await createReadyImp(ctx.client, { name: 'dev' });
+
+  const vsockPath = buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket;
+
+  const main = await openExecStream(dialStubAgent(vsockPath), {
+    argv: ['sh'],
+    tty: true,
+    session: 'main',
+  });
+
+  ctx.stack.defer(() => {
+    main.close();
+  });
+
+  await ctx.client.sessions.list({ name: 'dev' });
+  await ctx.client.imps.stop({ name: 'dev' });
+
+  const sessions = await ctx.client.sessions.list({ name: 'dev' });
+  const got = await ctx.client.imps.get({ name: 'dev' });
+
+  expect(sessions).toStrictEqual([]);
+  expect(got.sessions).toBe(0);
+});
+
+test('it wakes a sleeping imp for a kill, and ends the session', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  const imp = await createReadyImp(ctx.client, { name: 'dev' });
+
+  const vsockPath = buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket;
+
+  const main = await openExecStream(dialStubAgent(vsockPath), {
+    argv: ['sh'],
+    tty: true,
+    session: 'main',
+  });
+
+  ctx.stack.defer(() => {
+    main.close();
+  });
+
+  const other = await openExecStream(dialStubAgent(vsockPath), {
+    argv: ['sh'],
+    tty: true,
+    session: 'other',
+  });
+
+  ctx.stack.defer(() => {
+    other.close();
+  });
+
+  await ctx.client.imps.sleep({ name: 'dev' });
+  await ctx.client.sessions.kill({ name: 'dev', session: 'main' });
+
+  const got = await ctx.client.imps.get({ name: 'dev' });
+
+  expect(ctx.fake.wakes).toHaveLength(1);
+
+  const sessions = await ctx.client.sessions.list({ name: 'dev' });
+
+  expect(sessions.map((session) => [session.name, session.state])).toStrictEqual([
+    ['other', 'running'],
+  ]);
+
+  expect(got.state).toBe('running');
+});
+
+test('it drops a killed session from the sessions impd keeps', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  const imp = await createReadyImp(ctx.client, { name: 'dev' });
+
+  const vsockPath = buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket;
+
+  const main = await openExecStream(dialStubAgent(vsockPath), {
+    argv: ['sh'],
+    tty: true,
+    session: 'main',
+  });
+
+  ctx.stack.defer(() => {
+    main.close();
+  });
+
+  const other = await openExecStream(dialStubAgent(vsockPath), {
+    argv: ['sh'],
+    tty: true,
+    session: 'other',
+  });
+
+  ctx.stack.defer(() => {
+    other.close();
+  });
+
+  await ctx.client.sessions.list({ name: 'dev' });
+  await ctx.client.sessions.kill({ name: 'dev', session: 'main' });
+
+  const got = await ctx.client.imps.get({ name: 'dev' });
+
+  expect(got.sessions).toBe(1);
+});
+
+test('it refuses a kill of a session the agent lacks as NOT_FOUND', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
+  await expect(ctx.client.sessions.kill({ name: 'dev', session: 'main' })).rejects.toMatchObject({
+    code: 'NOT_FOUND',
+    data: { kind: 'session', name: 'main' },
+  });
+});
+
+test('it refuses a kill on an agent from before sessions as AGENT_OUTDATED', async () => {
+  const ctx = await setupTest({ customAgent: true });
+
+  await ctx.createTestImage('base');
+
+  const imp = await createReadyImp(ctx.client, { name: 'dev' });
+
+  await startStubSessionAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
+    release: 'before-sessions',
+    stack: ctx.stack,
+  });
+
+  await expect(ctx.client.sessions.kill({ name: 'dev', session: 'main' })).rejects.toMatchObject({
+    code: 'AGENT_OUTDATED',
+    cause: { response: { status: 409 } },
+  });
+});
+
+test('it refuses a list of an unknown imp as NOT_FOUND', async () => {
+  const ctx = await setupTest();
+
+  await expect(ctx.client.sessions.list({ name: 'nope' })).rejects.toMatchObject({
+    code: 'NOT_FOUND',
+    data: { kind: 'imp', name: 'nope' },
+  });
+});
+
+test('it lists a session’s generation, and its end as last seen, from an agent with offsets', async () => {
+  const ctx = await setupTest({ frozenClockMs: Date.UTC(2026, 9, 9, 12) });
+
+  await ctx.createTestImage('base');
+
+  const imp = await createReadyImp(ctx.client, { name: 'dev' });
+
+  const vsockPath = buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket;
+
+  const main = await openExecStream(dialStubAgent(vsockPath), {
+    argv: ['sh'],
+    tty: true,
+    session: 'main',
+  });
+
+  ctx.stack.defer(() => {
+    main.close();
+  });
+
+  ctx.writeOutput(Buffer.alloc(4096));
+
+  const output = main.output;
+
+  invariant(output?.continuity === 'offsets');
+
+  const [session] = await ctx.client.sessions.list({ name: 'dev' });
+
+  expect(session).toStrictEqual({
+    name: 'main',
+    pid: main.pid,
+    argv: ['sh'],
+    state: 'running',
+    attached: true,
+    cols: 80,
+    rows: 24,
+    startedAt: expect.toBeValidDate(),
+    continuity: 'offsets',
+    executionGeneration: output.executionGeneration,
+    bootId: output.bootId,
+    end: 4096,
+    endObservedAt: new Date(ctx.now()),
+  });
+});
+
+test('it keeps a session’s generation and when impd saw its end across a sleep', async () => {
+  const ctx = await setupTest({ frozenClockMs: Date.UTC(2026, 0, 1) });
+
+  await ctx.createTestImage('base');
+
+  const imp = await createReadyImp(ctx.client, { name: 'dev' });
+
+  const vsockPath = buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket;
+
+  const main = await openExecStream(dialStubAgent(vsockPath), {
+    argv: ['sh'],
+    tty: true,
+    session: 'main',
+  });
+
+  ctx.stack.defer(() => {
+    main.close();
+  });
+
+  ctx.writeOutput(Buffer.alloc(4096));
+
+  const output = main.output;
+
+  invariant(output?.continuity === 'offsets');
+
+  await ctx.client.sessions.list({ name: 'dev' });
+
+  ctx.advance(60_000);
+
+  await ctx.client.imps.sleep({ name: 'dev' });
+
+  ctx.advance(60_000);
+
+  const [slept] = await ctx.client.sessions.list({ name: 'dev' });
+
+  expect(slept).toStrictEqual({
+    name: 'main',
+    pid: main.pid,
+    argv: ['sh'],
+    state: 'running',
+    attached: false,
+    cols: 80,
+    rows: 24,
+    startedAt: expect.toBeValidDate(),
+    continuity: 'offsets',
+    executionGeneration: output.executionGeneration,
+    bootId: output.bootId,
+    end: 4096,
+    endObservedAt: new Date(Date.UTC(2026, 0, 1) + 60_000),
+  });
+});
+
+test('#removeSessionLogs refuses a caller whose guard fails once the imp is read', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  const imp = await createReadyImp(ctx.client, { name: 'dev' });
+
+  const sessions = ctx.impd.sessions;
+
+  invariant(sessions);
+
+  const removing = sessions.removeSessionLogs(
+    { name: imp.name },
+    {
+      impID: toTagged<ImpID>(imp.id),
+      by: () => Promise.reject(buildCredentialGoneError()),
+    },
+  );
+
+  await expect(removing).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+});
+
+test('#removeSessionLogs runs its guard after it finds the imp, so an unknown imp is not found', async () => {
+  const ctx = await setupTest();
+
+  const guard = mock(() => Promise.reject(buildCredentialGoneError()));
+  const sessions = ctx.impd.sessions;
+
+  invariant(sessions);
+
+  const removing = await sessions.removeSessionLogs(
+    { name: 'nobody' },
+    {
+      impID: toTagged<ImpID>('nobody'),
+      by: guard,
+    },
+  );
+
+  expect(removing).toMatchObject({ code: 'NOT_FOUND' });
+  expect(guard).not.toHaveBeenCalled();
+});
+
+test('it stamps the activity of a session kill with the clock', async () => {
+  const ctx = await setupTest({ frozenClockMs: Date.UTC(2026, 9, 9, 12) });
+
+  await ctx.createTestImage('base');
+
+  const imp = await createReadyImp(ctx.client, { name: 'dev' });
+
+  const vsockPath = buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket;
+
+  const main = await openExecStream(dialStubAgent(vsockPath), {
+    argv: ['sh'],
+    tty: true,
+    session: 'main',
+  });
+
+  ctx.stack.defer(() => {
+    main.close();
+  });
+
+  ctx.advance(25_000);
+
+  await ctx.client.sessions.kill({ name: 'dev', session: 'main' });
+
+  const record = await readImpByName(ctx.db, 'dev');
+
+  expect(record?.lastActiveAt).toStrictEqual(new Date(Date.UTC(2026, 9, 9, 12) + 25_000));
+});
+
+test('it hides cached sessions once a probe confirms the VM is gone', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  const imp = await createReadyImp(ctx.client, { name: 'cedar' });
+
+  const stream = await openExecStream(
+    dialStubAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket),
+    {
+      argv: ['sh'],
+      tty: true,
+      session: 'work',
+    },
+  );
+
+  ctx.stack.defer(() => {
+    stream.close();
+  });
+
+  await ctx.client.sessions.list({ name: 'cedar' });
+
+  ctx.fake.alive.clear();
+
+  const sessions = await ctx.client.sessions.list({ name: 'cedar' });
+
+  expect(sessions).toStrictEqual([]);
+
+  const reconciled = await ctx.client.imps.get({ name: 'cedar' });
+
+  expect(reconciled.sessions).toBe(0);
+});
+
+test('it discards an in-flight session reply once another list confirms the VM is gone', async () => {
+  const ctx = await setupTest({ customAgent: true });
+
+  await ctx.createTestImage('base');
+
+  const imp = await createReadyImp(ctx.client, { name: 'cedar' });
+
+  const paths = buildTestVmPaths(ctx.dataDir, imp.id);
+  const received = Promise.withResolvers<void>();
+  const released = Promise.withResolvers<void>();
+
+  ctx.stack.defer(() => {
+    released.resolve();
+  });
+
+  await startStubAgent(
+    paths.vsockSocket,
+    (socket, request) => {
+      if (decodeMessageFrame(RequestSchema, request).op !== 'activity') {
+        socket.end();
+
+        return;
+      }
+
+      received.resolve();
+
+      ignoreRejection(
+        released.promise.then(() =>
+          socket.end(
+            encodeMessageFrame(FRAME_TYPES.response, ActivitySchema, {
+              sessions: [{ name: 'work', state: 'running', pid: 9, argv: ['sh'] }],
+            }),
+          ),
+        ),
+        'releases the delayed activity response',
+      );
+    },
+    { stack: ctx.stack },
+  );
+
+  const inFlight = ctx.client.sessions.list({ name: imp.name });
+
+  await received.promise;
+
+  ctx.fake.alive.clear();
+
+  const confirmed = await ctx.client.sessions.list({ name: imp.name });
+  const row = await readImpByName(ctx.db, imp.name);
+
+  released.resolve();
+
+  expect({ confirmed, state: row?.state, delayed: await inFlight }).toStrictEqual({
+    confirmed: [],
+    state: 'running',
+    delayed: [],
+  });
+});
+
+test('it saves no list when another feature refuses the sleep', async () => {
+  const ctx = await setupTest({
+    boundaries: {
+      stopParts: [
+        {
+          name: 'test-refusal',
+          hookCodes: { stop: ['PRECONDITION_FAILED'] },
+          hooks: {
+            beforeStop: () => Promise.resolve(buildRefused('PRECONDITION_FAILED', 'Sleep refused')),
+          },
+        },
+      ],
+    },
+  });
+
+  await ctx.createTestImage('base');
+
+  const imp = await createReadyImp(ctx.client, { name: 'cedar' });
+
+  await expect(ctx.client.imps.sleep({ name: imp.name })).rejects.toMatchObject({
+    code: 'PRECONDITION_FAILED',
+  });
+
+  const stored = await ctx.db.selectFrom('saved_sessions').selectAll().execute();
+
+  expect(stored).toStrictEqual([]);
+});
+
+test('it discards the captured list when the snapshot fails before the sleep commit', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  const imp = await createReadyImp(ctx.client, { name: 'cedar' });
+  const stream = await ctx.imps.openExec(imp.name, { argv: ['sh'], tty: true, session: 'work' });
+
+  stream.close();
+  ctx.fake.queue('sleep', 'fail');
+
+  await expect(ctx.client.imps.sleep({ name: imp.name })).rejects.toThrow();
+
+  const stored = await ctx.db.selectFrom('saved_sessions').selectAll().execute();
+
+  expect(stored).toStrictEqual([]);
+});
+
+test.each([
+  { moment: 'before-commit', cutState: 'running', rows: 0, names: [] },
+  { moment: 'after-commit', cutState: 'sleeping', rows: 1, names: ['work'] },
+] as const)('it recovers the list and sleep together after interruption $moment', async (row) => {
+  const killer = buildOperationKiller({
+    moment: row.moment,
+    stopAt: 1,
+    step: { kind: 'vm.forced-sleep', name: 'commitMemory' },
+  });
+
+  const ctx = await setupTest({ wrapDatabase: killer.wrap });
+
+  await ctx.createTestImage('base');
+
+  const imp = await createReadyImp(ctx.client, { name: 'cedar' });
+  const stream = await ctx.imps.openExec(imp.name, { argv: ['sh'], tty: true, session: 'work' });
+
+  stream.close();
+
+  const sleeping = ctx.client.imps.sleep({ name: imp.name, force: true });
+
+  ignoreRejection(sleeping, 'the process was stopped at the sleep commit');
+
+  await Promise.race([killer.stopped, sleeping]);
+
+  const cut = await readImpByName(ctx.db, imp.name);
+  const snapshots = await ctx.db.selectFrom('saved_sessions').selectAll().execute();
+
+  await ctx.restartImpd();
+
+  const view = await ctx.client.imps.get({ name: imp.name });
+  const sessions = await ctx.client.sessions.list({ name: imp.name });
+
+  expect({
+    cut: cut?.state,
+    rows: snapshots.length,
+    recovered: view.state,
+    names: sessions.map((session) => session.name),
+  }).toStrictEqual({
+    cut: row.cutState,
+    rows: row.rows,
+    recovered: 'sleeping',
+    names: [...row.names],
+  });
+});
+
+test('it saves the last output before sleeping and reads it without waking', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  const imp = await createReadyImp(ctx.client, { name: 'cedar' });
+
+  const stream = await ctx.imps.openExec(imp.name, {
+    argv: ['sh'],
+    tty: true,
+    session: 'work',
+    log: true,
+  });
+
+  invariant(stream.output?.continuity === 'offsets');
+
+  const executionGeneration = stream.output.executionGeneration;
+
+  stream.close();
+  ctx.writeOutput('last');
+
+  await ctx.client.imps.sleep({ name: imp.name });
+
+  const read = await ctx.client.sessions.readLog({
+    name: imp.name,
+    session: 'work',
+    executionGeneration,
+    from: 0,
+  });
+
+  const view = await ctx.client.imps.get({ name: imp.name });
+  const data = await read.data.text();
+
+  expect({ data, logEnd: read.log.logEnd, state: view.state }).toStrictEqual({
+    data: 'last',
+    logEnd: 4,
+    state: 'sleeping',
+  });
+});
+
+test('it catches up an existing log after a move claims the imp', async () => {
+  const ctx = await setupTest({ customAgent: true });
+
+  await ctx.createTestImage('base');
+
+  const imp = await createReadyImp(ctx.client, { name: 'cedar' });
+  const record = await readImpByName(ctx.db, imp.name);
+
+  const paths = buildTestVmPaths(ctx.dataDir, imp.id);
+  const executionGeneration = 'a'.repeat(32);
+  const bootId = '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11';
+
+  const directory = await seedSessionLogFolder(ctx.db, { dataDir: ctx.dataDir, impID: imp.id });
+
+  const log = await createGenerationLog(
+    {
+      directory: join(directory, executionGeneration),
+      segmentBytes: 100,
+      maxBytes: 200,
+      now: ctx.now,
+      requireRoom: () => Promise.resolve(),
+    },
+    { session: 'work', executionGeneration, bootId },
+  );
+
+  ctx.stack.defer(log.abandon);
+
+  await log.append(new TextEncoder().encode('before'));
+  await log.commit();
+
+  log.abandon();
+
+  const taps: (number | undefined)[] = [];
+
+  await startStubAgent(
+    paths.vsockSocket,
+    (socket, request, frames) => {
+      if (frames.length > 1) {
+        return;
+      }
+
+      const parsed = decodeMessageFrame(RequestSchema, request);
+
+      if (parsed.op === 'activity') {
+        socket.end(
+          encodeMessageFrame(FRAME_TYPES.response, ActivitySchema, {
+            sessions: [
+              {
+                name: 'work',
+                state: 'running',
+                pid: 9,
+                argv: ['sh'],
+                executionGeneration,
+                bootId,
+                end: 10,
+                log: true,
+              },
+              {
+                name: 'new',
+                state: 'running',
+                pid: 10,
+                argv: ['sh'],
+                executionGeneration: 'b'.repeat(32),
+                bootId,
+                end: 1,
+                log: true,
+              },
+            ],
+          }),
+        );
+      } else if (parsed.op === 'session.tap') {
+        taps.push(parsed.resumeFrom?.offset);
+
+        socket.write(
+          encodeMessageFrame(FRAME_TYPES.started, StartedSchema, {
+            pid: 9,
+            session: 'work',
+            output: {
+              executionGeneration,
+              bootId,
+              bufferStart: 0,
+              end: 10,
+              offset: 6,
+              prelude: 4,
+              log: true,
+            },
+          }),
+        );
+
+        socket.write(encodeFrame(FRAME_TYPES.stdout, new TextEncoder().encode('last')));
+      }
+    },
+    { stack: ctx.stack },
+  );
+
+  await updateImpMove(ctx.db, imp.id, 'sending');
+
+  const sessions = ctx.impd.sessions;
+
+  invariant(sessions && record?.vmId !== null && record?.vmId !== undefined);
+
+  const dial = dialStubAgent(paths.vsockSocket);
+
+  await sessions.hooks.beforeStop(
+    imp,
+    {
+      to: 'stopped',
+      how: 'asked',
+      guest: { vmId: record.vmId, dial: () => dial.connect(1024) },
+    },
+    new AbortController().signal,
+  );
+
+  const read = await readSessionLogRange(directory, () => null, {
+    session: 'work',
+    executionGeneration,
+    from: 6,
+  });
+
+  expect({ taps, output: await read.data.text(), end: read.log.logEnd }).toStrictEqual({
+    taps: [6],
+    output: 'last',
+    end: 10,
+  });
+
+  expect(readdirSync(directory)).toStrictEqual([executionGeneration]);
+});
+
+test('it repairs a legacy log count before a restarted daemon serves the log', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  const imp = await createReadyImp(ctx.client, { name: 'cedar' });
+
+  await ctx.client.imps.sleep({ name: imp.name });
+
+  const executionGeneration = 'a'.repeat(32);
+  const paths = buildTestVmPaths(ctx.dataDir, imp.id);
+  const directory = join(paths.sessionLogsDir, executionGeneration);
+
+  const log = await createGenerationLog(
+    {
+      directory,
+      segmentBytes: 100,
+      maxBytes: 200,
+      now: () => 1000,
+      requireRoom: () => Promise.resolve(),
+    },
+    { session: 'work', executionGeneration, bootId: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11' },
+  );
+
+  await log.append(new TextEncoder().encode('counted'));
+  await log.commit();
+
+  log.abandon();
+
+  appendFileSync(join(directory, '0.seg'), 'uncounted');
+
+  await seedSessionLogFolder(ctx.db, {
+    dataDir: ctx.dataDir,
+    impID: imp.id,
+    legacyFolder: 'b'.repeat(32),
+  });
+
+  await ctx.restartImpd();
+
+  const read = await ctx.client.sessions.readLog({
+    name: imp.name,
+    session: 'work',
+    executionGeneration,
+    from: 0,
+  });
+
+  const data = await read.data.text();
+
+  const segment = join(ctx.dataDir, 'session-logs', 'b'.repeat(32), executionGeneration, '0.seg');
+
+  expect({
+    data,
+    logEnd: read.log.logEnd,
+    state: read.log.state,
+    folders: ctx.readLogFolders(),
+    segment: readFileSync(segment, 'utf8'),
+  }).toStrictEqual({
+    data: 'counted',
+    logEnd: 7,
+    state: 'live',
+    folders: ['b'.repeat(32)],
+    segment: 'counted',
+  });
+});
+
+test('it keeps log bytes through an 086 restore, 087 readoption and undo', async () => {
+  const directory = createTempDir('imp-session-rollback-').path;
+  const predecessor = join(directory, 'old.sqlite');
+  const upgraded = join(directory, 'upgrade.sqlite');
+  const undo = join(directory, 'undo.sqlite');
+  const dataDir = join(directory, 'data');
+
+  const stack = new AsyncDisposableStack();
+
+  onTestFinished(() => stack.disposeAsync());
+
+  const start = async (file: string) => {
+    const instance = stack.use(new AsyncDisposableStack());
+
+    const ctx = await startTestImpd(instance, {
+      dataDir,
+      guest: {},
+      openDatabase: (now) => openHostDatabase(new Database(file), now),
+    });
+
+    return { ctx, stop: () => instance.disposeAsync() };
+  };
+
+  const old = await openHostDatabase(new Database(predecessor), Date.now, 'none');
+
+  await runSql(
+    old,
+    `INSERT INTO imps (id, name, state, vcpus, memory_mib, slot, ip, created_at, last_active_at)
+    VALUES ('old', 'cedar', 'stopped', 1, 512, 2, '172.24.0.2', 1, 1)`,
+  );
+
+  const executionGeneration = 'a'.repeat(32);
+  const legacy = buildTestVmPaths(dataDir, 'old').sessionLogsDir;
+
+  const log = await createGenerationLog(
+    {
+      directory: join(legacy, executionGeneration),
+      segmentBytes: 100,
+      maxBytes: 200,
+      now: Date.now,
+      requireRoom: () => Promise.resolve(),
+    },
+    { session: 'work', executionGeneration, bootId: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11' },
+  );
+
+  stack.defer(log.abandon);
+
+  await log.append(new TextEncoder().encode('before upgrade'));
+  await log.commit();
+
+  log.abandon();
+
+  const schema = await runSql(
+    old,
+    "SELECT name FROM sqlite_schema WHERE name IN ('saved_sessions','session_log_folders','image_file_metadata') ORDER BY name",
+  );
+
+  const history = await runSql(
+    old,
+    "SELECT name FROM kysely_migration WHERE name >= '086' ORDER BY name",
+  );
+
+  await runSql(old, 'VACUUM INTO ?', [upgraded]);
+
+  await old.destroy();
+
+  const first = await start(upgraded);
+
+  const folder = await first.ctx.db
+    .selectFrom('session_log_folders')
+    .selectAll()
+    .executeTakeFirstOrThrow();
+
+  await runSql(first.ctx.db, 'VACUUM INTO ?', [undo]);
+
+  await first.stop();
+
+  const rollback = await openHostDatabase(new Database(predecessor), Date.now, 'none');
+  const rolledBack = await readImpByName(rollback, 'cedar');
+
+  const request = { session: 'work', executionGeneration, from: 0 };
+
+  const oldRead = await readSessionLogRange(legacy, () => null, request);
+  const legacyOutput = await oldRead.data.text();
+
+  await rollback.destroy();
+
+  const again = await start(predecessor);
+
+  const after = await again.ctx.db
+    .selectFrom('session_log_folders')
+    .selectAll()
+    .executeTakeFirstOrThrow();
+
+  const repeated = await again.ctx.client.sessions.readLog({ name: 'cedar', ...request });
+  const repeatedOutput = await repeated.data.text();
+
+  await again.stop();
+
+  const restored = await start(undo);
+  const restoredLog = await restored.ctx.client.sessions.readLog({ name: 'cedar', ...request });
+
+  expect({
+    history,
+    schema,
+    legacyOutput,
+    repeatedOutput,
+    restoredOutput: await restoredLog.data.text(),
+    originalFolder: folder.folder,
+    readoptedFolder: after.folder,
+    rolledBackID: rolledBack?.id,
+  }).toStrictEqual({
+    history: [{ name: '086_add_image_file_metadata' }],
+    schema: [{ name: 'image_file_metadata' }],
+    legacyOutput: 'before upgrade',
+    repeatedOutput: 'before upgrade',
+    restoredOutput: 'before upgrade',
+    originalFolder: expect.stringMatching(/^[0-9a-f]{32}$/u),
+    readoptedFolder: folder.folder,
+    rolledBackID: 'old',
+  });
+});
+
+test('it ends an asleep imp’s logs when the imp stops without waiting for a sweep', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  const imp = await createReadyImp(ctx.client, { name: 'cedar' });
+
+  const stream = await ctx.imps.openExec(imp.name, {
+    argv: ['sh'],
+    tty: true,
+    session: 'work',
+    log: true,
+  });
+
+  stream.close();
+  ctx.writeOutput('last');
+
+  await ctx.client.imps.sleep({ name: imp.name });
+  await ctx.client.imps.stop({ name: imp.name });
+
+  await waitFor(async () => {
+    const logs = await ctx.client.sessions.logs({ name: imp.name });
+
+    expect(logs.map((log) => ({ state: log.state, logEnd: log.logEnd }))).toStrictEqual([
+      { state: 'ended', logEnd: 4 },
+    ]);
+  });
+});
+
+test('it keeps cached sessions while a turn has the VM', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  const imp = await createReadyImp(ctx.client, { name: 'cedar' });
+
+  const stream = await openExecStream(
+    dialStubAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket),
+    {
+      argv: ['sh'],
+      tty: true,
+      session: 'work',
+    },
+  );
+
+  ctx.stack.defer(() => {
+    stream.close();
+  });
+
+  const before = await ctx.client.sessions.list({ name: 'cedar' });
+
+  const sessions = await ctx.imps.withImpId(imp.id, () =>
+    ctx.client.sessions.list({ name: 'cedar' }),
+  );
+
+  expect(sessions).toStrictEqual(before);
+});
+
+test('it clears watchdog silence and saves newly seen sessions before idle sleep', async () => {
+  const ctx = await setupTest({ customAgent: true, frozenClockMs: Date.UTC(2026, 1, 12) });
+
+  await ctx.createTestImage('base');
+
+  const imp = await createReadyImp(ctx.client, { name: 'reed' });
+  const record = await readImpByName(ctx.db, imp.name);
+
+  invariant(record);
+
+  ctx.imps.watchdog.observe(record, false);
+  ctx.advance(ctx.config.watchdogTimeoutS * 1000 + 1);
+  ctx.fake.queue('agentReady', 'fail', 'fail');
+  ctx.imps.watchdog.observe(record, false);
+
+  await ctx.imps.watchdog.settle();
+
+  const paths = buildTestVmPaths(ctx.dataDir, imp.id);
+  const first = { available: true };
+  const silenceAtSleep: (Date | null)[] = [];
+
+  await startStubAgent(
+    paths.vsockSocket,
+    (socket, request) => {
+      if (decodeMessageFrame(RequestSchema, request).op === 'activity' && first.available) {
+        first.available = false;
+
+        socket.end(
+          encodeMessageFrame(FRAME_TYPES.response, ActivitySchema, {
+            sessions: [
+              {
+                name: 'job',
+                state: 'running',
+                pid: 1,
+                argv: ['sh'],
+                attached: true,
+                bootId: '5fcd72ac-5707-49c5-880a-30d23603ec2a',
+              },
+            ],
+          }),
+        );
+      } else {
+        if (decodeMessageFrame(RequestSchema, request).op === 'activity') {
+          silenceAtSleep.push(ctx.imps.watchdog.readSilentSince(record));
+        }
+
+        socket.end();
+      }
+    },
+    { stack: ctx.stack },
+  );
+
+  ctx.advance(ctx.config.idleTimeoutS * 1000 + 1);
+
+  const reported = ctx.imps.watchdog.readSilentSince(record);
+
+  await ctx.impd.idle.runCheck();
+
+  const meta = await readSleepMeta(ctx.db, paths.impId);
+
+  expect(reported).toBeInstanceOf(Date);
+  expect(silenceAtSleep).toStrictEqual([null]);
+
+  expect(meta?.sessions?.map((session) => [session.name, session.attached])).toStrictEqual([
+    ['job', false],
+  ]);
+});

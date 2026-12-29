@@ -4,6 +4,7 @@ import {
   mkdirSync,
   readdirSync,
   readlinkSync,
+  renameSync,
   rmSync,
   rmdirSync,
   writeFileSync,
@@ -19,12 +20,12 @@ import { ImpdError } from '../../../platform/errors/impd-error';
 import { buildStubTapOpener } from '../../../test-utils/host-net/build-stub-tap-opener';
 import { buildMockAgentSession } from '../../../test-utils/imps/build-mock-agent-session';
 import { buildMockSessionOutput } from '../../../test-utils/imps/build-mock-session-output';
-import { buildStubGenerationLogGate } from '../../../test-utils/imps/build-stub-generation-log-gate';
 import { buildStubTapStream } from '../../../test-utils/imps/build-stub-tap-stream';
 import { captureImpdLogs } from '../../../test-utils/platform/capture-impd-logs';
 import { dialStubAgent } from '../../../test-utils/vm/dial-stub-agent';
 import { AgentError } from '../../../vm/agent-client/agent-connection';
 import type { ExecStream } from '../../../vm/agent-client/exec-stream';
+import { buildStubGenerationLogGate } from '../test-utils/build-stub-generation-log-gate';
 import { createGenerationLog, readGenerationMeta } from './generation-log';
 import { createSessionLogs } from './session-log-service';
 import type { SessionLogImp } from './session-log-service';
@@ -1089,6 +1090,144 @@ test("it never deletes another session's log or another imp's logs", async () =>
   expect(readdirSync(neighbour.sessionLogsDir)).toStrictEqual(['c'.repeat(32)]);
 });
 
+test('it leaves a log live when the imp starts during the close check', async () => {
+  const ctx = await setupTest();
+
+  const check = Promise.withResolvers<boolean>();
+  const entered = Promise.withResolvers<void>();
+
+  const imp: SessionLogImp = {
+    id: 'imp-1',
+    state: 'stopped',
+    dial: dialStubAgent('/nonexistent/vsock.sock'),
+    sessionLogsDir: ctx.sessionLogsDir,
+    checkEnd: () => {
+      entered.resolve();
+
+      return check.promise;
+    },
+  };
+
+  const logs = createSessionLogs({
+    limits: { generationMaxBytes: 100, impMaxBytes: 400, impMaxLive: 8, maxAgeMs: 1000 },
+    requireRoom: () => Promise.resolve(),
+    now: () => 1000,
+  });
+
+  const generation = 'a'.repeat(32);
+
+  const log = await createGenerationLog(
+    {
+      directory: join(ctx.sessionLogsDir, generation),
+      segmentBytes: 50,
+      maxBytes: 100,
+      requireRoom: () => Promise.resolve(),
+      now: () => 1000,
+    },
+    {
+      session: 'work',
+      executionGeneration: generation,
+      bootId: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
+    },
+  );
+
+  log.abandon();
+
+  const sweeping = logs.sweep([imp]);
+
+  await entered.promise;
+
+  check.resolve(false);
+
+  await sweeping;
+
+  expect(logs.listLogs(imp).map((entry) => entry.state)).toStrictEqual(['live']);
+});
+
+test.each([
+  { failure: 'repairing segments', filename: 'meta.json.new' },
+  { failure: 'reading metadata', filename: 'meta.json' },
+])('it resumes a durable live log after startup fails while $failure', async (scenario) => {
+  const ctx = await setupTest();
+
+  const imp: SessionLogImp = {
+    id: 'imp-1',
+    state: 'running',
+    dial: dialStubAgent('/nonexistent/vsock.sock'),
+    sessionLogsDir: ctx.sessionLogsDir,
+  };
+
+  const logs = createSessionLogs({
+    limits: { generationMaxBytes: 100, impMaxBytes: 400, impMaxLive: 8, maxAgeMs: 1000 },
+    requireRoom: () => Promise.resolve(),
+    now: () => 1000,
+    openTap: ctx.openTap,
+  });
+
+  ctx.stack.defer(() => {
+    logs.forgetImp(imp.id);
+  });
+
+  const generation = 'a'.repeat(32);
+  const bootId = '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11';
+  const directory = join(ctx.sessionLogsDir, generation);
+
+  const log = await createGenerationLog(
+    {
+      directory,
+      segmentBytes: 50,
+      maxBytes: 100,
+      requireRoom: () => Promise.resolve(),
+      now: () => 1000,
+    },
+    { session: 'work', executionGeneration: generation, bootId },
+  );
+
+  await log.append(new TextEncoder().encode('kept'));
+  await log.commit();
+
+  log.abandon();
+
+  const blocker = join(directory, scenario.filename);
+  const savedMeta = join(ctx.root, 'saved-meta.json');
+  const hasMeta = existsSync(blocker);
+
+  if (hasMeta) {
+    renameSync(blocker, savedMeta);
+  }
+
+  mkdirSync(blocker);
+
+  // The repair removes stray files before committing. A directory survives that file cleanup.
+  writeFileSync(join(blocker, 'held'), '');
+
+  await logs.sweep([imp], true);
+
+  rmSync(blocker, { recursive: true });
+
+  if (hasMeta) {
+    renameSync(savedMeta, blocker);
+  }
+
+  const tap = buildStubTapStream(
+    buildMockSessionOutput({
+      executionGeneration: generation,
+      bootId,
+      bufferStart: 0,
+      end: 4,
+      offset: 4,
+    }),
+  );
+
+  ctx.answers.push(() => Promise.resolve(tap.stream));
+  logs.tapNow(imp, { name: 'work', executionGeneration: generation, bootId });
+  tap.write('more');
+
+  await waitFor(() => {
+    expect(logs.listLogs(imp)[0]?.logEnd).toBe(8);
+  });
+});
+
 test('it ends the live logs of a stopped imp when it sweeps', async () => {
   const ctx = await setupTest();
 
@@ -1467,22 +1606,22 @@ test.each([
 
     await waitFor(() => {
       expect(
-        logs.listLogs(imp).find((log) => log.executionGeneration === olderGeneration),
-      ).toBeUndefined();
+        logs.listLogs(imp).find((log) => log.executionGeneration === 'b'.repeat(32))?.logEnd,
+      ).toBe(600);
     });
 
     expect(logs.listLogs(imp).map((log) => log.executionGeneration)).toIncludeSameMembers([
       newerGeneration,
       'b'.repeat(32),
     ]);
-
-    expect(
-      logs.listLogs(imp).find((log) => log.executionGeneration === 'b'.repeat(32))?.logEnd,
-    ).toBe(600);
   },
 );
 
-test('it stops the log for a full disk and closes its tap', async () => {
+test.each([
+  { cause: 'disk reserve', error: new ImpdError('DISK_FULL', { message: 'full' }) },
+  { cause: 'segment ENOSPC', error: Object.assign(new Error('open segment'), { code: 'ENOSPC' }) },
+  { cause: 'segment EDQUOT', error: Object.assign(new Error('open segment'), { code: 'EDQUOT' }) },
+])('it stops the log for $cause and closes its tap', async (row) => {
   const ctx = await setupTest();
 
   const imp: SessionLogImp = {
@@ -1494,7 +1633,7 @@ test('it stops the log for a full disk and closes its tap', async () => {
 
   const logs = createSessionLogs({
     limits: { generationMaxBytes: 1024, impMaxBytes: 4096, impMaxLive: 8, maxAgeMs: 1000 },
-    requireRoom: () => Promise.reject(new ImpdError('DISK_FULL', { message: 'full' })),
+    requireRoom: () => Promise.reject(row.error),
     now: () => 10_000,
     startTimer: ctx.timers.schedule,
     openTap: ctx.openTap,
@@ -1539,6 +1678,10 @@ test('it stops the log for a full disk and closes its tap', async () => {
   });
 
   expect(logs.listLogs(imp)[0]?.stopped).toBe('disk_full');
+
+  const generation = join(imp.sessionLogsDir, 'a'.repeat(32));
+
+  expect(readGenerationMeta(generation)?.stopped).toBe('disk_full');
   expect(tap.state.closed).toBe(true);
 
   expect(lines).toStrictEqual([
@@ -2820,7 +2963,7 @@ test('it keeps the imp under its limit while a log grows within one segment', as
   expect(logs.listLogs(imp).map((log) => log.executionGeneration)).toStrictEqual(['b'.repeat(32)]);
 });
 
-test('it stops the newest live log once only live logs keep the imp past its limit', async () => {
+test('it stops the growing log at the imp limit while a newer log is idle', async () => {
   const ctx = await setupTest();
 
   const imp: SessionLogImp = {
@@ -2831,7 +2974,7 @@ test('it stops the newest live log once only live logs keep the imp past its lim
   };
 
   const logs = createSessionLogs({
-    limits: { generationMaxBytes: 200, impMaxBytes: 150, impMaxLive: 8, maxAgeMs: 1000 },
+    limits: { generationMaxBytes: 400, impMaxBytes: 150, impMaxLive: 8, maxAgeMs: 1000 },
     requireRoom: () => Promise.resolve(),
     now: () => 10_000,
     startTimer: ctx.timers.schedule,
@@ -2907,10 +3050,18 @@ test('it stops the newest live log once only live logs keep the imp past its lim
 
   const lines = captureImpdLogs();
 
-  second.write('b'.repeat(100));
+  second.write('b'.repeat(25));
 
   await waitFor(() => {
-    expect(second.state.finished).toBe(true);
+    const other = logs.listLogs(imp).find((log) => log.executionGeneration === 'b'.repeat(32));
+
+    expect(other?.bytes).toBe(25);
+  });
+
+  first.write('a'.repeat(100));
+
+  await waitFor(() => {
+    expect(first.state.finished).toBe(true);
   });
 
   const older = logs.listLogs(imp).find((log) => log.executionGeneration === 'a'.repeat(32));
@@ -2919,14 +3070,209 @@ test('it stops the newest live log once only live logs keep the imp past its lim
   invariant(older);
   invariant(newer);
 
-  expect(newer.stopped).toBe('imp_limit');
-  expect(second.state.closed).toBe(true);
-  expect(older.stopped).toBeUndefined();
+  expect(older.stopped).toBe('imp_limit');
+  expect(first.state.closed).toBe(true);
+  expect(newer.stopped).toBeUndefined();
+  expect(older.bytes + newer.bytes).toBe(150);
 
   expect(lines).toStrictEqual([
-    'INFO impd.session imp imp-1: stopped the log of session other: its logs reached IMP_SESSION_LOG_IMP_MAX_MIB',
+    'INFO impd.session imp imp-1: stopped the log of session main: its logs reached IMP_SESSION_LOG_IMP_MAX_MIB',
   ]);
 });
+
+test('it rotates the writing log before evicting an ended log for space', async () => {
+  const ctx = await setupTest();
+
+  const imp: SessionLogImp = {
+    id: 'imp-1',
+    state: 'running',
+    dial: dialStubAgent('/nonexistent/vsock.sock'),
+    sessionLogsDir: ctx.sessionLogsDir,
+  };
+
+  const bootId = '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11';
+
+  const logs = createSessionLogs({
+    limits: { generationMaxBytes: 16, impMaxBytes: 64, impMaxLive: 8, maxAgeMs: 1000 },
+    requireRoom: () => Promise.resolve(),
+    now: () => 10_000,
+    startTimer: ctx.timers.schedule,
+    openTap: ctx.openTap,
+  });
+
+  ctx.stack.defer(() => {
+    logs.forgetImp(imp.id);
+  });
+
+  for (const name of ['a', 'b', 'c']) {
+    const executionGeneration = name.repeat(32);
+
+    const ended = await createGenerationLog(
+      {
+        directory: join(imp.sessionLogsDir, executionGeneration),
+        segmentBytes: 8,
+        maxBytes: 16,
+        requireRoom: () => Promise.resolve(),
+        now: () => 9500,
+        startTimer: ctx.timers.schedule,
+      },
+      { session: name, executionGeneration, bootId },
+    );
+
+    ctx.stack.defer(ended.abandon);
+
+    await ended.append(new TextEncoder().encode(name.repeat(16)));
+    await ended.finish({ end: 16, exitCode: 0 });
+  }
+
+  const executionGeneration = 'd'.repeat(32);
+
+  const tap = buildStubTapStream(
+    buildMockSessionOutput({
+      executionGeneration,
+      bootId,
+      bufferStart: 0,
+      end: 0,
+      offset: 0,
+    }),
+  );
+
+  ctx.answers.push(() => Promise.resolve(tap.stream));
+  logs.tapNow(imp, { name: 'writer', executionGeneration, bootId });
+  tap.write('0123456789abcdef');
+
+  await waitFor(() => {
+    expect(logs.listLogs(imp, 'writer')[0]?.logEnd).toBe(16);
+  });
+
+  tap.write('g');
+
+  await waitFor(() => {
+    expect(logs.listLogs(imp, 'writer')[0]?.logEnd).toBe(17);
+  });
+
+  expect(logs.listLogs(imp).map((log) => [log.session, log.bytes])).toIncludeSameMembers([
+    ['a', 16],
+    ['b', 16],
+    ['c', 16],
+    ['writer', 9],
+  ]);
+});
+
+test.each([
+  {
+    failure: 'unreadable',
+    breakMeta: (path: string) => {
+      mkdirSync(path);
+    },
+  },
+  {
+    failure: 'malformed',
+    breakMeta: (path: string) => {
+      writeFileSync(path, '{');
+    },
+  },
+])(
+  'it copies with measurable headroom and retries from the cap when metadata is $failure',
+  async (row) => {
+    const ctx = await setupTest();
+
+    const imp: SessionLogImp = {
+      id: 'imp-1',
+      state: 'running',
+      dial: dialStubAgent('/nonexistent/vsock.sock'),
+      sessionLogsDir: ctx.sessionLogsDir,
+    };
+
+    const logs = createSessionLogs({
+      limits: { generationMaxBytes: 100, impMaxBytes: 10, impMaxLive: 8, maxAgeMs: 1000 },
+      requireRoom: () => Promise.resolve(),
+      now: () => 10_000,
+      startTimer: ctx.timers.schedule,
+      openTap: ctx.openTap,
+    });
+
+    ctx.stack.defer(() => {
+      logs.forgetImp(imp.id);
+    });
+
+    const executionGeneration = 'a'.repeat(32);
+    const bootId = '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11';
+    const session = { name: 'writer', executionGeneration, bootId };
+    const output = { executionGeneration, bootId, bufferStart: 0 };
+    const first = buildStubTapStream(buildMockSessionOutput({ ...output, end: 0, offset: 0 }));
+    const resumed = buildStubTapStream(buildMockSessionOutput({ ...output, end: 6, offset: 6 }));
+
+    ctx.answers.push(
+      () => Promise.resolve(first.stream),
+      () => Promise.resolve(resumed.stream),
+    );
+
+    logs.tapNow(imp, session);
+    first.write('1234');
+
+    await waitFor(() => {
+      expect(logs.listLogs(imp, session.name)[0]?.logEnd).toBe(4);
+    });
+
+    const endedGeneration = 'b'.repeat(32);
+    const directory = join(ctx.sessionLogsDir, endedGeneration);
+
+    const ended = await createGenerationLog(
+      {
+        directory,
+        segmentBytes: 50,
+        maxBytes: 100,
+        requireRoom: () => Promise.resolve(),
+        now: () => 9000,
+        startTimer: ctx.timers.schedule,
+      },
+      { session: 'idle', executionGeneration: endedGeneration, bootId },
+    );
+
+    ctx.stack.defer(ended.abandon);
+
+    await ended.append(new TextEncoder().encode('idle'));
+    await ended.finish({ end: 4, exitCode: 0 });
+
+    const meta = join(directory, 'meta.json');
+    const savedMeta = join(ctx.root, 'saved-meta.json');
+
+    renameSync(meta, savedMeta);
+
+    row.breakMeta(meta);
+    first.write('56');
+
+    await waitFor(() => {
+      expect(logs.listLogs(imp, session.name)[0]?.logEnd).toBe(6);
+    });
+
+    first.write('7890');
+
+    await waitFor(() => {
+      expect(first.state.closed).toBe(true);
+    });
+
+    rmSync(meta, { recursive: true });
+    renameSync(savedMeta, meta);
+
+    expect(logs.listLogs(imp, session.name)[0]).toMatchObject({ state: 'live', bytes: 6 });
+    expect(logs.listLogs(imp).reduce((total, log) => total + log.bytes, 0)).toBe(10);
+
+    logs.tapNow(imp, session);
+    resumed.write('7890');
+
+    await waitFor(() => {
+      expect(logs.listLogs(imp, session.name)[0]?.logEnd).toBe(10);
+    });
+
+    expect(ctx.calls.at(-1)?.resumeFrom).toMatchObject({ executionGeneration, offset: 6 });
+
+    expect(logs.listLogs(imp).map((log) => log.executionGeneration)).toStrictEqual([
+      executionGeneration,
+    ]);
+  },
+);
 
 test('it never taps a log that stopped at the imp limit again', async () => {
   const ctx = await setupTest();
@@ -3668,6 +4014,8 @@ test("it stops no log of the imp's next life for a limit check held across a des
 
   const gate = buildStubGenerationLogGate({ operation: 'removeOldestSegment', call: 1 });
 
+  ctx.stack.defer(gate.release);
+
   const imp: SessionLogImp = {
     id: 'imp-1',
     state: 'running',
@@ -3676,7 +4024,7 @@ test("it stops no log of the imp's next life for a limit check held across a des
   };
 
   const logs = createSessionLogs({
-    limits: { generationMaxBytes: 2048, impMaxBytes: 100, impMaxLive: 8, maxAgeMs: 1000 },
+    limits: { generationMaxBytes: 200, impMaxBytes: 175, impMaxLive: 8, maxAgeMs: 1000 },
     requireRoom: () => Promise.resolve(),
     now: () => 10_000,
     startTimer: ctx.timers.schedule,
@@ -3720,6 +4068,8 @@ test("it stops no log of the imp's next life for a limit check held across a des
 
   logs.admitImp(imp.id);
 
+  const returned: SessionLogImp = { ...imp, sessionLogsDir: join(ctx.sessionLogsDir, 'returned') };
+
   const current = buildStubTapStream(
     buildMockSessionOutput({
       executionGeneration: 'a'.repeat(32),
@@ -3732,7 +4082,7 @@ test("it stops no log of the imp's next life for a limit check held across a des
 
   ctx.answers.push(() => Promise.resolve(current.stream));
 
-  logs.observe(imp, [
+  logs.observe(returned, [
     buildMockAgentSession({
       name: 'main',
       executionGeneration: 'a'.repeat(32),
@@ -3744,7 +4094,7 @@ test("it stops no log of the imp's next life for a limit check held across a des
   current.write('new');
 
   await waitFor(() => {
-    expect(logs.listLogs(imp)[0]?.logEnd).toBe(3);
+    expect(logs.listLogs(returned)[0]?.logEnd).toBe(3);
   });
 
   gate.release();
@@ -3753,7 +4103,7 @@ test("it stops no log of the imp's next life for a limit check held across a des
     expect(first.state.finished).toBe(true);
   });
 
-  logs.observe(imp, [
+  logs.observe(returned, [
     buildMockAgentSession({
       name: 'main',
       executionGeneration: 'a'.repeat(32),
@@ -3769,10 +4119,10 @@ test("it stops no log of the imp's next life for a limit check held across a des
   current.write('+more');
 
   await waitFor(() => {
-    expect(logs.listLogs(imp)[0]?.logEnd).toBe(8);
+    expect(logs.listLogs(returned)[0]?.logEnd).toBe(8);
   });
 
-  const [log] = logs.listLogs(imp);
+  const [log] = logs.listLogs(returned);
 
   invariant(log);
 
