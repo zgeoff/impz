@@ -1,13 +1,17 @@
 import { ImpIDSchema } from '@impz/api';
-import { toTagged } from '@zgeoff/std';
+import { toSettledResult, toTagged } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
+import { buildArrivalKeys, isArrivalKeyPair } from '../../platform/build-arrival-keys';
+import type { ArtifactRow } from '../../platform/db/artifact-row';
 import type { ArtifactArrivals } from '../../platform/db/db';
+import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { buildKeyedMutex } from '../../platform/process/keyed-mutex';
+import { SavedMemoryNotesSchema } from '../../platform/saved-memory-notes-schema';
 import type { Transactions } from '../tables/create-transactions';
 import { buildRefused, isRefused } from '../tables/refused';
 import type { FilesID } from '../tables/types';
 import { createFiles as createFileHolds } from './create-files';
-import { MemoryNotesSchema } from './read-file-metadata';
+import { buildFileMetadata } from './read-file-metadata';
 import { readReadyFile } from './read-ready-file';
 import { readSavedFiles } from './read-saved-files';
 import type { FileStorage, Files, Hold, Holder } from './types';
@@ -23,6 +27,8 @@ interface ArrivalDeps {
   readonly checkRoom: (bytes: number) => Promise<void>;
   readonly isDiskFull: (error: unknown) => boolean;
   readonly seal: (ids: readonly FilesID[], signal: AbortSignal) => Promise<void>;
+  readonly readDigest: (row: Readonly<ArtifactRow>) => string | null;
+  readonly rememberDigest: (key: string, storedDigest: string | null, digest: string) => void;
 }
 
 export function createFileArrivals(deps: Readonly<ArrivalDeps>) {
@@ -32,7 +38,7 @@ export function createFileArrivals(deps: Readonly<ArrivalDeps>) {
   const ids = buildKeyedMutex();
 
   const readCreated = async (id: FilesID) => {
-    const [files] = await readSavedFiles(transactions.read(), storage, { id });
+    const [files] = await readSavedFiles(transactions.read(), storage, { id }, deps.readDigest);
 
     invariant(files, `File ${id} was published without a disk.`);
 
@@ -41,9 +47,7 @@ export function createFileArrivals(deps: Readonly<ArrivalDeps>) {
 
   const removeArrival = async (arrival: Readonly<ArtifactArrivals>): Promise<void> => {
     invariant(
-      /^new-[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$/u.test(arrival.stage_key) &&
-        arrival.storage_key === arrival.id &&
-        isNewFilesID(arrival.id),
+      isArrivalKeyPair(arrival.stage_key, arrival.storage_key),
       `Arrival ${arrival.id} does not own its storage keys.`,
     );
 
@@ -88,7 +92,7 @@ export function createFileArrivals(deps: Readonly<ArrivalDeps>) {
     return ids.runExclusive(id, () =>
       deps.gate.join(async () => {
         const notes =
-          request.memory === undefined ? null : MemoryNotesSchema.safeParse(request.memory);
+          request.memory === undefined ? null : SavedMemoryNotesSchema.safeParse(request.memory);
 
         if (notes?.success === false) {
           return buildRefused('NOTES_UNREADABLE', `The memory notes of ${id} are unreadable.`);
@@ -97,27 +101,46 @@ export function createFileArrivals(deps: Readonly<ArrivalDeps>) {
         const existing = await readReadyFile(transactions.read(), id);
 
         if (existing !== undefined) {
-          if (request.digest !== undefined && existing.digest === null) {
-            await deps.seal([id], new AbortController().signal);
+          const temporary =
+            request.digest !== undefined && deps.readDigest(existing) === null
+              ? buildArrivalHold(id)
+              : null;
+
+          if (temporary !== null) {
+            const held = await transactions.transact((trx) => holds.holdFiles(trx, id, temporary));
+
+            if (held !== null) {
+              return held;
+            }
           }
 
-          const held = await transactions.transact(async (trx) => {
-            const current = await readReadyFile(transactions.read(trx), id);
-
-            if (
-              current !== undefined &&
-              request.digest !== undefined &&
-              current.digest !== request.digest
-            ) {
-              return buildRefused('FILES_DIFFER', `File ${id} has a different digest.`);
+          try {
+            if (temporary !== null) {
+              await deps.seal([id], new AbortController().signal);
             }
 
-            const refused = await also?.(trx);
+            const held = await transactions.transact(async (trx) => {
+              const current = await readReadyFile(transactions.read(trx), id);
 
-            return refused ?? holds.holdFiles(trx, id, request.hold);
-          });
+              if (
+                current !== undefined &&
+                request.digest !== undefined &&
+                deps.readDigest(current) !== request.digest
+              ) {
+                return buildRefused('FILES_DIFFER', `File ${id} has a different digest.`);
+              }
 
-          return held ?? readCreated(id);
+              const refused = await also?.(trx);
+
+              return refused ?? holds.holdFiles(trx, id, request.hold);
+            });
+
+            return await (held ?? readCreated(id));
+          } finally {
+            if (temporary !== null) {
+              await transactions.transact((trx) => holds.dropFiles(trx, temporary));
+            }
+          }
         }
 
         if (!isNewFilesID(id)) {
@@ -135,7 +158,8 @@ export function createFileArrivals(deps: Readonly<ArrivalDeps>) {
           await removeArrival(interrupted);
         }
 
-        const arrival = { id, stage_key: `new-${Bun.randomUUIDv7()}`, storage_key: id };
+        const keys = buildArrivalKeys(Bun.randomUUIDv7());
+        const arrival = { id, stage_key: keys.stage, storage_key: keys.final };
         const baseHold = buildArrivalHold(id);
 
         const reserved = await transactions.transact(async (trx) => {
@@ -151,7 +175,7 @@ export function createFileArrivals(deps: Readonly<ArrivalDeps>) {
             return buildRefused('FILES_REMOVING', `Files ${id} are being removed.`);
           }
 
-          const isTaken = await storage.probeKey(id);
+          const isTaken = await storage.probeKey(arrival.storage_key);
 
           if (isTaken) {
             return buildRefused(
@@ -206,31 +230,26 @@ export function createFileArrivals(deps: Readonly<ArrivalDeps>) {
                 ? { origin: origin.data, wasPending: request.wasPending }
                 : null;
 
-            const meta =
-              identity === null && memory === null
-                ? null
-                : {
-                    ...(identity === null ? {} : { identity }),
-                    ...(memory === null ? {} : { memory }),
-                  };
+            const meta = buildFileMetadata(memory, identity);
 
             const stage = await storage.stage(
               {
                 id,
+                finalKey: arrival.storage_key,
                 key: arrival.stage_key,
                 kind: request.kind,
                 baseKey: base?.storage_key ?? null,
-                parentDigest: base?.digest ?? null,
+                parentDigest: base === undefined ? null : deps.readDigest(base),
                 hasMemory: memory !== null,
                 systemDriveDigest: memory?.systemDrive.replace(/^sha256:/v, '') ?? null,
                 meta,
                 seals: request.digest !== undefined,
               },
               write,
-              (bytes) => {
+              (bytes, writtenBytes) => {
                 invariant(Number.isSafeInteger(bytes) && bytes >= 0, 'Invalid room in bytes.');
 
-                return grow(bytes, 0);
+                return grow(bytes, writtenBytes);
               },
             );
 
@@ -257,7 +276,7 @@ export function createFileArrivals(deps: Readonly<ArrivalDeps>) {
                     kind: request.kind,
                     origin_imp_id: identity?.origin ?? null,
                     parent_id: request.base ?? null,
-                    storage_key: id,
+                    storage_key: arrival.storage_key,
                     digest: stage.digest,
                     part_digests: stage.partDigests,
                     source_digest: null,
@@ -286,7 +305,7 @@ export function createFileArrivals(deps: Readonly<ArrivalDeps>) {
 
               await holds.dropFiles(trx, baseHold);
 
-              return null;
+              return stage.digest;
             });
           });
 
@@ -295,6 +314,10 @@ export function createFileArrivals(deps: Readonly<ArrivalDeps>) {
           }
 
           committed = true;
+
+          if (made !== null) {
+            deps.rememberDigest(arrival.storage_key, made, made);
+          }
 
           return await readCreated(id);
         } catch (error) {
@@ -338,7 +361,16 @@ export function createFileArrivals(deps: Readonly<ArrivalDeps>) {
           }
 
           if (!isDryRun) {
-            await removeArrival(arrival);
+            const removed = await toSettledResult(removeArrival(arrival));
+
+            if (removed.status === 'rejected') {
+              getImpdLogger('artifact').warning('could not reclaim arrival {id}: {error}', {
+                id: arrival.id,
+                error: removed.reason,
+              });
+
+              return false;
+            }
           }
 
           return true;
@@ -355,10 +387,10 @@ export function createFileArrivals(deps: Readonly<ArrivalDeps>) {
   return { create, reclaim };
 }
 
-function isNewFilesID(id: string): boolean {
-  return /^[a-z\d][a-z\d-]*$/iu.test(id) && !/^(?:imp|new|fetch)-/u.test(id);
-}
-
 function buildArrivalHold(id: string): Hold {
   return { holder: toTagged<Holder>(`files-arrival:${id}`) };
+}
+
+function isNewFilesID(id: string): boolean {
+  return /^[a-z\d][a-z\d-]*$/iu.test(id) && !/^(?:imp|new|fetch)-/u.test(id);
 }

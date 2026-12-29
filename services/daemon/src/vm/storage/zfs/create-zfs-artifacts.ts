@@ -2,6 +2,7 @@ import { existsSync, lstatSync, mkdirSync, renameSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { getErrorMessage } from '@impz/shared';
 import { toSettledResult } from '@zgeoff/std';
+import { requireArtifactPublication } from '../../../platform/build-arrival-keys';
 import type { CommandRunner } from '../../../platform/process/command-runner';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import { cloneMemoryFile } from '../clone-memory-file';
@@ -42,6 +43,7 @@ const RELEASE_TIMEOUT_MS = 2000;
 
 type ZfsArtifacts = Pick<
   StorageBackend,
+  | 'openArtifactTree'
   | 'writeArtifactTree'
   | 'captureArtifactDisk'
   | 'renameArtifact'
@@ -90,7 +92,9 @@ export function createZfsArtifacts(ctx: ZfsArtifactContext): ZfsArtifacts {
     await removeDatasetOf(keys.buildArtifactName(key), keys.buildArtifactDir(key));
   };
 
-  const writeArtifactTree: StorageBackend['writeArtifactTree'] = async (key, write, base) => {
+  const openArtifactTree: StorageBackend['openArtifactTree'] = async (key, base) => {
+    requireArtifactPublication(null, key);
+
     await ctx.runSerial(async () => {
       await removeStaged(key);
 
@@ -118,7 +122,13 @@ export function createZfsArtifacts(ctx: ZfsArtifactContext): ZfsArtifacts {
       }
     });
 
-    await write(keys.buildArtifactDir(key));
+    return keys.buildArtifactDir(key);
+  };
+
+  const writeArtifactTree: StorageBackend['writeArtifactTree'] = async (key, write, base) => {
+    const directory = await openArtifactTree(key, base);
+
+    await write(directory);
 
     return countTreeBytes(keys.buildArtifactDir(key));
   };
@@ -147,6 +157,7 @@ export function createZfsArtifacts(ctx: ZfsArtifactContext): ZfsArtifacts {
   };
 
   return {
+    openArtifactTree,
     writeArtifactTree,
 
     openStage: (key) =>
@@ -160,6 +171,8 @@ export function createZfsArtifacts(ctx: ZfsArtifactContext): ZfsArtifacts {
     // The caller holds the guest's freeze, so the capture takes the snapshot lane only and never
     // waits on a restore or a removal.
     captureArtifactDisk: async (key, impId) => {
+      requireArtifactPublication(null, key);
+
       const name = keys.buildArtifactName(key);
       const directory = keys.buildArtifactDir(key);
       const source = ctx.buildDiskName(impId);
@@ -238,6 +251,8 @@ export function createZfsArtifacts(ctx: ZfsArtifactContext): ZfsArtifacts {
     },
 
     renameArtifact: async (from, to) => {
+      requireArtifactPublication(from, to);
+
       const fromKind = parseStorageKey(from).kind;
 
       if (fromKind === 'sleep-stage' || fromKind === 'template-stage') {

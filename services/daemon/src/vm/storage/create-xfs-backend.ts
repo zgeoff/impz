@@ -9,6 +9,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
+import { requireArtifactPublication } from '../../platform/build-arrival-keys';
 import type { CommandRunner } from '../../platform/process/command-runner';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { runChecked } from '../../platform/process/run-checked';
@@ -137,14 +138,23 @@ export function createXfsBackend(deps: XfsBackendDeps): StorageBackend {
     throw new Error('xfs: an empty disk has no source file');
   };
 
-  const buildArtifactDir = (key: string): string =>
-    join(buildArtifactsDir(deps.dataDir), requireStorageKey(key));
+  const buildArtifactDir = (key: string, stage: string | null = null): string => {
+    requireArtifactPublication(stage, key);
 
-  const createArtifactDir = (key: string): string => {
+    return join(buildArtifactsDir(deps.dataDir), requireStorageKey(key));
+  };
+
+  const openArtifactTree: StorageBackend['openArtifactTree'] = async (key, base) => {
     const directory = buildArtifactDir(key);
 
     rmSync(directory, { recursive: true, force: true });
     mkdirSync(directory, { recursive: true });
+
+    if (base !== undefined) {
+      const disk = getSourceFile({ kind: 'artifact', key: base });
+
+      await cloneFile(disk, join(directory, 'rootfs.ext4'));
+    }
 
     return directory;
   };
@@ -398,15 +408,9 @@ export function createXfsBackend(deps: XfsBackendDeps): StorageBackend {
         close: () => Promise.resolve(),
       }),
 
+    openArtifactTree,
     writeArtifactTree: async (key, write, base) => {
-      const directory = createArtifactDir(key);
-
-      if (base !== undefined) {
-        await cloneFile(
-          resolveArtifactPartPath(resolveKeyDirectory(base), 'disk'),
-          join(directory, 'rootfs.ext4'),
-        );
-      }
+      const directory = await openArtifactTree(key, base);
 
       await write(directory);
 
@@ -434,7 +438,7 @@ export function createXfsBackend(deps: XfsBackendDeps): StorageBackend {
     renameArtifact: (from, to) =>
       new Promise((resolve) => {
         const source = resolveKeyDirectory(from);
-        const target = buildArtifactDir(to);
+        const target = buildArtifactDir(to, from);
 
         if (existsSync(source) || !existsSync(target)) {
           mkdirSync(dirname(target), { recursive: true });

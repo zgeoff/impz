@@ -116,6 +116,7 @@ export interface StoredFilePaths {
 
 export interface StageFileRequest extends StoredFilePaths {
   readonly id: FilesID;
+  readonly finalKey: string;
   readonly baseKey: string | null;
   readonly kind: Artifacts['kind'];
   readonly parentDigest: string | null;
@@ -136,11 +137,15 @@ export interface FileStorage {
   readonly stage: (
     request: StageFileRequest,
     write: WriteStage,
-    growRoom: Parameters<WriteStage>[1],
+    growRoom: (bytes: number, writtenBytes: number) => Promise<void>,
   ) => Promise<StagedFile>;
   readonly remove: (key: string) => Promise<void>;
   readonly probeKey: (key: string) => Promise<boolean>;
   readonly readDiskBytes: (key: string) => Promise<number | null>;
+  readonly prove: (
+    request: StoredFilePaths & Pick<StageFileRequest, 'kind' | 'parentDigest' | 'meta'>,
+    signal: AbortSignal,
+  ) => Promise<string>;
   readonly open: (
     files: StoredFilePaths,
     folder?: string,

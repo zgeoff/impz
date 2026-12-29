@@ -70,6 +70,7 @@ export interface DriverRoom {
 export interface ReceiveLimits {
   readonly maxBytes: number;
   readonly diskBytes: number;
+  readonly signal?: AbortSignal;
 }
 
 // A form of the driver's own for sending whole files. "receive" checks the head before it writes and

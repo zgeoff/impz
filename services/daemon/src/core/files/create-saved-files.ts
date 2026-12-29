@@ -1,4 +1,4 @@
-import { toTagged } from '@zgeoff/std';
+import { toSettledResult, toTagged } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import * as z from 'zod';
 import type { ArtifactRow } from '../../platform/db/artifact-row';
@@ -7,12 +7,16 @@ import type { FilesID } from '../tables/types';
 import { createFileArrivals } from './create-file-arrivals';
 import { createFiles as createFileHolds } from './create-files';
 import { createOpenHolds } from './create-open-holds';
+import { createSavedFileProofs } from './create-saved-file-proofs';
 import { readFileMetadata } from './read-file-metadata';
 import { readReadyFile } from './read-ready-file';
 import { readSavedFiles } from './read-saved-files';
 import type { FilePaths, Files, Holder } from './types';
 
-type SavedFilesDeps = Parameters<typeof createFileArrivals>[0] &
+type SavedFilesDeps = Omit<
+  Parameters<typeof createFileArrivals>[0],
+  'readDigest' | 'rememberDigest'
+> &
   Pick<Files, 'readDiskUse'> & {
     readonly sweep: (
       request: Parameters<Files['sweep']>[0],
@@ -24,7 +28,19 @@ export function createSavedFiles(deps: Readonly<SavedFilesDeps>) {
   const transactions = deps.transactions;
   const storage = deps.storage;
   const holds = createFileHolds(transactions);
-  const arrivals = createFileArrivals(deps);
+  const proofs = createSavedFileProofs(transactions, storage);
+
+  const seal = async (ids: readonly FilesID[], signal: AbortSignal): Promise<void> => {
+    await deps.seal(ids, signal);
+    await proofs.seal(ids, signal);
+  };
+
+  const arrivals = createFileArrivals({
+    ...deps,
+    seal,
+    readDigest: proofs.read,
+    rememberDigest: proofs.remember,
+  });
 
   const acquire = async (ids: readonly FilesID[]) => {
     const hold = { holder: toTagged<Holder>(`files-open:${Bun.randomUUIDv7()}`) };
@@ -57,8 +73,8 @@ export function createSavedFiles(deps: Readonly<SavedFilesDeps>) {
 
     return {
       rows: opened,
-      close: async () => {
-        await transactions.transact((trx) => holds.dropFiles(trx, hold));
+      close: async (id?: FilesID) => {
+        await transactions.transact((trx) => holds.dropFiles(trx, hold, id));
       },
     };
   };
@@ -67,22 +83,58 @@ export function createSavedFiles(deps: Readonly<SavedFilesDeps>) {
 
   const files: Files = {
     createFiles: arrivals.create,
-    listFiles: (filter, trx) => readSavedFiles(transactions.read(trx), storage, filter),
+    listFiles: (filter, trx) =>
+      readSavedFiles(transactions.read(trx), storage, filter, proofs.read),
     holdFiles: holds.holdFiles,
     dropFiles: holds.dropFiles,
     openFiles: async (ids, folder) => {
       const fileHolds = await acquire(ids);
 
       const paths = new Map<FilesID, FilePaths>();
+      const pending = new Map<FilesID, (() => Promise<void>) | undefined>();
 
-      const closePaths: (() => Promise<void>)[] = [];
+      for (const id of fileHolds.rows.keys()) {
+        pending.set(id, undefined);
+      }
 
-      const close = async (): Promise<void> => {
-        for (const closePath of closePaths) {
-          await closePath();
+      let closing: Promise<void> | undefined;
+
+      const closeBatch = async (): Promise<void> => {
+        const failures: unknown[] = [];
+
+        for (const [id, closePath] of pending) {
+          const released = await toSettledResult(
+            (async () => {
+              await closePath?.();
+
+              await fileHolds.close(id);
+            })(),
+          );
+
+          if (released.status === 'rejected') {
+            failures.push(released.reason);
+          } else {
+            pending.delete(id);
+          }
         }
 
-        await fileHolds.close();
+        if (failures.length === 1) {
+          throw failures[0];
+        }
+
+        if (failures.length > 1) {
+          throw new AggregateError(failures, 'Could not close saved files.');
+        }
+      };
+
+      const close = async (): Promise<void> => {
+        closing ??= closeBatch();
+
+        try {
+          await closing;
+        } finally {
+          closing = undefined;
+        }
       };
 
       try {
@@ -98,7 +150,7 @@ export function createSavedFiles(deps: Readonly<SavedFilesDeps>) {
             folder,
           );
 
-          closePaths.push(opened.close);
+          pending.set(id, opened.close);
           paths.set(id, opened.paths);
         }
 
@@ -115,7 +167,7 @@ export function createSavedFiles(deps: Readonly<SavedFilesDeps>) {
       const opened = await acquire(ids);
 
       try {
-        await deps.seal(ids, signal);
+        await seal(ids, signal);
 
         const saved = await Promise.all(ids.map((id) => files.listFiles({ id })));
 
@@ -183,8 +235,12 @@ export function createSavedFiles(deps: Readonly<SavedFilesDeps>) {
   return {
     files,
     openHolds: createOpenHolds(),
-    recoverFileArrivals: async () => {
+    recoverFileArrivals: async (keepsReadHolds = false) => {
       await arrivals.reclaim(false);
+
+      if (keepsReadHolds) {
+        return;
+      }
 
       await transactions.transact((trx) =>
         transactions.write(trx, async (active) => {

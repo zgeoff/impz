@@ -134,6 +134,7 @@ export interface StreamReceive {
   readonly artifactId: string;
   readonly quotaBytes: number;
   readonly diskBytes: number;
+  readonly signal?: AbortSignal;
 }
 
 // The `zfs send` streams of new artifacts, which only a ZFS backend has.
@@ -194,6 +195,8 @@ export interface StorageBackend extends DiskStages {
     options: BackupCopyOptions,
   ) => Promise<void>;
   readonly openBackupTree: (request: BackupTreeRequest) => Promise<BackupTree>;
+
+  readonly openArtifactTree: (key: StorageKey, base?: StorageKey) => Promise<string>;
 
   readonly writeArtifactTree: (
     key: StorageKey,

@@ -1,5 +1,6 @@
 import { toTagged } from '@zgeoff/std';
 import * as z from 'zod';
+import type { ArtifactRow } from '../../platform/db/artifact-row';
 import type { ImpQueries } from '../../platform/db/open-database';
 import type { FilesID } from '../tables/types';
 import { readFileMetadata } from './read-file-metadata';
@@ -9,6 +10,7 @@ export async function readSavedFiles(
   db: ImpQueries,
   storage: Pick<FileStorage, 'readDiskBytes'>,
   filter: Readonly<FilesFilter>,
+  readDigest: (row: Readonly<ArtifactRow>) => string | null,
 ): Promise<readonly SavedFiles[]> {
   let query = db.selectFrom('artifacts').selectAll().where('state', '=', 'ready');
 
@@ -67,7 +69,7 @@ export async function readSavedFiles(
       memory: metadata.memory,
       diskBytes: diskBytes ?? metadata.diskBytes,
       createdAtMs: row.created_at,
-      digest: row.digest,
+      digest: readDigest(row),
       isMissing: diskBytes === null,
       holds: holds
         .filter((hold) => !hold.holder.startsWith('files-'))

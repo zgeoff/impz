@@ -1,9 +1,12 @@
 import { lstatSync, readdirSync } from 'node:fs';
 import type { Stats } from 'node:fs';
 import { join } from 'node:path';
+import type { ReadableStreamDefaultReader } from 'node:stream/web';
 import { ignoreRejection } from '@zgeoff/std';
+import { requireArtifactPublication } from '../../../platform/build-arrival-keys';
 import type { StreamRunner } from '../../../platform/process/command-runner';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
+import { DISK_TIMEOUT_MS } from '../constants';
 import { isStorageKey } from '../is-storage-key';
 import type { ArtifactStreams, StorageBackend, StreamReceive } from '../storage-backend';
 import type { ZfsKeys } from './create-zfs-keys';
@@ -134,7 +137,12 @@ export function createZfsStreams(ctx: ZfsStreamContext): ArtifactStreams {
       let staging: string | undefined;
 
       const readChunk = async (): Promise<Uint8Array | undefined> => {
-        const next = await reader.read();
+        const idle = AbortSignal.timeout(DISK_TIMEOUT_MS);
+
+        const signal =
+          request.signal === undefined ? idle : AbortSignal.any([idle, request.signal]);
+
+        const next = await readStreamChunk(reader, signal);
 
         if (next.done) {
           return undefined;
@@ -201,6 +209,8 @@ export function createZfsStreams(ctx: ZfsStreamContext): ArtifactStreams {
 
     commit: (stageKey, artifactId) =>
       ctx.runSerial(async () => {
+        requireArtifactPublication(stageKey, artifactId);
+
         const staged = `${ctx.keys.buildArtifactName(stageKey)}/${artifactId}`;
         const target = ctx.keys.buildArtifactName(artifactId);
 
@@ -229,6 +239,27 @@ function toEntryKind(stat: Readonly<Stats>): RootEntry['kind'] {
   }
 
   return stat.isDirectory() ? 'directory' : 'other';
+}
+
+async function readStreamChunk(
+  reader: ReadableStreamDefaultReader<Uint8Array>,
+  signal: AbortSignal,
+) {
+  signal.throwIfAborted();
+
+  const stopped = Promise.withResolvers<never>();
+
+  const abort = (): void => {
+    stopped.reject(signal.reason);
+  };
+
+  signal.addEventListener('abort', abort, { once: true });
+
+  try {
+    return await Promise.race([stopped.promise, reader.read()]);
+  } finally {
+    signal.removeEventListener('abort', abort);
+  }
 }
 
 // the first bytes of a body, up to the length of a begin record or its end

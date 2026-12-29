@@ -9,6 +9,7 @@ import { readLiveStorage } from '../vm/storage/read-live-storage';
 import { createImpdFileStorage } from './create-impd-file-storage';
 import type { ImpdStorage } from './create-impd-storage';
 import type { ImpdDeps } from './impd-deps';
+import { probeSavedFileViews } from './recover-saved-file-paths';
 
 interface ImpdFilesDeps {
   readonly stored: ImpdStorage;
@@ -37,13 +38,33 @@ export async function createImpdFiles(
     seal: async (ids, signal) => {
       await filesDeps.seal(ids, signal);
     },
-    isDiskFull: isDiskFullError,
+    isDiskFull: (error) =>
+      isDiskFullError(error) ||
+      (error instanceof Error &&
+        'code' in error &&
+        (error.code === 'ENOSPC' || error.code === 'EDQUOT')),
     sweep: async (request, reclaim) => {
       const arrivals = await reclaim();
       const before = await readPendingArtifactRemovals(deps.db);
 
       if (!request.isDryRun) {
-        await stored.storageGate.join(stored.readRetention());
+        let pending = new Set(before);
+
+        while (pending.size > 0) {
+          await stored.storageGate.join(stored.readRetention());
+
+          const remaining = await readPendingArtifactRemovals(deps.db);
+
+          const previous = pending;
+
+          const next = new Set(remaining.filter((id) => previous.has(id)));
+
+          if (next.size === pending.size) {
+            break;
+          }
+
+          pending = next;
+        }
       }
 
       const result = await stored.storageGate.runAlone(async () => {
@@ -116,7 +137,9 @@ export async function createImpdFiles(
     },
   });
 
-  await recoverFileArrivals();
+  const keepsReadHolds = await probeSavedFileViews(config.dataDir);
+
+  await recoverFileArrivals(keepsReadHolds);
 
   return savedFiles;
 }

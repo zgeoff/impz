@@ -1,4 +1,4 @@
-import { lstat } from 'node:fs/promises';
+import { lstat, rm } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { ignoreRejection } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
@@ -6,6 +6,7 @@ import type { FileStorage, StageFileRequest, StagedFile, WriteStage } from '../c
 import type { Bytes } from '../core/tables/types';
 import type { CommandRunner } from '../platform/process/command-runner';
 import { writeToDiskAsync } from '../platform/process/write-to-disk-async';
+import { toStreamBound } from '../platform/to-stream-bound';
 import { buildArtifactManifest } from '../vm/storage/artifacts/build-artifact-manifest';
 import { buildPartDigests } from '../vm/storage/artifacts/build-part-digests';
 import { runPartHashes } from '../vm/storage/artifacts/run-part-hashes';
@@ -73,6 +74,25 @@ export function createImpdFileStorage(deps: Readonly<FileStorageDeps>): FileStor
         return null;
       }
     },
+    prove: async (request, signal) => {
+      const disk = await openDisk(request.key);
+
+      try {
+        const parts = request.hasMemory
+          ? (['disk', 'mem', 'vmstate'] as const)
+          : (['disk'] as const);
+
+        const paths = parts.map((part) =>
+          part === 'disk' ? disk.path : join(dirname(disk.path), part),
+        );
+
+        const sealed = await sealStageParts(request, { parts, paths }, signal, deps.run);
+
+        return sealed.digest;
+      } finally {
+        await disk.close();
+      }
+    },
     open: async (files, folder) => {
       const disk = await openDisk(files.key);
 
@@ -119,7 +139,7 @@ async function writeStage(
   deps: Readonly<FileStorageDeps>,
   request: Readonly<StageFileRequest>,
   write: WriteStage,
-  growRoom: Parameters<WriteStage>[1],
+  growRoom: Parameters<FileStorage['stage']>[2],
 ): Promise<StagedFile> {
   const storage = deps.storage;
   const state = { isReceived: false, sizeBytes: 0 };
@@ -134,65 +154,85 @@ async function writeStage(
   const hasDrive = systemDrive === null ? true : await Bun.file(systemDrive).exists();
   const needsDrive = !hasDrive;
   const parts = request.hasMemory ? (['disk', 'mem', 'vmstate'] as const) : (['disk'] as const);
-  let stageDirectory: string | undefined;
 
-  await storage.writeArtifactTree(
-    request.key,
-    async (directory) => {
-      stageDirectory = directory;
+  const stageDirectory = await storage.openArtifactTree(request.key, request.baseKey ?? undefined);
 
-      await write(
-        {
-          disk: join(directory, 'rootfs.ext4'),
-          memory: request.hasMemory ? directory : null,
-          systemDrive: needsDrive ? join(directory, 'system-drive') : null,
-          receive:
-            streams === undefined ||
-            openReceived === undefined ||
-            request.hasMemory ||
-            request.baseKey !== null
-              ? null
-              : async (bytes, limits) => {
-                  invariant(!state.isReceived, 'A saved disk already has a stream.');
+  const diskPath = join(stageDirectory, 'rootfs.ext4');
+  const stageParts = [...parts, ...(needsDrive ? ['system-drive'] : [])];
 
-                  let closed = false;
+  if (request.baseKey !== null) {
+    for (const part of ['mem', 'vmstate', 'system-drive']) {
+      if (!stageParts.includes(part)) {
+        await rm(join(stageDirectory, part), { force: true });
+      }
+    }
+  }
 
-                  const close = (): void => {
-                    if (!closed) {
-                      closed = true;
+  const stagePaths = stageParts.map((part) => {
+    const name = part === 'disk' ? 'rootfs.ext4' : part;
 
-                      bytes.close();
-                    }
-                  };
+    return join(stageDirectory, name);
+  });
 
-                  try {
-                    await growRoom(limits.maxBytes);
+  const baselineBytes = await readAllocatedBytes(stagePaths);
 
-                    await streams.receive(
-                      {
-                        stageKey: request.key,
-                        artifactId: request.id,
-                        quotaBytes: limits.maxBytes,
-                        diskBytes: limits.diskBytes,
-                      },
-                      openBody(bytes.output, close),
-                    );
+  const grow = async (bytes: number) => {
+    const writtenBytes = await readAllocatedBytes(stagePaths);
 
-                    state.isReceived = true;
-                  } finally {
-                    close();
-                  }
-                },
-        },
-        growRoom,
-      );
+    await growRoom(bytes, Math.max(0, writtenBytes - baselineBytes));
+  };
+
+  await write(
+    {
+      disk: diskPath,
+      memory: request.hasMemory ? stageDirectory : null,
+      systemDrive: needsDrive ? join(stageDirectory, 'system-drive') : null,
+      receive:
+        streams === undefined ||
+        openReceived === undefined ||
+        request.hasMemory ||
+        request.baseKey !== null
+          ? null
+          : async (bytes, limits) => {
+              invariant(!state.isReceived, 'A saved disk already has a stream.');
+
+              let closed = false;
+
+              const close = (): void => {
+                if (!closed) {
+                  closed = true;
+
+                  bytes.close();
+                }
+              };
+
+              try {
+                await grow(limits.maxBytes);
+
+                await streams.receive(
+                  {
+                    stageKey: request.key,
+                    artifactId: request.finalKey,
+                    quotaBytes: limits.maxBytes,
+                    diskBytes: limits.diskBytes,
+                    ...(limits.signal === undefined ? {} : { signal: limits.signal }),
+                  },
+                  openBody(bytes.output, close),
+                );
+
+                state.isReceived = true;
+              } finally {
+                close();
+              }
+            },
     },
-    request.baseKey ?? undefined,
+    grow,
   );
 
-  invariant(stageDirectory !== undefined, `No stage for ${request.id}`);
+  const received = state.isReceived
+    ? await openReceived?.(request.key, request.finalKey)
+    : undefined;
 
-  const received = state.isReceived ? await openReceived?.(request.key, request.id) : undefined;
   const directory = received?.directory ?? stageDirectory;
 
   const paths = parts.map((part) => {
@@ -222,40 +262,21 @@ async function writeStage(
 
     await writeToDiskAsync([...paths, ...(storedDrive === null ? [] : [storedDrive]), directory]);
 
-    const hashes = request.seals
-      ? await runPartHashes(paths, new AbortController().signal, deps.run)
+    const sealed = request.seals
+      ? await sealStageParts(request, { parts, paths }, new AbortController().signal, deps.run)
       : null;
-
-    const manifest =
-      hashes === null
-        ? null
-        : buildArtifactManifest({
-            kind: request.kind,
-            parentDigest: request.parentDigest,
-            meta: request.meta,
-            parts: hashes.map((hash, index) => {
-              const part = parts[index];
-
-              invariant(part !== undefined, 'Each hash names a part.');
-
-              return { part, ...hash };
-            }),
-          });
 
     return {
       diskBytes: disk.size,
       sizeBytes: stats.reduce((bytes, info) => bytes + info.blocks * 512, state.sizeBytes),
       parts,
-      digest: manifest?.digest ?? null,
-      partDigests:
-        manifest === null || hashes === null
-          ? null
-          : buildPartDigests(parts, hashes, manifest.configDigest),
+      digest: sealed?.digest ?? null,
+      partDigests: sealed?.partDigests ?? null,
       commit: async () => {
         if (received === undefined || streams === undefined) {
-          await storage.renameArtifact(request.key, request.id);
+          await storage.renameArtifact(request.key, request.finalKey);
         } else {
-          await streams.commit(request.key, request.id);
+          await streams.commit(request.key, request.finalKey);
           await storage.removeArtifact(request.key);
         }
       },
@@ -263,6 +284,24 @@ async function writeStage(
   } finally {
     await received?.close();
   }
+}
+
+async function readAllocatedBytes(paths: readonly string[]): Promise<number> {
+  let bytes = 0;
+
+  for (const path of paths) {
+    try {
+      const info = await lstat(path);
+
+      bytes += info.blocks * 512;
+    } catch (error) {
+      if (!(error instanceof Error && 'code' in error && error.code === 'ENOENT')) {
+        throw error;
+      }
+    }
+  }
+
+  return bytes;
 }
 
 function openBody(output: Bytes['output'], close: Bytes['close']): ReadableStream<Uint8Array> {
@@ -301,6 +340,38 @@ async function readRegularFile(path: string) {
   return info;
 }
 
+interface StageParts {
+  readonly parts: StagedFile['parts'];
+  readonly paths: readonly string[];
+}
+
+async function sealStageParts(
+  request: Readonly<Pick<StageFileRequest, 'kind' | 'parentDigest' | 'meta'>>,
+  files: Readonly<StageParts>,
+  signal: AbortSignal,
+  run: CommandRunner,
+) {
+  const hashes = await runPartHashes(files.paths, signal, run);
+
+  const manifest = buildArtifactManifest({
+    kind: request.kind,
+    parentDigest: request.parentDigest,
+    meta: request.meta,
+    parts: hashes.map((hash, index) => {
+      const part = files.parts[index];
+
+      invariant(part !== undefined, 'Each hash names a part.');
+
+      return { part, ...hash };
+    }),
+  });
+
+  return {
+    digest: manifest.digest,
+    partDigests: buildPartDigests(files.parts, hashes, manifest.configDigest),
+  };
+}
+
 async function readSystemDrive(dataDir: string, directory: string, digest: string | null) {
   if (digest === null) {
     return null;
@@ -319,7 +390,10 @@ async function openStream(
   key: string,
   close: () => Promise<void>,
 ): Promise<{ readonly maxBytes: number; readonly body: Bytes }> {
-  const maxBytes = await estimate(key);
+  const estimateBytes = await estimate(key);
+
+  const maxBytes = toStreamBound(estimateBytes);
+
   const sent = await streams.openSend(key);
 
   let closing: Promise<void> | undefined;
