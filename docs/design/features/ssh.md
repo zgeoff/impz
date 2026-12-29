@@ -170,12 +170,17 @@ made in.
 Use the
 [SSH startup and shutdown rules](../../../services/daemon/src/features/ssh/DESIGN.md#startup-and-shutdown)
 when changing the shared startup or health bindings. The [access service](../services/access.md)
-continues to own the bound keys in `tokens.*`.
+continues to own the bound keys in `tokens.*`. In the redesigned imp view, `uses.ssh` shows that an
+SSH login keeps the imp awake.
 
 ## Constraints
 
 - Preserve the feature's login and channel rules when the shared service interfaces replace the
   gateway's adapters.
+- Give a bad login signature the common login refusal.
+- Allow only `LANG` and `LC_*` from the client. Refuse environment requests outside that allowlist.
+- Report `HUP` when a guest stream closes without an exit event and the SSH client is still
+  connected.
 - Keep the login's imp ID and the original VM for each guest listener across waits and lookups.
 
 ## What can arrive in the middle

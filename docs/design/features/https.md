@@ -123,6 +123,9 @@ Keep the
 across the listener migration. Start the first renewal pass without holding up startup. Share one
 attempt when passes overlap. Report the saved backoff in the host info described below.
 
+Keep the propagation gate for the domain and wildcard challenges. When they share a TXT name, wait
+for both values on every nameserver in the zone before asking the CA to validate either challenge.
+
 ## DNS
 
 ```ts
@@ -192,16 +195,16 @@ as they are.
 
 ## Behaviour kept and changed
 
-| Behaviour                                            | Here                                 | Test                                                                         |
-| ---------------------------------------------------- | ------------------------------------ | ---------------------------------------------------------------------------- |
-| an expired certificate is served while renewal fails | kept                                 | "it serves an expired certificate on disk at start while renewal fails"      |
-| a crash in an attempt still backs off                | kept                                 | "it counts an attempt as failed while it runs, so a crash still backs off"   |
-| a WebSocket lives through a new certificate          | kept                                 | "it keeps an open WebSocket up across a new certificate"                     |
-| plain HTTP wakes nothing                             | kept                                 | "it wakes no imp for plain http on the domain"                               |
-| a record that somebody else made stays               | kept                                 | "it never replaces an address record it did not make, and names it"          |
-| a start is refused when an imp has the API's label   | kept                                 | the builder writes "it refuses to start when an imp has the API's label"     |
-| the certificate's state is only in the log           | changed: host info has it            | the builder writes "it shows a failed renewal and its next try in host info" |
-| TXT values of an order that was cut stay             | changed: the next order removes them | the builder writes "it removes the TXT values of an order that was cut"      |
+| Behaviour                                            | Here                      | Test                                                                         |
+| ---------------------------------------------------- | ------------------------- | ---------------------------------------------------------------------------- |
+| an expired certificate is served while renewal fails | kept                      | "it serves an expired certificate on disk at start while renewal fails"      |
+| a crash in an attempt still backs off                | kept                      | "it counts an attempt as failed while it runs, so a crash still backs off"   |
+| a WebSocket lives through a new certificate          | kept                      | "it keeps an open WebSocket up across a new certificate"                     |
+| plain HTTP wakes nothing                             | kept                      | "it wakes no imp for plain http on the domain"                               |
+| a record that somebody else made stays               | kept                      | "it never replaces an address record it did not make, and names it"          |
+| a start is refused when an imp has the API's label   | kept                      | the builder writes "it refuses to start when an imp has the API's label"     |
+| the certificate's state is only in the log           | changed: host info has it | the builder writes "it shows a failed renewal and its next try in host info" |
+| the next Cloudflare order removes saved TXT values   | kept                      | "it removes the TXT values of an order that was cut"                         |
 
 ## Builder decides
 

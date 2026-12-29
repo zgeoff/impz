@@ -2,7 +2,9 @@
 
 HTTPS shares the wake proxy with the plain imp listeners. The parsed host selects the API or an imp.
 A listener set supplies its routing and redirect rules. The tailnet and public sets share the
-certificate, so renewal replaces both sets' TLS listeners while existing connections drain.
+certificate, so renewal replaces both sets' TLS listeners while existing connections drain. On the
+tailnet, the API host serves the API and dashboard, and each imp has its own subdomain. Plain HTTP
+redirects without waking an imp.
 
 ## Settings and API answers
 
@@ -12,22 +14,27 @@ reserves that label so an imp cannot take the API's address. The shared config l
 public listener ports against the daemon's other ports.
 
 `imps.url` derives the HTTPS URL from the configured domain and port before a certificate arrives.
-The HTTPS section of `system.info` reports the domain, the API host and the DNS token check.
+The HTTPS section of `system.info` reports the domain and the API host. With
+`IMP_DNS_API_TOKEN_FILE`, `dnsToken` reports whether impd can read the file and whether its contents
+have a valid token format. With `IMP_DNS_API_TOKEN`, `dnsToken` is `null`.
 
 ## Certificates and DNS
 
 The domain and wildcard share a certificate. Impd stores the key and chain together under `tls/` in
 the data directory, where the certificate and retry files have mode 0600. An ACME order records its
-TXT names and values before writing to Cloudflare and saves each record ID when it arrives. The next
-order cleans up entries for the configured DNS zone. Impd saves the issued pair before cleaning up
-the order. The challtestsrv fixture keeps TXT values until teardown because its delete command
-clears a whole name.
+TXT names and values before writing to Cloudflare and saves each record ID when it arrives. Before
+starting a new order, impd removes saved TXT values from the previous order in the configured zone.
+If removal fails, impd keeps the remaining entries and retries them before starting another order.
+When the domain and wildcard share a TXT name, impd waits for every nameserver in the zone to return
+both values before asking the CA to validate either challenge. Impd saves the issued pair before
+cleaning up the order. The challtestsrv fixture keeps TXT values until teardown because its delete
+command clears a whole name.
 
 Impd loads the saved certificate at startup, even if it has expired, and checks for renewal at
-startup and every ten minutes. A readable certificate with the required names is due for renewal
-after two thirds of its lifetime. Failed renewals leave the served certificate in place and back off
-from 15 minutes up to 24 hours. The retry state counts an attempt before issuance so a restart
-observes the same backoff.
+startup and every ten minutes. Impd requests a certificate when the saved one is absent, unreadable,
+missing a name or two thirds of the way through its lifetime. Failed renewals leave the served
+certificate in place and back off from 15 minutes up to 24 hours. The retry state counts an attempt
+before issuance so a restart observes the same backoff.
 
 The API host and wildcard records follow the host's tailnet address. Public imp records carry a
 separate owner for the domain, so public record cleanup cannot remove records it does not own. A

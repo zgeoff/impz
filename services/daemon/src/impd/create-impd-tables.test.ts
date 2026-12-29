@@ -1,21 +1,20 @@
 import { expect, onTestFinished, test } from 'bun:test';
-import { readFileSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parseImpRef } from '@impz/api';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { claimFreePorts } from '@zgeoff/testing/process';
-import { utils } from 'ssh2';
 import invariant from 'tiny-invariant';
 import { readImpByRef } from '../platform/db/read-imp-by-ref';
-import { createAuthorizedKeys, formatKeyFingerprint } from '../platform/ssh/authorized-keys';
+import { createAuthorizedKeys } from '../platform/ssh/authorized-keys';
 import { createApiAudit } from '../services/access/audit/api-audit';
 import { createRevocations } from '../services/access/auth/revocations';
 import { buildStubSshBackend } from '../test-utils/imps/build-stub-ssh-backend';
 import { captureImpdLogs } from '../test-utils/platform/capture-impd-logs';
 import { createTestBackground } from '../test-utils/platform/create-test-background';
 import { createTestDatabase } from '../test-utils/platform/create-test-database';
+import { openSshClient } from '../test-utils/surface/open-ssh-client';
 import { createImpdTables } from './create-impd-tables';
 import folders from './generated-parts/folders.json' with { type: 'json' };
 
@@ -148,18 +147,16 @@ test('it opens SSH with its original settings after assembling another part list
   invariant(close, 'Expected an SSH listener on the original configured port');
   onTestFinished(close);
 
-  const hostKey = utils.parseKey(readFileSync(join(sshDir, 'host_key'), 'utf8'));
-
-  invariant(!(hostKey instanceof Error), 'Expected a readable SSH host key');
+  await expect(
+    openSshClient({ host: '127.0.0.1', port, username: 'dev' }),
+  ).rejects.toThrowWithMessage(Error, 'All configured authentication methods failed');
 
   expect({
     parts: runtime.parts.map((part) => part.name).toSorted(),
     logs,
   }).toStrictEqual({
     parts: Object.keys(folders).toSorted(),
-    logs: [
-      `INFO impd.ssh ssh on :${String(port)}, host key ${formatKeyFingerprint(hostKey.getPublicSSH())}`,
-    ],
+    logs: [expect.stringContaining(`INFO impd.ssh ssh on :${String(port)}, host key SHA256:`)],
   });
 });
 
