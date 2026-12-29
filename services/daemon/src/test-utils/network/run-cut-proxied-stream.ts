@@ -5,11 +5,10 @@ import { openMigratedCopy } from '@impz/testing/stand-in/platform/open-migrated-
 import { toSettledResult } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import { loadConfig } from '../../config';
+import { wireWakeProxy as startWakeProxy } from '../../impd/start-impd-listeners';
 import { createForwardedPeers } from '../../network/proxy/forwarded-peers';
-import { startWakeProxy } from '../../network/proxy/wake-proxy';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { setupLogging } from '../../platform/process/setup-logging';
-import { buildMockImpRecord } from '../imps/build-mock-imp-record';
 import { seedProjectImp } from '../platform/seed-project-imp';
 import { startStubCutStream } from './start-stub-cut-stream';
 
@@ -27,9 +26,9 @@ stack.defer(() => db.destroy());
 
 const upstream = startStubCutStream(stack, 'data: first\n\n');
 
-await seedProjectImp({ db }, { name: 'web' });
+const row = await seedProjectImp({ db }, { name: 'web' });
 
-const imp = buildMockImpRecord({ name: 'web', ip: '127.0.0.1', httpPort: upstream.port });
+const imp = { ...row, ip: '127.0.0.1', httpPort: upstream.port };
 
 const proxy = startWakeProxy({
   config: loadConfig({ IMP_DATA_DIR: dataDir }),

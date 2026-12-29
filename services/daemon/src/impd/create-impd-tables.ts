@@ -111,6 +111,7 @@ export async function createImpdTables(
   return {
     tableCore,
     activity: registered.activity,
+    wakeProxy: registered.wakeProxy,
     forImps: {
       impParts: {
         stop: [...registered.parts, ...(options?.stopParts ?? [])],

@@ -1,8 +1,8 @@
 import type { WebSocketHandler } from 'bun';
+import type { SocketData } from '../../platform/http/proxy/types';
 import { sendOrClose } from '../../platform/http/send-or-close';
 import { sendUpstreamOrClose } from '../../platform/http/send-upstream-or-close';
 import { toSendableCloseCode } from '../../platform/http/to-sendable-close-code';
-import type { SocketData } from './types';
 
 export function createSocketHandler(maxQueueBytes?: number): WebSocketHandler<SocketData> {
   return {

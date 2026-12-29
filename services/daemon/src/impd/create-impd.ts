@@ -496,7 +496,7 @@ async function startImpdParts(
 
   const listeners = await startImpdListeners(
     config,
-    deps,
+    { ...deps, wakeProxy: parts.wakeProxy },
     {
       api,
       access,

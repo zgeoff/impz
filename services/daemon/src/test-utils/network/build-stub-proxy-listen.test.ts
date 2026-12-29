@@ -5,13 +5,13 @@ import { createMockCertificate } from './create-mock-certificate';
 test('it answers a request with the address it listens on', async () => {
   const proxy = buildStubProxyListen();
 
-  const listener = proxy.startListener({
+  const listener = proxy.listen({
     port: 0,
     hostname: '127.0.0.1',
     route: () => ({ kind: 'api' }),
   });
 
-  onTestFinished(() => listener.stop(true));
+  onTestFinished(() => listener.close('now'));
 
   const response = await fetch(`http://127.0.0.1:${String(listener.port)}/`);
   const body = await response.text();
@@ -24,14 +24,14 @@ test('it serves the TLS certificate it is given', async () => {
 
   const certificate = await createMockCertificate({ names: ['imp.test'] });
 
-  const listener = proxy.startListener({
+  const listener = proxy.listen({
     port: 0,
     hostname: '127.0.0.1',
     tls: { key: certificate.keyPem, cert: certificate.chainPem },
     route: () => ({ kind: 'api' }),
   });
 
-  onTestFinished(() => listener.stop(true));
+  onTestFinished(() => listener.close('now'));
 
   const response = await fetch(`https://127.0.0.1:${String(listener.port)}/`, {
     tls: { rejectUnauthorized: false },
@@ -45,13 +45,13 @@ test('it serves the TLS certificate it is given', async () => {
 test('it runs the route a listener is given for each request', async () => {
   const proxy = buildStubProxyListen();
 
-  const listener = proxy.startListener({
+  const listener = proxy.listen({
     port: 0,
     hostname: '127.0.0.1',
     route: () => Promise.resolve({ kind: 'none', hint: 'no imp here' }),
   });
 
-  onTestFinished(() => listener.stop(true));
+  onTestFinished(() => listener.close('now'));
 
   const response = await fetch(`http://127.0.0.1:${String(listener.port)}/`);
 
@@ -64,23 +64,23 @@ test('it runs the route a listener is given for each request', async () => {
 test('it lets a second listener that asks for reusePort share the first one’s port', () => {
   const proxy = buildStubProxyListen();
 
-  const first = proxy.startListener({
+  const first = proxy.listen({
     port: 0,
     hostname: '127.0.0.1',
     reusePort: true,
     route: () => ({ kind: 'api' }),
   });
 
-  onTestFinished(() => first.stop(true));
+  onTestFinished(() => first.close('now'));
 
-  const second = proxy.startListener({
+  const second = proxy.listen({
     port: first.port ?? 0,
     hostname: '127.0.0.1',
     reusePort: true,
     route: () => ({ kind: 'api' }),
   });
 
-  onTestFinished(() => second.stop(true));
+  onTestFinished(() => second.close('now'));
 
   expect(second.port).toBe(first.port);
 });
@@ -88,16 +88,16 @@ test('it lets a second listener that asks for reusePort share the first one’s 
 test('it refuses a second listener on a taken port when neither asks for reusePort', () => {
   const proxy = buildStubProxyListen();
 
-  const first = proxy.startListener({
+  const first = proxy.listen({
     port: 0,
     hostname: '127.0.0.1',
     route: () => ({ kind: 'api' }),
   });
 
-  onTestFinished(() => first.stop(true));
+  onTestFinished(() => first.close('now'));
 
   expect(() =>
-    proxy.startListener({
+    proxy.listen({
       port: first.port ?? 0,
       hostname: '127.0.0.1',
       route: () => ({ kind: 'api' }),
@@ -108,15 +108,15 @@ test('it refuses a second listener on a taken port when neither asks for reusePo
 test('it records each start and stop with its address', async () => {
   const proxy = buildStubProxyListen();
 
-  const listener = proxy.startListener({
+  const listener = proxy.listen({
     port: 0,
     hostname: '127.0.0.1',
     route: () => ({ kind: 'api' }),
   });
 
-  onTestFinished(() => listener.stop(true));
+  onTestFinished(() => listener.close('now'));
 
-  await listener.stop(true);
+  await listener.close('now');
 
   expect(proxy.events).toStrictEqual(['start 127.0.0.1', 'stop 127.0.0.1']);
 });

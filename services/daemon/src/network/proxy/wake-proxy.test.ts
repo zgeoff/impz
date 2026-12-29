@@ -8,11 +8,13 @@ import { waitFor } from '@zgeoff/testing';
 import { createFakeClock } from '@zgeoff/testing/clock';
 import { claimFreePorts } from '@zgeoff/testing/process';
 import invariant from 'tiny-invariant';
+import { wireWakeProxy as startWakeProxy } from '../../impd/start-impd-listeners';
 import {
   readImpByName,
   removeImp,
   updateImpActivity,
   updateImpAddress,
+  updateImpExposure,
   updateImpMove,
 } from '../../platform/db/list-imps';
 import { updateImpSettings } from '../../platform/db/update-imp-settings';
@@ -25,7 +27,6 @@ import { buildTransactionFailure } from '../../test-utils/platform/build-transac
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { runSql } from '../../test-utils/platform/run-sql';
 import { PEER_HEADER, createForwardedPeers } from './forwarded-peers';
-import { startWakeProxy } from './wake-proxy';
 
 async function setupTest(env: Readonly<Record<string, string>> = {}) {
   const stack = new AsyncDisposableStack();
@@ -37,6 +38,34 @@ async function setupTest(env: Readonly<Record<string, string>> = {}) {
   // assigned, not spread: a spread reads the harness's parts once
   return Object.assign(harness, { stack });
 }
+
+test('it resolves the same host label for tailnet and public HTTPS with the existing lookup', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const imp = await ctx.impd.imps.createImp({ name: 'orchard', project: 'shop' });
+
+  await updateImpExposure(ctx.db, imp.id, { auth: 'none', user: null, hash: null });
+
+  const proxy = ctx.impd.proxy;
+
+  const tailnet = await proxy.findLabel('orchard--shop', 'tailnet');
+  const exposed = await proxy.findLabel('orchard--shop', 'public');
+  const bare = await proxy.findLabel('orchard', 'public');
+
+  expect({
+    listen: proxy.listen,
+    tailnet: tailnet?.imp.id,
+    exposed: exposed?.id,
+    bare,
+  }).toStrictEqual({
+    listen: expect.any(Function),
+    tailnet: imp.id,
+    exposed: imp.id,
+    bare: undefined,
+  });
+});
 
 test('it ends overlapping listener syncs with no listener for an imp the database lost', async () => {
   const ctx = await setupTest();
@@ -2445,4 +2474,323 @@ test('it releases the use and names a service check failure after wake', async (
   });
 
   expect(ctx.impd.imps.tracker.count(imp.id)).toBe(0);
+});
+
+test('it answers 404 for a label that changed during the wake', async () => {
+  const ctx = await setupTest({ IMP_SUBNET: '127.0.0.0/16' });
+
+  await ctx.createTestImage('ubuntu');
+
+  const httpPort = claimFreePorts(1).take();
+
+  const imp = await ctx.impd.imps.createImp({ name: 'orchard', httpPort });
+
+  const upstream = Bun.serve({
+    port: httpPort,
+    hostname: imp.ip,
+    fetch: () => new Response('from the guest'),
+  });
+
+  ctx.stack.defer(() => upstream.stop(true));
+
+  await ctx.impd.imps.sleepImp({ kind: 'name', name: 'orchard' });
+
+  const wake = ctx.fake.hold('wake');
+
+  ctx.stack.defer(wake.release);
+
+  const answering = fetch(`http://127.0.0.1:${String(ctx.impd.proxy.port)}/`, {
+    headers: { host: 'orchard.imp.localhost' },
+  });
+
+  await wake.reached;
+
+  const waking = await readImpByName(ctx.db, 'orchard');
+
+  invariant(waking !== undefined);
+
+  await updateImpSettings(ctx.db, imp.id, { ...waking, project: 'new-project' });
+
+  wake.release();
+
+  const response = await answering;
+
+  await response.text();
+
+  expect({ status: response.status, uses: ctx.impd.imps.tracker.count(imp.id) }).toStrictEqual({
+    status: 404,
+    uses: 0,
+  });
+});
+
+test('it probes and forwards to the service port returned by the wake', async () => {
+  const ctx = await setupTest({ IMP_SUBNET: '127.0.0.0/16' });
+
+  await ctx.createTestImage('ubuntu');
+
+  const imp = await ctx.impd.imps.createImp({ name: 'orchard' });
+
+  const old = Bun.serve({
+    port: 0,
+    hostname: imp.ip,
+    fetch: () => new Response('from the old service port'),
+  });
+
+  ctx.stack.defer(() => old.stop(true));
+
+  const current = Bun.serve({
+    port: 0,
+    hostname: imp.ip,
+    fetch: () => new Response('from the new service port'),
+  });
+
+  ctx.stack.defer(() => current.stop(true));
+
+  const currentPort = current.port;
+
+  invariant(old.port !== undefined && currentPort !== undefined);
+
+  await updateServicePort(ctx.db, imp.id, { service: 'web', port: old.port });
+
+  await ctx.impd.imps.sleepImp({ kind: 'name', name: 'orchard' });
+
+  const wake = ctx.fake.hold('wake');
+
+  ctx.stack.defer(wake.release);
+
+  const answering = fetch(`http://127.0.0.1:${String(ctx.impd.proxy.port)}/after-wake`, {
+    headers: { host: 'web--orchard.imp.localhost' },
+  });
+
+  await wake.reached;
+  await updateServicePort(ctx.db, imp.id, { service: 'web', port: currentPort });
+
+  wake.release();
+
+  const response = await answering;
+
+  expect({ status: response.status, body: await response.text() }).toStrictEqual({
+    status: 200,
+    body: 'from the new service port',
+  });
+});
+
+test('it closes a pending upstream WebSocket when the client disconnects', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const connected = Promise.withResolvers<void>();
+  const closed = Promise.withResolvers<void>();
+
+  const upstream = Bun.listen({
+    port: 0,
+    hostname: '127.0.0.1',
+    socket: {
+      open: () => {
+        connected.resolve();
+      },
+      data: () => {},
+      close: () => {
+        closed.resolve();
+      },
+    },
+  });
+
+  ctx.stack.defer(() => {
+    upstream.stop(true);
+  });
+
+  const imp = await seedLoopbackImp(
+    { db: ctx.db, imps: ctx.impd.imps },
+    { name: 'orchard', httpPort: upstream.port },
+  );
+
+  const client = new AbortController();
+
+  const responding = Promise.allSettled([
+    fetch(`http://127.0.0.1:${String(ctx.impd.proxy.port)}/socket`, {
+      signal: client.signal,
+      headers: {
+        host: 'orchard.imp.localhost',
+        connection: 'Upgrade',
+        upgrade: 'websocket',
+        'sec-websocket-version': '13',
+        'sec-websocket-key': Buffer.from('imp-test-socket!').toString('base64'),
+      },
+    }),
+  ]);
+
+  await connected.promise;
+
+  client.abort();
+
+  const [settled] = await Promise.all([responding, closed.promise]);
+
+  expect({ settled, uses: ctx.impd.imps.tracker.count(imp.id) }).toStrictEqual({
+    settled: [{ status: 'rejected', reason: expect.objectContaining({ name: 'AbortError' }) }],
+    uses: 0,
+  });
+});
+
+test('it closes both sides of an active WebSocket when its route ends', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const upstreamClosed = Promise.withResolvers<void>();
+
+  const upstream = Bun.serve({
+    port: 0,
+    hostname: '127.0.0.1',
+    fetch: (request, server) =>
+      server.upgrade(request) ? undefined : new Response(null, { status: 400 }),
+    websocket: {
+      open: (socket) => {
+        socket.send('from the guest');
+      },
+      close: () => {
+        upstreamClosed.resolve();
+      },
+      message: () => {},
+    },
+  });
+
+  ctx.stack.defer(() => upstream.stop(true));
+
+  const imp = await seedLoopbackImp(
+    { db: ctx.db, imps: ctx.impd.imps },
+    { name: 'orchard', httpPort: upstream.port },
+  );
+
+  const until = new AbortController();
+
+  const release = mock(() => {});
+
+  const listener = ctx.impd.proxy.startListener({
+    port: 0,
+    hostname: '127.0.0.1',
+    route: () => ({
+      kind: 'imp',
+      label: 'orchard',
+      until: until.signal,
+      public: { dropAuthorization: false, release },
+    }),
+  });
+
+  ctx.stack.defer(() => listener.stop(true));
+
+  const client = new WebSocket(`ws://127.0.0.1:${String(listener.port)}/`);
+
+  ctx.stack.defer(() => {
+    client.close();
+  });
+
+  const message = Promise.withResolvers<string>();
+  const clientClosed = Promise.withResolvers<void>();
+
+  client.addEventListener(
+    'message',
+    (event) => {
+      message.resolve(String(event.data));
+    },
+    { once: true },
+  );
+
+  client.addEventListener(
+    'close',
+    () => {
+      clientClosed.resolve();
+    },
+    { once: true },
+  );
+
+  const greeting = await message.promise;
+
+  const before = ctx.impd.imps.tracker.count(imp.id);
+
+  until.abort();
+
+  await Promise.all([upstreamClosed.promise, clientClosed.promise]);
+
+  expect({
+    greeting,
+    before,
+    after: ctx.impd.imps.tracker.count(imp.id),
+    releases: release.mock.calls.length,
+  }).toStrictEqual({
+    greeting: 'from the guest',
+    before: 1,
+    after: 0,
+    releases: 1,
+  });
+});
+
+test('it cuts a streamed HTTP response when its route ends', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const upstreamClosed = Promise.withResolvers<void>();
+
+  const upstream = Bun.serve({
+    port: 0,
+    hostname: '127.0.0.1',
+    fetch: (request) => {
+      request.signal.addEventListener(
+        'abort',
+        () => {
+          upstreamClosed.resolve();
+        },
+        { once: true },
+      );
+
+      return new Response(
+        new ReadableStream({
+          start: (stream) => {
+            stream.enqueue(new TextEncoder().encode('from the guest\n'));
+          },
+        }),
+      );
+    },
+  });
+
+  ctx.stack.defer(() => upstream.stop(true));
+
+  const imp = await seedLoopbackImp(
+    { db: ctx.db, imps: ctx.impd.imps },
+    { name: 'orchard', httpPort: upstream.port },
+  );
+
+  const until = new AbortController();
+
+  const listener = ctx.impd.proxy.startListener({
+    port: 0,
+    hostname: '127.0.0.1',
+    route: () => ({ kind: 'imp', label: 'orchard', until: until.signal }),
+  });
+
+  ctx.stack.defer(() => listener.stop(true));
+
+  const response = await fetch(`http://127.0.0.1:${String(listener.port)}/`);
+
+  const reader = response.body?.getReader();
+
+  invariant(reader !== undefined);
+
+  const first = await reader.read();
+
+  const firstChunk: unknown = first.value;
+
+  invariant(firstChunk instanceof Uint8Array);
+
+  until.abort();
+
+  const [tail] = await Promise.all([Promise.allSettled([reader.read()]), upstreamClosed.promise]);
+
+  expect({
+    first: new TextDecoder().decode(firstChunk),
+    tail: tail[0]?.status,
+    uses: ctx.impd.imps.tracker.count(imp.id),
+  }).toStrictEqual({ first: 'from the guest\n', tail: 'rejected', uses: 0 });
 });
