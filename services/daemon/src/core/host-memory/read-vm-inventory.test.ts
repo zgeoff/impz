@@ -62,7 +62,7 @@ test('it counts both processes at their full pool size even when the imp row nam
     { vmID: 'current', imp: ctx.imp, ramMib: 300, pages: 'huge', wholeMib: 1024, cappedMib: null },
     {
       vmID: 'replacement',
-      imp: null,
+      imp: ctx.imp,
       ramMib: 1024,
       pages: 'huge',
       wholeMib: 1024,
@@ -82,7 +82,7 @@ test('it reads pages from the stored child instead of the previous boot', async 
     readLaunch: () => Promise.resolve({ hugePages: 'None' }),
   });
 
-  expect(found).toStrictEqual([{ vmID: 'child', imp: null, ramMib: 128, pages: 'host' }]);
+  expect(found).toStrictEqual([{ vmID: 'child', imp: ctx.imp, ramMib: 128, pages: 'host' }]);
 });
 
 test('it charges the full region when the guest cannot report a size', async () => {
@@ -105,6 +105,37 @@ test('it counts a failed stop at the maximum even when the process reads lower',
   });
 
   expect(found).toMatchObject([{ ramMib: 1024, pages: 'huge', wholeMib: 1024, cappedMib: null }]);
+});
+
+test('it counts an unrecorded survivor of a parked undo at its maximum', async () => {
+  const ctx = setupTest();
+  const vm = { vmID: 'process:elm:70:31', impID: null, socketImpID: ctx.imp.id };
+
+  const found = await readVmInventory({
+    ...ctx.deps,
+    listVMs: () => Promise.resolve([vm]),
+    readHolds: () => Promise.resolve(new Map([[ctx.vm.vmID, { impID: ctx.imp.id, undo: true }]])),
+  });
+
+  expect(found).toStrictEqual([
+    { vmID: vm.vmID, imp: ctx.imp, ramMib: 1024, pages: 'huge', wholeMib: 1024, cappedMib: null },
+  ]);
+});
+
+test('it counts a failed stop at the maximum when its process has a temporary ID', async () => {
+  const ctx = setupTest();
+  const error = { ...ctx.imp, state: 'error' as const };
+  const vm = { vmID: 'process:elm:70:31', impID: null, socketImpID: ctx.imp.id };
+
+  const found = await readVmInventory({
+    ...ctx.deps,
+    listVMs: () => Promise.resolve([vm]),
+    listImps: () => Promise.resolve([error]),
+  });
+
+  expect(found).toStrictEqual([
+    { vmID: vm.vmID, imp: error, ramMib: 1024, pages: 'huge', wholeMib: 1024, cappedMib: null },
+  ]);
 });
 
 test('it measures templates and unowned processes without borrowing a matching imp name', async () => {
@@ -168,3 +199,73 @@ test('it respects a completed removal stop even while the row says running', asy
 
   expect(found).toBeEmpty();
 });
+
+test.each([{ saved: ['current'] }, { saved: ['current', 'earlier'] }])(
+  'it charges the observed removal process once when saved IDs $saved cannot be measured',
+  async (row) => {
+    const ctx = setupTest();
+    const vm = { vmID: 'process:elm:70:31', impID: null, socketImpID: ctx.imp.id };
+
+    const guests = row.saved.map((id) => ({
+      handle: buildFirecrackerHandle(id),
+      hugePages: '2M',
+    }));
+
+    const measured = new Map([[vm.vmID, { ramMib: 300, hugetlbMib: 64 }]]);
+
+    const found = await readVmInventory({
+      ...ctx.deps,
+      listVMs: () => Promise.resolve([vm]),
+      readRemovals: () => Promise.resolve(new Map([[ctx.imp.id, guests]])),
+      host: {
+        ...ctx.deps.host,
+        readVmRam: (handle) => Promise.resolve(measured.get(handle.vmId) ?? null),
+      },
+    });
+
+    expect(found).toStrictEqual([
+      { vmID: vm.vmID, imp: ctx.imp, ramMib: 300, pages: 'huge', wholeMib: 1024, cappedMib: null },
+    ]);
+  },
+);
+
+test('it keeps the full pool region for each process sharing an imp socket', async () => {
+  const ctx = setupTest();
+  const stray = { vmID: 'process:elm:71:9', impID: null, socketImpID: ctx.imp.id };
+
+  const found = await readVmInventory({
+    ...ctx.deps,
+    listVMs: () => Promise.resolve([ctx.vm, stray]),
+  });
+
+  expect(found).toStrictEqual([
+    { vmID: 'current', imp: ctx.imp, ramMib: 300, pages: 'huge', wholeMib: 1024, cappedMib: null },
+    { vmID: stray.vmID, imp: null, ramMib: 300, pages: 'huge', wholeMib: 1024, cappedMib: null },
+  ]);
+});
+
+test.each([null, { ramMib: 300, hugetlbMib: 0 }])(
+  'it reserves the full pool region when the page type is unreadable and RAM reads %j',
+  async (measured) => {
+    const ctx = setupTest();
+
+    const identities = new Map<string, string>();
+
+    const found = await readVmInventory({
+      ...ctx.deps,
+      readPages: (id) => identities.get(id),
+      host: { ...ctx.deps.host, readVmRam: () => Promise.resolve(measured) },
+    });
+
+    expect(found).toStrictEqual([
+      {
+        vmID: 'current',
+        imp: ctx.imp,
+        ramMib: measured?.ramMib ?? 1024,
+        pages: 'huge',
+        wholeMib: 1024,
+        cappedMib: null,
+      },
+    ]);
+  },
+);

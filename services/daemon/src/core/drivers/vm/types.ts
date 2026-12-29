@@ -76,6 +76,10 @@ export interface FoundVm {
   readonly impID: ImpID | null;
 }
 
+export interface FoundMemoryVm extends FoundVm {
+  readonly socketImpID?: ImpID;
+}
+
 // Each call names its VM by an ID that is never used twice, and is safe to repeat.
 export interface VmDriver {
   readonly launch: (plan: VmPlan) => Promise<void>;
@@ -110,7 +114,7 @@ export interface VmDriver {
   readonly listVMs: () => Promise<readonly FoundVm[]>;
 
   // A launch record may exist before the process starts or after it ends.
-  readonly listMemoryVMs: () => Promise<readonly FoundVm[]>;
+  readonly listMemoryVMs: () => Promise<readonly FoundMemoryVm[]>;
   readonly readFacts: () => HostFacts;
 }
 

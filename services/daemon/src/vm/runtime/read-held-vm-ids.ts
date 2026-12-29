@@ -7,6 +7,8 @@ import type { GroupIndex } from '../backends/firecracker/create-group-index';
 import { buildFirecrackerHandle } from '../imps-contract/vm-handle';
 import type { VmHandle } from '../imps-contract/vm-handle';
 import { BOOT_KIND, BootChildSchema, RESTORE_BOOT_KIND } from './boot-params';
+import { FORK_KIND } from './fork-params';
+import { FORCED_SLEEP_KIND, SLEEP_KIND } from './sleep-params';
 import { CLAIM_WAKE_KIND, TEMPLATE_RESTORE_KIND, WAKE_KIND } from './wake-params';
 
 const RemovedVms = z.object({ vmIds: z.array(z.string()) });
@@ -121,9 +123,14 @@ export async function readRemovalVms(
   return live;
 }
 
-const Launch = z.object({
+const VmOwner = z.object({
   impId: z.string(),
   vmId: z.string(),
+});
+
+const ForkOwner = VmOwner.extend({ forkId: z.string() });
+
+const Launch = VmOwner.extend({
   hugePages: z.enum(['2M', 'None', 'Transparent']).nullable(),
 });
 
@@ -159,25 +166,41 @@ export async function readVmHolds(db: DurableQueries) {
       continue;
     }
 
-    const launch = Launch.safeParse(work.params).data;
+    const undo = work.ending !== null;
+    const owner = pickVmOwner(work.kind, work.params, impID, undo);
 
-    if (launch?.impId === impID) {
-      held.set(launch.vmId, {
-        impID,
-        undo: work.ending !== null || held.get(launch.vmId)?.undo === true,
+    if (owner !== undefined) {
+      held.set(owner.vmId, {
+        impID: owner.impId,
+        undo: undo || held.get(owner.vmId)?.undo === true,
       });
     }
 
     for (const step of work.steps) {
       const child = BootChildSchema.safeParse(step.undoRecord).data;
 
-      if (child && step.undoneAt === null && (work.ending !== null || step.state !== 'succeeded')) {
+      if (child && step.undoneAt === null && (undo || step.state !== 'succeeded')) {
         const vmID = child.record.vmId;
 
-        held.set(vmID, { impID, undo: work.ending !== null || held.get(vmID)?.undo === true });
+        held.set(vmID, { impID, undo: undo || held.get(vmID)?.undo === true });
       }
     }
   }
 
   return held;
+}
+
+function pickVmOwner(kind: string, params: unknown, targetID: string, undo: boolean) {
+  if (undo && kind === FORK_KIND) {
+    const source = ForkOwner.safeParse(params).data;
+
+    return source?.forkId === targetID ? source : undefined;
+  }
+
+  const owner =
+    undo && (kind === SLEEP_KIND || kind === FORCED_SLEEP_KIND)
+      ? VmOwner.safeParse(params).data
+      : Launch.safeParse(params).data;
+
+  return owner?.impId === targetID ? owner : undefined;
 }

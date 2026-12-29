@@ -442,8 +442,8 @@ test('it reports both processes sharing an unfinished launch socket and a templa
   const live = await driver.listMemoryVMs();
 
   expect(live).toStrictEqual([
-    { vmID: expect.stringContaining('101:7'), impID: null },
-    { vmID: expect.stringContaining('102:7'), impID: null },
+    { vmID: expect.stringContaining('101:7'), impID: null, socketImpID: toTagged<ImpID>('reed') },
+    { vmID: expect.stringContaining('102:7'), impID: null, socketImpID: toTagged<ImpID>('reed') },
     { vmID: expect.stringContaining('103:7'), impID: null },
   ]);
 
@@ -586,3 +586,33 @@ test.each([true, false])(
     });
   },
 );
+
+test('it omits a VM that exits before its start time can be read', async () => {
+  const ctx = setupTest();
+
+  const driver = ctx.createDriver({
+    listVms: () => [
+      { pid: 101, apiSocket: ctx.paths.apiSocket, owner: { uid: null, cgroup: null } },
+    ],
+    readVmStartTicks: () => null,
+  });
+
+  const live = await driver.listMemoryVMs();
+
+  expect(live).toStrictEqual([]);
+});
+
+test('it excludes a confirmed exit from the strict scan used to check if a disk is free', () => {
+  const ctx = setupTest();
+
+  const driver = ctx.createDriver({
+    listVms: () => [
+      { pid: 101, apiSocket: ctx.paths.apiSocket, owner: { uid: null, cgroup: null } },
+    ],
+    readVmStartTicks: () => null,
+  });
+
+  const scan = driver.scan(true);
+
+  expect(scan).toStrictEqual({ processes: [], vms: [], hasUnidentified: false });
+});

@@ -17,7 +17,7 @@ interface ReadingSources {
   readonly dataDir: string;
   readonly groups: GroupIndex;
   readonly host: HostResources;
-  readonly vms: VmRuntime;
+  readonly vms: Pick<VmRuntime, 'listMemoryVMs' | 'probeDiskFree' | 'hotplug'>;
   readonly findImpHandle: (imp: ImpRecord) => VmHandle | null;
   readonly getPoolChargeMib: (imp: ImpRecord, pages: HugePages | null | undefined) => number;
 }
@@ -62,7 +62,11 @@ export function createMemoryReadings(sources: ReadingSources) {
         readRemovals,
         readHolds: () => readVmHolds(db),
         readLaunch: (id, vmID) => readVmLaunch(db, id, vmID),
-        readPages: (id) => readVmIdentity(buildImpPaths(dataDir, id))?.hugePages,
+        readPages: (id) => {
+          const identity = readVmIdentity(buildImpPaths(dataDir, id));
+
+          return identity === null ? undefined : (identity.hugePages ?? 'None');
+        },
         wholePoolMib: (imp) => sources.getPoolChargeMib(imp, '2M'),
         readGuest: vms.hotplug?.readGuestMemory,
       }),

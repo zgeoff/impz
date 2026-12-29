@@ -185,7 +185,7 @@ export interface VmRunner {
   readonly removeJail: (paths: ImpVmPaths) => Promise<void>;
   readonly removeOrphanJails: (impIds: ReadonlySet<string>) => Promise<string[]>;
   readonly probeVmAlive: (pid: number, paths: ImpVmPaths) => boolean;
-  readonly readVmStartTicks: (pid: number) => number | null;
+  readonly readVmStartTicks: (pid: number, strict?: boolean) => number | null;
   readonly probeAgentReady: (paths: ImpVmPaths, deadlineMs?: number) => Promise<boolean>;
   readonly readGuestUptimeMs: (paths: ImpVmPaths) => Promise<number | null>;
   readonly growDrive: (paths: ImpVmPaths, diskBytes: number) => Promise<void>;
@@ -508,7 +508,7 @@ export function createVmRunner(jails: Jails, options: Readonly<VmRunnerOptions>)
     requestPluggedMib: (paths, mib) =>
       createClient(paths.apiSocket, GUEST_MEMORY_TIMEOUTS).patchHotplugMemory(mib),
     probeVmAlive: (pid, paths) => probeProcessAlive(pid, paths.apiSocket, procRoot),
-    readVmStartTicks: (pid) => readStartTicks(pid, procRoot),
+    readVmStartTicks: (pid, strict) => readStartTicks(pid, procRoot, strict),
     probeAgentReady: async (paths, deadlineMs = 2000) => {
       try {
         await waitForAgent(createVsockDial(paths), { deadlineMs });

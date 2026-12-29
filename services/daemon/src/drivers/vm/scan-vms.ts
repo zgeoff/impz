@@ -1,5 +1,5 @@
 import { toTagged } from '@zgeoff/std';
-import type { FoundVm } from '../../core/drivers/vm/types';
+import type { FoundMemoryVm } from '../../core/drivers/vm/types';
 import type { ImpID } from '../../core/tables/types';
 import type { ProcessSighting } from '../../vm/backends/firecracker/group-record';
 import { isImpVm } from '../../vm/backends/firecracker/start-firecracker';
@@ -10,14 +10,15 @@ export function scanVms(
   deps: Readonly<VmStepsDeps>,
   mode: 'recovery' | 'strict' | 'memory' = 'recovery',
 ) {
-  const processes = deps.runner.listVms(mode !== 'recovery');
+  const listed = deps.runner.listVms(mode !== 'recovery');
+  const processes = [];
 
   const sightings = new Map<string, ProcessSighting>();
 
   const records = deps.groups.list();
   let hasUnidentified = false;
 
-  const vms: FoundVm[] =
+  const vms: FoundMemoryVm[] =
     mode === 'memory'
       ? []
       : records.map((record) => ({
@@ -30,15 +31,23 @@ export function scanVms(
 
   const bySocket = new Map(records.map((record) => [record.apiSocket, record]));
 
-  for (const process of processes) {
+  for (const process of listed) {
     const impID = readSocketImpId(deps.dataDir, process.apiSocket);
 
     if (impID === null && !isTemplateSocket(deps.dataDir, process.apiSocket)) {
+      processes.push(process);
       continue;
     }
 
     const record = bySocket.get(process.apiSocket);
-    const ticks = deps.runner.readVmStartTicks(process.pid);
+    const ticks = deps.runner.readVmStartTicks(process.pid, mode !== 'recovery');
+
+    if (ticks === null && mode !== 'recovery') {
+      continue;
+    }
+
+    processes.push(process);
+
     const owner = process.owner;
 
     const foreign =
@@ -50,10 +59,6 @@ export function scanVms(
     const temporary = `process:${impID}:${String(process.pid)}:${String(ticks)}`;
 
     if (mode === 'memory') {
-      if (ticks === null) {
-        throw new Error(`Cannot read start time for VM process ${String(process.pid)}`);
-      }
-
       if (
         !foreign &&
         record?.vmm?.pid === process.pid &&
@@ -62,7 +67,7 @@ export function scanVms(
       ) {
         vms.push({ impID: id, vmID: record.vmId });
       } else {
-        if (ticks === 0) {
+        if (ticks === null || ticks === 0) {
           throw new Error('Cannot identify an unrecorded VM without its start time');
         }
 
@@ -72,7 +77,11 @@ export function scanVms(
           apiSocket: process.apiSocket,
         });
 
-        vms.push({ impID: null, vmID: temporary });
+        vms.push({
+          impID: null,
+          vmID: temporary,
+          ...(id === null || foreign ? {} : { socketImpID: id }),
+        });
       }
 
       continue;

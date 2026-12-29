@@ -7,6 +7,7 @@ import { pickPoolCommitment } from './pick-pool-commitment';
 interface FoundVM {
   readonly vmID: string;
   readonly impID: string | null;
+  readonly socketImpID?: string;
 }
 
 interface InventoryDeps {
@@ -59,38 +60,60 @@ export async function readVmInventory(deps: InventoryDeps): Promise<readonly Fou
   const holds = await deps.readHolds();
 
   const imps = new Map(rows.map((imp) => [imp.id, imp]));
-  const live = new Map(found.map((vm) => [vm.vmID, vm.impID]));
+  const live = new Map(found.map((vm) => [vm.vmID, vm]));
+  const unrecorded = new Set(found.flatMap((vm) => vm.socketImpID ?? []));
+
+  const undoing = new Set(
+    [...holds.values()].filter((hold) => hold.undo).map((hold) => hold.impID),
+  );
 
   for (const [id, guests] of removals) {
+    // Saved IDs cover unreadable processes. A sighting on this socket already covers them.
+    if (unrecorded.has(id)) {
+      continue;
+    }
+
     for (const guest of guests) {
-      live.set(guest.handle.vmId, id);
+      const vmID = guest.handle.vmId;
+
+      if (!live.has(vmID)) {
+        live.set(vmID, { vmID, impID: id });
+      }
     }
   }
 
   const counts = new Map<string, number>();
 
-  for (const id of live.values()) {
-    if (id !== null) {
+  for (const vm of live.values()) {
+    const id = vm.impID ?? vm.socketImpID;
+
+    if (id !== undefined) {
       counts.set(id, (counts.get(id) ?? 0) + 1);
     }
   }
 
   const charges: FoundCharge[] = [];
 
-  for (const [vmID, id] of live) {
+  for (const vm of live.values()) {
+    const vmID = vm.vmID;
+    const id = vm.impID ?? vm.socketImpID;
     const handle = buildFirecrackerHandle(vmID);
 
     const measured = await deps.host.readVmRam(handle);
 
-    const row = id === null ? undefined : imps.get(id);
-    const removal = id === null ? undefined : removals.get(id);
-    const removing = removal?.find((guest) => guest.handle.vmId === vmID);
+    const row = id === undefined ? undefined : imps.get(id);
+    const removal = id === undefined ? undefined : removals.get(id);
     const hold = holds.get(vmID);
-    const isHeld = hold !== undefined && hold.impID === id;
+    const isHeld = hold !== undefined && hold.impID === vm.impID;
+
+    const mayBeSurvivor =
+      vm.socketImpID !== undefined && (row?.state === 'error' || undoing.has(vm.socketImpID));
 
     const owned =
       row !== undefined &&
-      (removal === undefined ? row.vmId === vmID || isHeld : removing !== undefined);
+      (removal === undefined
+        ? (vm.impID !== null && (row.vmId === vmID || isHeld)) || mayBeSurvivor
+        : removal.length > 0);
 
     if (!owned) {
       if (measured === null) {
@@ -103,7 +126,8 @@ export async function readVmInventory(deps: InventoryDeps): Promise<readonly Fou
         throw new Error(`Cannot measure the pool pages of unowned VM ${vmID}`);
       }
 
-      const wholeMib = Math.max(measured.hugetlbMib, mapped ?? 0);
+      const possiblePoolMib = vm.socketImpID !== undefined && row ? deps.wholePoolMib(row) : 0;
+      const wholeMib = Math.max(measured.hugetlbMib, mapped ?? 0, possiblePoolMib);
       const charge = { vmID, imp: null, ramMib: measured.ramMib };
 
       const unowned: FoundCharge =
@@ -115,23 +139,26 @@ export async function readVmInventory(deps: InventoryDeps): Promise<readonly Fou
       continue;
     }
 
-    const survivor = row.state === 'error' || (isHeld && hold.undo);
+    const survivor = row.state === 'error' || (isHeld && hold.undo) || mayBeSurvivor;
     const ramMib = survivor ? row.maxMemoryMib : (measured?.ramMib ?? row.maxMemoryMib);
-    const charge = { vmID, imp: row.vmId === vmID ? row : null, ramMib };
+    const charge = { vmID, imp: row, ramMib };
 
     const launch = await deps.readLaunch(row.id, vmID);
 
+    const removing = removal?.find((guest) => guest.handle.vmId === vmID);
+
     // A pruned child's page type cannot be inferred from an earlier boot's vm.json.
     const current = row.vmId === vmID && !survivor;
+    const saved = launch ?? removing;
+    let pages = saved?.hugePages;
 
-    const pages =
-      launch === undefined
-        ? (removing?.hugePages ?? (current ? deps.readPages(row.id) : '2M'))
-        : launch.hugePages;
+    if (saved === undefined && current) {
+      pages = deps.readPages(row.id);
+    }
 
     const heldMib = measured?.hugetlbMib ?? 0;
 
-    if (pages !== '2M' && heldMib === 0) {
+    if (pages !== undefined && pages !== '2M' && heldMib === 0) {
       charges.push({ ...charge, pages: 'host' });
       continue;
     }
@@ -140,6 +167,8 @@ export async function readVmInventory(deps: InventoryDeps): Promise<readonly Fou
 
     const canCap =
       !survivor &&
+      pages === '2M' &&
+      vm.impID !== null &&
       measured !== null &&
       counts.get(row.id) === 1 &&
       row.memoryMib < row.maxMemoryMib;
