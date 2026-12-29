@@ -7,7 +7,7 @@ import { buildMockLeaseRecord } from './test-utils/build-mock-lease-record';
 import { createLeaseReadGate } from './test-utils/create-lease-read-gate';
 import { seedStoredLeases } from './test-utils/seed-leases';
 
-async function setupTest() {
+async function setupTest(probe?: ReturnType<typeof createLeaseReadGate>['plugin']) {
   const stack = new AsyncDisposableStack();
 
   onTestFinished(() => stack.disposeAsync());
@@ -16,7 +16,12 @@ async function setupTest() {
 
   const harness = await startTestImpd(stack, {
     frozenClockMs: 1_800_000_000_000,
-    wrapDatabase: (db) => Object.assign(db.withPlugin(reads.plugin), { log: db.log }),
+    wrapDatabase: (db) => {
+      const gated = db.withPlugin(reads.plugin);
+      const watched = probe === undefined ? gated : gated.withPlugin(probe);
+
+      return Object.assign(watched, { log: db.log });
+    },
   });
 
   const readRows = () =>
@@ -30,7 +35,7 @@ async function setupTest() {
     return page.events;
   };
 
-  return Object.assign(harness, { gate: reads.gate, readRows, readEvents });
+  return Object.assign(harness, { stack, gate: reads.gate, readRows, readEvents });
 }
 
 test.each([
@@ -413,7 +418,34 @@ test('it keeps both kinds of hold and counts only the blockers a forced stop rem
 });
 
 test('it skips a blocker that expires while the forced clear waits for SQLite', async () => {
-  const ctx = await setupTest();
+  const requested = Promise.withResolvers<number>();
+  const completed = Promise.withResolvers<number>();
+  let watchLookup = false;
+
+  const lookupQueries = new Set<unknown>();
+
+  const ctx = await setupTest({
+    transformQuery: (args) => {
+      if (
+        watchLookup &&
+        lookupQueries.size === 0 &&
+        args.node.kind === 'SelectQueryNode' &&
+        JSON.stringify(args.node).includes('"artifact_tags"')
+      ) {
+        lookupQueries.add(args.queryId);
+        requested.resolve(ctx.now());
+      }
+
+      return args.node;
+    },
+    transformResult: (args) => {
+      if (lookupQueries.has(args.queryId)) {
+        completed.resolve(ctx.now());
+      }
+
+      return Promise.resolve(args.result);
+    },
+  });
 
   await ctx.createTestImage('base');
 
@@ -427,7 +459,7 @@ test('it skips a blocker that expires while the forced clear waits for SQLite', 
   const acquired = Promise.withResolvers<void>();
   const unlock = Promise.withResolvers<void>();
 
-  onTestFinished(() => {
+  ctx.stack.defer(() => {
     stoppingVM.release();
     unlock.resolve();
   });
@@ -444,7 +476,14 @@ test('it skips a blocker that expires while the forced clear waits for SQLite', 
 
   await acquired.promise;
 
+  const beforeExpiryMs = ctx.now();
+
+  watchLookup = true;
+
   stoppingVM.release();
+
+  const requestedAtMs = await Promise.race([requested.promise, stopping]);
+
   ctx.advance(10_000);
   unlock.resolve();
 
@@ -460,10 +499,18 @@ test('it skips a blocker that expires while the forced clear waits for SQLite', 
   const events = await ctx.readEvents(head);
 
   expect({
+    requestedAtMs,
+    completedAtMs: await completed.promise,
     rows: await ctx.readRows(),
     hold: imp.hold_until,
     changes: events.flatMap((event) => (event.ev === 'ImpChanged' ? [event.reason] : [])),
-  }).toStrictEqual({ rows: [], hold: null, changes: ['stopped'] });
+  }).toStrictEqual({
+    requestedAtMs: beforeExpiryMs,
+    completedAtMs: beforeExpiryMs + 10_000,
+    rows: [],
+    hold: null,
+    changes: ['stopped'],
+  });
 });
 
 test('it removes the rows with the imp', async () => {
