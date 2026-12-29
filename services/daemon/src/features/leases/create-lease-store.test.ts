@@ -2,7 +2,6 @@ import { expect, onTestFinished, test } from 'bun:test';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import invariant from 'tiny-invariant';
-import type { StopTarget } from '../../core/life/stop/types';
 import { isBlockingLease } from './create-lease-store';
 import { buildMockLeaseRecord } from './test-utils/build-mock-lease-record';
 import { createLeaseReadGate } from './test-utils/create-lease-read-gate';
@@ -31,23 +30,7 @@ async function setupTest() {
     return page.events;
   };
 
-  const hooks = harness.impd.parts.find((part) => part.name === 'leases')?.hooks;
-
-  invariant(hooks);
-
-  const readStopWrite = async (imp: StopTarget) => {
-    const write = await hooks.beforeStop(
-      imp,
-      { to: 'stopped', how: 'forced' },
-      new AbortController().signal,
-    );
-
-    invariant(typeof write === 'function');
-
-    return write;
-  };
-
-  return Object.assign(harness, { gate: reads.gate, readRows, readEvents, readStopWrite });
+  return Object.assign(harness, { gate: reads.gate, readRows, readEvents });
 }
 
 test.each([
@@ -396,10 +379,9 @@ test('it keeps both kinds of hold and counts only the blockers a forced stop rem
     buildMockLeaseRecord({ ...input, principal: 'legacy', label: 'hold' }),
   ]);
 
-  const write = await ctx.readStopWrite(createdImp);
   const head = await ctx.db.log.readHead();
 
-  await write();
+  await ctx.client.imps.stop({ name: 'bay', force: true });
 
   const rows = await ctx.readRows();
 
@@ -408,17 +390,22 @@ test('it keeps both kinds of hold and counts only the blockers a forced stop rem
     ['token:a', 'hold'],
   ]);
 
-  const observed = await ctx.readEvents(head);
+  const events = await ctx.readEvents(head);
+
+  const released = events.filter(
+    (event) => event.ev === 'ImpChanged' && event.reason === 'released',
+  );
+
   const snapshot = await ctx.imps.readImpRecordByRef({ kind: 'id', id: createdImp.id });
 
   invariant(snapshot);
 
-  expect(observed).toStrictEqual([
+  expect(released).toStrictEqual([
     {
       ev: 'ImpChanged',
       reason: 'released',
       detail: { released: 2 },
-      seq: head + 1,
+      seq: expect.any(Number),
       imp: snapshot,
       at: new Date(ctx.now()),
     },
@@ -434,15 +421,20 @@ test('it skips a blocker that expires while the forced clear waits for SQLite', 
 
   await ctx.client.leases.acquire({ name: 'bay', label: 'job', ttlSeconds: 10 });
 
-  const write = await ctx.readStopWrite(createdImp);
   const head = await ctx.db.log.readHead();
 
+  const stoppingVM = ctx.fake.holdCall('stopVm', 'after');
   const acquired = Promise.withResolvers<void>();
   const unlock = Promise.withResolvers<void>();
 
   onTestFinished(() => {
+    stoppingVM.release();
     unlock.resolve();
   });
+
+  const stopping = ctx.client.imps.stop({ name: 'bay', force: true });
+
+  await Promise.race([stoppingVM.reached, stopping]);
 
   const writer = ctx.db.transaction().execute(() => {
     acquired.resolve();
@@ -452,13 +444,12 @@ test('it skips a blocker that expires while the forced clear waits for SQLite', 
 
   await acquired.promise;
 
-  const clearing = write();
-
+  stoppingVM.release();
   ctx.advance(10_000);
   unlock.resolve();
 
   await writer;
-  await clearing;
+  await stopping;
 
   const imp = await ctx.db
     .selectFrom('imps')
@@ -466,11 +457,13 @@ test('it skips a blocker that expires while the forced clear waits for SQLite', 
     .where('id', '=', createdImp.id)
     .executeTakeFirstOrThrow();
 
+  const events = await ctx.readEvents(head);
+
   expect({
     rows: await ctx.readRows(),
     hold: imp.hold_until,
-    logged: await ctx.readEvents(head),
-  }).toStrictEqual({ rows: [], hold: null, logged: [] });
+    changes: events.flatMap((event) => (event.ev === 'ImpChanged' ? [event.reason] : [])),
+  }).toStrictEqual({ rows: [], hold: null, changes: ['stopped'] });
 });
 
 test('it removes the rows with the imp', async () => {
@@ -555,16 +548,30 @@ test('it rolls the lease deletion and deadline back if the forced stop event fai
 
   await ctx.createTestImage('base');
 
-  const createdImp = await createReadyImp(ctx.client, { name: 'bay' });
+  await createReadyImp(ctx.client, { name: 'bay' });
+
   const lease = await ctx.client.leases.acquire({ name: 'bay', label: 'job', ttlSeconds: 60 });
-  const write = await ctx.readStopWrite(createdImp);
   const head = await ctx.db.log.readHead();
 
-  ctx.db.sqlite.run(
-    "CREATE TRIGGER break_release BEFORE INSERT ON events WHEN new.kind='core.event' BEGIN SELECT RAISE(ABORT,'event failed'); END",
-  );
+  ctx.db.sqlite.run(`
+    CREATE TRIGGER break_release BEFORE INSERT ON events
+    WHEN new.kind = 'core.event' AND json_extract(new.payload, '$.kind') = 'released'
+    BEGIN
+      SELECT CASE
+        WHEN EXISTS (SELECT 1 FROM imp_leases WHERE label = 'job')
+          OR NOT EXISTS (
+            SELECT 1 FROM imps WHERE name = 'bay' AND state = 'stopped' AND hold_until IS NULL
+          )
+        THEN RAISE(ABORT, 'the stop and lease cleanup were not written before the release event')
+        ELSE RAISE(ABORT, 'event failed')
+      END;
+    END
+  `);
 
-  await expect(write()).rejects.toThrow('event failed');
+  await expect(ctx.client.imps.stop({ name: 'bay', force: true })).rejects.toMatchObject({
+    code: 'PARKED',
+    data: { why: expect.stringContaining('event failed') },
+  });
 
   const listed = await ctx.client.leases.list({ name: 'bay' });
   const held = await ctx.client.imps.get({ name: 'bay' });
@@ -572,9 +579,10 @@ test('it rolls the lease deletion and deadline back if the forced stop event fai
 
   invariant(lease.until);
 
-  expect({ listed, deadline: held.holdUntil, events }).toStrictEqual({
+  expect({ listed, deadline: held.holdUntil, state: held.state, events }).toStrictEqual({
     listed: [lease],
     deadline: lease.until,
+    state: 'running',
     events: [],
   });
 });
