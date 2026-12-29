@@ -853,7 +853,9 @@ test('it refuses a removal whose claim token was replaced while preparing hooks'
 
   const ctx = await setupTest({ boundaries: { stopParts: [hook] } });
 
-  onTestFinished(() => gate.resolve());
+  onTestFinished(() => {
+    gate.resolve();
+  });
 
   const imp = await createReadyImp(ctx.client, { name: 'fir' });
 

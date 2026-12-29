@@ -299,7 +299,9 @@ test('it orders claim dispatch and renewal on one daemon connection', async () =
   const act = Promise.withResolvers<void>();
   const finished = Promise.withResolvers<unknown>();
 
-  onTestFinished(() => act.resolve());
+  onTestFinished(() => {
+    act.resolve();
+  });
 
   const owner = ctx.core.openClaims({
     feature: 'moves',
@@ -435,7 +437,9 @@ test('it opens after the shared startup budget while recovery continues', async 
   const gate = Promise.withResolvers<void>();
   const finished: string[] = [];
 
-  onTestFinished(() => gate.resolve());
+  onTestFinished(() => {
+    gate.resolve();
+  });
 
   ctx.core.openClaims({
     feature: 'moves',
@@ -460,7 +464,9 @@ test('it opens after the shared startup budget while recovery continues', async 
 
   gate.resolve();
 
-  await waitFor(() => expect(finished).toStrictEqual(['leaving/t1']));
+  await waitFor(() => {
+    expect(finished).toStrictEqual(['leaving/t1']);
+  });
 });
 
 test('it finishes each ready recovery in owner registration order', async () => {
@@ -473,7 +479,9 @@ test('it finishes each ready recovery in owner registration order', async () => 
   const gate = Promise.withResolvers<void>();
   const started = Promise.withResolvers<void>();
 
-  onTestFinished(() => gate.resolve());
+  onTestFinished(() => {
+    gate.resolve();
+  });
 
   const owner = ctx.core.openClaims({
     feature: 'first',
@@ -557,7 +565,9 @@ test('it defers a claim with open stored work until that work finishes', async (
 
   await ctx.runner.run(work.operationId);
 
-  await waitFor(() => expect(seen).toStrictEqual(['leaving/t1']));
+  await waitFor(() => {
+    expect(seen).toStrictEqual(['leaving/t1']);
+  });
 });
 
 test('it recovers an imp whose work finished even while a ready callback is hung', async () => {
@@ -574,7 +584,9 @@ test('it recovers an imp whose work finished even while a ready callback is hung
   const gate = Promise.withResolvers<void>();
   const seen: string[] = [];
 
-  onTestFinished(() => gate.resolve());
+  onTestFinished(() => {
+    gate.resolve();
+  });
 
   ctx.core.openClaims({
     feature: 'moves',
@@ -601,7 +613,12 @@ test('it recovers an imp whose work finished even while a ready callback is hung
 
   await ctx.runner.run(work.operationId);
 
-  await waitFor(() => expect(seen).toStrictEqual(['alder', 'willow']), { timeoutMs: 500 });
+  await waitFor(
+    () => {
+      expect(seen).toStrictEqual(['alder', 'willow']);
+    },
+    { timeoutMs: 500 },
+  );
 
   gate.resolve();
 });
@@ -621,7 +638,9 @@ test('it defers a later callback when its imp gets stored work after startup ope
   const ready = Promise.withResolvers<void>();
   const seen: string[] = [];
 
-  onTestFinished(() => gate.resolve());
+  onTestFinished(() => {
+    gate.resolve();
+  });
 
   ctx.core.openClaims({
     feature: 'moves',
@@ -658,7 +677,9 @@ test('it defers a later callback when its imp gets stored work after startup ope
 
   await ctx.runner.run(work.operationId);
 
-  await waitFor(() => expect(seen).toStrictEqual(['alder', 'willow', 'birch']));
+  await waitFor(() => {
+    expect(seen).toStrictEqual(['alder', 'willow', 'birch']);
+  });
 });
 
 test('it recovers a newly deferred claim while the earlier ready callback stays hung', async () => {
@@ -674,7 +695,9 @@ test('it recovers a newly deferred claim while the earlier ready callback stays 
   const waiting = Promise.withResolvers<void>();
   const seen: string[] = [];
 
-  onTestFinished(() => gate.resolve());
+  onTestFinished(() => {
+    gate.resolve();
+  });
 
   ctx.core.openClaims({
     feature: 'moves',
@@ -714,7 +737,9 @@ test('it recovers a newly deferred claim while the earlier ready callback stays 
 
   await ctx.runner.run(work.operationId);
 
-  await waitFor(() => expect(seen).toStrictEqual(['alder', 'willow']));
+  await waitFor(() => {
+    expect(seen).toStrictEqual(['alder', 'willow']);
+  });
 
   gate.resolve();
 });

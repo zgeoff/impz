@@ -142,7 +142,9 @@ test.each(['wait', 'wake'] as const)(
     const entered = Promise.withResolvers<void>();
     const release = Promise.withResolvers<void>();
 
-    onTestFinished(() => release.resolve());
+    onTestFinished(() => {
+      release.resolve();
+    });
 
     const turn = ctx.imps.withImpId(imp.id, async (held) => {
       invariant(held);
@@ -168,7 +170,9 @@ test.each(['wait', 'wake'] as const)(
     const open = ctx.imps.openGuest({ kind: 'name', name: 'reed' }, { mode, countAs: 'exec' });
     const result = expect(open).rejects.toMatchObject({ code: 'MOVING' });
 
-    await waitFor(() => expect(ctx.imps.countTurnQueue(imp.id)).toBeGreaterThan(0));
+    await waitFor(() => {
+      expect(ctx.imps.countTurnQueue(imp.id)).toBeGreaterThan(0);
+    });
 
     release.resolve();
 
@@ -256,7 +260,9 @@ test('it refuses a removal-only claim while the owner is booting a stopped imp',
 
   const gate = ctx.fake.hold('boot');
 
-  onTestFinished(() => gate.release());
+  onTestFinished(() => {
+    gate.release();
+  });
 
   const boot = ctx.imps.openGuest(
     { kind: 'name', name: imp.name },
@@ -409,15 +415,15 @@ test.each([
 
   act.resolve();
 
-  await waitFor(() =>
+  await waitFor(() => {
     expect(answers).toStrictEqual([
       {
         snapshot: { state: 'running', vmID: expect.any(String) },
         held: { state: 'stopped', vmID: null },
         refusal: scenario.guarded ? refusal : null,
       },
-    ]),
-  );
+    ]);
+  });
 
   const [current] = await core.imps.listImps('all');
 

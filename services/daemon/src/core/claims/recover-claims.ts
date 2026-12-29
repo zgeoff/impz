@@ -195,7 +195,10 @@ export async function recoverClaims(
 
   const settled = Promise.withResolvers<void>();
   const cancel = options.clock.schedule(settled.resolve, WAIT_MS);
-  const onStop = () => settled.resolve();
+
+  const onStop = () => {
+    settled.resolve();
+  };
 
   options.stopping.addEventListener('abort', onStop, { once: true });
 
