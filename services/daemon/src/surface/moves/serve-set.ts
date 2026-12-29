@@ -9,7 +9,7 @@ import type { SetRoute, Verified } from './types';
 
 interface ServeSetDeps {
   readonly sets: Readonly<{
-    readonly recordRead: (ticketId: string, digest: string) => Promise<void>;
+    readonly recordRead: (ticketId: string, digest: string, signal?: AbortSignal) => Promise<void>;
     readonly reads: SetReads;
   }>;
   readonly signer: PeerSigner;
@@ -43,7 +43,7 @@ export async function serveSet(
 
     // the index read is a read of the ticket too, so a receiver that pauses before its first blob
     // is not taken for one that never came
-    await deps.sets.recordRead(reader.ticketId, stored.digest);
+    await deps.sets.recordRead(reader.ticketId, stored.digest, auth.trustEnd?.signal);
 
     requireTrust(auth);
 
@@ -72,7 +72,7 @@ export async function serveSet(
 
   const body = createEndWatchedStream(
     blob.open(),
-    () => deps.sets.recordRead(reader.ticketId, digest),
+    () => deps.sets.recordRead(reader.ticketId, digest, auth.trustEnd?.signal),
     auth.trustEnd,
   );
 

@@ -39,7 +39,7 @@ interface MovePeerHandlerDeps {
     readonly readSetReader: (ticket: OpaqueToken) => Promise<SetReader | null>;
 
     // writes that the receiver read the blob of a ticket to its end
-    readonly recordRead: (ticketId: string, digest: string) => Promise<void>;
+    readonly recordRead: SendCalls['recordRead'];
     readonly reads: SetReads;
   }>;
 
