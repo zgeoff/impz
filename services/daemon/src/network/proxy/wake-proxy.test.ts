@@ -2477,36 +2477,43 @@ test('it releases the use and names a service check failure after wake', async (
 });
 
 test('it answers 404 for a label that changed during the wake', async () => {
-  const ctx = await setupTest();
+  const ctx = await setupTest({ IMP_SUBNET: '127.0.0.0/16' });
 
   await ctx.createTestImage('ubuntu');
 
-  const upstream = startStubHeaderEcho(ctx.stack);
+  const httpPort = claimFreePorts(1).take();
 
-  const imp = await seedLoopbackImp(
-    { db: ctx.db, imps: ctx.impd.imps },
-    { name: 'orchard', httpPort: upstream.port },
-  );
+  const imp = await ctx.impd.imps.createImp({ name: 'orchard', httpPort });
 
-  const proxy = startWakeProxy({
-    config: ctx.config,
-    db: ctx.db,
-    imps: {
-      openGuest: async (target, options) => {
-        await updateImpSettings(ctx.db, imp.id, { ...imp, project: 'new-project' });
-
-        return ctx.impd.imps.openGuest(target, options);
-      },
-    },
-    peers: createForwardedPeers(Date.now),
-    ports: { proxy: 0, slot: () => 0 },
+  const upstream = Bun.serve({
+    port: httpPort,
+    hostname: imp.ip,
+    fetch: () => new Response('from the guest'),
   });
 
-  ctx.stack.defer(() => proxy.stop());
+  ctx.stack.defer(() => upstream.stop(true));
 
-  const response = await fetch(`http://127.0.0.1:${String(proxy.port)}/`, {
+  await ctx.impd.imps.sleepImp({ kind: 'name', name: 'orchard' });
+
+  const wake = ctx.fake.hold('wake');
+
+  ctx.stack.defer(wake.release);
+
+  const answering = fetch(`http://127.0.0.1:${String(ctx.impd.proxy.port)}/`, {
     headers: { host: 'orchard.imp.localhost' },
   });
+
+  await wake.reached;
+
+  const waking = await readImpByName(ctx.db, 'orchard');
+
+  invariant(waking !== undefined);
+
+  await updateImpSettings(ctx.db, imp.id, { ...waking, project: 'new-project' });
+
+  wake.release();
+
+  const response = await answering;
 
   await response.text();
 
@@ -2517,15 +2524,23 @@ test('it answers 404 for a label that changed during the wake', async () => {
 });
 
 test('it probes and forwards to the service port returned by the wake', async () => {
-  const ctx = await setupTest();
+  const ctx = await setupTest({ IMP_SUBNET: '127.0.0.0/16' });
 
   await ctx.createTestImage('ubuntu');
 
-  const old = startStubHeaderEcho(ctx.stack);
+  const imp = await ctx.impd.imps.createImp({ name: 'orchard' });
+
+  const old = Bun.serve({
+    port: 0,
+    hostname: imp.ip,
+    fetch: () => new Response('from the old service port'),
+  });
+
+  ctx.stack.defer(() => old.stop(true));
 
   const current = Bun.serve({
     port: 0,
-    hostname: '127.0.0.1',
+    hostname: imp.ip,
     fetch: () => new Response('from the new service port'),
   });
 
@@ -2533,31 +2548,26 @@ test('it probes and forwards to the service port returned by the wake', async ()
 
   const currentPort = current.port;
 
-  invariant(currentPort !== undefined);
-
-  const imp = await seedLoopbackImp({ db: ctx.db, imps: ctx.impd.imps }, { name: 'orchard' });
+  invariant(old.port !== undefined && currentPort !== undefined);
 
   await updateServicePort(ctx.db, imp.id, { service: 'web', port: old.port });
 
-  const proxy = startWakeProxy({
-    config: ctx.config,
-    db: ctx.db,
-    imps: {
-      openGuest: async (target, options) => {
-        await updateServicePort(ctx.db, imp.id, { service: 'web', port: currentPort });
+  await ctx.impd.imps.sleepImp({ kind: 'name', name: 'orchard' });
 
-        return ctx.impd.imps.openGuest(target, options);
-      },
-    },
-    peers: createForwardedPeers(Date.now),
-    ports: { proxy: 0, slot: () => 0 },
-  });
+  const wake = ctx.fake.hold('wake');
 
-  ctx.stack.defer(() => proxy.stop());
+  ctx.stack.defer(wake.release);
 
-  const response = await fetch(`http://127.0.0.1:${String(proxy.port)}/after-wake`, {
+  const answering = fetch(`http://127.0.0.1:${String(ctx.impd.proxy.port)}/after-wake`, {
     headers: { host: 'web--orchard.imp.localhost' },
   });
+
+  await wake.reached;
+  await updateServicePort(ctx.db, imp.id, { service: 'web', port: currentPort });
+
+  wake.release();
+
+  const response = await answering;
 
   expect({ status: response.status, body: await response.text() }).toStrictEqual({
     status: 200,
