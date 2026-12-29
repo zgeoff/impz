@@ -1,10 +1,10 @@
-import { checkStoredClaim } from '../../core/claims/check-stored-claim';
-import { ImpClaimError } from '../../core/claims/imp-claim-error';
-import { readHeldClaimToken } from '../../core/turns/read-held-claim-token';
-import type { HeldRecord } from '../../core/turns/types';
 import { readImpById } from '../../platform/db/list-imps';
 import type { ImpQueries } from '../../platform/db/open-database';
 import { buildNotFoundError } from '../../platform/errors/build-not-found-error';
+import { readHeldClaimToken } from '../turns/read-held-claim-token';
+import type { HeldRecord } from '../turns/types';
+import { checkStoredClaim } from './check-stored-claim';
+import { ImpClaimError } from './imp-claim-error';
 
 export async function requireHeldClaim(
   db: ImpQueries,

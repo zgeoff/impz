@@ -274,7 +274,7 @@
             "services/daemon/src/core/{claims,tables,write-imp,events,definition,state,files}/**"
           ],
           "daemon-claim-checks": [
-            "services/daemon/src/core/claims/{check-stored-claim,imp-claim-error}.ts",
+            "services/daemon/src/core/claims/{check-stored-claim,imp-claim-error,require-held-claim}.ts",
             "services/daemon/src/core/write-imp/claim.ts"
           ],
           "daemon-state-input": [

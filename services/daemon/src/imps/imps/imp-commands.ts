@@ -2,6 +2,7 @@ import { formatImpRef, parseImpRef } from '@impz/api';
 import type { Imp, ImpAttributes, ImpKind, ImpRef } from '@impz/api';
 import { ignoreRejection } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
+import { requireHeldClaim } from '../../core/claims/require-held-claim';
 import { requireTransition } from '../../core/state/require-transition';
 import { createImpTurns } from '../../core/turns/create-imp-turns';
 import type { ImpTurns } from '../../core/turns/create-imp-turns';
@@ -38,7 +39,6 @@ import { releaseImpSlot } from './release-imp-slot';
 import { removeImpFiles } from './remove-imp-files';
 import { removeImpDisk, stopRemovedImp } from './remove-locked-imp';
 import { requireFreeName } from './require-free-name';
-import { requireHeldClaim } from './require-held-claim';
 import { updateImp } from './update-imp';
 import type { ImpUpdate } from './update-imp';
 
