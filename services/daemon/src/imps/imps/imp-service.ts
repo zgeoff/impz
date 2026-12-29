@@ -157,7 +157,7 @@ export function createImpService(
   const context = createImpContext(deps);
   const turns = wireImpTurns(context);
   const parts = deps.registered;
-  const ops = createImpVmOps(context, parts, deps.storedStops);
+  const ops = createImpVmOps(context, deps.storedStops);
   let creates: ImpCreates | undefined;
 
   const recovery = createWatchdog(context, turns, ops, (imp, action) => {

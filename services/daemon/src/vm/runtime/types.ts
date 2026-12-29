@@ -4,7 +4,7 @@ import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import type { HugePages } from '../backends/firecracker/firecracker-client';
 import type { Fallback, MemoryIdentity } from '../imps-contract/types';
 import type { VmHandle } from '../imps-contract/vm-handle';
-import type { ForcedSleepParamsSchema } from './sleep-params';
+import type { ForcedSleepParamsSchema, OptionalSleepHow } from './sleep-params';
 import type { RunningVm, VmPlacement } from './vm-runtime';
 import type { GuestClaim } from './wake-params';
 
@@ -16,9 +16,10 @@ export interface ForcedSleepRequest {
   readonly check: (trx: ImpTransaction) => Promise<void>;
 }
 
-export type PrepareForcedSleep = (
+export type PrepareSleepRows = (
   impId: string,
-  required: readonly string[],
+  how: OptionalSleepHow | 'forced',
+  required?: readonly string[],
 ) => Promise<(trx: ImpTransaction) => Promise<void>>;
 
 export type WakeOutcome =

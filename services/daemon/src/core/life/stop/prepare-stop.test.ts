@@ -1,0 +1,140 @@
+import { expect, test } from 'bun:test';
+import invariant from 'tiny-invariant';
+import { prepareStop } from './prepare-stop';
+
+test('it refuses an asked stop before running any writes', async () => {
+  const calls: string[] = [];
+
+  const write = () => {
+    calls.push('write');
+
+    return Promise.resolve();
+  };
+
+  const outcome = prepareStop(
+    { id: 'cove', name: 'bay' },
+    [
+      {
+        name: 'notes',
+        hooks: {
+          beforeStop: () => Promise.resolve(write),
+        },
+      },
+      { name: 'jobs', hooks: { beforeStop: () => Promise.resolve(new Error('busy')) } },
+    ],
+    { to: 'stopped', how: 'asked' },
+  );
+
+  await expect(outcome).rejects.toThrow('busy');
+
+  expect(calls).toStrictEqual([]);
+});
+
+test('it skips an unused sleep when a part refuses', async () => {
+  const result = await prepareStop(
+    { id: 'fig', name: 'grove' },
+    [{ name: 'jobs', hooks: { beforeStop: () => Promise.resolve(new Error('busy')) } }],
+    { to: 'sleeping', how: 'ifUnused' },
+  );
+
+  expect(result).toBeNull();
+});
+
+test('it can commit an interrupted idle sleep after a hook refuses on recovery', async () => {
+  const result = await prepareStop(
+    { id: 'fig', name: 'grove' },
+    [{ name: 'jobs', hooks: { beforeStop: () => Promise.resolve(new Error('busy')) } }],
+    { to: 'sleeping', how: 'ifUnused', guest: null },
+    { required: [], recovery: true },
+  );
+
+  expect(result).toBeFunction();
+});
+
+test('it prepares required writes for a forced stop despite a silent optional hook', async () => {
+  const calls: string[] = [];
+
+  const write = () => {
+    calls.push('write');
+
+    return Promise.resolve();
+  };
+
+  const rows = await prepareStop(
+    { id: 'cove', name: 'bay' },
+    [
+      { name: 'jobs', hooks: { beforeStop: () => Promise.resolve(new Error('busy')) } },
+      {
+        name: 'notes',
+        hooks: {
+          requiredStopRows: 'forced',
+          beforeStop: (target, notice) => {
+            calls.push([target.id, notice.how, notice.to].join(' '));
+
+            return Promise.resolve(write);
+          },
+        },
+      },
+    ],
+    { to: 'stopped', how: 'forced' },
+  );
+
+  invariant(rows);
+
+  expect(calls).toStrictEqual(['cove forced stopped']);
+
+  await rows((writeRows) => writeRows());
+
+  expect(calls).toStrictEqual(['cove forced stopped', 'write']);
+});
+
+test('it refuses to stop by force without the required callback', async () => {
+  const outcome = prepareStop(
+    { id: 'fig', name: 'grove' },
+    [
+      {
+        name: 'notes',
+        hooks: { requiredStopRows: 'forced', beforeStop: () => Promise.resolve(null) },
+      },
+    ],
+    { to: 'stopped', how: 'forced' },
+  );
+
+  await expect(outcome).rejects.toThrow('Missing forced stop writes from notes');
+});
+
+test('it preserves the original stop refusal for the caller’s view', async () => {
+  const refusal = { kind: 'refused', code: 'DEFERRED', message: 'Still busy' } as const;
+
+  const outcome = prepareStop(
+    { id: 'fig', name: 'grove' },
+    [
+      {
+        name: 'jobs',
+        hookCodes: { stop: ['DEFERRED'] },
+        hooks: { beforeStop: () => Promise.resolve(refusal) },
+      },
+    ],
+    { to: 'stopped', how: 'asked' },
+  );
+
+  await expect(outcome).rejects.toMatchObject({ code: 'DEFERRED', refusal });
+});
+
+test('it refuses a stop code the part did not declare', async () => {
+  const outcome = prepareStop(
+    { id: 'fig', name: 'grove' },
+    [
+      {
+        name: 'jobs',
+        hooks: {
+          beforeStop: () =>
+            Promise.resolve({ kind: 'refused' as const, code: 'DEFERRED', message: 'Still busy' }),
+        },
+      },
+    ],
+    { to: 'stopped', how: 'asked' },
+  );
+
+  await expect(outcome).rejects.toThrow('undeclared stop refusal DEFERRED');
+});

@@ -2,10 +2,12 @@ import { expect, onTestFinished, test } from 'bun:test';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { buildTimeSortedIds } from '@impz/shared/test-utils/build-time-sorted-ids';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { startStubAgent } from '@impz/testing/stand-in/vm/start-stub-agent';
 import invariant from 'tiny-invariant';
+import { createStoredStops } from '../../core/life/stop/create-stored-stops';
 import { createKernelFaultReader } from '../../core/state/create-kernel-fault-reader';
 import { readImpByName } from '../../platform/db/list-imps';
 import { buildStubCpuCgroups } from '../../test-utils/vm/build-stub-cpu-cgroups';
@@ -110,9 +112,18 @@ async function setupTest() {
     runCommand: () => Promise.resolve({ exitCode: 127, stdout: '', stderr: 'no command here' }),
   });
 
-  const parts = { context, turns: harness.impd.imps, ops: createImpVmOps(context, []) };
+  const stops = createStoredStops({
+    db: harness.db,
+    ids: buildTimeSortedIds(),
+    parts: harness.impd.parts,
+    findRunner: () => harness.impd.governed.operations,
+    observeStop: harness.impd.imps.observeStop,
+    readGuest: harness.impd.imps.readStopGuest,
+  });
 
-  return Object.assign(harness, { dialed, parts });
+  const parts = { context, turns: harness.impd.imps, ops: createImpVmOps(context, stops) };
+
+  return Object.assign(harness, { dialed, parts, stops });
 }
 
 test('it runs an exec through the dial that the runtime gives for the VM of the imp', async () => {
@@ -185,7 +196,7 @@ test('it holds a VM lost before sleep can record an undo', async () => {
     }),
   };
 
-  const ops = createImpVmOps(context, []);
+  const ops = createImpVmOps(context, ctx.stops);
 
   const sleeping = ctx.imps.withImpId(created.id, (running) => {
     invariant(running);

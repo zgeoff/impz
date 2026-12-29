@@ -9,6 +9,7 @@ import type { MemoryIdentity, UnusableMemory } from '../imps-contract/types';
 import type { VmHandle, Vmm } from '../imps-contract/vm-handle';
 import type { SnapshotMetaJson } from '../sleep/snapshot-meta';
 import type { SnapshotPaths } from '../storage/build-imp-paths';
+import type { OptionalSleepHow } from './sleep-params';
 import type { BootParent, ForcedSleepRequest, WakeOutcome, WakeRequest } from './types';
 
 // Facts about a hypervisor that no method sits behind. A feature with methods, such as hotplug, is
@@ -109,6 +110,7 @@ interface SleepCommit {
 interface SleepPlan extends VmPlacement {
   readonly parent?: BootParent;
   readonly forced?: ForcedSleepRequest | undefined;
+  readonly stopHow?: OptionalSleepHow;
 
   // where a sleep that commits no artifact writes its snapshot
   readonly target?: SnapshotPaths;

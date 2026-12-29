@@ -1,0 +1,226 @@
+import { expect, onTestFinished, test } from 'bun:test';
+import { appendEvent, readEventsAfter, readOperationsOfKind } from '@impz/durable';
+import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
+import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
+import { ignoreRejection } from '@zgeoff/std';
+import { waitFor } from '@zgeoff/testing';
+import invariant from 'tiny-invariant';
+import { readImpById } from '../../../platform/db/list-imps';
+import { joinImpTransaction } from '../../../platform/db/with-imp-transaction';
+import { buildOperationKiller } from '../../../test-utils/platform/build-operation-killer';
+import type { StopNotice } from './types';
+
+async function setupTest(
+  parts: readonly { name: string; write: () => void }[],
+  options: Pick<NonNullable<Parameters<typeof startTestImpd>[1]>, 'env' | 'wrapDatabase'> = {},
+) {
+  const stack = new AsyncDisposableStack();
+
+  onTestFinished(() => stack.disposeAsync());
+
+  const notices: { how: StopNotice['how']; guest: StopNotice['guest'] }[] = [];
+
+  const harness = await startTestImpd(stack, {
+    ...options,
+    boundaries: {
+      stopParts: parts.map((part) => ({
+        name: part.name,
+        hooks: {
+          beforeStop: (target, notice) => {
+            notices.push({ how: notice.how, guest: notice.guest });
+
+            return Promise.resolve(async (joined) => {
+              invariant(joined);
+
+              await joinImpTransaction(harness.db, joined, (trx) =>
+                appendEvent(trx, {
+                  kind: `sleep-note.${part.name}`,
+                  targetId: target.id,
+                  operationId: null,
+                  at: harness.now(),
+                  payload: notice.how,
+                }),
+              );
+
+              part.write();
+            });
+          },
+        },
+      })),
+    },
+  });
+
+  await harness.createTestImage('ubuntu');
+
+  const name = 'rowan';
+
+  const imp = await createReadyImp(harness.client, { name });
+  const head = await harness.db.log.readHead();
+
+  const read = async () => {
+    const row = await readImpById(harness.db, imp.id);
+    const [work] = await readOperationsOfKind(harness.db, 'vm.sleep');
+    const log = await readEventsAfter(harness.db, { after: head, limit: 500 });
+
+    invariant(log.kind === 'events');
+
+    return {
+      state: row?.state,
+      step: work?.steps.find((step) => step.name === 'commitMemory')?.state,
+      notes: log.events
+        .filter((event) => event.kind.startsWith('sleep-note.'))
+        .map((event) => event.kind.slice('sleep-note.'.length)),
+    };
+  };
+
+  return Object.assign(harness, { name, imp, notices, read });
+}
+
+test.each([
+  {
+    moment: 'before-commit',
+    state: 'running',
+    step: 'running',
+    notes: [],
+    notices: [
+      { how: 'asked', guest: undefined },
+      { how: 'asked', guest: null },
+    ],
+  },
+  {
+    moment: 'after-commit',
+    state: 'sleeping',
+    step: 'succeeded',
+    notes: ['meter'],
+    notices: [{ how: 'asked', guest: undefined }],
+  },
+] as const)('it commits asked sleep and its optional rows once when cut $moment', async (cut) => {
+  const killer = buildOperationKiller({
+    moment: cut.moment,
+    stopAt: 1,
+    step: { kind: 'vm.sleep', name: 'commitMemory' },
+  });
+
+  const ctx = await setupTest([{ name: 'meter', write: () => {} }], { wrapDatabase: killer.wrap });
+
+  const sleeping = ctx.client.imps.sleep({ name: ctx.name });
+
+  ignoreRejection(sleeping, 'the daemon exits at the sleep commit');
+
+  await Promise.race([killer.stopped, sleeping]);
+
+  const interrupted = await ctx.read();
+
+  expect(interrupted).toStrictEqual({
+    state: cut.state,
+    step: cut.step,
+    notes: [...cut.notes],
+  });
+
+  await ctx.restartImpd();
+  await ctx.restartImpd();
+
+  const recovered = await ctx.read();
+
+  expect(recovered).toStrictEqual({
+    state: 'sleeping',
+    step: 'succeeded',
+    notes: ['meter'],
+  });
+
+  expect(ctx.notices).toStrictEqual([...cut.notices]);
+});
+
+test('it rolls back a throwing optional sleep callback and commits the others', async () => {
+  const ctx = await setupTest([
+    { name: 'counter', write: () => {} },
+    {
+      name: 'meter',
+      write: () => {
+        throw new Error('meter failed');
+      },
+    },
+    { name: 'notes', write: () => {} },
+  ]);
+
+  const result = await ctx.client.imps.sleep({ name: ctx.name });
+  const saved = await ctx.read();
+
+  expect(result.state).toBe('sleeping');
+
+  expect(saved).toStrictEqual({
+    state: 'sleeping',
+    step: 'succeeded',
+    notes: ['counter', 'notes'],
+  });
+
+  expect(ctx.logs).toContainEqual(expect.stringContaining('could not write stop rows for meter'));
+});
+
+test('it commits optional rows when an idle imp sleeps', async () => {
+  const ctx = await setupTest([{ name: 'meter', write: () => {} }]);
+
+  const outcome = await ctx.imps.trySleepImp(ctx.imp.id, 'idle', {
+    by: 'idle',
+    seenActiveAt: ctx.imp.lastActiveAt.getTime(),
+  });
+
+  const saved = await ctx.read();
+
+  expect(outcome).toBe('slept');
+
+  expect(saved).toStrictEqual({
+    state: 'sleeping',
+    step: 'succeeded',
+    notes: ['meter'],
+  });
+
+  expect(ctx.notices).toStrictEqual([{ how: 'ifUnused', guest: undefined }]);
+});
+
+test('it leaves optional rows unwritten when idle sleep gives way to a request', async () => {
+  const ctx = await setupTest([{ name: 'meter', write: () => {} }], {
+    env: { IMP_SLEEP_MIN_GUEST_UPTIME_MS: '600000' },
+  });
+
+  ctx.fake.setGuestUptime(0);
+
+  const sleeping = ctx.imps.trySleepImp(ctx.imp.id, 'idle', {
+    by: 'idle',
+    seenActiveAt: ctx.imp.lastActiveAt.getTime(),
+  });
+
+  await waitFor(() => {
+    expect(ctx.imps.isWaitingForYoungGuest(ctx.imp.id)).toBeTrue();
+  });
+
+  const request = await ctx.imps.openGuest(
+    { kind: 'name', name: ctx.name },
+    { countAs: 'proxy', mode: 'wake', isRequest: true },
+  );
+
+  onTestFinished(request.end);
+
+  const outcome = await sleeping;
+  const saved = await ctx.read();
+
+  expect(outcome).toBe('skipped');
+  expect(saved).toStrictEqual({ state: 'running', step: undefined, notes: [] });
+  expect(ctx.notices).toStrictEqual([{ how: 'ifUnused', guest: undefined }]);
+});
+
+test('it commits optional rows when shutdown puts an imp to sleep', async () => {
+  const ctx = await setupTest([{ name: 'meter', write: () => {} }]);
+
+  await ctx.imps.sleepAllImps();
+
+  const saved = await ctx.read();
+
+  expect(saved).toStrictEqual({
+    state: 'sleeping',
+    step: 'succeeded',
+    notes: ['meter'],
+  });
+
+  expect(ctx.notices).toStrictEqual([{ how: 'shutdown', guest: undefined }]);
+});

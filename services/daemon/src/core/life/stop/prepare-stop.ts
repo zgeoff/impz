@@ -5,37 +5,6 @@ import type { Refused } from '../../tables/refused';
 import { StopRefusalError } from './stop-refusal-error';
 import type { StopHooks, StopNotice, StopPart, StopTarget, StopWrite } from './types';
 
-interface StopRequest<T> {
-  readonly imp: T;
-  readonly parts: readonly StopPart[];
-  readonly notice: StopNotice;
-  readonly transition: () => Promise<T>;
-  readonly refresh: () => Promise<T>;
-}
-
-export async function runStop<T extends StopTarget & { readonly state: string }>(
-  request: StopRequest<T>,
-): Promise<T> {
-  const imp = request.imp;
-  const notice = request.notice;
-
-  const finish = await prepareStop(imp, request.parts, notice);
-
-  if (finish === null) {
-    return imp;
-  }
-
-  const after = await request.transition();
-
-  if (after.state !== notice.to || imp.state === notice.to) {
-    return after;
-  }
-
-  const changed = await finish();
-
-  return changed ? request.refresh() : after;
-}
-
 interface StoredNotice {
   readonly required: readonly string[];
   readonly recovery: boolean;
@@ -46,7 +15,7 @@ export async function prepareStop(
   parts: readonly StopPart[],
   notice: StopNotice,
   stored?: StoredNotice,
-): Promise<((run?: (write: StopWrite) => Promise<void>) => Promise<boolean>) | null> {
+): Promise<((run: (write: StopWrite) => Promise<void>) => Promise<boolean>) | null> {
   const target = { id: imp.id, name: imp.name };
 
   const answers = await Promise.all(
@@ -79,8 +48,8 @@ export async function prepareStop(
       );
     }
 
-    if (answer instanceof Error || isRefused(answer)) {
-      if (notice.how === 'asked' && stored?.recovery !== true) {
+    if (stored?.recovery !== true && (answer instanceof Error || isRefused(answer))) {
+      if (notice.how === 'asked') {
         throw answer instanceof Error ? answer : new StopRefusalError(answer);
       }
 
@@ -90,7 +59,7 @@ export async function prepareStop(
     }
   }
 
-  return async (run = (write) => write()) => {
+  return async (run) => {
     let changed = false;
 
     for (const name of stored?.required ?? []) {

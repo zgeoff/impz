@@ -1,6 +1,5 @@
 import { existsSync, rmSync, statSync } from 'node:fs';
-import { defineOperation } from '@impz/durable';
-import type { OperationDefinition } from '@impz/durable';
+import type { OperationDefinition, defineOperation } from '@impz/durable';
 import { getErrorMessage } from '@impz/shared';
 import * as z from 'zod';
 import { writeImpFact } from '../../core/state/write-imp-fact';
@@ -21,18 +20,18 @@ import { buildSleepStageKey } from '../storage/build-sleep-stage-key';
 import type { StorageBackend } from '../storage/storage-backend';
 import type { ImpVmPaths } from '../storage/vm-paths';
 import { baseLostFile } from './base-lost-file';
-import { defineForcedSleep } from './define-forced-sleep';
+import { defineSleeps } from './define-sleeps';
 import { findSurvivor } from './find-survivor';
 import { readBaseLost } from './read-base-lost';
 import { SLEEP_KIND, SleepParamsSchema } from './sleep-params';
 import type { SleepParams } from './sleep-params';
 import { snapshotTypeFile } from './snapshot-type-file';
-import type { ForcedSleepParams, PrepareForcedSleep, WakeDependencies } from './types';
+import type { ForcedSleepParams, PrepareSleepRows, WakeDependencies } from './types';
 import type { VmPlacement } from './vm-runtime';
 import type { VmSteps } from './vm-steps';
 
 export interface SleepOperationDeps {
-  readonly prepareForcedSleep?: PrepareForcedSleep | undefined;
+  readonly prepareSleepRows?: PrepareSleepRows | undefined;
   readonly steps: VmSteps;
   readonly probeSharedSocket: (handle: VmHandle) => boolean;
   readonly isStopped: (vmID: string) => boolean;
@@ -561,8 +560,7 @@ export function createSleepOperation(deps: Readonly<SleepOperationDeps>): SleepO
   } satisfies Parameters<typeof defineOperation<SleepParams, ImpTransaction>>[0];
 
   return {
-    definition: defineOperation<SleepParams, ImpTransaction>(sleep),
-    forcedDefinition: defineForcedSleep(sleep.steps, deps.prepareForcedSleep),
+    ...defineSleeps(sleep, deps.prepareSleepRows),
     readTimings: (operationId) => ({ ...timers.get(operationId)?.marks }),
     findSurvivor: (operationId) => survivors.get(operationId),
     findFailure: (operationId) => failures.get(operationId),
