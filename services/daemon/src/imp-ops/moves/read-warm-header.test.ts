@@ -5,11 +5,13 @@ import { startStubAgent } from '@impz/testing/stand-in/vm/start-stub-agent';
 import invariant from 'tiny-invariant';
 import { runBundleInstall } from '../../network/broker/guest/guest-trust';
 import { listColdBoots, writeUnknownBoot } from '../../platform/db/list-cold-boots';
-import { JAIL_UIDS, readImpByName, updateImpDisk } from '../../platform/db/list-imps';
+import { JAIL_UIDS, readImpByName } from '../../platform/db/list-imps';
+import { readImpDiskStatus } from '../../platform/db/read-imp-disk-status';
 import { createUbuntuImage, setupMoveHosts } from '../../test-utils/imp-ops/create-move-hosts';
 import type { MoveHostsOptions } from '../../test-utils/imp-ops/create-move-hosts';
 import { buildMockAgentSession } from '../../test-utils/imps/build-mock-agent-session';
 import { seedColdBootAt } from '../../test-utils/platform/seed-cold-boot-at';
+import { seedImpFact } from '../../test-utils/platform/seed-imp-fact';
 import { seedImpMemory } from '../../test-utils/platform/seed-imp-memory';
 import { buildStubCpuCgroups } from '../../test-utils/vm/build-stub-cpu-cgroups';
 import { buildStubExecReplies } from '../../test-utils/vm/build-stub-exec-replies';
@@ -350,13 +352,13 @@ test('it carries a pending disk grow with a warm move', async () => {
 
   await ctx.sourceApp.client.imps.sleep({ name: 'dev' });
 
-  const slept = await readImpByName(ctx.source.db, 'dev');
+  const slept = await readImpDiskStatus(ctx.source.db, created.id);
 
   invariant(slept);
 
-  await updateImpDisk(ctx.source.db, created.id, {
-    diskBytes: slept.diskBytes,
-    isGrowPending: true,
+  await seedImpFact(ctx.source.db, created.id, {
+    kind: 'disk-written',
+    disk: { bytes: slept.diskBytes, pending: true, expected: slept },
   });
 
   await ctx.runMove('dev');

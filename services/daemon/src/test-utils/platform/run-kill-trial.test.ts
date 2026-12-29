@@ -1,10 +1,11 @@
 import { expect, test } from 'bun:test';
 import { stat, truncate } from 'node:fs/promises';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
-import { readImpById, updateImpDisk } from '../../platform/db/list-imps';
+import { readImpById } from '../../platform/db/list-imps';
 import { buildImpPaths } from '../../vm/storage/build-imp-paths';
 import { readLoggedEvents } from './read-logged-events';
 import { runKillTrial } from './run-kill-trial';
+import { seedImpFact } from './seed-imp-fact';
 
 test.each([
   { stopAt: 1, before: 6, events: [], rowBytes: 6, diskBytes: 6, restarted: true },
@@ -27,7 +28,7 @@ test.each([
 
       return {
         run: async () => {
-          await updateImpDisk(ctx.db, created.id, { diskBytes: 4096, isGrowPending: true });
+          await seedImpFact(ctx.db, created.id, { kind: 'disk-grown', diskBytes: 4096 });
           await wrapCall('grow', () => truncate(disk, 4096));
         },
         beforeRestart: async (db) => {
