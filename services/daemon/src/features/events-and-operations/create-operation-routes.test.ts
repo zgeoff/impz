@@ -1,4 +1,4 @@
-import { expect, onTestFinished, test } from 'bun:test';
+import { expect, onTestFinished, spyOn, test } from 'bun:test';
 import { copyFile } from 'node:fs/promises';
 import { waitForOperation } from '@impz/client';
 import {
@@ -17,6 +17,11 @@ import { ignoreRejection } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { readImpByName } from '../../platform/db/list-imps';
+import {
+  listTokenRecords,
+  removeTokenRecord,
+  writeTokenRecord,
+} from '../../services/access/storage/list-token-records';
 import { buildOperationKiller } from '../../test-utils/platform/build-operation-killer';
 import { seedOperation } from '../../test-utils/platform/seed-operation';
 import { createXfsBackend } from '../../vm/storage/create-xfs-backend';
@@ -182,6 +187,125 @@ test('#operations.cancel needs manage on the imp, and leaves the create running 
   const ended = await waitForOperation(ctx.client, created.id);
 
   expect([ended.state, ended.cancelRequested]).toStrictEqual(['succeeded', false]);
+});
+
+test('#operations.cancel rechecks narrowed grants before writing, leaving the create running', async () => {
+  const gate = Promise.withResolvers<undefined>();
+
+  const ctx = await setupTest({
+    cloneDisk: async (source, target) => {
+      await gate.promise;
+
+      await Bun.write(target, Bun.file(source));
+    },
+  });
+
+  onTestFinished(() => {
+    gate.resolve(undefined);
+  });
+
+  const made = await ctx.client.tokens.create({ name: 'manager', scope: 'manage', imps: ['dev'] });
+  const tokens = await listTokenRecords(ctx.db);
+
+  const token = tokens.find((row) => row.name === made.token.name);
+
+  invariant(token);
+
+  const created = await ctx.client.imps.create({ name: 'dev' });
+
+  const runner = ctx.impd.governed.operations;
+  const cancel = runner.cancel;
+
+  const cancelling = spyOn(runner, 'cancel').mockImplementation(async (id, check) => {
+    await removeTokenRecord(ctx.db, token.id);
+
+    await writeTokenRecord(
+      ctx.db,
+      { ...token, grants: [{ scope: 'read', on: { names: ['dev'] } }] },
+      [],
+    );
+
+    return cancel(id, check);
+  });
+
+  onTestFinished(() => {
+    cancelling.mockRestore();
+  });
+
+  await expect(
+    ctx.buildClient(made.secret).operations.cancel({ id: created.id }),
+  ).rejects.toMatchObject({
+    code: 'FORBIDDEN',
+  });
+
+  gate.resolve(undefined);
+
+  const ended = await waitForOperation(ctx.client, created.id);
+
+  expect([cancelling.mock.calls.length, ended.state, ended.cancelRequested]).toStrictEqual([
+    1,
+    'succeeded',
+    false,
+  ]);
+});
+
+test('#operations.wait hides a restore when the caller loses its read grant while waiting', async () => {
+  const ctx = await setupTest();
+  const imp = await createReadyImp(ctx.client, { name: 'larch' });
+
+  const id = await seedOperation(ctx.db, {
+    kind: 'imp.restore',
+    params: {},
+    targetId: imp.id,
+    state: 'queued',
+    nowMs: ctx.now(),
+  });
+
+  const made = await ctx.client.tokens.create({ name: 'reader', scope: 'read', imps: ['larch'] });
+  const tokens = await listTokenRecords(ctx.db);
+
+  const token = tokens.find((row) => row.name === made.token.name);
+
+  invariant(token);
+
+  const changes = ctx.impd.db.log.changes;
+  const next = changes.next;
+  const following = Promise.withResolvers<undefined>();
+
+  const follow = spyOn(changes, 'next').mockImplementation((signal) => {
+    const changed = next(signal);
+
+    following.resolve(undefined);
+
+    return changed;
+  });
+
+  const controller = new AbortController();
+
+  onTestFinished(() => {
+    controller.abort();
+    follow.mockRestore();
+  });
+
+  const waiting = ctx
+    .buildClient(made.secret)
+    .operations.wait({ id }, { signal: controller.signal });
+
+  const started = await Promise.race([following.promise, waiting]);
+
+  expect(started).toBeUndefined();
+
+  await removeTokenRecord(ctx.db, token.id);
+
+  await writeTokenRecord(
+    ctx.db,
+    { ...token, grants: [{ scope: 'read', on: { names: ['spruce'] } }] },
+    [],
+  );
+
+  ctx.advance(60_000);
+
+  await expect(waiting).rejects.toMatchObject({ code: 'NOT_FOUND' });
 });
 
 test('#operations.cancel leaves a completed checkpoint copy ready for publication', async () => {
