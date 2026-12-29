@@ -105,6 +105,8 @@ test('it renders the protocol and CLI from the new part in a checkout without ge
   const ctx = setupTest();
   const run = ctx.setupSchemas();
 
+  await Bun.write(join(ctx.root, 'services/daemon/src/features/fruit/DESIGN.md'), '# Fruit\n');
+
   await Bun.write(
     join(ctx.root, 'services/daemon/src/features/fruit/public.ts'),
     "import * as z from 'zod'; export const PUBLIC={impFields:{orchardName:z.string().optional()}};\n",
@@ -299,6 +301,8 @@ test('it merges two owners in one group and preserves refinements across nested 
   const ctx = setupTest();
 
   ctx.install();
+
+  await Bun.write(join(ctx.source, 'features/alerts/DESIGN.md'), '# Alerts\n');
 
   await Bun.write(
     join(ctx.source, 'features/alerts/public.ts'),
@@ -516,6 +520,7 @@ test.each([
  export const PUBLIC={procedures:{reports:{get:read}}};`;
 
   await Bun.write(join(ctx.source, 'features/alpha/public.ts'), first);
+  await Bun.write(join(ctx.source, 'features/alpha/DESIGN.md'), '# Alpha\n');
   await Bun.write(join(ctx.source, 'services/beta/public.ts'), second.replace(original, revised));
 
   await expect(generatePublicApi(ctx.source, ctx.output)).rejects.toThrow(error);
@@ -525,6 +530,8 @@ test('it preserves held image access for a pin procedure', async () => {
   const ctx = setupTest();
 
   ctx.install();
+
+  await Bun.write(join(ctx.source, 'features/catalog/DESIGN.md'), '# Catalog\n');
 
   await Bun.write(
     join(ctx.source, 'features/catalog/public.ts'),
@@ -552,6 +559,8 @@ test('it generates flag schemas and client messages twice from empty output and 
   ctx.install();
 
   const folder = join(ctx.source, 'features/baskets');
+
+  await Bun.write(join(folder, 'DESIGN.md'), '# Baskets\n');
 
   await Bun.write(
     join(folder, 'public.ts'),
@@ -615,10 +624,14 @@ test('it generates flag schemas and client messages twice from empty output and 
 test.each(['sessionOffsets', 'baskets'])('it refuses a second owner for %s', async (flag) => {
   const ctx = setupTest();
 
+  await Bun.write(join(ctx.source, 'features/cart/DESIGN.md'), '# Cart\n');
+
   await Bun.write(
     join(ctx.source, 'features/cart/public.ts'),
     "export const PUBLIC={flags:{baskets:'has no baskets'}};",
   );
+
+  await Bun.write(join(ctx.source, 'features/checkout/DESIGN.md'), '# Checkout\n');
 
   await Bun.write(
     join(ctx.source, 'features/checkout/public.ts'),

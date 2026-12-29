@@ -9,9 +9,9 @@ holds a use on the imp. The guest agent carries out file writes and removals.
 Connect to `/exec` on the API listener with a bearer token, a tailnet identity accepted by Access,
 or a ticket in the `ticket` query field. The browser obtains a ticket through `exec.ticket`, which
 needs `exec` on the named imp. The ticket identifies the imp by ID, expires after 30 seconds, and
-works once. A wrong secret leaves the ticket usable. At redemption, impd rereads token grants and
-checks access to the imp. Impd keeps tickets in memory and evicts the oldest when the caller reaches
-32 live tickets or the host reaches 1,024.
+works once. A wrong secret leaves the ticket usable. At redemption, impd rereads token grants,
+checks access to the imp, and refuses redemption if a claim hides the imp. Impd keeps tickets in
+memory and evicts the oldest when the caller reaches 32 live tickets or the host reaches 1,024.
 
 | First message                | Permission          | Ticket works | Audit name                           |
 | ---------------------------- | ------------------- | ------------ | ------------------------------------ |
@@ -27,11 +27,12 @@ broker gets `BROKER_NOT_READY` if setup fails. A plain command can run without b
 when setup fails.
 
 Commands resolves the target before the open and uses its ID for both the program and the audit row.
-An absent imp and one outside the caller's grants return the same `NOT_FOUND` reply. A failed open
-sends the refusal's code, message, and data. If a visible imp is claimed, the open returns the claim
-owner's refusal. Each attempt that reaches target resolution records its outcome without the command
-line or environment. When the agent accepts an outer exec, impd appends an `AgentExec` event with
-the executable name.
+An absent imp, an imp hidden by a claim, and an imp outside the caller's grants return the same
+`NOT_FOUND` reply. A failed open sends the refusal's code, message, and data. If a visible imp is
+claimed, the open and both file RPCs return the claim owner's refusal. A caller with `exec` on that
+imp can still issue a ticket. Each attempt that reaches target resolution records its outcome
+without the command line or environment. When the agent accepts an outer exec, impd appends an
+`AgentExec` event with the executable name.
 
 ## Stream lifetime
 

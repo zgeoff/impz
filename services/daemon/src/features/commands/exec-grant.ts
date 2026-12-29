@@ -48,19 +48,19 @@ export function buildGrantedBackend(
 
   // The imp the open acts on: the one the caller already read and recorded, read again by its ID,
   // so the grant is checked on the imp the open reaches, never on whatever the name holds by then.
-  const readOpenedImp = (
+  const readOpenedImp = async (
     name: string,
     target: Readonly<ImpTarget> | undefined,
   ): Promise<ImpRecord | undefined> => {
-    if (target?.kind === 'resolved') {
-      return view.imps.readImpRecord(target.imp.id);
-    }
-
     if (target?.kind === 'none') {
-      return Promise.resolve(undefined);
+      return undefined;
     }
 
-    return view.imps.readImpRecord(name);
+    const reference = target?.kind === 'resolved' ? target.imp.id : name;
+
+    const record = await view.imps.readImpRecord(reference);
+
+    return record?.claim?.isHidden === true ? undefined : record;
   };
 
   const checkGrant = async (

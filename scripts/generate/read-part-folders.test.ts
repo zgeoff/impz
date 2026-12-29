@@ -11,11 +11,11 @@ function setupTest() {
     rmSync(source, { recursive: true, force: true });
   });
 
-  const declare = (folder: string, file = 'public.ts') => {
+  const declare = (folder: string, file = 'public.ts', content = 'export {};\n') => {
     const path = join(source, folder, file);
 
     mkdirSync(dirname(path), { recursive: true });
-    writeFileSync(path, 'export {};\n');
+    writeFileSync(path, content);
   };
 
   return { source, declare };
@@ -31,8 +31,10 @@ test('it discovers names across both trees in folder name order', () => {
   const ctx = setupTest();
 
   ctx.declare('features/zones');
+  ctx.declare('features/zones', 'DESIGN.md', '# Zones\n');
   ctx.declare('services/addresses');
   ctx.declare('features/minutes');
+  ctx.declare('features/minutes', 'DESIGN.md', '# Minutes\n');
 
   expect(Object.entries(readPartFolders(ctx.source))).toStrictEqual([
     ['addresses', 'services'],
@@ -46,6 +48,7 @@ test('it rejects a duplicate name across services and features', () => {
 
   ctx.declare('services/notes');
   ctx.declare('features/notes');
+  ctx.declare('features/notes', 'DESIGN.md', '# Notes\n');
 
   expect(() => readPartFolders(ctx.source)).toThrow('Duplicate part name: notes');
 });
@@ -58,10 +61,19 @@ test.each(['services', 'features'])('it refuses a %s folder without a declaratio
   expect(() => readPartFolders(ctx.source)).toThrow(`Missing ${tree}/notes/public.ts`);
 });
 
+test.each(['notes', 'moves'])('it refuses declared feature %s without DESIGN.md', (name) => {
+  const ctx = setupTest();
+
+  ctx.declare(`features/${name}`);
+
+  expect(() => readPartFolders(ctx.source)).toThrow(`Missing features/${name}/DESIGN.md`);
+});
+
 test('it rejects a declaration outside its own folder', () => {
   const ctx = setupTest();
 
   ctx.declare('features/basket');
+  ctx.declare('features/basket', 'DESIGN.md', '# Basket\n');
 
   mkdirSync(join(ctx.source, 'features/count'));
   symlinkSync('../basket/public.ts', join(ctx.source, 'features/count/public.ts'));
@@ -96,6 +108,7 @@ test('it counts moves once it has a public declaration', () => {
   const ctx = setupTest();
 
   ctx.declare('features/moves');
+  ctx.declare('features/moves', 'DESIGN.md', '# Moves\n');
 
   expect(readPartFolders(ctx.source)).toStrictEqual({ moves: 'features' });
 });
@@ -105,6 +118,7 @@ test('it leaves a service that supplies a startup value out of the list of parts
 
   ctx.declare('services/region', 'read-value.ts');
   ctx.declare('features/notes');
+  ctx.declare('features/notes', 'DESIGN.md', '# Notes\n');
 
   expect(readPartFolders(ctx.source)).toStrictEqual({ notes: 'features' });
 });
@@ -141,6 +155,7 @@ test('it refuses to hide a declared feature behind a service with the same name'
   const ctx = setupTest();
 
   ctx.declare('features/notes');
+  ctx.declare('features/notes', 'DESIGN.md', '# Notes\n');
   ctx.declare('services/notes', 'read-value.ts');
 
   expect(() => readPartFolders(ctx.source)).toThrow('Duplicate part name: notes');

@@ -313,7 +313,28 @@ test('it gives a hidden imp and the same absent imp identical exec refusals', as
   ]);
 });
 
-test('it returns the refusal of the claim that holds an imp', async () => {
+test.each([
+  {
+    visibility: 'visible',
+    isHidden: false,
+    refusal: {
+      code: 'MOVING',
+      message: 'Held by another operation.',
+      data: { retryAfterS: 30 },
+    },
+    ticket: { status: 'fulfilled' },
+  },
+  {
+    visibility: 'hidden',
+    isHidden: true,
+    refusal: {
+      code: 'NOT_FOUND',
+      message: 'imp dev not found',
+      data: { kind: 'imp', name: 'dev' },
+    },
+    ticket: { status: 'rejected', reason: { code: 'NOT_FOUND' } },
+  },
+])('it applies visibility to Commands requests on a $visibility claimed imp', async (row) => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('base');
@@ -330,7 +351,7 @@ test('it returns the refusal of the claim that holds an imp', async () => {
       core.imps.claimImp(trx, held, 'impd', {
         token: owner.buildToken('work-item'),
         ownerMay: 'keep',
-        isHidden: false,
+        isHidden: row.isHidden,
         refusal: buildRefused('MOVING', 'Held by another operation.', { retryAfterS: 30 }),
       }),
     );
@@ -340,12 +361,19 @@ test('it returns the refusal of the claim that holds an imp', async () => {
 
   const reply = await tryExecSocket(ctx.port, '', 'dev', { authorization: 'Bearer root-token' });
 
-  expect(JSON.parse(reply)).toStrictEqual({
-    type: 'error',
-    code: 'MOVING',
-    message: 'Held by another operation.',
-    data: { retryAfterS: 30 },
-  });
+  const rpc = await Promise.allSettled([
+    ctx.client.files.write({ name: 'dev', path: 'note', content: 'hello' }),
+    ctx.client.files.remove({ name: 'dev', path: 'note' }),
+    ctx.client.exec.ticket({ name: 'dev' }),
+  ]);
+
+  expect(rpc).toMatchObject([
+    { status: 'rejected', reason: row.refusal },
+    { status: 'rejected', reason: row.refusal },
+    row.ticket,
+  ]);
+
+  expect(JSON.parse(reply)).toStrictEqual({ type: 'error', ...row.refusal });
 });
 
 test.each([
