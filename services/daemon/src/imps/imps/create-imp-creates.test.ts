@@ -268,7 +268,7 @@ test('it keeps the sized disk and boot error when the failed boot leaves a VM al
 
       expect(failed).toMatchObject({ state: 'error', vmId: expect.any(String) });
 
-      invariant(failed?.vmId);
+      invariant(typeof failed?.vmId === 'string' && failed.vmId.length > 0);
 
       const pid = ctx.fake.findPid(failed.vmId);
 
@@ -280,7 +280,9 @@ test('it keeps the sized disk and boot error when the failed boot leaves a VM al
       return { id: failed.id, vmId: failed.vmId, error: failed.error, pid };
     },
     { timeoutMs: 2000, label: 'the failed boot with its surviving VM' },
-  ).finally(() => grow.resolve(true));
+  ).finally(() => {
+    grow.resolve(true);
+  });
 
   const result = await ctx.readEnded(created.id);
   const saved = await readImpByName(ctx.db, 'dev');
