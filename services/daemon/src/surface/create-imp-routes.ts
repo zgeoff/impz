@@ -1,6 +1,8 @@
 import { formatHostLabel } from '@impz/api';
 import { readOperation } from '@impz/durable';
 import invariant from 'tiny-invariant';
+import { isOperationVisible } from '../features/events-and-operations/is-operation-visible';
+import { toApiOperation } from '../features/events-and-operations/to-api-operation';
 import { toCreateParams } from '../imps/imps/to-create-params';
 import { parseOperationPrincipal } from '../platform/caller/parse-operation-principal';
 import { toImpOwner } from '../platform/caller/to-imp-owner';
@@ -12,7 +14,6 @@ import { findForkAuthority } from '../services/access/principal/find-fork-author
 import type { CallerImps } from './build-caller-imps';
 import type { RpcImplementer } from './create-implementer';
 import type { RouterDeps } from './create-router';
-import { isOperationVisible } from './is-operation-visible';
 import type { ResolvedImps } from './require-call-access';
 import { requireNetworkScope } from './require-network-scope';
 import {
@@ -21,7 +22,6 @@ import {
   requireWriteTarget,
 } from './require-resolved-imp';
 import { requireTemplateSource } from './require-template-source';
-import { toApiOperation } from './to-api-operation';
 
 type ImpRouteDeps = Pick<
   RouterDeps,

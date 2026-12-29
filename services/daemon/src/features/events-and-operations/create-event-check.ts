@@ -1,8 +1,7 @@
 import { ImpEventSchema } from '@impz/api';
 import type { ImpEvent } from '@impz/api';
 import { metrics } from '@opentelemetry/api';
-import { getImpdLogger } from '../process/get-impd-logger';
-import { SCOPE } from '../telemetry/scope';
+import { getImpdLogger } from '../../platform/process/get-impd-logger';
 
 const LOG_INTERVAL_MS = 5 * 60_000;
 
@@ -18,7 +17,7 @@ interface DropLog {
 // oRPC ends a stream on an event that fails the schema, so such an event
 // stays off the wire; impd's own followers still read it from the log.
 export function createEventCheck(deps: EventCheckDeps): (event: Readonly<ImpEvent>) => boolean {
-  const dropped = metrics.getMeter(SCOPE).createCounter('imp.events.dropped', {
+  const dropped = metrics.getMeter('impd').createCounter('imp.events.dropped', {
     description: 'events the stream dropped because they fail the event schema, a bug in impd',
   });
 

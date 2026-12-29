@@ -3,8 +3,8 @@ import { spanExporter } from '@impz/shared/test-utils/register-tracing';
 import invariant from 'tiny-invariant';
 import { buildMockImpRecord } from '../../test-utils/imps/build-mock-imp-record';
 import { startInMemoryMetrics } from '../../test-utils/platform/start-in-memory-metrics';
+import { createEventBus } from '../db/event-bus';
 import type { LoggedImpEvent } from '../db/imp-log-entry';
-import { createEventBus } from '../events/event-bus';
 import type { ResourceDelta } from './resource-delta';
 import { startImpTelemetry } from './start-imp-telemetry';
 

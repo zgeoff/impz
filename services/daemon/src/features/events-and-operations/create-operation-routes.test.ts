@@ -1,4 +1,4 @@
-import { expect, onTestFinished, test } from 'bun:test';
+import { expect, onTestFinished, spyOn, test } from 'bun:test';
 import { copyFile } from 'node:fs/promises';
 import { waitForOperation } from '@impz/client';
 import {
@@ -13,19 +13,18 @@ import { buildTimeSortedIds } from '@impz/shared/test-utils/build-time-sorted-id
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
-import { call } from '@orpc/server';
 import { ignoreRejection } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
-import { readImpByName } from '../platform/db/list-imps';
-import { removeTokenRecord, writeTokenRecord } from '../services/access/storage/list-token-records';
-import { buildMockPrincipal } from '../test-utils/identity/build-mock-principal';
-import { buildMockTokenRecord } from '../test-utils/identity/build-mock-token-record';
-import { buildOperationKiller } from '../test-utils/platform/build-operation-killer';
-import { seedOperation } from '../test-utils/platform/seed-operation';
-import { createXfsBackend } from '../vm/storage/create-xfs-backend';
-import { createImplementer } from './create-implementer';
-import { createOperationRoutes } from './create-operation-routes';
+import { readImpByName } from '../../platform/db/list-imps';
+import {
+  listTokenRecords,
+  removeTokenRecord,
+  writeTokenRecord,
+} from '../../services/access/storage/list-token-records';
+import { buildOperationKiller } from '../../test-utils/platform/build-operation-killer';
+import { seedOperation } from '../../test-utils/platform/seed-operation';
+import { createXfsBackend } from '../../vm/storage/create-xfs-backend';
 
 async function setupTest(options: TestImpdOptions = {}) {
   const stack = new AsyncDisposableStack();
@@ -190,6 +189,127 @@ test('#operations.cancel needs manage on the imp, and leaves the create running 
   expect([ended.state, ended.cancelRequested]).toStrictEqual(['succeeded', false]);
 });
 
+test('#operations.cancel rechecks narrowed grants before writing, leaving the create running', async () => {
+  const gate = Promise.withResolvers<undefined>();
+
+  const ctx = await setupTest({
+    cloneDisk: async (source, target) => {
+      await gate.promise;
+
+      await Bun.write(target, Bun.file(source));
+    },
+  });
+
+  onTestFinished(() => {
+    gate.resolve(undefined);
+  });
+
+  const made = await ctx.client.tokens.create({ name: 'manager', scope: 'manage', imps: ['dev'] });
+  const tokens = await listTokenRecords(ctx.db);
+
+  const token = tokens.find((row) => row.name === made.token.name);
+
+  invariant(token);
+
+  const created = await ctx.client.imps.create({ name: 'dev' });
+
+  const runner = ctx.impd.governed.operations;
+  const cancel = runner.cancel;
+
+  const cancelling = spyOn(runner, 'cancel').mockImplementation(async (id, check) => {
+    await removeTokenRecord(ctx.db, token.id);
+
+    await writeTokenRecord(
+      ctx.db,
+      { ...token, grants: [{ scope: 'read', on: { names: ['dev'] } }] },
+      [],
+    );
+
+    return cancel(id, check);
+  });
+
+  onTestFinished(() => {
+    cancelling.mockRestore();
+  });
+
+  await expect(
+    ctx.buildClient(made.secret).operations.cancel({ id: created.id }),
+  ).rejects.toMatchObject({
+    code: 'FORBIDDEN',
+  });
+
+  gate.resolve(undefined);
+
+  const ended = await waitForOperation(ctx.client, created.id);
+
+  expect([cancelling.mock.calls.length, ended.state, ended.cancelRequested]).toStrictEqual([
+    1,
+    'succeeded',
+    false,
+  ]);
+});
+
+test('#operations.wait hides a restore when the caller loses its read grant while waiting', async () => {
+  const ctx = await setupTest();
+  const imp = await createReadyImp(ctx.client, { name: 'larch' });
+
+  const id = await seedOperation(ctx.db, {
+    kind: 'imp.restore',
+    params: {},
+    targetId: imp.id,
+    state: 'queued',
+    nowMs: ctx.now(),
+  });
+
+  const made = await ctx.client.tokens.create({ name: 'reader', scope: 'read', imps: ['larch'] });
+  const tokens = await listTokenRecords(ctx.db);
+
+  const token = tokens.find((row) => row.name === made.token.name);
+
+  invariant(token);
+
+  const runner = ctx.impd.governed.operations;
+  const readParked = runner.readParked;
+  const waitingOnRestore = Promise.withResolvers<undefined>();
+
+  const parkingCheck = spyOn(runner, 'readParked').mockImplementation((operationID) => {
+    const parked = readParked(operationID);
+
+    if (operationID === id) {
+      waitingOnRestore.resolve(undefined);
+    }
+
+    return parked;
+  });
+
+  const controller = new AbortController();
+
+  onTestFinished(() => {
+    controller.abort();
+    parkingCheck.mockRestore();
+  });
+
+  const waiting = ctx
+    .buildClient(made.secret)
+    .operations.wait({ id }, { signal: controller.signal });
+
+  const started = await Promise.race([waitingOnRestore.promise, waiting]);
+
+  expect(started).toBeUndefined();
+
+  await removeTokenRecord(ctx.db, token.id);
+
+  await writeTokenRecord(
+    ctx.db,
+    { ...token, grants: [{ scope: 'read', on: { names: ['spruce'] } }] },
+    [],
+  );
+
+  ctx.advance(60_000);
+
+  await expect(waiting).rejects.toMatchObject({ code: 'NOT_FOUND' });
+});
+
 test('#operations.cancel leaves a completed checkpoint copy ready for publication', async () => {
   const ctx = await setupTest();
   const imp = await createReadyImp(ctx.client, { name: 'ash' });
@@ -251,63 +371,6 @@ test('#operations.cancel leaves a completed checkpoint copy ready for publicatio
   const after = await readOperation(ctx.db, queued.operationId);
 
   expect(after?.cancelRequested).toBeFalse();
-});
-
-test('#operations.cancel decides again on the grants its token’s row holds when it writes, and leaves the create running', async () => {
-  const gate = Promise.withResolvers<undefined>();
-
-  const ctx = await setupTest({
-    cloneDisk: async (source, target) => {
-      await gate.promise;
-
-      await Bun.write(target, Bun.file(source));
-    },
-  });
-
-  const token = buildMockTokenRecord({ grants: [{ scope: 'manage', on: 'all' }] });
-
-  await writeTokenRecord(ctx.db, token, []);
-
-  const caller = buildMockPrincipal({
-    credentialId: token.id,
-    revokedBy: [token.id],
-    grants: [{ scope: 'manage', on: 'all' }],
-  });
-
-  const os = createImplementer({ ...ctx.impd, db: ctx.db, now: () => ctx.clock.now() });
-
-  // the grants narrow to read once the route has asked for the cancel
-  const routes = createOperationRoutes(os, {
-    ...ctx.impd,
-    db: ctx.db,
-    clock: ctx.clock,
-    now: () => ctx.clock.now(),
-    operations: {
-      ...ctx.impd.governed.operations,
-      cancel: async (id, check) => {
-        await removeTokenRecord(ctx.db, token.id);
-        await writeTokenRecord(ctx.db, { ...token, grants: [{ scope: 'read', on: 'all' }] }, []);
-
-        await ctx.impd.governed.operations.cancel(id, check);
-      },
-    },
-  });
-
-  const created = await ctx.client.imps.create({ name: 'dev' });
-
-  const cancelling = call(
-    routes.cancel,
-    { id: created.id },
-    { context: { principal: caller, ends: null }, path: ['operations', 'cancel'] },
-  );
-
-  await expect(cancelling).rejects.toMatchObject({ code: 'FORBIDDEN' });
-
-  gate.resolve(undefined);
-
-  const ended = await waitForOperation(ctx.client, created.id);
-
-  expect([ended.state, ended.cancelRequested]).toStrictEqual(['succeeded', false]);
 });
 
 test('#operations.cancel returns an operation that has ended as it is', async () => {
@@ -615,47 +678,6 @@ test('#operations.cancel checks manage on the restore target and accepts a repea
   ]);
 
   expect(repeated).toStrictEqual(undo);
-});
-
-test('#operations.wait hides a restore after a token loses its read grant', async () => {
-  const ctx = await setupTest();
-  const imp = await createReadyImp(ctx.client, { name: 'larch' });
-
-  const id = await seedOperation(ctx.db, {
-    kind: 'imp.restore',
-    params: {},
-    targetId: imp.id,
-    state: 'ended',
-    nowMs: ctx.now(),
-  });
-
-  const token = buildMockTokenRecord({ grants: [{ scope: 'read', on: { names: ['spruce'] } }] });
-
-  await writeTokenRecord(ctx.db, token, []);
-
-  const caller = buildMockPrincipal({
-    credentialId: token.id,
-    revokedBy: [token.id],
-    grants: [{ scope: 'read', on: 'all' }],
-  });
-
-  const deps = {
-    ...ctx.impd,
-    db: ctx.db,
-    clock: ctx.clock,
-    now: ctx.now,
-    operations: ctx.impd.governed.operations,
-  };
-
-  const routes = createOperationRoutes(createImplementer(deps), deps);
-
-  const waiting = call(
-    routes.wait,
-    { id },
-    { context: { principal: caller, ends: null }, path: ['operations', 'wait'] },
-  );
-
-  await expect(waiting).rejects.toMatchObject({ code: 'NOT_FOUND' });
 });
 
 test('#operations.wait and the next wake explain a failed undo without publishing paths', async () => {

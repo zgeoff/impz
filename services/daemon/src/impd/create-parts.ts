@@ -247,6 +247,7 @@ export function createParts(
   ];
 
   const features: readonly RegisteredPart<typeof publicParts, Part>[] = [
+    { name: 'events-and-operations' },
     https ?? { name: 'https', readHostInfo: () => Promise.resolve(null) },
     createCommands({
       openProgram:

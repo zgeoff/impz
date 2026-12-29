@@ -1,6 +1,6 @@
-import type { ImpRecord } from '../platform/db/list-imps';
-import type { ImpEventsAfter } from '../platform/db/read-imp-events-after';
-import { toImpAttributes } from '../platform/db/to-imp-attributes';
+import type { ImpRecord } from '../../platform/db/list-imps';
+import type { ImpEventsAfter } from '../../platform/db/read-imp-events-after';
+import { toImpAttributes } from '../../platform/db/to-imp-attributes';
 
 interface LoggedImpsRead {
   readonly readAfter: (after: number, limit: number) => Promise<ImpEventsAfter>;

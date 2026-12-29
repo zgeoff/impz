@@ -1,26 +1,28 @@
 import * as z from 'zod';
 import { PUBLIC as part0 } from './access/public';
 import { PUBLIC as part1 } from './commands/public';
-import { PUBLIC as part2 } from './guest-activity/public';
-import { PUBLIC as part3 } from './https/public';
-import { PUBLIC as part4 } from './images/public';
-import { PUBLIC as part5 } from './leases/public';
-import { PUBLIC as part6 } from './programs/public';
-import { PUBLIC as part7 } from './ssh/public';
-import { PUBLIC as part8 } from './tunnels/public';
-import { PUBLIC as part9 } from './wake-proxy/public';
+import { PUBLIC as part2 } from './events-and-operations/public';
+import { PUBLIC as part3 } from './guest-activity/public';
+import { PUBLIC as part4 } from './https/public';
+import { PUBLIC as part5 } from './images/public';
+import { PUBLIC as part6 } from './leases/public';
+import { PUBLIC as part7 } from './programs/public';
+import { PUBLIC as part8 } from './ssh/public';
+import { PUBLIC as part9 } from './tunnels/public';
+import { PUBLIC as part10 } from './wake-proxy/public';
 
 export const publicParts = {
   access: part0,
   commands: part1,
-  'guest-activity': part2,
-  https: part3,
-  images: part4,
-  leases: part5,
-  programs: part6,
-  ssh: part7,
-  tunnels: part8,
-  'wake-proxy': part9,
+  'events-and-operations': part2,
+  'guest-activity': part3,
+  https: part4,
+  images: part5,
+  leases: part6,
+  programs: part7,
+  ssh: part8,
+  tunnels: part9,
+  'wake-proxy': part10,
 } as const;
 
 export const partFlagSchemas = { leases: z.boolean().optional() };

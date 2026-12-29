@@ -4,6 +4,7 @@ import invariant from 'tiny-invariant';
 import * as z from 'zod';
 import { readImpById } from '../../../platform/db/list-imps';
 import type { ImpDatabase } from '../../../platform/db/open-database';
+import { RESTART_KIND, RESTART_RECOVERY } from '../../../platform/db/operations/constants';
 import { withImpTransaction } from '../../../platform/db/with-imp-transaction';
 import type { ImpTransaction } from '../../../platform/db/with-imp-transaction';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
@@ -13,8 +14,7 @@ import { toHeldRecord } from '../../turns/to-held-record';
 import type { HeldRecord } from '../../turns/types';
 import type { ChildBoot } from '../boot/build-child-boot';
 
-export const RESTART_KIND = 'imp.restart';
-export const RESTART_RECOVERY = 'The watchdog restart needs recovery before it can continue.';
+export { RESTART_KIND, RESTART_RECOVERY } from '../../../platform/db/operations/constants';
 
 const Params = z.strictObject({
   vmId: z.string(),

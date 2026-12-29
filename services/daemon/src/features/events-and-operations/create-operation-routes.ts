@@ -5,39 +5,73 @@ import {
   readOperationsOfKind,
   waitForChange,
 } from '@impz/durable';
-import type { Operation } from '@impz/durable';
+import type { Operation, OperationRunner } from '@impz/durable';
+import type { Clock } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
+import { pickRestoreReason } from '../../core/life/restore/pick-restore-reason';
+import { parseOperationPrincipal } from '../../platform/caller/parse-operation-principal';
+import type { Principal } from '../../platform/caller/types';
+import { readImpById } from '../../platform/db/list-imps';
+import type { ImpRecord } from '../../platform/db/list-imps';
+import type { ImpDatabase, ImpQueries } from '../../platform/db/open-database';
 import {
   CREATE_KIND,
   GROW_KIND,
   GROW_RECOVERY,
-  REMOVE_KIND,
-  REMOVE_RECOVERY,
   RESTART_KIND,
   RESTART_RECOVERY,
   RESTORE_KIND,
-  pickRestoreReason,
-} from '../imps/imps/create-operation';
-import { parseOperationPrincipal } from '../platform/caller/parse-operation-principal';
-import type { Principal } from '../platform/caller/types';
-import { readImpById } from '../platform/db/list-imps';
-import type { ImpQueries } from '../platform/db/open-database';
-import { CAPTURE_KIND, readOpenCaptures } from '../platform/db/read-open-captures';
-import { toImpAttributes } from '../platform/db/to-imp-attributes';
-import { buildCredentialGoneError } from '../platform/errors/build-credential-gone-error';
-import { buildNotFoundError } from '../platform/errors/build-not-found-error';
-import { ImpdError } from '../platform/errors/impd-error';
-import { mergeSignals } from '../platform/process/merge-signals';
-import { requireAllowed } from '../services/access/principal/require-allowed';
-import type { RpcImplementer } from './create-implementer';
-import type { RouterDeps } from './create-router';
+} from '../../platform/db/operations/constants';
+import { CAPTURE_KIND, readOpenCaptures } from '../../platform/db/read-open-captures';
+import { REMOVE_KIND, REMOVE_RECOVERY } from '../../platform/db/read-open-removals';
+import { toImpAttributes } from '../../platform/db/to-imp-attributes';
+import type { LiveGuard } from '../../platform/db/types';
+import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
+import { buildCredentialGoneError } from '../../platform/errors/build-credential-gone-error';
+import { buildNotFoundError } from '../../platform/errors/build-not-found-error';
+import { ImpdError } from '../../platform/errors/impd-error';
+import { mergeSignals } from '../../platform/process/merge-signals';
+import type { AuditedImp } from '../../services/access/audit/api-audit';
+import { requireAllowed } from '../../services/access/principal/require-allowed';
 import { isOperationVisible } from './is-operation-visible';
 import { toApiOperation } from './to-api-operation';
 
 const LIST_LIMIT = 100;
 const WAIT_MAX_MS = 60_000;
 
-type OperationRouteDeps = Pick<RouterDeps, 'clock' | 'db' | 'imps' | 'now' | 'operations'>;
+interface OperationRouteDeps {
+  readonly clock: Pick<Clock, 'schedule'>;
+  readonly db: ImpDatabase;
+  readonly imps: { readonly listImpRecords: () => Promise<ImpRecord[]> };
+  readonly operations: Pick<
+    OperationRunner<ImpTransaction>,
+    'cancel' | 'readParked' | 'listParked' | 'failParked'
+  >;
+}
+
+interface OperationCall<Input> {
+  readonly input: Input;
+  readonly signal?: AbortSignal | undefined;
+  readonly context: {
+    readonly principal: Principal;
+    readonly nowMs: number;
+    readonly ends: AbortSignal | null;
+    readonly requireLive: LiveGuard;
+    readonly auditDetail: { imp?: AuditedImp | null };
+  };
+}
+
+interface OperationID {
+  readonly id: string;
+}
+
+interface OperationListInput {
+  readonly limit?: number | undefined;
+}
+
+interface OperationWaitInput extends OperationID {
+  readonly revision?: number | undefined;
+}
 
 interface SeenOperation {
   readonly operation: Operation;
@@ -46,7 +80,7 @@ interface SeenOperation {
   readonly imp: ImpAttributes | null;
 }
 
-export function createOperationRoutes(os: RpcImplementer, deps: OperationRouteDeps) {
+export function createOperationRoutes(deps: OperationRouteDeps) {
   const readSeen = async (
     queries: ImpQueries,
     principal: Readonly<Principal>,
@@ -138,7 +172,7 @@ export function createOperationRoutes(os: RpcImplementer, deps: OperationRouteDe
   };
 
   return {
-    get: os.operations.get.handler(async (context) => {
+    read: async (context: OperationCall<OperationID>) => {
       const seen = await readSeen(
         deps.db,
         context.context.principal,
@@ -147,9 +181,9 @@ export function createOperationRoutes(os: RpcImplementer, deps: OperationRouteDe
       );
 
       return readPublic(seen.operation);
-    }),
+    },
 
-    list: os.operations.list.handler(async (context) => {
+    list: async (context: OperationCall<OperationListInput | undefined>) => {
       const creates = await readOperationsOfKind(deps.db, CREATE_KIND);
       const restores = await readOperationsOfKind(deps.db, RESTORE_KIND);
       const captures = await readOpenCaptures(deps.db);
@@ -195,9 +229,9 @@ export function createOperationRoutes(os: RpcImplementer, deps: OperationRouteDe
         )
         .slice(0, context.input?.limit ?? LIST_LIMIT)
         .map((operation) => readPublic(operation));
-    }),
+    },
 
-    wait: os.operations.wait.handler(async (context) => {
+    wait: async (context: OperationCall<OperationWaitInput>) => {
       const id = context.input.id;
       const revision = context.input.revision;
 
@@ -222,9 +256,9 @@ export function createOperationRoutes(os: RpcImplementer, deps: OperationRouteDe
       }
 
       return readPublic(seen.operation);
-    }),
+    },
 
-    cancel: os.operations.cancel.handler(async (context) => {
+    cancel: async (context: OperationCall<OperationID>) => {
       const id = context.input.id;
 
       const found = await readSeen(deps.db, context.context.principal, id, context.context.nowMs);
@@ -298,7 +332,7 @@ export function createOperationRoutes(os: RpcImplementer, deps: OperationRouteDe
       invariant(operation !== null, `operation ${id} went as it was cancelled`);
 
       return readPublic(operation);
-    }),
+    },
   };
 }
 

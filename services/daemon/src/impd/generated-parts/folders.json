@@ -1,6 +1,7 @@
 {
   "access": "services",
   "commands": "features",
+  "events-and-operations": "features",
   "guest-activity": "services",
   "https": "features",
   "images": "services",

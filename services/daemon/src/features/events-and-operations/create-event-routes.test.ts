@@ -12,24 +12,24 @@ import { toTagged } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { P, match } from 'ts-pattern';
-import { makeImpFieldReader } from '../api/make-imp-field-reader';
-import { buildRefused, isRefused } from '../core/tables/refused';
-import type { ImpID } from '../core/tables/types';
-import { ROOT_TOKEN_ID } from '../platform/caller/constants';
-import { readImpByName } from '../platform/db/list-imps';
-import { withImpTransaction } from '../platform/db/with-imp-transaction';
-import { buildSessionValue } from '../platform/http/session-cookie';
-import { listApiCalls } from '../services/access/storage/list-api-calls';
-import { buildMockPrincipal } from '../test-utils/identity/build-mock-principal';
-import { buildMockCheckpointRecord } from '../test-utils/imp-ops/build-mock-checkpoint-record';
-import { buildMockImpRecord } from '../test-utils/imps/build-mock-imp-record';
-import { getStubPid } from '../test-utils/imps/get-stub-pid';
-import { readInBackground } from '../test-utils/platform/read-in-background';
-import { readQueuedText } from '../test-utils/platform/read-queued-text';
-import { seedImpName } from '../test-utils/platform/seed-imp-name';
-import { seedProjectImp } from '../test-utils/platform/seed-project-imp';
-import { buildTestVmPaths } from '../test-utils/vm/build-test-vm-paths';
-import { startStubInnerAgent } from '../test-utils/vm/start-stub-inner-agent';
+import { makeImpFieldReader } from '../../api/make-imp-field-reader';
+import { buildRefused, isRefused } from '../../core/tables/refused';
+import type { ImpID } from '../../core/tables/types';
+import { ROOT_TOKEN_ID } from '../../platform/caller/constants';
+import { readImpByName } from '../../platform/db/list-imps';
+import { withImpTransaction } from '../../platform/db/with-imp-transaction';
+import { buildSessionValue } from '../../platform/http/session-cookie';
+import { listApiCalls } from '../../services/access/storage/list-api-calls';
+import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
+import { buildMockCheckpointRecord } from '../../test-utils/imp-ops/build-mock-checkpoint-record';
+import { buildMockImpRecord } from '../../test-utils/imps/build-mock-imp-record';
+import { getStubPid } from '../../test-utils/imps/get-stub-pid';
+import { readInBackground } from '../../test-utils/platform/read-in-background';
+import { readQueuedText } from '../../test-utils/platform/read-queued-text';
+import { seedImpName } from '../../test-utils/platform/seed-imp-name';
+import { seedProjectImp } from '../../test-utils/platform/seed-project-imp';
+import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
+import { startStubInnerAgent } from '../../test-utils/vm/start-stub-inner-agent';
 
 async function setupTest() {
   const stack = new AsyncDisposableStack();
@@ -786,6 +786,75 @@ test('it sends a watch that reconnects after its stream drops every event it mis
   ]);
 
   expect(cursors).toStrictEqual([{}, { after: read.seq, logId: read.logId }]);
+});
+
+test('it resumes from a legacy hold without replaying the core twin', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const imp = await createReadyImp(ctx.client, { name: 'dev' });
+  const seen = await ctx.client.events.list({});
+
+  await ctx.client.leases.acquire({ name: 'dev', label: 'job', ttlSeconds: 60 });
+
+  const first = await ctx.client.events.stream({ after: seen.after, logId: seen.logId });
+  const firstStep = await first.next();
+
+  await first.return?.();
+
+  invariant(firstStep.done === false && firstStep.value.ev === 'ImpChanged');
+
+  const held = firstStep.value;
+  const cursor = { after: held.seq, logId: held.logId };
+
+  const afterHold = await ctx.client.events.list(cursor);
+
+  await ctx.client.leases.release({ name: 'dev', label: 'job' });
+
+  const resumed = await ctx.client.events.stream(cursor);
+  const nextStep = await resumed.next();
+
+  await resumed.return?.();
+
+  invariant(nextStep.done === false && nextStep.value.ev === 'ImpChanged');
+
+  const released = nextStep.value;
+
+  expect({
+    hold: [held.imp.id, held.reason],
+    afterHold: afterHold.events,
+    passedTwin: afterHold.after > held.seq,
+    release: [released.imp.id, released.reason],
+    advanced: released.seq > afterHold.after,
+  }).toStrictEqual({
+    hold: [imp.id, 'held'],
+    afterHold: [],
+    passedTwin: true,
+    release: [imp.id, 'held'],
+    advanced: true,
+  });
+});
+
+test('it replays a checkpoint capture once across a restart and a numeric reconnect', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  await createReadyImp(ctx.client, { name: 'dev' });
+
+  const seen = await ctx.client.events.list({});
+  const checkpoint = await ctx.client.checkpoints.create({ name: 'dev', label: 'before' });
+
+  await ctx.restartImpd();
+
+  const page = await ctx.client.events.list({ after: seen.after, logId: seen.logId });
+  const next = await ctx.client.events.list({ after: page.after, logId: page.logId });
+
+  expect([
+    page.events.filter((event) => event.ev === 'CheckpointAdded'),
+    next.events,
+  ]).toStrictEqual([[expect.objectContaining({ ev: 'CheckpointAdded', checkpoint })], []]);
 });
 
 test('it lists the snapshot at the head for a reader with no cursor', async () => {
