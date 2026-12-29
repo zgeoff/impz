@@ -6,6 +6,7 @@ import invariant from 'tiny-invariant';
 import { runBundleInstall } from '../../network/broker/guest/guest-trust';
 import { listColdBoots, writeUnknownBoot } from '../../platform/db/list-cold-boots';
 import { JAIL_UIDS, readImpByName } from '../../platform/db/list-imps';
+import { readImpDiskStatus } from '../../platform/db/read-imp-disk-status';
 import { createUbuntuImage, setupMoveHosts } from '../../test-utils/imp-ops/create-move-hosts';
 import type { MoveHostsOptions } from '../../test-utils/imp-ops/create-move-hosts';
 import { buildMockAgentSession } from '../../test-utils/imps/build-mock-agent-session';
@@ -351,7 +352,7 @@ test('it carries a pending disk grow with a warm move', async () => {
 
   await ctx.sourceApp.client.imps.sleep({ name: 'dev' });
 
-  const slept = await readImpByName(ctx.source.db, 'dev');
+  const slept = await readImpDiskStatus(ctx.source.db, created.id);
 
   invariant(slept);
 

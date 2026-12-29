@@ -32,13 +32,19 @@ export interface KernelFault {
   readonly vmOrder?: ReadonlyMap<string, 'before' | 'after'>;
 }
 
+export interface ImpDiskStatus {
+  readonly diskBytes: number;
+  readonly isDiskGrowPending: boolean;
+  readonly storedDiskChangedAtMs: number;
+}
+
 export type ObservedImpFact =
   | {
       readonly kind: 'disk-written';
       readonly disk?: Readonly<{
         bytes: number;
         pending: boolean;
-        expected: Pick<ImpRecord, 'diskBytes' | 'isDiskGrowPending' | 'diskChangedAtMs'>;
+        expected: ImpDiskStatus;
       }>;
     }
   | { readonly kind: 'disk-grown' | 'disk-measured'; readonly diskBytes: number }

@@ -3,8 +3,9 @@ import invariant from 'tiny-invariant';
 import { commitImpFact } from '../../core/state/write-imp-fact';
 import { toHeldRecord } from '../../core/turns/to-held-record';
 import type { HeldRecord } from '../../core/turns/types';
-import { readImpById, removeImp } from '../../platform/db/list-imps';
+import { removeImp } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
+import { readImpDiskStatus } from '../../platform/db/read-imp-disk-status';
 import { readFileBytes } from './grow-disk-file';
 import type { ImpContext } from './imp-context';
 import type { ImpPresenter } from './imp-presenter';
@@ -33,7 +34,7 @@ export async function createMemoryForkedImp(parts: Readonly<MemoryForkedImpParts
   try {
     await parts.memoryFork(imp);
 
-    const sleeping = await readImpById(context.db, imp.id);
+    const sleeping = await readImpDiskStatus(context.db, imp.id);
 
     invariant(sleeping?.state === 'sleeping' && sleeping.vmId === null);
 

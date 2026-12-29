@@ -98,8 +98,7 @@ export async function writeImpFact(
       state: current.state,
       diskBytes: current.disk_bytes,
       isDiskGrowPending: current.disk_grow_pending === 1,
-      diskChangedAtMs:
-        current.vm_id === null && current.state !== 'running' ? current.disk_changed_at_ms : null,
+      storedDiskChangedAtMs: current.disk_changed_at_ms,
       vmId: current.vm_id,
       awakeSince: current.awake_since === null ? null : new Date(current.awake_since),
       oopsBootId: current.host_fault_boot_id,

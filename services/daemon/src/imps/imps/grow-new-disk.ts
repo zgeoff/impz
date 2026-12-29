@@ -1,7 +1,7 @@
 import invariant from 'tiny-invariant';
 import { writeImpFact } from '../../core/state/write-imp-fact';
 import type { HeldRecord } from '../../core/turns/types';
-import { readImpById } from '../../platform/db/list-imps';
+import { readImpDiskStatus } from '../../platform/db/read-imp-disk-status';
 import { withImpTransaction } from '../../platform/db/with-imp-transaction';
 import { growDiskFile, readFileBytes } from './grow-disk-file';
 import { growStoppedFilesystem } from './grow-stopped-filesystem';
@@ -29,7 +29,7 @@ export async function growNewDisk(
 
   await withImpTransaction(context.db, async (trx, at) => {
     // Boot setup runs in the same imp turn and can record a failed boot with its VM first.
-    const current = await readImpById(trx, imp.id);
+    const current = await readImpDiskStatus(trx, imp.id);
 
     invariant(current?.state === 'creating' || current?.state === 'error');
 

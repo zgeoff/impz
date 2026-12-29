@@ -2,21 +2,11 @@ import { match } from 'ts-pattern';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import { KERNEL_OOPS_TRIGGER, OOM_KILL_TRIGGER } from './constants';
 import { requireTransition } from './require-transition';
-import type { ImpFact, ImpStateChange, KernelFault } from './types';
+import type { ImpDiskStatus, ImpFact, ImpStateChange, KernelFault } from './types';
 
 export function decideImpChange(
   imp: Pick<ImpRecord, 'state' | 'vmId'> &
-    Partial<
-      Pick<
-        ImpRecord,
-        | 'awakeSince'
-        | 'oopsBootId'
-        | 'hasOopsHold'
-        | 'diskBytes'
-        | 'isDiskGrowPending'
-        | 'diskChangedAtMs'
-      >
-    >,
+    Partial<Pick<ImpRecord, 'awakeSince' | 'oopsBootId' | 'hasOopsHold'> & ImpDiskStatus>,
   fact:
     | ImpFact
     | { readonly kind: 'rebooted'; readonly observed: Pick<ImpRecord, 'state' | 'vmId'> },
@@ -41,7 +31,7 @@ export function decideImpChange(
         (expected !== undefined &&
           (expected.diskBytes !== imp.diskBytes ||
             expected.isDiskGrowPending !== imp.isDiskGrowPending ||
-            expected.diskChangedAtMs !== imp.diskChangedAtMs))
+            expected.storedDiskChangedAtMs !== imp.storedDiskChangedAtMs))
       ) {
         return null;
       }
