@@ -82,10 +82,12 @@ that its callers still have.
 
 - `decide(principal, need, nowMs)` is pure. It reads no table and no clock, and every method above
   ends in it.
-- The decision covers a host, an imp, a new imp, an image and a grant of a secret. Joining or
-  leaving a private network needs `manage` on the imp, at a create too. Making or removing one needs
-  `manage` on the host. A move's ticket has rules of its own, which
-  [`features/moves`](../features/moves.md) keeps.
+- The decision covers a host, an imp, a new imp, an image and a grant of a secret.
+  [`features/moves`](../features/moves.md) owns the rules for a move's ticket.
+- Creating an imp on an existing private network requires host-wide `manage` because the new imp can
+  reach other imps on that network.
+- Joining or leaving a private network after an imp exists requires `manage` on that imp.
+- Creating or removing a private network requires host-wide `manage`.
 - A caller limited to some imps may add an image only under a name that its grant covers, from a ref
   that starts with its image prefix and is pinned by digest. It may pin a held image by the same
   name and prefix. A build, a template, an alias and a removal need `manage` on the host.
