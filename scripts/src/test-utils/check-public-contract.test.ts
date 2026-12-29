@@ -47,6 +47,28 @@ test('it rejects an undeclared error even when it comes with a status', () => {
   }).toThrow('Error inventory differs');
 });
 
+test.each([
+  'UNAUTHORIZED',
+  'BUSY',
+  'HOST_NEEDS_REBOOT',
+  'VM_ALIVE',
+  'START_FAILED',
+  'HOOK_SILENT',
+  'IN_USE',
+])('it rejects a part claiming ownership of %s', (code) => {
+  const ctx = setupTest();
+  const error = { message: code, status: 409 };
+
+  expect(() => {
+    checkPublicContract({
+      ...ctx.api,
+      publicParts: { ...ctx.api.publicParts, warehouse: { errors: { [code]: error } } },
+      IMP_ERRORS: { ...ctx.api.IMP_ERRORS, [code]: error },
+      IMP_ERROR_STATUS_MAP: { ...ctx.api.IMP_ERROR_STATUS_MAP, [code]: error.status },
+    });
+  }).toThrow(`Changed error ${code}`);
+});
+
 test('it rejects a status with no corresponding error', () => {
   const ctx = setupTest();
   const statuses = { ...ctx.api.IMP_ERROR_STATUS_MAP, UNDECLARED: 500 };
