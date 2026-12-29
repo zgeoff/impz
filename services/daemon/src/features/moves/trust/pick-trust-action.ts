@@ -1,5 +1,5 @@
 import type { HostKey } from '@impz/api';
-import type { TrustedIssuerRecord } from '../../platform/db/list-trusted-issuers';
+import type { TrustedIssuerRecord } from '../../../platform/db/list-trusted-issuers';
 
 export interface WantedTrust {
   readonly name: string;

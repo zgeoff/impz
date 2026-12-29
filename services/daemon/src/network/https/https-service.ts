@@ -2,6 +2,7 @@ import { getErrorMessage } from '@impz/shared';
 import { ignoreRejection } from '@zgeoff/std';
 import type { TailscaleStatus } from '../../host-net/net/tailscale-status';
 import type { PublicImp } from '../../platform/db/read-public-imp';
+import type { ProxyIngress } from '../../platform/http/proxy/types';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { createSemaphore } from '../../platform/process/semaphore';
 import type { Ticker, TickerTimer } from '../../platform/process/ticker';
@@ -14,7 +15,7 @@ import { buildPublicOwner } from './dns/dns-provider';
 import type { DnsProvider } from './dns/dns-provider';
 import type { HttpsConfig } from './https-config';
 import { createHttpsListeners } from './https-listeners';
-import type { HttpsListeners, ProxyListen } from './https-listeners';
+import type { HttpsListeners } from './https-listeners';
 import { createPublicLimits } from './public-limits';
 
 const RENEW_INTERVAL_MS = 10 * 60_000;
@@ -51,7 +52,7 @@ interface HttpsServiceDeps {
   readonly store: CertStore;
   readonly issue: IssueCertificate;
   readonly dns: DnsProvider;
-  readonly proxy: ProxyListen;
+  readonly proxy: ProxyIngress;
 
   readonly readTailscale: (() => Promise<TailscaleStatus>) | null;
   readonly readServePorts: () => Promise<readonly number[]>;

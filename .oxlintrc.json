@@ -11,7 +11,8 @@
         "imps/imps/lock-free-sleep.ts",
         "imps/imps/imp-leases.ts",
         "surface/create-lease-routes.ts",
-        "imps/exec/"
+        "imps/exec/",
+        "identity/trust/"
       ],
       "oldPaths": {
         "imps/imps/create-consistent-disk.ts": 11,
@@ -24,7 +25,6 @@
         "imps/imps/make-memory-fork.ts": 14,
         "imp-ops/imp-import/": 14,
         "identity/auth/": 15,
-        "identity/trust/": 15,
         "network/broker/": 15,
         "network/egress/": 15,
         "network/networks/": 15,
@@ -271,7 +271,7 @@
           "daemon-vm": ["services/daemon/src/vm/**"],
           "daemon-api": ["services/daemon/src/api/**"],
           "daemon-core-data": [
-            "services/daemon/src/core/{claims,tables,write-imp,events,definition,state}/**"
+            "services/daemon/src/core/{claims,tables,write-imp,events,definition,state,files}/**"
           ],
           "daemon-claim-checks": [
             "services/daemon/src/core/claims/{check-stored-claim,imp-claim-error}.ts",
@@ -359,6 +359,19 @@
           "daemon-legacy-move-inputs": [
             "services/daemon/src/features/moves/{check-send-offer,move-header,parse-set-header,read-send-index}.ts",
             "services/daemon/src/features/moves/sets/{annotations-schema,collect-index-artifact-ids,constants,digest-schema,oci-index-schema,to-sha256-digest,types}.ts"
+          ],
+          "daemon-move-trust": ["services/daemon/src/features/moves/trust/**"],
+          "daemon-host-identity": ["services/daemon/src/services/host-identity/**"],
+          "daemon-durable-files": ["services/daemon/src/platform/process/write-file-durably.ts"],
+          "daemon-move-trust-inputs": [
+            "services/daemon/src/platform/db/{list-trusted-issuers,open-database,types}.ts",
+            "services/daemon/src/platform/errors/{build-not-found-error,impd-error}.ts",
+            "services/daemon/src/test-utils/identity/build-mock-trusted-issuer-record.ts"
+          ],
+          "daemon-legacy-trust-consumers": [
+            "services/daemon/src/surface/create-router.ts",
+            "services/daemon/src/surface/moves/**",
+            "services/daemon/src/test-utils/imp-ops/create-set-peer.ts"
           ],
           "daemon-move-readers": [
             "services/daemon/src/features/moves/{can-keep-move-grants,can-keep-move-grants.test,check-send-offer,move-header,move-header.test,parse-set-header,read-send-index}.ts",
@@ -773,7 +786,9 @@
             "from": ["daemon-parts"],
             "ignore": [
               "services/daemon/src/features/moves/{can-keep-move-grants,can-keep-move-grants.test,check-send-offer,move-header,move-header.test,parse-set-header,read-send-index}.ts",
-              "services/daemon/src/features/moves/sets/{annotations-schema,collect-index-artifact-ids,constants,digest-schema,oci-index-schema,to-sha256-digest,types}.ts"
+              "services/daemon/src/features/moves/sets/{annotations-schema,collect-index-artifact-ids,constants,digest-schema,oci-index-schema,to-sha256-digest,types}.ts",
+              "services/daemon/src/features/moves/trust/**",
+              "services/daemon/src/services/host-identity/**"
             ],
             "allowWithin": "services/daemon/src/{features,services}/*",
             "allow": ["daemon-part-contracts"],
@@ -788,7 +803,9 @@
               "services/daemon/src/impd/create-parts.ts",
               "services/daemon/src/imp-ops/{artifact-sets,moves}/**",
               "services/daemon/src/impd/create-impd.test.ts",
-              "services/daemon/src/test-utils/imp-ops/create-memory-artifact-repository.ts"
+              "services/daemon/src/surface/create-router.ts",
+              "services/daemon/src/surface/moves/**",
+              "services/daemon/src/test-utils/imp-ops/{create-memory-artifact-repository,create-set-peer}.ts"
             ],
             "reason": "Only create-parts.ts joins features and services."
           },
@@ -796,8 +813,27 @@
             "name": "daemon-legacy-move-imports",
             "from": ["daemon-legacy-move-consumers"],
             "to": ["daemon-parts"],
-            "allow": ["daemon-legacy-move-inputs"],
-            "reason": "Only the existing move readers are shared until the sender migration."
+            "allow": ["daemon-legacy-move-inputs", "daemon-move-trust"],
+            "reason": "The existing moves use the stored formats and host trust until the sender migration."
+          },
+          {
+            "name": "daemon-legacy-trust-imports",
+            "from": ["daemon-legacy-trust-consumers"],
+            "to": ["daemon-parts"],
+            "allow": ["daemon-move-trust"],
+            "reason": "The existing host routes and peer handler use the move trust bundle and signature checks."
+          },
+          {
+            "name": "daemon-layer-move-trust",
+            "from": ["daemon-move-trust"],
+            "allow": ["daemon-move-trust", "daemon-move-trust-inputs"],
+            "reason": "Move trust uses the existing issuer table and host API errors."
+          },
+          {
+            "name": "daemon-layer-host-identity",
+            "from": ["daemon-host-identity"],
+            "allow": ["daemon-host-identity", "daemon-durable-files"],
+            "reason": "Host identity needs only the platform's durable file writer."
           },
           {
             "name": "daemon-layer-move-readers",
@@ -839,6 +875,7 @@
               "daemon-network",
               "daemon-identity",
               "daemon-move-readers",
+              "daemon-move-trust",
               "daemon-grant-formats",
               "daemon-definition-readers",
               "daemon-held-record",
@@ -870,6 +907,7 @@
               "daemon-network",
               "daemon-identity",
               "daemon-imp-ops",
+              "daemon-move-trust",
               "daemon-surface",
               "daemon-core-host-memory",
               "daemon-api",
@@ -1566,7 +1604,7 @@
       "files": [
         "adapters/client/src/connection/send-long-call.ts",
         "services/daemon/src/platform/process/send-long-request.ts",
-        "services/daemon/src/network/proxy/wake-proxy.ts"
+        "services/daemon/src/platform/http/proxy/create-proxy-forwarder.ts"
       ],
       "rules": {
         "no-restricted-globals": [

@@ -1,9 +1,9 @@
-import { SIGNATURE_LABEL } from '../../identity/trust/constants';
-import { findSignatureParam } from '../../identity/trust/find-signature-param';
-import { findSigningKey } from '../../identity/trust/find-signing-key';
-import { parseSignature } from '../../identity/trust/parse-signature';
-import { parseSignatureInput } from '../../identity/trust/parse-signature-input';
-import type { SignedMessage } from '../../identity/trust/types';
+import { SIGNATURE_LABEL } from '../../features/moves/trust/constants';
+import { findSignatureParam } from '../../features/moves/trust/find-signature-param';
+import { findSigningKey } from '../../features/moves/trust/find-signing-key';
+import { parseSignature } from '../../features/moves/trust/parse-signature';
+import { parseSignatureInput } from '../../features/moves/trust/parse-signature-input';
+import type { SignedMessage } from '../../features/moves/trust/types';
 import type { PeerSigner } from './peer-signer';
 
 export interface PeerAnswer {

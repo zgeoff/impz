@@ -26,6 +26,7 @@ import { getImpdLogger } from '../platform/process/get-impd-logger';
 import type { StartTimer } from '../platform/process/start-timer';
 import { createGuestActivity } from '../services/guest-activity/create-guest-activity';
 import { createPrograms } from '../services/programs/create-programs';
+import { createWakeProxy } from '../services/wake-proxy/create-wake-proxy';
 import {
   openAttachStream,
   openCheckedAttachStream,
@@ -58,7 +59,11 @@ import { tunnelChannels } from './tunnel-channels';
 import type { Part } from './types';
 import { withColdBoots } from './with-cold-boots';
 
+export { createTrustBundle } from '../features/moves/trust/create-trust-bundle';
+export type { TrustBundle } from '../features/moves/trust/create-trust-bundle';
+export { loadOrCreateHostKey } from '../features/moves/trust/load-or-create-host-key';
 export { readValue as readHostIdentity } from '../services/host-identity/read-value';
+export { createWakeProxy } from '../services/wake-proxy/create-wake-proxy';
 
 type Tables = Awaited<ReturnType<typeof openTableCore<typeof PART_COLUMNS>>>;
 
@@ -88,11 +93,13 @@ export function createParts(
 ): {
   readonly parts: readonly Part[];
   readonly activity: ReturnType<typeof createGuestActivity> | null;
+  readonly wakeProxy: ReturnType<typeof createWakeProxy>;
   readonly wirePrograms: (
     readExecEnv: ReadBrokerExecEnv,
     startTimer: StartTimer,
   ) => ProgramBindings;
 } {
+  const wakeProxy = createWakeProxy();
   const sessionTurns = createTurnQueue();
 
   const programs = createPrograms<ImpRecord, ConnectedExecStream>({
@@ -121,7 +128,7 @@ export function createParts(
     core.checkList();
     core.requireOwners(new Set());
 
-    return { parts: [], activity: null, wirePrograms };
+    return { parts: [], activity: null, wakeProxy, wirePrograms };
   }
 
   const activity = createGuestActivity();
@@ -129,6 +136,7 @@ export function createParts(
   const parts: readonly RegisteredPart<typeof publicParts, Part>[] = [
     activity,
     programs,
+    wakeProxy,
     createTunnels(tunnelChannels),
     createLeases({
       openTables: core.openTables,
@@ -201,7 +209,7 @@ export function createParts(
   core.checkList();
   core.requireOwners(requireRegisteredParts(folders, parts));
 
-  return { parts, activity, wirePrograms };
+  return { parts, activity, wakeProxy, wirePrograms };
 }
 
 function wireProgramBackend(

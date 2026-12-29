@@ -223,8 +223,8 @@ async function writeImagePin(
   if (pin.isPinned) {
     await trx
       .insertInto('artifact_holders')
+      .orIgnore()
       .values({ artifact_id: image.id, holder: `pin:${pin.subject}` })
-      .onConflict((conflict) => conflict.doNothing())
       .execute();
 
     return;
@@ -244,7 +244,7 @@ async function writeImagePin(
     refPrefix !== null && names.some((held) => !(held.ref ?? '').startsWith(refPrefix));
 
   await trx
-    .deleteFrom('artifact_holders')
+    .deleteFrom('file_holds')
     .where('artifact_id', '=', image.id)
     .where((eb) =>
       isShared ? eb('holder', '=', `pin:${pin.subject}`) : eb('holder', 'like', 'pin:%'),

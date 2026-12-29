@@ -1,5 +1,6 @@
 import { match } from 'ts-pattern';
-import { findSigningKey } from '../../identity/trust/find-signing-key';
+import { findSigningKey } from '../../features/moves/trust/find-signing-key';
+import type { PeerRead } from '../../features/moves/trust/types';
 import type { SetReads } from '../../imp-ops/artifact-sets/create-set-reads';
 import { readTicketHeader } from '../../imp-ops/moves/build-ticket-header';
 import type { SendCalls } from '../../imp-ops/moves/create-send-tickets';
@@ -38,7 +39,7 @@ interface MovePeerHandlerDeps {
     readonly readSetReader: (ticket: OpaqueToken) => Promise<SetReader | null>;
 
     // writes that the receiver read the blob of a ticket to its end
-    readonly recordRead: (ticketId: string, digest: string) => Promise<void>;
+    readonly recordRead: SendCalls['recordRead'];
     readonly reads: SetReads;
   }>;
 
@@ -49,6 +50,7 @@ interface MovePeerHandlerDeps {
   >;
   readonly audit: Pick<ApiAudit, 'record'>;
   readonly signer: PeerSigner;
+  readonly readTrustEnd: (issuer: string) => PeerRead;
   readonly now: () => number;
 }
 
@@ -221,20 +223,12 @@ export function createMovePeerHandler(deps: MovePeerHandlerDeps): MovePeerHandle
 
   const requireSigner = async (
     request: Request,
+    claim: PeerClaim,
   ): Promise<{
-    claim: PeerClaim;
     keyX: string;
     name: string;
     targetUri: string;
   }> => {
-    const parsed = parsePeerClaim(request.headers);
-
-    if (parsed.kind === 'refused') {
-      throw new MoveRequestError('UNAUTHORIZED', parsed.message);
-    }
-
-    const claim = parsed.claim;
-
     // never the URL the server saw, which a proxy in front of it can rewrite
     const requested = new URL(request.url);
 
@@ -267,7 +261,6 @@ export function createMovePeerHandler(deps: MovePeerHandlerDeps): MovePeerHandle
     }
 
     return {
-      claim,
       keyX: key.x,
       name: issuer?.name ?? claim.issuer,
       targetUri,
@@ -280,22 +273,39 @@ export function createMovePeerHandler(deps: MovePeerHandlerDeps): MovePeerHandle
   const authenticate = async (
     request: Request,
     peerAddress: string | null,
+    isSetRead: boolean,
   ): Promise<Verified | Response> => {
+    let trustEnd: PeerRead | undefined;
+
     try {
       if (peerAddress === null || !deps.calls.ranges.isAllowed(peerAddress)) {
         throw new MoveRequestError('FORBIDDEN', 'moves come only over the tailnet');
       }
 
-      const signer = await requireSigner(request);
+      const parsed = parsePeerClaim(request.headers);
+
+      if (parsed.kind === 'refused') {
+        throw new MoveRequestError('UNAUTHORIZED', parsed.message);
+      }
+
+      const claim = parsed.claim;
+
+      if (isSetRead) {
+        trustEnd = deps.readTrustEnd(claim.issuer);
+      }
+
+      const signer = await requireSigner(request, claim);
 
       return {
         request,
-        caller: { issuer: signer.claim.issuer, keyX: signer.keyX },
-        claim: signer.claim,
+        caller: { issuer: claim.issuer, keyX: signer.keyX },
+        claim,
+        trustEnd,
         targetUri: signer.targetUri,
         name: signer.name,
       };
     } catch (error) {
+      trustEnd?.end();
       const failure = toPeerError(error);
 
       return Response.json(encodePeerError(failure), {
@@ -372,7 +382,7 @@ export function createMovePeerHandler(deps: MovePeerHandlerDeps): MovePeerHandle
         return Response.json({ error: 'not found' }, { status: 404 });
       }
 
-      const authenticated = await authenticate(request, peerAddress);
+      const authenticated = await authenticate(request, peerAddress, route !== null);
 
       if (authenticated instanceof Response) {
         return authenticated;
@@ -384,6 +394,7 @@ export function createMovePeerHandler(deps: MovePeerHandlerDeps): MovePeerHandle
 
         return route === null ? await signAnswer(authenticated, answered) : answered;
       } catch (error) {
+        authenticated.trustEnd?.end();
         const failure = toPeerError(error);
 
         return signAnswer(

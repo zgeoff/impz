@@ -22,6 +22,7 @@ test('it returns the transaction that writes the table, from its begin to its co
 test.each([
   { kind: 'an update', write: 'update "grants" set "x" = ?' },
   { kind: 'a delete', write: 'delete from "grants" where "id" = ?' },
+  { kind: 'an insert that ignores duplicates', write: 'insert or ignore into "grants" values (?)' },
 ])('it finds a transaction whose write is $kind', (row) => {
   expect(collectWriteTransaction(['begin', row.write, 'rollback'], 'grants')).toStrictEqual([
     'begin',

@@ -4,6 +4,7 @@ import type { LiveCredential } from '../../platform/db/types';
 import { createClaims } from '../claims/create-claims';
 import { recoverClaims } from '../claims/recover-claims';
 import { createEvents } from '../events/create-events';
+import { createFiles } from '../files/create-files';
 import { createImpFollowers } from '../state/create-imp-followers';
 import { createImpWriter } from '../write-imp/create-imp-writer';
 import { listCoreImps, readCoreImp, readCoreImps } from '../write-imp/read-core-imp';
@@ -59,6 +60,7 @@ export async function openTableCore<const Columns extends ColumnMaps & TableMaps
     readCredential: (trx: Trx, principal: LiveCredential['principal'], nowMs: number) =>
       requireLiveCredential(transactions.read(trx), principal, nowMs),
     openTables,
+    files: createFiles(transactions),
     requireOwners: catalog.requireOwners,
     transact: transactions.transact,
     events: stream.events,

@@ -1,4 +1,5 @@
 import invariant from 'tiny-invariant';
+import { createEndWatchedStream } from '../../platform/process/create-end-watched-stream';
 
 // the most a peer's answer may hold: a JSON reply, or the index of a set, which stays far under it
 export const MAX_PEER_ANSWER_BYTES = 16 * 1024 * 1024;
@@ -8,12 +9,18 @@ export const MAX_PEER_ANSWER_BYTES = 16 * 1024 * 1024;
 export async function readBoundedAnswer(
   response: Response,
   limitBytes: number,
+  signal?: AbortSignal,
 ): Promise<Uint8Array<ArrayBuffer> | null> {
   if (response.body === null) {
     return new Uint8Array(0);
   }
 
-  const reader = response.body.getReader();
+  const body =
+    signal === undefined
+      ? response.body
+      : createEndWatchedStream(response.body, { stop: { signal }, highWaterMark: 0 });
+
+  const reader = body.getReader();
   const chunks: Uint8Array[] = [];
   let held = 0;
 

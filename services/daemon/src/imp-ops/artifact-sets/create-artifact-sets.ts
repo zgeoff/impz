@@ -101,6 +101,7 @@ export function createArtifactSets(deps: Readonly<ArtifactSetsDeps>): ArtifactSe
       .with({ kind: 'registry' }, requireRegistry)
       .with({ kind: 'peer' }, (peer) =>
         deps.connectPeer({
+          issuer: peer.issuer,
           resolve: async () => {
             const call = await deps.readPeerCall(peer.ticketId);
 

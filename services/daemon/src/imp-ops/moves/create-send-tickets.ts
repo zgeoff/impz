@@ -62,7 +62,7 @@ export interface SendCalls {
 
   // the ticket that this secret opens, for a read of its set
   readonly readSetReader: (ticket: OpaqueToken) => Promise<SetReader | null>;
-  readonly recordRead: (ticketId: string, digest: string) => Promise<void>;
+  readonly recordRead: (ticketId: string, digest: string, signal?: AbortSignal) => Promise<void>;
 }
 
 export interface SendTickets {
@@ -351,9 +351,9 @@ export function createSendTickets(deps: SendTicketsDeps): SendTickets {
           outcome: row.outcome,
         };
       },
-      recordRead: (ticketId, digest) =>
+      recordRead: (ticketId, digest, signal) =>
         withSendTicketTransaction(deps, (trx, nowMs) =>
-          writeSendRead(trx, { ticketId, digest, nowMs }),
+          writeSendRead(trx, { ticketId, digest, nowMs, signal }),
         ),
     },
 

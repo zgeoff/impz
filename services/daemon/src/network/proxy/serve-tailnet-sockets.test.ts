@@ -2,6 +2,7 @@ import { expect, onTestFinished, test } from 'bun:test';
 import { mkdir, readdir, rm, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
+import { wireWakeProxy as startWakeProxy } from '../../impd/start-impd-listeners';
 import { updateImpMove } from '../../platform/db/list-imps';
 import { toImpAttributes } from '../../platform/db/to-imp-attributes';
 import { seedLoopbackImp } from '../../test-utils/imps/seed-loopback-imp';
@@ -9,7 +10,6 @@ import { startStubHeaderEcho } from '../../test-utils/network/start-stub-header-
 import { runSql } from '../../test-utils/platform/run-sql';
 import { buildTailnetSocketPath } from '../tailnet-names/build-tailnet-socket-path';
 import { createForwardedPeers } from './forwarded-peers';
-import { startWakeProxy } from './wake-proxy';
 
 async function setupTest() {
   const stack = new AsyncDisposableStack();

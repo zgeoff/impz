@@ -3,6 +3,7 @@ import { connect } from 'node:tls';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
+import { wireWakeProxy as startWakeProxy } from '../../impd/start-impd-listeners';
 import {
   readImpById,
   readImpByName,
@@ -15,7 +16,6 @@ import { startStubHeaderEcho } from '../../test-utils/network/start-stub-header-
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { seedProjectImp } from '../../test-utils/platform/seed-project-imp';
 import { createForwardedPeers } from '../proxy/forwarded-peers';
-import { startWakeProxy } from '../proxy/wake-proxy';
 import { buildCredentialHash, createPublicScope } from './build-credential-hash';
 import { createHttpsListeners } from './https-listeners';
 import { createPublicLimits } from './public-limits';
@@ -1569,10 +1569,11 @@ test('it warns of a listener that fails to stop, and takes the new addresses', a
 
   const listeners = createHttpsListeners({
     proxy: {
-      startListener: () => ({
+      listen: () => ({
         port: 8443,
-        stop: () => Promise.reject(new Error('the socket is stuck')),
+        close: () => Promise.reject(new Error('the socket is stuck')),
       }),
+      findLabel: () => Promise.resolve(undefined),
     },
     domain: 'imp.test',
     apiHost: 'imp.test',

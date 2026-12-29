@@ -275,6 +275,12 @@ test.each([
   ],
   ['removed an imp', (older: ImpDatabase, impID: string) => removeImp(older, impID)],
   [
+    'removed an image name',
+    async (older: ImpDatabase) => {
+      await older.deleteFrom('artifact_tags').where('scope', '=', 'images').execute();
+    },
+  ],
+  [
     'removed a checkpoint',
     async (older: ImpDatabase) => {
       await older.deleteFrom('artifact_holders').where('artifact_id', '=', 'cp-calm').execute();

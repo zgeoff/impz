@@ -145,6 +145,53 @@ test('it makes the ID once, and reads it back after a restart', async () => {
   await expect(ctx.client.hosts.readKey()).resolves.toStrictEqual(first);
 });
 
+test.each([
+  {
+    kind: 'malformed file',
+    prepare: (path: string) => writeFile(path, 'FEDCBA9876543210fedcba9876543210\n'),
+  },
+  { kind: 'directory', prepare: (path: string) => mkdir(path) },
+])(
+  'it stops startup for a bad host ID in a $kind before opening the database and names the file',
+  async (fixture) => {
+    const dataDir = await mkdtemp(join(tmpdir(), 'impd-invalid-id-'));
+
+    onTestFinished(() => rm(dataDir, { recursive: true, force: true }));
+
+    const path = join(dataDir, 'tailnet-names', 'host-id');
+
+    await mkdir(dirname(path));
+
+    await fixture.prepare(path);
+
+    const starting = createImpd(loadConfig({ IMP_DATA_DIR: dataDir, IMP_KSM: '0' }), {
+      fetch,
+      runCommand,
+      runStreamed,
+      createStreamRunner,
+      spawn: Bun.spawn,
+      spawnSync: Bun.spawnSync,
+      clock: createFakeClock(),
+      operationIds: buildTimeSortedIds(),
+      openDatabase: () => Promise.reject(new Error('startup reached the database')),
+      readMke2fsTarFailure: () => Promise.resolve(null),
+      systemFiles: {
+        arch: 'x86_64',
+        kernelPath: join(dataDir, 'system', 'vmlinux'),
+        systemDrivePath: join(dataDir, 'system', 'rootfs.ext4'),
+        info: {
+          guestKernel: { version: '6.1.188', sha256: 'a'.repeat(64) },
+          systemDrive: { sha256: 'b'.repeat(64) },
+        },
+      },
+    });
+
+    await expect(starting).rejects.toThrow(path);
+
+    expect(existsSync(join(dataDir, 'identity', 'host-key.pem'))).toBeFalse();
+  },
+);
+
 test('it gives a daemon started from a database copy an ID of its own', async () => {
   const ctx = await setupTest();
   const original = await ctx.client.hosts.readKey();

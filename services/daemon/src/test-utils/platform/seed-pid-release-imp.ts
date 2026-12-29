@@ -48,8 +48,9 @@ export async function seedPidReleaseImp(
   await sql`DROP TABLE IF EXISTS move_send_outcomes`.execute(db);
   await sql`DROP TABLE IF EXISTS move_send_tickets`.execute(db);
   await sql`DROP TABLE IF EXISTS set_indexes`.execute(db);
-  await sql`DROP TABLE IF EXISTS artifact_holders`.execute(db);
-  await sql`DROP TABLE IF EXISTS artifact_tags`.execute(db);
+  await sql`DROP VIEW IF EXISTS artifact_holders`.execute(db);
+  await sql`DROP VIEW IF EXISTS artifact_tags`.execute(db);
+  await sql`DROP TABLE IF EXISTS file_holds`.execute(db);
   await sql`DROP TABLE IF EXISTS artifacts`.execute(db);
   await sql`DELETE FROM kysely_migration WHERE name >= '050_drop_imp_pid'`.execute(db);
 }

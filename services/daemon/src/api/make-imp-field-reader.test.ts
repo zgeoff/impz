@@ -10,7 +10,9 @@ import { createImp } from '../platform/db/list-imps';
 import { buildMockPrincipal } from '../test-utils/identity/build-mock-principal';
 import { buildMockNewImp } from '../test-utils/imps/build-mock-new-imp';
 import { createTestDatabase } from '../test-utils/platform/create-test-database';
+import { createProcedureRegistry } from './create-procedure-registry';
 import { makeImpFieldReader } from './make-imp-field-reader';
+import type { ApiPart } from './types';
 
 async function setupTest() {
   const database = await createTestDatabase();
@@ -49,6 +51,34 @@ async function setupTest() {
 
   return { db: database.db, caller, clock, createView, readImps: core.apiParts.readViewImps };
 }
+
+test('it starts with a registered reader and returns its declared field', async () => {
+  const ctx = await setupTest();
+  const view = await ctx.createView('amber', 0);
+  const imps = await ctx.readImps([view.id]);
+
+  const declarations = { fruit: { impFields: { ripe: z.boolean().optional() } } };
+
+  const parts: readonly ApiPart[] = [
+    {
+      name: 'fruit',
+      impFields: {
+        names: ['ripe'],
+        read: (records) => Promise.resolve(new Map(records.map((imp) => [imp.id, { ripe: true }]))),
+      },
+    },
+  ];
+
+  createProcedureRegistry(declarations, parts, {}, 'all');
+
+  const read = makeImpFieldReader(declarations, parts, ctx.clock);
+
+  invariant(read);
+
+  const views: unknown = await read([view], imps, ctx.caller);
+
+  expect(views).toStrictEqual([{ ...view, ripe: true }]);
+});
 
 test('it reads a whole batch once per owner and keeps sparse fields by ID', async () => {
   const ctx = await setupTest();

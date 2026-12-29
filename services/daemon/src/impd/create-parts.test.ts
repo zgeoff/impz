@@ -3,17 +3,18 @@ import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { openMigratedCopy } from '@impz/testing/stand-in/platform/open-migrated-copy';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import invariant from 'tiny-invariant';
+import type { StopPart } from '../core/life/stop/types';
 import { buildTestVmPaths } from '../test-utils/vm/build-test-vm-paths';
 import { startStubInnerAgent } from '../test-utils/vm/start-stub-inner-agent';
 
-async function setupTest() {
+async function setupTest(stopParts: readonly StopPart[] = []) {
   const stack = new AsyncDisposableStack();
 
   onTestFinished(() => stack.disposeAsync());
 
   const ctx = await startTestImpd(stack, {
     guest: {},
-    boundaries: { parts: 'none' },
+    boundaries: { parts: 'none', stopParts },
     openDatabase: async (now) => {
       const db = await openMigratedCopy(now);
 
@@ -68,4 +69,19 @@ test('it sends no guest probes with an empty part list', async () => {
   await ctx.impd.idle.runCheck();
 
   expect(agent.received).toBeEmpty();
+});
+
+test('it ignores imp fields supplied by a stop-only part in an empty build', async () => {
+  const part = {
+    name: 'orchard',
+    impFields: { present: () => ({ name: 'pear' }) },
+  };
+
+  const ctx = await setupTest([part]);
+  const imp = await createReadyImp(ctx.client, { name: 'orchard' });
+  const views = await ctx.client.imps.list();
+
+  expect(
+    views.map((view) => ({ id: view.id, name: view.name, missing: view.missing })),
+  ).toStrictEqual([{ id: imp.id, name: 'orchard', missing: undefined }]);
 });

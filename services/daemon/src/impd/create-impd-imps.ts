@@ -70,7 +70,7 @@ import { createImpdOperations } from './register-reconcilers';
 import { resolveImpBoundaries } from './resolve-imp-boundaries';
 
 export interface GovernedParts extends Required<
-  Pick<ImpServiceDeps, 'registered' | 'inners' | 'readServiceUrl'>
+  Pick<ImpServiceDeps, 'impParts' | 'inners' | 'readServiceUrl'>
 > {
   readonly storage: ImpdStorage;
   readonly host: ImpdHost;
@@ -176,7 +176,7 @@ export function createImpdImps(
     return operationsHolder.runner;
   };
 
-  const createsLink = createCreatesLink(deps, findRunner, parts.registered);
+  const createsLink = createCreatesLink(deps, findRunner, parts.impParts.stop);
   const joinedStorage = createJoinedArtifactStorage(deps.storage, parts.storage.storageGate);
 
   const artifactCreate = createArtifactOperation({
@@ -378,7 +378,7 @@ export function createImpdImps(
   const serviceDeps: ImpServiceDeps = {
     disk: deps.disk,
     storedStops: createsLink.stops,
-    registered: parts.registered,
+    impParts: parts.impParts,
     inners: parts.inners,
     readVMStart: (impID, vmID) => {
       const record = groups.read(vmID);

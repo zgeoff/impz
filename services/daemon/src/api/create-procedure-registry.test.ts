@@ -176,3 +176,39 @@ test('it rejects a reader from a part declaring no fields', () => {
 
   expect(() => ctx.register([ctx.orchard, extra])).toThrow(/sheds.*reader/u);
 });
+
+test('it names a declared field with no provider at startup', () => {
+  const impFields: NonNullable<ApiPart['impFields']> = {
+    names: ['ripe'],
+    read: () => Promise.resolve(new Map()),
+  };
+
+  Reflect.set(impFields, 'read', 'presented');
+
+  expect(() =>
+    createProcedureRegistry(
+      { fruit: { impFields: { ripe: z.boolean().optional() } } },
+      [{ name: 'fruit', impFields }],
+      {},
+      'all',
+    ),
+  ).toThrow(/fruit.*missing field provider.*ripe/u);
+});
+
+test('it rejects two providers for a declared field at startup', () => {
+  const impFields: NonNullable<ApiPart['impFields']> = {
+    names: ['ripe'],
+    read: () => Promise.resolve(new Map()),
+  };
+
+  Reflect.set(impFields, 'present', () => ({ ripe: true }));
+
+  expect(() =>
+    createProcedureRegistry(
+      { fruit: { impFields: { ripe: z.boolean().optional() } } },
+      [{ name: 'fruit', impFields }],
+      {},
+      'all',
+    ),
+  ).toThrow(/fruit.*multiple field providers.*ripe/u);
+});

@@ -1,3 +1,4 @@
+import type { PeerRead } from '../../features/moves/trust/types';
 import { sendLongRequest } from '../../platform/process/send-long-request';
 import { startRealTimer } from '../../platform/process/start-real-timer';
 import type { StartTimer } from '../../platform/process/start-timer';
@@ -11,6 +12,7 @@ export interface PeerDeps {
   readonly startPeerDeadline?: StartTimer;
   readonly fetch?: (request: Request) => Promise<Response>;
   readonly signer: PeerSigner;
+  readonly readTrustEnd?: (issuer: string) => PeerRead;
 }
 
 interface PeerRequest {
@@ -123,7 +125,10 @@ export async function sendToPeer(deps: PeerDeps, options: SendToPeerOptions): Pr
     }, durationMs);
 
     try {
-      return await Promise.race([readPeerResponse(deps.signer, answer), expired.promise]);
+      return await Promise.race([
+        readPeerResponse(deps.signer, { ...answer, signal: method === 'GET' ? signal : undefined }),
+        expired.promise,
+      ]);
     } finally {
       cancel();
     }
