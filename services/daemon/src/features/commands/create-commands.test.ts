@@ -97,60 +97,88 @@ test('it refuses to open a bearer socket whose token was narrowed after authenti
   });
 });
 
-test('it returns FORBIDDEN when a bearer expires before its first exec message', async () => {
-  const ctx = await setupTest();
+test.each([
+  [
+    'accessible',
+    'dev',
+    'dev',
+    { type: 'error', code: 'FORBIDDEN', message: 'token worker may not exec in imp dev' },
+  ],
+  [
+    'hidden',
+    'dev',
+    'other',
+    {
+      type: 'error',
+      code: 'NOT_FOUND',
+      message: 'imp dev not found',
+      data: { kind: 'imp', name: 'dev' },
+    },
+  ],
+  [
+    'missing',
+    'other',
+    'other',
+    {
+      type: 'error',
+      code: 'NOT_FOUND',
+      message: 'imp dev not found',
+      data: { kind: 'imp', name: 'dev' },
+    },
+  ],
+] as const)(
+  'it refuses an expired bearer when the target imp is %s',
+  async (_case, seeded, granted, expected) => {
+    const ctx = await setupTest();
 
-  await ctx.createTestImage('base');
+    await ctx.createTestImage('base');
 
-  await createReadyImp(ctx.client, { name: 'dev' });
+    await createReadyImp(ctx.client, { name: seeded });
 
-  const route = ctx.impd.parts.find((part) => part.name === 'commands')?.routes?.[0];
+    const route = ctx.impd.parts.find((part) => part.name === 'commands')?.routes?.[0];
 
-  invariant(route && 'upgrade' in route);
+    invariant(route && 'upgrade' in route);
 
-  const principal = buildMockPrincipal({
-    display: 'worker',
-    expiresAt: ctx.now() + 30_000,
-    grants: [{ scope: 'exec', on: { names: ['dev'] } }],
-  });
+    const principal = buildMockPrincipal({
+      display: 'worker',
+      expiresAt: ctx.now() + 30_000,
+      grants: [{ scope: 'exec', on: { names: [granted] } }],
+    });
 
-  const request = new Request('http://impd.test/exec');
+    const request = new Request('http://impd.test/exec');
 
-  const facts = readRequestFacts(request, {
-    listener: 'api',
-    peerAddress: null,
-    takesCookies: false,
-  });
+    const facts = readRequestFacts(request, {
+      listener: 'api',
+      peerAddress: null,
+      takesCookies: false,
+    });
 
-  const caller = { principal, ended: new AbortController().signal };
+    const caller = { principal, ended: new AbortController().signal };
 
-  const open = await route.upgrade(request, facts, () => Promise.resolve(caller));
+    const open = await route.upgrade(request, facts, () => Promise.resolve(caller));
 
-  invariant(open);
+    invariant(open);
 
-  const reply = Promise.withResolvers<string>();
+    const reply = Promise.withResolvers<string>();
 
-  const session = open({
-    close: () => {},
-    sendText: reply.resolve,
-    sendBinary: () => true,
-    readBufferedAmount: () => 0,
-  });
+    const session = open({
+      close: () => {},
+      sendText: reply.resolve,
+      sendBinary: () => true,
+      readBufferedAmount: () => 0,
+    });
 
-  invariant(session);
-  onTestFinished(session.close);
+    invariant(session);
+    onTestFinished(session.close);
 
-  ctx.advance(30_000);
-  session.receive(JSON.stringify({ type: 'start', name: 'dev', argv: ['true'], tty: false }));
+    ctx.advance(30_000);
+    session.receive(JSON.stringify({ type: 'start', name: 'dev', argv: ['true'], tty: false }));
 
-  const response = await reply.promise;
+    const response = await reply.promise;
 
-  expect(JSON.parse(response)).toStrictEqual({
-    type: 'error',
-    code: 'FORBIDDEN',
-    message: 'token worker may not exec in imp dev',
-  });
-});
+    expect(JSON.parse(response)).toStrictEqual(expected);
+  },
+);
 
 test('it closes a live exec with 1012 and releases its guest use before shutdown sleep', async () => {
   const ctx = await setupTest();

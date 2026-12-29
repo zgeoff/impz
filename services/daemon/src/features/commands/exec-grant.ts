@@ -79,7 +79,8 @@ export function buildGrantedBackend(
       return buildNotFoundError('imp', name);
     }
 
-    const sight = checkImpAccess(principal, record, 'read', now);
+    // Access checks expiry before scope. The refusal still has to hide an out-of-scope imp.
+    const sight = checkImpAccess({ ...principal, expiresAt: null }, record, 'read', now);
 
     if (!sight.allowed && sight.reason === 'imp_out_of_scope') {
       return buildNotFoundError('imp', name);
