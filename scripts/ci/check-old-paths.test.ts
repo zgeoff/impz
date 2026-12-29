@@ -356,6 +356,41 @@ test('it rejects direct writes in test helpers', async () => {
   });
 });
 
+test('it rejects a disk field hidden by a const alias passed to an imp update', async () => {
+  const ctx = await setupTest();
+
+  const source = `const mixed = { error: null, disk_bytes: 1 };
+    const errorOnly: { error: null } = mixed;
+    await db.updateTable('imps').set(errorOnly).execute();`;
+
+  writeFileSync(join(ctx.daemon, 'core/read.ts'), source);
+
+  const result = await ctx.runCheck();
+  const types = await ctx.checkDiskUpdateTypes(source);
+
+  expect(result).toStrictEqual({
+    exitCode: 1,
+    stderr: 'services/daemon/src/core/read.ts: write imp disk status through writeImpFact.\n',
+  });
+
+  expect(types).toStrictEqual({ exitCode: 0, output: '' });
+});
+
+test('it allows a new update object that copies only a non-disk field', async () => {
+  const ctx = await setupTest();
+
+  writeFileSync(
+    join(ctx.daemon, 'core/read.ts'),
+    `const mixed = { error: null, disk_bytes: 1 };
+     const errorOnly = { error: mixed.error };
+     await db.updateTable('imps').set(errorOnly).execute();`,
+  );
+
+  const result = await ctx.runCheck();
+
+  expect(result).toStrictEqual({ exitCode: 0, stderr: '' });
+});
+
 test('it rejects disk assignments through aliases and branches with the database update types', async () => {
   const ctx = await setupTest();
 
