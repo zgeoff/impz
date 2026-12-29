@@ -3,7 +3,7 @@ import { getErrorMessage } from '@impz/shared';
 import type * as AcmeClient from 'acme-client';
 import type { Challenge } from 'acme-client/types/rfc8555';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
-import type { DnsProvider, TxtValue } from '../dns/dns-provider';
+import type { DnsProvider, TxtReceipt, TxtValue } from '../dns/dns-provider';
 import type { CertStore, Certificate } from './cert-store';
 import { listCertificateNames } from './plan-renewal';
 
@@ -30,9 +30,17 @@ interface PendingChallenge extends TxtValue {
   readonly challenge: Challenge;
 }
 
-export type IssueCertificate = (domain: string) => Promise<Certificate>;
+export type IssueCertificate = (
+  domain: string,
+  persist: CertStore['writeCertificate'],
+) => Promise<Certificate>;
 
-export function createAcmeIssuer(options: AcmeIssuerOptions): IssueCertificate {
+interface TxtOrder {
+  readonly fqdn: string;
+  readonly scope: string;
+}
+
+export function createAcmeIssuer(options: AcmeIssuerOptions) {
   const requestTimeoutMs = options.requestTimeoutMs ?? 30_000;
   const loading: { promise: Promise<typeof AcmeClient> | null } = { promise: null };
 
@@ -81,7 +89,11 @@ export function createAcmeIssuer(options: AcmeIssuerOptions): IssueCertificate {
     return client;
   };
 
-  const runOrder = async (domain: string): Promise<Certificate> => {
+  const runOrder = async (
+    domain: string,
+    txtOrder: TxtOrder | null,
+    persist: CertStore['writeCertificate'],
+  ): Promise<Certificate> => {
     await checkDirectory(options, requestTimeoutMs);
 
     const acme = await loadAcme();
@@ -117,14 +129,24 @@ export function createAcmeIssuer(options: AcmeIssuerOptions): IssueCertificate {
         pending.push({ challenge, fqdn, value });
       }
 
-      if (pending.length > 0) {
-        options.store.writePendingTxt(
-          pending.map((record) => ({ fqdn: record.fqdn, value: record.value })),
-        );
+      const receipts: TxtReceipt[] = pending.map((record) => ({
+        fqdn: record.fqdn,
+        value: record.value,
+        scope: txtOrder?.scope,
+      }));
+
+      if (txtOrder !== null && receipts.length > 0) {
+        writeOrderTxt(options.store, txtOrder, receipts);
       }
 
-      for (const record of pending) {
-        await options.dns.addTxt(record.fqdn, record.value);
+      for (const [index, record] of receipts.entries()) {
+        const written = await options.dns.addTxt(record.fqdn, record.value, record.scope);
+
+        if (txtOrder !== null) {
+          receipts[index] = { ...record, id: written.id };
+
+          writeOrderTxt(options.store, txtOrder, receipts);
+        }
       }
 
       // `<domain>` and `*.<domain>` share one challenge name, so both values
@@ -150,19 +172,38 @@ export function createAcmeIssuer(options: AcmeIssuerOptions): IssueCertificate {
       const finalized = await client.finalizeOrder(order, csr);
       const chainPem = await client.getCertificate(finalized);
 
-      return { keyPem: key.toString(), chainPem };
+      const certificate = { keyPem: key.toString(), chainPem };
+
+      persist(certificate);
+
+      return certificate;
     } finally {
-      await removePendingTxt(options);
+      if (txtOrder !== null) {
+        try {
+          await removePendingTxt(options, txtOrder);
+        } catch (error) {
+          getImpdLogger('https').warning('could not finish TXT cleanup for {domain}: {error}', {
+            domain,
+            error: getErrorMessage(error),
+          });
+        }
+      }
     }
   };
 
-  return async (domain) => {
+  return async (domain: string, persist = options.store.writeCertificate) => {
     try {
-      if (!(await removePendingTxt(options))) {
+      const fqdn = `_acme-challenge.${domain}`;
+
+      const scope = await options.dns.readTxtScope?.(fqdn);
+
+      const txtOrder = scope === undefined ? null : { fqdn, scope };
+
+      if (txtOrder !== null && !(await removePendingTxt(options, txtOrder))) {
         throw new Error('could not remove the TXT values from the previous ACME order');
       }
 
-      return await runOrder(domain);
+      return await runOrder(domain, txtOrder, persist);
     } catch (error) {
       throw new Error(formatAcmeError(error), { cause: error });
     }
@@ -209,9 +250,19 @@ async function checkDirectory(options: AcmeIssuerOptions, requestTimeoutMs: numb
   }
 }
 
-async function removePendingTxt(options: AcmeIssuerOptions): Promise<boolean> {
-  const records = options.store.readPendingTxt();
-  const remaining: TxtValue[] = [];
+function writeOrderTxt(store: CertStore, order: TxtOrder, records: readonly TxtReceipt[]): void {
+  const other = store.readPendingTxt().filter((record) => !isOrderTxt(record, order));
+
+  store.writePendingTxt([...other, ...records]);
+}
+
+function isOrderTxt(record: TxtReceipt, order: TxtOrder): boolean {
+  return record.fqdn === order.fqdn && (record.scope === undefined || record.scope === order.scope);
+}
+
+async function removePendingTxt(options: AcmeIssuerOptions, order: TxtOrder): Promise<boolean> {
+  const records = options.store.readPendingTxt().filter((record) => isOrderTxt(record, order));
+  const remaining: TxtReceipt[] = [];
 
   const messages = new Map<string, string>();
 
@@ -232,7 +283,7 @@ async function removePendingTxt(options: AcmeIssuerOptions): Promise<boolean> {
   }
 
   if (records.length !== remaining.length) {
-    options.store.writePendingTxt(remaining);
+    writeOrderTxt(options.store, order, remaining);
   }
 
   return remaining.length === 0;

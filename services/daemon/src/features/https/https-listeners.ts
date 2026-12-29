@@ -158,13 +158,13 @@ export function createHttpsListeners(options: HttpsListenersOptions): HttpsListe
   const syncListeners = (address: string): void => {
     const listeners = byAddress.get(address);
 
-    if (certificate === null || listeners === undefined) {
+    if (listeners === undefined) {
       return;
     }
 
     const old = listeners.tls;
 
-    if (old?.certificate !== certificate) {
+    if (certificate !== null && old?.certificate !== certificate) {
       const fresh = startTls(address, certificate);
 
       if (fresh !== null) {
@@ -176,7 +176,9 @@ export function createHttpsListeners(options: HttpsListenersOptions): HttpsListe
       }
     }
 
-    listeners.redirect ??= startRedirect(address);
+    if (certificate !== null || options.routing === undefined) {
+      listeners.redirect ??= startRedirect(address);
+    }
   };
 
   return {

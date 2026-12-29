@@ -1,8 +1,9 @@
 export interface DnsProvider {
   // keeps any value the name already has: ACME asks for two values on
   // `_acme-challenge.<domain>` at once, one per certificate name
-  readonly addTxt: (fqdn: string, value: string) => Promise<TxtRecord>;
-  readonly removeTxt: (record: TxtValue & { readonly id?: string }) => Promise<void>;
+  readonly addTxt: (fqdn: string, value: string, scope?: string) => Promise<TxtRecord>;
+  readonly removeTxt: (record: TxtReceipt) => Promise<void>;
+  readonly readTxtScope?: (fqdn: string) => Promise<string>;
 
   readonly waitForTxt: (fqdn: string, values: readonly string[]) => Promise<void>;
 
@@ -35,4 +36,9 @@ export interface TxtValue {
 
 export interface TxtRecord extends TxtValue {
   readonly id: string;
+}
+
+export interface TxtReceipt extends TxtValue {
+  readonly scope?: string | undefined;
+  readonly id?: string | undefined;
 }

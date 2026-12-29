@@ -85,6 +85,7 @@ export function createHttpsService(deps: HttpsServiceDeps): HttpsService {
 
   const state: {
     tailnetIp: string | null;
+    knowsTailnet: boolean;
     recordsIp: string | null;
     recordsError: string | null;
     checkedServeFor: string | null;
@@ -93,6 +94,7 @@ export function createHttpsService(deps: HttpsServiceDeps): HttpsService {
     certificate: Certificate | null;
   } = {
     tailnetIp: null,
+    knowsTailnet: false,
     recordsIp: null,
     recordsError: null,
     checkedServeFor: null,
@@ -160,7 +162,17 @@ export function createHttpsService(deps: HttpsServiceDeps): HttpsService {
     readAddresses: async () => {
       const status = await deps.readTailscale?.();
 
-      state.tailnetIp = status?.ip ?? state.tailnetIp;
+      state.knowsTailnet = status !== undefined && (status.state !== null || status.ip !== null);
+
+      if (!state.knowsTailnet && state.tailnetIp !== null) {
+        return null;
+      }
+
+      state.tailnetIp = status?.ip ?? null;
+
+      if (state.knowsTailnet && state.tailnetIp === null) {
+        state.checkedServeFor = null;
+      }
 
       return state.tailnetIp === null ? ['127.0.0.1'] : ['127.0.0.1', state.tailnetIp];
     },
@@ -178,6 +190,7 @@ export function createHttpsService(deps: HttpsServiceDeps): HttpsService {
         });
 
   const tickers: Ticker[] = [];
+  const startupTasks: Promise<unknown>[] = [];
 
   const startTask = (label: string, intervalMs: number, task: () => Promise<void>): void => {
     const ticker = startTicker({ label, intervalMs, task, timer: deps.timer });
@@ -241,7 +254,7 @@ export function createHttpsService(deps: HttpsServiceDeps): HttpsService {
 
     const ip = state.tailnetIp;
 
-    if (state.stopped || ip === null) {
+    if (state.stopped || !state.knowsTailnet || ip === null) {
       return;
     }
 
@@ -306,7 +319,7 @@ export function createHttpsService(deps: HttpsServiceDeps): HttpsService {
   const stopLoops = async () => {
     state.stopped = true;
 
-    await Promise.all(tickers.map((ticker) => ticker.stop()));
+    await Promise.all([...startupTasks, ...tickers.map((ticker) => ticker.stop())]);
   };
 
   return {
@@ -338,12 +351,12 @@ export function createHttpsService(deps: HttpsServiceDeps): HttpsService {
         );
       }
 
-      ignoreRejection(runLogged('addresses', updateAddresses), 'runLogged logs the failure');
-      ignoreRejection(runLogged('renewal', runRenewal), 'runLogged logs the failure');
-
-      ignoreRejection(
-        updatePublicRecords(),
-        'updatePublicRecords logs the failure and keeps it in the records status',
+      startupTasks.push(
+        runLogged('addresses', updateAddresses),
+        runLogged('renewal', runRenewal),
+        runLogged('public records', async () => {
+          await updatePublicRecords();
+        }),
       );
 
       startTask('https renewal', RENEW_INTERVAL_MS, runRenewal);

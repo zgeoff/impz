@@ -61,21 +61,38 @@ async function setupTest() {
   };
 }
 
-test('it listens on nothing before the first certificate', async () => {
+test('it redirects plain HTTP before the first certificate without opening a TLS listener', async () => {
   const ctx = await setupTest();
 
   const listeners = createHttpsListeners({
     proxy: ctx.proxy,
     domain: 'imp.test',
     apiHost: 'imp.test',
-    httpsPort: 0,
+    httpsPort: 8443,
     httpPort: 0,
   });
 
   ctx.stack.defer(() => listeners.stop());
   listeners.setAddresses(['127.0.0.1']);
 
-  expect(listeners.readPorts()).toStrictEqual({ https: null, http: null });
+  const ports = listeners.readPorts();
+
+  invariant(ports.http !== null, 'the redirect listener must open before the first certificate');
+
+  const response = await fetch(`http://127.0.0.1:${String(ports.http)}/docs?keep=1`, {
+    headers: { host: 'box.imp.test' },
+    redirect: 'manual',
+  });
+
+  expect({
+    httpsPort: ports.https,
+    status: response.status,
+    location: response.headers.get('location'),
+  }).toStrictEqual({
+    httpsPort: null,
+    status: 308,
+    location: 'https://box.imp.test:8443/docs?keep=1',
+  });
 });
 
 test('it sends the bare domain to the API over https', async () => {

@@ -33,7 +33,7 @@ test('it sets a TXT value through the management API, with the name fully qualif
   });
 });
 
-test('it clears every TXT value of the name to remove one', async () => {
+test('it never clears a shared TXT name when recovering one value', async () => {
   const received = mock<(path: string, body: unknown) => void>();
 
   network.use(
@@ -48,11 +48,9 @@ test('it clears every TXT value of the name to remove one', async () => {
 
   const provider = createChalltestsrvProvider('http://challtestsrv.test:8055', fetch);
 
-  await provider.removeTxt({ fqdn: '_acme-challenge.imp.test', value: 'v', id: 'v' });
+  await provider.removeTxt({ fqdn: '_acme-challenge.imp.test', value: 'v' });
 
-  expect(received).toHaveBeenCalledExactlyOnceWith('/clear-txt', {
-    host: '_acme-challenge.imp.test.',
-  });
+  expect(received).not.toHaveBeenCalled();
 });
 
 test('it rejects a command the management API refuses, naming the command and status', async () => {

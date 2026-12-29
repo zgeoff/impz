@@ -71,11 +71,7 @@ export function createCloudflareProvider(options: CloudflareOptions): DnsProvide
 
   let zonesToken: string | null = null;
 
-  const sendEnvelope = async (
-    method: string,
-    path: string,
-    body?: unknown,
-  ): Promise<{ envelope: Envelope; token: string }> => {
+  const readToken = async (): Promise<string> => {
     const token = await options.readToken();
 
     if (token !== zonesToken) {
@@ -84,9 +80,25 @@ export function createCloudflareProvider(options: CloudflareOptions): DnsProvide
       zonesToken = token;
     }
 
+    return token;
+  };
+
+  const sendEnvelope = async (
+    method: string,
+    path: string,
+    body?: unknown,
+    missingIsOk = false,
+  ): Promise<{ envelope: Envelope; token: string }> => {
+    const token = await readToken();
+
     const json = body === undefined ? null : JSON.stringify(body);
 
     const response = await sendFetch(send, token, { url: `${base}${path}`, method, body: json });
+
+    if (missingIsOk && response.status === 404) {
+      return { envelope: { success: true, errors: [] }, token };
+    }
+
     const text = await response.text();
 
     const parsed = EnvelopeSchema.safeParse(parseJsonOrNull(text));
@@ -148,9 +160,26 @@ export function createCloudflareProvider(options: CloudflareOptions): DnsProvide
     return RecordListSchema.parse(result).filter((item) => item.comment === owner);
   };
 
+  const readTxtZone = async (fqdn: string, scope?: string): Promise<Zone> => {
+    await readToken();
+
+    const zone = await readZone(fqdn);
+
+    if (scope !== undefined && scope !== buildTxtScope(base, zone.id, fqdn)) {
+      throw new Error(`Cloudflare: the DNS zone for ${fqdn} changed during the ACME order`);
+    }
+
+    return zone;
+  };
+
   return {
-    addTxt: async (fqdn, value) => {
-      const zone = await readZone(fqdn);
+    readTxtScope: async (fqdn) => {
+      const zone = await readTxtZone(fqdn);
+
+      return buildTxtScope(base, zone.id, fqdn);
+    },
+    addTxt: async (fqdn, value, scope) => {
+      const zone = await readTxtZone(fqdn, scope);
 
       const result = await sendRequest('POST', `/zones/${zone.id}/dns_records`, {
         type: 'TXT',
@@ -164,9 +193,22 @@ export function createCloudflareProvider(options: CloudflareOptions): DnsProvide
       return { fqdn, value, id: `${zone.id}/${created.id}` };
     },
     removeTxt: async (record) => {
-      const zone = await readZone(record.fqdn);
+      const [knownZone, knownID] = record.id?.split('/') ?? [];
 
-      const query = `type=TXT&name=${encodeURIComponent(record.fqdn)}&content=${encodeURIComponent(record.value)}`;
+      if (knownZone !== undefined && knownID !== undefined) {
+        await sendEnvelope(
+          'DELETE',
+          `/zones/${encodeURIComponent(knownZone)}/dns_records/${encodeURIComponent(knownID)}`,
+          undefined,
+          true,
+        );
+
+        return;
+      }
+
+      const zone = await readTxtZone(record.fqdn, record.scope);
+
+      const query = `type=TXT&name=${encodeURIComponent(record.fqdn)}`;
 
       const result = await sendRequest('GET', `/zones/${zone.id}/dns_records?${query}`);
 
@@ -176,10 +218,9 @@ export function createCloudflareProvider(options: CloudflareOptions): DnsProvide
         if (
           item.type === 'TXT' &&
           item.name === record.fqdn &&
-          item.content === record.value &&
-          (record.id === undefined || record.id === `${zone.id}/${item.id}`)
+          (item.content === record.value || item.content === `"${record.value}"`)
         ) {
-          await sendRequest('DELETE', `/zones/${zone.id}/dns_records/${item.id}`);
+          await sendEnvelope('DELETE', `/zones/${zone.id}/dns_records/${item.id}`, undefined, true);
         }
       }
     },
@@ -311,4 +352,8 @@ function parseJsonOrNull(text: string): unknown {
   } catch {
     return null;
   }
+}
+
+function buildTxtScope(base: string, zoneID: string, fqdn: string): string {
+  return new Bun.CryptoHasher('sha256').update(JSON.stringify([base, zoneID, fqdn])).digest('hex');
 }

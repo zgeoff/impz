@@ -46,7 +46,7 @@ async function setupTest() {
   };
 }
 
-test('it serves nothing until the first certificate arrives', async () => {
+test('it serves only the tailnet redirect until the first certificate arrives', async () => {
   const ctx = await setupTest();
 
   const issued = Promise.withResolvers<Certificate>();
@@ -67,7 +67,13 @@ test('it serves nothing until the first certificate arrives', async () => {
       public: null,
     },
     store: ctx.store,
-    issue: () => issued.promise,
+    issue: async (_domain, persist) => {
+      const certificate = await issued.promise;
+
+      persist(certificate);
+
+      return certificate;
+    },
     dns: createCloudflareProvider({
       fetch,
       readToken: () => Promise.resolve('cf-token'),
@@ -96,7 +102,9 @@ test('it serves nothing until the first certificate arrives', async () => {
 
   service.start();
 
-  expect(service.readPorts().tailnet).toStrictEqual({ https: null, http: null });
+  await waitFor(() => {
+    expect(service.readPorts().tailnet).toStrictEqual({ https: null, http: expect.toBeNumber() });
+  });
 });
 
 test('it serves the certificate on loopback once it arrives', async () => {
@@ -120,7 +128,13 @@ test('it serves the certificate on loopback once it arrives', async () => {
       public: null,
     },
     store: ctx.store,
-    issue: () => issued.promise,
+    issue: async (_domain, persist) => {
+      const certificate = await issued.promise;
+
+      persist(certificate);
+
+      return certificate;
+    },
     dns: createCloudflareProvider({
       fetch,
       readToken: () => Promise.resolve('cf-token'),
@@ -197,7 +211,13 @@ test('it gives a second set of listeners the new certificate', async () => {
       public: null,
     },
     store: ctx.store,
-    issue: () => issued.promise,
+    issue: async (_domain, persist) => {
+      const certificate = await issued.promise;
+
+      persist(certificate);
+
+      return certificate;
+    },
     dns: createCloudflareProvider({
       fetch,
       readToken: () => Promise.resolve('synthetic-token'),
@@ -280,7 +300,11 @@ test('it logs the certificate it got', async () => {
       public: null,
     },
     store: ctx.store,
-    issue: () => Promise.resolve(certificate),
+    issue: (_domain, persist) => {
+      persist(certificate);
+
+      return Promise.resolve(certificate);
+    },
     dns: createCloudflareProvider({
       fetch,
       readToken: () => Promise.resolve('cf-token'),
@@ -590,7 +614,7 @@ test('it keeps a bad DNS token out of the log', async () => {
   expect(ctx.logs).toSatisfyAll((line: string) => !line.includes('cf-secret-token'));
 });
 
-test('it serves nothing on any port without a DNS token file', async () => {
+test('it binds only the tailnet redirect without a DNS token file', async () => {
   const ctx = await setupTest();
 
   const tokenPath = join(ctx.directoryPath, 'dns-api-token');
@@ -675,13 +699,20 @@ test('it serves nothing on any port without a DNS token file', async () => {
   );
 
   expect(service.readPorts()).toStrictEqual({
-    tailnet: { https: null, http: null },
+    tailnet: { https: null, http: httpPort },
     public: { https: null, http: null },
   });
 
-  expect(knocks).toMatchObject(
-    Array.from({ length: 6 }, () => ({ status: 'rejected', reason: { code: 'ECONNREFUSED' } })),
-  );
+  const refused = { status: 'rejected', reason: { code: 'ECONNREFUSED' } };
+
+  expect(knocks).toMatchObject([
+    refused,
+    refused,
+    { status: 'fulfilled' },
+    { status: 'fulfilled' },
+    refused,
+    refused,
+  ]);
 });
 
 test('it sends Cloudflare no call without a DNS token file', async () => {
@@ -1580,77 +1611,89 @@ test('it warns that tailscale serve holds the tailnet HTTPS port', async () => {
   });
 });
 
-test('it keeps the tailnet listener and its connections when a tailscale status fails', async () => {
-  const ctx = await setupTest();
+test.each([
+  { state: null, expected: ['start 127.0.0.2'] },
+  { state: 'Stopped', expected: ['start 127.0.0.2', 'stop 127.0.0.2', 'start 127.0.0.2'] },
+])(
+  'it reconciles the listener and DNS when Tailscale reports $state without an address',
+  async (row) => {
+    const ctx = await setupTest();
 
-  const api = createStubCloudflareApi({ tokens: ['cf-token'] });
-  const answers = buildStubAnswerQueue(['127.0.0.2', null, null, '127.0.0.2']);
+    const api = createStubCloudflareApi({ tokens: ['cf-token'] });
+    const answers = buildStubAnswerQueue(['127.0.0.2', null, null, '127.0.0.2']);
 
-  network.use(...api.handlers);
+    network.use(...api.handlers);
 
-  await api.zones.create({ id: 'z1', name: 'imp.test' });
+    await api.zones.create({ id: 'z1', name: 'imp.test' });
 
-  const certificate = await createMockCertificate({ names: ['imp.test', '*.imp.test'] });
+    const certificate = await createMockCertificate({ names: ['imp.test', '*.imp.test'] });
 
-  ctx.store.writeCertificate(certificate);
+    ctx.store.writeCertificate(certificate);
 
-  const service = createHttpsService({
-    config: {
-      domain: 'imp.test',
-      apiHost: 'imp.test',
-      httpsPort: 0,
-      httpPort: 0,
-      dns: { provider: 'cloudflare', token: { kind: 'value', value: 'cf-token' }, apiUrl: null },
-      acmeDirectory: 'https://acme.invalid/directory',
-      acmeEmail: null,
-      acmeCaFile: null,
-      public: null,
-    },
-    store: ctx.store,
-    issue: () => Promise.reject(new Error('the CA is down')),
-    dns: createCloudflareProvider({
-      fetch,
-      readToken: () => Promise.resolve('cf-token'),
-      clock: createFakeClock(),
-    }),
-    proxy: ctx.proxy,
+    const service = createHttpsService({
+      config: {
+        domain: 'imp.test',
+        apiHost: 'imp.test',
+        httpsPort: 0,
+        httpPort: 0,
+        dns: { provider: 'cloudflare', token: { kind: 'value', value: 'cf-token' }, apiUrl: null },
+        acmeDirectory: 'https://acme.invalid/directory',
+        acmeEmail: null,
+        acmeCaFile: null,
+        public: null,
+      },
+      store: ctx.store,
+      issue: () => Promise.reject(new Error('the CA is down')),
+      dns: createCloudflareProvider({
+        fetch,
+        readToken: () => Promise.resolve('cf-token'),
+        clock: createFakeClock(),
+      }),
+      proxy: ctx.proxy,
 
-    readTailscale: () => {
-      const ip = answers.next();
+      readTailscale: () => {
+        const ip = answers.next();
 
-      return Promise.resolve({
-        state: 'Running',
-        hostname: 'imp',
-        dnsName: null,
-        ip,
-        ips: ip === null ? [] : [ip],
-      });
-    },
-    readServePorts: () => Promise.resolve([]),
-    now: Date.now,
-    listPublicImps: () => Promise.resolve([]),
-    publicScope: ctx.publicScope,
-    timer: ctx.timer.timer,
-  });
+        return Promise.resolve({
+          state: ip === null ? row.state : 'Running',
+          hostname: 'imp',
+          dnsName: null,
+          ip,
+          ips: ip === null ? [] : [ip],
+        });
+      },
+      readServePorts: () => Promise.resolve([]),
+      now: Date.now,
+      listPublicImps: () => Promise.resolve([]),
+      publicScope: ctx.publicScope,
+      timer: ctx.timer.timer,
+    });
 
-  onTestFinished(() => service.stop());
+    onTestFinished(() => service.stop());
 
-  service.start();
+    service.start();
 
-  await waitFor(() => {
-    expect(ctx.proxy.events).toContain('start 127.0.0.2');
-  });
+    await waitFor(() => {
+      expect(ctx.logs).toContain('INFO impd.https imp.test and *.imp.test point at 127.0.0.2');
+    });
 
-  await ctx.timer.fire('https addresses');
-  await ctx.timer.fire('https addresses');
-  await ctx.timer.fire('https addresses');
+    const requestsBeforeLoss = api.requests.length;
 
-  expect(answers.left).toBe(0);
+    await ctx.timer.fire('https addresses');
+    await ctx.timer.fire('https addresses');
 
-  expect(ctx.proxy.events.filter((event) => event.endsWith('127.0.0.2'))).toStrictEqual([
-    'start 127.0.0.2',
-  ]);
-});
+    const requestsDuringLoss = api.requests.slice(requestsBeforeLoss);
+
+    await ctx.timer.fire('https addresses');
+
+    expect(answers.left).toBe(0);
+
+    expect({
+      listeners: ctx.proxy.events.filter((event) => event.endsWith('127.0.0.2')),
+      records: requestsDuringLoss,
+    }).toStrictEqual({ listeners: [...row.expected], records: [] });
+  },
+);
 
 test('it logs an address pass that fails', async () => {
   const ctx = await setupTest();
@@ -1906,7 +1949,7 @@ test.each(['stopLoops', 'stop'] as const)('it cancels every pending tick on %s',
   expect(ctx.timer.readDelays()).toStrictEqual({});
 });
 
-test('it starts no listener for a certificate that arrives after it stopped', async () => {
+test('it waits for the startup order on stop and starts no listener for its certificate', async () => {
   const ctx = await setupTest();
 
   const issued = Promise.withResolvers<Certificate>();
@@ -1927,7 +1970,13 @@ test('it starts no listener for a certificate that arrives after it stopped', as
       public: null,
     },
     store: ctx.store,
-    issue: () => issued.promise,
+    issue: async (_domain, persist) => {
+      const certificate = await issued.promise;
+
+      persist(certificate);
+
+      return certificate;
+    },
     dns: createCloudflareProvider({
       fetch,
       readToken: () => Promise.resolve('cf-token'),
@@ -1944,17 +1993,29 @@ test('it starts no listener for a certificate that arrives after it stopped', as
 
   onTestFinished(() => service.stop());
 
-  service.start();
-
-  await service.stop();
-
   const arrived = await createMockCertificate({ names: ['imp.test', '*.imp.test'] });
 
+  service.start();
+
+  const stopping = service.stop();
+
+  const beforeIssue = await Promise.race([
+    stopping.then(() => 'stopped'),
+    new Promise<string>((resolve) => {
+      setImmediate(resolve, 'waiting');
+    }),
+  ]);
+
   issued.resolve(arrived);
+
+  await stopping;
 
   await waitFor(() => {
     expect(ctx.logs).toSatisfyAny((line: string) => line.includes('got a certificate'));
   });
 
-  expect(ctx.proxy.events).toStrictEqual([]);
+  expect({ beforeIssue, listeners: ctx.proxy.events }).toStrictEqual({
+    beforeIssue: 'waiting',
+    listeners: [],
+  });
 });

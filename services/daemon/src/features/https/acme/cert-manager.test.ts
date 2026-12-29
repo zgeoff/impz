@@ -37,7 +37,11 @@ test('it issues and stores a certificate when there is none', async () => {
   const manager = createCertManager({
     domain: 'imp.test',
     store: ctx.store,
-    issue: () => Promise.resolve(fresh),
+    issue: (_domain, persist) => {
+      persist(fresh);
+
+      return Promise.resolve(fresh);
+    },
     now: () => Date.parse('2030-01-10T00:00:00Z'),
   });
 
@@ -57,6 +61,35 @@ test('it issues and stores a certificate when there is none', async () => {
   });
 });
 
+test('it returns the stored certificate even if resetting the attempt record fails', async () => {
+  const ctx = await setupTest();
+  const fresh = await createMockCertificate({ names: ['imp.test', '*.imp.test'] });
+
+  const manager = createCertManager({
+    domain: 'imp.test',
+    store: {
+      ...ctx.store,
+      writeAttempts: (attempt) => {
+        if (attempt.failures === 0) {
+          throw new Error('synthetic attempt reset failure');
+        }
+
+        ctx.store.writeAttempts(attempt);
+      },
+    },
+    issue: (_domain, persist) => {
+      persist(fresh);
+
+      return Promise.resolve(fresh);
+    },
+    now: () => Date.parse('2030-01-10T00:00:00Z'),
+  });
+
+  const renewed = await manager.renew();
+
+  expect(renewed).toStrictEqual(fresh);
+});
+
 test('it logs what it asks the CA for and why', async () => {
   const ctx = await setupTest();
   const fresh = await createMockCertificate({ names: ['imp.test', '*.imp.test'] });
@@ -66,7 +99,11 @@ test('it logs what it asks the CA for and why', async () => {
   const manager = createCertManager({
     domain: 'imp.test',
     store: ctx.store,
-    issue: () => Promise.resolve(fresh),
+    issue: (_domain, persist) => {
+      persist(fresh);
+
+      return Promise.resolve(fresh);
+    },
     now: () => Date.parse('2030-01-10T00:00:00Z'),
   });
 
@@ -369,7 +406,11 @@ test('it replaces a certificate for another domain', async () => {
   const manager = createCertManager({
     domain: 'imp.test',
     store: ctx.store,
-    issue: () => Promise.resolve(fresh),
+    issue: (_domain, persist) => {
+      persist(fresh);
+
+      return Promise.resolve(fresh);
+    },
     now: () => Date.parse('2030-01-10T00:00:00Z'),
   });
 
@@ -427,7 +468,11 @@ test('it asks for a new certificate when the stored one cannot be read', async (
   const manager = createCertManager({
     domain: 'imp.test',
     store: ctx.store,
-    issue: () => Promise.resolve(fresh),
+    issue: (_domain, persist) => {
+      persist(fresh);
+
+      return Promise.resolve(fresh);
+    },
     now: () => Date.parse('2030-01-10T00:00:00Z'),
   });
 
@@ -471,7 +516,11 @@ test('it runs a new renewal after one that failed outside the CA call', async ()
   const manager = createCertManager({
     domain: 'imp.test',
     store: ctx.store,
-    issue: () => Promise.resolve(fresh),
+    issue: (_domain, persist) => {
+      persist(fresh);
+
+      return Promise.resolve(fresh);
+    },
     now: () => Date.parse('2030-01-10T00:00:00Z'),
   });
 

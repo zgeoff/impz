@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import * as z from 'zod';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import { writeFileDurably } from '../../../platform/process/write-file-durably';
-import type { TxtValue } from '../dns/dns-provider';
+import type { TxtReceipt } from '../dns/dns-provider';
 
 export interface Certificate {
   readonly keyPem: string;
@@ -24,7 +24,13 @@ const AttemptStateSchema = z.object({
   lastError: z.string().nullable(),
 });
 
-const TxtValueSchema = z.object({ fqdn: z.string(), value: z.string() });
+const TxtValueSchema = z.object({
+  fqdn: z.string(),
+  value: z.string(),
+  scope: z.string().optional(),
+  id: z.string().optional(),
+});
+
 const PendingTxtSchema = z.object({ pendingTxt: z.array(TxtValueSchema).optional() });
 
 interface AcmeAccount {
@@ -48,8 +54,8 @@ export interface CertStore {
   readonly writeAccount: (account: AcmeAccount) => void;
   readonly readAttempts: () => AttemptState;
   readonly writeAttempts: (state: AttemptState) => void;
-  readonly readPendingTxt: () => readonly TxtValue[];
-  readonly writePendingTxt: (records: readonly TxtValue[]) => void;
+  readonly readPendingTxt: () => readonly TxtReceipt[];
+  readonly writePendingTxt: (records: readonly TxtReceipt[]) => void;
 }
 
 export function createCertStore(dataDir: string): CertStore {
@@ -77,13 +83,13 @@ export function createCertStore(dataDir: string): CertStore {
     return parsed.success ? parsed.data : NO_ATTEMPTS;
   };
 
-  const readPendingTxt = (): readonly TxtValue[] => {
+  const readPendingTxt = (): readonly TxtReceipt[] => {
     const parsed = PendingTxtSchema.safeParse(readAttemptFile());
 
     return parsed.success ? (parsed.data.pendingTxt ?? []) : [];
   };
 
-  const writeAttemptFile = (state: AttemptState, pendingTxt: readonly TxtValue[]): void => {
+  const writeAttemptFile = (state: AttemptState, pendingTxt: readonly TxtReceipt[]): void => {
     const saved = pendingTxt.length === 0 ? state : { ...state, pendingTxt };
 
     write(attemptsPath, `${JSON.stringify(saved)}\n`);

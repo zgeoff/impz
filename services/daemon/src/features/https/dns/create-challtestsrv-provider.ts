@@ -24,10 +24,8 @@ export function createChalltestsrvProvider(apiUrl: string, send: typeof fetch): 
       return { fqdn, value, id: value };
     },
 
-    // challtestsrv clears every value of the name at once
-    removeTxt: async (record) => {
-      await sendCommand('/clear-txt', { host: `${record.fqdn}.` });
-    },
+    // challtestsrv only clears whole names. The disposable fixture owns cleanup.
+    removeTxt: () => Promise.resolve(),
 
     waitForTxt: () => Promise.resolve(),
     setA: async (fqdn, ip, owner = 'managed by impd') => {

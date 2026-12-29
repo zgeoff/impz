@@ -62,25 +62,10 @@ export function createCertManager(options: CertManagerOptions): CertManager {
 
     store.writeAttempts({ failures, lastAttemptAt: now, lastError: attempts.lastError });
 
+    let certificate: Certificate;
+
     try {
-      const certificate = await options.issue(domain);
-
-      store.writeCertificate(certificate);
-      store.writeAttempts({ failures: 0, lastAttemptAt: now, lastError: null });
-
-      const info = readInfo(certificate);
-      const tookMs = options.now() - now;
-
-      getImpdLogger('https').info(
-        'got a certificate for {domain}, expiring {notAfter}, in {tookMs}ms',
-        {
-          domain,
-          notAfter: info?.notAfter.toISOString() ?? 'at an unknown time',
-          tookMs: String(tookMs),
-        },
-      );
-
-      return certificate;
+      certificate = await options.issue(domain, store.writeCertificate);
     } catch (error) {
       const reason = getErrorMessage(error);
 
@@ -97,6 +82,29 @@ export function createCertManager(options: CertManagerOptions): CertManager {
 
       return null;
     }
+
+    try {
+      store.writeAttempts({ failures: 0, lastAttemptAt: now, lastError: null });
+    } catch (error) {
+      getImpdLogger('https').warning('cannot reset certificate attempts for {domain}: {error}', {
+        domain,
+        error: getErrorMessage(error),
+      });
+    }
+
+    const info = readInfo(certificate);
+    const tookMs = options.now() - now;
+
+    getImpdLogger('https').info(
+      'got a certificate for {domain}, expiring {notAfter}, in {tookMs}ms',
+      {
+        domain,
+        notAfter: info?.notAfter.toISOString() ?? 'at an unknown time',
+        tookMs: String(tookMs),
+      },
+    );
+
+    return certificate;
   };
 
   const runRenewal = async (): Promise<Certificate | null> => {
