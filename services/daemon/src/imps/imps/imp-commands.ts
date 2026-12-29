@@ -1,5 +1,5 @@
 import { formatImpRef, parseImpRef } from '@impz/api';
-import type { Imp, ImpKind, ImpRef } from '@impz/api';
+import type { Imp, ImpKind, ImpRef, UpdateResult } from '@impz/api';
 import { ignoreRejection } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import { requireTransition } from '../../core/state/require-transition';
@@ -82,7 +82,7 @@ export interface ImpCommands {
 
   // A memory snapshot fixes the vCPU count, so it changes only while the imp
   // is stopped.
-  readonly updateImp: (name: ImpTarget, change: ImpUpdate) => Promise<Imp>;
+  readonly updateImp: (name: ImpTarget, change: ImpUpdate) => Promise<UpdateResult>;
 }
 
 interface ImpCommandParts {

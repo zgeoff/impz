@@ -1,4 +1,4 @@
-import type { EgressPolicy, ImpAttributes, ImpKind, PrincipalId } from '@impz/api';
+import type { EgressPolicy, ImpKind, PrincipalId } from '@impz/api';
 import type { HeldRecord } from '../../core/turns/types';
 import { countSlots } from '../../host-net/net/derive-slot-address';
 import type { Principal } from '../../platform/caller/types';
@@ -61,8 +61,9 @@ interface NewImpInput {
   // first and decides the create again on the principal as its token's row holds it.
   readonly caller?: Readonly<Principal> | undefined;
 
-  // the imp a fork copies, which that decision also checks the caller may still fork
-  readonly forkedFrom?: Readonly<ImpAttributes> | undefined;
+  readonly checkForkSource?:
+    | ((queries: ImpQueries, live: LiveCredential) => Promise<void>)
+    | undefined;
 
   readonly checkSources?:
     | ((queries: ImpQueries, live: LiveCredential) => Promise<void>)
@@ -132,13 +133,8 @@ export async function createImpRecord(
               ? undefined
               : await requireLiveCredential(trx, input.caller, context.now());
 
-          if (input.forkedFrom !== undefined) {
-            requireAllowed(live, 'manage', {
-              on: 'imps',
-              imps: [input.forkedFrom],
-              becomes: null,
-              forksOrMoves: true,
-            });
+          if (live !== undefined) {
+            await input.checkForkSource?.(trx, live);
           }
 
           // the target of the access check: a create that names no imp is the empty name

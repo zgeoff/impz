@@ -1,10 +1,11 @@
-import type { Imp } from '@impz/api';
+import type { UpdateResult } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
 import { toSettledResult } from '@zgeoff/std';
 import type { ImpTurns } from '../../core/turns/create-imp-turns';
 import { toHeldRecord } from '../../core/turns/to-held-record';
 import { resolveImpBecomes } from '../../platform/caller/resolve-imp-becomes';
 import { ImpClashError } from '../../platform/db/imp-clash-error';
+import type { CpuSettings } from '../../platform/db/list-imps';
 import type { ImpTarget } from '../../platform/db/read-imp-by-target';
 import { formatImpTarget } from '../../platform/db/read-imp-by-target';
 import { requireLiveCredential } from '../../platform/db/require-live-credential';
@@ -40,20 +41,17 @@ interface UpdateImpParts {
 // Changes an imp's settings, project and labels under its turns. The turns checks the caller's
 // credential once it is held; the change is then decided again on the principal that check read,
 // against the placement it holds. The transaction checks again before writing settings.
-export function updateImp(parts: UpdateImpParts, name: ImpTarget, change: ImpUpdate): Promise<Imp> {
+export function updateImp(
+  parts: UpdateImpParts,
+  name: ImpTarget,
+  change: ImpUpdate,
+): Promise<UpdateResult> {
   const context = parts.context;
   const reference = formatImpTarget(name);
 
   return parts.turns.withImp(
     name,
     async (imp, live) => {
-      const vcpus = change.vcpus ?? imp.vcpus;
-
-      if (vcpus !== imp.vcpus && imp.state !== 'stopped') {
-        throw buildInvalidStateError(imp.state, ['stopped'], 'change the vCPU count of');
-      }
-
-      const cpu = resolveCpuSettings(change, imp.cpu, context.host.hostCpus);
       const current = toImpAttributes(imp);
       const becomes = resolveImpBecomes(current, change);
       const isPlaced = change.project !== undefined || change.labels !== undefined;
@@ -65,70 +63,85 @@ export function updateImp(parts: UpdateImpParts, name: ImpTarget, change: ImpUpd
         scope: 'manage',
       });
 
+      const vcpus = change.vcpus ?? imp.vcpus;
+
+      if (vcpus !== imp.vcpus && imp.state !== 'stopped') {
+        throw buildInvalidStateError(imp.state, ['stopped'], 'change the vCPU count of');
+      }
+
+      const cpu = resolveCpuSettings(change, imp.cpu, context.host.hostCpus);
+
       if (becomes.project !== imp.project) {
         requireProjectImpName(imp.name, becomes.project);
         requireFreeName(context.config.https, imp.name, becomes.project, imp.servicePorts);
       }
 
-      const setLimits = context.host.setLimits;
-      const vmID = imp.vmId;
       const caller = name.caller;
 
-      const runningChange =
-        imp.state === 'running' &&
-        (change.cpuLimit !== undefined || change.cpuWeight !== undefined);
+      const updated = await updateImpSettings(context.db, imp.id, {
+        cpu,
+        vcpus,
+        httpPort: change.httpPort ?? imp.httpPort,
+        ...(change.project !== undefined && { project: becomes.project }),
+        ...(change.labels !== undefined && { labels: becomes.labels }),
+        ...(caller !== undefined && {
+          check: async (trx, row, atMs) => {
+            const fresh = await requireLiveCredential(trx, caller, atMs);
 
-      if (runningChange && (vmID === null || setLimits === undefined)) {
-        throw new Error(`No host limits for ${imp.id}`);
-      }
+            const target = toImpAttributes(row);
 
-      const writeSettings = async () => {
-        if (runningChange && vmID !== null && setLimits !== undefined) {
-          await setLimits(imp.id, vmID, cpu);
-        }
-
-        return updateImpSettings(context.db, imp.id, {
-          cpu,
-          vcpus,
-          httpPort: change.httpPort ?? imp.httpPort,
-          ...(change.project !== undefined && { project: becomes.project }),
-          ...(change.labels !== undefined && { labels: becomes.labels }),
-          ...(caller !== undefined && {
-            check: async (trx, row, atMs) => {
-              const fresh = await requireLiveCredential(trx, caller, atMs);
-
-              const target = toImpAttributes(row);
-
-              requireImpChange(fresh, {
-                current: target,
-                becomes: isPlaced ? resolveImpBecomes(target, change) : null,
-                reference,
-                scope: 'manage',
-              });
-            },
-          }),
-        });
-      };
-
-      const updated = await writeSettings().catch(async (error: unknown) => {
-        if (runningChange && vmID !== null && setLimits !== undefined) {
-          const restored = await toSettledResult(setLimits(imp.id, vmID, imp.cpu));
-
-          if (restored.status === 'rejected') {
-            getImpdLogger('cgroup').warning('could not restore limits for {impId}: {error}', {
-              impId: imp.id,
-              error: getErrorMessage(restored.reason),
+            requireImpChange(fresh, {
+              current: target,
+              becomes: isPlaced ? resolveImpBecomes(target, change) : null,
+              reference,
+              scope: 'manage',
             });
-          }
-        }
-
+          },
+        }),
+      }).catch((error: unknown) => {
         throw error instanceof ImpClashError
           ? buildImpClashError(error, becomes.project, imp.name)
           : error;
       });
 
-      return parts.presenter.readApi(toHeldRecord(imp, updated));
+      const warning =
+        imp.state === 'running' && (change.cpuLimit !== undefined || change.cpuWeight !== undefined)
+          ? await applyCpuLimits(context.host.setLimits, imp.id, imp.vmId, updated.cpu)
+          : undefined;
+
+      return {
+        ...(await parts.presenter.readApi(toHeldRecord(imp, updated))),
+        ...(warning !== undefined && { warning }),
+      };
     },
     { isSettings: true },
   );
+}
+
+async function applyCpuLimits(
+  setLimits: UpdateImpParts['context']['host']['setLimits'],
+  impId: string,
+  vmID: string | null,
+  cpu: CpuSettings,
+): Promise<string | undefined> {
+  const applied = await toSettledResult(
+    Promise.try(() => {
+      if (setLimits === undefined || vmID === null) {
+        throw new Error('No host limits for the running VM');
+      }
+
+      return setLimits(impId, vmID, cpu);
+    }),
+  );
+
+  if (applied.status === 'rejected') {
+    getImpdLogger('cgroup').warning('could not apply CPU settings for {impId}: {error}', {
+      impId,
+      error: getErrorMessage(applied.reason),
+    });
+
+    return 'CPU settings were saved but could not be applied to the running VM. The next start applies them.';
+  }
+
+  return undefined;
 }

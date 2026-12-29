@@ -9,6 +9,7 @@ interface ImpChangeCheck {
   readonly becomes: ImpAttributes | null;
   readonly reference: string;
   readonly scope: Scope;
+  readonly forksOrMoves?: true;
 }
 
 export function requireImpChange(live: LiveCredential | undefined, check: ImpChangeCheck): void {
@@ -31,5 +32,6 @@ export function requireImpChange(live: LiveCredential | undefined, check: ImpCha
     on: 'imps',
     imps: [check.current],
     becomes: check.becomes,
+    ...(check.forksOrMoves === true && { forksOrMoves: true }),
   });
 }

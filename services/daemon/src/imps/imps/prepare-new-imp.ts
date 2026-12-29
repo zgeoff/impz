@@ -1,4 +1,4 @@
-import type { EgressPolicy, ImpAttributes, ImpKind, PrincipalId } from '@impz/api';
+import type { EgressPolicy, ImpKind, PrincipalId } from '@impz/api';
 import type { HeldRecord } from '../../core/turns/types';
 import { requireGuestArch } from '../../platform/arch/require-guest-arch';
 import type { Principal } from '../../platform/caller/types';
@@ -69,8 +69,8 @@ export interface CreateImpInput {
   // checks its credential first
   readonly caller?: Readonly<Principal>;
 
-  // the imp a fork copies; that transaction also checks that the caller may still fork it
-  readonly forkedFrom?: Readonly<ImpAttributes>;
+  // checks whether the caller can still copy the fork's source before checking the destination
+  readonly checkForkSource?: (queries: ImpQueries, live: LiveCredential) => Promise<void>;
   readonly project?: string | null | undefined;
   readonly labels?: Readonly<Record<string, string>> | undefined;
 

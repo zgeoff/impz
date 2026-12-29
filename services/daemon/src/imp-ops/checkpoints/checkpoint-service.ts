@@ -23,6 +23,7 @@ import {
 } from '../../platform/db/checkpoint-record';
 import type { CheckpointRecord } from '../../platform/db/checkpoint-record';
 import { readImageArtifact } from '../../platform/db/create-image';
+import { readImpById } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { readEgressPolicy } from '../../platform/db/read-egress-policy';
@@ -38,6 +39,7 @@ import {
 } from '../../platform/errors/build-not-found-error';
 import { ImpdError } from '../../platform/errors/impd-error';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
+import { requireImpChange } from '../../services/access/principal/require-imp-change';
 import type { ArtifactService } from '../../vm/storage/artifacts/types';
 import type { DiskBudget } from '../../vm/storage/disk-budget';
 import type { StorageBackend } from '../../vm/storage/storage-backend';
@@ -362,10 +364,8 @@ export function createCheckpointService(deps: CheckpointServiceDeps): Checkpoint
       }),
 
     forkImp: async (input) => {
-      // The fork's one credential check runs first in the transaction that writes the fork's row,
-      // so the source's locks here name no caller: the first only reads, and a check in the second
-      // would leave a fork half made.
       const { caller, ...sourceTarget } = input.source;
+      const reference = formatImpTarget(sourceTarget);
       const isMemoryFork = input.memory === true;
 
       if (isMemoryFork && input.checkpoint !== undefined) {
@@ -374,7 +374,22 @@ export function createCheckpointService(deps: CheckpointServiceDeps): Checkpoint
         });
       }
 
-      const source = await deps.imps.withImp(sourceTarget, async (imp) => {
+      const checkedSource: ImpTarget = {
+        ...input.source,
+        checkHeld: (live, imp) => {
+          input.source.checkHeld?.(live, imp);
+
+          requireImpChange(live, {
+            current: toImpAttributes(imp),
+            becomes: null,
+            reference,
+            scope: 'manage',
+            forksOrMoves: true,
+          });
+        },
+      };
+
+      const source = await deps.imps.withImp(checkedSource, async (imp) => {
         const policy = await readEgressPolicy(deps.db, imp.id);
 
         const checkpoint =
@@ -417,15 +432,11 @@ export function createCheckpointService(deps: CheckpointServiceDeps): Checkpoint
         isSourceChanged: false,
       };
 
-      // a source that moved or was relabelled since the first lock is not the one the fork's
-      // project, labels and access check came from
+      let approvedSource = source.place;
+
+      // The copy must still read the source that the write approved.
       const requireSameSource = (imp: Readonly<ImpRecord> | null): void => {
-        if (
-          imp === null ||
-          imp.id !== source.id ||
-          imp.project !== definition.project ||
-          !isDeepStrictEqual(imp.labels, definition.labels)
-        ) {
+        if (imp === null || !isDeepStrictEqual(toImpAttributes(imp), approvedSource)) {
           made.isSourceChanged = true;
 
           throw buildSourceChangedError(
@@ -513,7 +524,32 @@ export function createCheckpointService(deps: CheckpointServiceDeps): Checkpoint
           ...(isMemoryFork
             ? { diskMib: Math.ceil(definition.diskBytes / (1024 * 1024)), memoryFork: forkMemory }
             : { prepareDisk: createForkDisk }),
-          ...(caller !== undefined && { caller, forkedFrom: source.place }),
+          ...(caller !== undefined && {
+            caller,
+            checkForkSource: async (trx, live) => {
+              const current = await readImpById(trx, source.id);
+
+              if (
+                current === undefined ||
+                current.moveState === 'receiving' ||
+                current.moveState === 'moved'
+              ) {
+                throw buildNotFoundError('imp', reference);
+              }
+
+              const place = toImpAttributes(current);
+
+              requireImpChange(live, {
+                current: place,
+                becomes: null,
+                reference,
+                scope: 'manage',
+                forksOrMoves: true,
+              });
+
+              approvedSource = place;
+            },
+          }),
         });
 
         return { imp: fork, sourceId: source.id, left: source.copy.left };

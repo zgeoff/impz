@@ -172,21 +172,25 @@ export function createImpRoutes(os: RpcImplementer, deps: ImpRouteDeps, views: C
     update: os.imps.update.handler(async (context) => {
       const imp = requireResolvedImp(context.context.imps, 'name', context.input.name);
 
-      const updated = await deps.imps.updateImp(
-        { kind: 'resolved', imp, caller: context.context.principal },
+      const { warning: cpuWarning, ...updated } = await deps.imps.updateImp(
+        { kind: 'resolved', imp, reference: context.input.name, caller: context.context.principal },
         context.input,
       );
 
       const hostLabel = formatHostLabel({ project: updated.project ?? null, name: updated.name });
 
-      const warning =
+      const dnsWarning =
         updated.public !== undefined && hostLabel !== formatHostLabel(imp)
           ? await deps.exposure.writeRecords(hostLabel)
           : null;
 
+      const warnings = [cpuWarning, dnsWarning ?? undefined].filter(
+        (warning) => warning !== undefined,
+      );
+
       return {
         ...(await views.readCallerImp(context.context, updated)),
-        ...(warning !== null && { warning }),
+        ...(warnings.length > 0 && { warning: warnings.join(' ') }),
       };
     }),
     url: os.imps.url.handler((context) => {
@@ -225,6 +229,7 @@ export function createImpRoutes(os: RpcImplementer, deps: ImpRouteDeps, views: C
         source: {
           kind: 'resolved',
           imp: source,
+          reference: context.input.source,
           caller: context.context.principal,
         },
         owner: toImpOwner(context.context.principal),

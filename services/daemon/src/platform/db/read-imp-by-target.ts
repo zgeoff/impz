@@ -14,6 +14,7 @@ export type ImpTarget = (
   | {
       readonly kind: 'resolved';
       readonly imp: Readonly<Pick<ImpRecord, 'id' | 'project' | 'name'>>;
+      readonly reference?: string;
     }
   | { readonly kind: 'none'; readonly name: string }
 ) & {
@@ -39,7 +40,7 @@ export function readImpByTarget(
 export function formatImpTarget(target: Readonly<ImpTarget>): string {
   return match(target)
     .with({ kind: 'name' }, (named) => named.name)
-    .with({ kind: 'resolved' }, (resolved) => formatImpRef(resolved.imp))
+    .with({ kind: 'resolved' }, (resolved) => resolved.reference ?? formatImpRef(resolved.imp))
     .with({ kind: 'none' }, (none) => none.name)
     .exhaustive();
 }
