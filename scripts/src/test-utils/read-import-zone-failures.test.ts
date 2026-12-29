@@ -13,6 +13,8 @@ function setupTest() {
     rmSync(checkout, { recursive: true, force: true });
   });
 
+  // The lint plugin finds the checkout root by looking for .git.
+  mkdirSync(join(checkout, '.git'));
   copyFileSync(join(repoRoot, '.oxlintrc.json'), join(checkout, '.oxlintrc.json'));
   symlinkSync(join(repoRoot, 'node_modules'), join(checkout, 'node_modules'));
   mkdirSync(join(checkout, 'scripts/ci'), { recursive: true });
