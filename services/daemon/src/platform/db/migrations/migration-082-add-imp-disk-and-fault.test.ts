@@ -44,7 +44,7 @@ test('it starts the disk clock once and copies known boot IDs without inventing 
 
   const start = Date.now();
 
-  await runMigrations(ctx.db);
+  await runMigrationsTo(ctx.db, '082_add_imp_disk_and_fault');
 
   const end = Date.now();
 
@@ -66,7 +66,7 @@ test('it starts the disk clock once and copies known boot IDs without inventing 
     });
   }
 
-  await runMigrations(ctx.db);
+  await runMigrationsTo(ctx.db, '082_add_imp_disk_and_fault');
 
   const repeated = await ctx.readRows();
 

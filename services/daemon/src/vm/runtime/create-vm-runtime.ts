@@ -395,6 +395,7 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
     operations,
     readOperation: deps.operations.readOperation,
     pendingDisks: templateDisks,
+    launches: wakes,
   });
 
   return {
@@ -418,7 +419,7 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
         pendingDisks.set(plan.impId, plan.diskReady);
       }
 
-      boots.markLive(plan.impId);
+      boots.markLive(params.vmId, plan.replacedVM);
 
       try {
         const queued = await restoreBoot.start(operations, params, plan.parent);
@@ -436,7 +437,7 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
         }
       } finally {
         admitted.delete(params.vmId);
-        boots.forgetLive(plan.impId);
+        boots.forgetLive(params.vmId);
         pendingDisks.delete(plan.impId);
         preparedCgroups.delete(plan.impId);
       }
@@ -444,15 +445,7 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
     setupCgroup: (placement) => {
       preparedCgroups.set(placement.impId, setupCgroup(placement));
     },
-    wakeVm: async (request) => {
-      wakes.markLive(request.impId);
-
-      try {
-        return await wakeVm(request);
-      } finally {
-        wakes.forgetLive(request.impId);
-      }
-    },
+    wakeVm,
     readHostIdentity: deps.backend.readHostIdentity,
     findIncompatibility: deps.backend.findIncompatibility,
     sleepVm: makeSleepVm({

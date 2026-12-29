@@ -14,6 +14,7 @@ import { buildFirecrackerHandle } from '../imps-contract/vm-handle';
 import type { VmHandle } from '../imps-contract/vm-handle';
 import { VmSurvivedError } from '../imps-contract/vm-survived-error';
 import type { Group } from './create-group-finder';
+import type { createLaunchSteps } from './create-launch-steps';
 import type { WakeOperation } from './create-wake-operation';
 import { findSurvivor } from './find-survivor';
 import { LeaseLostError } from './lease-lost-error';
@@ -36,6 +37,7 @@ interface WakeDeps {
   readonly operation: WakeOperation;
   readonly operations: OperationRunner<ImpTransaction>;
   readonly readOperation: VmOperations['readOperation'];
+  readonly launches: Pick<ReturnType<typeof createLaunchSteps>, 'markLive' | 'forgetLive'>;
 
   // the size of each imp's disk, still being made, that a template restore's claim step waits for
   readonly pendingDisks: Map<string, Promise<number>>;
@@ -223,6 +225,8 @@ async function runRestoreOrFallback(
     deps.pendingDisks.set(request.impId, template.diskReady);
   }
 
+  deps.launches.markLive(params.vmId, template?.replacedVM);
+
   try {
     const queued = await deps.operations.start(pickWakeDefinition(deps.operation, request.claim), {
       params,
@@ -243,6 +247,7 @@ async function runRestoreOrFallback(
       deps.operation.removeRecords(queued.operationId);
     }
   } finally {
+    deps.launches.forgetLive(params.vmId);
     deps.pendingDisks.delete(request.impId);
   }
 }
