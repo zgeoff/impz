@@ -86,6 +86,7 @@ import { MIGRATION_079_NAME_GITHUB_APP_OWNERS } from './migrations/migration-079
 import { MIGRATION_080_ADD_IMP_SERVICE_PORTS } from './migrations/migration-080-add-imp-service-ports';
 import { MIGRATION_081_RETAIN_HANDOVERS } from './migrations/migration-081-retain-handovers';
 import { MIGRATION_082_ADD_IMP_DISK_AND_FAULT } from './migrations/migration-082-add-imp-disk-and-fault';
+import { MIGRATION_083_ADD_IMP_CLAIM } from './migrations/migration-083-add-imp-claim';
 
 export const MIGRATIONS: Record<string, Migration> = {
   '001_create_initial_schema': MIGRATION_001_CREATE_INITIAL_SCHEMA,
@@ -171,6 +172,7 @@ export const MIGRATIONS: Record<string, Migration> = {
   '080_add_imp_service_ports': MIGRATION_080_ADD_IMP_SERVICE_PORTS,
   '081_retain_handovers': MIGRATION_081_RETAIN_HANDOVERS,
   '082_add_imp_disk_and_fault': MIGRATION_082_ADD_IMP_DISK_AND_FAULT,
+  '083_add_imp_claim': MIGRATION_083_ADD_IMP_CLAIM,
 };
 
 // the durable package numbers its migrations apart from impd's, so they keep a table of their own:

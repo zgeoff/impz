@@ -187,6 +187,11 @@ export interface Imps {
   awake_ms: Generated<number>;
   awake_since: number | null;
   backup: Generated<number>;
+  claim_feature: string | null;
+  claim_hidden: number | null;
+  claim_key: string | null;
+  claim_owner_may: string | null;
+  claim_refusal: string | null;
   cpu_limit: number | null;
   cpu_weight: Generated<number>;
   created_at: number;
