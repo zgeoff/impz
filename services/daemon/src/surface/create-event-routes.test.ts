@@ -8,10 +8,13 @@ import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { createORPCClient } from '@orpc/client';
 import { RPCLink } from '@orpc/client/fetch';
 import type { RouterContractClient } from '@orpc/contract';
+import { toTagged } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { P, match } from 'ts-pattern';
 import { makeImpFieldReader } from '../api/make-imp-field-reader';
+import { buildRefused, isRefused } from '../core/tables/refused';
+import type { ImpID } from '../core/tables/types';
 import { listApiCalls } from '../platform/db/list-api-calls';
 import { readImpByName } from '../platform/db/list-imps';
 import { withImpTransaction } from '../platform/db/with-imp-transaction';
@@ -779,6 +782,62 @@ test('it lists the events after a cursor a page at a time', async () => {
     logId: seen.logId,
     hasMore: true,
   });
+});
+
+test('it removes a hidden claim from the caller view and shows an add when the claim ends', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const imp = await createReadyImp(ctx.client, { name: 'reed' });
+  const cursor = await ctx.client.events.list({});
+
+  const core = ctx.impd.tableCore;
+  const owner = core.openClaims({ feature: 'fixture', recover: () => Promise.resolve() });
+  const token = owner.buildToken('private-work-key');
+
+  await ctx.imps.withImpId(imp.id, async (held) => {
+    invariant(held);
+
+    const result = await core.transact((trx) =>
+      core.imps.claimImp(trx, held, 'impd', {
+        token,
+        ownerMay: 'keep',
+        isHidden: true,
+        refusal: buildRefused('MOVING', 'Held by the fixture.'),
+      }),
+    );
+
+    invariant(!isRefused(result));
+  });
+
+  await expect(ctx.client.imps.get({ name: imp.name })).rejects.toMatchObject({
+    code: 'NOT_FOUND',
+  });
+
+  const snapshot = await ctx.client.events.list({});
+
+  expect(snapshot.events).toStrictEqual([]);
+
+  const id = toTagged<ImpID>(imp.id);
+
+  await core.transact((trx) =>
+    core.imps.writeImp(trx, { id, by: 'impd', token }, { httpPort: 8081 }),
+  );
+
+  await core.transact((trx) => core.imps.writeImp(trx, { id, by: 'impd', token }, { claim: null }));
+
+  const events = await ctx.client.events.list({ after: cursor.after, logId: cursor.logId });
+
+  expect(events.events).toStrictEqual([
+    expect.objectContaining({ ev: 'ImpRemoved', imp: expect.objectContaining({ id }) }),
+    expect.objectContaining({
+      ev: 'ImpAdded',
+      imp: expect.objectContaining({ id, httpPort: 8081 }),
+    }),
+  ]);
+
+  expect(JSON.stringify(events)).not.toContain('private-work-key');
 });
 
 test('it lists a reset, then the snapshot, for a cursor from another log', async () => {

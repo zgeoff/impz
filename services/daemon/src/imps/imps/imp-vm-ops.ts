@@ -47,6 +47,7 @@ import { makeWakeImpVm } from './make-wake-imp-vm';
 import { pickHugePages, readPageSettings } from './pick-huge-pages';
 import { pickTemplatesOffReason } from './pick-templates-off-reason';
 import { startCounting } from './read-running-imp-usage';
+import { requireGuestClaim } from './require-guest-claim';
 import { requireImpImageArch } from './require-imp-image-arch';
 import { requireNoOopsHold } from './require-no-oops-hold';
 import { findSessionLogImp } from './session-logs/find-session-log-imp';
@@ -525,6 +526,8 @@ export function createImpVmOps(context: ImpContext, stored: StoredStops): ImpVmO
   const wakeImpVm = (imp: HeldRecord): Promise<HeldRecord> => wakeSlots.run(() => startWake(imp));
 
   const requireRunningImp = async (imp: HeldRecord): Promise<HeldRecord> => {
+    await requireGuestClaim(context.db, imp);
+
     if (imp.state === 'running') {
       return imp;
     }

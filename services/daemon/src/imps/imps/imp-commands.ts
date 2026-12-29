@@ -7,6 +7,7 @@ import { createImpTurns } from '../../core/turns/create-imp-turns';
 import type { ImpTurns } from '../../core/turns/create-imp-turns';
 import { isHeldRecord } from '../../core/turns/is-held-record';
 import type { HeldRecord } from '../../core/turns/types';
+import type { ClaimToken } from '../../core/write-imp/claim';
 import { isStagedFor } from '../../platform/db/is-staged-for';
 import { listImps, removeImp } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
@@ -68,7 +69,7 @@ export interface ImpCommands {
   readonly stopImp: (name: ImpTarget, force?: boolean) => Promise<Imp>;
   readonly destroyImp: (name: ImpTarget, options?: DestroyOptions) => Promise<void>;
 
-  readonly destroyImpId: (id: string, kind?: ImpKind) => Promise<void>;
+  readonly destroyImpId: (id: string, kind?: ImpKind, token?: ClaimToken) => Promise<void>;
 
   // Destroys the imp only if, under its turns, it is still the staged copy of the ticket given
   readonly destroyStagedImp: (id: string, moveTicketId: string | null) => Promise<void>;
@@ -268,7 +269,9 @@ export function createImpCommands(parts: ImpCommandParts): ImpCommands {
 
       const imps = await listImps(context.db);
 
-      const selected = include ? imps.filter((imp) => include(imp)) : imps;
+      const selected = imps.filter(
+        (imp) => imp.claim?.isHidden !== true && (include?.(imp) ?? true),
+      );
 
       return presenter.readApiList(selected);
     },
@@ -342,7 +345,7 @@ export function createImpCommands(parts: ImpCommandParts): ImpCommands {
       );
     },
 
-    destroyImpId: async (id, kind) => {
+    destroyImpId: async (id, kind, token) => {
       await turns.withImpId(
         id,
         async (imp) => {
@@ -350,7 +353,7 @@ export function createImpCommands(parts: ImpCommandParts): ImpCommands {
             await parts.remove(imp);
           }
         },
-        { removal: 'internal' },
+        { removal: 'internal', ...(token !== undefined && { token }) },
       );
     },
 

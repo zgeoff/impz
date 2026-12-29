@@ -2,12 +2,15 @@ import type { Activity } from '@impz/agent-protocol';
 import { formatImpRef } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
 import { ignoreRejection } from '@zgeoff/std';
+import { checkStoredClaim } from '../../core/claims/check-stored-claim';
+import { ImpClaimError } from '../../core/claims/imp-claim-error';
 import type { ImpTurns } from '../../core/turns/create-imp-turns';
 import { createTrySleep } from '../../core/turns/create-try-sleep';
 import type { SleepOutcome, SleepPolicy, TrySleep } from '../../core/turns/create-try-sleep';
 import type { HeldRecord } from '../../core/turns/types';
 import { createGuestListeners } from '../../core/uses/create-guest-listeners';
 import { openGuest } from '../../core/uses/open-guest';
+import type { ClaimToken } from '../../core/write-imp/claim';
 import {
   listImps,
   readImpById,
@@ -62,6 +65,7 @@ interface GuestOptions {
   readonly countAs: ConnectionKind | null;
   readonly isRequest?: boolean;
   readonly signal?: AbortSignal;
+  readonly token?: ClaimToken;
 }
 
 export interface ImpRuntime extends ExecBackend {
@@ -208,6 +212,13 @@ export function createImpRuntime(parts: ImpRuntimeParts): ImpRuntime {
 
     return openGuest<ImpRecord>({
       check,
+      admit: (imp) => {
+        const refusal = checkStoredClaim(imp.claim, options.token, 'run');
+
+        if (refusal !== null) {
+          throw new ImpClaimError(refusal);
+        }
+      },
       mode: options.mode,
       ...wait,
       reserve: () =>
@@ -253,7 +264,11 @@ export function createImpRuntime(parts: ImpRuntimeParts): ImpRuntime {
 
             return { imp: running, wokeMs };
           },
-          wait,
+          {
+            ...wait,
+            startsGuest: true,
+            ...(options.token !== undefined && { token: options.token }),
+          },
         );
       },
     });

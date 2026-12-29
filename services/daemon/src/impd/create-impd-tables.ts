@@ -1,5 +1,6 @@
 import { openTableCore } from '../core/tables/open-table-core';
 import type { CoreTable } from '../core/tables/tables';
+import type { ClaimsSpec } from '../core/write-imp/claim';
 import type { DB } from '../platform/db/db';
 import type { ImpDatabase } from '../platform/db/open-database';
 import type { PartTurns } from './create-parts';
@@ -61,6 +62,7 @@ interface AssemblyOptions {
   readonly parts: 'none' | undefined;
   readonly stopping: AbortSignal;
   readonly checkList: () => void;
+  readonly claimOwners?: readonly ClaimsSpec[] | undefined;
 }
 
 export async function createImpdTables(
@@ -92,6 +94,10 @@ export async function createImpdTables(
       }),
     },
   });
+
+  for (const owner of options?.claimOwners ?? []) {
+    tableCore.openClaims(owner);
+  }
 
   const registered = createParts(
     {

@@ -18,7 +18,10 @@ import { ImpdError, isImpdError } from '../../platform/errors/impd-error';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { TryResult } from '../../platform/process/keyed-mutex';
 import { withImpLogContext } from '../../platform/process/with-imp-log-context';
+import { checkStoredClaim } from '../claims/check-stored-claim';
+import { ImpClaimError } from '../claims/imp-claim-error';
 import { createImpRepair } from '../repair/create-imp-repair';
+import type { ClaimToken } from '../write-imp/claim';
 import { createTurns } from './create-turns';
 import type { ForkSource, HeldRecord } from './types';
 
@@ -48,6 +51,8 @@ interface WithImpOptions {
   readonly removal?: 'ordinary' | 'internal';
   readonly isSettings?: boolean;
   readonly retryId?: string;
+  readonly token?: ClaimToken;
+  readonly startsGuest?: boolean;
 }
 
 export interface ImpTurns {
@@ -72,6 +77,11 @@ export interface ImpTurns {
     id: string,
     action: (imp: HeldRecord | undefined) => Promise<T>,
     options?: WithImpOptions,
+  ) => Promise<T>;
+
+  readonly withMatchTurn: <T>(
+    id: string,
+    action: (imp: HeldRecord | undefined) => Promise<T>,
   ) => Promise<T>;
 
   // `insert` checks the caller's credential first in the transaction that writes the imp
@@ -113,8 +123,11 @@ export function createImpTurns(context: TurnContext, checkLiveness: CheckLivenes
     );
   });
 
-  const runAbout = <T>(imp: ImpRecord, action: (imp: HeldRecord) => Promise<T>) =>
-    turns.withRecord(imp, (held) => withImpLogContext(held.name, () => action(held)));
+  const runAbout = <T>(
+    imp: ImpRecord,
+    action: (imp: HeldRecord) => Promise<T>,
+    token?: ClaimToken,
+  ) => turns.withRecord(imp, (held) => withImpLogContext(held.name, () => action(held)), token);
 
   const runJoined = <T>(task: () => Promise<T>) => context.storageGate.join(task);
 
@@ -153,6 +166,7 @@ export function createImpTurns(context: TurnContext, checkLiveness: CheckLivenes
   const readUnderTurn = async (
     id: string,
     options: WithImpOptions,
+    isMaintenance = false,
   ): Promise<ImpRecord | undefined> => {
     if (options.removal !== 'ordinary' && options.isSettings !== true) {
       requireAvailable(id, options.retryId);
@@ -165,6 +179,16 @@ export function createImpTurns(context: TurnContext, checkLiveness: CheckLivenes
 
     if (live !== undefined && live.moveState !== null && options.isMove !== true) {
       throw buildMovingError(formatImpRef(live));
+    }
+
+    if (live !== undefined && !isMaintenance) {
+      const use = options.startsGuest === true ? 'run' : 'turn';
+      const action = options.removal === undefined ? use : 'remove';
+      const refusal = checkStoredClaim(live.claim, options.token, action);
+
+      if (refusal !== null) {
+        throw new ImpClaimError(refusal);
+      }
     }
 
     return live;
@@ -218,6 +242,23 @@ export function createImpTurns(context: TurnContext, checkLiveness: CheckLivenes
     return found;
   };
 
+  const withImpId = <T>(
+    id: string,
+    action: (imp: HeldRecord | undefined) => Promise<T>,
+    options: WithImpOptions,
+    isMaintenance = false,
+  ) =>
+    turns.withImp(
+      id,
+      () =>
+        runJoined(async () => {
+          const imp = await readUnderTurn(id, options, isMaintenance);
+
+          return imp === undefined ? action(undefined) : runAbout(imp, action, options.token);
+        }),
+      { signal: options.signal },
+    );
+
   return {
     requireAdmission: turns.requireAdmission,
     stopAdmission: () => {
@@ -231,7 +272,7 @@ export function createImpTurns(context: TurnContext, checkLiveness: CheckLivenes
               imp.id,
               () =>
                 runJoined(async () => {
-                  const fresh = await readUnderTurn(imp.id, { isMove: true });
+                  const fresh = await readUnderTurn(imp.id, { isMove: true }, true);
 
                   if (fresh?.state === 'running') {
                     await runAbout(fresh, action);
@@ -316,7 +357,7 @@ export function createImpTurns(context: TurnContext, checkLiveness: CheckLivenes
           }
 
           try {
-            return await runAbout(imp, (locked) => action(locked, live));
+            return await runAbout(imp, (locked) => action(locked, live), options.token);
           } catch (error) {
             if (options.removal !== 'ordinary' && options.isSettings !== true) {
               requireAvailable(imp.id);
@@ -327,17 +368,8 @@ export function createImpTurns(context: TurnContext, checkLiveness: CheckLivenes
         }),
       );
     },
-    withImpId: (id, action, options = {}) =>
-      turns.withImp(
-        id,
-        () =>
-          runJoined(async () => {
-            const imp = await readUnderTurn(id, options);
-
-            return imp === undefined ? action(undefined) : runAbout(imp, action);
-          }),
-        { signal: options.signal },
-      ),
+    withImpId: (id, action, options = {}) => withImpId(id, action, options),
+    withMatchTurn: (id, action) => withImpId(id, action, { isMove: true }, true),
     withNewImp: (id, insert, action) =>
       turns.withImp(
         id,
@@ -357,7 +389,11 @@ export function createImpTurns(context: TurnContext, checkLiveness: CheckLivenes
         runJoined(async () => {
           const imp = await readUnderTurn(id, options).catch(
             (error: unknown): typeof UNAVAILABLE => {
-              if (isMovingError(error) || isImpdError(error, 'PARKED')) {
+              if (
+                error instanceof ImpClaimError ||
+                isMovingError(error) ||
+                isImpdError(error, 'PARKED')
+              ) {
                 return UNAVAILABLE;
               }
 
@@ -369,7 +405,7 @@ export function createImpTurns(context: TurnContext, checkLiveness: CheckLivenes
             return UNAVAILABLE;
           }
 
-          return imp === undefined ? action(undefined) : runAbout(imp, action);
+          return imp === undefined ? action(undefined) : runAbout(imp, action, options.token);
         }),
       );
 

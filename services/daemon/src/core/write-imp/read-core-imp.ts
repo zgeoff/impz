@@ -1,7 +1,8 @@
 import { toTagged } from '@zgeoff/std';
-import { readImpById } from '../../platform/db/list-imps';
+import { listImps, readImpById } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpQueries } from '../../platform/db/open-database';
+import { readStoredClaimKey } from '../../platform/db/to-imp-claim';
 import { toImpRecord } from '../../platform/db/to-imp-record';
 import { toImpDefinition } from '../definition/to-imp-definition';
 import type { ImpID } from '../tables/types';
@@ -61,9 +62,26 @@ export async function readImpSnapshot(db: ImpQueries, id: string, activity: Acti
   const imp = buildCoreImp(row, boots.get(id) ?? [], activity);
 
   return {
-    imp: structuredClone(imp),
-    hidden: row.kind === 'builder' || imp.claim?.isHidden === true,
+    imp,
+    hidden: isHidden(row),
+    claimKey: readStoredClaimKey(row.claim),
   };
+}
+
+export async function listCoreImps(db: ImpQueries, which: 'shown' | 'all', activity: Activity) {
+  const all = await listImps(db);
+
+  const rows = which === 'shown' ? all.filter((row) => !isHidden(row)) : all;
+
+  const boots =
+    rows.length === 0
+      ? new Map<string, ColdBoot[]>()
+      : await readColdBoots(
+          db,
+          rows.map((row) => row.id),
+        );
+
+  return rows.map((row) => buildCoreImp(row, boots.get(row.id) ?? [], activity));
 }
 
 export async function readCoreImps(
@@ -99,9 +117,10 @@ function buildCoreImp(
   move = row.moveState === null ? null : buildMoveClaim(row.moveState, ''),
 ): Imp {
   const claim =
-    move === null
+    row.claim ??
+    (move === null
       ? null
-      : { ownerMay: move.ownerMay, isHidden: move.isHidden, refusal: move.refusal };
+      : { ownerMay: move.ownerMay, isHidden: move.isHidden, refusal: move.refusal });
 
   const coldBoots = boots.map((boot) => ({
     bootID: boot.bootID,
@@ -132,4 +151,13 @@ function buildCoreImp(
     isBusy: activity.isBusy(row.id),
     uses: activity.uses(row.id),
   };
+}
+
+function isHidden(row: ImpRecord) {
+  return (
+    row.kind === 'builder' ||
+    row.moveState === 'receiving' ||
+    row.moveState === 'moved' ||
+    row.claim?.isHidden === true
+  );
 }

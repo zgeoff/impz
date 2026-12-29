@@ -26,6 +26,7 @@ import { createFakeClock } from '@zgeoff/testing/clock';
 import invariant from 'tiny-invariant';
 import { commitImpFact } from '../../core/state/write-imp-fact';
 import { createTransactions } from '../../core/tables/create-transactions';
+import { buildRefused, isRefused } from '../../core/tables/refused';
 import type { ImpID } from '../../core/tables/types';
 import { listColdBoots } from '../../platform/db/list-cold-boots';
 import { readImpByName, updateImpActivity } from '../../platform/db/list-imps';
@@ -44,6 +45,7 @@ import { startHoldingVsock } from '../../test-utils/vm/start-holding-vsock';
 import { startStubInnerAgent } from '../../test-utils/vm/start-stub-inner-agent';
 import { startStubSessionAgent } from '../../test-utils/vm/start-stub-session-agent';
 import { createJails } from '../../vm/backends/firecracker/create-jails';
+import type { ExecBackend } from '../../vm/guest-channels/exec-session';
 import { buildVmId } from '../../vm/imps-contract/vm-handle';
 import { readVmIdentity, writeVmIdentity } from '../../vm/sleep/vm-identity';
 
@@ -84,6 +86,183 @@ async function setupTest(
 
   return Object.assign(harness, { stack, chrootBase, processes, execClock });
 }
+
+test.each(['now', 'wait', 'wake'] as const)(
+  'it refuses a claimed running guest on the fast path in %s mode',
+  async (mode) => {
+    const ctx = await setupTest();
+
+    await ctx.createTestImage('ubuntu');
+
+    const imp = await createReadyImp(ctx.client, { name: 'reed' });
+
+    const core = ctx.impd.tableCore;
+    const owner = core.openClaims({ feature: 'fixture', recover: () => Promise.resolve() });
+
+    const claim = {
+      token: owner.buildToken('work-item'),
+      ownerMay: 'keep',
+      isHidden: false,
+      refusal: buildRefused('MOVING', 'Held by another operation.', { retryAfterS: 30 }),
+    } as const;
+
+    await ctx.imps.withImpId(imp.id, async (held) => {
+      invariant(held);
+
+      const written = await core.transact((trx) => core.imps.claimImp(trx, held, 'impd', claim));
+
+      invariant(!isRefused(written));
+    });
+
+    await expect(
+      ctx.imps.openGuest({ kind: 'name', name: 'reed' }, { mode, countAs: 'exec' }),
+    ).rejects.toMatchObject({
+      code: 'MOVING',
+      message: 'Held by another operation.',
+      data: { retryAfterS: 30 },
+    });
+
+    expect(ctx.imps.tracker.count(imp.id, 'exec')).toBe(0);
+  },
+);
+
+test.each(['wait', 'wake'] as const)(
+  'it refuses a use in %s mode when a claim lands while it waits for the turn',
+  async (mode) => {
+    const ctx = await setupTest();
+
+    await ctx.createTestImage('ubuntu');
+
+    const imp = await createReadyImp(ctx.client, { name: 'reed' });
+
+    const core = ctx.impd.tableCore;
+    const owner = core.openClaims({ feature: 'fixture', recover: () => Promise.resolve() });
+    const entered = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+
+    onTestFinished(() => release.resolve());
+
+    const turn = ctx.imps.withImpId(imp.id, async (held) => {
+      invariant(held);
+
+      entered.resolve();
+
+      await release.promise;
+
+      const written = await core.transact((trx) =>
+        core.imps.claimImp(trx, held, 'impd', {
+          token: owner.buildToken('work-item'),
+          ownerMay: 'keep',
+          isHidden: false,
+          refusal: buildRefused('MOVING', 'Held by another operation.'),
+        }),
+      );
+
+      invariant(!isRefused(written));
+    });
+
+    await entered.promise;
+
+    const open = ctx.imps.openGuest({ kind: 'name', name: 'reed' }, { mode, countAs: 'exec' });
+    const result = expect(open).rejects.toMatchObject({ code: 'MOVING' });
+
+    await waitFor(() => expect(ctx.imps.countTurnQueue(imp.id)).toBeGreaterThan(0));
+
+    release.resolve();
+
+    await turn;
+    await result;
+
+    expect(ctx.imps.tracker.count(imp.id, 'exec')).toBe(0);
+  },
+);
+
+test.each([
+  [
+    'exec with required setup',
+    (imps: ExecBackend) =>
+      imps.openExec('reed', { argv: ['true'], tty: false, require: ['broker'] }),
+  ],
+  [
+    'attach without wake',
+    (imps: ExecBackend) => imps.openAttach('reed', { session: 'main', wake: false }),
+  ],
+] as const)('it refuses %s through Programs while a claim holds the imp', async (_label, open) => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const imp = await createReadyImp(ctx.client, { name: 'reed' });
+
+  const core = ctx.impd.tableCore;
+  const owner = core.openClaims({ feature: 'fixture', recover: () => Promise.resolve() });
+
+  const agent = await startStubSessionAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
+    stack: ctx.stack,
+  });
+
+  await ctx.imps.withImpId(imp.id, async (held) => {
+    invariant(held);
+
+    const written = await core.transact((trx) =>
+      core.imps.claimImp(trx, held, 'impd', {
+        token: owner.buildToken('work-item'),
+        ownerMay: 'keep',
+        isHidden: false,
+        refusal: buildRefused('MOVING', 'Held by another operation.'),
+      }),
+    );
+
+    invariant(!isRefused(written));
+  });
+
+  await expect(open(ctx.imps)).rejects.toMatchObject({
+    code: 'MOVING',
+    message: 'Held by another operation.',
+  });
+
+  expect({ execs: agent.readExecs(), uses: ctx.imps.tracker.count(imp.id, 'exec') }).toStrictEqual({
+    execs: [],
+    uses: 0,
+  });
+});
+
+test('it lets only the removal claim owner remove its stopped imp', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const imp = await createReadyImp(ctx.client, { name: 'reed' });
+
+  await ctx.client.imps.stop({ name: 'reed' });
+
+  const core = ctx.impd.tableCore;
+  const owner = core.openClaims({ feature: 'fixture', recover: () => Promise.resolve() });
+  const token = owner.buildToken('handed-over');
+
+  await ctx.imps.withImpId(imp.id, async (held) => {
+    invariant(held);
+
+    const result = await core.transact((trx) =>
+      core.imps.claimImp(trx, held, 'impd', {
+        token,
+        ownerMay: 'remove',
+        isHidden: true,
+        refusal: buildRefused('MOVED', 'Another host owns this imp.'),
+      }),
+    );
+
+    invariant(!isRefused(result));
+  });
+
+  await expect(ctx.imps.destroyImpId(imp.id)).rejects.toMatchObject({ code: 'MOVED' });
+
+  await ctx.imps.destroyImpId(imp.id, undefined, token);
+
+  const left = await core.imps.listImps('all');
+
+  expect(left).toStrictEqual([]);
+});
 
 test('it skips an idle sleep of an imp held after the idle loop looked', async () => {
   const ctx = await setupTest();

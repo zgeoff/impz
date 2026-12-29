@@ -3,6 +3,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { getErrorMessage } from '@impz/shared';
 import { observeImpWrites } from '../../platform/db/observe-imp-writes';
 import type { ImpDatabase } from '../../platform/db/open-database';
+import { copyClaimKey } from '../../platform/db/to-imp-claim';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { Imp } from '../write-imp/imp';
 import { readImpSnapshot } from '../write-imp/read-core-imp';
@@ -44,7 +45,12 @@ export function createImpFollowers(db: ImpDatabase, activity: Activity) {
       }
 
       try {
-        follower.listener(structuredClone(news));
+        const delivered = structuredClone(news);
+
+        copyClaimKey(news.before?.claim, delivered.before?.claim);
+        copyClaimKey(news.after?.claim, delivered.after?.claim);
+
+        follower.listener(delivered);
       } catch (error) {
         getImpdLogger('events').warning('imp {id} follower failed: {error}', {
           id: after?.imp.id ?? before?.imp.id,
@@ -91,5 +97,11 @@ function visible(snapshot: Snapshot, which: Which) {
 function stored(snapshot: Snapshot) {
   return snapshot === null
     ? null
-    : { ...snapshot.imp, isBusy: undefined, uses: undefined, hidden: snapshot.hidden };
+    : {
+        ...snapshot.imp,
+        isBusy: undefined,
+        uses: undefined,
+        hidden: snapshot.hidden,
+        claimKey: snapshot.claimKey,
+      };
 }

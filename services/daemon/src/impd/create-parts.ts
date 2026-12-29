@@ -66,7 +66,7 @@ export interface PartTurns {
 
 interface PartCore extends Pick<
   Tables,
-  'imps' | 'openTables' | 'appendChange' | 'transact' | 'requireOwners'
+  'imps' | 'openClaims' | 'openTables' | 'appendChange' | 'transact' | 'requireOwners'
 > {
   readonly stopping: AbortSignal;
   readonly checkList: () => void;
@@ -144,7 +144,10 @@ export function createParts(
           owner: row.owner,
           labels: row.labels,
           project: row.project,
-          isHidden: row.moveState === 'receiving' || row.moveState === 'moved',
+          isHidden:
+            row.claim?.isHidden === true ||
+            row.moveState === 'receiving' ||
+            row.moveState === 'moved',
         }));
       },
       withImp: async (id, work) => {
