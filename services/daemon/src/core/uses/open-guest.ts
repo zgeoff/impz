@@ -13,6 +13,7 @@ interface OpenOptions<T extends Guest> {
   readonly reserve: () => Use | undefined;
   readonly observe: () => { readonly isFree: () => boolean; readonly end: () => void };
   readonly read: () => Promise<{ readonly imp: T; readonly isRunning: boolean }>;
+  readonly admit?: (guest: T) => void;
   readonly check?: ((guest: T) => void) | undefined;
   readonly takeTurn: (
     action: (imp: T) => void,
@@ -62,12 +63,14 @@ export async function openGuest<T extends Guest>(options: OpenOptions<T>) {
     const isFree = observation.isFree();
 
     if (read.isRunning && isFree) {
+      options.admit?.(found);
       bind(found);
 
       return { imp: found, wokeMs: null, available: true as const, end };
     }
 
     if (options.mode === 'now') {
+      options.admit?.(found);
       end();
 
       return {

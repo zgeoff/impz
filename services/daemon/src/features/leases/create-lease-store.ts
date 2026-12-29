@@ -126,14 +126,8 @@ export function createLeaseStore(deps: LeaseDeps) {
     by: Call['by'] | 'impd',
     which: Removal,
     joined?: Parameters<StopWrite>[0],
-  ) =>
-    deps.transact(async (trx, atMs) => {
-      const imp = await deps.writeImp(trx, { id, by }, {});
-
-      if (isRefused(imp)) {
-        return imp;
-      }
-
+  ) => {
+    const remove = async (trx: Trx, atMs: number, imp: WritableImp) => {
       const live = await removeEnded(trx, imp, atMs);
 
       const removed = live.filter((row) =>
@@ -160,7 +154,18 @@ export function createLeaseStore(deps: LeaseDeps) {
       }
 
       return removed.length;
-    }, joined);
+    };
+
+    if (which.kind === 'forced') {
+      return deps.transactForcedStop(id, joined, remove);
+    }
+
+    return deps.transact(async (trx, atMs) => {
+      const imp = await deps.writeImp(trx, { id, by }, {});
+
+      return isRefused(imp) ? imp : remove(trx, atMs, imp);
+    });
+  };
 
   return { listLive, writeLease, removeLeases, isHeldBy };
 }

@@ -5,6 +5,7 @@ import { toTagged } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import * as z from 'zod';
 import { appendImpChange } from '../../platform/db/append-imp-change';
+import { ClaimViewSchema } from '../../platform/db/to-imp-claim';
 import { DefinitionSchema } from '../definition/definition-schema';
 import type { Transaction, Transactions } from '../tables/create-transactions';
 import { buildRefused } from '../tables/refused';
@@ -14,25 +15,13 @@ import { readCoreImp } from '../write-imp/read-core-imp';
 import type { Activity } from '../write-imp/read-core-imp';
 import type { EventPosition, Events, NewEvent, StoredEvent } from './events';
 
-const RefusalSchema = z.object({
-  kind: z.literal('refused'),
-  code: z.string(),
-  message: z.string(),
-});
-
 const ImpSchema = DefinitionSchema.extend({
   id: z.string().transform((id) => toTagged<ImpID>(id)),
   state: ImpStateSchema,
   error: z.string().nullable(),
   vmID: z.string().nullable(),
   slot: z.number(),
-  claim: z
-    .object({
-      ownerMay: z.enum(['run', 'keep', 'remove']),
-      isHidden: z.boolean(),
-      refusal: RefusalSchema,
-    })
-    .nullable(),
+  claim: ClaimViewSchema.nullable(),
   lastActiveAtMs: z.number(),
   lastRequestAtMs: z.number().nullable(),
   awakeUntilMs: z.number().nullable(),

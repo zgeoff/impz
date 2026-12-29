@@ -1,5 +1,5 @@
 import { EVENT_VERSION } from '@impz/api';
-import type { Imp, ImpAttributes, ImpEvent } from '@impz/api';
+import type { Imp, ImpEvent } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
 import invariant from 'tiny-invariant';
 import { P, match } from 'ts-pattern';
@@ -7,7 +7,6 @@ import type { makeImpFieldReader } from '../api/make-imp-field-reader';
 import type { Principal } from '../platform/caller/types';
 import type { LoggedImpEvent } from '../platform/db/imp-log-entry';
 import type { ImpRecord } from '../platform/db/list-imps';
-import { toImpAttributes } from '../platform/db/to-imp-attributes';
 import { createEventCheck } from '../platform/events/create-event-check';
 import { openEventStream } from '../platform/events/open-event-stream';
 import type { EventLogReads } from '../platform/events/open-event-stream';
@@ -20,7 +19,8 @@ import type { CallerImps } from './build-caller-imps';
 import type { RpcImplementer } from './create-implementer';
 import type { RouterDeps } from './create-router';
 import { readApiEvent } from './read-api-event';
-import { readLoggedImps } from './read-logged-imps';
+import { readLoggedImps, toLoggedImp } from './read-logged-imps';
+import type { LoggedImp } from './read-logged-imps';
 
 const LIST_LIMIT = 100;
 
@@ -52,7 +52,7 @@ export function createEventRoutes(
   ): EventLogReads => {
     // The live imps this reader has seen in the log, by ID. A removed imp leaves, so its later
     // events are no imp's, as they are for a reader that starts after its removal.
-    const seen = new Map<string, ImpAttributes>();
+    const seen = new Map<string, LoggedImp>();
 
     const state = { hasReadLog: false };
 
@@ -74,10 +74,7 @@ export function createEventRoutes(
       }
     };
 
-    const readIdentified = async (
-      impId: string,
-      beforeSeq: number,
-    ): Promise<ImpAttributes | null> => {
+    const readIdentified = async (impId: string, beforeSeq: number): Promise<LoggedImp | null> => {
       await readLog(beforeSeq);
 
       const known = seen.get(impId);
@@ -90,22 +87,22 @@ export function createEventRoutes(
 
       const record = records.find((each) => each.id === impId);
 
-      return record === undefined ? null : toImpAttributes(record);
+      return record === undefined ? null : toLoggedImp(record);
     };
 
     const readIsCallerEvent = async (logged: Readonly<LoggedImpEvent>): Promise<boolean> => {
       const imp = await match(logged)
         .with({ ev: P.union('ImpAdded', 'ImpChanged') }, (changed) => {
-          const attributes = toImpAttributes(changed.imp);
+          seen.set(changed.imp.id, toLoggedImp(changed.imp));
 
-          seen.set(attributes.id, attributes);
+          const previous = changed.ev === 'ImpChanged' ? changed.claimVisibility?.before : null;
 
-          return Promise.resolve(attributes);
+          return Promise.resolve(toLoggedImp(previous ?? changed.imp));
         })
         .with({ ev: 'ImpRemoved' }, (removed) => {
           seen.delete(removed.imp.id);
 
-          return Promise.resolve(toImpAttributes(removed.imp));
+          return Promise.resolve(toLoggedImp(removed.imp));
         })
         .with({ ev: P.union('CheckpointAdded', 'CheckpointRemoved') }, (checkpoint) =>
           readIdentified(checkpoint.checkpoint.impId, checkpoint.seq),
@@ -121,7 +118,7 @@ export function createEventRoutes(
       // ID with each event, shows only to a reader of the whole host.
       return imp === null
         ? isHostManager(principal, now)
-        : isImpVisible(principal, imp, 'read', now);
+        : !imp.isHidden && isImpVisible(principal, imp.attributes, 'read', now);
     };
 
     return {

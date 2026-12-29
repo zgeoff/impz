@@ -41,6 +41,7 @@ test('it runs every startup step that main.ts runs, in order', async () => {
     'networks',
     'cut-work',
     'match',
+    'claims',
     'afterImps',
     'open',
   ]);
