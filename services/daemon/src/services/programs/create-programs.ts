@@ -295,7 +295,10 @@ async function runWithDeadline<Result>(
     caller === undefined ? deadline.signal : AbortSignal.any([caller, deadline.signal]);
 
   const interrupted = Promise.withResolvers<never>();
-  const cancel = () => interrupted.reject(signal.reason);
+
+  const cancel = () => {
+    interrupted.reject(signal.reason);
+  };
 
   const stopTimer = options.startTimer(() => {
     deadline.abort(options.refuse(options.durationMs));

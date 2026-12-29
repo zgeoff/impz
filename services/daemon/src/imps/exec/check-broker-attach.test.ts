@@ -275,7 +275,9 @@ test('it finishes attaching to the checked generation before a same-name program
 
   started.close();
 
-  await waitFor(() => expect(agent.readRun('main')?.isAttached).toBeFalse());
+  await waitFor(() => {
+    expect(agent.readRun('main')?.isAttached).toBeFalse();
+  });
 
   ctx.gate.arm('broker_sessions');
 
@@ -376,7 +378,9 @@ test('it protects a replacement viewer even when a start bypasses the daemon ses
 
   started.close();
 
-  await waitFor(() => expect(agent.readRun('main')?.isAttached).toBeFalse());
+  await waitFor(() => {
+    expect(agent.readRun('main')?.isAttached).toBeFalse();
+  });
 
   ctx.gate.arm('broker_sessions');
 
@@ -483,7 +487,12 @@ test('it closes the guest viewer when the caller leaves during cold-boot lookup'
   controller.abort(new Error('viewer left'));
 
   try {
-    await waitFor(() => expect(viewer.closed).toBeTrue(), { timeoutMs: 500 });
+    await waitFor(
+      () => {
+        expect(viewer.closed).toBeTrue();
+      },
+      { timeoutMs: 500 },
+    );
   } finally {
     ctx.gate.release();
 

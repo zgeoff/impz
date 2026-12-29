@@ -1093,9 +1093,12 @@ test('it releases an exec use when the agent closes before the caller reads outp
 
   socket.end();
 
-  await waitFor(() => expect(ctx.imps.tracker.count(imp.id, 'exec')).toBe(0), {
-    timeoutMs: 1000,
-  });
+  await waitFor(
+    () => {
+      expect(ctx.imps.tracker.count(imp.id, 'exec')).toBe(0);
+    },
+    { timeoutMs: 1000 },
+  );
 });
 
 test('it closes an open exec when its caller disconnects', async () => {
@@ -1132,13 +1135,14 @@ test('it closes an open exec when its caller disconnects', async () => {
   controller.abort();
 
   await waitFor(
-    () =>
+    () => {
       expect({ closed: closed.value, count: ctx.imps.tracker.count(imp.id, 'exec') }).toStrictEqual(
         {
           closed: true,
           count: 0,
         },
-      ),
+      );
+    },
     { timeoutMs: 1000 },
   );
 });
@@ -2845,7 +2849,9 @@ test('it releases the imp turn at the required setup deadline even if the instal
   const install = Promise.withResolvers<void>();
   const ready = Promise.withResolvers<void>();
 
-  onTestFinished(() => install.resolve());
+  onTestFinished(() => {
+    install.resolve();
+  });
 
   const ctx = await setupTest({
     installBundle: () => {
@@ -2938,7 +2944,10 @@ test('it shares one required open deadline between the guest dial and STARTED', 
 
   const sent = Promise.withResolvers<void>();
 
-  socket.once('data', () => sent.resolve());
+  socket.once('data', () => {
+    sent.resolve();
+  });
+
   ctx.advance(9000);
   socket.write('OK 1\n');
 
@@ -2967,7 +2976,9 @@ test('it refuses a required program when the VM changes during set-up', async ()
   const install = Promise.withResolvers<void>();
   const ready = Promise.withResolvers<void>();
 
-  onTestFinished(() => install.resolve());
+  onTestFinished(() => {
+    install.resolve();
+  });
 
   const ctx = await setupTest({
     installBundle: () => {

@@ -49,7 +49,11 @@ export async function openAgentConnection(
   const timeout = Symbol('timeout');
   const cancelled = Symbol('cancelled');
   const cancellation = Promise.withResolvers<typeof cancelled>();
-  const cancel = () => cancellation.resolve(cancelled);
+
+  const cancel = () => {
+    cancellation.resolve(cancelled);
+  };
+
   let timer: ReturnType<typeof setTimeout> | undefined;
 
   const expiry = new Promise<typeof timeout>((resolve) => {

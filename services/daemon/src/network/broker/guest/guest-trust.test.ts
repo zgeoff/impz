@@ -430,7 +430,13 @@ test('it counts the wait for STARTED against the install deadline', async () => 
   const reached = Promise.withResolvers<Socket>();
   const path = join(ctx.directoryPath, 'v.sock');
 
-  await startStubAgent(path, (socket) => reached.resolve(socket), { stack: ctx.stack });
+  await startStubAgent(
+    path,
+    (socket) => {
+      reached.resolve(socket);
+    },
+    { stack: ctx.stack },
+  );
 
   const clock = createFakeClock();
   const opening = runBundleInstall(dialStubAgent(path), 'input', { startTimer: clock.schedule });

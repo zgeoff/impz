@@ -893,13 +893,21 @@ test('#openExecStream sends no start when the client leaves during dial', async 
 test('#openExecStream cancels the dial without waiting for it to answer', async () => {
   const pending = Promise.withResolvers<never>();
 
-  onTestFinished(() => pending.reject(new Error('dial ended')));
+  onTestFinished(() => {
+    pending.reject(new Error('dial ended'));
+  });
 
   const controller = new AbortController();
 
   const dial = {
     connect: (_port: number, signal?: AbortSignal) => {
-      signal?.addEventListener('abort', () => pending.reject(signal.reason), { once: true });
+      signal?.addEventListener(
+        'abort',
+        () => {
+          pending.reject(signal.reason);
+        },
+        { once: true },
+      );
 
       return pending.promise;
     },
