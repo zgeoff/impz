@@ -127,8 +127,8 @@ export type StorageKey = string;
 export type PartState = 'present' | 'missing' | 'unreadable';
 
 // A full `zfs send` stream to receive as a new artifact: the staging key that the receive makes its
-// dataset under, the artifact it becomes, the quota of that dataset, and the length that the
-// stream's disk image must have.
+// dataset under, the artifact it becomes, the bound on both the stream's bytes and the staging
+// dataset's space, and the length that the stream's disk image must have.
 export interface StreamReceive {
   readonly stageKey: StorageKey;
   readonly artifactId: string;

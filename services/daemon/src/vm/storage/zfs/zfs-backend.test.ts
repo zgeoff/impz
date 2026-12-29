@@ -40,6 +40,7 @@ import { buildWatchdogSlot } from '../build-imp-paths';
 import { buildLegacySleepKey } from '../build-legacy-sleep-key';
 import { buildSleepStageKey } from '../build-sleep-stage-key';
 import { countTreeBytes } from '../count-tree-bytes';
+import { writeDiskPart } from '../write-disk-part';
 import { createZfsBackend } from './zfs-backend';
 
 function setupTest(options: { readonly flush?: (paths: readonly string[]) => Promise<void> } = {}) {
@@ -5095,6 +5096,180 @@ test('#dropUnnamed with orphans removes the stream staging of a fetch that ended
     `tank/imp/artifacts/fetch-${runningOperation}-`,
     `tank/imp/artifacts/fetch-${runningOperation}-/md-1`,
   ]);
+});
+
+test('#streams receives the same disk bytes and length as a block copy at the wire limit', async () => {
+  const ctx = setupTest();
+
+  const live = {
+    impIds: new Set<string>(),
+    checkpointIds: new Set<string>(),
+    imageDigests: new Set<string>(),
+    artifactKeys: new Set<string>(),
+    openOperationIds: new Set<string>(),
+    templateKeys: new Set<string>(),
+  };
+
+  await ctx.backend.start(live);
+  await ctx.peer.backend.start(live);
+
+  const disk = Buffer.alloc(32 * 1024 + 1);
+
+  disk.write('before', 16 * 1024 - 6);
+  disk.write('after', 16 * 1024);
+
+  await ctx.backend.writeArtifactTree('source', (directory) => {
+    writeFileSync(join(directory, 'rootfs.ext4'), disk);
+
+    return Promise.resolve();
+  });
+
+  const source = await ctx.backend.openPart('source', 'disk');
+
+  await ctx.peer.backend.writeArtifactTree('blocks', (directory) =>
+    writeDiskPart(source, directory),
+  );
+
+  const sender = ctx.backend.streams;
+  const receiver = ctx.peer.backend.streams;
+
+  invariant(sender && receiver);
+
+  const send = await sender.openSend('source');
+
+  const wire = await new Response(send.stdout).bytes();
+
+  await send.done;
+
+  const stageKey = `fetch-${ctx.work}-`;
+
+  const body = new Blob([wire]).stream();
+
+  await receiver.receive(
+    { stageKey, artifactId: 'native', quotaBytes: wire.byteLength, diskBytes: disk.byteLength },
+    body,
+  );
+
+  await receiver.commit(stageKey, 'native');
+
+  const blockPath = await ctx.peer.backend.openPart('blocks', 'disk');
+  const nativePath = await ctx.peer.backend.openPart('native', 'disk');
+
+  expect({
+    blocks: readFileSync(blockPath),
+    native: readFileSync(nativePath),
+    locked: body.locked,
+  }).toStrictEqual({ blocks: disk, native: disk, locked: false });
+});
+
+test.each([
+  { name: 'in its first chunk', splitAt: [], startsReceive: false },
+  { name: 'after its end record', splitAt: [100, 312, -1], startsReceive: true },
+])('#streams.receive drops an oversized stream $name without leaving a stage', async (row) => {
+  const ctx = setupTest();
+
+  await ctx.backend.start({
+    impIds: new Set(),
+    checkpointIds: new Set(),
+    imageDigests: new Set(),
+    artifactKeys: new Set(),
+    openOperationIds: new Set(),
+    templateKeys: new Set(),
+  });
+
+  const streams = ctx.backend.streams;
+
+  invariant(streams);
+
+  const datasets = ctx.fake.listDatasets();
+  const begin = buildMockSendBegin();
+  const document = Buffer.from('{"guid":"one","baseGuid":null,"files":{"rootfs.ext4":"ZGlzaw=="}}');
+  const wire = Buffer.concat([begin, document]);
+  const payload = Buffer.concat([wire, Uint8Array.of(0)]);
+
+  const body = new ReadableStream<Uint8Array>({
+    start: (controller) => {
+      let offset = 0;
+
+      for (const end of [...row.splitAt, payload.length]) {
+        controller.enqueue(payload.subarray(offset, end));
+
+        offset = end;
+      }
+
+      controller.close();
+    },
+  });
+
+  await expect(
+    streams.receive(
+      {
+        stageKey: 'stage',
+        artifactId: 'disk',
+        quotaBytes: wire.byteLength,
+        diskBytes: 4,
+      },
+      body,
+    ),
+  ).rejects.toThrow(/over the .*byte limit/v);
+
+  await ctx.backend.waitForReclaim();
+
+  expect({
+    datasets: ctx.fake.listDatasets(),
+    snapshots: ctx.fake.listSnapshots(),
+    createdStage: ctx.fake.commands.some(
+      (command) => command.startsWith('zfs create ') && command.endsWith('/artifacts/stage'),
+    ),
+    startedReceive: ctx.fake.commands.some((command) => command.startsWith('zfs recv ')),
+    locked: body.locked,
+  }).toStrictEqual({
+    datasets,
+    snapshots: [],
+    createdStage: row.startsReceive,
+    startedReceive: row.startsReceive,
+    locked: false,
+  });
+});
+
+test('#streams.receive removes the stage and inspection mount when the disk length differs', async () => {
+  const ctx = setupTest();
+
+  await ctx.backend.start({
+    impIds: new Set(),
+    checkpointIds: new Set(),
+    imageDigests: new Set(),
+    artifactKeys: new Set(),
+    openOperationIds: new Set(),
+    templateKeys: new Set(),
+  });
+
+  const streams = ctx.backend.streams;
+
+  invariant(streams);
+
+  const datasets = ctx.fake.listDatasets();
+
+  const body = new Blob([
+    buildMockSendBegin(),
+    '{"guid":"one","baseGuid":null,"files":{"rootfs.ext4":"ZGlzaw=="}}',
+  ]).stream();
+
+  await expect(
+    streams.receive(
+      { stageKey: 'stage', artifactId: 'disk', quotaBytes: 4096, diskBytes: 5 },
+      body,
+    ),
+  ).rejects.toThrow('rootfs.ext4 is 4 bytes long');
+
+  await ctx.backend.waitForReclaim();
+
+  expect({
+    datasets: ctx.fake.listDatasets(),
+    snapshots: ctx.fake.listSnapshots(),
+    checkDir: existsSync(join(ctx.dataDir, 'staging', 'check-stage')),
+    locked: body.locked,
+  }).toStrictEqual({ datasets, snapshots: [], checkDir: false, locked: false });
 });
 
 test('#streams.receive cancels the stream it was given when its staging dataset cannot be made', async () => {

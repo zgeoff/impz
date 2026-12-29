@@ -107,6 +107,26 @@ export function createZfsStreams(ctx: ZfsStreamContext): ArtifactStreams {
 
     receive: async (request, body) => {
       const reader = body.getReader();
+      let receivedBytes = 0;
+      let isStaging = false;
+
+      const readChunk = async (): Promise<Uint8Array | undefined> => {
+        const next = await reader.read();
+
+        if (next.done) {
+          return undefined;
+        }
+
+        receivedBytes += next.value.byteLength;
+
+        if (receivedBytes > request.quotaBytes) {
+          throw new Error(
+            `zfs: refused the stream of ${request.artifactId}: over the ${String(request.quotaBytes)}-byte limit`,
+          );
+        }
+
+        return next.value;
+      };
 
       // Every refusal cancels the body at once, even while a read of it is pending, so its sender
       // stops. The refusal says why, whatever the cancel does.
@@ -119,40 +139,36 @@ export function createZfsStreams(ctx: ZfsStreamContext): ArtifactStreams {
         });
       };
 
-      if (!isStorageKey(request.artifactId) || !isStorageKey(request.stageKey)) {
-        const error = new Error(`zfs: ${request.artifactId} cannot name a received dataset`);
-
-        await cancelBody(error);
-
-        throw error;
-      }
-
-      const head = await readHead(reader);
-
-      const beginRefusal = pickSendBeginRefusal(head);
-
-      if (beginRefusal !== null) {
-        const error = new Error(
-          `zfs: refused the stream of ${request.artifactId}: ${beginRefusal}`,
-        );
-
-        await cancelBody(error);
-
-        throw error;
-      }
-
       try {
+        if (!isStorageKey(request.artifactId) || !isStorageKey(request.stageKey)) {
+          throw new Error(`zfs: ${request.artifactId} cannot name a received dataset`);
+        }
+
+        const head = await readHead(readChunk);
+
+        const beginRefusal = pickSendBeginRefusal(head);
+
+        if (beginRefusal !== null) {
+          throw new Error(`zfs: refused the stream of ${request.artifactId}: ${beginRefusal}`);
+        }
+
         // a rerun starts from nothing
+        isStaging = true;
+
         await ctx.removeMount(ctx.buildCheckDir(request.stageKey));
         await ctx.removeArtifact(request.stageKey);
 
-        await receiveInto(request, prependChunk(head, reader));
+        await receiveInto(request, prependChunk(head, readChunk, reader));
       } catch (error) {
         await cancelBody(error);
 
-        await ctx.removeArtifact(request.stageKey);
+        if (isStaging) {
+          await ctx.removeArtifact(request.stageKey);
+        }
 
         throw error;
+      } finally {
+        reader.releaseLock();
       }
 
       logger.info('received the stream of {artifactId} into staging', {
@@ -193,20 +209,20 @@ function toEntryKind(stat: Readonly<Stats>): RootEntry['kind'] {
 }
 
 // the first bytes of a body, up to the length of a begin record or its end
-async function readHead(reader: ReadableStreamDefaultReader<Uint8Array>): Promise<Uint8Array> {
+async function readHead(readChunk: () => Promise<Uint8Array | undefined>): Promise<Uint8Array> {
   const read: Uint8Array[] = [];
   let length = 0;
 
   while (length < SEND_RECORD_BYTES) {
-    const next = await reader.read();
+    const chunk = await readChunk();
 
-    if (next.done) {
+    if (chunk === undefined) {
       break;
     }
 
-    read.push(next.value);
+    read.push(chunk);
 
-    length += next.value.byteLength;
+    length += chunk.byteLength;
   }
 
   return Buffer.concat(read);
@@ -215,6 +231,7 @@ async function readHead(reader: ReadableStreamDefaultReader<Uint8Array>): Promis
 // the head that was read, then the rest of the body
 function prependChunk(
   head: Uint8Array,
+  readChunk: () => Promise<Uint8Array | undefined>,
   reader: ReadableStreamDefaultReader<Uint8Array>,
 ): ReadableStream<Uint8Array> {
   const state = { isHeadSent: false, isCancelled: false };
@@ -229,20 +246,20 @@ function prependChunk(
         return;
       }
 
-      const next = await reader.read();
+      const chunk = await readChunk();
 
       // a cancel ends the pending read, and the body never reached its end
       if (state.isCancelled) {
         return;
       }
 
-      if (next.done) {
+      if (chunk === undefined) {
         controller.close();
 
         return;
       }
 
-      controller.enqueue(next.value);
+      controller.enqueue(chunk);
     },
     cancel: async (reason) => {
       state.isCancelled = true;
