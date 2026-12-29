@@ -19,7 +19,6 @@ import { createForwardedPeers } from '../network/proxy/forwarded-peers';
 import type { WakeProxy } from '../network/proxy/wake-proxy';
 import type { TailnetNames } from '../network/tailnet-names/tailnet-names';
 import { wireTailnetNames } from '../network/tailnet-names/wire-tailnet-names';
-import { requireCompatibleDatabase } from '../platform/db/require-compatible-database';
 import { findHttpsLabel } from '../platform/http/proxy/https-config';
 import { createPublicRecordsLink } from '../platform/http/proxy/public-records-link';
 import type { ProxyIngress } from '../platform/http/proxy/types';
@@ -59,6 +58,7 @@ import type { ImpdBoundaries, ImpdDeps } from './impd-deps';
 import { loadImpdAccess } from './load-impd-access';
 import { loadImpdHost } from './load-impd-host';
 import { matchImpdImps } from './match-impd-imps';
+import { requireCompatibleHostDatabase } from './open-host-database';
 import { registerLeaseDrains } from './register-lease-drains';
 import { registerReconcilers, registerSealReconciler } from './register-reconcilers';
 import { setupDefaultImage } from './setup-default-image';
@@ -91,7 +91,7 @@ async function startImpdParts(
 
   begin('build');
 
-  await (boundaries.db ?? requireCompatibleDatabase(dbPath, boundaries.runCommand));
+  await (boundaries.db ?? requireCompatibleHostDatabase(dbPath, boundaries));
 
   for (const warning of config.warnings) {
     getImpdLogger('https').warning('{warning}', { warning });
@@ -136,7 +136,7 @@ async function startImpdParts(
 
   const openHostDatabase = boundaries.openHostDatabase ?? boundaries.openDatabase;
 
-  const db = await (boundaries.db ?? openHostDatabase(dbPath, now));
+  const db = await (boundaries.db ?? openHostDatabase(dbPath, now, boundaries.parts));
 
   plan.db = boundaries.db === undefined ? db : null;
 

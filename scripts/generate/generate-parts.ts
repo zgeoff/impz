@@ -5,6 +5,7 @@ import { format } from 'oxfmt';
 import invariant from 'tiny-invariant';
 import { generatePublicApi } from './generate-public-api';
 import { readPartFolders } from './read-part-folders';
+import { readPartMigrations } from './read-part-migrations';
 import { readPartTables } from './read-part-tables';
 import { writeGeneratedFile } from './write-generated-file';
 
@@ -15,12 +16,16 @@ export async function generateParts(
 ): Promise<void> {
   const folders = readPartFolders(source);
   const tables = readPartTables(source, folders);
+  const migrations = readPartMigrations(source, folders);
   const inventory = join(output, 'impd/generated-parts');
 
   if (existsSync(inventory)) {
     for (const entry of readdirSync(inventory, { withFileTypes: true })) {
       invariant(
-        entry.isFile() && (entry.name === 'folders.json' || entry.name === 'part-columns.ts'),
+        entry.isFile() &&
+          (entry.name === 'folders.json' ||
+            entry.name === 'part-columns.ts' ||
+            entry.name === 'part-migrations.ts'),
         `Unexpected inventory entry: ${join(inventory, entry.name)}`,
       );
     }
@@ -33,6 +38,13 @@ export async function generateParts(
   );
 
   await writeModule(join(inventory, 'part-columns.ts'), tables.inventory, mode);
+  await writeModule(join(inventory, 'part-migrations.ts'), migrations.parts, mode);
+
+  await writeModule(
+    join(output, 'platform/db/generated-core-migrations.ts'),
+    migrations.core,
+    mode,
+  );
 
   for (const [folder, content] of tables.modules) {
     const path = join(output, folder, 'generated-tables.ts');

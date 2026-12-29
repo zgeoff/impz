@@ -29,6 +29,7 @@
     "./host/impd/create-impd": "./src/impd/create-impd.ts",
     "./host/impd/impd-deps": "./src/impd/impd-deps.ts",
     "./host/impd/impd-startup-steps": "./src/impd/impd-startup-steps.ts",
+    "./host/impd/open-host-database": "./src/impd/open-host-database.ts",
     "./host/imps/docker-contract/dockerfile-frontend": "./src/imps/docker-contract/dockerfile-frontend.ts",
     "./host/imps/docker-contract/parse-image-reference": "./src/imps/docker-contract/parse-image-reference.ts",
     "./host/imps/images/builders/create-builders": "./src/imps/images/builders/create-builders.ts",

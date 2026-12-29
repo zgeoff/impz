@@ -10,8 +10,8 @@ import { TEST_TOKEN } from '@impz/testing/test-token';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import packageJson from '../../package.json' with { type: 'json' };
+import { REGISTERED_MIGRATIONS } from '../impd/registered-migrations';
 import { readHostGuestArch } from '../platform/arch/read-host-guest-arch';
-import { MIGRATIONS } from '../platform/db/run-migrations';
 import { listApiCalls } from '../services/access/storage/list-api-calls';
 
 async function setupTest() {
@@ -207,7 +207,7 @@ test('it answers a copy with its path, size, schema version, impd version and ti
   const copy = await ctx.client.system.copyDatabase({ name: 'before-upgrade' });
 
   const path = join(ctx.dataDir, 'db-copies', 'before-upgrade.sqlite');
-  const lastMigration = Object.keys(MIGRATIONS).toSorted().at(-1);
+  const lastMigration = Object.keys(REGISTERED_MIGRATIONS).toSorted().at(-1);
 
   invariant(lastMigration !== undefined);
 

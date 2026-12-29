@@ -40,6 +40,10 @@ const CORE: Record<CoreTable, true> = {
   reconcilers: true,
 };
 
+export function isCoreTable(name: string): boolean {
+  return Object.hasOwn(CORE, name) || MIGRATION_TABLES.has(name);
+}
+
 export async function openTableCatalog(
   db: ImpQueries,
   columns: ColumnMaps,
@@ -81,10 +85,7 @@ export async function openTableCatalog(
     for (const group of [own, perImp]) {
       for (const [name, rule] of Object.entries({ ...group })) {
         invariant(
-          !owners.has(name) &&
-            !tables.has(name) &&
-            !Object.hasOwn(CORE, name) &&
-            !MIGRATION_TABLES.has(name),
+          !owners.has(name) && !tables.has(name) && !isCoreTable(name),
           `Table already owned: ${name}`,
         );
 
@@ -167,10 +168,7 @@ export async function openTableCatalog(
     }
 
     for (const name of layout.keys()) {
-      invariant(
-        owners.has(name) || Object.hasOwn(CORE, name) || MIGRATION_TABLES.has(name),
-        `No owner for ${name}`,
-      );
+      invariant(owners.has(name) || isCoreTable(name), `No owner for ${name}`);
     }
 
     for (const name of definitions.keys()) {

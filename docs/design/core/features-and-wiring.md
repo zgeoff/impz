@@ -300,7 +300,11 @@ const tables = deps.openTables<ParcelTables, 'parcel_rights'>({
 - A migration sits in the folder of the part that owns the table, and changes no other part's
   tables. One that moves rows from one owner to another sits in the core's folder.
 - All migrations run in one order, by number, whatever folder they are in. A generated file lists
-  them.
+  them. Put a part's TypeScript migration in its `migrations` folder with the same filename and
+  export convention as core migrations. Run `bun run gen:parts` to register either kind.
+- Impd replays migration history on an empty database to track the earlier names of a part's tables.
+  It checks the changes on the database being migrated as well. A change to another owner's schema
+  or a foreign-key violation rolls back the migration.
 - impd runs each in one transaction, and checks the foreign keys before it commits. A released one
   never changes.
 - To remove a feature, move its migrations to the core's folder and add one that drops its tables.

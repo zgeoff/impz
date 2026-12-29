@@ -9,9 +9,13 @@ import { Kysely } from 'kysely';
 import * as z from 'zod';
 import type { CommandRunner } from '../process/command-runner';
 import { runChecked } from '../process/run-checked';
-import { readKnownMigrationHistory, readKnownMigrations } from './run-migrations';
+import { CORE_MIGRATIONS, readKnownMigrationHistory, readKnownMigrations } from './run-migrations';
 
-export async function requireCompatibleDatabase(path: string, run: CommandRunner): Promise<void> {
+export async function requireCompatibleDatabase(
+  path: string,
+  run: CommandRunner,
+  migrations = CORE_MIGRATIONS,
+): Promise<void> {
   if (readFileVersion(path) === null) {
     return;
   }
@@ -29,7 +33,7 @@ export async function requireCompatibleDatabase(path: string, run: CommandRunner
     // also needs isolation when the host cannot run the unprivileged SQLite CLI.
     const files = paths.filter((_file, index) => versions[index] !== null);
 
-    await requireCompatibleCopy(database, files);
+    await requireCompatibleCopy(database, files, migrations);
   } else if (walCommand === null) {
     // SQLite can create WAL sidecars even on a read-only connection. Immutable mode skips that
     // coordination, but only the main file is visible to it.
@@ -42,9 +46,9 @@ export async function requireCompatibleDatabase(path: string, run: CommandRunner
       sqliteConstants.SQLITE_OPEN_READONLY | sqliteConstants.SQLITE_OPEN_URI,
     );
 
-    await requireCompatibleConnection(sqlite);
+    await requireCompatibleConnection(sqlite, migrations);
   } else {
-    await requireCompatibleWAL(database, walCommand, run);
+    await requireCompatibleWAL(database, walCommand, run, migrations);
   }
 
   const after = paths.map((file) => readFileVersion(file));
@@ -107,7 +111,11 @@ async function readWALCommand(run: CommandRunner): Promise<readonly string[] | n
   return result.exitCode === 0 ? [...prefix, sqliteBin] : null;
 }
 
-async function requireCompatibleCopy(path: string, files: readonly string[]): Promise<void> {
+async function requireCompatibleCopy(
+  path: string,
+  files: readonly string[],
+  migrations: typeof CORE_MIGRATIONS,
+): Promise<void> {
   await using scratch = await mkdtempDisposable(join(tmpdir(), 'impd-migration-check-'));
 
   for (const file of files) {
@@ -116,14 +124,17 @@ async function requireCompatibleCopy(path: string, files: readonly string[]): Pr
 
   using sqlite = new Database(join(scratch.path, basename(path)), { create: false });
 
-  await requireCompatibleConnection(sqlite);
+  await requireCompatibleConnection(sqlite, migrations);
 }
 
-async function requireCompatibleConnection(sqlite: Database): Promise<void> {
+async function requireCompatibleConnection(
+  sqlite: Database,
+  migrations: typeof CORE_MIGRATIONS,
+): Promise<void> {
   const db = new Kysely({ dialect: buildSQLiteDialect(sqlite) });
 
   try {
-    await readKnownMigrations(db);
+    await readKnownMigrations(db, migrations);
   } finally {
     await db.destroy();
   }
@@ -135,6 +146,7 @@ async function requireCompatibleWAL(
   path: string,
   command: readonly string[],
   run: CommandRunner,
+  migrations: typeof CORE_MIGRATIONS,
 ): Promise<void> {
   const reader = { path, command, signal: AbortSignal.timeout(WAL_BUSY_TIMEOUT_MS) };
 
@@ -152,7 +164,7 @@ async function requireCompatibleWAL(
     }
 
     return readWALRows(reader, `SELECT name, timestamp FROM ${table}`, run);
-  });
+  }, migrations);
 }
 
 async function readWALRows(

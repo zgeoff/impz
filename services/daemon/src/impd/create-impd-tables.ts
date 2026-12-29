@@ -2,54 +2,12 @@ import { publicParts } from '@impz/api';
 import { collectImpFieldPresenters } from '../api/collect-imp-field-presenters';
 import type { StopPart } from '../core/life/stop/types';
 import { openTableCore } from '../core/tables/open-table-core';
-import type { CoreTable } from '../core/tables/tables';
 import type { ClaimsSpec } from '../core/write-imp/claim';
-import type { DB } from '../platform/db/db';
 import type { ImpDatabase } from '../platform/db/open-database';
 import type { CommandDrivers, HttpsAssembly, PartTurns, TunnelImps } from './create-parts';
 import { createParts } from './create-parts';
+import { EXISTING_TABLES } from './existing-tables';
 import { PART_COLUMNS, TABLE_OWNERS } from './generated-parts/part-columns';
-
-type ExistingTable = Exclude<Exclude<keyof DB, CoreTable>, keyof typeof PART_COLUMNS>;
-
-const EXISTING: Partial<Record<ExistingTable, true>> = {
-  account: true,
-  artifact_holders: true,
-  artifact_tags: true,
-  artifacts: true,
-  broker_audit: true,
-  broker_sessions: true,
-  checkpoints: true,
-  grants: true,
-  image_aliases: true,
-  image_removals: true,
-  images: true,
-  imp_legacy_vms: true,
-  move_handovers: true,
-  move_lineage: true,
-  move_send_outcomes: true,
-  move_send_reads: true,
-  move_send_tickets: true,
-  move_sends: true,
-  move_tickets: true,
-  network_members: true,
-  networks: true,
-  oauthAccessToken: true,
-  oauthClient: true,
-  oauthClientAssertion: true,
-  oauthClientResource: true,
-  oauthConsent: true,
-  oauthRefreshToken: true,
-  oauthResource: true,
-  peer_nonces: true,
-  secret_file_removals: true,
-  secrets: true,
-  session: true,
-  set_indexes: true,
-  trusted_issuers: true,
-  user: true,
-  verification: true,
-};
 
 export interface Counters extends PartTurns {
   readonly countTurnQueue: (id: string) => number;
@@ -83,12 +41,7 @@ export async function createImpdTables(
     parts: options?.parts,
     requiredOwners: new Set(['access', 'images']),
     reservedLabels,
-    existing: [
-      ...Object.keys(EXISTING),
-      'upgrade_markers',
-      'oauth_passkeys',
-      'oauth_enrollment_tokens',
-    ],
+    existing: EXISTING_TABLES,
     activity: {
       isBusy: (id) => imps.countTurnQueue(id) > 0,
       uses: (id) => ({

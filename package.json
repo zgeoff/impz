@@ -119,7 +119,7 @@
     "lint:images": "./scripts/ci/check-example-images.sh",
     "render:deploy": "bun scripts/render/render-imp-host.ts",
     "render:protocol": "bun scripts/render-protocol-schema.ts",
-    "render:db-schema": "bun services/daemon/src/platform/db/dump-schema.ts",
+    "render:db-schema": "bun services/daemon/src/impd/render-db-schema.ts",
     "gen:parts": "bun scripts/generate/generate-parts.ts --schemas",
     "gen:proto": "buf lint && buf generate && oxfmt docs/reference/agent-protocol.md",
     "gen:uffd-stats": "bun scripts/parse-stats-layout.ts",
