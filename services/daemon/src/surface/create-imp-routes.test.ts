@@ -1823,39 +1823,48 @@ test('#imps.fork hides a source that moves outside the caller’s project before
   ]);
 });
 
-test('#imps.fork writes a fork when its source is relabelled before the write and stays in scope', async () => {
-  const ctx = await setupTest();
-  const source = await seedProjectImp(ctx, { name: 'pr-142', project: 'shop', isRunning: true });
+test.each([
+  { changed: 'labels', placement: { labels: { tier: 'db' } } },
+  { changed: 'project', placement: { project: 'blog' } },
+])(
+  '#imps.fork refuses a visible source whose $changed changed after capture before inserting a fork',
+  async (row) => {
+    const ctx = await setupTest();
+    const source = await seedProjectImp(ctx, { name: 'pr-142', project: 'shop', isRunning: true });
 
-  const principal = buildMockPrincipal({
-    revokedBy: [],
-    grants: [{ scope: 'manage', on: { projects: ['shop'] } }],
-  });
+    const principal = buildMockPrincipal({
+      revokedBy: [],
+      grants: [{ scope: 'manage', on: { projects: ['shop', 'blog'] } }],
+    });
 
-  ctx.holdNextCreate();
+    ctx.holdNextCreate();
 
-  const forking = ctx.callFork(principal, { source: source.id, name: 'pr-143' });
-  const outcome = Promise.allSettled([forking]);
+    const forking = ctx.callFork(principal, { source: source.id, name: 'pr-143' });
+    const outcome = Promise.allSettled([forking]);
 
-  await ctx.reachedCreate;
+    await ctx.reachedCreate;
 
-  await updateImpSettings(ctx.db, source.id, {
-    cpu: source.cpu,
-    vcpus: source.vcpus,
-    httpPort: source.httpPort,
-    labels: { tier: 'db' },
-  });
+    await updateImpSettings(ctx.db, source.id, {
+      cpu: source.cpu,
+      vcpus: source.vcpus,
+      httpPort: source.httpPort,
+      ...row.placement,
+    });
 
-  ctx.releaseCreate();
+    const log = buildStatementLog(ctx.db);
 
-  const [settled] = await outcome;
-  const fork = await readImpByRef(ctx.db, { kind: 'name', project: 'shop', name: 'pr-143' });
+    ctx.releaseCreate();
 
-  expect([settled, fork?.labels]).toMatchObject([
-    { status: 'fulfilled', value: { name: 'pr-143', project: 'shop' } },
-    source.labels,
-  ]);
-});
+    const [settled] = await outcome;
+    const fork = await readImpByRef(ctx.db, { kind: 'name', project: 'shop', name: 'pr-143' });
+
+    expect([settled, fork, log.readWriteTransaction('imps')]).toMatchObject([
+      { status: 'rejected', reason: { code: 'CONFLICT' } },
+      undefined,
+      [],
+    ]);
+  },
+);
 
 test('#imps.fork tells the caller about each secret it could not copy', async () => {
   const ctx = await setupTest();

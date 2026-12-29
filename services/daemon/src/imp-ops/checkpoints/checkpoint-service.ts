@@ -547,6 +547,13 @@ export function createCheckpointService(deps: CheckpointServiceDeps): Checkpoint
                 forksOrMoves: true,
               });
 
+              if (
+                place.project !== definition.project ||
+                !isDeepStrictEqual(place.labels, definition.labels)
+              ) {
+                throw buildSourceChangedError(reference);
+              }
+
               approvedSource = place;
             },
           }),
