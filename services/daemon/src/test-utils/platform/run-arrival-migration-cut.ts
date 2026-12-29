@@ -1,4 +1,5 @@
 import { Worker } from 'node:worker_threads';
+import { createBackgroundWork } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import * as z from 'zod';
 import { openHostDatabase } from '../../impd/open-host-database';
@@ -11,7 +12,17 @@ invariant(migration !== undefined);
 
 const StatementSchema = z.object({ sql: z.string(), bindings: z.array(z.unknown()) });
 const WriteReplySchema = z.object({ result: z.object({ numAffectedRows: z.bigint() }) });
-const sendMessage = Worker.prototype.postMessage;
+const sendMessage = Object.getOwnPropertyDescriptors(Worker.prototype).postMessage.value;
+
+invariant(sendMessage !== undefined);
+
+const background = createBackgroundWork({
+  onError(error, label) {
+    console.error(label, error);
+    process.exit(1);
+  },
+});
+
 let sentMarker = false;
 
 // The real worker has executed the statement when it replies. Drop that reply in this
@@ -37,7 +48,7 @@ Worker.prototype.postMessage = function postMessage(
     if (cut === 'marker' ? insertsMarker : commitsMigration) {
       this.removeAllListeners('message');
 
-      this.once('message', async (reply: unknown) => {
+      this.once('message', (reply: unknown) => {
         const written = WriteReplySchema.parse(reply);
 
         invariant(!insertsMarker || written.result.numAffectedRows === 1n);
@@ -46,7 +57,7 @@ Worker.prototype.postMessage = function postMessage(
           console.log(`worker exited after ${cut}`);
         });
 
-        await this.terminate();
+        background.run('terminate the SQLite worker', () => this.terminate());
       });
     }
   }
