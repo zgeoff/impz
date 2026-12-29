@@ -1,4 +1,5 @@
 import type { Clock } from '@zgeoff/std';
+import { VM_DEADLINES } from '../../../platform/process/vm-deadlines';
 import { VmSurvivedError } from '../../imps-contract/vm-survived-error';
 import { readGroupRecord } from './group-record';
 import { readLaunchStartTicks } from './read-launch-start-ticks';
@@ -43,7 +44,7 @@ export async function recoverLaunch(
     return checkFree();
   }
 
-  const deadline = clock.now() + 3000;
+  const deadline = clock.now() + VM_DEADLINES.launchMs;
 
   while (
     !probeProcessAlive(pid, paths.apiSocket, procRoot) ||

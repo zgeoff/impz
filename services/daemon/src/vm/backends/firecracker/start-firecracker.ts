@@ -196,7 +196,12 @@ export async function probeListening(socketPath: string): Promise<boolean> {
 
 // A process that impd started names its own socket in its arguments, which a
 // recycled pid does not.
-export function probeProcessAlive(pid: number, socket: string, procRoot = '/proc'): boolean {
+export function probeProcessAlive(
+  pid: number,
+  socket: string,
+  procRoot = '/proc',
+  socketFlag?: '--api-sock',
+): boolean {
   const state = readStatFields(pid, procRoot)?.[0];
 
   if (state === undefined || state === 'Z' || state === 'X') {
@@ -206,7 +211,13 @@ export function probeProcessAlive(pid: number, socket: string, procRoot = '/proc
   try {
     const cmdline = readFileSync(`${procRoot}/${String(pid)}/cmdline`, 'utf8').split('\0');
 
-    return cmdline.includes(socket);
+    if (socketFlag === undefined) {
+      return cmdline.includes(socket);
+    }
+
+    const flag = cmdline.indexOf(socketFlag);
+
+    return flag !== -1 && cmdline[flag + 1] === socket;
   } catch {
     return false;
   }

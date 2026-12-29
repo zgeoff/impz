@@ -105,9 +105,10 @@ function setupTest() {
 }
 
 test.each([
-  { isWedged: false, phase: 'launched' },
-  { isWedged: true, phase: 'unresponsive' },
-])('it undoes a cut cold boot when inspection reports $phase', async (row) => {
+  { isWedged: false, argvHidden: false, phase: 'launched' },
+  { isWedged: true, argvHidden: false, phase: 'unresponsive' },
+  { isWedged: false, argvHidden: true, phase: 'unresponsive' },
+])('it undoes a cut cold boot in phase $phase with hidden argv $argvHidden', async (row) => {
   const ctx = setupTest();
   const dataDir = mkdtempSync(join(tmpdir(), 'imp-boot-replay-'));
 
@@ -123,7 +124,12 @@ test.each([
   mkdirSync(procEntry, { recursive: true });
   writeFileSync(paths.disk, 'keep');
   writeFileSync(join(procEntry, 'stat'), `42 (firecracker) S 1 ${'0 '.repeat(17)}5150 0`);
-  writeFileSync(join(procEntry, 'cmdline'), `firecracker\0--api-sock\0${paths.apiSocket}\0`);
+
+  const cmdline = join(procEntry, 'cmdline');
+  const argv = `firecracker\0--api-sock\0${paths.apiSocket}\0`;
+  const initialArgv = row.argvHidden ? '' : argv;
+
+  writeFileSync(cmdline, initialArgv);
   writeFileSync(join(procEntry, 'cgroup'), '0::/imps/imp-1\n');
 
   const groups = createGroupIndex(dataDir);
@@ -168,12 +174,23 @@ test.each([
     },
   };
 
+  let nowMs = 0;
+
   const driver = createVmSteps({
     dataDir,
     runner,
     groups,
-    clock: systemClock,
-    stateWaitMs: 20,
+    clock: {
+      now: () => nowMs,
+      sleep: (delayMs) => {
+        nowMs += delayMs;
+
+        writeFileSync(cmdline, argv);
+
+        return Promise.resolve();
+      },
+    },
+    stateWaitMs: 0,
     findVmPaths: () => paths,
     prepareLaunchPaths: () => paths,
   });

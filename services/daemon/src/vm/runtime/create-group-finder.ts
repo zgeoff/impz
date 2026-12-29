@@ -1,4 +1,6 @@
 import { dirname } from 'node:path';
+import type { Clock } from '@zgeoff/std';
+import { waitForVmIdentity } from '../../platform/process/wait-for-vm-identity';
 import type { GroupIndex } from '../backends/firecracker/create-group-index';
 import type { GroupRecord } from '../backends/firecracker/group-record';
 import { isImpVm } from '../backends/firecracker/start-firecracker';
@@ -26,6 +28,10 @@ type ProcessIdentity = 'owned' | 'unknown' | 'gone';
 interface GroupFinder {
   readonly probeSharedSocket: (pid: number | null, paths: ImpVmPaths) => boolean;
   readonly readProcessIdentity: (group: Group) => ProcessIdentity;
+  readonly waitForProcessIdentity: (
+    group: Group,
+    clock: Pick<Clock, 'now' | 'sleep'>,
+  ) => Promise<ProcessIdentity>;
   readonly findGroup: (handle: VmHandle) => Group | null;
   readonly requireLiveGroup: (handle: VmHandle) => Group;
   readonly requireGroup: (handle: VmHandle) => Group;
@@ -61,7 +67,7 @@ export function createGroupFinder(deps: Readonly<GroupFinderDeps>): GroupFinder 
     return group;
   };
 
-  const readProcessIdentity = (group: Group): ProcessIdentity => {
+  const readIdentity = (group: Group): ProcessIdentity | null => {
     if (group.pid === null) {
       return 'gone';
     }
@@ -83,7 +89,8 @@ export function createGroupFinder(deps: Readonly<GroupFinderDeps>): GroupFinder 
     }
 
     if (!runner.probeVmAlive(group.pid, group.paths)) {
-      return group.record.stopped === true ? 'gone' : 'unknown';
+      // A matching start time can outlive an unreadable command line during exec.
+      return group.record.stopped === true ? 'gone' : null;
     }
 
     const owner = runner.readVmOwner(group.pid);
@@ -93,6 +100,35 @@ export function createGroupFinder(deps: Readonly<GroupFinderDeps>): GroupFinder 
     }
 
     return owner.uid === null ? 'unknown' : 'gone';
+  };
+
+  const readProcessIdentity = (group: Group): ProcessIdentity => readIdentity(group) ?? 'unknown';
+
+  const waitForProcessIdentity: GroupFinder['waitForProcessIdentity'] = async (group, clock) => {
+    const identity = readIdentity(group);
+
+    if (identity !== null) {
+      return identity;
+    }
+
+    const resolved = await waitForVmIdentity(() => {
+      const current = deps.groups.readCurrent(group.record.vmId);
+
+      if (current?.vmm?.pid !== group.pid || current?.vmm?.startTicks !== group.startTicks) {
+        return 'unknown';
+      }
+
+      const currentIdentity = readIdentity(group);
+
+      // The old process can be gone while its replacement already names the same socket.
+      return currentIdentity === 'gone' &&
+        group.pid !== null &&
+        runner.probeVmAlive(group.pid, group.paths)
+        ? 'unknown'
+        : currentIdentity;
+    }, clock);
+
+    return resolved ?? 'unknown';
   };
 
   const probeSharedSocket = (pid: number | null, paths: ImpVmPaths): boolean =>
@@ -113,6 +149,7 @@ export function createGroupFinder(deps: Readonly<GroupFinderDeps>): GroupFinder 
 
   return {
     readProcessIdentity,
+    waitForProcessIdentity,
     probeSharedSocket,
     findGroup: readGroup,
     requireGroup,

@@ -300,6 +300,89 @@ test.each(['launched', 'unresponsive'] as const)(
   },
 );
 
+test.each([{ step: 'launch' }, { step: 'loadMemory' }])(
+  'it stops the original VM before rerunning $step when exec briefly hides argv',
+  async (row) => {
+    const ctx = setupTest('unresponsive');
+    const dataDir = mkdtempSync(join(tmpdir(), 'imp-wake-exec-'));
+
+    onTestFinished(() => {
+      rmSync(dataDir, { recursive: true, force: true });
+    });
+
+    const paths = buildTestVmPaths(dataDir, 'imp-1');
+    const procRoot = join(dataDir, 'proc');
+    const procEntry = join(procRoot, '42');
+    const cmdline = join(procEntry, 'cmdline');
+
+    mkdirSync(paths.runDir, { recursive: true });
+    mkdirSync(procEntry, { recursive: true });
+    writeFileSync(join(procEntry, 'stat'), `42 (firecracker) S 1 ${'0 '.repeat(17)}5150 0`);
+    writeFileSync(join(procEntry, 'cgroup'), '0::/imps/imp-1\n');
+    writeFileSync(cmdline, '');
+
+    const groups = createGroupIndex(dataDir);
+
+    groups.write(paths, {
+      impId: paths.impId,
+      vmId: 'v_wake',
+      jailUid: null,
+      vmm: { pid: 42, startTicks: 5150 },
+      jailer: null,
+      pageHandler: null,
+      apiSocket: paths.apiSocket,
+    });
+
+    const stopped: number[] = [];
+
+    const runner = {
+      ...createVmRunner(buildStubJails().jails, {
+        run: runCommand,
+        spawn: Bun.spawn,
+        fetch,
+        readFile: readFileSync,
+        groups,
+        procRoot,
+      }),
+      stopVm: (pid: number) => {
+        stopped.push(pid);
+
+        rmSync(procEntry, { recursive: true });
+
+        return Promise.resolve();
+      },
+    };
+
+    const findVmPaths = () => paths;
+    const finder = createGroupFinder({ runner, groups, findVmPaths });
+    let nowMs = 0;
+
+    const steps = createVmSteps({
+      dataDir,
+      runner,
+      groups,
+      findVmPaths,
+      prepareLaunchPaths: findVmPaths,
+      clock: {
+        now: () => nowMs,
+        sleep: (delayMs) => {
+          nowMs += delayMs;
+
+          writeFileSync(cmdline, `firecracker\0--api-sock\0${paths.apiSocket}\0`);
+
+          return Promise.resolve();
+        },
+      },
+    });
+
+    const wake = ctx.createOperation({ steps, groups, findGroup: finder.findGroup, findVmPaths });
+
+    const resolution = await ctx.resolve(row.step, wake.definition);
+
+    expect([resolution, stopped, readGroupRecord(paths)]).toStrictEqual(['rerun', [42], null]);
+  },
+);
+
 test('it stops the surviving page handler before rerunning an interrupted wake whose VMM exited', async () => {
   const ctx = setupTest('gone');
   const dataDir = mkdtempSync(join(tmpdir(), 'imp-wake-handler-'));

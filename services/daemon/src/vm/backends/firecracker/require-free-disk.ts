@@ -3,7 +3,12 @@ import { VmSurvivedError } from '../../imps-contract/vm-survived-error';
 import type { ImpVmPaths } from '../../storage/vm-paths';
 import { readGroupRecord } from './group-record';
 import { readLaunchStartTicks } from './read-launch-start-ticks';
-import { listFirecrackers, listPageHandlers, probeProcessAlive } from './start-firecracker';
+import {
+  listFirecrackers,
+  listPageHandlers,
+  probeProcessAlive,
+  readPidFile,
+} from './start-firecracker';
 import { readHandlerState } from './start-uffd-handler';
 
 export function requireFreeDisk(
@@ -20,6 +25,11 @@ export function requireFreeDisk(
   );
 
   const vmm = previous?.vmm ?? null;
+  const legacyPid = vmm === null ? readPidFile(paths.pidFile) : null;
+
+  if (legacyPid !== null && probeProcessAlive(legacyPid, paths.apiSocket, procRoot, '--api-sock')) {
+    throw new VmSurvivedError(legacyPid, 'the disk is still in use', previous?.vmId);
+  }
 
   const survivor =
     live?.pid ??

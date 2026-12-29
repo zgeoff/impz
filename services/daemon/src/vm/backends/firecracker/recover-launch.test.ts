@@ -150,9 +150,9 @@ test.each(['v_reed', 'v_other'])(
 
 test.each([
   { vmId: 'v_reed', argv: [] },
-  { vmId: 'v_reed', argv: ['cat', '--api-sock'] },
+  { vmId: 'v_reed', argv: ['cat'] },
   { vmId: 'v_other', argv: [] },
-  { vmId: 'v_other', argv: ['cat', '--api-sock'] },
+  { vmId: 'v_other', argv: ['cat'] },
 ])(
   'it lets $vmId launch when a PID file alone points to a process with arguments $argv',
   async (row) => {

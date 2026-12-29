@@ -7,6 +7,7 @@ import { systemClock } from '@zgeoff/std';
 import { createVmSteps } from '../../drivers/vm/create-vm-steps';
 import { IMPD_USER } from '../../platform/process/impd-user';
 import { readStartTicks, stopPid } from '../../platform/process/read-stat-fields';
+import { VM_DEADLINES } from '../../platform/process/vm-deadlines';
 import { buildStubJails } from '../../test-utils/vm/build-stub-jails';
 import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
 import {
@@ -115,6 +116,30 @@ function setupTest() {
     return buildFirecrackerHandle(vmId);
   };
 
+  const writeLegacyPid = () => {
+    const procRoot = join(paths.directory, 'proc');
+    const entry = join(procRoot, '42');
+
+    mkdirSync(entry, { recursive: true });
+    writeFileSync(paths.pidFile, '42\n');
+    writeFileSync(join(entry, 'stat'), `42 (firecracker-old) S 1 ${'0 '.repeat(17)}5150 0`);
+    writeFileSync(join(entry, 'cmdline'), `firecracker-old\0--api-sock\0${paths.apiSocket}\0`);
+
+    return procRoot;
+  };
+
+  const writeLegacyGroup = (vmId: string) => {
+    writeGroupRecord(paths, {
+      impId: paths.impId,
+      vmId,
+      jailUid: null,
+      vmm: null,
+      jailer: null,
+      pageHandler: null,
+      apiSocket: paths.apiSocket,
+    });
+  };
+
   const startApi = (state: string) =>
     startStubFirecrackerApi(paths.apiSocket, {
       answers: { 'GET /': { status: 200, body: { state } } },
@@ -144,7 +169,7 @@ function setupTest() {
       groups,
       findVmPaths: findPaths,
       prepareLaunchPaths: findPaths,
-      clock: systemClock,
+      clock: options.clock ?? systemClock,
     });
   };
 
@@ -246,6 +271,8 @@ function setupTest() {
     createSteps,
     createLaunchSteps,
     writeGroup,
+    writeLegacyPid,
+    writeLegacyGroup,
     startApi,
     startFailingApi,
     paths,
@@ -420,41 +447,119 @@ test('#launch of a wake passes the jail the memory files in the paths that it ow
   ]);
 });
 
-test('#launch refuses a live legacy PID on the same disk after the Firecracker binary changes', async () => {
-  const ctx = setupTest();
-  const procRoot = join(ctx.paths.directory, 'proc');
-  const entry = join(procRoot, '42');
+test.each([
+  { group: 'missing', vmId: 'v_new', records: [] },
+  { group: 'pending', vmId: 'v_new', records: ['v_old'] },
+  { group: 'pending', vmId: 'v_old', records: ['v_old'] },
+])(
+  '#launch refuses $vmId on a live legacy PID after the Firecracker binary changes with a $group record',
+  async (row) => {
+    const ctx = setupTest();
+    const procRoot = ctx.writeLegacyPid();
 
-  const steps = ctx.createStopSteps(buildStubJails().jails, {
+    const steps = ctx.createStopSteps(buildStubJails().jails, {
+      procRoot,
+      spawn: () => {
+        throw new Error('a second launch attempted to spawn');
+      },
+    });
+
+    for (const vmId of row.records) {
+      ctx.writeLegacyGroup(vmId);
+    }
+
+    await expect(
+      steps.launch({
+        vmId: row.vmId,
+        impId: 'vm',
+        purpose: 'boot',
+        firecrackerBin: '/opt/firecracker-new',
+        jail: null,
+        cgroup: null,
+        readOnlyFiles: [],
+        hasPageHandler: false,
+      }),
+    ).rejects.toMatchObject({
+      name: 'VmSurvivedError',
+      message: 'the disk is still in use',
+      pid: 42,
+    });
+
+    expect(readFileSync(ctx.paths.pidFile, 'utf8')).toBe('42\n');
+  },
+);
+
+test('#stop preserves a legacy group when its PID file names a VM the scan cannot identify', async () => {
+  const ctx = setupTest();
+  const procRoot = ctx.writeLegacyPid();
+  const stub = buildStubJails();
+  const steps = ctx.createStopSteps(stub.jails, { procRoot });
+
+  ctx.writeLegacyGroup('v_old');
+
+  await expect(
+    steps.stop(buildFirecrackerHandle('v_old'), { isGraceful: false }),
+  ).rejects.toMatchObject({
+    name: 'VmSurvivedError',
+    pid: 42,
+    vmId: 'v_old',
+  });
+
+  expect([
+    stub.notes,
+    readGroupRecord(ctx.paths)?.vmId,
+    readFileSync(ctx.paths.pidFile, 'utf8'),
+  ]).toStrictEqual([[], 'v_old', '42\n']);
+});
+
+test.each([
+  { change: 'argv remains hidden at the deadline', startTicks: 0, hasSocket: false },
+  { change: 'a replacement PID names the socket', startTicks: 1, hasSocket: true },
+])('#stop keeps the group and disk when $change', async (row) => {
+  const ctx = setupTest();
+  const handle = ctx.writeGroup(undefined);
+  const procRoot = join(ctx.paths.directory, 'proc');
+  const procEntry = join(procRoot, '4242');
+  const stub = buildStubJails();
+
+  mkdirSync(procEntry, { recursive: true });
+  writeFileSync(join(procEntry, 'stat'), `4242 (firecracker) S 1 ${'0 '.repeat(17)}0 0`);
+  writeFileSync(join(procEntry, 'cmdline'), '');
+
+  let nowMs = 0;
+
+  const steps = ctx.createStopSteps(stub.jails, {
     procRoot,
-    spawn: () => {
-      throw new Error('a second launch attempted to spawn');
+    clock: {
+      now: () => nowMs,
+      sleep: () => {
+        nowMs = VM_DEADLINES.launchMs;
+
+        writeFileSync(
+          join(procEntry, 'stat'),
+          `4242 (firecracker) S 1 ${'0 '.repeat(17)}${String(row.startTicks)} 0`,
+        );
+
+        const argv = row.hasSocket ? `firecracker\0--api-sock\0${ctx.paths.apiSocket}\0` : '';
+
+        writeFileSync(join(procEntry, 'cmdline'), argv);
+
+        return Promise.resolve();
+      },
     },
   });
 
-  mkdirSync(entry, { recursive: true });
-  writeFileSync(ctx.paths.pidFile, '42\n');
-  writeFileSync(join(entry, 'stat'), `42 (firecracker-old) S 1 ${'0 '.repeat(17)}5150 0`);
-  writeFileSync(join(entry, 'cmdline'), `firecracker-old\0--api-sock\0${ctx.paths.apiSocket}\0`);
-
-  await expect(
-    steps.launch({
-      vmId: 'v_new',
-      impId: 'vm',
-      purpose: 'boot',
-      firecrackerBin: '/opt/firecracker-new',
-      jail: null,
-      cgroup: null,
-      readOnlyFiles: [],
-      hasPageHandler: false,
-    }),
-  ).rejects.toMatchObject({
+  await expect(steps.stop(handle, { isGraceful: false })).rejects.toMatchObject({
     name: 'VmSurvivedError',
-    message: 'the disk is still in use',
-    pid: 42,
+    pid: 4242,
+    vmId: handle.vmId,
   });
 
-  expect(readFileSync(ctx.paths.pidFile, 'utf8')).toBe('42\n');
+  expect([nowMs, stub.notes, readGroupRecord(ctx.paths)?.vmm]).toStrictEqual([
+    VM_DEADLINES.launchMs,
+    [],
+    { pid: 4242, startTicks: 0 },
+  ]);
 });
 
 test.each([

@@ -223,14 +223,24 @@ export function createVmSteps(deps: Readonly<VmStepsDeps>): VmSteps {
         failures.push(error);
       };
 
+      const strays = listStrays(group);
+
+      if (group.pid === null) {
+        const pid = runner.readPid(group.paths);
+
+        if (pid !== null && !strays.includes(pid) && runner.probeVmAlive(pid, group.paths)) {
+          throw new VmSurvivedError(pid, 'cannot verify VM ownership', handle.vmId);
+        }
+      }
+
       // every process gets its stop, so one survivor leaves no other process of the group running
-      for (const stray of listStrays(group)) {
+      for (const stray of strays) {
         await runner.stopVm(stray, group.paths, false, true).catch(collectFailure);
       }
 
       // a recycled pid that a jail forged is alive, but it is not this imp's VM, and its stop
       // would kill another jail's process
-      const identity = finder.readProcessIdentity(group);
+      const identity = await finder.waitForProcessIdentity(group, deps.clock);
 
       if (identity === 'unknown') {
         throw new VmSurvivedError(group.pid ?? 0, 'cannot verify VM ownership', handle.vmId);
