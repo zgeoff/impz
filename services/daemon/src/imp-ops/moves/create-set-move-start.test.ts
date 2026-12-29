@@ -20,6 +20,7 @@ import { ignoreRejection } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import { claimFreePorts } from '@zgeoff/testing/process';
 import invariant from 'tiny-invariant';
+import { buildRefused } from '../../core/tables/refused';
 import { MOVE_HEADER_ANNOTATION, MoveHeaderSchema } from '../../features/moves/move-header';
 import { readSendIndex } from '../../features/moves/read-send-index';
 import { OciIndexSchema } from '../../features/moves/sets/oci-index-schema';
@@ -1758,13 +1759,24 @@ test('it removes the history of a start that the mark refuses for a move under w
   });
 });
 
-test('it refuses a move before halting or marking a running imp with a live lease', async () => {
-  const ctx = await setupTest();
+test('it refuses a move before halting or marking a running imp when a stop hook refuses', async () => {
+  const ctx = await setupTest({
+    source: {
+      boundaries: {
+        stopParts: [
+          {
+            name: 'approval',
+            hookCodes: { stop: ['BUSY'] },
+            hooks: { beforeStop: () => Promise.resolve(buildRefused('BUSY', 'Work is active.')) },
+          },
+        ],
+      },
+    },
+  });
 
   await ctx.createImp('grove');
-  await ctx.sourceApp.client.leases.acquire({ name: 'grove', label: 'job', ttlSeconds: 600 });
 
-  await expect(ctx.startMove('grove')).rejects.toMatchObject({ code: 'LEASED' });
+  await expect(ctx.startMove('grove')).rejects.toMatchObject({ code: 'BUSY' });
 
   const imp = await ctx.readImp('grove');
 
@@ -1775,32 +1787,41 @@ test('it refuses a move before halting or marking a running imp with a live leas
   });
 });
 
-test('it reports only the moving imp’s live leases and holds when it already sleeps', async () => {
+test('it logs a part’s omission for the moving imp when it already sleeps', async () => {
+  const checked: string[] = [];
+
   const ctx = await setupTest({
     isShared: true,
+    source: {
+      boundaries: {
+        stopParts: [
+          {
+            name: 'catalog',
+            readMoveOmission: (id) => {
+              checked.push(id);
+
+              return Promise.resolve({ count: 2, what: 'catalog item(s)' });
+            },
+          },
+        ],
+      },
+    },
     target: { env: { IMP_MOVE_SETS: 'true', IMP_JAILER: 'true', IMP_GUEST_NETNS: 'true' } },
   });
 
-  await ctx.createImp('grove');
+  const grove = await ctx.createImp('grove');
+
   await ctx.createImp('coast');
-
-  const client = ctx.sourceApp.client;
-
-  await client.leases.acquire({ name: 'coast', label: 'other', ttlSeconds: 600 });
-  await client.leases.acquire({ name: 'grove', label: 'job', ttlSeconds: 600 });
-  await client.leases.acquire({ name: 'grove', label: 'short', ttlSeconds: 60 });
-  await client.imps.hold({ name: 'grove', seconds: 600 });
   await ctx.source.imps.sleepAllImps();
-
-  ctx.source.advance(61_000);
-  ctx.target.advance(61_000);
 
   const lines = captureImpdLogs();
 
   await ctx.startMove('grove');
 
+  expect(checked).toStrictEqual([grove.id]);
+
   expect(lines.filter((line) => line.includes('do not travel'))).toStrictEqual([
-    'WARNING impd.move imp=grove 2 lease(s) do not travel in a move over a set',
+    'WARNING impd.move imp=grove 2 catalog item(s) do not travel in a move over a set',
   ]);
 });
 

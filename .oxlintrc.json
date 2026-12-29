@@ -343,6 +343,13 @@
           "daemon-network": ["services/daemon/src/network/**"],
           "daemon-identity": ["services/daemon/src/identity/**"],
           "daemon-parts": ["services/daemon/src/{features,services}/*/**"],
+          "daemon-lease-integration-test": [
+            "services/daemon/src/features/leases/create-leases.test.ts"
+          ],
+          "daemon-part-recovery-harness": [
+            "services/daemon/src/test-utils/platform/{build-operation-killer,seed-imp-claim}.ts",
+            "services/daemon/src/test-utils/imp-ops/create-move-hosts.ts"
+          ],
           "daemon-commands": ["services/daemon/src/features/commands/**"],
           "daemon-command-contracts": [
             "services/daemon/src/platform/caller/{find-token-id,format-principal,to-api-actor,types}.ts",
@@ -846,6 +853,7 @@
             "name": "daemon-part-dependencies",
             "from": ["daemon-parts"],
             "ignore": [
+              "services/daemon/src/features/leases/create-leases.test.ts",
               "services/daemon/src/services/access/**",
               "services/daemon/src/features/commands/**",
               "services/daemon/src/features/ssh/**",
@@ -858,6 +866,13 @@
             "allowWithin": "services/daemon/src/{features,services}/*",
             "allow": ["daemon-part-contracts"],
             "reason": "A part imports its own files and core contracts. Pass other calls through create-parts.ts."
+          },
+          {
+            "name": "daemon-lease-integration-test-dependencies",
+            "from": ["daemon-lease-integration-test"],
+            "allowWithin": "services/daemon/src/features/*",
+            "allow": ["daemon-part-contracts", "daemon-part-recovery-harness"],
+            "reason": "The lease integration tests cut stored work and move between stand-in hosts through the API."
           },
           {
             "name": "daemon-commands-dependencies",

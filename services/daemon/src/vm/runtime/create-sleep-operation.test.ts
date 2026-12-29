@@ -7,6 +7,7 @@ import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { readImpByName } from '../../platform/db/list-imps';
 import { getStubPid } from '../../test-utils/imps/get-stub-pid';
+import { buildCatalogStop } from '../../test-utils/platform/build-catalog-stop';
 import { buildOperationKiller } from '../../test-utils/platform/build-operation-killer';
 import { buildTransactionFailure } from '../../test-utils/platform/build-transaction-failure';
 import { readLoggedEvents } from '../../test-utils/platform/read-logged-events';
@@ -21,8 +22,16 @@ async function setupTest(
   options: Parameters<typeof startTestImpd>[1] = {},
 ) {
   const frozenMs = Date.UTC(2026, 2, 4, 5, 6, 7);
+  const catalog = buildCatalogStop(() => ctx.impd.tableCore);
 
-  const ctx = await startTestImpd(stack, { frozenClockMs: frozenMs, ...options });
+  const ctx = await startTestImpd(stack, {
+    frozenClockMs: frozenMs,
+    ...options,
+    boundaries: {
+      ...options.boundaries,
+      stopParts: [catalog, ...(options.boundaries?.stopParts ?? [])],
+    },
+  });
 
   await ctx.createTestImage('ubuntu');
 
@@ -98,7 +107,7 @@ test('it commits forced sleep under its own kind and keeps the ordinary sleep la
   expect(forced.params).toHaveProperty('notice', {
     to: 'sleeping',
     how: 'forced',
-    required: ['leases'],
+    required: expect.arrayContaining(['stop-catalog']),
   });
 
   expect([forced.state, forced.targetId, forced.finalStep]).toStrictEqual([
@@ -112,18 +121,18 @@ test.each([
   {
     moment: 'before-commit' as const,
     state: 'running',
-    leases: ['hold', 'press'],
+    catalog: undefined,
     events: [],
     step: 'running',
   },
   {
     moment: 'after-commit' as const,
     state: 'sleeping',
-    leases: ['hold'],
-    events: ['slept', 'released'],
+    catalog: 'recorded',
+    events: ['slept', 'updated'],
     step: 'succeeded',
   },
-])('it commits a forced sleep and its lease release once when interrupted $moment', async (row) => {
+])('it commits a forced sleep and its catalog write once when interrupted $moment', async (row) => {
   await using stack = new AsyncDisposableStack();
 
   const killer = buildOperationKiller({
@@ -134,10 +143,6 @@ test.each([
 
   const ctx = await setupTest(stack, { wrapDatabase: killer.wrap });
   const imp = await createReadyImp(ctx.client, { name: 'sumac' });
-
-  await ctx.client.leases.acquire({ name: 'sumac', label: 'press', ttlSeconds: 300 });
-  await ctx.client.imps.hold({ name: 'sumac', seconds: 600 });
-
   const head = await ctx.db.log.readHead();
 
   const read = async () => {
@@ -146,7 +151,6 @@ test.each([
     invariant(sleep);
 
     const record = await readImpByName(ctx.db, 'sumac');
-    const leases = await ctx.client.leases.list({ name: 'sumac' });
     const events = await readLoggedEvents(ctx.db, head);
     const artifact = await readTaggedArtifact(ctx.db, buildSleepTag(imp.id));
 
@@ -155,8 +159,7 @@ test.each([
       operation: sleep.state,
       step: sleep.steps.find((step) => step.name === 'commitMemory')?.state,
       state: record?.state,
-      hold: record?.holdUntil,
-      leases: leases.map((lease) => lease.owner.label).toSorted(),
+      catalog: record?.labels['catalog'],
       memory: artifact?.id,
       events: events.flatMap((event) => (event.ev === 'ImpChanged' ? [event.reason] : [])),
     };
@@ -180,8 +183,7 @@ test.each([
     operation: 'running',
     step: row.step,
     state: row.state,
-    hold: new Date(ctx.frozenMs + 600_000),
-    leases: [...row.leases],
+    catalog: row.catalog,
     memory: `sl-${cut.id}`,
     events: [...row.events],
   });
@@ -191,8 +193,8 @@ test.each([
     operation: 'succeeded',
     step: 'succeeded',
     state: 'sleeping',
-    leases: ['hold'],
-    events: ['slept', 'released'],
+    catalog: 'recorded',
+    events: ['slept', 'updated'],
   });
 });
 
@@ -208,8 +210,6 @@ test('it finishes staged memory when rollback removed the dead VM group before r
   const ctx = await setupTest(stack, { wrapDatabase: killer.wrap });
   const imp = await createReadyImp(ctx.client, { name: 'hazel' });
 
-  await ctx.client.leases.acquire({ name: 'hazel', label: 'weave', ttlSeconds: 300 });
-
   const sleeping = ctx.client.imps.sleep({ name: 'hazel', force: true });
 
   ignoreRejection(sleeping, 'impd restarts during the memory commit');
@@ -224,15 +224,14 @@ test('it finishes staged memory when rollback removed the dead VM group before r
 
   const [operation] = await readOperationsOfKind(ctx.db, 'vm.forced-sleep');
   const current = await readImpByName(ctx.db, 'hazel');
-  const leases = await ctx.client.leases.list({ name: 'hazel' });
   const memory = await readSleepMeta(ctx.db, imp.id);
 
-  expect([operation?.state, current?.state, leases, memory?.memoryMib]).toStrictEqual([
-    'succeeded',
-    'sleeping',
-    [],
-    imp.memoryMib,
-  ]);
+  expect([
+    operation?.state,
+    current?.state,
+    current?.labels['catalog'],
+    memory?.memoryMib,
+  ]).toStrictEqual(['succeeded', 'sleeping', 'recorded', imp.memoryMib]);
 });
 
 test('it retries after a stopped VM could not record its outcome and commits the snapshot', async () => {
@@ -243,8 +242,6 @@ test('it retries after a stopped VM could not record its outcome and commits the
   const ctx = await setupTest(stack, { wrapDatabase: failure.wrap });
   const imp = await createReadyImp(ctx.client, { name: 'pear' });
 
-  await ctx.client.leases.acquire({ name: 'pear', label: 'roll', ttlSeconds: 300 });
-
   const stopped = ctx.fake.holdCall('stopVm', 'after');
   const sleeping = ctx.client.imps.sleep({ name: 'pear', force: true });
 
@@ -254,10 +251,13 @@ test('it retries after a stopped VM could not record its outcome and commits the
   stopped.release();
 
   const after = await sleeping;
-  const leases = await ctx.client.leases.list({ name: 'pear' });
   const memory = await readSleepMeta(ctx.db, imp.id);
 
-  expect([after.state, leases, memory?.memoryMib]).toStrictEqual(['sleeping', [], imp.memoryMib]);
+  expect([after.state, after.labels?.['catalog'], memory?.memoryMib]).toStrictEqual([
+    'sleeping',
+    'recorded',
+    imp.memoryMib,
+  ]);
 });
 
 test('it keeps admission when ownership is unknown and retries after the paused VM disappears', async () => {
@@ -265,9 +265,6 @@ test('it keeps admission when ownership is unknown and retries after the paused 
 
   const ctx = await setupTest(stack);
   const imp = await createReadyImp(ctx.client, { name: 'pine' });
-
-  await ctx.client.leases.acquire({ name: 'pine', label: 'mix', ttlSeconds: 300 });
-
   const running = await readImpByName(ctx.db, 'pine');
 
   invariant(running);
@@ -287,7 +284,7 @@ test('it keeps admission when ownership is unknown and retries after the paused 
   await expect(sleeping).rejects.toMatchObject({ code: 'PARKED' });
 
   const during = await ctx.governor.readUsage();
-  const kept = await ctx.client.leases.list({ name: 'pine' });
+  const kept = await readImpByName(ctx.db, 'pine');
 
   ctx.fake.alive.delete(pid);
   ctx.advance(60_000);
@@ -298,14 +295,19 @@ test('it keeps admission when ownership is unknown and retries after the paused 
     expect(record?.state).toBe('sleeping');
   });
 
-  const released = await ctx.client.leases.list({ name: 'pine' });
+  const recorded = await readImpByName(ctx.db, 'pine');
   const memory = await readSleepMeta(ctx.db, imp.id);
   const after = await ctx.governor.readUsage();
 
   expect(during).toStrictEqual(before);
   expect(before.usedMib).toBeGreaterThan(0);
   expect(after).toMatchObject({ usedMib: 0, reservedMib: 0 });
-  expect([kept.length, released.length, memory?.memoryMib]).toStrictEqual([1, 0, imp.memoryMib]);
+
+  expect([kept?.labels['catalog'], recorded?.labels['catalog'], memory?.memoryMib]).toStrictEqual([
+    undefined,
+    'recorded',
+    imp.memoryMib,
+  ]);
 });
 
 test('it keeps committed memory if the caller loses the final read of a forced sleep', async () => {

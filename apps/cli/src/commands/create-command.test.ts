@@ -10,6 +10,7 @@ import {
   readImpByName,
   startStubImpdRelease,
 } from '@impz/daemon/test-utils';
+import { seedAwakeUntil } from '@impz/daemon/test-utils/platform/seed-awake-until';
 import { network } from '@impz/shared/test-utils/network';
 import { createReadyImp } from '@impz/testing/stand-in/create-ready-imp';
 import { writeHostConfig } from '../config/read-host-config';
@@ -270,9 +271,10 @@ test('#create skips a host without the image and moves past a RAM refusal under 
   await Bun.write(buildImagePaths(big.dataDir, bigImage.digest).rootfs, 'rootfs');
 
   await createImage(big.db, bigImage);
-  await createReadyImp(big.client, { name: 'held' });
 
-  await big.client.leases.acquire({ name: 'held', label: 'work', ttlSeconds: 3600 });
+  const held = await createReadyImp(big.client, { name: 'held' });
+
+  await seedAwakeUntil(big.tableCore, held.id, big.now() + 3_600_000);
 
   big.ksm.profitMib = 16_000;
 

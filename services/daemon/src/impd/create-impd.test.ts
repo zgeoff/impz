@@ -6,7 +6,7 @@ import { connect } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { BUILD_CONTEXT_PATH, BuildContextUploadSchema } from '@impz/api';
-import { createImpClient, waitForOperation } from '@impz/client';
+import { waitForOperation } from '@impz/client';
 import {
   defineOperation,
   queueOperation,
@@ -999,30 +999,6 @@ test('it removes a builder that a stopped impd left when it boots', async () => 
   await expect(listImps(ctx.db)).resolves.toStrictEqual([]);
 });
 
-test('it ends a lease once its clock passes the lease end', async () => {
-  const ctx = await setupTest();
-
-  await Bun.write(join(ctx.dataDir, 'images', 'ubuntu', 'rootfs.ext4'), 'rootfs');
-
-  await createImage(
-    ctx.db,
-    buildMockNewImage({ name: 'ubuntu', digest: 'sha256:ubuntu', sizeBytes: 6 }),
-  );
-
-  await createReadyImp(ctx.client, { name: 'dev' });
-
-  await ctx.client.leases.acquire({ name: 'dev', label: 'job', ttlSeconds: 30 });
-
-  const held = await ctx.client.leases.list({});
-
-  ctx.advance(30_001);
-
-  const left = await ctx.client.leases.list({});
-
-  expect(held.map((lease) => lease.owner.label)).toStrictEqual(['job']);
-  expect(left).toStrictEqual([]);
-});
-
 test('it puts an imp to sleep once the clock passes its idle timeout', async () => {
   const ctx = await setupTest();
 
@@ -1346,157 +1322,6 @@ test('it opens a restored database without the host worker failure handler', asy
   await expect(host.impd.backups.restoreBackup({ all: true })).rejects.toThrow(
     'copy failed to open',
   );
-});
-
-test('it sets a lease end from the wall clock it was given', async () => {
-  const stack = new AsyncDisposableStack();
-
-  onTestFinished(() => stack.disposeAsync());
-
-  const dataDir = await mkdtemp(join(tmpdir(), 'create-impd-'));
-
-  stack.defer(() => rm(dataDir, { recursive: true, force: true }));
-
-  const db = await openMigratedCopy(Date.now);
-
-  stack.defer(() => db.destroy());
-
-  // the claimed ports run from 10000 to 32767, so the imps' ports start above them
-  const ports = claimFreePorts(3);
-
-  const config = {
-    ...loadConfig({
-      IMP_DATA_DIR: dataDir,
-      IMP_JAILER: 'false',
-      IMP_GUEST_NETNS: 'false',
-      IMP_BOOT_TEMPLATES: 'false',
-      IMP_SSH_PORT: '0',
-      IMP_PORT_BASE: '40000',
-      IMP_API_PORT: String(ports.take()),
-      IMP_BROKER_PORT: String(ports.take()),
-      IMP_EGRESS_DNS_PORT: String(ports.take()),
-    }),
-    defaultDiskBytes: 0,
-  };
-
-  const drive = 'd1'.repeat(32);
-  const systemDrivePath = buildSystemDrivePath(dataDir, drive);
-
-  await mkdir(buildSystemDrivesDir(dataDir), { recursive: true });
-  await writeFile(systemDrivePath, drive);
-
-  const vmm = buildStubVmm();
-
-  const impd = await createImpd(config, {
-    fetch,
-    runCommand,
-    runStreamed,
-    createStreamRunner,
-    spawn: Bun.spawn,
-    spawnSync: Bun.spawnSync,
-    openDatabase: openDatabaseFile,
-    db,
-    rootToken: TEST_TOKEN,
-    clock: { ...createFakeClock(), now: Date.now },
-    operationIds: buildTimeSortedIds(),
-    storage: createXfsBackend({
-      run: runCommand,
-      now: Date.now,
-      dataDir,
-      cloneFile: (source, target) => copyFile(source, target),
-    }),
-    systemFiles: {
-      arch: 'x86_64',
-      kernelPath: join(dataDir, 'system', 'vmlinux'),
-      systemDrivePath,
-      info: {
-        guestKernel: { version: '6.1.188', sha256: 'a'.repeat(64) },
-        systemDrive: { sha256: drive },
-      },
-    },
-    readDiskSpace: () => Promise.resolve({ usedBytes: 0, availableBytes: 1024 ** 4 }),
-    readIdentity: (files, ipv6Prefix) => ({
-      arch: 'x86_64',
-      firecrackerVersion: 'v1.17.0',
-      snapshotVersion: 'v12.0.0',
-      hostKernel: 'test',
-      guestKernel: files.info.guestKernel.sha256,
-      systemDrive: files.info.systemDrive.sha256,
-      systemDrivePath: files.systemDrivePath,
-      cpuModel: 'Test CPU',
-      cpuFlags: 'test-flags',
-      ipv6Prefix,
-    }),
-    resolveIpv6: () => Promise.resolve(null),
-    readTailscale: readNoTailscale,
-    cgroups: buildStubCpuCgroups().cgroups,
-    vms: vmm.startGeneration(),
-    taps: {
-      setupTap: () => Promise.resolve(),
-      removeTap: () => Promise.resolve(),
-      readMac: () => null,
-    },
-    broker: {
-      installBundle: () => Promise.resolve(),
-      resolveTunnelTarget: () => Promise.reject(new Error('no network in tests')),
-    },
-    egress: {
-      runNft: () => Promise.resolve(),
-      flushConnections: () => Promise.resolve(),
-      flushPair: () => Promise.resolve(),
-      readForwardRules: () => Promise.resolve(''),
-      forward: () => Promise.reject(new Error('no upstream in tests')),
-      resolveExact: () => Promise.resolve([]),
-    },
-    reach: {
-      readConnected4: () => Promise.resolve(['172.17.0.0/16']),
-      readConnected6: () => Promise.resolve([]),
-      readUplinks: () => Promise.resolve({ ipv4: ['eth0'], ipv6: [] }),
-    },
-    host: buildStubHostResources({
-      readVmRam: (handle) => {
-        const ram = vmm.findPid(handle.vmId) === null ? null : { ramMib: 300, hugetlbMib: 0 };
-
-        return Promise.resolve(ram);
-      },
-      readVmMemory: (handle) => {
-        const isAlive = vmm.findPid(handle.vmId) !== null;
-        const memory = isAlive ? { ramMib: 300, rssMib: 340 } : { ramMib: null, rssMib: null };
-
-        return Promise.resolve(memory);
-      },
-    }),
-    imps: { growFilesystem: () => Promise.resolve(false) },
-    freezer: { freeze: () => Promise.resolve(), thaw: () => Promise.resolve() },
-    tickerTimer: buildStubTickerTimer().timer,
-    proxyPorts: { proxy: 0, slot: () => 0 },
-    images: { seedRef: null },
-  });
-
-  stack.defer(async () => {
-    await impd.stop({ sleepImps: false });
-  });
-
-  await Bun.write(join(dataDir, 'images', 'ubuntu', 'rootfs.ext4'), 'rootfs');
-
-  await createImage(
-    db,
-    buildMockNewImage({ name: 'ubuntu', digest: 'sha256:ubuntu', sizeBytes: 6 }),
-  );
-
-  await impd.imps.createImp({ name: 'dev', image: await impd.images.resolveImage() });
-
-  const startedMs = Date.now();
-
-  const client = createImpClient({
-    url: 'http://impd.test',
-    token: TEST_TOKEN,
-    fetch: (request) => impd.api.app.handle(request),
-  });
-
-  const acquired = await client.leases.acquire({ name: 'dev', label: 'job', ttlSeconds: 30 });
-
-  expect(acquired.until?.getTime()).toBeWithin(startedMs + 30_000, Date.now() + 30_001);
 });
 
 // The test harness waits for the default image's seed, so this test boots impd itself.

@@ -1270,31 +1270,34 @@ test('it publishes a set header that carries the plain and the filtered grants',
   });
 });
 
-test('it moves no lease, and logs it without a count of grants', async () => {
+test('it logs a part’s omission without a count of grants', async () => {
   const logs = captureImpdLogs();
 
   const ctx = await setupTest({
     isShared: true,
+    source: {
+      boundaries: {
+        stopParts: [
+          {
+            name: 'catalog',
+            readMoveOmission: () => Promise.resolve({ count: 2, what: 'catalog item(s)' }),
+          },
+        ],
+      },
+    },
     target: { env: { IMP_JAILER: 'true', IMP_GUEST_NETNS: 'true' } },
   });
 
   await ctx.stockImages();
 
   const created = await ctx.createStopped('dev');
-
-  await ctx.sourceApp.client.imps.hold({ name: created.id, seconds: 600 });
-  await ctx.sourceApp.client.leases.acquire({ name: created.id, label: 'job', ttlSeconds: 600 });
-  await ctx.source.imps.sleepAllImps();
-
   const sent = await ctx.sourceApp.client.moves.send({ name: 'dev', to: ctx.targetIssuer });
-  const leases = await ctx.targetApp.client.leases.list({ name: created.id });
   const received = await ctx.targetApp.client.imps.get({ name: created.id });
 
   expect(sent).toStrictEqual({ ticketId: expect.any(String), phase: 'committed' });
-  expect(leases).toStrictEqual([]);
-  expect(received.leases).toStrictEqual({ leases: [], otherCount: 0 });
+  expect(received.id).toBe(created.id);
   expect(logs.some((line) => line.includes('grant(s)'))).toBe(false);
-  expect(logs.some((line) => line.includes('2 lease(s)'))).toBe(true);
+  expect(logs.some((line) => line.includes('2 catalog item(s)'))).toBe(true);
 });
 
 test('it keeps no grant, and logs each one with the fix, when the target trusts the sender without --grants', async () => {

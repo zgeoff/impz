@@ -53,8 +53,6 @@ async function setupTest(options: Parameters<typeof startTestImpd>[1] = {}) {
 
     const inode = statSync(file).ino;
 
-    await ctx.client.leases.acquire({ name, label: 'work', ttlSeconds: 600 });
-
     const imp = await readImpById(ctx.db, made.id);
     const peer = await readImpById(ctx.db, other.id);
 
@@ -76,13 +74,6 @@ async function setupTest(options: Parameters<typeof startTestImpd>[1] = {}) {
     const read = async () => {
       const work = await readOperationsOfKind(ctx.db, 'imp.remove');
       const slots = await listSlotLeases(ctx.db);
-
-      const held = await ctx.db
-        .selectFrom('imp_leases')
-        .select('label')
-        .where('imp_id', '=', imp.id)
-        .execute();
-
       const row = await readImpById(ctx.db, imp.id);
       const log = await readLoggedEvents(ctx.db, head);
 
@@ -91,7 +82,6 @@ async function setupTest(options: Parameters<typeof startTestImpd>[1] = {}) {
       return {
         work,
         slots,
-        held,
         row,
         removed,
         alive: ctx.fake.alive.has(pid),
@@ -118,7 +108,6 @@ async function setupTest(options: Parameters<typeof startTestImpd>[1] = {}) {
       expect(done.row).toBeUndefined();
       expect(done.alive).toBeFalse();
       expect(done.exists).toBeFalse();
-      expect(done.held).toBeEmpty();
       expect(done.slots).toStrictEqual([kept]);
       expect(done.removed).toStrictEqual([imp.id]);
 
@@ -201,7 +190,6 @@ test.each(
     expect(before.slots.some((lease) => lease.impId === ctx.imp.id)).toBe(!released);
     expect(before.exists).toBe(!removed);
     expect(before.row === undefined).toBe(deleted);
-    expect(before.held).toHaveLength(Number(!deleted));
     expect(before.removed).toHaveLength(Number(deleted));
 
     await ctx.restartImpd();
@@ -711,9 +699,6 @@ test.each([
   });
 
   const imp = await ctx.imps.createImp({ name: 'pine', image: 'base' });
-
-  await ctx.client.leases.acquire({ name: 'pine', label: 'reader', ttlSeconds: 600 });
-
   const head = await ctx.db.log.readHead();
 
   const read = async () => {

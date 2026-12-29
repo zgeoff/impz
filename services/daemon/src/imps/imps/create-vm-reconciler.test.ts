@@ -15,6 +15,7 @@ import { runMigrations } from '../../platform/db/run-migrations';
 import { getStubPid } from '../../test-utils/imps/get-stub-pid';
 import { readBrokenInvariants } from '../../test-utils/imps/read-broken-invariants';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
+import { seedAwakeUntil } from '../../test-utils/platform/seed-awake-until';
 import { seedImpFact } from '../../test-utils/platform/seed-imp-fact';
 import { seedNoOperations } from '../../test-utils/platform/seed-no-operations';
 import { seedOperation } from '../../test-utils/platform/seed-operation';
@@ -663,8 +664,13 @@ test('it adopts the VM a cut wake left of an imp with a priority name into the k
   await createReadyImp(ctx.client, { name: 'agent-a', memoryMib: 768 });
   await createReadyImp(ctx.client, { name: 'agent-b', memoryMib: 768 });
 
-  await ctx.client.leases.acquire({ name: 'agent-a', label: 'job', ttlSeconds: 600 });
-  await ctx.client.leases.acquire({ name: 'agent-b', label: 'job', ttlSeconds: 600 });
+  const heldAgentA = await ctx.client.imps.get({ name: 'agent-a' });
+
+  await seedAwakeUntil(ctx.impd.tableCore, heldAgentA.id, ctx.now() + 600_000);
+
+  const heldAgentB = await ctx.client.imps.get({ name: 'agent-b' });
+
+  await seedAwakeUntil(ctx.impd.tableCore, heldAgentB.id, ctx.now() + 600_000);
 
   ctx.fake.spawnOrphan({ paths });
 

@@ -85,7 +85,7 @@ test('it keeps the required callbacks of an open forced sleep', async () => {
     base: null,
     pluggedMib: null,
     commit: { trigger: 'forced', prepareMs: 14, meta: {} },
-    notice: { to: 'sleeping', how: 'forced', required: ['leases'] },
+    notice: { to: 'sleeping', how: 'forced', required: ['catalog'] },
   };
 
   await seedOperation(ctx.db, {

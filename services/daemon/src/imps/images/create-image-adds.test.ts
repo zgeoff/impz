@@ -24,6 +24,7 @@ import { createStubDockerCli } from '../../test-utils/imps/create-stub-docker-cl
 import { createStubImageMkfs } from '../../test-utils/imps/create-stub-image-mkfs';
 import { createStubOciFetch } from '../../test-utils/imps/create-stub-oci-fetch';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
+import { seedAwakeUntil } from '../../test-utils/platform/seed-awake-until';
 import { readStoredArtifactKeys } from '../../test-utils/vm/read-stored-artifact-keys';
 import { runArtifactRetention } from '../../test-utils/vm/run-artifact-retention';
 import { countTreeBytes } from '../../vm/storage/count-tree-bytes';
@@ -1022,8 +1023,13 @@ test('it adds an image whose name matches IMP_PRIORITY_IMPS from the RAM kept fo
   await createReadyImp(ctx.client, { name: 'agent-a', memoryMib: 768 });
   await createReadyImp(ctx.client, { name: 'agent-b', memoryMib: 768 });
 
-  await ctx.client.leases.acquire({ name: 'agent-a', label: 'job', ttlSeconds: 600 });
-  await ctx.client.leases.acquire({ name: 'agent-b', label: 'job', ttlSeconds: 600 });
+  const heldAgentA = await ctx.client.imps.get({ name: 'agent-a' });
+
+  await seedAwakeUntil(ctx.impd.tableCore, heldAgentA.id, ctx.now() + 600_000);
+
+  const heldAgentB = await ctx.client.imps.get({ name: 'agent-b' });
+
+  await seedAwakeUntil(ctx.impd.tableCore, heldAgentB.id, ctx.now() + 600_000);
 
   const builder = buildStubImageBuilder({
     exported: [createFilesTar(ctx.dataDir, { hello: 'pulled\n' })],
@@ -1094,8 +1100,13 @@ test('it refuses with RAM_BUDGET_EXCEEDED the add of an image outside IMP_PRIORI
   await createReadyImp(ctx.client, { name: 'agent-a', memoryMib: 768 });
   await createReadyImp(ctx.client, { name: 'agent-b', memoryMib: 768 });
 
-  await ctx.client.leases.acquire({ name: 'agent-a', label: 'job', ttlSeconds: 600 });
-  await ctx.client.leases.acquire({ name: 'agent-b', label: 'job', ttlSeconds: 600 });
+  const heldAgentA = await ctx.client.imps.get({ name: 'agent-a' });
+
+  await seedAwakeUntil(ctx.impd.tableCore, heldAgentA.id, ctx.now() + 600_000);
+
+  const heldAgentB = await ctx.client.imps.get({ name: 'agent-b' });
+
+  await seedAwakeUntil(ctx.impd.tableCore, heldAgentB.id, ctx.now() + 600_000);
 
   const builder = buildStubImageBuilder({ exported: [], repoDigest: `sha256:${'b'.repeat(64)}` });
 

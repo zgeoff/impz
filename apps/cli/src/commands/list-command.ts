@@ -17,7 +17,6 @@ import { listSavedTargets, runOnHosts } from '../hosts/run-on-hosts';
 import { formatHostImps } from '../output/format-host-imps';
 import { formatImp } from '../output/format-imp';
 import { formatImps } from '../output/format-imps';
-import { parseDuration } from '../parse/parse-duration';
 import { formatPolicy } from '../parse/parse-policy';
 import { readTermEnv } from '../sessions/read-term-env';
 
@@ -145,27 +144,6 @@ export const wakeCommand = defineCommand({
       const imp = await client.imps.wake({ name: ctx.values.name });
 
       ctx.extensions.impz.print(imp, formatImp);
-    }),
-});
-
-export const holdCommand = defineCommand({
-  name: 'hold',
-  description: 'Keep an imp awake for a while (0 releases)',
-  args: {
-    name: nameArg,
-    duration: { type: 'positional', description: 'e.g. 90s, 15m, 2h', required: true },
-  },
-  run: (ctx) =>
-    runAction(ctx.extensions.impz, async (client) => {
-      const imp = await client.imps.hold({
-        name: ctx.values.name,
-        seconds: parseDuration(ctx.values.duration),
-      });
-
-      ctx.extensions.impz.print(
-        imp,
-        () => `${imp.name} held until ${imp.holdUntil?.toISOString() ?? 'released'}`,
-      );
     }),
 });
 

@@ -287,48 +287,6 @@ test('it refuses a checkpoint of a marked imp with MOVING and a retry after 30 s
   });
 });
 
-test('it refuses a lease acquire on a marked imp with MOVING', async () => {
-  const ctx = await setupTest();
-
-  await ctx.markImp();
-
-  await expect(
-    ctx.sourceApp.client.leases.acquire({ name: 'dev', label: 'job', ttlSeconds: 60 }),
-  ).rejects.toMatchObject({ code: 'MOVING' });
-});
-
-test('it refuses a lease renew on a marked imp with MOVING', async () => {
-  const ctx = await setupTest();
-
-  await ctx.markImp();
-
-  await expect(
-    ctx.sourceApp.client.leases.renew({ name: 'dev', label: 'job', ttlSeconds: 60 }),
-  ).rejects.toMatchObject({ code: 'MOVING' });
-});
-
-test('it refuses a lease release on a marked imp with MOVING', async () => {
-  const ctx = await setupTest();
-
-  await ctx.markImp();
-
-  await expect(
-    ctx.sourceApp.client.leases.release({ name: 'dev', label: 'job' }),
-  ).rejects.toMatchObject({
-    code: 'MOVING',
-  });
-});
-
-test('it refuses a hold on a marked imp with MOVING', async () => {
-  const ctx = await setupTest();
-
-  await ctx.markImp();
-
-  await expect(ctx.sourceApp.client.imps.hold({ name: 'dev', seconds: 60 })).rejects.toMatchObject({
-    code: 'MOVING',
-  });
-});
-
 test('it answers a raw start of a marked imp with 409 and a Retry-After header', async () => {
   const ctx = await setupTest();
 
