@@ -2,9 +2,9 @@ import { Database } from 'bun:sqlite';
 import { expect, onTestFinished, test } from 'bun:test';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { sql } from 'kysely';
+import { openHostDatabase } from '../../../impd/open-host-database';
 import { createUnmigratedDatabase } from '../../../test-utils/platform/create-unmigrated-database';
 import { listSlotLeases } from '../list-slot-leases';
-import { openDatabase } from '../open-database';
 import { runMigrations, runMigrationsTo } from '../run-migrations';
 import { writeSlotLease } from '../write-slot-lease';
 
@@ -30,7 +30,7 @@ async function setupTest() {
   onTestFinished(() => stack.disposeAsync());
 
   const impd = await startTestImpd(stack, {
-    openDatabase: (now) => openDatabase(Database.deserialize(bytes), now),
+    openDatabase: (now) => openHostDatabase(Database.deserialize(bytes), now),
   });
 
   const readGuestLink = async () => {

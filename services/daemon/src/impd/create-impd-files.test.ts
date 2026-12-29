@@ -11,7 +11,6 @@ import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { buildRefused } from '../core/tables/refused';
 import type { FilesID } from '../core/tables/types';
-import { openDatabase } from '../platform/db/open-database';
 import { buildExitError } from '../platform/process/build-exit-error';
 import { buildMockSendBegin } from '../test-utils/vm/build-mock-send-begin';
 import { buildStubZfs } from '../test-utils/vm/build-stub-zfs';
@@ -22,6 +21,7 @@ import { createXfsBackend } from '../vm/storage/create-xfs-backend';
 import { EXTENT_FLAGS } from '../vm/storage/read-extents';
 import { readLiveStorage } from '../vm/storage/read-live-storage';
 import { createZfsBackend } from '../vm/storage/zfs/zfs-backend';
+import { openHostDatabase } from './open-host-database';
 
 async function setupTest(
   options: TestImpdOptions = {},
@@ -1688,7 +1688,7 @@ test.each([
 
   const ctx = await startTestImpd(stack, {
     dataDir,
-    openDatabase: (now) => openDatabase(new Database(join(dataDir, 'arrival.sqlite')), now),
+    openDatabase: (now) => openHostDatabase(new Database(join(dataDir, 'arrival.sqlite')), now),
   });
 
   const saved = await ctx.impd.files.listFiles({ id: toTagged<FilesID>('f-cut') });
