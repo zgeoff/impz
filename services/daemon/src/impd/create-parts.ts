@@ -1,8 +1,10 @@
 import type { publicParts } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
 import { toSettledResult } from '@zgeoff/std';
+import type { Clock } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import type { RegisteredPart } from '../api/registered-part';
+import type { Config } from '../config';
 import { buildClaimToken } from '../core/claims/build-claim-token';
 import { isForcedStopWrite } from '../core/life/stop/with-forced-stop-rows';
 import type { openTableCore } from '../core/tables/open-table-core';
@@ -10,8 +12,12 @@ import { buildRefused, isRefused } from '../core/tables/refused';
 import { createTurnQueue } from '../core/turns/create-turn-queue';
 import { toHeldRecord } from '../core/turns/to-held-record';
 import type { HeldRecord } from '../core/turns/types';
+import { requireHttpsLabel } from '../features/https/require-https-label';
+import { wireHttpsService } from '../features/https/wire-https-service';
 import { createLeases } from '../features/leases/create-leases';
 import { createTunnels } from '../features/tunnels/create-tunnels';
+import { readServePorts } from '../host-net/net/read-serve-ports';
+import type { TailscaleStatus } from '../host-net/net/tailscale-status';
 import { listColdBoots } from '../platform/db/list-cold-boots';
 import { listImps, readImpById } from '../platform/db/list-imps';
 import type { ImpRecord } from '../platform/db/list-imps';
@@ -23,8 +29,13 @@ import { toLegacyPrincipal } from '../platform/db/to-legacy-principal';
 import { toPrincipalSub } from '../platform/db/to-principal-id';
 import { publishJoined } from '../platform/db/with-imp-transaction';
 import { ImpdError } from '../platform/errors/impd-error';
+import { createPublicScope } from '../platform/http/proxy/build-credential-hash';
+import { createPublicLimits } from '../platform/http/proxy/public-limits';
+import type { ProxyIngress } from '../platform/http/proxy/types';
+import type { CommandRunner } from '../platform/process/command-runner';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
 import type { StartTimer } from '../platform/process/start-timer';
+import type { TickerTimer } from '../platform/process/ticker';
 import { openAccessTables } from '../services/access/open-access-tables';
 import { createGuestActivity } from '../services/guest-activity/create-guest-activity';
 import { createPrograms } from '../services/programs/create-programs';
@@ -43,6 +54,7 @@ import type { ReadBrokerExecEnv } from '../vm/guest-channels/broker-exec-env';
 import type { CreateProgramBackend } from '../vm/guest-channels/types';
 import type { AgentDial } from '../vm/imps-contract/agent-dial';
 import { requireFeature } from '../vm/sleep/require-feature';
+import { createHttpsDatabaseBindings } from './create-https-database-bindings';
 import folders from './generated-parts/folders.json' with { type: 'json' };
 import type { PART_COLUMNS } from './generated-parts/part-columns';
 import {
@@ -96,12 +108,25 @@ interface ProgramBindings {
   readonly readExecEnv: ReadBrokerExecEnv;
 }
 
+export interface HttpsAssembly {
+  readonly config: Pick<Config, 'https' | 'dataDir' | 'tailscaleEnabled'>;
+  readonly readTailscale: () => Promise<TailscaleStatus>;
+  readonly clock: Pick<Clock, 'now' | 'sleep'>;
+  readonly fetch: typeof fetch;
+  readonly runCommand: CommandRunner;
+  readonly tickerTimer?: TickerTimer;
+  readonly proxy: ProxyIngress;
+  readonly wakeRequests: ReturnType<typeof createWakeProxy>;
+}
+
 export function createParts(
   core: PartCore,
   selection?: 'none',
+  httpsOptions?: HttpsAssembly,
 ): {
   readonly earlyParts: readonly Part[];
   readonly createRuntimeParts: (...args: Parameters<typeof wireSsh>) => readonly Part[];
+  readonly https: ReturnType<typeof wireHttpsService> | null;
   readonly activity: ReturnType<typeof createGuestActivity> | null;
   readonly access: ReturnType<typeof openAccessTables>;
   readonly wakeProxy: ReturnType<typeof createWakeProxy>;
@@ -115,7 +140,7 @@ export function createParts(
     dropGrants: (trx, ids, names) => removeTokenGrants(core.readLegacyQueries(trx), ids, names),
   });
 
-  const wakeProxy = createWakeProxy();
+  const wakeProxy = httpsOptions?.wakeRequests ?? createWakeProxy();
   const sessionTurns = createTurnQueue();
 
   const programs = createPrograms<ImpRecord, ConnectedExecStream>({
@@ -147,6 +172,7 @@ export function createParts(
     return {
       earlyParts: [],
       createRuntimeParts: () => [],
+      https: null,
       activity: null,
       access,
       wakeProxy,
@@ -155,6 +181,7 @@ export function createParts(
   }
 
   const activity = createGuestActivity();
+  const https = httpsOptions?.config.https ? assembleHttps(core.db, httpsOptions) : null;
 
   const services: readonly RegisteredPart<typeof publicParts, Part>[] = [
     { name: 'access' },
@@ -164,6 +191,7 @@ export function createParts(
   ];
 
   const features: readonly RegisteredPart<typeof publicParts, Part>[] = [
+    https ?? { name: 'https', readHostInfo: () => Promise.resolve(null) },
     createTunnels(tunnelChannels),
     createLeases({
       openTables: core.openTables,
@@ -244,6 +272,7 @@ export function createParts(
 
   return {
     earlyParts,
+    https,
     activity,
     access,
     wakeProxy,
@@ -515,4 +544,34 @@ async function openPreparedAgentStream(
 
 function buildAttachChangedError(session: string): Error {
   return buildBrokerNotReadyError(`session ${session} changed before it could be attached`);
+}
+
+function assembleHttps(db: ImpDatabase, options: HttpsAssembly) {
+  const config = options.config.https;
+
+  invariant(config, 'HTTPS requires a domain');
+
+  const proxy = options.proxy;
+  const records = createHttpsDatabaseBindings(db);
+
+  const service = wireHttpsService({
+    ...options,
+    config,
+    dataDir: options.config.dataDir,
+    readTailscale: options.config.tailscaleEnabled ? options.readTailscale : null,
+    proxy,
+    readServePorts: () => readServePorts(options.runCommand),
+    ...(options.tickerTimer !== undefined && { timer: options.tickerTimer }),
+    publicScope: createPublicScope(
+      (label) => proxy.findLabel(label, 'public'),
+      createPublicLimits(options.clock.now),
+    ),
+    listPublicImps: records.listPublicImps,
+    followPublicRemoval: records.followPublicRemoval,
+  });
+
+  return {
+    ...service,
+    afterImps: () => requireHttpsLabel(config, records),
+  };
 }

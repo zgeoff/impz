@@ -32,7 +32,6 @@ import { createImp, listImps, readImpByName, updateImpExposure } from '../../pla
 import { readImpByRef } from '../../platform/db/read-imp-by-ref';
 import { writeGrant } from '../../platform/db/write-grant';
 import { buildCredentialGoneError } from '../../platform/errors/build-credential-gone-error';
-import { ImpdError } from '../../platform/errors/impd-error';
 import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
 import { buildMockBackupConfig } from '../../test-utils/imp-ops/build-mock-backup-config';
 import { buildMockNewCheckpoint } from '../../test-utils/imp-ops/build-mock-new-checkpoint';
@@ -1533,68 +1532,75 @@ test('#restoreBackup refuses a restore of all imps whose entries share a host la
   expect(left).toStrictEqual([]);
 });
 
-test('#restoreBackup refuses a reserved name before it restores any imp of a bulk restore', async () => {
-  const ctx = await setupTest();
+test.each(['web', 'api--web'])(
+  '#restoreBackup refuses the API label %s before restoring any imp',
+  async (label) => {
+    const ctx = await setupTest();
 
-  const backups = createBackupService({ ...ctx.deps, backup: buildMockBackupConfig() });
+    const backups = createBackupService({ ...ctx.deps, backup: buildMockBackupConfig() });
 
-  await ctx.createTestImage('base');
+    await ctx.createTestImage('base');
 
-  writeFileSync(join(ctx.dataDir, 'images', 'base', 'config.json'), '{}');
+    writeFileSync(join(ctx.dataDir, 'images', 'base', 'config.json'), '{}');
 
-  await ctx.imps.createImp({ name: 'dev' });
-  await ctx.imps.createImp({ name: 'web' });
-  await backups.runBackup();
+    await ctx.imps.createImp({ name: 'dev' });
+    await ctx.imps.createImp({ name: 'web', servicePorts: { api: 8080 } });
+    await backups.runBackup();
 
-  const fresh = await startTestImpd(ctx.stack);
-
-  const freshBackups = createBackupService({
-    runCommand,
-    artifacts: fresh.artifacts,
-    dataDir: fresh.dataDir,
-    backup: buildMockBackupConfig(),
-    db: fresh.db,
-    openDatabase: openDatabaseFile,
-    imps: {
-      ...fresh.imps,
-      requireFreeName: (name) => {
-        if (name === 'web') {
-          throw new ImpdError('BAD_REQUEST', { message: 'imp name web is taken' });
-        }
+    const fresh = await startTestImpd(ctx.stack, {
+      env: {
+        IMP_DOMAIN: 'imp.test',
+        IMP_API_HOST: `${label}.imp.test`,
+        IMP_DNS_PROVIDER: 'challtestsrv',
+        IMP_DNS_API_URL: 'http://127.0.0.1:1',
+        IMP_ACME_DIRECTORY: 'http://127.0.0.1:1/directory',
+        IMP_E2E: '1',
       },
-    },
-    grants: fresh.broker,
-    tokens: fresh.tokens,
-    networks: createNetworkService({
-      now: Date.now,
+    });
+
+    const freshBackups = createBackupService({
+      runCommand,
+      artifacts: fresh.artifacts,
+      dataDir: fresh.dataDir,
+      backup: buildMockBackupConfig(),
       db: fresh.db,
-      egress: fresh.egress,
+      openDatabase: openDatabaseFile,
       imps: fresh.imps,
-    }),
-    storage: fresh.storage,
-    images: fresh.images,
-    storageGate: fresh.storageGate,
-    diskBudget: fresh.diskBudget,
-    restic: buildStubRestic({ repoDir: ctx.repoDir, now: () => new Date(ctx.now()) }).restic,
-    now: ctx.now,
-    freezer: { freeze: () => Promise.resolve(), thaw: () => Promise.resolve() },
-  });
+      grants: fresh.broker,
+      tokens: fresh.tokens,
+      networks: createNetworkService({
+        now: Date.now,
+        db: fresh.db,
+        egress: fresh.egress,
+        imps: fresh.imps,
+      }),
+      storage: fresh.storage,
+      images: fresh.images,
+      storageGate: fresh.storageGate,
+      diskBudget: fresh.diskBudget,
+      restic: buildStubRestic({ repoDir: ctx.repoDir, now: () => new Date(ctx.now()) }).restic,
+      now: ctx.now,
+      freezer: { freeze: () => Promise.resolve(), thaw: () => Promise.resolve() },
+    });
 
-  await fresh.createTestImage('other');
+    await fresh.createTestImage('other');
 
-  await seedImageName(fresh, { to: 'base' });
+    await seedImageName(fresh, { to: 'base' });
 
-  const failure = await freshBackups.restoreBackup({ all: true }).catch((error: unknown) => error);
+    const failure = await freshBackups
+      .restoreBackup({ all: true })
+      .catch((error: unknown) => error);
 
-  expect(failure).toMatchObject({
-    code: 'BAD_REQUEST',
-    message: 'imp name web is taken',
-  });
+    expect(failure).toMatchObject({
+      code: 'BAD_REQUEST',
+      message: expect.stringContaining(`${label}.imp.test serves impd's API`),
+    });
 
-  const dev = await readImpByName(fresh.db, 'dev');
+    const dev = await readImpByName(fresh.db, 'dev');
 
-  expect(dev).toBeUndefined();
-});
+    expect(dev).toBeUndefined();
+  },
+);
 
 test('#restoreBackup rejects a restored image as CONFLICT when its name and its tagged name are both taken', async () => {
   const ctx = await setupTest();

@@ -36,6 +36,7 @@ import { captureImpdLogs } from '../test-utils/platform/capture-impd-logs';
 import { buildStubExecGuest } from '../test-utils/vm/build-stub-exec-guest';
 import { buildTestVmPaths } from '../test-utils/vm/build-test-vm-paths';
 import { startStubExecAgent } from '../test-utils/vm/start-stub-exec-agent';
+import { prepareImpdProxy } from './start-impd-listeners';
 
 async function setupTest(
   options: { env?: Readonly<Record<string, string>>; dataDir?: string } = {},
@@ -273,6 +274,150 @@ test('it sends an MCP SDK client with no token to sign in, and a grant’s token
 
   expect(unsigned.saved.authorizationURL?.href).toStartWith(`${origin}/oauth2/authorize?`);
   expect(called).toMatchObject({ isError: false });
+});
+
+test('it opens ingress and resolves a label before starting the main wake proxy', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const web = await createReadyImp(ctx.client, { name: 'web' });
+
+  const ingress = prepareImpdProxy(
+    ctx.config,
+    { db: ctx.db, peers: ctx.impd.peers, proxyPorts: { proxy: 0, slot: () => 0 } },
+    (target, options) => ctx.impd.imps.openGuest(target, options),
+  );
+
+  const handle = ingress.proxy.listen({
+    port: 0,
+    hostname: '127.0.0.1',
+    route: () => ({ kind: 'none', hint: 'synthetic ingress' }),
+  });
+
+  onTestFinished(() => handle.close('now'));
+
+  const found = await ingress.proxy.findLabel('web', 'tailnet');
+  const response = await fetch(`http://127.0.0.1:${String(handle.port)}/`);
+
+  expect({ id: found?.imp.id, status: response.status }).toStrictEqual({
+    id: web.id,
+    status: 404,
+  });
+});
+
+test.each([
+  { label: 'dash', ports: {}, holder: 'the imp dash' },
+  { label: 'api--dash', ports: { api: 8080 }, holder: 'service api of imp dash' },
+])('it refuses to start when $holder has the API label', async (row) => {
+  const stack = new AsyncDisposableStack();
+
+  const startup: string[] = [];
+
+  onTestFinished(() => stack.disposeAsync());
+
+  const ctx = await startTestImpd(stack, {
+    boundaries: {
+      onStartupStep: (step) => {
+        startup.push(step);
+      },
+    },
+  });
+
+  await ctx.createTestImage('ubuntu');
+  await ctx.impd.imps.createImp({ name: 'dash', servicePorts: row.ports });
+
+  startup.length = 0;
+
+  await expect(
+    ctx.restartImpd(undefined, {
+      env: {
+        IMP_DOMAIN: 'imp.test',
+        IMP_API_HOST: `${row.label}.imp.test`,
+        IMP_DNS_PROVIDER: 'challtestsrv',
+        IMP_DNS_API_URL: 'http://127.0.0.1:1',
+        IMP_ACME_DIRECTORY: 'http://127.0.0.1:1/directory',
+        IMP_E2E: '1',
+      },
+    }),
+  ).rejects.toThrow(`IMP_API_HOST ${row.label}.imp.test is the hostname of ${row.holder}`);
+
+  expect(startup.at(-1)).toBe('afterImps');
+});
+
+test.each([
+  { label: 'web--shop', ports: {} },
+  { label: 'api--web--shop', ports: { api: 8080 } },
+])('it refuses to change project when the result holds the API label $label', async (row) => {
+  const ctx = await setupTest({
+    env: {
+      IMP_DOMAIN: 'imp.test',
+      IMP_API_HOST: `${row.label}.imp.test`,
+      IMP_DNS_PROVIDER: 'challtestsrv',
+      IMP_DNS_API_URL: 'http://127.0.0.1:1',
+      IMP_ACME_DIRECTORY: 'http://127.0.0.1:1/directory',
+      IMP_E2E: '1',
+    },
+  });
+
+  await ctx.createTestImage('ubuntu');
+  await ctx.impd.imps.createImp({ name: 'web', servicePorts: row.ports });
+
+  await expect(ctx.client.imps.update({ name: 'web', project: 'shop' })).rejects.toMatchObject({
+    code: 'BAD_REQUEST',
+    message: expect.stringContaining(`${row.label}.imp.test serves impd's API`),
+  });
+});
+
+test.each([
+  { label: 'copy', ports: {} },
+  { label: 'api--copy', ports: { api: 8080 } },
+])('it refuses a fork whose copy holds the API label $label', async (row) => {
+  const ctx = await setupTest({
+    env: {
+      IMP_DOMAIN: 'imp.test',
+      IMP_API_HOST: `${row.label}.imp.test`,
+      IMP_DNS_PROVIDER: 'challtestsrv',
+      IMP_DNS_API_URL: 'http://127.0.0.1:1',
+      IMP_ACME_DIRECTORY: 'http://127.0.0.1:1/directory',
+      IMP_E2E: '1',
+    },
+  });
+
+  await ctx.createTestImage('ubuntu');
+  await ctx.impd.imps.createImp({ name: 'web', servicePorts: row.ports });
+
+  await expect(ctx.client.imps.fork({ name: 'copy', source: 'web' })).rejects.toMatchObject({
+    message: expect.stringContaining('API'),
+  });
+});
+
+test('it refuses to publish a service under the API label', async () => {
+  const ctx = await setupTest({
+    env: {
+      IMP_DOMAIN: 'imp.test',
+      IMP_API_HOST: 'api--web.imp.test',
+      IMP_DNS_PROVIDER: 'challtestsrv',
+      IMP_DNS_API_URL: 'http://127.0.0.1:1',
+      IMP_ACME_DIRECTORY: 'http://127.0.0.1:1/directory',
+      IMP_E2E: '1',
+    },
+  });
+
+  await ctx.createTestImage('ubuntu');
+
+  await createReadyImp(ctx.client, { name: 'web' });
+
+  await expect(
+    ctx.client.services.add({
+      name: 'web',
+      service: { name: 'api', argv: ['synthetic-command'] },
+      port: 8080,
+    }),
+  ).rejects.toMatchObject({
+    code: 'BAD_REQUEST',
+    message: expect.stringContaining("api--web.imp.test serves impd's API"),
+  });
 });
 
 test('it serves and wakes the named imp over https at its name under the domain, from a stored certificate', async () => {

@@ -1,0 +1,35 @@
+import { isHostLabel } from '../../platform/http/proxy/is-host-label';
+import { normalizeHost } from '../../platform/http/proxy/normalize-host';
+
+export type DomainRoute =
+  | { readonly kind: 'api' }
+  | { readonly kind: 'imp'; readonly label: string };
+
+export interface DomainNames {
+  readonly domain: string;
+  readonly apiHost: string;
+}
+
+export function parseDomainHost(host: string | null, names: DomainNames): DomainRoute | null {
+  const hostname = normalizeHost(host);
+
+  if (hostname === null) {
+    return null;
+  }
+
+  if (hostname === names.apiHost) {
+    return { kind: 'api' };
+  }
+
+  if (hostname === names.domain) {
+    return null;
+  }
+
+  if (!hostname.endsWith(`.${names.domain}`)) {
+    return null;
+  }
+
+  const label = hostname.slice(0, -(names.domain.length + 1));
+
+  return isHostLabel(label) ? { kind: 'imp', label } : null;
+}

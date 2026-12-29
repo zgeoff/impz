@@ -130,6 +130,7 @@ export interface ImpServiceDeps {
   readonly readServiceUrl?: (
     imp: Readonly<Pick<ImpRecord, 'id' | 'project' | 'name'>>,
   ) => string | null;
+  readonly formatHttpsUrl?: (label: string) => string | null;
 
   readonly clock: Pick<Clock, 'now' | 'schedule'>;
 
@@ -253,6 +254,7 @@ export interface ImpNetwork {
   readonly readServiceUrl: (
     imp: Readonly<Pick<ImpRecord, 'id' | 'project' | 'name'>>,
   ) => string | null;
+  readonly formatHttpsUrl: (label: string) => string | null;
 }
 
 export type ImpContext = ImpHost & ImpClock & ImpVms & ImpMemory & ImpGuest & ImpDisk & ImpNetwork;
@@ -445,6 +447,7 @@ export function createImpContext(deps: ImpServiceDeps): ImpContext {
     egress: deps.egress ?? NO_EGRESS,
     readTailnetHostname: deps.readTailnetHostname,
     readServiceUrl: deps.readServiceUrl ?? (() => null),
+    formatHttpsUrl: deps.formatHttpsUrl ?? (() => null),
   };
 
   return { ...records, ...clock, ...vms, ...memory, ...guest, ...disk, ...network };

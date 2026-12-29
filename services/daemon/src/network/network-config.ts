@@ -1,5 +1,5 @@
 import type { ImpsConfig } from '../imps/imps-config';
-import type { HttpsConfig } from './https/https-config';
+import type { HttpsConfig } from '../platform/http/proxy/https-config';
 import type { TailnetNamesConfig } from './tailnet-names/tailnet-names-config';
 
 export interface NetworkConfig extends ImpsConfig {

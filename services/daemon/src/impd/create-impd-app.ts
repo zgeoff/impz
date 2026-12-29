@@ -5,8 +5,8 @@ import { BUILD_KEEPALIVE_MS } from '../imps/images/build/run-image-op';
 import type { Imps } from '../imps/imps/imp-service';
 import type { BrokerService } from '../network/broker/broker-service';
 import type { EgressService } from '../network/egress/egress-service';
-import { createExposureService } from '../network/https/exposure-service';
 import { writeDatabaseCopy } from '../platform/db/write-database-copy';
+import { createExposureService } from '../platform/http/proxy/exposure-service';
 import { startRealTimer } from '../platform/process/start-real-timer';
 import { createApp } from '../surface/create-app';
 import type { AppDeps } from '../surface/create-app';
@@ -37,7 +37,6 @@ export interface ImpdAppParts {
   readonly governed: Pick<AppDeps, 'creates' | 'operations'>;
   readonly moves: AppDeps['moves'];
   readonly publicRecords: AppDeps['publicRecords'];
-  readonly checkDnsToken: AppDeps['checkDnsToken'];
   readonly readTailscale: () => Promise<TailscaleStatus>;
   readonly readTailnetNames: AppDeps['readTailnetNames'];
   readonly host: Pick<HostResources, 'readKernel' | 'readCpuInfo' | 'hugePages' | 'ksm'>;
@@ -102,7 +101,6 @@ export function createImpdApp(
     readTailscale: parts.readTailscale,
     readTailnetNames: parts.readTailnetNames,
     publicRecords: parts.publicRecords,
-    checkDnsToken: parts.checkDnsToken,
     isReady: parts.isReady,
     hostId: parts.hostId,
     trust: parts.access.trust,

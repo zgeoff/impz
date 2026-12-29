@@ -6,7 +6,11 @@ const JwsSchema = z.object({ payload: z.string() });
 
 export function startStubAcmeServer(
   stack: Readonly<AsyncDisposableStack>,
-  options: Readonly<{ challengeTypes: readonly string[]; unanswered?: string }>,
+  options: Readonly<{
+    challengeTypes: readonly string[];
+    unanswered?: string;
+    certificatePem?: string;
+  }>,
 ) {
   const unexpected: string[] = [];
   const held: string[] = [];
@@ -96,6 +100,23 @@ export function startStubAcmeServer(
         },
         { headers: readNonce() },
       );
+    }
+
+    if (request.method === 'POST' && options.certificatePem !== undefined) {
+      if (path.startsWith('/challenge/')) {
+        return Response.json({ status: 'valid', url: url.href }, { headers: readNonce() });
+      }
+
+      if (path.startsWith('/finalize/')) {
+        return Response.json(
+          { status: 'valid', certificate: `${url.origin}/certificate` },
+          { headers: readNonce() },
+        );
+      }
+
+      if (path === '/certificate') {
+        return new Response(options.certificatePem, { headers: readNonce() });
+      }
     }
 
     unexpected.push(call);
