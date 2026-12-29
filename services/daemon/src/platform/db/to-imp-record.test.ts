@@ -4,6 +4,7 @@ import { readLoggedEvents } from '../../test-utils/platform/read-logged-events';
 import { runSql } from '../../test-utils/platform/run-sql';
 import { seedImp } from '../../test-utils/platform/seed-imp';
 import { seedImpClaim } from '../../test-utils/platform/seed-imp-claim';
+import { seedPartialImpClaim } from '../../test-utils/platform/seed-partial-imp-claim';
 import { listImps, readImpById, removeImp, updateImpMove } from './list-imps';
 
 test('it refuses to read a claimed imp, and says which impd can', async () => {
@@ -28,16 +29,20 @@ test('it refuses a list that holds a claimed imp instead of leaving the imp out'
   await expect(listImps(ctx.db)).rejects.toThrow(`imp ${held.id} is claimed`);
 });
 
-test('it refuses to read half a claim, which only a damaged database holds', async () => {
+test('it refuses to read a partial claim without exposing the claim key', async () => {
   const ctx = await createTestDatabase();
   const imp = await seedImp(ctx);
 
-  await runSql(ctx.db, 'PRAGMA ignore_check_constraints = ON');
-  await runSql(ctx.db, "UPDATE imps SET claim_key = 'leaving/t1' WHERE id = ?", [imp.id]);
+  seedPartialImpClaim(ctx, imp.id, 'private-claim-key');
 
-  await expect(readImpById(ctx.db, imp.id)).rejects.toThrow(
-    `imp ${imp.id} has a stored claim that impd cannot read`,
+  const read = readImpById(ctx.db, imp.id);
+
+  await expect(read).rejects.toThrowWithMessage(
+    Error,
+    `imp ${imp.id} is claimed, and this impd cannot enforce a claim: start the impd that claimed it or a newer one`,
   );
+
+  await expect(read).rejects.not.toHaveProperty('cause');
 });
 
 test.each([

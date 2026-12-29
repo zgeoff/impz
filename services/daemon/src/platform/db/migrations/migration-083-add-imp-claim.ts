@@ -17,7 +17,7 @@ export const MIGRATION_083_ADD_IMP_CLAIM: Migration = {
           AND claim_hidden IS NULL AND claim_refusal IS NULL)
         OR (
           typeof(claim_feature) = 'text' AND length(trim(claim_feature)) > 0
-          AND typeof(claim_key) = 'text' AND length(trim(claim_key)) > 0
+          AND typeof(claim_key) = 'text'
           AND typeof(claim_owner_may) = 'text' AND claim_owner_may IN ('run','keep','remove')
           AND typeof(claim_hidden) = 'integer' AND claim_hidden IN (0,1)
           AND typeof(claim_refusal) = 'text'

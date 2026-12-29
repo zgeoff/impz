@@ -86,7 +86,7 @@ test.each([
       WHEN NEW.name='083_add_imp_claim' BEGIN SELECT RAISE(ABORT,'blocked marker'); END`,
     message: 'blocked marker',
   },
-])('it changes nothing when it is cut $point', async (row) => {
+])('it rolls back a SQLite error $point', async (row) => {
   const ctx = await setupTest();
 
   await runSql(ctx.db, row.block);
@@ -112,7 +112,7 @@ test.each([
       WHEN NEW.name='083_add_imp_claim' BEGIN SELECT RAISE(ABORT,'blocked marker'); END`,
     unblock: 'DROP TRIGGER blocked',
   },
-])('it ends a retry after a cut $point as a direct upgrade does', async (row) => {
+])('it retries a SQLite error $point and reaches the direct-upgrade state', async (row) => {
   const ctx = await setupTest();
   const direct = await ctx.openSeeded('direct.sqlite');
 
@@ -130,7 +130,7 @@ test.each([
   expect(retried).toStrictEqual(expected);
 });
 
-test('it leaves a database that the preceding impd refuses before it writes', async () => {
+test('it rejects 083 without writing when the migration registry ends at 082', async () => {
   const ctx = await setupTest();
 
   await runMigrationsTo(ctx.db, '083_add_imp_claim');
@@ -152,17 +152,20 @@ test('it leaves a database that the preceding impd refuses before it writes', as
 
 test.each([
   {
+    claim_key: 'leaving/t1',
     claim_owner_may: 'run',
     claim_hidden: 1,
     claim_refusal: '{"kind":"refused","code":"BUILDER","message":"it builds an image"}',
   },
   {
+    claim_key: '',
     claim_owner_may: 'keep',
     claim_hidden: 0,
     claim_refusal:
       '{ "kind": "refused", "code": "MOVING", "message": "moving", "data": {"retryAfterS": 30} }',
   },
   {
+    claim_key: '  ',
     claim_owner_may: 'remove',
     claim_hidden: 1,
     claim_refusal: '{"data":null,"message":"moved","code":"MOVED","kind":"refused"}',
@@ -175,7 +178,7 @@ test.each([
   const free = await ctx.readRows();
 
   const imp = ctx.db.updateTable('imps').where('id', '=', 'a');
-  const full = { claim_feature: 'moves', claim_key: 'leaving/t1', ...claim };
+  const full = { claim_feature: 'moves', ...claim };
 
   const held = await imp.set(full).returningAll().executeTakeFirstOrThrow();
 
@@ -220,7 +223,6 @@ test.each([
   'claim_hidden = NULL',
   'claim_refusal = NULL',
   "claim_feature = ''",
-  "claim_key = '  '",
   "claim_key = x'6b'",
   "claim_owner_may = 'stop'",
   'claim_hidden = 2',
