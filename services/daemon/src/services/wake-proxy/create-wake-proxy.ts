@@ -64,82 +64,125 @@ async function sendToImp(
   route: ImpRoute,
   forward: Forward,
 ): Promise<Response | undefined> {
+  const signal = request.signal;
   const publicRequest = route.public;
   const label = route.label;
   const unavailable = 'This site is not available right now.';
-  let guest: OpenedGuest;
-  let resolved: ResolvedProxyImp | undefined;
+  let guest: OpenedGuest | undefined;
+  let released = false;
+  let forwarded = false;
+
+  const release = () => {
+    if (released) {
+      return;
+    }
+
+    released = true;
+
+    signal.removeEventListener('abort', release);
+
+    try {
+      guest?.end();
+    } finally {
+      publicRequest?.release();
+    }
+  };
+
+  signal.addEventListener('abort', release, { once: true });
 
   try {
-    resolved = await route.resolve();
+    let resolved: ResolvedProxyImp | undefined;
 
-    if (resolved === undefined) {
-      publicRequest?.release();
+    try {
+      signal.throwIfAborted();
 
+      resolved = await route.resolve();
+
+      if (resolved === undefined) {
+        return buildNotFoundPage(deps.buildErrorPage, route);
+      }
+
+      signal.throwIfAborted();
+
+      guest = await deps.openGuest(resolved.imp, signal);
+    } catch (error) {
       return publicRequest === null
-        ? deps.buildErrorPage(404, `There is no imp named ${label}.`)
+        ? deps.buildWakeErrorPage(label, error)
         : deps.buildErrorPage(503, unavailable);
     }
 
-    guest = await deps.openGuest(resolved.imp, request.signal);
-  } catch (error) {
-    publicRequest?.release();
+    if (released) {
+      guest.end();
 
-    return publicRequest === null
-      ? deps.buildWakeErrorPage(label, error)
-      : deps.buildErrorPage(503, unavailable);
-  }
+      return buildNotFoundPage(deps.buildErrorPage, route);
+    }
 
-  const release = () => {
-    guest.end();
-    publicRequest?.release();
-  };
+    const imp = guest.imp;
+    const wokeMs = guest.wokeMs;
 
-  const imp = guest.imp;
-  const wokeMs = guest.wokeMs;
+    if (wokeMs !== null) {
+      deps.logWake(label, request, wokeMs);
+    }
 
-  if (wokeMs !== null) {
-    deps.logWake(label, request, wokeMs);
-  }
+    const service = resolved.service?.name;
+    const port = service === undefined ? imp.httpPort : imp.servicePorts[service];
 
-  const service = resolved.service;
-  const port = service?.port ?? imp.httpPort;
+    if (imp.id !== resolved.imp.id || !resolved.isStill(imp) || typeof port !== 'number') {
+      return buildNotFoundPage(deps.buildErrorPage, route);
+    }
 
-  if (service !== null) {
-    const refusal = await waitForService({
-      imp,
-      service: service.name,
-      port,
-      signal: request.signal,
-      readRoute: route.resolve,
-      waitForPort: deps.waitForPort,
-      buildErrorPage: deps.buildErrorPage,
-    }).catch((error: unknown) => {
-      deps.warnService(label, getErrorMessage(error));
+    if (service !== undefined) {
+      const refusal = await waitForService({
+        imp,
+        service,
+        port,
+        signal,
+        readRoute: route.resolve,
+        waitForPort: deps.waitForPort,
+        buildErrorPage: deps.buildErrorPage,
+      }).catch((error: unknown) => {
+        deps.warnService(label, getErrorMessage(error));
 
-      const message =
-        publicRequest === null ? `Could not check the service for ${label}.` : unavailable;
+        const message =
+          publicRequest === null ? `Could not check the service for ${label}.` : unavailable;
 
-      return deps.buildErrorPage(503, message, 'The service is unavailable');
+        return deps.buildErrorPage(503, message, 'The service is unavailable');
+      });
+
+      if (refusal !== null) {
+        return refusal;
+      }
+    }
+
+    if (released) {
+      return buildNotFoundPage(deps.buildErrorPage, route);
+    }
+
+    const response = await forward(`${imp.ip}:${String(port)}`, {
+      release,
+      wokeMs,
+      formatFailure: (reason) =>
+        publicRequest === null
+          ? `${label} is awake, but nothing answered on port ${String(port)} (${reason}).`
+          : 'This site did not answer.',
+      toApi: false,
+      public: publicRequest,
+      forwardsHost: route.forwardsHost,
+      imp: label,
     });
 
-    if (refusal !== null) {
-      release();
+    forwarded = true;
 
-      return refusal;
+    return response;
+  } finally {
+    if (!forwarded) {
+      release();
     }
   }
+}
 
-  return forward(`${imp.ip}:${String(port)}`, {
-    release,
-    wokeMs,
-    formatFailure: (reason) =>
-      publicRequest === null
-        ? `${label} is awake, but nothing answered on port ${String(port)} (${reason}).`
-        : 'This site did not answer.',
-    toApi: false,
-    public: publicRequest,
-    forwardsHost: route.forwardsHost,
-    imp: label,
-  });
+function buildNotFoundPage(buildErrorPage: BuildErrorPage, route: ImpRoute): Response {
+  return route.public === null
+    ? buildErrorPage(404, `There is no imp named ${route.label}.`)
+    : buildErrorPage(503, 'This site is not available right now.');
 }

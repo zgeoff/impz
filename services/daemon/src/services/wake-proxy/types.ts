@@ -7,11 +7,14 @@ export interface ImpIdentity {
 export interface GuestAddress extends ImpIdentity {
   readonly ip: string;
   readonly httpPort: number;
+  readonly servicePorts: Readonly<Record<string, number>>;
+  readonly moveState: string | null;
 }
 
 export interface ResolvedProxyImp {
   readonly imp: ImpIdentity;
   readonly service: { readonly name: string; readonly port: number } | null;
+  readonly isStill: (imp: GuestAddress) => boolean;
 }
 
 export interface PublicRequest {

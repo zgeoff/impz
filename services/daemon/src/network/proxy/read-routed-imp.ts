@@ -1,4 +1,4 @@
-import { formatHostLabel } from '@impz/api';
+import { formatHostLabel, formatServiceLabel } from '@impz/api';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import { readImpById } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
@@ -18,9 +18,12 @@ type ImpRoute = Extract<ProxyRoute, { kind: 'imp' }>;
 
 type RoutedIdentity = Pick<ImpRecord, 'id' | 'name' | 'project'>;
 
+type RoutedAddress = RoutedIdentity & { readonly moveState: string | null };
+
 interface ResolvedRoute {
   readonly imp: RoutedIdentity;
   readonly service: Readonly<{ name: string; port: number }> | null;
+  readonly isStill: (imp: RoutedAddress) => boolean;
 }
 
 export async function readRoutedImp(
@@ -35,6 +38,7 @@ export async function readRoutedImp(
       : {
           imp: authorized,
           service: null,
+          isStill: (imp) => imp.name === authorized.name && imp.project === authorized.project,
         };
   }
 
@@ -59,7 +63,20 @@ export async function readRoutedImp(
 
   const service = addressed === undefined ? null : { name: addressed.name, port: addressed.port };
 
-  return { imp, service };
+  return {
+    imp,
+    service,
+    isStill: (running) => {
+      if (socket !== undefined) {
+        return settings !== null && isSocketImp(settings, running, socket.path);
+      }
+
+      const label =
+        service === null ? formatHostLabel(running) : formatServiceLabel(running, service.name);
+
+      return label === route.label;
+    },
+  };
 }
 
 async function readSocketImp(
@@ -73,8 +90,6 @@ async function readSocketImp(
     ? imp
     : undefined;
 }
-
-type RoutedAddress = RoutedIdentity & { readonly moveState: string | null };
 
 function isSocketImp(settings: TailnetSocketSettings, imp: RoutedAddress, path: string): boolean {
   const service = formatTailnetService(settings.prefix, formatHostLabel(imp));

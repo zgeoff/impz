@@ -58,13 +58,18 @@ export function createProxyForwarder(deps: Readonly<ForwarderDeps>) {
     const url = new URL(request.url);
 
     const target = `${address}${url.pathname}${url.search}`;
-    const upstreamHeaders = buildUpstreamHeaders(request, server, options);
+    const client = server.requestIP(request)?.address;
+
+    const upstreamHeaders = buildUpstreamHeaders(request, {
+      toApi: options.toApi,
+      forwardsHost: options.forwardsHost,
+      client,
+      protocol: url.protocol.slice(0, -1),
+    });
 
     if (options.public?.dropAuthorization === true) {
       upstreamHeaders.delete('authorization');
     }
-
-    const client = server.requestIP(request)?.address;
 
     // a public client's forwarding headers are whatever it chose to send, so
     // X-Forwarded-For comes from the socket alone
@@ -172,6 +177,7 @@ export function createProxyForwarder(deps: Readonly<ForwarderDeps>) {
       upstream = await openUpstreamSocket(target, protocols, options.headers, {
         timeoutMs: upstreamSocketTimeoutMs,
         startTimer: deps.startTimer,
+        signal: request.signal,
       });
     } catch (error) {
       release();
@@ -187,20 +193,30 @@ export function createProxyForwarder(deps: Readonly<ForwarderDeps>) {
 
     upstream.addEventListener('message', handleEarlyMessage);
 
-    const upgraded = options.server.upgrade(request, {
-      data: { upstream, pending, handleEarlyMessage, release },
-      ...(upstream.protocol !== '' && { headers: { 'sec-websocket-protocol': upstream.protocol } }),
-    });
-
-    if (!upgraded) {
+    try {
+      if (
+        !request.signal.aborted &&
+        options.server.upgrade(request, {
+          data: { upstream, pending, handleEarlyMessage, release },
+          ...(upstream.protocol !== '' && {
+            headers: { 'sec-websocket-protocol': upstream.protocol },
+          }),
+        })
+      ) {
+        return;
+      }
+    } catch (error) {
       upstream.close();
 
       release();
-
-      return new Response('websocket upgrade failed', { status: 400 });
+      throw error;
     }
 
-    return undefined;
+    upstream.close();
+
+    release();
+
+    return new Response('websocket upgrade failed', { status: 400 });
   };
 
   return sendUpstream;

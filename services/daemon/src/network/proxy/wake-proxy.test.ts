@@ -2446,3 +2446,140 @@ test('it releases the use and names a service check failure after wake', async (
 
   expect(ctx.impd.imps.tracker.count(imp.id)).toBe(0);
 });
+
+test('it answers 404 for a label that changed during the wake', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const upstream = startStubHeaderEcho(ctx.stack);
+
+  const imp = await seedLoopbackImp(
+    { db: ctx.db, imps: ctx.impd.imps },
+    { name: 'orchard', httpPort: upstream.port },
+  );
+
+  const proxy = startWakeProxy({
+    config: ctx.config,
+    db: ctx.db,
+    imps: {
+      openGuest: async (target, options) => {
+        await updateImpSettings(ctx.db, imp.id, { ...imp, project: 'new-project' });
+
+        return ctx.impd.imps.openGuest(target, options);
+      },
+    },
+    peers: createForwardedPeers(Date.now),
+    ports: { proxy: 0, slot: () => 0 },
+  });
+
+  ctx.stack.defer(() => proxy.stop());
+
+  const response = await fetch(`http://127.0.0.1:${String(proxy.port)}/`, {
+    headers: { host: 'orchard.imp.localhost' },
+  });
+
+  await response.text();
+
+  expect({ status: response.status, uses: ctx.impd.imps.tracker.count(imp.id) }).toStrictEqual({
+    status: 404,
+    uses: 0,
+  });
+});
+
+test('it probes and forwards to the service port returned by the wake', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const old = startStubHeaderEcho(ctx.stack);
+
+  const current = Bun.serve({
+    port: 0,
+    hostname: '127.0.0.1',
+    fetch: () => new Response('from the new service port'),
+  });
+
+  ctx.stack.defer(() => current.stop(true));
+
+  const currentPort = current.port;
+
+  invariant(currentPort !== undefined);
+
+  const imp = await seedLoopbackImp({ db: ctx.db, imps: ctx.impd.imps }, { name: 'orchard' });
+
+  await updateServicePort(ctx.db, imp.id, { service: 'web', port: old.port });
+
+  const proxy = startWakeProxy({
+    config: ctx.config,
+    db: ctx.db,
+    imps: {
+      openGuest: async (target, options) => {
+        await updateServicePort(ctx.db, imp.id, { service: 'web', port: currentPort });
+
+        return ctx.impd.imps.openGuest(target, options);
+      },
+    },
+    peers: createForwardedPeers(Date.now),
+    ports: { proxy: 0, slot: () => 0 },
+  });
+
+  ctx.stack.defer(() => proxy.stop());
+
+  const response = await fetch(`http://127.0.0.1:${String(proxy.port)}/after-wake`, {
+    headers: { host: 'web--orchard.imp.localhost' },
+  });
+
+  expect({ status: response.status, body: await response.text() }).toStrictEqual({
+    status: 200,
+    body: 'from the new service port',
+  });
+});
+
+test('it closes a pending upstream WebSocket when the client disconnects', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const connected = Promise.withResolvers<void>();
+  const closed = Promise.withResolvers<void>();
+
+  const upstream = Bun.listen({
+    port: 0,
+    hostname: '127.0.0.1',
+    socket: { open: () => connected.resolve(), data: () => {}, close: () => closed.resolve() },
+  });
+
+  ctx.stack.defer(() => upstream.stop(true));
+
+  const imp = await seedLoopbackImp(
+    { db: ctx.db, imps: ctx.impd.imps },
+    { name: 'orchard', httpPort: upstream.port },
+  );
+
+  const client = new AbortController();
+
+  const responding = Promise.allSettled([
+    fetch(`http://127.0.0.1:${String(ctx.impd.proxy.port)}/socket`, {
+      signal: client.signal,
+      headers: {
+        host: 'orchard.imp.localhost',
+        connection: 'Upgrade',
+        upgrade: 'websocket',
+        'sec-websocket-version': '13',
+        'sec-websocket-key': Buffer.from('imp-test-socket!').toString('base64'),
+      },
+    }),
+  ]);
+
+  await connected.promise;
+
+  client.abort();
+
+  const [settled] = await Promise.all([responding, closed.promise]);
+
+  expect({ settled, uses: ctx.impd.imps.tracker.count(imp.id) }).toStrictEqual({
+    settled: [{ status: 'rejected', reason: expect.objectContaining({ name: 'AbortError' }) }],
+    uses: 0,
+  });
+});

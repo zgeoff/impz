@@ -1,4 +1,3 @@
-import type { Server } from 'bun';
 import { stripSessionCookie } from '../../platform/http/session-cookie';
 
 // hop-by-hop headers (RFC 9110 7.6.1) stay on their own hop
@@ -17,11 +16,12 @@ export const HOP_HEADERS = [
 interface UpstreamHeaderOptions {
   readonly toApi: boolean;
   readonly forwardsHost: boolean;
+  readonly client: string | undefined;
+  readonly protocol: string;
 }
 
 export function buildUpstreamHeaders(
   request: Request,
-  server: Pick<Server<never>, 'requestIP'>,
   options: Readonly<UpstreamHeaderOptions>,
 ): Headers {
   const keepSession = options.toApi;
@@ -53,7 +53,7 @@ export function buildUpstreamHeaders(
   // show as an established TCP connection in the guest and keep it awake
   headers.set('connection', 'close');
 
-  const client = server.requestIP(request)?.address;
+  const client = options.client;
 
   if (client !== undefined) {
     const forwarded = request.headers.get('x-forwarded-for');
@@ -73,7 +73,7 @@ export function buildUpstreamHeaders(
   }
 
   // https on the domain listeners: Bun gives a TLS request an https URL
-  headers.set('x-forwarded-proto', new URL(request.url).protocol.replace(':', ''));
+  headers.set('x-forwarded-proto', options.protocol);
 
   return headers;
 }

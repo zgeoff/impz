@@ -32,9 +32,17 @@ export async function waitForService(wait: Readonly<ServiceWait>): Promise<Respo
     return page;
   }
 
+  if (wait.signal.aborted) {
+    return null;
+  }
+
   const current = await wait.readRoute();
 
-  if (current?.imp.id === imp.id && current.service?.port === port) {
+  if (
+    current?.imp.id === imp.id &&
+    current.service?.name === service &&
+    current.service.port === port
+  ) {
     return null;
   }
 
